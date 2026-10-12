@@ -26,6 +26,13 @@ public class RecorderTests(ITestOutputHelper results)
     /// </summary>
     private static readonly TimeSpan Slack = TimeSpan.FromSeconds(1);
 
+    /// <summary>
+    /// The longest a stream may take to deliver a keyframe again once a paused camera runs: the
+    /// silence timeout, when the session had not yet noticed the silence, and then eight seconds
+    /// for the longest wait between connection attempts (five), the handshake and a keyframe interval.
+    /// </summary>
+    private static readonly TimeSpan ComingBack = SimulatedStream.SilenceTimeout + TimeSpan.FromSeconds(8);
+
     private static Task AllReceivingAsync(RecordingRun run) =>
         run.UntilAsync(r => r.Core.Streams.All(stream => stream.FramesReceived > 0), Soon, "the first frame of every stream");
 
@@ -130,12 +137,21 @@ public class RecorderTests(ITestOutputHelper results)
         Assert.True(report.Gaps.Count == 3, what);
         foreach (SimulatedStream stream in SimulatedStream.Three)
         {
-            // The gap opens when the camera stops and closes with the first keyframe of the new session:
-            // the pause, and then at most the wait before the next connection attempt and one keyframe interval.
+            // The gap opens when the camera stops and closes with the first keyframe of the new session.
+            // Its ends are frame times, which come from the camera's timestamps and lie up to Slack from
+            // the clock readings taken here: frames in flight when the pause began are still recorded, and
+            // a session's timeline can run a little ahead of the clock or behind it. So the gap must begin
+            // around the moment of pausing, must not end before the camera was resumed, and must end once
+            // the stream could be back: after the silence timeout, if the session had not noticed yet, the
+            // wait before the next connection attempt, the handshake and one keyframe interval.
             Gap gap = Assert.Single(report.Gaps, g => g.CameraId == stream.Camera && g.Stream == stream.Role);
-            Assert.True(gap.From >= pausing - TimeSpan.FromSeconds(1) && gap.From <= paused + TimeSpan.FromSeconds(1), $"{stream.Name}\n{what}");
-            Assert.True(gap.To >= resuming && gap.To <= resumed + TimeSpan.FromSeconds(8), $"{stream.Name}\n{what}");
-            Assert.True(gap.Length >= resuming - paused && gap.Length <= (resumed - pausing) + TimeSpan.FromSeconds(9), $"{stream.Name}\n{what}");
+            TimeSpan shortestPause = resuming - paused;
+            TimeSpan longestPause = resumed - pausing;
+            Assert.True(gap.From >= pausing - Slack && gap.From <= paused + Slack, $"{stream.Name}: the gap begins at {gap.From:O}\n{what}");
+            Assert.True(gap.To >= resuming - Slack && gap.To <= resumed + ComingBack + Slack, $"{stream.Name}: the gap ends at {gap.To:O}\n{what}");
+            Assert.True(
+                gap.Length >= shortestPause - Slack && gap.Length <= longestPause + ComingBack + Slack,
+                $"{stream.Name}: a gap of {gap.Length} for a pause of {shortestPause} to {longestPause}\n{what}");
 
             StreamPipeline pipeline = Assert.Single(run.Core.Streams, s => s.CameraId == stream.Camera && s.Role == stream.Role);
             Assert.Equal(1, pipeline.Reconnects);

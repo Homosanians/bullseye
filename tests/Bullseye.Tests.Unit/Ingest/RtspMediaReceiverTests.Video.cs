@@ -247,4 +247,93 @@ public sealed partial class RtspMediaReceiverTests
         Assert.Equal(0, receiver.DiscardedFrames);
         Assert.Contains("malformed video RTP packet", _log.ToString(), StringComparison.Ordinal);
     }
+
+    [Theory]
+    [MemberData(nameof(BothCodecs), MemberType = typeof(VideoPayloads))]
+    public void A_frame_stuffed_with_the_smallest_parameter_sets_is_not_delivered_and_later_keyframes_stay_small(VideoCodec codec)
+    {
+        using RtspMediaReceiver receiver = NewReceiver(codec);
+        receiver.Start();
+        byte[] key = Nal(codec, KeySlice(codec), 0xAF);
+        byte[] smallest = codec == VideoCodec.H264 ? [0x67] : [0x42, 0x01];
+        receiver.Receive(VideoData, Frame(1000, key));
+        int ordinary = _video[0].Data.Length;
+
+        // More sets than any stream has, well under the byte cap, then the keyframe they came for.
+        for (int i = 0; i < 1200; i++)
+        {
+            receiver.Receive(VideoData, Rtp(VideoPayloadType, 4600, marker: false, smallest));
+        }
+
+        receiver.Receive(VideoData, Frame(4600, key));
+        receiver.Receive(VideoData, Frame(8200, key));
+
+        Assert.Equal(2, _video.Count);
+        Assert.Equal(ordinary, _video[1].Data.Length);
+        Assert.Equal(1, receiver.DiscardedFrames);
+        Assert.Contains("more parameter sets", Assert.Single(LogLines(), line => line.Contains("Threw away", StringComparison.Ordinal)), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_packet_of_nothing_but_padding_does_not_cost_the_frame_in_progress()
+    {
+        using RtspMediaReceiver receiver = NewReceiver();
+        receiver.Start();
+        byte[] padding = Rtp(VideoPayloadType, 1000, marker: false, 0, 0, 0, 4);
+        padding[0] |= 0x20; // the padding bit: the last byte counts the bytes that are no payload
+
+        receiver.Receive(VideoData, Rtp(VideoPayloadType, 1000, marker: false, Fragment(VideoCodec.H264, StartBit, 5, 0x88)));
+        receiver.Receive(VideoData, padding);
+        receiver.Receive(VideoData, Rtp(VideoPayloadType, 1000, marker: true, Fragment(VideoCodec.H264, EndBit, 5, 0x84)));
+
+        Assert.Equal([Sps, Pps, [0x65, 0x88, 0x84]], NalUnits.Split(Assert.Single(_video).Data).Select(nal => nal.ToArray()));
+        Assert.Equal(0, receiver.DiscardedFrames);
+        Assert.DoesNotContain("malformed", _log.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_stream_described_with_decoding_order_numbers_is_warned_about_once_when_it_starts()
+    {
+        using RtspMediaReceiver receiver = NewReceiver(VideoCodec.H265, decodingOrderNumbers: true);
+
+        receiver.Start();
+        receiver.Start();
+
+        // The numbers are stepped over, not used: units that came out of decoding order stay so.
+        string warning = Assert.Single(LogLines(), line => line.Contains("sprop-max-don-diff", StringComparison.Ordinal));
+        Assert.Contains("WARN", warning, StringComparison.Ordinal);
+        Assert.Contains("not supported", warning, StringComparison.Ordinal);
+        Assert.Equal(["tracks H265/PCMA"], _events);
+    }
+
+    [Theory]
+    [MemberData(nameof(BothCodecs), MemberType = typeof(VideoPayloads))]
+    public void A_stream_without_decoding_order_numbers_starts_without_that_warning(VideoCodec codec)
+    {
+        using RtspMediaReceiver receiver = NewReceiver(codec);
+
+        receiver.Start();
+
+        Assert.DoesNotContain("sprop-max-don-diff", _log.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain("WARN", _log.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_keyframe_that_names_parameter_sets_the_camera_never_sent_is_not_delivered_and_says_so()
+    {
+        using RtspMediaReceiver receiver = NewReceiver();
+        receiver.Start();
+
+        // An IDR slice that begins its picture and uses picture parameter set 5; the camera described number 0.
+        receiver.Receive(VideoData, Frame(1000, 0x65, 0x88, 0x30));
+        receiver.Receive(VideoData, Frame(4600, NonIdr));
+        receiver.Receive(VideoData, Frame(8200, Idr));
+
+        // Video still begins with a keyframe that can be decoded: the frame between is dropped as before one.
+        AccessUnit unit = Assert.Single(_video);
+        Assert.True(unit.IsKeyframe);
+        Assert.Equal(1, receiver.DiscardedFrames);
+        Assert.Equal(1, receiver.FramesBeforeKeyframe);
+        Assert.Contains("parameter sets are not known", Assert.Single(LogLines(), line => line.Contains("Threw away", StringComparison.Ordinal)), StringComparison.Ordinal);
+    }
 }
