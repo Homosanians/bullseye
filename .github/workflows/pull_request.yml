@@ -102,7 +102,7 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
       - name: Install
-        run: npm ci
+        run: npm ci --ignore-scripts
       # ESLint, then the Prettier check.
       - name: Lint
         run: npm run lint
@@ -124,13 +124,16 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
       - name: Install
-        run: npm ci
+        run: npm ci --ignore-scripts
       # Includes the check that web/src/styles/tokens.css still equals docs/design-system/tokens.css.
       - name: Unit tests
         run: npm test
       # Type-checks, then builds the production bundle.
       - name: Build
         run: npm run build
+      # The in-memory API mock and the component gallery are for development and e2e only.
+      - name: Check that the bundle has no mock and no gallery
+        run: npm run build:check
 
   web-e2e:
     name: Web - E2E Tests
@@ -152,7 +155,7 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
       - name: Install
-        run: npm ci
+        run: npm ci --ignore-scripts
       - name: Install the Playwright browser
         run: npx playwright install --with-deps chromium
       # The real bundle, with the API answered by the in-memory mock.
