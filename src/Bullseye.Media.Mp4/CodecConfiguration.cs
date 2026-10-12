@@ -1,3 +1,5 @@
+using Bullseye.Media.Domain;
+
 namespace Bullseye.Media.Mp4;
 
 /// <summary>

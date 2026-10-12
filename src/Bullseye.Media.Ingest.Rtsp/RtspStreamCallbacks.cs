@@ -1,5 +1,4 @@
 using Bullseye.Media.Domain;
-using Bullseye.Media.Mp4;
 
 namespace Bullseye.Media.Ingest.Rtsp;
 

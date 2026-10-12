@@ -1,7 +1,6 @@
 using System.Collections.Concurrent;
 using Bullseye.Media.Domain;
 using Bullseye.Media.Ingest.Rtsp;
-using Bullseye.Media.Mp4;
 
 namespace Bullseye.Tests.Component;
 

@@ -1,3 +1,4 @@
+using Bullseye.Media.Domain;
 using Bullseye.Media.Mp4;
 using static Bullseye.Tests.Unit.Mp4.TestStreams;
 

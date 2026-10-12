@@ -1,4 +1,5 @@
 using System.Globalization;
+using Bullseye.Media.Domain;
 
 namespace Bullseye.Media.Mp4;
 

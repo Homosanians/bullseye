@@ -1,6 +1,6 @@
-using Bullseye.Media.Mp4;
+using Bullseye.Media.Domain;
 
-namespace Bullseye.Tests.Unit.Mp4;
+namespace Bullseye.Tests.Unit.Media;
 
 public class NalUnitsTests
 {
