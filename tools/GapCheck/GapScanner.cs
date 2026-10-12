@@ -40,7 +40,8 @@ public sealed record GapReport(
 /// inside a file, using their decode times. A muxer must therefore start a new fragment
 /// at every break in the timeline, name each file by the timeline time of its first
 /// fragment, and keep video as the lowest-numbered track. Only <c>*.mp4</c> files are read: a file
-/// store names a segment <c>.mp4.part</c> until its header is on disk, and such a file holds no footage.
+/// store names a segment <c>.mp4.part</c> until its header is on disk; the store itself renames or removes
+/// what a crash leaves under that name when the host next starts.
 /// </summary>
 public static class GapScanner
 {

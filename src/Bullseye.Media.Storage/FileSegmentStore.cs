@@ -1,4 +1,5 @@
 using Bullseye.Media.Domain;
+using Bullseye.Media.Mp4;
 
 namespace Bullseye.Media.Storage;
 
@@ -10,12 +11,16 @@ namespace Bullseye.Media.Storage;
 /// Names while writing: the header is written and synced to disk under the final name plus
 /// <see cref="PartialSuffix"/>, and only then is the file renamed to its final name, with the
 /// handle kept open for the fragments. A file named <c>.mp4</c> therefore always starts with a
-/// whole header, whenever the process is killed or the power fails; a file that ends in
-/// <c>.mp4.part</c> is the trace of a kill in that short window and holds no footage. The gap
-/// checker looks at <c>*.mp4</c> only and so never sees one. A stale partial file is replaced when
-/// its segment is begun again and is otherwise left for whoever cleans the volume. The segment
-/// being written has its final name, and to a reader it looks like a file cut short after its last
-/// whole fragment, which the gap checker reports as nothing worse than truncated.
+/// whole header, whenever the process is killed or the power fails. A file that ends in
+/// <c>.mp4.part</c> is normally the trace of a kill in that short window and holds a header at
+/// most. After a power failure on a file system that does not keep a rename in order with the
+/// writes after it, it can also be a whole segment whose rename was lost. So a partial file is
+/// never written over: beginning a segment whose partial file exists fails, and
+/// <see cref="RecoverPartialFiles"/>, which the host runs at start, gives a partial file with footage
+/// its final name and removes one without. The gap checker looks at <c>*.mp4</c> only, so it sees a
+/// partial file only once it has been recovered. The segment being written has its final name, and
+/// to a reader it looks like a file cut short after its last whole fragment, which the gap checker
+/// reports as nothing worse than truncated.
 /// </para>
 /// <para>
 /// Durability: every appended fragment goes to the operating system in one unbuffered write
@@ -35,6 +40,8 @@ namespace Bullseye.Media.Storage;
 /// </summary>
 public sealed class FileSegmentStore : ISegmentStore
 {
+    private const string SegmentExtension = ".mp4";
+
     /// <summary>Added to the file name until the header is on disk.</summary>
     public const string PartialSuffix = ".part";
 
@@ -54,6 +61,7 @@ public sealed class FileSegmentStore : ISegmentStore
         string path = Path.Combine(Root, name.Replace('/', Path.DirectorySeparatorChar));
         string partial = path + PartialSuffix;
         FileStream? file = null;
+        bool begun = false;
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
@@ -62,21 +70,103 @@ public sealed class FileSegmentStore : ISegmentStore
                 throw new SegmentStoreException(SegmentStoreFailure.Io, $"Beginning segment {name} failed (Io): the file exists already.");
             }
 
+            // CreateNew, never Create: a partial file that is already there may be a whole segment whose
+            // rename did not reach the disk before the power failed, and it must not be emptied.
             // No buffer in this process: each Write is one call to the operating system.
-            file = new FileStream(partial, FileMode.Create, FileAccess.Write, FileShare.Read | FileShare.Delete, bufferSize: 0);
+            file = new FileStream(partial, FileMode.CreateNew, FileAccess.Write, FileShare.Read | FileShare.Delete, bufferSize: 0);
             file.Write(header.Span);
             file.Flush(flushToDisk: true);
 
             // Not replacing: a segment that appeared in the meantime wins, and this one fails.
             File.Move(partial, path, overwrite: false);
-            return new Writer(file, name);
+            var writer = new Writer(file, name);
+            begun = true;
+            return writer;
         }
         catch (Exception error) when (SegmentStoreException.IsFileSystemError(error))
         {
-            file?.Dispose();
-            TryDelete(partial);
             throw SegmentStoreException.From(error, $"Beginning segment {name}");
         }
+        finally
+        {
+            // Whatever went wrong, a storage failure or not: the handle is closed, and the partial file
+            // goes if this call made it. One that was there before is not this call's to remove.
+            if (!begun && file is not null)
+            {
+                file.Dispose();
+                TryDelete(partial);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Deals with the <c>.mp4.part</c> files a crash or a power failure left under the root. Meant
+    /// to run once, before anything records. A partial file in which a reader finds a header and at
+    /// least one whole fragment is footage: it gets its final name, unless a file of that name
+    /// exists, in which case both are left as they are and the partial file is reported. A partial
+    /// file without a whole fragment is removed. Only files at a segment's path are looked at.
+    /// Never throws for a file it cannot handle: that file is reported and the rest are still done.
+    /// </summary>
+    public PartialFileRecovery RecoverPartialFiles()
+    {
+        var restored = new List<string>();
+        var removed = new List<string>();
+        var failed = new List<string>();
+        string[] partials;
+        try
+        {
+            partials = Directory.Exists(Root)
+                ? [.. Directory.EnumerateFiles(Root, "*" + SegmentExtension + PartialSuffix, SearchOption.AllDirectories).Order(StringComparer.Ordinal)]
+                : [];
+        }
+        catch (Exception error) when (SegmentStoreException.IsFileSystemError(error))
+        {
+            return new PartialFileRecovery(restored, removed, [Root]);
+        }
+
+        foreach (string partial in partials)
+        {
+            string name = Path.GetRelativePath(Root, partial).Replace('\\', '/');
+            string finalName = name[..^PartialSuffix.Length];
+            if (!SegmentPath.TryParse(finalName, out _))
+            {
+                continue;
+            }
+
+            try
+            {
+                string path = partial[..^PartialSuffix.Length];
+                if (HoldsWholeFragment(partial))
+                {
+                    if (File.Exists(path))
+                    {
+                        failed.Add(name);
+                        continue;
+                    }
+
+                    File.Move(partial, path, overwrite: false);
+                    restored.Add(finalName);
+                }
+                else
+                {
+                    File.Delete(partial);
+                    removed.Add(name);
+                }
+            }
+            catch (Exception error) when (SegmentStoreException.IsFileSystemError(error))
+            {
+                failed.Add(name);
+            }
+        }
+
+        return new PartialFileRecovery(restored, removed, failed);
+    }
+
+    private static bool HoldsWholeFragment(string file)
+    {
+        using var input = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read);
+        FragmentScan scan = FragmentReader.Read(input);
+        return scan.Timescales.Count > 0 && scan.Fragments.Count > 0;
     }
 
     private static void TryDelete(string path)
@@ -143,3 +233,11 @@ public sealed class FileSegmentStore : ISegmentStore
             _file ?? throw new SegmentStoreException(SegmentStoreFailure.Io, $"{doing} segment {name} failed (Io): the segment is closed.");
     }
 }
+
+/// <summary>
+/// What <see cref="FileSegmentStore.RecoverPartialFiles"/> did, as paths relative to the root:
+/// the segments that got their final name, the partial files removed for holding no whole
+/// fragment, and the partial files it could not deal with (the final name is taken, or the file
+/// system refused).
+/// </summary>
+public sealed record PartialFileRecovery(IReadOnlyList<string> Restored, IReadOnlyList<string> Removed, IReadOnlyList<string> Failed);

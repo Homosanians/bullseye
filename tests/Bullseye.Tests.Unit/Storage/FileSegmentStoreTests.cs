@@ -79,16 +79,19 @@ public sealed class FileSegmentStoreTests : IDisposable
     }
 
     [Fact]
-    public void A_partial_file_left_by_a_killed_process_does_not_stop_the_segment_from_being_begun()
+    public void A_partial_file_with_the_segments_name_is_never_written_over()
     {
+        // After a power loss it may be a whole segment whose rename did not reach the disk.
+        string partial = SegmentFile + FileSegmentStore.PartialSuffix;
         Directory.CreateDirectory(Path.GetDirectoryName(SegmentFile)!);
-        File.WriteAllBytes(SegmentFile + FileSegmentStore.PartialSuffix, [7, 7, 7, 7, 7, 7, 7, 7]);
+        File.WriteAllBytes(partial, [7, 7, 7, 7, 7, 7, 7, 7]);
         var store = new FileSegmentStore(Root);
 
-        using ISegmentWriter writer = store.Begin(Id, Header);
+        SegmentStoreException error = Assert.Throws<SegmentStoreException>(() => store.Begin(Id, Header));
 
-        Assert.Equal([SegmentFile], FilesUnderRoot());
-        Assert.Equal(Header, TempDirectory.ReadShared(SegmentFile));
+        Assert.Equal(SegmentStoreFailure.Io, error.Failure);
+        Assert.Equal([partial], FilesUnderRoot());
+        Assert.Equal([7, 7, 7, 7, 7, 7, 7, 7], File.ReadAllBytes(partial));
     }
 
     [Fact]
