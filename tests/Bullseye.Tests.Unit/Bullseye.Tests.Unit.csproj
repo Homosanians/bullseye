@@ -14,6 +14,7 @@
     <ProjectReference Include="..\..\src\Bullseye.Media.Domain\Bullseye.Media.Domain.csproj" />
     <ProjectReference Include="..\..\src\Bullseye.Media.Mp4\Bullseye.Media.Mp4.csproj" />
     <ProjectReference Include="..\..\src\Bullseye.Media.Ingest.Rtsp\Bullseye.Media.Ingest.Rtsp.csproj" />
+    <ProjectReference Include="..\..\src\Bullseye.Media.Storage\Bullseye.Media.Storage.csproj" />
     <ProjectReference Include="..\..\tools\GapCheck\GapCheck.csproj" />
     <ProjectReference Include="..\..\src\Bullseye.Diagnostics\Bullseye.Diagnostics.csproj" />
     <ProjectReference Include="..\..\src\Bullseye.Control.Onvif\Bullseye.Control.Onvif.csproj" />
