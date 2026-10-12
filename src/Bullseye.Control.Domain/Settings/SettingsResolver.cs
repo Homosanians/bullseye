@@ -1,0 +1,217 @@
+namespace Bullseye.Control.Domain.Settings;
+
+/// <summary>
+/// Where an effective value came from: the layer, and the path of the setting that
+/// supplied it. The path differs from the setting's own only when a per-event-type
+/// value fell back to the general one, or a mode's recording mode displaced the schedule.
+/// </summary>
+public readonly record struct SettingSource(SettingLayer Layer, string Path);
+
+/// <summary>
+/// One camera's effective settings and the source of every setting, keyed by path.
+/// A setting whose source is an earlier layer than the one being edited is inherited;
+/// "reset to inherited" removes the value from the layer named here.
+/// </summary>
+public sealed record ResolvedSettings(
+    EffectiveSettings Settings,
+    IReadOnlyDictionary<string, SettingSource> Sources);
+
+/// <summary>
+/// Resolves the setting layers into one effective config for a camera. A pure
+/// function: the same layers always give the same result, and nothing is read from
+/// outside the arguments.
+/// </summary>
+public static class SettingsResolver
+{
+    /// <summary>
+    /// Applies the layers in order: defaults, global, the camera's overrides, the
+    /// active mode's overrides for that camera. A later layer wins.
+    ///
+    /// Spec choices:
+    /// <list type="bullet">
+    /// <item>A value stored at a layer the setting does not belong to (a segment length
+    /// on a camera, say) is ignored here; the validator reports it before it is saved.</item>
+    /// <item>Per-event-type values resolve through the layers on their own, and only a
+    /// type that no layer sets falls back to the general value. So a per-type value in
+    /// the global layer beats a general value in a camera's overrides.</item>
+    /// <item>When the active mode sets the recording mode, it also displaces the
+    /// schedule, which belongs to earlier layers; otherwise a mode such as Away could
+    /// not turn recording on in an hour the schedule turns it off.</item>
+    /// </list>
+    /// </summary>
+    public static ResolvedSettings Resolve(
+        EffectiveSettings defaults,
+        SettingsLayer global,
+        SettingsLayer? camera = null,
+        SettingsLayer? mode = null)
+    {
+        ArgumentNullException.ThrowIfNull(defaults);
+        ArgumentNullException.ThrowIfNull(global);
+
+        var pass = new Pass(global, camera, mode);
+
+        RecordingMode recordingMode = pass.Value(SettingCatalog.Mode, layer => layer.Mode, defaults.Mode);
+        WeeklySchedule? schedule = pass.Reference(SettingCatalog.Schedule, layer => layer.Schedule, defaults.Schedule);
+        if (schedule is not null && pass.Sources[SettingPaths.Mode].Layer == SettingLayer.Mode)
+        {
+            schedule = null;
+            pass.Sources[SettingPaths.Schedule] = pass.Sources[SettingPaths.Mode];
+        }
+
+        var settings = new EffectiveSettings
+        {
+            Mode = recordingMode,
+            Schedule = schedule,
+            Streams = pass.Value(SettingCatalog.Streams, layer => layer.Streams, defaults.Streams),
+            Audio = pass.Value(SettingCatalog.Audio, layer => layer.Audio, defaults.Audio),
+            SegmentLength = pass.Value(SettingCatalog.SegmentLength, layer => layer.SegmentLength, defaults.SegmentLength),
+            PreRoll = pass.Value(SettingCatalog.PreRoll, layer => layer.PreRoll, defaults.PreRoll),
+            PostRoll = pass.Value(SettingCatalog.PostRoll, layer => layer.PostRoll, defaults.PostRoll),
+            CountedEvents = pass.Reference(SettingCatalog.CountedEvents, layer => layer.CountedEvents, defaults.CountedEvents) ?? [],
+            HoldWindow = pass.Value(SettingCatalog.HoldWindow, layer => layer.HoldWindow, defaults.HoldWindow),
+            RetentionMainDays = pass.Value(SettingCatalog.RetentionMain, layer => layer.RetentionMainDays, defaults.RetentionMainDays),
+            RetentionSubDays = pass.Value(SettingCatalog.RetentionSub, layer => layer.RetentionSubDays, defaults.RetentionSubDays),
+            CameraSharePercent = pass.Value(SettingCatalog.CameraShare, layer => layer.CameraSharePercent, defaults.CameraSharePercent),
+            EventCapPercent = pass.Value(SettingCatalog.EventCap, layer => layer.EventCapPercent, defaults.EventCapPercent),
+            MainSilenceTimeout = pass.Value(SettingCatalog.MainSilenceTimeout, layer => layer.MainSilenceTimeout, defaults.MainSilenceTimeout),
+            SubSilenceTimeout = pass.Value(SettingCatalog.SubSilenceTimeout, layer => layer.SubSilenceTimeout, defaults.SubSilenceTimeout),
+            LogRules = pass.Reference(SettingCatalog.LogRules, layer => layer.LogRules, defaults.LogRules) ?? [],
+            PerEventType = pass.PerEventType(defaults),
+        };
+
+        return new ResolvedSettings(settings, pass.Sources);
+    }
+
+    private static EventTypeSettings? Entry(IReadOnlyDictionary<string, EventTypeSettings>? perType, string eventType) =>
+        perType is not null && perType.TryGetValue(eventType, out EventTypeSettings? entry) ? entry : null;
+
+    /// <summary>One resolution: the layers, latest first, and the sources found so far.</summary>
+    private sealed class Pass(SettingsLayer global, SettingsLayer? camera, SettingsLayer? mode)
+    {
+        private readonly (SettingLayer Level, SettingsLayer? Values)[] _layers =
+        [
+            (SettingLayer.Mode, mode),
+            (SettingLayer.Camera, camera),
+            (SettingLayer.Global, global),
+        ];
+
+        public Dictionary<string, SettingSource> Sources { get; } = new(StringComparer.Ordinal);
+
+        public T Value<T>(SettingInfo info, Func<SettingsLayer, T?> read, T fallback)
+            where T : struct
+        {
+            if (Find(info, info.Path, read) is T found)
+            {
+                return found;
+            }
+
+            Sources[info.Path] = new SettingSource(SettingLayer.Default, info.Path);
+            return fallback;
+        }
+
+        public T? Reference<T>(SettingInfo info, Func<SettingsLayer, T?> read, T? fallback)
+            where T : class
+        {
+            foreach ((SettingLayer level, SettingsLayer? values) in _layers)
+            {
+                if (values is not null && info.AllowedAt(level) && read(values) is T found)
+                {
+                    Sources[info.Path] = new SettingSource(level, info.Path);
+                    return found;
+                }
+            }
+
+            Sources[info.Path] = new SettingSource(SettingLayer.Default, info.Path);
+            return fallback;
+        }
+
+        /// <summary>
+        /// Merges the per-type overrides of every layer, value by value. The result
+        /// holds only what some layer set; the sources also cover the values that fall back.
+        /// </summary>
+        public SortedDictionary<string, EventTypeSettings> PerEventType(EffectiveSettings defaults)
+        {
+            var merged = new SortedDictionary<string, EventTypeSettings>(StringComparer.Ordinal);
+            foreach (string eventType in MentionedEventTypes(defaults))
+            {
+                EventTypeSettings? shipped = Entry(defaults.PerEventType, eventType);
+                string preRollPath = SettingPaths.PreRollFor(eventType);
+                string postRollPath = SettingPaths.PostRollFor(eventType);
+                string retentionPath = SettingPaths.RetentionFor(eventType);
+
+                var entry = new EventTypeSettings(
+                    PerType(SettingCatalog.PerTypePreRoll, preRollPath, eventType, e => e.PreRoll, shipped?.PreRoll, Sources[SettingPaths.PreRoll]),
+                    PerType(SettingCatalog.PerTypePostRoll, postRollPath, eventType, e => e.PostRoll, shipped?.PostRoll, Sources[SettingPaths.PostRoll]),
+                    PerType(SettingCatalog.PerTypeRetention, retentionPath, eventType, e => e.RetentionDays, shipped?.RetentionDays, new SettingSource(SettingLayer.Default, retentionPath)));
+
+                if (entry != new EventTypeSettings())
+                {
+                    merged[eventType] = entry;
+                }
+            }
+
+            return merged;
+        }
+
+        private T? PerType<T>(
+            SettingInfo info,
+            string path,
+            string eventType,
+            Func<EventTypeSettings, T?> read,
+            T? shipped,
+            SettingSource whenUnset)
+            where T : struct
+        {
+            T? found = Find(info, path, layer => Entry(layer.PerEventType, eventType) is { } entry ? read(entry) : null);
+            if (found is not null)
+            {
+                return found;
+            }
+
+            Sources[path] = shipped is null ? whenUnset : new SettingSource(SettingLayer.Default, path);
+            return shipped;
+        }
+
+        private SortedSet<string> MentionedEventTypes(EffectiveSettings defaults)
+        {
+            var eventTypes = new SortedSet<string>(StringComparer.Ordinal);
+            Collect(defaults.PerEventType);
+            foreach ((SettingLayer level, SettingsLayer? values) in _layers)
+            {
+                // The three per-type settings share their levels, so one check covers them.
+                if (SettingCatalog.PerTypePreRoll.AllowedAt(level))
+                {
+                    Collect(values?.PerEventType);
+                }
+            }
+
+            return eventTypes;
+
+            void Collect(IReadOnlyDictionary<string, EventTypeSettings>? perType)
+            {
+                foreach ((string eventType, EventTypeSettings? entry) in perType ?? new Dictionary<string, EventTypeSettings>())
+                {
+                    if (entry is not null)
+                    {
+                        eventTypes.Add(eventType);
+                    }
+                }
+            }
+        }
+
+        private T? Find<T>(SettingInfo info, string path, Func<SettingsLayer, T?> read)
+            where T : struct
+        {
+            foreach ((SettingLayer level, SettingsLayer? values) in _layers)
+            {
+                if (values is not null && info.AllowedAt(level) && read(values) is T found)
+                {
+                    Sources[path] = new SettingSource(level, path);
+                    return found;
+                }
+            }
+
+            return null;
+        }
+    }
+}
