@@ -109,11 +109,15 @@ public abstract class VideoDepacketizer
     /// The most NAL units one access unit may hold. The byte cap alone does not bound memory:
     /// every unit also costs an entry in two lists here and four bytes of start code in the
     /// frame that is built from it, so a flood of one-byte units would cost many times the
-    /// cap. No picture needs this many units. H.265 allows at most 600 slice segments in a
-    /// picture at its highest level (6.2); H.264 sets no such number, but encoders cut a
-    /// picture into at most one slice per row of macroblocks, 270 rows for 4320 lines. A
-    /// handful of parameter sets and messages come on top. 4096 is several times all of that,
-    /// and at 24 bytes of list entries per unit it costs under 100 KiB.
+    /// cap. With this limit the lists cost under 100 KiB and the start codes 16 KiB.
+    /// <para>
+    /// What it allows: H.265 permits at most 600 slice segments in a picture at its highest
+    /// level, and an encoder that cuts one slice per row of macroblocks makes 270 for 4320
+    /// lines. What it refuses: an encoder that cuts its slices to the size of a packet
+    /// (about 1400 bytes) reaches the limit at a frame of about 5.7 MB, which is under the
+    /// default byte cap of 8 MiB. Such a frame is thrown away for its units, not its bytes,
+    /// and the log says so.
+    /// </para>
     /// </summary>
     public const int MaxUnitsPerAccessUnit = 4096;
 
