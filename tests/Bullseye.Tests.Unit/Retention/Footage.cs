@@ -93,7 +93,7 @@ internal static class Footage
         RetentionPlanner.Plan(snapshot, policy ?? Policy(), now ?? Now);
 
     public static long Kept(RetentionSnapshot snapshot, RetentionPlan plan) =>
-        snapshot.Segments.Sum(s => s.SizeBytes) - plan.Deletions.Sum(d => d.Bytes);
+        snapshot.Segments.Sum(s => Math.Max(0, s.SizeBytes)) - plan.Deletions.Sum(d => d.Bytes);
 
     public static void AssertSamePlan(RetentionPlan expected, RetentionPlan actual)
     {
@@ -104,5 +104,6 @@ internal static class Footage
         Assert.Equal(expected.Summary.CutoffAgeDays, actual.Summary.CutoffAgeDays);
         Assert.Equal(expected.Summary.EventCutoffAgeDays, actual.Summary.EventCutoffAgeDays);
         Assert.Equal(expected.Summary.Cameras, actual.Summary.Cameras);
+        Assert.Equal(expected.Summary.InvalidRows, actual.Summary.InvalidRows);
     }
 }

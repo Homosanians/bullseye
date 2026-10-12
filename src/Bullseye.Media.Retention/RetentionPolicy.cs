@@ -23,7 +23,12 @@ public sealed record CameraRetention
     /// </summary>
     public required double? HighQualityDays { get; init; }
 
-    /// <summary>How long event footage is kept, in both streams. Null means <see cref="TotalDays"/>.</summary>
+    /// <summary>
+    /// How long event footage is kept, in both streams. Null means <see cref="TotalDays"/>.
+    /// The event target is the larger of this and the target the segment has as regular footage
+    /// (<see cref="TotalDays"/> for sub, <see cref="HighQualityDays"/> for main when <see cref="Tiered"/>),
+    /// so a value below those changes nothing: an event never shortens a segment's life.
+    /// </summary>
     public required double? EventDays { get; init; }
 }
 

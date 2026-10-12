@@ -3,7 +3,7 @@ using Bullseye.Media.Retention;
 
 namespace Bullseye.Tests.Unit.Retention;
 
-/// <summary>An invalid policy or snapshot fails closed: nothing is deleted, an alert names the field, nothing throws.</summary>
+/// <summary>An invalid policy or a missing list fails closed: nothing is deleted, an alert names the field, nothing throws.</summary>
 public class InvalidPolicyTests
 {
     private const long TightLimit = 150;
@@ -160,49 +160,6 @@ public class InvalidPolicyTests
         AssertFailsClosed(Footage.Plan(snapshot with { Segments = null! }, policy), "segments");
         AssertFailsClosed(Footage.Plan(snapshot with { Events = null! }, policy), "events");
         AssertFailsClosed(Footage.Plan(snapshot with { Locked = null! }, policy), "locked");
-    }
-
-    [Fact]
-    public void A_malformed_segment_deletes_nothing()
-    {
-        RetentionPolicy policy = Footage.Policy(limit: TightLimit);
-        RecordedSegment good = Doomed[1];
-
-        RetentionPlan Planned(RecordedSegment bad) => Footage.Plan(Footage.Snapshot([.. Doomed, bad]), policy);
-
-        AssertFailsClosed(Planned(new RecordedSegment(new SegmentId(null!, StreamRole.Sub, Footage.Now), Footage.Minute, 1)), "segments.camera_id");
-        AssertFailsClosed(Planned(new RecordedSegment(new SegmentId("gate", (StreamRole)7, Footage.Now), Footage.Minute, 1)), "segments.stream");
-        AssertFailsClosed(Planned(new RecordedSegment(new SegmentId("gate", StreamRole.Sub, Footage.Now), -Footage.Minute, 1)), "segments.duration");
-        AssertFailsClosed(Planned(new RecordedSegment(new SegmentId("gate", StreamRole.Sub, Footage.Now), Footage.Minute, -1)), "segments.size_bytes");
-    }
-
-    [Fact]
-    public void The_same_segment_listed_twice_deletes_nothing()
-    {
-        RecordedSegment again = Doomed[1] with { SizeBytes = Doomed[1].SizeBytes + 1 };
-
-        RetentionPlan plan = Footage.Plan(Footage.Snapshot([.. Doomed, again]), Footage.Policy(limit: TightLimit));
-
-        AssertFailsClosed(plan, "segments.id");
-    }
-
-    [Fact]
-    public void A_malformed_event_or_lock_deletes_nothing()
-    {
-        RetentionPolicy policy = Footage.Policy(limit: TightLimit);
-        RecordedEvent good = Footage.EventInside(Doomed[1]);
-
-        RetentionPlan Planned(RecordedEvent bad) => Footage.Plan(Footage.Snapshot(Doomed, [good, bad]), policy);
-
-        AssertFailsClosed(Planned(good with { CameraId = null! }), "events.camera_id");
-        AssertFailsClosed(Planned(good with { EndUtc = good.StartUtc.AddTicks(-1) }), "events.end");
-        AssertFailsClosed(Planned(good with { PreRoll = TimeSpan.FromTicks(-1) }), "events.pre_roll");
-        AssertFailsClosed(Planned(good with { PostRoll = TimeSpan.FromTicks(-1) }), "events.post_roll");
-        AssertFailsClosed(Planned(good with { Counted = false, PostRoll = TimeSpan.MinValue }), "events.post_roll");
-
-        LockedRange range = Footage.LockOn(Doomed[1]);
-        AssertFailsClosed(Footage.Plan(Footage.Snapshot(Doomed, locked: [range with { CameraId = null! }]), policy), "locked.camera_id");
-        AssertFailsClosed(Footage.Plan(Footage.Snapshot(Doomed, locked: [range with { EndUtc = range.StartUtc.AddTicks(-1) }]), policy), "locked.end");
     }
 
     [Fact]

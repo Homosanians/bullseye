@@ -84,7 +84,42 @@ public class PlanPropertyTests
             locked.Add(new LockedRange(anchor.CameraId, start, start + (step * (3 * random.NextDouble()))));
         }
 
-        long total = Math.Max(1, segments.Sum(s => s.SizeBytes));
+        // Now and then a few rows that make no sense: a segment the planner must leave alone and count,
+        // or an event or lock that makes it hold back a whole camera.
+        if (segments.Count > 0 && random.Next(5) == 0)
+        {
+            int bad = random.Next(1, 4);
+            for (int i = 0; i < bad; i++)
+            {
+                RecordedSegment near = segments[random.Next(segments.Count)];
+                segments.Add(random.Next(3) switch
+                {
+                    0 => near with { SizeBytes = near.SizeBytes + random.Next(0, 50) },
+                    1 => new RecordedSegment(near.Id with { StartUtc = near.Id.StartUtc.AddTicks(-1 - i) }, Footage.Minute, -random.Next(1, 500)),
+                    _ => new RecordedSegment(near.Id with { StartUtc = near.Id.StartUtc.AddTicks(-10 - i) }, -Footage.Minute, random.Next(0, 500)),
+                });
+            }
+        }
+
+        if (random.Next(5) == 0)
+        {
+            string camera = CameraIds[random.Next(CameraIds.Length)];
+            DateTimeOffset start = oldest + ((Footage.Now - oldest) * random.NextDouble());
+            switch (random.Next(3))
+            {
+                case 0:
+                    events.Add(new RecordedEvent(camera, start, start.AddTicks(-1), random.Next(2) == 0, Footage.PreRoll, Footage.PostRoll));
+                    break;
+                case 1:
+                    events.Add(new RecordedEvent(camera, start, null, true, TimeSpan.FromTicks(-1), Footage.PostRoll));
+                    break;
+                default:
+                    locked.Add(new LockedRange(camera, start, start.AddSeconds(-1)));
+                    break;
+            }
+        }
+
+        long total = Math.Max(1, segments.Sum(s => Math.Max(0, s.SizeBytes)));
         long limit = random.Next(3) switch
         {
             0 => total,
@@ -100,8 +135,8 @@ public class PlanPropertyTests
         var snapshot = new RetentionSnapshot
         {
             Segments = Shuffled(random, segments),
-            Events = events,
-            Locked = locked,
+            Events = Shuffled(random, events),
+            Locked = Shuffled(random, locked),
             FilesystemCapacityBytes = policy.SpaceLimitBytes != limit ? limit : (random.Next(2) == 0 ? null : limit * 3),
         };
         return (snapshot, policy);
@@ -127,11 +162,27 @@ public class PlanPropertyTests
             Snapshot = snapshot;
             Policy = policy;
             Limit = Math.Min(policy.SpaceLimitBytes, snapshot.FilesystemCapacityBytes ?? long.MaxValue);
+            HashSet<SegmentId> listedTwice = snapshot.Segments.GroupBy(s => s.Id).Where(g => g.Count() > 1).Select(g => g.Key).ToHashSet();
+            HeldCameras =
+            [
+                .. snapshot.Events.Where(e => !WellFormed(e)).Select(e => e.CameraId),
+                .. snapshot.Locked.Where(l => !WellFormed(l)).Select(l => l.CameraId),
+            ];
+            BadRows = snapshot.Events.Count(e => !WellFormed(e)) + snapshot.Locked.Count(l => !WellFormed(l));
             foreach (RecordedSegment segment in snapshot.Segments)
             {
-                if (IsLocked(segment))
+                if (segment.SizeBytes < 0 || segment.Duration < TimeSpan.Zero || listedTwice.Contains(segment.Id))
+                {
+                    Malformed.Add(segment);
+                    BadRows++;
+                }
+                else if (IsLocked(segment))
                 {
                     Locked.Add(segment);
+                }
+                else if (HeldCameras.Contains(segment.Id.CameraId))
+                {
+                    HeldBack.Add(segment);
                 }
                 else if (Age(segment) >= TimeSpan.FromDays(TargetDays(segment)))
                 {
@@ -156,6 +207,17 @@ public class PlanPropertyTests
 
         public List<RecordedSegment> Locked { get; } = [];
 
+        /// <summary>Segment rows that make no sense: never deleted, counted as kept.</summary>
+        public List<RecordedSegment> Malformed { get; } = [];
+
+        /// <summary>Cameras with an event or lock row that makes no sense.</summary>
+        public HashSet<string> HeldCameras { get; }
+
+        /// <summary>Footage of those cameras that is not locked.</summary>
+        public List<RecordedSegment> HeldBack { get; } = [];
+
+        public int BadRows { get; }
+
         public List<RecordedSegment> Expired { get; } = [];
 
         /// <summary>Event footage that is neither locked nor expired.</summary>
@@ -166,7 +228,9 @@ public class PlanPropertyTests
 
         public long LockedBytes => Locked.Sum(s => s.SizeBytes);
 
-        public long UnexpiredBytes => Snapshot.Segments.Sum(s => s.SizeBytes) - Expired.Sum(s => s.SizeBytes);
+        public long StoredBytes => Snapshot.Segments.Sum(s => Math.Max(0, s.SizeBytes));
+
+        public long UnexpiredBytes => StoredBytes - Expired.Sum(s => s.SizeBytes);
 
         public bool Fits => UnexpiredBytes <= Limit;
 
@@ -182,11 +246,16 @@ public class PlanPropertyTests
             return segment.Duration == TimeSpan.Zero ? from <= start && start <= to : from < end && start <= to;
         }
 
+        private static bool WellFormed(RecordedEvent e) =>
+            (e.EndUtc is not { } end || end >= e.StartUtc) && e.PreRoll >= TimeSpan.Zero && e.PostRoll >= TimeSpan.Zero;
+
+        private static bool WellFormed(LockedRange range) => range.EndUtc >= range.StartUtc;
+
         public bool IsLocked(RecordedSegment segment) =>
-            Snapshot.Locked.Any(l => l.CameraId == segment.Id.CameraId && Touches(segment, l.StartUtc, l.EndUtc));
+            Snapshot.Locked.Any(l => WellFormed(l) && l.CameraId == segment.Id.CameraId && Touches(segment, l.StartUtc, l.EndUtc));
 
         public bool IsEvent(RecordedSegment segment) =>
-            Snapshot.Events.Any(e => e.Counted && e.CameraId == segment.Id.CameraId
+            Snapshot.Events.Any(e => WellFormed(e) && e.Counted && e.CameraId == segment.Id.CameraId
                 && Touches(segment, e.StartUtc - e.PreRoll, e.EndUtc is { } end ? end + e.PostRoll : Footage.Now));
 
         public double RegularTargetDays(RecordedSegment segment)
@@ -214,7 +283,7 @@ public class PlanPropertyTests
         /// </summary>
         public decimal? LargestCutoffThatFits()
         {
-            long fixedBytes = LockedBytes + Events.Sum(s => s.SizeBytes);
+            long fixedBytes = UnexpiredBytes - Regular.Sum(s => s.SizeBytes);
             decimal? best = null;
             foreach (decimal candidate in Regular.Select(Key).Append(decimal.MaxValue))
             {
@@ -244,9 +313,12 @@ public class PlanPropertyTests
     public void A_plan_is_valid_and_lists_only_stored_segments_once_each_with_their_bytes_and_class(int seed)
     {
         (Oracle oracle, RetentionPlan plan, HashSet<SegmentId> gone) = Run(seed);
-        Dictionary<SegmentId, RecordedSegment> stored = oracle.Snapshot.Segments.ToDictionary(s => s.Id);
+        HashSet<SegmentId> malformed = oracle.Malformed.Select(s => s.Id).ToHashSet();
+        Dictionary<SegmentId, RecordedSegment> stored = oracle.Snapshot.Segments.Where(s => !malformed.Contains(s.Id)).ToDictionary(s => s.Id);
 
         Assert.DoesNotContain(plan.Alerts, a => a.Kind == RetentionAlertKind.PolicyInvalid);
+        Assert.Equal(oracle.BadRows, plan.Summary.InvalidRows);
+        Assert.Equal(oracle.BadRows, plan.Alerts.Count(a => a.Kind == RetentionAlertKind.SnapshotRowInvalid));
         Assert.Equal(plan.Deletions.Count, gone.Count);
         foreach (Deletion deletion in plan.Deletions)
         {
@@ -255,7 +327,7 @@ public class PlanPropertyTests
             Assert.Equal(oracle.IsEvent(segment) ? FootageClass.Event : FootageClass.Regular, deletion.Class);
         }
 
-        Assert.Equal(stored.Values.Sum(s => s.SizeBytes), plan.Summary.BytesBefore);
+        Assert.Equal(oracle.StoredBytes, plan.Summary.BytesBefore);
         Assert.Equal(plan.Summary.BytesBefore - plan.Deletions.Sum(d => d.Bytes), plan.Summary.BytesAfter);
     }
 
@@ -266,6 +338,17 @@ public class PlanPropertyTests
         (Oracle oracle, _, HashSet<SegmentId> gone) = Run(seed);
 
         Assert.DoesNotContain(oracle.Locked, s => gone.Contains(s.Id));
+    }
+
+    [Theory]
+    [MemberData(nameof(AllSeeds))]
+    public void No_malformed_segment_row_and_nothing_of_a_camera_with_a_malformed_event_or_lock_row_is_deleted(int seed)
+    {
+        (Oracle oracle, _, HashSet<SegmentId> gone) = Run(seed);
+
+        Assert.DoesNotContain(oracle.Malformed, s => gone.Contains(s.Id));
+        Assert.DoesNotContain(oracle.HeldBack, s => gone.Contains(s.Id));
+        Assert.DoesNotContain(gone, id => oracle.HeldCameras.Contains(id.CameraId));
     }
 
     [Theory]
@@ -329,23 +412,34 @@ public class PlanPropertyTests
 
     [Theory]
     [MemberData(nameof(AllSeeds))]
-    public void Pressure_frees_enough_and_not_more_than_one_segment_too_much(int seed)
+    public void Pressure_frees_enough_and_not_more_than_one_segment_too_much_or_else_everything_that_may_go(int seed)
     {
-        (Oracle oracle, RetentionPlan plan, _) = Run(seed);
+        (Oracle oracle, RetentionPlan plan, HashSet<SegmentId> gone) = Run(seed);
         long kept = Footage.Kept(oracle.Snapshot, plan);
-        bool lockedTooBig = oracle.LockedBytes > oracle.Limit;
+        RetentionAlert? lockedAlert = plan.Alerts.SingleOrDefault(a => a.Kind == RetentionAlertKind.LockedExceedsLimit);
 
-        Assert.Equal(lockedTooBig, plan.Alerts.Any(a => a.Kind == RetentionAlertKind.LockedExceedsLimit));
+        Assert.Equal(oracle.LockedBytes > oracle.Limit, lockedAlert is not null);
+        if (lockedAlert is not null)
+        {
+            Assert.Equal(oracle.LockedBytes, lockedAlert.LockedBytes);
+            Assert.Equal(oracle.Limit, lockedAlert.LimitBytes);
+        }
+
         Assert.Equal(oracle.Policy.SpaceLimitBytes > oracle.Limit, plan.Alerts.Any(a => a.Kind == RetentionAlertKind.LimitUnreachable));
-        if (lockedTooBig || oracle.Fits)
+        if (oracle.Fits)
         {
             Assert.Empty(Forced(plan));
+        }
+        else if (kept > oracle.Limit)
+        {
+            // The limit cannot be met: then nothing that may go is left.
+            Assert.All(oracle.Regular, s => Assert.Contains(s.Id, gone));
+            Assert.All(oracle.Events, s => Assert.Contains(s.Id, gone));
         }
         else
         {
             Deletion last = plan.Deletions[^1];
             Assert.Equal(DeletionReason.SpacePressure, last.Reason);
-            Assert.True(kept <= oracle.Limit);
             Assert.True(kept + last.Bytes > oracle.Limit);
         }
     }
@@ -420,6 +514,11 @@ public class PlanPropertyTests
         int eventsCutAndSpared = 0;
         int unreachable = 0;
         int validPlanDeletes = 0;
+        int lockedTooBigDeletes = 0;
+        int malformedWouldGo = 0;
+        int heldBackWouldGo = 0;
+        int heldBackOthersDelete = 0;
+        int limitMissed = 0;
         int reorderedDeletes = 0;
 
         for (int seed = 1; seed <= Seeds; seed++)
@@ -433,6 +532,11 @@ public class PlanPropertyTests
             // A locked segment that only the lock saves: it is past its target, or pressure took all else around it.
             lockedWouldGo += oracle.Locked.Any(s => Oracle.Age(s) >= TimeSpan.FromDays(oracle.TargetDays(s))) || (pressure && oracle.Locked.Count > 0) ? 1 : 0;
             lockedTooBig += oracle.LockedBytes > oracle.Limit ? 1 : 0;
+            lockedTooBigDeletes += oracle.LockedBytes > oracle.Limit && forced.Count > 0 ? 1 : 0;
+            malformedWouldGo += oracle.Malformed.Count > 0 && plan.Deletions.Count > 0 ? 1 : 0;
+            heldBackWouldGo += oracle.HeldBack.Any(s => Oracle.Age(s) >= TimeSpan.FromDays(oracle.TargetDays(s))) || (pressure && oracle.HeldBack.Count > 0) ? 1 : 0;
+            heldBackOthersDelete += oracle.HeldBack.Count > 0 && plan.Deletions.Count > 0 ? 1 : 0;
+            limitMissed += Footage.Kept(oracle.Snapshot, plan) > oracle.Limit ? 1 : 0;
             fitsWithExpiry += oracle.Fits && oracle.Expired.Count > 0 && oracle.Regular.Count > 0 ? 1 : 0;
             cutoffSparesRegular += pressure && oracle.LargestCutoffThatFits() is { } a && oracle.Regular.Any(s => oracle.Key(s) < a - Margin) ? 1 : 0;
             cutoffDeletesRegular += regularGone.Count > 0 ? 1 : 0;
@@ -445,6 +549,11 @@ public class PlanPropertyTests
             reorderedDeletes += plan.Deletions.Count > 1 ? 1 : 0;
         }
 
+        Assert.True(lockedTooBigDeletes >= 25, $"locked footage over the limit with other footage deleted: {lockedTooBigDeletes}");
+        Assert.True(malformedWouldGo >= 40, $"malformed segment rows next to deletions: {malformedWouldGo}");
+        Assert.True(heldBackWouldGo >= 25, $"held back footage that would otherwise go: {heldBackWouldGo}");
+        Assert.True(heldBackOthersDelete >= 25, $"held back cameras while others delete: {heldBackOthersDelete}");
+        Assert.True(limitMissed >= 40, $"limit that cannot be met: {limitMissed}");
         Assert.True(lockedWouldGo >= 100, $"locked footage that would otherwise go: {lockedWouldGo}");
         Assert.True(lockedTooBig >= 30, $"locked footage over the limit: {lockedTooBig}");
         Assert.True(fitsWithExpiry >= 100, $"footage that fits, with expiry: {fitsWithExpiry}");

@@ -197,16 +197,34 @@ public class SpacePressureTests
     }
 
     [Fact]
-    public void At_the_same_age_the_lower_camera_id_goes_first_then_main_before_sub()
+    public void At_the_same_age_the_earlier_start_goes_first_then_the_lower_camera_id_then_main_before_sub()
     {
+        // All five end at the same instant. The long one started first.
         RecordedSegment yardSub = Footage.AgedDays("yard", StreamRole.Sub, 5);
         RecordedSegment yardMain = Footage.AgedDays("yard", StreamRole.Main, 5);
         RecordedSegment gateSub = Footage.AgedDays("gate", StreamRole.Sub, 5);
         RecordedSegment gateMain = Footage.AgedDays("gate", StreamRole.Main, 5);
+        var yardLong = new RecordedSegment(new SegmentId("yard", StreamRole.Sub, yardSub.Id.StartUtc - Footage.Minute), 2 * Footage.Minute, 100);
 
-        RetentionPlan plan = Footage.Plan(Footage.Snapshot([yardSub, yardMain, gateSub, gateMain]), Footage.Policy(limit: 100));
+        RetentionPlan plan = Footage.Plan(Footage.Snapshot([yardSub, yardMain, gateSub, yardLong, gateMain]), Footage.Policy(limit: 100));
 
-        Assert.Equal([Forced(gateMain), Forced(gateSub), Forced(yardMain)], plan.Deletions);
+        Assert.Equal([Forced(yardLong), Forced(gateMain), Forced(gateSub), Forced(yardMain)], plan.Deletions);
+    }
+
+    [Fact]
+    public void Event_footage_of_the_same_age_goes_in_the_same_fixed_order()
+    {
+        RecordedSegment yardSub = Footage.AgedDays("yard", StreamRole.Sub, 5);
+        RecordedSegment gateSub = Footage.AgedDays("gate", StreamRole.Sub, 5);
+        RecordedSegment gateMain = Footage.AgedDays("gate", StreamRole.Main, 5);
+        var yardLong = new RecordedSegment(new SegmentId("yard", StreamRole.Main, yardSub.Id.StartUtc - Footage.Minute), 2 * Footage.Minute, 100);
+        RecordedEvent[] events = [Footage.EventInside(yardSub), Footage.EventInside(gateSub)];
+
+        RetentionPlan plan = Footage.Plan(Footage.Snapshot([yardSub, gateSub, yardLong, gateMain], events), Footage.Policy(limit: 100));
+
+        Assert.Equal(
+            [Forced(yardLong, FootageClass.Event), Forced(gateMain, FootageClass.Event), Forced(gateSub, FootageClass.Event)],
+            plan.Deletions);
     }
 
     [Fact]
@@ -262,20 +280,62 @@ public class SpacePressureTests
     }
 
     [Fact]
-    public void When_locked_footage_alone_is_over_the_limit_only_expired_footage_goes_and_an_alert_is_raised()
+    public void When_locked_footage_alone_is_over_the_limit_all_other_footage_goes_regular_first_and_an_alert_gives_both_figures()
     {
         RecordedSegment locked = Footage.AgedDays("gate", StreamRole.Main, 20, 301);
         RecordedSegment expired = Footage.AgedDays("gate", StreamRole.Sub, 31);
-        RecordedSegment regular = Footage.AgedDays("gate", StreamRole.Sub, 2);
-        RecordedSegment eventSegment = Footage.AgedDays("gate", StreamRole.Sub, 1);
-        RetentionSnapshot snapshot = Footage.Snapshot([locked, expired, regular, eventSegment], [Footage.EventInside(eventSegment)], [Footage.LockOn(locked)]);
+        RecordedSegment oldEvent = Footage.AgedDays("gate", StreamRole.Sub, 9);
+        RecordedSegment youngEvent = Footage.AgedDays("yard", StreamRole.Main, 3);
+        RecordedSegment oldRegular = Footage.AgedDays("yard", StreamRole.Sub, 2);
+        RecordedSegment youngRegular = Footage.AgedDays("gate", StreamRole.Sub, 1);
+        RetentionSnapshot snapshot = Footage.Snapshot(
+            [locked, expired, oldEvent, youngEvent, oldRegular, youngRegular],
+            [Footage.EventInside(oldEvent), Footage.EventInside(youngEvent)],
+            [Footage.LockOn(locked)]);
 
         RetentionPlan plan = Footage.Plan(snapshot, Footage.Policy(limit: 300));
 
-        Assert.Equal([new Deletion(expired.Id, 100, FootageClass.Regular, DeletionReason.Expired)], plan.Deletions);
-        Assert.Equal([new RetentionAlert(RetentionAlertKind.LockedExceedsLimit, "storage.space_limit_bytes")], plan.Alerts);
-        Assert.Null(plan.Summary.CutoffAgeDays);
-        Assert.Equal(501, plan.Summary.BytesAfter);
+        Assert.Equal(
+            [
+                new Deletion(expired.Id, 100, FootageClass.Regular, DeletionReason.Expired),
+                Forced(oldRegular),
+                Forced(youngRegular),
+                Forced(oldEvent, FootageClass.Event),
+                Forced(youngEvent, FootageClass.Event),
+            ],
+            plan.Deletions);
+        Assert.Equal(
+            [new RetentionAlert(RetentionAlertKind.LockedExceedsLimit, "storage.space_limit_bytes") { LockedBytes = 301, LimitBytes = 300 }],
+            plan.Alerts);
+        Assert.Equal(301, plan.Summary.BytesAfter);
+    }
+
+    [Fact]
+    public void When_locked_footage_alone_is_over_the_limit_and_nothing_else_is_stored_nothing_goes_and_the_alert_is_raised()
+    {
+        RecordedSegment lockedMain = Footage.AgedDays("gate", StreamRole.Main, 400, 200);
+        RecordedSegment lockedSub = Footage.AgedDays("gate", StreamRole.Sub, 400, 150);
+        RetentionSnapshot snapshot = Footage.Snapshot([lockedMain, lockedSub], locked: [Footage.LockOn(lockedMain)], filesystem: 349);
+
+        RetentionPlan plan = Footage.Plan(snapshot, Footage.Policy(limit: 349));
+
+        Assert.Empty(plan.Deletions);
+        Assert.Equal(
+            [new RetentionAlert(RetentionAlertKind.LockedExceedsLimit, "storage.space_limit_bytes") { LockedBytes = 350, LimitBytes = 349 }],
+            plan.Alerts);
+        Assert.Equal(350, plan.Summary.BytesAfter);
+    }
+
+    [Fact]
+    public void Locked_footage_exactly_at_the_limit_raises_no_alert()
+    {
+        RecordedSegment locked = Footage.AgedDays("gate", StreamRole.Main, 5, 300);
+        RecordedSegment regular = Footage.AgedDays("gate", StreamRole.Sub, 1);
+
+        RetentionPlan plan = Footage.Plan(Footage.Snapshot([locked, regular], locked: [Footage.LockOn(locked)]), Footage.Policy(limit: 300));
+
+        Assert.Equal([Forced(regular)], plan.Deletions);
+        Assert.Empty(plan.Alerts);
     }
 
     [Fact]
@@ -312,7 +372,10 @@ public class SpacePressureTests
 
         Assert.Empty(plan.Deletions);
         Assert.Equal(
-            [RetentionAlertKind.LimitUnreachable, RetentionAlertKind.LockedExceedsLimit],
-            plan.Alerts.Select(a => a.Kind));
+            [
+                new RetentionAlert(RetentionAlertKind.LimitUnreachable, "storage.space_limit_bytes"),
+                new RetentionAlert(RetentionAlertKind.LockedExceedsLimit, "storage.space_limit_bytes") { LockedBytes = 500, LimitBytes = 400 },
+            ],
+            plan.Alerts);
     }
 }
