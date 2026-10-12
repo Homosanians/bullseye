@@ -1,14 +1,20 @@
 import { Cctv, Eye, EyeOff } from 'lucide-react';
-import { useEffect, useState, type SubmitEvent } from 'react';
-import { ApiError } from '../api/client';
+import { useEffect, useId, useRef, useState, type SubmitEvent } from 'react';
 import { useApi } from '../api/context';
-import type { Adoption, Device, DiscoveredCamera, ProblemDetails } from '../api/types';
+import {
+  PROBLEM_CAMERA_LOGIN_REFUSED,
+  type Adoption,
+  type Device,
+  type DiscoveredCamera,
+} from '../api/types';
 import { Button } from '../components/Button';
 import { Icon } from '../components/Icon';
 import { Modal, ModalActions } from '../components/Modal';
 import { Select } from '../components/Select';
+import { Status } from '../components/Status';
 import { TextInput } from '../components/TextInput';
 import inputStyles from '../components/TextInput.module.css';
+import { describeError, type ErrorMessage } from './errors';
 import { formatResolution } from './format';
 import styles from './screens.module.css';
 
@@ -28,24 +34,20 @@ export interface AdoptModalProps {
   onAdopted: (device: Device) => void;
 }
 
-const UNREACHABLE: ProblemDetails = {
-  type: 'about:blank',
-  title: 'The server could not be reached',
-  status: 0,
-};
+/*
+ * Free text typed for a machine, not prose and not a login for this site: the browser
+ * must not correct it, capitalise it, or offer to save or fill it.
+ */
+const MACHINE_TEXT = { spellCheck: false, autoCapitalize: 'none', autoCorrect: 'off' } as const;
 
-function toProblem(error: unknown): ProblemDetails {
-  return error instanceof ApiError ? error.problem : UNREACHABLE;
-}
-
-function Problem({ problem }: { problem: ProblemDetails }) {
+function Problem({ id, message }: { id?: string; message: ErrorMessage }) {
   return (
-    <div role="alert" className={`${styles.alert} ${styles.textSm}`}>
-      <strong>{problem.title}</strong>
-      {problem.detail && <div>{problem.detail}</div>}
-      {problem.hints && problem.hints.length > 0 && (
+    <div id={id} role="alert" className={`${styles.alert} ${styles.textSm}`}>
+      <strong>{message.title}</strong>
+      {message.detail && <div>{message.detail}</div>}
+      {message.hints && message.hints.length > 0 && (
         <ul>
-          {problem.hints.map((hint) => (
+          {message.hints.map((hint) => (
             <li key={hint}>{hint}</li>
           ))}
         </ul>
@@ -55,7 +57,23 @@ function Problem({ problem }: { problem: ProblemDetails }) {
 }
 
 export function AdoptModal({ onClose, onAdopted }: AdoptModalProps) {
+  const api = useApi();
   const [step, setStep] = useState<Step>({ name: 'find' });
+  // The adoption that exists on the server and is not confirmed: the one to delete on leaving.
+  const openAdoption = useRef<string | null>(null);
+
+  // Every way out ends here: Cancel, Escape, the close button, the backdrop, and the
+  // screen going away all unmount the modal.
+  useEffect(
+    () => () => {
+      const id = openAdoption.current;
+      if (id === null) return;
+      openAdoption.current = null;
+      // Nobody is left to tell if this fails; the server expires abandoned adoptions.
+      api.cancelAdoption(id).catch(() => undefined);
+    },
+    [api],
+  );
 
   switch (step.name) {
     case 'find':
@@ -73,6 +91,7 @@ export function AdoptModal({ onClose, onAdopted }: AdoptModalProps) {
           camera={step.camera}
           onClose={onClose}
           onLoggedIn={(adoption) => {
+            openAdoption.current = adoption.id;
             setStep({ name: 'roles', adoption });
           }}
         />
@@ -95,11 +114,19 @@ export function AdoptModal({ onClose, onAdopted }: AdoptModalProps) {
           onBack={() => {
             setStep({ name: 'roles', adoption: step.adoption });
           }}
-          onConfirmed={onAdopted}
+          onConfirmed={(device) => {
+            openAdoption.current = null;
+            onAdopted(device);
+          }}
         />
       );
   }
 }
+
+type Discovery =
+  | { status: 'looking' }
+  | { status: 'failed'; error: unknown }
+  | { status: 'done'; cameras: DiscoveredCamera[] };
 
 function FindStep({
   onClose,
@@ -109,17 +136,21 @@ function FindStep({
   onPick: (camera: DiscoveredCamera) => void;
 }) {
   const api = useApi();
-  const [cameras, setCameras] = useState<DiscoveredCamera[] | null>(null);
-  const [problem, setProblem] = useState<ProblemDetails | null>(null);
+  const [discovery, setDiscovery] = useState<Discovery>({ status: 'looking' });
+  const [address, setAddress] = useState('');
+  const [probing, setProbing] = useState(false);
+  const [probeError, setProbeError] = useState<unknown>(null);
+  const list = useRef<HTMLUListElement>(null);
+  const addressField = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     let current = true;
     api.listDiscoveredCameras().then(
-      (found) => {
-        if (current) setCameras(found);
+      (cameras) => {
+        if (current) setDiscovery({ status: 'done', cameras });
       },
       (error: unknown) => {
-        if (current) setProblem(toProblem(error));
+        if (current) setDiscovery({ status: 'failed', error });
       },
     );
     return () => {
@@ -127,20 +158,41 @@ function FindStep({
     };
   }, [api]);
 
+  // The dialog opens before the list exists, with the focus on the dialog itself.
+  // When discovery ends, the focus goes to the first camera, or to the address field
+  // when there is none. A user who has already moved on is left alone.
+  useEffect(() => {
+    if (discovery.status === 'looking') return;
+    if (document.activeElement?.getAttribute('role') !== 'dialog') return;
+    (list.current?.querySelector('button') ?? addressField.current)?.focus();
+  }, [discovery.status]);
+
+  function probe(event: SubmitEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const wanted = address.trim();
+    if (wanted === '' || probing) return;
+    setProbing(true);
+    setProbeError(null);
+    api.probeCamera({ address: wanted }).then(onPick, (error: unknown) => {
+      setProbing(false);
+      setProbeError(error);
+    });
+  }
+
+  const cameras = discovery.status === 'done' ? discovery.cameras : null;
+
   return (
-    <Modal title="Add camera" onClose={onClose}>
+    <Modal title="Add camera" onClose={onClose} initialFocus="dialog">
       <p className={`${styles.intro} ${styles.textSm}`}>
         Cameras found on your network that are not adopted yet. Choose one to adopt it.
       </p>
-      {problem && <Problem problem={problem} />}
-      {!problem && cameras === null && (
-        <p role="status" className={styles.message}>
-          Looking for cameras…
-        </p>
-      )}
+      <Status className={styles.message}>
+        {discovery.status === 'looking' ? 'Looking for cameras…' : null}
+      </Status>
+      {discovery.status === 'failed' && <Problem message={describeError(discovery.error)} />}
       {cameras?.length === 0 && <p className={styles.message}>No new cameras were found.</p>}
       {cameras && cameras.length > 0 && (
-        <ul className={styles.cameraList} aria-label="Cameras found">
+        <ul ref={list} className={styles.cameraList} aria-label="Cameras found">
           {cameras.map((camera) => (
             <li key={camera.id}>
               <button
@@ -158,6 +210,27 @@ function FindStep({
           ))}
         </ul>
       )}
+
+      {/* Discovery is multicast and stops at the subnet; an address reaches further. */}
+      <form className={styles.addByAddress} onSubmit={probe}>
+        <TextInput
+          ref={addressField}
+          label="Add by address"
+          name="camera-address"
+          placeholder="IP address or host name"
+          autoComplete="off"
+          {...MACHINE_TEXT}
+          value={address}
+          onChange={(event) => {
+            setAddress(event.target.value);
+          }}
+        />
+        <Button type="submit" disabled={address.trim() === '' || probing}>
+          Find
+        </Button>
+      </form>
+      {probeError !== null && <Problem message={describeError(probeError)} />}
+
       <ModalActions>
         <Button block onClick={onClose}>
           Cancel
@@ -177,23 +250,27 @@ function LoginStep({
   onLoggedIn: (adoption: Adoption) => void;
 }) {
   const api = useApi();
+  const alertId = useId();
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [revealed, setRevealed] = useState(false);
   const [pending, setPending] = useState(false);
-  const [problem, setProblem] = useState<ProblemDetails | null>(null);
+  const [failure, setFailure] = useState<ErrorMessage | null>(null);
   const complete = username.trim() !== '' && password !== '';
+  // Only this problem type says the credential is wrong. A status proves nothing:
+  // a 401 here would be the user's own session, not the camera's answer.
+  const refused = failure?.type === PROBLEM_CAMERA_LOGIN_REFUSED;
 
   function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!complete || pending) return;
     setPending(true);
-    setProblem(null);
+    setFailure(null);
     api
       .startAdoption({ cameraId: camera.id, username: username.trim(), password })
       .then(onLoggedIn, (error: unknown) => {
         setPending(false);
-        setProblem(toProblem(error));
+        setFailure(describeError(error));
       });
   }
 
@@ -208,11 +285,20 @@ function LoginStep({
         <p className={`${styles.intro} ${styles.textSm}`}>
           Enter the ONVIF credential of the camera to complete the adoption.
         </p>
+        {/*
+          The camera's credential, not a login for this site. The names and the
+          autocomplete values keep a password manager from filling in the user's own
+          password, or from offering to save the camera's as the login for this address.
+          They stay the same when the password is shown as text.
+        */}
         <div className={styles.fields}>
           <TextInput
             label="Username"
-            name="username"
+            name="onvif-user"
             autoComplete="off"
+            {...MACHINE_TEXT}
+            invalid={refused}
+            aria-describedby={refused ? alertId : undefined}
             value={username}
             onChange={(event) => {
               setUsername(event.target.value);
@@ -220,9 +306,12 @@ function LoginStep({
           />
           <TextInput
             label="Password"
-            name="password"
+            name="onvif-password"
             type={revealed ? 'text' : 'password'}
-            autoComplete="off"
+            autoComplete="new-password"
+            {...MACHINE_TEXT}
+            invalid={refused}
+            aria-describedby={refused ? alertId : undefined}
             value={password}
             onChange={(event) => {
               setPassword(event.target.value);
@@ -242,7 +331,7 @@ function LoginStep({
             }
           />
         </div>
-        {problem && <Problem problem={problem} />}
+        {failure && <Problem id={alertId} message={failure} />}
         <ModalActions>
           <Button block onClick={onClose}>
             Cancel
@@ -269,7 +358,7 @@ function RolesStep({
   const [main, setMain] = useState(adoption.roles.mainProfileToken);
   const [sub, setSub] = useState(adoption.roles.subProfileToken);
   const [pending, setPending] = useState(false);
-  const [problem, setProblem] = useState<ProblemDetails | null>(null);
+  const [failure, setFailure] = useState<ErrorMessage | null>(null);
 
   const options = adoption.profiles.map((profile) => ({
     value: profile.token,
@@ -280,12 +369,12 @@ function RolesStep({
     event.preventDefault();
     if (pending) return;
     setPending(true);
-    setProblem(null);
+    setFailure(null);
     api
       .assignRoles(adoption.id, { mainProfileToken: main, subProfileToken: sub })
       .then(onAssigned, (error: unknown) => {
         setPending(false);
-        setProblem(toProblem(error));
+        setFailure(describeError(error));
       });
   }
 
@@ -324,7 +413,7 @@ function RolesStep({
             }}
           />
         </div>
-        {problem && <Problem problem={problem} />}
+        {failure && <Problem message={failure} />}
         <ModalActions>
           <Button block onClick={onClose}>
             Cancel
@@ -351,7 +440,7 @@ function TestStep({
 }) {
   const api = useApi();
   const [pending, setPending] = useState(false);
-  const [problem, setProblem] = useState<ProblemDetails | null>(null);
+  const [failure, setFailure] = useState<ErrorMessage | null>(null);
 
   const describe = (token: string) => {
     const profile = adoption.profiles.find((candidate) => candidate.token === token);
@@ -360,10 +449,10 @@ function TestStep({
 
   function confirm() {
     setPending(true);
-    setProblem(null);
+    setFailure(null);
     api.confirmAdoption(adoption.id).then(onConfirmed, (error: unknown) => {
       setPending(false);
-      setProblem(toProblem(error));
+      setFailure(describeError(error));
     });
   }
 
@@ -384,7 +473,7 @@ function TestStep({
         The stream test is not built yet. It will show a live preview, the codec, resolution,
         measured GOP and bitrate, and a storage estimate.
       </p>
-      {problem && <Problem problem={problem} />}
+      {failure && <Problem message={failure} />}
       <ModalActions>
         <Button block onClick={onBack} disabled={pending}>
           Back

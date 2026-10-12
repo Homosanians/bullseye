@@ -83,8 +83,12 @@ test('adopts a camera through the modal, after a wrong password', async ({ page 
 
   // The camera is a device now.
   await expect(page.getByRole('dialog')).toHaveCount(0);
-  await expect(page.getByRole('status')).toContainText('Camera added');
-  await expect(page.getByRole('status')).toContainText('Barn');
+  const toasts = page.locator('[data-toasts]');
+  await expect(toasts).toHaveRole('status');
+  await expect(toasts).toContainText('Camera added');
+  await expect(toasts).toContainText('Barn');
+  await toasts.getByRole('button', { name: 'Dismiss' }).click();
+  await expect(toasts).toBeEmpty();
   await expect(table.locator('tbody tr')).toHaveCount(11);
   await expect(table.getByRole('row', { name: /Barn/ }).getByRole('cell')).toHaveText([
     '',
@@ -155,27 +159,103 @@ test('the modal closes on Escape, Cancel and the close button, and gives the foc
   await expect(table.locator('tbody tr')).toHaveCount(10);
 });
 
-test('Tab stays inside the modal', async ({ page }) => {
+test('Tab stays inside the modal, and the page behind it is out of reach', async ({ page }) => {
   await openDevices(page);
   await page.getByRole('button', { name: 'Add camera' }).click();
   const dialog = page.getByRole('dialog', { name: 'Add camera' });
-  await expect(dialog.getByRole('button', { name: /Barn/ })).toBeVisible();
-  // The list arrives after the dialog opens, so the focus is on Cancel, the last stop.
+  const barn = dialog.getByRole('button', { name: /Barn/ });
   const cancel = dialog.getByRole('button', { name: 'Cancel' });
+  // The list arrives after the dialog opens; the focus goes to its first camera.
+  await expect(barn).toBeFocused();
+
+  // Backwards from the first camera: the close button, then around to the last stop.
+  await page.keyboard.press('Shift+Tab');
+  await expect(dialog.getByRole('button', { name: 'Close' })).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
   await expect(cancel).toBeFocused();
 
-  // Forwards from the last stop wraps to the first, the close button.
+  // Forwards from the last stop wraps to the first.
   await page.keyboard.press('Tab');
   await expect(dialog.getByRole('button', { name: 'Close' })).toBeFocused();
-  await page.keyboard.press('Tab');
-  await expect(dialog.getByRole('button', { name: /Barn/ })).toBeFocused();
 
-  // Backwards from the first stop wraps to the last.
-  await page.keyboard.press('Shift+Tab');
-  await page.keyboard.press('Shift+Tab');
-  await expect(cancel).toBeFocused();
+  // Close, three cameras, the address field and Cancel: six stops come back around.
+  // (Find is disabled while the address is empty.)
+  for (let stop = 0; stop < 6; stop++) await page.keyboard.press('Tab');
+  await expect(dialog.getByRole('button', { name: 'Close' })).toBeFocused();
 
-  // Close, three cameras and Cancel: five stops bring the focus back.
-  for (let stop = 0; stop < 5; stop++) await page.keyboard.press('Tab');
-  await expect(cancel).toBeFocused();
+  // The page behind is inert and does not scroll.
+  expect(
+    await page.evaluate(() => ({
+      inert: document.getElementById('root')?.inert,
+      overflow: getComputedStyle(document.body).overflow,
+    })),
+  ).toEqual({ inert: true, overflow: 'hidden' });
+
+  await page.keyboard.press('Escape');
+  expect(
+    await page.evaluate(() => ({
+      inert: document.getElementById('root')?.inert,
+      overflow: getComputedStyle(document.body).overflow,
+    })),
+  ).toEqual({ inert: false, overflow: 'visible' });
+  await expect(page.getByRole('button', { name: 'Add camera' })).toBeFocused();
+});
+
+test('a camera on another subnet is added by its address', async ({ page }) => {
+  const table = await openDevices(page);
+  await page.getByRole('button', { name: 'Add camera' }).click();
+  const find = page.getByRole('dialog', { name: 'Add camera' });
+  const address = find.getByLabel('Add by address');
+  await expect(find.getByRole('button', { name: /Quay/ })).toHaveCount(0);
+  await expect(find.getByRole('button', { name: 'Find' })).toBeDisabled();
+
+  await address.fill('10.0.8.99');
+  await find.getByRole('button', { name: 'Find' }).click();
+  await expect(find.getByRole('alert')).toContainText('No camera answered at that address');
+
+  await address.fill('10.0.8.15');
+  await page.keyboard.press('Enter');
+
+  const login = page.getByRole('dialog', { name: 'New camera found' });
+  await expect(login).toContainText('Dome 2K at 10.0.8.15');
+  await login.getByLabel('Username').fill(MOCK_ONVIF_USERNAME);
+  await login.getByLabel('Password', { exact: true }).fill(MOCK_ONVIF_PASSWORD);
+  await login.getByRole('button', { name: 'Proceed' }).click();
+  await page
+    .getByRole('dialog', { name: 'Assign streams' })
+    .getByRole('button', { name: 'Continue' })
+    .click();
+  await page
+    .getByRole('dialog', { name: 'Test streams' })
+    .getByRole('button', { name: 'Start recording' })
+    .click();
+
+  await expect(table.getByRole('row', { name: /Quay/ }).getByRole('cell').nth(5)).toHaveText(
+    '10.0.8.15',
+  );
+});
+
+test('the camera credential fields do not invite the browser to fill or save a site login', async ({
+  page,
+}) => {
+  await openDevices(page);
+  await page.getByRole('button', { name: 'Add camera' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: /Barn/ }).click();
+  const login = page.getByRole('dialog', { name: 'New camera found' });
+  const username = login.getByLabel('Username');
+  const password = login.getByLabel('Password', { exact: true });
+
+  await expect(username).toHaveAttribute('name', 'onvif-user');
+  await expect(username).toHaveAttribute('autocomplete', 'off');
+  await expect(password).toHaveAttribute('name', 'onvif-password');
+  await expect(password).toHaveAttribute('autocomplete', 'new-password');
+
+  await login.getByRole('button', { name: 'Show password' }).click();
+  await expect(password).toHaveAttribute('type', 'text');
+  for (const field of [username, password]) {
+    await expect(field).toHaveAttribute('spellcheck', 'false');
+    await expect(field).toHaveAttribute('autocapitalize', 'none');
+    await expect(field).toHaveAttribute('autocorrect', 'off');
+  }
+  await expect(password).toHaveAttribute('autocomplete', 'new-password');
 });

@@ -1,20 +1,73 @@
-import { render, screen, within } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent, { type UserEvent } from '@testing-library/user-event';
 import { beforeEach, expect, test } from 'vitest';
-import { createApiClient } from '../api/client';
+import { createApiClient, type Fetch } from '../api/client';
 import { ApiContext } from '../api/context';
-import { MOCK_ONVIF_PASSWORD, MOCK_ONVIF_USERNAME, createMockFetch } from '../api/mock';
-import { App } from '../App';
+import {
+  MOCK_ONVIF_PASSWORD,
+  MOCK_ONVIF_USERNAME,
+  createMockControlPlane,
+  type MockControlPlane,
+} from '../api/mock';
+import { App, parseRoute } from '../App';
+import { AREAS } from './areas';
+import { Devices } from './Devices';
 import { formatLastEvent } from './format';
 
 const NOW = Date.parse('2026-10-12T12:00:00Z');
 
-function renderApp() {
+type Reply = Response | Error | undefined;
+
+/** The mock, except where `reply` answers a request itself: an Error fails the fetch. */
+function intercept(
+  box: MockControlPlane,
+  reply: (method: string, path: string) => Reply,
+): { fetch: Fetch; calls: string[] } {
+  const calls: string[] = [];
+  return {
+    calls,
+    fetch: (input, init) => {
+      const method = init?.method ?? 'GET';
+      const path = input.replace(/^api\/v1\//, '');
+      calls.push(`${method} ${path}`);
+      const answer = reply(method, path);
+      if (answer === undefined) return box.fetch(input, init);
+      return answer instanceof Error ? Promise.reject(answer) : Promise.resolve(answer);
+    },
+  };
+}
+
+function renderApp(fetch: Fetch = createMockControlPlane().fetch) {
   return render(
-    <ApiContext value={createApiClient({ fetch: createMockFetch() })}>
+    <ApiContext value={createApiClient({ fetch })}>
       <App />
     </ApiContext>,
   );
+}
+
+const problem = (status: number, body: object) =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/problem+json' },
+  });
+
+async function openFind(user: UserEvent) {
+  await screen.findByRole('table');
+  await user.click(screen.getByRole('button', { name: 'Add camera' }));
+  return screen.findByRole('dialog', { name: 'Add camera' });
+}
+
+async function openLogin(user: UserEvent) {
+  const find = await openFind(user);
+  await user.click(await within(find).findByRole('button', { name: /Barn/ }));
+  return screen.getByRole('dialog', { name: 'New camera found' });
+}
+
+async function logIn(user: UserEvent, password = MOCK_ONVIF_PASSWORD) {
+  const login = await openLogin(user);
+  await user.type(within(login).getByLabelText('Username'), MOCK_ONVIF_USERNAME);
+  await user.type(within(login).getByLabelText('Password'), password);
+  await user.click(within(login).getByRole('button', { name: 'Proceed' }));
 }
 
 beforeEach(() => {
@@ -30,19 +83,34 @@ test('formats the last event relative to now, then as a date', () => {
   expect(formatLastEvent('2026-10-09T09:00:00Z', NOW)).toMatch(/^Oct 9, 2026/);
 });
 
+// ---------- Shell and routing ----------
+
+test('a route is an area and the rest of the path, which belongs to the area', () => {
+  expect(parseRoute('')).toEqual({ areaId: '', path: '' });
+  expect(parseRoute('#/devices')).toEqual({ areaId: 'devices', path: '' });
+  expect(parseRoute('#/devices/gate/streams')).toEqual({ areaId: 'devices', path: 'gate/streams' });
+  expect(parseRoute('#timeline/2026-10-12')).toEqual({ areaId: 'timeline', path: '2026-10-12' });
+});
+
+test('every area names its screen, so a new screen is one line in the list', () => {
+  for (const area of AREAS) expect(area.screen, area.id).toBeTypeOf('function');
+  expect(AREAS.find((area) => area.id === 'devices')?.screen).toBe(Devices);
+});
+
 test('the shell opens on Devices and lists the cameras', async () => {
   renderApp();
 
   expect(screen.getByRole('link', { name: 'Devices' })).toHaveAttribute('aria-current', 'page');
-  expect(screen.getByRole('status')).toHaveTextContent('Loading devices');
+  expect(screen.getByText('Loading devices…')).toHaveRole('status');
 
   const table = await screen.findByRole('table', { name: 'Devices' });
   expect(within(table).getAllByRole('row')).toHaveLength(11);
   expect(within(table).getByRole('button', { name: 'Gate' })).toBeInTheDocument();
+  expect(screen.queryByText('Loading devices…')).not.toBeInTheDocument();
 });
 
 test('an area without a screen shows a placeholder', async () => {
-  window.location.hash = '#/rules';
+  window.location.hash = '#/rules/7';
   renderApp();
 
   expect(await screen.findByRole('region', { name: 'Rules' })).toHaveTextContent('not built yet');
@@ -50,31 +118,351 @@ test('an area without a screen shows a placeholder', async () => {
   expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Rules');
 });
 
-test('a wrong password keeps the credential card open and names the usual causes', async () => {
+test('the component gallery is not part of a build that does not ask for it', async () => {
+  window.location.hash = '#/gallery';
+  renderApp();
+
+  expect(await screen.findByRole('table', { name: 'Devices' })).toBeInTheDocument();
+  expect(screen.queryByRole('region', { name: 'Buttons' })).not.toBeInTheDocument();
+});
+
+// ---------- Devices: what the user sees when loading fails ----------
+
+test('devices: an unreachable server is an error with a way to try again', async () => {
+  const user = userEvent.setup();
+  let down = true;
+  const box = createMockControlPlane();
+  renderApp(
+    intercept(box, (_method, path) =>
+      down && path === 'devices' ? new TypeError('Failed to fetch') : undefined,
+    ).fetch,
+  );
+
+  const alert = await screen.findByRole('alert');
+  expect(alert).toHaveTextContent('The devices could not be loaded');
+  expect(alert).toHaveTextContent('The server could not be reached');
+  expect(screen.queryByRole('table')).not.toBeInTheDocument();
+
+  down = false;
+  await user.click(within(alert).getByRole('button', { name: 'Try again' }));
+
+  expect(await screen.findByRole('table', { name: 'Devices' })).toBeInTheDocument();
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+});
+
+test('devices: a 2xx without items is an error, not an empty list', async () => {
+  const box = createMockControlPlane();
+  renderApp(
+    intercept(box, (_method, path) => (path === 'devices' ? Response.json({}) : undefined)).fetch,
+  );
+
+  const alert = await screen.findByRole('alert');
+  expect(alert).toHaveTextContent('The devices could not be loaded');
+  expect(alert).toHaveTextContent('The server sent an answer this app does not understand');
+  expect(screen.queryByText('No devices yet.')).not.toBeInTheDocument();
+  expect(screen.queryByRole('table')).not.toBeInTheDocument();
+});
+
+test('devices: a server error shows what the server said', async () => {
+  const box = createMockControlPlane();
+  renderApp(
+    intercept(box, (_method, path) =>
+      path === 'devices' ? problem(503, { title: 'The database is starting' }) : undefined,
+    ).fetch,
+  );
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('The database is starting');
+});
+
+test('devices: an empty list is said to be empty', async () => {
+  const box = createMockControlPlane();
+  renderApp(
+    intercept(box, (_method, path) =>
+      path === 'devices' ? Response.json({ items: [] }) : undefined,
+    ).fetch,
+  );
+
+  expect(await screen.findByText('No devices yet.')).toBeInTheDocument();
+});
+
+// ---------- Adoption: find ----------
+
+test('find: the focus goes to the first camera once the list is there', async () => {
   const user = userEvent.setup();
   renderApp();
-  await screen.findByRole('table');
 
-  await user.click(screen.getByRole('button', { name: 'Add camera' }));
-  await user.click(await screen.findByRole('button', { name: /Barn/ }));
+  const find = await openFind(user);
 
-  const dialog = screen.getByRole('dialog', { name: 'New camera found' });
-  const proceed = within(dialog).getByRole('button', { name: 'Proceed' });
-  expect(proceed).toBeDisabled();
+  await waitFor(() => {
+    expect(within(find).getByRole('button', { name: /Barn/ })).toHaveFocus();
+  });
+});
 
-  await user.type(within(dialog).getByLabelText('Username'), MOCK_ONVIF_USERNAME);
-  await user.type(within(dialog).getByLabelText('Password'), 'not-the-password');
-  await user.click(proceed);
+test('find: with no camera found, the focus goes to the address field', async () => {
+  const user = userEvent.setup();
+  const box = createMockControlPlane();
+  renderApp(
+    intercept(box, (_method, path) =>
+      path === 'discovery/cameras' ? Response.json({ items: [] }) : undefined,
+    ).fetch,
+  );
 
-  const alert = await within(dialog).findByRole('alert');
+  const find = await openFind(user);
+
+  expect(await within(find).findByText('No new cameras were found.')).toBeInTheDocument();
+  expect(within(find).getByLabelText('Add by address')).toHaveFocus();
+});
+
+test.each([
+  [
+    'an unreachable server',
+    () => new TypeError('Failed to fetch'),
+    'The server could not be reached',
+  ],
+  [
+    'an answer of the wrong shape',
+    () => Response.json({ cameras: [] }),
+    'The server sent an answer this app does not understand',
+  ],
+])('find: %s has its own message', async (_name, reply, message) => {
+  const user = userEvent.setup();
+  const box = createMockControlPlane();
+  renderApp(
+    intercept(box, (_method, path) => (path === 'discovery/cameras' ? reply() : undefined)).fetch,
+  );
+
+  const find = await openFind(user);
+
+  const alert = await within(find).findByRole('alert');
+  expect(alert).toHaveTextContent(message);
+  expect(within(find).queryByText('No new cameras were found.')).not.toBeInTheDocument();
+});
+
+test('find: a camera on another subnet is added by its address', async () => {
+  const user = userEvent.setup();
+  renderApp();
+  const find = await openFind(user);
+  const address = within(find).getByLabelText('Add by address');
+  const findIt = within(find).getByRole('button', { name: 'Find' });
+  expect(findIt).toBeDisabled();
+
+  await user.type(address, '10.0.8.99');
+  await user.click(findIt);
+  expect(await within(find).findByRole('alert')).toHaveTextContent(
+    'No camera answered at that address',
+  );
+  expect(screen.getByRole('dialog', { name: 'Add camera' })).toBeInTheDocument();
+
+  await user.clear(address);
+  await user.type(address, ' 10.0.8.15{Enter}');
+
+  const login = await screen.findByRole('dialog', { name: 'New camera found' });
+  expect(login).toHaveTextContent('Quay');
+  expect(login).toHaveTextContent('Dome 2K at 10.0.8.15');
+});
+
+// ---------- Adoption: log in ----------
+
+test('login: the camera credential fields are not treated as a site login or as prose', async () => {
+  const user = userEvent.setup();
+  renderApp();
+  const login = await openLogin(user);
+  const username = within(login).getByLabelText('Username');
+  const password = () => within(login).getByLabelText('Password');
+
+  expect(username).toHaveAttribute('name', 'onvif-user');
+  expect(username).toHaveAttribute('autocomplete', 'off');
+  expect(password()).toHaveAttribute('name', 'onvif-password');
+  expect(password()).toHaveAttribute('type', 'password');
+
+  const plain = () => {
+    for (const field of [username, password()]) {
+      expect(field).toHaveAttribute('spellcheck', 'false');
+      expect(field).toHaveAttribute('autocapitalize', 'none');
+      expect(field).toHaveAttribute('autocorrect', 'off');
+    }
+    expect(password()).toHaveAttribute('autocomplete', 'new-password');
+  };
+  plain();
+
+  // Revealed, the password is an ordinary text input: the same rules must still hold.
+  await user.click(within(login).getByRole('button', { name: 'Show password' }));
+  expect(password()).toHaveAttribute('type', 'text');
+  plain();
+});
+
+test('login: a refused login keeps the card open, marks the password and names the usual causes', async () => {
+  const user = userEvent.setup();
+  renderApp();
+
+  await logIn(user, 'not-the-password');
+
+  const login = screen.getByRole('dialog', { name: 'New camera found' });
+  const alert = await within(login).findByRole('alert');
   expect(alert).toHaveTextContent('The camera refused the login');
   expect(within(alert).getAllByRole('listitem')).toHaveLength(3);
-  expect(screen.getByRole('dialog', { name: 'New camera found' })).toBeInTheDocument();
+  expect(within(login).getByLabelText('Password')).toBeInvalid();
+  expect(within(login).getByLabelText('Username')).toBeInvalid();
 
-  await user.clear(within(dialog).getByLabelText('Password'));
-  await user.type(within(dialog).getByLabelText('Password'), `${MOCK_ONVIF_PASSWORD}{Enter}`);
+  await user.clear(within(login).getByLabelText('Password'));
+  await user.type(within(login).getByLabelText('Password'), `${MOCK_ONVIF_PASSWORD}{Enter}`);
 
   expect(await screen.findByRole('dialog', { name: 'Assign streams' })).toBeInTheDocument();
   expect(screen.getByLabelText('Main stream')).toHaveValue('profile_1');
   expect(screen.getByLabelText('Sub stream')).toHaveValue('profile_2');
+});
+
+test('login: a 401 is not read as a refused camera login', async () => {
+  const user = userEvent.setup();
+  const box = createMockControlPlane();
+  renderApp(
+    intercept(box, (method, path) =>
+      method === 'POST' && path === 'adoptions'
+        ? problem(401, { title: 'Your session has expired' })
+        : undefined,
+    ).fetch,
+  );
+
+  await logIn(user);
+
+  const login = screen.getByRole('dialog', { name: 'New camera found' });
+  expect(await within(login).findByRole('alert')).toHaveTextContent('Your session has expired');
+  expect(within(login).getByLabelText('Password')).toBeValid();
+});
+
+test('login: hints that are not a list are left out, the message stays', async () => {
+  const user = userEvent.setup();
+  const box = createMockControlPlane();
+  renderApp(
+    intercept(box, (method, path) =>
+      method === 'POST' && path === 'adoptions'
+        ? problem(422, { title: 'The camera refused the login', hints: 'check ONVIF' })
+        : undefined,
+    ).fetch,
+  );
+
+  await logIn(user);
+
+  const alert = await screen.findByRole('alert');
+  expect(alert).toHaveTextContent('The camera refused the login');
+  expect(alert).not.toHaveTextContent('check ONVIF');
+  expect(within(alert).queryByRole('list')).not.toBeInTheDocument();
+});
+
+// ---------- Adoption: confirm ----------
+
+test('confirm: an error stays in the modal and can be tried again', async () => {
+  const user = userEvent.setup();
+  let failing = true;
+  const box = createMockControlPlane();
+  renderApp(
+    intercept(box, (_method, path) =>
+      failing && path.endsWith('/confirm')
+        ? problem(500, { title: 'The recorder could not start' })
+        : undefined,
+    ).fetch,
+  );
+  await logIn(user);
+  await user.click(await screen.findByRole('button', { name: 'Continue' }));
+  const testStep = await screen.findByRole('dialog', { name: 'Test streams' });
+  const start = within(testStep).getByRole('button', { name: 'Start recording' });
+
+  await user.click(start);
+
+  expect(await within(testStep).findByRole('alert')).toHaveTextContent(
+    'The recorder could not start',
+  );
+  expect(start).toBeEnabled();
+  expect(box.openAdoptions()).toHaveLength(1);
+
+  failing = false;
+  await user.click(start);
+
+  await waitFor(() => {
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+  expect(screen.getByRole('button', { name: 'Barn' })).toBeInTheDocument();
+});
+
+test('confirm: the new camera is announced in a region that was there before, and can be dismissed', async () => {
+  const user = userEvent.setup();
+  const box = createMockControlPlane();
+  const { calls, fetch } = intercept(box, () => undefined);
+  renderApp(fetch);
+  await screen.findByRole('table');
+  const region = screen
+    .getAllByRole('status')
+    .find((candidate) => candidate.hasAttribute('data-toasts'));
+  expect(region).toBeEmptyDOMElement();
+
+  await logIn(user);
+  await user.click(await screen.findByRole('button', { name: 'Continue' }));
+  await user.click(await screen.findByRole('button', { name: 'Start recording' }));
+
+  await waitFor(() => {
+    expect(region).toHaveTextContent('Camera added');
+  });
+  expect(region).toHaveTextContent('Barn');
+  // A confirmed adoption is finished, not abandoned.
+  expect(calls.filter((call) => call.startsWith('DELETE'))).toEqual([]);
+
+  await user.click(within(region as HTMLElement).getByRole('button', { name: 'Dismiss' }));
+  expect(region).toBeEmptyDOMElement();
+});
+
+// ---------- Adoption: leaving ----------
+
+test.each([
+  ['Cancel', (user: UserEvent) => user.click(screen.getByRole('button', { name: 'Cancel' }))],
+  ['Escape', (user: UserEvent) => user.keyboard('{Escape}')],
+  [
+    'the close button',
+    (user: UserEvent) => user.click(screen.getByRole('button', { name: 'Close' })),
+  ],
+  [
+    'a press on the backdrop',
+    (user: UserEvent) => user.pointer({ keys: '[MouseLeft]', target: screen.getByTestId('scrim') }),
+  ],
+])('leaving through %s deletes the adoption the login created', async (_name, leave) => {
+  const user = userEvent.setup();
+  const box = createMockControlPlane();
+  renderApp(box.fetch);
+  await logIn(user);
+  await screen.findByRole('dialog', { name: 'Assign streams' });
+  expect(box.openAdoptions()).toHaveLength(1);
+
+  await leave(user);
+
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  await waitFor(() => {
+    expect(box.openAdoptions()).toEqual([]);
+  });
+});
+
+test('leaving the screen deletes the adoption too', async () => {
+  const user = userEvent.setup();
+  const box = createMockControlPlane();
+  const { unmount } = renderApp(box.fetch);
+  await logIn(user);
+  await user.click(await screen.findByRole('button', { name: 'Continue' }));
+  await screen.findByRole('dialog', { name: 'Test streams' });
+
+  unmount();
+
+  await waitFor(() => {
+    expect(box.openAdoptions()).toEqual([]);
+  });
+});
+
+test('leaving before any login asks the server for nothing', async () => {
+  const user = userEvent.setup();
+  const box = createMockControlPlane();
+  const { calls, fetch } = intercept(box, () => undefined);
+  renderApp(fetch);
+  await openLogin(user);
+
+  await user.keyboard('{Escape}');
+
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  expect(calls.filter((call) => call.startsWith('DELETE'))).toEqual([]);
 });

@@ -135,25 +135,47 @@ test('a row is selected by a click anywhere on it, and by the keyboard', async (
     return colour;
   });
 
+  const pressed = table.locator('button[aria-pressed="true"]');
+
   // The Model cell, not the name: the whole row is the target.
-  const model = await hall.getByRole('cell', { name: 'Turret 2K' }).boundingBox();
-  if (!model) throw new Error('the Model cell is not rendered');
-  await page.mouse.click(model.x + model.width / 2, model.y + model.height / 2);
-  await expect(hall).toHaveAttribute('aria-selected', 'true');
+  await hall.getByRole('cell', { name: 'Turret 2K' }).click();
+  await expect(hall.getByRole('button', { name: 'Hall' })).toHaveAttribute('aria-pressed', 'true');
   await expect(hall.getByRole('cell').nth(4)).toHaveCSS('background-color', selectedFill);
-  await expect(table.locator('tr[aria-selected="true"]')).toHaveCount(1);
+  await expect(pressed).toHaveCount(1);
 
   await yard.getByRole('button', { name: 'Yard' }).focus();
   await page.keyboard.press('Space');
-  await expect(yard).toHaveAttribute('aria-selected', 'true');
-  await expect(hall).toHaveAttribute('aria-selected', 'false');
+  await expect(pressed).toHaveText(['Yard']);
 
   await page.keyboard.press('ArrowDown');
   await expect(hall.getByRole('button', { name: 'Hall' })).toBeFocused();
   await page.keyboard.press('Enter');
-  await expect(hall).toHaveAttribute('aria-selected', 'true');
+  await expect(pressed).toHaveText(['Hall']);
 
   // Selecting the selected row again clears the selection.
   await page.keyboard.press('Enter');
-  await expect(table.locator('tr[aria-selected="true"]')).toHaveCount(0);
+  await expect(pressed).toHaveCount(0);
+});
+
+test('cell text can be selected and copied without selecting the row', async ({ page }) => {
+  const table = await openDevices(page);
+  const address = table.getByRole('row', { name: /Gate/ }).getByRole('cell').nth(5);
+
+  // Nothing lies over the cell: the element under the pointer is the cell itself.
+  const box = await address.boundingBox();
+  if (!box) throw new Error('the Address cell is not rendered');
+  const onTop = await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.textContent, [
+    box.x + box.width / 2,
+    box.y + box.height / 2,
+  ] as const);
+  expect(onTop).toBe('192.168.1.21');
+
+  // Drag across the text, as someone copying the address would.
+  await page.mouse.move(box.x + 4, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width - 4, box.y + box.height / 2, { steps: 5 });
+  await page.mouse.up();
+
+  expect(await page.evaluate(() => window.getSelection()?.toString().trim())).toBe('192.168.1.21');
+  await expect(table.locator('button[aria-pressed="true"]')).toHaveCount(0);
 });

@@ -198,7 +198,7 @@ test('controls are one control token high and cards have the control radius', as
   const person = await rect(page.getByRole('tab', { name: 'Person' }));
   const vehicle = await rect(page.getByRole('tab', { name: 'Vehicle' }));
   expect(vehicle.x - (person.x + person.width)).toBe(await token(page, '--space-2'));
-  const toast = await rect(page.getByRole('status'));
+  const toast = await rect(page.getByText('1 clip exported').locator('../..'));
   expect(toast.width).toBe(360);
   expect(toast.height).toBe(40 + 44);
 });

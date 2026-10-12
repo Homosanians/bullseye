@@ -7,8 +7,10 @@ import { Icon } from '../components/Icon';
 import { SearchField } from '../components/SearchField';
 import { StatusDot, type StatusTone } from '../components/StatusDot';
 import { Table, type SortState, type TableColumn } from '../components/Table';
-import { Toast, ToastRow } from '../components/Toast';
+import { Status } from '../components/Status';
+import { Toast, ToastRegion, ToastRow } from '../components/Toast';
 import { AdoptModal } from './AdoptModal';
+import { describeError } from './errors';
 import { LINK_QUALITY_LABEL, RECORDING_MODE_LABEL, STATUS_LABEL, formatLastEvent } from './format';
 import styles from './screens.module.css';
 
@@ -122,7 +124,12 @@ function buildColumns(now: number): TableColumn<Device>[] {
 }
 
 type Load =
-  { status: 'loading' } | { status: 'failed' } | { status: 'ready'; devices: Device[]; at: number };
+  | { status: 'loading' }
+  | { status: 'failed'; error: unknown }
+  | { status: 'ready'; devices: Device[]; at: number };
+
+/** How long the "Camera added" toast stays unless the pointer or the focus holds it. */
+const TOAST_MS = 8000;
 
 export function Devices() {
   const api = useApi();
@@ -140,8 +147,8 @@ export function Devices() {
       (devices) => {
         if (current) setLoad({ status: 'ready', devices, at: Date.now() });
       },
-      () => {
-        if (current) setLoad({ status: 'failed' });
+      (error: unknown) => {
+        if (current) setLoad({ status: 'failed', error });
       },
     );
     return () => {
@@ -193,14 +200,13 @@ export function Devices() {
         </div>
       </div>
 
-      {load.status === 'loading' && (
-        <p role="status" className={styles.message}>
-          Loading devices…
-        </p>
-      )}
+      {/* Always mounted, so that its text is a change a screen reader announces. */}
+      <Status className={styles.message}>
+        {load.status === 'loading' ? 'Loading devices…' : null}
+      </Status>
       {load.status === 'failed' && (
         <div role="alert" className={`${styles.message} ${styles.messageError}`}>
-          The devices could not be loaded.
+          <span>The devices could not be loaded. {describeError(load.error).title}.</span>
           <Button
             onClick={() => {
               setLoad({ status: 'loading' });
@@ -247,13 +253,21 @@ export function Devices() {
         />
       )}
 
-      {added && (
-        <Toast title="Camera added" className={styles.toastCorner}>
-          <ToastRow icon={KIND[added.kind].icon} done>
-            {added.name}
-          </ToastRow>
-        </Toast>
-      )}
+      <ToastRegion className={styles.toastCorner}>
+        {added && (
+          <Toast
+            title="Camera added"
+            dismissAfterMs={TOAST_MS}
+            onDismiss={() => {
+              setAdded(null);
+            }}
+          >
+            <ToastRow icon={KIND[added.kind].icon} done>
+              {added.name}
+            </ToastRow>
+          </Toast>
+        )}
+      </ToastRegion>
     </div>
   );
 }
