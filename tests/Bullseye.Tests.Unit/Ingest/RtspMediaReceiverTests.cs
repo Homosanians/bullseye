@@ -48,11 +48,12 @@ public sealed partial class RtspMediaReceiverTests : IDisposable
     private RtspMediaReceiver NewReceiver(
         VideoCodec codec = VideoCodec.H264,
         string? audioCodec = "PCMA",
-        RtspStreamCallbacks? callbacks = null)
+        RtspStreamCallbacks? callbacks = null,
+        bool decodingOrderNumbers = false)
     {
         var provider = new RuleConsoleLoggerProvider(new LogRuleSource(new LogRuleSet(LogLevel.Trace)), _log, _time);
         IReadOnlyList<ReadOnlyMemory<byte>> described = codec == VideoCodec.H264 ? [Sps, Pps] : [];
-        var video = new VideoTrackDescription(codec, VideoPayloadType, Control, described, false);
+        var video = new VideoTrackDescription(codec, VideoPayloadType, Control, described, decodingOrderNumbers);
         AudioTrackDescription? audio = audioCodec is null
             ? null
             : new AudioTrackDescription(audioCodec, AudioPayloadType, audioCodec == "AAC" ? 16000 : 8000, Control, audioCodec == "AAC" ? "1408" : string.Empty);

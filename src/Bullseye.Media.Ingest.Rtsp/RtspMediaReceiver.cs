@@ -168,6 +168,12 @@ public sealed class RtspMediaReceiver : IDisposable
             Video.Codec,
             Audio is null ? null : new RtspAudioTrack(Audio.Codec, Audio.ClockRate, Convert.FromHexString(Audio.AacConfiguration)));
         _started = Deliver(_callbacks.Tracks, tracks, nameof(RtspStreamCallbacks.Tracks));
+        if (_started && Video.HasDecodingOrderNumbers)
+        {
+            // The depacketizer steps over the decoding order numbers and delivers in arrival order.
+            IngestLog.ReorderingNotSupported(_logger, Video.Codec);
+        }
+
         return _started;
     }
 

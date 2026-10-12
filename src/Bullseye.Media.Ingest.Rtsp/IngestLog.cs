@@ -84,6 +84,9 @@ internal static partial class IngestLog
     [LoggerMessage(Level = LogLevel.Warning, Message = "A keyframe arrived without parameter sets and the camera described none; it cannot start a recording")]
     public static partial void MissingParameterSets(ILogger logger);
 
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The camera describes its {VideoCodec} video with sprop-max-don-diff above 0: its packets may come out of decoding order. Reordering is not supported; the units are taken in the order they arrive, and the video may not decode")]
+    public static partial void ReorderingNotSupported(ILogger logger, VideoCodec videoCodec);
+
     [LoggerMessage(Level = LogLevel.Debug, Message = "Sender report for {Track}: camera clock {NtpTime:O} at RTP timestamp {RtpTimestamp}")]
     public static partial void SenderReport(ILogger logger, RtspTrackKind track, DateTimeOffset ntpTime, uint rtpTimestamp);
 

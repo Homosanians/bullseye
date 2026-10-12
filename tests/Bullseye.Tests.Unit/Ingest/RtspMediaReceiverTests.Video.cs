@@ -290,4 +290,31 @@ public sealed partial class RtspMediaReceiverTests
         Assert.Equal(0, receiver.DiscardedFrames);
         Assert.DoesNotContain("malformed", _log.ToString(), StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void A_stream_described_with_decoding_order_numbers_is_warned_about_once_when_it_starts()
+    {
+        using RtspMediaReceiver receiver = NewReceiver(VideoCodec.H265, decodingOrderNumbers: true);
+
+        receiver.Start();
+        receiver.Start();
+
+        // The numbers are stepped over, not used: units that came out of decoding order stay so.
+        string warning = Assert.Single(LogLines(), line => line.Contains("sprop-max-don-diff", StringComparison.Ordinal));
+        Assert.Contains("WARN", warning, StringComparison.Ordinal);
+        Assert.Contains("not supported", warning, StringComparison.Ordinal);
+        Assert.Equal(["tracks H265/PCMA"], _events);
+    }
+
+    [Theory]
+    [MemberData(nameof(BothCodecs), MemberType = typeof(VideoPayloads))]
+    public void A_stream_without_decoding_order_numbers_starts_without_that_warning(VideoCodec codec)
+    {
+        using RtspMediaReceiver receiver = NewReceiver(codec);
+
+        receiver.Start();
+
+        Assert.DoesNotContain("sprop-max-don-diff", _log.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain("WARN", _log.ToString(), StringComparison.Ordinal);
+    }
 }
