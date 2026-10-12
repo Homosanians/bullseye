@@ -2,8 +2,9 @@ namespace Bullseye.Control.Domain.Settings;
 
 /// <summary>
 /// The weekly schedule of modes (Home, Away, Night, …): one mode name per hour, 168
-/// cells, Monday 00:00 first, in the installation's local wall-clock time. An empty
-/// cell stands for <see cref="Modes.Default"/>.
+/// cells, Monday 00:00 first, in the installation's local wall-clock time. Every cell
+/// names a mode: the validator rejects an empty cell when a schedule is saved, and one
+/// that slips through all the same reads as <see cref="Modes.Default"/>.
 /// </summary>
 /// <remarks>
 /// Daylight saving is the caller's job: the caller passes local wall-clock times, and
