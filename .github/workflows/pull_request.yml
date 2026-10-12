@@ -31,9 +31,11 @@ jobs:
         run: dotnet format Bullseye.slnx --verify-no-changes --no-restore
       - name: Build
         run: dotnet build Bullseye.slnx --no-restore --configuration Release
+      # The component tests need CameraSim and run in the job below; here they would only skip.
       - name: Test
         run: >-
           dotnet test Bullseye.slnx --no-build --configuration Release
+          --filter "FullyQualifiedName!~Bullseye.Tests.Component"
           --logger "trx;LogFileName=results.trx" --results-directory TestResults
       - name: Upload test results
         if: failure()
