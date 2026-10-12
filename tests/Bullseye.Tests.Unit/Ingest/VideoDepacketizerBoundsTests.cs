@@ -11,7 +11,49 @@ namespace Bullseye.Tests.Unit.Ingest;
 public sealed class VideoDepacketizerBoundsTests
 {
     private const int EightMegabytes = 8 * 1024 * 1024;
-    private const int Limit = VideoDepacketizer.MaxUnitsPerAccessUnit;
+    private static readonly int Limit = VideoDepacketizer.UnitLimitFor(EightMegabytes);
+
+    [Fact]
+    public void The_unit_limit_is_one_unit_per_kibibyte_of_cap_and_never_under_4096()
+    {
+        Assert.Equal(4096, VideoDepacketizer.UnitLimitFor(1));
+        Assert.Equal(4096, VideoDepacketizer.UnitLimitFor(4 * 1024 * 1024));
+        Assert.Equal(8192, VideoDepacketizer.UnitLimitFor(EightMegabytes));
+        Assert.Equal(65_536, VideoDepacketizer.UnitLimitFor(64 * 1024 * 1024));
+        Assert.Equal(8192, VideoDepacketizer.Create(VideoCodec.H264, false, EightMegabytes, (_, _) => { }).MaxUnits);
+        Assert.Equal(4096, VideoDepacketizer.Create(VideoCodec.H265, false, 4000, (_, _) => { }).MaxUnits);
+    }
+
+    [Theory]
+    [MemberData(nameof(BothCodecs), MemberType = typeof(VideoPayloads))]
+    public void A_frame_of_packet_sized_slices_just_under_the_default_cap_is_delivered(VideoCodec codec)
+    {
+        int cap = new RtspStreamOptions { CameraId = "sim", Role = StreamRole.Main, Address = new Uri("rtsp://camera.test/stream") }.MaxFrameBytes;
+        var run = new DepacketizerRun(codec, cap) { MeasureOnly = true };
+        byte[] slice = Nal(codec, KeySlice(codec), FirstSlice(1400 - Nal(codec, KeySlice(codec)).Length));
+        int slices = cap / slice.Length;
+
+        // An encoder that cuts its slices to fit a packet: the most units a real frame has for its bytes.
+        for (int i = 0; i < slices; i++)
+        {
+            run.Push(1000, marker: i == slices - 1, slice);
+        }
+
+        Assert.Equal(EightMegabytes, cap);
+        Assert.Equal(5991, slices);
+        Assert.Equal(1, run.Depacketizer.CompletedAccessUnits);
+        Assert.Equal(slices, run.MostUnitsDelivered);
+        Assert.Equal((long)slices * slice.Length, run.LargestDelivered);
+        Assert.Equal(0, run.Depacketizer.DiscardedAccessUnits);
+
+        // One more slice passes the byte cap, and that is what the frame is thrown away for.
+        for (int i = 0; i <= slices; i++)
+        {
+            run.Push(4600, marker: i == slices, slice);
+        }
+
+        Assert.Equal(AccessUnitDiscard.TooLarge, run.Depacketizer.LastDiscard);
+    }
 
     [Theory]
     [MemberData(nameof(BothCodecs), MemberType = typeof(VideoPayloads))]
@@ -104,15 +146,16 @@ public sealed class VideoDepacketizerBoundsTests
         byte[] slice = Nal(codec, KeySlice(codec));
         ushort sequence = 0;
 
-        // A marker after every 4096th unit: the largest frames that still come out. Then after every 5000th.
+        // A marker after as many units as the limit: the largest frames that still come out. Then after a thousand more.
+        int tooMany = Limit + 1000;
         for (int i = 1; i <= 20 * Limit; i++)
         {
             depacketizer.Push(sequence++, (uint)((i - 1) / Limit), i % Limit == 0, slice);
         }
 
-        for (int i = 1; i <= 100_000; i++)
+        for (int i = 1; i <= 20 * tooMany; i++)
         {
-            depacketizer.Push(sequence++, (uint)(1000 + ((i - 1) / 5000)), i % 5000 == 0, slice);
+            depacketizer.Push(sequence++, (uint)(1000 + ((i - 1) / tooMany)), i % tooMany == 0, slice);
         }
 
         // Each unit costs its bytes and a start code; before the limit a frame like this was five times the cap.

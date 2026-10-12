@@ -76,7 +76,7 @@ public enum SliceStart
 /// <item>The bytes held for the access unit in progress never pass the cap given at
 /// construction, and the buffer is never larger than the cap. A unit that would pass it
 /// is thrown away whole.</item>
-/// <item>An access unit never has more than <see cref="MaxUnitsPerAccessUnit"/> units, so
+/// <item>An access unit never has more than <see cref="MaxUnits"/> units, so
 /// the lists that name them, and the start codes a consumer adds to each, are bounded too.
 /// One with more is thrown away whole.</item>
 /// <item>A fragment is appended only to a fragmented unit that a start fragment of the
@@ -106,20 +106,12 @@ public enum SliceStart
 public abstract class VideoDepacketizer
 {
     /// <summary>
-    /// The most NAL units one access unit may hold. The byte cap alone does not bound memory:
-    /// every unit also costs an entry in two lists here and four bytes of start code in the
-    /// frame that is built from it, so a flood of one-byte units would cost many times the
-    /// cap. With this limit the lists cost under 100 KiB and the start codes 16 KiB.
-    /// <para>
-    /// What it allows: H.265 permits at most 600 slice segments in a picture at its highest
-    /// level, and an encoder that cuts one slice per row of macroblocks makes 270 for 4320
-    /// lines. What it refuses: an encoder that cuts its slices to the size of a packet
-    /// (about 1400 bytes) reaches the limit at a frame of about 5.7 MB, which is under the
-    /// default byte cap of 8 MiB. Such a frame is thrown away for its units, not its bytes,
-    /// and the log says so.
-    /// </para>
+    /// The fewest NAL units any access unit may hold, whatever the byte cap. See <see cref="UnitLimitFor"/>.
     /// </summary>
-    public const int MaxUnitsPerAccessUnit = 4096;
+    public const int FewestUnitsAllowed = 4096;
+
+    /// <summary>The bytes of cap that allow one more unit, above <see cref="FewestUnitsAllowed"/>.</summary>
+    public const int CapBytesPerUnit = 1024;
 
     /// <summary>
     /// The entries the two unit lists keep between access units. A list that an unusual access
@@ -173,8 +165,12 @@ public abstract class VideoDepacketizer
         ArgumentOutOfRangeException.ThrowIfLessThan(maxAccessUnitBytes, 1);
         ArgumentNullException.ThrowIfNull(completed);
         _maxBytes = maxAccessUnitBytes;
+        MaxUnits = UnitLimitFor(maxAccessUnitBytes);
         _completed = completed;
     }
+
+    /// <summary>The most NAL units one access unit may hold here: <see cref="UnitLimitFor"/> of the byte cap.</summary>
+    public int MaxUnits { get; }
 
     /// <summary>The bytes held for the access unit in progress, a fragmented unit that is still open included.</summary>
     public int HeldBytes => _used;
@@ -187,7 +183,7 @@ public abstract class VideoDepacketizer
 
     /// <summary>
     /// The entries allocated in the larger of the two lists that name the units of an access
-    /// unit. Never more than <see cref="MaxUnitsPerAccessUnit"/>.
+    /// unit. Never more than <see cref="MaxUnits"/>.
     /// </summary>
     public int UnitListCapacity => Math.Max(_units.Capacity, _handedOver.Capacity);
 
@@ -226,6 +222,24 @@ public abstract class VideoDepacketizer
 
     /// <summary>Why the last access unit was thrown away.</summary>
     public AccessUnitDiscard LastDiscard { get; private set; }
+
+    /// <summary>
+    /// The most NAL units one access unit may hold under a byte cap. The byte cap alone does
+    /// not bound memory: every unit also costs an entry in two lists here (24 bytes) and four
+    /// bytes of start code in the frame that is built from it, so a flood of one-byte units
+    /// would cost many times the cap. The limit is one unit per 1024 bytes of cap, and never
+    /// under 4096, so with N for the limit and C for the cap the lists cost 24 N and the start
+    /// codes 4 N, at most C / 36 together once the cap is above 4 MiB (and 112 KiB below that).
+    /// <para>
+    /// It must not refuse a real frame that fits the byte cap. The frame with the most units
+    /// for its bytes is one whose encoder cuts its slices to the size of a packet, about 1400
+    /// bytes: it needs C / 1400 units, fewer than C / 1024, so it reaches the byte cap first.
+    /// The floor covers small caps: H.265 permits at most 600 slice segments in a picture
+    /// (Table A.6, any level), and a slice per row of macroblocks is 270 for 4320 lines.
+    /// </para>
+    /// </summary>
+    public static int UnitLimitFor(int maxAccessUnitBytes) =>
+        Math.Max(FewestUnitsAllowed, maxAccessUnitBytes / CapBytesPerUnit);
 
     /// <summary>The depacketizer for a codec.</summary>
     /// <param name="codec">The codec of the track.</param>
@@ -547,11 +561,11 @@ public abstract class VideoDepacketizer
 
     /// <summary>
     /// Whether the access unit may get one more unit. A fragmented unit is counted when it is
-    /// begun, so the units listed are never more than <see cref="MaxUnitsPerAccessUnit"/>.
+    /// begun, so the units listed are never more than <see cref="MaxUnits"/>.
     /// </summary>
     private bool RoomForUnit()
     {
-        if (_units.Count < MaxUnitsPerAccessUnit)
+        if (_units.Count < MaxUnits)
         {
             return true;
         }
