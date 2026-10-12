@@ -1,0 +1,828 @@
+# Bullseye design system
+
+This is the visual specification for the Bullseye web UI. It was measured from eleven reference screenshots of an existing NVR web UI that the owner supplied ("shot 1" to "shot 11" below). The screenshots are not in the repository.
+
+Files:
+
+| File | Content |
+|---|---|
+| `tokens.css` | Every foundation value as a CSS custom property on `:root` |
+| `components.css` | Component styles, built only from the tokens |
+| `specimen.html` | Seven reference views (a to g) and a block of further components (h), plain HTML |
+| `verification/render-*.png` | The specimen rendered in headless Chrome at reference scale |
+| `verification/numbers.md` | The numeric comparison of the render against the references |
+| `verification/font-candidates.png`, `icon-stroke-candidates.png` | Renders of the open font and icon candidates |
+
+## What is and is not reproduced
+
+- **Typeface.** The reference product's font cannot be extracted from screenshots and was not obtained elsewhere. The specification uses **Lato** (SIL Open Font License). Lato is the closest open equivalent, not the original.
+- **Icons.** The reference product's icons were not extracted or obtained. The specification uses **Lucide** (ISC License) at stroke width 1.25. Lucide is the closest open equivalent in stroke weight and size, not the original; individual glyph shapes differ.
+- **Not reproduced at all:** the product name, the logo and wordmark, and all product photographs and camera images. The specimen uses grey placeholder boxes, its own sample text and no logo.
+
+## Scale of the references
+
+The screenshots are video frames about 1350 px wide. The UI in them is scaled by **0.941** (raw px per CSS px). Shots 1, 2, 3, 4, 6, 8 and 11 give this factor independently. Shot 5 may be about 1 % smaller (see Residual differences); shots 7, 9 and 10 have no long repeated feature and were assumed to be the same.
+
+The factor comes from repeated features, where the error of one edge is divided by the number of repeats:
+
+| Feature | Shot | Raw px | If the CSS value is | Scale |
+|---|---|---|---|---|
+| Table row pitch, 20 rows | 2 | 30.107 | 32 | 0.9408 |
+| Table row pitch, 14 rows | 3 | 30.115 | 32 | 0.9411 |
+| Table row pitch, 10 rows | 6 | 30.1 | 32 | 0.941 |
+| Checkbox list pitch, 20 rows | 4, 11 | 22.58 | 24 | 0.9408 |
+| Checkbox list pitch, 4 rows | 1 | 26.31 | 28 | 0.9396 |
+| Checkbox box (border centre to border centre + 1 border) | 1, 4 | 15.05 | 16 | 0.9406 |
+
+Other candidate factors were rejected: at 1.0 the row would be 30.1 px and the checkbox 15 px; at 0.75 (a 1920 px capture) the row would be 40 px but the checkbox 20 px, the controls 40 px and the top bar 62.7 px. Only 0.941 sends rows, controls and checkboxes to 32, 32 and 16 together. A 1440 px wide viewport scaled to 1355 px gives 0.941; the frames are each cropped by a few pixels (widths 1345 to 1362), so absolute positions were always measured relative to an edge inside the frame.
+
+All tables give the raw measurement beside the CSS value. CSS value = raw / 0.941.
+
+## How the scale was inferred
+
+Raw measurements are not design values. A measured 8.5 px gap is noise around 8. The method:
+
+1. **Collect.** 51 gaps and paddings, 58 sizes and pitches and 16 corner radii were measured across the screenshots with one script (colour runs along a scan line, sub-pixel line centroids, bounding boxes of ink, a circle fit for corners). Each was converted to CSS px.
+2. **Histogram.** The distributions are below. Spacing clusters at 8 to 9 and at 16 to 17, with small clusters at 5 to 6, 12 to 13 and 20 to 21. Sizes cluster overwhelmingly at 32.
+3. **Fit candidate grids.** For each candidate the residual of every measurement to its nearest grid value was computed, over all measurements together. A finer grid always has a smaller residual, so the residual is compared with the residual that unrelated values would have on that grid (a quarter of the step).
+4. **Snap.** Each measurement is snapped to the chosen scale. Residuals above 1 CSS px are flagged as outliers and explained.
+
+Reading of the fit: on a 1 px or 2 px grid the data is no better than chance (0.25 against 0.25, 0.46 against 0.50), so the 1 px structure is noise. On the 4 px grid the mean residual is 0.63 px against 1.00 px expected, and on the 8 px grid 1.20 px against 2.00 px. The values therefore sit on a **4 px base**, with 8 and 16 as the dominant steps. The named scale 2, 4, 6, 8, 12, 16, 20, 24 has a mean residual of 0.53 px. The measurement noise is about 0.5 raw px per edge, and most gaps measure about 0.5 px too large because they are counted between blurred edges.
+
+The value 6 has the weakest evidence: six measurements fall at 5 to 6 px. Four of them are explained by a 4 px gap plus the empty margin inside an icon box or a glyph. Two (label to input in the modal) are not, so 6 px is kept as `--space-1-5`.
+
+The top bar and the rail are 50 px, not 48. Six measurements in three screenshots give 47 or 48 raw px (49.9 to 51.0 CSS px); 48 CSS px would be 45.2 raw px. The evidence for the off-grid 50 is strong, so it is a token.
+
+Radii: all sixteen fits fall between 2.9 and 5.0 CSS px, with no second cluster, and 4 px has the smallest residual of the candidates 2, 3, 4, 6 and 8. One radius, 4 px, is used everywhere. The three 2.9 px values are the primary button (two corners) and the checked checkbox in shot 1; the same button measures 4.3 px in shot 8. The title input of shot 1 (`#f6f6f6` on white) was measured too, but the contrast is too low for the corner fit to converge, so it is not in the table.
+
+### Spacing: candidate grids (n = 51)
+
+| Candidate | Mean abs. residual (CSS px) | RMS | Max | Mean residual expected for unrelated values | Measurements off by more than 1 px |
+|---|---|---|---|---|---|
+| 1 px grid | 0.25 | 0.31 | 0.50 | 0.25 | 0 of 51 |
+| 2 px grid | 0.46 | 0.56 | 1.00 | 0.50 | 0 of 51 |
+| 4 px grid | 0.63 | 0.81 | 1.87 | 1.00 | 12 of 51 |
+| 8 px grid | 1.20 | 1.71 | 3.96 | 2.00 | 20 of 51 |
+| named scale 2, 4, 6, 8, 12, 16, 20, 24 | 0.53 | 0.66 | 1.53 | n/a | 7 of 51 |
+
+### Sizes: candidate grids (n = 58)
+
+| Candidate | Mean abs. residual (CSS px) | RMS | Max | Expected for unrelated values | Off by more than 1 px |
+|---|---|---|---|---|---|
+| 1 px grid | 0.19 | 0.24 | 0.47 | 0.25 | 0 of 58 |
+| 2 px grid | 0.31 | 0.42 | 1.00 | 0.50 | 0 of 58 |
+| 4 px grid | 0.52 | 0.78 | 1.95 | 1.00 | 9 of 58 |
+| 8 px grid | 1.27 | 1.90 | 3.96 | 2.00 | 22 of 58 |
+| named sizes 4, 6, 8, 16, 20, 24, 28, 32, 40, 44, 50, 64 | 0.32 | 0.46 | 1.43 | n/a | 3 of 58 |
+
+### Spacing histogram (CSS px, 1 px bins)
+
+```
+   2 | # 1
+   5 | #### 4
+   6 | ## 2
+   7 | ## 2
+   8 | #### 4
+   9 | ############# 13
+  12 | ## 2
+  13 | ### 3
+  15 | ## 2
+  16 | ########## 10
+  17 | ### 3
+  18 | # 1
+  19 | # 1
+  21 | ## 2
+  25 | # 1
+```
+
+### Size histogram (CSS px, 1 px bins)
+
+```
+   4 | # 1
+   6 | # 1
+   7 | ## 2
+  15 | ## 2
+  16 | #### 4
+  17 | ## 2
+  20 | ## 2
+  21 | # 1
+  23 | # 1
+  24 | #### 4
+  27 | # 1
+  28 | #### 4
+  31 | ## 2
+  32 | ################## 18
+  39 | # 1
+  40 | # 1
+  44 | ## 2
+  45 | ## 2
+  50 | ##### 5
+  51 | # 1
+  64 | # 1
+```
+
+### Radius histogram (CSS px, 0.5 px bins)
+
+```
+   3 | #### 4
+ 3.5 | ## 2
+   4 | ### 3
+ 4.5 | #### 4
+   5 | ### 3
+```
+
+### Radius: candidate single values (n = 16)
+
+| Candidate radius | Mean abs. residual (CSS px) |
+|---|---|
+| 2 | 1.95 |
+| 3 | 0.98 |
+| 4 | 0.57 |
+| 6 | 2.05 |
+| 8 | 4.05 |
+
+### Spacing: raw measurement, inferred value, residual
+
+| Measurement | Shot | Raw px | CSS px (raw / 0.941) | Inferred | Residual | Region |
+|---|---|---|---|---|---|---|
+| rail edge to page content | 1 | 15 | 15.9 | 16 | -0.1 | x 47..61 |
+| rail edge to table | 2 | 14.5 | 15.4 | 16 | -0.6 | x 44..58 |
+| rail edge to filter sidebar | 5 | 14.5 | 15.4 | 16 | -0.6 | x 53..67 |
+| rail edge to settings nav item | 8 | 8 | 8.5 | 8 | +0.5 | x 44..52 |
+| top bar to search field | 2 | 15 | 15.9 | 16 | -0.1 | y 47..62 |
+| top bar to first nav item | 8 | 15 | 15.9 | 16 | -0.1 | y 47..62 |
+| search field to table header box | 2 | 14.7 | 15.6 | 16 | -0.4 | y 91.5..106.2 (header box derived from row pitch) |
+| title input to Create button | 1 | 7.5 | 8.0 | 8 | -0.0 | x 406.5..414 |
+| title input to cards | 1 | 8 | 8.5 | 8 | +0.5 | y 126.5..134.5 |
+| card to card gutter | 1 | 8 | 8.5 | 8 | +0.5 | x 482..490 |
+| card edge to tile | 1 | 15 | 15.9 | 16 | -0.1 | x 62..77 |
+| tile to tile | 1 | 7.5 | 8.0 | 8 | -0.0 | x 135.5..143 |
+| tiles to first checkbox | 1 | 15.4 | 16.4 | 16 | +0.4 | y 243..258.4 |
+| checkbox to checkbox (pitch minus box) | 1 | 11.25 | 12.0 | 12 | -0.0 | pitch 26.31, box 15.06 |
+| checkbox to label | 1 | 8 | 8.5 | 8 | +0.5 | x 92..100 |
+| label to Labs badge | 1 | 5.5 | 5.8 | 6 | -0.2 | x 192.5..198 |
+| last checkbox to text input | 1 | 7.5 | 8.0 | 8 | -0.0 | y 378.5..386 |
+| input edge to text | 1 | 8 | 8.5 | 8 | +0.5 | x 77..85 |
+| card edge to inner panel | 1 | 15 | 15.9 | 16 | -0.1 | x 490..505 |
+| panel edge to search | 1 | 8 | 8.5 | 8 | +0.5 | x 505..513 |
+| search to select | 1 | 7 | 7.4 | 8 | -0.6 | x 746..753 |
+| search to first list checkbox | 1 | 12.5 | 13.3 | 12 | +1.3 **outlier** | y 258.5..271 |
+| last list checkbox to panel edge | 1 | 12.7 | 13.5 | 12 | +1.5 **outlier** | y 391.3..404 |
+| panel to card bottom | 1 | 15 | 15.9 | 16 | -0.1 | y 404..419 |
+| Select All to card edge | 1 | 16 | 17.0 | 16 | +1.0 **outlier** | x 893..909 |
+| chip inset in field | 1 | 4.5 | 4.8 | 4 | +0.8 | x 932.5..937 |
+| avatar to chip name | 1 | 4.5 | 4.8 | 4 | +0.8 | x 958.5..963 |
+| search field to segmented control | 3 | 8 | 8.5 | 8 | +0.5 | x 289..297 |
+| segment text to divider | 3 | 8 | 8.5 | 8 | +0.5 | x 381..389 |
+| toolbar icon to label | 3 | 5.5 | 5.8 | 6 | -0.2 | x 873.5..879 |
+| modal edge to field (side padding) | 6 | 19.5 | 20.7 | 20 | +0.7 | x 517..536.5 |
+| modal buttons to bottom edge | 6 | 18 | 19.1 | 20 | -0.9 | y 581.5..599.5 |
+| modal last input to buttons | 6 | 19.5 | 20.7 | 20 | +0.7 | y 532.5..552 |
+| modal Cancel to Proceed | 6 | 8.5 | 9.0 | 8 | +1.0 **outlier** | x 672.5..681 |
+| modal input to next label box | 6 | 8.7 | 9.2 | 8 | +1.2 **outlier** | y 474.5..483.2 |
+| modal label box to input | 6 | 4.8 | 5.1 | 6 | -0.9 | y 440.2..445 |
+| form row gap (pitch minus control) | 8 | 15 | 15.9 | 16 | -0.1 | pitch 45 at y 77, 122, 167, 212; control 30 |
+| radio to label | 8 | 7 | 7.4 | 8 | -0.6 | x 536..543 |
+| radio option to next radio | 8 | 16.5 | 17.5 | 16 | +1.5 **outlier** | x 556.5..573 |
+| Create to Cancel label (gap + text button padding) | 8 | 23.5 | 25.0 | 24 | +1.0 | x 417.5..441 |
+| filter card to filter card | 5 | 8.2 | 8.7 | 8 | +0.7 | y 87..96, 176..184, 213..221.5, 250..258.5, 313..321 |
+| filter card inner padding | 5 | 8 | 8.5 | 8 | +0.5 | x 67..75 |
+| filter sidebar to grid | 5 | 15 | 15.9 | 16 | -0.1 | x 296..311 |
+| thumbnail to thumbnail | 5 | 7.5 | 8.0 | 8 | -0.0 | x 477.5..485, y 224.5..232 |
+| side card padding | 7 | 16 | 17.0 | 16 | +1.0 **outlier** | x 61..77 |
+| side card to side card | 7 | 15.66 | 16.6 | 16 | +0.6 | y 328.0..343.66, line centroids (first pass read 17 from run edges) |
+| toast edge to text | 10 | 12 | 12.8 | 12 | +0.8 | x 1001..1013 |
+| note box edge to text | 10 | 11 | 11.7 | 12 | -0.3 | x 677..688 |
+| timeline thumbnail to note | 10 | 8 | 8.5 | 8 | +0.5 | x 669..677 |
+| segmented pill inset in track | 8 | 2 | 2.1 | 2 | +0.1 | y 197..199 |
+| colour swatch gap | 5 | 4.8 | 5.1 | 6 | -0.9 | pitch 19.85 minus swatch 15.06 |
+
+### Sizes: raw measurement, inferred value, residual
+
+| Measurement | Shot | Raw px | CSS px (raw / 0.941) | Inferred | Residual | Region |
+|---|---|---|---|---|---|---|
+| top bar height | 1 | 47 | 49.9 | 50 | -0.1 | y 1..47 |
+| top bar height | 4 | 47 | 49.9 | 50 | -0.1 | y 3..49 |
+| top bar height | 9 | 48 | 51.0 | 50 | +1.0 **outlier** | y 2..49 |
+| rail width incl. border | 1 | 47 | 49.9 | 50 | -0.1 | x 0..46 |
+| rail width incl. border | 5 | 47 | 49.9 | 50 | -0.1 | x 6..52.5 |
+| rail width incl. border | 9 | 47 | 49.9 | 50 | -0.1 | x 2..48 |
+| table row height | 2 | 30.11 | 32.0 | 32 | -0.0 | 20 rows, y 136.33..738.46 |
+| table row height | 3 | 30.12 | 32.0 | 32 | +0.0 | 14 rows, y 319.75..741.36 |
+| table row height | 6 | 30.1 | 32.0 | 32 | -0.0 | 10 rows, y 138..439 |
+| title input height | 1 | 30 | 31.9 | 32 | -0.1 | y 97..126 |
+| primary button height | 1 | 30 | 31.9 | 32 | -0.1 | y 97..126 |
+| search field height | 2 | 30 | 31.9 | 32 | -0.1 | y 62..91 |
+| search field height | 3 | 30 | 31.9 | 32 | -0.1 | y 61..90 |
+| text input height | 1 | 30 | 31.9 | 32 | -0.1 | y 386..415 |
+| select height | 1 | 30 | 31.9 | 32 | -0.1 | y 228..257 |
+| chip field height | 1 | 30.5 | 32.4 | 32 | +0.4 | y 269.5..299 |
+| segmented control height | 3 | 30 | 31.9 | 32 | -0.1 | y 61..90 |
+| modal input height | 6 | 30 | 31.9 | 32 | -0.1 | y 445..474 |
+| modal button height | 6 | 30 | 31.9 | 32 | -0.1 | y 552..581 |
+| nav item height | 8 | 30 | 31.9 | 32 | -0.1 | y 92..121 |
+| segmented track height | 8 | 30.5 | 32.4 | 32 | +0.4 | y 197..227 |
+| primary button height | 8 | 30.5 | 32.4 | 32 | +0.4 | y 700.5..731 |
+| filter search height | 5 | 29.5 | 31.3 | 32 | -0.7 | y 58.5..87 |
+| icon tab bar height | 5 | 30 | 31.9 | 32 | -0.1 | y 96..125 |
+| title pill height | 10 | 29.5 | 31.3 | 32 | -0.7 | y 55..83 |
+| segmented selected pill height | 8 | 26 | 27.6 | 28 | -0.4 | y 199..224 |
+| tile height | 1 | 60 | 63.8 | 64 | -0.2 | y 183..242.5 |
+| checkbox | 1 | 15.06 | 16.0 | 16 | +0.0 | border centres 14.06 apart plus one border, 4 boxes |
+| checkbox | 4 | 15.03 | 16.0 | 16 | -0.0 | border centres 14.03 apart, 20 boxes |
+| radio outer | 8 | 15.9 | 16.9 | 16 | +0.9 | x 520.3..536.2 |
+| radio outer | 1 | 16 | 17.0 | 16 | +1.0 **outlier** | x 504..519 |
+| radio inner dot | 8 | 5.5 | 5.8 | 6 | -0.2 | x 526..530 |
+| chip height | 1 | 22 | 23.4 | 24 | -0.6 | y 274..295 |
+| chip avatar | 1 | 19 | 20.2 | 20 | +0.2 | x 940..958 |
+| Labs badge height | 1 | 19.5 | 20.7 | 20 | +0.7 | y 361..380 |
+| New badge height | 4 | 14.5 | 15.4 | 16 | -0.6 | y 107..121 |
+| rail icon pitch | 2 | 41.1 | 43.7 | 44 | -0.3 | y 118.4, 159.8, 200.5 and 606.5, 647.3, 689, 730 |
+| top bar app cell width | 1 | 41.2 | 43.8 | 44 | -0.2 | x 150..191, 274..315 |
+| list row pitch | 4 | 22.58 | 24.0 | 24 | -0.0 | 20 rows |
+| list row pitch | 11 | 22.58 | 24.0 | 24 | -0.0 | 20 rows |
+| checkbox row pitch (cards) | 1 | 26.31 | 28.0 | 28 | -0.0 | 4 rows |
+| side card row pitch | 7 | 26.3 | 27.9 | 28 | -0.1 | y 217, 243, 269 |
+| filter checkbox row pitch | 5 | 22.5 | 23.9 | 24 | -0.1 | y 337..359.6 |
+| slider track height | 1 | 3.6 | 3.8 | 4 | -0.2 | y 446..449 |
+| slider thumb | 1 | 14.5 | 15.4 | 16 | -0.6 | y 442..455 |
+| status dot | 2 | 6.4 | 6.8 | 6 | +0.8 | x 68..74 |
+| status dot | 3 | 6.6 | 7.0 | 8 | -1.0 | x 88..95 |
+| colour swatch | 5 | 15.1 | 16.0 | 16 | +0.0 | x 115..130 |
+| map cluster diameter | 4 | 30 | 31.9 | 32 | -0.1 | x 1031..1061 |
+| map label height | 4 | 26 | 27.6 | 28 | -0.4 | y 324..349 |
+| toast header height | 10 | 38 | 40.4 | 40 | +0.4 | y 659..696 |
+| toast body height | 10 | 42 | 44.6 | 44 | +0.6 | y 697..738 |
+| note box height | 10 | 42 | 44.6 | 44 | +0.6 | y 157..198 |
+| small Save button height | 4 | 25 | 26.6 | 28 | -1.4 **outlier** | y 731..755 |
+| icon ink, rail | 2 | 18.5 | 19.7 | 20 | -0.3 | bounding boxes 17..20 |
+| icon ink, tiles and toolbar | 1 | 15.5 | 16.5 | 16 | +0.5 | bounding boxes 14..16 |
+| thumbnail overlay label height | 5 | 37 | 39.3 | 40 | -0.7 | y 62..99 |
+| thumbnail corner badge | 5 | 23 | 24.4 | 24 | +0.4 | y 199..222 |
+
+### Radii: raw measurement, inferred value, residual
+
+| Measurement | Shot | Raw px | CSS px (raw / 0.941) | Inferred | Residual | Region |
+|---|---|---|---|---|---|---|
+| primary button top left | 1 | 2.75 | 2.9 | 4 | -1.1 **outlier** |  |
+| primary button bottom right | 1 | 2.75 | 2.9 | 4 | -1.1 **outlier** |  |
+| checkbox, checked | 1 | 2.75 | 2.9 | 4 | -1.1 **outlier** |  |
+| scope search | 1 | 4.5 | 4.8 | 4 | +0.8 |  |
+| Labs badge | 1 | 4.5 | 4.8 | 4 | +0.8 |  |
+| modal top left | 6 | 4.25 | 4.5 | 4 | +0.5 | white on scrim, best contrast |
+| modal top right | 6 | 4 | 4.3 | 4 | +0.3 |  |
+| modal bottom left | 6 | 4.75 | 5.0 | 4 | +1.0 **outlier** |  |
+| modal bottom right | 6 | 4.25 | 4.5 | 4 | +0.5 |  |
+| modal input | 6 | 3.75 | 4.0 | 4 | -0.0 |  |
+| disabled button | 6 | 3 | 3.2 | 4 | -0.8 |  |
+| cancel button | 6 | 3.75 | 4.0 | 4 | -0.0 |  |
+| search field | 2 | 3.75 | 4.0 | 4 | -0.0 | low contrast, fit error 2.7 |
+| search field | 3 | 3.5 | 3.7 | 4 | -0.3 | low contrast, fit error 1.2 |
+| checkbox, sensor table | 3 | 3.25 | 3.5 | 4 | -0.5 |  |
+| primary button | 8 | 4 | 4.3 | 4 | +0.3 |  |
+
+### Layout widths (viewport dependent, not snapped)
+
+| Measurement | Shot | Raw px | CSS px | Region |
+|---|---|---|---|---|
+| builder card width | 1 | 420 | 446.3 | x 62..481 |
+| title input width | 1 | 345 | 366.6 | x 62..406 |
+| Create button width | 1 | 68.5 | 72.8 | x 414..482 |
+| tile width | 1 | 59 | 62.7 | x 77..135 |
+| search field width | 2 | 232 | 246.5 | x 58..289 |
+| search field width | 3 | 233 | 247.6 | x 56..288 |
+| scope search width | 1 | 233 | 247.6 | x 513..745 |
+| device table column pitch | 2 | 159.3 | 169.3 | x 145, 314, 474, 633, 792, 952, 1111 |
+| device table Name column offset | 2 | 87 | 92.5 | x 58..145 |
+| sensor table column pitch | 3 | 127 | 135.0 | x 505..1140 |
+| modal width | 6 | 320 | 340.1 | x 517..836 |
+| modal height | 6 | 458 | 486.7 | y 142..599 |
+| settings nav width | 8 | 206 | 218.9 | x 44..250 |
+| form label column | 8 | 240 | 255.0 | x 281..521 |
+| form input width | 8 | 326 | 346.4 | x 522..847 |
+| filter sidebar card width | 5 | 229 | 243.4 | x 67..296 |
+| thumbnail size | 5 | 166.5 | 176.9 | x 311..477 |
+| side panel card width | 7 | 263 | 279.5 | x 61..323 |
+| toast width | 10 | 342 | 363.4 | x 1001..1342 |
+| timeline thumbnail width | 10 | 200 | 212.5 | x 469..668 (height 113) |
+| note box width | 10 | 373 | 396.4 | x 677..1049 |
+
+### Type scale: candidate sizes
+
+Ink height (raw px, bounding box of the glyphs) of strings without descenders, reference against Lato at each candidate size, same code and threshold.
+
+
+Body, table, titles, buttons (n = 16; reference mean 10.06 raw px):
+
+| Candidate size | Mean ink height in Lato | Mean abs. residual to the reference | Mean signed residual |
+|---|---|---|---|
+| 11 px | 7.00 | 3.06 | -3.06 |
+| 12 px | 8.63 | 1.44 | -1.44 |
+| 13 px | 8.63 | 1.44 | -1.44 |
+| 14 px | 10.00 | 0.06 | -0.06 |
+| 15 px | 10.00 | 0.06 | -0.06 |
+| 16 px | 11.00 | 0.94 | +0.94 |
+
+Labels, helper text, breadcrumb (n = 7; reference mean 8.43 raw px):
+
+| Candidate size | Mean ink height in Lato | Mean abs. residual to the reference | Mean signed residual |
+|---|---|---|---|
+| 11 px | 7.00 | 1.43 | -1.43 |
+| 12 px | 8.57 | 0.71 | +0.14 |
+| 13 px | 8.57 | 0.71 | +0.14 |
+| 14 px | 10.00 | 1.57 | +1.57 |
+| 15 px | 10.00 | 1.57 | +1.57 |
+| 16 px | 11.00 | 2.57 | +2.57 |
+
+Per string (reference raw px): Name 10, Status 10, Model 10, Online 10, Kitchen 11, Action 10, Include 10, Face ID 10, Person 10, Vehicle 10, Animal 10, Default Content 10, Name 10, Locations 10, Custom 10, Model 10, Receivers 8, Match Confidence 8, Username 8, Password 8, DS-2CD2183G2 9, Access 3.0 9, Alarm 9.
+
+Neither table decides alone. For body text 14 px and 15 px fit the ink height equally (the heights are whole pixels), and for small text 12 px and 13 px. The string widths decide: Lato is 4.7 % too wide at 14 px and 11.6 % at 15 px; small strings are 4.3 % too wide at 12 px and about 12 % at 13 px. The scale is therefore 14 px and 12 px. No third size occurs in the measured views.
+
+Line heights have little evidence, because almost all text is a single line centred in a fixed-height control:
+
+| Text | Shot | Line pitch, raw px | CSS px | Candidates and residual | Inferred |
+|---|---|---|---|---|---|
+| 12 px paragraph in the modal, two lines | 6 | 15.5 | 16.5 | 14: 2.5, 16: 0.5, 18: 1.5, 20: 3.5 | 16 |
+| 12 px links in the settings navigation, two lines | 8 | 18.5 to 19 | 19.9 | 16: 3.9, 18: 1.9, 20: 0.1 | 20 (the links are a list, not a paragraph) |
+| 14 px note in the timeline, two lines | 10 | 18.5 to 19 | 19.9 | 16: 3.9, 18: 1.9, 20: 0.1, 24: 4.1 | 20 |
+
+### Outliers explained
+
+| Measurement | CSS px | Snapped to | Explanation |
+|---|---|---|---|
+| Search to first list checkbox, last list checkbox to panel edge (shot 1) | 13.3, 13.5 | 12 | These rows carry a 20 px icon, so the row is 20 px high and the 16 px box sits 2 px inside it: 12 + 2 = 14. Modelled that way in `.check-list--rows`; residual 0.6 |
+| Select All to card edge, side card padding | 17.0 | 16 | Measured to text ink; includes the side bearing of the glyph |
+| Modal Cancel to Proceed, modal input to next label | 9.0, 9.2 | 8 | Counted between two blurred fills; the common +0.5 to +1 bias |
+| Radio option to next radio | 17.5 | 16 | Measured from text ink to the ring; includes the glyph bearing |
+| Top bar height, shot 9 | 51.0 | 50 | One raw px more than in shots 1 and 4; shot 9 is a WebP frame with a soft top edge |
+| Radio outer, shot 1 | 17.0 | 16 | Bounding box of an anti-aliased ring; the ring-centre measurement in shot 8 gives 16.5 |
+| Small Save button, shot 4 | 26.6 | 28 | Single measurement on a WebP frame at the bottom edge; kept as an estimate |
+| Radii of 2.9 (primary button, checked checkbox, shot 1) | 2.9 | 4 | Circle fit on small shapes in shot 1; the same button gives 4.3 in shot 8, and shots 2, 3 and 6 give 3.2 to 5.0 |
+| Modal bottom left radius | 5.0 | 4 | The other three corners of the same modal give 4.3 to 4.5 |
+| Side card to side card (shot 7) | 16.6 | 16 | First read as 18.1 from run edges; re-measured with line centroids (328.0 and 343.66). No longer an outlier |
+
+### Colour clusters
+
+Colours were sampled as the median of a patch on the PNG screenshots (1, 2, 3, 6, 8, 10); WebP frames (4, 5, 7, 9, 11) were used only where nothing else shows the colour. One hex per cluster:
+
+| Token | Hex | Samples (shot: value) | Notes |
+|---|---|---|---|
+| `--color-surface-page` | `#ffffff` | 1, 2, 8: `#ffffff` | |
+| `--color-surface-bar` | `#f4f4f7` | 1, 2, 3, 8, 10: `#f4f4f7`; 4, 5: `#f5f4f7`; nav selected row 8: `#f4f4f7`; segmented track 8: `#f4f4f7` | Three components share one value |
+| `--color-surface-control` | `#f6f6f6` | 1, 2, 3, 5, 10: `#f6f6f6`; 8: `#f6f5f8` | |
+| `--color-surface-chip` | `#f2f2f2` | 1: `#f2f2f2` | Single sample |
+| `--color-surface-hover` | `#fbfbfb` | 3 (row under pointer): `#fbfbfb`; 6 (Cancel button): `#fbfbfb` | |
+| `--color-surface-header` | `#eef0f2` | 10: `#eef0f2` | Single sample |
+| `--color-surface-selected` | `#e6f0ff` | 2: `#e6f0ff` twice | Equals the accent at 10 % on white exactly |
+| `--color-border` | `#eeeeee` | 51 one-pixel lines (table rows, cards, tiles, panels, inputs, segmented controls) integrate to `#e9e9e9` to `#f5f5f5`, median `#eeeeee` | A 1 px line at this scale is blurred; the value is the integrated darkness of the line profile divided by the scale |
+| `--color-border-control` | `#c0c0c0` | checkbox outline, 4 boxes: `#bcbcbc` to `#c1c1c1`; radio: `#a9a9a9`, `#b4b4b4` | Estimate from blurred lines |
+| `--color-text-primary` | `#212327` | title text darkest pixel 1: `#222222`; 10: `#1f1f1f`; colour swatch "black" 5: `#212327` | |
+| `--color-text-secondary` | `#50545a` | darkest pixels of table text 2: `#505254`, `#515357`, `#525254` | Darkest stroke pixel; thin strokes never reach the true colour, so this is an upper bound in lightness |
+| `--color-text-tertiary` | `#808388` | field label 6: `#808185`; small label 1: `#888788`; icons 2: `#86888c` | |
+| `--color-text-placeholder` | `#bdbdc0` | placeholder 1: `#c6c6c8`; 2: `#c8c7ca` | Estimate; see the table of estimates |
+| `--color-accent` | `#006fff` | 1: `#016ffe`, `#016cfd`, `#0072ff`; 3: `#0171fc`; 4: `#0170ff`; 8: `#006ffa` | |
+| `--color-accent-disabled` | `#cce2ff` | 6: `#cce2ff` | Equals the accent at 20 % on white exactly |
+| `--color-accent-subtle` | `#e6f0ff` | 2: `#e6f0ff` | Accent at 10 % |
+| `--color-accent-line` | `#99c5ff` | timeline line 10: `#92aad0` to `#98afd3` | Snapped to the accent at 40 %; the measured line is greyer, which may be blur from the neighbouring image |
+| `--color-status-success` | `#3bcc66` | 2: `#3bcb6a`; 3: `#3fca68`; 10: `#3bcc65`; 5: `#3ccc67` | |
+| `--color-status-danger` | `#f03c3e` | 5 (swatch): `#f03c3e`; red text 3, most saturated pixel: `#e34d51` | |
+| `--color-status-warning` | `#f5a623` | 5 (swatch): `#f5a623`; battery icon 3: `#e8b059` | |
+| `--color-series-2` to `-5` | `#a151e0`, `#46c7ff`, `#aed124`, `#c5ab16` | series checkboxes, shot 3 | `--color-series-1` is the accent (header checkbox `#0272fe`) |
+| `--color-scrim` | `rgba(0,0,0,0.64)` | page under scrim 6: `#5d5d5d` (white in shot 2); top bar under scrim: `#585858` (`#f4f4f7` in shot 2) | Solving both pairs gives black at alpha 0.635 and 0.639 |
+| `--color-surface-inverse` | `#2b2c2d` | map label 4: `#2b2c2d` | |
+| `--color-surface-inverse-soft` | `#52565b` | map cluster 4: `#52565b` | |
+
+The neutral ramp is coherent: `#ffffff`, `#fbfbfb`, `#f6f6f6`, `#f4f4f7`, `#f2f2f2`, `#eef0f2`, `#eeeeee`, `#c0c0c0`, `#808388`, `#50545a`, `#212327`. The blue states are tints of one hue: 100 % `#006fff`, 40 % `#99c5ff`, 20 % `#cce2ff`, 10 % `#e6f0ff`.
+
+A dark surface appears only in shot 9 ("add to case" panel over video): header about `#1a1a1a`, input about `#2f2e31`, selected row about `#28313c`. These are WebP samples over a video and are not tokens.
+
+## Foundations
+
+### Spacing
+
+| Token | Value | Used for |
+|---|---|---|
+| `--space-0-5` | 2 px | Inset of the selected pill in a segmented track; slider to its label |
+| `--space-1` | 4 px | Icon to title, chip inset, gap inside a badge, rail item gap |
+| `--space-1-5` | 6 px | Field label to input (modal) |
+| `--space-2` | 8 px | Gap between cards, tiles, controls and buttons; input padding; checkbox to label |
+| `--space-3` | 12 px | Gap between checkbox rows; toast and note padding; rail top padding |
+| `--space-4` | 16 px | Page padding; card padding; card header to content; gap between form rows and radio options |
+| `--space-5` | 20 px | Modal padding; modal fields to buttons |
+| `--space-6` | 24 px | Modal picture to caption |
+
+### Radii, borders, shadows
+
+| Token | Value | Evidence |
+|---|---|---|
+| `--radius-control` | 4 px | 17 circle fits, 2.9 to 5.0 px (shots 1, 2, 3, 6, 8) |
+| `--radius-round` | 999 px | Radio, status dot, slider thumb, map cluster |
+| `--border-width` | 1 px | Every line integrates to about one CSS px of `#eeeeee` |
+| `--shadow-card` | none | Shot 1: pixels just outside the card border are `#ffffff` |
+| `--shadow-pill`, `--shadow-toast`, `--shadow-modal` | see `tokens.css` | Estimates |
+
+### Type
+
+The whole UI uses two sizes and two weights.
+
+| Role | Size | Weight | Line height | Colour | Measured from |
+|---|---|---|---|---|---|
+| Page title (text in the title input, title pill) | 14 px | 400 | 20 px | primary | Shot 1 title: cap height 9.5 raw px (10.1 CSS), x-height 6.6 raw px; shot 10 pill |
+| Section title (card header, modal title, toast title) | 14 px | 700 | 20 px | primary | Shot 1 "Trigger", shot 6 title, shot 10 toast |
+| Table header | 14 px | 700 | 32 px row | secondary | Shot 2, header row |
+| Table cell | 14 px | 400 | 32 px row | secondary; primary in the selected row | Shot 2 |
+| Body, checkbox and radio label, tile caption | 14 px | 400 | 20 px | secondary | Shot 1 |
+| Field label, helper text, breadcrumb, axis text | 12 px | 400 | 16 px (breadcrumb 20 px) | tertiary; breadcrumb secondary | Shot 1 "Receivers", "Match Confidence" (cap height 8 raw px); shot 6 "Username" |
+| Group title in the filter sidebar | 12 px | 700 | 16 px | secondary | Shot 5 "Event Type" (55 raw px wide) |
+| Button | 14 px | 400 | 20 px | white on primary; secondary; tertiary on ghost | Shot 1 "Create", shot 6 |
+| Badge | 12 px | 700 | 16 px | white on accent; accent on accent-subtle | Shot 1 "Labs", shot 4 "New" |
+| Link | 14 px (12 px in meta blocks) | 400 | 20 px | accent | Shot 1 "Select All", "Add Action"; shot 8 |
+
+Letter spacing: the reference shows none. `--font-tracking: -0.2px` exists only because Lato is about 3 % wider than the reference face (see Fonts); with a different face set it to 0.
+
+## Layout
+
+| Item | Value | Raw measurement | Shot and region |
+|---|---|---|---|
+| Top bar height | 50 px | 47, 47, 48 | 1 (y 1..47), 4, 9 |
+| Top bar fill | `#f4f4f7` | | 1, 2, 3, 8, 10 |
+| Top bar, site selector | 159 px wide, 16 px side padding, 12 px text, 16 px icons, 1 px separator on the right | 149 | 1, x 0..149 |
+| Top bar, app cells | 44 px wide; the active cell is white, full height, with a 20 px icon, 4 px gap and a 14 px accent label, 12 px side padding | 41.2 per cell; active 83 | 1, x 150..377 |
+| Top bar, right group | 20 px icon and 24 px round avatar, 16 px apart, 16 px from the edge | avatar 25 | 1, x 1280..1340 |
+| Icon rail width | 50 px (49 + 1 px right border) | 47 | 1, 5, 9 |
+| Rail icon | 24 px box, about 20 px ink | 17 to 20 | 2, x 11..29 |
+| Rail item pitch | 44 px (40 px item + 4 px gap), 12 px top padding | 41.1 | 2, y 118..241 and 606..730 |
+| Rail active state | Icon in the accent colour; no background, no indicator bar | | 2 (third icon), 8 (gear) |
+| Rail groups | Main items at the top, settings group at the bottom | | all |
+| Page padding | 16 px | 15, 14.5, 14.5 | 1, 2, 5 |
+| Gap between cards | 8 px | 8 | 1 (x 482..490), 5 |
+| Rule builder | Three equal columns (flex 1), 8 px gutters, 16 px page padding. 446 px each in a 1437 px viewport | 420 each | 1, x 62..1337 |
+| Breadcrumb row | 16 px above, 20 px line, 16 px below | text centre 25.5 below the bar | 1 |
+| Filter sidebar width | 244 px, 16 px to the grid | 229.5 | 5, x 67..296 |
+| Settings navigation width | 220 px incl. 1 px right border, 8 px side padding | 206 | 8, x 44..250 |
+| Form label column | 256 px; rows 32 px with 16 px between | 240; pitch 45 | 8 |
+| Content right edge in table views | In shots 2 and 3 the row lines and the toolbar stop about 88 px before the frame edge, but the selected-row fill runs to the edge. The specimen fixes the table at 1282 px. For Bullseye use the 16 px page padding on the right | lines end at x 1265 | 2, 3 |
+
+## Components
+
+All values are CSS px. "Raw" is the screenshot measurement. States not listed (hover, focus, pressed, error) are not visible in the screenshots; see the table of estimates.
+
+### Card / container (`.card`, `.panel`)
+
+- White, 1 px `#eeeeee` border, radius 4 px, no shadow. Shot 1, x 62..481, y 134..468.
+- Padding 16 px measured from the outer edge (raw 15). The compact variant in the filter sidebar has 8 px (shot 5, raw 8).
+- Header row: 20 px high, 20 px icon in tertiary grey, 4 px gap, title 14 px bold in primary. 16 px below the header (card top to tiles: raw 48.6 = 51.6 px = 16 + 20 + 16).
+- Focused card: border in the accent colour (shot 4, "Fabrics" group).
+- Inner panel (the camera list in Scope): same border and radius, 8 px padding (shot 1, x 505..894).
+
+### Table (`.table`)
+
+- Header 32 px, rows 32 px (raw 30.11 over 20 rows, shot 2). No header fill.
+- A 1 px `#eeeeee` rule on top of every body row and under the last one. No vertical rules, no zebra.
+- Cell padding 0 8 px, text left aligned, vertically centred, single line. Numbers are left aligned too (shot 3).
+- Header: 14 px bold, secondary colour. Sortable headers have a 16 px arrow after the label (shot 3).
+- Row under the pointer: `#fbfbfb` (shot 3, y 532..561). Selected row: `#e6f0ff`, text in primary (shot 2, y 288..316).
+- Status column (first): 24 px wide; a 6 px dot (raw 7.0 incl. blur) whose centre is 14 px from the table edge (raw 12.9).
+- Type column: 60 px wide; a 20 px device glyph at 8 px padding (centre raw 41 from the table edge). The product pictures are replaced by grey boxes.
+- Text columns: the first one starts 92 px from the table edge (raw 86.4). In shot 2 the Name column is 180 px and the others 169 px each.
+- Checkbox column (shot 3): 24 px wide, 16 px box at 4 px padding, before the status column. A checked row box takes the colour of its chart series.
+- Status text in cells: success green, danger red (shots 2, 3).
+
+### Buttons (`.btn`)
+
+| Variant | Height | Padding | Radius | Fill | Text | Shot |
+|---|---|---|---|---|---|---|
+| Primary | 32 (raw 30) | 0 16 | 4 | `#006fff` | 14 px regular, white | 1 "Create" (raw 68.5 wide), 8 |
+| Primary, disabled | 32 | 0 16 | 4 | `#cce2ff` | white | 6 "Proceed" |
+| Secondary | 32 | 0 16 | 4 | `#fbfbfb` | secondary | 6 "Cancel" |
+| Ghost (text) | 32 | 0 16 | 4 | none | tertiary | 8 "Cancel" (raw 23.5 from the primary button to its label = 8 gap + 16 padding) |
+| Link with icon | 32 | 0 8 | - | none | accent; 20 px icon, 4 px gap | 3 "Sensor Settings", "Create Alarm" |
+| Text link | - | - | - | none | accent, 14 px | 1 "Select All", "Add Action" |
+
+Buttons in a modal share the width equally with an 8 px gap (shot 6, raw 137 each).
+
+### Text input and search field (`.input`)
+
+- Height 32 (raw 30), radius 4, fill `#f6f6f6`, no border, 8 px side padding, text 14 px in primary. Shots 1 (title), 2 and 3 (search), 6, 8.
+- Search: 20 px magnifier icon in tertiary at the left, 8 px gap, placeholder "Search" in `#bdbdc0`. Width 248 px in shots 1, 2 and 3 (raw 232 to 233).
+- Outline variant: white with a 1 px `#eeeeee` border (shot 1 "no helmet" with a clear icon 18 px from the right edge; shot 5 "Find anything...").
+- Field label above: 12 px tertiary, 16 px line, 6 px above the input (shot 6); 4 px in the compact variant (shot 1 "Receivers").
+- Password field: 20 px eye icon at the right (shot 6).
+
+### Select (`.select`)
+
+- Height 32, radius 4, white with a 1 px border, 8 px padding, 16 px chevron at the right, text secondary (shot 1 "Select Tag", raw 134 wide).
+- Filled variant: `#f6f6f6`, no border, text primary (shot 5 "Cameras"). The open list is not visible in any screenshot.
+
+### Checkbox (`.check`)
+
+- 16 px box (raw 15.06), radius 4, 1 px `#c0c0c0` border, white.
+- Checked: fill and border `#006fff`, white tick with a stroke of about 1.5 px.
+- Label 14 px secondary, 8 px from the box (raw 8).
+- Lists: 28 px pitch (16 px box rows with 12 px gaps; shot 1, raw 26.31). Dense lists: 24 px pitch (shots 4, 5, 11, raw 22.58).
+
+### Radio button (`.radio`)
+
+- 16 px circle (ring centres 14.5 raw apart + border), 1 px `#c0c0c0` border, white.
+- Selected: 1 px accent ring and a 6 px accent dot (raw 5.5). Shots 1, 8.
+- Label 8 px from the ring; 16 px between options.
+
+### Segmented control and tab strip
+
+- **Outline (`.segmented`)**: 1D / 1W / 1M and Temperature / Humidity / Light, shot 3. Height 32 (raw 30), 1 px `#eeeeee` border, radius 4, white. Items have 8 px side padding and are separated by a 1 px divider 16 px high; the container has 4 px side padding. Idle text tertiary, selected text accent, no fill on the selected item. A 16 px icon can be an item (calendar). In the filter sidebar the items share the width (shot 5).
+- **Track (`.segmented-track`)**: Always / Predefined / Custom, shot 8. Track 32 high (raw 30.5), fill `#f4f4f7`, radius 4, 2 px padding. Items 28 high with 16 px side padding, text secondary. The selected item is a white pill, radius 4, text accent.
+- **Icon tabs (`.icon-tabs`)**: shot 5. Same track with five equal icon items.
+
+### Tile tabs (`.tile`)
+
+- Shot 1, Trigger and Action cards. Six equal tiles in a row, 8 px gap (raw 7.5), height 64 (raw 60), 1 px `#eeeeee` border, radius 4, white.
+- Content centred: 20 px icon in tertiary, 4 px gap, caption 14 px secondary (12 px in the Action card). Icon centre 20 px and caption centre 44 px below the tile top (raw 18.5 and 41.5).
+- Selected: border and icon in the accent colour; caption unchanged; no fill.
+
+### Slider (`.slider`)
+
+- Shot 1 "Match Confidence". Track 4 px high (raw 3.6), fully rounded; filled part `#006fff`, rest `#eeeeee`. Track 336 px long in the reference (raw 315).
+- Thumb 16 px circle (raw 14.5), white with a light border.
+- Above it a 12 px tertiary label on the left and the value on the right.
+
+### Badge (`.badge`)
+
+- "Labs", shot 1: height 20 (raw 19.5), radius 4, fill accent, white 12 px bold text, 12 px icon, 4 px padding and gap (raw 47 wide).
+- "New", shot 4: height 16 (raw 14.5), fill `#e6f0ff`, accent 12 px bold text.
+
+### Chip with remove (`.chip`, `.chip-field`)
+
+- Shot 1 "Receivers". Chip 24 high (raw 22), radius 4, fill `#f2f2f2`, text 14 px secondary. A 20 px avatar (raw 19) at 2 px from the left, 4 px gap, name, remove icon.
+- The field around it: 32 high, 1 px border, radius 4, chips inset 4 px.
+
+### Modal (`.modal`, `.scrim`)
+
+- Shot 6. Width 340 (raw 320), radius 4 (fits 4.25 to 5.0), white, padding 20 on every side (raw 19.5, 18).
+- Title bar: one 20 px line, centred 14 px bold title in primary; a 16 px close icon in tertiary at the top right, inside the padding. No divider under the title.
+- Body in the reference: picture 32 px below the title, caption 14 px centred 24 px below the picture, 12 px sub-caption, 12 px paragraph with an inline accent link, then the fields.
+- Button row: 20 px above, two equal buttons, 8 px gap, secondary left, primary right.
+- Scrim: black at 64 %, over the whole viewport including the top bar and rail.
+
+### Toast (`.toast`)
+
+- Shot 10, bottom right corner. Width 360 (raw 342), radius 4, soft shadow.
+- Title bar 40 high (raw 38), fill `#eef0f2`, 14 px bold primary, 12 px side padding.
+- Row 44 high (raw 42), white: 20 px file icon, text secondary, a 20 px success-green check circle at the right.
+
+### Thumbnail card (`.thumb`)
+
+- Shot 5. Square, radius 4, six per row with 8 px gaps (raw 166.5 each, gap 7.5); the size follows the width.
+- Top left overlay at 4 px inset: a dark translucent block, radius 4, padding 4, two 12 px lines in white (camera name bold, date regular); raw 37 high.
+- Bottom left and bottom right, 4 px inset: 24 px badges (raw 23), same dark translucent fill, radius 4; a 16 px white icon or 12 px white text ("90%").
+- Shot 9 shows the wider event card: image on top, then a 14 px bold line and a 12 px tertiary line under it, duration right aligned.
+
+### List row with a trailing count (`.count-row`)
+
+- Shot 7 "Users" card. Row pitch 28 (raw 26.3), label 14 px secondary, count right aligned in tertiary, optionally followed by a 16 px accent icon. Card header: 14 px bold title with a 20 px chevron at the right.
+- Shot 1 Scope list: the count sits at the right in placeholder grey after a 16 px zone icon.
+
+### Breadcrumb (`.breadcrumb`)
+
+- Shot 1. 12 px text, 20 px line. Parent in the accent colour, a 12 px chevron in tertiary, current page in secondary; 8 px gaps (raw: 74 px link, separator at 144..146, text from 155).
+
+### Status dot (`.dot`)
+
+- 6 px circle. Green `#3bcc66` (online), red `#f03c3e`, amber `#f5a623`. Shots 2, 3, 4, 10.
+
+### Timeline list (`.timeline`)
+
+- Shot 10. A date line in 14 px tertiary. Each entry: time in 14 px bold primary, right aligned in a left column; a 1 px vertical line in a light accent tint; camera name in 14 px bold primary; below it a 212 x 120 thumbnail (raw 200 x 113), radius 4, and 8 px to its right a note box.
+- Note box (`.note`): fill `#f6f6f6`, radius 4, 12 px padding, 44 px minimum height (raw 42), 14 px primary text.
+- Under the time: a 12 px tertiary duration ("24s") or a small camera icon.
+- Case title: a pill (`.pill`) 32 high, fill `#f4f4f7`, radius 4, with a status dot and the name.
+
+### Chart (`.chart`)
+
+- Shot 3. No frame. Horizontal grid lines every 32.5 px (raw 30.6) and vertical ones every 49.6 px (raw 46.7), 1 px `#eeeeee`.
+- Axis text 12 px tertiary: y values right aligned 8 px left of the plot, x labels centred under the vertical lines.
+- Series: lines of about 1.25 px (estimate), no markers, no fill, in the series colours. The checkbox of each plotted row has the colour of its line.
+
+### Map pins and clusters (`.map-cluster`, `.map-label`)
+
+- Shots 4, 11. Cluster: 32 px circle (raw 30), fill `#52565b`, white 14 px bold count.
+- Site label: 28 high (raw 26), radius 4, fill `#2b2c2d`, white 14 px text, then a 6 px status dot and a count; 8 px padding and gaps.
+- Map base: light grey `#f5f7f9`. The map tiles themselves are not specified.
+
+### Settings navigation (`.nav`)
+
+- Shot 8. Items 32 high (raw 30), radius 4, 8 px padding, 20 px icon, 8 px gap, 14 px primary text. Selected: fill `#f4f4f7`, icon and text accent.
+- Groups separated by a 1 px divider with 8 px above and below. A 12 px tertiary version line and 12 px accent links at the end.
+
+## Fonts and icons
+
+### Typeface: Lato
+
+Candidates were rendered in headless Chrome at the reference scale and measured with the same script as the references.
+
+Width of fifteen strings that occur in the screenshots, as render / reference in raw px, at the size where each font fits best:
+
+| Font | Size | Regular, mean error | Bold | 12 px strings | "192.168.150.150" (ref 86) |
+|---|---|---|---|---|---|
+| Figtree | 13 | 1.3 % | 1.5 % | 3.0 % | 86 |
+| Mulish | 13 | 2.2 % | 1.6 % | 0.8 % | 95 |
+| Nunito Sans | 13 | 2.4 % | 2.1 % | 3.5 % | 95 |
+| Inter | 13 | 2.9 % | 4.2 % | 3.0 % | 87 |
+| Open Sans | 13 | 2.7 % | 4.2 % | 1.2 % | 93 |
+| Source Sans 3 | 14 | 3.7 % | 0.7 % | 2.8 % | 88 |
+| Lato | 14 | 4.7 % | 2.6 % | 4.3 % | 99 |
+| Lato, tracking -0.2 px | 14 | 2.6 % | 0.7 % | 2.0 % | 96 |
+| Roboto | 14 | 4.9 % | 3.3 % | 4.2 % | 99 |
+| Carlito | 15 | 2.8 % | 1.5 % | 3.6 % | 96 |
+
+Width alone would pick a 13 px font. The vertical metrics decide the size. Rows of ink in "Safety Violation - No Helmet" (shot 1, raw px):
+
+| | Cap height | x-height |
+|---|---|---|
+| Reference | about 9.6 | about 6.6 |
+| Lato 14 | 10 | 7 |
+| Lato 13, Figtree 13, Inter 13, Nunito Sans 13 | 9 | 6 |
+| Carlito 15 | 10 to 11 | 7 |
+
+The reference text is 14 px with narrow letters. The glyph shapes (single-storey g, straight-tailed y, slanted cut on t, R with a straight leg, flag on 1) match Lato. In an overlay of the specimen on shot 1, identical words ("Trigger", "Person", "Vehicle", "Include", "Objects", "Sensors") coincide to within one pixel. `verification/font-candidates.png` shows the candidates.
+
+Lato differs from the reference face in two ways. It is about 3 % wider, which `--font-tracking: -0.2px` compensates. Its figures are wider: a 15 character IP address is 96 raw px against 86. That is not compensated.
+
+Stack: `"Lato", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif`. The specimen loads Lato 400 and 700 from Google Fonts; that is its only external request. For the product, self-host the two weights.
+
+### Icons: Lucide, stroke 1.25
+
+The reference icons are outline icons with a thin stroke. Measured on the rail gear (shot 2) and the bell tile icon (shot 1): ink area and bounding box, against Lucide, Tabler and Phosphor rendered at the same scale.
+
+| | Gear, 24 px box: bounding box, ink | Bell, 20 px box: bounding box, ink |
+|---|---|---|
+| Reference | 19 x 20, 39.7 | 14 x 16, 29.5 |
+| Lucide, stroke 1 | 19 x 20, 35.5 | 16 x 17, 24.0 |
+| Lucide, stroke 1.25 | 19 x 20, 45.6 | 16 x 17, 29.3 |
+| Lucide, stroke 1.5 | 19 x 21, 55.3 | 16 x 18, 33.8 |
+| Lucide, stroke 2 (default) | 19 x 21, 73.3 | 17 x 18, 45.1 |
+| Tabler, stroke 1.25 | 19 x 19, 44.8 | 13 x 16, 28.4 |
+| Phosphor Thin | 18 x 18, 28.4 | 14 x 15, 17.1 |
+| Phosphor Light | 19 x 18, 42.6 | 15 x 16, 26.4 |
+| Phosphor Regular | 19 x 19, 57.6 | 15 x 16, 35.3 |
+
+Lucide and Tabler fit at a stroke between 1 and 1.25, and Phosphor in its Light weight; the default stroke of 2 and Phosphor Regular are too heavy. Lucide (ISC License) is specified: 24 px box in the rail, 20 px elsewhere, 16 px and 12 px for inline marks, `stroke-width: 1.25`, round caps and joins, `currentColor`. Tabler (MIT) at 1.25 and Phosphor Light (MIT) are equal alternatives; Lucide was chosen because its stroke width can be set exactly. The specimen inlines the Lucide paths it uses as an SVG sprite.
+
+## Verification
+
+`specimen.html` was rendered in headless Chrome with `deviceScaleFactor: 0.941`, each view at the viewport width of its reference frame. The same measurement code then ran on the reference and on the render; only the scan window was shifted by the crop of the frame. Views: b against shot 2, c against shot 6, d against shot 1, e against shot 5, f against shot 8, g against shot 3. View a (shell) is checked through the shell of view d.
+
+Result: 79 of 84 dimensions agree within 1 px at reference scale. The largest difference is 3.4 px, a sum over five stacked cards; the largest difference of a single element is 1.3 px. All sampled colours agree within 4 levels per channel, which is the spread between screenshots.
+
+| Dimension | Shot | Reference (raw px) | Specimen render (raw px) | Difference (px) | Reference in CSS px |
+|---|---|---|---|---|---|
+| Top bar height | 1 | 47.2 | 47.2 | -0.0 | 50.2 |
+| Rail width incl. border (border line position + 1) | 1 | 47.0 | 47.0 | +0.0 | 49.9 |
+| Rail icon pitch (2nd to 4th icon, bounding box centres / 2) | 2 | 41.3 | 41.5 | +0.3 | 43.8 |
+| Table row height (pitch of 10 row lines) | 2 | 30.1 | 30.2 | +0.1 | 32.0 |
+| Table row height, sensor table | 3 | 30.1 | 30.1 | +0.0 | 32.0 |
+| Search field height | 2 | 30.1 | 30.2 | +0.1 | 32.0 |
+| Search field width | 2 | 232.7 | 233.2 | +0.6 | 247.3 |
+| Top bar to search field | 2 | 14.9 | 14.9 | +0.0 | 15.8 |
+| Search field to first row line (header 32 + gap 16) | 2 | 44.2 | 45.1 | +0.9 | 47.0 |
+| Selected row height | 2 | 31.2 | 30.4 | -0.8 | 33.2 |
+| Title input height | 1 | 30.1 | 30.2 | +0.1 | 32.0 |
+| Title input width | 1 | 344.7 | 345.4 | +0.8 | 366.3 |
+| Primary button height | 1 | 29.8 | 30.1 | +0.3 | 31.7 |
+| Primary button width | 1 | 67.9 | 68.7 | +0.8 | 72.1 |
+| Input to button gap | 1 | 7.5 | 7.5 | +0.0 | 8.0 |
+| Builder card width (border to border) | 1 | 419.3 | 419.0 | -0.3 | 445.6 |
+| Card gutter | 1 | 8.7 | 8.3 | -0.4 | 9.2 |
+| Rail edge to first card | 1 | 16.0 | 16.0 | +0.0 | 17.0 |
+| Title input to card | 1 | 7.3 | 7.5 | +0.1 | 7.8 |
+| Card top to tile top | 1 | 48.6 | 49.0 | +0.4 | 51.6 |
+| Tile height | 1 | 59.3 | 59.3 | -0.0 | 63.1 |
+| Tile pitch (width + gap) | 1 | 66.3 | 66.0 | -0.3 | 70.5 |
+| Tile gap | 1 | 8.6 | 8.5 | -0.1 | 9.1 |
+| Checkbox size (border centres + 1 border) | 1 | 15.1 | 15.1 | +0.0 | 16.0 |
+| Checkbox row pitch | 1 | 26.3 | 26.3 | +0.0 | 28.0 |
+| Tiles to first checkbox | 1 | 16.1 | 15.9 | -0.1 | 17.1 |
+| Text input height (border to border + 1) | 1 | 30.3 | 30.0 | -0.3 | 32.1 |
+| Slider track height | 1 | 3.6 | 3.9 | +0.2 | 3.9 |
+| Slider track length | 1 | 315.2 | 316.1 | +0.9 | 335.0 |
+| Slider filled length | 1 | 187.6 | 187.2 | -0.4 | 199.4 |
+| Trigger card height | 1 | 333.4 | 334.1 | +0.7 | 354.3 |
+| Scope inner panel top below card top | 1 | 86.6 | 86.3 | -0.3 | 92.0 |
+| Scope search field height | 1 | 30.6 | 30.2 | -0.3 | 32.5 |
+| Scope list checkbox pitch | 1 | 26.2 | 26.4 | +0.2 | 27.8 |
+| Scope panel height | 1 | 183.2 | 184.0 | +0.8 | 194.7 |
+| Modal width | 6 | 320.0 | 319.9 | -0.1 | 340.1 |
+| Modal input height | 6 | 31.0 | 31.0 | +0.0 | 32.9 |
+| Modal input to input pitch | 6 | 59.0 | 58.0 | -1.0 | 62.7 |
+| Modal side padding | 6 | 19.0 | 18.8 | -0.1 | 20.2 |
+| Modal button height | 6 | 30.0 | 30.1 | +0.0 | 31.9 |
+| Modal last input to buttons | 6 | 18.8 | 18.4 | -0.4 | 20.0 |
+| Modal buttons to bottom edge | 6 | 18.1 | 18.7 | +0.6 | 19.2 |
+| Modal Proceed button width | 6 | 137.1 | 137.3 | +0.2 | 145.7 |
+| Modal Proceed button to modal edge | 6 | 18.9 | 18.9 | -0.1 | 20.1 |
+| Modal height | 6 | 458.1 | 459.0 | +0.9 | 486.9 |
+| Modal top to first input | 6 | 302.0 | 302.8 | +0.8 | 320.9 |
+| Settings nav item height | 8 | 30.4 | 30.1 | -0.4 | 32.3 |
+| Settings nav selected item width | 8 | 191.6 | 190.4 | -1.3 **> 1 px** | 203.6 |
+| Settings nav width (rail border to nav border) | 8 | 206.5 | 207.0 | +0.5 | 219.4 |
+| Form input height | 8 | 30.3 | 30.4 | +0.1 | 32.2 |
+| Form input width | 8 | 327.0 | 328.0 | +1.0 | 347.5 |
+| Segmented track height | 8 | 30.5 | 30.3 | -0.2 | 32.4 |
+| Form row pitch (input top to track top = 3 rows) | 8 | 135.1 | 135.7 | +0.6 | 143.6 |
+| Form primary button height | 8 | 29.9 | 30.1 | +0.2 | 31.8 |
+| Segmented control height (border to border + 1) | 3 | 30.0 | 30.2 | +0.2 | 31.9 |
+| Search to segmented control gap | 3 | 8.1 | 7.7 | -0.4 | 8.6 |
+| Filter sidebar card width (border to border + 1) | 5 | 229.5 | 229.8 | +0.3 | 243.9 |
+| Filter card to card gap (Flagged to Event type) | 5 | 8.4 | 8.7 | +0.3 | 8.9 |
+| Radio outer diameter (ring centres + 1 border) | 8 | 15.5 | 15.0 | -0.5 | 16.5 |
+| Radio to radio pitch (All to Custom) | 8 | 52.4 | 52.8 | +0.3 | 55.7 |
+| Segmented selected pill height | 8 | 33.0 | 33.0 | +0.0 | 35.1 |
+| Filter stack: top of search card to top of the sixth card | 5 | 199.9 | 203.3 | +3.4 **> 1 px** | 212.4 |
+| Type header text, left edge from table left | 2 | 29.4 | 30.0 | +0.6 | 31.3 |
+| Name header text, left edge from table left | 2 | 86.4 | 87.0 | +0.6 | 91.9 |
+| Status column text, left edge from table left | 2 | 255.4 | 256.0 | +0.6 | 271.5 |
+| Last column header, left edge from table left | 2 | 1052.4 | 1053.0 | +0.6 | 1118.4 |
+| Status dot centre from table left | 2 | 12.9 | 13.0 | +0.1 | 13.8 |
+| Status dot diameter | 2 | 7.0 | 6.0 | -1.0 | 7.4 |
+| Header text centre above first row line | 2 | -14.3 | -15.4 | -1.0 **> 1 px** | -15.2 |
+| Row text centre below first row line | 2 | 15.7 | 14.6 | -1.0 **> 1 px** | 16.7 |
+| Card title text left edge from card border | 1 | 38.0 | 37.0 | -1.0 | 40.4 |
+| Card title text centre below card top | 1 | 24.6 | 24.3 | -0.3 | 26.1 |
+| Tile label centre below tile top (LPR) | 1 | 41.5 | 41.3 | -0.2 | 44.1 |
+| Checkbox label left edge from checkbox border (Person) | 1 | 23.0 | 24.0 | +1.0 | 24.4 |
+| Breadcrumb text centre below top bar | 1 | 24.3 | 23.3 | -1.0 | 25.8 |
+| Create label centre in button (from button top) | 1 | 15.1 | 14.9 | -0.2 | 16.0 |
+| Modal title centre below modal top | 6 | 28.0 | 29.2 | +1.2 **> 1 px** | 29.8 |
+| Form label left edge from nav border (Name) | 8 | 31.5 | 32.0 | +0.5 | 33.5 |
+| Radio label left edge from radio ring (All) | 8 | 22.3 | 22.0 | -0.3 | 23.7 |
+| Modal corner radius (top left) | 6 | 4.3 | 3.5 | -0.8 | 4.5 |
+| Modal corner radius (bottom right) | 6 | 4.3 | 3.8 | -0.5 | 4.5 |
+| Primary button radius | 1 | 2.8 | 3.8 | +1.0 | 2.9 |
+| Modal input radius | 6 | 3.8 | 3.8 | +0.0 | 4.0 |
+| Disabled button radius | 6 | 3.0 | 3.3 | +0.3 | 3.2 |
+
+| Colour | Shot | Reference (median of patch) | Specimen render | Largest channel difference |
+|---|---|---|---|---|
+| Top bar | 1 | `#f4f4f7` | `#f4f4f7` | 0 |
+| Page | 1 | `#ffffff` | `#ffffff` | 0 |
+| Input fill | 1 | `#f6f6f6` | `#f6f6f6` | 0 |
+| Accent (primary button) | 1 | `#016ffe` | `#006fff` | 1 |
+| Selected row | 2 | `#e6f0ff` | `#e6f0ff` | 0 |
+| Scrim over page | 6 | `#5d5d5d` | `#5c5c5c` | 1 |
+| Scrim over top bar | 6 | `#585858` | `#585859` | 1 |
+| Disabled primary button | 6 | `#cce2ff` | `#cce2ff` | 0 |
+| Secondary button | 6 | `#fbfbfb` | `#fbfbfb` | 0 |
+| Nav selected row | 8 | `#f4f4f7` | `#f4f4f7` | 0 |
+| Segmented track | 8 | `#f4f4f7` | `#f4f4f7` | 0 |
+| Checked checkbox | 1 | `#0072ff` | `#006fff` | 3 |
+| Slider track, filled | 1 | `#006cfd` | `#006fff` | 3 |
+| Slider track, empty | 1 | `#efefef` | `#f0f0f0` | 1 |
+| Series checkbox purple | 3 | `#a151e0` | `#a151e0` | 0 |
+| Series checkbox cyan | 3 | `#46c7ff` | `#46c7ff` | 0 |
+| Status dot | 2 | `#3bcb6a` | `#3bcc66` | 4 |
+
+### Residual differences
+
+Dimensions that differ by more than 1 px, and which value I believe:
+
+| Item | Reference | Specimen | Which is right |
+|---|---|---|---|
+| Filter sidebar stack, top of the first card to top of the sixth (shot 5) | 199.9 raw px (212.4 CSS px at 0.941) | 203.3 raw px (216 CSS px) | Every card and gap is within 1 px of the reference, but all are 0.3 to 0.9 px larger, and it adds up to 3.4 px. 216 CSS px is what 32 px controls, 8 px gaps and 8 px padding give. The controls in shot 5 measure 29.75 raw px, which is 32 CSS px at a scale of 0.930, and 216 px at 0.925 is 199.8. I believe the tokens and suspect that shot 5 is scaled about 1 % smaller than the other frames. This is not proven: its checkbox rows (22.5 raw px) still fit 0.9375 |
+| Settings nav selected item width | 203.6 CSS px | 203 | Follows from 220 - 1 - 8 - 8. The reference has about 8.5 px left and 6.5 px right of the item; I believe the symmetric 8 px and treat the difference as blur of the nav border |
+| Modal title, vertical centre | 29.8 CSS px below the modal top | 31.0 | The box is where the tokens put it (20 + 10). The 1.2 raw px is the position of Lato's glyphs in the line; not corrected |
+| Table text, vertical centre in the row and in the header (1.0 to 1.1 raw px) | 16.7 CSS px below the rule | 15.5 | Same cause: Lato sits about 1 px higher in a 32 px row than the reference face. The row geometry agrees (30.1 against 30.2) |
+
+Differences that the table does not show:
+
+- **Text widths.** Strings are 1 to 4 % wider or narrower than in the references, and figures up to 12 % wider, because of the substituted typeface. Anything sized by its text (buttons, segmented items, badges) differs accordingly by a few pixels.
+- **Icons.** Shapes are Lucide's, not the reference's.
+- **Photographs** are grey boxes, so thumbnail and picture areas cannot be compared by pixel. Thumbnail size and gap were measured by hand on shot 5 (166.5 and 7.5 raw px); the render gives 167 and 7.
+- **Chart.** The grid pitch is set to the measured 32.6 px; the curves are made-up data and were not compared.
+- **Mean luminance difference** of the overlays, for orientation: view f 1.3, d 2.3, c 3.4, g 4.9, b 6.9 of 255 (different sample text accounts for most of it). View e was not compared this way because of the photographs.
+
+The overlay and difference images contain reference pixels and are therefore not in the repository.
+
+## Not measured reliably
+
+Everything here is an estimate, not a measurement.
+
+| Item | Why | Best estimate |
+|---|---|---|
+| Hover, pressed and focus states of buttons, inputs, tiles, tabs | Not visible in any screenshot | `--color-accent-hover #0062e0`, `--color-accent-pressed #0056c7`; 2 px accent focus ring with 2 px offset; 1 px accent inset ring on a focused input |
+| Error and validation states | Not visible | Use `--color-status-danger` for the border and helper text |
+| Dark mode | Only the dark panel in shot 9, over video | Not specified |
+| Modal shadow | Invisible on a 64 % black scrim | `0 8px 32px rgba(0,0,0,0.24)` |
+| Toast shadow | Visible but too soft to fit in a compressed frame | `0 4px 16px rgba(0,0,0,0.12)` |
+| Shadow of the selected segmented pill and of the slider thumb | One or two pixels | `0 1px 2px rgba(0,0,0,0.08)` |
+| Checkbox and radio outline colour | A blurred 1 px line; integrates to `#bcbcbc` to `#c1c1c1` (checkbox) and `#a9a9a9` to `#b4b4b4` (radio) | `#c0c0c0` |
+| Secondary text colour | The darkest stroke pixel is `#505254`; the true colour may be darker | `#50545a` |
+| Placeholder text colour | Thin light text; darkest pixel `#c6c6c8` | `#bdbdc0` |
+| Tick stroke in the checkbox, line weight in the chart | About one raw pixel | 1.5 px and 1.25 px |
+| Status dot diameter | 6.4 to 6.6 raw px with blur; 6 px in the render measures the same 7.0 as the reference | 6 px |
+| Toggle switch (shot 4 "Map View") | WebP frame, bottom edge | About 32 x 18 px, accent when on, white thumb; no token |
+| Compact button (shot 4 "Save") | One WebP measurement, 26.6 px | 28 px (`--size-control-sm`) |
+| Thumbnail overlay opacity | Over photographs | Black at 50 % |
+| Open select list, tooltip, date picker, pagination, empty and loading states | Not visible | Not specified |
+| Top bar 16 px title in shots 4 and 11 | Not measured; a different product shell | Not specified |
+| Rail bottom padding | The frames are cropped at the bottom | 12 px, same as the top |
+| Timeline line colour | `#92aad0` to `#98afd3`, next to an image | Accent at 40 %, `#99c5ff` |
+| Label to input gap | 5.1 px in the modal, 2.4 px in shot 1 | 6 px and 4 px (`.field`, `.field--compact`) |

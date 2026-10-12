@@ -134,6 +134,32 @@ public sealed class GapScannerTests : IDisposable
     }
 
     [Fact]
+    public void A_partial_file_the_store_left_before_a_header_was_on_disk_is_not_looked_at()
+    {
+        Write("gate", StreamRole.Main, T0, Seconds(60));
+        string partial = Path.Combine(_root, SegmentPath.For(new SegmentId("gate", StreamRole.Main, T0.AddSeconds(60)))) + ".part";
+        File.WriteAllBytes(partial, [0, 0, 0]);
+
+        GapReport report = GapScanner.Scan(_root, Tolerance);
+
+        Assert.True(report.IsClean);
+        Assert.Equal(1, report.Segments);
+        Assert.Empty(report.TruncatedFiles);
+    }
+
+    [Fact]
+    public void The_file_a_recorder_holds_open_for_writing_is_read_like_any_other()
+    {
+        string relative = Write("gate", StreamRole.Main, T0, Seconds(60));
+        using var writer = new FileStream(Path.Combine(_root, relative), FileMode.Open, FileAccess.Write, FileShare.Read | FileShare.Delete);
+
+        GapReport report = GapScanner.Scan(_root, Tolerance);
+
+        Assert.Empty(report.UnreadableFiles);
+        Assert.Equal(1, report.Segments);
+    }
+
+    [Fact]
     public void Each_camera_and_stream_is_checked_on_its_own()
     {
         Write("gate", StreamRole.Main, T0, Seconds(60));
