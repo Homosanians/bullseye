@@ -32,6 +32,50 @@ test('is a modal dialog named by its title, on a scrim', () => {
   expect(screen.getByTestId('scrim').parentElement).toBe(document.body);
 });
 
+test('makes the page behind it inert and stops it scrolling, and undoes both on close', () => {
+  document.body.style.overflow = 'auto';
+  const { rerender } = render(
+    <>
+      <main>Page</main>
+      <Example />
+    </>,
+  );
+  const page = screen.getByText('Page').closest('body > *');
+  const scrim = screen.getByTestId('scrim');
+
+  expect(page).toHaveAttribute('inert');
+  expect(scrim).not.toHaveAttribute('inert');
+  expect(document.body.style.overflow).toBe('hidden');
+
+  rerender(<main>Page</main>);
+
+  expect(page).not.toHaveAttribute('inert');
+  expect(document.body.style.overflow).toBe('auto');
+  document.body.style.overflow = '';
+});
+
+test('leaves alone what was inert before it opened', () => {
+  const aside = document.createElement('aside');
+  aside.setAttribute('inert', '');
+  document.body.append(aside);
+
+  const { unmount } = render(<Example />);
+  unmount();
+
+  expect(aside).toHaveAttribute('inert');
+  aside.remove();
+});
+
+test('can start with the focus on the dialog itself, for content that is still loading', () => {
+  render(
+    <Modal title="Add camera" onClose={vi.fn()} initialFocus="dialog">
+      <button>Cancel</button>
+    </Modal>,
+  );
+
+  expect(screen.getByRole('dialog')).toHaveFocus();
+});
+
 test('moves focus to the first field, not to the close button', () => {
   render(<Example />);
 
