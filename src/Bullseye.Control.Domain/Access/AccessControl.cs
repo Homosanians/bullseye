@@ -71,8 +71,12 @@ public readonly record struct AccessDecision(bool Allowed, AccessReason Reason);
 /// <item>Export follows viewing: whoever may watch a camera's recordings may export them.</item>
 /// <item>A camera action without a camera is denied for everyone, admins included; it
 /// is a malformed request, not a question of access.</item>
-/// <item>A token's scope limits viewing and editing alike, and its role cap may lower
-/// the role. An admin's token with a scope is held to that scope on camera actions.</item>
+/// <item>Every token has a role of its own (owner ruling, 2026-10-13) and acts with the
+/// lower of that role and its owner's current role. So a camera-scoped token can manage
+/// users or change system settings only when it was made an admin token on purpose and
+/// its owner is still an admin.</item>
+/// <item>A token's scope limits viewing and editing alike. An admin's token with a
+/// scope is held to that scope on camera actions.</item>
 /// <item>Whether a token is expired or revoked is the caller's check: it needs a clock
 /// and a store, and this function has neither.</item>
 /// </list>
@@ -122,7 +126,9 @@ public static class AccessControl
             return asOwner;
         }
 
-        Role role = token.RoleCap is Role cap && Rank(cap) < Rank(owner.Role) ? cap : owner.Role;
+        // The lower of the token's role and its owner's current role. A token role
+        // outside the enum ranks below every role and is denied everything.
+        Role role = Rank(token.Role) < Rank(owner.Role) ? token.Role : owner.Role;
         AccessDecision asToken = Evaluate(owner, role, token.Scope, action, cameraId);
         return asToken.Allowed ? asToken : Deny(AccessReason.TokenTooNarrow);
     }

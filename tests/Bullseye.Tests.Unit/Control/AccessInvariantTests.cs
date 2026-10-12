@@ -70,7 +70,7 @@ public class AccessInvariantTests
                     Assert.False(Allowed(new Principal(user), request), Describe(user, request));
                     Assert.False(Allowed(new Principal(user, token), request), Describe(user, request));
                 }
-                else if (token.RoleCap is Role.Viewer or Role.Editor)
+                else if (token.Role != Role.Admin)
                 {
                     Assert.False(Allowed(new Principal(user, token), request), Describe(user, request));
                 }
@@ -192,6 +192,38 @@ public class AccessInvariantTests
 
     [Theory]
     [MemberData(nameof(Seeds))]
+    public void A_token_does_only_what_its_own_role_allows_whoever_owns_it(int seed)
+    {
+        var random = new Random(seed);
+        int allowedByToken = 0;
+        foreach (User user in Users(seed))
+        {
+            ApiToken token = Token(random, user);
+
+            // Someone with the token's role and every camera: the most that role can ever do.
+            var roleAlone = new Principal(new User("r", token.Role, CameraScope.All, CameraScope.All));
+            foreach ((AccessAction Action, string? Camera) request in Requests())
+            {
+                if (!Allowed(new Principal(user, token), request))
+                {
+                    continue;
+                }
+
+                allowedByToken++;
+                Assert.True(Allowed(roleAlone, request), $"token {token.Role}, owner {Describe(user, request)}");
+                if (request.Action is AccessAction.ManageUsers or AccessAction.ChangeSystemSettings or AccessAction.DeleteCamera)
+                {
+                    Assert.Equal(Role.Admin, token.Role);
+                    Assert.Equal(Role.Admin, user.Role);
+                }
+            }
+        }
+
+        Assert.True(allowedByToken > 0);
+    }
+
+    [Theory]
+    [MemberData(nameof(Seeds))]
     public void A_token_presented_with_a_user_who_does_not_own_it_is_always_denied(int seed)
     {
         var random = new Random(seed);
@@ -283,7 +315,7 @@ public class AccessInvariantTests
     private static ApiToken Token(Random random, User owner) => new(
         "token",
         owner.Id,
-        random.Next(2) == 0 ? null : (Role)random.Next(3),
+        (Role)random.Next(3),
         random.Next(3) == 0 ? null : Scope(random));
 
     private static CameraScope Scope(Random random)

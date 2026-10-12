@@ -83,8 +83,8 @@ public class ScopeRulesTests
     [Fact]
     public void A_deleted_camera_leaves_a_tokens_list()
     {
-        var scoped = new ApiToken("t", "e", Scope: CameraScope.NoneExcept("gate", "yard"));
-        var plain = new ApiToken("p", "e");
+        var scoped = new ApiToken("t", "e", Role.Editor, CameraScope.NoneExcept("gate", "yard"));
+        var plain = ApiToken.Create("p", "e");
 
         Assert.Equal(CameraScope.NoneExcept("yard"), ScopeRules.CameraDeleted(scoped, "gate").Scope);
         Assert.Equal(plain, ScopeRules.CameraDeleted(plain, "gate"));
@@ -112,7 +112,7 @@ public class ScopeRulesTests
         User viewer = User.Viewer("v", CameraScope.NoneExcept("gate", "yard"));
         User editor = User.Editor("e", CameraScope.NoneExcept("gate"), CameraScope.NoneExcept("gate", "yard"));
         User other = User.Editor("o", CameraScope.NoneExcept("gate"), CameraScope.NoneExcept("gate"));
-        var token = new ApiToken("t", "a", Scope: CameraScope.NoneExcept("gate", "yard"));
+        var token = new ApiToken("t", "a", Role.Admin, CameraScope.NoneExcept("gate", "yard"));
         Assert.True(Allowed(viewer, AccessAction.ViewLive, "gate"));
 
         User viewerAfter = ScopeRules.CameraAdded(viewer, "gate", addedBy);
@@ -138,7 +138,7 @@ public class ScopeRulesTests
     public void A_stale_exception_does_not_keep_a_new_camera_out_of_an_all_except_scope()
     {
         User viewer = User.Viewer("v", CameraScope.AllExcept("gate"));
-        var token = new ApiToken("t", "v", Scope: CameraScope.AllExcept("gate"));
+        var token = new ApiToken("t", "v", Role.Viewer, CameraScope.AllExcept("gate"));
 
         User after = ScopeRules.CameraAdded(viewer, "gate", "admin");
         ApiToken tokenAfter = ScopeRules.CameraAdded(token, "gate");
@@ -163,7 +163,7 @@ public class ScopeRulesTests
     public void A_camera_cannot_be_added_under_an_id_that_is_not_canonical(string id)
     {
         Assert.Throws<ArgumentException>(() => ScopeRules.CameraAdded(User.Editor("e", CameraScope.None, CameraScope.None), id, "e"));
-        Assert.Throws<ArgumentException>(() => ScopeRules.CameraAdded(new ApiToken("t", "e"), id));
+        Assert.Throws<ArgumentException>(() => ScopeRules.CameraAdded(ApiToken.Create("t", "e"), id));
     }
 
     [Fact]
