@@ -43,7 +43,7 @@ public class ReceivedStreamTests
         MediaTime end = start.Add(Window);
         return new Recording(
             [.. run.Video.Where(arrival => arrival.At < end)],
-            [.. run.Audio.Where(arrival => arrival.At < end)],
+            [.. run.Audio.Where(arrival => arrival.At >= start && arrival.At < end)], // audio starts before the first keyframe does
             run.Reports,
             run.Tracks,
             run.Ends,
@@ -66,6 +66,9 @@ public class ReceivedStreamTests
         Recording recording = await RecordingOf(path);
 
         Assert.Equal(codec, Assert.Single(recording.Tracks).Video);
+
+        // A session begins with a keyframe, whatever the camera sent first.
+        Assert.True(recording.Video[0].Item.IsKeyframe);
         Assert.InRange(recording.Video.Count, Window.TotalSeconds * FramesPerSecond * 0.9, Window.TotalSeconds * FramesPerSecond * 1.1);
         Assert.Empty(recording.Ends);
     }
@@ -145,6 +148,24 @@ public class ReceivedStreamTests
         Assert.Contains("Sender report for Video", recording.Log, StringComparison.Ordinal);
     }
 
+    [SimulatorTheory]
+    [MemberData(nameof(Paths))]
+    public async Task Lines_logged_from_the_reader_thread_carry_the_camera_and_the_stream(string path)
+    {
+        Recording recording = await RecordingOf(path);
+
+        // These three are written while handling the camera's answers and packets, on the library's
+        // reader thread, not on the thread that opened the scope.
+        string[] lines = recording.Log.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries);
+        foreach (string message in (string[])["Playing ", "First keyframe after", "Sender report for Video"])
+        {
+            string line = lines.First(line => line.Contains(message, StringComparison.Ordinal));
+            Assert.EndsWith("{Camera=sim, Stream=main}", line, StringComparison.Ordinal);
+        }
+
+        Assert.All(lines, line => Assert.EndsWith("{Camera=sim, Stream=main}", line, StringComparison.Ordinal));
+    }
+
     [SimulatorFact]
     public async Task G711_audio_arrives_untouched_beside_h264_video()
     {
@@ -193,8 +214,9 @@ public class ReceivedStreamTests
             Assert.Equal(expected.TotalMilliseconds, audio[i].Item.Time.Since(audio[i - 1].Item.Time).TotalMilliseconds, tolerance: 0.1);
         }
 
-        // Audio and video are anchored to the clock separately, so they agree to within arrival jitter.
-        Assert.InRange(audio[0].Item.Time.Since(recording.Video[0].Item.Time).TotalMilliseconds, -500, 500);
+        // Audio is anchored to the clock on its own, like video. Its first frame may come up to a
+        // keyframe interval before the first video frame, which waits for a keyframe.
+        Assert.All(audio, arrival => Assert.InRange(arrival.At.Since(arrival.Item.Time).TotalMilliseconds, -500, 500));
     }
 
     private sealed record Recording(

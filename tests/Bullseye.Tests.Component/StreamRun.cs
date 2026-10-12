@@ -25,7 +25,7 @@ internal sealed class StreamRun : IAsyncDisposable
     private readonly TextWriter _logWriter;
     private readonly CancellationTokenSource _cancel = new();
 
-    private StreamRun(Uri address, string? user, string? password, TimeSpan? silenceTimeout)
+    private StreamRun(Uri address, string? user, string? password, TimeSpan? handshakeTimeout)
     {
         Clock = new UnifiedClock(TimeProvider.System);
 
@@ -39,7 +39,7 @@ internal sealed class StreamRun : IAsyncDisposable
             Address = address,
             UserName = user,
             Password = password,
-            SilenceTimeout = silenceTimeout ?? TimeSpan.FromSeconds(5),
+            HandshakeTimeout = handshakeTimeout ?? TimeSpan.FromSeconds(10),
         };
         var callbacks = new RtspStreamCallbacks
         {
@@ -118,8 +118,8 @@ internal sealed class StreamRun : IAsyncDisposable
         }
     }
 
-    public static StreamRun Start(Uri address, string? user = null, string? password = null, TimeSpan? silenceTimeout = null) =>
-        new(address, user, password, silenceTimeout);
+    public static StreamRun Start(Uri address, string? user = null, string? password = null, TimeSpan? handshakeTimeout = null) =>
+        new(address, user, password, handshakeTimeout);
 
     /// <summary>Waits until the condition holds, and fails with the log when it does not in time.</summary>
     public async Task UntilAsync(Func<StreamRun, bool> condition, TimeSpan timeout, string what)

@@ -67,12 +67,13 @@ public class ReconnectTests
 
         try
         {
-            await using StreamRun run = StreamRun.Start(new Uri($"rtsp://127.0.0.1:{port}/quiet"), silenceTimeout: TimeSpan.FromSeconds(1));
+            await using StreamRun run = StreamRun.Start(new Uri($"rtsp://127.0.0.1:{port}/quiet"), handshakeTimeout: TimeSpan.FromSeconds(1));
             await run.UntilAsync(r => r.EndCount >= 1, Soon, "the watchdog");
 
             Arrival<RtspSessionEnd> end = run.Ends[0];
             Assert.Equal(RtspEndReason.Timeout, end.Item.Reason);
             Assert.Equal(0, end.Item.VideoFrames);
+            Assert.Contains("during the handshake", end.Item.Detail, StringComparison.Ordinal);
         }
         finally
         {
@@ -155,6 +156,7 @@ public class ReconnectTests
 
         Arrival<RtspSessionEnd> firstEnd = run.Ends[0];
         Assert.Equal(RtspEndReason.Timeout, firstEnd.Item.Reason);
+        Assert.Contains("no video frame", firstEnd.Item.Detail, StringComparison.Ordinal);
         Assert.InRange(firstEnd.Item.VideoFrames, before, before + 25);
         Assert.InRange(firstEnd.At.Since(paused).TotalSeconds, SilenceTimeout.TotalSeconds - 1, SilenceTimeout.TotalSeconds + 2);
         Assert.Contains("Reconnecting in 1 s", run.Log, StringComparison.Ordinal);
