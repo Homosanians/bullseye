@@ -154,11 +154,11 @@ public sealed class VideoDepacketizerBoundsTests
                 largestFrame = Math.Max(largestFrame, built.Unit.Data.Length);
             }
         });
-        byte[] slice = Nal(codec, KeySlice(codec));
+        byte[] slice = SmallestSlice(codec);
         ushort sequence = 0;
 
         // The session's first frame has to say that it begins a picture; these slices are too short to.
-        depacketizer.Push(sequence++, 999_999, true, Nal(codec, KeySlice(codec), 0x80));
+        depacketizer.Push(sequence++, 999_999, true, Nal(codec, Slice, 0x80));
 
         // A marker after as many units as the limit: the largest frames that still come out. Then after a thousand more.
         int tooMany = Limit + 1000;

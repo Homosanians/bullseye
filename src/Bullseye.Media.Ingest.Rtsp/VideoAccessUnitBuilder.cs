@@ -4,18 +4,19 @@ namespace Bullseye.Media.Ingest.Rtsp;
 
 /// <summary>
 /// One built frame. <paramref name="Sample"/> is what the timeline said about its
-/// timestamp. <paramref name="MissingParameterSets"/> is true for a keyframe that could
-/// not be given its parameter sets, because the camera sent none in the stream or in
-/// its description.
+/// timestamp.
 /// </summary>
-public readonly record struct BuiltAccessUnit(AccessUnit Unit, TimelineSample Sample, bool MissingParameterSets);
+public readonly record struct BuiltAccessUnit(AccessUnit Unit, TimelineSample Sample);
 
 /// <summary>
 /// Turns the NAL units of one received frame into an <see cref="AccessUnit"/>: Annex B
 /// bytes, the keyframe flag from the NAL types, and the time from the stream's timeline.
-/// Every keyframe leaves with its parameter sets, taken from the frame itself, from an
-/// earlier frame, or from the camera's description, so a recording or a viewer can start
-/// at any keyframe. One builder per session; the timeline is the stream's and outlives it.
+/// Every keyframe leaves with the parameter sets it uses, and with no others: the picture
+/// parameter set its first slice names, the sequence parameter set that one names and, for
+/// H.265, the video parameter set that one names, taken from the frame itself, from an
+/// earlier frame, or from the camera's description. So a recording or a viewer can start
+/// at any keyframe, and "the" set of each type in a keyframe is the right one however many
+/// sets the stream has. A keyframe whose sets are not all known is not delivered. One builder per session; the timeline is the stream's and outlives it.
 /// </summary>
 public sealed class VideoAccessUnitBuilder
 {
@@ -77,6 +78,14 @@ public sealed class VideoAccessUnitBuilder
     /// </summary>
     public long RefusedAccessUnits { get; private set; }
 
+    /// <summary>
+    /// Keyframes thrown away because the parameter sets they use could not be found: the first
+    /// slice ends before it names its picture parameter set, or a set in the chain from there
+    /// was never sent, or ends before it names the next. They cannot be decoded, and another
+    /// set is not put in their place on a guess.
+    /// </summary>
+    public long UnresolvedKeyframes { get; private set; }
+
     /// <summary>The parameter sets remembered for the next keyframe, of every type together.</summary>
     public int RememberedParameterSets => _parameterSets.Sum(sets => sets.Count);
 
@@ -103,7 +112,8 @@ public sealed class VideoAccessUnitBuilder
     /// Returns null when the units hold no picture: parameter sets sent on their own are
     /// remembered for the next keyframe and do not move the timeline. Returns null as well,
     /// and counts it in <see cref="RefusedAccessUnits"/>, for units whose parameter sets pass
-    /// a bound; nothing of those is remembered or copied.
+    /// a bound; nothing of those is remembered or copied. And returns null, counting it in
+    /// <see cref="UnresolvedKeyframes"/>, for a keyframe whose parameter sets are not known.
     /// </summary>
     public BuiltAccessUnit? Build(IReadOnlyList<ReadOnlyMemory<byte>> nalUnits, uint rtpTimestamp)
     {
@@ -146,14 +156,19 @@ public sealed class VideoAccessUnitBuilder
             return null;
         }
 
-        bool missing = false;
         if (isKeyframe)
         {
-            nals = WithEveryParameterSet(nals, out missing);
+            if (WithTheSetsItUses(nals) is not { } withSets)
+            {
+                UnresolvedKeyframes++;
+                return null;
+            }
+
+            nals = withSets;
         }
 
         TimelineSample sample = _timeline.Map(rtpTimestamp);
-        return new BuiltAccessUnit(new AccessUnit(sample.Time, isKeyframe, ToAnnexB(nals)), sample, missing);
+        return new BuiltAccessUnit(new AccessUnit(sample.Time, isKeyframe, ToAnnexB(nals)), sample);
     }
 
     private static ReadOnlyMemory<byte> WithoutStartCode(ReadOnlyMemory<byte> nal)
@@ -251,34 +266,41 @@ public sealed class VideoAccessUnitBuilder
     }
 
     /// <summary>
-    /// Returns the frame with every parameter-set type present. A frame that already has
-    /// them all is returned untouched. Otherwise the remembered sets, which include the
-    /// frame's own, are put in decoding order: after an access unit delimiter and before
-    /// everything else, by type and then by number.
+    /// Returns the keyframe with exactly the parameter sets it uses, each once: after an access
+    /// unit delimiter and before everything else, video set (H.265), sequence set, picture set.
+    /// They are found from the first slice, by the numbers each names, among the remembered
+    /// sets, which include the ones this frame brought. Other parameter sets the frame brought
+    /// are remembered but left out of it: a consumer that reads "the" sequence set of a keyframe
+    /// must not find one of another number first. Returns null when a set in the chain is not
+    /// known or cannot be read.
     /// </summary>
-    private List<ReadOnlyMemory<byte>> WithEveryParameterSet(List<ReadOnlyMemory<byte>> nals, out bool missing)
+    private List<ReadOnlyMemory<byte>>? WithTheSetsItUses(List<ReadOnlyMemory<byte>> nals)
     {
-        missing = false;
-        bool complete = true;
-        foreach (int type in _parameterSetTypes)
+        ReadOnlyMemory<byte> firstSlice = nals.Find(nal => IsPicture(NalUnits.TypeOf(_codec, nal.Span)));
+        if (!ParameterSetIds.TryReadPictureSetOfSlice(_codec, firstSlice.Span, out int number))
         {
-            complete &= nals.Exists(nal => NalUnits.TypeOf(_codec, nal.Span) == type);
+            return null;
         }
 
-        if (complete)
+        // From the picture set upwards: the last type of _parameterSetTypes first.
+        var used = new ReadOnlyMemory<byte>[_parameterSetTypes.Length];
+        for (int index = used.Length - 1; index >= 0; index--)
         {
-            return nals;
+            if (!_parameterSets[index].TryGetValue(number, out byte[]? set))
+            {
+                return null;
+            }
+
+            used[index] = set;
+            if (index > 0 && !ParameterSetIds.TryReadNamedSet(_codec, set, out number))
+            {
+                return null;
+            }
         }
 
-        // The frame's own sets were remembered first, so the remembered sets include them.
-        var result = new List<ReadOnlyMemory<byte>>(nals.Count + RememberedParameterSets);
+        var result = new List<ReadOnlyMemory<byte>>(nals.Count + used.Length);
         result.AddRange(nals.Where(nal => IsAccessUnitDelimiter(NalUnits.TypeOf(_codec, nal.Span))));
-        foreach (SortedList<int, byte[]> sets in _parameterSets)
-        {
-            result.AddRange(sets.Values.Select(set => (ReadOnlyMemory<byte>)set));
-            missing |= sets.Count == 0;
-        }
-
+        result.AddRange(used);
         foreach (ReadOnlyMemory<byte> nal in nals)
         {
             int type = NalUnits.TypeOf(_codec, nal.Span);

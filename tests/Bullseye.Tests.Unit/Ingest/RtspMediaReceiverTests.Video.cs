@@ -317,4 +317,23 @@ public sealed partial class RtspMediaReceiverTests
         Assert.DoesNotContain("sprop-max-don-diff", _log.ToString(), StringComparison.Ordinal);
         Assert.DoesNotContain("WARN", _log.ToString(), StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void A_keyframe_that_names_parameter_sets_the_camera_never_sent_is_not_delivered_and_says_so()
+    {
+        using RtspMediaReceiver receiver = NewReceiver();
+        receiver.Start();
+
+        // An IDR slice that begins its picture and uses picture parameter set 5; the camera described number 0.
+        receiver.Receive(VideoData, Frame(1000, 0x65, 0x88, 0x30));
+        receiver.Receive(VideoData, Frame(4600, NonIdr));
+        receiver.Receive(VideoData, Frame(8200, Idr));
+
+        // Video still begins with a keyframe that can be decoded: the frame between is dropped as before one.
+        AccessUnit unit = Assert.Single(_video);
+        Assert.True(unit.IsKeyframe);
+        Assert.Equal(1, receiver.DiscardedFrames);
+        Assert.Equal(1, receiver.FramesBeforeKeyframe);
+        Assert.Contains("parameter sets are not known", Assert.Single(LogLines(), line => line.Contains("Threw away", StringComparison.Ordinal)), StringComparison.Ordinal);
+    }
 }

@@ -54,7 +54,6 @@ public sealed class RtspMediaReceiver : IDisposable
     private bool _disposed;
     private bool _sawKeyframe;
     private bool _drifting;
-    private bool _warnedAboutParameterSets;
 
     /// <param name="video">The video track the camera described.</param>
     /// <param name="audio">The audio track to receive, or null for none.</param>
@@ -116,9 +115,10 @@ public sealed class RtspMediaReceiver : IDisposable
     /// <summary>
     /// Video frames in progress that were thrown away: larger than the cap, hit by a lost,
     /// malformed or unsupported packet, holding a piece of a unit that has no beginning or no end,
-    /// or stuffed with more units or parameter sets than a frame has.
+    /// stuffed with more units or parameter sets than a frame has, or a keyframe whose parameter
+    /// sets the camera has not sent.
     /// </summary>
-    public long DiscardedFrames => _depacketizer.DiscardedAccessUnits + _builder.RefusedAccessUnits;
+    public long DiscardedFrames => _depacketizer.DiscardedAccessUnits + _builder.RefusedAccessUnits + _builder.UnresolvedKeyframes;
 
     /// <summary>Middle and end fragments dropped because no start fragment had opened a unit for them.</summary>
     public long OrphanFragments => _depacketizer.OrphanFragments;
@@ -275,13 +275,16 @@ public sealed class RtspMediaReceiver : IDisposable
         // whenever the count passes a multiple of 250.
         long before = DiscardedFrames;
         long refusedBefore = _builder.RefusedAccessUnits;
+        long unresolvedBefore = _builder.UnresolvedKeyframes;
         _depacketizer.Push(packet.SequenceNumber, packet.Timestamp, packet.Marker, packet.Payload);
         long discarded = DiscardedFrames;
         if (discarded != before && (before == 0 || discarded / AnomaliesPerLogLine != before / AnomaliesPerLogLine))
         {
             string reason = _builder.RefusedAccessUnits != refusedBefore
                 ? $"more parameter sets than a stream can have (more of a type than the type has numbers, one with a number that does not exist, or one over {VideoAccessUnitBuilder.MaxParameterSetBytes} bytes)"
-                : Describe(_depacketizer.LastDiscard);
+                : _builder.UnresolvedKeyframes != unresolvedBefore
+                    ? "a keyframe whose parameter sets are not known: the camera has not sent the ones its first slice names, in the stream or in its description"
+                    : Describe(_depacketizer.LastDiscard);
             IngestLog.FrameDiscarded(_logger, reason, discarded);
         }
     }
@@ -351,12 +354,6 @@ public sealed class RtspMediaReceiver : IDisposable
         {
             _drifting = drifting;
             IngestLog.Drift(_logger, drifting ? "has moved" : "is back to", unit.Sample.Drift.TotalMilliseconds);
-        }
-
-        if (unit.MissingParameterSets && !_warnedAboutParameterSets)
-        {
-            _warnedAboutParameterSets = true;
-            IngestLog.MissingParameterSets(_logger);
         }
 
         // A frame the caller can use: that, and nothing else, keeps the session alive. Frames dropped

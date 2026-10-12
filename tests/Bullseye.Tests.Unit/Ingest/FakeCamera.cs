@@ -18,7 +18,7 @@ internal sealed class FakeCamera : IRtspTransport, IDisposable
     private const string Description =
         "v=0\r\no=- 0 0 IN IP4 127.0.0.1\r\ns=Stream\r\nt=0 0\r\n" +
         "m=video 0 RTP/AVP 96\r\na=rtpmap:96 H264/90000\r\n" +
-        "a=fmtp:96 packetization-mode=1; sprop-parameter-sets=Z0IACg==,aM4B\r\na=control:trackID=0\r\n";
+        "a=fmtp:96 packetization-mode=1; sprop-parameter-sets=Z0IACoA=,aM4B\r\na=control:trackID=0\r\n";
 
     private readonly Channel<byte[]> _toSession = Channel.CreateUnbounded<byte[]>();
     private readonly ManualResetEventSlim _reading = new(initialState: true);

@@ -60,7 +60,6 @@ public class VideoAccessUnitBuilderTests
         BuiltAccessUnit built = Build(builder, 1000, Sps, Pps, Idr);
 
         Assert.True(built.Unit.IsKeyframe);
-        Assert.False(built.MissingParameterSets);
         Assert.Equal(AnnexB(Sps, Pps, Idr), built.Unit.Data.ToArray());
     }
 
@@ -83,7 +82,6 @@ public class VideoAccessUnitBuilderTests
         BuiltAccessUnit built = Build(builder, 1000, NonIdr);
 
         Assert.False(built.Unit.IsKeyframe);
-        Assert.False(built.MissingParameterSets);
         Assert.Equal(AnnexB(NonIdr), built.Unit.Data.ToArray());
     }
 
@@ -134,15 +132,15 @@ public class VideoAccessUnitBuilderTests
     }
 
     [Fact]
-    public void A_keyframe_with_no_parameter_sets_anywhere_is_delivered_and_flagged()
+    public void A_keyframe_with_no_parameter_sets_anywhere_is_not_delivered_and_is_counted()
     {
         VideoAccessUnitBuilder builder = NewBuilder(VideoCodec.H264);
 
-        BuiltAccessUnit built = Build(builder, 1000, Idr);
+        BuiltAccessUnit? built = builder.Build([Idr], 1000);
 
-        Assert.True(built.Unit.IsKeyframe);
-        Assert.True(built.MissingParameterSets);
-        Assert.Equal(AnnexB(Idr), built.Unit.Data.ToArray());
+        // Nothing can decode it, and no recording can begin with it.
+        Assert.Null(built);
+        Assert.Equal(1, builder.UnresolvedKeyframes);
     }
 
     [Fact]
@@ -190,7 +188,6 @@ public class VideoAccessUnitBuilderTests
         BuiltAccessUnit built = Build(builder, 1000, Vps265, Sps265, Pps265, Sei265, Idr265);
 
         Assert.True(built.Unit.IsKeyframe);
-        Assert.False(built.MissingParameterSets);
         Assert.Equal(AnnexB(Vps265, Sps265, Pps265, Sei265, Idr265), built.Unit.Data.ToArray());
     }
 
@@ -225,7 +222,7 @@ public class VideoAccessUnitBuilderTests
     public void Every_h265_random_access_type_is_a_keyframe(int nalType)
     {
         VideoAccessUnitBuilder builder = NewBuilder(VideoCodec.H265, DescribedVps265, DescribedSps265, DescribedPps265);
-        byte[] slice = [(byte)(nalType << 1), 0x01, 0x55];
+        byte[] slice = [(byte)(nalType << 1), 0x01, 0xA0];
 
         BuiltAccessUnit built = Build(builder, 1000, slice);
 
@@ -254,13 +251,14 @@ public class VideoAccessUnitBuilderTests
     }
 
     [Fact]
-    public void An_h265_keyframe_with_an_incomplete_set_is_flagged()
+    public void An_h265_keyframe_whose_video_parameter_set_was_never_sent_is_not_delivered()
     {
         VideoAccessUnitBuilder builder = NewBuilder(VideoCodec.H265, DescribedSps265, DescribedPps265);
 
-        BuiltAccessUnit built = Build(builder, 1000, Idr265);
+        BuiltAccessUnit? built = builder.Build([Idr265], 1000);
 
-        Assert.True(built.MissingParameterSets);
+        Assert.Null(built);
+        Assert.Equal(1, builder.UnresolvedKeyframes);
     }
 
     [Fact]

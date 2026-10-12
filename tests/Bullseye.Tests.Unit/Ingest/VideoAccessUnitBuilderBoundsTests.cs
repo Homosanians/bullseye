@@ -1,7 +1,7 @@
 using Bullseye.Media.Domain;
 using Bullseye.Media.Ingest.Rtsp;
 using Bullseye.Tests.Unit.Media;
-using static Bullseye.Tests.Unit.Ingest.ParameterSetIdsTests;
+using Bullseye.Tests.Unit.Mp4;
 
 namespace Bullseye.Tests.Unit.Ingest;
 
@@ -24,6 +24,24 @@ public sealed class VideoAccessUnitBuilderBoundsTests
     {
         { VideoCodec.H264, 7 }, { VideoCodec.H264, 8 }, { VideoCodec.H265, 32 }, { VideoCodec.H265, 33 }, { VideoCodec.H265, 34 },
     };
+
+    /// <summary>
+    /// A parameter set with the given number. A picture parameter set also names sequence set 0,
+    /// and an H.265 sequence set video set 0, so that the keyframes here find their sets.
+    /// </summary>
+    private static byte[] Set(VideoCodec codec, int type, int id, int more = 0)
+    {
+        if (ParameterSetIds.Count(codec, type) is not (256 or 64))
+        {
+            return ParameterSetIdsTests.Set(codec, type, id, more);
+        }
+
+        var bits = new BitWriter();
+        bits.Ue(id);
+        bits.Ue(0);
+        byte[] header = codec == VideoCodec.H264 ? [0x68] : [0x44, 0x01];
+        return [.. header, .. bits.ToRbsp(), .. Enumerable.Repeat((byte)0x11, more)];
+    }
 
     private static int[] Types(VideoCodec codec) => codec == VideoCodec.H264 ? [7, 8] : [32, 33, 34];
 
@@ -119,22 +137,6 @@ public sealed class VideoAccessUnitBuilderBoundsTests
         byte[][] expected = [.. Described(codec)];
         expected[Array.IndexOf(Types(codec), type)] = last;
         Assert.Equal(AnnexB([.. expected, Key(codec)]), keyframe!.Value.Unit.Data.ToArray());
-    }
-
-    [Theory]
-    [MemberData(nameof(BothCodecs))]
-    public void Remembered_sets_go_in_front_of_a_keyframe_by_type_and_then_by_number(VideoCodec codec)
-    {
-        VideoAccessUnitBuilder builder = NewBuilder(codec, []);
-        int[] types = Types(codec);
-        byte[][] arrived = [.. types.Reverse().SelectMany(type => new[] { Set(codec, type, 5), Set(codec, type, 2), Set(codec, type, 9) })];
-
-        Assert.Null(builder.Build(Units(arrived), 1000));
-        BuiltAccessUnit? keyframe = builder.Build(Units([Key(codec)]), 4600);
-
-        byte[][] ordered = [.. types.SelectMany(type => new[] { Set(codec, type, 2), Set(codec, type, 5), Set(codec, type, 9) })];
-        Assert.Equal(AnnexB([.. ordered, Key(codec)]), keyframe!.Value.Unit.Data.ToArray());
-        Assert.False(keyframe.Value.MissingParameterSets);
     }
 
     [Theory]

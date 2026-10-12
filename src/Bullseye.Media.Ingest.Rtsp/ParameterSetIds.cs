@@ -121,6 +121,96 @@ public static class ParameterSetIds
         return ParameterSetRead.Found;
     }
 
+    /// <summary>
+    /// Reads from a parameter set the number of the set it is built on: from a picture
+    /// parameter set its sequence parameter set, from an H.265 sequence parameter set its video
+    /// parameter set. False for any other unit, for a set that ends before that number, and for
+    /// a number that does not exist.
+    /// </summary>
+    public static bool TryReadNamedSet(VideoCodec codec, ReadOnlySpan<byte> set, out int named)
+    {
+        named = 0;
+        if (!IsParameterSet(codec, set, out int type) || type is H264Sps or H265Vps)
+        {
+            return false;
+        }
+
+        var bits = new Bits(NalUnits.RemoveEmulationPrevention(set[..Math.Min(set.Length, BytesRead)]));
+        bits.Skip(HeaderLength(codec) * 8);
+        int read;
+        int count;
+        if (codec == VideoCodec.H265 && type == H265Sps)
+        {
+            // sps_video_parameter_set_id is the first field.
+            read = bits.Read(4);
+            count = Count(codec, H265Vps);
+        }
+        else
+        {
+            // Both picture parameter sets: their own number, then that of the sequence set.
+            bits.ReadUe();
+            read = bits.ReadUe();
+            count = Count(codec, codec == VideoCodec.H264 ? H264Sps : H265Sps);
+        }
+
+        if (bits.PastTheEnd || read < 0 || read >= count)
+        {
+            return false;
+        }
+
+        named = read;
+        return true;
+    }
+
+    /// <summary>
+    /// Reads from a coded slice the number of the picture parameter set it uses. H.264 (7.3.3):
+    /// first_mb_in_slice, slice_type, pic_parameter_set_id. H.265 (7.3.6.1):
+    /// first_slice_segment_in_pic_flag, for the types 16 to 23 no_output_of_prior_pics_flag,
+    /// slice_pic_parameter_set_id. False for a unit that is no slice with such a header, for one
+    /// that ends before the number, and for a number that does not exist.
+    /// </summary>
+    public static bool TryReadPictureSetOfSlice(VideoCodec codec, ReadOnlySpan<byte> slice, out int pictureSet)
+    {
+        pictureSet = 0;
+        if (slice.Length < HeaderLength(codec))
+        {
+            return false;
+        }
+
+        int type = NalUnits.TypeOf(codec, slice);
+        var bits = new Bits(NalUnits.RemoveEmulationPrevention(slice[..Math.Min(slice.Length, BytesRead)]));
+        bits.Skip(HeaderLength(codec) * 8);
+        int read;
+        if (codec == VideoCodec.H264)
+        {
+            // Slices, data partition A and IDR slices begin with a slice header.
+            if (type is not (1 or 2 or 5) || bits.ReadUe() < 0 || bits.ReadUe() < 0)
+            {
+                return false;
+            }
+
+            read = bits.ReadUe();
+        }
+        else
+        {
+            if (type > 31)
+            {
+                return false;
+            }
+
+            bits.Skip(type is >= 16 and <= 23 ? 2 : 1);
+            read = bits.ReadUe();
+        }
+
+        if (bits.PastTheEnd || read < 0 || read >= Count(codec, codec == VideoCodec.H264 ? H264Pps : H265Pps))
+        {
+            return false;
+        }
+
+        pictureSet = read;
+        return true;
+    }
+
     private static int HeaderLength(VideoCodec codec) => codec == VideoCodec.H264 ? 1 : 2;
 
     private static bool IsParameterSet(VideoCodec codec, ReadOnlySpan<byte> nal, out int type)
@@ -152,19 +242,28 @@ public static class ParameterSetIds
             return value;
         }
 
-        /// <summary>An unsigned Exp-Golomb number. One too long to be any number here is returned as -1.</summary>
+        /// <summary>
+        /// An unsigned Exp-Golomb number: zero bits, a one, and as many more bits as there were
+        /// zeros. One that is cut off or longer than the format allows is returned as -1.
+        /// </summary>
         public int ReadUe()
         {
             int zeros = 0;
             while (Read(1) == 0)
             {
-                if (PastTheEnd || ++zeros > 16)
+                if (PastTheEnd || ++zeros > 31)
                 {
                     return -1;
                 }
             }
 
-            return (1 << zeros) - 1 + Read(zeros);
+            long value = (1L << zeros) - 1;
+            for (int i = 0; i < zeros; i++)
+            {
+                value += (long)Read(1) << (zeros - 1 - i);
+            }
+
+            return value > int.MaxValue ? -1 : (int)value;
         }
     }
 }
