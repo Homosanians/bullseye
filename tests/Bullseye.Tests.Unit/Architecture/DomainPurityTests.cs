@@ -1,4 +1,6 @@
 using System.Reflection;
+using System.Reflection.Metadata;
+using System.Reflection.PortableExecutable;
 
 namespace Bullseye.Tests.Unit.Architecture;
 
@@ -83,4 +85,53 @@ public class DomainPurityTests
             .Where(name => forbiddenPrefixes.Any(prefix => name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)))
             .Order(StringComparer.Ordinal),
     ];
+
+    /// <summary>The file-system types no logic assembly may name. The store's own type is among them.</summary>
+    private static readonly string[] FileSystemTypes =
+    [
+        "System.IO.File",
+        "System.IO.FileStream",
+        "System.IO.FileInfo",
+        "System.IO.Directory",
+        "System.IO.DirectoryInfo",
+        "Bullseye.Media.Storage.FileSegmentStore",
+    ];
+
+    [Fact]
+    public void The_file_system_check_finds_the_types_where_they_are_used()
+    {
+        // The file store is the one place that does use them, so the check must report them there.
+        IReadOnlyList<string> found = TypeReferences(Assembly.Load("Bullseye.Media.Storage"));
+
+        Assert.Contains("System.IO.FileStream", found);
+        Assert.Contains("System.IO.File", found);
+        Assert.Contains("System.IO.Directory", found);
+    }
+
+    [Theory]
+    [MemberData(nameof(DomainAssemblyNames))]
+    public void Domain_assemblies_name_no_file_system_type(string assemblyName)
+    {
+        // An assembly reference cannot show this: the file-system types live in the runtime itself.
+        // The compiler records every type of another assembly that code names, and those are read here.
+        IReadOnlyList<string> found = TypeReferences(Assembly.Load(assemblyName));
+
+        Assert.NotEmpty(found);
+        Assert.Empty(found.Intersect(FileSystemTypes, StringComparer.Ordinal));
+    }
+
+    /// <summary>The full names of the types of other assemblies that the assembly's code names.</summary>
+    private static IReadOnlyList<string> TypeReferences(Assembly assembly)
+    {
+        using FileStream file = File.OpenRead(assembly.Location);
+        using var image = new PEReader(file);
+        MetadataReader metadata = image.GetMetadataReader();
+        return
+        [
+            .. metadata.TypeReferences
+                .Select(handle => metadata.GetTypeReference(handle))
+                .Select(type => $"{metadata.GetString(type.Namespace)}.{metadata.GetString(type.Name)}")
+                .Order(StringComparer.Ordinal),
+        ];
+    }
 }
