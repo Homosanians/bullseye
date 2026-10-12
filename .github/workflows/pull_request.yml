@@ -63,6 +63,10 @@ jobs:
           global-json-file: global.json
       - name: Start CameraSim and probe every path
         run: bash tools/CameraSim/smoke.sh --keep
+      # The recorder tests have ffprobe read the files they recorded; with CameraSim required, a missing ffprobe fails them.
+      - name: Install ffprobe
+        run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends ffmpeg
+      # Builds the media core host with the tests: one test starts that process and kills it.
       - name: Component tests against CameraSim
         run: >-
           dotnet test tests/Bullseye.Tests.Component --configuration Release
