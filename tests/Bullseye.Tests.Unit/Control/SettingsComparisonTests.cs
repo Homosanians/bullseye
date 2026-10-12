@@ -1,0 +1,169 @@
+using Bullseye.Control.Domain.Settings;
+using Bullseye.Media.Domain;
+
+namespace Bullseye.Tests.Unit.Control;
+
+public class SettingsComparisonTests
+{
+    private static readonly EffectiveSettings Base = BuiltInDefaults.Settings;
+
+    /// <summary>Every setting that applies without restarting a session, with one change to it.</summary>
+    private static readonly Dictionary<string, Func<EffectiveSettings, EffectiveSettings>> LiveEdits = new(StringComparer.Ordinal)
+    {
+        [SettingPaths.Mode] = s => s with { Mode = RecordingMode.Never },
+        [SettingPaths.Schedule] = s => s with { Schedule = WeeklySchedule.Filled(RecordingMode.Never) },
+        [SettingPaths.SegmentLength] = s => s with { SegmentLength = TimeSpan.FromSeconds(30) },
+        [SettingPaths.PreRoll] = s => s with { PreRoll = TimeSpan.FromSeconds(42) },
+        [SettingPaths.PostRoll] = s => s with { PostRoll = TimeSpan.FromSeconds(42) },
+        [SettingPaths.CountedEvents] = s => s with { CountedEvents = ["motion"] },
+        [SettingPaths.HoldWindow] = s => s with { HoldWindow = TimeSpan.FromSeconds(42) },
+        [SettingPaths.RetentionMain] = s => s with { RetentionMainDays = 3 },
+        [SettingPaths.RetentionSub] = s => s with { RetentionSubDays = 3 },
+        [SettingPaths.CameraShare] = s => s with { CameraSharePercent = 33 },
+        [SettingPaths.EventCap] = s => s with { EventCapPercent = 33 },
+        [SettingPaths.MainSilenceTimeout] = s => s with { MainSilenceTimeout = TimeSpan.FromSeconds(42) },
+        [SettingPaths.SubSilenceTimeout] = s => s with { SubSilenceTimeout = TimeSpan.FromSeconds(42) },
+        [SettingPaths.LogRules] = s => s with { LogRules = [new LogRuleSetting(LogSeverity.Debug, CategoryPrefix: "Bullseye")] },
+        [SettingPaths.PreRollFor("person")] = s => s with { PerEventType = PerType(new EventTypeSettings(PreRoll: TimeSpan.FromSeconds(1))) },
+        [SettingPaths.PostRollFor("person")] = s => s with { PerEventType = PerType(new EventTypeSettings(PostRoll: TimeSpan.FromSeconds(1))) },
+        [SettingPaths.RetentionFor("person")] = s => s with { PerEventType = PerType(new EventTypeSettings(RetentionDays: 90)) },
+    };
+
+    public static TheoryData<string> LivePaths => [.. LiveEdits.Keys];
+
+    [Theory]
+    [MemberData(nameof(LivePaths))]
+    public void These_settings_apply_live(string path)
+    {
+        EffectiveSettings after = LiveEdits[path](Base);
+
+        SettingChange change = Assert.Single(SettingsComparison.Compare(Base, after));
+
+        Assert.Equal(path, change.Path);
+        Assert.Equal(ChangeImpact.Live, change.Impact);
+        Assert.Empty(change.RestartStreams);
+
+        // The same change undone is reported the same way.
+        Assert.Equal(path, Assert.Single(SettingsComparison.Compare(after, Base)).Path);
+    }
+
+    [Fact]
+    public void Every_setting_is_classified()
+    {
+        IEnumerable<string> classified = LiveEdits.Keys.Append(SettingPaths.Streams).Append(SettingPaths.Audio);
+        IEnumerable<string> all = SettingCatalog.All.Select(
+            info => info.Path.Replace(SettingPaths.EventTypePlaceholder, "person", StringComparison.Ordinal));
+
+        Assert.Equal(all.Order(StringComparer.Ordinal), classified.Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public void Equal_configs_built_separately_have_no_changes()
+    {
+        EffectiveSettings Build() => Base with
+        {
+            Schedule = WeeklySchedule.Filled(RecordingMode.EventsOnly),
+            CountedEvents = ["person", "vehicle"],
+            PerEventType = PerType(new EventTypeSettings(TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(2), 3)),
+            LogRules = [new LogRuleSetting(LogSeverity.Debug, CategoryPrefix: "Bullseye")],
+        };
+
+        Assert.Empty(SettingsComparison.Compare(Build(), Build()));
+    }
+
+    [Fact]
+    public void Counted_events_are_a_set_so_order_and_repeats_change_nothing()
+    {
+        EffectiveSettings before = Base with { CountedEvents = ["person", "vehicle"] };
+        EffectiveSettings after = Base with { CountedEvents = ["vehicle", "person", "vehicle"] };
+
+        Assert.Empty(SettingsComparison.Compare(before, after));
+    }
+
+    [Theory]
+    [InlineData(RecordedStreams.Both, RecordedStreams.Main, new[] { StreamRole.Sub })]
+    [InlineData(RecordedStreams.Main, RecordedStreams.Both, new[] { StreamRole.Sub })]
+    [InlineData(RecordedStreams.Both, RecordedStreams.Sub, new[] { StreamRole.Main })]
+    [InlineData(RecordedStreams.Sub, RecordedStreams.Both, new[] { StreamRole.Main })]
+    [InlineData(RecordedStreams.Main, RecordedStreams.Sub, new[] { StreamRole.Main, StreamRole.Sub })]
+    public void A_recorded_streams_change_restarts_only_the_stream_that_starts_or_stops_recording(
+        RecordedStreams from,
+        RecordedStreams to,
+        StreamRole[] restarted)
+    {
+        SettingChange change = Assert.Single(SettingsComparison.Compare(Base with { Streams = from }, Base with { Streams = to }));
+
+        Assert.Equal(SettingPaths.Streams, change.Path);
+        Assert.Equal(ChangeImpact.RestartsSession, change.Impact);
+        Assert.Equal(restarted, change.RestartStreams);
+    }
+
+    [Theory]
+    [InlineData(RecordedStreams.Both, new[] { StreamRole.Main, StreamRole.Sub })]
+    [InlineData(RecordedStreams.Main, new[] { StreamRole.Main })]
+    [InlineData(RecordedStreams.Sub, new[] { StreamRole.Sub })]
+    public void An_audio_change_restarts_the_recorded_streams(RecordedStreams streams, StreamRole[] restarted)
+    {
+        EffectiveSettings before = Base with { Streams = streams, Audio = false };
+
+        SettingChange change = Assert.Single(SettingsComparison.Compare(before, before with { Audio = true }));
+
+        Assert.Equal(SettingPaths.Audio, change.Path);
+        Assert.Equal(ChangeImpact.RestartsSession, change.Impact);
+        Assert.Equal(restarted, change.RestartStreams);
+    }
+
+    [Fact]
+    public void Several_changes_are_all_reported_and_the_restarts_add_up()
+    {
+        EffectiveSettings before = Base with { Streams = RecordedStreams.Both, Audio = false };
+        EffectiveSettings after = before with { Streams = RecordedStreams.Main, Audio = true, PreRoll = TimeSpan.FromSeconds(42) };
+
+        IReadOnlyList<SettingChange> changes = SettingsComparison.Compare(before, after);
+
+        Assert.Equal(
+            [SettingPaths.PreRoll, SettingPaths.Audio, SettingPaths.Streams],
+            changes.Select(change => change.Path).Order(StringComparer.Ordinal));
+        Assert.Equal([StreamRole.Main, StreamRole.Sub], SettingsComparison.StreamsToRestart(changes));
+    }
+
+    [Fact]
+    public void Live_changes_restart_nothing()
+    {
+        IReadOnlyList<SettingChange> changes = SettingsComparison.Compare(Base, Base with { PreRoll = TimeSpan.FromSeconds(42), RetentionMainDays = 3 });
+
+        Assert.Equal(2, changes.Count);
+        Assert.Empty(SettingsComparison.StreamsToRestart(changes));
+    }
+
+    [Fact]
+    public void Per_type_changes_are_reported_per_type_and_value()
+    {
+        EffectiveSettings before = Base with
+        {
+            PerEventType = new Dictionary<string, EventTypeSettings>
+            {
+                ["person"] = new(TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(2), 90),
+                ["vehicle"] = new(PreRoll: TimeSpan.FromSeconds(5)),
+            },
+        };
+        EffectiveSettings after = Base with
+        {
+            PerEventType = new Dictionary<string, EventTypeSettings>
+            {
+                ["person"] = new(TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(3), 90),
+                ["motion"] = new(RetentionDays: 2),
+            },
+        };
+
+        IReadOnlyList<SettingChange> changes = SettingsComparison.Compare(before, after);
+
+        Assert.Equal(
+            new[] { SettingPaths.PostRollFor("person"), SettingPaths.PreRollFor("vehicle"), SettingPaths.RetentionFor("motion") }.Order(StringComparer.Ordinal),
+            changes.Select(change => change.Path).Order(StringComparer.Ordinal));
+        Assert.All(changes, change => Assert.Equal(ChangeImpact.Live, change.Impact));
+    }
+
+    private static Dictionary<string, EventTypeSettings> PerType(EventTypeSettings settings) =>
+        new(StringComparer.Ordinal) { ["person"] = settings };
+}
