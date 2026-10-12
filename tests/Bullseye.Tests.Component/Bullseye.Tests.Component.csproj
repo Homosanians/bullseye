@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+  </ItemGroup>
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Bullseye.Media.Domain\Bullseye.Media.Domain.csproj" />
+    <ProjectReference Include="..\..\src\Bullseye.Media.Mp4\Bullseye.Media.Mp4.csproj" />
+    <ProjectReference Include="..\..\src\Bullseye.Media.Ingest.Rtsp\Bullseye.Media.Ingest.Rtsp.csproj" />
+    <ProjectReference Include="..\..\src\Bullseye.Diagnostics\Bullseye.Diagnostics.csproj" />
+  </ItemGroup>
+</Project>

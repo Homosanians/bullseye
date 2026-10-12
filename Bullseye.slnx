@@ -7,6 +7,7 @@
     <Project Path="src/Bullseye.Media.Mp4/Bullseye.Media.Mp4.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/Bullseye.Tests.Component/Bullseye.Tests.Component.csproj" />
     <Project Path="tests/Bullseye.Tests.Unit/Bullseye.Tests.Unit.csproj" />
   </Folder>
   <Folder Name="/tools/">
