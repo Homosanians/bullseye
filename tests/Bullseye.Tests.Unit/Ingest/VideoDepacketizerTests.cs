@@ -332,17 +332,68 @@ public sealed class VideoDepacketizerTests
 
     [Theory]
     [MemberData(nameof(BothCodecs), MemberType = typeof(VideoPayloads))]
-    public void An_empty_payload_is_malformed_and_costs_the_access_unit(VideoCodec codec)
+    public void An_empty_payload_is_skipped_and_costs_nothing(VideoCodec codec)
     {
         var run = new DepacketizerRun(codec);
 
+        // A packet of nothing but padding: between whole units, and inside a fragmented one.
+        run.Push(1000, marker: false, Nal(codec, Slice, 1));
+        run.Push(1000, marker: false);
+        run.Push(1000, marker: false, Fragment(codec, StartBit, Slice, 2));
+        run.Push(1000, marker: false);
+        run.Push(1000, marker: true, Fragment(codec, EndBit, Slice, 3));
+
+        Assert.Equal([Nal(codec, Slice, 1), Nal(codec, Slice, 2, 3)], Assert.Single(run.Delivered).Units);
+        Assert.Equal(2, run.Depacketizer.EmptyPackets);
+        Assert.Equal(0, run.Depacketizer.MalformedPackets);
+        Assert.Equal(0, run.Depacketizer.DiscardedAccessUnits);
+        Assert.Equal(0, run.Depacketizer.SequenceGaps);
+    }
+
+    [Theory]
+    [MemberData(nameof(BothCodecs), MemberType = typeof(VideoPayloads))]
+    public void An_empty_payload_neither_begins_nor_ends_an_access_unit(VideoCodec codec)
+    {
+        var run = new DepacketizerRun(codec);
+
+        // Its marker and its timestamp are those of a packet that carries nothing of any frame.
+        run.Push(500, marker: true);
         run.Push(1000, marker: false, Nal(codec, Slice, 1));
         run.Push(1000, marker: true);
-        run.Push(4600, marker: true, Nal(codec, Slice, 2));
+        run.Push(4600, marker: false);
+        Assert.Empty(run.Delivered);
+        run.Push(1000, marker: true, Nal(codec, Slice, 2));
 
-        Assert.Equal([Nal(codec, Slice, 2)], Assert.Single(run.Delivered).Units);
-        Assert.Equal(1, run.Depacketizer.MalformedPackets);
-        Assert.Equal(AccessUnitDiscard.MalformedPacket, run.Depacketizer.LastDiscard);
+        Assert.Equal([Nal(codec, Slice, 1), Nal(codec, Slice, 2)], Assert.Single(run.Delivered).Units);
+        Assert.Equal(3, run.Depacketizer.EmptyPackets);
+        Assert.Equal(0, run.Depacketizer.DiscardedAccessUnits);
+    }
+
+    [Theory]
+    [MemberData(nameof(BothCodecs), MemberType = typeof(VideoPayloads))]
+    public void A_loss_seen_at_an_empty_payload_is_still_a_loss(VideoCodec codec)
+    {
+        var inside = new DepacketizerRun(codec);
+        var between = new DepacketizerRun(codec);
+
+        inside.Push(1000, marker: false, Nal(codec, Slice, 0x80, 1));
+        inside.Lose();
+        inside.Push(1000, marker: false);
+        inside.Push(1000, marker: true, Nal(codec, Slice, 3));
+
+        // Between two access units the loss is held against the next one, as without the empty packet.
+        between.Push(1000, marker: true, Nal(codec, Slice, 0x80, 1));
+        between.Lose();
+        between.Push(4600, marker: false);
+        between.Push(4600, marker: true, Nal(codec, Slice, 0x20, 3));
+
+        Assert.All([inside, between], run =>
+        {
+            Assert.Equal(run == inside ? 0 : 1, run.Delivered.Count);
+            Assert.Equal(1, run.Depacketizer.SequenceGaps);
+            Assert.Equal(1, run.Depacketizer.DiscardedAccessUnits);
+            Assert.Equal(AccessUnitDiscard.PacketLoss, run.Depacketizer.LastDiscard);
+        });
     }
 
     [Theory]

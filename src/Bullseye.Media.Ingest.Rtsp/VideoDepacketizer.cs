@@ -83,6 +83,8 @@ public enum SliceStart
 /// <item>The bytes handed over are exactly bytes copied from packets of that access
 /// unit. The buffer is used again for the next one, but a handed-over unit only ever
 /// spans bytes written for it.</item>
+/// <item>A packet with no payload is skipped: it is counted and its sequence number is
+/// followed, and nothing else of it is looked at.</item>
 /// <item><see cref="Push"/> throws for no payload; only an exception thrown by the
 /// receiver of the units passes through it.</item>
 /// </list>
@@ -125,6 +127,10 @@ public abstract class VideoDepacketizer
     private bool _hasSequence;
     private ushort _lastSequence;
     private int _lateInARow;
+
+    // What the sequence numbers showed at packets without payload, for the next packet that has one.
+    private bool _lostBeforeEmpty;
+    private bool _renumberedBeforeEmpty;
 
     // An access unit is open from its first packet until its marker or the next timestamp.
     // A broken one is open too: it has been thrown away and its remaining packets are ignored.
@@ -187,6 +193,9 @@ public abstract class VideoDepacketizer
     /// <summary>Packets dropped because they came late or twice.</summary>
     public long LatePackets { get; private set; }
 
+    /// <summary>Packets with no payload, such as packets of nothing but padding. They are skipped.</summary>
+    public long EmptyPackets { get; private set; }
+
     /// <summary>Packets ignored because the access unit they belong to had already been thrown away.</summary>
     public long IgnoredPackets { get; private set; }
 
@@ -213,6 +222,22 @@ public abstract class VideoDepacketizer
         {
             return;
         }
+
+        if (payload.IsEmpty)
+        {
+            // Nothing but padding, as some senders use to fill their bit rate. It carries nothing of
+            // any access unit, so its timestamp and marker begin and end none; only its number counts,
+            // and what the numbers showed at it is kept for the packet that follows.
+            EmptyPackets++;
+            _lostBeforeEmpty |= lostBefore;
+            _renumberedBeforeEmpty |= renumbered;
+            return;
+        }
+
+        lostBefore |= _lostBeforeEmpty;
+        renumbered |= _renumberedBeforeEmpty;
+        _lostBeforeEmpty = false;
+        _renumberedBeforeEmpty = false;
 
         if (_open && timestamp != _timestamp)
         {

@@ -273,4 +273,21 @@ public sealed partial class RtspMediaReceiverTests
         Assert.Equal(1, receiver.DiscardedFrames);
         Assert.Contains("more parameter sets", Assert.Single(LogLines(), line => line.Contains("Threw away", StringComparison.Ordinal)), StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void A_packet_of_nothing_but_padding_does_not_cost_the_frame_in_progress()
+    {
+        using RtspMediaReceiver receiver = NewReceiver();
+        receiver.Start();
+        byte[] padding = Rtp(VideoPayloadType, 1000, marker: false, 0, 0, 0, 4);
+        padding[0] |= 0x20; // the padding bit: the last byte counts the bytes that are no payload
+
+        receiver.Receive(VideoData, Rtp(VideoPayloadType, 1000, marker: false, Fragment(VideoCodec.H264, StartBit, 5, 0x88)));
+        receiver.Receive(VideoData, padding);
+        receiver.Receive(VideoData, Rtp(VideoPayloadType, 1000, marker: true, Fragment(VideoCodec.H264, EndBit, 5, 0x84)));
+
+        Assert.Equal([Sps, Pps, [0x65, 0x88, 0x84]], NalUnits.Split(Assert.Single(_video).Data).Select(nal => nal.ToArray()));
+        Assert.Equal(0, receiver.DiscardedFrames);
+        Assert.DoesNotContain("malformed", _log.ToString(), StringComparison.Ordinal);
+    }
 }
