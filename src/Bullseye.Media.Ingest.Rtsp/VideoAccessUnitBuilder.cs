@@ -20,15 +20,6 @@ public readonly record struct BuiltAccessUnit(AccessUnit Unit, TimelineSample Sa
 public sealed class VideoAccessUnitBuilder
 {
     /// <summary>
-    /// The most parameter sets of one type that an access unit may carry and that are
-    /// remembered. A camera has one of each type, a few when it encodes layers; the codecs
-    /// number them, and 16 is as far as the numbers of H.265 video and sequence parameter
-    /// sets go. Every remembered set is put in front of each keyframe that lacks its type,
-    /// so without a bound a flood of sets would be paid for again with every keyframe.
-    /// </summary>
-    public const int MaxParameterSetsPerType = 16;
-
-    /// <summary>
     /// The most bytes one parameter set may have. Real ones are tens of bytes, a few hundred
     /// with scaling lists.
     /// </summary>
@@ -41,8 +32,10 @@ public sealed class VideoAccessUnitBuilder
     private readonly StreamTimeline _timeline;
     private readonly int[] _parameterSetTypes;
 
-    // The newest parameter sets of each type. A camera normally has one of each.
-    private readonly Dictionary<int, List<byte[]>> _parameterSets = [];
+    // The newest parameter set under each number, for each type in the order of _parameterSetTypes.
+    // A set that comes again under its number takes the place of the one before, so a type never
+    // has more sets here than it has numbers (ParameterSetIds.Count). A camera normally has one.
+    private readonly SortedList<int, byte[]>[] _parameterSets;
 
     /// <param name="codec">The codec of the track.</param>
     /// <param name="timeline">The stream's video timeline, shared by every session of the stream.</param>
@@ -59,43 +52,48 @@ public sealed class VideoAccessUnitBuilder
         _codec = codec;
         _timeline = timeline;
         _parameterSetTypes = codec == VideoCodec.H264 ? H264ParameterSetTypes : H265ParameterSetTypes;
+        _parameterSets = [.. _parameterSetTypes.Select(_ => new SortedList<int, byte[]>())];
 
         if (describedParameterSets is not null)
         {
             // A description is untrusted too. There is no frame to refuse here, so what passes
-            // the bound is left out: sets that are too large, and those after the first few of a type.
-            var described = new List<ReadOnlyMemory<byte>>();
-            Span<int> counts = stackalloc int[_parameterSetTypes.Length];
+            // a bound is left out: a set that is too large, or whose number does not exist.
             foreach (ReadOnlyMemory<byte> nal in describedParameterSets)
             {
                 ReadOnlyMemory<byte> bare = WithoutStartCode(nal);
-                if (!HasHeader(bare) || bare.Length > MaxParameterSetBytes)
+                if (bare.Length <= MaxParameterSetBytes && ParameterSetIds.TryRead(_codec, bare.Span, out int id))
                 {
-                    continue;
-                }
-
-                int index = Array.IndexOf(_parameterSetTypes, NalUnits.TypeOf(_codec, bare.Span));
-                if (index >= 0 && ++counts[index] <= MaxParameterSetsPerType)
-                {
-                    described.Add(bare);
+                    Remember(bare, id);
                 }
             }
-
-            Remember(described);
         }
     }
 
     /// <summary>
-    /// Access units refused because they carried more parameter sets of one type than
-    /// <see cref="MaxParameterSetsPerType"/>, or one larger than <see cref="MaxParameterSetBytes"/>.
+    /// Access units refused for their parameter sets: one larger than
+    /// <see cref="MaxParameterSetBytes"/>, one whose number does not exist, or more sets of a
+    /// type than the type has numbers.
     /// </summary>
     public long RefusedAccessUnits { get; private set; }
 
     /// <summary>The parameter sets remembered for the next keyframe, of every type together.</summary>
-    public int RememberedParameterSets => _parameterSets.Values.Sum(sets => sets.Count);
+    public int RememberedParameterSets => _parameterSets.Sum(sets => sets.Count);
 
-    /// <summary>The bytes of the parameter sets remembered for the next keyframe.</summary>
-    public int RememberedParameterSetBytes => _parameterSets.Values.Sum(sets => sets.Sum(set => set.Length));
+    /// <summary>
+    /// The bytes of the parameter sets remembered for the next keyframe. Never more than
+    /// <see cref="MaxRememberedParameterSetBytes"/>.
+    /// </summary>
+    public int RememberedParameterSetBytes => _parameterSets.Sum(sets => sets.Values.Sum(set => set.Length));
+
+    /// <summary>
+    /// The most bytes of parameter sets that are ever remembered for a codec: one set of
+    /// <see cref="MaxParameterSetBytes"/> under every number its types have. H.264: 32 + 256
+    /// numbers, 1,179,648 bytes. H.265: 16 + 16 + 64 numbers, 393,216 bytes. A keyframe that
+    /// lacks a type is given every remembered set of that type, so this is also the most
+    /// that can be put in front of one keyframe.
+    /// </summary>
+    public static int MaxRememberedParameterSetBytes(VideoCodec codec) =>
+        (codec == VideoCodec.H264 ? H264ParameterSetTypes : H265ParameterSetTypes).Sum(type => ParameterSetIds.Count(codec, type)) * MaxParameterSetBytes;
 
     /// <summary>
     /// Builds the access unit for one frame. <paramref name="nalUnits"/> may carry Annex B
@@ -103,8 +101,8 @@ public sealed class VideoAccessUnitBuilder
     /// <paramref name="rtpTimestamp"/> is the raw 32-bit value from the RTP header.
     /// Returns null when the units hold no picture: parameter sets sent on their own are
     /// remembered for the next keyframe and do not move the timeline. Returns null as well,
-    /// and counts it in <see cref="RefusedAccessUnits"/>, for units with more parameter sets
-    /// than the bound allows; nothing of those is remembered or copied.
+    /// and counts it in <see cref="RefusedAccessUnits"/>, for units whose parameter sets pass
+    /// a bound; nothing of those is remembered or copied.
     /// </summary>
     public BuiltAccessUnit? Build(IReadOnlyList<ReadOnlyMemory<byte>> nalUnits, uint rtpTimestamp)
     {
@@ -132,7 +130,15 @@ public sealed class VideoAccessUnitBuilder
             isKeyframe |= NalUnits.IsKeyframeNal(_codec, type);
         }
 
-        Remember(nals);
+        foreach (ReadOnlyMemory<byte> nal in nals)
+        {
+            // Checked before: every parameter set here has a number of its type.
+            if (ParameterSetIds.TryRead(_codec, nal.Span, out int id))
+            {
+                Remember(nal, id);
+            }
+        }
+
         if (!hasPicture)
         {
             return null;
@@ -194,9 +200,11 @@ public sealed class VideoAccessUnitBuilder
     private bool IsAccessUnitDelimiter(int type) => type == (_codec == VideoCodec.H264 ? 9 : 35);
 
     /// <summary>
-    /// Whether the units carry no more parameter sets of any type than may be remembered, and
-    /// none larger than one may be. Looked at before anything is copied or remembered, so that
-    /// units past the bound leave the sets of earlier frames as they were.
+    /// Whether every parameter set among the units may be remembered: none larger than one may
+    /// be, each with a number its type has, and no more of a type than the type has numbers (a
+    /// frame has no use for the same number twice, and a flood of them is not a frame). Looked
+    /// at before anything is copied or remembered, so that units past a bound leave the sets of
+    /// earlier frames as they were.
     /// </summary>
     private bool ParameterSetsWithinBounds(IReadOnlyList<ReadOnlyMemory<byte>> nalUnits)
     {
@@ -209,8 +217,16 @@ public sealed class VideoAccessUnitBuilder
                 continue;
             }
 
-            int index = Array.IndexOf(_parameterSetTypes, NalUnits.TypeOf(_codec, nal.Span));
-            if (index >= 0 && (nal.Length > MaxParameterSetBytes || ++counts[index] > MaxParameterSetsPerType))
+            int type = NalUnits.TypeOf(_codec, nal.Span);
+            int index = Array.IndexOf(_parameterSetTypes, type);
+            if (index < 0)
+            {
+                continue;
+            }
+
+            if (++counts[index] > ParameterSetIds.Count(_codec, type)
+                || nal.Length > MaxParameterSetBytes
+                || !ParameterSetIds.TryRead(_codec, nal.Span, out _))
             {
                 return false;
             }
@@ -219,31 +235,24 @@ public sealed class VideoAccessUnitBuilder
         return true;
     }
 
-    private void Remember(List<ReadOnlyMemory<byte>> nals)
+    /// <summary>
+    /// Keeps a parameter set under its number, in the place of the one that had it. A set
+    /// that comes again unchanged, as with every keyframe of most cameras, is not copied again.
+    /// </summary>
+    private void Remember(ReadOnlyMemory<byte> nal, int id)
     {
-        foreach (int type in _parameterSetTypes)
+        SortedList<int, byte[]> sets = _parameterSets[Array.IndexOf(_parameterSetTypes, NalUnits.TypeOf(_codec, nal.Span))];
+        if (!sets.TryGetValue(id, out byte[]? known) || !nal.Span.SequenceEqual(known))
         {
-            List<byte[]>? found = null;
-            foreach (ReadOnlyMemory<byte> nal in nals)
-            {
-                if (NalUnits.TypeOf(_codec, nal.Span) == type)
-                {
-                    (found ??= []).Add(nal.ToArray());
-                }
-            }
-
-            if (found is not null)
-            {
-                _parameterSets[type] = found;
-            }
+            sets[id] = nal.ToArray();
         }
     }
 
     /// <summary>
     /// Returns the frame with every parameter-set type present. A frame that already has
-    /// them all is returned untouched. Otherwise the sets are put in decoding order (after
-    /// an access unit delimiter, before everything else), the frame's own where it has them
-    /// and the remembered ones where it does not.
+    /// them all is returned untouched. Otherwise the remembered sets, which include the
+    /// frame's own, are put in decoding order: after an access unit delimiter and before
+    /// everything else, by type and then by number.
     /// </summary>
     private List<ReadOnlyMemory<byte>> WithEveryParameterSet(List<ReadOnlyMemory<byte>> nals, out bool missing)
     {
@@ -259,19 +268,13 @@ public sealed class VideoAccessUnitBuilder
             return nals;
         }
 
-        // Remember() ran first, so the remembered sets already include this frame's own.
-        var result = new List<ReadOnlyMemory<byte>>(nals.Count + _parameterSetTypes.Length);
+        // The frame's own sets were remembered first, so the remembered sets include them.
+        var result = new List<ReadOnlyMemory<byte>>(nals.Count + RememberedParameterSets);
         result.AddRange(nals.Where(nal => IsAccessUnitDelimiter(NalUnits.TypeOf(_codec, nal.Span))));
-        foreach (int type in _parameterSetTypes)
+        foreach (SortedList<int, byte[]> sets in _parameterSets)
         {
-            if (_parameterSets.TryGetValue(type, out List<byte[]>? sets))
-            {
-                result.AddRange(sets.Select(set => (ReadOnlyMemory<byte>)set));
-            }
-            else
-            {
-                missing = true;
-            }
+            result.AddRange(sets.Values.Select(set => (ReadOnlyMemory<byte>)set));
+            missing |= sets.Count == 0;
         }
 
         foreach (ReadOnlyMemory<byte> nal in nals)

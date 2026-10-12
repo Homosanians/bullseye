@@ -1,17 +1,17 @@
 using Bullseye.Media.Domain;
 using Bullseye.Media.Ingest.Rtsp;
 using Bullseye.Tests.Unit.Media;
+using static Bullseye.Tests.Unit.Ingest.ParameterSetIdsTests;
 
 namespace Bullseye.Tests.Unit.Ingest;
 
 /// <summary>
 /// The builder remembers parameter sets and puts them in front of keyframes, so what it
-/// remembers is bounded: by count per type and by size. What passes the bound is refused
-/// before any of it is copied.
+/// remembers is bounded: one set for each number a type can have, each of a bounded size.
+/// What passes a bound is refused before any of it is copied.
 /// </summary>
 public sealed class VideoAccessUnitBuilderBoundsTests
 {
-    private const int PerType = VideoAccessUnitBuilder.MaxParameterSetsPerType;
     private const int SetBytes = VideoAccessUnitBuilder.MaxParameterSetBytes;
 
     private static readonly DateTimeOffset Start = new(2026, 10, 12, 8, 0, 0, TimeSpan.Zero);
@@ -20,15 +20,18 @@ public sealed class VideoAccessUnitBuilderBoundsTests
 
     public static TheoryData<VideoCodec> BothCodecs => VideoPayloads.BothCodecs;
 
-    /// <summary>The parameter sets a camera of this codec describes, one of each type.</summary>
-    private static byte[][] Described(VideoCodec codec) =>
-        codec == VideoCodec.H264
-            ? [[0x67, 0x42, 0x00, 0x0A], [0x68, 0xCE, 0x01]]
-            : [[0x40, 0x01, 0xAA], [0x42, 0x01, 0xBB], [0x44, 0x01, 0xCC]];
+    public static TheoryData<VideoCodec, int> EveryParameterSetType => new()
+    {
+        { VideoCodec.H264, 7 }, { VideoCodec.H264, 8 }, { VideoCodec.H265, 32 }, { VideoCodec.H265, 33 }, { VideoCodec.H265, 34 },
+    };
 
-    /// <summary>A sequence parameter set: its header and <paramref name="more"/> bytes.</summary>
-    private static byte[] Sps(VideoCodec codec, int more = 0) =>
-        codec == VideoCodec.H264 ? [0x67, .. new byte[more]] : [0x42, 0x01, .. new byte[more]];
+    private static int[] Types(VideoCodec codec) => codec == VideoCodec.H264 ? [7, 8] : [32, 33, 34];
+
+    /// <summary>The numbers all types of the codec have together: the most sets that can be remembered.</summary>
+    private static int Numbers(VideoCodec codec) => Types(codec).Sum(type => ParameterSetIds.Count(codec, type));
+
+    /// <summary>The parameter sets a camera of this codec describes, one of each type, each number 0.</summary>
+    private static byte[][] Described(VideoCodec codec) => [.. Types(codec).Select(type => Set(codec, type, 0, more: 2))];
 
     private static byte[] Key(VideoCodec codec) => codec == VideoCodec.H264 ? [0x65, 0x88, 0x84] : [0x26, 0x01, 0xAF];
 
@@ -40,6 +43,16 @@ public sealed class VideoAccessUnitBuilderBoundsTests
         new(codec, new StreamTimeline(new UnifiedClock(_time)), Units(described));
 
     [Theory]
+    [InlineData(VideoCodec.H264, (32 + 256) * 4096)]
+    [InlineData(VideoCodec.H265, (16 + 16 + 64) * 4096)]
+    public void The_most_bytes_remembered_are_one_set_of_the_largest_size_for_every_number(VideoCodec codec, int bytes)
+    {
+        Assert.Equal(4096, SetBytes);
+        Assert.Equal(bytes, VideoAccessUnitBuilder.MaxRememberedParameterSetBytes(codec));
+        Assert.Equal(bytes, Numbers(codec) * SetBytes);
+    }
+
+    [Theory]
     [MemberData(nameof(BothCodecs))]
     public void A_flood_of_the_smallest_parameter_sets_is_refused_and_nothing_of_it_is_remembered(VideoCodec codec)
     {
@@ -48,7 +61,7 @@ public sealed class VideoAccessUnitBuilderBoundsTests
         int rememberedBefore = builder.RememberedParameterSetBytes;
 
         // One byte each for H.264, two for H.265: a million of them, with a keyframe behind and alone.
-        byte[] smallest = Sps(codec);
+        byte[] smallest = codec == VideoCodec.H264 ? [0x67] : [0x42, 0x01];
         BuiltAccessUnit? withPicture = builder.Build(Units(Enumerable.Repeat(smallest, 1_000_000).Append(Key(codec))), 1000);
         BuiltAccessUnit? alone = builder.Build(Units(Enumerable.Repeat(smallest, 1_000_000)), 4600);
 
@@ -66,35 +79,93 @@ public sealed class VideoAccessUnitBuilderBoundsTests
     }
 
     [Theory]
-    [MemberData(nameof(BothCodecs))]
-    public void As_many_parameter_sets_of_a_type_as_the_bound_pass_and_one_more_does_not(VideoCodec codec)
+    [MemberData(nameof(EveryParameterSetType))]
+    public void A_frame_may_carry_a_set_for_every_number_of_a_type_and_not_one_more(VideoCodec codec, int type)
     {
         VideoAccessUnitBuilder builder = NewBuilder(codec, Described(codec));
-        byte[][] most = [.. Enumerable.Range(0, PerType).Select(i => Sps(codec, i + 1))];
+        int count = ParameterSetIds.Count(codec, type);
+        byte[][] all = [.. Enumerable.Range(0, count).Select(id => Set(codec, type, id, more: 4))];
 
-        BuiltAccessUnit? passes = builder.Build(Units([.. most, Key(codec)]), 1000);
+        // 256 picture parameter sets in one H.264 frame are within the standard, and so they pass.
+        BuiltAccessUnit? passes = builder.Build(Units([.. all, Key(codec)]), 1000);
         int remembered = builder.RememberedParameterSetBytes;
-        BuiltAccessUnit? refused = builder.Build(Units([.. most, Sps(codec), Key(codec)]), 4600);
+        BuiltAccessUnit? refused = builder.Build(Units([.. all, all[0], Key(codec)]), 4600);
 
         Assert.NotNull(passes);
         Assert.Null(refused);
         Assert.Equal(1, builder.RefusedAccessUnits);
         Assert.Equal(remembered, builder.RememberedParameterSetBytes);
-        Assert.Equal(PerType + Described(codec).Length - 1, builder.RememberedParameterSets);
+        Assert.Equal(count + Types(codec).Length - 1, builder.RememberedParameterSets);
+    }
+
+    [Theory]
+    [MemberData(nameof(EveryParameterSetType))]
+    public void A_set_that_comes_again_under_its_number_takes_the_place_of_the_one_before(VideoCodec codec, int type)
+    {
+        VideoAccessUnitBuilder builder = NewBuilder(codec, Described(codec));
+        int others = Described(codec).Sum(set => set.Length) - Described(codec)[Array.IndexOf(Types(codec), type)].Length;
+        byte[] last = [];
+
+        for (uint i = 0; i < 500; i++)
+        {
+            last = Set(codec, type, 0, more: 1 + ((int)i % 40));
+            builder.Build(Units(i % 2 == 0 ? [last] : [last, Key(codec)]), 1000 + (i * 3600));
+
+            Assert.Equal(Types(codec).Length, builder.RememberedParameterSets);
+            Assert.Equal(others + last.Length, builder.RememberedParameterSetBytes);
+        }
+
+        BuiltAccessUnit? keyframe = builder.Build(Units([Key(codec)]), 9_000_000);
+        byte[][] expected = [.. Described(codec)];
+        expected[Array.IndexOf(Types(codec), type)] = last;
+        Assert.Equal(AnnexB([.. expected, Key(codec)]), keyframe!.Value.Unit.Data.ToArray());
     }
 
     [Theory]
     [MemberData(nameof(BothCodecs))]
-    public void A_parameter_set_of_the_largest_size_passes_and_one_byte_more_does_not(VideoCodec codec)
+    public void Remembered_sets_go_in_front_of_a_keyframe_by_type_and_then_by_number(VideoCodec codec)
+    {
+        VideoAccessUnitBuilder builder = NewBuilder(codec, []);
+        int[] types = Types(codec);
+        byte[][] arrived = [.. types.Reverse().SelectMany(type => new[] { Set(codec, type, 5), Set(codec, type, 2), Set(codec, type, 9) })];
+
+        Assert.Null(builder.Build(Units(arrived), 1000));
+        BuiltAccessUnit? keyframe = builder.Build(Units([Key(codec)]), 4600);
+
+        byte[][] ordered = [.. types.SelectMany(type => new[] { Set(codec, type, 2), Set(codec, type, 5), Set(codec, type, 9) })];
+        Assert.Equal(AnnexB([.. ordered, Key(codec)]), keyframe!.Value.Unit.Data.ToArray());
+        Assert.False(keyframe.Value.MissingParameterSets);
+    }
+
+    [Theory]
+    [MemberData(nameof(EveryParameterSetType))]
+    public void A_parameter_set_of_the_largest_size_passes_and_one_byte_more_does_not(VideoCodec codec, int type)
     {
         VideoAccessUnitBuilder builder = NewBuilder(codec, Described(codec));
-        int header = Sps(codec).Length;
+        int smallest = Set(codec, type, 1).Length;
 
-        BuiltAccessUnit? passes = builder.Build(Units([Sps(codec, SetBytes - header), Key(codec)]), 1000);
+        BuiltAccessUnit? passes = builder.Build(Units([Set(codec, type, 1, SetBytes - smallest), Key(codec)]), 1000);
         int remembered = builder.RememberedParameterSetBytes;
-        BuiltAccessUnit? refused = builder.Build(Units([Sps(codec, SetBytes - header + 1), Key(codec)]), 4600);
+        BuiltAccessUnit? refused = builder.Build(Units([Set(codec, type, 1, SetBytes - smallest + 1), Key(codec)]), 4600);
 
         Assert.NotNull(passes);
+        Assert.Null(refused);
+        Assert.Equal(1, builder.RefusedAccessUnits);
+        Assert.Equal(remembered, builder.RememberedParameterSetBytes);
+    }
+
+    [Theory]
+    [InlineData(VideoCodec.H264, 7)]
+    [InlineData(VideoCodec.H264, 8)]
+    [InlineData(VideoCodec.H265, 33)]
+    [InlineData(VideoCodec.H265, 34)]
+    public void A_frame_with_a_set_whose_number_does_not_exist_is_refused(VideoCodec codec, int type)
+    {
+        VideoAccessUnitBuilder builder = NewBuilder(codec, Described(codec));
+        int remembered = builder.RememberedParameterSetBytes;
+
+        BuiltAccessUnit? refused = builder.Build(Units([Set(codec, type, ParameterSetIds.Count(codec, type)), Key(codec)]), 1000);
+
         Assert.Null(refused);
         Assert.Equal(1, builder.RefusedAccessUnits);
         Assert.Equal(remembered, builder.RememberedParameterSetBytes);
@@ -105,34 +176,55 @@ public sealed class VideoAccessUnitBuilderBoundsTests
     public void What_is_remembered_never_passes_the_bound_however_many_access_units_bring_sets(VideoCodec codec)
     {
         VideoAccessUnitBuilder builder = NewBuilder(codec, Described(codec));
-        int types = Described(codec).Length;
+        int[] types = Types(codec);
         var random = new Random(20261012);
+        int largestFrame = 0;
 
-        for (uint i = 0; i < 2000; i++)
+        for (uint i = 0; i < 3000; i++)
         {
-            byte[][] sets = [.. Enumerable.Range(0, random.Next(1, 40)).Select(_ => Sps(codec, random.Next(0, 6000)))];
-            builder.Build(Units(random.Next(2) == 0 ? sets : [.. sets, Key(codec)]), 1000 + (i * 3600));
+            // Numbers from all over the range and a little past it, sizes up to a little past the bound.
+            byte[][] sets =
+            [
+                .. Enumerable.Range(0, random.Next(1, 60)).Select(_ =>
+                {
+                    int type = types[random.Next(types.Length)];
+                    int size = random.Next(8) == 0 ? random.Next(SetBytes - 40, SetBytes + 4) : random.Next(0, 60);
+                    return Set(codec, type, random.Next(ParameterSetIds.Count(codec, type) + (random.Next(40) == 0 ? 2 : 0)), size);
+                }),
+            ];
+            BuiltAccessUnit? built = builder.Build(Units(random.Next(2) == 0 ? sets : [.. sets, Key(codec)]), 1000 + (i * 3600));
+            largestFrame = Math.Max(largestFrame, built?.Unit.Data.Length ?? 0);
 
-            Assert.InRange(builder.RememberedParameterSets, 1, types * PerType);
-            Assert.InRange(builder.RememberedParameterSetBytes, 1, types * PerType * SetBytes);
+            Assert.InRange(builder.RememberedParameterSets, 1, Numbers(codec));
+            Assert.InRange(builder.RememberedParameterSetBytes, 1, VideoAccessUnitBuilder.MaxRememberedParameterSetBytes(codec));
         }
 
-        Assert.InRange(builder.RefusedAccessUnits, 500, 2000);
+        // Most numbers have been seen by now, some with large sets, and frames were refused for both reasons.
+        Assert.InRange(builder.RememberedParameterSets, Numbers(codec) / 2, Numbers(codec));
+        Assert.InRange(builder.RefusedAccessUnits, 100, 2900);
+        Assert.InRange(largestFrame, 1, VideoAccessUnitBuilder.MaxRememberedParameterSetBytes(codec) + (4 * Numbers(codec)) + (60 * (SetBytes + 4)) + 100);
     }
 
     [Theory]
     [MemberData(nameof(BothCodecs))]
-    public void Described_parameter_sets_past_the_bound_are_left_out(VideoCodec codec)
+    public void Described_parameter_sets_past_the_bounds_are_left_out(VideoCodec codec)
     {
         byte[][] described = Described(codec);
-        byte[] tooLarge = Sps(codec, SetBytes);
+        int type = Types(codec)[^1];
+        int count = ParameterSetIds.Count(codec, type);
         VideoAccessUnitBuilder builder = NewBuilder(
             codec,
-            [tooLarge, .. Enumerable.Range(0, 1000).Select(i => Sps(codec, 1 + (i % 7))), .. described]);
+            [
+                Set(codec, type, 1, SetBytes),
+                Set(codec, type, count),
+                .. Enumerable.Range(0, 5000).Select(i => Set(codec, type, i % 3, more: 1 + (i % 7))),
+                .. described,
+            ]);
 
-        // Of a thousand and one sets of one type the first sixteen that fit are kept; the other types are untouched.
-        Assert.Equal(PerType + described.Length - 1, builder.RememberedParameterSets);
-        Assert.InRange(builder.RememberedParameterSetBytes, 1, (PerType * 10) + described.Sum(set => set.Length));
+        // Five thousand sets under three numbers are three sets; the one too large and the one whose
+        // number does not exist are not among them. Number 0 is the described one, which came last.
+        Assert.Equal(described.Length + 2, builder.RememberedParameterSets);
+        Assert.InRange(builder.RememberedParameterSetBytes, 1, described.Sum(set => set.Length) + (2 * 12));
         Assert.Equal(0, builder.RefusedAccessUnits);
     }
 }

@@ -280,7 +280,7 @@ public sealed class RtspMediaReceiver : IDisposable
         if (discarded != before && (before == 0 || discarded / AnomaliesPerLogLine != before / AnomaliesPerLogLine))
         {
             string reason = _builder.RefusedAccessUnits != refusedBefore
-                ? $"more parameter sets than a stream has (over {VideoAccessUnitBuilder.MaxParameterSetsPerType} of a type, or one over {VideoAccessUnitBuilder.MaxParameterSetBytes} bytes)"
+                ? $"more parameter sets than a stream can have (more of a type than the type has numbers, one with a number that does not exist, or one over {VideoAccessUnitBuilder.MaxParameterSetBytes} bytes)"
                 : Describe(_depacketizer.LastDiscard);
             IngestLog.FrameDiscarded(_logger, reason, discarded);
         }
