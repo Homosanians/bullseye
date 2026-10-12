@@ -68,9 +68,7 @@ foreach (string file in report.UnreadableFiles)
     Console.WriteLine($"UNREADABLE {file}");
 }
 
-Console.WriteLine(string.Create(
-    inv,
-    $"{report.Segments} segments, {report.Gaps.Count} gaps, {report.Overlaps.Count} overlaps, {report.Stalls.Count} stalls, {report.TruncatedFiles.Count} truncated, {report.UnreadableFiles.Count} unreadable"));
+Console.WriteLine(report.Summary());
 
 return report.IsClean && !(options.FailOnStalls && report.Stalls.Count > 0) ? 0 : 1;
 
