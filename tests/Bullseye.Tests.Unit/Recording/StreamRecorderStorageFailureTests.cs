@@ -139,5 +139,26 @@ public class StreamRecorderStorageFailureTests
         h.Store.FailWhen = static _ => throw new InvalidOperationException("a bug in the store");
 
         Assert.Throws<InvalidOperationException>(() => h.FeedStream(0, 2 * S));
+
+        // The frames that went down with it are counted, and the recorder starts over at the next keyframe.
+        Assert.Equal(25, h.Counters.FramesDropped);
+        h.Store.FailWhen = static _ => false;
+        h.FeedStream((2 * S) + F, 4 * S, continuing: true);
+        h.Recorder.Complete();
+        Assert.Equal([3], h.Starts);
+        Assert.Equal(25 + 24, h.Counters.FramesDropped);
+    }
+
+    [Theory]
+    [InlineData("begin")]
+    [InlineData("append")]
+    [InlineData("complete")]
+    public void An_argument_exception_from_the_store_is_a_bug_of_the_store_and_is_not_taken_for_a_frame_the_writer_refused(string operation)
+    {
+        var h = new RecorderHarness(new Bullseye.Media.Recording.StreamRecorderOptions { SegmentLength = TimeSpan.FromSeconds(1) });
+        h.Store.FailWhen = asked => asked == operation ? throw new ArgumentException("a bug in the store") : false;
+
+        Assert.Throws<ArgumentException>(() => h.FeedStream(0, 3 * S));
+        Assert.Empty(h.Log.At(LogLevel.Warning));
     }
 }

@@ -23,23 +23,39 @@ namespace Bullseye.Media.Recording;
 /// <para>
 /// Breaks: the recorder ends the segment, and starts a new one at the next keyframe, on each of
 /// these, and never stretches a frame across one: a new ingest session
-/// (<see cref="BeginSession"/>); parameter sets that differ from the segment's; a step between two
-/// frames that is backward, zero, or forward beyond the tolerance (see
-/// <see cref="StreamRecorderOptions.JumpTolerance"/>); and a step longer than
+/// (<see cref="BeginSession"/>); frames lost on their way here (<see cref="FramesLost"/>);
+/// parameter sets that differ from the segment's; a step between two frames that is backward,
+/// zero, or a jump forward; and a step longer than
 /// <see cref="StreamRecorderOptions.MaxSampleDuration"/>. A changed parameter set does not
 /// interrupt the stream, so there the old segment runs exactly up to the new one. After any other
 /// break, frames up to the next keyframe cannot be decoded from a new file and are dropped.
 /// </para>
 /// <para>
-/// Dropped frames are counted, never hidden: frames before the first keyframe, frames after a
-/// break, a group of pictures the writer refuses or that grows past
-/// <see cref="StreamRecorderOptions.MaxGopBytes"/>, and a lone keyframe whose length nothing tells.
+/// Jumps: a forward step is a jump when it is longer than
+/// <see cref="StreamRecorderOptions.JumpTolerance"/> and also longer than
+/// <see cref="StreamRecorderOptions.JumpFactor"/> times the stream's pace. The pace is the step
+/// between frames that the stream has shown twice in a row: one long step never becomes the pace,
+/// so it is cut, and so is the next one however long; only when a step repeats is it taken as the
+/// stream's new pace, after which a stream that has slowed down for good is no longer cut. The pace
+/// outlives sessions and lost frames, so the first step after a reconnect is judged like any other.
+/// Only before the recorder has seen any step at all is there no pace: that one step is accepted up
+/// to the maximum sample duration, because a camera may really send one frame every 16 s, and it
+/// stands in as the pace until two steps agree.
 /// </para>
 /// <para>
-/// A storage failure costs the segment it happened on: it is logged at Error (at most one line per
-/// <see cref="StreamRecorderOptions.FailureLogInterval"/> of stream time), the frames of that
+/// Dropped frames are counted, never hidden: frames before the first keyframe, frames after a
+/// break, a group of pictures the writer refuses or that grows past
+/// <see cref="StreamRecorderOptions.MaxGopBytes"/>, a lone keyframe whose length nothing tells,
+/// and frames in hand when the store throws.
+/// </para>
+/// <para>
+/// A storage failure costs the segment it happened on: it is logged at Error, the frames of that
 /// segment that are not stored yet are dropped, and the next keyframe begins a fresh segment.
-/// Only <see cref="SegmentStoreException"/> is treated so; anything else a store throws is a bug and is not caught.
+/// Only <see cref="SegmentStoreException"/> is treated so; anything else a store throws, an
+/// ArgumentException included, is a bug: it is not caught, the frames in hand are counted as
+/// dropped and the recorder starts over at the next keyframe if it is used again.
+/// Both the Error lines and the Warning lines for refused groups of pictures are limited to one per
+/// <see cref="StreamRecorderOptions.FailureLogInterval"/> of stream time, each with the number left out.
 /// </para>
 /// <para>
 /// Audio is not recorded: the MP4 writer has no audio track yet, so the recorder is given video only.
@@ -59,7 +75,7 @@ public sealed class StreamRecorder
     private readonly long _jumpToleranceTicks;
     private readonly long _jumpFactor;
     private readonly long _maxGopBytes;
-    private readonly long _failureLogTicks;
+    private readonly long _logIntervalTicks;
 
     private List<AccessUnit> _pending = [];
     private long _pendingBytes;
@@ -74,14 +90,14 @@ public sealed class StreamRecorder
 
     private MediaTime? _lastTime;
 
-    // The step before the newest one: what a jump is measured against.
-    private long _previousStep;
+    // The stream's pace: the step between frames it has shown twice in a row. 0 before the first step ever.
+    private long _pace;
 
-    // The newest step that was not a break: how long a frame lasts when nothing else tells.
-    private long _frameInterval;
+    // The newest step, jump or not: when the next one is like it, that is the pace.
+    private long _lastStep;
 
-    private MediaTime? _lastFailureLogged;
-    private long _failuresNotLogged;
+    private LogLimit _storageFailureLog;
+    private LogLimit _groupDroppedLog;
 
     private long _segmentsCompleted;
     private long _fragmentsWritten;
@@ -105,6 +121,7 @@ public sealed class StreamRecorder
         ArgumentOutOfRangeException.ThrowIfLessThan(options.JumpTolerance, TimeSpan.Zero, nameof(options));
         ArgumentOutOfRangeException.ThrowIfLessThan(options.JumpFactor, 1, nameof(options));
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(options.MaxGopBytes, nameof(options));
+        ArgumentOutOfRangeException.ThrowIfLessThan(options.FailureLogInterval, TimeSpan.Zero, nameof(options));
 
         CameraId = cameraId;
         Stream = stream;
@@ -117,7 +134,7 @@ public sealed class StreamRecorder
         _jumpToleranceTicks = Ticks(options.JumpTolerance);
         _jumpFactor = options.JumpFactor;
         _maxGopBytes = options.MaxGopBytes;
-        _failureLogTicks = Ticks(options.FailureLogInterval);
+        _logIntervalTicks = Ticks(options.FailureLogInterval);
     }
 
     public string CameraId { get; }
@@ -135,18 +152,41 @@ public sealed class StreamRecorder
     /// <summary>
     /// Marks the start of an ingest session: the first, and every one after a reconnect. Frames
     /// before and after do not join up and the codec may have changed, so the open segment ends
-    /// with what it has and the session's first keyframe starts a new one. Also the way to tell
-    /// the recorder that frames were lost on their way to it.
+    /// with what it has, the parameter sets seen so far are forgotten, and the session's first
+    /// keyframe starts a new segment. The stream's pace is kept: it is the same camera.
     /// </summary>
     public void BeginSession(VideoCodec codec)
     {
-        EndSegment();
-        _codec = codec;
-        _configuration = null;
-        _lastTime = null;
-        _previousStep = 0;
-        _frameInterval = 0;
-        _awaitingKeyframe = true;
+        try
+        {
+            EndSegment();
+        }
+        finally
+        {
+            // Also when the store throws something unexpected: the next frames belong to the new session all the same.
+            _codec = codec;
+            _configuration = null;
+            _lastTime = null;
+            _awaitingKeyframe = true;
+        }
+    }
+
+    /// <summary>
+    /// Tells the recorder that frames of the session never reached it. The open segment ends with
+    /// what it has and the next keyframe starts a new one, so the hole shows as a gap. The session
+    /// goes on: its codec, its parameter sets and the stream's pace are kept. Before any session this does nothing.
+    /// </summary>
+    public void FramesLost()
+    {
+        try
+        {
+            EndSegment();
+        }
+        finally
+        {
+            _lastTime = null;
+            _awaitingKeyframe = true;
+        }
     }
 
     /// <summary>Takes the next video frame of the session, in the order received.</summary>
@@ -159,12 +199,12 @@ public sealed class StreamRecorder
             throw new InvalidOperationException("BeginSession must be called before the first frame.");
         }
 
-        if (_lastTime is { } last)
+        MediaTime? before = _lastTime;
+        _lastTime = unit.Time;
+        if (before is { } last)
         {
             NoteStep(unit.Time.Ticks - last.Ticks);
         }
-
-        _lastTime = unit.Time;
 
         if (unit.IsKeyframe)
         {
@@ -196,13 +236,19 @@ public sealed class StreamRecorder
 
     /// <summary>
     /// Writes the group of pictures in progress and completes the open segment. Called when the
-    /// stream stops for good; a later session starts a new segment as after any break.
+    /// stream stops, for good or until a camera comes back; a later session starts a new segment as after any break.
     /// </summary>
     public void Complete()
     {
-        EndSegment();
-        _lastTime = null;
-        _awaitingKeyframe = true;
+        try
+        {
+            EndSegment();
+        }
+        finally
+        {
+            _lastTime = null;
+            _awaitingKeyframe = true;
+        }
     }
 
     private static long Ticks(TimeSpan span) => span.Ticks >= long.MaxValue / 9 ? long.MaxValue : span.Ticks * 9 / 1000;
@@ -219,31 +265,35 @@ public sealed class StreamRecorder
         {
             reason = "the step is longer than a frame may last in a file";
         }
-        else if (_previousStep > 0 && step > _jumpToleranceTicks && step > _jumpFactor * _previousStep)
+        else if (_pace > 0 && step > _jumpToleranceTicks && step > _jumpFactor * _pace)
         {
             reason = "time jumped forward";
         }
 
-        if (reason is null)
-        {
-            _frameInterval = step;
-        }
-        else
+        if (reason is not null)
         {
             if (_segmentStart is not null)
             {
                 RecorderLog.Break(_logger, CameraId, _streamName, reason, step / 90.0);
             }
 
+            // Still with the pace from before this step: a lone keyframe ended here lasts one ordinary frame.
             EndSegment();
             _awaitingKeyframe = true;
         }
 
-        if (step > 0)
+        if (step <= 0 || step > _maxSampleTicks)
         {
-            // Also after a jump: a stream that slows down for good is cut once, not at every frame.
-            _previousStep = step;
+            return;
         }
+
+        // Judged first, learned from second: the step that repeats a jump is itself still cut.
+        if (_pace == 0 || (_lastStep > 0 && step <= _jumpFactor * _lastStep && _lastStep <= _jumpFactor * step))
+        {
+            _pace = step;
+        }
+
+        _lastStep = step;
     }
 
     /// <summary>Ends the segment at a break: the frames in hand are written without reaching across it.</summary>
@@ -253,7 +303,7 @@ public sealed class StreamRecorder
         CompleteSegment();
     }
 
-    /// <summary>Writes the frames in hand as one fragment. When this returns, none are in hand.</summary>
+    /// <summary>Writes the frames in hand as one fragment. When this returns or throws, none are in hand and each is counted as written or dropped.</summary>
     /// <param name="next">The time of the frame that follows without a break, when there is one.</param>
     private void WritePending(MediaTime? next)
     {
@@ -265,76 +315,119 @@ public sealed class StreamRecorder
         List<AccessUnit> units = _pending;
         _pending = [];
         _pendingBytes = 0;
-
-        if (next is null && units.Count == 1 && _fragmentsInSegment == 0)
-        {
-            // A keyframe on its own at the start of a segment: neither a following frame nor an earlier
-            // one in the file tells how long it lasts. The stream's last ordinary step does, when there is one.
-            if (_frameInterval <= 0)
-            {
-                Drop(units.Count);
-                AbandonSegment();
-                return;
-            }
-
-            next = new MediaTime(units[0].Time.Ticks + _frameInterval);
-        }
-
+        bool accounted = false;
         try
         {
-            ReadOnlyMemory<byte> fragment;
-            try
+            if (next is null && units.Count == 1 && _fragmentsInSegment == 0)
             {
-                fragment = Mux(units, next);
+                // A keyframe on its own at the start of a segment: neither a following frame nor an earlier
+                // one in the file tells how long it lasts. The stream's pace does, once there is one.
+                if (_pace <= 0)
+                {
+                    accounted = true;
+                    Drop(units.Count);
+                    AbandonSegment();
+                    return;
+                }
+
+                next = new MediaTime(units[0].Time.Ticks + _pace);
             }
-            catch (CodecConfigurationChangedException changed) when (_fragmentsInSegment > 0)
+
+            Exception? refused = TryMux(units, next, out ReadOnlyMemory<byte> fragment, out CodecConfigurationChangedException? changed);
+            if (changed is not null)
             {
                 // The parameter sets changed at this group of pictures. Nothing was lost, so the old
                 // segment ends where this group starts and the group opens the new one.
                 CompleteSegment();
                 _configuration = changed.NewConfiguration;
                 _segmentStart = units[0].Time;
-                fragment = Mux(units, next);
+                refused = TryMux(units, next, out fragment, out changed) ?? changed;
             }
 
-            Store(units, fragment);
+            if (refused is not null)
+            {
+                // What the writer will not take: a keyframe without parameter sets, a broken SPS, a frame that is no frame.
+                accounted = true;
+                Drop(units.Count);
+                if (_groupDroppedLog.Passes(_lastTime, _logIntervalTicks, out long suppressed))
+                {
+                    RecorderLog.GroupDropped(_logger, CameraId, _streamName, units.Count, refused.Message, suppressed);
+                }
+
+                CompleteSegment();
+                _awaitingKeyframe = true;
+                return;
+            }
+
+            // Outside every catch for the writer's exceptions: what the store throws is the store's.
+            try
+            {
+                Store(units, fragment);
+                accounted = true;
+            }
+            catch (SegmentStoreException error)
+            {
+                accounted = true;
+                Drop(units.Count);
+                StorageFailed(error);
+            }
         }
-        catch (SegmentStoreException error)
+        finally
         {
-            Drop(units.Count);
-            StorageFailed(error);
-        }
-        catch (Exception error) when (error is ArgumentException or InvalidDataException or CodecConfigurationChangedException)
-        {
-            // What the writer will not take: a keyframe without parameter sets, a broken SPS, a frame that is no frame.
-            Drop(units.Count);
-            RecorderLog.GroupDropped(_logger, CameraId, _streamName, units.Count, error.Message);
-            CompleteSegment();
-            _awaitingKeyframe = true;
+            if (!accounted)
+            {
+                // Something that is neither a refused frame nor a storage failure is on its way out: a bug.
+                // The frames are gone all the same, and the next keyframe starts over.
+                Drop(units.Count);
+                AbandonSegment();
+            }
         }
     }
 
-    private ReadOnlyMemory<byte> Mux(List<AccessUnit> units, MediaTime? next)
+    /// <summary>
+    /// Has the writer make the fragment. Returns what the writer refused the frames with, or null.
+    /// A parameter-set change against a segment that already holds fragments is reported apart: it is not a refusal.
+    /// </summary>
+    private Exception? TryMux(
+        List<AccessUnit> units,
+        MediaTime? next,
+        out ReadOnlyMemory<byte> fragment,
+        out CodecConfigurationChangedException? changed)
     {
-        if (_writer is null)
+        fragment = default;
+        changed = null;
+        try
         {
-            CodecConfiguration configuration;
-            try
+            if (_writer is null)
             {
-                configuration = CodecConfiguration.FromAnnexB(_codec!.Value, units[0].Data);
-            }
-            catch (ArgumentException) when (_configuration is not null)
-            {
-                // A keyframe without its parameter sets: the ones this session already showed still hold.
-                configuration = _configuration;
+                CodecConfiguration configuration;
+                try
+                {
+                    configuration = CodecConfiguration.FromAnnexB(_codec!.Value, units[0].Data);
+                }
+                catch (ArgumentException) when (_configuration is not null)
+                {
+                    // A keyframe without its parameter sets: the ones this session already showed still hold.
+                    configuration = _configuration;
+                }
+
+                _configuration = configuration;
+                _writer = new FragmentedMp4Writer(configuration, _maxSampleDuration);
+                _fragmentsInSegment = 0;
             }
 
-            _configuration = configuration;
-            _writer = new FragmentedMp4Writer(configuration, _maxSampleDuration);
-            _fragmentsInSegment = 0;
+            fragment = _writer.WriteFragment(units, next);
+            return null;
         }
-
-        return _writer.WriteFragment(units, next);
+        catch (CodecConfigurationChangedException error) when (_fragmentsInSegment > 0)
+        {
+            changed = error;
+            return null;
+        }
+        catch (Exception error) when (error is ArgumentException or InvalidDataException or CodecConfigurationChangedException)
+        {
+            return error;
+        }
     }
 
     private void Store(List<AccessUnit> units, ReadOnlyMemory<byte> fragment)
@@ -357,39 +450,43 @@ public sealed class StreamRecorder
 
     private void CompleteSegment()
     {
-        if (_segment is { } segment)
-        {
-            _segment = null;
-            try
-            {
-                segment.Complete();
-                Interlocked.Increment(ref _segmentsCompleted);
-                RecorderLog.SegmentCompleted(_logger, CameraId, _streamName, _segmentStartUtc, _fragmentsInSegment);
-            }
-            catch (SegmentStoreException error)
-            {
-                StorageFailed(error);
-            }
-            finally
-            {
-                segment.Dispose();
-            }
-        }
-
+        ISegmentWriter? segment = _segment;
+        int fragments = _fragmentsInSegment;
+        _segment = null;
         _writer = null;
         _segmentStart = null;
         _fragmentsInSegment = 0;
+        if (segment is null)
+        {
+            return;
+        }
+
+        try
+        {
+            segment.Complete();
+            Interlocked.Increment(ref _segmentsCompleted);
+            RecorderLog.SegmentCompleted(_logger, CameraId, _streamName, _segmentStartUtc, fragments);
+        }
+        catch (SegmentStoreException error)
+        {
+            StorageFailed(error);
+        }
+        finally
+        {
+            segment.Dispose();
+        }
     }
 
     /// <summary>Gives up the open segment without completing it. What the store already has of it stays.</summary>
     private void AbandonSegment()
     {
-        _segment?.Dispose();
+        ISegmentWriter? segment = _segment;
         _segment = null;
         _writer = null;
         _segmentStart = null;
         _fragmentsInSegment = 0;
         _awaitingKeyframe = true;
+        segment?.Dispose();
     }
 
     private void StorageFailed(SegmentStoreException error)
@@ -397,17 +494,11 @@ public sealed class StreamRecorder
         Interlocked.Increment(ref _storageFailures);
         AbandonSegment();
 
-        // Rate-limited on the stream's own time, so a disk that stays full does not fill the log as well.
-        MediaTime now = _lastTime ?? default;
-        if (_lastFailureLogged is { } logged && now.Ticks >= logged.Ticks && now.Ticks - logged.Ticks < _failureLogTicks)
+        // Limited on the stream's own time, so a disk that stays full does not fill the log as well.
+        if (_storageFailureLog.Passes(_lastTime, _logIntervalTicks, out long suppressed))
         {
-            _failuresNotLogged++;
-            return;
+            RecorderLog.StorageFailed(_logger, error, CameraId, _streamName, error.Failure, suppressed);
         }
-
-        RecorderLog.StorageFailed(_logger, error, CameraId, _streamName, error.Failure, _failuresNotLogged);
-        _lastFailureLogged = now;
-        _failuresNotLogged = 0;
     }
 
     private void DropPending(int extraFrames, string reason)
@@ -416,10 +507,37 @@ public sealed class StreamRecorder
         _pending = [];
         _pendingBytes = 0;
         Drop(frames);
-        RecorderLog.GroupDropped(_logger, CameraId, _streamName, frames, reason);
+        if (_groupDroppedLog.Passes(_lastTime, _logIntervalTicks, out long suppressed))
+        {
+            RecorderLog.GroupDropped(_logger, CameraId, _streamName, frames, reason, suppressed);
+        }
+
         CompleteSegment();
         _awaitingKeyframe = true;
     }
 
     private void Drop(int frames) => Interlocked.Add(ref _framesDropped, frames);
+
+    /// <summary>Lets one line through per interval of stream time and counts the ones it held back.</summary>
+    private struct LogLimit
+    {
+        private MediaTime? _logged;
+        private long _suppressed;
+
+        public bool Passes(MediaTime? now, long intervalTicks, out long suppressed)
+        {
+            long ticks = (now ?? default).Ticks;
+            if (_logged is { } logged && ticks >= logged.Ticks && ticks - logged.Ticks < intervalTicks)
+            {
+                _suppressed++;
+                suppressed = 0;
+                return false;
+            }
+
+            suppressed = _suppressed;
+            _logged = new MediaTime(ticks);
+            _suppressed = 0;
+            return true;
+        }
+    }
 }

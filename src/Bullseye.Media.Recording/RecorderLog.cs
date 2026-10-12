@@ -15,8 +15,8 @@ internal static partial class RecorderLog
     [LoggerMessage(Level = LogLevel.Warning, Message = "The recording of {Camera}/{Stream} breaks here: {Reason}, a step of {StepMilliseconds} ms. The segment ends and the next keyframe starts a new one")]
     public static partial void Break(ILogger logger, string camera, string stream, string reason, double stepMilliseconds);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Dropped {Frames} frame(s) of {Camera}/{Stream} that cannot be written: {Reason}. The segment ends before them")]
-    public static partial void GroupDropped(ILogger logger, string camera, string stream, int frames, string reason);
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Dropped {Frames} frame(s) of {Camera}/{Stream} that cannot be written: {Reason}. The segment ends before them. {Suppressed} such line(s) since the last one were not logged")]
+    public static partial void GroupDropped(ILogger logger, string camera, string stream, int frames, string reason, long suppressed);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Storing a segment of {Camera}/{Stream} failed ({Failure}); its frames are dropped until the next keyframe, which starts a new segment. {Suppressed} failure(s) since the last such line were not logged")]
     public static partial void StorageFailed(ILogger logger, Exception error, string camera, string stream, SegmentStoreFailure failure, long suppressed);

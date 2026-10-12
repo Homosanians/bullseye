@@ -262,4 +262,41 @@ public class StreamRecorderTests
         Assert.Equal(6, h.Counters.FramesDropped);
         Assert.Single(h.Log.At(LogLevel.Warning));
     }
+
+    [Fact]
+    public void While_groups_of_pictures_keep_being_refused_the_log_gets_one_warning_a_minute()
+    {
+        var h = new RecorderHarness();
+
+        // A camera that never sends its parameter sets: every group of pictures is dropped.
+        for (int second = 0; second <= 150; second++)
+        {
+            h.Feed(BareKey(second * S), Delta((second * S) + F));
+        }
+
+        Assert.Equal(300, h.Counters.FramesDropped);
+        Assert.Empty(h.Segments);
+
+        // Dropped at 1 s, 2 s, ... of stream time: logged at 1 s, 61 s and 121 s.
+        IReadOnlyList<LoggedLine> warnings = h.Log.At(LogLevel.Warning);
+        Assert.Equal(3, warnings.Count);
+        Assert.Equal([0L, 59L, 59L], warnings.Select(warning => (long)warning.Properties["Suppressed"]!));
+    }
+
+    public static TheoryData<StreamRecorderOptions> UnusableOptions => new()
+    {
+        new StreamRecorderOptions { SegmentLength = TimeSpan.Zero },
+        new StreamRecorderOptions { MaxSampleDuration = TimeSpan.Zero },
+        new StreamRecorderOptions { JumpTolerance = TimeSpan.FromSeconds(-1) },
+        new StreamRecorderOptions { JumpFactor = 0 },
+        new StreamRecorderOptions { MaxGopBytes = 0 },
+        new StreamRecorderOptions { FailureLogInterval = TimeSpan.FromSeconds(-1) },
+    };
+
+    [Theory]
+    [MemberData(nameof(UnusableOptions))]
+    public void Options_that_cannot_work_are_refused_when_the_recorder_is_made(StreamRecorderOptions options)
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() => new RecorderHarness(options));
+    }
 }
