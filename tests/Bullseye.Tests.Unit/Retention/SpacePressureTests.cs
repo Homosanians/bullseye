@@ -107,8 +107,8 @@ public class SpacePressureTests
         Assert.InRange(plan.Summary.CutoffAgeDays!.Value, 18 - OneSegment, 18 + OneSegment);
         CameraReach reach = Assert.Single(plan.Summary.Cameras);
         Assert.Equal("gate", reach.CameraId);
-        Assert.InRange(reach.SubDays, 18 - OneSegment, 18 + OneSegment);
-        Assert.InRange(reach.MainDays, 8.4 - OneSegment, 8.4 + OneSegment);
+        Assert.InRange(reach.SubDays!.Value, 18 - OneSegment, 18 + OneSegment);
+        Assert.InRange(reach.MainDays!.Value, 8.4 - OneSegment, 8.4 + OneSegment);
         Assert.InRange(plan.Summary.BytesAfter, limit - MainSize, limit);
     }
 
@@ -182,18 +182,147 @@ public class SpacePressureTests
         Assert.Equal(["gate", "yard"], plan.Summary.Cameras.Select(c => c.CameraId));
         Assert.Equal(plan.Summary.CutoffAgeDays.Value, plan.Summary.Cameras[0].SubDays);
         Assert.Equal(plan.Summary.CutoffAgeDays.Value, plan.Summary.Cameras[0].MainDays);
-        Assert.Equal(3, plan.Summary.Cameras[1].SubDays);
-        Assert.Equal(1, plan.Summary.Cameras[1].MainDays, 9);
+        Assert.Equal(3.0, plan.Summary.Cameras[1].SubDays);
+        Assert.Equal(1, plan.Summary.Cameras[1].MainDays!.Value, 9);
     }
 
     [Fact]
-    public void Without_pressure_the_summary_gives_each_camera_its_configured_reach()
+    public void Without_pressure_the_summary_gives_no_cutoff_and_no_reach_for_any_camera()
     {
         RetentionPolicy policy = Footage.Policy(Footage.TieredCamera, long.MaxValue, ("porch", Footage.Camera with { TotalDays = 7 }));
+        RecordedSegment expired = Footage.AgedDays("gate", StreamRole.Sub, 31);
 
-        RetentionPlan plan = Footage.Plan(Footage.Snapshot([Footage.AgedDays("gate", StreamRole.Sub, 1)]), policy);
+        RetentionPlan plan = Footage.Plan(Footage.Snapshot([Footage.AgedDays("gate", StreamRole.Sub, 1), expired]), policy);
 
-        Assert.Equal([new CameraReach("gate", 30, 14), new CameraReach("porch", 7, 7)], plan.Summary.Cameras);
+        Assert.Single(plan.Deletions);
+        Assert.Null(plan.Summary.CutoffAgeDays);
+        Assert.Equal([new CameraReach("gate", null, null), new CameraReach("porch", null, null)], plan.Summary.Cameras);
+        Assert.Equal(long.MaxValue, plan.Summary.LimitBytes);
+    }
+
+    [Fact]
+    public void Pressure_that_takes_only_event_footage_reports_no_cutoff_for_regular_footage()
+    {
+        RecordedSegment older = Footage.AgedDays("gate", StreamRole.Sub, 5);
+        RecordedSegment younger = Footage.AgedDays("gate", StreamRole.Sub, 2);
+        RetentionSnapshot snapshot = Footage.Snapshot([older, younger], [Footage.EventInside(older), Footage.EventInside(younger)]);
+
+        RetentionPlan plan = Footage.Plan(snapshot, Footage.Policy(limit: 100));
+
+        Assert.Equal([Forced(older, FootageClass.Event)], plan.Deletions);
+        Assert.Null(plan.Summary.CutoffAgeDays);
+        Assert.Equal(5, plan.Summary.EventCutoffAgeDays!.Value, 9);
+        Assert.Equal([new CameraReach("gate", null, null)], plan.Summary.Cameras);
+    }
+
+    [Fact]
+    public void The_cutoffs_are_never_negative_when_pressure_takes_footage_stamped_after_now()
+    {
+        RecordedSegment[] regular = [Footage.Segment("gate", StreamRole.Sub, Footage.Now.AddDays(1)), Footage.Segment("gate", StreamRole.Sub, Footage.Now.AddDays(2))];
+        RecordedSegment[] eventFootage = [Footage.Segment("yard", StreamRole.Sub, Footage.Now.AddDays(1)), Footage.Segment("yard", StreamRole.Sub, Footage.Now.AddDays(2))];
+
+        RetentionPlan onlyRegular = Footage.Plan(Footage.Snapshot(regular), Footage.Policy(limit: 100));
+        RetentionPlan onlyEvents = Footage.Plan(Footage.Snapshot(eventFootage, eventFootage.Select(s => Footage.EventInside(s))), Footage.Policy(limit: 100));
+
+        Assert.Equal([Forced(regular[0])], onlyRegular.Deletions);
+        Assert.Equal(0.0, onlyRegular.Summary.CutoffAgeDays);
+        Assert.Equal([new CameraReach("gate", 0, 0)], onlyRegular.Summary.Cameras);
+        Assert.Equal([Forced(eventFootage[0], FootageClass.Event)], onlyEvents.Deletions);
+        Assert.Equal(0.0, onlyEvents.Summary.EventCutoffAgeDays);
+    }
+
+    [Fact]
+    public void Keys_that_are_equal_in_exact_arithmetic_are_a_tie_whatever_floating_point_makes_of_them()
+    {
+        // "alpha" keeps main 7 of 30 days, so a main segment of age 7x stands at 30x on the scale, exactly
+        // where a sub segment of "beta" of age 30x stands. The tie rule then takes the earlier start, which is beta's.
+        const long Unit = 1_234_567;
+        var segments = new List<RecordedSegment>();
+        var expected = new List<Deletion>();
+        for (int x = 200; x >= 1; x--)
+        {
+            RecordedSegment alpha = Footage.Aged("alpha", StreamRole.Main, TimeSpan.FromTicks(7 * x * Unit));
+            RecordedSegment beta = Footage.Aged("beta", StreamRole.Sub, TimeSpan.FromTicks(30 * x * Unit));
+            segments.Add(alpha);
+            segments.Add(beta);
+            expected.Add(Forced(beta));
+            expected.Add(Forced(alpha));
+        }
+
+        RetentionPolicy policy = Footage.Policy(null, 1, ("alpha", Footage.TieredCamera with { HighQualityDays = 7 }));
+
+        RetentionPlan plan = Footage.Plan(Footage.Snapshot(segments), policy);
+
+        Assert.Equal(expected, plan.Deletions);
+    }
+
+    [Fact]
+    public void An_exact_tie_goes_to_the_earlier_start_even_when_the_older_segment_and_the_rounded_key_point_the_other_way()
+    {
+        // "alpha" keeps main 11 of 30 days: a main segment of age 11x stands at 30x, exactly where a sub
+        // segment of "beta" of age 30x stands. Here alpha's segment is long and started first, so it goes
+        // first, although beta's is older and although 11x × (30 / 11) in floating point falls short of 30x.
+        const long Unit = 1_234_567;
+        var segments = new List<RecordedSegment>();
+        var expected = new List<Deletion>();
+        for (int x = 400; x >= 1; x--)
+        {
+            TimeSpan longer = TimeSpan.FromTicks(19 * x * Unit) + (2 * Footage.Minute);
+            var alpha = new RecordedSegment(
+                new SegmentId("alpha", StreamRole.Main, Footage.Now - TimeSpan.FromTicks(11 * x * Unit) - longer),
+                longer,
+                100);
+            RecordedSegment beta = Footage.Aged("beta", StreamRole.Sub, TimeSpan.FromTicks(30 * x * Unit));
+            segments.Add(beta);
+            segments.Add(alpha);
+            expected.Add(Forced(alpha));
+            expected.Add(Forced(beta));
+        }
+
+        RetentionPolicy policy = Footage.Policy(null, 1, ("alpha", Footage.TieredCamera with { HighQualityDays = 11 }));
+
+        RetentionPlan plan = Footage.Plan(Footage.Snapshot(segments), policy);
+
+        Assert.Equal(expected, plan.Deletions);
+    }
+
+    [Fact]
+    public void Keys_less_than_a_tick_apart_are_told_apart_exactly_also_when_the_fraction_of_the_camera_is_not_a_small_one()
+    {
+        // "alpha" keeps main for 7 days and one tick of 30 days, a fraction that does not reduce.
+        long total = 30 * TimeSpan.TicksPerDay;
+        long high = (7 * TimeSpan.TicksPerDay) + 1;
+        double highDays = (double)high / TimeSpan.TicksPerDay;
+        Assert.Equal(high, (long)Math.Round(highDays * TimeSpan.TicksPerDay));
+        Assert.True(System.Numerics.BigInteger.GreatestCommonDivisor(total, high).IsOne);
+
+        // Alpha's segment stands at age × total / high. Beta's stands at that value rounded down, so it is
+        // the older of the two and yet a fraction of a tick behind on the scale: alpha goes first.
+        long alphaAge = (3 * TimeSpan.TicksPerDay) + 12_345;
+        System.Numerics.BigInteger betaAge = System.Numerics.BigInteger.DivRem((System.Numerics.BigInteger)alphaAge * total, high, out System.Numerics.BigInteger rest);
+        Assert.False(rest.IsZero);
+        RecordedSegment alpha = Footage.Aged("alpha", StreamRole.Main, TimeSpan.FromTicks(alphaAge));
+        RecordedSegment beta = Footage.Aged("beta", StreamRole.Sub, TimeSpan.FromTicks((long)betaAge));
+        RetentionPolicy policy = Footage.Policy(null, 1, ("alpha", Footage.TieredCamera with { HighQualityDays = highDays }));
+
+        RetentionPlan plan = Footage.Plan(Footage.Snapshot([beta, alpha]), policy);
+
+        Assert.Equal([Forced(alpha), Forced(beta)], plan.Deletions);
+    }
+
+    [Theory]
+    [InlineData(0L)]
+    [InlineData(-1L)]
+    [InlineData(long.MinValue)]
+    public void A_filesystem_figure_of_zero_or_less_is_treated_as_absent_and_reported(long filesystem)
+    {
+        RecordedSegment[] segments = [.. Enumerable.Range(1, 5).Select(day => Footage.AgedDays("gate", StreamRole.Sub, day))];
+
+        RetentionPlan plan = Footage.Plan(Footage.Snapshot(segments, filesystem: filesystem), Footage.Policy(limit: 300));
+
+        Assert.Equal([Forced(segments[4]), Forced(segments[3])], plan.Deletions);
+        Assert.Equal([new RetentionAlert(RetentionAlertKind.FilesystemFigureInvalid, "filesystem_capacity_bytes")], plan.Alerts);
+        Assert.Equal(300, plan.Summary.LimitBytes);
     }
 
     [Fact]
@@ -305,7 +434,10 @@ public class SpacePressureTests
             ],
             plan.Deletions);
         Assert.Equal(
-            [new RetentionAlert(RetentionAlertKind.LockedExceedsLimit, "storage.space_limit_bytes") { LockedBytes = 301, LimitBytes = 300 }],
+            [
+                new RetentionAlert(RetentionAlertKind.LockedExceedsLimit, "storage.space_limit_bytes") { LockedBytes = 301, LimitBytes = 300 },
+                new RetentionAlert(RetentionAlertKind.LimitNotMet, "storage.space_limit_bytes") { LimitBytes = 300, OverLimitBytes = 1, UnplannableBytes = 301 },
+            ],
             plan.Alerts);
         Assert.Equal(301, plan.Summary.BytesAfter);
     }
@@ -321,8 +453,12 @@ public class SpacePressureTests
 
         Assert.Empty(plan.Deletions);
         Assert.Equal(
-            [new RetentionAlert(RetentionAlertKind.LockedExceedsLimit, "storage.space_limit_bytes") { LockedBytes = 350, LimitBytes = 349 }],
+            [
+                new RetentionAlert(RetentionAlertKind.LockedExceedsLimit, "storage.space_limit_bytes") { LockedBytes = 350, LimitBytes = 349 },
+                new RetentionAlert(RetentionAlertKind.LimitNotMet, "storage.space_limit_bytes") { LimitBytes = 349, OverLimitBytes = 1, UnplannableBytes = 350 },
+            ],
             plan.Alerts);
+        Assert.Equal(349, plan.Summary.LimitBytes);
         Assert.Equal(350, plan.Summary.BytesAfter);
     }
 
@@ -347,6 +483,7 @@ public class SpacePressureTests
 
         Assert.Equal([Forced(segments[4]), Forced(segments[3])], plan.Deletions);
         Assert.Equal([new RetentionAlert(RetentionAlertKind.LimitUnreachable, "storage.space_limit_bytes")], plan.Alerts);
+        Assert.Equal(300, plan.Summary.LimitBytes);
     }
 
     [Theory]
@@ -375,6 +512,7 @@ public class SpacePressureTests
             [
                 new RetentionAlert(RetentionAlertKind.LimitUnreachable, "storage.space_limit_bytes"),
                 new RetentionAlert(RetentionAlertKind.LockedExceedsLimit, "storage.space_limit_bytes") { LockedBytes = 500, LimitBytes = 400 },
+                new RetentionAlert(RetentionAlertKind.LimitNotMet, "storage.space_limit_bytes") { LimitBytes = 400, OverLimitBytes = 100, UnplannableBytes = 500 },
             ],
             plan.Alerts);
     }

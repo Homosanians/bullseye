@@ -37,10 +37,21 @@ public enum RetentionAlertKind
     LockedExceedsLimit,
 
     /// <summary>
-    /// One row of the snapshot makes no sense. A segment row is left alone and counted; an event or lock row
-    /// holds back every deletion on its camera, or the whole plan when the row names no camera.
+    /// One row of the snapshot makes no sense. A segment row is left alone and counted, and so is every row
+    /// that shares its id. A lock row, or an event row that counts, holds back every deletion on its camera,
+    /// or the whole plan when the row names no camera. An event row that does not count is ignored.
     /// </summary>
     SnapshotRowInvalid,
+
+    /// <summary>The filesystem figure is zero or less. It is treated as absent: the configured limit is used alone.</summary>
+    FilesystemFigureInvalid,
+
+    /// <summary>
+    /// What is kept after the plan is still over the limit, because what remains may not be deleted:
+    /// locked footage, footage of a held-back camera, invalid segment rows. The alert carries the bytes
+    /// over the limit and the bytes that could not be planned.
+    /// </summary>
+    LimitNotMet,
 
     /// <summary>The configured limit is more than the filesystem can hold, so the smaller figure is used.</summary>
     LimitUnreachable,
@@ -51,34 +62,54 @@ public enum RetentionAlertKind
 /// for <see cref="RetentionAlertKind.PolicyInvalid"/> its settings path (<c>retention.total_days</c>,
 /// <c>cameras[gate].retention.event_days</c>) or the missing list (<c>segments</c>); for
 /// <see cref="RetentionAlertKind.SnapshotRowInvalid"/> the list and the member (<c>segments.size_bytes</c>,
-/// <c>events.end</c>); for the other kinds <c>storage.space_limit_bytes</c>.
+/// <c>events.end</c>); for <see cref="RetentionAlertKind.FilesystemFigureInvalid"/>
+/// <c>filesystem_capacity_bytes</c>; for the other kinds <c>storage.space_limit_bytes</c>.
 /// </summary>
 public sealed record RetentionAlert(RetentionAlertKind Kind, string Field)
 {
     /// <summary>The camera of the invalid row, when the row names one.</summary>
     public string? CameraId { get; init; }
 
-    /// <summary>The invalid segment row's id.</summary>
+    /// <summary>The id of the invalid segment row, or of the invalid row that a well-formed one shares its id with.</summary>
     public SegmentId? Segment { get; init; }
+
+    /// <summary>The start of the invalid event or lock row.</summary>
+    public DateTimeOffset? StartUtc { get; init; }
 
     /// <summary>For <see cref="RetentionAlertKind.LockedExceedsLimit"/>: the bytes of locked footage.</summary>
     public long? LockedBytes { get; init; }
 
-    /// <summary>For <see cref="RetentionAlertKind.LockedExceedsLimit"/>: the effective limit they exceed.</summary>
+    /// <summary>For <see cref="RetentionAlertKind.LockedExceedsLimit"/> and <see cref="RetentionAlertKind.LimitNotMet"/>: the effective limit.</summary>
     public long? LimitBytes { get; init; }
+
+    /// <summary>For <see cref="RetentionAlertKind.LimitNotMet"/>: how many bytes what is kept is over the limit.</summary>
+    public long? OverLimitBytes { get; init; }
+
+    /// <summary>
+    /// For <see cref="RetentionAlertKind.LimitNotMet"/>: the bytes that could not be planned for deletion
+    /// (locked footage, footage of held-back cameras, invalid segment rows).
+    /// </summary>
+    public long? UnplannableBytes { get; init; }
 }
 
-/// <summary>How far back one camera's regular footage reaches under the plan, in days.</summary>
-public readonly record struct CameraReach(string CameraId, double SubDays, double MainDays);
+/// <summary>
+/// How far back the regular footage of one camera reaches after space pressure, in days: sub is the smaller
+/// of the system-wide cutoff and <c>total_days</c>, main the same shrunk by <c>high_quality_days / total_days</c>
+/// when tiered. Both are null when pressure took no regular footage; then the policy alone decides.
+/// </summary>
+public readonly record struct CameraReach(string CameraId, double? SubDays, double? MainDays);
 
 /// <summary>
 /// What a plan amounts to.
 /// <paramref name="CutoffAgeDays"/> is the system-wide cutoff age A that space pressure reached, null when
-/// pressure deleted nothing. <paramref name="EventCutoffAgeDays"/> is the age of the youngest event segment
-/// that pressure deleted, null when it deleted none. <paramref name="Cameras"/> is ordered by camera id.
+/// pressure deleted no regular footage, zero when it deleted all of it, and never negative.
+/// <paramref name="EventCutoffAgeDays"/> is the age of the youngest event segment that pressure deleted,
+/// null when it deleted none, never negative. <paramref name="Cameras"/> is ordered by camera id.
 /// <paramref name="InvalidRows"/> counts every invalid snapshot row; the plan lists an alert for the first
-/// <see cref="RetentionPlanner.MaxRowAlerts"/> of them only. An invalid segment row counts in both byte
-/// figures with a size of zero or more.
+/// <see cref="RetentionPlanner.MaxRowAlerts"/> of them only. Invalid segment rows count in both byte
+/// figures, the rows of one id once, with a size of zero or more.
+/// <paramref name="LimitBytes"/> is the effective limit: the smaller of the configured limit and the
+/// filesystem figure. <paramref name="BytesAfter"/> above it means the limit was not met.
 /// </summary>
 public sealed record RetentionSummary(
     long BytesBefore,
@@ -86,7 +117,8 @@ public sealed record RetentionSummary(
     double? CutoffAgeDays,
     double? EventCutoffAgeDays,
     IReadOnlyList<CameraReach> Cameras,
-    int InvalidRows);
+    int InvalidRows,
+    long LimitBytes);
 
 /// <summary>The segments to delete, in the order they were chosen, the alerts and the summary.</summary>
 public sealed record RetentionPlan(IReadOnlyList<Deletion> Deletions, IReadOnlyList<RetentionAlert> Alerts, RetentionSummary Summary);

@@ -74,6 +74,19 @@ public class PlanPropertyTests
                 TimeSpan.FromSeconds(random.Next(0, 60))));
         }
 
+        // Some ranges end exactly on the first instant of a stored segment, or begin exactly at its end.
+        int aligned = segments.Count > 0 ? random.Next(0, 4) : 0;
+        for (int i = 0; i < aligned; i++)
+        {
+            RecordedSegment at = segments[random.Next(segments.Count)];
+            TimeSpan pre = TimeSpan.FromSeconds(random.Next(0, 60));
+            TimeSpan post = TimeSpan.FromSeconds(random.Next(0, 60));
+            bool endsOnStart = random.Next(2) == 0;
+            DateTimeOffset end = endsOnStart ? at.Id.StartUtc - post : at.Id.StartUtc + at.Duration + pre + TimeSpan.FromSeconds(random.Next(0, 600));
+            DateTimeOffset start = endsOnStart ? end.AddSeconds(-random.Next(0, 600)) : at.Id.StartUtc + at.Duration + pre;
+            events.Add(new RecordedEvent(at.Id.CameraId, start, end, true, pre, post));
+        }
+
         var locked = new List<LockedRange>();
         int lockCount = random.Next(2) == 0 ? random.Next(1, 4) : 0;
         for (int i = 0; i < lockCount && segments.Count > 0; i++)
@@ -84,6 +97,14 @@ public class PlanPropertyTests
             locked.Add(new LockedRange(anchor.CameraId, start, start + (step * (3 * random.NextDouble()))));
         }
 
+        if (segments.Count > 0 && random.Next(4) == 0)
+        {
+            RecordedSegment at = segments[random.Next(segments.Count)];
+            locked.Add(random.Next(2) == 0
+                ? new LockedRange(at.Id.CameraId, at.Id.StartUtc.AddSeconds(-random.Next(0, 600)), at.Id.StartUtc)
+                : new LockedRange(at.Id.CameraId, at.Id.StartUtc + at.Duration, (at.Id.StartUtc + at.Duration).AddSeconds(random.Next(0, 600))));
+        }
+
         // Now and then a few rows that make no sense: a segment the planner must leave alone and count,
         // or an event or lock that makes it hold back a whole camera.
         if (segments.Count > 0 && random.Next(5) == 0)
@@ -92,11 +113,15 @@ public class PlanPropertyTests
             for (int i = 0; i < bad; i++)
             {
                 RecordedSegment near = segments[random.Next(segments.Count)];
-                segments.Add(random.Next(3) switch
+                segments.Add(random.Next(5) switch
                 {
                     0 => near with { SizeBytes = near.SizeBytes + random.Next(0, 50) },
                     1 => new RecordedSegment(near.Id with { StartUtc = near.Id.StartUtc.AddTicks(-1 - i) }, Footage.Minute, -random.Next(1, 500)),
-                    _ => new RecordedSegment(near.Id with { StartUtc = near.Id.StartUtc.AddTicks(-10 - i) }, -Footage.Minute, random.Next(0, 500)),
+                    2 => new RecordedSegment(near.Id with { StartUtc = near.Id.StartUtc.AddTicks(-10 - i) }, -Footage.Minute, random.Next(0, 500)),
+
+                    // A malformed twin: the same id as a good row.
+                    3 => near with { SizeBytes = -random.Next(1, 500) },
+                    _ => near with { Duration = -Footage.Minute, SizeBytes = random.Next(0, 1000) },
                 });
             }
         }
@@ -119,7 +144,7 @@ public class PlanPropertyTests
             }
         }
 
-        long total = Math.Max(1, segments.Sum(s => Math.Max(0, s.SizeBytes)));
+        long total = Math.Max(1, segments.GroupBy(s => s.Id).Sum(g => g.Max(s => Math.Max(0, s.SizeBytes))));
         long limit = random.Next(3) switch
         {
             0 => total,
@@ -162,16 +187,23 @@ public class PlanPropertyTests
             Snapshot = snapshot;
             Policy = policy;
             Limit = Math.Min(policy.SpaceLimitBytes, snapshot.FilesystemCapacityBytes ?? long.MaxValue);
-            HashSet<SegmentId> listedTwice = snapshot.Segments.GroupBy(s => s.Id).Where(g => g.Count() > 1).Select(g => g.Key).ToHashSet();
+            // An id is bad when any of its rows makes no sense, or when it has more than one row.
+            HashSet<SegmentId> badIds = snapshot.Segments
+                .GroupBy(s => s.Id)
+                .Where(g => g.Count() > 1 || g.Any(s => s.SizeBytes < 0 || s.Duration < TimeSpan.Zero))
+                .Select(g => g.Key)
+                .ToHashSet();
+
+            // A malformed event that does not count protects nothing and is ignored.
             HeldCameras =
             [
-                .. snapshot.Events.Where(e => !WellFormed(e)).Select(e => e.CameraId),
+                .. snapshot.Events.Where(e => !WellFormed(e) && e.Counted).Select(e => e.CameraId),
                 .. snapshot.Locked.Where(l => !WellFormed(l)).Select(l => l.CameraId),
             ];
             BadRows = snapshot.Events.Count(e => !WellFormed(e)) + snapshot.Locked.Count(l => !WellFormed(l));
             foreach (RecordedSegment segment in snapshot.Segments)
             {
-                if (segment.SizeBytes < 0 || segment.Duration < TimeSpan.Zero || listedTwice.Contains(segment.Id))
+                if (badIds.Contains(segment.Id))
                 {
                     Malformed.Add(segment);
                     BadRows++;
@@ -226,9 +258,16 @@ public class PlanPropertyTests
         /// <summary>Regular footage that is neither locked nor expired.</summary>
         public List<RecordedSegment> Regular { get; } = [];
 
-        public long LockedBytes => Locked.Sum(s => s.SizeBytes);
+        /// <summary>Locked footage, with a bad id counted once when a lock touches any of its rows that has a length.</summary>
+        public long LockedBytes => Locked.Sum(s => s.SizeBytes)
+            + Malformed.GroupBy(s => s.Id).Where(g => g.Any(s => s.Duration >= TimeSpan.Zero && IsLocked(s))).Sum(Once);
 
-        public long StoredBytes => Snapshot.Segments.Sum(s => Math.Max(0, s.SizeBytes));
+        /// <summary>What no plan may delete: locked footage, bad ids, footage of held-back cameras.</summary>
+        public long UnplannableBytes => Locked.Sum(s => s.SizeBytes) + HeldBack.Sum(s => s.SizeBytes) + Malformed.GroupBy(s => s.Id).Sum(Once);
+
+        private static long Once(IEnumerable<RecordedSegment> rows) => rows.Max(s => Math.Max(0, s.SizeBytes));
+
+        public long StoredBytes => Footage.Stored(Snapshot);
 
         public long UnexpiredBytes => StoredBytes - Expired.Sum(s => s.SizeBytes);
 
@@ -256,7 +295,7 @@ public class PlanPropertyTests
 
         public bool IsEvent(RecordedSegment segment) =>
             Snapshot.Events.Any(e => WellFormed(e) && e.Counted && e.CameraId == segment.Id.CameraId
-                && Touches(segment, e.StartUtc - e.PreRoll, e.EndUtc is { } end ? end + e.PostRoll : Footage.Now));
+                && Touches(segment, e.StartUtc - e.PreRoll, e.EndUtc is { } end ? end + e.PostRoll : DateTimeOffset.MaxValue));
 
         public double RegularTargetDays(RecordedSegment segment)
         {
@@ -380,8 +419,13 @@ public class PlanPropertyTests
         // The cutoff the plan reports is honest too: what it deleted under pressure lies at or beyond it.
         if (plan.Summary.CutoffAgeDays is { } reported)
         {
-            Assert.DoesNotContain(oracle.Regular, s => gone.Contains(s.Id) && oracle.Key(s) < (decimal)reported - Margin);
+            Assert.True(reported >= 0);
+            Assert.DoesNotContain(oracle.Regular, s => gone.Contains(s.Id) && Math.Max(0, oracle.Key(s)) < (decimal)reported - Margin);
         }
+
+        Assert.Equal(oracle.Regular.Any(s => gone.Contains(s.Id)), plan.Summary.CutoffAgeDays is not null);
+        Assert.All(plan.Summary.Cameras, c => Assert.Equal(plan.Summary.CutoffAgeDays is null, c.SubDays is null));
+        Assert.All(plan.Summary.Cameras, c => Assert.Equal(plan.Summary.CutoffAgeDays is null, c.MainDays is null));
     }
 
     [Theory]
@@ -426,6 +470,17 @@ public class PlanPropertyTests
         }
 
         Assert.Equal(oracle.Policy.SpaceLimitBytes > oracle.Limit, plan.Alerts.Any(a => a.Kind == RetentionAlertKind.LimitUnreachable));
+        Assert.Equal(oracle.Limit, plan.Summary.LimitBytes);
+        RetentionAlert? notMet = plan.Alerts.SingleOrDefault(a => a.Kind == RetentionAlertKind.LimitNotMet);
+        Assert.Equal(kept > oracle.Limit, notMet is not null);
+        if (notMet is not null)
+        {
+            Assert.Equal(oracle.Limit, notMet.LimitBytes);
+            Assert.Equal(kept - oracle.Limit, notMet.OverLimitBytes);
+            Assert.Equal(oracle.UnplannableBytes, notMet.UnplannableBytes);
+            Assert.Equal(kept, notMet.UnplannableBytes);
+        }
+
         if (oracle.Fits)
         {
             Assert.Empty(Forced(plan));
@@ -519,6 +574,8 @@ public class PlanPropertyTests
         int heldBackWouldGo = 0;
         int heldBackOthersDelete = 0;
         int limitMissed = 0;
+        int twinWouldGo = 0;
+        int badIdLocked = 0;
         int reorderedDeletes = 0;
 
         for (int seed = 1; seed <= Seeds; seed++)
@@ -537,6 +594,13 @@ public class PlanPropertyTests
             heldBackWouldGo += oracle.HeldBack.Any(s => Oracle.Age(s) >= TimeSpan.FromDays(oracle.TargetDays(s))) || (pressure && oracle.HeldBack.Count > 0) ? 1 : 0;
             heldBackOthersDelete += oracle.HeldBack.Count > 0 && plan.Deletions.Count > 0 ? 1 : 0;
             limitMissed += Footage.Kept(oracle.Snapshot, plan) > oracle.Limit ? 1 : 0;
+
+            // A well-formed row that shares its id with a malformed one, old enough to expire or under pressure.
+            twinWouldGo += oracle.Malformed
+                .GroupBy(s => s.Id)
+                .Any(g => g.Any(s => s.SizeBytes < 0 || s.Duration < TimeSpan.Zero)
+                    && g.Any(s => s.SizeBytes >= 0 && s.Duration >= TimeSpan.Zero && (pressure || Oracle.Age(s) >= TimeSpan.FromDays(oracle.TargetDays(s))))) ? 1 : 0;
+            badIdLocked += oracle.Malformed.Any(s => s.Duration >= TimeSpan.Zero && oracle.IsLocked(s)) ? 1 : 0;
             fitsWithExpiry += oracle.Fits && oracle.Expired.Count > 0 && oracle.Regular.Count > 0 ? 1 : 0;
             cutoffSparesRegular += pressure && oracle.LargestCutoffThatFits() is { } a && oracle.Regular.Any(s => oracle.Key(s) < a - Margin) ? 1 : 0;
             cutoffDeletesRegular += regularGone.Count > 0 ? 1 : 0;
@@ -553,6 +617,8 @@ public class PlanPropertyTests
         Assert.True(malformedWouldGo >= 40, $"malformed segment rows next to deletions: {malformedWouldGo}");
         Assert.True(heldBackWouldGo >= 25, $"held back footage that would otherwise go: {heldBackWouldGo}");
         Assert.True(heldBackOthersDelete >= 25, $"held back cameras while others delete: {heldBackOthersDelete}");
+        Assert.True(twinWouldGo >= 20, $"well-formed rows sharing an id with a malformed row, that would otherwise go: {twinWouldGo}");
+        Assert.True(badIdLocked >= 3, $"bad ids under a lock: {badIdLocked}");
         Assert.True(limitMissed >= 40, $"limit that cannot be met: {limitMissed}");
         Assert.True(lockedWouldGo >= 100, $"locked footage that would otherwise go: {lockedWouldGo}");
         Assert.True(lockedTooBig >= 30, $"locked footage over the limit: {lockedTooBig}");

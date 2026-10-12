@@ -8,8 +8,11 @@ public readonly record struct RecordedSegment(SegmentId Id, TimeSpan Duration, l
 /// <summary>
 /// One event on one camera. Whether its source and kind count (<c>events.counted</c>) and how much footage
 /// around it is protected are decided by the caller; the planner only reads the result.
-/// A counted event protects the closed range [start − pre-roll, end + post-roll]. While the event is still in
-/// progress (<paramref name="EndUtc"/> is null) the range runs to "now".
+/// A counted event protects the closed range [start − pre-roll, end + post-roll]: a segment that begins on
+/// the last instant of the range is covered, one that ends where the range begins is not. While the event
+/// is still in progress (<paramref name="EndUtc"/> is null) the range has no upper end.
+/// A row that makes no sense (end before start, a negative roll, no camera) holds back every deletion on
+/// its camera when it counts, and is reported and ignored when it does not.
 /// </summary>
 public readonly record struct RecordedEvent(
     string CameraId,
@@ -19,7 +22,12 @@ public readonly record struct RecordedEvent(
     TimeSpan PreRoll,
     TimeSpan PostRoll);
 
-/// <summary>A clip locked by hand: the closed range [start, end] on one camera, in both streams.</summary>
+/// <summary>
+/// A clip locked by hand: the closed range [start, end] on one camera, in both streams. It protects every
+/// segment it shares an instant with: one that begins on the last instant of the range is locked, one that
+/// ends where the range begins is not. A row that makes no sense (end before start, no camera) holds back
+/// every deletion on its camera.
+/// </summary>
 public readonly record struct LockedRange(string CameraId, DateTimeOffset StartUtc, DateTimeOffset EndUtc);
 
 /// <summary>
@@ -36,6 +44,7 @@ public sealed record RetentionSnapshot
     /// <summary>
     /// How many bytes of segments the filesystem can really hold, as the caller measured it.
     /// Null when the figures could not be read; then the configured limit is used alone.
+    /// Zero or less is treated the same way and reported.
     /// </summary>
     public required long? FilesystemCapacityBytes { get; init; }
 }

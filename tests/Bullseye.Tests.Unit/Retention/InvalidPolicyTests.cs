@@ -129,16 +129,6 @@ public class InvalidPolicyTests
         AssertFailsClosed(Footage.Plan(Footage.Snapshot(Doomed), Footage.Policy(limit: limit)), "storage.space_limit_bytes");
     }
 
-    [Theory]
-    [InlineData(0)]
-    [InlineData(-1)]
-    public void A_filesystem_figure_of_zero_or_less_deletes_nothing(long filesystem)
-    {
-        RetentionPlan plan = Footage.Plan(Footage.Snapshot(Doomed, filesystem: filesystem), Footage.Policy(limit: TightLimit));
-
-        AssertFailsClosed(plan, "filesystem_capacity_bytes");
-    }
-
     [Fact]
     public void A_missing_policy_or_snapshot_deletes_nothing()
     {

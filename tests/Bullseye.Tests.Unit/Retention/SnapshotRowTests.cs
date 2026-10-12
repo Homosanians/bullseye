@@ -29,8 +29,11 @@ public class SnapshotRowTests
     private static RetentionAlert RowAlert(string field, RecordedSegment segment) =>
         new(RetentionAlertKind.SnapshotRowInvalid, field) { CameraId = segment.Id.CameraId, Segment = segment.Id };
 
-    private static RetentionAlert RowAlert(string field, string? camera) =>
-        new(RetentionAlertKind.SnapshotRowInvalid, field) { CameraId = camera };
+    private static RetentionAlert RowAlert(string field, string? camera, DateTimeOffset start) =>
+        new(RetentionAlertKind.SnapshotRowInvalid, field) { CameraId = camera, StartUtc = start };
+
+    private static RetentionAlert NotMet(long limit, long over, long unplannable) =>
+        new(RetentionAlertKind.LimitNotMet, "storage.space_limit_bytes") { LimitBytes = limit, OverLimitBytes = over, UnplannableBytes = unplannable };
 
     [Fact]
     public void Without_a_bad_row_the_footage_below_is_planned_in_full()
@@ -86,9 +89,9 @@ public class SnapshotRowTests
     }
 
     [Fact]
-    public void A_segment_listed_twice_is_never_deleted_and_both_rows_count_as_kept()
+    public void A_segment_listed_twice_is_never_deleted_and_counts_once_at_its_larger_size()
     {
-        RecordedSegment again = Stored[0] with { SizeBytes = 30 };
+        RecordedSegment again = Stored[0] with { SizeBytes = 130 };
         RetentionSnapshot snapshot = Footage.Snapshot([.. Stored, again]);
 
         RetentionPlan plan = Footage.Plan(snapshot, Footage.Policy(limit: 530));
@@ -100,6 +103,64 @@ public class SnapshotRowTests
         Assert.Equal(2, plan.Summary.InvalidRows);
     }
 
+    public static TheoryData<int, string, bool> MalformedTwins => new()
+    {
+        // which stored segment has the twin (0 is expired, 1 is first under pressure), what is wrong with the twin, twin listed first
+        { 0, "segments.size_bytes", false },
+        { 0, "segments.size_bytes", true },
+        { 0, "segments.duration", false },
+        { 0, "segments.duration", true },
+        { 1, "segments.size_bytes", false },
+        { 1, "segments.size_bytes", true },
+        { 1, "segments.duration", false },
+        { 1, "segments.duration", true },
+    };
+
+    [Theory]
+    [MemberData(nameof(MalformedTwins))]
+    public void A_good_row_that_shares_its_id_with_a_malformed_row_is_never_deleted_and_the_id_counts_once(int index, string field, bool twinFirst)
+    {
+        RecordedSegment good = Stored[index];
+        RecordedSegment twin = field == "segments.size_bytes" ? good with { SizeBytes = -1 } : good with { Duration = TimeSpan.FromTicks(-1) };
+        RecordedSegment[] rows = twinFirst ? [twin, .. Stored] : [.. Stored, twin];
+
+        RetentionPlan plan = Footage.Plan(Footage.Snapshot(rows), Footage.Policy(limit: 400));
+
+        // Without the twin: both expired segments go, then gate's 6 days and yard's 5 days.
+        Deletion[] expected = index == 0
+            ? [Expired(Stored[4]), Forced(Stored[1]), Forced(Stored[5]), Forced(Stored[2])]
+            : [Expired(Stored[0]), Expired(Stored[4]), Forced(Stored[5]), Forced(Stored[2])];
+        Assert.Equal(expected, plan.Deletions);
+        RetentionAlert[] alerts = [RowAlert(field, good), RowAlert("segments.id", good)];
+        Assert.Equal(alerts.OrderBy(x => x.Field, StringComparer.Ordinal), plan.Alerts);
+        Assert.Equal(800, plan.Summary.BytesBefore);
+        Assert.Equal(400, plan.Summary.BytesAfter);
+        Assert.Equal(2, plan.Summary.InvalidRows);
+    }
+
+    [Fact]
+    public void Rows_that_share_an_id_still_count_as_locked_footage_once()
+    {
+        RecordedSegment again = Stored[1] with { SizeBytes = 450 };
+        RetentionSnapshot snapshot = Footage.Snapshot([.. Stored, again], locked: [Footage.LockOn(Stored[1])]);
+
+        RetentionPlan plan = Footage.Plan(snapshot, Footage.Policy(limit: 400));
+
+        Assert.Equal(
+            [Expired(Stored[0]), Expired(Stored[4]), Forced(Stored[5]), Forced(Stored[2]), Forced(Stored[6]), Forced(Stored[3]), Forced(Stored[7])],
+            plan.Deletions);
+        Assert.Equal(
+            [
+                new RetentionAlert(RetentionAlertKind.LockedExceedsLimit, "storage.space_limit_bytes") { LockedBytes = 450, LimitBytes = 400 },
+                NotMet(400, 50, 450),
+                RowAlert("segments.id", again),
+                RowAlert("segments.id", again),
+            ],
+            plan.Alerts);
+        Assert.Equal(1150, plan.Summary.BytesBefore);
+        Assert.Equal(450, plan.Summary.BytesAfter);
+    }
+
     public static TheoryData<string, RecordedEvent?, LockedRange?> BadGateRows
     {
         get
@@ -109,7 +170,6 @@ public class SnapshotRowTests
             return new()
             {
                 { "events.end", good with { EndUtc = good.StartUtc.AddTicks(-1) }, null },
-                { "events.end", good with { Counted = false, EndUtc = good.StartUtc.AddTicks(-1) }, null },
                 { "events.pre_roll", good with { PreRoll = TimeSpan.FromTicks(-1) }, null },
                 { "events.post_roll", good with { PostRoll = TimeSpan.MinValue }, null },
                 { "locked.end", null, range with { EndUtc = range.StartUtc.AddTicks(-1) } },
@@ -131,9 +191,33 @@ public class SnapshotRowTests
 
         // Gate keeps its expired segment and its three others, 400 bytes; yard gives up everything to meet the limit.
         Assert.Equal([Expired(Stored[4]), Forced(Stored[5]), Forced(Stored[6]), Forced(Stored[7])], plan.Deletions);
-        Assert.Equal([RowAlert(field, "gate")], plan.Alerts);
+        Assert.Equal([RowAlert(field, "gate", badEvent?.StartUtc ?? badLock!.Value.StartUtc)], plan.Alerts);
         Assert.Equal(400, plan.Summary.BytesAfter);
         Assert.Equal(1, plan.Summary.InvalidRows);
+    }
+
+    [Fact]
+    public void A_malformed_event_row_that_does_not_count_protects_nothing_so_it_is_reported_and_ignored()
+    {
+        RecordedEvent good = Footage.EventInside(Stored[7], counted: false) with { CameraId = "gate" };
+        RecordedEvent[] bad =
+        [
+            good with { EndUtc = good.StartUtc.AddTicks(-1) },
+            good with { StartUtc = good.StartUtc.AddHours(1), EndUtc = null, PreRoll = TimeSpan.FromTicks(-1) },
+            good with { StartUtc = good.StartUtc.AddHours(2), EndUtc = null, CameraId = null! },
+        ];
+
+        RetentionPlan plan = Footage.Plan(Footage.Snapshot(Stored, bad), Footage.Policy(limit: 400));
+
+        Assert.Equal([Expired(Stored[0]), Expired(Stored[4]), Forced(Stored[1]), Forced(Stored[5])], plan.Deletions);
+        Assert.Equal(
+            [
+                RowAlert("events.camera_id", null, bad[2].StartUtc),
+                RowAlert("events.end", "gate", bad[0].StartUtc),
+                RowAlert("events.pre_roll", "gate", bad[1].StartUtc),
+            ],
+            plan.Alerts);
+        Assert.Equal(3, plan.Summary.InvalidRows);
     }
 
     [Fact]
@@ -144,8 +228,9 @@ public class SnapshotRowTests
         RetentionPlan plan = Footage.Plan(Footage.Snapshot(Stored, [bad]), Footage.Policy(limit: 399));
 
         Assert.Equal([Expired(Stored[4]), Forced(Stored[5]), Forced(Stored[6]), Forced(Stored[7])], plan.Deletions);
-        Assert.Equal([RowAlert("events.end", "gate")], plan.Alerts);
+        Assert.Equal([NotMet(399, 1, 400), RowAlert("events.end", "gate", bad.StartUtc)], plan.Alerts);
         Assert.Equal(400, plan.Summary.BytesAfter);
+        Assert.Equal(399, plan.Summary.LimitBytes);
     }
 
     [Fact]
@@ -158,12 +243,12 @@ public class SnapshotRowTests
         RetentionPlan noLockCamera = Footage.Plan(Footage.Snapshot(Stored, locked: [Footage.LockOn(Stored[7]) with { CameraId = null! }]), policy);
 
         Assert.Empty(noEventCamera.Deletions);
-        Assert.Equal([RowAlert("events.camera_id", (string?)null)], noEventCamera.Alerts);
+        Assert.Equal([NotMet(400, 400, 800), RowAlert("events.camera_id", null, good.StartUtc)], noEventCamera.Alerts);
         Assert.Equal(800, noEventCamera.Summary.BytesBefore);
         Assert.Equal(800, noEventCamera.Summary.BytesAfter);
         Assert.Equal(1, noEventCamera.Summary.InvalidRows);
         Assert.Empty(noLockCamera.Deletions);
-        Assert.Equal([RowAlert("locked.camera_id", (string?)null)], noLockCamera.Alerts);
+        Assert.Equal([NotMet(400, 400, 800), RowAlert("locked.camera_id", null, Footage.LockOn(Stored[7]).StartUtc)], noLockCamera.Alerts);
     }
 
     [Fact]
@@ -187,7 +272,7 @@ public class SnapshotRowTests
         RetentionPlan plan = Footage.Plan(Footage.Snapshot(Stored, [bad], [Footage.LockOn(Stored[4])]), Footage.Policy(limit: 700));
 
         Assert.Equal([Forced(Stored[5])], plan.Deletions);
-        Assert.Equal([RowAlert("events.pre_roll", "gate")], plan.Alerts);
+        Assert.Equal([RowAlert("events.pre_roll", "gate", bad.StartUtc)], plan.Alerts);
     }
 
     [Fact]
@@ -212,7 +297,7 @@ public class SnapshotRowTests
         Assert.Equal(251, plan.Summary.InvalidRows);
         Assert.Equal(RetentionPlanner.MaxRowAlerts, plan.Alerts.Count);
         Assert.All(plan.Alerts, a => Assert.Equal(RetentionAlertKind.SnapshotRowInvalid, a.Kind));
-        Assert.Equal(RowAlert("events.post_roll", "porch"), plan.Alerts[0]);
+        Assert.Equal(RowAlert("events.post_roll", "porch", badEvent.StartUtc), plan.Alerts[0]);
         Assert.Equal(900, plan.Summary.BytesAfter);
         Footage.AssertSamePlan(plan, reordered);
     }

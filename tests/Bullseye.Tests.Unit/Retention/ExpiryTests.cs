@@ -207,9 +207,9 @@ public class ExpiryTests
     }
 
     [Fact]
-    public void An_event_still_in_progress_protects_nothing_after_now()
+    public void An_event_still_in_progress_has_no_upper_end_and_covers_a_segment_stamped_after_now()
     {
-        // "Now" is 16 days back, so the segment lies a day after it. The event runs to "now" only and does not reach it.
+        // "Now" is 16 days back, so the segment lies a day after it. The event is open, so it still covers the segment.
         DateTimeOffset now = Footage.Now.AddDays(-16);
         RecordedSegment afterNow = Footage.AgedDays("gate", StreamRole.Main, 15);
         var running = new RecordedEvent("gate", Footage.Now.AddDays(-20), null, true, Footage.PreRoll, Footage.PostRoll);
@@ -218,7 +218,7 @@ public class ExpiryTests
 
         RetentionPlan plan = Footage.Plan(snapshot, tight, now);
 
-        Assert.Equal([new Deletion(afterNow.Id, afterNow.SizeBytes, FootageClass.Regular, DeletionReason.SpacePressure)], plan.Deletions);
+        Assert.Equal([new Deletion(afterNow.Id, afterNow.SizeBytes, FootageClass.Event, DeletionReason.SpacePressure)], plan.Deletions);
     }
 
     [Fact]
@@ -250,5 +250,73 @@ public class ExpiryTests
         RecordedSegment future = Footage.Segment("gate", StreamRole.Main, Footage.Now.AddDays(3));
 
         Assert.Empty(Footage.Plan(Footage.Snapshot([future])).Deletions);
+    }
+
+    /// <summary>
+    /// The boundary rule, pinned: a range is closed, a segment covers [start, end). A range whose last instant
+    /// is the first instant of the segment overlaps it; a range that begins at the end of the segment does not.
+    /// </summary>
+    [Theory]
+    [InlineData(-600_000_000L, 0L, true)]
+    [InlineData(-600_000_000L, -1L, false)]
+    [InlineData(600_000_000L, 1_200_000_000L, false)]
+    [InlineData(599_999_999L, 1_200_000_000L, true)]
+    [InlineData(0L, 0L, true)]
+    [InlineData(600_000_000L, 600_000_000L, false)]
+    public void A_lock_protects_a_segment_it_shares_an_instant_with_and_no_other(long fromTicks, long toTicks, bool protects)
+    {
+        // A one-minute segment, long expired. The lock is given in ticks from the start of the segment.
+        RecordedSegment segment = Footage.AgedDays("gate", StreamRole.Main, 400);
+        var range = new LockedRange("gate", segment.Id.StartUtc.AddTicks(fromTicks), segment.Id.StartUtc.AddTicks(toTicks));
+
+        RetentionPlan plan = Footage.Plan(Footage.Snapshot([segment], locked: [range]));
+
+        Assert.Equal(protects ? [] : [Expired(segment)], plan.Deletions);
+    }
+
+    [Theory]
+    [InlineData(-600_000_000L, 0L, true)]
+    [InlineData(-600_000_000L, -1L, false)]
+    [InlineData(600_000_000L, 1_200_000_000L, false)]
+    [InlineData(599_999_999L, 1_200_000_000L, true)]
+    [InlineData(0L, 0L, true)]
+    [InlineData(600_000_000L, 600_000_000L, false)]
+    public void An_event_range_covers_a_segment_it_shares_an_instant_with_and_no_other(long fromTicks, long toTicks, bool covers)
+    {
+        // Main is kept 14 days and the segment is 20 days old. The event has no pre-roll or post-roll, so the range is the event.
+        RecordedSegment segment = Footage.AgedDays("gate", StreamRole.Main, 20);
+        var exact = new RecordedEvent("gate", segment.Id.StartUtc.AddTicks(fromTicks), segment.Id.StartUtc.AddTicks(toTicks), true, TimeSpan.Zero, TimeSpan.Zero);
+
+        RetentionPlan plan = Footage.Plan(Footage.Snapshot([segment], [exact]), Footage.Policy(Footage.TieredCamera));
+
+        Assert.Equal(covers ? [] : [Expired(segment)], plan.Deletions);
+    }
+
+    [Fact]
+    public void A_segment_of_no_length_is_the_instant_at_its_start_for_locks_and_events()
+    {
+        var instant = new RecordedSegment(new SegmentId("gate", StreamRole.Main, Footage.Now.AddDays(-400)), TimeSpan.Zero, 100);
+        DateTimeOffset at = instant.Id.StartUtc;
+
+        RetentionPlan onIt = Footage.Plan(Footage.Snapshot([instant], locked: [new LockedRange("gate", at, at)]));
+        RetentionPlan before = Footage.Plan(Footage.Snapshot([instant], locked: [new LockedRange("gate", at.AddMinutes(-1), at.AddTicks(-1))]));
+        RetentionPlan after = Footage.Plan(Footage.Snapshot([instant], locked: [new LockedRange("gate", at.AddTicks(1), at.AddMinutes(1))]));
+
+        Assert.Empty(onIt.Deletions);
+        Assert.Equal([Expired(instant)], before.Deletions);
+        Assert.Equal([Expired(instant)], after.Deletions);
+    }
+
+    [Fact]
+    public void A_target_in_fractional_days_is_rounded_to_the_nearest_tick_not_cut_short()
+    {
+        // 2.3 days is 1,987,200,000,000 ticks; the floating-point product is a hair below and must not lose a tick.
+        const long Target = 1_987_200_000_000;
+        RecordedSegment young = Footage.Aged("gate", StreamRole.Sub, TimeSpan.FromTicks(Target - 1));
+        RecordedSegment old = Footage.Aged("gate", StreamRole.Main, TimeSpan.FromTicks(Target));
+
+        RetentionPlan plan = Footage.Plan(Footage.Snapshot([young, old]), Footage.Policy(Footage.Camera with { TotalDays = 2.3 }));
+
+        Assert.Equal([Expired(old)], plan.Deletions);
     }
 }
