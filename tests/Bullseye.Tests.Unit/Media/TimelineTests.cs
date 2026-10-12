@@ -198,4 +198,79 @@ public class StreamTimelineTests
 
         Assert.Equal(Start.AddSeconds(1), sample.Time.ToUtc());
     }
+
+    [Fact]
+    public void After_a_restart_a_timestamp_just_below_the_last_one_does_not_go_back_in_time()
+    {
+        StreamTimeline timeline = NewTimeline();
+        timeline.Map(900_000);
+        _time.Advance(TimeSpan.FromSeconds(3));
+
+        // A new connection whose random first timestamp lands half a second under the old one.
+        // Without the restart this would pass for a reordered frame and map half a second back.
+        timeline.Restart();
+        TimelineSample sample = timeline.Map(900_000 - 45_000);
+
+        Assert.True(sample.Jumped);
+        Assert.Equal(Start.AddSeconds(3), sample.Time.ToUtc());
+    }
+
+    [Fact]
+    public void After_a_restart_a_timestamp_a_little_above_the_last_one_is_anchored_to_the_clock_not_to_the_old_stream()
+    {
+        StreamTimeline timeline = NewTimeline();
+        timeline.Map(900_000);
+        _time.Advance(TimeSpan.FromSeconds(30));
+
+        timeline.Restart();
+        TimelineSample sample = timeline.Map(900_000 + 180_000);
+
+        Assert.True(sample.Jumped);
+        Assert.Equal(Start.AddSeconds(30), sample.Time.ToUtc());
+        Assert.Equal(TimeSpan.Zero, sample.Drift);
+    }
+
+    [Fact]
+    public void After_a_restart_time_still_never_reaches_back_to_a_time_already_handed_out()
+    {
+        StreamTimeline timeline = NewTimeline();
+        timeline.Map(0);
+        timeline.Map(4 * 90_000);
+        MediaTime latest = timeline.Map(8 * 90_000).Time; // the stream ran eight seconds ahead of the clock
+        Assert.Equal(Start.AddSeconds(8), latest.ToUtc());
+
+        timeline.Restart();
+        TimelineSample sample = timeline.Map(4_000_000_000);
+
+        Assert.True(sample.Jumped);
+        Assert.Equal(latest.Ticks + 1, sample.Time.Ticks);
+    }
+
+    [Fact]
+    public void A_restart_affects_only_the_next_timestamp()
+    {
+        StreamTimeline timeline = NewTimeline();
+        timeline.Map(900_000);
+        _time.Advance(TimeSpan.FromSeconds(3));
+        timeline.Restart();
+        TimelineSample first = timeline.Map(5_000);
+        _time.Advance(TimeSpan.FromMilliseconds(55));
+
+        TimelineSample second = timeline.Map(5_000 + 3_600);
+
+        Assert.False(second.Jumped);
+        Assert.Equal(Frame, second.Time.Since(first.Time));
+    }
+
+    [Fact]
+    public void A_restart_before_the_first_timestamp_changes_nothing()
+    {
+        StreamTimeline timeline = NewTimeline();
+
+        timeline.Restart();
+        TimelineSample sample = timeline.Map(123_456);
+
+        Assert.False(sample.Jumped);
+        Assert.Equal(Start, sample.Time.ToUtc());
+    }
 }
