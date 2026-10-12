@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Bullseye.Media.Domain/Bullseye.Media.Domain.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Bullseye.Tests.Unit/Bullseye.Tests.Unit.csproj" />
+  </Folder>
+</Solution>
