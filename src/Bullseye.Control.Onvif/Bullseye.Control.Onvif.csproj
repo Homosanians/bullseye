@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="..\Bullseye.Diagnostics\Bullseye.Diagnostics.csproj" />
+  </ItemGroup>
+</Project>

@@ -1,5 +1,7 @@
 <Solution>
   <Folder Name="/src/">
+    <Project Path="src/Bullseye.Control.Onvif/Bullseye.Control.Onvif.csproj" />
+    <Project Path="src/Bullseye.Diagnostics/Bullseye.Diagnostics.csproj" />
     <Project Path="src/Bullseye.Media.Domain/Bullseye.Media.Domain.csproj" />
     <Project Path="src/Bullseye.Media.Mp4/Bullseye.Media.Mp4.csproj" />
   </Folder>
@@ -7,6 +9,7 @@
     <Project Path="tests/Bullseye.Tests.Unit/Bullseye.Tests.Unit.csproj" />
   </Folder>
   <Folder Name="/tools/">
+    <Project Path="tools/CameraProbe/CameraProbe.csproj" />
     <Project Path="tools/GapCheck/GapCheck.csproj" />
   </Folder>
 </Solution>
