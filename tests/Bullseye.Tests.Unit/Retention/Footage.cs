@@ -45,6 +45,29 @@ internal static class Footage
     public static RecordedSegment AgedDays(string camera, StreamRole stream, double days, long size = 100) =>
         Aged(camera, stream, TimeSpan.FromDays(days), size);
 
+    /// <summary>
+    /// Unbroken footage of one stream at a constant bitrate: segments of <paramref name="length"/> back to back,
+    /// the newest ending at <see cref="Now"/>, the oldest ending just under <paramref name="days"/> days ago.
+    /// </summary>
+    public static IEnumerable<RecordedSegment> Recording(string camera, StreamRole stream, double days, TimeSpan length, long size)
+    {
+        int count = (int)(TimeSpan.FromDays(days) / length);
+        for (int i = 0; i < count; i++)
+        {
+            yield return new RecordedSegment(new SegmentId(camera, stream, Now - (length * (i + 1))), length, size);
+        }
+    }
+
+    /// <summary>The age in days, counted from its end, of a segment.</summary>
+    public static double AgeDays(RecordedSegment segment) => (Now - (segment.Id.StartUtc + segment.Duration)).TotalDays;
+
+    /// <summary>The segments an executor leaves behind after carrying <paramref name="plan"/> out.</summary>
+    public static List<RecordedSegment> Left(RetentionSnapshot snapshot, RetentionPlan plan)
+    {
+        var gone = plan.Deletions.Select(d => d.Segment).ToHashSet();
+        return [.. snapshot.Segments.Where(s => !gone.Contains(s.Id))];
+    }
+
     /// <summary>An ended ten-second event in the middle of <paramref name="segment"/>, on its camera.</summary>
     public static RecordedEvent EventInside(RecordedSegment segment, bool counted = true) =>
         new(segment.Id.CameraId, segment.Id.StartUtc.AddSeconds(20), segment.Id.StartUtc.AddSeconds(30), counted, PreRoll, PostRoll);
