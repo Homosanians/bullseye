@@ -1,4 +1,3 @@
-using System.Buffers;
 using System.Buffers.Binary;
 using Bullseye.Diagnostics;
 using Bullseye.Media.Domain;
@@ -36,9 +35,8 @@ public sealed partial class RtspMediaReceiverTests : IDisposable
     private readonly List<RtcpSenderReport> _reports = [];
     private readonly List<(RtspEndReason Reason, string Detail)> _ended = [];
     private readonly List<int> _reportsWanted = [];
-    private readonly CountingPool _pool = new();
     private readonly SessionWatchdog _watchdog;
-    private ushort _sequence;
+    private readonly Dictionary<int, ushort> _sequences = [];
 
     public RtspMediaReceiverTests()
     {
@@ -77,25 +75,30 @@ public sealed partial class RtspMediaReceiverTests : IDisposable
             _watchdog,
             MaxFrameBytes,
             _time,
-            provider.CreateLogger("Bullseye.Media.Ingest.Rtsp"),
-            _pool)
+            provider.CreateLogger("Bullseye.Media.Ingest.Rtsp"))
         {
             Ended = (reason, detail) => _ended.Add((reason, detail)),
             ReceiverReportWanted = _reportsWanted.Add,
         };
     }
 
+    /// <summary>One RTP packet. Sequence numbers count up per payload type, as each track of a camera has its own.</summary>
     private byte[] Rtp(int payloadType, uint timestamp, bool marker, params byte[] payload)
     {
+        ushort sequence = _sequences.GetValueOrDefault(payloadType);
+        _sequences[payloadType] = (ushort)(sequence + 1);
         byte[] packet = new byte[12 + payload.Length];
         packet[0] = 0x80;
         packet[1] = (byte)(payloadType | (marker ? 0x80 : 0));
-        BinaryPrimitives.WriteUInt16BigEndian(packet.AsSpan(2), _sequence++);
+        BinaryPrimitives.WriteUInt16BigEndian(packet.AsSpan(2), sequence);
         BinaryPrimitives.WriteUInt32BigEndian(packet.AsSpan(4), timestamp);
         BinaryPrimitives.WriteUInt32BigEndian(packet.AsSpan(8), 0x11223344);
         payload.CopyTo(packet, 12);
         return packet;
     }
+
+    /// <summary>A video packet the camera sent and the network lost.</summary>
+    private void LoseVideoPacket() => _sequences[VideoPayloadType] = (ushort)(_sequences.GetValueOrDefault(VideoPayloadType) + 1);
 
     /// <summary>One video frame in one packet, with the marker that ends it.</summary>
     private byte[] Frame(uint timestamp, params byte[] nal) => Rtp(VideoPayloadType, timestamp, marker: true, nal);
@@ -163,21 +166,26 @@ public sealed partial class RtspMediaReceiverTests : IDisposable
     }
 
     [Fact]
-    public void A_frame_that_never_gets_its_marker_is_thrown_away_when_the_timestamp_moves_on()
+    public void A_frame_that_never_gets_its_marker_is_delivered_when_the_timestamp_moves_on()
     {
         using RtspMediaReceiver receiver = NewReceiver();
         receiver.Start();
         receiver.Receive(VideoData, Frame(1000, Idr));
 
         receiver.Receive(VideoData, Rtp(VideoPayloadType, 4600, marker: false, NonIdr));
+        receiver.Receive(VideoData, Rtp(VideoPayloadType, 4600, marker: false, [0x41, 0x55]));
+        Assert.Single(_video);
         receiver.Receive(VideoData, Rtp(VideoPayloadType, 8200, marker: true, [0x41, 0x77]));
 
-        Assert.Equal(1, receiver.AbandonedFrames);
-        Assert.Equal(2, _video.Count);
-        Assert.Equal([0x41, 0x77], NalUnits.Split(_video[1].Data)[0].ToArray());
-        Assert.Contains("WARN", _log.ToString(), StringComparison.Ordinal);
-        Assert.Contains("without the marker", _log.ToString(), StringComparison.Ordinal);
-        Assert.Equal(0, _pool.Outstanding);
+        Assert.Equal(3, _video.Count);
+        Assert.Equal([NonIdr, [0x41, 0x55]], NalUnits.Split(_video[1].Data).Select(nal => nal.ToArray()));
+        Assert.Equal([[0x41, 0x77]], NalUnits.Split(_video[2].Data).Select(nal => nal.ToArray()));
+
+        // Its time is that of its own packets, not of the packet that showed it was over.
+        Assert.Equal(TimeSpan.FromMilliseconds(40), _video[1].Time.Since(_video[0].Time));
+        Assert.Equal(TimeSpan.FromMilliseconds(40), _video[2].Time.Since(_video[1].Time));
+        Assert.Equal(0, receiver.DiscardedFrames);
+        Assert.DoesNotContain("WARN", _log.ToString(), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -186,17 +194,18 @@ public sealed partial class RtspMediaReceiverTests : IDisposable
         using RtspMediaReceiver receiver = NewReceiver();
         receiver.Start();
         byte[] piece = [0x41, .. new byte[998]];
-        int mostHeld = 0;
 
         for (int i = 0; i < 100; i++)
         {
             receiver.Receive(VideoData, Rtp(VideoPayloadType, 1000, marker: false, piece));
-            mostHeld = Math.Max(mostHeld, _pool.OutstandingBytes);
+            Assert.InRange(receiver.HeldFrameBytes, 0, MaxFrameBytes);
         }
 
-        // A hundred packets of a kilobyte, and never more than the cap of four held at once.
-        Assert.InRange(receiver.AbandonedFrames, 20, 25);
-        Assert.InRange(mostHeld, 1, MaxFrameBytes + 100);
+        // Four packets of a kilobyte fit under the cap of four thousand; the fifth throws the frame away,
+        // and the rest of it is ignored.
+        Assert.Equal(1, receiver.DiscardedFrames);
+        Assert.Equal(3996, receiver.MostHeldFrameBytes);
+        Assert.Equal(0, receiver.HeldFrameBytes);
         Assert.Empty(_video);
         Assert.Contains("larger than 4000 bytes", _log.ToString(), StringComparison.Ordinal);
     }
@@ -213,10 +222,10 @@ public sealed partial class RtspMediaReceiverTests : IDisposable
             receiver.Receive(VideoData, Rtp(VideoPayloadType, 1000, marker: false, [0x7C, 0x05, .. new byte[900]]));
         }
 
-        // The start and four more pass the cap and are thrown away; after that nothing has a start.
-        Assert.Equal(1, receiver.AbandonedFrames);
-        Assert.Equal(46, receiver.OrphanFragments);
-        Assert.Equal(0, receiver.OpenFragmentBytes);
+        // The start and three more fit under the cap; the next one throws the frame away.
+        Assert.Equal(1, receiver.DiscardedFrames);
+        Assert.Equal(3601, receiver.MostHeldFrameBytes);
+        Assert.Equal(0, receiver.HeldFrameBytes);
         Assert.Empty(_video);
     }
 
@@ -225,7 +234,6 @@ public sealed partial class RtspMediaReceiverTests : IDisposable
     {
         using RtspMediaReceiver receiver = NewReceiver();
         receiver.Start();
-        _pool.FillWith = 0xEE; // what another camera's video would have left in the pool
 
         receiver.Receive(VideoData, Rtp(VideoPayloadType, 1000, marker: false, Sps));
         receiver.Receive(VideoData, Rtp(VideoPayloadType, 1000, marker: true, 24, 0, 3, 0x68, 0xCE, 0x01, 0, 200, 0x65, 1));
@@ -233,9 +241,8 @@ public sealed partial class RtspMediaReceiverTests : IDisposable
 
         AccessUnit unit = Assert.Single(_video);
         Assert.Equal([7, 8, 5], NalTypes(unit));
-        Assert.DoesNotContain((byte)0xEE, unit.Data.ToArray());
-        Assert.Equal(1, receiver.AbandonedFrames);
-        Assert.Equal(0, _pool.Outstanding);
+        Assert.Equal(1, receiver.DiscardedFrames);
+        Assert.Equal(0, receiver.HeldFrameBytes);
     }
 
     [Fact]
@@ -243,7 +250,6 @@ public sealed partial class RtspMediaReceiverTests : IDisposable
     {
         using RtspMediaReceiver receiver = NewReceiver(VideoCodec.H265);
         receiver.Start();
-        _pool.FillWith = 0xEE;
         byte[] vps = [0x40, 0x01, 0x0C];
         byte[] sps = [0x42, 0x01, 0x01];
         byte[] pps = [0x44, 0x01, 0xC1];
@@ -256,8 +262,7 @@ public sealed partial class RtspMediaReceiverTests : IDisposable
         AccessUnit unit = Assert.Single(_video);
         Assert.True(unit.IsKeyframe);
         Assert.Equal(4, NalUnits.Split(unit.Data).Count);
-        Assert.DoesNotContain((byte)0xEE, unit.Data.ToArray());
-        Assert.Equal(1, receiver.AbandonedFrames);
+        Assert.Equal(1, receiver.DiscardedFrames);
     }
 
     [Fact]
@@ -461,21 +466,7 @@ public sealed partial class RtspMediaReceiverTests : IDisposable
     }
 
     [Fact]
-    public void A_frame_in_progress_gives_its_pooled_buffers_back_when_the_session_ends()
-    {
-        RtspMediaReceiver receiver = NewReceiver();
-        receiver.Start();
-        receiver.Receive(VideoData, Rtp(VideoPayloadType, 1000, marker: false, Sps));
-        receiver.Receive(VideoData, Rtp(VideoPayloadType, 1000, marker: false, Pps));
-        Assert.Equal(2, _pool.Outstanding);
-
-        receiver.Dispose();
-
-        Assert.Equal(0, _pool.Outstanding);
-    }
-
-    [Fact]
-    public void Completed_frames_give_their_pooled_buffers_back()
+    public void Completed_frames_leave_nothing_held()
     {
         using RtspMediaReceiver receiver = NewReceiver();
         receiver.Start();
@@ -486,7 +477,8 @@ public sealed partial class RtspMediaReceiverTests : IDisposable
         }
 
         Assert.Equal(50, _video.Count);
-        Assert.Equal(0, _pool.Outstanding);
+        Assert.Equal(0, receiver.HeldFrameBytes);
+        Assert.Equal(Idr.Length, receiver.MostHeldFrameBytes);
     }
 
     [Theory]
@@ -513,55 +505,5 @@ public sealed partial class RtspMediaReceiverTests : IDisposable
         }
 
         Assert.DoesNotContain(_ended, end => end.Reason == RtspEndReason.SinkFailed);
-    }
-
-    /// <summary>A pool that knows what is still rented, and can pre-fill buffers the way a used pool would.</summary>
-    private sealed class CountingPool : MemoryPool<byte>
-    {
-        private int _outstanding;
-        private int _outstandingBytes;
-
-        public int Outstanding => _outstanding;
-
-        public int OutstandingBytes => _outstandingBytes;
-
-        /// <summary>The largest buffer ever asked for: what the largest unit the library handed over needed.</summary>
-        public int LargestRent { get; private set; }
-
-        public byte FillWith { get; set; }
-
-        public override int MaxBufferSize => int.MaxValue;
-
-        public override IMemoryOwner<byte> Rent(int minBufferSize = -1)
-        {
-            int size = Math.Max(minBufferSize, 1);
-            LargestRent = Math.Max(LargestRent, size);
-            byte[] buffer = new byte[size];
-            Array.Fill(buffer, FillWith);
-            Interlocked.Increment(ref _outstanding);
-            Interlocked.Add(ref _outstandingBytes, size);
-            return new Owner(this, buffer);
-        }
-
-        protected override void Dispose(bool disposing)
-        {
-        }
-
-        private sealed class Owner(CountingPool pool, byte[] buffer) : IMemoryOwner<byte>
-        {
-            private bool _returned;
-
-            public Memory<byte> Memory => buffer;
-
-            public void Dispose()
-            {
-                if (!_returned)
-                {
-                    _returned = true;
-                    Interlocked.Decrement(ref pool._outstanding);
-                    Interlocked.Add(ref pool._outstandingBytes, -buffer.Length);
-                }
-            }
-        }
     }
 }

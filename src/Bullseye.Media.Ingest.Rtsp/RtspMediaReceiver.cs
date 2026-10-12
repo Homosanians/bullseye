@@ -1,8 +1,6 @@
-using System.Buffers;
 using Bullseye.Media.Domain;
 using Microsoft.Extensions.Logging;
 using Rtsp.Rtcp;
-using Rtsp.Rtp;
 
 namespace Bullseye.Media.Ingest.Rtsp;
 
@@ -12,10 +10,11 @@ namespace Bullseye.Media.Ingest.Rtsp;
 /// used from one thread at a time.
 /// What it guarantees to the caller: <see cref="RtspStreamCallbacks.Tracks"/> is raised
 /// by <see cref="Start"/> before anything else, and video then begins with a keyframe.
-/// What it guards against, because packets are untrusted input: a frame that never
-/// ends (<see cref="FrameAssemblyGuard"/>), fragments that belong to no unit or to one
-/// that never ends (<see cref="FragmentTracker"/>), aggregation packets that do not add
-/// up (<see cref="RtpPayloadCheck"/>), and anything else malformed, which is dropped.
+/// Packets are untrusted input. Video is put together by the driver's own depacketizers
+/// (<see cref="VideoDepacketizer"/>), which hold no more than <c>maxFrameBytes</c> for a
+/// frame in progress and hand a frame over whole or not at all; what they throw away is
+/// counted here and logged without flooding the log. A packet whose RTP header does not
+/// fit it (<see cref="RtpHeader"/>) is dropped before anything reads it.
 /// An exception from one of the caller's callbacks is not a malformed packet: it ends
 /// the session with <see cref="RtspEndReason.SinkFailed"/>.
 /// </summary>
@@ -24,10 +23,9 @@ public sealed class RtspMediaReceiver : IDisposable
     private const int SenderReportType = 200;
     private const int GoodbyeType = 203;
     private const int SenderReportLength = 28;
-    private const int RtpHeaderLength = 12;
 
-    /// <summary>The first abandoned frame is logged, then every this many, so a broken camera cannot flood the log.</summary>
-    private const int AbandonedFramesPerLogLine = 250;
+    /// <summary>The first of a kind of anomaly is logged, then every this many, so a broken camera cannot flood the log.</summary>
+    private const int AnomaliesPerLogLine = 250;
 
     private static readonly TimeSpan DriftWorthLogging = TimeSpan.FromSeconds(1);
 
@@ -37,13 +35,10 @@ public sealed class RtspMediaReceiver : IDisposable
     private readonly int _maxFrameBytes;
     private readonly TimeProvider _time;
     private readonly ILogger _logger;
-    private readonly MemoryPool<byte>? _pool;
     private readonly long _createdAt;
-    private readonly FrameAssemblyGuard _guard;
-    private readonly FragmentTracker _fragments;
+    private readonly VideoDepacketizer _depacketizer;
     private readonly VideoAccessUnitBuilder _builder;
 
-    private IPayloadProcessor _depacketizer;
     private AacDepacketizer? _aac;
     private StreamTimeline? _audioTimeline;
     private int _videoData;
@@ -53,6 +48,7 @@ public sealed class RtspMediaReceiver : IDisposable
     private long _audioFrames;
     private long _videoFrames;
     private long _framesBeforeKeyframe;
+    private long _malformedPackets;
     private bool _started;
     private bool _failed;
     private bool _disposed;
@@ -65,10 +61,9 @@ public sealed class RtspMediaReceiver : IDisposable
     /// <param name="timelines">The stream's timelines, already restarted for this session.</param>
     /// <param name="callbacks">Where frames and reports go.</param>
     /// <param name="watchdog">Told about every video frame delivered to the caller, and about nothing else.</param>
-    /// <param name="maxFrameBytes">The most payload bytes one frame may collect before it is thrown away.</param>
+    /// <param name="maxFrameBytes">The most bytes one video frame may hold while its packets are collected.</param>
     /// <param name="time">The clock, for the log.</param>
     /// <param name="logger">The stream's logger; the caller has opened the camera scope.</param>
-    /// <param name="pool">Where the library's depacketizers rent buffers; the shared pool when null.</param>
     public RtspMediaReceiver(
         VideoTrackDescription video,
         AudioTrackDescription? audio,
@@ -77,8 +72,7 @@ public sealed class RtspMediaReceiver : IDisposable
         SessionWatchdog watchdog,
         int maxFrameBytes,
         TimeProvider time,
-        ILogger logger,
-        MemoryPool<byte>? pool = null)
+        ILogger logger)
     {
         ArgumentNullException.ThrowIfNull(video);
         ArgumentNullException.ThrowIfNull(timelines);
@@ -94,12 +88,9 @@ public sealed class RtspMediaReceiver : IDisposable
         _maxFrameBytes = maxFrameBytes;
         _time = time;
         _logger = logger;
-        _pool = pool;
         _createdAt = time.GetTimestamp();
-        _guard = new FrameAssemblyGuard(maxFrameBytes);
-        _fragments = new FragmentTracker(video.Codec, maxFrameBytes);
         _builder = new VideoAccessUnitBuilder(video.Codec, timelines.Video, video.ParameterSets);
-        _depacketizer = NewDepacketizer();
+        _depacketizer = VideoDepacketizer.Create(video.Codec, video.HasDecodingOrderNumbers, maxFrameBytes, TakeFrame);
     }
 
     /// <summary>Called when the session must end: a goodbye from the camera, or a callback of the caller's that threw.</summary>
@@ -122,14 +113,20 @@ public sealed class RtspMediaReceiver : IDisposable
     /// <summary>Frames dropped because they came before the session's first keyframe. May be read from any thread.</summary>
     public long FramesBeforeKeyframe => Interlocked.Read(ref _framesBeforeKeyframe);
 
-    /// <summary>Middle and end fragments dropped because no start fragment was open for them.</summary>
-    public long OrphanFragments { get; private set; }
+    /// <summary>
+    /// Video frames in progress that were thrown away: larger than the cap, hit by a lost,
+    /// malformed or unsupported packet, or holding a piece of a unit that has no beginning or no end.
+    /// </summary>
+    public long DiscardedFrames => _depacketizer.DiscardedAccessUnits;
 
-    /// <summary>The bytes of the fragmented unit being collected: a bound on what the library's fragment buffer holds.</summary>
-    public long OpenFragmentBytes => _fragments.OpenBytes;
+    /// <summary>Middle and end fragments dropped because no start fragment had opened a unit for them.</summary>
+    public long OrphanFragments => _depacketizer.OrphanFragments;
 
-    /// <summary>Frames in progress that were thrown away: too large, never ended, or hit by a malformed packet.</summary>
-    public long AbandonedFrames { get; private set; }
+    /// <summary>The bytes held for the video frame in progress. Never more than the cap.</summary>
+    public int HeldFrameBytes => _depacketizer.HeldBytes;
+
+    /// <summary>The most bytes ever held for a video frame in this session. Never more than the cap.</summary>
+    public int MostHeldFrameBytes => _depacketizer.MostHeldBytes;
 
     /// <summary>Sets the interleaved channels of a track. A camera may choose its own in its SETUP answer.</summary>
     public void SetChannels(RtspTrackKind track, int data, int control)
@@ -204,137 +201,99 @@ public sealed class RtspMediaReceiver : IDisposable
         {
             // Only parsing can end up here: the caller's callbacks are guarded one by one in Deliver,
             // which catches everything they throw, so their failures are never taken for a bad packet.
-            IngestLog.MalformedPacket(_logger, "interleaved", packet.Length);
+            Malformed("interleaved", packet.Length);
         }
     }
 
-    /// <summary>Returns the pooled buffers of a frame that was still being collected.</summary>
+    /// <summary>Ends the receiving, and sums up once what the session dropped, when it dropped anything.</summary>
     public void Dispose()
     {
-        if (!_disposed)
+        if (_disposed)
         {
-            _disposed = true;
-            Drain(_depacketizer);
+            return;
+        }
+
+        _disposed = true;
+        VideoDepacketizer video = _depacketizer;
+        long packets = video.MalformedPackets + video.UnsupportedPackets + video.OrphanFragments + video.LatePackets + video.IgnoredPackets;
+        if (video.DiscardedAccessUnits + packets + video.SequenceGaps > 0)
+        {
+            IngestLog.VideoDropped(
+                _logger,
+                video.DiscardedAccessUnits,
+                video.MalformedPackets,
+                video.UnsupportedPackets,
+                video.OrphanFragments,
+                video.LatePackets,
+                video.IgnoredPackets,
+                video.SequenceGaps);
         }
     }
 
     private static bool IsParseError(Exception error) =>
         error is IndexOutOfRangeException or ArgumentException or InvalidOperationException or FormatException or OverflowException;
 
-    private IPayloadProcessor NewDepacketizer() =>
-        Video.Codec == VideoCodec.H264
-            ? new H264Payload(null, _pool)
-            : new H265Payload(Video.HasDecodingOrderNumbers, null, _pool);
-
-    private bool IsUsable(RtpPacket packet, int length, int payloadType, string kind)
+    /// <summary>Reads the RTP header. Returns false for a packet that is malformed or not of this track.</summary>
+    private bool TryRead(ReadOnlySpan<byte> data, int payloadType, string kind, out RtpHeader header)
     {
-        if (length < RtpHeaderLength || !packet.IsWellFormed)
+        if (!RtpHeader.TryRead(data, out header))
         {
-            IngestLog.MalformedPacket(_logger, kind, length);
+            Malformed(kind, data.Length);
             return false;
         }
 
         // Anything else on the channel (a second payload type, comfort noise) is not for this track.
-        return packet.PayloadType == payloadType;
+        return header.PayloadType == payloadType;
+    }
+
+    /// <summary>Counts a packet that could not be read, and says so for the first and every 250th.</summary>
+    private void Malformed(string kind, int length)
+    {
+        _malformedPackets++;
+        if (_malformedPackets == 1 || _malformedPackets % AnomaliesPerLogLine == 0)
+        {
+            IngestLog.MalformedPacket(_logger, kind, length, _malformedPackets);
+        }
     }
 
     private void ReceiveVideo(ReadOnlySpan<byte> data)
     {
-        var packet = new RtpPacket(data);
-        if (!IsUsable(packet, data.Length, Video.PayloadType, "video RTP"))
+        if (!TryRead(data, Video.PayloadType, "video RTP", out RtpHeader packet))
         {
             return;
         }
 
-        uint timestamp = packet.Timestamp;
-        ReadOnlySpan<byte> payload = packet.Payload;
-        if (!RtpPayloadCheck.IsWellFormed(Video.Codec, payload, Video.HasDecodingOrderNumbers))
+        // The depacketizer calls TakeFrame for every frame this packet completes. What it throws away
+        // instead shows in its count: the first is logged, and then whenever the count passes a multiple of 250.
+        long before = _depacketizer.DiscardedAccessUnits;
+        _depacketizer.Push(packet.SequenceNumber, packet.Timestamp, packet.Marker, packet.Payload);
+        long discarded = _depacketizer.DiscardedAccessUnits;
+        if (discarded != before && (before == 0 || discarded / AnomaliesPerLogLine != before / AnomaliesPerLogLine))
         {
-            // The library must not see it: it would put a pooled buffer it never filled into the frame.
-            Abandon("a malformed packet");
-            _guard.Reset();
-            return;
+            IngestLog.FrameDiscarded(_logger, Describe(_depacketizer.LastDiscard), discarded);
         }
+    }
 
-        // Fragments first: one without a start must never reach the library, whose fragment buffer
-        // is emptied by a start fragment and by nothing else.
-        FragmentVerdict fragment = _fragments.Check(payload);
-        if (fragment == FragmentVerdict.Orphan)
+    private string Describe(AccessUnitDiscard reason) => reason switch
+    {
+        AccessUnitDiscard.TooLarge => $"larger than {_maxFrameBytes} bytes",
+        AccessUnitDiscard.PacketLoss => "a packet of it was lost or came out of order",
+        AccessUnitDiscard.OrphanFragment => "a piece of a unit came without its beginning",
+        AccessUnitDiscard.UnfinishedFragment => "a unit split over packets never ended",
+        AccessUnitDiscard.MalformedPacket => "a malformed packet",
+        AccessUnitDiscard.UnsupportedPacket => "a packet of a kind the driver does not read",
+        _ => "unknown",
+    };
+
+    /// <summary>
+    /// One whole frame from the depacketizer, with the timestamp its own packets carried. The
+    /// units lie in the depacketizer's buffer; the builder copies them into the access unit.
+    /// </summary>
+    private void TakeFrame(IReadOnlyList<ReadOnlyMemory<byte>> nalUnits, uint rtpTimestamp)
+    {
+        if (_builder.Build(nalUnits, rtpTimestamp) is { } unit)
         {
-            DropOrphan();
-            return;
-        }
-
-        if (fragment == FragmentVerdict.TooLarge)
-        {
-            Abandon($"a fragmented unit larger than {_maxFrameBytes} bytes");
-            _guard.Reset();
-            return;
-        }
-
-        switch (_guard.Add(timestamp, payload.Length))
-        {
-            case FrameProgress.TooLarge:
-                Abandon($"larger than {_maxFrameBytes} bytes without the marker that ends a frame");
-                _guard.Reset();
-                return;
-            case FrameProgress.TimestampChanged:
-                // The packets collected so far are thrown away; this packet starts the next frame,
-                // and the guard already holds it as that frame's first.
-                Abandon("a new timestamp without the marker that ends a frame");
-
-                // Throwing them away closed the open unit. A start fragment opens the next one; a
-                // middle or end fragment has lost its start and must not go into the new depacketizer.
-                if (fragment == FragmentVerdict.Accept && _fragments.Check(payload) != FragmentVerdict.Accept)
-                {
-                    _guard.Reset();
-                    DropOrphan();
-                    return;
-                }
-
-                break;
-            default:
-                break;
-        }
-
-        List<ReadOnlyMemory<byte>> nalUnits;
-        BuiltAccessUnit? built;
-        try
-        {
-            // The library collects NAL units until the packet with the marker bit, which ends the frame.
-            using RawMediaFrame frame = _depacketizer.ProcessPacket(packet);
-            nalUnits = [.. frame.Data];
-            if (nalUnits.Count == 0)
-            {
-                if (packet.IsMarker)
-                {
-                    // On a marker the library hands over every unit it holds. It held none, so no frame
-                    // is in progress: the packet was of a kind it ignores, or a fragment of a unit that
-                    // is still open, and that unit's bytes are counted by the fragment tracker, which
-                    // no marker and no frame starts over.
-                    _guard.Reset();
-                }
-
-                return;
-            }
-
-            // The frame is over, and so is any fragmented unit that did not end inside it.
-            _guard.Completed();
-            _fragments.Close();
-
-            // The builder copies, so the pooled buffers can go back as soon as it returns.
-            built = _builder.Build(nalUnits, timestamp);
-        }
-        catch (Exception error) when (IsParseError(error))
-        {
-            Abandon("a packet the depacketizer could not read");
-            _guard.Reset();
-            return;
-        }
-
-        if (built is { } unit)
-        {
-            DeliverVideo(unit, timestamp);
+            DeliverVideo(unit, rtpTimestamp);
         }
     }
 
@@ -387,16 +346,15 @@ public sealed class RtspMediaReceiver : IDisposable
 
     private void ReceiveAudio(AudioTrackDescription description, ReadOnlySpan<byte> data)
     {
-        var packet = new RtpPacket(data);
-        if (_audioTimeline is not { } timeline || !IsUsable(packet, data.Length, description.PayloadType, "audio RTP"))
+        if (_audioTimeline is not { } timeline || !TryRead(data, description.PayloadType, "audio RTP", out RtpHeader packet))
         {
             return;
         }
 
         // G.711 is the payload as it is: one packet, one frame. AAC packets hold whole frames or a piece of one.
         IReadOnlyList<byte[]> frames = _aac is { } aac
-            ? aac.Read(packet.Payload, packet.IsMarker)
-            : packet.PayloadSize > 0 ? [packet.Payload.ToArray()] : [];
+            ? aac.Read(packet.Payload, packet.Marker)
+            : packet.Payload.IsEmpty ? [] : [packet.Payload.ToArray()];
         uint rtpTimestamp = packet.Timestamp;
         foreach (byte[] payload in frames)
         {
@@ -427,7 +385,7 @@ public sealed class RtspMediaReceiver : IDisposable
             int length = (packet.Length + 1) * 4;
             if (!packet.IsWellFormed || length > rest.Length)
             {
-                IngestLog.MalformedPacket(_logger, "RTCP", data.Length);
+                Malformed("RTCP", data.Length);
                 return;
             }
 
@@ -475,64 +433,6 @@ public sealed class RtspMediaReceiver : IDisposable
             IngestLog.SinkFailed(_logger, error, name);
             Ended(RtspEndReason.SinkFailed, $"the {name} callback threw {error.GetType().Name}");
             return false;
-        }
-    }
-
-    /// <summary>Counts a fragment that was not handed to the library, and says so without flooding the log.</summary>
-    private void DropOrphan()
-    {
-        OrphanFragments++;
-        IngestLog.OrphanFragment(_logger, OrphanFragments);
-        if (OrphanFragments == 1 || OrphanFragments % AbandonedFramesPerLogLine == 0)
-        {
-            IngestLog.OrphanFragments(_logger, OrphanFragments);
-        }
-    }
-
-    /// <summary>Throws away the frame being collected and starts the depacketizer afresh.</summary>
-    private void Abandon(string why)
-    {
-        AbandonedFrames++;
-        if (AbandonedFrames == 1 || AbandonedFrames % AbandonedFramesPerLogLine == 0)
-        {
-            IngestLog.FrameAbandoned(_logger, why, AbandonedFrames);
-        }
-
-        Drain(_depacketizer);
-        _depacketizer = NewDepacketizer();
-        _fragments.Close();
-    }
-
-    /// <summary>
-    /// Makes a depacketizer hand over what it holds, so its pooled buffers go back. The
-    /// library offers no way to ask; a packet with the marker bit and a one-unit payload
-    /// makes it end the frame, and disposing that frame returns every buffer.
-    /// </summary>
-    private void Drain(IPayloadProcessor depacketizer)
-    {
-        Span<byte> packet = stackalloc byte[RtpHeaderLength + 2];
-        packet.Clear();
-        packet[0] = 0x80;
-        packet[1] = (byte)(0x80 | Video.PayloadType);
-        if (Video.Codec == VideoCodec.H264)
-        {
-            // One byte: a unit of type 1 with nothing in it.
-            packet[RtpHeaderLength] = 0x01;
-            packet = packet[..(RtpHeaderLength + 1)];
-        }
-        else
-        {
-            packet[RtpHeaderLength] = 0x02;
-            packet[RtpHeaderLength + 1] = 0x01;
-        }
-
-        try
-        {
-            depacketizer.ProcessPacket(new RtpPacket(packet)).Dispose();
-        }
-        catch (Exception error) when (IsParseError(error))
-        {
-            // Nothing more can be done for this one; its buffers are left to the garbage collector.
         }
     }
 }

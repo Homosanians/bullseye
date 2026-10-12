@@ -51,12 +51,6 @@ internal static partial class IngestLog
     [LoggerMessage(Level = LogLevel.Debug, Message = "Dropped {Dropped} frame(s) before the first keyframe of the session")]
     public static partial void FramesBeforeKeyframe(ILogger logger, long dropped);
 
-    [LoggerMessage(Level = LogLevel.Debug, Message = "Dropped a video fragment with no start fragment before it ({Count} so far in this session)")]
-    public static partial void OrphanFragment(ILogger logger, long count);
-
-    [LoggerMessage(Level = LogLevel.Warning, Message = "The camera sends pieces of video units without their beginning; {Count} dropped so far in this session")]
-    public static partial void OrphanFragments(ILogger logger, long count);
-
     [LoggerMessage(Level = LogLevel.Debug, Message = "{Method} could not be sent: the connection is gone")]
     public static partial void NotSent(ILogger logger, string method);
 
@@ -70,7 +64,10 @@ internal static partial class IngestLog
     public static partial void TeardownSkipped(ILogger logger);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Threw away the video frame in progress: {Reason} ({Count} so far in this session)")]
-    public static partial void FrameAbandoned(ILogger logger, string reason, long count);
+    public static partial void FrameDiscarded(ILogger logger, string reason, long count);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Video thrown away in this session: {Frames} frame(s) in progress; packets: {Malformed} malformed, {Unsupported} of a kind not read, {Orphans} fragment(s) without a start, {Late} late or repeated, {Ignored} of frames already given up; {Gaps} gap(s) in the sequence numbers")]
+    public static partial void VideoDropped(ILogger logger, long frames, long malformed, long unsupported, long orphans, long late, long ignored, long gaps);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "The {Sink} callback threw; the session ends")]
     public static partial void SinkFailed(ILogger logger, Exception error, string sink);
@@ -93,8 +90,8 @@ internal static partial class IngestLog
     [LoggerMessage(Level = LogLevel.Debug, Message = "Keep-alive sent ({Method})")]
     public static partial void KeepAliveSent(ILogger logger, string method);
 
-    [LoggerMessage(Level = LogLevel.Debug, Message = "Dropped a malformed {Kind} packet of {Length} byte(s)")]
-    public static partial void MalformedPacket(ILogger logger, string kind, int length);
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Dropped a malformed {Kind} packet of {Length} byte(s) ({Count} so far in this session)")]
+    public static partial void MalformedPacket(ILogger logger, string kind, int length, long count);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Closing the session failed: {Reason}")]
     public static partial void CloseFailed(ILogger logger, string reason);
