@@ -67,12 +67,18 @@ public enum SliceStart
 /// no logger: packets in, access units and counters out. Not thread-safe.
 /// <para>
 /// One access unit is ended by the marker bit or by a packet with another timestamp,
-/// whichever comes first. Packets are untrusted, so these hold whatever arrives:
+/// whichever comes first. On a stream that never sets the marker, a frame is therefore
+/// delivered only when the next one starts, one frame interval late, and the last frame
+/// before a pause or the end of the session is not delivered at all. Packets are
+/// untrusted, so these hold whatever arrives:
 /// </para>
 /// <list type="bullet">
 /// <item>The bytes held for the access unit in progress never pass the cap given at
 /// construction, and the buffer is never larger than the cap. A unit that would pass it
 /// is thrown away whole.</item>
+/// <item>An access unit never has more than <see cref="MaxUnitsPerAccessUnit"/> units, so
+/// the lists that name them, and the start codes a consumer adds to each, are bounded too.
+/// One with more is thrown away whole.</item>
 /// <item>A fragment is appended only to a fragmented unit that a start fragment of the
 /// same type opened in this access unit, with every packet since then received in order.
 /// RTP sequence numbers show a loss; a packet that comes late or twice is dropped. After
