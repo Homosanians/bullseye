@@ -311,7 +311,7 @@ public static partial class SecretRedactor
 
         if (vs < n && d[vs] is '"' or '\'')
         {
-            int close = Array.IndexOf(d, d[vs], vs + 1);
+            int close = FindClosingQuote(d, vs);
             if (close >= 0)
             {
                 secrets.Add((origin[vs + 1], origin[close]));
@@ -361,7 +361,43 @@ public static partial class SecretRedactor
     /// True when the double quote at <paramref name="p"/> can end a JSON string: it is followed by a comma, a closing
     /// bracket or brace, whitespace or the end. Any other quote is part of the value.
     /// </summary>
-    private static bool EndsString(char[] d, int p) => p + 1 >= d.Length || d[p + 1] is ',' or '}' or ']' || char.IsWhiteSpace(d[p + 1]);
+    private static bool EndsString(char[] d, int p) => !IsEscaped(d, p) && (p + 1 >= d.Length || d[p + 1] is ',' or '}' or ']' || char.IsWhiteSpace(d[p + 1]));
+
+    /// <summary>True when an odd number of backslashes stands right before <paramref name="p"/>: the character is escaped.</summary>
+    private static bool IsEscaped(char[] d, int p)
+    {
+        int slashes = 0;
+        for (int k = p - 1; k >= 0 && d[k] == '\\'; k--)
+        {
+            slashes++;
+        }
+
+        return slashes % 2 == 1;
+    }
+
+    /// <summary>The quote that closes the one at <paramref name="open"/>, skipping escaped ones; -1 when there is none.</summary>
+    private static int FindClosingQuote(char[] d, int open)
+    {
+        char quote = d[open];
+        int from = open + 1;
+        while (from < d.Length)
+        {
+            int at = Array.IndexOf(d, quote, from);
+            if (at < 0)
+            {
+                return -1;
+            }
+
+            if (!IsEscaped(d, at))
+            {
+                return at;
+            }
+
+            from = at + 1;
+        }
+
+        return -1;
+    }
 
     /// <summary>True when "name=" begins at <paramref name="from"/>.</summary>
     private static bool StartsParameter(char[] d, int from, bool allowDigits)

@@ -11,6 +11,9 @@ const string Usage = """
       --stall-factor F   a sample longer than F times the stream's typical frame interval is a STALL (default 4)
       --stall-floor-ms N ...and longer than N milliseconds (default 250)
       --fail-on-stalls   exit 1 when stalls are found; by default they are only reported
+      --max-stall-buckets N  most distinct sample durations remembered per stream (default 4096)
+      --max-stall-events N   most fragments of interest remembered per stream (default 100000)
+                         Both are for tests; a stream that reaches one is named in a NOTE line.
     Without --from and --to, a recorder that stopped early still reports no gaps.
     The segment being written right now may show as TRUNCATED; that is not an error.
     """;
