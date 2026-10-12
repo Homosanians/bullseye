@@ -97,7 +97,16 @@ foreach (DiscoveredDevice device in devices)
 {
     string host = device.DeviceService.Host;
     using IDisposable? scope = log.BeginScope(new Dictionary<string, object?> { ["Camera"] = host });
-    using var handler = new HttpClientHandler { Credentials = new NetworkCredential(user, password) };
+    // Cameras that offer HTTPS use self-signed certificates, so there is no chain to check. This
+    // tool only reads from cameras on the local network; pinning a camera's certificate at
+    // adoption belongs to the wizard.
+#pragma warning disable CA5359 // see the comment above
+    using var handler = new HttpClientHandler
+    {
+        Credentials = new NetworkCredential(user, password),
+        ServerCertificateCustomValidationCallback = static (_, _, _, _) => true,
+    };
+#pragma warning restore CA5359
     using var http = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(10) };
     var client = new OnvifClient(http, device.DeviceService, TimeProvider.System, loggers.CreateLogger<OnvifClient>());
     string label = $"{device.Name} {device.Hardware}".Trim();
@@ -116,6 +125,12 @@ foreach (DiscoveredDevice device in devices)
 
         foreach (MediaProfile profile in profiles)
         {
+            if (string.Equals(profile.Encoding, "JPEG", StringComparison.OrdinalIgnoreCase))
+            {
+                rows.Add($"| {label} | {profile.Name} | JPEG snapshot profile, not a video stream | | | | | |");
+                continue;
+            }
+
             Uri stream = await client.GetStreamUriAsync(media, profile.Token, cancel.Token);
             string shown = SecretRedactor.RedactAddress(stream);
             ProbeLog.Probing(log, profile.Name, shown);
