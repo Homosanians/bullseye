@@ -2,6 +2,22 @@ using Bullseye.Media.Domain;
 
 namespace Bullseye.Media.Ingest.Rtsp;
 
+/// <summary>What reading the number of a parameter set came to.</summary>
+public enum ParameterSetRead
+{
+    /// <summary>The number was read and is one its type has.</summary>
+    Found,
+
+    /// <summary>The set ends before the end of its number.</summary>
+    CutOff,
+
+    /// <summary>The number is outside the range of its type.</summary>
+    NoSuchNumber,
+
+    /// <summary>The unit is no parameter set.</summary>
+    NotAParameterSet,
+}
+
 /// <summary>
 /// The number a parameter set carries, by which slices and other sets refer to it. A set
 /// that arrives under a number already known replaces the one before it, so the sets a
@@ -12,65 +28,58 @@ namespace Bullseye.Media.Ingest.Rtsp;
 /// <item>H.265 (ITU-T H.265, 7.4.3.1, 7.4.3.2.1 and 7.4.3.3.1): vps_video_parameter_set_id
 /// is four bits, 0 to 15; sps_seq_parameter_set_id 0 to 15; pps_pic_parameter_set_id 0 to 63.</item>
 /// </list>
-/// The sets are untrusted: nothing is read past the end of a set, and a number outside its
-/// range is refused.
+/// The sets are untrusted: nothing is read past the end of a set, a number outside its
+/// range is refused, and a set that ends before the end of its number has none.
 /// </summary>
 public static class ParameterSetIds
 {
-    /// <summary>The bytes from the beginning of a set that are looked at. The number lies well within them.</summary>
+    /// <summary>The bytes from the beginning of a unit that are looked at. The numbers lie well within them.</summary>
     private const int BytesRead = 128;
 
+    private const int H264Sps = 7;
+    private const int H264Pps = 8;
+    private const int H265Vps = 32;
+    private const int H265Sps = 33;
+    private const int H265Pps = 34;
     private const int ProfileBits = 88;
     private const int LevelBits = 8;
 
     /// <summary>How many numbers sets of this type can have. Zero for a type that is no parameter set.</summary>
     public static int Count(VideoCodec codec, int type) => codec == VideoCodec.H264
-        ? type switch { 7 => 32, 8 => 256, _ => 0 }
-        : type switch { 32 => 16, 33 => 16, 34 => 64, _ => 0 };
+        ? type switch { H264Sps => 32, H264Pps => 256, _ => 0 }
+        : type switch { H265Vps => 16, H265Sps => 16, H265Pps => 64, _ => 0 };
+
+    /// <summary>Reads the number of a parameter set. True only when it was read whole and is one its type has.</summary>
+    public static bool TryRead(VideoCodec codec, ReadOnlySpan<byte> nal, out int id) =>
+        Read(codec, nal, out id) == ParameterSetRead.Found;
 
     /// <summary>
-    /// Reads the number of a parameter set, given with its header and without a start code.
-    /// Returns false for a number outside the range of its type, and for a unit that is no
-    /// parameter set. A set that ends before its number is read as number 0: it cannot be
-    /// decoded whatever it is called, and so it takes the place of one set at most.
+    /// Reads the number of a parameter set, given with its header and without a start code,
+    /// and says what became of it. <paramref name="id"/> is the number only for
+    /// <see cref="ParameterSetRead.Found"/>.
     /// </summary>
-    public static bool TryRead(VideoCodec codec, ReadOnlySpan<byte> nal, out int id)
+    public static ParameterSetRead Read(VideoCodec codec, ReadOnlySpan<byte> nal, out int id)
     {
         id = 0;
-        int header = codec == VideoCodec.H264 ? 1 : 2;
-        if (nal.Length < header)
+        if (!IsParameterSet(codec, nal, out int type))
         {
-            return false;
-        }
-
-        int type = NalUnits.TypeOf(codec, nal);
-        int count = Count(codec, type);
-        if (count == 0)
-        {
-            return false;
+            return ParameterSetRead.NotAParameterSet;
         }
 
         var bits = new Bits(NalUnits.RemoveEmulationPrevention(nal[..Math.Min(nal.Length, BytesRead)]));
-        bits.Skip(header * 8);
-        if (codec == VideoCodec.H264)
+        bits.Skip(HeaderLength(codec) * 8);
+        int read;
+        if (type == H264Sps)
         {
-            if (type == 7)
-            {
-                // profile_idc, the constraint flags and level_idc come first.
-                bits.Skip(24);
-            }
-
-            id = bits.ReadUe();
+            // profile_idc, the constraint flags and level_idc come first.
+            bits.Skip(24);
+            read = bits.ReadUe();
         }
-        else if (type == 32)
+        else if (type == H265Vps)
         {
-            id = bits.Read(4);
+            read = bits.Read(4);
         }
-        else if (type == 34)
-        {
-            id = bits.ReadUe();
-        }
-        else
+        else if (type == H265Sps)
         {
             // sps_video_parameter_set_id, sps_max_sub_layers_minus1, the nesting flag, then
             // profile_tier_level: the general profile and level, and for each sub-layer two
@@ -90,15 +99,34 @@ public static class ParameterSetIds
             }
 
             bits.Skip(subLayerBits);
-            id = bits.ReadUe();
+            read = bits.ReadUe();
+        }
+        else
+        {
+            // Both picture parameter sets begin with their number.
+            read = bits.ReadUe();
         }
 
         if (bits.PastTheEnd)
         {
-            id = 0;
+            return ParameterSetRead.CutOff;
         }
 
-        return id >= 0 && id < count;
+        if (read < 0 || read >= Count(codec, type))
+        {
+            return ParameterSetRead.NoSuchNumber;
+        }
+
+        id = read;
+        return ParameterSetRead.Found;
+    }
+
+    private static int HeaderLength(VideoCodec codec) => codec == VideoCodec.H264 ? 1 : 2;
+
+    private static bool IsParameterSet(VideoCodec codec, ReadOnlySpan<byte> nal, out int type)
+    {
+        type = nal.Length < HeaderLength(codec) ? -1 : NalUnits.TypeOf(codec, nal);
+        return Count(codec, type) > 0;
     }
 
     /// <summary>Reads bits from the front of a few bytes. Past the end it reads zeros and says so.</summary>

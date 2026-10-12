@@ -22,7 +22,7 @@ public sealed partial class RtspMediaReceiverTests : IDisposable
     private static readonly TimeSpan Silence = TimeSpan.FromSeconds(5);
     private static readonly Uri Control = new("rtsp://camera.test/stream/trackID=0");
 
-    private static readonly byte[] Sps = [0x67, 0x42, 0x00, 0x0A];
+    private static readonly byte[] Sps = [0x67, 0x42, 0x00, 0x0A, 0x80];
     private static readonly byte[] Pps = [0x68, 0xCE, 0x01];
     private static readonly byte[] Idr = [0x65, 0x88, 0x84, 0x00];
     private static readonly byte[] NonIdr = [0x41, 0x9A, 0x01];

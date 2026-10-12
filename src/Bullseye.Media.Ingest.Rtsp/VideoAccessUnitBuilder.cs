@@ -57,7 +57,8 @@ public sealed class VideoAccessUnitBuilder
         if (describedParameterSets is not null)
         {
             // A description is untrusted too. There is no frame to refuse here, so what passes
-            // a bound is left out: a set that is too large, or whose number does not exist.
+            // a bound is left out: a set that is too large, one whose number does not exist, and
+            // one that ends before its number.
             foreach (ReadOnlyMemory<byte> nal in describedParameterSets)
             {
                 ReadOnlyMemory<byte> bare = WithoutStartCode(nal);
@@ -132,7 +133,8 @@ public sealed class VideoAccessUnitBuilder
 
         foreach (ReadOnlyMemory<byte> nal in nals)
         {
-            // Checked before: every parameter set here has a number of its type.
+            // A set that ends before its number is not remembered: under a guessed number it could
+            // take the place of a good set. The frame it came in is delivered all the same.
             if (ParameterSetIds.TryRead(_codec, nal.Span, out int id))
             {
                 Remember(nal, id);
@@ -226,7 +228,7 @@ public sealed class VideoAccessUnitBuilder
 
             if (++counts[index] > ParameterSetIds.Count(_codec, type)
                 || nal.Length > MaxParameterSetBytes
-                || !ParameterSetIds.TryRead(_codec, nal.Span, out _))
+                || ParameterSetIds.Read(_codec, nal.Span, out _) == ParameterSetRead.NoSuchNumber)
             {
                 return false;
             }

@@ -227,4 +227,34 @@ public sealed class VideoAccessUnitBuilderBoundsTests
         Assert.InRange(builder.RememberedParameterSetBytes, 1, described.Sum(set => set.Length) + (2 * 12));
         Assert.Equal(0, builder.RefusedAccessUnits);
     }
+
+    [Theory]
+    [MemberData(nameof(EveryParameterSetType))]
+    public void A_set_cut_off_before_its_number_is_not_remembered_and_the_frame_is_still_delivered(VideoCodec codec, int type)
+    {
+        byte[][] described = Described(codec);
+        VideoAccessUnitBuilder builder = NewBuilder(codec, described);
+        int header = codec == VideoCodec.H264 ? 1 : 2;
+        byte[] cutOff = Set(codec, type, 0)[..header];
+
+        BuiltAccessUnit? frame = builder.Build(Units([cutOff, Key(codec)]), 1000);
+        BuiltAccessUnit? next = builder.Build(Units([Key(codec)]), 4600);
+
+        // The good set under number 0 is still there for the keyframe that follows.
+        Assert.NotNull(frame);
+        Assert.Equal(0, builder.RefusedAccessUnits);
+        Assert.Equal(described.Length, builder.RememberedParameterSets);
+        Assert.Equal(described.Sum(set => set.Length), builder.RememberedParameterSetBytes);
+        Assert.Equal(AnnexB([.. described, Key(codec)]), next!.Value.Unit.Data.ToArray());
+    }
+
+    [Theory]
+    [MemberData(nameof(BothCodecs))]
+    public void A_described_set_cut_off_before_its_number_is_left_out(VideoCodec codec)
+    {
+        int header = codec == VideoCodec.H264 ? 1 : 2;
+        VideoAccessUnitBuilder builder = NewBuilder(codec, Described(codec).Select(set => set[..header]));
+
+        Assert.Equal(0, builder.RememberedParameterSets);
+    }
 }

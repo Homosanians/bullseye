@@ -106,17 +106,35 @@ public sealed class ParameterSetIdsTests
     [InlineData(VideoCodec.H265, 32)]
     [InlineData(VideoCodec.H265, 33)]
     [InlineData(VideoCodec.H265, 34)]
-    public void A_set_cut_off_before_its_number_counts_as_number_zero_wherever_it_is_cut(VideoCodec codec, int type)
+    public void A_set_cut_off_before_the_end_of_its_number_has_no_number_wherever_it_is_cut(VideoCodec codec, int type)
     {
-        byte[] whole = Set(codec, type, 7);
-        int header = codec == VideoCodec.H264 ? 1 : 2;
-        int numberAt = whole.Length - (type == 32 ? 1 : Ue(7).Length);
-
-        for (int length = header; length <= numberAt; length++)
+        // Number 0 is the single bit 1, so a set cut inside a longer number must not read as a shorter one.
+        foreach (int number in new[] { 0, 7 })
         {
-            Assert.True(ParameterSetIds.TryRead(codec, whole.AsSpan(0, length), out int id));
-            Assert.Equal(0, id);
+            byte[] whole = Set(codec, type, number);
+            int header = codec == VideoCodec.H264 ? 1 : 2;
+            int numberAt = whole.Length - (type == 32 ? 1 : Ue(number).Length);
+
+            for (int length = header; length <= numberAt; length++)
+            {
+                Assert.Equal(ParameterSetRead.CutOff, ParameterSetIds.Read(codec, whole.AsSpan(0, length), out _));
+                Assert.False(ParameterSetIds.TryRead(codec, whole.AsSpan(0, length), out _));
+            }
+
+            Assert.Equal(ParameterSetRead.Found, ParameterSetIds.Read(codec, whole, out int id));
+            Assert.Equal(number, id);
         }
+    }
+
+    [Fact]
+    public void A_number_out_of_range_is_told_apart_from_a_set_that_is_cut_off()
+    {
+        Assert.Equal(ParameterSetRead.NoSuchNumber, ParameterSetIds.Read(VideoCodec.H264, Set(VideoCodec.H264, 7, 32), out _));
+        Assert.Equal(ParameterSetRead.NoSuchNumber, ParameterSetIds.Read(VideoCodec.H265, Set(VideoCodec.H265, 34, 64), out _));
+        Assert.Equal(ParameterSetRead.CutOff, ParameterSetIds.Read(VideoCodec.H264, [0x67, 0x64, 0x00, 0x1F], out _));
+        Assert.Equal(ParameterSetRead.CutOff, ParameterSetIds.Read(VideoCodec.H264, [0x68], out _));
+        Assert.Equal(ParameterSetRead.CutOff, ParameterSetIds.Read(VideoCodec.H264, [0x68, 0x00], out _));
+        Assert.Equal(ParameterSetRead.NotAParameterSet, ParameterSetIds.Read(VideoCodec.H264, [0x65, 0x88], out _));
     }
 
     [Fact]
