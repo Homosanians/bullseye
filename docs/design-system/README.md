@@ -21,7 +21,7 @@ Files:
 
 ## Scale of the references
 
-The screenshots are video frames about 1350 px wide. The UI in them is scaled by **0.941** (raw px per CSS px), the same in every frame.
+The screenshots are video frames about 1350 px wide. The UI in them is scaled by **0.941** (raw px per CSS px). Shots 1, 2, 3, 4, 6, 8 and 11 give this factor independently. Shot 5 may be about 1 % smaller (see Residual differences); shots 7, 9 and 10 have no long repeated feature and were assumed to be the same.
 
 The factor comes from repeated features, where the error of one edge is divided by the number of repeats:
 
@@ -42,28 +42,28 @@ All tables give the raw measurement beside the CSS value. CSS value = raw / 0.94
 
 Raw measurements are not design values. A measured 8.5 px gap is noise around 8. The method:
 
-1. **Collect.** 50 gaps and paddings, 58 sizes and pitches and 17 corner radii were measured across the screenshots with one script (colour runs along a scan line, sub-pixel line centroids, bounding boxes of ink, a circle fit for corners). Each was converted to CSS px.
+1. **Collect.** 51 gaps and paddings, 58 sizes and pitches and 16 corner radii were measured across the screenshots with one script (colour runs along a scan line, sub-pixel line centroids, bounding boxes of ink, a circle fit for corners). Each was converted to CSS px.
 2. **Histogram.** The distributions are below. Spacing clusters at 8 to 9 and at 16 to 17, with small clusters at 5 to 6, 12 to 13 and 20 to 21. Sizes cluster overwhelmingly at 32.
 3. **Fit candidate grids.** For each candidate the residual of every measurement to its nearest grid value was computed, over all measurements together. A finer grid always has a smaller residual, so the residual is compared with the residual that unrelated values would have on that grid (a quarter of the step).
 4. **Snap.** Each measurement is snapped to the chosen scale. Residuals above 1 CSS px are flagged as outliers and explained.
 
-Reading of the fit: on a 1 px or 2 px grid the data is no better than chance (0.24 against 0.25, 0.46 against 0.50), so the 1 px structure is noise. On the 4 px grid the mean residual is 0.63 px against 1.00 px expected, and on the 8 px grid 1.21 px against 2.00 px. The values therefore sit on a **4 px base**, with 8 and 16 as the dominant steps. The named scale 2, 4, 6, 8, 12, 16, 20, 24 has a mean residual of 0.52 px. The measurement noise is about 0.5 raw px per edge, and most gaps measure about 0.5 px too large because they are counted between blurred edges.
+Reading of the fit: on a 1 px or 2 px grid the data is no better than chance (0.25 against 0.25, 0.46 against 0.50), so the 1 px structure is noise. On the 4 px grid the mean residual is 0.63 px against 1.00 px expected, and on the 8 px grid 1.20 px against 2.00 px. The values therefore sit on a **4 px base**, with 8 and 16 as the dominant steps. The named scale 2, 4, 6, 8, 12, 16, 20, 24 has a mean residual of 0.53 px. The measurement noise is about 0.5 raw px per edge, and most gaps measure about 0.5 px too large because they are counted between blurred edges.
 
 The value 6 has the weakest evidence: six measurements fall at 5 to 6 px. Four of them are explained by a 4 px gap plus the empty margin inside an icon box or a glyph. Two (label to input in the modal) are not, so 6 px is kept as `--space-1-5`.
 
 The top bar and the rail are 50 px, not 48. Six measurements in three screenshots give 47 or 48 raw px (49.9 to 51.0 CSS px); 48 CSS px would be 45.2 raw px. The evidence for the off-grid 50 is strong, so it is a token.
 
-Radii: all seventeen fits fall between 2.9 and 5.0 CSS px, with no second cluster. One radius, 4 px, is used everywhere. The fit is least precise on small filled shapes (the four 2.9 px values are all from shot 1), which is why they are flagged.
+Radii: all sixteen fits fall between 2.9 and 5.0 CSS px, with no second cluster, and 4 px has the smallest residual of the candidates 2, 3, 4, 6 and 8. One radius, 4 px, is used everywhere. The three 2.9 px values are the primary button (two corners) and the checked checkbox in shot 1; the same button measures 4.3 px in shot 8. The title input of shot 1 (`#f6f6f6` on white) was measured too, but the contrast is too low for the corner fit to converge, so it is not in the table.
 
-### Spacing: candidate grids (n = 50)
+### Spacing: candidate grids (n = 51)
 
 | Candidate | Mean abs. residual (CSS px) | RMS | Max | Mean residual expected for unrelated values | Measurements off by more than 1 px |
 |---|---|---|---|---|---|
-| 1 px grid | 0.24 | 0.31 | 0.50 | 0.25 | 0 of 50 |
-| 2 px grid | 0.46 | 0.56 | 1.00 | 0.50 | 0 of 50 |
-| 4 px grid | 0.63 | 0.81 | 1.87 | 1.00 | 12 of 50 |
-| 8 px grid | 1.21 | 1.72 | 3.96 | 2.00 | 20 of 50 |
-| named scale 2, 4, 6, 8, 12, 16, 20, 24 | 0.52 | 0.66 | 1.53 | n/a | 7 of 50 |
+| 1 px grid | 0.25 | 0.31 | 0.50 | 0.25 | 0 of 51 |
+| 2 px grid | 0.46 | 0.56 | 1.00 | 0.50 | 0 of 51 |
+| 4 px grid | 0.63 | 0.81 | 1.87 | 1.00 | 12 of 51 |
+| 8 px grid | 1.20 | 1.71 | 3.96 | 2.00 | 20 of 51 |
+| named scale 2, 4, 6, 8, 12, 16, 20, 24 | 0.53 | 0.66 | 1.53 | n/a | 7 of 51 |
 
 ### Sizes: candidate grids (n = 58)
 
@@ -88,7 +88,7 @@ Radii: all seventeen fits fall between 2.9 and 5.0 CSS px, with no second cluste
   13 | ### 3
   15 | ## 2
   16 | ########## 10
-  17 | ## 2
+  17 | ### 3
   18 | # 1
   19 | # 1
   21 | ## 2
@@ -125,21 +125,21 @@ Radii: all seventeen fits fall between 2.9 and 5.0 CSS px, with no second cluste
 
 ```
    3 | #### 4
- 3.5 | ### 3
+ 3.5 | ## 2
    4 | ### 3
  4.5 | #### 4
    5 | ### 3
 ```
 
-### Radius: candidate single values (n = 17)
+### Radius: candidate single values (n = 16)
 
 | Candidate radius | Mean abs. residual (CSS px) |
 |---|---|
-| 2 | 1.91 |
-| 3 | 0.94 |
-| 4 | 0.58 |
-| 6 | 2.09 |
-| 8 | 4.09 |
+| 2 | 1.95 |
+| 3 | 0.98 |
+| 4 | 0.57 |
+| 6 | 2.05 |
+| 8 | 4.05 |
 
 ### Spacing: raw measurement, inferred value, residual
 
@@ -190,6 +190,7 @@ Radii: all seventeen fits fall between 2.9 and 5.0 CSS px, with no second cluste
 | filter sidebar to grid | 5 | 15 | 15.9 | 16 | -0.1 | x 296..311 |
 | thumbnail to thumbnail | 5 | 7.5 | 8.0 | 8 | -0.0 | x 477.5..485, y 224.5..232 |
 | side card padding | 7 | 16 | 17.0 | 16 | +1.0 **outlier** | x 61..77 |
+| side card to side card | 7 | 15.66 | 16.6 | 16 | +0.6 | y 328.0..343.66, line centroids (first pass read 17 from run edges) |
 | toast edge to text | 10 | 12 | 12.8 | 12 | +0.8 | x 1001..1013 |
 | note box edge to text | 10 | 11 | 11.7 | 12 | -0.3 | x 677..688 |
 | timeline thumbnail to note | 10 | 8 | 8.5 | 8 | +0.5 | x 669..677 |
@@ -263,7 +264,6 @@ Radii: all seventeen fits fall between 2.9 and 5.0 CSS px, with no second cluste
 
 | Measurement | Shot | Raw px | CSS px (raw / 0.941) | Inferred | Residual | Region |
 |---|---|---|---|---|---|---|
-| title input | 1 | 2.75 | 2.9 | 4 | -1.1 **outlier** | filled, on white |
 | primary button top left | 1 | 2.75 | 2.9 | 4 | -1.1 **outlier** |  |
 | primary button bottom right | 1 | 2.75 | 2.9 | 4 | -1.1 **outlier** |  |
 | checkbox, checked | 1 | 2.75 | 2.9 | 4 | -1.1 **outlier** |  |
@@ -274,10 +274,10 @@ Radii: all seventeen fits fall between 2.9 and 5.0 CSS px, with no second cluste
 | modal bottom left | 6 | 4.75 | 5.0 | 4 | +1.0 **outlier** |  |
 | modal bottom right | 6 | 4.25 | 4.5 | 4 | +0.5 |  |
 | modal input | 6 | 3.75 | 4.0 | 4 | -0.0 |  |
-| disabled button | 6 | 3.25 | 3.5 | 4 | -0.5 |  |
+| disabled button | 6 | 3 | 3.2 | 4 | -0.8 |  |
 | cancel button | 6 | 3.75 | 4.0 | 4 | -0.0 |  |
-| search field | 2 | 3.75 | 4.0 | 4 | -0.0 |  |
-| search field | 3 | 3.5 | 3.7 | 4 | -0.3 |  |
+| search field | 2 | 3.75 | 4.0 | 4 | -0.0 | low contrast, fit error 2.7 |
+| search field | 3 | 3.5 | 3.7 | 4 | -0.3 | low contrast, fit error 1.2 |
 | checkbox, sensor table | 3 | 3.25 | 3.5 | 4 | -0.5 |  |
 | primary button | 8 | 4 | 4.3 | 4 | +0.3 |  |
 
@@ -307,6 +307,45 @@ Radii: all seventeen fits fall between 2.9 and 5.0 CSS px, with no second cluste
 | timeline thumbnail width | 10 | 200 | 212.5 | x 469..668 (height 113) |
 | note box width | 10 | 373 | 396.4 | x 677..1049 |
 
+### Type scale: candidate sizes
+
+Ink height (raw px, bounding box of the glyphs) of strings without descenders, reference against Lato at each candidate size, same code and threshold.
+
+
+Body, table, titles, buttons (n = 16; reference mean 10.06 raw px):
+
+| Candidate size | Mean ink height in Lato | Mean abs. residual to the reference | Mean signed residual |
+|---|---|---|---|
+| 11 px | 7.00 | 3.06 | -3.06 |
+| 12 px | 8.63 | 1.44 | -1.44 |
+| 13 px | 8.63 | 1.44 | -1.44 |
+| 14 px | 10.00 | 0.06 | -0.06 |
+| 15 px | 10.00 | 0.06 | -0.06 |
+| 16 px | 11.00 | 0.94 | +0.94 |
+
+Labels, helper text, breadcrumb (n = 7; reference mean 8.43 raw px):
+
+| Candidate size | Mean ink height in Lato | Mean abs. residual to the reference | Mean signed residual |
+|---|---|---|---|
+| 11 px | 7.00 | 1.43 | -1.43 |
+| 12 px | 8.57 | 0.71 | +0.14 |
+| 13 px | 8.57 | 0.71 | +0.14 |
+| 14 px | 10.00 | 1.57 | +1.57 |
+| 15 px | 10.00 | 1.57 | +1.57 |
+| 16 px | 11.00 | 2.57 | +2.57 |
+
+Per string (reference raw px): Name 10, Status 10, Model 10, Online 10, Kitchen 11, Action 10, Include 10, Face ID 10, Person 10, Vehicle 10, Animal 10, Default Content 10, Name 10, Locations 10, Custom 10, Model 10, Receivers 8, Match Confidence 8, Username 8, Password 8, DS-2CD2183G2 9, Access 3.0 9, Alarm 9.
+
+Neither table decides alone. For body text 14 px and 15 px fit the ink height equally (the heights are whole pixels), and for small text 12 px and 13 px. The string widths decide: Lato is 4.7 % too wide at 14 px and 11.6 % at 15 px; small strings are 4.3 % too wide at 12 px and about 12 % at 13 px. The scale is therefore 14 px and 12 px. No third size occurs in the measured views.
+
+Line heights have little evidence, because almost all text is a single line centred in a fixed-height control:
+
+| Text | Shot | Line pitch, raw px | CSS px | Candidates and residual | Inferred |
+|---|---|---|---|---|---|
+| 12 px paragraph in the modal, two lines | 6 | 15.5 | 16.5 | 14: 2.5, 16: 0.5, 18: 1.5, 20: 3.5 | 16 |
+| 12 px links in the settings navigation, two lines | 8 | 18.5 to 19 | 19.9 | 16: 3.9, 18: 1.9, 20: 0.1 | 20 (the links are a list, not a paragraph) |
+| 14 px note in the timeline, two lines | 10 | 18.5 to 19 | 19.9 | 16: 3.9, 18: 1.9, 20: 0.1, 24: 4.1 | 20 |
+
 ### Outliers explained
 
 | Measurement | CSS px | Snapped to | Explanation |
@@ -318,7 +357,9 @@ Radii: all seventeen fits fall between 2.9 and 5.0 CSS px, with no second cluste
 | Top bar height, shot 9 | 51.0 | 50 | One raw px more than in shots 1 and 4; shot 9 is a WebP frame with a soft top edge |
 | Radio outer, shot 1 | 17.0 | 16 | Bounding box of an anti-aliased ring; the ring-centre measurement in shot 8 gives 16.5 |
 | Small Save button, shot 4 | 26.6 | 28 | Single measurement on a WebP frame at the bottom edge; kept as an estimate |
-| Radii of 2.9 | 2.9 | 4 | Circle fit on shot 1 shapes; shots 2, 3, 6 and 8 give 3.5 to 5.0 for the same components |
+| Radii of 2.9 (primary button, checked checkbox, shot 1) | 2.9 | 4 | Circle fit on small shapes in shot 1; the same button gives 4.3 in shot 8, and shots 2, 3 and 6 give 3.2 to 5.0 |
+| Modal bottom left radius | 5.0 | 4 | The other three corners of the same modal give 4.3 to 4.5 |
+| Side card to side card (shot 7) | 16.6 | 16 | First read as 18.1 from run edges; re-measured with line centroids (328.0 and 343.66). No longer an outlier |
 
 ### Colour clusters
 
@@ -610,7 +651,7 @@ Stack: `"Lato", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, s
 
 ### Icons: Lucide, stroke 1.25
 
-The reference icons are outline icons with a thin stroke. Measured on the rail gear (shot 2) and the bell tile icon (shot 1): ink area and bounding box, against Lucide and Tabler rendered at the same scale.
+The reference icons are outline icons with a thin stroke. Measured on the rail gear (shot 2) and the bell tile icon (shot 1): ink area and bounding box, against Lucide, Tabler and Phosphor rendered at the same scale.
 
 | | Gear, 24 px box: bounding box, ink | Bell, 20 px box: bounding box, ink |
 |---|---|---|
@@ -620,14 +661,17 @@ The reference icons are outline icons with a thin stroke. Measured on the rail g
 | Lucide, stroke 1.5 | 19 x 21, 55.3 | 16 x 18, 33.8 |
 | Lucide, stroke 2 (default) | 19 x 21, 73.3 | 17 x 18, 45.1 |
 | Tabler, stroke 1.25 | 19 x 19, 44.8 | 13 x 16, 28.4 |
+| Phosphor Thin | 18 x 18, 28.4 | 14 x 15, 17.1 |
+| Phosphor Light | 19 x 18, 42.6 | 15 x 16, 26.4 |
+| Phosphor Regular | 19 x 19, 57.6 | 15 x 16, 35.3 |
 
-Both sets fit at a stroke between 1 and 1.25; the default stroke of 2 is far too heavy. Lucide (ISC License) is specified: 24 px box in the rail, 20 px elsewhere, 16 px and 12 px for inline marks, `stroke-width: 1.25`, round caps and joins, `currentColor`. Tabler (MIT) at 1.25 is an equal alternative. Phosphor was not compared. The specimen inlines the Lucide paths it uses as an SVG sprite.
+Lucide and Tabler fit at a stroke between 1 and 1.25, and Phosphor in its Light weight; the default stroke of 2 and Phosphor Regular are too heavy. Lucide (ISC License) is specified: 24 px box in the rail, 20 px elsewhere, 16 px and 12 px for inline marks, `stroke-width: 1.25`, round caps and joins, `currentColor`. Tabler (MIT) at 1.25 and Phosphor Light (MIT) are equal alternatives; Lucide was chosen because its stroke width can be set exactly. The specimen inlines the Lucide paths it uses as an SVG sprite.
 
 ## Verification
 
 `specimen.html` was rendered in headless Chrome with `deviceScaleFactor: 0.941`, each view at the viewport width of its reference frame. The same measurement code then ran on the reference and on the render; only the scan window was shifted by the crop of the frame. Views: b against shot 2, c against shot 6, d against shot 1, e against shot 5, f against shot 8, g against shot 3. View a (shell) is checked through the shell of view d.
 
-Result: 79 of 83 dimensions agree within 1 px at reference scale. The largest difference is 1.3 px. All sampled colours agree within 4 levels per channel, which is the spread between screenshots.
+Result: 79 of 84 dimensions agree within 1 px at reference scale. The largest difference is 3.4 px, a sum over five stacked cards; the largest difference of a single element is 1.3 px. All sampled colours agree within 4 levels per channel, which is the spread between screenshots.
 
 | Dimension | Shot | Reference (raw px) | Specimen render (raw px) | Difference (px) | Reference in CSS px |
 |---|---|---|---|---|---|
@@ -692,6 +736,7 @@ Result: 79 of 83 dimensions agree within 1 px at reference scale. The largest di
 | Radio outer diameter (ring centres + 1 border) | 8 | 15.5 | 15.0 | -0.5 | 16.5 |
 | Radio to radio pitch (All to Custom) | 8 | 52.4 | 52.8 | +0.3 | 55.7 |
 | Segmented selected pill height | 8 | 33.0 | 33.0 | +0.0 | 35.1 |
+| Filter stack: top of search card to top of the sixth card | 5 | 199.9 | 203.3 | +3.4 **> 1 px** | 212.4 |
 | Type header text, left edge from table left | 2 | 29.4 | 30.0 | +0.6 | 31.3 |
 | Name header text, left edge from table left | 2 | 86.4 | 87.0 | +0.6 | 91.9 |
 | Status column text, left edge from table left | 2 | 255.4 | 256.0 | +0.6 | 271.5 |
@@ -741,13 +786,13 @@ Dimensions that differ by more than 1 px, and which value I believe:
 
 | Item | Reference | Specimen | Which is right |
 |---|---|---|---|
+| Filter sidebar stack, top of the first card to top of the sixth (shot 5) | 199.9 raw px (212.4 CSS px at 0.941) | 203.3 raw px (216 CSS px) | Every card and gap is within 1 px of the reference, but all are 0.3 to 0.9 px larger, and it adds up to 3.4 px. 216 CSS px is what 32 px controls, 8 px gaps and 8 px padding give. The controls in shot 5 measure 29.75 raw px, which is 32 CSS px at a scale of 0.930, and 216 px at 0.925 is 199.8. I believe the tokens and suspect that shot 5 is scaled about 1 % smaller than the other frames. This is not proven: its checkbox rows (22.5 raw px) still fit 0.9375 |
 | Settings nav selected item width | 203.6 CSS px | 203 | Follows from 220 - 1 - 8 - 8. The reference has about 8.5 px left and 6.5 px right of the item; I believe the symmetric 8 px and treat the difference as blur of the nav border |
 | Modal title, vertical centre | 29.8 CSS px below the modal top | 31.0 | The box is where the tokens put it (20 + 10). The 1.2 raw px is the position of Lato's glyphs in the line; not corrected |
 | Table text, vertical centre in the row and in the header (1.0 to 1.1 raw px) | 16.7 CSS px below the rule | 15.5 | Same cause: Lato sits about 1 px higher in a 32 px row than the reference face. The row geometry agrees (30.1 against 30.2) |
 
 Differences that the table does not show:
 
-- **Accumulated position.** Each filter card in view e is within 1 px, but the errors add up: the fifth card sits 3 raw px lower than in shot 5. The reference cards are about 46.7 px high where 8 + 32 + 8 gives 48.
 - **Text widths.** Strings are 1 to 4 % wider or narrower than in the references, and figures up to 12 % wider, because of the substituted typeface. Anything sized by its text (buttons, segmented items, badges) differs accordingly by a few pixels.
 - **Icons.** Shapes are Lucide's, not the reference's.
 - **Photographs** are grey boxes, so thumbnail and picture areas cannot be compared by pixel. Thumbnail size and gap were measured by hand on shot 5 (166.5 and 7.5 raw px); the render gives 167 and 7.

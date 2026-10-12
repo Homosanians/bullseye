@@ -61,6 +61,7 @@
 | Radio outer diameter (ring centres + 1 border) | 8 | 15.5 | 15.0 | -0.5 | 16.5 |
 | Radio to radio pitch (All to Custom) | 8 | 52.4 | 52.8 | +0.3 | 55.7 |
 | Segmented selected pill height | 8 | 33.0 | 33.0 | +0.0 | 35.1 |
+| Filter stack: top of search card to top of the sixth card | 5 | 199.9 | 203.3 | +3.4 **> 1 px** | 212.4 |
 | Type header text, left edge from table left | 2 | 29.4 | 30.0 | +0.6 | 31.3 |
 | Name header text, left edge from table left | 2 | 86.4 | 87.0 | +0.6 | 91.9 |
 | Status column text, left edge from table left | 2 | 255.4 | 256.0 | +0.6 | 271.5 |
