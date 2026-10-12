@@ -28,7 +28,6 @@ public sealed class RecordingFeed
     private readonly ILogger _logger;
     private readonly string _camera;
     private readonly string _stream;
-    private VideoCodec _codec;
     private bool _dropping;
     private long _queuedBytes;
     private long _framesDropped;
@@ -57,24 +56,19 @@ public sealed class RecordingFeed
     /// <summary>Bytes of frames queued and not written yet.</summary>
     public long QueuedBytes => Interlocked.Read(ref _queuedBytes);
 
-    /// <summary>Frames that never reached the recorder: the writer was behind, or had stopped.</summary>
+    /// <summary>Frames that never got into the recorder: the writer was behind or had stopped, or the recorder threw while taking one.</summary>
     public long FramesDropped => Interlocked.Read(ref _framesDropped);
 
     /// <summary>How many times the recorder threw something that was not a storage failure.</summary>
     public long Faults => Interlocked.Read(ref _faults);
 
     /// <summary>A new ingest session begins: the recorder ends its segment and waits for the session's keyframe.</summary>
-    public void BeginSession(VideoCodec codec)
-    {
-        _codec = codec;
-        _post(() => Guarded(() => Recorder.BeginSession(codec), codec));
-    }
+    public void BeginSession(VideoCodec codec) => _post(() => Guarded(() => Recorder.BeginSession(codec), framesInHand: 0));
 
     public void Append(AccessUnit unit)
     {
         ArgumentNullException.ThrowIfNull(unit);
         int bytes = unit.Data.Length;
-        VideoCodec codec = _codec;
         bool fits = Interlocked.Read(ref _queuedBytes) + bytes <= _maxQueuedBytes;
         if (_dropping)
         {
@@ -85,8 +79,9 @@ public sealed class RecordingFeed
             }
 
             // Frames are missing before this keyframe: the recorder must not join it to what it has.
+            // The session itself goes on, so the recorder keeps its parameter sets and its pace.
             _dropping = false;
-            _post(() => Guarded(() => Recorder.BeginSession(codec), codec));
+            _post(() => Guarded(Recorder.FramesLost, framesInHand: 0));
         }
         else if (!fits)
         {
@@ -101,7 +96,7 @@ public sealed class RecordingFeed
         {
             try
             {
-                Guarded(() => Recorder.Append(unit), codec);
+                Guarded(() => Recorder.Append(unit), framesInHand: 1);
             }
             finally
             {
@@ -116,14 +111,12 @@ public sealed class RecordingFeed
         }
     }
 
-    /// <summary>The stream stops for good: the recorder writes what it holds and completes its segment.</summary>
-    public void Complete()
-    {
-        VideoCodec codec = _codec;
-        _post(() => Guarded(Recorder.Complete, codec));
-    }
+    /// <summary>The stream stops, for good or until the camera is back: the recorder writes what it holds and completes its segment.</summary>
+    public void Complete() => _post(() => Guarded(Recorder.Complete, framesInHand: 0));
 
-    private void Guarded(Action work, VideoCodec codec)
+    /// <param name="work">What to do with the recorder.</param>
+    /// <param name="framesInHand">How many frames the work is handing to the recorder; they are counted as dropped when it throws.</param>
+    private void Guarded(Action work, int framesInHand)
     {
         try
         {
@@ -133,22 +126,24 @@ public sealed class RecordingFeed
         catch (Exception error)
 #pragma warning restore CA1031
         {
+            // The recorder counted the frames it held; the one it was being given never got in.
+            Interlocked.Add(ref _framesDropped, framesInHand);
             long faults = Interlocked.Increment(ref _faults);
             if (faults == 1 || faults % 1000 == 0)
             {
                 HostLog.RecorderFault(_logger, error, _camera, _stream, faults);
             }
 
-            Reset(codec);
+            Reset();
         }
     }
 
     /// <summary>After a fault the recorder may hold half of something; starting over at the next keyframe is always sound.</summary>
-    private void Reset(VideoCodec codec)
+    private void Reset()
     {
         try
         {
-            Recorder.BeginSession(codec);
+            Recorder.FramesLost();
         }
 #pragma warning disable CA1031 // Already reported once above; the next keyframe tries again.
         catch (Exception)

@@ -83,7 +83,7 @@ public class RecordingFeedTests
         feed.Append(Key(5 * F)); // a keyframe, but there is still no room
         RunQueued();
         feed.Append(Delta(6 * F)); // room again, but a group of pictures cannot start in its middle
-        feed.Append(Key(7 * F));
+        feed.Append(BareKey(7 * F)); // the session goes on, so its parameter sets still hold
         feed.Append(Delta(8 * F));
         feed.Complete();
         RunQueued();
@@ -114,9 +114,9 @@ public class RecordingFeedTests
 
         Assert.Equal(2, feed.FramesDropped);
 
-        // The first session is in a segment of its own; the lone H.265 keyframe has no length and the recorder drops it.
-        Assert.Equal([(0, 1, true)], Stored());
-        Assert.Equal(1, feed.Recorder.Counters.FramesDropped);
+        // The first session is in a segment of its own, and so is the H.265 keyframe, which lasts one frame at the pace known.
+        Assert.Equal([(0, 1, true), (2, 1, true)], Stored());
+        Assert.Equal(0, feed.Recorder.Counters.FramesDropped);
     }
 
     [Fact]
@@ -135,12 +135,17 @@ public class RecordingFeedTests
 
         _store.FailWhen = static _ => false;
         feed.Append(Delta(3 * F));
-        feed.Append(Key(4 * F));
+        feed.Append(BareKey(4 * F));
         feed.Append(Delta(5 * F));
         feed.Complete();
         RunQueued();
 
         Assert.Equal([(0.16, 1, true)], Stored());
+
+        // Every frame is accounted for: two were in hand and one was being taken when the store threw, one came before the next keyframe.
+        Assert.Equal(1, feed.FramesDropped);
+        Assert.Equal(3, feed.Recorder.Counters.FramesDropped);
+        Assert.Equal(2, feed.Recorder.Counters.FramesWritten);
         Assert.Equal(0, feed.QueuedBytes);
     }
 
