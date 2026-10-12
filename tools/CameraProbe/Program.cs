@@ -104,6 +104,7 @@ foreach (DiscoveredDevice device in devices)
 
     try
     {
+        Console.Error.WriteLine($"[{host}] logging in...");
         await client.SyncClockAsync(cancel.Token);
         client.SetCredentials(user, password);
         DeviceInformation info = await client.GetDeviceInformationAsync(cancel.Token);
@@ -111,12 +112,14 @@ foreach (DiscoveredDevice device in devices)
         Uri media = await client.GetMediaServiceAsync(cancel.Token);
         IReadOnlyList<MediaProfile> profiles = await client.GetProfilesAsync(media, cancel.Token);
         ProbeLog.Profiles(log, label, profiles.Count);
+        Console.Error.WriteLine($"[{host}] {label}: {profiles.Count} profile(s), about 20 s each");
 
         foreach (MediaProfile profile in profiles)
         {
             Uri stream = await client.GetStreamUriAsync(media, profile.Token, cancel.Token);
             string shown = SecretRedactor.RedactAddress(stream);
             ProbeLog.Probing(log, profile.Name, shown);
+            Console.Error.WriteLine($"[{host}]   probing {profile.Name}...");
 
             var withLogin = new UriBuilder(stream)
             {

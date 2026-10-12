@@ -143,7 +143,7 @@ public static class FfprobeOutput
 /// </summary>
 public static class StreamProbe
 {
-    private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(45);
+    private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(30);
 
     public static async Task<StreamFacts> ProbeAsync(Uri address, CancellationToken cancellationToken)
     {
@@ -151,10 +151,10 @@ public static class StreamProbe
         string url = address.AbsoluteUri;
 
         string streams = await RunAsync(
-            ["-v", "error", "-rtsp_transport", "tcp", "-show_streams", "-of", "json", url],
+            ["-v", "error", "-rtsp_transport", "tcp", "-timeout", "8000000", "-show_streams", "-of", "json", url],
             cancellationToken).ConfigureAwait(false);
         string packets = await RunAsync(
-            ["-v", "error", "-rtsp_transport", "tcp", "-select_streams", "v:0", "-read_intervals", "%+15", "-show_entries", "packet=flags", "-of", "csv=p=0", url],
+            ["-v", "error", "-rtsp_transport", "tcp", "-timeout", "8000000", "-select_streams", "v:0", "-read_intervals", "%+15", "-show_entries", "packet=flags", "-of", "csv=p=0", url],
             cancellationToken).ConfigureAwait(false);
 
         return FfprobeOutput.ParseStreams(streams, FfprobeOutput.GopFrames(packets));
