@@ -43,13 +43,16 @@ public sealed class VideoDepacketizerTests
         return packets;
     }
 
-    /// <summary>Three access units of four fragments each, the marker on every fourth packet.</summary>
+    /// <summary>
+    /// Three access units of four fragments each, the marker on every fourth packet. Each is the
+    /// first slice of its picture, as a frame of one slice is, so that it stands after a loss.
+    /// </summary>
     private static List<(uint Timestamp, bool Marker, byte[] Payload)> ThreeFragmentedUnits(VideoCodec codec)
     {
         var packets = new List<(uint, bool, byte[])>();
         for (int unit = 0; unit < 3; unit++)
         {
-            List<byte[]> pieces = Fragments(codec, Slice, Pattern(400, unit), 100);
+            List<byte[]> pieces = Fragments(codec, Slice, FirstSlice(400, unit), 100);
             for (int i = 0; i < pieces.Count; i++)
             {
                 packets.Add(((uint)(1000 + (unit * 3600)), i == pieces.Count - 1, pieces[i]));
@@ -396,8 +399,8 @@ public sealed class VideoDepacketizerTests
         }
 
         Assert.Equal([1000u, 8200u], run.Delivered.Select(unit => unit.Timestamp));
-        Assert.Equal([Nal(codec, Slice, Pattern(400, 0))], run.Delivered[0].Units);
-        Assert.Equal([Nal(codec, Slice, Pattern(400, 2))], run.Delivered[1].Units);
+        Assert.Equal([Nal(codec, Slice, FirstSlice(400, 0))], run.Delivered[0].Units);
+        Assert.Equal([Nal(codec, Slice, FirstSlice(400, 2))], run.Delivered[1].Units);
         Assert.Equal(1, run.Depacketizer.DiscardedAccessUnits);
         Assert.Equal(1, run.Depacketizer.SequenceGaps);
         Assert.Equal(0, run.Depacketizer.HeldBytes);
@@ -434,7 +437,7 @@ public sealed class VideoDepacketizerTests
         }
 
         Assert.Equal([1000u, 8200u], run.Delivered.Select(unit => unit.Timestamp));
-        Assert.Equal([Nal(codec, Slice, Pattern(400, 2))], run.Delivered[1].Units);
+        Assert.Equal([Nal(codec, Slice, FirstSlice(400, 2))], run.Delivered[1].Units);
         Assert.Equal(1, run.Depacketizer.DiscardedAccessUnits);
         Assert.Equal(1, run.Depacketizer.LatePackets);
     }
@@ -504,11 +507,11 @@ public sealed class VideoDepacketizerTests
         run.Sequence = 100;
         for (uint i = 1; i <= 40; i++)
         {
-            run.Push(1000 + (i * 3600), marker: true, Nal(codec, Slice, (byte)i));
+            run.Push(1000 + (i * 3600), marker: true, Nal(codec, Slice, 0x80, (byte)i));
         }
 
         Assert.InRange(run.Delivered.Count, 20, 40);
-        Assert.Equal([Nal(codec, Slice, 40)], run.Delivered[^1].Units);
+        Assert.Equal([Nal(codec, Slice, 0x80, 40)], run.Delivered[^1].Units);
         Assert.Equal(41 - run.Delivered.Count, run.Depacketizer.LatePackets);
     }
 
@@ -520,9 +523,10 @@ public sealed class VideoDepacketizerTests
 
         run.Push(1000, marker: true, Nal(codec, Slice, 1));
         run.Lose(3);
-        run.Push(8200, marker: true, Nal(codec, KeySlice(codec), 2));
+        run.Push(8200, marker: true, Nal(codec, KeySlice(codec), 0x80, 2));
 
-        // What was lost may have been whole frames. A keyframe that follows them is too precious to drop on a guess.
+        // What was lost may have been whole frames. A keyframe that follows them and has its first slice
+        // is too precious to drop on a guess.
         Assert.Equal(2, run.Delivered.Count);
         Assert.Equal(1, run.Depacketizer.SequenceGaps);
         Assert.Equal(0, run.Depacketizer.DiscardedAccessUnits);

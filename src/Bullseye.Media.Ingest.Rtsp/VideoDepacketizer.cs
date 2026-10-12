@@ -37,6 +37,22 @@ public enum AccessUnitDiscard
     TooManyUnits,
 }
 
+/// <summary>What the first bytes of a NAL unit say about where it stands in its picture.</summary>
+public enum SliceStart
+{
+    /// <summary>The unit is no slice: a parameter set, a message, a delimiter.</summary>
+    NotASlice,
+
+    /// <summary>A slice that begins its picture.</summary>
+    First,
+
+    /// <summary>A slice from further on in its picture.</summary>
+    NotFirst,
+
+    /// <summary>A slice, but the byte that says where it begins is not there yet.</summary>
+    Unknown,
+}
+
 /// <summary>
 /// Puts the RTP payloads of one video track together into access units. This class is the
 /// part both codecs share: which packets belong to one access unit, the one buffer they
@@ -58,6 +74,10 @@ public enum AccessUnitDiscard
 /// incomplete (a loss, an orphan fragment, a malformed or unsupported packet, the cap)
 /// its packets are ignored until one begins the next access unit: a new timestamp, or
 /// the packet after a marker.</item>
+/// <item>When packets were lost just before an access unit, the lost ones may have been
+/// whole access units or the beginning of this one. Its first slice tells: it must say that
+/// it is the first slice of its picture, or the access unit is thrown away. Units that are
+/// no slices may stand before it.</item>
 /// <item>The bytes handed over are exactly bytes copied from packets of that access
 /// unit. The buffer is used again for the next one, but a handed-over unit only ever
 /// spans bytes written for it.</item>
@@ -109,6 +129,9 @@ public abstract class VideoDepacketizer
     private bool _open;
     private bool _broken;
     private uint _timestamp;
+
+    // Set while an access unit that began after a loss has not shown the first slice of its picture.
+    private bool _firstSliceWanted;
     private bool _fragmentOpen;
     private int _fragmentType;
     private int _fragmentStart;
@@ -219,10 +242,11 @@ public abstract class VideoDepacketizer
         if (!_open)
         {
             // A loss just before this packet may have taken whole access units or the beginning of
-            // this one. That cannot be told apart here, unless this is a fragment without its start.
+            // this one. The packet does not tell them apart; the first slice of the access unit will.
             _open = true;
             _broken = false;
             _timestamp = timestamp;
+            _firstSliceWanted = lostBefore;
         }
 
         if (_broken)
@@ -257,6 +281,13 @@ public abstract class VideoDepacketizer
     protected abstract void Take(ReadOnlySpan<byte> payload);
 
     /// <summary>
+    /// Reads from the beginning of a NAL unit, header included, whether it is a slice and
+    /// whether that slice is the first of its picture. <paramref name="unit"/> may be only
+    /// the beginning of the unit, and may be shorter than the header.
+    /// </summary>
+    protected abstract SliceStart StartOfSlice(ReadOnlySpan<byte> unit);
+
+    /// <summary>
     /// Adds one whole NAL unit, given in two pieces so that a header can be put in front of
     /// data without a copy. Returns false when the access unit was thrown away instead.
     /// </summary>
@@ -281,6 +312,11 @@ public abstract class VideoDepacketizer
         int start = _used;
         Write(head);
         Write(rest);
+        if (!BeginsWhereItShould(start, whole: true))
+        {
+            return false;
+        }
+
         _units.Add((start, _used - start));
         return true;
     }
@@ -310,6 +346,7 @@ public abstract class VideoDepacketizer
         _fragmentStart = _used;
         Write(header);
         Write(data);
+        BeginsWhereItShould(_fragmentStart, whole: false);
     }
 
     /// <summary>
@@ -336,7 +373,7 @@ public abstract class VideoDepacketizer
         }
 
         Write(data);
-        if (last)
+        if (BeginsWhereItShould(_fragmentStart, whole: last) && last)
         {
             _fragmentOpen = false;
             _units.Add((_fragmentStart, _used - _fragmentStart));
@@ -393,6 +430,36 @@ public abstract class VideoDepacketizer
         _lastSequence = sequenceNumber;
         _lateInARow = 0;
         return true;
+    }
+
+    /// <summary>
+    /// Looks at the unit that begins at <paramref name="start"/> in the buffer, for an access
+    /// unit that began after a loss: its first slice must be the first slice of its picture,
+    /// or what was lost was the beginning of this access unit, which is then thrown away.
+    /// Returns false when it was. A piece of a fragmented unit that does not yet reach the
+    /// byte that tells is waited for; a whole unit that does not reach it is no first slice.
+    /// </summary>
+    private bool BeginsWhereItShould(int start, bool whole)
+    {
+        if (!_firstSliceWanted)
+        {
+            return true;
+        }
+
+        SliceStart slice = StartOfSlice(_buffer.AsSpan(start, _used - start));
+        if (slice == SliceStart.NotASlice || (slice == SliceStart.Unknown && !whole))
+        {
+            return true;
+        }
+
+        if (slice == SliceStart.First)
+        {
+            _firstSliceWanted = false;
+            return true;
+        }
+
+        Discard(AccessUnitDiscard.PacketLoss);
+        return false;
     }
 
     /// <summary>
