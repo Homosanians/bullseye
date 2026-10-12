@@ -244,6 +244,10 @@ public class SnapshotRowTests
 
         Assert.Empty(noEventCamera.Deletions);
         Assert.Equal([NotMet(400, 400, 800), RowAlert("events.camera_id", null, good.StartUtc)], noEventCamera.Alerts);
+
+        // Pressure was called for and could take nothing: no cutoff, no reach.
+        Assert.Null(noEventCamera.Summary.CutoffAgeDays);
+        Assert.All(noEventCamera.Summary.Cameras, c => Assert.Equal(new CameraReach(c.CameraId, null, null), c));
         Assert.Equal(800, noEventCamera.Summary.BytesBefore);
         Assert.Equal(800, noEventCamera.Summary.BytesAfter);
         Assert.Equal(1, noEventCamera.Summary.InvalidRows);

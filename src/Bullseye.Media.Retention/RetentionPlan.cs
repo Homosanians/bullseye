@@ -95,14 +95,14 @@ public sealed record RetentionAlert(RetentionAlertKind Kind, string Field)
 /// <summary>
 /// How far back the regular footage of one camera reaches after space pressure, in days: sub is the smaller
 /// of the system-wide cutoff and <c>total_days</c>, main the same shrunk by <c>high_quality_days / total_days</c>
-/// when tiered. Both are null when pressure took no regular footage; then the policy alone decides.
+/// when tiered. Both are null when pressure deleted nothing; then the policy alone decides.
 /// </summary>
 public readonly record struct CameraReach(string CameraId, double? SubDays, double? MainDays);
 
 /// <summary>
 /// What a plan amounts to.
-/// <paramref name="CutoffAgeDays"/> is the system-wide cutoff age A that space pressure reached, null when
-/// pressure deleted no regular footage, zero when it deleted all of it, and never negative.
+/// <paramref name="CutoffAgeDays"/> is the system-wide cutoff age A that space pressure reached: null when
+/// pressure deleted nothing, zero once it deleted all regular footage that may go, and never negative.
 /// <paramref name="EventCutoffAgeDays"/> is the age of the youngest event segment that pressure deleted,
 /// null when it deleted none, never negative. <paramref name="Cameras"/> is ordered by camera id.
 /// <paramref name="InvalidRows"/> counts every invalid snapshot row; the plan lists an alert for the first

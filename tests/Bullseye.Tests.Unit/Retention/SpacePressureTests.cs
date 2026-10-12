@@ -201,7 +201,7 @@ public class SpacePressureTests
     }
 
     [Fact]
-    public void Pressure_that_takes_only_event_footage_reports_no_cutoff_for_regular_footage()
+    public void Pressure_that_takes_event_footage_reports_a_cutoff_of_zero_for_regular_footage_even_when_there_was_none()
     {
         RecordedSegment older = Footage.AgedDays("gate", StreamRole.Sub, 5);
         RecordedSegment younger = Footage.AgedDays("gate", StreamRole.Sub, 2);
@@ -210,9 +210,9 @@ public class SpacePressureTests
         RetentionPlan plan = Footage.Plan(snapshot, Footage.Policy(limit: 100));
 
         Assert.Equal([Forced(older, FootageClass.Event)], plan.Deletions);
-        Assert.Null(plan.Summary.CutoffAgeDays);
+        Assert.Equal(0.0, plan.Summary.CutoffAgeDays);
         Assert.Equal(5, plan.Summary.EventCutoffAgeDays!.Value, 9);
-        Assert.Equal([new CameraReach("gate", null, null)], plan.Summary.Cameras);
+        Assert.Equal([new CameraReach("gate", 0, 0)], plan.Summary.Cameras);
     }
 
     [Fact]
@@ -229,6 +229,7 @@ public class SpacePressureTests
         Assert.Equal([new CameraReach("gate", 0, 0)], onlyRegular.Summary.Cameras);
         Assert.Equal([Forced(eventFootage[0], FootageClass.Event)], onlyEvents.Deletions);
         Assert.Equal(0.0, onlyEvents.Summary.EventCutoffAgeDays);
+        Assert.Equal(0.0, onlyEvents.Summary.CutoffAgeDays);
     }
 
     [Fact]

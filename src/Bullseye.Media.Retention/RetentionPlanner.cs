@@ -270,17 +270,17 @@ public static class RetentionPlanner
 
             if (kept > limit)
             {
-                if (regularTaken > 0)
-                {
-                    // Every regular segment is gone, so regular footage reaches no further back than now.
-                    cutoff = 0;
-                }
-
                 eventFootage = order.Of(count, eventCount, EventBit);
                 eventsTaken = Take(segments, sorted, eventFootage, limit, ref kept);
                 if (eventsTaken > 0)
                 {
                     eventCutoff = Math.Max(0, order.KeyDays(eventFootage[eventsTaken - 1]));
+                }
+
+                if (regularTaken + eventsTaken > 0)
+                {
+                    // No regular segment that may go is left, so regular footage reaches no further back than now.
+                    cutoff = 0;
                 }
             }
         }

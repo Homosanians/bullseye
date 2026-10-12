@@ -423,7 +423,12 @@ public class PlanPropertyTests
             Assert.DoesNotContain(oracle.Regular, s => gone.Contains(s.Id) && Math.Max(0, oracle.Key(s)) < (decimal)reported - Margin);
         }
 
-        Assert.Equal(oracle.Regular.Any(s => gone.Contains(s.Id)), plan.Summary.CutoffAgeDays is not null);
+        // A cutoff exactly when pressure took something; zero once it reached event footage.
+        Assert.Equal(Forced(plan).Count > 0, plan.Summary.CutoffAgeDays is not null);
+        if (oracle.Events.Any(s => gone.Contains(s.Id)))
+        {
+            Assert.Equal(0.0, plan.Summary.CutoffAgeDays);
+        }
         Assert.All(plan.Summary.Cameras, c => Assert.Equal(plan.Summary.CutoffAgeDays is null, c.SubDays is null));
         Assert.All(plan.Summary.Cameras, c => Assert.Equal(plan.Summary.CutoffAgeDays is null, c.MainDays is null));
     }
