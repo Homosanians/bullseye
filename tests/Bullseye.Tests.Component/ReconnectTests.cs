@@ -159,18 +159,16 @@ public class ReconnectTests
         Assert.InRange(firstEnd.At.Since(paused).TotalSeconds, SilenceTimeout.TotalSeconds - 1, SilenceTimeout.TotalSeconds + 2);
         Assert.Contains("Reconnecting in 1 s", run.Log, StringComparison.Ordinal);
 
-        // Every session mapped onto one timeline, so time never goes backward across the reconnect.
+        // Every session maps onto one timeline, restarted when the session begins: time never goes
+        // backward across the reconnect, the outage shows as a gap of at least its real length, and
+        // the first frame of the new session sits at the clock again.
         Arrival<AccessUnit>[] video = [.. run.Video];
         List<TimeSpan> steps = Steps(video.Select(arrival => arrival.Item.Time));
         Assert.All(steps, step => Assert.True(step > TimeSpan.Zero, "Time went backward across the reconnect."));
         Arrival<AccessUnit> lastBefore = video.Last(arrival => arrival.At < paused);
         Arrival<AccessUnit> firstAfter = video.First(arrival => arrival.At > firstEnd.At);
-        Assert.True(firstAfter.Item.Time > lastBefore.Item.Time);
         Assert.Contains("(attempt 2)", run.Log, StringComparison.Ordinal);
-
-        // A paused simulator is a camera whose own clock stood still: its RTP timestamps go on from
-        // where they stopped, and it then sends faster than real time until it has caught up. So the
-        // new frames are placed behind the clock by up to the length of the pause, never ahead of it.
-        Assert.InRange(firstAfter.At.Since(firstAfter.Item.Time).TotalSeconds, -0.5, 20);
+        Assert.InRange(firstAfter.Item.Time.Since(lastBefore.Item.Time).TotalSeconds, SilenceTimeout.TotalSeconds, 60);
+        Assert.InRange(firstAfter.At.Since(firstAfter.Item.Time).TotalMilliseconds, -500, 500);
     }
 }

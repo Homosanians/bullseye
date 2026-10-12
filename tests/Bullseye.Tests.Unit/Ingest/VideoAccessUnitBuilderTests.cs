@@ -311,20 +311,28 @@ public class VideoAccessUnitBuilderTests
         Assert.Equal(MediaTime.FromUtc(Start.AddSeconds(3)), built.Unit.Time);
     }
 
+    /// <summary>What a session does when it starts: restart the stream's timelines, then build on them.</summary>
+    private static VideoAccessUnitBuilder NewSession(RtspStreamTimelines timelines)
+    {
+        timelines.Restart();
+        return new VideoAccessUnitBuilder(VideoCodec.H264, timelines.Video);
+    }
+
     [Fact]
     public void A_new_session_with_unrelated_rtp_timestamps_continues_the_same_timeline_forward()
     {
-        StreamTimeline timeline = NewTimeline();
-        var firstSession = new VideoAccessUnitBuilder(VideoCodec.H264, timeline);
-        Build(firstSession, 900_000, Sps, Pps, Idr);
+        var timelines = new RtspStreamTimelines(new UnifiedClock(_time));
+        VideoAccessUnitBuilder firstSession = NewSession(timelines);
+        BuiltAccessUnit first = Build(firstSession, 900_000, Sps, Pps, Idr);
         BuiltAccessUnit lastBefore = Build(firstSession, 903_600, NonIdr);
 
-        // The camera drops, the watchdog fires, the wrapper reconnects three seconds later.
+        // The camera drops, the watchdog fires, the receiver reconnects three seconds later.
         _time.Advance(TimeSpan.FromSeconds(3));
-        var secondSession = new VideoAccessUnitBuilder(VideoCodec.H264, timeline);
+        VideoAccessUnitBuilder secondSession = NewSession(timelines);
         BuiltAccessUnit firstAfter = Build(secondSession, 3_123_456_789, Sps, Pps, Idr);
         BuiltAccessUnit secondAfter = Build(secondSession, 3_123_456_789 + 3_600, NonIdr);
 
+        Assert.False(first.Sample.Jumped);
         Assert.True(firstAfter.Sample.Jumped);
         Assert.True(firstAfter.Unit.Time > lastBefore.Unit.Time);
         Assert.Equal(MediaTime.FromUtc(Start.AddSeconds(3)), firstAfter.Unit.Time);
@@ -334,32 +342,70 @@ public class VideoAccessUnitBuilderTests
     [Fact]
     public void A_new_session_that_restarts_rtp_timestamps_at_zero_does_not_go_back_in_time()
     {
-        StreamTimeline timeline = NewTimeline();
-        var firstSession = new VideoAccessUnitBuilder(VideoCodec.H264, timeline);
+        var timelines = new RtspStreamTimelines(new UnifiedClock(_time));
+        VideoAccessUnitBuilder firstSession = NewSession(timelines);
         Build(firstSession, 50_000_000, Sps, Pps, Idr);
-        _time.Advance(TimeSpan.FromSeconds(60));
-        BuiltAccessUnit lastBefore = Build(firstSession, 50_000_000 + (60 * 90_000), NonIdr);
+        _time.Advance(TimeSpan.FromSeconds(4));
+        BuiltAccessUnit lastBefore = Build(firstSession, 50_000_000 + (4 * 90_000), NonIdr);
 
         _time.Advance(TimeSpan.FromSeconds(2));
-        var secondSession = new VideoAccessUnitBuilder(VideoCodec.H264, timeline);
+        VideoAccessUnitBuilder secondSession = NewSession(timelines);
         BuiltAccessUnit firstAfter = Build(secondSession, 0, Sps, Pps, Idr);
 
         Assert.True(firstAfter.Unit.Time > lastBefore.Unit.Time);
-        Assert.Equal(MediaTime.FromUtc(Start.AddSeconds(62)), firstAfter.Unit.Time);
+        Assert.Equal(MediaTime.FromUtc(Start.AddSeconds(6)), firstAfter.Unit.Time);
     }
 
     [Fact]
-    public void A_new_session_whose_camera_kept_its_rtp_clock_running_keeps_the_camera_spacing()
+    public void A_new_session_whose_first_timestamp_lands_just_under_the_old_one_does_not_go_back_in_time()
     {
-        StreamTimeline timeline = NewTimeline();
-        var firstSession = new VideoAccessUnitBuilder(VideoCodec.H264, timeline);
+        var timelines = new RtspStreamTimelines(new UnifiedClock(_time));
+        VideoAccessUnitBuilder firstSession = NewSession(timelines);
         BuiltAccessUnit lastBefore = Build(firstSession, 900_000, Sps, Pps, Idr);
 
+        // Half a second under the last timestamp: inside the window where the timeline takes a
+        // frame for a reordered one and maps it earlier. A new session must not be read that way.
         _time.Advance(TimeSpan.FromSeconds(3));
-        var secondSession = new VideoAccessUnitBuilder(VideoCodec.H264, timeline);
-        BuiltAccessUnit firstAfter = Build(secondSession, 900_000 + (3 * 90_000), Sps, Pps, Idr);
+        VideoAccessUnitBuilder secondSession = NewSession(timelines);
+        BuiltAccessUnit firstAfter = Build(secondSession, 900_000 - 45_000, Sps, Pps, Idr);
 
-        Assert.False(firstAfter.Sample.Jumped);
-        Assert.Equal(TimeSpan.FromSeconds(3), firstAfter.Unit.Time.Since(lastBefore.Unit.Time));
+        Assert.True(firstAfter.Unit.Time > lastBefore.Unit.Time);
+        Assert.Equal(MediaTime.FromUtc(Start.AddSeconds(3)), firstAfter.Unit.Time);
+    }
+
+    [Fact]
+    public void A_new_session_is_anchored_to_the_clock_even_when_its_timestamps_look_like_a_continuation()
+    {
+        var timelines = new RtspStreamTimelines(new UnifiedClock(_time));
+        VideoAccessUnitBuilder firstSession = NewSession(timelines);
+        Build(firstSession, 900_000, Sps, Pps, Idr);
+
+        // Thirty seconds later the first timestamp is two seconds on: close enough to pass for the
+        // same stream, which would put the new frames 28 seconds in the past.
+        _time.Advance(TimeSpan.FromSeconds(30));
+        VideoAccessUnitBuilder secondSession = NewSession(timelines);
+        BuiltAccessUnit firstAfter = Build(secondSession, 900_000 + (2 * 90_000), Sps, Pps, Idr);
+
+        Assert.True(firstAfter.Sample.Jumped);
+        Assert.Equal(MediaTime.FromUtc(Start.AddSeconds(30)), firstAfter.Unit.Time);
+    }
+
+    [Fact]
+    public void A_new_session_restarts_the_audio_timelines_too()
+    {
+        var timelines = new RtspStreamTimelines(new UnifiedClock(_time));
+        timelines.Restart();
+        timelines.Video.Map(1_000);
+        MediaTime lastAudio = timelines.Audio(8_000).Map(160_000).Time;
+
+        _time.Advance(TimeSpan.FromSeconds(3));
+        timelines.Restart();
+        TimelineSample audio = timelines.Audio(8_000).Map(160_000 - 4_000);
+
+        Assert.Same(timelines.Audio(8_000), timelines.Audio(8_000));
+        Assert.NotSame(timelines.Audio(8_000), timelines.Audio(16_000));
+        Assert.True(audio.Jumped);
+        Assert.True(audio.Time > lastAudio);
+        Assert.Equal(MediaTime.FromUtc(Start.AddSeconds(3)), audio.Time);
     }
 }

@@ -77,6 +77,7 @@ public sealed partial class RtspStreamSession : IDisposable
     {
         using IDisposable? scope = _logger.BeginScope(RtspStreamReceiver.LogScope(_options));
         _startedAt = _time.GetTimestamp();
+        _timelines.Restart();
         _watchdog = new SessionWatchdog(_time, _options.SilenceTimeout);
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
         try
