@@ -326,21 +326,40 @@ public class AccessControlTests
             inView ? CameraScope.NoneExcept(Camera) : CameraScope.None,
             inEdit ? CameraScope.NoneExcept(Camera) : CameraScope.None);
 
-        bool allowed = AccessControl.Decide(new Principal(owner, new ApiToken("t", "o", tokenRole)), action, Camera).Allowed;
-
-        // The token acts with the lower of the two roles, on the cameras its owner may reach.
+        // The token acts with the lower of the two roles, on the cameras its owner may reach
+        // and its own scope lets through.
         Role role = (Role)Math.Min((int)ownerRole, (int)tokenRole);
         bool ownerViews = ownerRole == Role.Admin || inView || (ownerRole == Role.Editor && inEdit);
         bool ownerEdits = ownerRole == Role.Admin || (ownerRole == Role.Editor && inEdit);
-        bool expected = action switch
-        {
-            AccessAction.ViewLive or AccessAction.ViewRecordings or AccessAction.Export or AccessAction.ViewEvents => ownerViews,
-            AccessAction.EditCamera => role != Role.Viewer && ownerEdits,
-            AccessAction.AddCamera => role != Role.Viewer,
-            _ => role == Role.Admin,
-        };
 
-        Assert.Equal(expected, allowed);
+        CameraScope?[] tokenScopes =
+        [
+            null,
+            CameraScope.All,
+            CameraScope.NoneExcept(Camera),
+            CameraScope.AllExcept("yard"),
+            CameraScope.None,
+            CameraScope.NoneExcept("yard"),
+            CameraScope.AllExcept(Camera),
+        ];
+        foreach (CameraScope? tokenScope in tokenScopes)
+        {
+            bool inToken = tokenScope?.Contains(Camera) ?? true;
+            bool expected = action switch
+            {
+                AccessAction.ViewLive or AccessAction.ViewRecordings or AccessAction.Export or AccessAction.ViewEvents => ownerViews && inToken,
+                AccessAction.EditCamera => role != Role.Viewer && ownerEdits && inToken,
+                AccessAction.DeleteCamera => role == Role.Admin && inToken,
+
+                // The token's scope is about cameras; it does not touch what concerns none.
+                AccessAction.AddCamera => role != Role.Viewer,
+                _ => role == Role.Admin,
+            };
+
+            bool allowed = AccessControl.Decide(new Principal(owner, new ApiToken("t", "o", tokenRole, tokenScope)), action, Camera).Allowed;
+
+            Assert.True(expected == allowed, $"token scope {tokenScope?.ToString() ?? "none"}: expected {expected}");
+        }
     }
 
     [Fact]

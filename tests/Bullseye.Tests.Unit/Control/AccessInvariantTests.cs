@@ -83,6 +83,9 @@ public class AccessInvariantTests
     public void Editing_implies_viewing(int seed)
     {
         var random = new Random(seed);
+        int editableByUser = 0;
+        int editableByToken = 0;
+        int editableOutsideTheViewScope = 0;
         foreach (User user in Users(seed))
         {
             foreach (Principal who in new[] { new Principal(user), new Principal(user, Token(random, user)) })
@@ -90,9 +93,18 @@ public class AccessInvariantTests
                 foreach (string camera in Cameras.Where(camera => Allowed(who, (AccessAction.EditCamera, camera))))
                 {
                     Assert.All(ViewActions, action => Assert.True(Allowed(who, (action, camera)), Describe(user, (action, camera))));
+                    editableByUser += who.Token is null ? 1 : 0;
+                    editableByToken += who.Token is null ? 0 : 1;
+                    editableOutsideTheViewScope += user.Role == Role.Editor && !user.ViewScope.Contains(camera) ? 1 : 0;
                 }
             }
         }
+
+        // Guards the test itself: it must have met editable cameras, through users and through
+        // tokens, and the case the rule exists for, a camera the view scope leaves out.
+        Assert.True(editableByUser > 0);
+        Assert.True(editableByToken > 0);
+        Assert.True(editableOutsideTheViewScope > 0);
     }
 
     [Theory]
@@ -123,6 +135,8 @@ public class AccessInvariantTests
     public void A_token_never_exceeds_its_owner_after_the_owner_is_narrowed(int seed)
     {
         var random = new Random(seed);
+        int stillAllowed = 0;
+        int lostByNarrowing = 0;
         foreach (User user in Users(seed))
         {
             ApiToken token = Token(random, user);
@@ -135,12 +149,23 @@ public class AccessInvariantTests
 
             foreach ((AccessAction Action, string? Camera) request in Requests())
             {
+                bool before = Allowed(new Principal(user, token), request);
                 if (Allowed(new Principal(narrowed, token), request))
                 {
+                    stillAllowed++;
                     Assert.True(Allowed(new Principal(narrowed), request), Describe(narrowed, request));
+                    Assert.True(before, Describe(user, request));
+                }
+                else if (before)
+                {
+                    lostByNarrowing++;
                 }
             }
         }
+
+        // Guards the test itself: the same tokens must have kept some access and lost some.
+        Assert.True(stillAllowed > 0);
+        Assert.True(lostByNarrowing > 0);
     }
 
     [Theory]
