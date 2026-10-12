@@ -39,9 +39,6 @@ public sealed record SettingsLayer
 
     public TimeSpan? HoldWindow { get; init; }
 
-    /// <summary>Overrides per event type. These merge per type and per value across layers.</summary>
-    public IReadOnlyDictionary<string, EventTypeSettings>? PerEventType { get; init; }
-
     /// <summary><c>retention.total_days</c>: how long anything recorded is kept.</summary>
     public int? RetentionTotalDays { get; init; }
 
@@ -105,13 +102,6 @@ public sealed record EffectiveSettings
 
     public required TimeSpan HoldWindow { get; init; }
 
-    /// <summary>
-    /// Only the values that some layer set for an event type. Use <see cref="PreRollFor"/>
-    /// and <see cref="PostRollFor"/> to read with the fallback applied.
-    /// </summary>
-    public IReadOnlyDictionary<string, EventTypeSettings> PerEventType { get; init; } =
-        new Dictionary<string, EventTypeSettings>(StringComparer.Ordinal);
-
     public required int RetentionTotalDays { get; init; }
 
     public required bool RetentionTiered { get; init; }
@@ -155,10 +145,6 @@ public sealed record EffectiveSettings
     /// <summary>How long the main stream is kept: the high-quality days when tiered, else the total age.</summary>
     public int MainRetentionDays => RetentionTiered ? RetentionHighQualityDays : RetentionTotalDays;
 
-    public TimeSpan PreRollFor(string eventType) => Override(eventType)?.PreRoll ?? PreRoll;
-
-    public TimeSpan PostRollFor(string eventType) => Override(eventType)?.PostRoll ?? PostRoll;
-
     /// <summary>Whether an event of this source and kind protects footage and alerts.</summary>
     public bool Counts(EventSource source, string? kind) =>
         CountedEvents.Any(counted => counted is not null && counted.Matches(source, kind));
@@ -177,7 +163,6 @@ public sealed record EffectiveSettings
         PostRoll = PostRoll,
         CountedEvents = CountedEvents,
         HoldWindow = HoldWindow,
-        PerEventType = PerEventType,
         RetentionTotalDays = RetentionTotalDays,
         RetentionTiered = RetentionTiered,
         RetentionHighQualityDays = RetentionHighQualityDays,
@@ -194,9 +179,6 @@ public sealed record EffectiveSettings
         Jurisdiction = Jurisdiction,
         UnknownFaceRetention = UnknownFaceRetention,
     };
-
-    private EventTypeSettings? Override(string eventType) =>
-        eventType is not null && PerEventType.TryGetValue(eventType, out EventTypeSettings? found) ? found : null;
 }
 
 /// <summary>

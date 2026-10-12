@@ -83,8 +83,6 @@ public static class SettingsValidator
         check.Level(SettingCatalog.HoldWindow, layer.HoldWindow is not null);
         check.Range(SettingPaths.HoldWindow, layer.HoldWindow, TimeSpan.Zero, SettingLimits.MaxHoldWindow);
 
-        check.PerEventType(layer.PerEventType);
-
         check.Level(SettingCatalog.RetentionTotalDays, layer.RetentionTotalDays is not null);
         check.AtLeast(SettingPaths.RetentionTotalDays, layer.RetentionTotalDays, SettingLimits.MinRetentionDays, "day");
 
@@ -138,11 +136,14 @@ public static class SettingsValidator
     /// the save, for every camera the save touches.
     /// </summary>
     /// <remarks>
-    /// The one rule so far: <c>retention.high_quality_days</c> must not exceed
-    /// <c>retention.total_days</c>. It is enforced whether or not <c>retention.tiered</c>
-    /// is on, because the retention planner refuses such a policy either way and then
-    /// deletes nothing. So lowering a camera's total days below the inherited
-    /// high-quality days means lowering those too.
+    /// Both rules apply only while the resolved <c>retention.tiered</c> is on (owner
+    /// ruling, 2026-10-13); with tiering off the high-quality days are unused and block nothing.
+    /// <list type="bullet">
+    /// <item><c>retention.high_quality_days</c> must not exceed <c>retention.total_days</c>.</item>
+    /// <item>The camera must record both main and sub, because tiering keeps each for a
+    /// different time. Reported at <c>retention.tiered</c>.</item>
+    /// </list>
+    /// Each problem names the layer and path both of its values came from.
     /// </remarks>
     public static IReadOnlyList<SettingProblem> ValidateResolved(ResolvedSettings? resolved)
     {
@@ -151,17 +152,33 @@ public static class SettingsValidator
             return [new SettingProblem(string.Empty, "No settings were given.")];
         }
 
-        if (settings.RetentionHighQualityDays <= settings.RetentionTotalDays)
+        if (!settings.RetentionTiered)
         {
             return [];
         }
 
-        SettingSource high = SourceOf(resolved, SettingPaths.RetentionHighQualityDays);
-        SettingSource total = SourceOf(resolved, SettingPaths.RetentionTotalDays);
-        string message = string.Create(
-            CultureInfo.InvariantCulture,
-            $"{high.Path} is {settings.RetentionHighQualityDays} ({Describe(high.Layer)}) but must not exceed {total.Path}, which is {settings.RetentionTotalDays} ({Describe(total.Layer)}).");
-        return [new SettingProblem(SettingPaths.RetentionHighQualityDays, message, [high, total])];
+        var problems = new List<SettingProblem>();
+        SettingSource tiered = SourceOf(resolved, SettingPaths.RetentionTiered);
+
+        if (settings.RetentionHighQualityDays > settings.RetentionTotalDays)
+        {
+            SettingSource high = SourceOf(resolved, SettingPaths.RetentionHighQualityDays);
+            SettingSource total = SourceOf(resolved, SettingPaths.RetentionTotalDays);
+            string message = string.Create(
+                CultureInfo.InvariantCulture,
+                $"{high.Path} is {settings.RetentionHighQualityDays} ({Describe(high.Layer)}) but must not exceed {total.Path}, which is {settings.RetentionTotalDays} ({Describe(total.Layer)}).");
+            problems.Add(new SettingProblem(SettingPaths.RetentionHighQualityDays, message, [high, total]));
+        }
+
+        if (settings.Streams != RecordedStreams.Both)
+        {
+            SettingSource streams = SourceOf(resolved, SettingPaths.Streams);
+            string message =
+                $"{tiered.Path} is on ({Describe(tiered.Layer)}) and needs both main and sub recorded, but {streams.Path} records only one of them ({Describe(streams.Layer)}).";
+            problems.Add(new SettingProblem(SettingPaths.RetentionTiered, message, [tiered, streams]));
+        }
+
+        return problems;
     }
 
     /// <summary>Checks the weekly schedule of modes.</summary>
@@ -219,7 +236,19 @@ public static class SettingsValidator
     {
         public List<SettingProblem> Problems { get; } = [];
 
-        public void Level(SettingInfo info, bool isSet) => Level(info, info.Path, isSet);
+        public void Level(SettingInfo info, bool isSet)
+        {
+            if (isSet && !info.AllowedAt(level))
+            {
+                string name = level switch
+                {
+                    SettingLayer.Camera => "a camera",
+                    SettingLayer.Mode => "a mode",
+                    _ => "the global level",
+                };
+                Add(info.Path, $"This setting cannot be set on {name}.");
+            }
+        }
 
         public void Defined<T>(string path, T? value)
             where T : struct, Enum
@@ -310,32 +339,6 @@ public static class SettingsValidator
             }
         }
 
-        public void PerEventType(IReadOnlyDictionary<string, EventTypeSettings>? perType)
-        {
-            foreach ((string eventType, EventTypeSettings? entry) in perType ?? new Dictionary<string, EventTypeSettings>())
-            {
-                string entryPath = $"{SettingPaths.PerEventType}.{eventType}";
-                if (!EventTypes.IsKnown(eventType))
-                {
-                    Add(entryPath, $"Unknown event type '{eventType}'.");
-                }
-
-                if (entry is null)
-                {
-                    Add(entryPath, "The event type has no values.");
-                    continue;
-                }
-
-                string preRoll = SettingPaths.PreRollFor(eventType);
-                Level(SettingCatalog.PerTypePreRoll, preRoll, entry.PreRoll is not null);
-                Range(preRoll, entry.PreRoll, TimeSpan.Zero, SettingLimits.MaxRoll);
-
-                string postRoll = SettingPaths.PostRollFor(eventType);
-                Level(SettingCatalog.PerTypePostRoll, postRoll, entry.PostRoll is not null);
-                Range(postRoll, entry.PostRoll, TimeSpan.Zero, SettingLimits.MaxRoll);
-            }
-        }
-
         public void LogRules(IReadOnlyList<LogRuleSetting>? rules)
         {
             for (int i = 0; i < (rules?.Count ?? 0); i++)
@@ -358,20 +361,6 @@ public static class SettingsValidator
                 {
                     Add(path, "An attribute rule needs both the attribute's name and its value.");
                 }
-            }
-        }
-
-        private void Level(SettingInfo info, string path, bool isSet)
-        {
-            if (isSet && !info.AllowedAt(level))
-            {
-                string name = level switch
-                {
-                    SettingLayer.Camera => "a camera",
-                    SettingLayer.Mode => "a mode",
-                    _ => "the global level",
-                };
-                Add(path, $"This setting cannot be set on {name}.");
             }
         }
 

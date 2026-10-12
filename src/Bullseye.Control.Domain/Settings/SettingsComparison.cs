@@ -72,15 +72,6 @@ public static class SettingsComparison
                 && SameSet(before.EnabledAlertRules, after.EnabledAlertRules));
         Live(SettingPaths.Jurisdiction, string.Equals(before.Jurisdiction, after.Jurisdiction, StringComparison.Ordinal));
         Live(SettingPaths.UnknownFaceDays, before.UnknownFaceRetention == after.UnknownFaceRetention);
-
-        foreach (string eventType in EventTypesOf(before).Union(EventTypesOf(after), StringComparer.Ordinal).Order(StringComparer.Ordinal))
-        {
-            EventTypeSettings? was = Entry(before, eventType);
-            EventTypeSettings? now = Entry(after, eventType);
-            Live(SettingPaths.PreRollFor(eventType), was?.PreRoll == now?.PreRoll);
-            Live(SettingPaths.PostRollFor(eventType), was?.PostRoll == now?.PostRoll);
-        }
-
         Live(SettingPaths.MainSilenceTimeout, before.MainSilenceTimeout == after.MainSilenceTimeout);
         Live(SettingPaths.SubSilenceTimeout, before.SubSilenceTimeout == after.SubSilenceTimeout);
         Live(SettingPaths.LogRules, (before.LogRules ?? []).SequenceEqual(after.LogRules ?? []));
@@ -108,11 +99,4 @@ public static class SettingsComparison
 
     private static bool SameSet<T>(IReadOnlyList<T>? left, IReadOnlyList<T>? right) =>
         new HashSet<T>(left ?? []).SetEquals(right ?? []);
-
-    private static IEnumerable<string> EventTypesOf(EffectiveSettings settings) => settings.PerEventType?.Keys ?? [];
-
-    private static EventTypeSettings? Entry(EffectiveSettings settings, string eventType) =>
-        settings.PerEventType is not null && settings.PerEventType.TryGetValue(eventType, out EventTypeSettings? entry)
-            ? entry
-            : null;
 }

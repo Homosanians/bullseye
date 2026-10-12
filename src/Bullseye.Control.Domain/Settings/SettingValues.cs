@@ -93,9 +93,6 @@ public readonly record struct UnknownFaceRetention
     public static UnknownFaceRetention OfDays(int days) => new(days, false);
 }
 
-/// <summary>The pre-roll and post-roll one event type may override. Each is optional.</summary>
-public sealed record EventTypeSettings(TimeSpan? PreRoll = null, TimeSpan? PostRoll = null);
-
 /// <summary>
 /// Log severities in rising order, with the same names and order as
 /// Microsoft.Extensions.Logging.LogLevel. Kept separate so this project needs no logging package.
@@ -121,30 +118,3 @@ public sealed record LogRuleSetting(
     string? CategoryPrefix = null,
     string? AttributeName = null,
     string? AttributeValue = null);
-
-/// <summary>
-/// The event types that may have a pre-roll and post-roll of their own: the fixed
-/// normalized set, plus vendor topics that pass through as <c>vendor.&lt;topic&gt;</c>.
-/// </summary>
-public static class EventTypes
-{
-    private const string VendorPrefix = "vendor.";
-
-    public static IReadOnlySet<string> Normalized { get; } = new HashSet<string>(StringComparer.Ordinal)
-    {
-        "motion",
-        "person",
-        "vehicle",
-        "line_cross",
-        "intrusion",
-        "tamper",
-        "audio_alarm",
-        "io_input",
-        "face_detected",
-    };
-
-    public static bool IsKnown(string? eventType) =>
-        eventType is not null
-        && (Normalized.Contains(eventType)
-            || (eventType.Length > VendorPrefix.Length && eventType.StartsWith(VendorPrefix, StringComparison.Ordinal)));
-}

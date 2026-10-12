@@ -39,11 +39,6 @@ public class SettingsValidatorTests
                 new CountedEvent(EventSource.ServerAnalytics, "licence plate"),
             ],
             HoldWindow = SettingLimits.MaxHoldWindow,
-            PerEventType = new Dictionary<string, EventTypeSettings>
-            {
-                ["person"] = new(TimeSpan.Zero, SettingLimits.MaxRoll),
-                ["vendor.x"] = new(),
-            },
             RetentionTotalDays = 1,
             RetentionTiered = true,
             RetentionHighQualityDays = 1,
@@ -218,7 +213,6 @@ public class SettingsValidatorTests
             PostRoll = Seconds(5),
             CountedEvents = [new CountedEvent(EventSource.ServerAnalytics)],
             HoldWindow = Seconds(60),
-            PerEventType = new Dictionary<string, EventTypeSettings> { ["person"] = new(Seconds(1), Seconds(2)) },
             RetentionTotalDays = 7,
             RetentionTiered = true,
             RetentionHighQualityDays = 7,
@@ -237,8 +231,6 @@ public class SettingsValidatorTests
             SettingPaths.PostRoll,
             SettingPaths.CountedEvents,
             SettingPaths.HoldWindow,
-            SettingPaths.PreRollFor("person"),
-            SettingPaths.PostRollFor("person"),
             SettingPaths.RetentionTotalDays,
             SettingPaths.RetentionTiered,
             SettingPaths.RetentionHighQualityDays,
@@ -315,37 +307,6 @@ public class SettingsValidatorTests
         var layer = new SettingsLayer { UnknownFaceRetention = UnknownFaceRetention.OfDays(days) };
 
         AssertProblems(layer, SettingLayer.Camera, SettingPaths.UnknownFaceDays);
-    }
-
-    [Fact]
-    public void An_unknown_event_type_with_its_own_values_is_a_problem()
-    {
-        var layer = new SettingsLayer
-        {
-            PerEventType = new Dictionary<string, EventTypeSettings> { ["dog"] = new(PreRoll: Seconds(5)) },
-        };
-
-        AssertProblems(layer, SettingLayer.Camera, $"{SettingPaths.PerEventType}.dog");
-    }
-
-    [Fact]
-    public void Per_type_values_have_the_same_ranges_as_the_general_ones()
-    {
-        var layer = new SettingsLayer
-        {
-            PerEventType = new Dictionary<string, EventTypeSettings>
-            {
-                ["person"] = new(Seconds(-1), Seconds(601)),
-                ["vehicle"] = null!,
-            },
-        };
-
-        AssertProblems(
-            layer,
-            SettingLayer.Global,
-            SettingPaths.PreRollFor("person"),
-            SettingPaths.PostRollFor("person"),
-            $"{SettingPaths.PerEventType}.vehicle");
     }
 
     [Fact]
@@ -441,13 +402,25 @@ public class SettingsValidatorTests
     }
 
     [Fact]
-    public void The_rule_holds_with_the_feature_off_because_the_planner_refuses_such_a_policy_either_way()
+    public void With_tiering_off_the_high_quality_days_are_unused_and_do_not_block_a_lower_total()
     {
         // Only the total is set; the high-quality days are still the default 14.
         var camera = new SettingsLayer { RetentionTotalDays = 7 };
+        var explicitlyOff = new SettingsLayer { RetentionTotalDays = 7, RetentionHighQualityDays = 20, RetentionTiered = false };
 
-        SettingProblem problem = Assert.Single(SettingsValidator.ValidateResolved(SettingsResolver.Resolve(Defaults, SettingsLayer.Empty, camera)));
+        Assert.Empty(SettingsValidator.ValidateResolved(SettingsResolver.Resolve(Defaults, SettingsLayer.Empty, camera)));
+        Assert.Empty(SettingsValidator.ValidateResolved(SettingsResolver.Resolve(Defaults, SettingsLayer.Empty, explicitlyOff)));
+    }
 
+    [Fact]
+    public void Turning_tiering_on_brings_the_rule_back_and_names_the_default_as_a_source()
+    {
+        var global = new SettingsLayer { RetentionTiered = true };
+        var camera = new SettingsLayer { RetentionTotalDays = 7 };
+
+        SettingProblem problem = Assert.Single(SettingsValidator.ValidateResolved(SettingsResolver.Resolve(Defaults, global, camera)));
+
+        Assert.Equal(SettingPaths.RetentionHighQualityDays, problem.Path);
         Assert.Equal(
             [
                 new SettingSource(SettingLayer.Default, SettingPaths.RetentionHighQualityDays),
@@ -457,14 +430,70 @@ public class SettingsValidatorTests
         Assert.Contains("default", problem.Message, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(RecordedStreams.Main)]
+    [InlineData(RecordedStreams.Sub)]
+    public void Tiering_needs_both_streams_recorded_and_the_problem_names_both_sources(RecordedStreams streams)
+    {
+        var global = new SettingsLayer { RetentionTiered = true };
+        var camera = new SettingsLayer { Streams = streams };
+
+        SettingProblem problem = Assert.Single(SettingsValidator.ValidateResolved(SettingsResolver.Resolve(Defaults, global, camera)));
+
+        Assert.Equal(SettingPaths.RetentionTiered, problem.Path);
+        Assert.Equal(
+            [
+                new SettingSource(SettingLayer.Global, SettingPaths.RetentionTiered),
+                new SettingSource(SettingLayer.Camera, SettingPaths.Streams),
+            ],
+            problem.Sources);
+        Assert.Contains(SettingPaths.RetentionTiered, problem.Message, StringComparison.Ordinal);
+        Assert.Contains(SettingPaths.Streams, problem.Message, StringComparison.Ordinal);
+        Assert.Contains("global", problem.Message, StringComparison.Ordinal);
+        Assert.Contains("camera", problem.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Tiering_with_both_streams_or_one_stream_without_tiering_is_valid()
+    {
+        var tieredBoth = new SettingsLayer { RetentionTiered = true, Streams = RecordedStreams.Both };
+        var mainOnly = new SettingsLayer { RetentionTiered = false, Streams = RecordedStreams.Main };
+
+        Assert.Empty(SettingsValidator.ValidateResolved(SettingsResolver.Resolve(Defaults, tieredBoth)));
+        Assert.Empty(SettingsValidator.ValidateResolved(SettingsResolver.Resolve(Defaults, mainOnly)));
+    }
+
+    [Fact]
+    public void Both_rules_between_settings_are_reported_at_once()
+    {
+        var camera = new SettingsLayer { RetentionTiered = true, Streams = RecordedStreams.Sub, RetentionTotalDays = 7 };
+
+        IReadOnlyList<SettingProblem> problems = SettingsValidator.ValidateResolved(SettingsResolver.Resolve(Defaults, SettingsLayer.Empty, camera));
+
+        Assert.Equal(
+            [SettingPaths.RetentionHighQualityDays, SettingPaths.RetentionTiered],
+            problems.Select(problem => problem.Path).Order(StringComparer.Ordinal));
+    }
+
     [Fact]
     public void Checking_resolved_settings_never_throws()
     {
         Assert.Single(SettingsValidator.ValidateResolved(null));
         Assert.Single(SettingsValidator.ValidateResolved(new ResolvedSettings(null!, null!)));
 
-        var withoutSources = new ResolvedSettings(Defaults with { RetentionTotalDays = 3 }, new Dictionary<string, SettingSource>());
-        Assert.Single(SettingsValidator.ValidateResolved(withoutSources));
+        var withoutSources = new ResolvedSettings(
+            Defaults with { RetentionTotalDays = 3, RetentionTiered = true, Streams = RecordedStreams.Main },
+            new Dictionary<string, SettingSource>());
+        Assert.Equal(2, SettingsValidator.ValidateResolved(withoutSources).Count);
+    }
+
+    [Fact]
+    public void No_setting_is_per_event_type()
+    {
+        Assert.DoesNotContain(SettingCatalog.All, info => info.Path.Contains("per_type", StringComparison.Ordinal));
+        Assert.DoesNotContain(SettingCatalog.All, info => info.Path.Contains('<', StringComparison.Ordinal));
+        Assert.DoesNotContain(typeof(SettingsLayer).GetProperties(), property => property.Name.Contains("PerEventType", StringComparison.Ordinal));
+        Assert.DoesNotContain(typeof(EffectiveSettings).GetProperties(), property => property.Name.Contains("PerEventType", StringComparison.Ordinal));
     }
 
     private static TimeSpan Seconds(int seconds) => TimeSpan.FromSeconds(seconds);

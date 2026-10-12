@@ -31,8 +31,6 @@ public class SettingsComparisonTests
         [SettingPaths.EnabledAlertRules] = s => s with { EnabledAlertRules = ["gate-person"] },
         [SettingPaths.Jurisdiction] = s => s with { Jurisdiction = "eu-gdpr" },
         [SettingPaths.UnknownFaceDays] = s => s with { UnknownFaceRetention = UnknownFaceRetention.Indefinite },
-        [SettingPaths.PreRollFor("person")] = s => s with { PerEventType = PerType(new EventTypeSettings(PreRoll: TimeSpan.FromSeconds(1))) },
-        [SettingPaths.PostRollFor("person")] = s => s with { PerEventType = PerType(new EventTypeSettings(PostRoll: TimeSpan.FromSeconds(1))) },
     };
 
     public static TheoryData<string> LivePaths => [.. LiveEdits.Keys];
@@ -57,8 +55,7 @@ public class SettingsComparisonTests
     public void Every_setting_is_classified()
     {
         IEnumerable<string> classified = LiveEdits.Keys.Append(SettingPaths.Streams).Append(SettingPaths.Audio);
-        IEnumerable<string> all = SettingCatalog.All.Select(
-            info => info.Path.Replace(SettingPaths.EventTypePlaceholder, "person", StringComparison.Ordinal));
+        IEnumerable<string> all = SettingCatalog.All.Select(info => info.Path);
 
         Assert.Equal(all.Order(StringComparer.Ordinal), classified.Order(StringComparer.Ordinal));
     }
@@ -69,7 +66,6 @@ public class SettingsComparisonTests
         EffectiveSettings Build() => Base with
         {
             CountedEvents = [new CountedEvent(EventSource.OnvifProfileM, "person"), new CountedEvent(EventSource.ServerAnalytics)],
-            PerEventType = PerType(new EventTypeSettings(TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(2))),
             LogRules = [new LogRuleSetting(LogSeverity.Debug, CategoryPrefix: "Bullseye")],
             EnabledAlertRules = ["gate-person", "yard-vehicle"],
             RetentionEventDays = 90,
@@ -153,35 +149,4 @@ public class SettingsComparisonTests
         Assert.Equal(2, changes.Count);
         Assert.Empty(SettingsComparison.StreamsToRestart(changes));
     }
-
-    [Fact]
-    public void Per_type_changes_are_reported_per_type_and_value()
-    {
-        EffectiveSettings before = Base with
-        {
-            PerEventType = new Dictionary<string, EventTypeSettings>
-            {
-                ["person"] = new(TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(2)),
-                ["vehicle"] = new(PreRoll: TimeSpan.FromSeconds(5)),
-            },
-        };
-        EffectiveSettings after = Base with
-        {
-            PerEventType = new Dictionary<string, EventTypeSettings>
-            {
-                ["person"] = new(TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(3)),
-                ["motion"] = new(PostRoll: TimeSpan.FromSeconds(2)),
-            },
-        };
-
-        IReadOnlyList<SettingChange> changes = SettingsComparison.Compare(before, after);
-
-        Assert.Equal(
-            new[] { SettingPaths.PostRollFor("person"), SettingPaths.PreRollFor("vehicle"), SettingPaths.PostRollFor("motion") }.Order(StringComparer.Ordinal),
-            changes.Select(change => change.Path).Order(StringComparer.Ordinal));
-        Assert.All(changes, change => Assert.Equal(ChangeImpact.Live, change.Impact));
-    }
-
-    private static Dictionary<string, EventTypeSettings> PerType(EventTypeSettings settings) =>
-        new(StringComparer.Ordinal) { ["person"] = settings };
 }

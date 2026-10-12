@@ -25,7 +25,6 @@ public static class SettingPaths
     public const string PostRoll = "events.post_roll";
     public const string CountedEvents = "events.counted";
     public const string HoldWindow = "events.hold_window";
-    public const string PerEventType = "events.per_type";
     public const string RetentionTotalDays = "retention.total_days";
     public const string RetentionTiered = "retention.tiered";
     public const string RetentionHighQualityDays = "retention.high_quality_days";
@@ -44,13 +43,6 @@ public static class SettingPaths
 
     /// <summary>The weekly schedule of modes. Not a layered setting; see <see cref="ModeSchedule"/>.</summary>
     public const string ModeSchedule = "modes.schedule";
-
-    /// <summary>Stands for the event type in the catalog's per-type paths.</summary>
-    public const string EventTypePlaceholder = "<type>";
-
-    public static string PreRollFor(string eventType) => $"{PerEventType}.{eventType}.pre_roll";
-
-    public static string PostRollFor(string eventType) => $"{PerEventType}.{eventType}.post_roll";
 }
 
 /// <summary>One setting: where it may be set, its unit and what it does.</summary>
@@ -103,12 +95,6 @@ public static class SettingCatalog
 
     public static SettingInfo HoldWindow { get; } = new(
         SettingPaths.HoldWindow, GlobalAndCamera, "seconds", "How long unprotected segments wait before deletion in Events only.");
-
-    public static SettingInfo PerTypePreRoll { get; } = new(
-        SettingPaths.PreRollFor(SettingPaths.EventTypePlaceholder), GlobalAndCamera, "seconds", "Pre-roll for one event type.");
-
-    public static SettingInfo PerTypePostRoll { get; } = new(
-        SettingPaths.PostRollFor(SettingPaths.EventTypePlaceholder), GlobalAndCamera, "seconds", "Post-roll for one event type.");
 
     public static SettingInfo RetentionTotalDays { get; } = new(
         SettingPaths.RetentionTotalDays, GlobalAndCamera, "days", "How long anything recorded is kept.");
@@ -165,8 +151,6 @@ public static class SettingCatalog
         PostRoll,
         CountedEvents,
         HoldWindow,
-        PerTypePreRoll,
-        PerTypePostRoll,
         RetentionTotalDays,
         RetentionTiered,
         RetentionHighQualityDays,

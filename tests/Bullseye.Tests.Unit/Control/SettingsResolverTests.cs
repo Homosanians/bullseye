@@ -90,11 +90,10 @@ public class SettingsResolverTests
     }
 
     [Fact]
-    public void The_probes_cover_every_setting_that_is_not_per_event_type()
+    public void The_probes_cover_every_setting()
     {
         IEnumerable<string> expected = SettingCatalog.All
-            .Select(info => info.Path)
-            .Where(path => !path.Contains(SettingPaths.EventTypePlaceholder, StringComparison.Ordinal));
+            .Select(info => info.Path);
 
         Assert.Equal(expected.Order(StringComparer.Ordinal), Probes.Keys.Order(StringComparer.Ordinal));
     }
@@ -130,7 +129,6 @@ public class SettingsResolverTests
         Assert.Equal("none", d.Jurisdiction);
         Assert.Equal(UnknownFaceRetention.OfDays(14), d.UnknownFaceRetention);
         Assert.Null(d.EnabledAlertRules);
-        Assert.Empty(d.PerEventType);
         Assert.Empty(d.LogRules);
 
         // Not in the accepted table: the media host's own silence timeout.
@@ -238,7 +236,7 @@ public class SettingsResolverTests
     [Fact]
     public void The_sources_cannot_be_changed_by_whoever_receives_them()
     {
-        var camera = new SettingsLayer { PerEventType = PerType("person", new EventTypeSettings(PostRoll: Seconds(60))) };
+        var camera = new SettingsLayer { PostRoll = Seconds(60) };
 
         ResolvedSettings resolved = SettingsResolver.Resolve(Defaults, SettingsLayer.Empty, camera);
 
@@ -269,119 +267,6 @@ public class SettingsResolverTests
         Assert.Equal(SettingLayer.Default, resolved.Sources[SettingPaths.PostRoll].Layer);
     }
 
-    [Fact]
-    public void A_per_type_value_in_an_earlier_layer_beats_the_general_value_of_a_later_layer()
-    {
-        var global = new SettingsLayer { PerEventType = PerType("person", new EventTypeSettings(PostRoll: Seconds(60))) };
-        var camera = new SettingsLayer { PostRoll = Seconds(30) };
-
-        ResolvedSettings resolved = SettingsResolver.Resolve(Defaults, global, camera);
-
-        Assert.Equal(Seconds(60), resolved.Settings.PostRollFor("person"));
-        Assert.Equal(Seconds(30), resolved.Settings.PostRollFor("vehicle"));
-        Assert.Equal(
-            new SettingSource(SettingLayer.Global, SettingPaths.PostRollFor("person")),
-            resolved.Sources[SettingPaths.PostRollFor("person")]);
-    }
-
-    [Fact]
-    public void A_per_type_value_that_no_layer_sets_falls_back_to_the_general_value_and_names_its_source()
-    {
-        var global = new SettingsLayer { PerEventType = PerType("person", new EventTypeSettings(PostRoll: Seconds(60))) };
-        var camera = new SettingsLayer { PreRoll = Seconds(15) };
-
-        ResolvedSettings resolved = SettingsResolver.Resolve(Defaults, global, camera);
-
-        Assert.Equal(Seconds(15), resolved.Settings.PreRollFor("person"));
-        Assert.Equal(
-            new SettingSource(SettingLayer.Camera, SettingPaths.PreRoll),
-            resolved.Sources[SettingPaths.PreRollFor("person")]);
-    }
-
-    [Theory]
-    [InlineData(false, false, false, 0)]
-    [InlineData(true, false, false, 1)]
-    [InlineData(false, true, false, 2)]
-    [InlineData(true, true, false, 2)]
-    [InlineData(false, false, true, 0)]
-    [InlineData(true, false, true, 1)]
-    [InlineData(true, true, true, 2)]
-    public void Per_type_values_resolve_through_the_layers_per_type(bool inGlobal, bool inCamera, bool inMode, int winner)
-    {
-        static SettingsLayer Layer(int n) => new()
-        {
-            PerEventType = PerType("person", new EventTypeSettings(Seconds(20 + n), Seconds(30 + n))),
-        };
-
-        ResolvedSettings resolved = SettingsResolver.Resolve(
-            Defaults,
-            inGlobal ? Layer(1) : SettingsLayer.Empty,
-            inCamera ? Layer(2) : null,
-            inMode ? Layer(3) : null);
-
-        // Per-type values have no mode level, so the mode layer's are ignored.
-        EffectiveSettings settings = resolved.Settings;
-        if (winner == 0)
-        {
-            Assert.Empty(settings.PerEventType);
-            Assert.Equal(Defaults.PreRoll, settings.PreRollFor("person"));
-            Assert.Equal(Defaults.PostRoll, settings.PostRollFor("person"));
-            Assert.DoesNotContain(SettingPaths.PreRollFor("person"), resolved.Sources.Keys);
-            return;
-        }
-
-        var layer = (SettingLayer)winner;
-        Assert.Equal(Seconds(20 + winner), settings.PreRollFor("person"));
-        Assert.Equal(Seconds(30 + winner), settings.PostRollFor("person"));
-        Assert.Equal(new SettingSource(layer, SettingPaths.PreRollFor("person")), resolved.Sources[SettingPaths.PreRollFor("person")]);
-        Assert.Equal(new SettingSource(layer, SettingPaths.PostRollFor("person")), resolved.Sources[SettingPaths.PostRollFor("person")]);
-    }
-
-    [Fact]
-    public void The_values_of_one_event_type_merge_across_layers_value_by_value()
-    {
-        var global = new SettingsLayer { PerEventType = PerType("person", new EventTypeSettings(PreRoll: Seconds(20))) };
-        var camera = new SettingsLayer { PerEventType = PerType("person", new EventTypeSettings(PostRoll: Seconds(60))) };
-
-        ResolvedSettings resolved = SettingsResolver.Resolve(Defaults, global, camera);
-
-        Assert.Equal(new EventTypeSettings(Seconds(20), Seconds(60)), resolved.Settings.PerEventType["person"]);
-        Assert.Equal(SettingLayer.Global, resolved.Sources[SettingPaths.PreRollFor("person")].Layer);
-        Assert.Equal(SettingLayer.Camera, resolved.Sources[SettingPaths.PostRollFor("person")].Layer);
-    }
-
-    [Fact]
-    public void Per_type_values_in_the_defaults_take_part_as_the_first_layer()
-    {
-        EffectiveSettings defaults = Defaults with { PerEventType = PerType("person", new EventTypeSettings(PreRoll: Seconds(3))) };
-        var camera = new SettingsLayer { PerEventType = PerType("vehicle", new EventTypeSettings(PreRoll: Seconds(4))) };
-
-        ResolvedSettings resolved = SettingsResolver.Resolve(defaults, SettingsLayer.Empty, camera);
-
-        Assert.Equal(Seconds(3), resolved.Settings.PreRollFor("person"));
-        Assert.Equal(Seconds(4), resolved.Settings.PreRollFor("vehicle"));
-        Assert.Equal(SettingLayer.Default, resolved.Sources[SettingPaths.PreRollFor("person")].Layer);
-        Assert.Equal(SettingLayer.Camera, resolved.Sources[SettingPaths.PreRollFor("vehicle")].Layer);
-    }
-
-    [Fact]
-    public void Broken_per_type_entries_are_skipped_without_throwing()
-    {
-        var global = new SettingsLayer
-        {
-            PerEventType = new Dictionary<string, EventTypeSettings>
-            {
-                ["person"] = null!,
-                ["vehicle"] = new EventTypeSettings(PreRoll: Seconds(7)),
-            },
-        };
-
-        ResolvedSettings resolved = SettingsResolver.Resolve(Defaults, global);
-
-        Assert.Equal(["vehicle"], resolved.Settings.PerEventType.Keys);
-        Assert.Equal(Seconds(7), resolved.Settings.PreRollFor("vehicle"));
-    }
-
     private static TimeSpan Seconds(int seconds) => TimeSpan.FromSeconds(seconds);
 
     private static CountedEvent[] Counted(int n) => n switch
@@ -396,7 +281,4 @@ public class SettingsResolverTests
     private static string[] AlertRules(int n) => [$"rule-{n}"];
 
     private static UnknownFaceRetention Faces(int n) => n == 2 ? UnknownFaceRetention.Indefinite : UnknownFaceRetention.OfDays(n);
-
-    private static Dictionary<string, EventTypeSettings> PerType(string eventType, EventTypeSettings settings) =>
-        new(StringComparer.Ordinal) { [eventType] = settings };
 }
