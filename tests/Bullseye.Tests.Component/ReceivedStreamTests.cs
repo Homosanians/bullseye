@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using Bullseye.Media.Domain;
 using Bullseye.Media.Ingest.Rtsp;
+using Xunit.Abstractions;
 
 namespace Bullseye.Tests.Component;
 
@@ -10,13 +11,22 @@ namespace Bullseye.Tests.Component;
 /// looks at that one recording.
 /// </summary>
 [Collection(SimulatorTestGroup.Name)]
-public class ReceivedStreamTests
+public class ReceivedStreamTests(ITestOutputHelper results)
 {
     private const string H264Path = "cam1/main";
     private const string H265Path = "cam2/main";
     private const double FramesPerSecond = 25;
     private static readonly TimeSpan Window = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan FrameStep = TimeSpan.FromMilliseconds(40);
+
+    /// <summary>How far a frame's time may lie from the clock at its arrival: where the receiver starts to warn.</summary>
+    private static readonly TimeSpan MostFromClock = TimeSpan.FromSeconds(1);
+
+    /// <summary>How much that distance may vary for nine frames in ten once the stream has settled: six frame intervals of jitter and bursts.</summary>
+    private static readonly TimeSpan MostSpread = TimeSpan.FromMilliseconds(240);
+
+    /// <summary>How far the middle of that distance may move from early in the window to its end.</summary>
+    private static readonly TimeSpan MostDrift = TimeSpan.FromMilliseconds(80);
 
     private static readonly ConcurrentDictionary<string, Lazy<Task<Recording>>> Recordings = new(StringComparer.Ordinal);
 
@@ -52,6 +62,15 @@ public class ReceivedStreamTests
 
     private static List<int> NalTypes(VideoCodec codec, AccessUnit unit) =>
         [.. NalUnits.Split(unit.Data).Select(nal => NalUnits.TypeOf(codec, nal.Span))];
+
+    private static double Median(double[] values) => Percentile(values, 50);
+
+    /// <summary>The value below which the given share of the values lie.</summary>
+    private static double Percentile(double[] values, int percent)
+    {
+        double[] sorted = [.. values.Order()];
+        return sorted[Math.Min(sorted.Length - 1, sorted.Length * percent / 100)];
+    }
 
     private static List<TimeSpan> Steps(IEnumerable<MediaTime> times)
     {
@@ -128,10 +147,37 @@ public class ReceivedStreamTests
     {
         Recording recording = await RecordingOf(path);
 
-        // The first frame is anchored to the clock; after that time follows the camera, so the
-        // difference is network and scheduling jitter, far below a second on one machine.
+        // The first frame is anchored to the clock; after that a frame's time follows the camera's
+        // timestamps, not its arrival. How far arrival and time lie apart afterwards says two things.
         Assert.Equal(recording.Video[0].At.Ticks, recording.Video[0].Item.Time.Ticks, tolerance: MediaTime.ClockRate / 100);
-        Assert.All(recording.Video, arrival => Assert.InRange(arrival.At.Since(arrival.Item.Time).TotalMilliseconds, -500, 500));
+        double[] behind = [.. recording.Video.Select(arrival => arrival.At.Since(arrival.Item.Time).TotalMilliseconds)];
+        double[] settled = behind[(behind.Length / 4)..];
+        double[] early = settled[..(settled.Length / 3)];
+        double[] late = settled[^(settled.Length / 3)..];
+        string what =
+            $"{path}: {behind.Length} frames arrived {behind.Min():F0} to {behind.Max():F0} ms after their time; " +
+            $"after the first quarter {settled.Min():F0} to {settled.Max():F0} ms, nine in ten within {Percentile(settled, 5):F0} to {Percentile(settled, 95):F0} ms, " +
+            $"median {Median(early):F0} ms early on and {Median(late):F0} ms at the end";
+
+        results.WriteLine(what);
+
+        // 1. Time stays near the clock. One second is the product's own line: past it the receiver warns
+        // that video time has moved from the clock, and it is the slack the recorder's tests give a
+        // frame time. A constant part of it is not an error: the one frame the timeline is anchored on
+        // may have come sooner or later than the stream then settles to, by as much as the sender
+        // stalls and bursts. A simulator on two busy processors settles half a second behind.
+        Assert.True(behind.All(milliseconds => Math.Abs(milliseconds) <= MostFromClock.TotalMilliseconds), what);
+        Assert.DoesNotContain("Video time has moved", recording.Log, StringComparison.Ordinal);
+        Assert.DoesNotContain("timeline jumped", recording.Log, StringComparison.Ordinal);
+
+        // 2. Time neither drifts nor jumps. This is what a wrong clock rate or a timeline that re-anchors
+        // would break, and it does not depend on how punctual the sender is: once the stream has settled
+        // (the first quarter is left out), nine frames in ten keep their distance within a few frame
+        // intervals, and its middle value does not move between the early part and the end. A clock rate
+        // wrong by 2 % would move it by 100 ms over these seconds. Single frames that the network or
+        // the scheduler held up are left to the bound above: a late frame is no fault of the timeline.
+        Assert.True(Percentile(settled, 95) - Percentile(settled, 5) <= MostSpread.TotalMilliseconds, what);
+        Assert.True(Math.Abs(Median(late) - Median(early)) <= MostDrift.TotalMilliseconds, what);
     }
 
     [SimulatorTheory]
