@@ -1,0 +1,128 @@
+/*
+ * Bullseye design tokens.
+ *
+ * Every value here is an inferred scale value, not a raw pixel measurement.
+ * The measurements, the candidate grids and the residuals are in README.md,
+ * section "How the scale was inferred". Tokens marked "estimate" could not be
+ * measured from the reference frames (hidden states, shadows on a dark scrim).
+ */
+:root {
+  /* ---------- Colour: surfaces ---------- */
+  --color-surface-page: #ffffff;          /* page, rail, cards, table, modal */
+  --color-surface-bar: #f4f4f7;           /* top bar, settings nav selected row, segmented track, title pill */
+  --color-surface-control: #f6f6f6;       /* filled inputs, search fields, select, note box */
+  --color-surface-chip: #f2f2f2;          /* chip with remove */
+  --color-surface-hover: #fbfbfb;         /* table row under the pointer, ghost button fill */
+  --color-surface-header: #eef0f2;        /* toast title bar */
+  --color-surface-selected: #e6f0ff;      /* selected table row = accent at 10 % on white */
+  --color-surface-inverse: #2b2c2d;       /* map label, thumbnail overlay base */
+  --color-surface-inverse-soft: #52565b;  /* map cluster */
+
+  /* ---------- Colour: borders ---------- */
+  --color-border: #eeeeee;                /* card, tile, table row, divider, rail edge */
+  --color-border-control: #c0c0c0;        /* unchecked checkbox and radio outline */
+
+  /* ---------- Colour: text ---------- */
+  --color-text-primary: #212327;          /* titles, typed input text, selected row */
+  --color-text-secondary: #50545a;        /* table cells, labels, tile captions */
+  --color-text-tertiary: #808388;         /* field labels, helper text, counts, idle icons */
+  --color-text-placeholder: #bdbdc0;      /* placeholder, disabled text */
+  --color-text-on-accent: #ffffff;
+  --color-text-on-inverse: #ffffff;
+
+  /* ---------- Colour: accent blue and its states ---------- */
+  --color-accent: #006fff;                /* primary button, links, checked controls, active icon */
+  --color-accent-hover: #0062e0;          /* estimate: accent + 12 % black */
+  --color-accent-pressed: #0056c7;        /* estimate: accent + 22 % black */
+  --color-accent-disabled: #cce2ff;       /* accent at 20 % on white (disabled primary button) */
+  --color-accent-subtle: #e6f0ff;         /* accent at 10 % on white (selected row, New badge) */
+  --color-accent-line: #99c5ff;           /* accent at 40 % on white (timeline line) */
+  --color-focus-ring: #006fff;            /* 1 px accent outline on focused card */
+
+  /* ---------- Colour: status ---------- */
+  --color-status-success: #3bcc66;
+  --color-status-danger: #f03c3e;
+  --color-status-warning: #f5a623;
+
+  /* ---------- Colour: chart series ---------- */
+  --color-series-1: #006fff;
+  --color-series-2: #a151e0;
+  --color-series-3: #46c7ff;
+  --color-series-4: #aed124;
+  --color-series-5: #c5ab16;
+  --color-chart-grid: #eeeeee;
+  --color-chart-axis-text: #808388;
+
+  /* ---------- Colour: overlay ---------- */
+  --color-scrim: rgba(0, 0, 0, 0.64);
+  --color-thumb-overlay: rgba(0, 0, 0, 0.5);   /* estimate */
+
+  /* ---------- Spacing (4 px base) ---------- */
+  --space-0-5: 2px;
+  --space-1: 4px;
+  --space-1-5: 6px;                       /* label to input, icon to label; weakest cluster, see README */
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+
+  /* ---------- Radii ---------- */
+  --radius-control: 4px;                  /* inputs, buttons, checkboxes, tiles, cards, modal, thumbnails */
+  --radius-round: 999px;                  /* radio, status dot, slider thumb, map cluster */
+
+  /* ---------- Border widths ---------- */
+  --border-width: 1px;
+
+  /* ---------- Sizes ---------- */
+  --size-topbar: 50px;                    /* off the 4 px grid on purpose; see README */
+  --size-rail: 50px;                      /* 49 px + 1 px border */
+  --size-rail-item: 44px;
+  --size-control: 32px;                   /* inputs, buttons, selects, segmented controls, nav items */
+  --size-control-sm: 28px;                /* selected pill inside a segmented track; compact button (estimate) */
+  --size-row: 32px;                       /* table row and header */
+  --size-list-row: 28px;                  /* checkbox and radio rows in cards */
+  --size-list-row-dense: 24px;            /* dense filter lists */
+  --size-check: 16px;                     /* checkbox and radio */
+  --size-radio-dot: 6px;
+  --size-icon: 20px;                      /* icon box; ink about 16 px */
+  --size-icon-rail: 24px;                 /* rail icon box; ink about 20 px */
+  --size-dot: 6px;                        /* status dot */
+  --size-tile: 64px;                      /* tile tab height */
+  --size-chip: 24px;
+  --size-avatar-sm: 20px;
+  --size-badge: 20px;
+  --size-badge-sm: 16px;
+  --size-slider-track: 4px;
+  --size-slider-thumb: 16px;
+  --size-modal: 340px;
+  --size-filter-sidebar: 244px;
+  --size-settings-nav: 220px;
+
+  /* ---------- Typography ---------- */
+  --font-family: "Lato", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+  --font-size-sm: 12px;                   /* field label, helper text, breadcrumb, badge, axis text */
+  --font-size-md: 14px;                   /* body, table, buttons, titles */
+  --font-weight-regular: 400;
+  --font-weight-bold: 700;
+  --line-height-sm: 16px;
+  --line-height-md: 20px;
+  --font-tracking: -0.2px;                /* compensates Lato being about 3 % wider than the reference face */
+
+  --font-size-page-title: var(--font-size-md);
+  --font-size-section-title: var(--font-size-md);
+  --font-size-table: var(--font-size-md);
+  --font-size-label: var(--font-size-sm);
+  --font-size-helper: var(--font-size-sm);
+  --font-size-button: var(--font-size-md);
+  --font-size-badge: var(--font-size-sm);
+
+  /* ---------- Elevation ---------- */
+  --shadow-card: none;                                    /* cards are flat: border only */
+  --shadow-pill: 0 1px 2px rgba(0, 0, 0, 0.08);           /* estimate: selected segmented pill */
+  --shadow-toast: 0 4px 16px rgba(0, 0, 0, 0.12);         /* estimate */
+  --shadow-modal: 0 8px 32px rgba(0, 0, 0, 0.24);         /* estimate: not visible on the scrim */
+
+  /* ---------- Icons ---------- */
+  --icon-stroke: 1.25;                    /* Lucide stroke-width at 20 px */
+}
