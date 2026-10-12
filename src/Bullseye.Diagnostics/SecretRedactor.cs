@@ -227,7 +227,7 @@ public static partial class SecretRedactor
         while (p < d.Length)
         {
             char c = d[p];
-            if (char.IsWhiteSpace(c) || c is '"' or '&' or ';' or '/' or '?' or '#' || (c == '_' && StartsParameter(d, p + 1, allowDigits: false)))
+            if (char.IsWhiteSpace(c) || (c == '"' && EndsString(d, p)) || c is '&' or ';' or '/' or '?' or '#' || (c == '_' && StartsParameter(d, p + 1, allowDigits: false)))
             {
                 break;
             }
@@ -317,6 +317,9 @@ public static partial class SecretRedactor
                 secrets.Add((origin[vs + 1], origin[close]));
                 return close;
             }
+
+            // Never closed (a truncated line): the secret is all that follows the quote.
+            vs++;
         }
 
         int stop = ValueEnd(d, region[nameStart], vs);
@@ -331,7 +334,7 @@ public static partial class SecretRedactor
         for (int p = from; p < d.Length; p++)
         {
             char c = d[p];
-            if (char.IsWhiteSpace(c) || c == '"')
+            if (char.IsWhiteSpace(c) || (c == '"' && EndsString(d, p)))
             {
                 return p;
             }
@@ -353,6 +356,12 @@ public static partial class SecretRedactor
 
         return d.Length;
     }
+
+    /// <summary>
+    /// True when the double quote at <paramref name="p"/> can end a JSON string: it is followed by a comma, a closing
+    /// bracket or brace, whitespace or the end. Any other quote is part of the value.
+    /// </summary>
+    private static bool EndsString(char[] d, int p) => p + 1 >= d.Length || d[p + 1] is ',' or '}' or ']' || char.IsWhiteSpace(d[p + 1]);
 
     /// <summary>True when "name=" begins at <paramref name="from"/>.</summary>
     private static bool StartsParameter(char[] d, int from, bool allowDigits)
