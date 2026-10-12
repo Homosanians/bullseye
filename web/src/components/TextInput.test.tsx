@@ -57,6 +57,34 @@ test('marks the input invalid and describes it with the error', () => {
   expect(input.parentElement).toHaveClass('invalid');
 });
 
+test('can be marked invalid when the explanation is elsewhere', () => {
+  render(
+    <>
+      <TextInput label="Password" invalid aria-describedby="why" />
+      <p id="why">The camera refused the login</p>
+    </>,
+  );
+
+  const input = screen.getByLabelText('Password');
+  expect(input).toBeInvalid();
+  expect(input).toHaveAccessibleDescription('The camera refused the login');
+  expect(input.parentElement).toHaveClass('invalid');
+});
+
+test('hands out the input element', () => {
+  let element: HTMLInputElement | null = null;
+  render(
+    <TextInput
+      label="Address"
+      ref={(input) => {
+        element = input;
+      }}
+    />,
+  );
+
+  expect(element).toBe(screen.getByLabelText('Address'));
+});
+
 test('shows content after the text, such as the password switch', () => {
   render(
     <TextInput

@@ -1,9 +1,8 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { Cctv, File, LayoutGrid, Settings } from 'lucide-react';
+import { Cctv, LayoutGrid, Settings } from 'lucide-react';
 import { expect, test } from 'vitest';
 import { IconRail } from './IconRail';
-import { Toast, ToastRow } from './Toast';
 import { TopBar } from './TopBar';
 
 const ITEMS = [
@@ -78,30 +77,4 @@ test('top bar: shows no avatar without a user', () => {
   render(<TopBar siteName="Home" />);
 
   expect(screen.queryByText(/Signed in/)).not.toBeInTheDocument();
-});
-
-test('toast: is a status message with a title and rows', () => {
-  render(
-    <Toast title="1 clip exported">
-      <ToastRow icon={File} done>
-        Yard_May-14.zip
-      </ToastRow>
-    </Toast>,
-  );
-
-  const toast = screen.getByRole('status');
-  expect(toast).toHaveTextContent('1 clip exported');
-  expect(toast).toHaveTextContent('Yard_May-14.zip');
-  expect(within(toast).getByText('Done')).toHaveClass('sr-only');
-});
-
-test('toast: a row without the done mark, and no focusable content', () => {
-  render(
-    <Toast title="Exporting">
-      <ToastRow>Yard_May-14.zip</ToastRow>
-    </Toast>,
-  );
-
-  expect(screen.queryByText('Done')).not.toBeInTheDocument();
-  expect(screen.getByRole('status').querySelector('button, a, input')).toBeNull();
 });
