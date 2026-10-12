@@ -156,6 +156,71 @@ public sealed class MediaCoreTests : IDisposable
     }
 
     [Fact]
+    public async Task Stopping_and_then_disposing_with_a_stuck_writing_thread_waits_for_it_only_once()
+    {
+        using var disk = new ManualResetEventSlim();
+        var store = new FaultInjectingSegmentStore();
+        store.FailWhen = _ =>
+        {
+            disk.Wait(Soon);
+            return false;
+        };
+        var core = NewCore(store, static _ => true, "gate");
+        StartAndDeliver(core);
+
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        bool clean = await core.StopAsync().WaitAsync(Soon);
+        await core.DisposeAsync();
+        TimeSpan total = watch.Elapsed;
+        disk.Set();
+
+        // Stopping gives the writer 200 ms; disposal used to join its thread for another 5 s.
+        Assert.False(clean);
+        Assert.False(core.StoppedCleanly);
+        Assert.True(total < TimeSpan.FromSeconds(3), $"stop and disposal took {total}");
+    }
+
+    [Fact]
+    public async Task The_whole_stop_stays_within_its_budget_however_long_the_parts_are_allowed_to_take()
+    {
+        using var disk = new ManualResetEventSlim();
+        var store = new FaultInjectingSegmentStore();
+        store.FailWhen = _ =>
+        {
+            disk.Wait(Soon);
+            return false;
+        };
+        var options = new MediaCoreOptions
+        {
+            ReceiverStopTimeout = TimeSpan.FromMilliseconds(600),
+            WriterStopTimeout = Soon,
+            StopBudget = TimeSpan.FromMilliseconds(900),
+            Sessions = Sessions(static camera => camera != "stuck"),
+        };
+        var core = new MediaCore(Configuration("gate", "stuck"), store, new RecordedLogFactory(_log), TimeProvider.System, static _ => null, null, options);
+        StartAndDeliver(core);
+
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        bool clean = await core.StopAsync().WaitAsync(Soon);
+        await core.DisposeAsync();
+        TimeSpan total = watch.Elapsed;
+        disk.Set();
+
+        Assert.False(clean);
+        Assert.False(core.StoppedCleanly);
+        Assert.True(total < TimeSpan.FromSeconds(3), $"stop and disposal took {total}");
+    }
+
+    [Fact]
+    public void The_default_budget_is_eight_seconds_and_the_default_parts_fit_in_it()
+    {
+        var options = new MediaCoreOptions();
+
+        Assert.Equal(TimeSpan.FromSeconds(8), options.StopBudget);
+        Assert.True(options.ReceiverStopTimeout + options.WriterStopTimeout <= options.StopBudget);
+    }
+
+    [Fact]
     public async Task The_status_is_one_information_line_per_stream_with_its_counts_and_the_working_set()
     {
         var store = new InMemorySegmentStore();

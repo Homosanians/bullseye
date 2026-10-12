@@ -102,8 +102,10 @@ public sealed class MediaCore : IAsyncDisposable
     }
 
     /// <summary>
-    /// Stops every stream and completes every open segment, within the time the options allow
-    /// (8 s by default, to fit the 10 s a container runtime gives before it kills). Receivers are
+    /// Stops every stream and completes every open segment, within <see cref="MediaCoreOptions.StopBudget"/>
+    /// in all (8 s by default, to fit the 10 s a container runtime gives before it kills): that covers
+    /// the wait for the receivers, the wait for the writing thread, and the disposal that follows, which
+    /// does not wait again for a thread stopping gave up on. Receivers are
     /// cancelled and waited for; one that does not end in time is given up on, and its recorder
     /// completes its segment all the same. Then the writing thread finishes what is queued.
     /// True when everything ended in time; false when a receiver or the writing thread did not,
@@ -113,12 +115,14 @@ public sealed class MediaCore : IAsyncDisposable
 
     private async Task<bool> StopOnceAsync()
     {
+        long begun = _time.GetTimestamp();
         await _cancel.CancelAsync().ConfigureAwait(false);
 
         bool receiversEnded = true;
+        TimeSpan receiverWait = Min(_options.ReceiverStopTimeout, _options.StopBudget);
         try
         {
-            await Task.WhenAll(_runs).WaitAsync(_options.ReceiverStopTimeout, _time).ConfigureAwait(false);
+            await Task.WhenAll(_runs).WaitAsync(receiverWait, _time).ConfigureAwait(false);
         }
         catch (TimeoutException)
         {
@@ -136,10 +140,13 @@ public sealed class MediaCore : IAsyncDisposable
             Streams[i].Close();
         }
 
-        bool writerFinished = await Task.Run(() => _writer.Stop(_options.WriterStopTimeout)).ConfigureAwait(false);
+        // What the receivers did not use is the writer's, up to its own limit; the two never add up to more than the budget.
+        TimeSpan remaining = _options.StopBudget - _time.GetElapsedTime(begun);
+        TimeSpan writerWait = Min(_options.WriterStopTimeout, remaining < TimeSpan.Zero ? TimeSpan.Zero : remaining);
+        bool writerFinished = await Task.Run(() => _writer.Stop(writerWait)).ConfigureAwait(false);
         if (!writerFinished)
         {
-            HostLog.WriterStuck(_logger, _options.WriterStopTimeout.TotalSeconds);
+            HostLog.WriterStuck(_logger, writerWait.TotalSeconds);
         }
         else if (receiversEnded)
         {
@@ -148,6 +155,8 @@ public sealed class MediaCore : IAsyncDisposable
 
         return receiversEnded && writerFinished;
     }
+
+    private static TimeSpan Min(TimeSpan first, TimeSpan second) => first < second ? first : second;
 
     /// <summary>Writes one Information line per stream: what it received, wrote and dropped, and the process's working set.</summary>
     public void LogStatus()
@@ -183,6 +192,12 @@ public sealed class MediaCore : IAsyncDisposable
 /// <summary>How the media core stops, and what it receives from.</summary>
 public sealed class MediaCoreOptions
 {
+    /// <summary>
+    /// The most that stopping, from the first cancellation to the writing thread's last wait, may take
+    /// in all: the container runtime kills a process 10 s after it asks it to stop.
+    /// </summary>
+    public TimeSpan StopBudget { get; init; } = TimeSpan.FromSeconds(8);
+
     /// <summary>How long stopping waits for the receivers to end before it goes on without them.</summary>
     public TimeSpan ReceiverStopTimeout { get; init; } = TimeSpan.FromSeconds(3);
 
