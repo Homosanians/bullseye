@@ -1,0 +1,91 @@
+namespace Bullseye.Media.Mp4;
+
+/// <summary>Annex B handling: splitting a byte stream into NAL units and classifying them.</summary>
+public static class NalUnits
+{
+    /// <summary>
+    /// Splits an Annex B byte stream (3- or 4-byte start codes) into NAL units without
+    /// their start codes. Trailing zero bytes, which belong to the next start code, are
+    /// dropped; bytes before the first start code are ignored.
+    /// </summary>
+    public static IReadOnlyList<ReadOnlyMemory<byte>> Split(ReadOnlyMemory<byte> annexB)
+    {
+        ReadOnlySpan<byte> data = annexB.Span;
+        var units = new List<ReadOnlyMemory<byte>>();
+        int start = -1;
+        int i = 0;
+        while (i + 2 < data.Length)
+        {
+            if (data[i + 2] > 1)
+            {
+                i += 3;
+            }
+            else if (data[i] == 0 && data[i + 1] == 0 && data[i + 2] == 1)
+            {
+                if (start >= 0)
+                {
+                    Add(units, annexB, start, i);
+                }
+
+                start = i + 3;
+                i += 3;
+            }
+            else
+            {
+                i++;
+            }
+        }
+
+        if (start >= 0)
+        {
+            Add(units, annexB, start, data.Length);
+        }
+
+        return units;
+    }
+
+    /// <summary>Returns the payload with every emulation-prevention byte (the 03 in 00 00 03) removed.</summary>
+    public static byte[] RemoveEmulationPrevention(ReadOnlySpan<byte> nal)
+    {
+        var result = new List<byte>(nal.Length);
+        int zeros = 0;
+        foreach (byte value in nal)
+        {
+            if (zeros >= 2 && value == 3)
+            {
+                zeros = 0;
+                continue;
+            }
+
+            result.Add(value);
+            zeros = value == 0 ? zeros + 1 : 0;
+        }
+
+        return [.. result];
+    }
+
+    /// <summary>The NAL unit type: 5 bits of the first byte for H.264, 6 bits for H.265.</summary>
+    public static int TypeOf(VideoCodec codec, ReadOnlySpan<byte> nal) =>
+        codec == VideoCodec.H264 ? nal[0] & 0x1F : (nal[0] >> 1) & 0x3F;
+
+    /// <summary>H.264: SPS 7, PPS 8. H.265: VPS 32, SPS 33, PPS 34.</summary>
+    public static bool IsParameterSet(VideoCodec codec, int type) =>
+        codec == VideoCodec.H264 ? type is 7 or 8 : type is >= 32 and <= 34;
+
+    /// <summary>H.264: IDR slice 5. H.265: IRAP types 16 to 21.</summary>
+    public static bool IsKeyframeNal(VideoCodec codec, int type) =>
+        codec == VideoCodec.H264 ? type == 5 : type is >= 16 and <= 21;
+
+    private static void Add(List<ReadOnlyMemory<byte>> units, ReadOnlyMemory<byte> data, int start, int end)
+    {
+        while (end > start && data.Span[end - 1] == 0)
+        {
+            end--;
+        }
+
+        if (end > start)
+        {
+            units.Add(data[start..end]);
+        }
+    }
+}
