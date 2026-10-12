@@ -8,38 +8,53 @@ No control plane exists yet. In development and in the e2e build the API is answ
 
 Node 24. All commands run in `web/`.
 
-| Command             | What it does                                                              |
-| ------------------- | ------------------------------------------------------------------------- |
-| `npm ci`            | Install the pinned dependencies                                           |
-| `npm run dev`       | Dev server with the mocked API                                            |
-| `npm run lint`      | ESLint, then the Prettier check (`npm run format` fixes formatting)       |
-| `npm test`          | Unit and component tests (Vitest, Testing Library)                        |
-| `npm run build`     | Type-check and build the production bundle into `dist/`, without the mock |
-| `npm run e2e:build` | Type-check and build the bundle with the mocked API                       |
-| `npm run e2e`       | Playwright against that build, served by `vite preview` on port 4173      |
+| Command               | What it does                                                                                       |
+| --------------------- | -------------------------------------------------------------------------------------------------- |
+| `npm ci`              | Install the pinned dependencies (CI adds `--ignore-scripts`; nothing here needs an install script) |
+| `npm run dev`         | Dev server with the mocked API and the component gallery                                           |
+| `npm run lint`        | ESLint, then the Prettier check (`npm run format` fixes formatting)                                |
+| `npm test`            | Unit and component tests (Vitest, Testing Library)                                                 |
+| `npm run build`       | Type-check and build the production bundle into `dist/`, without the mock and the gallery          |
+| `npm run build:check` | Fail if `dist/` contains the mock or the gallery                                                   |
+| `npm run e2e:build`   | Type-check and build the bundle with the mocked API and the gallery                                |
+| `npm run e2e`         | Playwright against that build, served by `vite preview` on port 4173                               |
 
 Playwright drives the Chrome installed on the machine. Set `PW_BUNDLED_BROWSER=1` to use Playwright's own Chromium instead (CI does; install it with `npx playwright install chromium`). After a failure the report is in `playwright-report/`.
 
-The simulated cameras accept one ONVIF login, `MOCK_ONVIF_USERNAME` and `MOCK_ONVIF_PASSWORD` in `src/api/mock.ts`. Any other login gets the wrong-password answer.
+The simulated cameras accept one ONVIF login, `MOCK_ONVIF_USERNAME` and `MOCK_ONVIF_PASSWORD` in `src/api/mock.ts`. Any other login gets the refused-login answer. One simulated camera is on another subnet: discovery does not list it, "Add by address" finds it.
+
+Two build flags, set in `.env.development` and `.env.e2e` and absent from a production build:
+
+| Flag              | Effect                                                                                     |
+| ----------------- | ------------------------------------------------------------------------------------------ |
+| `VITE_API_MOCK=1` | The API is answered by `src/api/mock.ts`                                                   |
+| `VITE_GALLERY=1`  | `#/gallery` shows every base component on one page; the e2e dimension check measures there |
 
 ## Layout
 
-| Path               | Content                                                                                                                             |
-| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `src/styles/`      | `tokens.css` (copied, see below) and `base.css`                                                                                     |
-| `src/components/`  | The base components, each with its CSS module and tests                                                                             |
-| `src/api/`         | `types.ts`: the API shapes, a proposal for the control plane's OpenAPI; `client.ts`: the typed client; `mock.ts`: the in-memory API |
-| `src/screens/`     | Devices, the adoption modal, the placeholder areas, and the component gallery                                                       |
-| `e2e/`             | Playwright tests, including the dimension check against the tokens                                                                  |
-| `public/licenses/` | The licenses of the bundled font (Lato, SIL OFL 1.1) and icons (Lucide, ISC); they ship in `dist/licenses/`                         |
+| Path               | Content                                                                                                                                                                                                         |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/styles/`      | `tokens.css` (copied, see below) and `base.css`                                                                                                                                                                 |
+| `src/components/`  | The base components, each with its CSS module and tests                                                                                                                                                         |
+| `src/api/`         | `types.ts`: the API shapes and the route map, a proposal for the control plane's OpenAPI; `client.ts`: the typed client; `shapes.ts`: the runtime checks of what the server sends; `mock.ts`: the in-memory API |
+| `src/screens/`     | `areas.ts`: the list of areas with their screens; Devices, the adoption modal, the placeholder, the component gallery                                                                                           |
+| `e2e/`             | Playwright tests, including the dimension check against the tokens                                                                                                                                              |
+| `public/licenses/` | The licenses of the bundled font (Lato, SIL OFL 1.1) and icons (Lucide, ISC); they ship in `dist/licenses/`                                                                                                     |
 
-Routes are hash routes (`#/devices`), and asset and API paths are relative, so the build works under any base path. `#/gallery` shows every base component on one page; it has no rail entry.
+Routes are hash routes, and asset and API paths are relative, so the build works under any base path. The first segment picks the area and the rest goes to the area's screen as `path` (`#/devices/gate` gives Devices the path `gate`). Adding a screen is one line in `src/screens/areas.ts`.
+
+## The API client
+
+- `ApiRoutes` in `types.ts` is the one list of endpoints. The client and the mock are both typed by it, so a mock answer that diverges from the types, or a route without a handler, does not compile.
+- A call fails in one of three ways: `ApiError` (the server answered with an error, with its problem details), `NetworkError` (no answer arrived) or `MalformedResponseError` (a 2xx that is not the promised shape). The screens word each differently.
+- The UI branches on a problem's `type` URI, never on the status. A camera that refuses its login is a 422 with `urn:bullseye:problem:camera-login-refused`; 401 is left for the user's own session.
+- Leaving the adoption modal after the login (Cancel, Escape, the backdrop, or the screen going away) sends `DELETE adoptions/{id}`. A closed tab sends nothing, so the server must also expire abandoned adoptions.
 
 ## How the tokens flow
 
 1. `docs/design-system/tokens.css` is the source. It holds the measured design values; the reasoning is in `docs/design-system/README.md`.
 2. `npm run tokens:sync` copies it to `src/styles/tokens.css`. That copy is never edited by hand, and Prettier skips it.
-3. `src/styles/tokens.test.ts` fails when the two files differ, so a change to either one alone does not pass `npm test`.
+3. `src/styles/tokens.test.ts` fails when the two files differ, so a change to either one alone does not pass `npm test`. `npm run tokens:check` runs only that test; the `design_tokens.yml` workflow runs it for pull requests that touch either file, because the main workflow skips changes under `docs/`.
 4. Components use only the tokens. A length written as a literal is a layout width of one reference view, or a measured value that has no token (the toast's 360, 40 and 44 px, the top bar's 159 px site cell); each has a comment saying so.
 5. `e2e/dimensions.spec.ts` measures the built app in the browser (rail, top bar, table rows, controls, card and modal) and compares it with the token values.
 
