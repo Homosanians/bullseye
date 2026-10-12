@@ -1,0 +1,214 @@
+using System.Net.Http.Headers;
+using System.Security.Cryptography;
+using System.Text;
+using Bullseye.Diagnostics;
+using Microsoft.Extensions.Logging;
+
+namespace Bullseye.Control.Onvif;
+
+/// <summary>
+/// Talks ONVIF to one camera: reads its clock, logs in, and asks for its identity,
+/// profiles and stream addresses. This is the back end of the adoption wizard's
+/// "log in" and "read" steps.
+/// </summary>
+public sealed partial class OnvifClient
+{
+    private readonly HttpClient _http;
+    private readonly Uri _deviceService;
+    private readonly TimeProvider _time;
+    private readonly ILogger<OnvifClient> _logger;
+    private string? _userName;
+    private string? _password;
+    private TimeSpan _clockOffset;
+
+    public OnvifClient(HttpClient http, Uri deviceService, TimeProvider time, ILogger<OnvifClient> logger)
+    {
+        ArgumentNullException.ThrowIfNull(http);
+        ArgumentNullException.ThrowIfNull(deviceService);
+        ArgumentNullException.ThrowIfNull(time);
+        ArgumentNullException.ThrowIfNull(logger);
+        _http = http;
+        _deviceService = deviceService;
+        _time = time;
+        _logger = logger;
+    }
+
+    /// <summary>
+    /// Reads the camera's clock, which needs no login, and remembers how far it is from
+    /// ours. Requests are then signed with the camera's time, because a camera rejects a
+    /// login whose timestamp is too far from its own clock.
+    /// </summary>
+    public async Task<TimeSpan> SyncClockAsync(CancellationToken cancellationToken)
+    {
+        string reply = await PostAsync(_deviceService, OnvifMessages.GetSystemDateAndTime, signed: false, cancellationToken).ConfigureAwait(false);
+        DateTimeOffset? cameraTime = OnvifMessages.ParseSystemDateAndTime(reply);
+        _clockOffset = cameraTime is { } value ? value - _time.GetUtcNow() : TimeSpan.Zero;
+        LogClockOffset(_clockOffset.TotalSeconds, cameraTime is not null);
+        return _clockOffset;
+    }
+
+    public void SetCredentials(string userName, string password)
+    {
+        ArgumentNullException.ThrowIfNull(userName);
+        ArgumentNullException.ThrowIfNull(password);
+        _userName = userName;
+        _password = password;
+    }
+
+    public async Task<DeviceInformation> GetDeviceInformationAsync(CancellationToken cancellationToken) =>
+        OnvifMessages.ParseDeviceInformation(
+            await PostAsync(_deviceService, OnvifMessages.GetDeviceInformation, signed: true, cancellationToken).ConfigureAwait(false));
+
+    /// <summary>The address of the camera's media service, or the device service when the camera names none.</summary>
+    public async Task<Uri> GetMediaServiceAsync(CancellationToken cancellationToken)
+    {
+        string reply = await PostAsync(_deviceService, OnvifMessages.GetMediaCapabilities, signed: true, cancellationToken).ConfigureAwait(false);
+        Uri? media = OnvifMessages.ParseMediaServiceAddress(reply);
+        if (media is null)
+        {
+            return _deviceService;
+        }
+
+        // Cameras behind NAT, or badly configured ones, name a host we cannot reach. Keep our host.
+        return media.Host == _deviceService.Host
+            ? media
+            : new UriBuilder(media) { Host = _deviceService.Host, Port = _deviceService.Port }.Uri;
+    }
+
+    public async Task<IReadOnlyList<MediaProfile>> GetProfilesAsync(Uri mediaService, CancellationToken cancellationToken) =>
+        OnvifMessages.ParseProfiles(
+            await PostAsync(mediaService, OnvifMessages.GetProfiles, signed: true, cancellationToken).ConfigureAwait(false));
+
+    public async Task<Uri> GetStreamUriAsync(Uri mediaService, string profileToken, CancellationToken cancellationToken) =>
+        OnvifMessages.ParseStreamUri(
+            await PostAsync(mediaService, OnvifMessages.GetStreamUri(profileToken), signed: true, cancellationToken).ConfigureAwait(false));
+
+    /// <summary>The second media service, which knows H.265, or null when the camera has none.</summary>
+    public async Task<Uri?> GetMedia2ServiceAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            string reply = await PostAsync(_deviceService, OnvifMessages.GetServices, signed: true, cancellationToken).ConfigureAwait(false);
+            Uri? media2 = OnvifMessages.ParseServiceAddress(reply, OnvifMessages.Media2Wsdl);
+            return media2 is null || media2.Host == _deviceService.Host
+                ? media2
+                : new UriBuilder(media2) { Host = _deviceService.Host, Port = _deviceService.Port }.Uri;
+        }
+        catch (OnvifException)
+        {
+            // Older cameras do not implement GetServices; they have no second media service either.
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// What the profile's encoder can be set to. Asks the second media service first,
+    /// because only it reports H.265, and falls back to the first. Empty when the camera
+    /// refuses both.
+    /// </summary>
+    public async Task<IReadOnlyList<EncoderOptions>> GetEncoderOptionsAsync(
+        Uri mediaService,
+        Uri? media2Service,
+        string profileToken,
+        CancellationToken cancellationToken)
+    {
+        if (media2Service is not null)
+        {
+            try
+            {
+                IReadOnlyList<EncoderOptions> fromMedia2 = OnvifMessages.ParseEncoderOptions(await PostAsync(
+                    media2Service,
+                    OnvifMessages.GetVideoEncoderConfigurationOptions(profileToken, media2: true),
+                    signed: true,
+                    cancellationToken).ConfigureAwait(false));
+                if (fromMedia2.Count > 0)
+                {
+                    return fromMedia2;
+                }
+            }
+            catch (OnvifException exception)
+            {
+                LogOptionsRefused("second", exception.Message);
+            }
+        }
+
+        try
+        {
+            return OnvifMessages.ParseEncoderOptions(await PostAsync(
+                mediaService,
+                OnvifMessages.GetVideoEncoderConfigurationOptions(profileToken, media2: false),
+                signed: true,
+                cancellationToken).ConfigureAwait(false));
+        }
+        catch (OnvifException exception)
+        {
+            LogOptionsRefused("first", exception.Message);
+            return [];
+        }
+    }
+
+    /// <summary>Asks the camera for a keyframe now. Returns false when the camera refuses.</summary>
+    public async Task<bool> RequestKeyframeAsync(Uri mediaService, string profileToken, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await PostAsync(mediaService, OnvifMessages.SetSynchronizationPoint(profileToken), signed: true, cancellationToken).ConfigureAwait(false);
+            return true;
+        }
+        catch (OnvifException exception)
+        {
+            LogKeyframeRefused(exception.Message);
+            return false;
+        }
+    }
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "The {Service} media service gave no encoder options: {Reason}")]
+    private partial void LogOptionsRefused(string service, string reason);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "The camera refused the keyframe request: {Reason}")]
+    private partial void LogKeyframeRefused(string reason);
+
+    private async Task<string> PostAsync(Uri service, string body, bool signed, CancellationToken cancellationToken)
+    {
+        string? security = null;
+        if (signed && _userName is not null && _password is not null)
+        {
+            byte[] nonce = RandomNumberGenerator.GetBytes(16);
+            security = OnvifMessages.UsernameToken(_userName, _password, nonce, _time.GetUtcNow() + _clockOffset);
+        }
+
+        using var content = new StringContent(OnvifMessages.Envelope(body, security), Encoding.UTF8);
+        content.Headers.ContentType = new MediaTypeHeaderValue("application/soap+xml") { CharSet = "utf-8" };
+
+        string reply;
+        int status;
+        try
+        {
+            using HttpResponseMessage response = await _http.PostAsync(service, content, cancellationToken).ConfigureAwait(false);
+            status = (int)response.StatusCode;
+            reply = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (HttpRequestException exception)
+        {
+            throw new OnvifException($"Could not reach {SecretRedactor.RedactAddress(service)}: {exception.Message}", exception);
+        }
+
+        string? fault = OnvifMessages.ParseFault(reply);
+        if (fault is not null)
+        {
+            throw new OnvifException($"The camera refused the request: {fault}");
+        }
+
+        if (status is < 200 or >= 300)
+        {
+            throw new OnvifException(status == 401
+                ? "The camera rejected the login (HTTP 401). It may need a separate ONVIF user or digest authentication."
+                : $"The camera answered HTTP {status}.");
+        }
+
+        return reply;
+    }
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Camera clock offset {OffsetSeconds:F1} s (clock readable: {Readable})")]
+    private partial void LogClockOffset(double offsetSeconds, bool readable);
+}
