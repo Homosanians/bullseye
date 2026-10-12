@@ -121,8 +121,12 @@ public abstract class VideoDepacketizer
     public const int CapBytesPerUnit = 1024;
 
     /// <summary>
-    /// The entries the two unit lists keep between access units. A list that an unusual access
-    /// unit grew past this is cut back once an access unit ends that needed far less.
+    /// The entries the two unit lists are cut back to. A list that an access unit grew past
+    /// this is cut back only once an access unit ends that needed less than a quarter of it (or
+    /// one is thrown away). Until then it stays as large as its largest access unit made it, by
+    /// design: a stream whose pictures all have many units must not allocate its lists anew for
+    /// each. So between access units the lists hold up to 24 bytes for each of
+    /// <see cref="MaxUnits"/> entries, and 24 times this number only after an ordinary one.
     /// </summary>
     public const int UnitEntriesKept = 256;
 
