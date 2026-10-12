@@ -11,8 +11,13 @@ public sealed record GapCheckOptions(
     DateTimeOffset? To,
     double StallFactor,
     TimeSpan StallFloor,
-    bool FailOnStalls)
+    bool FailOnStalls,
+    int MaxStallBuckets = GapCheckOptions.DefaultMaxStallBuckets,
+    int MaxStallEvents = GapCheckOptions.DefaultMaxStallEvents)
 {
+    public const int DefaultMaxStallBuckets = 4096;
+    public const int DefaultMaxStallEvents = 100_000;
+
     public const double DefaultStallFactor = 4;
 
     public static readonly TimeSpan DefaultStallFloor = TimeSpan.FromMilliseconds(250);
@@ -30,6 +35,8 @@ public sealed record GapCheckOptions(
         double stallFactor = DefaultStallFactor;
         double stallFloorMs = DefaultStallFloor.TotalMilliseconds;
         bool failOnStalls = false;
+        int maxBuckets = DefaultMaxStallBuckets;
+        int maxEvents = DefaultMaxStallEvents;
         DateTimeOffset? from = null;
         DateTimeOffset? to = null;
         options = null;
@@ -66,6 +73,25 @@ public sealed record GapCheckOptions(
                     {
                         error = $"--stall-factor: not a number from 1 to 10000: {value}";
                         return false;
+                    }
+
+                    i++;
+                    break;
+                case "--max-stall-buckets" or "--max-stall-events":
+                    // A testing aid: the bounds on what stall detection remembers per stream.
+                    if (!int.TryParse(value, NumberStyles.None, inv, out int bound) || bound < 1)
+                    {
+                        error = $"{argument}: not a positive whole number: {value}";
+                        return false;
+                    }
+
+                    if (argument == "--max-stall-buckets")
+                    {
+                        maxBuckets = bound;
+                    }
+                    else
+                    {
+                        maxEvents = bound;
                     }
 
                     i++;
@@ -116,7 +142,9 @@ public sealed record GapCheckOptions(
             to,
             stallFactor,
             TimeSpan.FromMilliseconds(stallFloorMs),
-            failOnStalls);
+            failOnStalls,
+            maxBuckets,
+            maxEvents);
         return true;
 
         static bool TryMilliseconds(string? text, out double milliseconds) =>

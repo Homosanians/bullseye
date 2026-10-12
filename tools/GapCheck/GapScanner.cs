@@ -27,6 +27,9 @@ public sealed record Stall(
     TimeSpan Length,
     TimeSpan TypicalInterval);
 
+/// <summary>A stream whose stall detection reached a bound on what it remembers, so its stalls may be incomplete.</summary>
+public sealed record StallLimit(string CameraId, StreamRole Stream);
+
 /// <summary>The first recorded instant and the last one of a stream.</summary>
 public sealed record Coverage(string CameraId, StreamRole Stream, DateTimeOffset From, DateTimeOffset To);
 
@@ -48,6 +51,9 @@ public sealed record GapReport(
     /// so they do not affect <see cref="IsClean"/>.
     /// </summary>
     public IReadOnlyList<Stall> Stalls { get; init; } = [];
+
+    /// <summary>The streams whose stall detection reached a bound; see <see cref="GapScanner"/>.</summary>
+    public IReadOnlyList<StallLimit> StallLimits { get; init; } = [];
 
     /// <summary>The last line gapcheck prints. The stalls count comes last so that readers of the older line still parse it.</summary>
     public string Summary() => string.Create(
@@ -92,7 +98,9 @@ public static class GapScanner
         DateTimeOffset? expectedFrom = null,
         DateTimeOffset? expectedTo = null,
         double stallFactor = GapCheckOptions.DefaultStallFactor,
-        TimeSpan? stallFloor = null)
+        TimeSpan? stallFloor = null,
+        int maxStallBuckets = GapCheckOptions.DefaultMaxStallBuckets,
+        int maxStallEvents = GapCheckOptions.DefaultMaxStallEvents)
     {
         ArgumentException.ThrowIfNullOrEmpty(root);
         if (!double.IsFinite(stallFactor) || stallFactor < 1)
@@ -107,6 +115,7 @@ public static class GapScanner
         var overlaps = new List<Overlap>();
         var coverage = new List<Coverage>();
         var stalls = new List<Stall>();
+        var stallLimits = new List<StallLimit>();
         var truncated = new List<string>();
         var unreadable = new List<string>();
         var segments = new List<(SegmentId Id, string File)>();
@@ -135,7 +144,7 @@ public static class GapScanner
             (string camera, StreamRole role) = stream.Key;
             DateTimeOffset? firstStart = null;
             DateTimeOffset? latestEnd = null;
-            var samples = new StreamSamples(stallFactor, floor.TotalSeconds);
+            var samples = new StreamSamples(stallFactor, floor.TotalSeconds, maxStallBuckets, maxStallEvents);
 
             foreach ((SegmentId id, string file) in stream.OrderBy(segment => segment.Id.StartUtc))
             {
@@ -235,9 +244,13 @@ public static class GapScanner
             }
 
             FindStalls(camera, role, samples, stalls);
+            if (samples.Truncated)
+            {
+                stallLimits.Add(new StallLimit(camera, role));
+            }
         }
 
-        return new GapReport(readable, gaps, overlaps, coverage, truncated, unreadable) { Stalls = stalls };
+        return new GapReport(readable, gaps, overlaps, coverage, truncated, unreadable) { Stalls = stalls, StallLimits = stallLimits };
     }
 
     private static void CollectSamples(
@@ -349,10 +362,8 @@ public static class GapScanner
     /// an event for each fragment that holds a sample long against the stream's pace so far or
     /// whose median sample differs from the previous event's by more than a factor of two (at most 100000).
     /// </summary>
-    private sealed class StreamSamples(double factor, double floor)
+    private sealed class StreamSamples(double factor, double floor, int maxBuckets, int maxEvents)
     {
-        private const int MaxBuckets = 4096;
-        private const int MaxEvents = 100_000;
         private const int RefreshEvery = 64;
 
         private readonly Dictionary<long, long> _histogram = [];
@@ -366,6 +377,9 @@ public static class GapScanner
 
         public List<SampleEvent> Events { get; } = [];
 
+        /// <summary>True once something was left out because a bound was reached.</summary>
+        public bool Truncated { get; private set; }
+
         public void Add(DateTimeOffset start, double longest, (double Seconds, long Count)[] counts)
         {
             foreach ((double seconds, long count) in counts)
@@ -375,9 +389,13 @@ public static class GapScanner
                 {
                     _histogram[key] = have + count;
                 }
-                else if (_histogram.Count < MaxBuckets)
+                else if (_histogram.Count < maxBuckets)
                 {
                     _histogram[key] = count;
+                }
+                else
+                {
+                    Truncated = true;
                 }
             }
 
@@ -389,10 +407,17 @@ public static class GapScanner
             double median = WeightedMedian(counts);
             bool isLong = longest > Math.Max(Floor, _running * Factor / 2);
             bool changed = _lastMedian <= 0 || median > _lastMedian * 2 || median < _lastMedian / 2;
-            if ((isLong || changed) && Events.Count < MaxEvents)
+            if (isLong || changed)
             {
-                Events.Add(new SampleEvent(_index, start, longest, median));
-                _lastMedian = median;
+                if (Events.Count < maxEvents)
+                {
+                    Events.Add(new SampleEvent(_index, start, longest, median));
+                    _lastMedian = median;
+                }
+                else
+                {
+                    Truncated = true;
+                }
             }
 
             _index++;

@@ -27,7 +27,7 @@ if (!Directory.Exists(options.Root))
     return Fail($"not a directory: {options.Root}");
 }
 
-GapReport report = GapScanner.Scan(options.Root, options.Tolerance, options.From, options.To, options.StallFactor, options.StallFloor);
+GapReport report = GapScanner.Scan(options.Root, options.Tolerance, options.From, options.To, options.StallFactor, options.StallFloor, options.MaxStallBuckets, options.MaxStallEvents);
 const string Stamp = "yyyy-MM-ddTHH:mm:ss.fffZ";
 
 foreach (Coverage stream in report.Coverage)
@@ -66,6 +66,11 @@ foreach (string file in report.TruncatedFiles)
 foreach (string file in report.UnreadableFiles)
 {
     Console.WriteLine($"UNREADABLE {file}");
+}
+
+foreach (StallLimit limit in report.StallLimits)
+{
+    Console.WriteLine($"NOTE stall detection reached its limit for {limit.CameraId}/{Name(limit.Stream)}; its stalls may be incomplete");
 }
 
 Console.WriteLine(report.Summary());
