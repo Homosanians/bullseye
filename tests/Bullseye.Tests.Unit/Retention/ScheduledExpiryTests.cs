@@ -164,7 +164,7 @@ public class ScheduledExpiryTests
         RetentionPlan plan = Footage.Plan(Footage.Snapshot([touched, touchedSub, neighbour, otherCamera], person, personNow));
 
         Assert.Equal(
-            [new Deletion(otherCamera.Id, DeletionRule.ExpiredTier), new Deletion(neighbour.Id, DeletionRule.ExpiredTier)],
+            [new Deletion(neighbour.Id, DeletionRule.ExpiredTier), new Deletion(otherCamera.Id, DeletionRule.ExpiredTier)],
             plan.Deletions);
     }
 
@@ -208,7 +208,7 @@ public class ScheduledExpiryTests
     }
 
     [Fact]
-    public void Expired_segments_are_listed_oldest_first_then_by_camera_then_main_before_sub()
+    public void Expired_segments_are_listed_by_camera_then_main_before_sub_then_oldest_first()
     {
         DateTimeOffset older = Footage.Now.AddDays(-50);
         DateTimeOffset newer = Footage.Now.AddDays(-40);
@@ -228,8 +228,8 @@ public class ScheduledExpiryTests
             [
                 new SegmentId("gate", StreamRole.Main, older),
                 new SegmentId("gate", StreamRole.Sub, older),
-                new SegmentId("yard", StreamRole.Main, older),
                 new SegmentId("gate", StreamRole.Sub, newer),
+                new SegmentId("yard", StreamRole.Main, older),
                 new SegmentId("yard", StreamRole.Main, newer),
                 new SegmentId("yard", StreamRole.Sub, newer),
             ],

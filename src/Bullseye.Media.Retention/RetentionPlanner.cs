@@ -20,7 +20,7 @@ namespace Bullseye.Media.Retention;
 /// when an event class was the longest, and as <see cref="DeletionRule.ExpiredTier"/> otherwise (a tie goes to the tier).</item>
 /// <item>An unprotected segment is kept for its tier, or in Events only for the hold window alone.</item>
 /// <item>Age runs from the segment's end. A segment whose age is exactly its retention is expired.</item>
-/// <item>Scheduled deletions are listed oldest first, then by camera id, then main before sub.</item>
+/// <item>Scheduled deletions are listed by camera id, then main before sub, then oldest first.</item>
 /// </list>
 /// </para>
 /// <para>
@@ -274,14 +274,14 @@ public static class RetentionPlanner
 
     private static int CompareAcrossCameras(Segment x, Segment y)
     {
-        int byStart = x.Start.CompareTo(y.Start);
-        if (byStart != 0)
+        int byCamera = string.CompareOrdinal(x.CameraId, y.CameraId);
+        if (byCamera != 0)
         {
-            return byStart;
+            return byCamera;
         }
 
-        int byCamera = string.CompareOrdinal(x.CameraId, y.CameraId);
-        return byCamera != 0 ? byCamera : ((int)x.Id.Stream).CompareTo((int)y.Id.Stream);
+        int byStream = ((int)x.Id.Stream).CompareTo((int)y.Id.Stream);
+        return byStream != 0 ? byStream : x.Start.CompareTo(y.Start);
     }
 
     private static long AddCapped(long value, long nonNegative) =>
