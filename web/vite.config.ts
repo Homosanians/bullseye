@@ -9,5 +9,7 @@ export default defineConfig({
     environment: 'jsdom',
     setupFiles: ['src/test/setup.ts'],
     include: ['src/**/*.test.{ts,tsx}'],
+    // Process CSS modules, so `styles.primary` is a real class name the tests can assert on.
+    css: { include: /\.module\.css$/, modules: { classNameStrategy: 'non-scoped' } },
   },
 });

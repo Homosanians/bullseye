@@ -1,0 +1,20 @@
+/* Estimate: the diameter reads 6.4 to 7 px through blur; 6 px renders the same as the reference. */
+.dot {
+  display: inline-block;
+  flex: none;
+  width: var(--size-dot);
+  height: var(--size-dot);
+  border-radius: var(--radius-round);
+}
+
+.success {
+  background: var(--color-status-success);
+}
+
+.warning {
+  background: var(--color-status-warning);
+}
+
+.danger {
+  background: var(--color-status-danger);
+}

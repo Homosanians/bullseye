@@ -1,0 +1,40 @@
+/* 50 px wide including the 1 px right border. Estimate: the bottom padding equals the top (frames are cropped). */
+.rail {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  width: var(--size-rail);
+  padding: var(--space-3) 0;
+  border-right: var(--border-width) solid var(--color-border);
+  background: var(--color-surface-page);
+  overflow-y: auto;
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* 44 px pitch: a 40 px item and a 4 px gap. */
+.item {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: calc(var(--size-rail-item) - var(--space-1));
+  color: var(--color-text-tertiary);
+}
+
+/* Active: the icon in the accent colour; no background, no indicator bar. */
+.item[aria-current='page'] {
+  color: var(--color-accent);
+}
+
+/* The shared focus ring, drawn inside the item because the rail clips at its edges. */
+.item:focus-visible {
+  outline-offset: -2px;
+  border-radius: var(--radius-control);
+}
