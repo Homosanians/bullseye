@@ -27,7 +27,6 @@ public sealed partial class RtspStreamSession
     private string? _sessionId;
     private bool _keepAliveByGetParameter;
     private TimeSpan _keepAliveInterval;
-    private StreamDescription? _description;
 
     private static string? Header(RtspMessage message, string name) =>
         message.Headers.TryGetValue(name, out string? value) ? value : null;
@@ -192,20 +191,20 @@ public sealed partial class RtspStreamSession
         }
 
         string? contentBase = Header(response, "Content-Base") ?? Header(response, "Content-Location");
-        _description = StreamDescription.Read(response.Data, _address, contentBase);
-        foreach (string skipped in _description.Skipped)
+        StreamDescription description = StreamDescription.Read(response.Data, _address, contentBase);
+        foreach (string skipped in description.Skipped)
         {
             IngestLog.TrackSkipped(_logger, "described", skipped);
         }
 
-        VideoTrackDescription? video = _description.Video;
+        VideoTrackDescription? video = description.Video;
         if (video is null)
         {
             End(RtspEndReason.Unusable, "the description has no H.264 or H.265 video track");
             return;
         }
 
-        _sessionControl = _description.SessionControl;
+        _sessionControl = description.SessionControl;
         _video = new VideoTrack(
             video,
             video.Codec == VideoCodec.H264 ? new H264Payload() : new H265Payload(video.HasDecodingOrderNumbers),
@@ -215,7 +214,7 @@ public sealed partial class RtspStreamSession
             ControlChannel = VideoChannel + 1,
         };
 
-        AudioTrackDescription? audio = _options.ReceiveAudio ? _description.Audio : null;
+        AudioTrackDescription? audio = _options.ReceiveAudio ? description.Audio : null;
         if (audio is not null)
         {
             _audio = new AudioTrack(audio, _timelines.Audio(audio.ClockRate))
