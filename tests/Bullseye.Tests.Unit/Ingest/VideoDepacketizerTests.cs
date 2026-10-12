@@ -510,9 +510,13 @@ public sealed class VideoDepacketizerTests
             run.Push(1000 + (i * 3600), marker: true, Nal(codec, Slice, 0x80, (byte)i));
         }
 
-        Assert.InRange(run.Delivered.Count, 20, 40);
+        // Fifteen are dropped as late. The sixteenth is followed, but not delivered: nothing says
+        // that it begins its frame. From the one after it on, every frame arrives.
+        Assert.Equal(15, run.Depacketizer.LatePackets);
+        Assert.Equal(1, run.Depacketizer.IgnoredPackets);
+        Assert.Equal(1 + 24, run.Delivered.Count);
+        Assert.Equal([Nal(codec, Slice, 0x80, 17)], run.Delivered[1].Units);
         Assert.Equal([Nal(codec, Slice, 0x80, 40)], run.Delivered[^1].Units);
-        Assert.Equal(41 - run.Delivered.Count, run.Depacketizer.LatePackets);
     }
 
     [Theory]

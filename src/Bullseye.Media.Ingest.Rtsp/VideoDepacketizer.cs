@@ -69,7 +69,9 @@ public enum SliceStart
 /// is thrown away whole.</item>
 /// <item>A fragment is appended only to a fragmented unit that a start fragment of the
 /// same type opened in this access unit, with every packet since then received in order.
-/// RTP sequence numbers show a loss; a packet that comes late or twice is dropped.</item>
+/// RTP sequence numbers show a loss; a packet that comes late or twice is dropped. After
+/// sixteen such packets in a row the camera is taken to number anew and is followed; the
+/// access unit that packet falls in is thrown away, and the next one is delivered again.</item>
 /// <item>An access unit is handed over whole or not at all. After anything that makes it
 /// incomplete (a loss, an orphan fragment, a malformed or unsupported packet, the cap)
 /// its packets are ignored until one begins the next access unit: a new timestamp, or
@@ -207,7 +209,7 @@ public abstract class VideoDepacketizer
     /// </summary>
     public void Push(ushort sequenceNumber, uint timestamp, bool marker, ReadOnlySpan<byte> payload)
     {
-        if (!InOrder(sequenceNumber, out bool lostBefore))
+        if (!InOrder(sequenceNumber, out bool lostBefore, out bool renumbered))
         {
             return;
         }
@@ -247,6 +249,15 @@ public abstract class VideoDepacketizer
             _broken = false;
             _timestamp = timestamp;
             _firstSliceWanted = lostBefore;
+        }
+
+        if (renumbered && !_broken)
+        {
+            // This packet is followed only because many before it looked late. They were dropped,
+            // and any of them may have belonged to this access unit, whatever its first slice says;
+            // if they were copies of one packet, this is one more copy. It is given up, and the
+            // next access unit, which begins under the new numbering, is the first to be trusted.
+            Discard(AccessUnitDiscard.PacketLoss);
         }
 
         if (_broken)
@@ -397,10 +408,13 @@ public abstract class VideoDepacketizer
     /// <summary>
     /// Follows the sequence numbers. Returns false for a packet that came late or twice, which
     /// is dropped. <paramref name="lostBefore"/> is true when packets are missing before this one.
+    /// <paramref name="renumbered"/> is true when this packet looks late as well, and is taken
+    /// only because so many did that the camera must have begun its numbering anew.
     /// </summary>
-    private bool InOrder(ushort sequenceNumber, out bool lostBefore)
+    private bool InOrder(ushort sequenceNumber, out bool lostBefore, out bool renumbered)
     {
         lostBefore = false;
+        renumbered = false;
         if (_hasSequence)
         {
             // The difference wraps with the numbers: 65535 is followed by 0.
@@ -414,6 +428,7 @@ public abstract class VideoDepacketizer
                 }
 
                 lostBefore = true;
+                renumbered = true;
             }
             else if (step != 1)
             {

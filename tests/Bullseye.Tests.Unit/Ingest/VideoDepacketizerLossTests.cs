@@ -224,4 +224,58 @@ public sealed class VideoDepacketizerLossTests
         Assert.Equal([0x26, 0x01, First, 2], whole.Delivered[1].Units[0]);
         Assert.Single(beheaded.Delivered);
     }
+
+    [Theory]
+    [MemberData(nameof(BothCodecsAndBothEndings))]
+    public void A_camera_that_renumbers_in_the_middle_of_a_frame_gets_none_of_that_frame_delivered(VideoCodec codec, bool markers)
+    {
+        var run = new DepacketizerRun(codec) { Sequence = 5000 };
+        run.Push(1000, markers, Nal(codec, Slice, First, 1));
+
+        // Twenty slices under numbers that look late. Fifteen are dropped as late; the sixteenth is
+        // followed, but it is the sixteenth slice of its frame. Each says it begins a picture, so
+        // that nothing but the renumbering can be held against them.
+        run.Sequence = 100;
+        for (int i = 0; i < 20; i++)
+        {
+            run.Push(4600, markers && i == 19, Nal(codec, Slice, First, (byte)i));
+        }
+
+        run.Push(8200, markers, Nal(codec, Slice, First, 8));
+        run.Push(11_800, markers, Nal(codec, Slice, First, 9));
+
+        Assert.DoesNotContain(4600u, run.Delivered.Select(unit => unit.Timestamp));
+        Assert.Contains(8200u, run.Delivered.Select(unit => unit.Timestamp));
+        Assert.Equal(15, run.Depacketizer.LatePackets);
+        Assert.Equal(1, run.Depacketizer.SequenceGaps);
+        Assert.Equal(5, run.Depacketizer.IgnoredPackets);
+        Assert.Equal(AccessUnitDiscard.PacketLoss, run.Depacketizer.LastDiscard);
+    }
+
+    [Theory]
+    [MemberData(nameof(BothCodecs), MemberType = typeof(VideoPayloads))]
+    public void A_packet_that_comes_seventeen_times_is_one_access_unit(VideoCodec codec)
+    {
+        var run = new DepacketizerRun(codec);
+        byte[] unit = Nal(codec, KeySlice(codec), First, 1);
+
+        for (int i = 0; i < 17; i++)
+        {
+            run.PushAs(7, 1000, marker: true, unit);
+        }
+
+        // The sixteenth copy is taken for a new numbering, and what it opens is not trusted.
+        Assert.Single(run.Delivered);
+        Assert.Equal(1, run.Depacketizer.CompletedAccessUnits);
+
+        for (int i = 0; i < 40; i++)
+        {
+            run.PushAs(7, 1000, marker: true, unit);
+        }
+
+        Assert.Single(run.Delivered);
+
+        run.PushAs(8, 4600, marker: true, unit);
+        Assert.Equal([1000u, 4600u], run.Delivered.Select(delivered => delivered.Timestamp));
+    }
 }
