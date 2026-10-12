@@ -4,6 +4,8 @@ namespace Bullseye.Tests.Unit.Control;
 
 public class SettingsValidatorTests
 {
+    private static readonly EffectiveSettings Defaults = BuiltInDefaults.Settings;
+
     [Fact]
     public void An_empty_layer_is_valid_at_every_level()
     {
@@ -13,34 +15,44 @@ public class SettingsValidatorTests
     }
 
     [Fact]
-    public void The_built_in_defaults_are_valid_as_a_global_layer()
+    public void The_built_in_defaults_are_valid()
     {
-        Assert.Empty(SettingsValidator.Validate(BuiltInDefaults.Settings.AsLayer(), SettingLayer.Global));
+        Assert.Empty(SettingsValidator.Validate(Defaults.AsLayer(), SettingLayer.Global));
+        Assert.Empty(SettingsValidator.ValidateResolved(SettingsResolver.Resolve(Defaults, SettingsLayer.Empty)));
     }
 
     [Fact]
-    public void A_layer_with_every_setting_at_a_limit_is_valid()
+    public void A_global_layer_with_every_setting_at_a_limit_is_valid()
     {
         var layer = new SettingsLayer
         {
             Mode = RecordingMode.Never,
-            Schedule = WeeklySchedule.Filled(RecordingMode.EventsOnly),
             Streams = RecordedStreams.Sub,
             Audio = true,
             SegmentLength = SettingLimits.MinSegmentLength,
             PreRoll = TimeSpan.Zero,
             PostRoll = SettingLimits.MaxRoll,
-            CountedEvents = ["person", "vendor.acme/LoiteringDetector"],
+            CountedEvents =
+            [
+                new CountedEvent(EventSource.OnvifProfileT, "tamper"),
+                new CountedEvent(EventSource.ServerAnalytics),
+                new CountedEvent(EventSource.ServerAnalytics, "licence plate"),
+            ],
             HoldWindow = SettingLimits.MaxHoldWindow,
             PerEventType = new Dictionary<string, EventTypeSettings>
             {
-                ["person"] = new(TimeSpan.Zero, SettingLimits.MaxRoll, SettingLimits.MaxRetentionDays),
+                ["person"] = new(TimeSpan.Zero, SettingLimits.MaxRoll),
                 ["vendor.x"] = new(),
             },
-            RetentionMainDays = SettingLimits.MinRetentionDays,
-            RetentionSubDays = SettingLimits.MaxRetentionDays,
-            CameraSharePercent = 0,
-            EventCapPercent = 100,
+            RetentionTotalDays = 1,
+            RetentionTiered = true,
+            RetentionHighQualityDays = 1,
+            RetentionEventDays = 100_000,
+            SpaceLimitPercent = 1,
+            SpaceLimitBytes = 1,
+            WriteQueueBudgetBytes = SettingLimits.MinWriteQueueBudgetBytes,
+            SlowDiskPriority = SlowDiskPriority.Equal,
+            LockedShareWarningPercent = 100,
             MainSilenceTimeout = SettingLimits.MinSilenceTimeout,
             SubSilenceTimeout = SettingLimits.MaxSilenceTimeout,
             LogRules =
@@ -49,9 +61,12 @@ public class SettingsValidatorTests
                 new LogRuleSetting(LogSeverity.Trace, AttributeName: "Camera", AttributeValue: "gate"),
                 new LogRuleSetting(LogSeverity.None),
             ],
+            Jurisdiction = "eu-gdpr",
+            UnknownFaceRetention = UnknownFaceRetention.OfDays(0),
         };
 
         Assert.Empty(SettingsValidator.Validate(layer, SettingLayer.Global));
+        Assert.Empty(SettingsValidator.Validate(layer with { UnknownFaceRetention = UnknownFaceRetention.Indefinite }, SettingLayer.Global));
     }
 
     [Theory]
@@ -75,22 +90,49 @@ public class SettingsValidatorTests
     [Theory]
     [InlineData(0)]
     [InlineData(-5)]
-    [InlineData(3651)]
-    public void Retention_days_must_be_in_range(int days)
+    [InlineData(int.MinValue)]
+    public void Retention_days_are_at_least_one(int days)
     {
-        var layer = new SettingsLayer { RetentionMainDays = days, RetentionSubDays = days };
+        var layer = new SettingsLayer { RetentionTotalDays = days, RetentionHighQualityDays = days, RetentionEventDays = days };
 
-        AssertProblems(layer, SettingLayer.Global, SettingPaths.RetentionMain, SettingPaths.RetentionSub);
+        AssertProblems(
+            layer,
+            SettingLayer.Camera,
+            SettingPaths.RetentionTotalDays,
+            SettingPaths.RetentionHighQualityDays,
+            SettingPaths.RetentionEventDays);
     }
 
     [Theory]
-    [InlineData(-1)]
-    [InlineData(101)]
-    public void Camera_share_and_event_cap_are_percentages(int percent)
+    [InlineData(0.0)]
+    [InlineData(0.99)]
+    [InlineData(-10.0)]
+    [InlineData(100.01)]
+    [InlineData(double.NaN)]
+    [InlineData(double.PositiveInfinity)]
+    [InlineData(double.NegativeInfinity)]
+    public void Percents_are_numbers_from_1_to_100(double percent)
     {
-        var layer = new SettingsLayer { CameraSharePercent = percent, EventCapPercent = percent };
+        var layer = new SettingsLayer { SpaceLimitPercent = percent, LockedShareWarningPercent = percent };
 
-        AssertProblems(layer, SettingLayer.Camera, SettingPaths.CameraShare, SettingPaths.EventCap);
+        AssertProblems(layer, SettingLayer.Global, SettingPaths.SpaceLimitPercent, SettingPaths.LockedShareWarningPercent);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public void A_space_limit_in_bytes_is_positive(long bytes)
+    {
+        AssertProblems(new SettingsLayer { SpaceLimitBytes = bytes }, SettingLayer.Global, SettingPaths.SpaceLimitBytes);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    [InlineData((64L * 1024 * 1024) - 1)]
+    public void A_write_queue_budget_is_at_least_64_MiB(long bytes)
+    {
+        AssertProblems(new SettingsLayer { WriteQueueBudgetBytes = bytes }, SettingLayer.Global, SettingPaths.WriteQueueBudgetBytes);
     }
 
     [Theory]
@@ -103,8 +145,8 @@ public class SettingsValidatorTests
 
     [Theory]
     [InlineData(0)]
-    [InlineData(301)]
-    public void Silence_timeouts_must_be_in_range(int seconds)
+    [InlineData(3601)]
+    public void Silence_timeouts_must_be_in_the_media_hosts_range(int seconds)
     {
         var layer = new SettingsLayer { MainSilenceTimeout = Seconds(seconds), SubSilenceTimeout = Seconds(seconds) };
 
@@ -114,9 +156,14 @@ public class SettingsValidatorTests
     [Fact]
     public void Values_outside_the_enums_are_problems()
     {
-        var layer = new SettingsLayer { Mode = (RecordingMode)9, Streams = (RecordedStreams)9 };
+        var layer = new SettingsLayer
+        {
+            Mode = (RecordingMode)9,
+            Streams = (RecordedStreams)9,
+            SlowDiskPriority = (SlowDiskPriority)9,
+        };
 
-        AssertProblems(layer, SettingLayer.Global, SettingPaths.Mode, SettingPaths.Streams);
+        AssertProblems(layer, SettingLayer.Global, SettingPaths.Mode, SettingPaths.Streams, SettingPaths.SlowDiskPriority);
     }
 
     [Theory]
@@ -128,37 +175,62 @@ public class SettingsValidatorTests
         {
             SegmentLength = Seconds(30),
             LogRules = [new LogRuleSetting(LogSeverity.Debug, CategoryPrefix: "Bullseye")],
+            SpaceLimitPercent = 80,
+            SpaceLimitBytes = 1_000_000,
+            WriteQueueBudgetBytes = SettingLimits.MinWriteQueueBudgetBytes,
+            SlowDiskPriority = SlowDiskPriority.Equal,
+            LockedShareWarningPercent = 10,
+            Jurisdiction = "none",
         };
 
-        AssertProblems(layer, level, SettingPaths.SegmentLength, SettingPaths.LogRules);
+        AssertProblems(
+            layer,
+            level,
+            SettingPaths.SegmentLength,
+            SettingPaths.LogRules,
+            SettingPaths.SpaceLimitPercent,
+            SettingPaths.SpaceLimitBytes,
+            SettingPaths.WriteQueueBudgetBytes,
+            SettingPaths.SlowDiskPriority,
+            SettingPaths.LockedShareWarningPercent,
+            SettingPaths.Jurisdiction);
     }
 
     [Fact]
-    public void A_mode_may_override_the_recording_mode_and_nothing_else()
+    public void A_mode_may_set_the_recording_mode_and_the_active_alert_rules()
+    {
+        var layer = new SettingsLayer { Mode = RecordingMode.EventsOnly, EnabledAlertRules = ["gate-person", "yard-vehicle"] };
+
+        Assert.Empty(SettingsValidator.Validate(layer, SettingLayer.Mode));
+        Assert.Empty(SettingsValidator.Validate(new SettingsLayer { EnabledAlertRules = [] }, SettingLayer.Mode));
+    }
+
+    [Fact]
+    public void A_mode_may_set_nothing_else()
     {
         var layer = new SettingsLayer
         {
             Mode = RecordingMode.Always,
-            Schedule = WeeklySchedule.Filled(RecordingMode.Never),
+            EnabledAlertRules = ["gate-person"],
             Streams = RecordedStreams.Both,
             Audio = true,
             PreRoll = Seconds(5),
             PostRoll = Seconds(5),
-            CountedEvents = ["person"],
+            CountedEvents = [new CountedEvent(EventSource.ServerAnalytics)],
             HoldWindow = Seconds(60),
-            PerEventType = new Dictionary<string, EventTypeSettings> { ["person"] = new(Seconds(1), Seconds(2), 3) },
-            RetentionMainDays = 7,
-            RetentionSubDays = 7,
-            CameraSharePercent = 10,
-            EventCapPercent = 10,
+            PerEventType = new Dictionary<string, EventTypeSettings> { ["person"] = new(Seconds(1), Seconds(2)) },
+            RetentionTotalDays = 7,
+            RetentionTiered = true,
+            RetentionHighQualityDays = 7,
+            RetentionEventDays = 7,
             MainSilenceTimeout = Seconds(10),
             SubSilenceTimeout = Seconds(10),
+            UnknownFaceRetention = UnknownFaceRetention.OfDays(1),
         };
 
         AssertProblems(
             layer,
             SettingLayer.Mode,
-            SettingPaths.Schedule,
             SettingPaths.Streams,
             SettingPaths.Audio,
             SettingPaths.PreRoll,
@@ -167,26 +239,82 @@ public class SettingsValidatorTests
             SettingPaths.HoldWindow,
             SettingPaths.PreRollFor("person"),
             SettingPaths.PostRollFor("person"),
-            SettingPaths.RetentionFor("person"),
-            SettingPaths.RetentionMain,
-            SettingPaths.RetentionSub,
-            SettingPaths.CameraShare,
-            SettingPaths.EventCap,
+            SettingPaths.RetentionTotalDays,
+            SettingPaths.RetentionTiered,
+            SettingPaths.RetentionHighQualityDays,
+            SettingPaths.RetentionEventDays,
             SettingPaths.MainSilenceTimeout,
-            SettingPaths.SubSilenceTimeout);
+            SettingPaths.SubSilenceTimeout,
+            SettingPaths.UnknownFaceDays);
     }
 
     [Theory]
-    [InlineData("dog")]
-    [InlineData("Person")]
-    [InlineData("vendor.")]
-    [InlineData("")]
-    [InlineData(null)]
-    public void An_unknown_counted_event_type_is_a_problem(string? eventType)
+    [InlineData(SettingLayer.Global)]
+    [InlineData(SettingLayer.Camera)]
+    public void The_active_alert_rules_belong_to_modes_only(SettingLayer level)
     {
-        var layer = new SettingsLayer { CountedEvents = ["person", eventType!] };
+        AssertProblems(new SettingsLayer { EnabledAlertRules = ["gate-person"] }, level, SettingPaths.EnabledAlertRules);
+    }
 
-        AssertProblems(layer, SettingLayer.Camera, $"{SettingPaths.CountedEvents}[1]");
+    [Fact]
+    public void Broken_alert_rule_ids_are_problems()
+    {
+        var layer = new SettingsLayer { EnabledAlertRules = ["gate-person", "", " padded", null!, "trailing "] };
+
+        AssertProblems(
+            layer,
+            SettingLayer.Mode,
+            $"{SettingPaths.EnabledAlertRules}[1]",
+            $"{SettingPaths.EnabledAlertRules}[2]",
+            $"{SettingPaths.EnabledAlertRules}[3]",
+            $"{SettingPaths.EnabledAlertRules}[4]");
+    }
+
+    [Fact]
+    public void Broken_counted_events_are_problems()
+    {
+        var layer = new SettingsLayer
+        {
+            CountedEvents =
+            [
+                new CountedEvent(EventSource.OnvifProfileM),
+                new CountedEvent((EventSource)9, "person"),
+                new CountedEvent(EventSource.ServerAnalytics, string.Empty),
+                new CountedEvent(EventSource.ServerAnalytics, " person"),
+                null!,
+                new CountedEvent(EventSource.ServerAnalytics, "person\n"),
+            ],
+        };
+
+        AssertProblems(
+            layer,
+            SettingLayer.Camera,
+            $"{SettingPaths.CountedEvents}[1]",
+            $"{SettingPaths.CountedEvents}[2]",
+            $"{SettingPaths.CountedEvents}[3]",
+            $"{SettingPaths.CountedEvents}[4]",
+            $"{SettingPaths.CountedEvents}[5]");
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData(" ")]
+    [InlineData(" eu")]
+    [InlineData("eu ")]
+    [InlineData("xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx")]
+    public void A_jurisdiction_is_a_trimmed_name_of_reasonable_length(string jurisdiction)
+    {
+        AssertProblems(new SettingsLayer { Jurisdiction = jurisdiction }, SettingLayer.Global, SettingPaths.Jurisdiction);
+    }
+
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(int.MinValue)]
+    public void Unknown_faces_are_kept_for_zero_or_more_days_or_indefinitely(int days)
+    {
+        var layer = new SettingsLayer { UnknownFaceRetention = UnknownFaceRetention.OfDays(days) };
+
+        AssertProblems(layer, SettingLayer.Camera, SettingPaths.UnknownFaceDays);
     }
 
     [Fact]
@@ -207,7 +335,7 @@ public class SettingsValidatorTests
         {
             PerEventType = new Dictionary<string, EventTypeSettings>
             {
-                ["person"] = new(Seconds(-1), Seconds(601), 0),
+                ["person"] = new(Seconds(-1), Seconds(601)),
                 ["vehicle"] = null!,
             },
         };
@@ -217,30 +345,7 @@ public class SettingsValidatorTests
             SettingLayer.Global,
             SettingPaths.PreRollFor("person"),
             SettingPaths.PostRollFor("person"),
-            SettingPaths.RetentionFor("person"),
             $"{SettingPaths.PerEventType}.vehicle");
-    }
-
-    [Theory]
-    [InlineData(0)]
-    [InlineData(24)]
-    [InlineData(167)]
-    [InlineData(169)]
-    public void A_schedule_that_is_not_a_full_week_is_a_problem(int cells)
-    {
-        var layer = new SettingsLayer { Schedule = new WeeklySchedule(new RecordingMode?[cells]) };
-
-        AssertProblems(layer, SettingLayer.Camera, SettingPaths.Schedule);
-    }
-
-    [Fact]
-    public void A_schedule_without_cells_or_with_an_unknown_mode_is_a_problem()
-    {
-        RecordingMode?[] hours = new RecordingMode?[WeeklySchedule.HoursPerWeek];
-        hours[30] = (RecordingMode)7;
-
-        AssertProblems(new SettingsLayer { Schedule = new WeeklySchedule(null!) }, SettingLayer.Camera, SettingPaths.Schedule);
-        AssertProblems(new SettingsLayer { Schedule = new WeeklySchedule(hours) }, SettingLayer.Camera, $"{SettingPaths.Schedule}[30]");
     }
 
     [Fact]
@@ -276,10 +381,10 @@ public class SettingsValidatorTests
         {
             Mode = (RecordingMode)9,
             PreRoll = Seconds(-1),
-            RetentionMainDays = 0,
+            RetentionTotalDays = 0,
             SegmentLength = Seconds(30),
-            CountedEvents = ["dog"],
-            Schedule = new WeeklySchedule([RecordingMode.Always]),
+            CountedEvents = [new CountedEvent((EventSource)9)],
+            EnabledAlertRules = ["gate-person"],
         };
 
         AssertProblems(
@@ -287,18 +392,79 @@ public class SettingsValidatorTests
             SettingLayer.Camera,
             SettingPaths.Mode,
             SettingPaths.PreRoll,
-            SettingPaths.RetentionMain,
+            SettingPaths.RetentionTotalDays,
             SettingPaths.SegmentLength,
             $"{SettingPaths.CountedEvents}[0]",
-            SettingPaths.Schedule);
+            SettingPaths.EnabledAlertRules);
     }
 
     [Fact]
     public void A_missing_layer_or_a_level_nothing_is_saved_to_is_a_problem_not_an_exception()
     {
-        Assert.Single(SettingsValidator.Validate(null, SettingLayer.Global));
+        Assert.Single(SettingsValidator.Validate((SettingsLayer?)null, SettingLayer.Global));
         Assert.Single(SettingsValidator.Validate(SettingsLayer.Empty, SettingLayer.Default));
         Assert.Single(SettingsValidator.Validate(SettingsLayer.Empty, (SettingLayer)99));
+    }
+
+    [Theory]
+    [InlineData(30, 30)]
+    [InlineData(30, 14)]
+    [InlineData(1, 1)]
+    public void High_quality_days_up_to_the_total_days_are_valid(int total, int high)
+    {
+        var global = new SettingsLayer { RetentionTotalDays = total, RetentionHighQualityDays = high, RetentionTiered = true };
+
+        Assert.Empty(SettingsValidator.ValidateResolved(SettingsResolver.Resolve(Defaults, global)));
+    }
+
+    [Fact]
+    public void High_quality_days_above_the_total_days_are_a_problem_that_names_both_sources()
+    {
+        var global = new SettingsLayer { RetentionTotalDays = 30, RetentionHighQualityDays = 20, RetentionTiered = true };
+        var camera = new SettingsLayer { RetentionTotalDays = 10 };
+
+        SettingProblem problem = Assert.Single(SettingsValidator.ValidateResolved(SettingsResolver.Resolve(Defaults, global, camera)));
+
+        Assert.Equal(SettingPaths.RetentionHighQualityDays, problem.Path);
+        Assert.Equal(
+            [
+                new SettingSource(SettingLayer.Global, SettingPaths.RetentionHighQualityDays),
+                new SettingSource(SettingLayer.Camera, SettingPaths.RetentionTotalDays),
+            ],
+            problem.Sources);
+        Assert.Contains(SettingPaths.RetentionHighQualityDays, problem.Message, StringComparison.Ordinal);
+        Assert.Contains(SettingPaths.RetentionTotalDays, problem.Message, StringComparison.Ordinal);
+        Assert.Contains("20", problem.Message, StringComparison.Ordinal);
+        Assert.Contains("10", problem.Message, StringComparison.Ordinal);
+        Assert.Contains("global", problem.Message, StringComparison.Ordinal);
+        Assert.Contains("camera", problem.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void The_rule_holds_with_the_feature_off_because_the_planner_refuses_such_a_policy_either_way()
+    {
+        // Only the total is set; the high-quality days are still the default 14.
+        var camera = new SettingsLayer { RetentionTotalDays = 7 };
+
+        SettingProblem problem = Assert.Single(SettingsValidator.ValidateResolved(SettingsResolver.Resolve(Defaults, SettingsLayer.Empty, camera)));
+
+        Assert.Equal(
+            [
+                new SettingSource(SettingLayer.Default, SettingPaths.RetentionHighQualityDays),
+                new SettingSource(SettingLayer.Camera, SettingPaths.RetentionTotalDays),
+            ],
+            problem.Sources);
+        Assert.Contains("default", problem.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Checking_resolved_settings_never_throws()
+    {
+        Assert.Single(SettingsValidator.ValidateResolved(null));
+        Assert.Single(SettingsValidator.ValidateResolved(new ResolvedSettings(null!, null!)));
+
+        var withoutSources = new ResolvedSettings(Defaults with { RetentionTotalDays = 3 }, new Dictionary<string, SettingSource>());
+        Assert.Single(SettingsValidator.ValidateResolved(withoutSources));
     }
 
     private static TimeSpan Seconds(int seconds) => TimeSpan.FromSeconds(seconds);

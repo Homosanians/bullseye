@@ -19,7 +19,8 @@ public sealed record SettingChange(string Path, ChangeImpact Impact, IReadOnlyLi
 /// Says which settings differ between two effective configs of one camera, and what
 /// applying each change costs.
 ///
-/// Spec choices, since the spec does not yet say which Phase 1 settings restart a session:
+/// Retention, storage, alert, privacy and analysis settings never touch a stream
+/// session. Choices, since the spec does not yet say which settings restart a session:
 /// <list type="bullet">
 /// <item>Recorded streams: a stream that starts or stops being recorded has its
 /// session restarted; the other stream's session is untouched.</item>
@@ -41,7 +42,6 @@ public static class SettingsComparison
         var changes = new List<SettingChange>();
 
         Live(SettingPaths.Mode, before.Mode == after.Mode);
-        Live(SettingPaths.Schedule, Equals(before.Schedule, after.Schedule));
         if (before.Streams != after.Streams)
         {
             Restart(SettingPaths.Streams, role => before.Streams.Includes(role) != after.Streams.Includes(role));
@@ -57,6 +57,21 @@ public static class SettingsComparison
         Live(SettingPaths.PostRoll, before.PostRoll == after.PostRoll);
         Live(SettingPaths.CountedEvents, SameSet(before.CountedEvents, after.CountedEvents));
         Live(SettingPaths.HoldWindow, before.HoldWindow == after.HoldWindow);
+        Live(SettingPaths.RetentionTotalDays, before.RetentionTotalDays == after.RetentionTotalDays);
+        Live(SettingPaths.RetentionTiered, before.RetentionTiered == after.RetentionTiered);
+        Live(SettingPaths.RetentionHighQualityDays, before.RetentionHighQualityDays == after.RetentionHighQualityDays);
+        Live(SettingPaths.RetentionEventDays, before.RetentionEventDays == after.RetentionEventDays);
+        Live(SettingPaths.SpaceLimitPercent, before.SpaceLimitPercent.Equals(after.SpaceLimitPercent));
+        Live(SettingPaths.SpaceLimitBytes, before.SpaceLimitBytes == after.SpaceLimitBytes);
+        Live(SettingPaths.WriteQueueBudgetBytes, before.WriteQueueBudgetBytes == after.WriteQueueBudgetBytes);
+        Live(SettingPaths.SlowDiskPriority, before.SlowDiskPriority == after.SlowDiskPriority);
+        Live(SettingPaths.LockedShareWarningPercent, before.LockedShareWarningPercent.Equals(after.LockedShareWarningPercent));
+        Live(
+            SettingPaths.EnabledAlertRules,
+            (before.EnabledAlertRules is null) == (after.EnabledAlertRules is null)
+                && SameSet(before.EnabledAlertRules, after.EnabledAlertRules));
+        Live(SettingPaths.Jurisdiction, string.Equals(before.Jurisdiction, after.Jurisdiction, StringComparison.Ordinal));
+        Live(SettingPaths.UnknownFaceDays, before.UnknownFaceRetention == after.UnknownFaceRetention);
 
         foreach (string eventType in EventTypesOf(before).Union(EventTypesOf(after), StringComparer.Ordinal).Order(StringComparer.Ordinal))
         {
@@ -64,13 +79,8 @@ public static class SettingsComparison
             EventTypeSettings? now = Entry(after, eventType);
             Live(SettingPaths.PreRollFor(eventType), was?.PreRoll == now?.PreRoll);
             Live(SettingPaths.PostRollFor(eventType), was?.PostRoll == now?.PostRoll);
-            Live(SettingPaths.RetentionFor(eventType), was?.RetentionDays == now?.RetentionDays);
         }
 
-        Live(SettingPaths.RetentionMain, before.RetentionMainDays == after.RetentionMainDays);
-        Live(SettingPaths.RetentionSub, before.RetentionSubDays == after.RetentionSubDays);
-        Live(SettingPaths.CameraShare, before.CameraSharePercent == after.CameraSharePercent);
-        Live(SettingPaths.EventCap, before.EventCapPercent == after.EventCapPercent);
         Live(SettingPaths.MainSilenceTimeout, before.MainSilenceTimeout == after.MainSilenceTimeout);
         Live(SettingPaths.SubSilenceTimeout, before.SubSilenceTimeout == after.SubSilenceTimeout);
         Live(SettingPaths.LogRules, (before.LogRules ?? []).SequenceEqual(after.LogRules ?? []));
@@ -96,8 +106,8 @@ public static class SettingsComparison
         return [.. changes.SelectMany(change => change.RestartStreams).Distinct().Order()];
     }
 
-    private static bool SameSet(IReadOnlyList<string>? left, IReadOnlyList<string>? right) =>
-        new HashSet<string>(left ?? [], StringComparer.Ordinal).SetEquals(right ?? []);
+    private static bool SameSet<T>(IReadOnlyList<T>? left, IReadOnlyList<T>? right) =>
+        new HashSet<T>(left ?? []).SetEquals(right ?? []);
 
     private static IEnumerable<string> EventTypesOf(EffectiveSettings settings) => settings.PerEventType?.Keys ?? [];
 

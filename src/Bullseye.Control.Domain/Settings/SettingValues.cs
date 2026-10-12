@@ -30,64 +30,71 @@ public static class RecordedStreamsExtensions
 }
 
 /// <summary>
-/// A weekly grid of recording modes, one cell per hour: 168 cells, Monday 00:00 first,
-/// in the installation's local time. A cell without a value leaves that hour to the
-/// recording mode, so a grid with no values at all is how a camera switches off a
-/// schedule it would otherwise inherit.
+/// Where an event comes from. Source and kind stay separate facts on every event, and
+/// events from different sources are never merged.
 /// </summary>
-public sealed record WeeklySchedule(IReadOnlyList<RecordingMode?> Hours)
+public enum EventSource
 {
-    public const int HoursPerDay = 24;
-    public const int HoursPerWeek = 7 * HoursPerDay;
+    /// <summary><c>onvif_profile_t</c>: the camera's basic motion and tamper events.</summary>
+    OnvifProfileT,
 
-    public bool IsFullWeek => Hours is not null && Hours.Count == HoursPerWeek;
+    /// <summary><c>onvif_profile_m</c>: the camera's analytics, with metadata.</summary>
+    OnvifProfileM,
 
-    /// <summary>One mode for every hour of the week.</summary>
-    public static WeeklySchedule Filled(RecordingMode? mode) =>
-        new([.. Enumerable.Repeat(mode, HoursPerWeek)]);
+    /// <summary><c>server_motion</c>: motion detected on the server.</summary>
+    ServerMotion,
 
-    /// <summary>
-    /// The mode the grid sets for this hour, or null when it sets none. The caller
-    /// supplies the local day and hour, so this never reads a clock.
-    /// </summary>
-    public RecordingMode? ModeAt(DayOfWeek day, int hour)
-    {
-        if (!IsFullWeek || hour < 0 || hour >= HoursPerDay || !Enum.IsDefined(day))
-        {
-            return null;
-        }
-
-        // DayOfWeek starts on Sunday; the grid starts on Monday.
-        int dayIndex = ((int)day + 6) % 7;
-        return Hours[(dayIndex * HoursPerDay) + hour];
-    }
-
-    public bool Equals(WeeklySchedule? other) =>
-        other is not null
-        && (ReferenceEquals(Hours, other.Hours)
-            || (Hours is not null && other.Hours is not null && Hours.SequenceEqual(other.Hours)));
-
-    public override int GetHashCode()
-    {
-        var hash = default(HashCode);
-        foreach (RecordingMode? hour in Hours ?? [])
-        {
-            hash.Add(hour);
-        }
-
-        return hash.ToHashCode();
-    }
+    /// <summary><c>server_analytics</c>: every server-side analysis kind.</summary>
+    ServerAnalytics,
 }
 
-/// <summary>The values one event type may override. Each is optional.</summary>
-/// <param name="RetentionDays">
-/// How long footage protected by this event type is kept. Without a value the type
-/// gets no retention beyond the camera's main and sub days.
+/// <summary>
+/// One entry of the counted-events list: a source, and one kind from it or all of them.
+/// </summary>
+/// <param name="Source">Where the event comes from.</param>
+/// <param name="Kind">
+/// A kind as the source names it (<c>person</c>, <c>vehicle</c>, <c>face</c>, <c>plate</c>, …),
+/// compared by ordinal, or null for every kind of the source.
 /// </param>
-public sealed record EventTypeSettings(
-    TimeSpan? PreRoll = null,
-    TimeSpan? PostRoll = null,
-    int? RetentionDays = null);
+public sealed record CountedEvent(EventSource Source, string? Kind = null)
+{
+    public bool Matches(EventSource source, string? kind) =>
+        Source == source && (Kind is null || string.Equals(Kind, kind, StringComparison.Ordinal));
+}
+
+/// <summary>Which stream keeps its write queue when a slow disk exhausts the shared budget.</summary>
+public enum SlowDiskPriority
+{
+    ProtectLowQuality,
+    ProtectHighQuality,
+    Equal,
+}
+
+/// <summary>
+/// How long the faces of unknown people are kept: a number of days, where 0 discards
+/// them at once, or indefinitely.
+/// </summary>
+public readonly record struct UnknownFaceRetention
+{
+    private UnknownFaceRetention(int days, bool isIndefinite)
+    {
+        Days = days;
+        IsIndefinite = isIndefinite;
+    }
+
+    public static UnknownFaceRetention Indefinite { get; } = new(0, true);
+
+    /// <summary>The number of days. Meaningless when <see cref="IsIndefinite"/>.</summary>
+    public int Days { get; }
+
+    public bool IsIndefinite { get; }
+
+    /// <summary>Any number is accepted here; the validator reports a negative one.</summary>
+    public static UnknownFaceRetention OfDays(int days) => new(days, false);
+}
+
+/// <summary>The pre-roll and post-roll one event type may override. Each is optional.</summary>
+public sealed record EventTypeSettings(TimeSpan? PreRoll = null, TimeSpan? PostRoll = null);
 
 /// <summary>
 /// Log severities in rising order, with the same names and order as
@@ -116,8 +123,8 @@ public sealed record LogRuleSetting(
     string? AttributeValue = null);
 
 /// <summary>
-/// The event types settings may name: the fixed normalized set, plus vendor topics
-/// that pass through as <c>vendor.&lt;topic&gt;</c>.
+/// The event types that may have a pre-roll and post-roll of their own: the fixed
+/// normalized set, plus vendor topics that pass through as <c>vendor.&lt;topic&gt;</c>.
 /// </summary>
 public static class EventTypes
 {

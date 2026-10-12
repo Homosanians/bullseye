@@ -1,6 +1,6 @@
 namespace Bullseye.Control.Domain.Settings;
 
-/// <summary>The layers that may set a setting, from the "Levels" column of the spec's tables.</summary>
+/// <summary>The layers that may set a setting.</summary>
 [Flags]
 public enum SettingLevels
 {
@@ -12,12 +12,12 @@ public enum SettingLevels
 
 /// <summary>
 /// The path of every setting. Paths name a setting in provenance, validation problems
-/// and change lists, and follow the keys of the YAML export.
+/// and change lists, and follow the keys of the YAML export. The retention and storage
+/// names are the ones the retention planner's policy uses.
 /// </summary>
 public static class SettingPaths
 {
     public const string Mode = "recording.mode";
-    public const string Schedule = "recording.schedule";
     public const string Streams = "recording.streams";
     public const string Audio = "recording.audio";
     public const string SegmentLength = "recording.segment_length";
@@ -26,14 +26,24 @@ public static class SettingPaths
     public const string CountedEvents = "events.counted";
     public const string HoldWindow = "events.hold_window";
     public const string PerEventType = "events.per_type";
-    public const string RetentionMain = "retention.main";
-    public const string RetentionSub = "retention.sub";
-    public const string RetentionPerEventType = "retention.per_type";
-    public const string CameraShare = "retention.camera_share";
-    public const string EventCap = "retention.event_cap";
+    public const string RetentionTotalDays = "retention.total_days";
+    public const string RetentionTiered = "retention.tiered";
+    public const string RetentionHighQualityDays = "retention.high_quality_days";
+    public const string RetentionEventDays = "retention.event_days";
+    public const string SpaceLimitPercent = "storage.space_limit_percent";
+    public const string SpaceLimitBytes = "storage.space_limit_bytes";
+    public const string WriteQueueBudgetBytes = "storage.write_queue_budget_bytes";
+    public const string SlowDiskPriority = "storage.slow_disk_priority";
+    public const string LockedShareWarningPercent = "storage.locked_share_warning_percent";
     public const string MainSilenceTimeout = "streams.main.silence_timeout";
     public const string SubSilenceTimeout = "streams.sub.silence_timeout";
     public const string LogRules = "system.log_rules";
+    public const string EnabledAlertRules = "alerts.enabled_rules";
+    public const string Jurisdiction = "privacy.jurisdiction";
+    public const string UnknownFaceDays = "analysis.unknown_face_days";
+
+    /// <summary>The weekly schedule of modes. Not a layered setting; see <see cref="ModeSchedule"/>.</summary>
+    public const string ModeSchedule = "modes.schedule";
 
     /// <summary>Stands for the event type in the catalog's per-type paths.</summary>
     public const string EventTypePlaceholder = "<type>";
@@ -41,8 +51,6 @@ public static class SettingPaths
     public static string PreRollFor(string eventType) => $"{PerEventType}.{eventType}.pre_roll";
 
     public static string PostRollFor(string eventType) => $"{PerEventType}.{eventType}.post_roll";
-
-    public static string RetentionFor(string eventType) => $"{RetentionPerEventType}.{eventType}";
 }
 
 /// <summary>One setting: where it may be set, its unit and what it does.</summary>
@@ -59,11 +67,12 @@ public sealed record SettingInfo(string Path, SettingLevels Levels, string Unit,
 }
 
 /// <summary>
-/// Every Phase 1 setting. The resolver and the validator both read levels from here,
-/// so a setting's levels are stated once.
+/// Every setting the control domain knows. The resolver and the validator both read
+/// levels from here, so a setting's levels are stated once.
 ///
-/// Spec choice: the levels are taken from the spec's tables as written, so an active
-/// mode may override the recording mode and nothing else in Phase 1.
+/// Owner ruling, 2026-10-13: a mode changes recording and alerts only. So the mode
+/// level holds the recording mode and the set of active alert rules, and nothing else;
+/// retention never depends on the mode.
 /// </summary>
 public static class SettingCatalog
 {
@@ -73,9 +82,6 @@ public static class SettingCatalog
 
     public static SettingInfo Mode { get; } = new(
         SettingPaths.Mode, AllLevels, "mode", "Always, Events only or Never.");
-
-    public static SettingInfo Schedule { get; } = new(
-        SettingPaths.Schedule, GlobalAndCamera, "mode per hour", "Weekly grid; its hours override the recording mode.");
 
     public static SettingInfo Streams { get; } = new(
         SettingPaths.Streams, GlobalAndCamera, "streams", "Record main, sub or both.");
@@ -93,7 +99,7 @@ public static class SettingCatalog
         SettingPaths.PostRoll, GlobalAndCamera, "seconds", "Kept after an event ends.");
 
     public static SettingInfo CountedEvents { get; } = new(
-        SettingPaths.CountedEvents, GlobalAndCamera, "event types", "Event types that protect footage.");
+        SettingPaths.CountedEvents, GlobalAndCamera, "sources and kinds", "Which event sources and kinds protect footage and alert.");
 
     public static SettingInfo HoldWindow { get; } = new(
         SettingPaths.HoldWindow, GlobalAndCamera, "seconds", "How long unprotected segments wait before deletion in Events only.");
@@ -104,20 +110,32 @@ public static class SettingCatalog
     public static SettingInfo PerTypePostRoll { get; } = new(
         SettingPaths.PostRollFor(SettingPaths.EventTypePlaceholder), GlobalAndCamera, "seconds", "Post-roll for one event type.");
 
-    public static SettingInfo RetentionMain { get; } = new(
-        SettingPaths.RetentionMain, GlobalAndCamera, "days", "Days the main stream is kept.");
+    public static SettingInfo RetentionTotalDays { get; } = new(
+        SettingPaths.RetentionTotalDays, GlobalAndCamera, "days", "How long anything recorded is kept.");
 
-    public static SettingInfo RetentionSub { get; } = new(
-        SettingPaths.RetentionSub, GlobalAndCamera, "days", "Days the sub stream is kept.");
+    public static SettingInfo RetentionTiered { get; } = new(
+        SettingPaths.RetentionTiered, GlobalAndCamera, "on/off", "Keep high quality for fewer days than low quality.");
 
-    public static SettingInfo PerTypeRetention { get; } = new(
-        SettingPaths.RetentionFor(SettingPaths.EventTypePlaceholder), GlobalAndCamera, "days", "Days footage protected by one event type is kept.");
+    public static SettingInfo RetentionHighQualityDays { get; } = new(
+        SettingPaths.RetentionHighQualityDays, GlobalAndCamera, "days", "How long the main stream is kept when tiered; at most the total days.");
 
-    public static SettingInfo CameraShare { get; } = new(
-        SettingPaths.CameraShare, GlobalAndCamera, "percent", "Share of the volume guaranteed to a camera.");
+    public static SettingInfo RetentionEventDays { get; } = new(
+        SettingPaths.RetentionEventDays, GlobalAndCamera, "days", "How long event footage is kept; unset means the total days.");
 
-    public static SettingInfo EventCap { get; } = new(
-        SettingPaths.EventCap, GlobalAndCamera, "percent", "Cap on a camera's event-protected footage, as a share of the volume.");
+    public static SettingInfo SpaceLimitPercent { get; } = new(
+        SettingPaths.SpaceLimitPercent, GlobalOnly, "percent", "Space limit as a share of the recordings volume.");
+
+    public static SettingInfo SpaceLimitBytes { get; } = new(
+        SettingPaths.SpaceLimitBytes, GlobalOnly, "bytes", "Space limit in bytes; when set, replaces the percent.");
+
+    public static SettingInfo WriteQueueBudgetBytes { get; } = new(
+        SettingPaths.WriteQueueBudgetBytes, GlobalOnly, "bytes", "Memory shared by all write queues; unset means 1/16 of RAM, at least 64 MiB.");
+
+    public static SettingInfo SlowDiskPriority { get; } = new(
+        SettingPaths.SlowDiskPriority, GlobalOnly, "priority", "Which stream keeps its queue when the disk is too slow.");
+
+    public static SettingInfo LockedShareWarningPercent { get; } = new(
+        SettingPaths.LockedShareWarningPercent, GlobalOnly, "percent", "Warn when locked clips pass this share of the space limit.");
 
     public static SettingInfo MainSilenceTimeout { get; } = new(
         SettingPaths.MainSilenceTimeout, GlobalAndCamera, "seconds", "Silence on the main stream before its session is restarted.");
@@ -128,10 +146,18 @@ public static class SettingCatalog
     public static SettingInfo LogRules { get; } = new(
         SettingPaths.LogRules, GlobalOnly, "rules", "Minimum log level by component or by attribute.");
 
+    public static SettingInfo EnabledAlertRules { get; } = new(
+        SettingPaths.EnabledAlertRules, SettingLevels.Mode, "rule ids", "The alert rules that are active in a mode; unset means all of them.");
+
+    public static SettingInfo Jurisdiction { get; } = new(
+        SettingPaths.Jurisdiction, GlobalOnly, "preset", "Jurisdiction preset that suggests starting values; \"none\" for no preset.");
+
+    public static SettingInfo UnknownFaceDays { get; } = new(
+        SettingPaths.UnknownFaceDays, GlobalAndCamera, "days", "How long faces of unknown people are kept: 0 discards at once, or indefinitely.");
+
     public static IReadOnlyList<SettingInfo> All { get; } =
     [
         Mode,
-        Schedule,
         Streams,
         Audio,
         SegmentLength,
@@ -141,13 +167,20 @@ public static class SettingCatalog
         HoldWindow,
         PerTypePreRoll,
         PerTypePostRoll,
-        RetentionMain,
-        RetentionSub,
-        PerTypeRetention,
-        CameraShare,
-        EventCap,
+        RetentionTotalDays,
+        RetentionTiered,
+        RetentionHighQualityDays,
+        RetentionEventDays,
+        SpaceLimitPercent,
+        SpaceLimitBytes,
+        WriteQueueBudgetBytes,
+        SlowDiskPriority,
+        LockedShareWarningPercent,
         MainSilenceTimeout,
         SubSilenceTimeout,
         LogRules,
+        EnabledAlertRules,
+        Jurisdiction,
+        UnknownFaceDays,
     ];
 }

@@ -11,22 +11,28 @@ public class SettingsComparisonTests
     private static readonly Dictionary<string, Func<EffectiveSettings, EffectiveSettings>> LiveEdits = new(StringComparer.Ordinal)
     {
         [SettingPaths.Mode] = s => s with { Mode = RecordingMode.Never },
-        [SettingPaths.Schedule] = s => s with { Schedule = WeeklySchedule.Filled(RecordingMode.Never) },
         [SettingPaths.SegmentLength] = s => s with { SegmentLength = TimeSpan.FromSeconds(30) },
         [SettingPaths.PreRoll] = s => s with { PreRoll = TimeSpan.FromSeconds(42) },
         [SettingPaths.PostRoll] = s => s with { PostRoll = TimeSpan.FromSeconds(42) },
-        [SettingPaths.CountedEvents] = s => s with { CountedEvents = ["motion"] },
+        [SettingPaths.CountedEvents] = s => s with { CountedEvents = [new CountedEvent(EventSource.ServerMotion)] },
         [SettingPaths.HoldWindow] = s => s with { HoldWindow = TimeSpan.FromSeconds(42) },
-        [SettingPaths.RetentionMain] = s => s with { RetentionMainDays = 3 },
-        [SettingPaths.RetentionSub] = s => s with { RetentionSubDays = 3 },
-        [SettingPaths.CameraShare] = s => s with { CameraSharePercent = 33 },
-        [SettingPaths.EventCap] = s => s with { EventCapPercent = 33 },
+        [SettingPaths.RetentionTotalDays] = s => s with { RetentionTotalDays = 45 },
+        [SettingPaths.RetentionTiered] = s => s with { RetentionTiered = true },
+        [SettingPaths.RetentionHighQualityDays] = s => s with { RetentionHighQualityDays = 3 },
+        [SettingPaths.RetentionEventDays] = s => s with { RetentionEventDays = 90 },
+        [SettingPaths.SpaceLimitPercent] = s => s with { SpaceLimitPercent = 75.5 },
+        [SettingPaths.SpaceLimitBytes] = s => s with { SpaceLimitBytes = 1_000_000 },
+        [SettingPaths.WriteQueueBudgetBytes] = s => s with { WriteQueueBudgetBytes = 128L * 1024 * 1024 },
+        [SettingPaths.SlowDiskPriority] = s => s with { SlowDiskPriority = SlowDiskPriority.Equal },
+        [SettingPaths.LockedShareWarningPercent] = s => s with { LockedShareWarningPercent = 33 },
         [SettingPaths.MainSilenceTimeout] = s => s with { MainSilenceTimeout = TimeSpan.FromSeconds(42) },
         [SettingPaths.SubSilenceTimeout] = s => s with { SubSilenceTimeout = TimeSpan.FromSeconds(42) },
         [SettingPaths.LogRules] = s => s with { LogRules = [new LogRuleSetting(LogSeverity.Debug, CategoryPrefix: "Bullseye")] },
+        [SettingPaths.EnabledAlertRules] = s => s with { EnabledAlertRules = ["gate-person"] },
+        [SettingPaths.Jurisdiction] = s => s with { Jurisdiction = "eu-gdpr" },
+        [SettingPaths.UnknownFaceDays] = s => s with { UnknownFaceRetention = UnknownFaceRetention.Indefinite },
         [SettingPaths.PreRollFor("person")] = s => s with { PerEventType = PerType(new EventTypeSettings(PreRoll: TimeSpan.FromSeconds(1))) },
         [SettingPaths.PostRollFor("person")] = s => s with { PerEventType = PerType(new EventTypeSettings(PostRoll: TimeSpan.FromSeconds(1))) },
-        [SettingPaths.RetentionFor("person")] = s => s with { PerEventType = PerType(new EventTypeSettings(RetentionDays: 90)) },
     };
 
     public static TheoryData<string> LivePaths => [.. LiveEdits.Keys];
@@ -62,22 +68,34 @@ public class SettingsComparisonTests
     {
         EffectiveSettings Build() => Base with
         {
-            Schedule = WeeklySchedule.Filled(RecordingMode.EventsOnly),
-            CountedEvents = ["person", "vehicle"],
-            PerEventType = PerType(new EventTypeSettings(TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(2), 3)),
+            CountedEvents = [new CountedEvent(EventSource.OnvifProfileM, "person"), new CountedEvent(EventSource.ServerAnalytics)],
+            PerEventType = PerType(new EventTypeSettings(TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(2))),
             LogRules = [new LogRuleSetting(LogSeverity.Debug, CategoryPrefix: "Bullseye")],
+            EnabledAlertRules = ["gate-person", "yard-vehicle"],
+            RetentionEventDays = 90,
         };
 
         Assert.Empty(SettingsComparison.Compare(Build(), Build()));
     }
 
     [Fact]
-    public void Counted_events_are_a_set_so_order_and_repeats_change_nothing()
+    public void Counted_events_and_alert_rules_are_sets_so_order_and_repeats_change_nothing()
     {
-        EffectiveSettings before = Base with { CountedEvents = ["person", "vehicle"] };
-        EffectiveSettings after = Base with { CountedEvents = ["vehicle", "person", "vehicle"] };
+        var person = new CountedEvent(EventSource.OnvifProfileM, "person");
+        var analytics = new CountedEvent(EventSource.ServerAnalytics);
+        EffectiveSettings before = Base with { CountedEvents = [person, analytics], EnabledAlertRules = ["a", "b"] };
+        EffectiveSettings after = Base with { CountedEvents = [analytics, person, analytics], EnabledAlertRules = ["b", "a", "a"] };
 
         Assert.Empty(SettingsComparison.Compare(before, after));
+    }
+
+    [Fact]
+    public void Restricting_the_alert_rules_to_none_differs_from_not_restricting_them()
+    {
+        EffectiveSettings unrestricted = Base with { EnabledAlertRules = null };
+        EffectiveSettings none = Base with { EnabledAlertRules = [] };
+
+        Assert.Equal(SettingPaths.EnabledAlertRules, Assert.Single(SettingsComparison.Compare(unrestricted, none)).Path);
     }
 
     [Theory]
@@ -130,7 +148,7 @@ public class SettingsComparisonTests
     [Fact]
     public void Live_changes_restart_nothing()
     {
-        IReadOnlyList<SettingChange> changes = SettingsComparison.Compare(Base, Base with { PreRoll = TimeSpan.FromSeconds(42), RetentionMainDays = 3 });
+        IReadOnlyList<SettingChange> changes = SettingsComparison.Compare(Base, Base with { PreRoll = TimeSpan.FromSeconds(42), RetentionTotalDays = 3 });
 
         Assert.Equal(2, changes.Count);
         Assert.Empty(SettingsComparison.StreamsToRestart(changes));
@@ -143,7 +161,7 @@ public class SettingsComparisonTests
         {
             PerEventType = new Dictionary<string, EventTypeSettings>
             {
-                ["person"] = new(TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(2), 90),
+                ["person"] = new(TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(2)),
                 ["vehicle"] = new(PreRoll: TimeSpan.FromSeconds(5)),
             },
         };
@@ -151,15 +169,15 @@ public class SettingsComparisonTests
         {
             PerEventType = new Dictionary<string, EventTypeSettings>
             {
-                ["person"] = new(TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(3), 90),
-                ["motion"] = new(RetentionDays: 2),
+                ["person"] = new(TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(3)),
+                ["motion"] = new(PostRoll: TimeSpan.FromSeconds(2)),
             },
         };
 
         IReadOnlyList<SettingChange> changes = SettingsComparison.Compare(before, after);
 
         Assert.Equal(
-            new[] { SettingPaths.PostRollFor("person"), SettingPaths.PreRollFor("vehicle"), SettingPaths.RetentionFor("motion") }.Order(StringComparer.Ordinal),
+            new[] { SettingPaths.PostRollFor("person"), SettingPaths.PreRollFor("vehicle"), SettingPaths.PostRollFor("motion") }.Order(StringComparer.Ordinal),
             changes.Select(change => change.Path).Order(StringComparer.Ordinal));
         Assert.All(changes, change => Assert.Equal(ChangeImpact.Live, change.Impact));
     }

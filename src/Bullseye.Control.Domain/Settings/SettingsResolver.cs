@@ -3,7 +3,7 @@ namespace Bullseye.Control.Domain.Settings;
 /// <summary>
 /// Where an effective value came from: the layer, and the path of the setting that
 /// supplied it. The path differs from the setting's own only when a per-event-type
-/// value fell back to the general one, or a mode's recording mode displaced the schedule.
+/// value fell back to the general one.
 /// </summary>
 public readonly record struct SettingSource(SettingLayer Layer, string Path);
 
@@ -25,18 +25,19 @@ public static class SettingsResolver
 {
     /// <summary>
     /// Applies the layers in order: defaults, global, the camera's overrides, the
-    /// active mode's overrides for that camera. A later layer wins.
+    /// active mode's overrides for that camera. A later layer wins. Which mode is
+    /// active is not decided here; see <see cref="Modes.Active"/>.
     ///
-    /// Spec choices:
+    /// Choices:
     /// <list type="bullet">
     /// <item>A value stored at a layer the setting does not belong to (a segment length
-    /// on a camera, say) is ignored here; the validator reports it before it is saved.</item>
+    /// on a camera, a retention number in a mode) is ignored here; the validator reports
+    /// it before it is saved.</item>
     /// <item>Per-event-type values resolve through the layers on their own, and only a
     /// type that no layer sets falls back to the general value. So a per-type value in
     /// the global layer beats a general value in a camera's overrides.</item>
-    /// <item>When the active mode sets the recording mode, it also displaces the
-    /// schedule, which belongs to earlier layers; otherwise a mode such as Away could
-    /// not turn recording on in an hour the schedule turns it off.</item>
+    /// <item>An optional setting (event days, the byte limits, the alert rules) that no
+    /// layer sets stays unset. A later layer cannot unset what an earlier layer set.</item>
     /// </list>
     /// </summary>
     public static ResolvedSettings Resolve(
@@ -50,14 +51,6 @@ public static class SettingsResolver
 
         var pass = new Pass(global, camera, mode);
 
-        RecordingMode recordingMode = pass.Value(SettingCatalog.Mode, layer => layer.Mode, defaults.Mode);
-        WeeklySchedule? schedule = pass.Reference(SettingCatalog.Schedule, layer => layer.Schedule, defaults.Schedule);
-        if (schedule is not null && pass.Sources[SettingPaths.Mode].Layer == SettingLayer.Mode)
-        {
-            schedule = null;
-            pass.Sources[SettingPaths.Schedule] = pass.Sources[SettingPaths.Mode];
-        }
-
         // The general rolls are resolved first, in statements of their own, because the
         // per-type values fall back to their sources. Nothing below relies on the order
         // in which an object initializer happens to run.
@@ -70,8 +63,7 @@ public static class SettingsResolver
 
         var settings = new EffectiveSettings
         {
-            Mode = recordingMode,
-            Schedule = schedule,
+            Mode = pass.Value(SettingCatalog.Mode, layer => layer.Mode, defaults.Mode),
             Streams = pass.Value(SettingCatalog.Streams, layer => layer.Streams, defaults.Streams),
             Audio = pass.Value(SettingCatalog.Audio, layer => layer.Audio, defaults.Audio),
             SegmentLength = pass.Value(SettingCatalog.SegmentLength, layer => layer.SegmentLength, defaults.SegmentLength),
@@ -79,14 +71,22 @@ public static class SettingsResolver
             PostRoll = postRoll,
             CountedEvents = pass.Reference(SettingCatalog.CountedEvents, layer => layer.CountedEvents, defaults.CountedEvents) ?? [],
             HoldWindow = pass.Value(SettingCatalog.HoldWindow, layer => layer.HoldWindow, defaults.HoldWindow),
-            RetentionMainDays = pass.Value(SettingCatalog.RetentionMain, layer => layer.RetentionMainDays, defaults.RetentionMainDays),
-            RetentionSubDays = pass.Value(SettingCatalog.RetentionSub, layer => layer.RetentionSubDays, defaults.RetentionSubDays),
-            CameraSharePercent = pass.Value(SettingCatalog.CameraShare, layer => layer.CameraSharePercent, defaults.CameraSharePercent),
-            EventCapPercent = pass.Value(SettingCatalog.EventCap, layer => layer.EventCapPercent, defaults.EventCapPercent),
+            PerEventType = perEventType,
+            RetentionTotalDays = pass.Value(SettingCatalog.RetentionTotalDays, layer => layer.RetentionTotalDays, defaults.RetentionTotalDays),
+            RetentionTiered = pass.Value(SettingCatalog.RetentionTiered, layer => layer.RetentionTiered, defaults.RetentionTiered),
+            RetentionHighQualityDays = pass.Value(SettingCatalog.RetentionHighQualityDays, layer => layer.RetentionHighQualityDays, defaults.RetentionHighQualityDays),
+            RetentionEventDays = pass.Optional(SettingCatalog.RetentionEventDays, layer => layer.RetentionEventDays, defaults.RetentionEventDays),
+            SpaceLimitPercent = pass.Value(SettingCatalog.SpaceLimitPercent, layer => layer.SpaceLimitPercent, defaults.SpaceLimitPercent),
+            SpaceLimitBytes = pass.Optional(SettingCatalog.SpaceLimitBytes, layer => layer.SpaceLimitBytes, defaults.SpaceLimitBytes),
+            WriteQueueBudgetBytes = pass.Optional(SettingCatalog.WriteQueueBudgetBytes, layer => layer.WriteQueueBudgetBytes, defaults.WriteQueueBudgetBytes),
+            SlowDiskPriority = pass.Value(SettingCatalog.SlowDiskPriority, layer => layer.SlowDiskPriority, defaults.SlowDiskPriority),
+            LockedShareWarningPercent = pass.Value(SettingCatalog.LockedShareWarningPercent, layer => layer.LockedShareWarningPercent, defaults.LockedShareWarningPercent),
             MainSilenceTimeout = pass.Value(SettingCatalog.MainSilenceTimeout, layer => layer.MainSilenceTimeout, defaults.MainSilenceTimeout),
             SubSilenceTimeout = pass.Value(SettingCatalog.SubSilenceTimeout, layer => layer.SubSilenceTimeout, defaults.SubSilenceTimeout),
             LogRules = pass.Reference(SettingCatalog.LogRules, layer => layer.LogRules, defaults.LogRules) ?? [],
-            PerEventType = perEventType,
+            EnabledAlertRules = pass.Reference(SettingCatalog.EnabledAlertRules, layer => layer.EnabledAlertRules, defaults.EnabledAlertRules),
+            Jurisdiction = pass.Reference(SettingCatalog.Jurisdiction, layer => layer.Jurisdiction, defaults.Jurisdiction) ?? "none",
+            UnknownFaceRetention = pass.Value(SettingCatalog.UnknownFaceDays, layer => layer.UnknownFaceRetention, defaults.UnknownFaceRetention),
         };
 
         return new ResolvedSettings(settings, pass.Sources.AsReadOnly());
@@ -107,7 +107,13 @@ public static class SettingsResolver
 
         public Dictionary<string, SettingSource> Sources { get; } = new(StringComparer.Ordinal);
 
+        /// <summary>A setting that always has a value.</summary>
         public T Value<T>(SettingInfo info, Func<SettingsLayer, T?> read, T fallback)
+            where T : struct =>
+            Optional(info, read, fallback) ?? fallback;
+
+        /// <summary>A setting that may stay unset when neither a layer nor the defaults set it.</summary>
+        public T? Optional<T>(SettingInfo info, Func<SettingsLayer, T?> read, T? fallback)
             where T : struct
         {
             if (Find(info, info.Path, read) is T found)
@@ -153,12 +159,10 @@ public static class SettingsResolver
                 EventTypeSettings? shipped = Entry(defaults.PerEventType, eventType);
                 string preRollPath = SettingPaths.PreRollFor(eventType);
                 string postRollPath = SettingPaths.PostRollFor(eventType);
-                string retentionPath = SettingPaths.RetentionFor(eventType);
 
                 var entry = new EventTypeSettings(
                     PerType(SettingCatalog.PerTypePreRoll, preRollPath, eventType, e => e.PreRoll, shipped?.PreRoll, preRollSource),
-                    PerType(SettingCatalog.PerTypePostRoll, postRollPath, eventType, e => e.PostRoll, shipped?.PostRoll, postRollSource),
-                    PerType(SettingCatalog.PerTypeRetention, retentionPath, eventType, e => e.RetentionDays, shipped?.RetentionDays, new SettingSource(SettingLayer.Default, retentionPath)));
+                    PerType(SettingCatalog.PerTypePostRoll, postRollPath, eventType, e => e.PostRoll, shipped?.PostRoll, postRollSource));
 
                 if (entry != new EventTypeSettings())
                 {
@@ -194,7 +198,7 @@ public static class SettingsResolver
             Collect(defaults.PerEventType);
             foreach ((SettingLayer level, SettingsLayer? values) in _layers)
             {
-                // The three per-type settings share their levels, so one check covers them.
+                // The per-type settings share their levels, so one check covers them.
                 if (SettingCatalog.PerTypePreRoll.AllowedAt(level))
                 {
                     Collect(values?.PerEventType);

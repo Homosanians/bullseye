@@ -9,7 +9,8 @@ public class SettingsResolverTests
     /// <summary>
     /// One whole-value setting: how to set it at a layer and how to read it back.
     /// <c>Set</c> gets the layer's number (1 global, 2 camera, 3 mode) and must give
-    /// each layer a value that differs from the default and from the layer before.
+    /// each layer a value that differs from the layer before, and layer 1 one that
+    /// differs from the default.
     /// </summary>
     private sealed record Probe(
         SettingInfo Info,
@@ -19,25 +20,33 @@ public class SettingsResolverTests
 
     private static readonly RecordingMode[] Modes = [RecordingMode.EventsOnly, RecordingMode.Never, RecordingMode.EventsOnly];
     private static readonly RecordedStreams[] StreamChoices = [RecordedStreams.Main, RecordedStreams.Sub, RecordedStreams.Main];
+    private static readonly SlowDiskPriority[] Priorities = [SlowDiskPriority.ProtectHighQuality, SlowDiskPriority.Equal, SlowDiskPriority.ProtectHighQuality];
 
     private static readonly Dictionary<string, Probe> Probes = new Probe[]
     {
         new(SettingCatalog.Mode, (l, n) => l with { Mode = Modes[n - 1] }, s => s.Mode, n => Modes[n - 1]),
-        new(SettingCatalog.Schedule, (l, n) => l with { Schedule = Grid(n) }, s => s.Schedule, n => Grid(n)),
         new(SettingCatalog.Streams, (l, n) => l with { Streams = StreamChoices[n - 1] }, s => s.Streams, n => StreamChoices[n - 1]),
         new(SettingCatalog.Audio, (l, n) => l with { Audio = n != 2 }, s => s.Audio, n => n != 2),
         new(SettingCatalog.SegmentLength, (l, n) => l with { SegmentLength = Seconds(20 + n) }, s => s.SegmentLength, n => Seconds(20 + n)),
         new(SettingCatalog.PreRoll, (l, n) => l with { PreRoll = Seconds(20 + n) }, s => s.PreRoll, n => Seconds(20 + n)),
         new(SettingCatalog.PostRoll, (l, n) => l with { PostRoll = Seconds(30 + n) }, s => s.PostRoll, n => Seconds(30 + n)),
-        new(SettingCatalog.CountedEvents, (l, n) => l with { CountedEvents = Counted(n) }, s => string.Join(',', s.CountedEvents), n => string.Join(',', Counted(n))),
+        new(SettingCatalog.CountedEvents, (l, n) => l with { CountedEvents = Counted(n) }, s => string.Join(',', s.CountedEvents), n => string.Join<CountedEvent>(',', Counted(n))),
         new(SettingCatalog.HoldWindow, (l, n) => l with { HoldWindow = Seconds(100 + n) }, s => s.HoldWindow, n => Seconds(100 + n)),
-        new(SettingCatalog.RetentionMain, (l, n) => l with { RetentionMainDays = 40 + n }, s => s.RetentionMainDays, n => 40 + n),
-        new(SettingCatalog.RetentionSub, (l, n) => l with { RetentionSubDays = 50 + n }, s => s.RetentionSubDays, n => 50 + n),
-        new(SettingCatalog.CameraShare, (l, n) => l with { CameraSharePercent = 5 + n }, s => s.CameraSharePercent, n => 5 + n),
-        new(SettingCatalog.EventCap, (l, n) => l with { EventCapPercent = 60 + n }, s => s.EventCapPercent, n => 60 + n),
+        new(SettingCatalog.RetentionTotalDays, (l, n) => l with { RetentionTotalDays = 40 + n }, s => s.RetentionTotalDays, n => 40 + n),
+        new(SettingCatalog.RetentionTiered, (l, n) => l with { RetentionTiered = n != 2 }, s => s.RetentionTiered, n => n != 2),
+        new(SettingCatalog.RetentionHighQualityDays, (l, n) => l with { RetentionHighQualityDays = 5 + n }, s => s.RetentionHighQualityDays, n => 5 + n),
+        new(SettingCatalog.RetentionEventDays, (l, n) => l with { RetentionEventDays = 60 + n }, s => s.RetentionEventDays, n => 60 + n),
+        new(SettingCatalog.SpaceLimitPercent, (l, n) => l with { SpaceLimitPercent = 50.5 + n }, s => s.SpaceLimitPercent, n => 50.5 + n),
+        new(SettingCatalog.SpaceLimitBytes, (l, n) => l with { SpaceLimitBytes = 1_000_000_000_000L + n }, s => s.SpaceLimitBytes, n => 1_000_000_000_000L + n),
+        new(SettingCatalog.WriteQueueBudgetBytes, (l, n) => l with { WriteQueueBudgetBytes = 100_000_000L + n }, s => s.WriteQueueBudgetBytes, n => 100_000_000L + n),
+        new(SettingCatalog.SlowDiskPriority, (l, n) => l with { SlowDiskPriority = Priorities[n - 1] }, s => s.SlowDiskPriority, n => Priorities[n - 1]),
+        new(SettingCatalog.LockedShareWarningPercent, (l, n) => l with { LockedShareWarningPercent = 30.0 + n }, s => s.LockedShareWarningPercent, n => 30.0 + n),
         new(SettingCatalog.MainSilenceTimeout, (l, n) => l with { MainSilenceTimeout = Seconds(40 + n) }, s => s.MainSilenceTimeout, n => Seconds(40 + n)),
         new(SettingCatalog.SubSilenceTimeout, (l, n) => l with { SubSilenceTimeout = Seconds(50 + n) }, s => s.SubSilenceTimeout, n => Seconds(50 + n)),
-        new(SettingCatalog.LogRules, (l, n) => l with { LogRules = Rules(n) }, s => string.Join(',', s.LogRules), n => string.Join(',', Rules(n))),
+        new(SettingCatalog.LogRules, (l, n) => l with { LogRules = Rules(n) }, s => string.Join(',', s.LogRules), n => string.Join<LogRuleSetting>(',', Rules(n))),
+        new(SettingCatalog.EnabledAlertRules, (l, n) => l with { EnabledAlertRules = AlertRules(n) }, s => s.EnabledAlertRules is null ? null : string.Join(',', s.EnabledAlertRules), n => string.Join(',', AlertRules(n))),
+        new(SettingCatalog.Jurisdiction, (l, n) => l with { Jurisdiction = $"preset-{n}" }, s => s.Jurisdiction, n => $"preset-{n}"),
+        new(SettingCatalog.UnknownFaceDays, (l, n) => l with { UnknownFaceRetention = Faces(n) }, s => s.UnknownFaceRetention, n => Faces(n)),
     }.ToDictionary(probe => probe.Info.Path, StringComparer.Ordinal);
 
     public static TheoryData<string, bool, bool, bool> EveryLayerCombination
@@ -91,6 +100,132 @@ public class SettingsResolverTests
     }
 
     [Fact]
+    public void Every_probe_sets_a_first_value_that_differs_from_the_default()
+    {
+        Assert.All(Probes.Values, probe => Assert.NotEqual(probe.Read(Defaults), probe.Value(1)));
+    }
+
+    [Fact]
+    public void The_built_in_defaults_are_the_table_the_owner_accepted()
+    {
+        EffectiveSettings d = BuiltInDefaults.Settings;
+
+        Assert.Equal(RecordingMode.Always, d.Mode);
+        Assert.Equal(RecordedStreams.Both, d.Streams);
+        Assert.Equal(90, d.SpaceLimitPercent);
+        Assert.Null(d.SpaceLimitBytes);
+        Assert.Equal(30, d.RetentionTotalDays);
+        Assert.False(d.RetentionTiered);
+        Assert.Equal(14, d.RetentionHighQualityDays);
+        Assert.Null(d.RetentionEventDays);
+        Assert.Equal(30, d.EventRetentionDays);
+        Assert.Equal(Seconds(5), d.PreRoll);
+        Assert.Equal(Seconds(10), d.PostRoll);
+        Assert.False(d.Audio);
+        Assert.Equal(Seconds(60), d.SegmentLength);
+        Assert.Equal(SlowDiskPriority.ProtectLowQuality, d.SlowDiskPriority);
+        Assert.Null(d.WriteQueueBudgetBytes);
+        Assert.Equal(20, d.LockedShareWarningPercent);
+        Assert.Equal([new CountedEvent(EventSource.OnvifProfileM), new CountedEvent(EventSource.ServerAnalytics)], d.CountedEvents);
+        Assert.Equal("none", d.Jurisdiction);
+        Assert.Equal(UnknownFaceRetention.OfDays(14), d.UnknownFaceRetention);
+        Assert.Null(d.EnabledAlertRules);
+        Assert.Empty(d.PerEventType);
+        Assert.Empty(d.LogRules);
+
+        // Not in the accepted table: the media host's own silence timeout.
+        Assert.Equal(Seconds(20), d.MainSilenceTimeout);
+        Assert.Equal(Seconds(20), d.SubSilenceTimeout);
+    }
+
+    [Fact]
+    public void By_default_detections_count_as_events_and_plain_motion_does_not()
+    {
+        EffectiveSettings d = BuiltInDefaults.Settings;
+
+        Assert.True(d.Counts(EventSource.OnvifProfileM, "person"));
+        Assert.True(d.Counts(EventSource.ServerAnalytics, "plate"));
+        Assert.True(d.Counts(EventSource.ServerAnalytics, null));
+        Assert.False(d.Counts(EventSource.OnvifProfileT, "motion"));
+        Assert.False(d.Counts(EventSource.OnvifProfileT, "tamper"));
+        Assert.False(d.Counts(EventSource.ServerMotion, "motion"));
+    }
+
+    [Fact]
+    public void A_counted_entry_with_a_kind_counts_that_kind_of_that_source_only()
+    {
+        var camera = new SettingsLayer
+        {
+            CountedEvents = [new CountedEvent(EventSource.OnvifProfileT, "tamper"), new CountedEvent(EventSource.ServerMotion)],
+        };
+
+        EffectiveSettings settings = SettingsResolver.Resolve(Defaults, SettingsLayer.Empty, camera).Settings;
+
+        Assert.True(settings.Counts(EventSource.OnvifProfileT, "tamper"));
+        Assert.False(settings.Counts(EventSource.OnvifProfileT, "motion"));
+        Assert.False(settings.Counts(EventSource.OnvifProfileT, "Tamper"));
+        Assert.False(settings.Counts(EventSource.OnvifProfileM, "tamper"));
+        Assert.True(settings.Counts(EventSource.ServerMotion, "motion"));
+
+        // The camera's list replaced the inherited one as a whole.
+        Assert.False(settings.Counts(EventSource.ServerAnalytics, "person"));
+    }
+
+    [Fact]
+    public void Event_footage_is_kept_for_the_total_age_unless_it_has_its_own_number()
+    {
+        var global = new SettingsLayer { RetentionTotalDays = 20 };
+        var camera = new SettingsLayer { RetentionEventDays = 90 };
+
+        Assert.Equal(20, SettingsResolver.Resolve(Defaults, global).Settings.EventRetentionDays);
+        Assert.Equal(90, SettingsResolver.Resolve(Defaults, global, camera).Settings.EventRetentionDays);
+    }
+
+    [Fact]
+    public void The_main_stream_is_kept_for_the_high_quality_days_only_when_the_feature_is_on()
+    {
+        var global = new SettingsLayer { RetentionTotalDays = 30, RetentionHighQualityDays = 7 };
+        var camera = new SettingsLayer { RetentionTiered = true };
+
+        Assert.Equal(30, SettingsResolver.Resolve(Defaults, global).Settings.MainRetentionDays);
+        Assert.Equal(7, SettingsResolver.Resolve(Defaults, global, camera).Settings.MainRetentionDays);
+    }
+
+    [Fact]
+    public void A_mode_changes_the_recording_mode_and_the_active_alert_rules_and_nothing_else()
+    {
+        var camera = new SettingsLayer { RetentionTotalDays = 20, PreRoll = Seconds(7) };
+        var away = new SettingsLayer
+        {
+            Mode = RecordingMode.EventsOnly,
+            EnabledAlertRules = ["gate-person"],
+            RetentionTotalDays = 1,
+            RetentionEventDays = 1,
+            PreRoll = Seconds(1),
+            Audio = true,
+        };
+
+        ResolvedSettings resolved = SettingsResolver.Resolve(Defaults, SettingsLayer.Empty, camera, away);
+
+        Assert.Equal(RecordingMode.EventsOnly, resolved.Settings.Mode);
+        Assert.True(resolved.Settings.AlertRuleEnabled("gate-person"));
+        Assert.False(resolved.Settings.AlertRuleEnabled("yard-vehicle"));
+        Assert.Equal(20, resolved.Settings.RetentionTotalDays);
+        Assert.Null(resolved.Settings.RetentionEventDays);
+        Assert.Equal(Seconds(7), resolved.Settings.PreRoll);
+        Assert.False(resolved.Settings.Audio);
+    }
+
+    [Fact]
+    public void Without_a_mode_that_restricts_them_every_alert_rule_is_active()
+    {
+        EffectiveSettings settings = SettingsResolver.Resolve(Defaults, SettingsLayer.Empty, null, SettingsLayer.Empty).Settings;
+
+        Assert.Null(settings.EnabledAlertRules);
+        Assert.True(settings.AlertRuleEnabled("anything"));
+    }
+
+    [Fact]
     public void With_empty_layers_every_setting_is_the_default_and_says_so()
     {
         ResolvedSettings resolved = SettingsResolver.Resolve(Defaults, SettingsLayer.Empty);
@@ -116,7 +251,7 @@ public class SettingsResolverTests
     [Fact]
     public void Settings_in_different_layers_resolve_independently()
     {
-        var global = new SettingsLayer { Mode = RecordingMode.EventsOnly, PreRoll = Seconds(5), RetentionMainDays = 7 };
+        var global = new SettingsLayer { Mode = RecordingMode.EventsOnly, PreRoll = Seconds(5), RetentionTotalDays = 7 };
         var camera = new SettingsLayer { PreRoll = Seconds(15), Audio = true };
         var mode = new SettingsLayer { Mode = RecordingMode.Never };
 
@@ -125,12 +260,12 @@ public class SettingsResolverTests
         Assert.Equal(RecordingMode.Never, resolved.Settings.Mode);
         Assert.Equal(Seconds(15), resolved.Settings.PreRoll);
         Assert.True(resolved.Settings.Audio);
-        Assert.Equal(7, resolved.Settings.RetentionMainDays);
+        Assert.Equal(7, resolved.Settings.RetentionTotalDays);
         Assert.Equal(Defaults.PostRoll, resolved.Settings.PostRoll);
         Assert.Equal(SettingLayer.Mode, resolved.Sources[SettingPaths.Mode].Layer);
         Assert.Equal(SettingLayer.Camera, resolved.Sources[SettingPaths.PreRoll].Layer);
         Assert.Equal(SettingLayer.Camera, resolved.Sources[SettingPaths.Audio].Layer);
-        Assert.Equal(SettingLayer.Global, resolved.Sources[SettingPaths.RetentionMain].Layer);
+        Assert.Equal(SettingLayer.Global, resolved.Sources[SettingPaths.RetentionTotalDays].Layer);
         Assert.Equal(SettingLayer.Default, resolved.Sources[SettingPaths.PostRoll].Layer);
     }
 
@@ -175,7 +310,7 @@ public class SettingsResolverTests
     {
         static SettingsLayer Layer(int n) => new()
         {
-            PerEventType = PerType("person", new EventTypeSettings(Seconds(20 + n), Seconds(30 + n), 80 + n)),
+            PerEventType = PerType("person", new EventTypeSettings(Seconds(20 + n), Seconds(30 + n))),
         };
 
         ResolvedSettings resolved = SettingsResolver.Resolve(
@@ -191,7 +326,6 @@ public class SettingsResolverTests
             Assert.Empty(settings.PerEventType);
             Assert.Equal(Defaults.PreRoll, settings.PreRollFor("person"));
             Assert.Equal(Defaults.PostRoll, settings.PostRollFor("person"));
-            Assert.Null(settings.RetentionDaysFor("person"));
             Assert.DoesNotContain(SettingPaths.PreRollFor("person"), resolved.Sources.Keys);
             return;
         }
@@ -199,37 +333,21 @@ public class SettingsResolverTests
         var layer = (SettingLayer)winner;
         Assert.Equal(Seconds(20 + winner), settings.PreRollFor("person"));
         Assert.Equal(Seconds(30 + winner), settings.PostRollFor("person"));
-        Assert.Equal(80 + winner, settings.RetentionDaysFor("person"));
         Assert.Equal(new SettingSource(layer, SettingPaths.PreRollFor("person")), resolved.Sources[SettingPaths.PreRollFor("person")]);
         Assert.Equal(new SettingSource(layer, SettingPaths.PostRollFor("person")), resolved.Sources[SettingPaths.PostRollFor("person")]);
-        Assert.Equal(new SettingSource(layer, SettingPaths.RetentionFor("person")), resolved.Sources[SettingPaths.RetentionFor("person")]);
     }
 
     [Fact]
     public void The_values_of_one_event_type_merge_across_layers_value_by_value()
     {
-        var global = new SettingsLayer { PerEventType = PerType("person", new EventTypeSettings(PreRoll: Seconds(20), RetentionDays: 90)) };
+        var global = new SettingsLayer { PerEventType = PerType("person", new EventTypeSettings(PreRoll: Seconds(20))) };
         var camera = new SettingsLayer { PerEventType = PerType("person", new EventTypeSettings(PostRoll: Seconds(60))) };
 
         ResolvedSettings resolved = SettingsResolver.Resolve(Defaults, global, camera);
 
-        Assert.Equal(new EventTypeSettings(Seconds(20), Seconds(60), 90), resolved.Settings.PerEventType["person"]);
+        Assert.Equal(new EventTypeSettings(Seconds(20), Seconds(60)), resolved.Settings.PerEventType["person"]);
         Assert.Equal(SettingLayer.Global, resolved.Sources[SettingPaths.PreRollFor("person")].Layer);
         Assert.Equal(SettingLayer.Camera, resolved.Sources[SettingPaths.PostRollFor("person")].Layer);
-        Assert.Equal(SettingLayer.Global, resolved.Sources[SettingPaths.RetentionFor("person")].Layer);
-    }
-
-    [Fact]
-    public void An_event_type_without_its_own_retention_has_none_and_the_source_is_the_default()
-    {
-        var camera = new SettingsLayer { PerEventType = PerType("person", new EventTypeSettings(PostRoll: Seconds(60))) };
-
-        ResolvedSettings resolved = SettingsResolver.Resolve(Defaults, SettingsLayer.Empty, camera);
-
-        Assert.Null(resolved.Settings.RetentionDaysFor("person"));
-        Assert.Equal(
-            new SettingSource(SettingLayer.Default, SettingPaths.RetentionFor("person")),
-            resolved.Sources[SettingPaths.RetentionFor("person")]);
     }
 
     [Fact]
@@ -264,78 +382,20 @@ public class SettingsResolverTests
         Assert.Equal(Seconds(7), resolved.Settings.PreRollFor("vehicle"));
     }
 
-    [Fact]
-    public void A_schedule_overrides_the_mode_in_the_hours_it_fills()
-    {
-        RecordingMode?[] hours = new RecordingMode?[WeeklySchedule.HoursPerWeek];
-        hours[0] = RecordingMode.Never; // Monday 00:00
-        hours[^1] = RecordingMode.EventsOnly; // Sunday 23:00
-        var camera = new SettingsLayer { Mode = RecordingMode.Always, Schedule = new WeeklySchedule(hours) };
-
-        EffectiveSettings settings = SettingsResolver.Resolve(Defaults, SettingsLayer.Empty, camera).Settings;
-
-        Assert.Equal(RecordingMode.Never, settings.RecordingModeAt(DayOfWeek.Monday, 0));
-        Assert.Equal(RecordingMode.EventsOnly, settings.RecordingModeAt(DayOfWeek.Sunday, 23));
-        Assert.Equal(RecordingMode.Always, settings.RecordingModeAt(DayOfWeek.Monday, 1));
-        Assert.Equal(RecordingMode.Always, settings.RecordingModeAt(DayOfWeek.Sunday, 0));
-        Assert.Equal(RecordingMode.Always, settings.RecordingModeAt(DayOfWeek.Monday, 24));
-    }
-
-    [Fact]
-    public void A_camera_switches_an_inherited_schedule_off_with_an_empty_grid()
-    {
-        var global = new SettingsLayer { Schedule = WeeklySchedule.Filled(RecordingMode.Never) };
-        var camera = new SettingsLayer { Schedule = WeeklySchedule.Filled(null) };
-
-        EffectiveSettings settings = SettingsResolver.Resolve(Defaults, global, camera).Settings;
-
-        Assert.Equal(Defaults.Mode, settings.RecordingModeAt(DayOfWeek.Wednesday, 12));
-    }
-
-    [Fact]
-    public void An_active_modes_recording_mode_displaces_the_schedule()
-    {
-        var camera = new SettingsLayer { Schedule = WeeklySchedule.Filled(RecordingMode.Never) };
-        var mode = new SettingsLayer { Mode = RecordingMode.Always };
-
-        ResolvedSettings resolved = SettingsResolver.Resolve(Defaults, SettingsLayer.Empty, camera, mode);
-
-        Assert.Null(resolved.Settings.Schedule);
-        Assert.Equal(RecordingMode.Always, resolved.Settings.RecordingModeAt(DayOfWeek.Wednesday, 12));
-        Assert.Equal(new SettingSource(SettingLayer.Mode, SettingPaths.Mode), resolved.Sources[SettingPaths.Schedule]);
-    }
-
-    [Fact]
-    public void A_mode_that_leaves_the_recording_mode_alone_keeps_the_schedule()
-    {
-        var camera = new SettingsLayer { Schedule = WeeklySchedule.Filled(RecordingMode.Never) };
-
-        ResolvedSettings resolved = SettingsResolver.Resolve(Defaults, SettingsLayer.Empty, camera, SettingsLayer.Empty);
-
-        Assert.Equal(RecordingMode.Never, resolved.Settings.RecordingModeAt(DayOfWeek.Wednesday, 12));
-        Assert.Equal(new SettingSource(SettingLayer.Camera, SettingPaths.Schedule), resolved.Sources[SettingPaths.Schedule]);
-    }
-
-    [Fact]
-    public void Two_schedules_with_the_same_cells_are_equal()
-    {
-        Assert.Equal(WeeklySchedule.Filled(RecordingMode.Never), WeeklySchedule.Filled(RecordingMode.Never));
-        Assert.Equal(WeeklySchedule.Filled(RecordingMode.Never).GetHashCode(), WeeklySchedule.Filled(RecordingMode.Never).GetHashCode());
-        Assert.NotEqual(WeeklySchedule.Filled(RecordingMode.Never), WeeklySchedule.Filled(null));
-    }
-
     private static TimeSpan Seconds(int seconds) => TimeSpan.FromSeconds(seconds);
 
-    private static WeeklySchedule Grid(int n) => WeeklySchedule.Filled(Modes[n - 1]);
-
-    private static string[] Counted(int n) => n switch
+    private static CountedEvent[] Counted(int n) => n switch
     {
-        1 => ["motion"],
-        2 => ["person", "tamper"],
+        1 => [new CountedEvent(EventSource.ServerMotion)],
+        2 => [new CountedEvent(EventSource.OnvifProfileM, "person"), new CountedEvent(EventSource.OnvifProfileT, "tamper")],
         _ => [],
     };
 
     private static LogRuleSetting[] Rules(int n) => [new LogRuleSetting((LogSeverity)n, CategoryPrefix: "Bullseye.Media")];
+
+    private static string[] AlertRules(int n) => [$"rule-{n}"];
+
+    private static UnknownFaceRetention Faces(int n) => n == 2 ? UnknownFaceRetention.Indefinite : UnknownFaceRetention.OfDays(n);
 
     private static Dictionary<string, EventTypeSettings> PerType(string eventType, EventTypeSettings settings) =>
         new(StringComparer.Ordinal) { [eventType] = settings };
