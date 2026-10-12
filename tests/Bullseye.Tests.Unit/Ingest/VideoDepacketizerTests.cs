@@ -235,6 +235,46 @@ public sealed class VideoDepacketizerTests
 
     [Theory]
     [MemberData(nameof(BothCodecs), MemberType = typeof(VideoPayloads))]
+    public void Orphan_fragments_of_one_timestamp_are_one_access_unit_thrown_away_however_many_carry_a_marker(VideoCodec codec)
+    {
+        var run = new DepacketizerRun(codec);
+        run.Push(1000, marker: true, Nal(codec, Slice, 1));
+
+        // Each marker ends "an access unit" and the next packet begins another, but the timestamp
+        // says they are all pieces of one frame.
+        for (int i = 0; i < 50; i++)
+        {
+            run.Push(4600, marker: true, Fragment(codec, EndBit, Slice, 1));
+        }
+
+        Assert.Equal(50, run.Depacketizer.OrphanFragments);
+        Assert.Equal(1, run.Depacketizer.DiscardedAccessUnits);
+
+        for (int i = 0; i < 50; i++)
+        {
+            run.Push(8200, marker: i % 2 == 0, Fragment(codec, 0, Slice, 1));
+        }
+
+        Assert.Equal(76, run.Depacketizer.OrphanFragments);
+        Assert.Equal(2, run.Depacketizer.DiscardedAccessUnits);
+    }
+
+    [Theory]
+    [MemberData(nameof(BothCodecs), MemberType = typeof(VideoPayloads))]
+    public void An_access_unit_handed_over_between_two_thrown_away_keeps_them_apart_even_at_one_timestamp(VideoCodec codec)
+    {
+        var run = new DepacketizerRun(codec);
+
+        run.Push(1000, marker: true, Fragment(codec, EndBit, Slice, 1));
+        run.Push(1000, marker: true, Nal(codec, Slice, 2));
+        run.Push(1000, marker: true, Fragment(codec, EndBit, Slice, 3));
+
+        Assert.Single(run.Delivered);
+        Assert.Equal(2, run.Depacketizer.DiscardedAccessUnits);
+    }
+
+    [Theory]
+    [MemberData(nameof(BothCodecs), MemberType = typeof(VideoPayloads))]
     public void A_start_that_is_never_followed_by_an_end_is_cut_at_the_cap(VideoCodec codec)
     {
         var run = new DepacketizerRun(codec, Cap);
@@ -304,9 +344,10 @@ public sealed class VideoDepacketizerTests
             Assert.InRange(run.MostCapacity, 900, Cap);
             Assert.Empty(run.Delivered);
         });
+        // With a marker on each, they are still two thousand pieces of the one access unit their timestamp names.
         Assert.Equal(1, sameTimestamp.Depacketizer.DiscardedAccessUnits);
         Assert.Equal(1999, newTimestamps.Depacketizer.DiscardedAccessUnits);
-        Assert.Equal(2000, marked.Depacketizer.DiscardedAccessUnits);
+        Assert.Equal(1, marked.Depacketizer.DiscardedAccessUnits);
         Assert.Equal(0, marked.Depacketizer.HeldBytes);
     }
 

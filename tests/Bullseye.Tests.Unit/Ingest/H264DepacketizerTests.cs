@@ -118,7 +118,8 @@ public sealed class H264DepacketizerTests
         Assert.Equal(0, run.Depacketizer.CompletedAccessUnits);
 
         // The first start is refused for what it is; every later one falls into the unit its orphan broke.
-        Assert.Equal(2001, run.Depacketizer.DiscardedAccessUnits);
+        // All of it came under one timestamp, so it is one access unit that was thrown away, not 2001.
+        Assert.Equal(1, run.Depacketizer.DiscardedAccessUnits);
         Assert.Equal(2000, run.Depacketizer.IgnoredPackets);
     }
 

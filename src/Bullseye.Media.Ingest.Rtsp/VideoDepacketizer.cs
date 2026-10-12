@@ -146,6 +146,10 @@ public abstract class VideoDepacketizer
     private bool _broken;
     private uint _timestamp;
 
+    // The timestamp of the access unit thrown away last, while nothing was handed over since.
+    private bool _lastEndedThrownAway;
+    private uint _thrownAwayTimestamp;
+
     // Set while an access unit that began after a loss has not shown the first slice of its picture.
     private bool _firstSliceWanted;
     private bool _fragmentOpen;
@@ -180,7 +184,10 @@ public abstract class VideoDepacketizer
     /// <summary>Access units handed over.</summary>
     public long CompletedAccessUnits { get; private set; }
 
-    /// <summary>Access units thrown away, for any reason.</summary>
+    /// <summary>
+    /// Access units thrown away, for any reason. Access units, not packets: packets thrown away
+    /// one after the other under one timestamp are one access unit, also when markers stand between them.
+    /// </summary>
     public long DiscardedAccessUnits { get; private set; }
 
     /// <summary>Access units thrown away because they would have passed the cap.</summary>
@@ -574,12 +581,21 @@ public abstract class VideoDepacketizer
 
     private void Discard(AccessUnitDiscard reason)
     {
-        DiscardedAccessUnits++;
-        if (reason == AccessUnitDiscard.TooLarge)
+        // A marker ends an access unit here, and the packet after it begins another. Packets of one
+        // frame that each carry a marker (orphan fragments, copies of one packet) would so be counted
+        // as a frame each. The timestamp names the frame: what is thrown away at the timestamp of the
+        // last thing thrown away, with nothing handed over in between, is more of the same access unit.
+        if (!_lastEndedThrownAway || _thrownAwayTimestamp != _timestamp)
         {
-            OversizedAccessUnits++;
+            DiscardedAccessUnits++;
+            if (reason == AccessUnitDiscard.TooLarge)
+            {
+                OversizedAccessUnits++;
+            }
         }
 
+        _lastEndedThrownAway = true;
+        _thrownAwayTimestamp = _timestamp;
         LastDiscard = reason;
         _broken = true;
         Forget();
@@ -626,6 +642,7 @@ public abstract class VideoDepacketizer
         uint timestamp = _timestamp;
         Forget();
         CompletedAccessUnits++;
+        _lastEndedThrownAway = false;
         try
         {
             _completed(_handedOver, timestamp);
