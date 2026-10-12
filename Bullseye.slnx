@@ -6,4 +6,7 @@
   <Folder Name="/tests/">
     <Project Path="tests/Bullseye.Tests.Unit/Bullseye.Tests.Unit.csproj" />
   </Folder>
+  <Folder Name="/tools/">
+    <Project Path="tools/GapCheck/GapCheck.csproj" />
+  </Folder>
 </Solution>
