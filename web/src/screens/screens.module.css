@@ -1,0 +1,193 @@
+/* Layout of the screens. Widths written as literals are layout widths of one view, not tokens. */
+.page {
+  padding: var(--space-4);
+}
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: var(--size-control);
+  margin-bottom: var(--space-4);
+}
+
+.toolbarEnd {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-left: auto;
+}
+
+/* One builder card of the reference is 446 px wide; the placeholder borrows that width. */
+.placeholderCard {
+  max-width: 446px;
+}
+
+.textSuccess {
+  color: var(--color-status-success);
+}
+
+.textDanger {
+  color: var(--color-status-danger);
+}
+
+.message {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--size-control);
+  color: var(--color-text-tertiary);
+}
+
+.messageError {
+  color: var(--color-status-danger);
+}
+
+.toastCorner {
+  position: fixed;
+  right: var(--space-4);
+  bottom: var(--space-4);
+  z-index: 50;
+}
+
+/* ---------- Adoption modal ---------- */
+.textSm {
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+}
+
+.intro {
+  margin: var(--space-4) 0 var(--space-2);
+}
+
+/* Camera rows follow the settings navigation item: 32 px, radius 4, 8 px padding, 20 px icon. */
+.cameraList {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cameraRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  height: var(--size-control);
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--color-text-primary);
+  text-align: left;
+  cursor: pointer;
+}
+
+.cameraRow:hover {
+  background: var(--color-surface-hover);
+}
+
+.cameraRow svg {
+  color: var(--color-text-tertiary);
+}
+
+.cameraRowEnd {
+  margin-left: auto;
+  color: var(--color-text-tertiary);
+}
+
+/* The camera picture of the reference modal, 130 x 112 px, 32 px below the title; a grey box here. */
+.picture {
+  width: 130px;
+  height: 112px;
+  margin: calc(var(--space-6) + var(--space-2)) auto 0;
+  border-radius: var(--radius-control);
+  background: var(--color-border);
+}
+
+.caption {
+  margin-top: var(--space-6);
+  text-align: center;
+}
+
+.subCaption {
+  text-align: center;
+}
+
+.fields {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+/* Estimate: error states are not in the references; the danger colour marks them. */
+.alert {
+  margin-top: var(--space-2);
+  color: var(--color-status-danger);
+}
+
+.alert ul {
+  margin: var(--space-1) 0 0;
+  padding-left: var(--space-4);
+  color: var(--color-text-secondary);
+}
+
+.profileList {
+  display: flex;
+  flex-direction: column;
+  margin: 0 0 var(--space-4);
+  padding: 0;
+  list-style: none;
+}
+
+/* Rows with a trailing value follow the count row: 28 px pitch, value right aligned in grey. */
+.profileRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: var(--size-list-row);
+}
+
+.profileRow span:last-child {
+  margin-left: auto;
+  color: var(--color-text-tertiary);
+}
+
+/* The note box of the timeline: grey fill, 12 px padding, 44 px minimum height. */
+.note {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  margin-top: var(--space-4);
+  padding: var(--space-3);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-control);
+  color: var(--color-text-primary);
+}
+
+/* ---------- Component gallery ---------- */
+.gallery {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(446px, 1fr));
+  gap: var(--space-2);
+  align-items: start;
+}
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-3);
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.stretch {
+  align-self: stretch;
+}
