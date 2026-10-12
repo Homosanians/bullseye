@@ -37,6 +37,12 @@ public enum AccessUnitDiscard
     TooManyUnits,
 
     /// <summary>
+    /// The first access unit of the session did not begin with the first slice of its picture:
+    /// the camera was in the middle of it when the session began.
+    /// </summary>
+    StartedInTheMiddle,
+
+    /// <summary>
     /// The receiver of the units threw while it was given the access unit before this one, and
     /// the packet that began this one was lost with that.
     /// </summary>
@@ -91,7 +97,8 @@ public enum SliceStart
 /// <item>When packets were lost just before an access unit, the lost ones may have been
 /// whole access units or the beginning of this one. Its first slice tells: it must say that
 /// it is the first slice of its picture, or the access unit is thrown away. Units that are
-/// no slices may stand before it.</item>
+/// no slices may stand before it. The first access unit of a session is held to the same:
+/// what the camera sent before the session began is as unknown as what was lost.</item>
 /// <item>The bytes handed over are exactly bytes copied from packets of that access
 /// unit. The buffer is used again for the next one, but a handed-over unit only ever
 /// spans bytes written for it.</item>
@@ -152,8 +159,14 @@ public abstract class VideoDepacketizer
     private bool _lastEndedThrownAway;
     private uint _thrownAwayTimestamp;
 
-    // Set while an access unit that began after a loss has not shown the first slice of its picture.
+    // Set while an access unit that began after a loss, or began the session, has not shown the
+    // first slice of its picture; and what to call it when it turns out to have none.
     private bool _firstSliceWanted;
+    private AccessUnitDiscard _missingBeginning;
+
+    // Whether any access unit was opened yet. What came before the first one is as unknown as
+    // what was lost in a gap: the camera may have been in the middle of a frame.
+    private bool _begun;
     private bool _fragmentOpen;
     private int _fragmentType;
     private int _fragmentStart;
@@ -330,7 +343,9 @@ public abstract class VideoDepacketizer
             _open = true;
             _broken = false;
             _timestamp = timestamp;
-            _firstSliceWanted = lostBefore;
+            _firstSliceWanted = lostBefore || !_begun;
+            _missingBeginning = _begun ? AccessUnitDiscard.PacketLoss : AccessUnitDiscard.StartedInTheMiddle;
+            _begun = true;
         }
 
         if (renumbered && !_broken)
@@ -531,7 +546,7 @@ public abstract class VideoDepacketizer
 
     /// <summary>
     /// Looks at the unit that begins at <paramref name="start"/> in the buffer, for an access
-    /// unit that began after a loss: its first slice must be the first slice of its picture,
+    /// unit that began after a loss or began the session: its first slice must be the first slice of its picture,
     /// or what was lost was the beginning of this access unit, which is then thrown away.
     /// Returns false when it was. A piece of a fragmented unit that does not yet reach the
     /// byte that tells is waited for; a whole unit that does not reach it is no first slice.
@@ -555,7 +570,7 @@ public abstract class VideoDepacketizer
             return true;
         }
 
-        Discard(AccessUnitDiscard.PacketLoss);
+        Discard(_missingBeginning);
         return false;
     }
 

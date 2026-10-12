@@ -295,6 +295,7 @@ public sealed class RtspMediaReceiver : IDisposable
         AccessUnitDiscard.MalformedPacket => "a malformed packet",
         AccessUnitDiscard.UnsupportedPacket => "a packet of a kind the driver does not read",
         AccessUnitDiscard.ReceiverFailed => "its first packet was lost when the frame before it could not be handed over",
+        AccessUnitDiscard.StartedInTheMiddle => "the session began in the middle of it",
         AccessUnitDiscard.TooManyUnits => $"more than {_depacketizer.MaxUnits} units in one frame",
         _ => "unknown",
     };

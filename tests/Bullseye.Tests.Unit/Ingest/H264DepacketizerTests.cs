@@ -18,11 +18,15 @@ public sealed class H264DepacketizerTests
         for (int type = 1; type <= 23; type++)
         {
             DepacketizerRun run = NewRun();
+            byte[] first = [0x41, 0x80];
             byte[] unit = [(byte)(0x40 | type), 0xAA, 0xBB];
 
+            // Behind the first slice of the picture, which a session's first access unit must have:
+            // types 3 and 4 are pieces of a slice that cannot begin one.
+            run.Push(1000, marker: false, first);
             run.Push(1000, marker: true, unit);
 
-            Assert.Equal([unit], Assert.Single(run.Delivered).Units);
+            Assert.Equal([first, unit], Assert.Single(run.Delivered).Units);
         }
     }
 
@@ -42,11 +46,11 @@ public sealed class H264DepacketizerTests
         DepacketizerRun run = NewRun();
 
         // Indicator 0x5C: importance 2, type 28. Header: start or end, and type 5.
-        run.Push(1000, marker: false, 0x5C, 0x85, 1, 2);
+        run.Push(1000, marker: false, 0x5C, 0x85, 0x81, 2);
         run.Push(1000, marker: false, 0x5C, 0x05, 3);
         run.Push(1000, marker: true, 0x5C, 0x45, 4);
 
-        Assert.Equal([[0x45, 1, 2, 3, 4]], Assert.Single(run.Delivered).Units);
+        Assert.Equal([[0x45, 0x81, 2, 3, 4]], Assert.Single(run.Delivered).Units);
     }
 
     [Theory]

@@ -182,11 +182,12 @@ public sealed class VideoDepacketizerLossTests
     {
         var run = new DepacketizerRun(codec);
 
-        run.Push(1000, marker: true, Nal(codec, Slice, 0x20, 1));
+        run.Push(1000, marker: true, Nal(codec, Slice, First, 1));
         run.Push(4600, marker: false, Nal(codec, Slice, 0x20, 2));
         run.Push(8200, marker: true, Nal(codec, Slice, 0x20, 3));
 
-        // The bit is read to tell a lost beginning from lost whole frames, not to check the camera.
+        // The bit is read to tell a lost beginning from lost whole frames, not to check the camera:
+        // after the first access unit of the session, one that follows in order is taken as it comes.
         Assert.Equal(3, run.Delivered.Count);
         Assert.Equal(0, run.Depacketizer.DiscardedAccessUnits);
     }
@@ -277,5 +278,53 @@ public sealed class VideoDepacketizerLossTests
 
         run.PushAs(8, 4600, marker: true, unit);
         Assert.Equal([1000u, 4600u], run.Delivered.Select(delivered => delivered.Timestamp));
+    }
+
+    [Theory]
+    [MemberData(nameof(BothCodecsAndBothEndings))]
+    public void A_session_that_begins_in_the_middle_of_a_frame_does_not_get_that_frame_delivered(VideoCodec codec, bool markers)
+    {
+        var run = new DepacketizerRun(codec);
+        int key = KeySlice(codec);
+
+        // The camera was already sending: the first packets here are the end of a keyframe.
+        run.Push(1000, marker: false, Nal(codec, key, 0x20, 2));
+        run.Push(1000, markers, Nal(codec, key, 0x10, 3));
+        run.Push(4600, markers, Nal(codec, Slice, First, 4));
+        run.Push(8200, markers, Nal(codec, Slice, 0x20, 5));
+        run.Push(11_800, markers, Nal(codec, Slice, First, 6));
+
+        // Only the first access unit is asked: the one after it began in order.
+        Assert.Equal(markers ? [4600u, 8200u, 11_800u] : [4600u, 8200u], run.Delivered.Select(unit => unit.Timestamp));
+        Assert.Equal(1, run.Depacketizer.DiscardedAccessUnits);
+        Assert.Equal(AccessUnitDiscard.StartedInTheMiddle, run.Depacketizer.LastDiscard);
+        Assert.Equal(1, run.Depacketizer.IgnoredPackets);
+        Assert.Equal(0, run.Depacketizer.SequenceGaps);
+    }
+
+    [Theory]
+    [MemberData(nameof(BothCodecs), MemberType = typeof(VideoPayloads))]
+    public void The_first_frame_of_a_session_may_begin_with_units_that_are_no_slices(VideoCodec codec)
+    {
+        var whole = new DepacketizerRun(codec);
+        var beheaded = new DepacketizerRun(codec);
+        byte[][] others = BeforeTheSlices(codec);
+        int key = KeySlice(codec);
+
+        foreach ((DepacketizerRun run, byte firstByte) in new[] { (whole, First), (beheaded, (byte)0x20) })
+        {
+            // Padding before anything else does not use up the question.
+            run.Push(500, marker: true);
+            foreach (byte[] other in others)
+            {
+                run.Push(1000, marker: false, other);
+            }
+
+            run.Push(1000, marker: true, Nal(codec, key, firstByte, 2));
+        }
+
+        Assert.Equal([.. others, Nal(codec, key, First, 2)], Assert.Single(whole.Delivered).Units);
+        Assert.Empty(beheaded.Delivered);
+        Assert.Equal(AccessUnitDiscard.StartedInTheMiddle, beheaded.Depacketizer.LastDiscard);
     }
 }

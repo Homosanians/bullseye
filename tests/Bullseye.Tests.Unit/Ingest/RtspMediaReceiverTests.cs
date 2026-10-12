@@ -157,13 +157,13 @@ public sealed partial class RtspMediaReceiverTests : IDisposable
         receiver.Start();
 
         // FU-A: the unit header says "fragment", the next byte carries start/end and the real type.
-        receiver.Receive(VideoData, Rtp(VideoPayloadType, 1000, marker: false, 0x7C, 0x85, 1, 2));
+        receiver.Receive(VideoData, Rtp(VideoPayloadType, 1000, marker: false, 0x7C, 0x85, 0x81, 2));
         receiver.Receive(VideoData, Rtp(VideoPayloadType, 1000, marker: false, 0x7C, 0x05, 3, 4));
         receiver.Receive(VideoData, Rtp(VideoPayloadType, 1000, marker: true, 0x7C, 0x45, 5, 6));
 
         AccessUnit unit = Assert.Single(_video);
         Assert.True(unit.IsKeyframe);
-        Assert.Equal([0x65, 1, 2, 3, 4, 5, 6], NalUnits.Split(unit.Data)[^1].ToArray());
+        Assert.Equal([0x65, 0x81, 2, 3, 4, 5, 6], NalUnits.Split(unit.Data)[^1].ToArray());
     }
 
     [Fact]
@@ -194,7 +194,7 @@ public sealed partial class RtspMediaReceiverTests : IDisposable
     {
         using RtspMediaReceiver receiver = NewReceiver();
         receiver.Start();
-        byte[] piece = [0x41, .. new byte[998]];
+        byte[] piece = [0x41, 0x80, .. new byte[997]];
 
         for (int i = 0; i < 100; i++)
         {
@@ -216,7 +216,7 @@ public sealed partial class RtspMediaReceiverTests : IDisposable
     {
         using RtspMediaReceiver receiver = NewReceiver();
         receiver.Start();
-        receiver.Receive(VideoData, Rtp(VideoPayloadType, 1000, marker: false, [0x7C, 0x85, .. new byte[900]]));
+        receiver.Receive(VideoData, Rtp(VideoPayloadType, 1000, marker: false, [0x7C, 0x85, 0x80, .. new byte[899]]));
 
         for (int i = 0; i < 50; i++)
         {
