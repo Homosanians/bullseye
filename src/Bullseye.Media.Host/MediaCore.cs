@@ -52,6 +52,11 @@ public sealed class MediaCore : IAsyncDisposable
         _logger = loggers.CreateLogger("Bullseye.Media.Host");
         _workingSet = workingSet ?? (static () => Environment.WorkingSet);
         _options = options ?? new MediaCoreOptions();
+        if (_options.StopBudget <= TimeSpan.Zero || _options.StopBudget == Timeout.InfiniteTimeSpan)
+        {
+            throw new ArgumentOutOfRangeException(nameof(options), _options.StopBudget, "StopBudget must be a finite time greater than zero: a stop without a bound can outlast the container runtime's grace period.");
+        }
+
         _time = time;
         Clock = new UnifiedClock(time);
         _writer = new VolumeWriter(configuration.VolumeRoot, error => HostLog.WriterFault(_logger, error));

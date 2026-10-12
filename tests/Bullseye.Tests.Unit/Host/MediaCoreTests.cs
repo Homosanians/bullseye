@@ -211,6 +211,21 @@ public sealed class MediaCoreTests : IDisposable
         Assert.True(total < TimeSpan.FromSeconds(3), $"stop and disposal took {total}");
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-5)]
+    [InlineData(-1)]
+    public void A_stop_budget_that_is_zero_negative_or_infinite_is_refused_with_a_clear_message(int milliseconds)
+    {
+        TimeSpan budget = milliseconds == -1 ? Timeout.InfiniteTimeSpan : TimeSpan.FromMilliseconds(milliseconds);
+        var options = new MediaCoreOptions { StopBudget = budget };
+
+        ArgumentOutOfRangeException error = Assert.Throws<ArgumentOutOfRangeException>(() => new MediaCore(
+            Configuration("gate"), new InMemorySegmentStore(), new RecordedLogFactory(_log), TimeProvider.System, static _ => null, null, options));
+
+        Assert.Contains("StopBudget must be a finite time greater than zero", error.Message, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void The_default_budget_is_eight_seconds_and_the_default_parts_fit_in_it()
     {
