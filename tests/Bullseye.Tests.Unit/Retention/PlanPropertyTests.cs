@@ -192,7 +192,7 @@ public class PlanPropertyTests
         public double RegularTargetDays(RecordedSegment segment)
         {
             CameraRetention camera = Camera(segment);
-            return segment.Id.Stream == StreamRole.Main && camera.Tiered ? camera.HighQualityDays : camera.TotalDays;
+            return segment.Id.Stream == StreamRole.Main && camera.Tiered ? camera.HighQualityDays!.Value : camera.TotalDays;
         }
 
         public double TargetDays(RecordedSegment segment) =>
@@ -204,7 +204,7 @@ public class PlanPropertyTests
             CameraRetention camera = Camera(segment);
             decimal days = (decimal)Age(segment).Ticks / TimeSpan.TicksPerDay;
             return segment.Id.Stream == StreamRole.Main && camera.Tiered
-                ? days * (decimal)camera.TotalDays / (decimal)camera.HighQualityDays
+                ? days * (decimal)camera.TotalDays / (decimal)camera.HighQualityDays!.Value
                 : days;
         }
 
@@ -368,7 +368,7 @@ public class PlanPropertyTests
         RetentionPolicy broken = random.Next(6) switch
         {
             0 => policy with { Global = global with { TotalDays = bad } },
-            1 => policy with { Global = global with { HighQualityDays = bad } },
+            1 => policy with { Global = global with { Tiered = true, HighQualityDays = bad } },
             2 => policy with { Global = global with { EventDays = bad } },
             3 => policy with { Global = global with { Tiered = true, HighQualityDays = global.TotalDays + 1 } },
             4 => policy with { SpaceLimitBytes = -random.Next(0, 2) },

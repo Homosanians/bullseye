@@ -287,7 +287,8 @@ public static class RetentionPlanner
             return "retention.total_days";
         }
 
-        if (!IsDays(camera.HighQualityDays) || (camera.Tiered && camera.HighQualityDays > camera.TotalDays))
+        // Read only when tiered: with the feature off the value is unused and may hold anything.
+        if (camera.Tiered && !(camera.HighQualityDays is { } high && IsDays(high) && high <= camera.TotalDays))
         {
             return "retention.high_quality_days";
         }
@@ -460,7 +461,7 @@ public static class RetentionPlanner
         {
             CameraRetention camera = overrides.GetValueOrDefault(id, global);
             double sub = cutoff is { } a ? Math.Clamp(a, 0, camera.TotalDays) : camera.TotalDays;
-            double main = camera.Tiered ? sub * (camera.HighQualityDays / camera.TotalDays) : sub;
+            double main = camera is { Tiered: true, HighQualityDays: { } high } ? sub * (high / camera.TotalDays) : sub;
             reach[next++] = new CameraReach(id, sub, main);
         }
 
@@ -491,11 +492,12 @@ public static class RetentionPlanner
         public static Targets Of(CameraRetention camera)
         {
             long total = Ticks(camera.TotalDays);
+            double? high = camera.Tiered ? camera.HighQualityDays : null;
             return new Targets(
                 total,
-                camera.Tiered ? Ticks(camera.HighQualityDays) : total,
+                high is { } days ? Ticks(days) : total,
                 camera.EventDays is { } eventDays ? Ticks(eventDays) : total,
-                camera.Tiered ? camera.TotalDays / camera.HighQualityDays : 1);
+                high is { } scaled ? camera.TotalDays / scaled : 1);
         }
 
         // At most MaxDays, so far inside the range of a long.

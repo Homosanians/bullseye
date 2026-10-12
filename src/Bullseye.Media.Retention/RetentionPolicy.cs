@@ -17,8 +17,11 @@ public sealed record CameraRetention
     /// <summary>The high/low quality feature: the main stream is kept for <see cref="HighQualityDays"/> only.</summary>
     public required bool Tiered { get; init; }
 
-    /// <summary>How long the main stream is kept when <see cref="Tiered"/>. Then it must not exceed <see cref="TotalDays"/>.</summary>
-    public required double HighQualityDays { get; init; }
+    /// <summary>
+    /// How long the main stream is kept when <see cref="Tiered"/>; then it must be set and must not exceed
+    /// <see cref="TotalDays"/>. Without <see cref="Tiered"/> it is not read and may hold anything.
+    /// </summary>
+    public required double? HighQualityDays { get; init; }
 
     /// <summary>How long event footage is kept, in both streams. Null means <see cref="TotalDays"/>.</summary>
     public required double? EventDays { get; init; }

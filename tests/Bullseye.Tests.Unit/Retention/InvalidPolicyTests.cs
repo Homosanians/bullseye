@@ -49,11 +49,34 @@ public class InvalidPolicyTests
 
     [Theory]
     [MemberData(nameof(BadDays))]
-    public void A_bad_number_of_high_quality_days_deletes_nothing_even_with_the_feature_off(double days)
+    public void A_bad_number_of_high_quality_days_deletes_nothing_when_the_feature_is_on(double days)
     {
-        RetentionPolicy policy = Footage.Policy(Footage.Camera with { HighQualityDays = days }, TightLimit);
+        RetentionPolicy policy = Footage.Policy(Footage.TieredCamera with { HighQualityDays = days }, TightLimit);
 
         AssertFailsClosed(Footage.Plan(Footage.Snapshot(Doomed), policy), "retention.high_quality_days");
+    }
+
+    [Fact]
+    public void Missing_high_quality_days_delete_nothing_when_the_feature_is_on()
+    {
+        RetentionPolicy policy = Footage.Policy(Footage.TieredCamera with { HighQualityDays = null }, TightLimit);
+
+        AssertFailsClosed(Footage.Plan(Footage.Snapshot(Doomed), policy), "retention.high_quality_days");
+    }
+
+    [Theory]
+    [MemberData(nameof(BadDays))]
+    public void With_the_feature_off_the_high_quality_days_are_not_read_and_may_hold_anything(double days)
+    {
+        RetentionSnapshot snapshot = Footage.Snapshot(Doomed);
+        RetentionPlan expected = Footage.Plan(snapshot, Footage.Policy(limit: TightLimit));
+
+        RetentionPlan anyValue = Footage.Plan(snapshot, Footage.Policy(Footage.Camera with { HighQualityDays = days }, TightLimit));
+        RetentionPlan absent = Footage.Plan(snapshot, Footage.Policy(Footage.Camera with { HighQualityDays = null }, TightLimit));
+
+        Assert.NotEmpty(expected.Deletions);
+        Footage.AssertSamePlan(expected, anyValue);
+        Footage.AssertSamePlan(expected, absent);
     }
 
     [Theory]
