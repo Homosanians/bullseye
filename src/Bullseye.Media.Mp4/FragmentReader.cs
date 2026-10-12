@@ -17,7 +17,31 @@ public sealed record Fragment(uint TrackId, long BaseDecodeTime, long Duration, 
 public sealed record FragmentScan(
     IReadOnlyDictionary<uint, uint> Timescales,
     IReadOnlyList<Fragment> Fragments,
-    bool Truncated);
+    bool Truncated)
+{
+    /// <summary>
+    /// Per-sample timing of each fragment, one entry per element of <see cref="Fragments"/>
+    /// and in the same order. Empty when the scan was not made by <see cref="FragmentReader"/>.
+    /// </summary>
+    public IReadOnlyList<FragmentSampleStats> SampleStats { get; init; } = [];
+}
+
+/// <summary>How many samples of one fragment last exactly <paramref name="Duration"/> timescale ticks.</summary>
+public readonly record struct DurationCount(long Duration, long Count);
+
+/// <summary>
+/// The sample durations of one fragment. <paramref name="LongestStart"/> is the decode time at
+/// which the longest sample (the first one, on a tie) begins. <paramref name="DurationCounts"/>
+/// is a histogram of sample durations, in order of first appearance, that remembers at most
+/// <see cref="FragmentReader.MaxDistinctDurations"/> distinct values; the longest sample is
+/// always exact.
+/// </summary>
+public sealed record FragmentSampleStats(
+    uint TrackId,
+    long BaseDecodeTime,
+    long LongestDuration,
+    long LongestStart,
+    IReadOnlyList<DurationCount> DurationCounts);
 
 /// <summary>
 /// Reads fragment timing from a fragmented MP4 without decoding anything. It reads only
@@ -25,6 +49,9 @@ public sealed record FragmentScan(
 /// </summary>
 public static class FragmentReader
 {
+    /// <summary>The most distinct sample durations remembered per fragment.</summary>
+    public const int MaxDistinctDurations = 64;
+
     private const int MaxMetadataBoxBytes = 64 * 1024 * 1024;
 
     private static readonly uint Moov = FourCc("moov");
@@ -53,6 +80,8 @@ public static class FragmentReader
         var defaultDurations = new Dictionary<uint, uint>();
         var fragments = new List<Fragment>();
         var pending = new List<Fragment>();
+        var stats = new List<FragmentSampleStats>();
+        var pendingStats = new List<FragmentSampleStats>();
         bool truncated = false;
         Span<byte> header = stackalloc byte[16];
 
@@ -114,7 +143,8 @@ public static class FragmentReader
                 else
                 {
                     pending.Clear();
-                    ParseMoof(body, defaultDurations, pending);
+                    pendingStats.Clear();
+                    ParseMoof(body, defaultDurations, pending, pendingStats);
                 }
             }
             else
@@ -124,7 +154,9 @@ public static class FragmentReader
                 {
                     // A fragment counts only once its media data is fully on disk.
                     fragments.AddRange(pending);
+                    stats.AddRange(pendingStats);
                     pending.Clear();
+                    pendingStats.Clear();
                 }
             }
         }
@@ -134,7 +166,7 @@ public static class FragmentReader
             truncated = true;
         }
 
-        return new FragmentScan(timescales, fragments, truncated);
+        return new FragmentScan(timescales, fragments, truncated) { SampleStats = stats };
     }
 
     private static uint FourCc(string name) => BinaryPrimitives.ReadUInt32BigEndian(Encoding.ASCII.GetBytes(name));
@@ -267,14 +299,15 @@ public static class FragmentReader
     private static void ParseMoof(
         ReadOnlySpan<byte> moof,
         Dictionary<uint, uint> defaultDurations,
-        List<Fragment> fragments)
+        List<Fragment> fragments,
+        List<FragmentSampleStats> stats)
     {
         int offset = 0;
         while (TryNextBox(moof, ref offset, out uint type, out ReadOnlySpan<byte> body))
         {
             if (type == Traf)
             {
-                ParseTraf(body, defaultDurations, fragments);
+                ParseTraf(body, defaultDurations, fragments, stats);
             }
         }
     }
@@ -282,8 +315,10 @@ public static class FragmentReader
     private static void ParseTraf(
         ReadOnlySpan<byte> traf,
         Dictionary<uint, uint> defaultDurations,
-        List<Fragment> fragments)
+        List<Fragment> fragments,
+        List<FragmentSampleStats> stats)
     {
+        var tally = new SampleTally();
         uint trackId = 0;
         uint defaultDuration = 0;
         long baseTime = 0;
@@ -338,6 +373,7 @@ public static class FragmentReader
 
                 if ((flags & 0x100) == 0)
                 {
+                    tally.Add(defaultDuration, sampleCount, duration);
                     duration += (long)sampleCount * defaultDuration;
                     samples += sampleCount;
                     continue;
@@ -354,6 +390,7 @@ public static class FragmentReader
                         break;
                     }
 
+                    tally.Add(sampleDuration, 1, duration);
                     duration += sampleDuration;
                     samples++;
                 }
@@ -363,7 +400,47 @@ public static class FragmentReader
         if (trackId != 0)
         {
             fragments.Add(new Fragment(trackId, baseTime, duration, (int)Math.Min(samples, int.MaxValue)));
+            stats.Add(tally.ToStats(trackId, baseTime));
         }
+    }
+
+    /// <summary>Collects the sample durations of one traf.</summary>
+    private sealed class SampleTally
+    {
+        private readonly List<DurationCount> _counts = [];
+        private long _longest = -1;
+        private long _longestOffset;
+
+        public void Add(long sampleDuration, long count, long offsetOfFirst)
+        {
+            if (count <= 0)
+            {
+                return;
+            }
+
+            if (sampleDuration > _longest)
+            {
+                _longest = sampleDuration;
+                _longestOffset = offsetOfFirst;
+            }
+
+            for (int i = 0; i < _counts.Count; i++)
+            {
+                if (_counts[i].Duration == sampleDuration)
+                {
+                    _counts[i] = new DurationCount(sampleDuration, _counts[i].Count + count);
+                    return;
+                }
+            }
+
+            if (_counts.Count < MaxDistinctDurations)
+            {
+                _counts.Add(new DurationCount(sampleDuration, count));
+            }
+        }
+
+        public FragmentSampleStats ToStats(uint trackId, long baseTime) =>
+            new(trackId, baseTime, Math.Max(_longest, 0), baseTime + _longestOffset, _counts);
     }
 
     private ref struct SpanReader

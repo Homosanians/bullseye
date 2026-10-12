@@ -15,6 +15,18 @@ public sealed record Overlap(string CameraId, StreamRole Stream, DateTimeOffset 
     public TimeSpan Length => To - From;
 }
 
+/// <summary>
+/// One sample, usually a frame, that lasts much longer than the stream's typical one: the
+/// trace of a camera or an encoder that froze and then went on. The recorder keeps such a
+/// frame as one stretched sample, so it is not a gap in the timeline.
+/// </summary>
+public sealed record Stall(
+    string CameraId,
+    StreamRole Stream,
+    DateTimeOffset Start,
+    TimeSpan Length,
+    TimeSpan TypicalInterval);
+
 /// <summary>The first recorded instant and the last one of a stream.</summary>
 public sealed record Coverage(string CameraId, StreamRole Stream, DateTimeOffset From, DateTimeOffset To);
 
@@ -31,6 +43,12 @@ public sealed record GapReport(
     IReadOnlyList<string> TruncatedFiles,
     IReadOnlyList<string> UnreadableFiles)
 {
+    /// <summary>
+    /// Samples much longer than their stream's typical one. Not a recording fault by themselves,
+    /// so they do not affect <see cref="IsClean"/>.
+    /// </summary>
+    public IReadOnlyList<Stall> Stalls { get; init; } = [];
+
     public bool IsClean => Gaps.Count == 0 && Overlaps.Count == 0 && UnreadableFiles.Count == 0;
 }
 
@@ -42,6 +60,15 @@ public sealed record GapReport(
 /// fragment, and keep video as the lowest-numbered track. Only <c>*.mp4</c> files are read: a file
 /// store names a segment <c>.mp4.part</c> until its header is on disk; the store itself renames or removes
 /// what a crash leaves under that name when the host next starts.
+/// <para>
+/// Stalls are found separately from gaps. Per stream, the typical interval is the median sample
+/// duration over every scanned segment; a sample longer than the larger of the stall factor times that
+/// interval and the stall floor is a stall. The reader reports only the longest sample of each
+/// fragment, so at most one stall is found per fragment. A stream whose rate changes for good must not
+/// report every frame after the change: when three consecutive fragments have a long sample of similar
+/// length (within a factor of two of the one before), the first two are reported and the third makes
+/// that length the new typical interval, so only a later sample that is long against the new pace is a stall.
+/// </para>
 /// </summary>
 public static class GapScanner
 {
@@ -49,17 +76,29 @@ public static class GapScanner
     /// <param name="tolerance">Differences up to this are ignored.</param>
     /// <param name="expectedFrom">When given, a stream that starts later than this has a gap at its start.</param>
     /// <param name="expectedTo">When given, a stream that ends earlier than this has a gap at its end.</param>
+    /// <param name="stallFactor">A sample is a stall when it lasts more than this many times the stream's typical interval (at least 1).</param>
+    /// <param name="stallFloor">...and also more than this; null means 250 ms.</param>
     public static GapReport Scan(
         string root,
         TimeSpan tolerance,
         DateTimeOffset? expectedFrom = null,
-        DateTimeOffset? expectedTo = null)
+        DateTimeOffset? expectedTo = null,
+        double stallFactor = GapCheckOptions.DefaultStallFactor,
+        TimeSpan? stallFloor = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(root);
+        if (!double.IsFinite(stallFactor) || stallFactor < 1)
+        {
+            throw new ArgumentOutOfRangeException(nameof(stallFactor), stallFactor, "The stall factor must be a finite number of at least 1.");
+        }
+
+        TimeSpan floor = stallFloor ?? GapCheckOptions.DefaultStallFloor;
+        ArgumentOutOfRangeException.ThrowIfLessThan(floor, TimeSpan.Zero, nameof(stallFloor));
 
         var gaps = new List<Gap>();
         var overlaps = new List<Overlap>();
         var coverage = new List<Coverage>();
+        var stalls = new List<Stall>();
         var truncated = new List<string>();
         var unreadable = new List<string>();
         var segments = new List<(SegmentId Id, string File)>();
@@ -88,6 +127,8 @@ public static class GapScanner
             (string camera, StreamRole role) = stream.Key;
             DateTimeOffset? firstStart = null;
             DateTimeOffset? latestEnd = null;
+            var durations = new List<(double Seconds, long Count)>();
+            var longest = new List<(DateTimeOffset Start, double Seconds)>();
 
             foreach ((SegmentId id, string file) in stream.OrderBy(segment => segment.Id.StartUtc))
             {
@@ -121,6 +162,7 @@ public static class GapScanner
                 }
 
                 readable++;
+                CollectSamples(scan, track, id.StartUtc, timescale, durations, longest);
                 if (scan.Truncated)
                 {
                     truncated.Add(name);
@@ -184,9 +226,99 @@ public static class GapScanner
                     gaps.Add(new Gap(camera, role, to, wantedTo));
                 }
             }
+
+            FindStalls(camera, role, durations, longest, stallFactor, floor, stalls);
         }
 
-        return new GapReport(readable, gaps, overlaps, coverage, truncated, unreadable);
+        return new GapReport(readable, gaps, overlaps, coverage, truncated, unreadable) { Stalls = stalls };
+    }
+
+    private static void CollectSamples(
+        FragmentScan scan,
+        List<Fragment> track,
+        DateTimeOffset segmentStart,
+        uint timescale,
+        List<(double Seconds, long Count)> durations,
+        List<(DateTimeOffset Start, double Seconds)> longest)
+    {
+        uint trackId = track[0].TrackId;
+        List<FragmentSampleStats> stats = [.. scan.SampleStats.Where(item => item.TrackId == trackId)];
+        if (stats.Count != track.Count)
+        {
+            return;
+        }
+
+        long first = track[0].BaseDecodeTime;
+        foreach (FragmentSampleStats item in stats)
+        {
+            foreach (DurationCount entry in item.DurationCounts)
+            {
+                durations.Add(((double)entry.Duration / timescale, entry.Count));
+            }
+
+            longest.Add((segmentStart + ToTimeSpan(item.LongestStart - first, timescale), (double)item.LongestDuration / timescale));
+        }
+    }
+
+    private static void FindStalls(
+        string camera,
+        StreamRole role,
+        List<(double Seconds, long Count)> durations,
+        List<(DateTimeOffset Start, double Seconds)> longest,
+        double factor,
+        TimeSpan floor,
+        List<Stall> stalls)
+    {
+        double typical = WeightedMedian(durations);
+        if (typical <= 0)
+        {
+            return;
+        }
+
+        double previousSlow = 0;
+        int run = 0;
+        foreach ((DateTimeOffset start, double seconds) in longest)
+        {
+            if (seconds <= Math.Max(factor * typical, floor.TotalSeconds))
+            {
+                run = 0;
+                continue;
+            }
+
+            run = run > 0 && seconds <= previousSlow * 2 && seconds >= previousSlow / 2 ? run + 1 : 1;
+            previousSlow = seconds;
+            if (run >= 3)
+            {
+                // Three in a row: this is the camera's pace now, not a freeze.
+                typical = seconds;
+                run = 0;
+                continue;
+            }
+
+            stalls.Add(new Stall(camera, role, start, TimeSpan.FromSeconds(seconds), TimeSpan.FromSeconds(typical)));
+        }
+    }
+
+    /// <summary>The duration that half of all samples, counted by number, do not exceed.</summary>
+    private static double WeightedMedian(List<(double Seconds, long Count)> entries)
+    {
+        long total = entries.Sum(entry => entry.Count);
+        if (total == 0)
+        {
+            return 0;
+        }
+
+        long seen = 0;
+        foreach ((double seconds, long count) in entries.OrderBy(entry => entry.Seconds))
+        {
+            seen += count;
+            if (seen * 2 >= total)
+            {
+                return seconds;
+            }
+        }
+
+        return 0;
     }
 
     /// <summary>Continuity is judged on the lowest-numbered track, which is the video track.</summary>
