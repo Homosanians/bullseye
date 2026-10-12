@@ -1,0 +1,71 @@
+using Bullseye.Media.Mp4;
+using Microsoft.Extensions.Logging;
+
+namespace Bullseye.Media.Ingest.Rtsp;
+
+/// <summary>
+/// Every log line of the RTSP ingest driver. Addresses passed here have already been
+/// through <c>SecretRedactor</c>; no method takes a credential or a raw request.
+/// </summary>
+internal static partial class IngestLog
+{
+    [LoggerMessage(Level = LogLevel.Information, Message = "Connecting to {Address} (attempt {Attempt})")]
+    public static partial void Connecting(ILogger logger, string address, int attempt);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Session ended: {Reason} after {VideoFrames} video frame(s). {Detail}")]
+    public static partial void SessionEnded(ILogger logger, RtspEndReason reason, long videoFrames, string detail);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The camera rejected the login for {Address}; will not retry until the settings change")]
+    public static partial void AuthenticationFailed(ILogger logger, string address);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Reconnecting in {DelaySeconds} s")]
+    public static partial void Reconnecting(ILogger logger, double delaySeconds);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Stopped")]
+    public static partial void Stopped(ILogger logger);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "The session failed unexpectedly")]
+    public static partial void SessionCrashed(ILogger logger, Exception error);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Connected to {Address}")]
+    public static partial void Connected(ILogger logger, string address);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "{Method} answered {Status} {Text}")]
+    public static partial void Response(ILogger logger, string method, int status, string text);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "The camera asked for a login ({Scheme})")]
+    public static partial void Challenge(ILogger logger, string scheme);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Playing {VideoCodec} video, audio {AudioCodec} at {AudioClockRate} Hz, keep-alive every {KeepAliveSeconds} s by {KeepAliveMethod}")]
+    public static partial void Playing(ILogger logger, VideoCodec videoCodec, string audioCodec, int audioClockRate, double keepAliveSeconds, string keepAliveMethod);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Skipping a {Kind} track the driver cannot use: {Codec}")]
+    public static partial void TrackSkipped(ILogger logger, string kind, string codec);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The camera refused to set up its audio track (status {Status}); continuing with video only")]
+    public static partial void AudioSetupRefused(ILogger logger, int status);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "First video frame after {Milliseconds} ms (keyframe: {IsKeyframe})")]
+    public static partial void FirstFrame(ILogger logger, long milliseconds, bool isKeyframe);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The {Track} timeline jumped: re-anchored {DriftMilliseconds} ms from the clock at RTP timestamp {RtpTimestamp}")]
+    public static partial void TimelineJumped(ILogger logger, RtspTrackKind track, double driftMilliseconds, uint rtpTimestamp);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Video time {Change} {DriftMilliseconds} ms from the clock")]
+    public static partial void Drift(ILogger logger, string change, double driftMilliseconds);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "A keyframe arrived without parameter sets and the camera described none; it cannot start a recording")]
+    public static partial void MissingParameterSets(ILogger logger);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Sender report for {Track}: camera clock {NtpTime:O} at RTP timestamp {RtpTimestamp}")]
+    public static partial void SenderReport(ILogger logger, RtspTrackKind track, DateTimeOffset ntpTime, uint rtpTimestamp);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Keep-alive sent ({Method})")]
+    public static partial void KeepAliveSent(ILogger logger, string method);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Dropped a malformed {Kind} packet of {Length} byte(s)")]
+    public static partial void MalformedPacket(ILogger logger, string kind, int length);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Closing the session failed: {Reason}")]
+    public static partial void CloseFailed(ILogger logger, string reason);
+}

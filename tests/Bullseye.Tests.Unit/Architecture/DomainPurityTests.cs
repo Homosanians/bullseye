@@ -18,6 +18,8 @@ public class DomainPurityTests
         "FFmpeg",
         "System.Net.Http",
         "System.Net.Sockets",
+        "RTSP",
+        "Bullseye.Media.Ingest",
     ];
 
     public static TheoryData<string> DomainAssemblyNames
