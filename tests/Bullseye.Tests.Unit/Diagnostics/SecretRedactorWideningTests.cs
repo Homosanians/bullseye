@@ -29,7 +29,7 @@ public class SecretRedactorWideningTests
     [InlineData("rtsp://h/live?userpassword=hunter2", "rtsp://h/live?userpassword=***")]
     [InlineData("rtsp://h/live?adminPwd=hunter2", "rtsp://h/live?adminPwd=***")]
     [InlineData("rtsp://h/live?camPasswd=hunter2", "rtsp://h/live?camPasswd=***")]
-    [InlineData("rtsp://h/live?userpass=1", "rtsp://h/live?userpass=1")]
+    [InlineData("rtsp://h/live?userpass=1", "rtsp://h/live?userpass=***")]
     [InlineData("rtsp://h/live?monkey=1", "rtsp://h/live?monkey=1")]
     [InlineData("rtsp://h/live?author=1&keyboard=2&tokens=3&secrets=4", "rtsp://h/live?author=1&keyboard=2&tokens=3&secrets=4")]
     [InlineData("rtsp://h/live?authority=1", "rtsp://h/live?authority=1")]
@@ -99,8 +99,9 @@ public class SecretRedactorWideningTests
     [InlineData("rtsp://h/live?pwd=ab&cd=ef&x=1", "rtsp://h/live?pwd=***")]
     [InlineData("rtsp://h/live?a=1&pwd=x&b=2", "rtsp://h/live?a=1&pwd=***")]
     [InlineData("rtsp://h/live?pwd=a/b?c", "rtsp://h/live?pwd=***")]
-    [InlineData("rtsp://h/live?pwd=a#b", "rtsp://h/live?pwd=***")]
-    [InlineData("rtsp://h/live?pwd=ab;x=1", "rtsp://h/live?pwd=***;x=1")]
+    [InlineData("rtsp://h/live?pwd=a#b", "rtsp://h/live?pwd=***#b")]
+    [InlineData("rtsp://h/live?pwd=ab;x=1", "rtsp://h/live?pwd=***")]
+    [InlineData("rtsp://h/live?pwd=pa;ss=word", "rtsp://h/live?pwd=***")]
     [InlineData("rtsp://h/live?pwd=a;b&c", "rtsp://h/live?pwd=***")]
     [InlineData("failed: rtsp://h/live?pwd=ab&cd next words", "failed: rtsp://h/live?pwd=*** next words")]
     public void In_a_query_a_password_runs_to_the_end_of_the_query(string address, string expected)
@@ -198,7 +199,7 @@ public class SecretRedactorWideningTests
         _ = SecretRedactor.HoldsPasswordParameter(text);
 
         watch.Stop();
-        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(10), $"took {watch.Elapsed}");
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(2), $"took {watch.Elapsed}");
         Assert.True(redacted.Length <= text.Length + 1_000_000);
     }
 
