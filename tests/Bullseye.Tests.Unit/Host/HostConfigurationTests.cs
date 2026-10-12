@@ -64,7 +64,7 @@ public class HostConfigurationTests
                   "credentialsEnv": "BULLSEYE_GATE",
                   "streams": [
                     { "role": "main", "address": "rtsp://192.0.2.10/main" },
-                    { "role": "sub", "address": "rtsps://192.0.2.10:322/sub?channel=1&subtype=1" },
+                    { "role": "sub", "address": "rtsps://192.0.2.10:322/sub?channel=1&subtype=1", "silenceSeconds": 45 },
                   ]
                 },
                 { "id": "yard", "streams": [ { "role": "sub", "address": "rtsp://[2001:db8::7]:8554/s" } ] },
@@ -80,6 +80,17 @@ public class HostConfigurationTests
         Assert.Equal([StreamRole.Main, StreamRole.Sub], configuration.Cameras[0].Streams.Select(stream => stream.Role));
         Assert.Equal("rtsps://192.0.2.10:322/sub?channel=1&subtype=1", configuration.Cameras[0].Streams[1].Address.OriginalString);
         Assert.Equal(StreamRole.Sub, Assert.Single(configuration.Cameras[1].Streams).Role);
+        Assert.Null(configuration.Cameras[0].Streams[0].SilenceTimeout);
+        Assert.Equal(TimeSpan.FromSeconds(45), configuration.Cameras[0].Streams[1].SilenceTimeout);
+    }
+
+    [Fact]
+    public void A_stream_that_names_no_silence_timeout_leaves_it_to_the_ingest_driver()
+    {
+        StreamConfiguration stream = Assert.Single(Assert.Single(HostConfiguration.Parse(Minimal).Cameras).Streams);
+
+        Assert.Null(stream.SilenceTimeout);
+        Assert.Equal(TimeSpan.FromSeconds(20), Bullseye.Media.Ingest.Rtsp.RtspStreamOptions.DefaultSilenceTimeout);
     }
 
     [Fact]
@@ -147,6 +158,9 @@ public class HostConfigurationTests
     [InlineData("\"cameras\": [", "\"logging\": { \"default\": \"Loud\" }, \"cameras\": [", "Loud")]
     [InlineData("\"cameras\": [", "\"logging\": { \"categories\": { \"Bullseye\": \"debug \" } }, \"cameras\": [", "Bullseye")]
     [InlineData("\"cameras\": [", "\"logging\": { \"cameras\": { \"yard\": \"Debug\" } }, \"cameras\": [", "yard")]
+    [InlineData("\"role\": \"main\", ", "\"role\": \"main\", \"silenceSeconds\": 0, ", "silenceSeconds")]
+    [InlineData("\"role\": \"main\", ", "\"role\": \"main\", \"silenceSeconds\": -3, ", "silenceSeconds")]
+    [InlineData("\"role\": \"main\", ", "\"role\": \"main\", \"silenceSeconds\": 3601, ", "silenceSeconds")]
     [InlineData("\"id\": \"gate\"", "\"id\": \"gate\", \"credentialsEnv\": \"bad name\"", "credentialsEnv")]
     [InlineData("\"id\": \"gate\"", "\"id\": \"gate\", \"credentialsEnv\": \"\"", "credentialsEnv")]
     [InlineData("\"streams\": [ {", "\"streams\": [ { \"role\": \"sub\", \"address\": \"rtsp://192.0.2.10/a\" }, { \"role\": \"sub\", \"address\": \"rtsp://192.0.2.10/b\" }, {", "one or two streams")]
@@ -240,6 +254,10 @@ public class HostConfigurationTests
         });
         Assert.Equal(TimeSpan.FromSeconds(60), configuration.SegmentLength);
         Assert.False(Path.IsPathRooted(configuration.VolumeRoot));
+
+        // The example shows the setting on one stream and says in its comments what it is for.
+        Assert.Equal(TimeSpan.FromSeconds(20), configuration.Cameras[0].Streams[0].SilenceTimeout);
+        Assert.Contains("silenceSeconds", File.ReadAllText(RepositoryFile("tools", "CameraSim", "recorder.example.json")).Split("\"volumeRoot\": ")[0], StringComparison.Ordinal);
     }
 
     [Fact]

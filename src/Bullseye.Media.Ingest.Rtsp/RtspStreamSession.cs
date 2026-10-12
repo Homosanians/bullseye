@@ -28,6 +28,9 @@ internal sealed partial class RtspStreamSession : IDisposable
     /// <summary>Saying goodbye must not hold up a stop: the request is small and either goes out at once or not at all.</summary>
     private const int TeardownSendTimeoutMilliseconds = 250;
 
+    /// <summary>How long a stop waits for a send that is already in progress before it gives up on the goodbye.</summary>
+    private static readonly TimeSpan TeardownGateWait = TimeSpan.FromMilliseconds(250);
+
     /// <summary>The SSRC this receiver reports under. It sends no media, so any constant will do.</summary>
     private const uint ReceiverSsrc = 0x42554C4C;
 
@@ -61,7 +64,7 @@ internal sealed partial class RtspStreamSession : IDisposable
 
     private SessionWatchdog? _watchdog;
     private TcpClient? _client;
-    private SniffingTransport? _transport;
+    private IRtspTransport? _transport;
     private RtspListener? _listener;
     private RtspMediaReceiver? _media;
     private volatile bool _isPlaying;
@@ -89,6 +92,9 @@ internal sealed partial class RtspStreamSession : IDisposable
         _credentials = CredentialsOf(options);
         _sessionControl = _address;
     }
+
+    /// <summary>Stands in for the TCP connection in tests: returns the transport to talk through.</summary>
+    internal Func<ChallengeSniffer, IRtspTransport>? ConnectOverride { get; init; }
 
     /// <summary>
     /// Runs the session to its end and says why it ended. It does not throw for anything
@@ -172,7 +178,11 @@ internal sealed partial class RtspStreamSession : IDisposable
         return string.IsNullOrEmpty(user) ? null : new NetworkCredential(user, password ?? string.Empty);
     }
 
-    private static async Task Quietly(Task task)
+    /// <summary>
+    /// Waits for one of the session's background tasks. Whatever it ended with, the session's
+    /// end has already been decided and must stand: a fault here is logged, never rethrown.
+    /// </summary>
+    private async Task Quietly(Task task)
     {
         try
         {
@@ -182,6 +192,12 @@ internal sealed partial class RtspStreamSession : IDisposable
         {
             // Stopping these is how the session ends.
         }
+#pragma warning disable CA1031 // A helper's failure must not replace the reason and frame count the session ended with.
+        catch (Exception error)
+#pragma warning restore CA1031
+        {
+            LogHelperFailed(error);
+        }
     }
 
     /// <summary>Opens the TCP connection, bounded by the handshake timeout. Returns how it failed, or null.</summary>
@@ -190,6 +206,13 @@ internal sealed partial class RtspStreamSession : IDisposable
         if (!string.Equals(_address.Scheme, "rtsp", StringComparison.OrdinalIgnoreCase))
         {
             return End(RtspEndReason.Unusable, $"the '{_address.Scheme}' scheme is not supported, only rtsp");
+        }
+
+        if (ConnectOverride is { } connect)
+        {
+            _transport = connect(_sniffer);
+            StartListening();
+            return null;
         }
 
         var client = new TcpClient { NoDelay = true };
@@ -220,14 +243,19 @@ internal sealed partial class RtspStreamSession : IDisposable
             client?.Dispose();
         }
 
+        StartListening();
+        return null;
+    }
+
+    private void StartListening()
+    {
         // No logger for the library: at Debug it prints whole requests, Authorization header included.
-        _listener = new RtspListener(_transport) { AutoReconnect = false };
+        _listener = new RtspListener(_transport!) { AutoReconnect = false };
         _listener.MessageReceived += OnMessage;
         _listener.DataReceived += OnData;
         _listener.Start();
         _watchdog!.PacketReceived();
         IngestLog.Connected(_logger, _addressForLogs);
-        return null;
     }
 
     /// <summary>Records why the session ends. The first reason wins.</summary>
@@ -310,52 +338,43 @@ internal sealed partial class RtspStreamSession : IDisposable
                 {
                     _listener?.SendData(channel, report);
                 }
-                catch (Exception error) when (error is IOException or SocketException or ObjectDisposedException or InvalidOperationException)
+#pragma warning disable CA1031 // The library throws a bare System.Exception when the connection is gone; nothing it throws may fault this task.
+                catch (Exception error)
+#pragma warning restore CA1031
                 {
+                    // A report that cannot be sent means the connection is going or gone. The watchdog
+                    // notices that and names it; this only keeps the session's other reasons intact.
+                    LogHelperFailed(error);
                     End(RtspEndReason.ClosedByCamera, $"sending a receiver report failed: {error.GetType().Name}");
                 }
             }
         }
     }
 
-    /// <summary>Stops deliveries, says goodbye when there is a session to end, and closes the connection.</summary>
+    /// <summary>
+    /// Stops deliveries, says goodbye when there is a session to end, and closes the connection.
+    /// Whoever calls it, and however often, it returns only once no callback of the caller's is
+    /// running any more.
+    /// </summary>
     private void Close()
     {
         _over = true;
         RtspListener? listener = Interlocked.Exchange(ref _listener, null);
-        if (listener is null)
+        if (listener is not null)
         {
-            return;
-        }
-
-        listener.MessageReceived -= OnMessage;
-        listener.DataReceived -= OnData;
-        try
-        {
-            if (_sessionId is not null && _transport?.Connected == true && _client is { } client)
+            listener.MessageReceived -= OnMessage;
+            listener.DataReceived -= OnData;
+            SayGoodbye(listener);
+            try
             {
-                client.SendTimeout = TeardownSendTimeoutMilliseconds;
-                lock (_sendGate)
-                {
-                    var teardown = new RtspRequestTeardown { RtspUri = _sessionControl, Session = _sessionId };
-                    Authorize(teardown);
-                    listener.SendMessage(teardown);
-                }
+                // Closing the connection is also what frees a write that is stuck on a camera that stopped reading.
+                listener.Dispose();
+                _transport?.Close();
             }
-        }
-        catch (Exception error) when (error is IOException or SocketException or ObjectDisposedException or InvalidOperationException)
-        {
-            LogCloseFailed(error);
-        }
-
-        try
-        {
-            listener.Dispose();
-            _transport?.Dispose();
-        }
-        catch (Exception error) when (error is IOException or SocketException or ObjectDisposedException)
-        {
-            LogCloseFailed(error);
+            catch (Exception error) when (error is IOException or SocketException or ObjectDisposedException)
+            {
+                LogCloseFailed(error);
+            }
         }
 
         // With the socket closed nothing new arrives. Taking the lock waits for a callback that is
@@ -366,12 +385,60 @@ internal sealed partial class RtspStreamSession : IDisposable
         }
     }
 
+    /// <summary>
+    /// Sends TEARDOWN if that can be done at once. A send already stuck inside the send lock would
+    /// hold a stop up for its whole timeout, so the lock is waited for only briefly, and the
+    /// goodbye is skipped when it does not come free: the camera drops the session by itself.
+    /// </summary>
+    private void SayGoodbye(RtspListener listener)
+    {
+        if (_sessionId is null || _transport?.Connected != true)
+        {
+            return;
+        }
+
+        if (!_sendGate.TryEnter(TeardownGateWait))
+        {
+            IngestLog.TeardownSkipped(_logger);
+            return;
+        }
+
+        try
+        {
+            if (_client is { } client)
+            {
+                client.SendTimeout = TeardownSendTimeoutMilliseconds;
+            }
+
+            var teardown = new RtspRequestTeardown { RtspUri = _sessionControl, Session = _sessionId };
+            Authorize(teardown);
+            listener.SendMessage(teardown);
+        }
+        catch (Exception error) when (error is IOException or SocketException or ObjectDisposedException or InvalidOperationException)
+        {
+            LogCloseFailed(error);
+        }
+        finally
+        {
+            _sendGate.Exit();
+        }
+    }
+
     private void LogCloseFailed(Exception error)
     {
         if (_logger.IsEnabled(LogLevel.Debug))
         {
             string reason = error.GetType().Name;
             IngestLog.CloseFailed(_logger, reason);
+        }
+    }
+
+    private void LogHelperFailed(Exception error)
+    {
+        if (_logger.IsEnabled(LogLevel.Debug))
+        {
+            string reason = error.GetType().Name;
+            IngestLog.HelperFailed(_logger, reason);
         }
     }
 }

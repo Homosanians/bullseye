@@ -30,7 +30,7 @@ internal sealed class HostProcess : IAsyncDisposable
             cameras = SimulatedStream.Cameras(streams).Select(camera => new
             {
                 id = camera.Id,
-                streams = camera.Streams.Select(stream => new { role = stream.Role == StreamRole.Main ? "main" : "sub", address = stream.Address.OriginalString }),
+                streams = camera.Streams.Select(stream => new { role = stream.Role == StreamRole.Main ? "main" : "sub", address = stream.Address.OriginalString, silenceSeconds = (int?)stream.SilenceTimeout?.TotalSeconds }),
             }),
         }));
 

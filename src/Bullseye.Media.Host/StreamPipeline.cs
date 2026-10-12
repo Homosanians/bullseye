@@ -71,6 +71,7 @@ public sealed class StreamPipeline
             Address = stream.Address,
             UserName = login.UserName,
             Password = login.Password,
+            SilenceTimeout = stream.SilenceTimeout ?? RtspStreamOptions.DefaultSilenceTimeout,
         };
 
         Cache = new GopCache(configuration.GopCacheBytes);

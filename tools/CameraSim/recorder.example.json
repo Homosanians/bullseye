@@ -13,6 +13,12 @@
 //
 //   { "id": "secure", "credentialsEnv": "BULLSEYE_SIM_SECURE",
 //     "streams": [ { "role": "main", "address": "rtsp://127.0.0.1:8554/secure/main" } ] }
+//
+// "silenceSeconds" is optional, per stream: how long the stream may deliver no video before it is
+// taken for dead and connected to again. Without it the default is 20 seconds, as written out for
+// cam1/main below. It must be longer than the stream's keyframe interval, because a connection
+// delivers nothing until its first keyframe; raise it for a stream with a very long GOP or a very
+// low frame rate. The simulator sends a keyframe every second, so a smaller value would do here.
 {
   "volumeRoot": "recordings",
   "segmentSeconds": 60,
@@ -26,7 +32,7 @@
     {
       "id": "cam1",
       "streams": [
-        { "role": "main", "address": "rtsp://127.0.0.1:8554/cam1/main" },
+        { "role": "main", "address": "rtsp://127.0.0.1:8554/cam1/main", "silenceSeconds": 20 },
         { "role": "sub", "address": "rtsp://127.0.0.1:8554/cam1/sub" }
       ]
     },

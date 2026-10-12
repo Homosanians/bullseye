@@ -9,7 +9,7 @@ using Microsoft.Extensions.Logging;
 namespace Bullseye.Tests.Unit.Ingest;
 
 /// <summary>The receive path of a session, fed with hand-made RTP and RTCP packets instead of a socket.</summary>
-public sealed class RtspMediaReceiverTests : IDisposable
+public sealed partial class RtspMediaReceiverTests : IDisposable
 {
     private const int VideoData = 0;
     private const int VideoControl = 1;

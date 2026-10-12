@@ -6,8 +6,12 @@ using Microsoft.Extensions.Logging;
 
 namespace Bullseye.Media.Host;
 
-/// <summary>One stream of a camera: which role it has and where it is pulled from. The address never holds a login.</summary>
-public sealed record StreamConfiguration(StreamRole Role, Uri Address);
+/// <summary>
+/// One stream of a camera: which role it has and where it is pulled from. The address never holds a login.
+/// <paramref name="SilenceTimeout"/> is how long the stream may deliver no video before it is connected
+/// to again; null leaves it to the ingest driver's default.
+/// </summary>
+public sealed record StreamConfiguration(StreamRole Role, Uri Address, TimeSpan? SilenceTimeout = null);
 
 /// <summary>
 /// One camera. <paramref name="CredentialsEnvironment"/> is the prefix of the two environment
@@ -37,11 +41,18 @@ public sealed class HostConfigurationException(IReadOnlyList<string> problems) :
 ///     {
 ///       "id": "gate",
 ///       "credentialsEnv": "BULLSEYE_GATE",                  // optional: BULLSEYE_GATE_USER and BULLSEYE_GATE_PASSWORD
-///       "streams": [ { "role": "main", "address": "rtsp://192.0.2.10:554/stream1" } ]
+///       "streams": [
+///         { "role": "main", "address": "rtsp://192.0.2.10:554/stream1" },
+///         { "role": "sub", "address": "rtsp://192.0.2.10:554/stream2", "silenceSeconds": 40 }   // optional, 1 to 3600
+///       ]
 ///     }
 ///   ]
 /// }
 /// </code>
+/// <c>silenceSeconds</c> is how long a stream may deliver no video before it is taken for dead and
+/// connected to again; without it the ingest driver's default of 20 s applies. It must be longer than
+/// the stream's keyframe interval, because a connection delivers nothing until its first keyframe:
+/// raise it for a stream with a very long GOP or a very low frame rate.
 /// Comments and trailing commas are allowed. A setting the host does not know is an error, and so is
 /// an address with a user name or password in it: a login belongs in the environment, not in a file.
 /// </summary>
@@ -55,6 +66,7 @@ public sealed record HostConfiguration(
     public const int DefaultSegmentSeconds = 60;
     public const long DefaultGopCacheBytes = 16 * 1024 * 1024;
     private const int MaxSegmentSeconds = 3600;
+    private const int MaxSilenceSeconds = 3600;
 
     private static readonly JsonSerializerOptions Json = new()
     {
@@ -211,9 +223,16 @@ public sealed record HostConfiguration(
             {
                 problems.Add($"{stream}: the address holds a user name or password. Remove it and name the login's environment variables with credentialsEnv.");
             }
+            else if (model.SilenceSeconds is < 1 or > MaxSilenceSeconds)
+            {
+                problems.Add($"{stream}: silenceSeconds must be between 1 and {MaxSilenceSeconds}.");
+            }
             else
             {
-                streams.Add(new StreamConfiguration(role, address));
+                streams.Add(new StreamConfiguration(
+                    role,
+                    address,
+                    model.SilenceSeconds is { } seconds ? TimeSpan.FromSeconds(seconds) : null));
             }
         }
 
@@ -313,6 +332,8 @@ public sealed record HostConfiguration(
         public string? Role { get; set; }
 
         public string? Address { get; set; }
+
+        public int? SilenceSeconds { get; set; }
     }
 }
 

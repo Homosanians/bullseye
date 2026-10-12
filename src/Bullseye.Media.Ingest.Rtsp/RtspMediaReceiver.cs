@@ -49,6 +49,7 @@ public sealed class RtspMediaReceiver : IDisposable
     private int _audioData = 2;
     private int _audioControl = 3;
     private long _audioFrames;
+    private long _videoFrames;
     private bool _started;
     private bool _failed;
     private bool _disposed;
@@ -60,7 +61,7 @@ public sealed class RtspMediaReceiver : IDisposable
     /// <param name="audio">The audio track to receive, or null for none.</param>
     /// <param name="timelines">The stream's timelines, already restarted for this session.</param>
     /// <param name="callbacks">Where frames and reports go.</param>
-    /// <param name="watchdog">Told about every completed video frame, and about nothing else.</param>
+    /// <param name="watchdog">Told about every video frame delivered to the caller, and about nothing else.</param>
     /// <param name="maxFrameBytes">The most payload bytes one frame may collect before it is thrown away.</param>
     /// <param name="time">The clock, for the log.</param>
     /// <param name="logger">The stream's logger; the caller has opened the camera scope.</param>
@@ -111,8 +112,8 @@ public sealed class RtspMediaReceiver : IDisposable
     /// <summary>The audio track being received; null when the camera has none or it was dropped.</summary>
     public AudioTrackDescription? Audio { get; private set; }
 
-    /// <summary>Video access units delivered to the caller.</summary>
-    public long VideoFrames { get; private set; }
+    /// <summary>Video access units delivered to the caller. May be read from any thread.</summary>
+    public long VideoFrames => Interlocked.Read(ref _videoFrames);
 
     /// <summary>Frames dropped because they came before the session's first keyframe.</summary>
     public long FramesBeforeKeyframe { get; private set; }
@@ -204,6 +205,11 @@ public sealed class RtspMediaReceiver : IDisposable
         {
             _disposed = true;
             Drain(_depacketizer);
+            if (_started && !_sawKeyframe && FramesBeforeKeyframe > 0)
+            {
+                // Frames came, none could be delivered, and nothing else would say why the stream stayed empty.
+                IngestLog.NoKeyframe(_logger, FramesBeforeKeyframe);
+            }
         }
     }
 
@@ -241,16 +247,19 @@ public sealed class RtspMediaReceiver : IDisposable
         {
             // The library must not see it: it would put a pooled buffer it never filled into the frame.
             Abandon("a malformed packet");
+            _guard.Reset();
             return;
         }
 
-        switch (_guard.Add(timestamp, payload.Length, packet.IsMarker))
+        switch (_guard.Add(timestamp, payload.Length))
         {
             case FrameProgress.TooLarge:
                 Abandon($"larger than {_maxFrameBytes} bytes without the marker that ends a frame");
+                _guard.Reset();
                 return;
             case FrameProgress.TimestampChanged:
-                // The packets collected so far are thrown away; this packet starts the next frame.
+                // The packets collected so far are thrown away; this packet starts the next frame,
+                // and the guard already holds it as that frame's first.
                 Abandon("a new timestamp without the marker that ends a frame");
                 break;
             default:
@@ -269,17 +278,19 @@ public sealed class RtspMediaReceiver : IDisposable
                 return;
             }
 
+            // Only now is the frame over: a marker that completed nothing leaves the count running.
+            _guard.Completed();
+
             // The builder copies, so the pooled buffers can go back as soon as it returns.
             built = _builder.Build(nalUnits, timestamp);
         }
         catch (Exception error) when (IsParseError(error))
         {
             Abandon("a packet the depacketizer could not read");
+            _guard.Reset();
             return;
         }
 
-        // A whole frame arrived: that, and nothing else, is what keeps the session alive.
-        _watchdog.PacketReceived();
         if (built is { } unit)
         {
             DeliverVideo(unit, timestamp);
@@ -326,7 +337,10 @@ public sealed class RtspMediaReceiver : IDisposable
             IngestLog.MissingParameterSets(_logger);
         }
 
-        VideoFrames++;
+        // A frame the caller can use: that, and nothing else, keeps the session alive. Frames dropped
+        // while waiting for a keyframe do not, so a stream that never sends one ends with a timeout.
+        _watchdog.PacketReceived();
+        Interlocked.Increment(ref _videoFrames);
         Deliver(_callbacks.Video, unit.Unit, nameof(RtspStreamCallbacks.Video));
     }
 
@@ -432,7 +446,6 @@ public sealed class RtspMediaReceiver : IDisposable
             IngestLog.FrameAbandoned(_logger, why, AbandonedFrames);
         }
 
-        _guard.Reset();
         Drain(_depacketizer);
         _depacketizer = NewDepacketizer();
     }

@@ -51,6 +51,15 @@ internal static partial class IngestLog
     [LoggerMessage(Level = LogLevel.Debug, Message = "Dropped {Dropped} frame(s) before the first keyframe of the session")]
     public static partial void FramesBeforeKeyframe(ILogger logger, long dropped);
 
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The session ended with no keyframe: {Dropped} frame(s) were dropped while waiting for one")]
+    public static partial void NoKeyframe(ILogger logger, long dropped);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "A background task of the session failed: {Reason}")]
+    public static partial void HelperFailed(ILogger logger, string reason);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "No goodbye was sent: a write to the camera is still stuck")]
+    public static partial void TeardownSkipped(ILogger logger);
+
     [LoggerMessage(Level = LogLevel.Warning, Message = "Threw away the video frame in progress: {Reason} ({Count} so far in this session)")]
     public static partial void FrameAbandoned(ILogger logger, string reason, long count);
 

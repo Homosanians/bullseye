@@ -18,6 +18,12 @@ internal sealed record SimulatedStream(string Camera, StreamRole Role, string Pa
 
     public static IReadOnlyList<SimulatedStream> Three { get; } = [Cam1Main, Cam1Sub, Cam2Main];
 
+    /// <summary>
+    /// Shorter than the default of 20 s, which is sized for real cameras with long GOPs: the simulator
+    /// sends a keyframe every second, and the tests that pause it would otherwise have to pause for longer.
+    /// </summary>
+    public static TimeSpan SilenceTimeout { get; } = TimeSpan.FromSeconds(5);
+
     public string RoleName => Role == StreamRole.Main ? "main" : "sub";
 
     public string Name => $"{Camera}/{RoleName}";
@@ -29,7 +35,7 @@ internal sealed record SimulatedStream(string Camera, StreamRole Role, string Pa
             .Select(camera => new CameraConfiguration(
                 camera.Key,
                 camera.First().CredentialsEnvironment,
-                [.. camera.Select(stream => new StreamConfiguration(stream.Role, CameraSim.Address(stream.Path)))])),
+                [.. camera.Select(stream => new StreamConfiguration(stream.Role, CameraSim.Address(stream.Path), SilenceTimeout))])),
     ];
 }
 

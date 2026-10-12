@@ -27,13 +27,24 @@ public sealed class RtspStreamOptions
     public bool ReceiveAudio { get; init; } = true;
 
     /// <summary>
-    /// No complete video frame for this long, once the stream plays, ends the session. Audio,
-    /// RTCP and answers to keep-alives do not count: a camera whose video has stopped is dead
-    /// for this purpose whatever else it still sends. Set it per stream, and always longer
-    /// than the stream's frame interval: cameras can be set as slow as one frame every 16 s,
-    /// and such a stream needs a timeout well above that or it is cut off between frames.
+    /// The silence timeout of a stream that sets none: 20 s. The cameras this was built for
+    /// send a keyframe as rarely as every 8 s, and the timeout has to span the wait for the
+    /// first one with room to spare.
     /// </summary>
-    public TimeSpan SilenceTimeout { get; init; } = TimeSpan.FromSeconds(5);
+    public static TimeSpan DefaultSilenceTimeout { get; } = TimeSpan.FromSeconds(20);
+
+    /// <summary>
+    /// No video frame delivered for this long, once the stream plays, ends the session. Audio,
+    /// RTCP and answers to keep-alives do not count: a camera whose video has stopped is dead
+    /// for this purpose whatever else it still sends. Neither do frames dropped while waiting
+    /// for the session's first keyframe, so a stream that never sends a keyframe is ended and
+    /// connected to again instead of staying up empty.
+    /// Set it per stream, and always longer than the stream's keyframe interval, not only its
+    /// frame interval: a session delivers nothing until its first keyframe, and a timeout
+    /// shorter than the wait for one would end every session before it began. A stream slower
+    /// than one frame in this time (cameras go down to one frame every 16 s) needs it raised too.
+    /// </summary>
+    public TimeSpan SilenceTimeout { get; init; } = DefaultSilenceTimeout;
 
     /// <summary>
     /// The longest wait for the TCP connection and for each answer up to PLAY. Longer than

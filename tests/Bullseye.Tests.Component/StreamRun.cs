@@ -40,6 +40,9 @@ internal sealed class StreamRun : IAsyncDisposable
             UserName = user,
             Password = password,
             HandshakeTimeout = handshakeTimeout ?? TimeSpan.FromSeconds(10),
+
+            // The simulator sends a keyframe every second; the default of 20 s is for real cameras.
+            SilenceTimeout = TimeSpan.FromSeconds(5),
         };
         var callbacks = new RtspStreamCallbacks
         {
