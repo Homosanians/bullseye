@@ -48,14 +48,19 @@ public sealed record SettingsLayer
     /// <summary><c>retention.high_quality_days</c>: how long the main stream is kept when tiered.</summary>
     public int? RetentionHighQualityDays { get; init; }
 
-    /// <summary><c>retention.event_days</c>: how long event footage is kept.</summary>
-    public int? RetentionEventDays { get; init; }
+    /// <summary>
+    /// <c>retention.event_days</c>: how long event footage is kept. Like the two byte
+    /// settings below it has three states at a layer: left out (inherit), a value, or
+    /// <see cref="OptionalValue.Unset{T}"/>, which says "no value here" and so returns a
+    /// camera to "same as the total days" when the global layer sets a number.
+    /// </summary>
+    public OptionalValue<int>? RetentionEventDays { get; init; }
 
     public double? SpaceLimitPercent { get; init; }
 
-    public long? SpaceLimitBytes { get; init; }
+    public OptionalValue<long>? SpaceLimitBytes { get; init; }
 
-    public long? WriteQueueBudgetBytes { get; init; }
+    public OptionalValue<long>? WriteQueueBudgetBytes { get; init; }
 
     public SlowDiskPriority? SlowDiskPriority { get; init; }
 
@@ -69,13 +74,18 @@ public sealed record SettingsLayer
     public IReadOnlyList<LogRuleSetting>? LogRules { get; init; }
 
     /// <summary>
-    /// The ids of the alert rules that are active. Mode only: this and the recording
-    /// mode are all a mode may change. The list replaces as a whole.
+    /// The ids of the alert rules a mode switches off. Mode only: this and the recording
+    /// mode are all a mode may change. The list replaces as a whole. Rules are listed
+    /// by what is off, so a mistyped, renamed or later-created rule stays active: every
+    /// mistake fails toward alerting.
     /// </summary>
-    public IReadOnlyList<string>? EnabledAlertRules { get; init; }
+    public IReadOnlyList<string>? DisabledAlertRules { get; init; }
 
     /// <summary>The jurisdiction preset. Global only.</summary>
     public string? Jurisdiction { get; init; }
+
+    /// <summary><c>analysis.face_recognition</c>: off unless switched on, per camera or globally.</summary>
+    public bool? FaceRecognition { get; init; }
 
     public UnknownFaceRetention? UnknownFaceRetention { get; init; }
 }
@@ -132,10 +142,12 @@ public sealed record EffectiveSettings
 
     public IReadOnlyList<LogRuleSetting> LogRules { get; init; } = [];
 
-    /// <summary>Null when no mode restricts them: every alert rule is active.</summary>
-    public IReadOnlyList<string>? EnabledAlertRules { get; init; }
+    /// <summary>The alert rules the active mode switches off. Empty: every rule is active.</summary>
+    public IReadOnlyList<string> DisabledAlertRules { get; init; } = [];
 
     public required string Jurisdiction { get; init; }
+
+    public required bool FaceRecognition { get; init; }
 
     public required UnknownFaceRetention UnknownFaceRetention { get; init; }
 
@@ -145,12 +157,17 @@ public sealed record EffectiveSettings
     /// <summary>How long the main stream is kept: the high-quality days when tiered, else the total age.</summary>
     public int MainRetentionDays => RetentionTiered ? RetentionHighQualityDays : RetentionTotalDays;
 
-    /// <summary>Whether an event of this source and kind protects footage and alerts.</summary>
+    /// <summary>
+    /// Whether an event of this source and kind protects footage and alerts. The list is
+    /// a union: an event counts when any entry matches it, so "any kind" of a source next
+    /// to a specific kind of the same source still counts every kind.
+    /// </summary>
     public bool Counts(EventSource source, string? kind) =>
         CountedEvents.Any(counted => counted is not null && counted.Matches(source, kind));
 
+    /// <summary>True unless the active mode lists the rule as off. An id nobody listed is active.</summary>
     public bool AlertRuleEnabled(string ruleId) =>
-        EnabledAlertRules is null || EnabledAlertRules.Contains(ruleId, StringComparer.Ordinal);
+        !(DisabledAlertRules ?? []).Contains(ruleId, StringComparer.Ordinal);
 
     /// <summary>These settings written out as a layer with every setting that has a value set.</summary>
     public SettingsLayer AsLayer() => new()
@@ -166,26 +183,35 @@ public sealed record EffectiveSettings
         RetentionTotalDays = RetentionTotalDays,
         RetentionTiered = RetentionTiered,
         RetentionHighQualityDays = RetentionHighQualityDays,
-        RetentionEventDays = RetentionEventDays,
+        RetentionEventDays = OptionalValue.From(RetentionEventDays),
         SpaceLimitPercent = SpaceLimitPercent,
-        SpaceLimitBytes = SpaceLimitBytes,
-        WriteQueueBudgetBytes = WriteQueueBudgetBytes,
+        SpaceLimitBytes = OptionalValue.From(SpaceLimitBytes),
+        WriteQueueBudgetBytes = OptionalValue.From(WriteQueueBudgetBytes),
         SlowDiskPriority = SlowDiskPriority,
         LockedShareWarningPercent = LockedShareWarningPercent,
         MainSilenceTimeout = MainSilenceTimeout,
         SubSilenceTimeout = SubSilenceTimeout,
         LogRules = LogRules,
-        EnabledAlertRules = EnabledAlertRules,
+
+        // Only a mode switches rules off, so a list with nothing in it is left out.
+        DisabledAlertRules = DisabledAlertRules is { Count: > 0 } ? DisabledAlertRules : null,
         Jurisdiction = Jurisdiction,
+        FaceRecognition = FaceRecognition,
         UnknownFaceRetention = UnknownFaceRetention,
     };
 }
 
 /// <summary>
-/// The defaults shipped with the release: layer 1. They are the table the owner
-/// accepted on 2026-10-13, with three values that table does not cover: the silence
-/// timeouts are the media host's own 20 s, and the hold window is a placeholder that
-/// still awaits a ruling.
+/// The defaults shipped with the release: layer 1. Most are the table the owner
+/// accepted on 2026-10-13. That table does not cover everything; the rest are declared
+/// here so that nobody takes them for the owner's:
+/// <list type="bullet">
+/// <item>Silence timeouts, 20 s: the media host's own default, copied.</item>
+/// <item>Hold window, 10 minutes: the coordinator's ruling; the spec lists it as open.</item>
+/// <item>Unknown faces, 14 days: the coordinator's ruling.</item>
+/// <item>Face recognition, off: a project decision, "off by default, switched on per camera".</item>
+/// <item>Jurisdiction, "none": no preset until one is picked.</item>
+/// </list>
 /// </summary>
 public static class BuiltInDefaults
 {
@@ -210,6 +236,7 @@ public static class BuiltInDefaults
         MainSilenceTimeout = TimeSpan.FromSeconds(20),
         SubSilenceTimeout = TimeSpan.FromSeconds(20),
         Jurisdiction = "none",
+        FaceRecognition = false,
         UnknownFaceRetention = UnknownFaceRetention.OfDays(14),
     };
 }

@@ -44,7 +44,8 @@ public class SettingsResolverTests
         new(SettingCatalog.MainSilenceTimeout, (l, n) => l with { MainSilenceTimeout = Seconds(40 + n) }, s => s.MainSilenceTimeout, n => Seconds(40 + n)),
         new(SettingCatalog.SubSilenceTimeout, (l, n) => l with { SubSilenceTimeout = Seconds(50 + n) }, s => s.SubSilenceTimeout, n => Seconds(50 + n)),
         new(SettingCatalog.LogRules, (l, n) => l with { LogRules = Rules(n) }, s => string.Join(',', s.LogRules), n => string.Join<LogRuleSetting>(',', Rules(n))),
-        new(SettingCatalog.EnabledAlertRules, (l, n) => l with { EnabledAlertRules = AlertRules(n) }, s => s.EnabledAlertRules is null ? null : string.Join(',', s.EnabledAlertRules), n => string.Join(',', AlertRules(n))),
+        new(SettingCatalog.DisabledAlertRules, (l, n) => l with { DisabledAlertRules = AlertRules(n) }, s => string.Join(',', s.DisabledAlertRules), n => string.Join(',', AlertRules(n))),
+        new(SettingCatalog.FaceRecognition, (l, n) => l with { FaceRecognition = n != 2 }, s => s.FaceRecognition, n => n != 2),
         new(SettingCatalog.Jurisdiction, (l, n) => l with { Jurisdiction = $"preset-{n}" }, s => s.Jurisdiction, n => $"preset-{n}"),
         new(SettingCatalog.UnknownFaceDays, (l, n) => l with { UnknownFaceRetention = Faces(n) }, s => s.UnknownFaceRetention, n => Faces(n)),
     }.ToDictionary(probe => probe.Info.Path, StringComparer.Ordinal);
@@ -126,14 +127,102 @@ public class SettingsResolverTests
         Assert.Null(d.WriteQueueBudgetBytes);
         Assert.Equal(20, d.LockedShareWarningPercent);
         Assert.Equal([new CountedEvent(EventSource.OnvifProfileM), new CountedEvent(EventSource.ServerAnalytics)], d.CountedEvents);
-        Assert.Equal("none", d.Jurisdiction);
-        Assert.Equal(UnknownFaceRetention.OfDays(14), d.UnknownFaceRetention);
-        Assert.Null(d.EnabledAlertRules);
-        Assert.Empty(d.LogRules);
+    }
 
-        // Not in the accepted table: the media host's own silence timeout.
+    [Fact]
+    public void The_defaults_the_accepted_table_does_not_cover_are_the_declared_ones()
+    {
+        EffectiveSettings d = BuiltInDefaults.Settings;
+
+        // The media host's own silence timeout.
         Assert.Equal(Seconds(20), d.MainSilenceTimeout);
         Assert.Equal(Seconds(20), d.SubSilenceTimeout);
+
+        // Coordinator rulings.
+        Assert.Equal(TimeSpan.FromMinutes(10), d.HoldWindow);
+        Assert.Equal(UnknownFaceRetention.OfDays(14), d.UnknownFaceRetention);
+        Assert.Equal("none", d.Jurisdiction);
+
+        // Face recognition is off until switched on.
+        Assert.False(d.FaceRecognition);
+
+        // Nothing is switched off or added until someone does so.
+        Assert.Empty(d.DisabledAlertRules);
+        Assert.Empty(d.LogRules);
+    }
+
+    [Fact]
+    public void A_mode_may_change_exactly_the_recording_mode_and_the_disabled_alert_rules()
+    {
+        IEnumerable<string> modeLevel = SettingCatalog.All.Where(info => info.AllowedAt(SettingLayer.Mode)).Select(info => info.Path);
+
+        Assert.Equal(["alerts.disabled_rules", "recording.mode"], modeLevel.Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public void Every_layer_property_is_one_catalog_setting_and_the_other_way_round()
+    {
+        string[] properties = [.. typeof(SettingsLayer).GetProperties().Where(property => property.GetMethod?.IsStatic == false).Select(property => property.Name)];
+        var setBy = new Dictionary<string, string>(StringComparer.Ordinal);
+
+        foreach (Probe probe in Probes.Values)
+        {
+            SettingsLayer layer = probe.Set(SettingsLayer.Empty, 1);
+            string property = Assert.Single(properties, name => typeof(SettingsLayer).GetProperty(name)!.GetValue(layer) is not null);
+            setBy.Add(property, probe.Info.Path);
+        }
+
+        // One property per probe, the probes cover the catalog (see the test above), so the three sets match.
+        Assert.Equal(properties.Order(StringComparer.Ordinal), setBy.Keys.Order(StringComparer.Ordinal));
+        Assert.Equal(SettingCatalog.All.Count, properties.Length);
+        Assert.Equal(
+            properties.Length,
+            typeof(EffectiveSettings).GetProperties().Count(property => property.SetMethod is not null && property.GetMethod?.IsStatic == false));
+    }
+
+    [Fact]
+    public void A_camera_returns_the_event_days_to_same_as_total_by_unsetting_them()
+    {
+        var global = new SettingsLayer { RetentionTotalDays = 20, RetentionEventDays = 90 };
+        var camera = new SettingsLayer { RetentionEventDays = OptionalValue.Unset<int>() };
+
+        ResolvedSettings inherited = SettingsResolver.Resolve(Defaults, global, SettingsLayer.Empty);
+        ResolvedSettings unset = SettingsResolver.Resolve(Defaults, global, camera);
+
+        Assert.Equal(90, inherited.Settings.EventRetentionDays);
+        Assert.Null(unset.Settings.RetentionEventDays);
+        Assert.Equal(20, unset.Settings.EventRetentionDays);
+        Assert.Equal(new SettingSource(SettingLayer.Camera, SettingPaths.RetentionEventDays), unset.Sources[SettingPaths.RetentionEventDays]);
+    }
+
+    [Fact]
+    public void The_byte_limits_can_be_unset_at_the_global_layer_and_the_source_says_so()
+    {
+        EffectiveSettings defaults = Defaults with { SpaceLimitBytes = 5_000_000, WriteQueueBudgetBytes = 128L * 1024 * 1024 };
+        var global = new SettingsLayer { SpaceLimitBytes = OptionalValue.Unset<long>(), WriteQueueBudgetBytes = OptionalValue.Unset<long>() };
+
+        ResolvedSettings resolved = SettingsResolver.Resolve(defaults, global);
+
+        Assert.Null(resolved.Settings.SpaceLimitBytes);
+        Assert.Null(resolved.Settings.WriteQueueBudgetBytes);
+        Assert.Equal(SettingLayer.Global, resolved.Sources[SettingPaths.SpaceLimitBytes].Layer);
+        Assert.Equal(SettingLayer.Global, resolved.Sources[SettingPaths.WriteQueueBudgetBytes].Layer);
+        Assert.Equal(5_000_000, SettingsResolver.Resolve(defaults, SettingsLayer.Empty).Settings.SpaceLimitBytes);
+    }
+
+    [Fact]
+    public void An_optional_value_is_a_value_or_unset_and_unset_is_its_default()
+    {
+        OptionalValue<int> ninety = 90;
+
+        Assert.True(ninety.HasValue);
+        Assert.Equal(90, ninety.Value);
+        Assert.False(OptionalValue.Unset<int>().HasValue);
+        Assert.Null(OptionalValue.Unset<int>().Value);
+        Assert.Equal(default, OptionalValue.Unset<int>());
+        Assert.Equal(ninety, OptionalValue.From<int>(90));
+        Assert.Equal(OptionalValue.Unset<int>(), OptionalValue.From<int>(null));
+        Assert.NotEqual(new OptionalValue<int>(0), OptionalValue.Unset<int>());
     }
 
     [Fact]
@@ -190,13 +279,13 @@ public class SettingsResolverTests
     }
 
     [Fact]
-    public void A_mode_changes_the_recording_mode_and_the_active_alert_rules_and_nothing_else()
+    public void A_mode_changes_the_recording_mode_and_switches_alert_rules_off_and_nothing_else()
     {
         var camera = new SettingsLayer { RetentionTotalDays = 20, PreRoll = Seconds(7) };
         var away = new SettingsLayer
         {
             Mode = RecordingMode.EventsOnly,
-            EnabledAlertRules = ["gate-person"],
+            DisabledAlertRules = ["gate-person"],
             RetentionTotalDays = 1,
             RetentionEventDays = 1,
             PreRoll = Seconds(1),
@@ -206,8 +295,11 @@ public class SettingsResolverTests
         ResolvedSettings resolved = SettingsResolver.Resolve(Defaults, SettingsLayer.Empty, camera, away);
 
         Assert.Equal(RecordingMode.EventsOnly, resolved.Settings.Mode);
-        Assert.True(resolved.Settings.AlertRuleEnabled("gate-person"));
-        Assert.False(resolved.Settings.AlertRuleEnabled("yard-vehicle"));
+        Assert.False(resolved.Settings.AlertRuleEnabled("gate-person"));
+
+        // A rule the mode does not name stays active: one made later, renamed, or mistyped in the list.
+        Assert.True(resolved.Settings.AlertRuleEnabled("yard-vehicle"));
+        Assert.True(resolved.Settings.AlertRuleEnabled("Gate-Person"));
         Assert.Equal(20, resolved.Settings.RetentionTotalDays);
         Assert.Null(resolved.Settings.RetentionEventDays);
         Assert.Equal(Seconds(7), resolved.Settings.PreRoll);
@@ -215,12 +307,15 @@ public class SettingsResolverTests
     }
 
     [Fact]
-    public void Without_a_mode_that_restricts_them_every_alert_rule_is_active()
+    public void With_no_list_or_an_empty_list_every_alert_rule_is_active()
     {
-        EffectiveSettings settings = SettingsResolver.Resolve(Defaults, SettingsLayer.Empty, null, SettingsLayer.Empty).Settings;
+        EffectiveSettings noList = SettingsResolver.Resolve(Defaults, SettingsLayer.Empty, null, SettingsLayer.Empty).Settings;
+        EffectiveSettings emptyList = SettingsResolver.Resolve(Defaults, SettingsLayer.Empty, null, new SettingsLayer { DisabledAlertRules = [] }).Settings;
 
-        Assert.Null(settings.EnabledAlertRules);
-        Assert.True(settings.AlertRuleEnabled("anything"));
+        Assert.Empty(noList.DisabledAlertRules);
+        Assert.Empty(emptyList.DisabledAlertRules);
+        Assert.True(noList.AlertRuleEnabled("anything"));
+        Assert.True(emptyList.AlertRuleEnabled("anything"));
     }
 
     [Fact]

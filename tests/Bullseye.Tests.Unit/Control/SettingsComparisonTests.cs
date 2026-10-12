@@ -28,7 +28,8 @@ public class SettingsComparisonTests
         [SettingPaths.MainSilenceTimeout] = s => s with { MainSilenceTimeout = TimeSpan.FromSeconds(42) },
         [SettingPaths.SubSilenceTimeout] = s => s with { SubSilenceTimeout = TimeSpan.FromSeconds(42) },
         [SettingPaths.LogRules] = s => s with { LogRules = [new LogRuleSetting(LogSeverity.Debug, CategoryPrefix: "Bullseye")] },
-        [SettingPaths.EnabledAlertRules] = s => s with { EnabledAlertRules = ["gate-person"] },
+        [SettingPaths.DisabledAlertRules] = s => s with { DisabledAlertRules = ["gate-person"] },
+        [SettingPaths.FaceRecognition] = s => s with { FaceRecognition = true },
         [SettingPaths.Jurisdiction] = s => s with { Jurisdiction = "eu-gdpr" },
         [SettingPaths.UnknownFaceDays] = s => s with { UnknownFaceRetention = UnknownFaceRetention.Indefinite },
     };
@@ -67,7 +68,7 @@ public class SettingsComparisonTests
         {
             CountedEvents = [new CountedEvent(EventSource.OnvifProfileM, "person"), new CountedEvent(EventSource.ServerAnalytics)],
             LogRules = [new LogRuleSetting(LogSeverity.Debug, CategoryPrefix: "Bullseye")],
-            EnabledAlertRules = ["gate-person", "yard-vehicle"],
+            DisabledAlertRules = ["gate-person", "yard-vehicle"],
             RetentionEventDays = 90,
         };
 
@@ -79,19 +80,34 @@ public class SettingsComparisonTests
     {
         var person = new CountedEvent(EventSource.OnvifProfileM, "person");
         var analytics = new CountedEvent(EventSource.ServerAnalytics);
-        EffectiveSettings before = Base with { CountedEvents = [person, analytics], EnabledAlertRules = ["a", "b"] };
-        EffectiveSettings after = Base with { CountedEvents = [analytics, person, analytics], EnabledAlertRules = ["b", "a", "a"] };
+        EffectiveSettings before = Base with { CountedEvents = [person, analytics], DisabledAlertRules = ["a", "b"] };
+        EffectiveSettings after = Base with { CountedEvents = [analytics, person, analytics], DisabledAlertRules = ["b", "a", "a"] };
 
         Assert.Empty(SettingsComparison.Compare(before, after));
     }
 
     [Fact]
-    public void Restricting_the_alert_rules_to_none_differs_from_not_restricting_them()
+    public void An_optional_setting_going_from_unset_to_a_value_or_back_is_a_change()
     {
-        EffectiveSettings unrestricted = Base with { EnabledAlertRules = null };
-        EffectiveSettings none = Base with { EnabledAlertRules = [] };
+        EffectiveSettings unset = Base with { RetentionEventDays = null, SpaceLimitBytes = null, WriteQueueBudgetBytes = null };
+        EffectiveSettings set = Base with { RetentionEventDays = 90, SpaceLimitBytes = 1_000_000, WriteQueueBudgetBytes = 128L * 1024 * 1024 };
+        string[] paths = [SettingPaths.RetentionEventDays, SettingPaths.SpaceLimitBytes, SettingPaths.WriteQueueBudgetBytes];
 
-        Assert.Equal(SettingPaths.EnabledAlertRules, Assert.Single(SettingsComparison.Compare(unrestricted, none)).Path);
+        Assert.Equal(paths, SettingsComparison.Compare(unset, set).Select(change => change.Path).Order(StringComparer.Ordinal));
+        Assert.Equal(paths, SettingsComparison.Compare(set, unset).Select(change => change.Path).Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public void A_camera_that_unsets_the_event_days_shows_as_a_change_of_that_setting()
+    {
+        var global = new SettingsLayer { RetentionEventDays = 90 };
+        EffectiveSettings before = SettingsResolver.Resolve(Base, global, SettingsLayer.Empty).Settings;
+        EffectiveSettings after = SettingsResolver.Resolve(Base, global, new SettingsLayer { RetentionEventDays = OptionalValue.Unset<int>() }).Settings;
+
+        SettingChange change = Assert.Single(SettingsComparison.Compare(before, after));
+
+        Assert.Equal(SettingPaths.RetentionEventDays, change.Path);
+        Assert.Equal(ChangeImpact.Live, change.Impact);
     }
 
     [Theory]

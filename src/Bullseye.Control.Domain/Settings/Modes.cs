@@ -7,10 +7,9 @@ namespace Bullseye.Control.Domain.Settings;
 /// that slips through all the same reads as <see cref="Modes.Default"/>.
 /// </summary>
 /// <remarks>
-/// Daylight saving is the caller's job: the caller passes local wall-clock times, and
-/// the grid is read by day and hour alone. On the night the clock goes back, the
-/// repeated hour reads the same cell twice; on the night it goes forward, the skipped
-/// hour's cell is not read.
+/// The grid is read by the day and hour a time shows on the local clock. On the night
+/// the clock goes back, both passes of the repeated hour read the same cell; on the
+/// night it goes forward, the skipped hour's cell is not read.
 /// </remarks>
 public sealed record ModeSchedule(IReadOnlyList<string> Hours)
 {
@@ -23,10 +22,11 @@ public sealed record ModeSchedule(IReadOnlyList<string> Hours)
     public static ModeSchedule Filled(string mode) => new([.. Enumerable.Repeat(mode, HoursPerWeek)]);
 
     /// <summary>
-    /// The mode scheduled for the hour this local time falls in. A schedule that is not
-    /// a full week schedules nothing, so every hour is <see cref="Modes.Default"/>.
+    /// The mode scheduled for the hour this time falls in, read on the clock its offset
+    /// gives: pass a time that carries the installation's local offset. A schedule that
+    /// is not a full week schedules nothing, so every hour is <see cref="Modes.Default"/>.
     /// </summary>
-    public string ModeAt(DateTime localTime)
+    public string ModeAt(DateTimeOffset localTime)
     {
         if (!IsFullWeek)
         {
@@ -70,11 +70,14 @@ public enum ManualHold
 /// A mode switched to by hand, from the app, the API or a rule action alike.
 /// </summary>
 /// <param name="Mode">The mode switched to.</param>
-/// <param name="SetAt">When, in the same local wall-clock time the schedule uses.</param>
+/// <param name="SetAt">
+/// The instant of the switch, carrying the installation's local offset as it was then,
+/// so the hour of the grid the switch was made in is known.
+/// </param>
 /// <param name="Hold">How long it lasts.</param>
 public sealed record ManualModeSelection(
     string Mode,
-    DateTime SetAt,
+    DateTimeOffset SetAt,
     ManualHold Hold = ManualHold.UntilNextScheduledChange);
 
 /// <summary>Why a mode is the active one.</summary>
@@ -86,15 +89,24 @@ public enum ActiveModeReason
     /// <summary>Switched by hand; the schedule takes over at <see cref="ActiveMode.Until"/>.</summary>
     ManualUntil,
 
-    /// <summary>Switched by hand and held: nothing scheduled will end it.</summary>
+    /// <summary>Switched by hand with "hold until I change it".</summary>
     ManualHeld,
+
+    /// <summary>
+    /// Switched by hand until the next scheduled change, but there is no schedule, or
+    /// the schedule never changes mode, so nothing will end it. The UI can say so.
+    /// </summary>
+    ManualNoScheduledChange,
 }
 
 /// <summary>The active mode and why, as the top bar shows it: "Away — manual, until 18:00".</summary>
 /// <param name="Mode">The mode's name.</param>
 /// <param name="Reason">Why it is active.</param>
-/// <param name="Until">When the schedule takes over; set only for <see cref="ActiveModeReason.ManualUntil"/>.</param>
-public readonly record struct ActiveMode(string Mode, ActiveModeReason Reason, DateTime? Until = null);
+/// <param name="Until">
+/// The instant the schedule takes over, on the same offset as the "now" that was asked
+/// about; set only for <see cref="ActiveModeReason.ManualUntil"/>.
+/// </param>
+public readonly record struct ActiveMode(string Mode, ActiveModeReason Reason, DateTimeOffset? Until = null);
 
 public static class Modes
 {
@@ -102,8 +114,10 @@ public static class Modes
     public const string Default = "Default";
 
     /// <summary>
-    /// Which mode is active at <paramref name="now"/>. The domain has no clock: the
-    /// caller passes the local wall-clock time, and the same kind of time in the selection.
+    /// Which mode is active at <paramref name="now"/>. The domain has no clock and no
+    /// time zone data. The contract: the caller passes <paramref name="now"/> as an
+    /// instant carrying the installation's local offset at that instant (a time kept in
+    /// UTC is converted first), and stores a manual switch the same way.
     /// </summary>
     /// <remarks>
     /// Owner ruling, 2026-10-13: a manual switch holds until the next scheduled change,
@@ -116,14 +130,31 @@ public static class Modes
     /// <item>It ends there even when the schedule changes to the very mode switched to by
     /// hand; the mode stays, the reason becomes the schedule. A switch to the mode the
     /// schedule already has is still a manual switch until then.</item>
-    /// <item>With no schedule, or one that never changes, a switch simply holds.</item>
-    /// <item>A selection without a mode, with an unknown hold, or dated after
+    /// <item>With no schedule, or one that never changes, an until-next-change switch
+    /// never ends, and the reason says so (<see cref="ActiveModeReason.ManualNoScheduledChange"/>).</item>
+    /// <item>The hold's end is worked out from the switch and the schedule each time, not
+    /// stored. So saving a schedule re-evaluates an earlier switch from the time it was
+    /// made: a change the new schedule has between then and now ends the hold at once.</item>
+    /// <item>A selection without a mode, with an unknown hold, or made after
     /// <paramref name="now"/> is not in effect. Nothing here throws.</item>
     /// </list>
+    /// Daylight saving. Whether a switch is in effect, and whether its hold has ended, are
+    /// decided by comparing instants, never clock readings, so the hour the clock repeats
+    /// can neither end a hold nor bring one back. The clock is used for two things only:
+    /// to read the grid, and to find the hour boundaries. Boundaries are laid out on the
+    /// clock of <paramref name="now"/>'s offset, starting from the hour of the grid the
+    /// switch was made in. That is exact whenever the offset did not change between the
+    /// switch and now, and for every boundary after the latest clock change. Boundaries
+    /// that lie before a clock change, seen from after it, are read one hour off; this
+    /// can matter only when the schedule held a mode for a single hour in that stretch.
+    /// Before a clock change, <see cref="ActiveMode.Until"/> shows the right clock time
+    /// for a change that lies after it, though as an instant it is the offset change off.
     /// </remarks>
-    public static ActiveMode Active(ModeSchedule? schedule, ManualModeSelection? manual, DateTime now)
+    public static ActiveMode Active(ModeSchedule? schedule, ManualModeSelection? manual, DateTimeOffset now)
     {
         var scheduled = new ActiveMode(schedule?.ModeAt(now) ?? Default, ActiveModeReason.Schedule);
+
+        // DateTimeOffset compares instants: 02:50 +02:00 is before 02:10 +01:00.
         if (manual is null || string.IsNullOrWhiteSpace(manual.Mode) || manual.SetAt > now)
         {
             return scheduled;
@@ -135,9 +166,9 @@ public static class Modes
                 return new ActiveMode(manual.Mode, ActiveModeReason.ManualHeld);
 
             case ManualHold.UntilNextScheduledChange:
-                if (NextChangeAfter(schedule, manual.SetAt) is not DateTime change)
+                if (NextChangeAfter(schedule, manual.SetAt, now.Offset) is not DateTimeOffset change)
                 {
-                    return new ActiveMode(manual.Mode, ActiveModeReason.ManualHeld);
+                    return new ActiveMode(manual.Mode, ActiveModeReason.ManualNoScheduledChange);
                 }
 
                 return now < change ? new ActiveMode(manual.Mode, ActiveModeReason.ManualUntil, change) : scheduled;
@@ -148,37 +179,45 @@ public static class Modes
     }
 
     /// <summary>
-    /// The first hour boundary strictly after <paramref name="after"/> at which the
-    /// scheduled mode changes, or null when the schedule never changes.
+    /// The instant of the first hour boundary strictly after the switch at which the
+    /// scheduled mode changes, with the boundaries laid out on the clock of
+    /// <paramref name="clock"/>; null when the schedule never changes.
     /// </summary>
-    private static DateTime? NextChangeAfter(ModeSchedule? schedule, DateTime after)
+    private static DateTimeOffset? NextChangeAfter(ModeSchedule? schedule, DateTimeOffset setAt, TimeSpan clock)
     {
         if (schedule is null || !schedule.IsFullWeek)
         {
             return null;
         }
 
-        var hourStart = new DateTime(after.Year, after.Month, after.Day, after.Hour, 0, 0, after.Kind);
-        string previous = schedule.ModeAt(hourStart);
-
-        // After a full week the grid repeats, so a change not found by then never comes.
-        for (int hours = 1; hours <= ModeSchedule.HoursPerWeek; hours++)
+        try
         {
-            if ((DateTime.MaxValue - hourStart).TotalHours < hours)
+            // The mode of the hour the switch was made in, on the clock it was made on.
+            string previous = schedule.ModeAt(setAt);
+
+            DateTimeOffset onClock = setAt.ToOffset(clock);
+            DateTimeOffset hourStart = onClock.AddTicks(-(onClock.Ticks % TimeSpan.TicksPerHour));
+
+            // After a full week the grid repeats, so a change not found by then never comes.
+            // One hour more covers a switch made on a clock an hour apart from this one.
+            for (int hours = 1; hours <= ModeSchedule.HoursPerWeek + 1; hours++)
             {
-                return null;
+                DateTimeOffset boundary = hourStart.AddHours(hours);
+                string mode = schedule.ModeAt(boundary);
+                if (!string.Equals(mode, previous, StringComparison.Ordinal))
+                {
+                    return boundary;
+                }
+
+                previous = mode;
             }
 
-            DateTime boundary = hourStart.AddHours(hours);
-            string mode = schedule.ModeAt(boundary);
-            if (!string.Equals(mode, previous, StringComparison.Ordinal))
-            {
-                return boundary;
-            }
-
-            previous = mode;
+            return null;
         }
-
-        return null;
+        catch (ArgumentOutOfRangeException)
+        {
+            // A time at the very end of the calendar has no next hour.
+            return null;
+        }
     }
 }

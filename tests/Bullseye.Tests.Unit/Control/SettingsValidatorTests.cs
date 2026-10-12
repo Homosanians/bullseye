@@ -194,10 +194,10 @@ public class SettingsValidatorTests
     [Fact]
     public void A_mode_may_set_the_recording_mode_and_the_active_alert_rules()
     {
-        var layer = new SettingsLayer { Mode = RecordingMode.EventsOnly, EnabledAlertRules = ["gate-person", "yard-vehicle"] };
+        var layer = new SettingsLayer { Mode = RecordingMode.EventsOnly, DisabledAlertRules = ["gate-person", "yard-vehicle"] };
 
         Assert.Empty(SettingsValidator.Validate(layer, SettingLayer.Mode));
-        Assert.Empty(SettingsValidator.Validate(new SettingsLayer { EnabledAlertRules = [] }, SettingLayer.Mode));
+        Assert.Empty(SettingsValidator.Validate(new SettingsLayer { DisabledAlertRules = [] }, SettingLayer.Mode));
     }
 
     [Fact]
@@ -206,7 +206,7 @@ public class SettingsValidatorTests
         var layer = new SettingsLayer
         {
             Mode = RecordingMode.Always,
-            EnabledAlertRules = ["gate-person"],
+            DisabledAlertRules = ["gate-person"],
             Streams = RecordedStreams.Both,
             Audio = true,
             PreRoll = Seconds(5),
@@ -245,21 +245,159 @@ public class SettingsValidatorTests
     [InlineData(SettingLayer.Camera)]
     public void The_active_alert_rules_belong_to_modes_only(SettingLayer level)
     {
-        AssertProblems(new SettingsLayer { EnabledAlertRules = ["gate-person"] }, level, SettingPaths.EnabledAlertRules);
+        AssertProblems(new SettingsLayer { DisabledAlertRules = ["gate-person"] }, level, SettingPaths.DisabledAlertRules);
+    }
+
+    [Fact]
+    public void A_disabled_rule_that_does_not_exist_is_a_problem_with_its_path()
+    {
+        var layer = new SettingsLayer { DisabledAlertRules = ["gate-person", "gate-persn", "Yard-Vehicle", "yard-vehicle"] };
+        string[] known = ["gate-person", "yard-vehicle"];
+
+        IReadOnlyList<SettingProblem> problems = SettingsValidator.Validate(layer, SettingLayer.Mode, known);
+
+        Assert.Equal(
+            [$"{SettingPaths.DisabledAlertRules}[1]", $"{SettingPaths.DisabledAlertRules}[2]"],
+            problems.Select(problem => problem.Path));
+        Assert.Contains("gate-persn", problems[0].Message, StringComparison.Ordinal);
+
+        // Without the list of rules the ids are checked for shape only.
+        Assert.Empty(SettingsValidator.Validate(layer, SettingLayer.Mode));
+        Assert.Empty(SettingsValidator.Validate(layer with { DisabledAlertRules = ["gate-person"] }, SettingLayer.Mode, known));
+    }
+
+    [Fact]
+    public void Face_recognition_is_set_globally_or_per_camera_but_not_by_a_mode()
+    {
+        var layer = new SettingsLayer { FaceRecognition = true };
+
+        Assert.Empty(SettingsValidator.Validate(layer, SettingLayer.Global));
+        Assert.Empty(SettingsValidator.Validate(layer, SettingLayer.Camera));
+        AssertProblems(layer, SettingLayer.Mode, SettingPaths.FaceRecognition);
+    }
+
+    [Fact]
+    public void An_optional_setting_may_be_unset_where_it_may_be_set_and_nowhere_else()
+    {
+        var layer = new SettingsLayer
+        {
+            RetentionEventDays = OptionalValue.Unset<int>(),
+            SpaceLimitBytes = OptionalValue.Unset<long>(),
+            WriteQueueBudgetBytes = OptionalValue.Unset<long>(),
+        };
+
+        Assert.Empty(SettingsValidator.Validate(layer, SettingLayer.Global));
+        AssertProblems(layer, SettingLayer.Camera, SettingPaths.SpaceLimitBytes, SettingPaths.WriteQueueBudgetBytes);
+        AssertProblems(
+            layer,
+            SettingLayer.Mode,
+            SettingPaths.RetentionEventDays,
+            SettingPaths.SpaceLimitBytes,
+            SettingPaths.WriteQueueBudgetBytes);
+    }
+
+    [Theory]
+    [InlineData("Person")]
+    [InlineData("PLATE")]
+    [InlineData("licence Plate")]
+    public void An_event_kind_must_be_lower_case(string kind)
+    {
+        var layer = new SettingsLayer { CountedEvents = [new CountedEvent(EventSource.ServerAnalytics), new CountedEvent(EventSource.ServerAnalytics, kind)] };
+
+        AssertProblems(layer, SettingLayer.Camera, $"{SettingPaths.CountedEvents}[1]");
+    }
+
+    [Fact]
+    public void Any_kind_next_to_a_specific_kind_of_the_same_source_is_a_union_and_counts_every_kind()
+    {
+        var layer = new SettingsLayer { CountedEvents = [new CountedEvent(EventSource.ServerAnalytics), new CountedEvent(EventSource.ServerAnalytics, "face")] };
+
+        Assert.Empty(SettingsValidator.Validate(layer, SettingLayer.Camera));
+        EffectiveSettings settings = SettingsResolver.Resolve(Defaults, layer).Settings;
+        Assert.True(settings.Counts(EventSource.ServerAnalytics, "face"));
+        Assert.True(settings.Counts(EventSource.ServerAnalytics, "plate"));
+    }
+
+    [Fact]
+    public void An_installation_with_nothing_wrong_has_no_problems()
+    {
+        var cameras = new Dictionary<string, SettingsLayer>
+        {
+            ["gate"] = new() { RetentionTotalDays = 7 },
+            ["yard"] = SettingsLayer.Empty,
+        };
+
+        Assert.Empty(SettingsValidator.ValidateInstallation(Defaults, new SettingsLayer { RetentionEventDays = 90 }, cameras));
+        Assert.Empty(SettingsValidator.ValidateInstallation(Defaults, SettingsLayer.Empty, null));
+    }
+
+    [Fact]
+    public void Global_tiering_with_one_camera_recording_only_main_is_reported_for_that_camera()
+    {
+        var global = new SettingsLayer { RetentionTiered = true };
+        var cameras = new Dictionary<string, SettingsLayer>
+        {
+            ["gate"] = new() { Streams = RecordedStreams.Main },
+            ["yard"] = SettingsLayer.Empty,
+        };
+
+        InstallationProblem found = Assert.Single(SettingsValidator.ValidateInstallation(Defaults, global, cameras));
+
+        Assert.Equal("gate", found.CameraId);
+        Assert.Equal(SettingPaths.RetentionTiered, found.Problem.Path);
+        Assert.Equal(
+            [
+                new SettingSource(SettingLayer.Global, SettingPaths.RetentionTiered),
+                new SettingSource(SettingLayer.Camera, SettingPaths.Streams),
+            ],
+            found.Problem.Sources);
+    }
+
+    [Fact]
+    public void An_installation_check_covers_each_layer_on_its_own_and_the_rules_between_settings()
+    {
+        var global = new SettingsLayer { PreRoll = Seconds(-1), RetentionTiered = true, RetentionTotalDays = 5 };
+        var cameras = new Dictionary<string, SettingsLayer>
+        {
+            ["gate"] = new() { SegmentLength = Seconds(30), RetentionHighQualityDays = 3 },
+            ["yard"] = new() { RetentionTotalDays = 0 },
+        };
+
+        IReadOnlyList<InstallationProblem> problems = SettingsValidator.ValidateInstallation(Defaults, global, cameras);
+
+        Assert.Equal(
+            new (string?, string)[]
+            {
+                (null, SettingPaths.PreRoll),
+                (null, SettingPaths.RetentionHighQualityDays), // the default 14 is above the global total of 5
+                ("gate", SettingPaths.SegmentLength), // global only
+                ("yard", SettingPaths.RetentionHighQualityDays), // 14 above the camera's 0
+                ("yard", SettingPaths.RetentionTotalDays), // out of range
+            },
+            problems.Select(found => (found.CameraId, found.Problem.Path)).OrderBy(pair => pair.CameraId, StringComparer.Ordinal).ThenBy(pair => pair.Path, StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public void An_installation_check_never_throws_on_missing_parts()
+    {
+        var cameras = new Dictionary<string, SettingsLayer> { ["gate"] = null! };
+
+        Assert.Single(SettingsValidator.ValidateInstallation(null, SettingsLayer.Empty, null));
+        Assert.Equal([null, "gate"], SettingsValidator.ValidateInstallation(Defaults, null, cameras).Select(found => found.CameraId));
     }
 
     [Fact]
     public void Broken_alert_rule_ids_are_problems()
     {
-        var layer = new SettingsLayer { EnabledAlertRules = ["gate-person", "", " padded", null!, "trailing "] };
+        var layer = new SettingsLayer { DisabledAlertRules = ["gate-person", "", " padded", null!, "trailing "] };
 
         AssertProblems(
             layer,
             SettingLayer.Mode,
-            $"{SettingPaths.EnabledAlertRules}[1]",
-            $"{SettingPaths.EnabledAlertRules}[2]",
-            $"{SettingPaths.EnabledAlertRules}[3]",
-            $"{SettingPaths.EnabledAlertRules}[4]");
+            $"{SettingPaths.DisabledAlertRules}[1]",
+            $"{SettingPaths.DisabledAlertRules}[2]",
+            $"{SettingPaths.DisabledAlertRules}[3]",
+            $"{SettingPaths.DisabledAlertRules}[4]");
     }
 
     [Fact]
@@ -345,7 +483,7 @@ public class SettingsValidatorTests
             RetentionTotalDays = 0,
             SegmentLength = Seconds(30),
             CountedEvents = [new CountedEvent((EventSource)9)],
-            EnabledAlertRules = ["gate-person"],
+            DisabledAlertRules = ["gate-person"],
         };
 
         AssertProblems(
@@ -356,7 +494,7 @@ public class SettingsValidatorTests
             SettingPaths.RetentionTotalDays,
             SettingPaths.SegmentLength,
             $"{SettingPaths.CountedEvents}[0]",
-            SettingPaths.EnabledAlertRules);
+            SettingPaths.DisabledAlertRules);
     }
 
     [Fact]

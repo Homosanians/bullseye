@@ -8,6 +8,9 @@ namespace Bullseye.Control.Domain.Settings;
 /// </summary>
 public sealed record SettingProblem(string Path, string Message, IReadOnlyList<SettingSource>? Sources = null);
 
+/// <summary>A problem found in an installation: which camera it is about, or null for the global layer.</summary>
+public sealed record InstallationProblem(string? CameraId, SettingProblem Problem);
+
 /// <summary>
 /// The ranges the validator enforces. Both ends are allowed values. Days, percents and
 /// bytes follow the owner's retention table of 2026-10-13, which gives days no upper end.
@@ -46,7 +49,10 @@ public static class SettingsValidator
     /// <summary>Checks one layer on its own: levels, ranges and shapes.</summary>
     /// <param name="layer">The settings to check.</param>
     /// <param name="level">Which layer they would be saved to: global, camera or mode.</param>
-    public static IReadOnlyList<SettingProblem> Validate(SettingsLayer? layer, SettingLayer level)
+    public static IReadOnlyList<SettingProblem> Validate(
+        SettingsLayer? layer,
+        SettingLayer level,
+        IReadOnlyCollection<string>? knownRuleIds = null)
     {
         if (layer is null)
         {
@@ -92,16 +98,16 @@ public static class SettingsValidator
         check.AtLeast(SettingPaths.RetentionHighQualityDays, layer.RetentionHighQualityDays, SettingLimits.MinRetentionDays, "day");
 
         check.Level(SettingCatalog.RetentionEventDays, layer.RetentionEventDays is not null);
-        check.AtLeast(SettingPaths.RetentionEventDays, layer.RetentionEventDays, SettingLimits.MinRetentionDays, "day");
+        check.AtLeast(SettingPaths.RetentionEventDays, layer.RetentionEventDays?.Value, SettingLimits.MinRetentionDays, "day");
 
         check.Level(SettingCatalog.SpaceLimitPercent, layer.SpaceLimitPercent is not null);
         check.Percent(SettingPaths.SpaceLimitPercent, layer.SpaceLimitPercent);
 
         check.Level(SettingCatalog.SpaceLimitBytes, layer.SpaceLimitBytes is not null);
-        check.AtLeast(SettingPaths.SpaceLimitBytes, layer.SpaceLimitBytes, 1, "byte");
+        check.AtLeast(SettingPaths.SpaceLimitBytes, layer.SpaceLimitBytes?.Value, 1, "byte");
 
         check.Level(SettingCatalog.WriteQueueBudgetBytes, layer.WriteQueueBudgetBytes is not null);
-        check.AtLeast(SettingPaths.WriteQueueBudgetBytes, layer.WriteQueueBudgetBytes, SettingLimits.MinWriteQueueBudgetBytes, "bytes (64 MiB)");
+        check.AtLeast(SettingPaths.WriteQueueBudgetBytes, layer.WriteQueueBudgetBytes?.Value, SettingLimits.MinWriteQueueBudgetBytes, "bytes (64 MiB)");
 
         check.Level(SettingCatalog.SlowDiskPriority, layer.SlowDiskPriority is not null);
         check.Defined(SettingPaths.SlowDiskPriority, layer.SlowDiskPriority);
@@ -109,11 +115,13 @@ public static class SettingsValidator
         check.Level(SettingCatalog.LockedShareWarningPercent, layer.LockedShareWarningPercent is not null);
         check.Percent(SettingPaths.LockedShareWarningPercent, layer.LockedShareWarningPercent);
 
-        check.Level(SettingCatalog.EnabledAlertRules, layer.EnabledAlertRules is not null);
-        check.AlertRules(layer.EnabledAlertRules);
+        check.Level(SettingCatalog.DisabledAlertRules, layer.DisabledAlertRules is not null);
+        check.AlertRules(layer.DisabledAlertRules, knownRuleIds);
 
         check.Level(SettingCatalog.Jurisdiction, layer.Jurisdiction is not null);
         check.Jurisdiction(layer.Jurisdiction);
+
+        check.Level(SettingCatalog.FaceRecognition, layer.FaceRecognition is not null);
 
         check.Level(SettingCatalog.UnknownFaceDays, layer.UnknownFaceRetention is not null);
         check.UnknownFaces(layer.UnknownFaceRetention);
@@ -176,6 +184,80 @@ public static class SettingsValidator
             string message =
                 $"{tiered.Path} is on ({Describe(tiered.Layer)}) and needs both main and sub recorded, but {streams.Path} records only one of them ({Describe(streams.Layer)}).";
             problems.Add(new SettingProblem(SettingPaths.RetentionTiered, message, [tiered, streams]));
+        }
+
+        return problems;
+    }
+
+    /// <summary>
+    /// Checks a whole installation in one call, so that no caller has to remember which
+    /// checks belong together: every layer on its own, and the rules between settings on
+    /// the values as they resolve, for the global layer alone and for each camera.
+    /// </summary>
+    /// <param name="defaults">The built-in defaults the layers resolve on.</param>
+    /// <param name="global">The global layer.</param>
+    /// <param name="cameras">Each camera's overrides, by camera id.</param>
+    /// <returns>Every problem, with the id of the camera it is about, or null for the global layer.</returns>
+    /// <remarks>
+    /// A problem between settings that the global layer has on its own is reported for
+    /// the global layer and again for every camera that inherits it, since it is wrong
+    /// for each of them. Mode layers are not part of this check: a mode can only set the
+    /// recording mode and the disabled alert rules, which no rule between settings reads;
+    /// check each with <see cref="Validate(SettingsLayer?, SettingLayer, IReadOnlyCollection{string}?)"/>.
+    /// </remarks>
+    public static IReadOnlyList<InstallationProblem> ValidateInstallation(
+        EffectiveSettings? defaults,
+        SettingsLayer? global,
+        IReadOnlyDictionary<string, SettingsLayer>? cameras)
+    {
+        if (defaults is null)
+        {
+            return [new InstallationProblem(null, new SettingProblem(string.Empty, "No defaults were given."))];
+        }
+
+        var problems = new List<InstallationProblem>();
+        Collect(null, global, SettingLayer.Global, SettingsResolver.Resolve(defaults, global ?? SettingsLayer.Empty));
+
+        foreach ((string cameraId, SettingsLayer? camera) in (cameras ?? new Dictionary<string, SettingsLayer>()).OrderBy(pair => pair.Key, StringComparer.Ordinal))
+        {
+            Collect(cameraId, camera, SettingLayer.Camera, SettingsResolver.Resolve(defaults, global ?? SettingsLayer.Empty, camera));
+        }
+
+        return problems;
+
+        void Collect(string? cameraId, SettingsLayer? layer, SettingLayer level, ResolvedSettings resolved)
+        {
+            foreach (SettingProblem problem in Validate(layer, level).Concat(ValidateResolved(resolved)))
+            {
+                problems.Add(new InstallationProblem(cameraId, problem));
+            }
+        }
+    }
+
+    /// <summary>Checks a manual mode switch before it is stored. No selection is valid.</summary>
+    /// <param name="selection">The switch.</param>
+    /// <param name="knownModes">The names of the modes that exist, or null to skip that check.</param>
+    public static IReadOnlyList<SettingProblem> Validate(ManualModeSelection? selection, IReadOnlyCollection<string>? knownModes = null)
+    {
+        if (selection is null)
+        {
+            return [];
+        }
+
+        var problems = new List<SettingProblem>();
+        string modePath = $"{SettingPaths.ManualMode}.mode";
+        if (!IsTrimmedName(selection.Mode))
+        {
+            problems.Add(new SettingProblem(modePath, "A mode's name must not be empty or start or end with whitespace."));
+        }
+        else if (knownModes is not null && !knownModes.Contains(selection.Mode, StringComparer.Ordinal))
+        {
+            problems.Add(new SettingProblem(modePath, $"There is no mode '{selection.Mode}'."));
+        }
+
+        if (!Enum.IsDefined(selection.Hold))
+        {
+            problems.Add(new SettingProblem($"{SettingPaths.ManualMode}.hold", "Not one of the ways a switch can hold."));
         }
 
         return problems;
@@ -306,16 +388,27 @@ public static class SettingsValidator
                 {
                     Add(path, "A kind must not be empty or start or end with whitespace; leave it out to count every kind.");
                 }
+                else if (entry.Kind is not null && !string.Equals(entry.Kind, entry.Kind.ToLowerInvariant(), StringComparison.Ordinal))
+                {
+                    // Kinds compare by ordinal, so "Person" would never match the "person" events carry.
+                    Add(path, $"A kind is written in lower case: '{entry.Kind.ToLowerInvariant()}'.");
+                }
             }
         }
 
-        public void AlertRules(IReadOnlyList<string>? ruleIds)
+        public void AlertRules(IReadOnlyList<string>? ruleIds, IReadOnlyCollection<string>? knownRuleIds)
         {
             for (int i = 0; i < (ruleIds?.Count ?? 0); i++)
             {
-                if (!IsTrimmedName(ruleIds![i]))
+                string? ruleId = ruleIds![i];
+                if (!IsTrimmedName(ruleId))
                 {
-                    Add(Indexed(SettingPaths.EnabledAlertRules, i), "A rule id must not be empty or start or end with whitespace.");
+                    Add(Indexed(SettingPaths.DisabledAlertRules, i), "A rule id must not be empty or start or end with whitespace.");
+                }
+                else if (knownRuleIds is not null && !knownRuleIds.Contains(ruleId, StringComparer.Ordinal))
+                {
+                    // An unknown id switches nothing off, so the rule the user meant would keep alerting.
+                    Add(Indexed(SettingPaths.DisabledAlertRules, i), $"There is no alert rule '{ruleId}'.");
                 }
             }
         }

@@ -50,16 +50,56 @@ public enum EventSource
 
 /// <summary>
 /// One entry of the counted-events list: a source, and one kind from it or all of them.
+/// The list is a union: an event counts when any entry matches it, so an "any kind"
+/// entry next to a specific kind of the same source still counts every kind.
 /// </summary>
 /// <param name="Source">Where the event comes from.</param>
 /// <param name="Kind">
 /// A kind as the source names it (<c>person</c>, <c>vehicle</c>, <c>face</c>, <c>plate</c>, …),
-/// compared by ordinal, or null for every kind of the source.
+/// in lower case and compared by ordinal, or null for every kind of the source.
 /// </param>
 public sealed record CountedEvent(EventSource Source, string? Kind = null)
 {
     public bool Matches(EventSource source, string? kind) =>
         Source == source && (Kind is null || string.Equals(Kind, kind, StringComparison.Ordinal));
+}
+
+/// <summary>
+/// What a layer says about a setting that may have no value at all: either a value, or
+/// "no value here" (<see cref="OptionalValue.Unset{T}"/>, which is also the default of
+/// this type). Leaving the setting out of the layer is the third state and means
+/// inherit. So a camera can return to "unset" a setting that the global layer gives a number.
+/// </summary>
+public readonly record struct OptionalValue<T>
+    where T : struct
+{
+    private readonly T _value;
+
+    public OptionalValue(T value)
+    {
+        _value = value;
+        HasValue = true;
+    }
+
+    public bool HasValue { get; }
+
+    /// <summary>The value, or null when unset.</summary>
+    public T? Value => HasValue ? _value : null;
+
+    public static implicit operator OptionalValue<T>(T value) => new(value);
+
+    public override string ToString() => HasValue ? $"{_value}" : "unset";
+}
+
+public static class OptionalValue
+{
+    /// <summary>No value: the setting is explicitly unset at this layer.</summary>
+    public static OptionalValue<T> Unset<T>()
+        where T : struct => default;
+
+    /// <summary>A value when there is one, otherwise unset.</summary>
+    public static OptionalValue<T> From<T>(T? value)
+        where T : struct => value is T given ? new OptionalValue<T>(given) : default;
 }
 
 /// <summary>Which stream keeps its write queue when a slow disk exhausts the shared budget.</summary>

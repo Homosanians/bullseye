@@ -37,12 +37,16 @@ public static class SettingPaths
     public const string MainSilenceTimeout = "streams.main.silence_timeout";
     public const string SubSilenceTimeout = "streams.sub.silence_timeout";
     public const string LogRules = "system.log_rules";
-    public const string EnabledAlertRules = "alerts.enabled_rules";
+    public const string DisabledAlertRules = "alerts.disabled_rules";
     public const string Jurisdiction = "privacy.jurisdiction";
+    public const string FaceRecognition = "analysis.face_recognition";
     public const string UnknownFaceDays = "analysis.unknown_face_days";
 
     /// <summary>The weekly schedule of modes. Not a layered setting; see <see cref="ModeSchedule"/>.</summary>
     public const string ModeSchedule = "modes.schedule";
+
+    /// <summary>The mode switched to by hand. Not a layered setting; see <see cref="ManualModeSelection"/>.</summary>
+    public const string ManualMode = "modes.manual";
 }
 
 /// <summary>One setting: where it may be set, its unit and what it does.</summary>
@@ -63,7 +67,7 @@ public sealed record SettingInfo(string Path, SettingLevels Levels, string Unit,
 /// levels from here, so a setting's levels are stated once.
 ///
 /// Owner ruling, 2026-10-13: a mode changes recording and alerts only. So the mode
-/// level holds the recording mode and the set of active alert rules, and nothing else;
+/// level holds the recording mode and the list of alert rules switched off, and nothing else;
 /// retention never depends on the mode.
 /// </summary>
 public static class SettingCatalog
@@ -109,19 +113,19 @@ public static class SettingCatalog
         SettingPaths.RetentionEventDays, GlobalAndCamera, "days", "How long event footage is kept; unset means the total days.");
 
     public static SettingInfo SpaceLimitPercent { get; } = new(
-        SettingPaths.SpaceLimitPercent, GlobalOnly, "percent", "Space limit as a share of the recordings volume.");
+        SettingPaths.SpaceLimitPercent, GlobalOnly, "percent", "Space limit as a share of the recordings volume; 1 to 100.");
 
     public static SettingInfo SpaceLimitBytes { get; } = new(
         SettingPaths.SpaceLimitBytes, GlobalOnly, "bytes", "Space limit in bytes; when set, replaces the percent.");
 
     public static SettingInfo WriteQueueBudgetBytes { get; } = new(
-        SettingPaths.WriteQueueBudgetBytes, GlobalOnly, "bytes", "Memory shared by all write queues; unset means 1/16 of RAM, at least 64 MiB.");
+        SettingPaths.WriteQueueBudgetBytes, GlobalOnly, "bytes", "Memory shared by all write queues, at least 64 MiB when set; unset means 1/16 of RAM, at least 64 MiB.");
 
     public static SettingInfo SlowDiskPriority { get; } = new(
         SettingPaths.SlowDiskPriority, GlobalOnly, "priority", "Which stream keeps its queue when the disk is too slow.");
 
     public static SettingInfo LockedShareWarningPercent { get; } = new(
-        SettingPaths.LockedShareWarningPercent, GlobalOnly, "percent", "Warn when locked clips pass this share of the space limit.");
+        SettingPaths.LockedShareWarningPercent, GlobalOnly, "percent", "Warn when locked clips pass this share of the space limit; 1 to 100.");
 
     public static SettingInfo MainSilenceTimeout { get; } = new(
         SettingPaths.MainSilenceTimeout, GlobalAndCamera, "seconds", "Silence on the main stream before its session is restarted.");
@@ -132,8 +136,11 @@ public static class SettingCatalog
     public static SettingInfo LogRules { get; } = new(
         SettingPaths.LogRules, GlobalOnly, "rules", "Minimum log level by component or by attribute.");
 
-    public static SettingInfo EnabledAlertRules { get; } = new(
-        SettingPaths.EnabledAlertRules, SettingLevels.Mode, "rule ids", "The alert rules that are active in a mode; unset means all of them.");
+    public static SettingInfo DisabledAlertRules { get; } = new(
+        SettingPaths.DisabledAlertRules, SettingLevels.Mode, "rule ids", "The alert rules a mode switches off; unset or empty means every rule is active.");
+
+    public static SettingInfo FaceRecognition { get; } = new(
+        SettingPaths.FaceRecognition, GlobalAndCamera, "on/off", "Recognize faces; off unless switched on.");
 
     public static SettingInfo Jurisdiction { get; } = new(
         SettingPaths.Jurisdiction, GlobalOnly, "preset", "Jurisdiction preset that suggests starting values; \"none\" for no preset.");
@@ -163,8 +170,9 @@ public static class SettingCatalog
         MainSilenceTimeout,
         SubSilenceTimeout,
         LogRules,
-        EnabledAlertRules,
+        DisabledAlertRules,
         Jurisdiction,
+        FaceRecognition,
         UnknownFaceDays,
     ];
 }

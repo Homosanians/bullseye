@@ -66,10 +66,8 @@ public static class SettingsComparison
         Live(SettingPaths.WriteQueueBudgetBytes, before.WriteQueueBudgetBytes == after.WriteQueueBudgetBytes);
         Live(SettingPaths.SlowDiskPriority, before.SlowDiskPriority == after.SlowDiskPriority);
         Live(SettingPaths.LockedShareWarningPercent, before.LockedShareWarningPercent.Equals(after.LockedShareWarningPercent));
-        Live(
-            SettingPaths.EnabledAlertRules,
-            (before.EnabledAlertRules is null) == (after.EnabledAlertRules is null)
-                && SameSet(before.EnabledAlertRules, after.EnabledAlertRules));
+        Live(SettingPaths.DisabledAlertRules, SameSet(before.DisabledAlertRules, after.DisabledAlertRules));
+        Live(SettingPaths.FaceRecognition, before.FaceRecognition == after.FaceRecognition);
         Live(SettingPaths.Jurisdiction, string.Equals(before.Jurisdiction, after.Jurisdiction, StringComparison.Ordinal));
         Live(SettingPaths.UnknownFaceDays, before.UnknownFaceRetention == after.UnknownFaceRetention);
         Live(SettingPaths.MainSilenceTimeout, before.MainSilenceTimeout == after.MainSilenceTimeout);

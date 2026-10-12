@@ -4,7 +4,9 @@ namespace Bullseye.Tests.Unit.Control;
 
 public class ModesTests
 {
-    // 12 October 2026 is a Monday. All times are local wall-clock times.
+    // 12 October 2026 is a Monday. Times are local, in Berlin: +02:00 in summer, +01:00 in winter.
+    private static readonly TimeSpan Summer = TimeSpan.FromHours(2);
+    private static readonly TimeSpan Winter = TimeSpan.FromHours(1);
     private static readonly DateTime Monday = new(2026, 10, 12);
 
     /// <summary>Every day: Night until 07:00, Home until 18:00, Away until 22:00, then Night.</summary>
@@ -98,7 +100,7 @@ public class ModesTests
     {
         var manual = new ManualModeSelection("Away", At(0, 14), ManualHold.Indefinite);
 
-        foreach (DateTime now in new[] { At(0, 14), At(0, 18), At(0, 22), At(1, 7), At(5, 3), At(30, 12) })
+        foreach (DateTimeOffset now in new[] { At(0, 14), At(0, 18), At(0, 22), At(1, 7), At(5, 3), At(30, 12) })
         {
             Assert.Equal(new ActiveMode("Away", ActiveModeReason.ManualHeld), Modes.Active(Daily, manual, now));
         }
@@ -136,24 +138,34 @@ public class ModesTests
     }
 
     [Theory]
-    [InlineData(ManualHold.UntilNextScheduledChange)]
-    [InlineData(ManualHold.Indefinite)]
-    public void With_no_schedule_a_switch_simply_holds(ManualHold hold)
+    [InlineData(ManualHold.UntilNextScheduledChange, ActiveModeReason.ManualNoScheduledChange)]
+    [InlineData(ManualHold.Indefinite, ActiveModeReason.ManualHeld)]
+    public void With_no_schedule_a_switch_holds_and_the_reason_says_which_kind(ManualHold hold, ActiveModeReason reason)
     {
         var manual = new ManualModeSelection("Away", At(0, 14), hold);
 
-        Assert.Equal(new ActiveMode("Away", ActiveModeReason.ManualHeld), Modes.Active(null, manual, At(0, 14)));
-        Assert.Equal(new ActiveMode("Away", ActiveModeReason.ManualHeld), Modes.Active(null, manual, At(400, 3)));
+        Assert.Equal(new ActiveMode("Away", reason), Modes.Active(null, manual, At(0, 14)));
+        Assert.Equal(new ActiveMode("Away", reason), Modes.Active(null, manual, At(400, 3)));
     }
 
     [Fact]
-    public void With_a_schedule_that_never_changes_a_switch_simply_holds()
+    public void With_a_schedule_that_never_changes_an_until_next_change_switch_holds_and_says_nothing_will_end_it()
     {
         var manual = new ManualModeSelection("Away", At(0, 14));
 
         ActiveMode active = Modes.Active(ModeSchedule.Filled("Home"), manual, At(20, 3));
 
-        Assert.Equal(new ActiveMode("Away", ActiveModeReason.ManualHeld), active);
+        Assert.Equal(new ActiveMode("Away", ActiveModeReason.ManualNoScheduledChange), active);
+    }
+
+    [Fact]
+    public void Saving_a_schedule_re_evaluates_an_earlier_switch_from_the_time_it_was_made()
+    {
+        var manual = new ManualModeSelection("Party", At(0, 14));
+        Assert.Equal(ActiveModeReason.ManualNoScheduledChange, Modes.Active(null, manual, At(1, 12)).Reason);
+
+        // A schedule saved a day later: its 18:00 change on the day of the switch already ended the hold.
+        Assert.Equal(new ActiveMode("Home", ActiveModeReason.Schedule), Modes.Active(Daily, manual, At(1, 12)));
     }
 
     [Fact]
@@ -188,9 +200,181 @@ public class ModesTests
         Assert.Equal(new ActiveMode("Home", ActiveModeReason.Schedule), Modes.Active(Daily, blank, At(0, 15)));
         Assert.Equal(new ActiveMode("Home", ActiveModeReason.Schedule), Modes.Active(Daily, noName, At(0, 15)));
         Assert.Equal(new ActiveMode("Home", ActiveModeReason.Schedule), Modes.Active(Daily, oddHold, At(0, 15)));
-        Assert.Equal(new ActiveMode("Away", ActiveModeReason.ManualHeld), Modes.Active(noCells, new ManualModeSelection("Away", At(0, 14)), DateTime.MaxValue));
-        Assert.Null(Record.Exception(() => Modes.Active(Daily, new ManualModeSelection("Away", DateTime.MaxValue), DateTime.MaxValue)));
-        Assert.Null(Record.Exception(() => Modes.Active(Daily, new ManualModeSelection("Away", DateTime.MinValue), DateTime.MaxValue)));
+        Assert.Equal(new ActiveMode("Away", ActiveModeReason.ManualNoScheduledChange), Modes.Active(noCells, new ManualModeSelection("Away", At(0, 14)), DateTimeOffset.MaxValue));
+        Assert.Null(Record.Exception(() => Modes.Active(Daily, new ManualModeSelection("Away", DateTimeOffset.MaxValue), DateTimeOffset.MaxValue)));
+        Assert.Null(Record.Exception(() => Modes.Active(Daily, new ManualModeSelection("Away", DateTimeOffset.MinValue), DateTimeOffset.MaxValue)));
+    }
+
+    // Berlin, 25 October 2026: at 03:00 summer time the clock goes back to 02:00 winter time.
+    private static DateTimeOffset FallBack(int hour, int minute, TimeSpan offset) => new(2026, 10, 25, hour, minute, 0, offset);
+
+    // Berlin, 29 March 2026: at 02:00 winter time the clock goes forward to 03:00 summer time.
+    private static DateTimeOffset SpringForward(int hour, int minute, TimeSpan offset) => new(2026, 3, 29, hour, minute, 0, offset);
+
+    [Fact]
+    public void A_switch_made_in_the_first_pass_of_the_repeated_hour_is_still_in_effect_in_the_second_pass()
+    {
+        var manual = new ManualModeSelection("Party", FallBack(2, 50, Summer));
+
+        Assert.Equal(
+            new ActiveMode("Party", ActiveModeReason.ManualUntil, FallBack(7, 0, Winter)),
+            Modes.Active(Daily, manual, FallBack(2, 10, Winter)));
+        Assert.Equal("Party", Modes.Active(Daily, manual, FallBack(2, 55, Summer)).Mode);
+    }
+
+    [Fact]
+    public void A_switch_made_in_the_second_pass_is_not_in_effect_in_the_first_pass_whatever_the_wall_clock_says()
+    {
+        var manual = new ManualModeSelection("Party", FallBack(2, 10, Winter));
+
+        // 02:50 summer time reads later on the wall clock, but it is twenty minutes earlier.
+        Assert.Equal(new ActiveMode("Night", ActiveModeReason.Schedule), Modes.Active(Daily, manual, FallBack(2, 50, Summer)));
+        Assert.Equal("Party", Modes.Active(Daily, manual, FallBack(2, 10, Winter)).Mode);
+    }
+
+    [Fact]
+    public void The_repeated_hour_neither_ends_a_hold_nor_brings_one_back()
+    {
+        // Hour 02 has a mode of its own, so the schedule changes at 02:00 and at 03:00.
+        ModeSchedule schedule = Schedule((_, hour) => hour == 2 ? "Two" : "Night");
+        var manual = new ManualModeSelection("Party", FallBack(2, 50, Summer));
+
+        // The clock going back to 02:00 is not a scheduled change: the hour is still "Two".
+        Assert.Equal(
+            new ActiveMode("Party", ActiveModeReason.ManualUntil, FallBack(3, 0, Winter)),
+            Modes.Active(schedule, manual, FallBack(2, 10, Winter)));
+        Assert.Equal(
+            new ActiveMode("Party", ActiveModeReason.ManualUntil, FallBack(3, 0, Winter)),
+            Modes.Active(schedule, manual, FallBack(2, 59, Winter)));
+
+        // Once ended it stays ended.
+        Assert.Equal(new ActiveMode("Night", ActiveModeReason.Schedule), Modes.Active(schedule, manual, FallBack(3, 0, Winter)));
+        Assert.Equal(new ActiveMode("Night", ActiveModeReason.Schedule), Modes.Active(schedule, manual, FallBack(3, 30, Winter)));
+
+        // Without a switch both passes of the hour read the same cell.
+        Assert.Equal("Two", Modes.Active(schedule, null, FallBack(2, 30, Summer)).Mode);
+        Assert.Equal("Two", Modes.Active(schedule, null, FallBack(2, 30, Winter)).Mode);
+    }
+
+    [Fact]
+    public void After_the_clock_went_back_a_hold_ends_at_the_change_on_the_new_clock_not_an_hour_early()
+    {
+        var manual = new ManualModeSelection("Party", FallBack(1, 0, Summer));
+
+        // 06:59 winter time is 07:59 on the old clock; the change is at 07:00 as the clock now reads.
+        Assert.Equal(
+            new ActiveMode("Party", ActiveModeReason.ManualUntil, FallBack(7, 0, Winter)),
+            Modes.Active(Daily, manual, FallBack(6, 59, Winter)));
+        Assert.Equal(new ActiveMode("Home", ActiveModeReason.Schedule), Modes.Active(Daily, manual, FallBack(7, 0, Winter)));
+    }
+
+    [Fact]
+    public void A_scheduled_change_inside_the_skipped_hour_takes_effect_when_the_clock_jumps()
+    {
+        ModeSchedule schedule = Schedule((_, hour) => hour < 2 ? "Night" : "Home");
+        var manual = new ManualModeSelection("Party", SpringForward(1, 30, Winter));
+
+        // 02:00 winter time never shows on the clock; it is the instant the clock reads 03:00 summer time.
+        Assert.Equal(
+            new ActiveMode("Party", ActiveModeReason.ManualUntil, SpringForward(3, 0, Summer)),
+            Modes.Active(schedule, manual, SpringForward(1, 59, Winter)));
+        Assert.Equal(new ActiveMode("Home", ActiveModeReason.Schedule), Modes.Active(schedule, manual, SpringForward(3, 0, Summer)));
+    }
+
+    [Fact]
+    public void A_mode_scheduled_only_for_the_skipped_hour_never_happens_and_ends_nothing()
+    {
+        ModeSchedule schedule = Schedule((_, hour) => hour == 2 ? "Skipped" : hour < 7 ? "Night" : "Home");
+        var manual = new ManualModeSelection("Party", SpringForward(1, 30, Winter));
+
+        Assert.Equal(
+            new ActiveMode("Party", ActiveModeReason.ManualUntil, SpringForward(7, 0, Summer)),
+            Modes.Active(schedule, manual, SpringForward(3, 0, Summer)));
+        Assert.Equal("Party", Modes.Active(schedule, manual, SpringForward(1, 45, Winter)).Mode);
+        Assert.Equal(new ActiveMode("Home", ActiveModeReason.Schedule), Modes.Active(schedule, manual, SpringForward(7, 0, Summer)));
+    }
+
+    [Fact]
+    public void An_indefinite_hold_lasts_across_both_clock_changes()
+    {
+        var autumn = new ManualModeSelection("Away", FallBack(2, 50, Summer), ManualHold.Indefinite);
+        var spring = new ManualModeSelection("Away", SpringForward(1, 30, Winter), ManualHold.Indefinite);
+        var held = new ActiveMode("Away", ActiveModeReason.ManualHeld);
+
+        Assert.Equal(held, Modes.Active(Daily, autumn, FallBack(2, 55, Summer)));
+        Assert.Equal(held, Modes.Active(Daily, autumn, FallBack(2, 10, Winter)));
+        Assert.Equal(held, Modes.Active(Daily, autumn, FallBack(12, 0, Winter)));
+        Assert.Equal(held, Modes.Active(Daily, spring, SpringForward(1, 59, Winter)));
+        Assert.Equal(held, Modes.Active(Daily, spring, SpringForward(3, 0, Summer)));
+        Assert.Equal(held, Modes.Active(Daily, spring, SpringForward(12, 0, Summer)));
+    }
+
+    [Fact]
+    public void A_time_kept_in_utc_gives_the_same_answer_once_it_is_converted_to_the_local_offset()
+    {
+        var manual = new ManualModeSelection("Party", At(0, 14));
+        var manualKeptInUtc = new ManualModeSelection("Party", At(0, 14).ToUniversalTime().ToOffset(Summer));
+
+        foreach (DateTimeOffset local in new[] { At(0, 13), At(0, 14), At(0, 17, 59), At(0, 18), At(0, 18, 30), At(3, 2) })
+        {
+            DateTimeOffset converted = local.ToUniversalTime().ToOffset(Summer);
+
+            Assert.Equal(Modes.Active(Daily, manual, local), Modes.Active(Daily, manual, converted));
+            Assert.Equal(Modes.Active(Daily, manual, local), Modes.Active(Daily, manualKeptInUtc, converted));
+        }
+    }
+
+    [Fact]
+    public void Times_are_compared_as_instants_but_the_grid_is_read_on_the_offset_the_caller_passes()
+    {
+        var manual = new ManualModeSelection("Party", At(0, 14).ToUniversalTime());
+
+        // The switch was stored in UTC: it is still found to be in effect, because instants are compared.
+        Assert.Equal("Party", Modes.Active(Daily, manual, At(0, 14, 30)).Mode);
+
+        // But a "now" left in UTC reads the wrong hour of the grid: 18:30 local is 16:30 UTC.
+        Assert.Equal("Away", Modes.Active(Daily, null, At(0, 18, 30)).Mode);
+        Assert.Equal("Home", Modes.Active(Daily, null, At(0, 18, 30).ToUniversalTime()).Mode);
+    }
+
+    [Fact]
+    public void No_manual_switch_and_a_switch_to_a_mode_that_exists_are_valid()
+    {
+        Assert.Empty(SettingsValidator.Validate((ManualModeSelection?)null));
+        Assert.Empty(SettingsValidator.Validate(new ManualModeSelection("Away", At(0, 14))));
+        Assert.Empty(SettingsValidator.Validate(new ManualModeSelection("Away", At(0, 14), ManualHold.Indefinite), ["Home", "Away"]));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData(" ")]
+    [InlineData(" Away")]
+    [InlineData("Away ")]
+    [InlineData(null)]
+    public void A_manual_switch_to_a_name_that_is_not_canonical_is_a_problem(string? mode)
+    {
+        SettingProblem problem = Assert.Single(SettingsValidator.Validate(new ManualModeSelection(mode!, At(0, 14)), ["Home", "Away"]));
+
+        Assert.Equal($"{SettingPaths.ManualMode}.mode", problem.Path);
+    }
+
+    [Theory]
+    [InlineData("Holiday")]
+    [InlineData("away")]
+    public void A_manual_switch_to_a_mode_that_does_not_exist_is_a_problem(string mode)
+    {
+        SettingProblem problem = Assert.Single(SettingsValidator.Validate(new ManualModeSelection(mode, At(0, 14)), ["Home", "Away"]));
+
+        Assert.Equal($"{SettingPaths.ManualMode}.mode", problem.Path);
+        Assert.Empty(SettingsValidator.Validate(new ManualModeSelection(mode, At(0, 14))));
+    }
+
+    [Fact]
+    public void A_manual_switch_with_an_unknown_hold_is_a_problem()
+    {
+        SettingProblem problem = Assert.Single(SettingsValidator.Validate(new ManualModeSelection("Away", At(0, 14), (ManualHold)9)));
+
+        Assert.Equal($"{SettingPaths.ManualMode}.hold", problem.Path);
     }
 
     [Fact]
@@ -240,7 +424,8 @@ public class ModesTests
             SettingsValidator.Validate(new ModeSchedule(hours), ["Home"]).Select(problem => problem.Path));
     }
 
-    private static DateTime At(int day, int hour, int minute = 0) => Monday.AddDays(day).AddHours(hour).AddMinutes(minute);
+    private static DateTimeOffset At(int day, int hour, int minute = 0) =>
+        new(Monday.AddDays(day).AddHours(hour).AddMinutes(minute), Summer);
 
     private static ModeSchedule Schedule(Func<int, int, string> modeAt)
     {

@@ -32,8 +32,9 @@ public static class SettingsResolver
     /// <item>A value stored at a layer the setting does not belong to (a segment length
     /// on a camera, a retention number in a mode) is ignored here; the validator reports
     /// it before it is saved.</item>
-    /// <item>An optional setting (event days, the byte limits, the alert rules) that no
-    /// layer sets stays unset. A later layer cannot unset what an earlier layer set.</item>
+    /// <item>An optional setting (event days, the two byte limits) that no layer sets
+    /// stays unset. A later layer returns it to unset with <see cref="OptionalValue.Unset{T}"/>,
+    /// which is a statement of its own and not the same as leaving the setting out.</item>
     /// </list>
     /// </summary>
     public static ResolvedSettings Resolve(
@@ -69,7 +70,8 @@ public static class SettingsResolver
             MainSilenceTimeout = pass.Value(SettingCatalog.MainSilenceTimeout, layer => layer.MainSilenceTimeout, defaults.MainSilenceTimeout),
             SubSilenceTimeout = pass.Value(SettingCatalog.SubSilenceTimeout, layer => layer.SubSilenceTimeout, defaults.SubSilenceTimeout),
             LogRules = pass.Reference(SettingCatalog.LogRules, layer => layer.LogRules, defaults.LogRules) ?? [],
-            EnabledAlertRules = pass.Reference(SettingCatalog.EnabledAlertRules, layer => layer.EnabledAlertRules, defaults.EnabledAlertRules),
+            DisabledAlertRules = pass.Reference(SettingCatalog.DisabledAlertRules, layer => layer.DisabledAlertRules, defaults.DisabledAlertRules) ?? [],
+            FaceRecognition = pass.Value(SettingCatalog.FaceRecognition, layer => layer.FaceRecognition, defaults.FaceRecognition),
             Jurisdiction = pass.Reference(SettingCatalog.Jurisdiction, layer => layer.Jurisdiction, defaults.Jurisdiction) ?? "none",
             UnknownFaceRetention = pass.Value(SettingCatalog.UnknownFaceDays, layer => layer.UnknownFaceRetention, defaults.UnknownFaceRetention),
         };
@@ -91,11 +93,6 @@ public static class SettingsResolver
 
         /// <summary>A setting that always has a value.</summary>
         public T Value<T>(SettingInfo info, Func<SettingsLayer, T?> read, T fallback)
-            where T : struct =>
-            Optional(info, read, fallback) ?? fallback;
-
-        /// <summary>A setting that may stay unset when neither a layer nor the defaults set it.</summary>
-        public T? Optional<T>(SettingInfo info, Func<SettingsLayer, T?> read, T? fallback)
             where T : struct
         {
             foreach ((SettingLayer level, SettingsLayer? values) in _layers)
@@ -104,6 +101,26 @@ public static class SettingsResolver
                 {
                     Sources[info.Path] = new SettingSource(level, info.Path);
                     return found;
+                }
+            }
+
+            Sources[info.Path] = new SettingSource(SettingLayer.Default, info.Path);
+            return fallback;
+        }
+
+        /// <summary>
+        /// A setting that may have no value. The latest layer that says anything wins,
+        /// and "unset here" is something to say: it gives no value, and that layer is the source.
+        /// </summary>
+        public T? Optional<T>(SettingInfo info, Func<SettingsLayer, OptionalValue<T>?> read, T? fallback)
+            where T : struct
+        {
+            foreach ((SettingLayer level, SettingsLayer? values) in _layers)
+            {
+                if (values is not null && info.AllowedAt(level) && read(values) is OptionalValue<T> found)
+                {
+                    Sources[info.Path] = new SettingSource(level, info.Path);
+                    return found.Value;
                 }
             }
 
