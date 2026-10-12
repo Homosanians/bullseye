@@ -140,6 +140,13 @@ internal sealed partial class RtspStreamSession : IDisposable
                         : $"no answer for {_watchdog.Silence.TotalSeconds:F1} s during the handshake");
             }
 
+            // Only the watchdog's verdict on a stream that played and delivered nothing makes dropped
+            // frames worth a warning: a session stopped or cut off early was not owed a keyframe yet.
+            if (end.Reason == RtspEndReason.Timeout && _isPlaying && end.VideoFrames == 0 && _media is { FramesBeforeKeyframe: > 0 } media)
+            {
+                IngestLog.NoKeyframe(_logger, media.FramesBeforeKeyframe);
+            }
+
             // Closing first frees anything still blocked on the socket, so stopping never waits for a send.
             await stop.CancelAsync().ConfigureAwait(false);
             Close();
@@ -298,7 +305,14 @@ internal sealed partial class RtspStreamSession : IDisposable
             try
             {
                 Authorize(request);
-                listener.SendMessage(request);
+                if (!listener.SendMessage(request))
+                {
+                    // The library found the connection gone and sent nothing. It raises no error for
+                    // that; left alone, the session would wait for an answer until the watchdog fired.
+                    string method = request.RequestTyped.ToString();
+                    IngestLog.NotSent(_logger, method);
+                    End(RtspEndReason.ClosedByCamera, $"{method} was not sent: the connection is gone");
+                }
             }
             catch (Exception error) when (error is IOException or SocketException or ObjectDisposedException or InvalidOperationException)
             {

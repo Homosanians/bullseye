@@ -192,6 +192,29 @@ public class LoginOfferTests
     }
 
     [Theory]
+    [InlineData("WWW-Authenticate-Extra: x\r\n")]
+    [InlineData("WWW-Authenticate x\r\n")]
+    [InlineData("WWW-Authenticate\r\n")]
+    [InlineData("WWW-Authenticate \t-\r\n")]
+    public void A_line_that_has_the_whole_name_and_then_no_colon_does_not_upset_the_lines_after_it(string lookAlike)
+    {
+        var sniffer = new ChallengeSniffer();
+        byte[] answer = Bytes(
+            "RTSP/1.0 401 Unauthorized\r\n" + lookAlike + "CSeq: 2\r\nWeird\r\n" +
+            lookAlike + "WWW-Authenticate: " + Digest + "\r\n" +
+            lookAlike + "Wide: yes\r\nWWW-Authenticate: " + Basic + "\r\n\r\n");
+
+        for (int cut = 1; cut < answer.Length; cut++)
+        {
+            sniffer.Feed(answer.AsSpan(0, cut));
+            sniffer.Feed(answer.AsSpan(cut));
+
+            Assert.Equal([Digest, Basic], sniffer.Take(out bool complete));
+            Assert.True(complete);
+        }
+    }
+
+    [Theory]
     [InlineData("WWW-Authenticate-Extra: Basic realm=\"no\"\r\n")]
     [InlineData("WWW-Authenticate x: Basic realm=\"no\"\r\n")]
     [InlineData("WWW -Authenticate: Basic realm=\"no\"\r\n")]

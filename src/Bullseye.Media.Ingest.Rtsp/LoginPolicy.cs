@@ -19,17 +19,17 @@ public enum LoginAction
 public readonly record struct LoginDecision(LoginAction Action, string Reason);
 
 /// <summary>
-/// The rules for logging in to a camera, kept apart from the sockets so every branch
-/// can be tested: which of the offered schemes to answer, and whether a 401 is a
-/// request to log in, a login gone stale, or a rejection. A rejection must end the
-/// session at once, because repeating a wrong password locks accounts.
-/// </summary>
-/// <summary>
 /// The challenge to answer, or none. <paramref name="Refusal"/> is set when a challenge
 /// could have been answered and was refused on purpose; it is the reason for the log.
 /// </summary>
 public readonly record struct ChallengeChoice(string? Challenge, string? Refusal);
 
+/// <summary>
+/// The rules for logging in to a camera, kept apart from the sockets so every branch
+/// can be tested: which of the offered schemes to answer, and whether a 401 is a
+/// request to log in, a login gone stale, or a rejection. A rejection must end the
+/// session at once, because repeating a wrong password locks accounts.
+/// </summary>
 public static partial class LoginPolicy
 {
     private const string BasicRefused =

@@ -51,6 +51,15 @@ internal static partial class IngestLog
     [LoggerMessage(Level = LogLevel.Debug, Message = "Dropped {Dropped} frame(s) before the first keyframe of the session")]
     public static partial void FramesBeforeKeyframe(ILogger logger, long dropped);
 
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Dropped a video fragment with no start fragment before it ({Count} so far in this session)")]
+    public static partial void OrphanFragment(ILogger logger, long count);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The camera sends pieces of video units without their beginning; {Count} dropped so far in this session")]
+    public static partial void OrphanFragments(ILogger logger, long count);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "{Method} could not be sent: the connection is gone")]
+    public static partial void NotSent(ILogger logger, string method);
+
     [LoggerMessage(Level = LogLevel.Warning, Message = "The session ended with no keyframe: {Dropped} frame(s) were dropped while waiting for one")]
     public static partial void NoKeyframe(ILogger logger, long dropped);
 

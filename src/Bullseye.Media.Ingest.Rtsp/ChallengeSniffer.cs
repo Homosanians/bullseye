@@ -64,6 +64,7 @@ public sealed class ChallengeSniffer
 
                     received = received[(lineEnd + 1)..];
                     _phase = Phase.LineStart;
+                    _matched = 0;
                     continue;
                 }
 
@@ -119,7 +120,10 @@ public sealed class ChallengeSniffer
             case Phase.Colon when IsBlank(value):
                 break;
             case Phase.Colon:
+                // Whatever follows the whole name without a colon is some other header: the name
+                // must be matched from its first letter again on the next line.
                 _phase = value == (byte)':' ? Phase.Value : Phase.OtherLine;
+                _matched = 0;
                 break;
             case Phase.Value when _valueLength < MaxChallengeLength:
                 _value[_valueLength++] = value;

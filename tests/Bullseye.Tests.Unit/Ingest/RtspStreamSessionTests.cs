@@ -47,10 +47,16 @@ public sealed class RtspStreamSessionTests : IDisposable
         }
     }
 
-    private RtspStreamSession NewSession(RtspStreamCallbacks? callbacks = null)
+    private RtspStreamSession NewSession(RtspStreamCallbacks? callbacks = null, TimeSpan? silenceTimeout = null)
     {
         var provider = new RuleConsoleLoggerProvider(new LogRuleSource(new LogRuleSet(LogLevel.Trace)), _logWriter, TimeProvider.System);
-        var options = new RtspStreamOptions { CameraId = "gate", Role = StreamRole.Main, Address = new Uri("rtsp://camera.test/stream") };
+        var options = new RtspStreamOptions
+        {
+            CameraId = "gate",
+            Role = StreamRole.Main,
+            Address = new Uri("rtsp://camera.test/stream"),
+            SilenceTimeout = silenceTimeout ?? RtspStreamOptions.DefaultSilenceTimeout,
+        };
         callbacks ??= new RtspStreamCallbacks { Video = Collect };
         return new RtspStreamSession(
             options,
@@ -103,22 +109,25 @@ public sealed class RtspStreamSessionTests : IDisposable
     [Fact]
     public async Task A_receiver_report_that_cannot_be_sent_does_not_replace_the_real_end()
     {
-        // The connection goes while a sender report is being handled, so the receiver report owed
-        // for it is sent into a dead transport, where the library throws a bare System.Exception.
-        using RtspStreamSession session = NewSession(new RtspStreamCallbacks
-        {
-            Video = Collect,
-            SenderReport = _ => _camera.LoseConnection(),
-        });
+        // The write of the receiver report throws an exception of no expected type, as the library
+        // does when it finds the connection gone. The connection itself stays up and video is not
+        // overdue, so the only thing that can end this session is the report path: if the end
+        // names the report, the path was taken, and it ended the session instead of faulting it.
+        using RtspStreamSession session = NewSession();
         Task<RtspSessionEnd> running = session.RunAsync(_cancel.Token);
         await PlayTwoFramesAsync();
 
+        _camera.FailInterleavedWrites();
         _camera.SendSenderReport();
         RtspSessionEnd end = await running.WaitAsync(Guard);
 
         Assert.Equal(RtspEndReason.ClosedByCamera, end.Reason);
+        Assert.Contains("receiver report", end.Detail, StringComparison.Ordinal);
+        Assert.Contains(nameof(FakeCamera.CameraGoneException), end.Detail, StringComparison.Ordinal);
         Assert.Equal(2, end.VideoFrames);
         Assert.Equal(0, _camera.ReceiverReports);
+        Assert.True(_camera.Connected || _camera.WasClosed);
+        Assert.Contains("A background task of the session failed: " + nameof(FakeCamera.CameraGoneException), Log, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -135,6 +144,79 @@ public sealed class RtspStreamSessionTests : IDisposable
 
         Assert.Equal(1, _camera.ReceiverReports);
         Assert.DoesNotContain("FAIL", Log, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_request_the_library_does_not_send_ends_the_session_as_closed_at_once()
+    {
+        // The connection is lost just before PLAY would go out. The library then sends nothing and
+        // only returns false; without a check the session would sit until the watchdog noticed.
+        using RtspStreamSession session = NewSession(new RtspStreamCallbacks { Tracks = _ => _camera.LoseConnection() });
+
+        RtspSessionEnd end = await session.RunAsync(_cancel.Token).WaitAsync(Guard);
+
+        Assert.Equal(RtspEndReason.ClosedByCamera, end.Reason);
+        Assert.Contains("PLAY was not sent", end.Detail, StringComparison.Ordinal);
+        Assert.DoesNotContain(_camera.Requests, request => request.StartsWith("PLAY", StringComparison.Ordinal));
+        Assert.Contains("DBUG", Log, StringComparison.Ordinal);
+        Assert.Contains("PLAY could not be sent", Log, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_session_the_watchdog_ends_before_any_keyframe_came_says_once_how_many_frames_it_dropped()
+    {
+        using RtspStreamSession session = NewSession(silenceTimeout: TimeSpan.FromMilliseconds(300));
+        Task<RtspSessionEnd> running = session.RunAsync(_cancel.Token);
+        await _camera.Playing.WaitAsync(Guard);
+
+        for (uint i = 0; i < 7; i++)
+        {
+            _camera.SendFrame(1000 + (i * 3600), NonIdr);
+        }
+
+        _camera.SendSenderReport();
+        await _camera.ReceiverReport.WaitAsync(Guard); // the frames before it have been handled
+        RtspSessionEnd end = await running.WaitAsync(Guard);
+
+        Assert.Equal(RtspEndReason.Timeout, end.Reason);
+        Assert.Equal(0, end.VideoFrames);
+        string warning = Assert.Single(Log.Split(Environment.NewLine), line => line.Contains("no keyframe", StringComparison.Ordinal));
+        Assert.Contains("WARN", warning, StringComparison.Ordinal);
+        Assert.Contains("7 frame(s)", warning, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_session_stopped_before_a_keyframe_came_has_nothing_to_warn_about()
+    {
+        // Stopped by the host a moment after it began: no keyframe was due yet.
+        using RtspStreamSession session = NewSession();
+        Task<RtspSessionEnd> running = session.RunAsync(_cancel.Token);
+        await _camera.Playing.WaitAsync(Guard);
+        _camera.SendFrame(1000, NonIdr);
+        _camera.SendFrame(4600, NonIdr);
+        _camera.SendSenderReport();
+        await _camera.ReceiverReport.WaitAsync(Guard);
+
+        await _cancel.CancelAsync();
+        RtspSessionEnd end = await running.WaitAsync(Guard);
+
+        Assert.Equal(RtspEndReason.Canceled, end.Reason);
+        Assert.DoesNotContain("no keyframe", Log, StringComparison.Ordinal);
+        Assert.DoesNotContain("WARN", Log, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_session_that_timed_out_after_delivering_frames_has_no_keyframe_to_complain_about()
+    {
+        using RtspStreamSession session = NewSession(silenceTimeout: TimeSpan.FromMilliseconds(300));
+        Task<RtspSessionEnd> running = session.RunAsync(_cancel.Token);
+        await PlayTwoFramesAsync();
+
+        RtspSessionEnd end = await running.WaitAsync(Guard);
+
+        Assert.Equal(RtspEndReason.Timeout, end.Reason);
+        Assert.Equal(2, end.VideoFrames);
+        Assert.DoesNotContain("no keyframe", Log, StringComparison.Ordinal);
     }
 
     [Fact]

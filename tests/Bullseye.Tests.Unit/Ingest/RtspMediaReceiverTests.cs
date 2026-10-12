@@ -213,7 +213,10 @@ public sealed partial class RtspMediaReceiverTests : IDisposable
             receiver.Receive(VideoData, Rtp(VideoPayloadType, 1000, marker: false, [0x7C, 0x05, .. new byte[900]]));
         }
 
-        Assert.InRange(receiver.AbandonedFrames, 10, 13);
+        // The start and four more pass the cap and are thrown away; after that nothing has a start.
+        Assert.Equal(1, receiver.AbandonedFrames);
+        Assert.Equal(46, receiver.OrphanFragments);
+        Assert.Equal(0, receiver.OpenFragmentBytes);
         Assert.Empty(_video);
     }
 
@@ -522,6 +525,9 @@ public sealed partial class RtspMediaReceiverTests : IDisposable
 
         public int OutstandingBytes => _outstandingBytes;
 
+        /// <summary>The largest buffer ever asked for: what the largest unit the library handed over needed.</summary>
+        public int LargestRent { get; private set; }
+
         public byte FillWith { get; set; }
 
         public override int MaxBufferSize => int.MaxValue;
@@ -529,6 +535,7 @@ public sealed partial class RtspMediaReceiverTests : IDisposable
         public override IMemoryOwner<byte> Rent(int minBufferSize = -1)
         {
             int size = Math.Max(minBufferSize, 1);
+            LargestRent = Math.Max(LargestRent, size);
             byte[] buffer = new byte[size];
             Array.Fill(buffer, FillWith);
             Interlocked.Increment(ref _outstanding);

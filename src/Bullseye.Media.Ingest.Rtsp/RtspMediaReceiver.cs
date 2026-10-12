@@ -13,8 +13,9 @@ namespace Bullseye.Media.Ingest.Rtsp;
 /// What it guarantees to the caller: <see cref="RtspStreamCallbacks.Tracks"/> is raised
 /// by <see cref="Start"/> before anything else, and video then begins with a keyframe.
 /// What it guards against, because packets are untrusted input: a frame that never
-/// ends (<see cref="FrameAssemblyGuard"/>), aggregation packets that do not add up
-/// (<see cref="RtpPayloadCheck"/>), and anything else malformed, which is dropped.
+/// ends (<see cref="FrameAssemblyGuard"/>), fragments that belong to no unit or to one
+/// that never ends (<see cref="FragmentTracker"/>), aggregation packets that do not add
+/// up (<see cref="RtpPayloadCheck"/>), and anything else malformed, which is dropped.
 /// An exception from one of the caller's callbacks is not a malformed packet: it ends
 /// the session with <see cref="RtspEndReason.SinkFailed"/>.
 /// </summary>
@@ -39,6 +40,7 @@ public sealed class RtspMediaReceiver : IDisposable
     private readonly MemoryPool<byte>? _pool;
     private readonly long _createdAt;
     private readonly FrameAssemblyGuard _guard;
+    private readonly FragmentTracker _fragments;
     private readonly VideoAccessUnitBuilder _builder;
 
     private IPayloadProcessor _depacketizer;
@@ -50,6 +52,7 @@ public sealed class RtspMediaReceiver : IDisposable
     private int _audioControl = 3;
     private long _audioFrames;
     private long _videoFrames;
+    private long _framesBeforeKeyframe;
     private bool _started;
     private bool _failed;
     private bool _disposed;
@@ -94,6 +97,7 @@ public sealed class RtspMediaReceiver : IDisposable
         _pool = pool;
         _createdAt = time.GetTimestamp();
         _guard = new FrameAssemblyGuard(maxFrameBytes);
+        _fragments = new FragmentTracker(video.Codec, maxFrameBytes);
         _builder = new VideoAccessUnitBuilder(video.Codec, timelines.Video, video.ParameterSets);
         _depacketizer = NewDepacketizer();
     }
@@ -115,8 +119,14 @@ public sealed class RtspMediaReceiver : IDisposable
     /// <summary>Video access units delivered to the caller. May be read from any thread.</summary>
     public long VideoFrames => Interlocked.Read(ref _videoFrames);
 
-    /// <summary>Frames dropped because they came before the session's first keyframe.</summary>
-    public long FramesBeforeKeyframe { get; private set; }
+    /// <summary>Frames dropped because they came before the session's first keyframe. May be read from any thread.</summary>
+    public long FramesBeforeKeyframe => Interlocked.Read(ref _framesBeforeKeyframe);
+
+    /// <summary>Middle and end fragments dropped because no start fragment was open for them.</summary>
+    public long OrphanFragments { get; private set; }
+
+    /// <summary>The bytes of the fragmented unit being collected: a bound on what the library's fragment buffer holds.</summary>
+    public long OpenFragmentBytes => _fragments.OpenBytes;
 
     /// <summary>Frames in progress that were thrown away: too large, never ended, or hit by a malformed packet.</summary>
     public long AbandonedFrames { get; private set; }
@@ -205,11 +215,6 @@ public sealed class RtspMediaReceiver : IDisposable
         {
             _disposed = true;
             Drain(_depacketizer);
-            if (_started && !_sawKeyframe && FramesBeforeKeyframe > 0)
-            {
-                // Frames came, none could be delivered, and nothing else would say why the stream stayed empty.
-                IngestLog.NoKeyframe(_logger, FramesBeforeKeyframe);
-            }
         }
     }
 
@@ -251,6 +256,22 @@ public sealed class RtspMediaReceiver : IDisposable
             return;
         }
 
+        // Fragments first: one without a start must never reach the library, whose fragment buffer
+        // is emptied by a start fragment and by nothing else.
+        FragmentVerdict fragment = _fragments.Check(payload);
+        if (fragment == FragmentVerdict.Orphan)
+        {
+            DropOrphan();
+            return;
+        }
+
+        if (fragment == FragmentVerdict.TooLarge)
+        {
+            Abandon($"a fragmented unit larger than {_maxFrameBytes} bytes");
+            _guard.Reset();
+            return;
+        }
+
         switch (_guard.Add(timestamp, payload.Length))
         {
             case FrameProgress.TooLarge:
@@ -261,6 +282,16 @@ public sealed class RtspMediaReceiver : IDisposable
                 // The packets collected so far are thrown away; this packet starts the next frame,
                 // and the guard already holds it as that frame's first.
                 Abandon("a new timestamp without the marker that ends a frame");
+
+                // Throwing them away closed the open unit. A start fragment opens the next one; a
+                // middle or end fragment has lost its start and must not go into the new depacketizer.
+                if (fragment == FragmentVerdict.Accept && _fragments.Check(payload) != FragmentVerdict.Accept)
+                {
+                    _guard.Reset();
+                    DropOrphan();
+                    return;
+                }
+
                 break;
             default:
                 break;
@@ -275,11 +306,21 @@ public sealed class RtspMediaReceiver : IDisposable
             nalUnits = [.. frame.Data];
             if (nalUnits.Count == 0)
             {
+                if (packet.IsMarker)
+                {
+                    // On a marker the library hands over every unit it holds. It held none, so no frame
+                    // is in progress: the packet was of a kind it ignores, or a fragment of a unit that
+                    // is still open, and that unit's bytes are counted by the fragment tracker, which
+                    // no marker and no frame starts over.
+                    _guard.Reset();
+                }
+
                 return;
             }
 
-            // Only now is the frame over: a marker that completed nothing leaves the count running.
+            // The frame is over, and so is any fragmented unit that did not end inside it.
             _guard.Completed();
+            _fragments.Close();
 
             // The builder copies, so the pooled buffers can go back as soon as it returns.
             built = _builder.Build(nalUnits, timestamp);
@@ -304,7 +345,7 @@ public sealed class RtspMediaReceiver : IDisposable
             if (!unit.Unit.IsKeyframe)
             {
                 // Nothing can be decoded before a keyframe, and a consumer starting a new file needs one first.
-                FramesBeforeKeyframe++;
+                Interlocked.Increment(ref _framesBeforeKeyframe);
                 return;
             }
 
@@ -437,6 +478,17 @@ public sealed class RtspMediaReceiver : IDisposable
         }
     }
 
+    /// <summary>Counts a fragment that was not handed to the library, and says so without flooding the log.</summary>
+    private void DropOrphan()
+    {
+        OrphanFragments++;
+        IngestLog.OrphanFragment(_logger, OrphanFragments);
+        if (OrphanFragments == 1 || OrphanFragments % AbandonedFramesPerLogLine == 0)
+        {
+            IngestLog.OrphanFragments(_logger, OrphanFragments);
+        }
+    }
+
     /// <summary>Throws away the frame being collected and starts the depacketizer afresh.</summary>
     private void Abandon(string why)
     {
@@ -448,6 +500,7 @@ public sealed class RtspMediaReceiver : IDisposable
 
         Drain(_depacketizer);
         _depacketizer = NewDepacketizer();
+        _fragments.Close();
     }
 
     /// <summary>

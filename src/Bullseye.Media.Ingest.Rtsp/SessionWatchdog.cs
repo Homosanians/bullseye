@@ -3,7 +3,7 @@ namespace Bullseye.Media.Ingest.Rtsp;
 /// <summary>
 /// Notices a dead session. The RTSP library raises no event when a camera stops sending
 /// or closes the connection, so the session tells the watchdog about what counts as a sign
-/// of life (answers during the handshake, completed video frames after it) and the
+/// of life (answers during the handshake, video frames delivered to the caller after it) and the
 /// watchdog ends the wait when none came for the timeout, or when the connection is gone.
 /// The clock starts at construction, so a camera that accepts the connection and then
 /// says nothing is caught too.

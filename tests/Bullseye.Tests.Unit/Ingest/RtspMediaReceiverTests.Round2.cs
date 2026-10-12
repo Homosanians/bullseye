@@ -16,14 +16,16 @@ public sealed partial class RtspMediaReceiverTests
         using RtspMediaReceiver receiver = NewReceiver();
         receiver.Start();
 
-        // The library appends each of these to its fragment buffer and returns no frame. The marker
-        // must not start the byte count over, or the buffer would grow for as long as they come.
+        // The library would append each of these to its fragment buffer and return no frame. None has
+        // a start before it, so none is handed to the library at all.
         for (int i = 0; i < 50; i++)
         {
             receiver.Receive(VideoData, MarkedContinuation(1000));
         }
 
-        Assert.InRange(receiver.AbandonedFrames, 10, 13);
+        Assert.Equal(50, receiver.OrphanFragments);
+        Assert.Equal(0, receiver.AbandonedFrames);
+        Assert.Equal(0, receiver.OpenFragmentBytes);
         Assert.Empty(_video);
     }
 
@@ -34,15 +36,16 @@ public sealed partial class RtspMediaReceiverTests
         receiver.Start();
         receiver.Receive(VideoData, Frame(1000, Idr));
 
-        // Ordinary frames complete and would start the count over; the fragment kept from the packet
-        // before must not survive them, so the depacketizer that holds it is replaced first.
+        // Ordinary frames complete around them. A fragment with no start is dropped before the
+        // library sees it, so there is nothing for a completed frame to leave behind.
         for (uint i = 1; i <= 40; i++)
         {
             receiver.Receive(VideoData, MarkedContinuation(1000 + (i * 7200)));
             receiver.Receive(VideoData, Frame(4600 + (i * 7200), NonIdr));
         }
 
-        Assert.Equal(40, receiver.AbandonedFrames);
+        Assert.Equal(40, receiver.OrphanFragments);
+        Assert.Equal(0, receiver.AbandonedFrames);
         Assert.Equal(41, _video.Count);
         Assert.All(_video.Skip(1), unit => Assert.Equal([NonIdr], NalUnits.Split(unit.Data).Select(nal => nal.ToArray())));
     }
@@ -85,38 +88,6 @@ public sealed partial class RtspMediaReceiverTests
 
         receiver.Receive(VideoData, Frame(400_000, Idr));
         Assert.Equal(TimeSpan.Zero, _watchdog.Silence);
-    }
-
-    [Fact]
-    public void A_session_that_ends_without_a_keyframe_says_once_how_many_frames_it_dropped_waiting()
-    {
-        RtspMediaReceiver receiver = NewReceiver();
-        receiver.Start();
-        for (uint i = 0; i < 100; i++)
-        {
-            receiver.Receive(VideoData, Frame(1000 + (i * 3600), NonIdr));
-        }
-
-        receiver.Dispose();
-        receiver.Dispose();
-
-        string[] warnings = [.. _log.ToString().Split(Environment.NewLine).Where(line => line.Contains("WARN", StringComparison.Ordinal))];
-        string warning = Assert.Single(warnings);
-        Assert.Contains("100 frame(s)", warning, StringComparison.Ordinal);
-        Assert.Contains("no keyframe", warning, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void A_session_that_got_its_keyframe_has_nothing_to_warn_about_when_it_ends()
-    {
-        RtspMediaReceiver receiver = NewReceiver();
-        receiver.Start();
-        receiver.Receive(VideoData, Frame(1000, NonIdr));
-        receiver.Receive(VideoData, Frame(4600, Idr));
-
-        receiver.Dispose();
-
-        Assert.DoesNotContain("WARN", _log.ToString(), StringComparison.Ordinal);
     }
 
     [Fact]

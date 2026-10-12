@@ -47,8 +47,10 @@ public sealed class RtspStreamOptions
     public TimeSpan SilenceTimeout { get; init; } = DefaultSilenceTimeout;
 
     /// <summary>
-    /// The longest wait for the TCP connection and for each answer up to PLAY. Longer than
-    /// the silence timeout, because a camera that is busy starting an encoder answers slowly.
+    /// The longest wait for the TCP connection and for each answer up to PLAY. It is separate
+    /// from the silence timeout, which only counts once the stream plays, and shorter by
+    /// default: a camera answers a request within a second or two even while it starts an
+    /// encoder, whereas the first keyframe of a stream can take many seconds to come.
     /// </summary>
     public TimeSpan HandshakeTimeout { get; init; } = TimeSpan.FromSeconds(10);
 

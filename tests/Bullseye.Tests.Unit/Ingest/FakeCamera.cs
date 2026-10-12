@@ -30,6 +30,7 @@ internal sealed class FakeCamera : IRtspTransport, IDisposable
     private readonly CameraStream _stream;
     private volatile bool _connected = true;
     private volatile bool _closed;
+    private volatile bool _failInterleaved;
     private uint _commands;
     private ushort _sequence;
 
@@ -82,6 +83,13 @@ internal sealed class FakeCamera : IRtspTransport, IDisposable
     /// <summary>The connection is gone but nothing closed it: what a pulled cable looks like to the library.</summary>
     public void LoseConnection() => _connected = false;
 
+    /// <summary>
+    /// From now on a write of interleaved data (a receiver report) throws an exception of a type
+    /// nothing expects, as the library itself does when it finds the connection gone. The
+    /// connection stays up otherwise, so nothing else can end the session first.
+    /// </summary>
+    public void FailInterleavedWrites() => _failInterleaved = true;
+
     /// <summary>The camera stops taking bytes: every write of the session blocks from now on.</summary>
     public void StopReading() => _reading.Reset();
 
@@ -128,6 +136,11 @@ internal sealed class FakeCamera : IRtspTransport, IDisposable
         if (_closed)
         {
             throw new IOException("The connection was closed.");
+        }
+
+        if (_failInterleaved && written.Length > 0 && written[0] == (byte)'$')
+        {
+            throw new CameraGoneException();
         }
 
         lock (_gate)
@@ -190,6 +203,9 @@ internal sealed class FakeCamera : IRtspTransport, IDisposable
             _playing.TrySetResult();
         }
     }
+
+    /// <summary>Derives from nothing but Exception on purpose: no filter written for I/O errors matches it.</summary>
+    internal sealed class CameraGoneException() : Exception("The camera is gone.");
 
     private sealed class CameraStream(FakeCamera camera) : Stream
     {
