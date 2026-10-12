@@ -691,6 +691,47 @@ public sealed class VideoDepacketizerTests
         Assert.Equal(2, calls);
     }
 
+    [Theory]
+    [InlineData(VideoCodec.H264, false)]
+    [InlineData(VideoCodec.H264, true)]
+    [InlineData(VideoCodec.H265, false)]
+    [InlineData(VideoCodec.H265, true)]
+    public void A_receiver_that_throws_when_a_new_timestamp_hands_over_costs_the_access_unit_that_packet_began(VideoCodec codec, bool markerOnIt)
+    {
+        int calls = 0;
+        var delivered = new List<(uint Timestamp, int Units)>();
+        VideoDepacketizer depacketizer = VideoDepacketizer.Create(codec, false, Cap, (units, timestamp) =>
+        {
+            if (++calls == 1)
+            {
+                throw new InvalidOperationException("the consumer failed");
+            }
+
+            delivered.Add((timestamp, units.Count));
+        });
+
+        // The packet that shows the first access unit is over is the first of the next one. The
+        // receiver throws before it is taken, so the access unit it began has lost its beginning.
+        depacketizer.Push(1, 1000, false, Nal(codec, Slice, 1));
+        Assert.Throws<InvalidOperationException>(() => depacketizer.Push(2, 4600, markerOnIt, Nal(codec, Slice, 2)));
+        Assert.Equal(1, depacketizer.IgnoredPackets);
+        Assert.Equal(1, depacketizer.DiscardedAccessUnits);
+        Assert.Equal(AccessUnitDiscard.ReceiverFailed, depacketizer.LastDiscard);
+
+        ushort next = 3;
+        if (!markerOnIt)
+        {
+            depacketizer.Push(next++, 4600, true, Nal(codec, Slice, 3));
+        }
+
+        depacketizer.Push(next, 8200, true, Nal(codec, Slice, 4));
+
+        Assert.Equal([(8200u, 1)], delivered);
+        Assert.Equal(markerOnIt ? 1 : 2, depacketizer.IgnoredPackets);
+        Assert.Equal(1, depacketizer.DiscardedAccessUnits);
+        Assert.Equal(0, depacketizer.HeldBytes);
+    }
+
     [Fact]
     public void The_cap_must_be_positive_and_the_receiver_of_units_given()
     {

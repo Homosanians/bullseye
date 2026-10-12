@@ -35,6 +35,12 @@ public enum AccessUnitDiscard
 
     /// <summary>The unit would have held more NAL units than any picture is cut into.</summary>
     TooManyUnits,
+
+    /// <summary>
+    /// The receiver of the units threw while it was given the access unit before this one, and
+    /// the packet that began this one was lost with that.
+    /// </summary>
+    ReceiverFailed,
 }
 
 /// <summary>What the first bytes of a NAL unit say about where it stands in its picture.</summary>
@@ -86,7 +92,9 @@ public enum SliceStart
 /// <item>A packet with no payload is skipped: it is counted and its sequence number is
 /// followed, and nothing else of it is looked at.</item>
 /// <item><see cref="Push"/> throws for no payload; only an exception thrown by the
-/// receiver of the units passes through it.</item>
+/// receiver of the units passes through it. When that happens while a packet with a new
+/// timestamp hands over the access unit before it, that packet is lost, and the access
+/// unit it began is thrown away and counted.</item>
 /// </list>
 /// </summary>
 public abstract class VideoDepacketizer
@@ -258,7 +266,25 @@ public abstract class VideoDepacketizer
             _open = false;
             if (!_broken)
             {
-                HandOver();
+                bool handedOver = false;
+                try
+                {
+                    HandOver();
+                    handedOver = true;
+                }
+                finally
+                {
+                    if (!handedOver)
+                    {
+                        // The receiver threw, and this packet will not be taken: the access unit it
+                        // begins has lost it. That one is opened as given up, so that its other
+                        // packets are not handed over as if they were all of it.
+                        _open = !marker;
+                        _timestamp = timestamp;
+                        Discard(AccessUnitDiscard.ReceiverFailed);
+                        IgnoredPackets++;
+                    }
+                }
             }
         }
         else if (_open && lostBefore && !_broken)
