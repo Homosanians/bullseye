@@ -65,8 +65,16 @@ public static class NalUnits
     }
 
     /// <summary>The NAL unit type: 5 bits of the first byte for H.264, 6 bits for H.265.</summary>
-    public static int TypeOf(VideoCodec codec, ReadOnlySpan<byte> nal) =>
-        codec == VideoCodec.H264 ? nal[0] & 0x1F : (nal[0] >> 1) & 0x3F;
+    /// <exception cref="ArgumentException">The unit is empty (H.265: shorter than its 2-byte header).</exception>
+    public static int TypeOf(VideoCodec codec, ReadOnlySpan<byte> nal)
+    {
+        if (nal.Length < (codec == VideoCodec.H264 ? 1 : 2))
+        {
+            throw new ArgumentException("The NAL unit is shorter than its header.", nameof(nal));
+        }
+
+        return codec == VideoCodec.H264 ? nal[0] & 0x1F : (nal[0] >> 1) & 0x3F;
+    }
 
     /// <summary>H.264: SPS 7, PPS 8. H.265: VPS 32, SPS 33, PPS 34.</summary>
     public static bool IsParameterSet(VideoCodec codec, int type) =>

@@ -113,4 +113,18 @@ public class NalUnitsTests
     {
         Assert.Equal(expected, NalUnits.IsKeyframeNal(codec, type));
     }
+
+    [Theory]
+    [InlineData(VideoCodec.H264)]
+    [InlineData(VideoCodec.H265)]
+    public void Rejects_an_empty_unit_when_reading_the_type(VideoCodec codec)
+    {
+        Assert.Throws<ArgumentException>(() => NalUnits.TypeOf(codec, []));
+    }
+
+    [Fact]
+    public void Rejects_a_one_byte_h265_unit_when_reading_the_type()
+    {
+        Assert.Throws<ArgumentException>(() => NalUnits.TypeOf(VideoCodec.H265, [0x40]));
+    }
 }

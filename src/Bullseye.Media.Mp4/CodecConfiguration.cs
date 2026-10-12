@@ -117,6 +117,11 @@ public sealed class CodecConfiguration
 
     private static void AddWithLength(List<byte> record, byte[] nal)
     {
+        if (nal.Length > SpsLimits.MaxParameterSetBytes)
+        {
+            throw new InvalidDataException($"A parameter set of {nal.Length} bytes does not fit the 16-bit length of an avcC or hvcC record.");
+        }
+
         record.Add((byte)(nal.Length >> 8));
         record.Add((byte)nal.Length);
         record.AddRange(nal);

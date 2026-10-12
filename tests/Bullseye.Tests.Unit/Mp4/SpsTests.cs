@@ -90,4 +90,87 @@ public class SpsTests
     {
         Assert.Throws<InvalidDataException>(() => H265Sps.Parse(Main650.AsSpan(0, 20)));
     }
+
+    [Fact]
+    public void Accepts_the_largest_h264_picture_size()
+    {
+        H264Sps sps = H264Sps.Parse(H264SpsBuilder.Build(widthMbs: 1024, heightMapUnits: 1024));
+
+        Assert.Equal((16384, 16384), (sps.Width, sps.Height));
+    }
+
+    [Theory]
+    [InlineData(1025, 45)]
+    [InlineData(100_000_000, 45)]
+    [InlineData(80, 1025)]
+    public void Rejects_an_h264_sps_with_a_picture_larger_than_the_limit(long widthMbs, long heightMapUnits)
+    {
+        Assert.Throws<InvalidDataException>(() => H264Sps.Parse(H264SpsBuilder.Build(widthMbs, heightMapUnits)));
+    }
+
+    [Fact]
+    public void Rejects_an_h264_sps_whose_crop_leaves_no_picture()
+    {
+        // 80 macroblocks = 1280 columns; 640 crop units of 2 columns remove all of them.
+        Assert.Throws<InvalidDataException>(() => H264Sps.Parse(H264SpsBuilder.Build(80, 45, cropRightUnits: 640)));
+    }
+
+    [Fact]
+    public void Rejects_an_h264_sps_whose_crop_makes_the_width_negative()
+    {
+        Assert.Throws<InvalidDataException>(() => H264Sps.Parse(H264SpsBuilder.Build(80, 45, cropRightUnits: 1_000_000_000)));
+    }
+
+    [Theory]
+    [InlineData(4, 0)]
+    [InlineData(1, 7)]
+    public void Rejects_an_h264_sps_with_chroma_format_or_bit_depth_out_of_range(int chroma, int depthMinus8)
+    {
+        Assert.Throws<InvalidDataException>(() => H264Sps.Parse(H264SpsBuilder.Build(80, 45, chroma: chroma, bitDepthMinus8: depthMinus8)));
+    }
+
+    [Fact]
+    public void Accepts_the_largest_h264_bit_depth()
+    {
+        Assert.Equal(14, H264Sps.Parse(H264SpsBuilder.Build(80, 45, bitDepthMinus8: 6)).BitDepthLuma);
+    }
+
+    [Theory]
+    [InlineData(0, 1080)]
+    [InlineData(1920, 0)]
+    [InlineData(16385, 1080)]
+    [InlineData(1920, 16385)]
+    [InlineData(2_000_000_000, 1080)]
+    public void Rejects_an_h265_sps_with_a_picture_size_outside_the_limit(int width, int height)
+    {
+        Assert.Throws<InvalidDataException>(() => H265Sps.Parse(H265SpsBuilder.Build(0, width, height)));
+    }
+
+    [Fact]
+    public void Accepts_the_largest_h265_picture_size()
+    {
+        H265Sps sps = H265Sps.Parse(H265SpsBuilder.Build(0, 16384, 16384));
+
+        Assert.Equal((16384, 16384), (sps.Width, sps.Height));
+    }
+
+    [Fact]
+    public void Rejects_an_h265_sps_whose_crop_leaves_no_picture()
+    {
+        Assert.Throws<InvalidDataException>(() => H265Sps.Parse(H265SpsBuilder.Build(0, 1920, 1080, cropUnitsRight: 960)));
+    }
+
+    [Fact]
+    public void Rejects_an_h265_sps_whose_crop_makes_the_width_negative()
+    {
+        Assert.Throws<InvalidDataException>(() => H265Sps.Parse(H265SpsBuilder.Build(0, 1920, 1080, cropUnitsRight: 1_000_000_000)));
+    }
+
+    [Theory]
+    [InlineData(4, 0)]
+    [InlineData(1, 7)]
+    public void Rejects_an_h265_sps_with_chroma_format_or_bit_depth_out_of_range(int chroma, int depthMinus8)
+    {
+        Assert.Throws<InvalidDataException>(() => H265Sps.Parse(H265SpsBuilder.Build(0, 1920, 1080, chroma: chroma, bitDepthMinus8: depthMinus8)));
+    }
 }

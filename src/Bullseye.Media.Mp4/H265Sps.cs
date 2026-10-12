@@ -98,6 +98,9 @@ public sealed record H265Sps(
         int arrayType = separatePlanes ? 0 : chroma;
         int unitX = arrayType is 1 or 2 ? 2 : 1;
         int unitY = arrayType == 1 ? 2 : 1;
+        long croppedWidth = (long)width - ((long)unitX * ((long)cropLeft + cropRight));
+        long croppedHeight = (long)height - ((long)unitY * ((long)cropTop + cropBottom));
+        SpsLimits.Validate(croppedWidth, croppedHeight, chroma, depthLuma, depthChroma);
         return new H265Sps(
             profileSpace,
             highTier,
@@ -110,8 +113,8 @@ public sealed record H265Sps(
             depthChroma,
             subLayersMinus1 + 1,
             nesting,
-            width - (unitX * (cropLeft + cropRight)),
-            height - (unitY * (cropTop + cropBottom)));
+            (int)croppedWidth,
+            (int)croppedHeight);
     }
 
     private static void SkipSubLayerFields(BitReader reader, int subLayersMinus1)

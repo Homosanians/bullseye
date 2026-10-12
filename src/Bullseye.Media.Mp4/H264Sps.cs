@@ -18,7 +18,7 @@ public sealed record H264Sps(
         string.Create(CultureInfo.InvariantCulture, $"avc1.{ProfileIdc:X2}{ConstraintFlags:X2}{LevelIdc:X2}");
 
     /// <summary>True for the profiles whose avcC record carries the chroma and bit-depth extension.</summary>
-    public bool HasChromaExtension => ProfileIdc is 100 or 110 or 122 or 144;
+    public bool HasChromaExtension => ProfileIdc is 100 or 110 or 122 or 144 or 244;
 
     /// <summary>Parses an SPS NAL unit, header byte included.</summary>
     /// <exception cref="InvalidDataException">The SPS is cut short or malformed.</exception>
@@ -103,9 +103,10 @@ public sealed record H264Sps(
         int arrayType = separatePlanes ? 0 : chroma;
         int unitX = arrayType is 1 or 2 ? 2 : 1;
         int unitY = (arrayType == 1 ? 2 : 1) * (2 - frameMbsOnly);
-        int width = (widthMbs * 16) - (unitX * (cropLeft + cropRight));
-        int height = (heightMapUnits * 16 * (2 - frameMbsOnly)) - (unitY * (cropTop + cropBottom));
-        return new H264Sps(profile, constraints, level, chroma, depthLuma, depthChroma, width, height);
+        long width = ((long)widthMbs * 16) - ((long)unitX * ((long)cropLeft + cropRight));
+        long height = ((long)heightMapUnits * 16 * (2 - frameMbsOnly)) - ((long)unitY * ((long)cropTop + cropBottom));
+        SpsLimits.Validate(width, height, chroma, depthLuma, depthChroma);
+        return new H264Sps(profile, constraints, level, chroma, depthLuma, depthChroma, (int)width, (int)height);
     }
 
     private static void SkipScalingList(BitReader reader, int size)

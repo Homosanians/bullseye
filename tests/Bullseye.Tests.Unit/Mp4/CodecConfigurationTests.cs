@@ -86,4 +86,28 @@ public class CodecConfigurationTests
         Assert.False(configuration.HoldsParameterSet(7, OtherSps264));
         Assert.False(configuration.HoldsParameterSet(8, OtherPps264));
     }
+
+    [Fact]
+    public void Rejects_a_parameter_set_too_long_for_the_record()
+    {
+        byte[] hugePps = [0x68, .. Enumerable.Repeat((byte)0xAB, 65_535)];
+
+        Assert.Throws<InvalidDataException>(() => CodecConfiguration.FromAnnexB(VideoCodec.H264, AnnexB(Sps264, hugePps, Slice264(true))));
+    }
+
+    [Fact]
+    public void Accepts_a_parameter_set_of_exactly_65535_bytes()
+    {
+        byte[] bigPps = [0x68, .. Enumerable.Repeat((byte)0xAB, 65_534)];
+
+        CodecConfiguration configuration = CodecConfiguration.FromAnnexB(VideoCodec.H264, AnnexB(Sps264, bigPps, Slice264(true)));
+
+        Assert.True(configuration.ConfigurationRecord.Length > 65_535);
+    }
+
+    [Fact]
+    public void Writes_the_avcC_extension_for_the_high_4_4_4_predictive_profile()
+    {
+        Assert.True(new H264Sps(244, 0, 40, 3, 8, 8, 1280, 720).HasChromaExtension);
+    }
 }
