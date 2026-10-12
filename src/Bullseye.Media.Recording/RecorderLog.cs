@@ -1,0 +1,23 @@
+using Bullseye.Media.Storage;
+using Microsoft.Extensions.Logging;
+
+namespace Bullseye.Media.Recording;
+
+/// <summary>
+/// Every log line of the recorder. Each one names the camera and the stream as properties, so
+/// a severity rule for one camera applies to it wherever the recorder runs.
+/// </summary>
+internal static partial class RecorderLog
+{
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Segment {Segment} of {Camera}/{Stream} completed with {Fragments} fragment(s)")]
+    public static partial void SegmentCompleted(ILogger logger, string camera, string stream, DateTimeOffset segment, int fragments);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The recording of {Camera}/{Stream} breaks here: {Reason}, a step of {StepMilliseconds} ms. The segment ends and the next keyframe starts a new one")]
+    public static partial void Break(ILogger logger, string camera, string stream, string reason, double stepMilliseconds);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Dropped {Frames} frame(s) of {Camera}/{Stream} that cannot be written: {Reason}. The segment ends before them")]
+    public static partial void GroupDropped(ILogger logger, string camera, string stream, int frames, string reason);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Storing a segment of {Camera}/{Stream} failed ({Failure}); its frames are dropped until the next keyframe, which starts a new segment. {Suppressed} failure(s) since the last such line were not logged")]
+    public static partial void StorageFailed(ILogger logger, Exception error, string camera, string stream, SegmentStoreFailure failure, long suppressed);
+}
