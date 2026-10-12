@@ -2,40 +2,64 @@ using Bullseye.Media.Domain;
 
 namespace Bullseye.Media.Retention;
 
+/// <summary>What kind of footage a deleted segment was.</summary>
+public enum FootageClass
+{
+    /// <summary>No counted event touches it.</summary>
+    Regular,
+
+    /// <summary>It overlaps a counted event's protected range.</summary>
+    Event,
+}
+
 /// <summary>Why a segment is on the deletion list.</summary>
-public enum DeletionRule
+public enum DeletionReason
 {
-    /// <summary>Older than its quality tier allows (main N days, sub M days).</summary>
-    ExpiredTier,
+    /// <summary>Its retention has passed.</summary>
+    Expired,
 
-    /// <summary>Protected by an event whose retention class has passed.</summary>
-    ExpiredEventClass,
-
-    /// <summary>Events only: no event claimed it within the hold window.</summary>
-    UnprotectedPastHoldWindow,
-
-    /// <summary>Not expired, but the volume is over its high-water mark and the camera is within its share.</summary>
+    /// <summary>Its retention has not passed, but the segments do not fit the space limit.</summary>
     SpacePressure,
-
-    /// <summary>Not expired, but the volume is over its high-water mark and the camera is over its share.</summary>
-    Fairness,
 }
 
-/// <summary>Something the UI must tell the user about a plan.</summary>
-public enum RetentionAlert
+/// <summary>One segment to delete. The camera and the stream are part of <paramref name="Segment"/>.</summary>
+public readonly record struct Deletion(SegmentId Segment, long Bytes, FootageClass Class, DeletionReason Reason);
+
+public enum RetentionAlertKind
 {
-    /// <summary>Space pressure removes footage before its retention has passed.</summary>
-    RetentionTargetNotMet,
+    /// <summary>The policy or the snapshot holds a value that makes no sense. Nothing is deleted.</summary>
+    PolicyInvalid,
 
-    /// <summary>Space pressure removes footage that an event still protects.</summary>
-    EventProtectedFootageDeleted,
+    /// <summary>Locked footage alone is over the limit. Only expired footage is deleted.</summary>
+    LockedExceedsLimit,
+
+    /// <summary>The configured limit is more than the filesystem can hold, so the smaller figure is used.</summary>
+    LimitUnreachable,
 }
 
-/// <summary>One segment to delete and the rule that condemned it.</summary>
-public readonly record struct Deletion(SegmentId Segment, DeletionRule Rule);
+/// <summary>
+/// Something the UI must tell the user about a plan. For <see cref="RetentionAlertKind.PolicyInvalid"/>,
+/// <paramref name="Field"/> names the offending value by its settings path (<c>retention.total_days</c>,
+/// <c>cameras[gate].retention.event_days</c>) or its place in the snapshot (<c>segments.size_bytes</c>);
+/// for the other kinds it is <c>storage.space_limit_bytes</c>.
+/// </summary>
+public readonly record struct RetentionAlert(RetentionAlertKind Kind, string Field);
 
-/// <summary>What a plan amounts to: the bytes it frees and what the user should hear about it.</summary>
-public sealed record RetentionSummary(long BytesFreed, bool TargetMissed, IReadOnlyList<RetentionAlert> Alerts);
+/// <summary>How far back one camera's regular footage reaches under the plan, in days.</summary>
+public readonly record struct CameraReach(string CameraId, double SubDays, double MainDays);
 
-/// <summary>The segments to delete, in the order to delete them, and the summary.</summary>
-public sealed record RetentionPlan(IReadOnlyList<Deletion> Deletions, RetentionSummary Summary);
+/// <summary>
+/// What a plan amounts to.
+/// <paramref name="CutoffAgeDays"/> is the system-wide cutoff age A that space pressure reached, null when
+/// pressure deleted nothing. <paramref name="EventCutoffAgeDays"/> is the age of the youngest event segment
+/// that pressure deleted, null when it deleted none. <paramref name="Cameras"/> is ordered by camera id.
+/// </summary>
+public sealed record RetentionSummary(
+    long BytesBefore,
+    long BytesAfter,
+    double? CutoffAgeDays,
+    double? EventCutoffAgeDays,
+    IReadOnlyList<CameraReach> Cameras);
+
+/// <summary>The segments to delete, in the order they were chosen, the alerts and the summary.</summary>
+public sealed record RetentionPlan(IReadOnlyList<Deletion> Deletions, IReadOnlyList<RetentionAlert> Alerts, RetentionSummary Summary);

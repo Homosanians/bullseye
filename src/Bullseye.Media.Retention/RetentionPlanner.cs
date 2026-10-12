@@ -4,377 +4,577 @@ namespace Bullseye.Media.Retention;
 
 /// <summary>
 /// Decides which segments to delete. It is a pure function of its three arguments: it reads no clock
-/// and no disk, and it deletes nothing itself. An executor carries the plan out, in list order.
+/// and no disk, and it deletes nothing itself. An executor carries the plan out.
 /// <para>
-/// A plan has two parts. First the scheduled deletions: every segment whose retention has passed,
-/// whatever room is left. Then, only while what remains is over the high-water mark, the forced ones.
+/// Classes. A segment covers [start, start + duration); one of no length counts as the instant at its start.
+/// It is <b>locked</b> when it overlaps a locked range of its camera, and locked footage is never in a plan.
+/// Otherwise it is <b>event</b> footage when it overlaps the protected range of a counted event of its camera,
+/// by any amount and as a whole. Everything else is <b>regular</b>. Ranges are closed, and overlap means
+/// sharing more than the segment's end instant.
 /// </para>
 /// <para>
-/// Scheduled, as the spec's "How they combine" list has it:
-/// <list type="bullet">
-/// <item>A segment is protected when it overlaps a counted event of its own camera, padding included.
-/// The segment is the half-open range [start, start + duration); the padded event is the closed range
-/// [start − pre-roll, end + post-roll]. Any overlap protects the whole segment.</item>
-/// <item>A protected segment is kept for the longest of its tier (N for main, M for sub) and the retention
-/// of every event type that overlaps it. It is reported as <see cref="DeletionRule.ExpiredEventClass"/>
-/// when an event class was the longest, and as <see cref="DeletionRule.ExpiredTier"/> otherwise (a tie goes to the tier).</item>
-/// <item>An unprotected segment is kept for its tier, or in Events only for the hold window alone.</item>
-/// <item>Age runs from the segment's end. A segment whose age is exactly its retention is expired.</item>
-/// <item>Scheduled deletions are listed by camera id, then main before sub, then oldest first.</item>
-/// </list>
+/// Expiry. Age runs from the segment's end, and a segment whose age is exactly its target is expired.
+/// The target of regular sub footage is <c>total_days</c>; of regular main footage <c>high_quality_days</c>
+/// when <c>tiered</c>, else <c>total_days</c>. The target of event footage, in both streams, is
+/// <c>event_days</c> (<c>total_days</c> when unset), but never less than the target the same segment would
+/// have as regular footage: an event never shortens a segment's life.
 /// </para>
 /// <para>
-/// Forced, where the spec leaves the detail open:
-/// <list type="bullet">
-/// <item>The volume is under pressure while the remaining segments add up to more than the high-water mark.
-/// The planner stops at the first deletion that brings them to the mark or below.</item>
-/// <item>Four classes go in this order, each emptied on every camera before the next is touched:
-/// main no event protects, sub no event protects, event-protected footage over its camera's cap,
-/// event-protected footage inside the cap. So the pressure order beats fairness across classes.</item>
-/// <item>Inside a class, fairness picks the camera: the one furthest over its guaranteed share, counted in
-/// bytes (all it still holds minus share × capacity), a tie going to the lower camera id. That camera gives
-/// its oldest segment of the class (main before sub at the same start), and the pick is made again.</item>
-/// <item>The entry says <see cref="DeletionRule.Fairness"/> when the camera was over its share at that moment,
-/// and <see cref="DeletionRule.SpacePressure"/> when it was at or under it and gave only because the volume needed it.</item>
-/// <item>The event cap never deletes by itself. A camera's newest protected segments, up to cap × capacity bytes,
-/// are inside the cap; from the first one that does not fit, all older ones are over it.</item>
-/// <item>Any forced deletion means a target was missed; one of protected footage also raises
-/// <see cref="RetentionAlert.EventProtectedFootageDeleted"/>.</item>
-/// </list>
+/// Space pressure. The effective limit is the smaller of the configured limit and the filesystem figure.
+/// While what is left after expiry is over it, regular segments go in the order of one system-wide scale:
+/// a segment's key is its age in days, multiplied by <c>total_days / high_quality_days</c> for the main
+/// stream of a tiered camera. The largest key goes first, a tie going to the lower camera id, then main
+/// before sub, then the earlier start. This is "oldest first across all cameras" with both windows of a
+/// tiered camera shrinking by the same fraction, and it knows no per-camera share. The planner stops at
+/// the first deletion that brings the kept bytes to the limit or below. The key of the last segment taken
+/// is the cutoff age A: no regular segment with a smaller key is deleted. Only when no regular segment is
+/// left does event footage go, oldest first across cameras with the same tie rule.
 /// </para>
 /// <para>
-/// Values that make no sense are clamped, not rejected: a negative size, duration, padding, retention,
-/// capacity or mark counts as zero, and a share or cap outside 0 to 1 as the nearer bound.
+/// When locked footage alone is over the limit, the limit cannot be met: only expired footage is deleted
+/// and <see cref="RetentionAlertKind.LockedExceedsLimit"/> is raised.
+/// </para>
+/// <para>
+/// Fail closed. A value that makes no sense, in the policy or in the snapshot, is never repaired: the plan
+/// is empty and <see cref="RetentionAlertKind.PolicyInvalid"/> names the field. The planner does not throw.
+/// </para>
+/// <para>
+/// Cost, for n segments, e events and locked ranges and c cameras: O(n log n + e log e) time, from one sort
+/// of the segments, one of the ranges, a binary search per segment and, under pressure, one sort of the
+/// candidates; O(n + e + c) memory.
 /// </para>
 /// </summary>
 public static class RetentionPlanner
 {
-    private const int NonEventMain = 0;
-    private const int NonEventSub = 1;
-    private const int EventOverCap = 2;
-    private const int EventInsideCap = 3;
-    private const int ClassCount = 4;
+    /// <summary>The largest accepted number of days in a policy.</summary>
+    public const double MaxDays = 100_000;
 
-    public static RetentionPlan Plan(RetentionSnapshot snapshot, RetentionPolicy policy, DateTimeOffset now)
+    private const byte Regular = 0;
+    private const byte Event = 1;
+
+    private const int BadCamera = 1;
+    private const int BadStream = 2;
+    private const int BadDuration = 4;
+    private const int BadSize = 8;
+    private const int BadEnd = 16;
+    private const int BadPreRoll = 32;
+    private const int BadPostRoll = 64;
+
+    private static readonly RetentionSummary EmptySummary = new(0, 0, null, null, []);
+
+    public static RetentionPlan Plan(RetentionSnapshot? snapshot, RetentionPolicy? policy, DateTimeOffset now)
     {
-        ArgumentNullException.ThrowIfNull(snapshot);
-        ArgumentNullException.ThrowIfNull(policy);
-
-        SortedDictionary<string, CameraFootage> cameras = Group(snapshot.Segments, policy);
-        MarkProtected(cameras, snapshot.Events);
-
-        var deletions = new List<Deletion>();
-        Int128 freed = 0;
-        Int128 used = 0;
-
-        var expired = new List<(Segment Segment, DeletionRule Rule)>();
-        foreach (CameraFootage camera in cameras.Values)
+        if (policy is null)
         {
-            var kept = new List<Segment>(camera.Segments.Count);
-            foreach (Segment segment in camera.Segments)
-            {
-                if (ExpiredBy(segment, camera.Settings, now.UtcTicks) is { } rule)
-                {
-                    expired.Add((segment, rule));
-                    freed += segment.Size;
-                }
-                else
-                {
-                    kept.Add(segment);
-                    camera.Used += segment.Size;
-                    used += segment.Size;
-                }
-            }
-
-            camera.Segments = kept;
+            return Invalid("policy");
         }
 
-        expired.Sort((x, y) => CompareAcrossCameras(x.Segment, y.Segment));
-        deletions.AddRange(expired.Select(e => new Deletion(e.Segment.Id, e.Rule)));
-
-        long mark = Math.Max(0, policy.HighWaterMarkBytes);
-        bool forced = false;
-        bool eventFootageGoes = false;
-        if (used > mark)
+        if (snapshot is null)
         {
-            long capacity = Math.Max(0, policy.CapacityBytes);
-            foreach (CameraFootage camera in cameras.Values)
+            return Invalid("snapshot");
+        }
+
+        if (InvalidPolicyField(policy, snapshot.FilesystemCapacityBytes, out Dictionary<string, CameraRetention> overrides) is { } policyField)
+        {
+            return Invalid(policyField);
+        }
+
+        if (snapshot.Segments is not { } segments)
+        {
+            return Invalid("segments");
+        }
+
+        if (snapshot.Events is not { } events)
+        {
+            return Invalid("events");
+        }
+
+        if (snapshot.Locked is not { } locked)
+        {
+            return Invalid("locked");
+        }
+
+        if (InvalidEventField(events) is { } eventField)
+        {
+            return Invalid(eventField);
+        }
+
+        if (InvalidLockField(locked) is { } lockField)
+        {
+            return Invalid(lockField);
+        }
+
+        if (Index(segments, out Segment[] sorted, out string[] cameraIds) is { } segmentField)
+        {
+            return Invalid(segmentField);
+        }
+
+        long nowTicks = now.UtcTicks;
+        var cameraIndex = new Dictionary<string, int>(cameraIds.Length, StringComparer.Ordinal);
+        var settings = new Targets[cameraIds.Length];
+        for (int i = 0; i < cameraIds.Length; i++)
+        {
+            cameraIndex.Add(cameraIds[i], i);
+            settings[i] = Targets.Of(overrides.GetValueOrDefault(cameraIds[i], policy.Global));
+        }
+
+        Ranges lockedRanges = Ranges.Of(LockedRanges(locked, cameraIndex), cameraIds.Length);
+        Ranges eventRanges = Ranges.Of(EventRanges(events, cameraIndex, nowTicks), cameraIds.Length);
+
+        var deletions = new List<Deletion>();
+        var regular = new List<int>();
+        var eventFootage = new List<int>();
+        Int128 total = 0;
+        Int128 kept = 0;
+        Int128 lockedBytes = 0;
+        for (int i = 0; i < sorted.Length; i++)
+        {
+            ref Segment segment = ref sorted[i];
+            total += segment.Bytes;
+
+            // A segment of no length is the instant at its start.
+            long end = segment.End > segment.Start ? segment.End : AddCapped(segment.Start, 1);
+            if (lockedRanges.Overlap(segment.Camera, segment.Start, end))
             {
-                camera.Guaranteed = Fraction(capacity, camera.Settings.VolumeShare);
-                camera.Classify(Fraction(capacity, camera.Settings.EventCap));
+                lockedBytes += segment.Bytes;
+                kept += segment.Bytes;
+                continue;
             }
 
-            for (int cls = 0; cls < ClassCount; cls++)
+            Targets targets = settings[segment.Camera];
+            long target = segment.Stream == (byte)StreamRole.Main ? targets.MainTicks : targets.SubTicks;
+            if (eventRanges.Overlap(segment.Camera, segment.Start, end))
             {
-                while (used > mark && FurthestOverShare(cameras.Values, cls) is { } camera)
-                {
-                    Segment segment = camera.Classes[cls].Dequeue();
-                    DeletionRule rule = camera.Used > camera.Guaranteed ? DeletionRule.Fairness : DeletionRule.SpacePressure;
-                    deletions.Add(new Deletion(segment.Id, rule));
-                    camera.Used -= segment.Size;
-                    used -= segment.Size;
-                    freed += segment.Size;
-                    forced = true;
-                    eventFootageGoes |= cls >= EventOverCap;
-                }
+                segment.Class = Event;
+                target = Math.Max(target, targets.EventTicks);
+            }
+
+            // Both instants are ticks since year 1, so the difference cannot overflow.
+            if (nowTicks - segment.End >= target)
+            {
+                deletions.Add(ToDeletion(segments, segment, DeletionReason.Expired));
+            }
+            else
+            {
+                kept += segment.Bytes;
+                (segment.Class == Event ? eventFootage : regular).Add(i);
             }
         }
 
         var alerts = new List<RetentionAlert>();
-        if (forced)
+        long limit = policy.SpaceLimitBytes;
+        if (snapshot.FilesystemCapacityBytes is { } filesystem && filesystem < limit)
         {
-            alerts.Add(RetentionAlert.RetentionTargetNotMet);
+            limit = filesystem;
+            alerts.Add(new RetentionAlert(RetentionAlertKind.LimitUnreachable, "storage.space_limit_bytes"));
         }
 
-        if (eventFootageGoes)
+        double? cutoff = null;
+        double? eventCutoff = null;
+        if (lockedBytes > limit)
         {
-            alerts.Add(RetentionAlert.EventProtectedFootageDeleted);
+            alerts.Add(new RetentionAlert(RetentionAlertKind.LockedExceedsLimit, "storage.space_limit_bytes"));
         }
-
-        return new RetentionPlan(deletions, new RetentionSummary((long)Int128.Min(freed, long.MaxValue), forced, alerts));
-    }
-
-    /// <summary>One list per camera, without repeats, oldest first and main before sub.</summary>
-    private static SortedDictionary<string, CameraFootage> Group(IReadOnlyList<RecordedSegment> segments, RetentionPolicy policy)
-    {
-        var cameras = new SortedDictionary<string, CameraFootage>(StringComparer.Ordinal);
-        var seen = new HashSet<SegmentId>();
-        foreach (RecordedSegment recorded in segments)
+        else if (kept > limit)
         {
-            if (!seen.Add(recorded.Id))
+            double[] keys = new double[sorted.Length];
+            foreach (int i in regular)
             {
-                continue;
+                double ageDays = (double)(nowTicks - sorted[i].End) / TimeSpan.TicksPerDay;
+                keys[i] = sorted[i].Stream == (byte)StreamRole.Main ? ageDays * settings[sorted[i].Camera].MainScale : ageDays;
             }
 
-            string cameraId = recorded.Id.CameraId ?? string.Empty;
-            if (!cameras.TryGetValue(cameraId, out CameraFootage? camera))
+            // The segments are in the order of the tie rule already, so the index settles a tie.
+            regular.Sort((x, y) => keys[x] != keys[y] ? keys[y].CompareTo(keys[x]) : x.CompareTo(y));
+            cutoff = 0;
+            foreach (int i in regular)
             {
-                CameraRetention settings = policy.Cameras.TryGetValue(cameraId, out CameraRetention? own) ? own : policy.Global;
-                camera = new CameraFootage(settings);
-                cameras.Add(cameraId, camera);
-            }
-
-            long start = recorded.Id.StartUtc.UtcTicks;
-            long duration = Math.Max(0, recorded.Duration.Ticks);
-            camera.Segments.Add(new Segment(recorded.Id, cameraId, start, AddCapped(start, duration), Math.Max(0, recorded.SizeBytes)));
-        }
-
-        foreach (CameraFootage camera in cameras.Values)
-        {
-            camera.Segments.Sort(CompareWithinCamera);
-        }
-
-        return cameras;
-    }
-
-    private static void MarkProtected(SortedDictionary<string, CameraFootage> cameras, IReadOnlyList<RecordedEvent> events)
-    {
-        foreach (RecordedEvent recorded in events)
-        {
-            if (recorded.Type is null || !cameras.TryGetValue(recorded.CameraId ?? string.Empty, out CameraFootage? camera))
-            {
-                continue;
-            }
-
-            CameraRetention settings = camera.Settings;
-            if (!settings.CountedEvents.Contains(recorded.Type))
-            {
-                continue;
-            }
-
-            settings.EventTypes.TryGetValue(recorded.Type, out EventTypeRetention? type);
-            long eventStart = recorded.StartUtc.UtcTicks;
-            long eventEnd = Math.Max(eventStart, recorded.EndUtc.UtcTicks);
-            long from = eventStart - Math.Max(0, (type?.PreRoll ?? settings.PreRoll).Ticks);
-            long to = AddCapped(eventEnd, Math.Max(0, (type?.PostRoll ?? settings.PostRoll).Ticks));
-            long retention = type?.Retention is { } set ? Math.Max(0, set.Ticks) : Segment.NoEventClass;
-
-            // Segments are sorted by start, and none is longer than the longest, so only those that
-            // start after (from − longest) and no later than the padded end can overlap.
-            List<Segment> segments = camera.Segments;
-            long longest = camera.LongestSegment();
-            long earliestStart = from < long.MinValue + longest ? long.MinValue : from - longest;
-            for (int i = FirstStartingAfter(segments, earliestStart); i < segments.Count && segments[i].Start <= to; i++)
-            {
-                Segment segment = segments[i];
-                if (from < segment.End)
+                if (kept <= limit)
                 {
-                    segment.IsProtected = true;
-                    segment.EventRetention = Math.Max(segment.EventRetention, retention);
+                    break;
+                }
+
+                deletions.Add(ToDeletion(segments, sorted[i], DeletionReason.SpacePressure));
+                kept -= sorted[i].Bytes;
+                cutoff = keys[i];
+            }
+
+            if (kept > limit)
+            {
+                // Every regular segment is gone, so regular footage reaches no further back than now.
+                cutoff = Math.Min(0, cutoff.Value);
+                eventFootage.Sort((x, y) => sorted[x].End != sorted[y].End ? sorted[x].End.CompareTo(sorted[y].End) : x.CompareTo(y));
+                foreach (int i in eventFootage)
+                {
+                    if (kept <= limit)
+                    {
+                        break;
+                    }
+
+                    deletions.Add(ToDeletion(segments, sorted[i], DeletionReason.SpacePressure));
+                    kept -= sorted[i].Bytes;
+                    eventCutoff = (double)(nowTicks - sorted[i].End) / TimeSpan.TicksPerDay;
                 }
             }
         }
+
+        var summary = new RetentionSummary(Capped(total), Capped(kept), cutoff, eventCutoff, Reach(cameraIds, overrides, policy.Global, cutoff));
+        return new RetentionPlan(deletions, alerts, summary);
     }
 
-    /// <summary>The rule under which the segment's time is up, or null while it is to be kept.</summary>
-    private static DeletionRule? ExpiredBy(Segment segment, CameraRetention settings, long now)
+    private static RetentionPlan Invalid(string field) =>
+        new([], [new RetentionAlert(RetentionAlertKind.PolicyInvalid, field)], EmptySummary);
+
+    private static Deletion ToDeletion(IReadOnlyList<RecordedSegment> segments, in Segment segment, DeletionReason reason) =>
+        new(segments[segment.Input].Id, segment.Bytes, segment.Class == Event ? FootageClass.Event : FootageClass.Regular, reason);
+
+    /// <summary>The first bad value of the policy, or null. The overrides are checked in the order of their camera ids.</summary>
+    private static string? InvalidPolicyField(RetentionPolicy policy, long? filesystem, out Dictionary<string, CameraRetention> overrides)
     {
-        long tier = Math.Max(0, (segment.Id.Stream == StreamRole.Main ? settings.MainRetention : settings.SubRetention).Ticks);
-        long retention = tier;
-        DeletionRule rule = DeletionRule.ExpiredTier;
-        if (segment.IsProtected)
+        overrides = new Dictionary<string, CameraRetention>(StringComparer.Ordinal);
+        if (policy.SpaceLimitBytes <= 0)
         {
-            if (segment.EventRetention > tier)
+            return "storage.space_limit_bytes";
+        }
+
+        if (filesystem is <= 0)
+        {
+            return "filesystem_capacity_bytes";
+        }
+
+        if (policy.Global is not { } global)
+        {
+            return "retention";
+        }
+
+        if (InvalidCameraField(global) is { } globalField)
+        {
+            return globalField;
+        }
+
+        if (policy.Cameras is not { } cameras)
+        {
+            return "cameras";
+        }
+
+        var entries = new List<KeyValuePair<string, CameraRetention>>(cameras);
+        entries.Sort((x, y) => string.CompareOrdinal(x.Key, y.Key));
+        foreach ((string id, CameraRetention camera) in entries)
+        {
+            if (id is null || !overrides.TryAdd(id, camera))
             {
-                retention = segment.EventRetention;
-                rule = DeletionRule.ExpiredEventClass;
+                return "cameras";
+            }
+
+            if (camera is null)
+            {
+                return $"cameras[{id}]";
+            }
+
+            if (InvalidCameraField(camera) is { } field)
+            {
+                return $"cameras[{id}].{field}";
             }
         }
-        else if (settings.Mode == RecordingMode.EventsOnly)
-        {
-            retention = Math.Max(0, settings.HoldWindow.Ticks);
-            rule = DeletionRule.UnprotectedPastHoldWindow;
-        }
 
-        // Both instants are ticks since year 1, so the difference cannot overflow.
-        return now - segment.End >= retention ? rule : null;
+        return null;
     }
 
-    /// <summary>Of the cameras that still hold a segment of the class, the one furthest over its share.</summary>
-    private static CameraFootage? FurthestOverShare(IEnumerable<CameraFootage> camerasById, int cls)
+    private static string? InvalidCameraField(CameraRetention camera)
     {
-        CameraFootage? furthest = null;
-        foreach (CameraFootage camera in camerasById)
+        if (!IsDays(camera.TotalDays))
         {
-            // Strictly greater: on a tie the earlier camera id stays.
-            if (camera.Classes[cls].Count > 0 && (furthest is null || camera.Used - camera.Guaranteed > furthest.Used - furthest.Guaranteed))
+            return "retention.total_days";
+        }
+
+        if (!IsDays(camera.HighQualityDays) || (camera.Tiered && camera.HighQualityDays > camera.TotalDays))
+        {
+            return "retention.high_quality_days";
+        }
+
+        return camera.EventDays is { } eventDays && !IsDays(eventDays) ? "retention.event_days" : null;
+    }
+
+    /// <summary>False for NaN too, which fails every comparison.</summary>
+    private static bool IsDays(double days) => days >= 1 && days <= MaxDays;
+
+    private static string? InvalidEventField(IReadOnlyList<RecordedEvent> events)
+    {
+        int bad = 0;
+        for (int i = 0; i < events.Count; i++)
+        {
+            RecordedEvent e = events[i];
+            bad |= e.CameraId is null ? BadCamera : 0;
+            bad |= e.EndUtc is { } end && end.UtcTicks < e.StartUtc.UtcTicks ? BadEnd : 0;
+            bad |= e.PreRoll < TimeSpan.Zero ? BadPreRoll : 0;
+            bad |= e.PostRoll < TimeSpan.Zero ? BadPostRoll : 0;
+        }
+
+        // A fixed order of fields, so the answer does not depend on the order of the list.
+        return (bad & BadCamera) != 0 ? "events.camera_id"
+            : (bad & BadEnd) != 0 ? "events.end"
+            : (bad & BadPreRoll) != 0 ? "events.pre_roll"
+            : (bad & BadPostRoll) != 0 ? "events.post_roll"
+            : null;
+    }
+
+    private static string? InvalidLockField(IReadOnlyList<LockedRange> locked)
+    {
+        int bad = 0;
+        for (int i = 0; i < locked.Count; i++)
+        {
+            bad |= locked[i].CameraId is null ? BadCamera : 0;
+            bad |= locked[i].EndUtc.UtcTicks < locked[i].StartUtc.UtcTicks ? BadEnd : 0;
+        }
+
+        return (bad & BadCamera) != 0 ? "locked.camera_id" : (bad & BadEnd) != 0 ? "locked.end" : null;
+    }
+
+    /// <summary>
+    /// Checks the segments and puts them in the planner's own order: camera id, main before sub, start.
+    /// Camera numbers follow the ordinal order of the ids, so nothing depends on the order of the input.
+    /// </summary>
+    private static string? Index(IReadOnlyList<RecordedSegment> segments, out Segment[] sorted, out string[] cameraIds)
+    {
+        sorted = new Segment[segments.Count];
+        cameraIds = [];
+        var seen = new Dictionary<string, int>(StringComparer.Ordinal);
+        int bad = 0;
+        for (int i = 0; i < sorted.Length; i++)
+        {
+            RecordedSegment recorded = segments[i];
+            if (recorded.Id.CameraId is not { } cameraId)
             {
-                furthest = camera;
+                bad |= BadCamera;
+                continue;
+            }
+
+            bad |= recorded.Id.Stream is StreamRole.Main or StreamRole.Sub ? 0 : BadStream;
+            bad |= recorded.Duration < TimeSpan.Zero ? BadDuration : 0;
+            bad |= recorded.SizeBytes < 0 ? BadSize : 0;
+
+            if (!seen.TryGetValue(cameraId, out int camera))
+            {
+                camera = seen.Count;
+                seen.Add(cameraId, camera);
+            }
+
+            long start = recorded.Id.StartUtc.UtcTicks;
+            sorted[i] = new Segment
+            {
+                Start = start,
+                End = AddCapped(start, Math.Max(0, recorded.Duration.Ticks)),
+                Bytes = recorded.SizeBytes,
+                Camera = camera,
+                Input = i,
+                Stream = (byte)recorded.Id.Stream,
+            };
+        }
+
+        if (bad != 0)
+        {
+            return (bad & BadCamera) != 0 ? "segments.camera_id"
+                : (bad & BadStream) != 0 ? "segments.stream"
+                : (bad & BadDuration) != 0 ? "segments.duration"
+                : "segments.size_bytes";
+        }
+
+        cameraIds = [.. seen.Keys];
+        Array.Sort(cameraIds, StringComparer.Ordinal);
+        int[] ordinal = new int[cameraIds.Length];
+        for (int i = 0; i < cameraIds.Length; i++)
+        {
+            ordinal[seen[cameraIds[i]]] = i;
+        }
+
+        for (int i = 0; i < sorted.Length; i++)
+        {
+            sorted[i].Camera = ordinal[sorted[i].Camera];
+        }
+
+        sorted.AsSpan().Sort(static (x, y) =>
+            x.Camera != y.Camera ? x.Camera.CompareTo(y.Camera)
+            : x.Stream != y.Stream ? x.Stream.CompareTo(y.Stream)
+            : x.Start.CompareTo(y.Start));
+
+        // Counting a segment twice would overstate what is stored, and choosing one of the two would
+        // depend on the order of the list.
+        for (int i = 1; i < sorted.Length; i++)
+        {
+            if (sorted[i].Camera == sorted[i - 1].Camera && sorted[i].Stream == sorted[i - 1].Stream && sorted[i].Start == sorted[i - 1].Start)
+            {
+                return "segments.id";
             }
         }
 
-        return furthest;
+        return null;
     }
 
-    private static int FirstStartingAfter(List<Segment> segments, long start)
+    private static List<Range> LockedRanges(IReadOnlyList<LockedRange> locked, Dictionary<string, int> cameraIndex)
     {
-        int low = 0;
-        int high = segments.Count;
-        while (low < high)
+        var ranges = new List<Range>();
+        for (int i = 0; i < locked.Count; i++)
         {
-            int middle = low + ((high - low) / 2);
-            if (segments[middle].Start > start)
+            if (cameraIndex.TryGetValue(locked[i].CameraId, out int camera))
             {
-                high = middle;
-            }
-            else
-            {
-                low = middle + 1;
+                ranges.Add(new Range(camera, locked[i].StartUtc.UtcTicks, locked[i].EndUtc.UtcTicks));
             }
         }
 
-        return low;
+        return ranges;
     }
 
-    private static int CompareWithinCamera(Segment x, Segment y)
+    private static List<Range> EventRanges(IReadOnlyList<RecordedEvent> events, Dictionary<string, int> cameraIndex, long now)
     {
-        int byStart = x.Start.CompareTo(y.Start);
-        return byStart != 0 ? byStart : ((int)x.Id.Stream).CompareTo((int)y.Id.Stream);
-    }
-
-    private static int CompareAcrossCameras(Segment x, Segment y)
-    {
-        int byCamera = string.CompareOrdinal(x.CameraId, y.CameraId);
-        if (byCamera != 0)
+        var ranges = new List<Range>();
+        for (int i = 0; i < events.Count; i++)
         {
-            return byCamera;
+            RecordedEvent e = events[i];
+            if (!e.Counted || !cameraIndex.TryGetValue(e.CameraId, out int camera))
+            {
+                continue;
+            }
+
+            long start = e.StartUtc.UtcTicks;
+            long from = start < e.PreRoll.Ticks ? 0 : start - e.PreRoll.Ticks;
+
+            // An event in progress protects up to now. Should its start lie ahead of now, it protects up to that start.
+            long to = e.EndUtc is { } end ? AddCapped(end.UtcTicks, e.PostRoll.Ticks) : Math.Max(now, start);
+            ranges.Add(new Range(camera, from, to));
         }
 
-        int byStream = ((int)x.Id.Stream).CompareTo((int)y.Id.Stream);
-        return byStream != 0 ? byStream : x.Start.CompareTo(y.Start);
+        return ranges;
+    }
+
+    private static CameraReach[] Reach(
+        string[] cameraIds,
+        Dictionary<string, CameraRetention> overrides,
+        CameraRetention global,
+        double? cutoff)
+    {
+        var ids = new SortedSet<string>(cameraIds, StringComparer.Ordinal);
+        ids.UnionWith(overrides.Keys);
+        var reach = new CameraReach[ids.Count];
+        int next = 0;
+        foreach (string id in ids)
+        {
+            CameraRetention camera = overrides.GetValueOrDefault(id, global);
+            double sub = cutoff is { } a ? Math.Clamp(a, 0, camera.TotalDays) : camera.TotalDays;
+            double main = camera.Tiered ? sub * (camera.HighQualityDays / camera.TotalDays) : sub;
+            reach[next++] = new CameraReach(id, sub, main);
+        }
+
+        return reach;
     }
 
     private static long AddCapped(long value, long nonNegative) =>
         value > long.MaxValue - nonNegative ? long.MaxValue : value + nonNegative;
 
-    private static long Fraction(long capacity, double fraction)
-    {
-        if (double.IsNaN(fraction) || fraction <= 0)
-        {
-            return 0;
-        }
+    private static long Capped(Int128 bytes) => (long)Int128.Min(bytes, long.MaxValue);
 
-        return fraction >= 1 ? capacity : (long)(capacity * fraction);
+    private struct Segment
+    {
+        public long Start;
+        public long End;
+        public long Bytes;
+        public int Camera;
+        public int Input;
+        public byte Stream;
+        public byte Class;
     }
 
-    private sealed class Segment(SegmentId id, string cameraId, long start, long end, long size)
+    private readonly record struct Range(int Camera, long From, long To);
+
+    /// <summary>One camera's targets in ticks, and what a main segment's age is multiplied by on the pressure scale.</summary>
+    private readonly record struct Targets(long SubTicks, long MainTicks, long EventTicks, double MainScale)
     {
-        public const long NoEventClass = -1;
-
-        public SegmentId Id { get; } = id;
-
-        public string CameraId { get; } = cameraId;
-
-        public long Start { get; } = start;
-
-        public long End { get; } = end;
-
-        public long Size { get; } = size;
-
-        public bool IsProtected { get; set; }
-
-        public long EventRetention { get; set; } = NoEventClass;
-    }
-
-    private sealed class CameraFootage(CameraRetention settings)
-    {
-        private long _longest = -1;
-
-        public CameraRetention Settings { get; } = settings;
-
-        public List<Segment> Segments { get; set; } = [];
-
-        public Int128 Used { get; set; }
-
-        public long Guaranteed { get; set; }
-
-        public Queue<Segment>[] Classes { get; } = [new(), new(), new(), new()];
-
-        public long LongestSegment()
+        public static Targets Of(CameraRetention camera)
         {
-            if (_longest < 0)
-            {
-                _longest = 0;
-                foreach (Segment segment in Segments)
-                {
-                    _longest = Math.Max(_longest, segment.End - segment.Start);
-                }
-            }
-
-            return _longest;
+            long total = Ticks(camera.TotalDays);
+            return new Targets(
+                total,
+                camera.Tiered ? Ticks(camera.HighQualityDays) : total,
+                camera.EventDays is { } eventDays ? Ticks(eventDays) : total,
+                camera.Tiered ? camera.TotalDays / camera.HighQualityDays : 1);
         }
 
-        /// <summary>Sorts what is left into the four pressure classes, each oldest first.</summary>
-        public void Classify(long eventCap)
+        // At most MaxDays, so far inside the range of a long.
+        private static long Ticks(double days) => (long)(days * TimeSpan.TicksPerDay);
+    }
+
+    /// <summary>Closed ranges per camera, merged into disjoint ones in ascending order.</summary>
+    private sealed class Ranges
+    {
+        private readonly int[] _first;
+        private readonly long[] _from;
+        private readonly long[] _to;
+
+        private Ranges(int[] first, long[] from, long[] to)
         {
-            // Newest first: the newest protected footage fills the cap, and all older is over it.
-            long insideCap = 0;
-            int firstInsideCap = Segments.Count;
-            for (int i = Segments.Count - 1; i >= 0; i--)
+            _first = first;
+            _from = from;
+            _to = to;
+        }
+
+        public static Ranges Of(List<Range> ranges, int cameraCount)
+        {
+            ranges.Sort(static (x, y) =>
+                x.Camera != y.Camera ? x.Camera.CompareTo(y.Camera)
+                : x.From != y.From ? x.From.CompareTo(y.From)
+                : x.To.CompareTo(y.To));
+
+            int[] first = new int[cameraCount + 1];
+            long[] from = new long[ranges.Count];
+            long[] to = new long[ranges.Count];
+            int count = 0;
+            int camera = 0;
+            foreach (Range range in ranges)
             {
-                Segment segment = Segments[i];
-                if (!segment.IsProtected)
+                while (camera < range.Camera)
                 {
-                    continue;
+                    first[++camera] = count;
                 }
 
-                if (segment.Size > eventCap - insideCap)
+                if (count > first[camera] && range.From <= to[count - 1])
                 {
-                    break;
+                    to[count - 1] = Math.Max(to[count - 1], range.To);
                 }
-
-                insideCap += segment.Size;
-                firstInsideCap = i;
+                else
+                {
+                    from[count] = range.From;
+                    to[count] = range.To;
+                    count++;
+                }
             }
 
-            for (int i = 0; i < Segments.Count; i++)
+            while (camera < cameraCount)
             {
-                Segment segment = Segments[i];
-                int cls = segment.IsProtected
-                    ? (i >= firstInsideCap ? EventInsideCap : EventOverCap)
-                    : (segment.Id.Stream == StreamRole.Main ? NonEventMain : NonEventSub);
-                Classes[cls].Enqueue(segment);
+                first[++camera] = count;
             }
+
+            return new Ranges(first, from, to);
+        }
+
+        /// <summary>Whether [start, end) of the camera shares time with one of its ranges.</summary>
+        public bool Overlap(int camera, long start, long end)
+        {
+            int low = _first[camera];
+            int last = _first[camera + 1];
+            int high = last;
+            while (low < high)
+            {
+                int middle = low + ((high - low) / 2);
+                if (_to[middle] >= start)
+                {
+                    high = middle;
+                }
+                else
+                {
+                    low = middle + 1;
+                }
+            }
+
+            return low < last && _from[low] < end;
         }
     }
 }

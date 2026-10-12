@@ -3,37 +3,36 @@ using Bullseye.Media.Retention;
 
 namespace Bullseye.Tests.Unit.Retention;
 
-/// <summary>Builders shared by the retention tests: one-minute segments, events and a policy to vary.</summary>
+/// <summary>Builders shared by the retention tests: one-minute segments, events, locks and a policy to vary.</summary>
 internal static class Footage
 {
     public static readonly DateTimeOffset Now = new(2026, 10, 12, 12, 0, 0, TimeSpan.Zero);
     public static readonly TimeSpan Minute = TimeSpan.FromMinutes(1);
+    public static readonly TimeSpan PreRoll = TimeSpan.FromSeconds(5);
+    public static readonly TimeSpan PostRoll = TimeSpan.FromSeconds(10);
 
-    /// <summary>Main 14 days, sub 30 days, person kept 90 days, vehicle and person counted, motion not.</summary>
+    /// <summary>The built-in defaults: 30 days for everything, the high/low feature off.</summary>
     public static readonly CameraRetention Camera = new()
     {
-        Mode = RecordingMode.Always,
-        MainRetention = TimeSpan.FromDays(14),
-        SubRetention = TimeSpan.FromDays(30),
-        HoldWindow = TimeSpan.FromMinutes(10),
-        PreRoll = TimeSpan.FromSeconds(10),
-        PostRoll = TimeSpan.FromSeconds(10),
-        CountedEvents = new HashSet<string>(["person", "vehicle"], StringComparer.Ordinal),
-        EventTypes = new Dictionary<string, EventTypeRetention>(StringComparer.Ordinal)
-        {
-            ["person"] = new(Retention: TimeSpan.FromDays(90)),
-            ["motion"] = new(Retention: TimeSpan.FromDays(365)),
-        },
+        TotalDays = 30,
+        Tiered = false,
+        HighQualityDays = 14,
+        EventDays = null,
     };
 
-    /// <summary>A policy with so much room that space never matters.</summary>
-    public static RetentionPolicy Policy(CameraRetention? global = null, params (string Camera, CameraRetention Settings)[] cameras) =>
+    /// <summary>30 days of sub, 14 days of main.</summary>
+    public static readonly CameraRetention TieredCamera = Camera with { Tiered = true };
+
+    /// <summary>A policy with so much room that space never matters, unless a limit is given.</summary>
+    public static RetentionPolicy Policy(
+        CameraRetention? global = null,
+        long limit = long.MaxValue,
+        params (string Camera, CameraRetention Settings)[] cameras) =>
         new()
         {
             Global = global ?? Camera,
             Cameras = cameras.ToDictionary(c => c.Camera, c => c.Settings, StringComparer.Ordinal),
-            CapacityBytes = 1_000_000_000,
-            HighWaterMarkBytes = 1_000_000_000,
+            SpaceLimitBytes = limit,
         };
 
     public static RecordedSegment Segment(string camera, StreamRole stream, DateTimeOffset start, long size = 100) =>
@@ -43,20 +42,44 @@ internal static class Footage
     public static RecordedSegment Aged(string camera, StreamRole stream, TimeSpan age, long size = 100) =>
         Segment(camera, stream, Now - age - Minute, size);
 
-    /// <summary>A ten-second event in the middle of <paramref name="segment"/>, on its camera.</summary>
-    public static RecordedEvent EventInside(RecordedSegment segment, string type = "person") =>
-        new(segment.Id.CameraId, type, segment.Id.StartUtc.AddSeconds(20), segment.Id.StartUtc.AddSeconds(30));
+    public static RecordedSegment AgedDays(string camera, StreamRole stream, double days, long size = 100) =>
+        Aged(camera, stream, TimeSpan.FromDays(days), size);
 
-    public static RetentionSnapshot Snapshot(IEnumerable<RecordedSegment> segments, params RecordedEvent[] events) =>
-        new([.. segments], events);
+    /// <summary>An ended ten-second event in the middle of <paramref name="segment"/>, on its camera.</summary>
+    public static RecordedEvent EventInside(RecordedSegment segment, bool counted = true) =>
+        new(segment.Id.CameraId, segment.Id.StartUtc.AddSeconds(20), segment.Id.StartUtc.AddSeconds(30), counted, PreRoll, PostRoll);
 
-    public static RetentionPlan Plan(RetentionSnapshot snapshot, RetentionPolicy? policy = null, DateTimeOffset? now = null) =>
+    /// <summary>A one-second lock inside the time <paramref name="segment"/> covers, on its camera.</summary>
+    public static LockedRange LockOn(RecordedSegment segment) =>
+        new(segment.Id.CameraId, segment.Id.StartUtc.AddSeconds(1), segment.Id.StartUtc.AddSeconds(2));
+
+    public static RetentionSnapshot Snapshot(
+        IEnumerable<RecordedSegment> segments,
+        IEnumerable<RecordedEvent>? events = null,
+        IEnumerable<LockedRange>? locked = null,
+        long? filesystem = null) =>
+        new()
+        {
+            Segments = [.. segments],
+            Events = [.. events ?? []],
+            Locked = [.. locked ?? []],
+            FilesystemCapacityBytes = filesystem,
+        };
+
+    public static RetentionPlan Plan(RetentionSnapshot? snapshot, RetentionPolicy? policy = null, DateTimeOffset? now = null) =>
         RetentionPlanner.Plan(snapshot, policy ?? Policy(), now ?? Now);
 
-    /// <summary>The snapshot an executor leaves behind after carrying <paramref name="plan"/> out.</summary>
-    public static RetentionSnapshot After(RetentionSnapshot snapshot, RetentionPlan plan)
+    public static long Kept(RetentionSnapshot snapshot, RetentionPlan plan) =>
+        snapshot.Segments.Sum(s => s.SizeBytes) - plan.Deletions.Sum(d => d.Bytes);
+
+    public static void AssertSamePlan(RetentionPlan expected, RetentionPlan actual)
     {
-        var gone = plan.Deletions.Select(d => d.Segment).ToHashSet();
-        return snapshot with { Segments = [.. snapshot.Segments.Where(s => !gone.Contains(s.Id))] };
+        Assert.Equal(expected.Deletions, actual.Deletions);
+        Assert.Equal(expected.Alerts, actual.Alerts);
+        Assert.Equal(expected.Summary.BytesBefore, actual.Summary.BytesBefore);
+        Assert.Equal(expected.Summary.BytesAfter, actual.Summary.BytesAfter);
+        Assert.Equal(expected.Summary.CutoffAgeDays, actual.Summary.CutoffAgeDays);
+        Assert.Equal(expected.Summary.EventCutoffAgeDays, actual.Summary.EventCutoffAgeDays);
+        Assert.Equal(expected.Summary.Cameras, actual.Summary.Cameras);
     }
 }
