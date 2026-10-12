@@ -190,6 +190,19 @@ internal sealed class SimulatorPauseFactAttribute : FactAttribute
 }
 
 /// <summary>
+/// A test that sends a process SIGTERM, which Windows does not have: there the test is skipped,
+/// and an orderly stop of the media core is checked by hand with Ctrl+C.
+/// </summary>
+[AttributeUsage(AttributeTargets.Method)]
+internal sealed class SimulatorUnixFactAttribute : FactAttribute
+{
+    public SimulatorUnixFactAttribute()
+    {
+        Skip = OperatingSystem.IsWindows() ? "SIGTERM cannot be sent on Windows." : CameraSim.SkipReason;
+    }
+}
+
+/// <summary>
 /// Every simulator test is in this collection, so they run one at a time: the pause test
 /// stops the whole simulator, and the frame-rate checks need the machine to themselves.
 /// </summary>

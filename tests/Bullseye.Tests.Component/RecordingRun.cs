@@ -10,7 +10,7 @@ using Microsoft.Extensions.Logging;
 namespace Bullseye.Tests.Component;
 
 /// <summary>A stream of the simulator to record: which camera and role it is recorded as, and its path on the simulator.</summary>
-internal sealed record SimulatedStream(string Camera, StreamRole Role, string Path, string Codec, int Width, int Height)
+internal sealed record SimulatedStream(string Camera, StreamRole Role, string Path, string Codec, int Width, int Height, string? CredentialsEnvironment = null)
 {
     public static readonly SimulatedStream Cam1Main = new("cam1", StreamRole.Main, "cam1/main", "h264", 1280, 720);
     public static readonly SimulatedStream Cam1Sub = new("cam1", StreamRole.Sub, "cam1/sub", "h264", 640, 360);
@@ -28,7 +28,7 @@ internal sealed record SimulatedStream(string Camera, StreamRole Role, string Pa
             .GroupBy(stream => stream.Camera, StringComparer.Ordinal)
             .Select(camera => new CameraConfiguration(
                 camera.Key,
-                null,
+                camera.First().CredentialsEnvironment,
                 [.. camera.Select(stream => new StreamConfiguration(stream.Role, CameraSim.Address(stream.Path)))])),
     ];
 }
@@ -43,7 +43,7 @@ internal sealed class RecordingRun : IAsyncDisposable
     private readonly TextWriter _logWriter;
     private readonly ILoggerFactory _loggers;
 
-    private RecordingRun(IReadOnlyList<SimulatedStream> streams, TimeSpan segmentLength)
+    private RecordingRun(IReadOnlyList<SimulatedStream> streams, TimeSpan segmentLength, Func<string, string?> environment)
     {
         Root = Path.Combine(Path.GetTempPath(), "bullseye-component", Guid.NewGuid().ToString("N"));
         _logWriter = TextWriter.Synchronized(_log);
@@ -55,7 +55,7 @@ internal sealed class RecordingRun : IAsyncDisposable
             HostConfiguration.DefaultGopCacheBytes,
             new LogRuleSet(LogLevel.Information),
             SimulatedStream.Cameras(streams));
-        Core = new MediaCore(configuration, new FileSegmentStore(Root), _loggers, TimeProvider.System, static _ => null);
+        Core = new MediaCore(configuration, new FileSegmentStore(Root), _loggers, TimeProvider.System, environment);
         Core.Start();
     }
 
@@ -78,7 +78,11 @@ internal sealed class RecordingRun : IAsyncDisposable
         }
     }
 
-    public static RecordingRun Start(IReadOnlyList<SimulatedStream> streams, TimeSpan segmentLength) => new(streams, segmentLength);
+    /// <param name="streams">What to record.</param>
+    /// <param name="segmentLength">The segment length.</param>
+    /// <param name="environment">Stands in for the process environment, where camera logins are read from.</param>
+    public static RecordingRun Start(IReadOnlyList<SimulatedStream> streams, TimeSpan segmentLength, Func<string, string?>? environment = null) =>
+        new(streams, segmentLength, environment ?? (static _ => null));
 
     /// <summary>What the gap checker prints for a report, for a failure message.</summary>
     public static string Describe(GapReport report) => string.Join(

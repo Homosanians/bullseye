@@ -1,6 +1,3 @@
-using System.Diagnostics;
-using System.Text;
-using System.Text.Json;
 using Bullseye.Media.Domain;
 using Bullseye.Media.Host;
 using Bullseye.Media.Mp4;
@@ -152,95 +149,132 @@ public class RecorderTests(ITestOutputHelper results)
     }
 
     [SimulatorFact]
+    public async Task A_camera_whose_login_fails_stops_alone_and_one_whose_login_is_in_the_environment_records()
+    {
+        const string WrongPassword = "not-the-password";
+        var open = new SimulatedStream("open", StreamRole.Main, "cam1/sub", "h264", 640, 360);
+        var withLogin = new SimulatedStream("login", StreamRole.Main, "secure/main", "h264", 640, 360, "SIM_LOGIN");
+        var wrongLogin = new SimulatedStream("wrong", StreamRole.Main, "secure/main", "h264", 640, 360, "SIM_WRONG");
+        var noLogin = new SimulatedStream("unset", StreamRole.Main, "secure/main", "h264", 640, 360, "SIM_UNSET");
+        var environment = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["SIM_LOGIN_USER"] = CameraSim.User,
+            ["SIM_LOGIN_PASSWORD"] = CameraSim.Password,
+            ["SIM_WRONG_USER"] = CameraSim.User,
+            ["SIM_WRONG_PASSWORD"] = WrongPassword,
+        };
+
+        await using RecordingRun run = RecordingRun.Start([open, withLogin, wrongLogin, noLogin], SegmentLength, environment.GetValueOrDefault);
+        StreamPipeline Pipeline(SimulatedStream stream) => Assert.Single(run.Core.Streams, s => s.CameraId == stream.Camera);
+        await run.UntilAsync(
+            _ => Pipeline(open).FramesReceived > 0 && Pipeline(withLogin).FramesReceived > 0
+                && Pipeline(wrongLogin).State == StreamState.Stopped && Pipeline(noLogin).State == StreamState.Stopped,
+            Soon,
+            "two streams to play and two to be refused");
+        DateTimeOffset from = run.Now + Slack;
+
+        await Task.Delay(TimeSpan.FromSeconds(6));
+        DateTimeOffset to = run.Now - Slack;
+        Assert.True(await run.Core.StopAsync(), run.Log);
+
+        GapReport report = GapScanner.Scan(run.Root, Tolerance, from, to);
+        string what = RecordingRun.Describe(report) + "\n" + run.Log;
+        results.WriteLine(RecordingRun.Describe(report));
+        Assert.True(report.IsClean, what);
+        Assert.Equal(["login", "open"], report.Coverage.Select(covered => covered.CameraId));
+        Assert.Equal(0, Pipeline(wrongLogin).FramesReceived + Pipeline(noLogin).FramesReceived);
+        Assert.Equal([], RecordingRun.SegmentFiles(run.Root, wrongLogin));
+        Assert.Equal([], RecordingRun.SegmentFiles(run.Root, noLogin));
+
+        // Each failure is said once at Error, with the camera named; no password is in the log, right or wrong.
+        Assert.Contains("wrong/main stopped for good", run.Log, StringComparison.Ordinal);
+        Assert.Contains("unset/main stopped for good", run.Log, StringComparison.Ordinal);
+        Assert.Contains("SIM_UNSET_USER is not set", run.Log, StringComparison.Ordinal);
+        Assert.DoesNotContain(CameraSim.Password, run.Log, StringComparison.Ordinal);
+        Assert.DoesNotContain(WrongPassword, run.Log, StringComparison.Ordinal);
+    }
+
+
+    [SimulatorFact]
     public async Task The_host_process_killed_hard_leaves_files_that_read_up_to_their_last_whole_fragment()
     {
-        string directory = Path.Combine(Path.GetTempPath(), "bullseye-component", Guid.NewGuid().ToString("N"));
-        string root = Path.Combine(directory, "recordings");
-        Directory.CreateDirectory(directory);
-        string configuration = Path.Combine(directory, "media.json");
-        await File.WriteAllTextAsync(configuration, JsonSerializer.Serialize(new
-        {
-            volumeRoot = root,
-            segmentSeconds = 5,
-            cameras = SimulatedStream.Cameras(SimulatedStream.Three).Select(camera => new
-            {
-                id = camera.Id,
-                streams = camera.Streams.Select(stream => new { role = stream.Role == StreamRole.Main ? "main" : "sub", address = stream.Address.OriginalString }),
-            }),
-        }));
+        await using HostProcess host = HostProcess.Start(SimulatedStream.Three, segmentSeconds: 5);
+        await host.UntilRecordingAsync(SimulatedStream.Three);
+        await Task.Delay(TimeSpan.FromSeconds(15));
+        Assert.False(host.HasExited, host.Log);
 
-        var output = new StringBuilder();
-        DateTimeOffset killed;
-        using (Process host = StartHost(configuration, output))
+        DateTimeOffset killed = DateTimeOffset.UtcNow;
+        await host.KillAsync();
+
+        GapReport report = GapScanner.Scan(host.Root, Tolerance);
+        string what = $"killed {killed:O}\n{RecordingRun.Describe(report)}\n{host.Log}";
+        results.WriteLine($"killed {killed:O}");
+        results.WriteLine(RecordingRun.Describe(report));
+        Assert.True(report.IsClean, what);
+        Assert.DoesNotContain(" FAIL ", host.Log, StringComparison.Ordinal);
+        foreach (SimulatedStream stream in SimulatedStream.Three)
         {
-            try
+            // The status line of the start.
+            Assert.Contains($"{stream.Name}: ", host.Log, StringComparison.Ordinal);
+            List<string> files = RecordingRun.SegmentFiles(host.Root, stream);
+            Assert.InRange(files.Count, 3, 6);
+
+            var truncated = new List<string>();
+            foreach (string file in files)
             {
-                var waited = Stopwatch.StartNew();
-                while (!SimulatedStream.Three.All(stream => RecordingRun.SegmentFiles(root, stream).Count > 0))
+                using FileStream input = File.OpenRead(file);
+                FragmentScan scan = FragmentReader.Read(input);
+
+                // Every file starts with a whole header, and what follows reads up to the last whole fragment.
+                Assert.True(scan.Timescales.ContainsKey(1), $"{file}\n{what}");
+                if (scan.Truncated || scan.Fragments.Count == 0)
                 {
-                    Assert.False(host.HasExited, $"The host ended by itself with exit code {(host.HasExited ? host.ExitCode : 0)}.\n{Text(output)}");
-                    Assert.True(waited.Elapsed < Soon, $"No segment file of every stream after {Soon.TotalSeconds:F0} s.\n{Text(output)}");
-                    await Task.Delay(TimeSpan.FromMilliseconds(100));
+                    truncated.Add(file);
                 }
-
-                await Task.Delay(TimeSpan.FromSeconds(15));
-                Assert.False(host.HasExited, Text(output));
-            }
-            finally
-            {
-                // Not a shutdown: the process gets no chance to complete anything.
-                killed = DateTimeOffset.UtcNow;
-                host.Kill(entireProcessTree: true);
-                await host.WaitForExitAsync().WaitAsync(Soon);
-            }
-        }
-
-        try
-        {
-            string log = Text(output);
-            GapReport report = GapScanner.Scan(root, Tolerance);
-            string what = $"killed {killed:O}\n{RecordingRun.Describe(report)}\n{log}";
-            results.WriteLine($"killed {killed:O}");
-            results.WriteLine(RecordingRun.Describe(report));
-            Assert.True(report.IsClean, what);
-            Assert.DoesNotContain(" FAIL ", log, StringComparison.Ordinal);
-            foreach (SimulatedStream stream in SimulatedStream.Three)
-            {
-                Assert.Contains($"{stream.Name}: ", log, StringComparison.Ordinal);
-                List<string> files = RecordingRun.SegmentFiles(root, stream);
-                Assert.InRange(files.Count, 3, 6);
-
-                var truncated = new List<string>();
-                foreach (string file in files)
+                else
                 {
-                    using FileStream input = File.OpenRead(file);
-                    FragmentScan scan = FragmentReader.Read(input);
-
-                    // Every file starts with a whole header, and what follows reads up to the last whole fragment.
-                    Assert.True(scan.Timescales.ContainsKey(1), $"{file}\n{what}");
-                    if (scan.Truncated || scan.Fragments.Count == 0)
-                    {
-                        truncated.Add(file);
-                    }
-                    else
-                    {
-                        Assert.All(scan.Fragments, fragment => Assert.Equal(25, fragment.SampleCount));
-                    }
+                    Assert.All(scan.Fragments, fragment => Assert.Equal(25, fragment.SampleCount));
                 }
-
-                // Only the file that was open when the process died can be cut short.
-                Assert.True(truncated.Count <= 1 && truncated.All(file => file == files[^1]), $"{string.Join(", ", truncated)}\n{what}");
-                Assert.True(files.Count(file => report.TruncatedFiles.Any(name => file.Replace('\\', '/').EndsWith(name, StringComparison.Ordinal))) <= 1, what);
-
-                // No gap before the kill: what is on disk runs up to the last group of pictures that was whole when the process died.
-                Coverage coverage = CoverageOf(report, stream);
-                Assert.True(coverage.To >= killed - TimeSpan.FromSeconds(3) && coverage.To <= killed + TimeSpan.FromSeconds(1), $"{stream.Name}\n{what}");
-                Assert.True(coverage.To - coverage.From >= TimeSpan.FromSeconds(14), $"{stream.Name}\n{what}");
             }
+
+            // Only the file that was open when the process died can be cut short.
+            Assert.True(truncated.Count <= 1 && truncated.All(file => file == files[^1]), $"{string.Join(", ", truncated)}\n{what}");
+            Assert.True(files.Count(file => report.TruncatedFiles.Any(name => file.Replace('\\', '/').EndsWith(name, StringComparison.Ordinal))) <= 1, what);
+
+            // No gap before the kill: what is on disk runs up to the last group of pictures that was whole when the process died.
+            Coverage coverage = CoverageOf(report, stream);
+            Assert.True(coverage.To >= killed - TimeSpan.FromSeconds(3) && coverage.To <= killed + TimeSpan.FromSeconds(1), $"{stream.Name}\n{what}");
+            Assert.True(coverage.To - coverage.From >= TimeSpan.FromSeconds(14), $"{stream.Name}\n{what}");
         }
-        finally
+    }
+
+    [SimulatorUnixFact]
+    public async Task The_host_process_told_to_stop_completes_every_open_segment_within_a_few_seconds()
+    {
+        await using HostProcess host = HostProcess.Start(SimulatedStream.Three, segmentSeconds: 5);
+        await host.UntilRecordingAsync(SimulatedStream.Three);
+        await Task.Delay(TimeSpan.FromSeconds(8));
+
+        DateTimeOffset asked = DateTimeOffset.UtcNow;
+        host.Terminate();
+        bool exited = await host.ExitsWithinAsync(TimeSpan.FromSeconds(5));
+        TimeSpan took = DateTimeOffset.UtcNow - asked;
+
+        Assert.True(exited, host.Log);
+        Assert.Equal(0, host.ExitCode);
+        GapReport report = GapScanner.Scan(host.Root, Tolerance);
+        string what = $"asked to stop {asked:O}, gone after {took.TotalSeconds:F1} s\n{RecordingRun.Describe(report)}\n{host.Log}";
+        results.WriteLine($"asked to stop {asked:O}, gone after {took.TotalSeconds:F1} s");
+        results.WriteLine(RecordingRun.Describe(report));
+        Assert.True(report.IsClean, what);
+        Assert.True(report.TruncatedFiles.Count == 0, what);
+        Assert.Contains("every open segment was completed", host.Log, StringComparison.Ordinal);
+        Assert.DoesNotContain(" FAIL ", host.Log, StringComparison.Ordinal);
+        foreach (SimulatedStream stream in SimulatedStream.Three)
         {
-            Directory.Delete(directory, recursive: true);
+            // Nothing was left in memory: the files run up to the frames that arrived just before the signal.
+            Assert.True(CoverageOf(report, stream).To >= asked - Slack, $"{stream.Name}\n{what}");
+            Assert.Contains($"{stream.Name}: Stopped; ", host.Log, StringComparison.Ordinal);
         }
     }
 
@@ -248,46 +282,4 @@ public class RecorderTests(ITestOutputHelper results)
         SegmentPath.TryParse(Path.GetRelativePath(root, file), out SegmentId id)
             ? id.StartUtc
             : throw new InvalidOperationException($"{file} is not a segment path.");
-
-    private static string Text(StringBuilder output)
-    {
-        lock (output)
-        {
-            return output.ToString();
-        }
-    }
-
-    /// <summary>Starts the real media core process, built next to these tests, with its output collected.</summary>
-    private static Process StartHost(string configuration, StringBuilder output)
-    {
-        string assembly = Path.Combine(AppContext.BaseDirectory, "Bullseye.Media.Host.dll");
-        Assert.True(File.Exists(assembly), $"{assembly} is missing: the host is built with the tests.");
-        var start = new ProcessStartInfo("dotnet")
-        {
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            UseShellExecute = false,
-            WorkingDirectory = Path.GetDirectoryName(configuration),
-        };
-        start.ArgumentList.Add(assembly);
-        start.ArgumentList.Add(configuration);
-
-        Process process = Process.Start(start) ?? throw new InvalidOperationException("dotnet did not start.");
-        void Collect(object sender, DataReceivedEventArgs line)
-        {
-            if (line.Data is not null)
-            {
-                lock (output)
-                {
-                    output.AppendLine(line.Data);
-                }
-            }
-        }
-
-        process.OutputDataReceived += Collect;
-        process.ErrorDataReceived += Collect;
-        process.BeginOutputReadLine();
-        process.BeginErrorReadLine();
-        return process;
-    }
 }
