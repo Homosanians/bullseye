@@ -50,6 +50,29 @@ public class StreamRecorderBreakTests
     }
 
     [Fact]
+    public void A_session_that_ended_is_completed_at_once_and_a_later_session_starts_a_new_segment()
+    {
+        var h = new RecorderHarness();
+        h.Feed(Key(0), Delta(F), Delta(2 * F));
+
+        // The camera went away. Nothing is held back for a session that may never come.
+        h.Recorder.Complete();
+
+        RecordedSegment first = Assert.Single(h.Segments);
+        Assert.Equal([Fragment(0, 3 * F, 3)], first.Fragments);
+        Assert.True(first.Completed);
+
+        h.Recorder.BeginSession(VideoCodec.H264);
+        h.Feed(Delta(500 * F), Key(501 * F), Delta(502 * F));
+        h.Recorder.Complete();
+
+        Assert.Equal([0, 20.04], h.Starts);
+        Assert.Equal(["begin", "append", "complete", "begin", "append", "complete"], h.Store.Operations);
+        Assert.Equal(1, h.Counters.FramesDropped);
+        Assert.Equal(2, h.Counters.SegmentsCompleted);
+    }
+
+    [Fact]
     public void A_session_with_another_codec_gets_a_segment_with_that_codec()
     {
         var h = new RecorderHarness();

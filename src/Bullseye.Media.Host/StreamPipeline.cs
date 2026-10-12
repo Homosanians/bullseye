@@ -126,7 +126,13 @@ public sealed class StreamPipeline
                 Cache.Append(unit);
                 Feed.Append(unit);
             },
-            SessionEnded = _ => Volatile.Write(ref _state, (int)StreamState.Reconnecting),
+            SessionEnded = _ =>
+            {
+                // The camera may stay away for hours: what the recorder holds goes to disk now and the
+                // segment is completed, instead of waiting in memory for a session that may never come.
+                Volatile.Write(ref _state, (int)StreamState.Reconnecting);
+                Feed.Complete();
+            },
         };
 
         RtspSessionEnd end;
