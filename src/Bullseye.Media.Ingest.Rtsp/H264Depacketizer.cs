@@ -47,6 +47,33 @@ public sealed class H264Depacketizer(int maxAccessUnitBytes, AccessUnitCompleted
         }
     }
 
+    /// <summary>
+    /// Types 1 (slice), 2 (data partition A) and 5 (IDR slice) begin with a slice header, whose
+    /// first field is first_mb_in_slice. It is 0 in the first slice of a picture, and 0 is
+    /// coded as the single bit 1: the top bit of the byte after the unit header. Partitions B
+    /// and C (3, 4) begin with the number of their slice and never begin a picture.
+    /// </summary>
+    protected override SliceStart StartOfSlice(ReadOnlySpan<byte> unit)
+    {
+        if (unit.IsEmpty)
+        {
+            return SliceStart.Unknown;
+        }
+
+        int type = unit[0] & TypeBits;
+        if (type is < 1 or > 5)
+        {
+            return SliceStart.NotASlice;
+        }
+
+        if (type is 3 or 4)
+        {
+            return SliceStart.NotFirst;
+        }
+
+        return unit.Length < 2 ? SliceStart.Unknown : (unit[1] & 0x80) != 0 ? SliceStart.First : SliceStart.NotFirst;
+    }
+
     /// <summary>A unit that can stand in a packet of its own, in an aggregation packet, or be fragmented.</summary>
     private static bool IsUnitType(int type) => type is >= 1 and <= LastUnitType;
 

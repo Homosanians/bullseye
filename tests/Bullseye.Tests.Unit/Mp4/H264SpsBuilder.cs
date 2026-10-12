@@ -8,13 +8,14 @@ internal static class H264SpsBuilder
         long heightMapUnits,
         long cropRightUnits = 0,
         int chroma = 1,
-        int bitDepthMinus8 = 0)
+        int bitDepthMinus8 = 0,
+        int spsId = 0)
     {
         var w = new BitWriter();
         w.Put(100, 8); // High
         w.Put(0, 8);
         w.Put(31, 8);
-        w.Ue(0); // sps id
+        w.Ue(spsId);
         w.Ue(chroma);
         if (chroma == 3)
         {

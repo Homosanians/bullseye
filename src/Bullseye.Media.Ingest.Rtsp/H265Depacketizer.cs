@@ -19,6 +19,7 @@ public sealed class H265Depacketizer(bool decodingOrderNumbers, int maxAccessUni
     private const int HeaderLength = 2;
     private const int ForbiddenBit = 0x80;
     private const int LastUnitType = 47;
+    private const int LastSliceType = 31;
     private const int Aggregation = 48;
     private const int Fragmentation = 49;
     private const int StartBit = 0x80;
@@ -54,6 +55,25 @@ public sealed class H265Depacketizer(bool decodingOrderNumbers, int maxAccessUni
         {
             DropUnsupported();
         }
+    }
+
+    /// <summary>
+    /// Types 0 to 31 are coded slice segments. Their header begins with
+    /// first_slice_segment_in_pic_flag: the top bit of the byte after the two-byte unit header.
+    /// </summary>
+    protected override SliceStart StartOfSlice(ReadOnlySpan<byte> unit)
+    {
+        if (unit.Length < HeaderLength)
+        {
+            return SliceStart.Unknown;
+        }
+
+        if (TypeOf(unit) > LastSliceType)
+        {
+            return SliceStart.NotASlice;
+        }
+
+        return unit.Length == HeaderLength ? SliceStart.Unknown : (unit[HeaderLength] & 0x80) != 0 ? SliceStart.First : SliceStart.NotFirst;
     }
 
     private static int TypeOf(ReadOnlySpan<byte> header) => (header[0] >> 1) & 0x3F;

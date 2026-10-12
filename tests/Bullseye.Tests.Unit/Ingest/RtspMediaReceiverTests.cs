@@ -22,10 +22,15 @@ public sealed partial class RtspMediaReceiverTests : IDisposable
     private static readonly TimeSpan Silence = TimeSpan.FromSeconds(5);
     private static readonly Uri Control = new("rtsp://camera.test/stream/trackID=0");
 
-    private static readonly byte[] Sps = [0x67, 0x42, 0x00, 0x0A];
+    private static readonly byte[] Sps = [0x67, 0x42, 0x00, 0x0A, 0x80];
     private static readonly byte[] Pps = [0x68, 0xCE, 0x01];
     private static readonly byte[] Idr = [0x65, 0x88, 0x84, 0x00];
     private static readonly byte[] NonIdr = [0x41, 0x9A, 0x01];
+
+    // The sets an H.265 camera describes, each number 0 and naming number 0, as a keyframe's first slice does.
+    private static readonly byte[] Vps265 = [0x40, 0x01, 0x0C];
+    private static readonly byte[] Sps265 = [0x42, 0x01, 0x01, 0x01, 0x60, 0x00, 0x00, 0x03, 0x00, 0x90, 0x00, 0x00, 0x03, 0x00, 0x00, 0x03, 0x00, 0x5D, 0xA0];
+    private static readonly byte[] Pps265 = [0x44, 0x01, 0xC1];
 
     private readonly ManualTimeProvider _time = new(Start);
     private readonly StringWriter _log = new();
@@ -48,11 +53,12 @@ public sealed partial class RtspMediaReceiverTests : IDisposable
     private RtspMediaReceiver NewReceiver(
         VideoCodec codec = VideoCodec.H264,
         string? audioCodec = "PCMA",
-        RtspStreamCallbacks? callbacks = null)
+        RtspStreamCallbacks? callbacks = null,
+        bool decodingOrderNumbers = false)
     {
         var provider = new RuleConsoleLoggerProvider(new LogRuleSource(new LogRuleSet(LogLevel.Trace)), _log, _time);
-        IReadOnlyList<ReadOnlyMemory<byte>> described = codec == VideoCodec.H264 ? [Sps, Pps] : [];
-        var video = new VideoTrackDescription(codec, VideoPayloadType, Control, described, false);
+        IReadOnlyList<ReadOnlyMemory<byte>> described = codec == VideoCodec.H264 ? [Sps, Pps] : [Vps265, Sps265, Pps265];
+        var video = new VideoTrackDescription(codec, VideoPayloadType, Control, described, decodingOrderNumbers);
         AudioTrackDescription? audio = audioCodec is null
             ? null
             : new AudioTrackDescription(audioCodec, AudioPayloadType, audioCodec == "AAC" ? 16000 : 8000, Control, audioCodec == "AAC" ? "1408" : string.Empty);
@@ -156,13 +162,13 @@ public sealed partial class RtspMediaReceiverTests : IDisposable
         receiver.Start();
 
         // FU-A: the unit header says "fragment", the next byte carries start/end and the real type.
-        receiver.Receive(VideoData, Rtp(VideoPayloadType, 1000, marker: false, 0x7C, 0x85, 1, 2));
+        receiver.Receive(VideoData, Rtp(VideoPayloadType, 1000, marker: false, 0x7C, 0x85, 0x81, 2));
         receiver.Receive(VideoData, Rtp(VideoPayloadType, 1000, marker: false, 0x7C, 0x05, 3, 4));
         receiver.Receive(VideoData, Rtp(VideoPayloadType, 1000, marker: true, 0x7C, 0x45, 5, 6));
 
         AccessUnit unit = Assert.Single(_video);
         Assert.True(unit.IsKeyframe);
-        Assert.Equal([0x65, 1, 2, 3, 4, 5, 6], NalUnits.Split(unit.Data)[^1].ToArray());
+        Assert.Equal([0x65, 0x81, 2, 3, 4, 5, 6], NalUnits.Split(unit.Data)[^1].ToArray());
     }
 
     [Fact]
@@ -193,7 +199,7 @@ public sealed partial class RtspMediaReceiverTests : IDisposable
     {
         using RtspMediaReceiver receiver = NewReceiver();
         receiver.Start();
-        byte[] piece = [0x41, .. new byte[998]];
+        byte[] piece = [0x41, 0x80, .. new byte[997]];
 
         for (int i = 0; i < 100; i++)
         {
@@ -215,7 +221,7 @@ public sealed partial class RtspMediaReceiverTests : IDisposable
     {
         using RtspMediaReceiver receiver = NewReceiver();
         receiver.Start();
-        receiver.Receive(VideoData, Rtp(VideoPayloadType, 1000, marker: false, [0x7C, 0x85, .. new byte[900]]));
+        receiver.Receive(VideoData, Rtp(VideoPayloadType, 1000, marker: false, [0x7C, 0x85, 0x80, .. new byte[899]]));
 
         for (int i = 0; i < 50; i++)
         {
@@ -250,14 +256,14 @@ public sealed partial class RtspMediaReceiverTests : IDisposable
     {
         using RtspMediaReceiver receiver = NewReceiver(VideoCodec.H265);
         receiver.Start();
-        byte[] vps = [0x40, 0x01, 0x0C];
-        byte[] sps = [0x42, 0x01, 0x01];
-        byte[] pps = [0x44, 0x01, 0xC1];
+        byte[] vps = Vps265;
+        byte[] sps = Sps265;
+        byte[] pps = Pps265;
         byte[] idr = [0x26, 0x01, 0xAF];
 
         // Type 48 with a first unit that fits and a second that claims 300 bytes.
         receiver.Receive(VideoData, Rtp(VideoPayloadType, 1000, marker: true, 0x60, 0x01, 0, 3, 0x40, 0x01, 0x0C, 1, 44, 0x26, 0x01));
-        receiver.Receive(VideoData, Rtp(VideoPayloadType, 4600, marker: true, [0x60, 0x01, 0, 3, .. vps, 0, 3, .. sps, 0, 3, .. pps, 0, 3, .. idr]));
+        receiver.Receive(VideoData, Rtp(VideoPayloadType, 4600, marker: true, [0x60, 0x01, 0, 3, .. vps, 0, (byte)sps.Length, .. sps, 0, 3, .. pps, 0, 3, .. idr]));
 
         AccessUnit unit = Assert.Single(_video);
         Assert.True(unit.IsKeyframe);

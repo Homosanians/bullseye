@@ -44,11 +44,11 @@ public sealed class H265DepacketizerTests
         DepacketizerRun run = NewRun();
 
         // Payload header 0x63 0x0A: type 49, layer 33, temporal id 1. Fragment header: type 19.
-        run.Push(1000, marker: false, 0x63, 0x0A, 0x93, 1, 2);
+        run.Push(1000, marker: false, 0x63, 0x0A, 0x93, 0x81, 2);
         run.Push(1000, marker: false, 0x63, 0x0A, 0x13, 3);
         run.Push(1000, marker: true, 0x63, 0x0A, 0x53, 4);
 
-        Assert.Equal([[0x27, 0x0A, 1, 2, 3, 4]], Assert.Single(run.Delivered).Units);
+        Assert.Equal([[0x27, 0x0A, 0x81, 2, 3, 4]], Assert.Single(run.Delivered).Units);
     }
 
     [Fact]
@@ -147,7 +147,8 @@ public sealed class H265DepacketizerTests
         Assert.Equal(0, run.Depacketizer.CompletedAccessUnits);
 
         // The first start is refused for what it is; every later one falls into the unit its orphan broke.
-        Assert.Equal(2001, run.Depacketizer.DiscardedAccessUnits);
+        // All of it came under one timestamp, so it is one access unit that was thrown away, not 2001.
+        Assert.Equal(1, run.Depacketizer.DiscardedAccessUnits);
         Assert.Equal(2000, run.Depacketizer.IgnoredPackets);
     }
 
