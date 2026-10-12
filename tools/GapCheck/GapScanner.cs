@@ -39,7 +39,8 @@ public sealed record GapReport(
 /// segment files, using the start time in each path, and between consecutive fragments
 /// inside a file, using their decode times. A muxer must therefore start a new fragment
 /// at every break in the timeline, name each file by the timeline time of its first
-/// fragment, and keep video as the lowest-numbered track.
+/// fragment, and keep video as the lowest-numbered track. Only <c>*.mp4</c> files are read: a file
+/// store names a segment <c>.mp4.part</c> until its header is on disk, and such a file holds no footage.
 /// </summary>
 public static class GapScanner
 {
@@ -93,7 +94,8 @@ public static class GapScanner
                 FragmentScan scan;
                 try
                 {
-                    using FileStream input = File.OpenRead(file);
+                    // The recorder holds the newest file open for writing; sharing everything lets the scan read it anyway.
+                    using var input = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
                     scan = FragmentReader.Read(input);
                 }
                 catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
