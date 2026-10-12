@@ -1,0 +1,16 @@
+# One ffmpeg process publishes both streams of cam1: 1280x720 main and 640x360 sub,
+# H.264, 25 fps, a keyframe every second, no B-frames.
+paths:
+  cam1/main:
+    runOnInit: >-
+      ffmpeg -hide_banner -loglevel warning -re
+      -f lavfi -i testsrc2=size=1280x720:rate=25
+      -filter_complex "[0:v]split=2[m][s0];[s0]scale=640:360[s]"
+      -map "[m]" -c:v libx264 -preset veryfast -tune zerolatency -pix_fmt yuv420p
+      -bf 0 -g 25 -keyint_min 25 -sc_threshold 0 -b:v 2M
+      -f rtsp -rtsp_transport tcp rtsp://localhost:8554/cam1/main
+      -map "[s]" -c:v libx264 -preset veryfast -tune zerolatency -pix_fmt yuv420p
+      -bf 0 -g 25 -keyint_min 25 -sc_threshold 0 -b:v 300k
+      -f rtsp -rtsp_transport tcp rtsp://localhost:8554/cam1/sub
+    runOnInitRestart: yes
+  cam1/sub:

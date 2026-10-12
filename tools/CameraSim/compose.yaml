@@ -1,0 +1,14 @@
+# CameraSim v0: one simulated camera. Its main and sub streams are cut from the same
+# source, so both show the same frame counter. Test-only; never part of a release.
+services:
+  camera:
+    image: bluenviron/mediamtx:1.21.2-ffmpeg
+    ports:
+      - "8554:8554"
+    volumes:
+      - ./mediamtx.yml:/mediamtx.yml:ro
+    healthcheck:
+      test: ["CMD", "ffprobe", "-v", "error", "-rtsp_transport", "tcp", "rtsp://localhost:8554/cam1/sub"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
