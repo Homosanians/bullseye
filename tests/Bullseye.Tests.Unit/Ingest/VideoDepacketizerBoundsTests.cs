@@ -87,6 +87,44 @@ public sealed class VideoDepacketizerBoundsTests
 
     [Theory]
     [MemberData(nameof(BothCodecs), MemberType = typeof(VideoPayloads))]
+    public void The_frames_built_from_a_flood_of_the_smallest_slices_stay_small_under_the_default_cap(VideoCodec codec)
+    {
+        var time = new Bullseye.Tests.Unit.Media.ManualTimeProvider(new DateTimeOffset(2026, 10, 12, 8, 0, 0, TimeSpan.Zero));
+        var builder = new VideoAccessUnitBuilder(codec, new StreamTimeline(new UnifiedClock(time)));
+        int largestFrame = 0;
+        int frames = 0;
+        VideoDepacketizer depacketizer = VideoDepacketizer.Create(codec, false, EightMegabytes, (units, timestamp) =>
+        {
+            if (builder.Build(units, timestamp) is { } built)
+            {
+                frames++;
+                largestFrame = Math.Max(largestFrame, built.Unit.Data.Length);
+            }
+        });
+        byte[] slice = Nal(codec, KeySlice(codec));
+        ushort sequence = 0;
+
+        // A marker after every 4096th unit: the largest frames that still come out. Then after every 5000th.
+        for (int i = 1; i <= 20 * Limit; i++)
+        {
+            depacketizer.Push(sequence++, (uint)((i - 1) / Limit), i % Limit == 0, slice);
+        }
+
+        for (int i = 1; i <= 100_000; i++)
+        {
+            depacketizer.Push(sequence++, (uint)(1000 + ((i - 1) / 5000)), i % 5000 == 0, slice);
+        }
+
+        // Each unit costs its bytes and a start code; before the limit a frame like this was five times the cap.
+        Assert.Equal(20, frames);
+        Assert.Equal(Limit * (slice.Length + 4), largestFrame);
+        Assert.Equal(20, depacketizer.DiscardedAccessUnits);
+        Assert.InRange(depacketizer.UnitListCapacity, 0, Limit);
+        Assert.InRange(depacketizer.BufferCapacity, 0, 64 * 1024);
+    }
+
+    [Theory]
+    [MemberData(nameof(BothCodecs), MemberType = typeof(VideoPayloads))]
     public void A_fragmented_unit_counts_towards_the_unit_limit_from_its_start(VideoCodec codec)
     {
         var run = new DepacketizerRun(codec, EightMegabytes) { MeasureOnly = true };

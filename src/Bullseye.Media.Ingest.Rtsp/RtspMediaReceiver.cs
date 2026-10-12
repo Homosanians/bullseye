@@ -115,9 +115,10 @@ public sealed class RtspMediaReceiver : IDisposable
 
     /// <summary>
     /// Video frames in progress that were thrown away: larger than the cap, hit by a lost,
-    /// malformed or unsupported packet, or holding a piece of a unit that has no beginning or no end.
+    /// malformed or unsupported packet, holding a piece of a unit that has no beginning or no end,
+    /// or stuffed with more units or parameter sets than a frame has.
     /// </summary>
-    public long DiscardedFrames => _depacketizer.DiscardedAccessUnits;
+    public long DiscardedFrames => _depacketizer.DiscardedAccessUnits + _builder.RefusedAccessUnits;
 
     /// <summary>Middle and end fragments dropped because no start fragment had opened a unit for them.</summary>
     public long OrphanFragments => _depacketizer.OrphanFragments;
@@ -216,11 +217,11 @@ public sealed class RtspMediaReceiver : IDisposable
         _disposed = true;
         VideoDepacketizer video = _depacketizer;
         long packets = video.MalformedPackets + video.UnsupportedPackets + video.OrphanFragments + video.LatePackets + video.IgnoredPackets;
-        if (video.DiscardedAccessUnits + packets + video.SequenceGaps > 0)
+        if (DiscardedFrames + packets + video.SequenceGaps > 0)
         {
             IngestLog.VideoDropped(
                 _logger,
-                video.DiscardedAccessUnits,
+                DiscardedFrames,
                 video.MalformedPackets,
                 video.UnsupportedPackets,
                 video.OrphanFragments,
@@ -264,13 +265,18 @@ public sealed class RtspMediaReceiver : IDisposable
         }
 
         // The depacketizer calls TakeFrame for every frame this packet completes. What it throws away
-        // instead shows in its count: the first is logged, and then whenever the count passes a multiple of 250.
-        long before = _depacketizer.DiscardedAccessUnits;
+        // instead, and what the builder refuses, shows in their counts: the first is logged, and then
+        // whenever the count passes a multiple of 250.
+        long before = DiscardedFrames;
+        long refusedBefore = _builder.RefusedAccessUnits;
         _depacketizer.Push(packet.SequenceNumber, packet.Timestamp, packet.Marker, packet.Payload);
-        long discarded = _depacketizer.DiscardedAccessUnits;
+        long discarded = DiscardedFrames;
         if (discarded != before && (before == 0 || discarded / AnomaliesPerLogLine != before / AnomaliesPerLogLine))
         {
-            IngestLog.FrameDiscarded(_logger, Describe(_depacketizer.LastDiscard), discarded);
+            string reason = _builder.RefusedAccessUnits != refusedBefore
+                ? $"more parameter sets than a stream has (over {VideoAccessUnitBuilder.MaxParameterSetsPerType} of a type, or one over {VideoAccessUnitBuilder.MaxParameterSetBytes} bytes)"
+                : Describe(_depacketizer.LastDiscard);
+            IngestLog.FrameDiscarded(_logger, reason, discarded);
         }
     }
 

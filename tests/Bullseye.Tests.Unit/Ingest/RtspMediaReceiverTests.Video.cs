@@ -247,4 +247,30 @@ public sealed partial class RtspMediaReceiverTests
         Assert.Equal(0, receiver.DiscardedFrames);
         Assert.Contains("malformed video RTP packet", _log.ToString(), StringComparison.Ordinal);
     }
+
+    [Theory]
+    [MemberData(nameof(BothCodecs), MemberType = typeof(VideoPayloads))]
+    public void A_frame_stuffed_with_the_smallest_parameter_sets_is_not_delivered_and_later_keyframes_stay_small(VideoCodec codec)
+    {
+        using RtspMediaReceiver receiver = NewReceiver(codec);
+        receiver.Start();
+        byte[] key = Nal(codec, KeySlice(codec), 0xAF);
+        byte[] smallest = codec == VideoCodec.H264 ? [0x67] : [0x42, 0x01];
+        receiver.Receive(VideoData, Frame(1000, key));
+        int ordinary = _video[0].Data.Length;
+
+        // More sets than any stream has, well under the byte cap, then the keyframe they came for.
+        for (int i = 0; i < 1200; i++)
+        {
+            receiver.Receive(VideoData, Rtp(VideoPayloadType, 4600, marker: false, smallest));
+        }
+
+        receiver.Receive(VideoData, Frame(4600, key));
+        receiver.Receive(VideoData, Frame(8200, key));
+
+        Assert.Equal(2, _video.Count);
+        Assert.Equal(ordinary, _video[1].Data.Length);
+        Assert.Equal(1, receiver.DiscardedFrames);
+        Assert.Contains("more parameter sets", Assert.Single(LogLines(), line => line.Contains("Threw away", StringComparison.Ordinal)), StringComparison.Ordinal);
+    }
 }
