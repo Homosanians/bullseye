@@ -9,6 +9,9 @@
  * Conventions assumed: JSON over REST under `api/v1`, camelCase names, ISO 8601
  * UTC timestamps, lists wrapped in `{ items }`, and errors as RFC 9457 problem
  * details (`application/problem+json`), which is what ASP.NET Core produces.
+ *
+ * `ApiRoutes` at the end is the one list of endpoints. The client and the mock are
+ * both typed by it, so a mock answer that diverges from these shapes does not compile.
  */
 
 export interface ListResponse<Item> {
@@ -17,6 +20,7 @@ export interface ListResponse<Item> {
 
 /** Body of every non-2xx response. */
 export interface ProblemDetails {
+  /** A URI that identifies the kind of problem; the UI branches on it, never on the status. */
   type: string;
   title: string;
   status: number;
@@ -25,14 +29,26 @@ export interface ProblemDetails {
   hints?: string[];
 }
 
+/*
+ * Problem types the UI knows. A camera that refuses its login is a 422 with its own
+ * type, never a 401: 401 is reserved for the user's own session having expired.
+ */
+export const PROBLEM_CAMERA_LOGIN_REFUSED = 'urn:bullseye:problem:camera-login-refused';
+export const PROBLEM_CAMERA_UNREACHABLE = 'urn:bullseye:problem:camera-unreachable';
+
 // ---------- Devices ----------
 
-export type DeviceKind = 'bullet' | 'dome' | 'turret' | 'doorbell';
-export type DeviceStatus = 'online' | 'offline' | 'connecting';
-export type LinkQuality = 'excellent' | 'good' | 'poor';
-export type RecordingMode = 'always' | 'events' | 'never';
+export const DEVICE_KINDS = ['bullet', 'dome', 'turret', 'doorbell'] as const;
+export const DEVICE_STATUSES = ['online', 'offline', 'connecting'] as const;
+export const LINK_QUALITIES = ['excellent', 'good', 'poor'] as const;
+export const RECORDING_MODES = ['always', 'events', 'never'] as const;
 
-/** One row of the Devices table. `GET api/v1/devices` */
+export type DeviceKind = (typeof DEVICE_KINDS)[number];
+export type DeviceStatus = (typeof DEVICE_STATUSES)[number];
+export type LinkQuality = (typeof LINK_QUALITIES)[number];
+export type RecordingMode = (typeof RECORDING_MODES)[number];
+
+/** One row of the Devices table. */
 export interface Device {
   id: string;
   kind: DeviceKind;
@@ -50,7 +66,7 @@ export interface Device {
 
 // ---------- Adoption ----------
 
-/** A camera that discovery found and that is not adopted yet. `GET api/v1/discovery/cameras` */
+/** A camera that is not adopted yet: found by discovery, or by asking one address. */
 export interface DiscoveredCamera {
   id: string;
   name: string;
@@ -58,7 +74,16 @@ export interface DiscoveredCamera {
   address: string;
 }
 
-/** `POST api/v1/adoptions`. Fails with 401 and `hints` when the camera refuses the login. */
+/**
+ * Asks one address for a camera: the way to reach a camera on another subnet, which
+ * multicast discovery does not see. Fails with 422 and `PROBLEM_CAMERA_UNREACHABLE`.
+ */
+export interface ProbeCameraRequest {
+  /** IP address or host name. */
+  address: string;
+}
+
+/** Fails with 422 and `PROBLEM_CAMERA_LOGIN_REFUSED`, with `hints`, when the camera refuses the login. */
 export interface StartAdoptionRequest {
   cameraId: string;
   username: string;
@@ -82,7 +107,13 @@ export interface StreamRoles {
   subProfileToken: string;
 }
 
-/** An adoption in progress: the camera answered the login and handed over its profiles. */
+/**
+ * An adoption in progress: the camera answered the login and handed over its profiles.
+ *
+ * The server holds the camera's credential for as long as the adoption exists. The
+ * client deletes an adoption it abandons, but a closed tab deletes nothing, so the
+ * server must also expire adoptions that are neither confirmed nor deleted.
+ */
 export interface Adoption {
   id: string;
   camera: DiscoveredCamera;
@@ -91,5 +122,28 @@ export interface Adoption {
   roles: StreamRoles;
 }
 
-/** `PUT api/v1/adoptions/{id}/roles` */
 export type AssignRolesRequest = StreamRoles;
+
+// ---------- Endpoints ----------
+
+interface Route<Request, Response> {
+  /** JSON body of the request; `undefined` when there is none. */
+  request: Request;
+  /** JSON body of the 2xx answer; `undefined` for 204 No Content. */
+  response: Response;
+}
+
+/** Every endpoint, as "METHOD path" under `api/v1`. */
+export interface ApiRoutes {
+  'GET devices': Route<undefined, ListResponse<Device>>;
+  'GET discovery/cameras': Route<undefined, ListResponse<DiscoveredCamera>>;
+  'POST discovery/probe': Route<ProbeCameraRequest, DiscoveredCamera>;
+  'POST adoptions': Route<StartAdoptionRequest, Adoption>;
+  'PUT adoptions/{id}/roles': Route<AssignRolesRequest, Adoption>;
+  /** Ends the adoption: the camera becomes a device and recording starts. */
+  'POST adoptions/{id}/confirm': Route<undefined, Device>;
+  /** Abandons the adoption and forgets the credential. */
+  'DELETE adoptions/{id}': Route<undefined, undefined>;
+}
+
+export type RouteKey = keyof ApiRoutes;

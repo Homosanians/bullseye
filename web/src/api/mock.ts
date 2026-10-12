@@ -2,15 +2,22 @@
  * An in-memory stand-in for the control plane, used by `npm run dev`, by the unit
  * tests and by the e2e build. It answers the same requests the real API will, so
  * the UI code above the client does not know the difference. All data is made up.
+ *
+ * The handlers are typed by `ApiRoutes`: an answer that diverges from types.ts,
+ * or a route without a handler, does not compile.
  */
 import type { Fetch } from './client';
-import type {
-  Adoption,
-  Device,
-  DeviceKind,
-  DiscoveredCamera,
-  ProblemDetails,
-  StreamProfile,
+import {
+  PROBLEM_CAMERA_LOGIN_REFUSED,
+  PROBLEM_CAMERA_UNREACHABLE,
+  type Adoption,
+  type ApiRoutes,
+  type Device,
+  type DeviceKind,
+  type DiscoveredCamera,
+  type ProblemDetails,
+  type RouteKey,
+  type StreamProfile,
 } from './types';
 
 /** The only login the simulated cameras accept. Test values, not real credentials. */
@@ -75,13 +82,21 @@ function device(
   };
 }
 
-const DISCOVERED: (DiscoveredCamera & { kind: DeviceKind; profiles: StreamProfile[] })[] = [
+interface SimulatedCamera extends DiscoveredCamera {
+  kind: DeviceKind;
+  /** False for a camera on another subnet: multicast discovery misses it, its address finds it. */
+  discoverable: boolean;
+  profiles: StreamProfile[];
+}
+
+const CAMERAS: SimulatedCamera[] = [
   {
     id: 'found-barn',
     name: 'Barn',
     model: 'Bullet 4K',
     address: '192.168.1.61',
     kind: 'bullet',
+    discoverable: true,
     profiles: [
       profile('profile_1', 'Main stream', 'H.265', 3840, 2160, 20),
       profile('profile_2', 'Sub stream', 'H.264', 640, 360, 15),
@@ -94,6 +109,7 @@ const DISCOVERED: (DiscoveredCamera & { kind: DeviceKind; profiles: StreamProfil
     model: 'Dome 2K',
     address: '192.168.1.62',
     kind: 'dome',
+    discoverable: true,
     profiles: [
       profile('profile_1', 'Main stream', 'H.264', 2560, 1440, 25),
       profile('profile_2', 'Sub stream', 'H.264', 704, 480, 12),
@@ -105,7 +121,20 @@ const DISCOVERED: (DiscoveredCamera & { kind: DeviceKind; profiles: StreamProfil
     model: 'Turret HD',
     address: '192.168.1.63',
     kind: 'turret',
+    discoverable: true,
     profiles: [profile('profile_1', 'Main stream', 'H.264', 1920, 1080, 25)],
+  },
+  {
+    id: 'found-quay',
+    name: 'Quay',
+    model: 'Dome 2K',
+    address: '10.0.8.15',
+    kind: 'dome',
+    discoverable: false,
+    profiles: [
+      profile('profile_1', 'Main stream', 'H.264', 2560, 1440, 25),
+      profile('profile_2', 'Sub stream', 'H.264', 640, 360, 15),
+    ],
   },
 ];
 
@@ -120,15 +149,8 @@ function profile(
   return { token, name, codec, width, height, frameRate };
 }
 
-function json(status: number, body: unknown): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { 'Content-Type': status < 400 ? 'application/json' : 'application/problem+json' },
-  });
-}
-
-function problem(status: number, title: string, extra: Partial<ProblemDetails> = {}): Response {
-  return json(status, { type: 'about:blank', title, status, ...extra } satisfies ProblemDetails);
+function toDiscovered({ id, name, model, address }: SimulatedCamera): DiscoveredCamera {
+  return { id, name, model, address };
 }
 
 function defaultRoles(profiles: StreamProfile[]) {
@@ -139,32 +161,88 @@ function defaultRoles(profiles: StreamProfile[]) {
   return { mainProfileToken: main.token, subProfileToken: sub.token };
 }
 
-/** A `fetch` that never touches the network. Each call returns a fresh, independent box. */
-export function createMockFetch(now: number = Date.now()): Fetch {
+// ---------- Typed answers ----------
+
+type Answer<Body> =
+  | { kind: 'ok'; status: 200 | 201 | 204; body: Body }
+  | { kind: 'problem'; problem: ProblemDetails };
+
+type Handlers = {
+  [Key in RouteKey]: (
+    request: ApiRoutes[Key]['request'],
+    id: string,
+  ) => Answer<ApiRoutes[Key]['response']>;
+};
+
+function ok<Body>(status: 200 | 201, body: Body): Answer<Body> {
+  return { kind: 'ok', status, body };
+}
+
+function problem(
+  status: number,
+  title: string,
+  extra: Partial<ProblemDetails> = {},
+): Answer<never> {
+  return { kind: 'problem', problem: { type: 'about:blank', title, status, ...extra } };
+}
+
+function toResponse(answer: Answer<unknown>): Response {
+  if (answer.kind === 'problem') {
+    return new Response(JSON.stringify(answer.problem), {
+      status: answer.problem.status,
+      headers: { 'Content-Type': 'application/problem+json' },
+    });
+  }
+  if (answer.status === 204) return new Response(null, { status: 204 });
+  return new Response(JSON.stringify(answer.body), {
+    status: answer.status,
+    headers: { 'Content-Type': 'application/json' },
+  });
+}
+
+export interface MockControlPlane {
+  /** A `fetch` that never touches the network. */
+  fetch: Fetch;
+  /** Ids of the adoptions that are neither confirmed nor cancelled, for tests. */
+  openAdoptions(): string[];
+}
+
+/** Each call returns a fresh, independent box. */
+export function createMockControlPlane(now: number = Date.now()): MockControlPlane {
   const devices = seedDevices(now);
   const adoptions = new Map<string, Adoption>();
   let nextAdoption = 1;
 
-  const undiscovered = () =>
-    DISCOVERED.filter((camera) => !devices.some((d) => d.id === camera.id));
+  const notAdopted = () => CAMERAS.filter((camera) => !devices.some((d) => d.id === camera.id));
+  const missing = () => problem(404, 'The adoption was not found');
 
-  function route(method: string, path: string, body: unknown): Response {
-    if (method === 'GET' && path === 'devices') {
-      return json(200, { items: devices });
-    }
+  const handlers: Handlers = {
+    'GET devices': () => ok(200, { items: devices }),
 
-    if (method === 'GET' && path === 'discovery/cameras') {
-      return json(200, {
-        items: undiscovered().map(({ id, name, model, address }) => ({ id, name, model, address })),
-      });
-    }
+    'GET discovery/cameras': () =>
+      ok(200, {
+        items: notAdopted()
+          .filter((camera) => camera.discoverable)
+          .map(toDiscovered),
+      }),
 
-    if (method === 'POST' && path === 'adoptions') {
-      const request = body as { cameraId?: string; username?: string; password?: string };
-      const camera = undiscovered().find((candidate) => candidate.id === request.cameraId);
+    'POST discovery/probe': (request) => {
+      const address = request.address.trim().toLowerCase();
+      const camera = notAdopted().find((candidate) => candidate.address === address);
+      return camera
+        ? ok(200, toDiscovered(camera))
+        : problem(422, 'No camera answered at that address', {
+            type: PROBLEM_CAMERA_UNREACHABLE,
+            detail: 'Check the address, and that this box can reach the camera.',
+          });
+    },
+
+    'POST adoptions': (request) => {
+      const camera = notAdopted().find((candidate) => candidate.id === request.cameraId);
       if (!camera) return problem(404, 'The camera is no longer available');
       if (request.username !== MOCK_ONVIF_USERNAME || request.password !== MOCK_ONVIF_PASSWORD) {
-        return problem(401, 'The camera refused the login', {
+        return problem(422, 'The camera refused the login', {
+          type: PROBLEM_CAMERA_LOGIN_REFUSED,
           detail: 'Check the user name and password, then the usual causes:',
           hints: [
             'ONVIF is switched off on the camera',
@@ -175,62 +253,77 @@ export function createMockFetch(now: number = Date.now()): Fetch {
       }
       const adoption: Adoption = {
         id: `adoption-${nextAdoption++}`,
-        camera: {
-          id: camera.id,
-          name: camera.name,
-          model: camera.model,
-          address: camera.address,
-        },
+        camera: toDiscovered(camera),
         profiles: camera.profiles,
         roles: defaultRoles(camera.profiles),
       };
       adoptions.set(adoption.id, adoption);
-      return json(201, adoption);
-    }
+      return ok(201, adoption);
+    },
 
-    const match = /^adoptions\/([^/]+)\/(roles|confirm)$/.exec(path);
-    const adoption = match?.[1] ? adoptions.get(decodeURIComponent(match[1])) : undefined;
-    if (match && !adoption) return problem(404, 'The adoption was not found');
-
-    if (adoption && method === 'PUT' && match?.[2] === 'roles') {
-      const roles = body as Adoption['roles'];
+    'PUT adoptions/{id}/roles': (request, id) => {
+      const adoption = adoptions.get(id);
+      if (!adoption) return missing();
       const known = (token: string) => adoption.profiles.some((p) => p.token === token);
-      if (!known(roles.mainProfileToken) || !known(roles.subProfileToken)) {
+      if (!known(request.mainProfileToken) || !known(request.subProfileToken)) {
         return problem(400, 'Unknown stream profile');
       }
       adoption.roles = {
-        mainProfileToken: roles.mainProfileToken,
-        subProfileToken: roles.subProfileToken,
+        mainProfileToken: request.mainProfileToken,
+        subProfileToken: request.subProfileToken,
       };
-      return json(200, adoption);
-    }
+      return ok(200, adoption);
+    },
 
-    if (adoption && method === 'POST' && match?.[2] === 'confirm') {
-      const kind = DISCOVERED.find((camera) => camera.id === adoption.camera.id)?.kind ?? 'bullet';
-      const created = device(
-        adoption.camera.id,
-        kind,
-        adoption.camera.name,
-        adoption.camera.model,
-        adoption.camera.address,
-        null,
-      );
+    'POST adoptions/{id}/confirm': (_request, id) => {
+      const adoption = adoptions.get(id);
+      if (!adoption) return missing();
+      const kind = CAMERAS.find((camera) => camera.id === adoption.camera.id)?.kind ?? 'bullet';
+      const { camera } = adoption;
+      const created = device(camera.id, kind, camera.name, camera.model, camera.address, null);
       devices.push(created);
-      adoptions.delete(adoption.id);
-      return json(201, created);
-    }
+      adoptions.delete(id);
+      return ok(201, created);
+    },
 
+    'DELETE adoptions/{id}': (_request, id) => {
+      if (!adoptions.delete(id)) return missing();
+      return { kind: 'ok', status: 204, body: undefined };
+    },
+  };
+
+  // "PUT adoptions/{id}/roles" becomes the method and a pattern for the path.
+  const routes = (Object.keys(handlers) as RouteKey[]).map((key) => {
+    const [method = '', template = ''] = key.split(' ');
+    return { key, method, pattern: new RegExp(`^${template.replace('{id}', '([^/]+)')}$`) };
+  });
+
+  function answer(method: string, path: string, body: unknown): Answer<unknown> {
+    for (const route of routes) {
+      const match = route.method === method ? route.pattern.exec(path) : null;
+      if (!match) continue;
+      // The wire carries no types: this is where the request body is trusted to fit its route.
+      const handle = handlers[route.key] as (request: unknown, id: string) => Answer<unknown>;
+      return handle(body, decodeURIComponent(match[1] ?? ''));
+    }
     return problem(404, 'Not found');
   }
 
-  return (input, init) => {
-    const path = /(?:^|\/)api\/v1\/(.*)$/.exec(input)?.[1] ?? '';
-    const body: unknown = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined;
-    // Answer on a later task, as a network would, so loading states are real.
-    return new Promise((resolve) => {
-      setTimeout(() => {
-        resolve(route(init?.method ?? 'GET', path, body));
-      }, 0);
-    });
+  return {
+    openAdoptions: () => [...adoptions.keys()],
+    fetch: (input, init) => {
+      const path = /(?:^|\/)api\/v1\/(.*)$/.exec(input)?.[1] ?? '';
+      const body: unknown = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined;
+      // Answer on a later task, as a network would, so loading states are real.
+      return new Promise((resolve) => {
+        setTimeout(() => {
+          resolve(toResponse(answer(init?.method ?? 'GET', path, body)));
+        }, 0);
+      });
+    },
   };
+}
+
+export function createMockFetch(now?: number): Fetch {
+  return createMockControlPlane(now).fetch;
 }
