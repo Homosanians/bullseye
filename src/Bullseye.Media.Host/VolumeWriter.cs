@@ -88,8 +88,22 @@ public sealed class VolumeWriter : IDisposable
             catch (Exception error)
 #pragma warning restore CA1031
             {
-                _onError(error);
+                Report(error);
             }
+        }
+    }
+
+    /// <summary>Tells the owner. A callback that throws itself is ignored: the thread must go on writing for the other streams.</summary>
+    private void Report(Exception error)
+    {
+        try
+        {
+            _onError(error);
+        }
+#pragma warning disable CA1031 // There is nobody left to tell, and letting it out would end the thread and with it the process.
+        catch (Exception)
+#pragma warning restore CA1031
+        {
         }
     }
 }

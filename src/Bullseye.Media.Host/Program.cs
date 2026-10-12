@@ -7,7 +7,8 @@ using Microsoft.Extensions.Logging;
 
 // The media core process: the composition root. It records every configured stream to
 // fragmented-MP4 segment files and keeps a GOP cache per stream.
-// Exit codes: 0 = stopped in order, 2 = bad arguments or configuration.
+// Exit codes: 0 = stopped in order, 1 = stopped, but a receiver or the writing thread did not finish in time,
+// 2 = bad arguments or configuration.
 const string Usage = """
     usage: Bullseye.Media.Host <configuration.json>
     The configuration names the volume root, the segment length, the log rules and the cameras;
@@ -42,10 +43,11 @@ using var console = new RuleConsoleLoggerProvider(new LogRuleSource(configuratio
 builder.Logging.SetMinimumLevel(LogLevel.Trace);
 builder.Logging.AddProvider(console);
 
-builder.Services.Configure<HostOptions>(options => options.ShutdownTimeout = TimeSpan.FromSeconds(15));
+builder.Services.Configure<HostOptions>(options => options.ShutdownTimeout = TimeSpan.FromSeconds(9));
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton(configuration);
-builder.Services.AddSingleton<ISegmentStore>(new FileSegmentStore(configuration.VolumeRoot));
+builder.Services.AddSingleton(new FileSegmentStore(configuration.VolumeRoot));
+builder.Services.AddSingleton<ISegmentStore>(services => services.GetRequiredService<FileSegmentStore>());
 builder.Services.AddSingleton(services => new MediaCore(
     services.GetRequiredService<HostConfiguration>(),
     services.GetRequiredService<ISegmentStore>(),
@@ -55,5 +57,14 @@ builder.Services.AddSingleton(services => new MediaCore(
 builder.Services.AddHostedService<MediaCoreService>();
 
 using IHost host = builder.Build();
-await host.RunAsync().ConfigureAwait(false);
-return 0;
+try
+{
+    await host.RunAsync().ConfigureAwait(false);
+}
+catch (OperationCanceledException)
+{
+    // The host gave up waiting for the stop; the exit code below says it was not clean.
+}
+
+// Anything but an orderly stop is a failure to whoever supervises the process: footage may be missing at the end.
+return host.Services.GetRequiredService<MediaCore>().StoppedCleanly == true ? 0 : 1;

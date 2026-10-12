@@ -37,7 +37,9 @@ public sealed class StreamPipeline
     private readonly ILogger _logger;
     private long _framesReceived;
     private long _sessions;
+    private readonly Func<RtspStreamOptions, RtspStreamCallbacks, RtspSessionRunner>? _sessionRunner;
     private int _state = (int)StreamState.Connecting;
+    private int _closed;
 
     public StreamPipeline(
         CameraConfiguration camera,
@@ -48,7 +50,8 @@ public sealed class StreamPipeline
         VolumeWriter writer,
         UnifiedClock clock,
         TimeProvider time,
-        ILoggerFactory loggers)
+        ILoggerFactory loggers,
+        Func<RtspStreamOptions, RtspStreamCallbacks, RtspSessionRunner>? sessions = null)
     {
         ArgumentNullException.ThrowIfNull(camera);
         ArgumentNullException.ThrowIfNull(stream);
@@ -62,6 +65,7 @@ public sealed class StreamPipeline
 
         _clock = clock;
         _time = time;
+        _sessionRunner = sessions;
         _logger = loggers.CreateLogger("Bullseye.Media.Host");
         _ingestLogger = loggers.CreateLogger("Bullseye.Media.Ingest.Rtsp");
         _options = new RtspStreamOptions
@@ -106,6 +110,8 @@ public sealed class StreamPipeline
 
     public StreamState State => (StreamState)Volatile.Read(ref _state);
 
+    private bool IsClosed => Volatile.Read(ref _closed) != 0;
+
     /// <summary>
     /// Receives until cancelled or until the receiver gives up, then has the recorder complete its
     /// segment. Never throws: how the stream ended is the result.
@@ -117,12 +123,22 @@ public sealed class StreamPipeline
             // Each of these runs on the receive thread and only queues: see RecordingFeed.
             Tracks = tracks =>
             {
+                if (IsClosed)
+                {
+                    return;
+                }
+
                 Interlocked.Increment(ref _sessions);
                 Volatile.Write(ref _state, (int)StreamState.Receiving);
                 Feed.BeginSession(tracks.Video);
             },
             Video = unit =>
             {
+                if (IsClosed)
+                {
+                    return;
+                }
+
                 Interlocked.Increment(ref _framesReceived);
                 Cache.Append(unit);
                 Feed.Append(unit);
@@ -131,15 +147,20 @@ public sealed class StreamPipeline
             {
                 // The camera may stay away for hours: what the recorder holds goes to disk now and the
                 // segment is completed, instead of waiting in memory for a session that may never come.
-                Volatile.Write(ref _state, (int)StreamState.Reconnecting);
-                Feed.Complete();
+                if (!IsClosed)
+                {
+                    Volatile.Write(ref _state, (int)StreamState.Reconnecting);
+                    Feed.Complete();
+                }
             },
         };
 
         RtspSessionEnd end;
         try
         {
-            var receiver = new RtspStreamReceiver(_options, new RtspStreamTimelines(_clock), callbacks, _time, _ingestLogger);
+            RtspStreamReceiver receiver = _sessionRunner is null
+                ? new RtspStreamReceiver(_options, new RtspStreamTimelines(_clock), callbacks, _time, _ingestLogger)
+                : new RtspStreamReceiver(_options, _sessionRunner(_options, callbacks), callbacks, _time, _ingestLogger);
             end = await receiver.RunAsync(cancellation).ConfigureAwait(false);
             if (end.Reason != RtspEndReason.Canceled)
             {
@@ -154,8 +175,21 @@ public sealed class StreamPipeline
             end = new RtspSessionEnd(RtspEndReason.Unusable, 0, error.GetType().Name);
         }
 
-        Volatile.Write(ref _state, (int)StreamState.Stopped);
-        Feed.Complete();
+        Close();
         return end;
+    }
+
+    /// <summary>
+    /// Ends the stream's recording: the recorder writes what it holds and completes its segment, and
+    /// whatever the receiver still delivers is ignored. Called when the receiver has ended, and by
+    /// the media core for a receiver that did not end in time when the process stops. Only the first call does anything.
+    /// </summary>
+    public void Close()
+    {
+        if (Interlocked.Exchange(ref _closed, 1) == 0)
+        {
+            Volatile.Write(ref _state, (int)StreamState.Stopped);
+            Feed.Complete();
+        }
     }
 }

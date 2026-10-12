@@ -48,6 +48,15 @@ internal static partial class HostLog
     [LoggerMessage(Level = LogLevel.Error, Message = "Work on the writing thread failed unexpectedly")]
     public static partial void WriterFault(ILogger logger, Exception error);
 
+    [LoggerMessage(Level = LogLevel.Error, Message = "The receiver of {Camera}/{Stream} did not stop within {Seconds} s and is given up on; its open segment is completed without what it had not delivered")]
+    public static partial void ReceiverStuck(ILogger logger, string camera, string stream, double seconds);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Recovered the volume: {Restored} partial file(s) with footage given their final name, {Removed} without footage removed, {Failed} left alone")]
+    public static partial void VolumeRecovered(ILogger logger, int restored, int removed, int failed);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The partial file {File} could not be recovered: its final name is taken or the file system refused. It is left as it is")]
+    public static partial void PartialFileLeft(ILogger logger, string file);
+
     [LoggerMessage(Level = LogLevel.Error, Message = "The writing thread did not finish within {Seconds} s; open segments may be left without their last frames")]
     public static partial void WriterStuck(ILogger logger, double seconds);
 

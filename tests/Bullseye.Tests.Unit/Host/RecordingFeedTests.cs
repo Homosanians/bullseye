@@ -234,6 +234,21 @@ public class VolumeWriterTests
     }
 
     [Fact]
+    public void An_error_callback_that_throws_itself_does_not_end_the_thread()
+    {
+        using var writer = new VolumeWriter("test", static _ => throw new InvalidOperationException("the callback is broken too"));
+        int ran = 0;
+
+        writer.Post(static () => throw new InvalidOperationException("broken"));
+        writer.Post(() => ran++);
+        writer.Post(static () => throw new InvalidOperationException("broken again"));
+        writer.Post(() => ran++);
+
+        Assert.True(writer.Stop(Soon));
+        Assert.Equal(2, ran);
+    }
+
+    [Fact]
     public void Stopping_twice_and_disposing_after_stopping_is_harmless()
     {
         var writer = new VolumeWriter("test", static _ => { });

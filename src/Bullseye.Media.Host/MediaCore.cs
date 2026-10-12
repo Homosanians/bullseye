@@ -17,16 +17,15 @@ namespace Bullseye.Media.Host;
 /// </summary>
 public sealed class MediaCore : IAsyncDisposable
 {
-    /// <summary>How long stopping waits for the writing thread to finish what is queued.</summary>
-    public static readonly TimeSpan WriterStopTimeout = TimeSpan.FromSeconds(5);
-
     private readonly ILogger _logger;
     private readonly VolumeWriter _writer;
     private readonly CancellationTokenSource _cancel = new();
     private readonly List<Task<RtspSessionEnd>> _runs = [];
     private readonly Func<long> _workingSet;
+    private readonly MediaCoreOptions _options;
+    private readonly TimeProvider _time;
+    private Task<bool>? _stopping;
     private bool _started;
-    private bool _stopped;
 
     /// <param name="configuration">What to record and how.</param>
     /// <param name="store">Where segments go.</param>
@@ -34,13 +33,15 @@ public sealed class MediaCore : IAsyncDisposable
     /// <param name="time">The clock everything is timed by.</param>
     /// <param name="environment">Looks up an environment variable; camera logins come from here.</param>
     /// <param name="workingSet">Reads the process's working set in bytes, for the status line.</param>
+    /// <param name="options">How long stopping may take; and, for tests, a stand-in for the RTSP session.</param>
     public MediaCore(
         HostConfiguration configuration,
         ISegmentStore store,
         ILoggerFactory loggers,
         TimeProvider time,
         Func<string, string?> environment,
-        Func<long>? workingSet = null)
+        Func<long>? workingSet = null,
+        MediaCoreOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(configuration);
         ArgumentNullException.ThrowIfNull(store);
@@ -50,6 +51,8 @@ public sealed class MediaCore : IAsyncDisposable
 
         _logger = loggers.CreateLogger("Bullseye.Media.Host");
         _workingSet = workingSet ?? (static () => Environment.WorkingSet);
+        _options = options ?? new MediaCoreOptions();
+        _time = time;
         Clock = new UnifiedClock(time);
         _writer = new VolumeWriter(configuration.VolumeRoot, error => HostLog.WriterFault(_logger, error));
 
@@ -64,7 +67,7 @@ public sealed class MediaCore : IAsyncDisposable
 
             foreach (StreamConfiguration stream in camera.Streams)
             {
-                streams.Add(new StreamPipeline(camera, stream, login, configuration, store, _writer, Clock, time, loggers));
+                streams.Add(new StreamPipeline(camera, stream, login, configuration, store, _writer, Clock, time, loggers, _options.Sessions));
             }
         }
 
@@ -76,6 +79,12 @@ public sealed class MediaCore : IAsyncDisposable
     public UnifiedClock Clock { get; }
 
     public IReadOnlyList<StreamPipeline> Streams { get; }
+
+    /// <summary>
+    /// Null until the core has stopped; then whether it stopped in order: every receiver ended and the
+    /// writing thread finished everything queued. The process's exit code says the same.
+    /// </summary>
+    public bool? StoppedCleanly => _stopping is { IsCompletedSuccessfully: true } stopping ? stopping.Result : null;
 
     /// <summary>Starts every stream. Returns at once; streams connect, fail and reconnect on their own.</summary>
     public void Start()
@@ -93,32 +102,51 @@ public sealed class MediaCore : IAsyncDisposable
     }
 
     /// <summary>
-    /// Stops every stream and completes every open segment. True when the writing thread finished
-    /// in time; false when it is stuck on the disk and segments may have been left open.
+    /// Stops every stream and completes every open segment, within the time the options allow
+    /// (8 s by default, to fit the 10 s a container runtime gives before it kills). Receivers are
+    /// cancelled and waited for; one that does not end in time is given up on, and its recorder
+    /// completes its segment all the same. Then the writing thread finishes what is queued.
+    /// True when everything ended in time; false when a receiver or the writing thread did not,
+    /// in which case footage may be missing at the end. Asking again gives the same answer.
     /// </summary>
-    public async Task<bool> StopAsync()
-    {
-        if (_stopped)
-        {
-            return true;
-        }
+    public Task<bool> StopAsync() => _stopping ??= StopOnceAsync();
 
-        _stopped = true;
+    private async Task<bool> StopOnceAsync()
+    {
         await _cancel.CancelAsync().ConfigureAwait(false);
 
-        // Each run ends by queueing its recorder's completion, so the queue is final once all have ended.
-        await Task.WhenAll(_runs).ConfigureAwait(false);
-        bool finished = await Task.Run(() => _writer.Stop(WriterStopTimeout)).ConfigureAwait(false);
-        if (finished)
+        bool receiversEnded = true;
+        try
+        {
+            await Task.WhenAll(_runs).WaitAsync(_options.ReceiverStopTimeout, _time).ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            receiversEnded = false;
+        }
+
+        for (int i = 0; i < _runs.Count; i++)
+        {
+            if (!_runs[i].IsCompleted)
+            {
+                HostLog.ReceiverStuck(_logger, Streams[i].CameraId, Streams[i].StreamName, _options.ReceiverStopTimeout.TotalSeconds);
+            }
+
+            // A run that ended has done this already; for one that hangs it is done here, so its segment is completed too.
+            Streams[i].Close();
+        }
+
+        bool writerFinished = await Task.Run(() => _writer.Stop(_options.WriterStopTimeout)).ConfigureAwait(false);
+        if (!writerFinished)
+        {
+            HostLog.WriterStuck(_logger, _options.WriterStopTimeout.TotalSeconds);
+        }
+        else if (receiversEnded)
         {
             HostLog.Stopped(_logger);
         }
-        else
-        {
-            HostLog.WriterStuck(_logger, WriterStopTimeout.TotalSeconds);
-        }
 
-        return finished;
+        return receiversEnded && writerFinished;
     }
 
     /// <summary>Writes one Information line per stream: what it received, wrote and dropped, and the process's working set.</summary>
@@ -150,4 +178,20 @@ public sealed class MediaCore : IAsyncDisposable
         _writer.Dispose();
         _cancel.Dispose();
     }
+}
+
+/// <summary>How the media core stops, and what it receives from.</summary>
+public sealed class MediaCoreOptions
+{
+    /// <summary>How long stopping waits for the receivers to end before it goes on without them.</summary>
+    public TimeSpan ReceiverStopTimeout { get; init; } = TimeSpan.FromSeconds(3);
+
+    /// <summary>How long stopping then waits for the writing thread to finish what is queued.</summary>
+    public TimeSpan WriterStopTimeout { get; init; } = TimeSpan.FromSeconds(5);
+
+    /// <summary>
+    /// Stands in for the RTSP session of each stream, so the core can be run without a camera or a
+    /// socket. Null in the product: every stream then receives over RTSP.
+    /// </summary>
+    public Func<RtspStreamOptions, RtspStreamCallbacks, RtspSessionRunner>? Sessions { get; init; }
 }
