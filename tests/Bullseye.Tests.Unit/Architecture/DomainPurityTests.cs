@@ -5,7 +5,7 @@ namespace Bullseye.Tests.Unit.Architecture;
 public class DomainPurityTests
 {
     /// <summary>Domain assemblies hold logic only. Add each new *.Domain project here.</summary>
-    private static readonly string[] DomainAssemblies = ["Bullseye.Media.Domain"];
+    private static readonly string[] DomainAssemblies = ["Bullseye.Media.Domain", "Bullseye.Media.Retention"];
 
     /// <summary>Infrastructure a domain assembly must not use, by assembly-name prefix.</summary>
     private static readonly string[] Forbidden =
