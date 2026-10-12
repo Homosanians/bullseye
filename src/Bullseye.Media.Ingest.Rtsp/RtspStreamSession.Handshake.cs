@@ -1,22 +1,17 @@
-using Bullseye.Media.Domain;
 using Microsoft.Extensions.Logging;
 using Rtsp;
 using Rtsp.Messages;
-using Rtsp.Rtp;
 
 namespace Bullseye.Media.Ingest.Rtsp;
 
 /// <summary>The request and answer exchange: OPTIONS, DESCRIBE, SETUP per track, PLAY, and the login.</summary>
-public sealed partial class RtspStreamSession
+internal sealed partial class RtspStreamSession
 {
     /// <summary>Marks a request as a keep-alive, whose failure must not end the session.</summary>
     private static readonly object KeepAliveMarker = new();
 
     /// <summary>Marks the SETUP of the audio track, which may fail without ending the session.</summary>
     private static readonly object AudioSetupMarker = new();
-
-    /// <summary>A camera that keeps answering 401 after this many logins in a row is not going to accept one.</summary>
-    private const int MaxLoginsInARow = 2;
 
     private const int VideoChannel = 0;
     private const int AudioChannel = 2;
@@ -26,10 +21,13 @@ public sealed partial class RtspStreamSession
     private Uri _sessionControl;
     private string? _sessionId;
     private bool _keepAliveByGetParameter;
+    private int? _sessionTimeoutSeconds;
     private TimeSpan _keepAliveInterval;
 
     private static string? Header(RtspMessage message, string name) =>
         message.Headers.TryGetValue(name, out string? value) ? value : null;
+
+    private static string MethodOf(RtspResponse response) => response.OriginalRequest?.RequestTyped.ToString() ?? "an unknown request";
 
     /// <summary>Adds the login to a request once the camera has asked for one. Called under the send gate.</summary>
     private void Authorize(RtspRequest request)
@@ -47,7 +45,12 @@ public sealed partial class RtspStreamSession
 
     private void OnMessage(object? sender, RtspChunkEventArgs e)
     {
-        _watchdog?.PacketReceived();
+        // Once the stream plays, only video keeps the session alive; an answer to a keep-alive must not.
+        if (!_isPlaying)
+        {
+            _watchdog?.PacketReceived();
+        }
+
         if (e.Message is not RtspResponse response)
         {
             return;
@@ -67,12 +70,11 @@ public sealed partial class RtspStreamSession
             catch (Exception error) when (error is FormatException or ArgumentException or InvalidOperationException or IndexOutOfRangeException or KeyNotFoundException)
             {
                 // A camera's answer is untrusted input; whatever it breaks ends this session, not the stream.
+                // The caller's Tracks callback is not in reach of this catch: the media receiver guards it itself.
                 End(RtspEndReason.Unusable, $"the answer to {MethodOf(response)} could not be used: {error.GetType().Name}");
             }
         }
     }
-
-    private static string MethodOf(RtspResponse response) => response.OriginalRequest?.RequestTyped.ToString() ?? "an unknown request";
 
     private void HandleResponse(RtspResponse response)
     {
@@ -103,7 +105,7 @@ public sealed partial class RtspStreamSession
             {
                 // Video is what matters: a camera that will not set up its audio track still records.
                 IngestLog.AudioSetupRefused(_logger, response.ReturnCode);
-                _audio = null;
+                _media?.DropAudio();
                 SendPlay();
             }
             else
@@ -135,6 +137,9 @@ public sealed partial class RtspStreamSession
                 HandleSetup(response, setup);
                 break;
             case RtspRequestPlay:
+                // From here on the watchdog listens for video only, with the stream's own timeout.
+                _isPlaying = true;
+                _watchdog?.Restart(_options.SilenceTimeout);
                 _playing.TrySetResult();
                 break;
             default:
@@ -143,43 +148,44 @@ public sealed partial class RtspStreamSession
     }
 
     /// <summary>
-    /// A 401 is a request to log in the first time, and a rejection after that. A rejected
-    /// login ends the session with its own reason, so nothing retries a wrong password.
+    /// A 401 is a request to log in the first time, and a rejection after that. What to do is
+    /// decided by <see cref="LoginPolicy"/>; a rejected login ends the session with its own
+    /// reason, so nothing retries a wrong password.
     /// </summary>
     private void HandleUnauthorized(RtspResponse response, RtspRequest? request, bool isKeepAlive)
     {
-        string? challenge = Header(response, RtspHeaderNames.WWWAuthenticate);
-        bool sentLogin = request?.Headers.ContainsKey(RtspHeaderNames.Authorization) == true;
-        bool stale = challenge?.Contains("stale=true", StringComparison.OrdinalIgnoreCase) == true
-            || challenge?.Contains("stale=\"true\"", StringComparison.OrdinalIgnoreCase) == true;
+        // The library keeps only the last WWW-Authenticate header; the sniffer saw them all.
+        IReadOnlyList<string> offered = _sniffer.Take();
+        if (offered.Count == 0 && Header(response, RtspHeaderNames.WWWAuthenticate) is { } seen)
+        {
+            offered = [seen];
+        }
 
-        if (_credentials is null)
+        string? challenge = LoginPolicy.ChooseChallenge(offered);
+        bool sentLogin = request?.Headers.ContainsKey(RtspHeaderNames.Authorization) == true;
+        LoginDecision decision = LoginPolicy.Decide(_credentials is not null, challenge, sentLogin, isKeepAlive, _loginsInARow);
+        if (decision.Action == LoginAction.Fail || _credentials is null || challenge is null)
         {
-            End(RtspEndReason.AuthenticationFailed, "the camera asks for a login and none is configured");
+            End(RtspEndReason.AuthenticationFailed, decision.Reason);
+            return;
         }
-        else if ((sentLogin && !stale && !isKeepAlive) || ++_loginsInARow > MaxLoginsInARow)
+
+        if (request?.Clone() is not RtspRequest again)
         {
-            // Cameras replace the nonce now and then, which makes a keep-alive or a stale login fail once: that is not a wrong password.
-            End(RtspEndReason.AuthenticationFailed, "the camera rejected the user name or password");
+            End(RtspEndReason.Unusable, "the camera answered 401 to a request that was never sent");
+            return;
         }
-        else if (challenge is null || request is null)
+
+        _loginsInARow++;
+        _authentication = Authentication.Create(_credentials, challenge);
+        if (_logger.IsEnabled(LogLevel.Debug))
         {
-            End(RtspEndReason.AuthenticationFailed, "the camera answered 401 without saying how to log in");
+            string scheme = challenge.Split(' ', 2)[0];
+            IngestLog.Challenge(_logger, scheme, offered.Count);
         }
-        else
-        {
-            _authentication = Authentication.Create(_credentials, challenge);
-            if (_logger.IsEnabled(LogLevel.Debug))
-            {
-                string scheme = challenge.Split(' ', 2)[0];
-                IngestLog.Challenge(_logger, scheme);
-            }
-            if (request.Clone() is RtspRequest again)
-            {
-                again.ContextData = request.ContextData;
-                Send(again);
-            }
-        }
+
+        again.ContextData = request.ContextData;
+        Send(again);
     }
 
     private void HandleDescription(RtspResponse response)
@@ -205,24 +211,21 @@ public sealed partial class RtspStreamSession
         }
 
         _sessionControl = description.SessionControl;
-        _video = new VideoTrack(
+        _media = new RtspMediaReceiver(
             video,
-            video.Codec == VideoCodec.H264 ? new H264Payload() : new H265Payload(video.HasDecodingOrderNumbers),
-            new VideoAccessUnitBuilder(video.Codec, _timelines.Video, video.ParameterSets))
+            _options.ReceiveAudio ? description.Audio : null,
+            _timelines,
+            _callbacks,
+            _watchdog!,
+            _options.MaxFrameBytes,
+            _time,
+            _logger)
         {
-            DataChannel = VideoChannel,
-            ControlChannel = VideoChannel + 1,
+            Ended = (reason, detail) => End(reason, detail),
+            ReceiverReportWanted = channel => _receiverReports.Writer.TryWrite(channel),
         };
-
-        AudioTrackDescription? audio = _options.ReceiveAudio ? description.Audio : null;
-        if (audio is not null)
-        {
-            _audio = new AudioTrack(audio, _timelines.Audio(audio.ClockRate))
-            {
-                DataChannel = AudioChannel,
-                ControlChannel = AudioChannel + 1,
-            };
-        }
+        _media.SetChannels(RtspTrackKind.Video, VideoChannel, VideoChannel + 1);
+        _media.SetChannels(RtspTrackKind.Audio, AudioChannel, AudioChannel + 1);
 
         Send(NewSetup(video.Control, VideoChannel));
     }
@@ -240,15 +243,20 @@ public sealed partial class RtspStreamSession
 
     private void HandleSetup(RtspResponse response, RtspRequestSetup setup)
     {
-        bool isAudio = ReferenceEquals(setup.ContextData, AudioSetupMarker);
-        Track? track = isAudio ? _audio : _video;
-        if (track is null)
+        if (_media is not { } media)
         {
             return;
         }
 
+        bool isAudio = ReferenceEquals(setup.ContextData, AudioSetupMarker);
         _sessionId = response.Session ?? _sessionId;
-        _keepAliveInterval = KeepAlive.IntervalFor(_options.KeepAliveInterval, response.Timeout);
+
+        // Each SETUP answer may repeat the timeout; the shortest one any of them gave is the one to beat.
+        if (KeepAlive.SessionTimeoutSeconds(Header(response, RtspHeaderNames.Session)) is { } timeout
+            && (_sessionTimeoutSeconds is null || timeout < _sessionTimeoutSeconds))
+        {
+            _sessionTimeoutSeconds = timeout;
+        }
 
         string? transportText = Header(response, RtspHeaderNames.Transport);
         if (transportText is not null)
@@ -263,14 +271,16 @@ public sealed partial class RtspStreamSession
             // Some cameras pick their own channel numbers and say so in the answer.
             if (transport.Interleaved is { } channels)
             {
-                track.DataChannel = channels.First;
-                track.ControlChannel = channels.IsSecondPortPresent ? channels.Second : channels.First + 1;
+                media.SetChannels(
+                    isAudio ? RtspTrackKind.Audio : RtspTrackKind.Video,
+                    channels.First,
+                    channels.IsSecondPortPresent ? channels.Second : channels.First + 1);
             }
         }
 
-        if (!isAudio && _audio is not null)
+        if (!isAudio && media.Audio is { } audio)
         {
-            RtspRequestSetup audioSetup = NewSetup(_audio.Description.Control, AudioChannel);
+            RtspRequestSetup audioSetup = NewSetup(audio.Control, AudioChannel);
             audioSetup.ContextData = AudioSetupMarker;
             Send(audioSetup);
         }
@@ -282,23 +292,26 @@ public sealed partial class RtspStreamSession
 
     private void SendPlay()
     {
-        VideoTrackDescription video = _video!.Description;
-        AudioTrackDescription? audio = _audio?.Description;
-        if (_keepAliveInterval <= TimeSpan.Zero)
+        if (_media is not { } media)
         {
-            _keepAliveInterval = _options.KeepAliveInterval;
+            return;
+        }
+
+        _keepAliveInterval = KeepAlive.IntervalFor(_options.KeepAliveInterval, _sessionTimeoutSeconds ?? KeepAlive.DefaultSessionTimeoutSeconds);
+
+        // The caller hears about the tracks before PLAY is sent, so before any frame can arrive.
+        if (!media.Start())
+        {
+            return;
         }
 
         IngestLog.Playing(
             _logger,
-            video.Codec,
-            audio?.Codec ?? "none",
-            audio?.ClockRate ?? 0,
+            media.Video.Codec,
+            media.Audio?.Codec ?? "none",
+            media.Audio?.ClockRate ?? 0,
             _keepAliveInterval.TotalSeconds,
             _keepAliveByGetParameter ? "GET_PARAMETER" : "OPTIONS");
-        _callbacks.Tracks(new RtspStreamTracks(
-            video.Codec,
-            audio is null ? null : new RtspAudioTrack(audio.Codec, audio.ClockRate, Convert.FromHexString(audio.AacConfiguration))));
 
         var play = new RtspRequestPlay { RtspUri = _sessionControl, Session = _sessionId };
 

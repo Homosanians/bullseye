@@ -1,23 +1,35 @@
 using System.Net;
 using System.Net.Sockets;
+using System.Threading.Channels;
 using Bullseye.Diagnostics;
 using Microsoft.Extensions.Logging;
 using Rtsp;
 using Rtsp.Messages;
+using Rtsp.Rtcp;
 
 namespace Bullseye.Media.Ingest.Rtsp;
 
 /// <summary>
 /// One RTSP session for one stream of one camera: connect over TCP, log in, set up the
 /// video track and one audio track, play, and deliver frames until the session ends.
-/// It is used once; <see cref="RtspStreamReceiver"/> makes a new one for every reconnect.
+/// It is used once; <see cref="RtspStreamReceiver"/> makes a new one for every reconnect
+/// and opens the logging scope it runs in.
 /// The handshake and the receive path run on the library's reader thread, one message at
 /// a time. <see cref="RunAsync"/> only watches: it ends the session when the watchdog or
 /// a handler says so, and tears the connection down.
+/// Known limit: the library allocates a buffer of the announced Content-Length for every
+/// RTSP message before reading it, so a hostile camera can make the process allocate up
+/// to 2 GB with one header. Nothing here can bound that.
 /// </summary>
-public sealed partial class RtspStreamSession : IDisposable
+internal sealed partial class RtspStreamSession : IDisposable
 {
     private const int DefaultPort = 554;
+
+    /// <summary>Saying goodbye must not hold up a stop: the request is small and either goes out at once or not at all.</summary>
+    private const int TeardownSendTimeoutMilliseconds = 250;
+
+    /// <summary>The SSRC this receiver reports under. It sends no media, so any constant will do.</summary>
+    private const uint ReceiverSsrc = 0x42554C4C;
 
     private readonly RtspStreamOptions _options;
     private readonly RtspStreamTimelines _timelines;
@@ -32,19 +44,28 @@ public sealed partial class RtspStreamSession : IDisposable
 
     private readonly TaskCompletionSource<RtspSessionEnd> _ended = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly TaskCompletionSource _playing = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly ChallengeSniffer _sniffer = new();
 
-    /// <summary>Held while a callback runs and while the session closes, so nothing is delivered after it ended.</summary>
+    /// <summary>
+    /// Control channels that are owed a receiver report. They are sent by a task of their own,
+    /// so a full socket never blocks the reader thread; when the queue is full a report is skipped.
+    /// </summary>
+    private readonly Channel<int> _receiverReports = Channel.CreateBounded<int>(
+        new BoundedChannelOptions(8) { FullMode = BoundedChannelFullMode.DropWrite, SingleReader = true });
+
+    /// <summary>Held while a message or packet is handled, so the caller's callbacks never run two at a time.</summary>
     private readonly Lock _deliveryGate = new();
 
     /// <summary>The library numbers requests and login counters without any locking of its own.</summary>
     private readonly Lock _sendGate = new();
 
     private SessionWatchdog? _watchdog;
-    private RtspTcpTransport? _transport;
+    private TcpClient? _client;
+    private SniffingTransport? _transport;
     private RtspListener? _listener;
-    private long _startedAt;
-    private long _videoFrames;
-    private bool _over;
+    private RtspMediaReceiver? _media;
+    private volatile bool _isPlaying;
+    private volatile bool _over;
 
     public RtspStreamSession(
         RtspStreamOptions options,
@@ -75,10 +96,10 @@ public sealed partial class RtspStreamSession : IDisposable
     /// </summary>
     public async Task<RtspSessionEnd> RunAsync(CancellationToken cancellation)
     {
-        using IDisposable? scope = _logger.BeginScope(RtspStreamReceiver.LogScope(_options));
-        _startedAt = _time.GetTimestamp();
         _timelines.Restart();
-        _watchdog = new SessionWatchdog(_time, _options.SilenceTimeout);
+
+        // Until PLAY is answered every RTSP answer feeds the watchdog; after that only video does.
+        _watchdog = new SessionWatchdog(_time, _options.HandshakeTimeout);
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
         try
         {
@@ -90,6 +111,7 @@ public sealed partial class RtspStreamSession : IDisposable
 
             Task<RtspEndReason> watching = _watchdog.WaitAsync(() => _transport!.Connected, stop.Token);
             Task keepingAlive = KeepAliveAsync(stop.Token);
+            Task reporting = SendReceiverReportsAsync(stop.Token);
             Send(new RtspRequestOptions { RtspUri = _address });
 
             Task first = await Task.WhenAny(watching, _ended.Task).ConfigureAwait(false);
@@ -105,13 +127,17 @@ public sealed partial class RtspStreamSession : IDisposable
             else
             {
                 RtspEndReason reason = await watching.ConfigureAwait(false);
-                end = End(reason, reason == RtspEndReason.Timeout
-                    ? $"no packet for {_watchdog.Silence.TotalSeconds:F1} s"
-                    : "the connection was closed");
+                end = End(reason, reason != RtspEndReason.Timeout
+                    ? "the connection was closed"
+                    : _isPlaying
+                        ? $"no video frame for {_watchdog.Silence.TotalSeconds:F1} s"
+                        : $"no answer for {_watchdog.Silence.TotalSeconds:F1} s during the handshake");
             }
 
+            // Closing first frees anything still blocked on the socket, so stopping never waits for a send.
             await stop.CancelAsync().ConfigureAwait(false);
-            await Task.WhenAll(Quietly(watching), Quietly(keepingAlive)).ConfigureAwait(false);
+            Close();
+            await Task.WhenAll(Quietly(watching), Quietly(keepingAlive), Quietly(reporting)).ConfigureAwait(false);
             return end;
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
@@ -123,6 +149,9 @@ public sealed partial class RtspStreamSession : IDisposable
             Close();
         }
     }
+
+    /// <summary>Closes the connection if <see cref="RunAsync"/> has not already done so.</summary>
+    public void Dispose() => Close();
 
     private static Uri WithoutCredentials(Uri address) =>
         string.IsNullOrEmpty(address.UserInfo)
@@ -155,7 +184,7 @@ public sealed partial class RtspStreamSession : IDisposable
         }
     }
 
-    /// <summary>Opens the TCP connection, bounded by the silence timeout. Returns how it failed, or null.</summary>
+    /// <summary>Opens the TCP connection, bounded by the handshake timeout. Returns how it failed, or null.</summary>
     private async Task<RtspSessionEnd?> ConnectAsync(CancellationToken cancellation)
     {
         if (!string.Equals(_address.Scheme, "rtsp", StringComparison.OrdinalIgnoreCase))
@@ -166,8 +195,8 @@ public sealed partial class RtspStreamSession : IDisposable
         var client = new TcpClient { NoDelay = true };
         try
         {
-            client.SendTimeout = (int)Math.Min(_options.SilenceTimeout.TotalMilliseconds, int.MaxValue);
-            using var timeout = new CancellationTokenSource(_options.SilenceTimeout, _time);
+            client.SendTimeout = (int)Math.Min(_options.HandshakeTimeout.TotalMilliseconds, int.MaxValue);
+            using var timeout = new CancellationTokenSource(_options.HandshakeTimeout, _time);
             using var both = CancellationTokenSource.CreateLinkedTokenSource(cancellation, timeout.Token);
             try
             {
@@ -175,14 +204,15 @@ public sealed partial class RtspStreamSession : IDisposable
             }
             catch (OperationCanceledException) when (!cancellation.IsCancellationRequested)
             {
-                return End(RtspEndReason.Timeout, $"no answer to the connection attempt within {_options.SilenceTimeout.TotalSeconds:F1} s");
+                return End(RtspEndReason.Timeout, $"no answer to the connection attempt within {_options.HandshakeTimeout.TotalSeconds:F1} s");
             }
             catch (SocketException error)
             {
                 return End(RtspEndReason.Refused, $"could not connect: {error.SocketErrorCode}");
             }
 
-            _transport = new RtspTcpTransport(client);
+            _transport = new SniffingTransport(client, _sniffer);
+            _client = client;
             client = null;
         }
         finally
@@ -203,8 +233,28 @@ public sealed partial class RtspStreamSession : IDisposable
     /// <summary>Records why the session ends. The first reason wins.</summary>
     private RtspSessionEnd End(RtspEndReason reason, string detail)
     {
-        _ended.TrySetResult(new RtspSessionEnd(reason, Interlocked.Read(ref _videoFrames), detail));
+        _ended.TrySetResult(new RtspSessionEnd(reason, _media?.VideoFrames ?? 0, detail));
         return _ended.Task.Result;
+    }
+
+    private void OnData(object? sender, RtspChunkEventArgs e)
+    {
+        if (e.Message is not RtspData data)
+        {
+            return;
+        }
+
+        // The buffer is rented from a pool by the library and must go back whatever happens here.
+        using (data)
+        {
+            lock (_deliveryGate)
+            {
+                if (!_over && !_ended.Task.IsCompleted)
+                {
+                    _media?.Receive(data.Channel, data.Data.Span);
+                }
+            }
+        }
     }
 
     private void Send(RtspRequest request)
@@ -244,17 +294,34 @@ public sealed partial class RtspStreamSession : IDisposable
         }
     }
 
-    /// <summary>Closes the connection if <see cref="RunAsync"/> has not already done so.</summary>
-    public void Dispose() => Close();
+    /// <summary>
+    /// Answers sender reports with an empty receiver report. Some cameras take the lack of
+    /// any RTCP from the receiver as a dead client and stop the stream.
+    /// </summary>
+    private async Task SendReceiverReportsAsync(CancellationToken cancellation)
+    {
+        byte[] report = new byte[8];
+        RtcpPacketUtil.WriteHeader(report, RtcpPacketUtil.RTCP_VERSION, false, 0, RtcpPacketUtil.RTCP_PACKET_TYPE_RECEIVER_REPORT, 1, ReceiverSsrc);
+        await foreach (int channel in _receiverReports.Reader.ReadAllAsync(cancellation).ConfigureAwait(false))
+        {
+            lock (_sendGate)
+            {
+                try
+                {
+                    _listener?.SendData(channel, report);
+                }
+                catch (Exception error) when (error is IOException or SocketException or ObjectDisposedException or InvalidOperationException)
+                {
+                    End(RtspEndReason.ClosedByCamera, $"sending a receiver report failed: {error.GetType().Name}");
+                }
+            }
+        }
+    }
 
     /// <summary>Stops deliveries, says goodbye when there is a session to end, and closes the connection.</summary>
     private void Close()
     {
-        lock (_deliveryGate)
-        {
-            _over = true;
-        }
-
+        _over = true;
         RtspListener? listener = Interlocked.Exchange(ref _listener, null);
         if (listener is null)
         {
@@ -265,8 +332,9 @@ public sealed partial class RtspStreamSession : IDisposable
         listener.DataReceived -= OnData;
         try
         {
-            if (_sessionId is not null && _transport?.Connected == true)
+            if (_sessionId is not null && _transport?.Connected == true && _client is { } client)
             {
+                client.SendTimeout = TeardownSendTimeoutMilliseconds;
                 lock (_sendGate)
                 {
                     var teardown = new RtspRequestTeardown { RtspUri = _sessionControl, Session = _sessionId };
@@ -277,11 +345,7 @@ public sealed partial class RtspStreamSession : IDisposable
         }
         catch (Exception error) when (error is IOException or SocketException or ObjectDisposedException or InvalidOperationException)
         {
-            if (_logger.IsEnabled(LogLevel.Debug))
-            {
-                string reason = error.GetType().Name;
-                IngestLog.CloseFailed(_logger, reason);
-            }
+            LogCloseFailed(error);
         }
 
         try
@@ -291,11 +355,23 @@ public sealed partial class RtspStreamSession : IDisposable
         }
         catch (Exception error) when (error is IOException or SocketException or ObjectDisposedException)
         {
-            if (_logger.IsEnabled(LogLevel.Debug))
-            {
-                string reason = error.GetType().Name;
-                IngestLog.CloseFailed(_logger, reason);
-            }
+            LogCloseFailed(error);
+        }
+
+        // With the socket closed nothing new arrives. Taking the lock waits for a callback that is
+        // still running; after it, the frame in progress can give its pooled buffers back.
+        lock (_deliveryGate)
+        {
+            _media?.Dispose();
+        }
+    }
+
+    private void LogCloseFailed(Exception error)
+    {
+        if (_logger.IsEnabled(LogLevel.Debug))
+        {
+            string reason = error.GetType().Name;
+            IngestLog.CloseFailed(_logger, reason);
         }
     }
 }

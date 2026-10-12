@@ -402,9 +402,27 @@ public class VideoAccessUnitBuilderTests
         TimelineSample audio = timelines.Audio(8_000).Map(160_000 - 4_000);
 
         Assert.Same(timelines.Audio(8_000), timelines.Audio(8_000));
-        Assert.NotSame(timelines.Audio(8_000), timelines.Audio(16_000));
         Assert.True(audio.Jumped);
         Assert.True(audio.Time > lastAudio);
         Assert.Equal(MediaTime.FromUtc(Start.AddSeconds(3)), audio.Time);
+    }
+
+    [Fact]
+    public void Only_the_audio_timeline_of_the_current_clock_rate_is_kept()
+    {
+        var timelines = new RtspStreamTimelines(new UnifiedClock(_time));
+        StreamTimeline first = timelines.Audio(8_000);
+        MediaTime last = first.Map(160_000).Time;
+
+        // The camera's audio was changed from G.711 to AAC and back: each change starts a new
+        // timeline, so a camera that keeps changing its clock rate cannot pile them up.
+        _time.Advance(TimeSpan.FromSeconds(1));
+        StreamTimeline other = timelines.Audio(16_000);
+        StreamTimeline back = timelines.Audio(8_000);
+
+        Assert.NotSame(first, other);
+        Assert.NotSame(first, back);
+        Assert.Same(back, timelines.Audio(8_000));
+        Assert.True(back.Map(0).Time > last);
     }
 }

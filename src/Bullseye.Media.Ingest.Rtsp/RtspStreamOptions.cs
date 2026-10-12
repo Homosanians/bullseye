@@ -27,10 +27,26 @@ public sealed class RtspStreamOptions
     public bool ReceiveAudio { get; init; } = true;
 
     /// <summary>
-    /// No packet of any kind for this long ends the session. It also bounds the TCP connect
-    /// and every step of the handshake, because the library reports none of these failures.
+    /// No complete video frame for this long, once the stream plays, ends the session. Audio,
+    /// RTCP and answers to keep-alives do not count: a camera whose video has stopped is dead
+    /// for this purpose whatever else it still sends. Set it per stream, and always longer
+    /// than the stream's frame interval: cameras can be set as slow as one frame every 16 s,
+    /// and such a stream needs a timeout well above that or it is cut off between frames.
     /// </summary>
     public TimeSpan SilenceTimeout { get; init; } = TimeSpan.FromSeconds(5);
+
+    /// <summary>
+    /// The longest wait for the TCP connection and for each answer up to PLAY. Longer than
+    /// the silence timeout, because a camera that is busy starting an encoder answers slowly.
+    /// </summary>
+    public TimeSpan HandshakeTimeout { get; init; } = TimeSpan.FromSeconds(10);
+
+    /// <summary>
+    /// The most bytes one video frame may hold while its packets are collected. A frame that
+    /// passes it without ending is thrown away, so a camera that never ends a frame cannot
+    /// use up the memory. Far above any real keyframe.
+    /// </summary>
+    public int MaxFrameBytes { get; init; } = 8 * 1024 * 1024;
 
     /// <summary>
     /// The longest gap between keep-alive requests. A camera that announces a shorter session

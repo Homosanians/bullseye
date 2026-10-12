@@ -82,6 +82,30 @@ public class StreamDescriptionTests
     }
 
     [Fact]
+    public void Decoding_order_numbers_are_noticed_even_when_the_parameter_sets_are_not_base64()
+    {
+        VideoTrackDescription? video = Read(
+            "m=video 0 RTP/AVP 96\r\na=rtpmap:96 H265/90000\r\na=fmtp:96 sprop-vps=***; sprop-max-don-diff=2; sprop-sps\r\n").Video;
+
+        Assert.NotNull(video);
+        Assert.True(video.HasDecodingOrderNumbers);
+        Assert.Empty(video.ParameterSets);
+    }
+
+    [Theory]
+    [InlineData("sprop-max-don-diff=many")]
+    [InlineData("sprop-max-don-diff=")]
+    [InlineData("=;;=;sprop-max-don-diff")]
+    [InlineData(";")]
+    public void Format_parameters_that_make_no_sense_mean_no_decoding_order_numbers(string parameters)
+    {
+        VideoTrackDescription? video = Read($"m=video 0 RTP/AVP 96\r\na=rtpmap:96 H265/90000\r\na=fmtp:96 {parameters}\r\n").Video;
+
+        Assert.NotNull(video);
+        Assert.False(video.HasDecodingOrderNumbers);
+    }
+
+    [Fact]
     public void A_video_codec_the_driver_cannot_pass_through_is_skipped_and_named()
     {
         StreamDescription description = Read("m=video 0 RTP/AVP 26\r\na=rtpmap:26 JPEG/90000\r\n");

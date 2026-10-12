@@ -12,7 +12,8 @@ public sealed class RtspStreamTimelines
 {
     private readonly UnifiedClock _clock;
     private readonly Lock _gate = new();
-    private readonly Dictionary<int, StreamTimeline> _audio = [];
+    private StreamTimeline? _audio;
+    private int _audioClockRate;
 
     /// <param name="clock">The process-wide clock.</param>
     /// <param name="video">The video timeline to continue, or null to start a new one.</param>
@@ -35,25 +36,28 @@ public sealed class RtspStreamTimelines
         Video.Restart();
         lock (_gate)
         {
-            foreach (StreamTimeline timeline in _audio.Values)
-            {
-                timeline.Restart();
-            }
+            _audio?.Restart();
         }
     }
 
-    /// <summary>The audio timeline for a clock rate: 8,000 for G.711, the sample rate for AAC.</summary>
+    /// <summary>
+    /// The audio timeline for a clock rate: 8,000 for G.711, the sample rate for AAC. Only the
+    /// current one is kept: when the camera's audio changes to another rate, the timeline for
+    /// the old rate is dropped and a later return to that rate starts a new one.
+    /// </summary>
     public StreamTimeline Audio(int clockRate)
     {
         lock (_gate)
         {
-            if (!_audio.TryGetValue(clockRate, out StreamTimeline? timeline))
+            if (_audio is null || _audioClockRate != clockRate)
             {
-                timeline = new StreamTimeline(_clock, clockRate);
-                _audio.Add(clockRate, timeline);
+                // Never before a time the old timeline handed out: the new one starts at the clock,
+                // which the old one followed.
+                _audio = new StreamTimeline(_clock, clockRate);
+                _audioClockRate = clockRate;
             }
 
-            return timeline;
+            return _audio;
         }
     }
 }

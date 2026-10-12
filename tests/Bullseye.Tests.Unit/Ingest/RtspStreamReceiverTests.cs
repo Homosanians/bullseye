@@ -136,6 +136,52 @@ public sealed class RtspStreamReceiverTests : IDisposable
     }
 
     [Fact]
+    public async Task A_failed_sink_stops_for_good_like_a_rejected_login()
+    {
+        Task<RtspSessionEnd> running = NewStream().RunAsync(_cancel.Token);
+        await FailAndExpectWaitAsync(1, RtspEndReason.Timeout, videoFrames: 40);
+
+        (await NextAttemptAsync()).SetResult(new RtspSessionEnd(RtspEndReason.SinkFailed, 3, "the Video callback threw InvalidOperationException"));
+        RtspSessionEnd end = await running.WaitAsync(Guard);
+
+        Assert.Equal(RtspEndReason.SinkFailed, end.Reason);
+        Assert.Equal(2, _attemptCount);
+        Assert.Contains("FAIL", _log.ToString(), StringComparison.Ordinal);
+        Assert.Contains("the Video callback threw", _log.ToString(), StringComparison.Ordinal);
+        Assert.Contains("will not reconnect", _log.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_session_ended_sink_that_throws_stops_the_receiver_and_is_reported()
+    {
+        var provider = new RuleConsoleLoggerProvider(new LogRuleSource(new LogRuleSet(LogLevel.Trace)), _log, _time);
+        var options = new RtspStreamOptions { CameraId = "gate", Role = StreamRole.Sub, Address = new Uri("rtsp://camera.test:8554/stream2") };
+        var callbacks = new RtspStreamCallbacks { SessionEnded = _ => throw new InvalidOperationException("listener gone") };
+        var stream = new RtspStreamReceiver(options, FakeSession, callbacks, _time, provider.CreateLogger("Bullseye.Media.Ingest.Rtsp"));
+        Task<RtspSessionEnd> running = stream.RunAsync(_cancel.Token);
+
+        await EndNextAttemptAsync(RtspEndReason.Timeout);
+        RtspSessionEnd end = await running.WaitAsync(Guard);
+
+        Assert.Equal(RtspEndReason.SinkFailed, end.Reason);
+        Assert.Contains("SessionEnded", end.Detail, StringComparison.Ordinal);
+        Assert.Equal(1, _attemptCount);
+        Assert.Contains("listener gone", _log.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Cancelling_is_not_reported_as_a_session_end()
+    {
+        Task<RtspSessionEnd> running = NewStream().RunAsync(_cancel.Token);
+        await NextAttemptAsync();
+
+        await _cancel.CancelAsync();
+        await running.WaitAsync(Guard);
+
+        Assert.Empty(_ended);
+    }
+
+    [Fact]
     public async Task An_authentication_failure_after_a_good_session_also_stops()
     {
         Task<RtspSessionEnd> running = NewStream().RunAsync(_cancel.Token);

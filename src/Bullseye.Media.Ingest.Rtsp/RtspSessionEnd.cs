@@ -23,6 +23,12 @@ public enum RtspEndReason
 
     /// <summary>The camera's answer could not be used: no description, or no H.264 or H.265 track.</summary>
     Unusable,
+
+    /// <summary>
+    /// One of the caller's own callbacks threw. The stream works; whatever takes its frames does
+    /// not, and connecting again would only repeat that, so the receiver stops and reports it.
+    /// </summary>
+    SinkFailed,
 }
 
 /// <summary>

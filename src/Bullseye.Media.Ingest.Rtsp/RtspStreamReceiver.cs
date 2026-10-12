@@ -10,8 +10,9 @@ public delegate Task<RtspSessionEnd> RtspSessionRunner(CancellationToken cancell
 /// <summary>
 /// Keeps one stream of one camera coming: runs a session, and when it ends, waits and
 /// runs another. The wait starts at one second, doubles up to the cap, and starts over
-/// after a session that delivered frames. It stops for good only when cancelled or when
-/// the camera rejects the login, because repeating a wrong password locks accounts.
+/// after a session that delivered frames. It stops for good only when cancelled, when
+/// the camera rejects the login (repeating a wrong password locks accounts), or when one
+/// of the caller's callbacks throws (reconnecting would only make it throw again).
 /// Every session maps onto the same timelines, so time never goes backward across a reconnect.
 /// </summary>
 public sealed class RtspStreamReceiver
@@ -71,8 +72,8 @@ public sealed class RtspStreamReceiver
 
     /// <summary>
     /// Runs until cancelled or until the camera rejects the login, and returns how the
-    /// last session ended: <see cref="RtspEndReason.Canceled"/> or
-    /// <see cref="RtspEndReason.AuthenticationFailed"/>.
+    /// last session ended: <see cref="RtspEndReason.Canceled"/>,
+    /// <see cref="RtspEndReason.AuthenticationFailed"/> or <see cref="RtspEndReason.SinkFailed"/>.
     /// </summary>
     public async Task<RtspSessionEnd> RunAsync(CancellationToken cancellation)
     {
@@ -94,11 +95,17 @@ public sealed class RtspStreamReceiver
             }
 
             IngestLog.SessionEnded(_logger, end.Reason, end.VideoFrames, end.Detail);
-            _callbacks.SessionEnded(end);
+            end = ReportEnd(end);
 
             if (end.Reason == RtspEndReason.AuthenticationFailed)
             {
                 IngestLog.AuthenticationFailed(_logger, _address);
+                return end;
+            }
+
+            if (end.Reason == RtspEndReason.SinkFailed)
+            {
+                IngestLog.SinkFailureIsFinal(_logger, end.Detail);
                 return end;
             }
 
@@ -136,6 +143,26 @@ public sealed class RtspStreamReceiver
         {
             IngestLog.SessionCrashed(_logger, error);
             return new RtspSessionEnd(RtspEndReason.Unusable, 0, error.GetType().Name);
+        }
+    }
+
+    /// <summary>Tells the caller. A callback that throws here is a failed sink like any other.</summary>
+    private RtspSessionEnd ReportEnd(RtspSessionEnd end)
+    {
+        try
+        {
+            _callbacks.SessionEnded(end);
+            return end;
+        }
+#pragma warning disable CA1031 // Whatever the caller's callback throws must stop this stream, not the process.
+        catch (Exception error)
+#pragma warning restore CA1031
+        {
+            IngestLog.SinkFailed(_logger, error, nameof(RtspStreamCallbacks.SessionEnded));
+            return new RtspSessionEnd(
+                RtspEndReason.SinkFailed,
+                end.VideoFrames,
+                $"the {nameof(RtspStreamCallbacks.SessionEnded)} callback threw {error.GetType().Name}");
         }
     }
 

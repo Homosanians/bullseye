@@ -65,4 +65,28 @@ public class KeepAliveTests
     {
         Assert.Equal(TimeSpan.FromSeconds(expectedSeconds), KeepAlive.IntervalFor(Longest, sessionTimeoutSeconds));
     }
+
+    [Theory]
+    [InlineData("12345678;timeout=10", 10)]
+    [InlineData("12345678; timeout=10", 10)] // a space after the semicolon, as several cameras send it
+    [InlineData("12345678 ; Timeout = 30 ", 30)]
+    [InlineData("12345678;foo=bar;timeout=7", 7)]
+    [InlineData("12345678", null)]
+    [InlineData("12345678;timeout=", null)]
+    [InlineData("12345678;timeout=soon", null)]
+    [InlineData("12345678;timeout=0", null)]
+    [InlineData("12345678;timeout=-5", null)]
+    [InlineData("", null)]
+    [InlineData(null, null)]
+    public void The_session_timeout_is_read_from_the_session_header(string? header, int? expected)
+    {
+        Assert.Equal(expected, KeepAlive.SessionTimeoutSeconds(header));
+    }
+
+    [Fact]
+    public void A_camera_that_names_no_timeout_gets_the_protocol_default_of_a_minute()
+    {
+        Assert.Equal(60, KeepAlive.DefaultSessionTimeoutSeconds);
+        Assert.Equal(Longest, KeepAlive.IntervalFor(Longest, KeepAlive.DefaultSessionTimeoutSeconds));
+    }
 }

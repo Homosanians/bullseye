@@ -34,19 +34,31 @@ public sealed record RtcpSenderReport(RtspTrackKind Track, DateTimeOffset NtpTim
 /// <summary>
 /// Where a stream delivers what it receives. Every callback runs on the session's receive
 /// thread, one at a time, so a slow callback delays the stream: hand the work on and return.
+/// The order within a session is fixed: <see cref="Tracks"/> first, then video beginning
+/// with a keyframe. <see cref="Tracks"/> is therefore the mark of a new session, the first
+/// and every one after a reconnect: a consumer that writes files or fragments must start a
+/// new one there, because the codec or its parameters may have changed and the frames
+/// before and after do not join up. A callback that throws ends the stream for good with
+/// <see cref="RtspEndReason.SinkFailed"/>.
 /// </summary>
 public sealed class RtspStreamCallbacks
 {
-    /// <summary>Called once per session, before its first frame. Also after every reconnect.</summary>
+    /// <summary>Called once per session, before its first frame: at the start and after every reconnect.</summary>
     public Action<RtspStreamTracks> Tracks { get; init; } = static _ => { };
 
-    /// <summary>One call per video frame, in the order received.</summary>
+    /// <summary>
+    /// One call per video frame, in the order received. The first frame of every session is
+    /// a keyframe with its parameter sets; frames the camera sent before it are dropped.
+    /// </summary>
     public Action<AccessUnit> Video { get; init; } = static _ => { };
 
     public Action<AudioFrame> Audio { get; init; } = static _ => { };
 
     public Action<RtcpSenderReport> SenderReport { get; init; } = static _ => { };
 
-    /// <summary>Called each time a session ends, before any wait to reconnect.</summary>
+    /// <summary>
+    /// Called each time a session ends by itself, before any wait to reconnect. Not called when
+    /// the caller cancels: the result of <see cref="RtspStreamReceiver.RunAsync"/> says that.
+    /// </summary>
     public Action<RtspSessionEnd> SessionEnded { get; init; } = static _ => { };
 }

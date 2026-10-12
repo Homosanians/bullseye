@@ -33,8 +33,8 @@ internal static partial class IngestLog
     [LoggerMessage(Level = LogLevel.Debug, Message = "{Method} answered {Status} {Text}")]
     public static partial void Response(ILogger logger, string method, int status, string text);
 
-    [LoggerMessage(Level = LogLevel.Debug, Message = "The camera asked for a login ({Scheme})")]
-    public static partial void Challenge(ILogger logger, string scheme);
+    [LoggerMessage(Level = LogLevel.Debug, Message = "The camera asked for a login; answering with {Scheme}, chosen from {Offered} offered")]
+    public static partial void Challenge(ILogger logger, string scheme, int offered);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Playing {VideoCodec} video, audio {AudioCodec} at {AudioClockRate} Hz, keep-alive every {KeepAliveSeconds} s by {KeepAliveMethod}")]
     public static partial void Playing(ILogger logger, VideoCodec videoCodec, string audioCodec, int audioClockRate, double keepAliveSeconds, string keepAliveMethod);
@@ -45,8 +45,20 @@ internal static partial class IngestLog
     [LoggerMessage(Level = LogLevel.Warning, Message = "The camera refused to set up its audio track (status {Status}); continuing with video only")]
     public static partial void AudioSetupRefused(ILogger logger, int status);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "First video frame after {Milliseconds} ms (keyframe: {IsKeyframe})")]
-    public static partial void FirstFrame(ILogger logger, long milliseconds, bool isKeyframe);
+    [LoggerMessage(Level = LogLevel.Information, Message = "First keyframe after {Milliseconds} ms")]
+    public static partial void FirstKeyframe(ILogger logger, long milliseconds);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Dropped {Dropped} frame(s) before the first keyframe of the session")]
+    public static partial void FramesBeforeKeyframe(ILogger logger, long dropped);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Threw away the video frame in progress: {Reason} ({Count} so far in this session)")]
+    public static partial void FrameAbandoned(ILogger logger, string reason, long count);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "The {Sink} callback threw; the session ends")]
+    public static partial void SinkFailed(ILogger logger, Exception error, string sink);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "A callback of the caller failed ({Detail}); will not reconnect until it is fixed")]
+    public static partial void SinkFailureIsFinal(ILogger logger, string detail);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The {Track} timeline jumped: re-anchored {DriftMilliseconds} ms from the clock at RTP timestamp {RtpTimestamp}")]
     public static partial void TimelineJumped(ILogger logger, RtspTrackKind track, double driftMilliseconds, uint rtpTimestamp);

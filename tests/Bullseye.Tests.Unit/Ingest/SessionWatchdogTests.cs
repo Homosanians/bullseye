@@ -112,6 +112,26 @@ public class SessionWatchdogTests
     }
 
     [Fact]
+    public async Task Restarting_with_another_timeout_counts_that_timeout_from_the_restart()
+    {
+        // As a session does: a long timeout for the handshake, then the stream's own once it plays.
+        var watchdog = new SessionWatchdog(_time, TimeSpan.FromSeconds(10));
+        Task<RtspEndReason> watching = watchdog.WaitAsync(() => true, CancellationToken.None);
+        await AdvanceAsync(watching, TimeSpan.FromSeconds(8));
+        await _time.NextDelayAsync();
+        Assert.False(watching.IsCompleted);
+
+        watchdog.Restart(Timeout);
+        DateTimeOffset restarted = _time.GetUtcNow();
+        Assert.Equal(TimeSpan.Zero, watchdog.Silence);
+        _time.Advance(TimeSpan.FromMilliseconds(250)); // the wait that was already running under the old timeout
+        await AdvanceAsync(watching, TimeSpan.FromSeconds(30));
+
+        Assert.Equal(RtspEndReason.Timeout, await watching.WaitAsync(Guard));
+        Assert.Equal(restarted + Timeout, _time.GetUtcNow());
+    }
+
+    [Fact]
     public void Silence_is_the_time_since_the_last_packet()
     {
         var watchdog = new SessionWatchdog(_time, Timeout);
