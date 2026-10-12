@@ -159,6 +159,27 @@ public class ExpiryTests
     }
 
     [Fact]
+    public void Pre_roll_and_post_roll_alone_make_a_segment_event_footage_up_to_the_last_instant_of_the_range()
+    {
+        // Main is kept 14 days and these are 20 days old. The event itself lies between the two kept segments.
+        DateTimeOffset start = Footage.Now.AddDays(-20);
+        RecordedSegment preRolled = Footage.Segment("gate", StreamRole.Main, start);
+        RecordedSegment postRolled = Footage.Segment("gate", StreamRole.Main, start + (3 * Footage.Minute));
+        RecordedSegment beyond = Footage.Segment("gate", StreamRole.Main, start + (4 * Footage.Minute) + TimeSpan.FromTicks(1));
+        var between = new RecordedEvent(
+            "gate",
+            start + Footage.Minute + Footage.PreRoll - Tick,
+            start + (3 * Footage.Minute) - Footage.PostRoll,
+            true,
+            Footage.PreRoll,
+            Footage.PostRoll);
+
+        RetentionPlan plan = Footage.Plan(Footage.Snapshot([preRolled, postRolled, beyond], [between]), Footage.Policy(Footage.TieredCamera));
+
+        Assert.Equal([Expired(beyond)], plan.Deletions);
+    }
+
+    [Fact]
     public void A_range_that_starts_exactly_where_a_segment_ends_does_not_touch_it()
     {
         RecordedSegment segment = Footage.AgedDays("gate", StreamRole.Main, 20);
