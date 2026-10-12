@@ -1,5 +1,4 @@
-using Bullseye.Media.Domain;
-
+using System.Buffers.Binary;
 namespace Bullseye.Media.Mp4;
 
 /// <summary>Builds one moof+mdat pair.</summary>
@@ -21,7 +20,7 @@ internal static class FragmentBox
     public static byte[] Create(
         uint sequence,
         ulong baseDecodeTime,
-        IReadOnlyList<AccessUnit> units,
+        IReadOnlyList<bool> sync,
         IReadOnlyList<List<ReadOnlyMemory<byte>>> samples,
         long[] durations,
         uint[] sizes)
@@ -39,14 +38,14 @@ internal static class FragmentBox
         w.U64(baseDecodeTime);
         w.End();
         w.BeginFull("trun", 0, TrunFlags);
-        w.U32((uint)units.Count);
+        w.U32((uint)sync.Count);
         int dataOffsetAt = w.Length;
         w.U32(0); // data offset, patched once the moof size is known
-        for (int i = 0; i < units.Count; i++)
+        for (int i = 0; i < sync.Count; i++)
         {
             w.U32((uint)durations[i]);
             w.U32(sizes[i]);
-            w.U32(units[i].IsKeyframe ? SyncSampleFlags : NonSyncSampleFlags);
+            w.U32(sync[i] ? SyncSampleFlags : NonSyncSampleFlags);
         }
 
         w.End();
@@ -59,19 +58,19 @@ internal static class FragmentBox
         long payload = sizes.Sum(size => (long)size);
         if (payload > int.MaxValue - moofSize - 8)
         {
-            throw new ArgumentException("The fragment is larger than 2 GB; end it sooner.", nameof(units));
+            throw new ArgumentException("The fragment is larger than 2 GB; end it sooner.", nameof(sync));
         }
 
         byte[] result = new byte[moofSize + 8 + (int)payload];
         moof.CopyTo(result, 0);
-        System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(result.AsSpan(moofSize), (uint)(8 + payload));
+        BinaryPrimitives.WriteUInt32BigEndian(result.AsSpan(moofSize), (uint)(8 + payload));
         "mdat"u8.CopyTo(result.AsSpan(moofSize + 4));
         int at = moofSize + 8;
         foreach (List<ReadOnlyMemory<byte>> nals in samples)
         {
             foreach (ReadOnlyMemory<byte> nal in nals)
             {
-                System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(result.AsSpan(at), (uint)nal.Length);
+                BinaryPrimitives.WriteUInt32BigEndian(result.AsSpan(at), (uint)nal.Length);
                 nal.Span.CopyTo(result.AsSpan(at + 4));
                 at += 4 + nal.Length;
             }

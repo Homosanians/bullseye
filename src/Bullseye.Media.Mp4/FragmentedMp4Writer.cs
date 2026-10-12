@@ -19,24 +19,47 @@ public sealed class CodecConfigurationChangedException(string message, CodecConf
 /// the time of its first sample minus the time of the first sample this writer ever wrote, taken
 /// from the access unit times and never accumulated, so a gap in the timeline appears as a jump
 /// in <c>tfdt</c> and a backward step as a <c>tfdt</c> below the end of the previous fragment.
-/// A step to before the first sample cannot be written and is rejected; start a new writer (a new
-/// file) there. Sample durations are the differences between consecutive access units; the last
+/// A step to before the first sample cannot be written: the call throws ArgumentException, and the
+/// caller handles it by starting a new file with a new writer.
+/// Sample durations are the differences between consecutive access units; the last
 /// sample of a fragment ends where the next fragment starts when the caller says so, and otherwise
-/// repeats the duration before it. A break inside a fragment would be written as one long
-/// sample, so the caller must end the fragment at every break in the timeline.
+/// repeats the duration before it. A sample longer than the maximum sample duration (30 s by default)
+/// is rejected: it is almost always a break in the timeline, and the caller must end the
+/// fragment there so that the break appears as a jump in <c>tfdt</c>.
+/// </para>
+/// <para>
+/// Each sample's sync flag comes from its NAL units (an IDR/IRAP slice), not from <see cref="AccessUnit.IsKeyframe"/>.
 /// </para>
 /// <para>
 /// Not supported: B-frames (every composition offset is 0, so decode order must equal display
 /// order), more than one SPS/PPS/VPS per stream, and any track other than the one video track.
 /// </para>
 /// </summary>
-public sealed class FragmentedMp4Writer(CodecConfiguration configuration)
+public sealed class FragmentedMp4Writer
 {
+    private static readonly TimeSpan DefaultMaxSampleDuration = TimeSpan.FromSeconds(30);
+
+    private readonly long _maxSampleTicks;
     private long? _originTicks;
     private long? _lastDuration;
     private uint _sequence;
 
-    public CodecConfiguration Configuration { get; } = configuration;
+    /// <param name="configuration">The parameter sets and codec of the init segment.</param>
+    /// <param name="maxSampleDuration">
+    /// The longest a single sample may last (default 30 s; real cameras go as slow as one frame every 16 s).
+    /// A longer one is almost always a break in the timeline the caller failed to cut at.
+    /// </param>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="maxSampleDuration"/> is zero or negative.</exception>
+    public FragmentedMp4Writer(CodecConfiguration configuration, TimeSpan? maxSampleDuration = null)
+    {
+        ArgumentNullException.ThrowIfNull(configuration);
+        TimeSpan limit = maxSampleDuration ?? DefaultMaxSampleDuration;
+        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(limit, TimeSpan.Zero, nameof(maxSampleDuration));
+        Configuration = configuration;
+        _maxSampleTicks = (long)Math.Min(uint.MaxValue, limit.TotalSeconds * MediaTime.ClockRate);
+    }
+
+    public CodecConfiguration Configuration { get; }
 
     /// <summary>ftyp + moov for the configured codec.</summary>
     public ReadOnlyMemory<byte> CreateInitSegment() => InitSegment.Create(Configuration);
@@ -81,7 +104,8 @@ public sealed class FragmentedMp4Writer(CodecConfiguration configuration)
         long[] durations = Durations(units, nextFragmentStart);
         uint[] sizes = [.. samples.Select(nals => (uint)nals.Sum(nal => 4 + nal.Length))];
 
-        byte[] fragment = FragmentBox.Create(_sequence + 1, (ulong)baseDecodeTime, units, samples, durations, sizes);
+        bool[] sync = [.. samples.Select(nals => nals.Any(nal => NalUnits.IsKeyframeNal(Configuration.Codec, NalUnits.TypeOf(Configuration.Codec, nal.Span))))];
+        byte[] fragment = FragmentBox.Create(_sequence + 1, (ulong)baseDecodeTime, sync, samples, durations, sizes);
 
         _originTicks = origin;
         _lastDuration = durations[^1];
@@ -136,6 +160,13 @@ public sealed class FragmentedMp4Writer(CodecConfiguration configuration)
             {
                 throw new ArgumentException($"Access unit times must increase inside a fragment (unit {i + 1}).", nameof(units));
             }
+
+            if (durations[i] > _maxSampleTicks)
+            {
+                throw new ArgumentException(
+                    $"The step from {units[i].Time.Ticks} to {units[i + 1].Time.Ticks} ticks is longer than the {_maxSampleTicks}-tick sample limit; end the fragment at the break.",
+                    nameof(units));
+            }
         }
 
         long last = units.Count - 1;
@@ -154,9 +185,11 @@ public sealed class FragmentedMp4Writer(CodecConfiguration configuration)
                 : _lastDuration ?? throw new ArgumentException("A single-sample first fragment needs nextFragmentStart: there is no duration to repeat.", nameof(units));
         }
 
-        if (durations.Any(duration => duration > uint.MaxValue))
+        if (durations[last] > _maxSampleTicks)
         {
-            throw new ArgumentException("A sample lasts longer than a 32-bit duration can hold; end the fragment at the break.", nameof(units));
+            throw new ArgumentException(
+                $"The step from {units[^1].Time.Ticks} to {units[^1].Time.Ticks + durations[last]} ticks (the next fragment's start) is longer than the {_maxSampleTicks}-tick sample limit.",
+                nameof(nextFragmentStart));
         }
 
         return durations;

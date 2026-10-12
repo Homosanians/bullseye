@@ -373,4 +373,72 @@ public class FragmentedMp4WriterTests
         Assert.Equal("avc1.42C01E", next.Configuration.CodecString);
         Assert.Equal(0ul, FragmentInspector.Read(next.WriteFragment(units, new MediaTime(903_600))).BaseDecodeTime);
     }
+
+    [Fact]
+    public void Rejects_a_step_of_31_seconds_inside_a_fragment_naming_both_timestamps_and_leaves_the_writer_unchanged()
+    {
+        FragmentedMp4Writer writer = NewWriter(VideoCodec.H264);
+        List<AccessUnit> units = Units(VideoCodec.H264, 1_000, 3);
+        long late = units[1].Time.Ticks + (31 * 90_000);
+        units[2] = units[2] with { Time = new MediaTime(late) };
+
+        var exception = Assert.Throws<ArgumentException>(() => writer.WriteFragment(units));
+
+        Assert.Contains((units[1].Time.Ticks).ToString(System.Globalization.CultureInfo.InvariantCulture), exception.Message);
+        Assert.Contains(late.ToString(System.Globalization.CultureInfo.InvariantCulture), exception.Message);
+        var next = FragmentInspector.Read(writer.WriteFragment(Units(VideoCodec.H264, 500_000, 2)));
+        Assert.Equal((1u, 0ul), (next.Sequence, next.BaseDecodeTime));
+    }
+
+    [Fact]
+    public void Accepts_a_step_of_16_seconds_inside_a_fragment()
+    {
+        FragmentedMp4Writer writer = NewWriter(VideoCodec.H264);
+        List<AccessUnit> units = Units(VideoCodec.H264, 0, 3, step: 16 * 90_000);
+
+        var inspected = FragmentInspector.Read(writer.WriteFragment(units));
+
+        Assert.Equal(16u * 90_000, inspected.Samples[0].Duration);
+    }
+
+    [Fact]
+    public void Honours_a_custom_maximum_sample_duration()
+    {
+        var writer = new FragmentedMp4Writer(CodecConfiguration.FromAnnexB(VideoCodec.H264, Key(VideoCodec.H264)), TimeSpan.FromSeconds(2));
+
+        Assert.Throws<ArgumentException>(() => writer.WriteFragment(Units(VideoCodec.H264, 0, 2, step: 3 * 90_000)));
+        var inspected = FragmentInspector.Read(writer.WriteFragment(Units(VideoCodec.H264, 0, 2, step: 90_000)));
+        Assert.Equal(90_000u, inspected.Samples[0].Duration);
+    }
+
+    [Fact]
+    public void Applies_the_maximum_sample_duration_to_the_last_sample_when_the_next_start_is_given()
+    {
+        FragmentedMp4Writer writer = NewWriter(VideoCodec.H264);
+
+        Assert.Throws<ArgumentException>(() => writer.WriteFragment(Units(VideoCodec.H264, 0, 2), new MediaTime(Frame + (31 * 90_000))));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-5)]
+    public void Rejects_a_maximum_sample_duration_that_is_not_positive(int seconds)
+    {
+        CodecConfiguration configuration = CodecConfiguration.FromAnnexB(VideoCodec.H264, Key(VideoCodec.H264));
+
+        Assert.ThrowsAny<ArgumentException>(() => new FragmentedMp4Writer(configuration, TimeSpan.FromSeconds(seconds)));
+    }
+
+    [Fact]
+    public void Derives_the_sync_flag_from_the_nal_units_not_from_the_callers_flag()
+    {
+        FragmentedMp4Writer writer = NewWriter(VideoCodec.H264);
+        List<AccessUnit> units = Units(VideoCodec.H264, 0, 3);
+        units[1] = units[1] with { IsKeyframe = true }; // flagged, but only a non-IDR slice
+        units[2] = units[2] with { IsKeyframe = false, Data = Key(VideoCodec.H264) }; // not flagged, but an IDR slice
+
+        var inspected = FragmentInspector.Read(writer.WriteFragment(units));
+
+        Assert.Equal([0x02000000u, 0x01010000u, 0x02000000u], inspected.Samples.Select(sample => sample.Flags));
+    }
 }
