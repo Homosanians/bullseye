@@ -1,6 +1,11 @@
 import { expect, test, vi } from 'vitest';
 import { ApiError, MalformedResponseError, NetworkError, createApiClient } from './client';
-import { MOCK_ONVIF_PASSWORD, MOCK_ONVIF_USERNAME, createMockControlPlane } from './mock';
+import {
+  MOCK_ONVIF_PASSWORD,
+  MOCK_ONVIF_USERNAME,
+  createMockControlPlane,
+  type MockHandlers,
+} from './mock';
 import { PROBLEM_CAMERA_LOGIN_REFUSED, PROBLEM_CAMERA_UNREACHABLE } from './types';
 
 const NOW = Date.parse('2026-10-12T12:00:00Z');
@@ -178,4 +183,13 @@ test('hints that are not all strings are dropped', async () => {
   const error: unknown = await api.listDevices().catch((caught: unknown) => caught);
 
   expect((error as ApiError).problem.hints).toBeUndefined();
+});
+
+test('a mock answer that diverges from the API types does not compile', () => {
+  const diverging: Pick<MockHandlers, 'GET devices'> = {
+    // @ts-expect-error: a device needs more than an id; the route map must reject this answer.
+    'GET devices': () => ({ kind: 'ok', status: 200, body: { items: [{ id: 'gate' }] } }),
+  };
+  // The check is the directive above: the type check fails if that line stops being an error.
+  expect(diverging).toBeDefined();
 });

@@ -466,3 +466,37 @@ test('leaving before any login asks the server for nothing', async () => {
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   expect(calls.filter((call) => call.startsWith('DELETE'))).toEqual([]);
 });
+
+test('leaving while the login is still on its way deletes the adoption once it arrives', async () => {
+  const user = userEvent.setup();
+  const box = createMockControlPlane();
+  // The camera takes its time: the login's answer waits until the test lets it go.
+  let release: () => void = () => undefined;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const methods: string[] = [];
+  const fetch: Fetch = async (input, init) => {
+    methods.push(init?.method ?? 'GET');
+    if (init?.method === 'POST' && input.endsWith('/adoptions')) await held;
+    return box.fetch(input, init);
+  };
+  renderApp(fetch);
+  const login = await openLogin(user);
+  await user.type(within(login).getByLabelText('Username'), MOCK_ONVIF_USERNAME);
+  await user.type(within(login).getByLabelText('Password'), MOCK_ONVIF_PASSWORD);
+  await user.click(within(login).getByRole('button', { name: 'Proceed' }));
+
+  await user.keyboard('{Escape}');
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  expect(methods).not.toContain('DELETE');
+  release();
+
+  // The server created the adoption after the modal was gone; it must not be left there.
+  await waitFor(() => {
+    expect(methods).toContain('DELETE');
+  });
+  await waitFor(() => {
+    expect(box.openAdoptions()).toEqual([]);
+  });
+});

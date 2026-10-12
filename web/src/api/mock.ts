@@ -167,7 +167,8 @@ type Answer<Body> =
   | { kind: 'ok'; status: 200 | 201 | 204; body: Body }
   | { kind: 'problem'; problem: ProblemDetails };
 
-type Handlers = {
+/** One handler per route, each bound to that route's request and response types. */
+export type MockHandlers = {
   [Key in RouteKey]: (
     request: ApiRoutes[Key]['request'],
     id: string,
@@ -216,7 +217,7 @@ export function createMockControlPlane(now: number = Date.now()): MockControlPla
   const notAdopted = () => CAMERAS.filter((camera) => !devices.some((d) => d.id === camera.id));
   const missing = () => problem(404, 'The adoption was not found');
 
-  const handlers: Handlers = {
+  const handlers: MockHandlers = {
     'GET devices': () => ok(200, { items: devices }),
 
     'GET discovery/cameras': () =>

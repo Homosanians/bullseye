@@ -1,5 +1,5 @@
 import { Cctv, Eye, EyeOff } from 'lucide-react';
-import { useEffect, useId, useRef, useState, type SubmitEvent } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type SubmitEvent } from 'react';
 import { useApi } from '../api/context';
 import {
   PROBLEM_CAMERA_LOGIN_REFUSED,
@@ -61,19 +61,30 @@ export function AdoptModal({ onClose, onAdopted }: AdoptModalProps) {
   const [step, setStep] = useState<Step>({ name: 'find' });
   // The adoption that exists on the server and is not confirmed: the one to delete on leaving.
   const openAdoption = useRef<string | null>(null);
+  // True once the modal is gone, for a login whose answer arrives after that.
+  const closed = useRef(false);
 
-  // Every way out ends here: Cancel, Escape, the close button, the backdrop, and the
-  // screen going away all unmount the modal.
-  useEffect(
-    () => () => {
-      const id = openAdoption.current;
-      if (id === null) return;
-      openAdoption.current = null;
-      // Nobody is left to tell if this fails; the server expires abandoned adoptions.
+  // Nobody is left to tell if the delete fails; the server expires abandoned adoptions.
+  const abandon = useCallback(
+    (id: string) => {
       api.cancelAdoption(id).catch(() => undefined);
     },
     [api],
   );
+
+  // Every way out ends here: Cancel, Escape, the close button, the backdrop, and the
+  // screen going away all unmount the modal.
+  useEffect(() => {
+    // In development React mounts, unmounts and mounts again; this mount is the live one.
+    closed.current = false;
+    return () => {
+      closed.current = true;
+      const id = openAdoption.current;
+      if (id === null) return;
+      openAdoption.current = null;
+      abandon(id);
+    };
+  }, [abandon]);
 
   switch (step.name) {
     case 'find':
@@ -91,6 +102,12 @@ export function AdoptModal({ onClose, onAdopted }: AdoptModalProps) {
           camera={step.camera}
           onClose={onClose}
           onLoggedIn={(adoption) => {
+            // The modal was closed while the camera was still answering: the adoption
+            // exists on the server all the same, with the credential, and nobody will use it.
+            if (closed.current) {
+              abandon(adoption.id);
+              return;
+            }
             openAdoption.current = adoption.id;
             setStep({ name: 'roles', adoption });
           }}
