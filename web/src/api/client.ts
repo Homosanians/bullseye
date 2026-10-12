@@ -118,7 +118,7 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     }
 
     const isExpected: Guard<ApiRoutes[Key]['response']> | null = SHAPES[route];
-    if (isExpected === null) return undefined as ApiRoutes[Key]['response'];
+    if (isExpected === null) return undefined;
 
     let parsed: unknown;
     try {

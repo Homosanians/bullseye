@@ -1,5 +1,5 @@
 import { ArrowDown, ArrowUp } from 'lucide-react';
-import type { KeyboardEvent, ReactNode } from 'react';
+import type { KeyboardEvent, MouseEvent, ReactNode } from 'react';
 import { cx } from './cx';
 import { Icon } from './Icon';
 import styles from './Table.module.css';
@@ -31,9 +31,10 @@ export interface TableProps<Row> {
   rows: readonly Row[];
   rowKey: (row: Row) => string;
   /**
-   * Makes rows selectable. The cell of this column holds a real button that covers
-   * the whole row, so a row is selected by pointer, Enter or Space; the up and down
-   * arrows move between rows.
+   * Makes rows selectable. The cell of this column holds a real toggle button, so a
+   * row is selected with Enter or Space and the up and down arrows move between rows.
+   * A click anywhere else on the row does the same for the pointer. The state is the
+   * button's `aria-pressed`: a row of a plain table has no selected state to announce.
    */
   selection?: {
     columnKey: string;
@@ -60,6 +61,15 @@ function moveRowFocus(event: KeyboardEvent<HTMLButtonElement>) {
 
   event.preventDefault();
   next.focus();
+}
+
+/** True for a click on the row itself: not on a control in it, and not the end of a text selection. */
+function isPlainRowClick(event: MouseEvent<HTMLTableRowElement>): boolean {
+  if (event.target instanceof Element && event.target.closest('button, a, input, select')) {
+    return false;
+  }
+  const selection = window.getSelection();
+  return !selection || selection.isCollapsed || !event.currentTarget.contains(selection.anchorNode);
 }
 
 export function Table<Row>({
@@ -115,7 +125,18 @@ export function Table<Row>({
           const key = rowKey(row);
           const selected = selection ? selection.selectedKey === key : undefined;
           return (
-            <tr key={key} aria-selected={selected} className={cx(selected && styles.selected)}>
+            // The row click is a pointer shortcut only; the button in the row is the control.
+
+            <tr
+              key={key}
+              className={cx(selection && styles.selectable, selected && styles.selected)}
+              onClick={
+                selection &&
+                ((event) => {
+                  if (isPlainRowClick(event)) selection.onSelect(key);
+                })
+              }
+            >
               {columns.map((column) => (
                 <td
                   key={column.key}

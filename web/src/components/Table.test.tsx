@@ -123,12 +123,12 @@ test('asks for a sort by click, Enter and Space on the header', async () => {
   expect(onSort).toHaveBeenCalledWith('name');
 });
 
+const pressed = (name: string) => screen.getByRole('button', { name }).getAttribute('aria-pressed');
+
 test('no row is selected at first', () => {
   render(<Cameras />);
 
-  for (const tr of screen.getAllByRole('row').slice(1)) {
-    expect(tr).toHaveAttribute('aria-selected', 'false');
-  }
+  expect(['Gate', 'Yard', 'Hall'].map(pressed)).toEqual(['false', 'false', 'false']);
 });
 
 test('selects a row by click and marks it', async () => {
@@ -139,10 +139,59 @@ test('selects a row by click and marks it', async () => {
   await user.click(screen.getByRole('button', { name: 'Yard' }));
 
   expect(onSelect).toHaveBeenCalledWith('yard');
-  expect(row('Yard')).toHaveAttribute('aria-selected', 'true');
+  expect(pressed('Yard')).toBe('true');
   expect(row('Yard')).toHaveClass('selected');
-  expect(screen.getByRole('button', { name: 'Yard' })).toHaveAttribute('aria-pressed', 'true');
-  expect(row('Gate')).toHaveAttribute('aria-selected', 'false');
+  expect(pressed('Gate')).toBe('false');
+});
+
+test('says "pressed" on the row button only: a plain table row has no selected state', async () => {
+  const user = userEvent.setup();
+  render(<Cameras />);
+
+  await user.click(screen.getByRole('button', { name: 'Yard' }));
+
+  for (const tr of screen.getAllByRole('row')) {
+    expect(tr).not.toHaveAttribute('aria-selected');
+  }
+});
+
+test('a click on any cell of the row selects it, once', async () => {
+  const user = userEvent.setup();
+  const onSelect = vi.fn();
+  render(<Cameras onSelect={onSelect} />);
+
+  await user.click(screen.getByText('Dome 2K'));
+  expect(onSelect).toHaveBeenCalledExactlyOnceWith('yard');
+
+  // The button is inside the row: its click must not count twice.
+  await user.click(screen.getByRole('button', { name: 'Hall' }));
+  expect(onSelect).toHaveBeenCalledTimes(2);
+  expect(onSelect).toHaveBeenLastCalledWith('hall');
+});
+
+test('selecting cell text with the pointer does not select the row', async () => {
+  const user = userEvent.setup();
+  const onSelect = vi.fn();
+  render(<Cameras onSelect={onSelect} />);
+  const cell = screen.getByText('Dome 2K');
+
+  // A drag across the text leaves a selection behind when the click arrives.
+  await user.pointer([
+    { keys: '[MouseLeft>]', target: cell, offset: 0 },
+    { target: cell, offset: 4 },
+    { keys: '[/MouseLeft]' },
+  ]);
+
+  expect(window.getSelection()?.toString()).toBe('Dome');
+  expect(onSelect).not.toHaveBeenCalled();
+});
+
+test('no layer covers the cells, so their text can be selected', () => {
+  render(<Cameras />);
+
+  // The row button used to stretch an ::after over the whole row.
+  expect(screen.getByRole('button', { name: 'Gate' })).not.toHaveClass('rowCover');
+  expect(row('Gate')).toHaveClass('selectable');
 });
 
 test('rows are reached with Tab, walked with the arrow keys and selected with Enter or Space', async () => {
@@ -159,12 +208,12 @@ test('rows are reached with Tab, walked with the arrow keys and selected with En
   expect(screen.getByRole('button', { name: 'Hall' })).toHaveFocus();
 
   await user.keyboard('{Enter}');
-  expect(row('Hall')).toHaveAttribute('aria-selected', 'true');
+  expect(pressed('Hall')).toBe('true');
 
   await user.keyboard('{ArrowUp}');
   await user.keyboard(' ');
-  expect(row('Yard')).toHaveAttribute('aria-selected', 'true');
-  expect(row('Hall')).toHaveAttribute('aria-selected', 'false');
+  expect(pressed('Yard')).toBe('true');
+  expect(pressed('Hall')).toBe('false');
 });
 
 test('shows the empty text when there are no rows', () => {
@@ -178,5 +227,5 @@ test('without selection, cells hold plain content', () => {
 
   expect(screen.getByRole('cell', { name: 'Gate' })).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Gate' })).not.toBeInTheDocument();
-  expect(screen.getAllByRole('row')[1]).not.toHaveAttribute('aria-selected');
+  expect(screen.getAllByRole('row')[1]).not.toHaveClass('selectable');
 });
