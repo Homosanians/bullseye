@@ -1,23 +1,38 @@
-import { useEffect, useSyncExternalStore } from 'react';
+import { Suspense, lazy, useEffect, useSyncExternalStore } from 'react';
 import styles from './App.module.css';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { IconRail, type RailItem } from './components/IconRail';
 import { TopBar } from './components/TopBar';
 import { AREAS, DEFAULT_AREA_ID, areaHref, type Area } from './screens/areas';
-import { Devices } from './screens/Devices';
-import { Gallery } from './screens/Gallery';
-import { Placeholder } from './screens/Placeholder';
+
+/*
+ * The component gallery is a development page. Only a build made with VITE_GALLERY=1
+ * (development and e2e) has it: the flag is replaced at build time, so in any other
+ * build this import is dead code and the gallery is not in the bundle.
+ */
+const Gallery =
+  import.meta.env.VITE_GALLERY === '1'
+    ? lazy(async () => ({ default: (await import('./screens/Gallery')).Gallery }))
+    : null;
+
+export interface Route {
+  /** The first segment: which area. Empty or unknown means the default area. */
+  areaId: string;
+  /** Everything after it, handed to the area's screen. */
+  path: string;
+}
+
+/** `#/devices/gate/streams` is the area `devices` and the path `gate/streams`. */
+export function parseRoute(hash: string): Route {
+  const [areaId = '', ...rest] = hash.replace(/^#\/?/, '').split('/');
+  return { areaId, path: rest.join('/') };
+}
 
 function subscribeToHash(onChange: () => void) {
   window.addEventListener('hashchange', onChange);
   return () => {
     window.removeEventListener('hashchange', onChange);
   };
-}
-
-/** The first segment of the hash route: `#/devices` gives `devices`. */
-function useRouteId(): string {
-  const hash = useSyncExternalStore(subscribeToHash, () => window.location.hash);
-  return hash.replace(/^#\/?/, '').split('/')[0] ?? '';
 }
 
 function toRailItems(group: Area['group']): RailItem[] {
@@ -32,15 +47,18 @@ function toRailItems(group: Area['group']): RailItem[] {
 const MAIN_ITEMS = toRailItems('main');
 const FOOTER_ITEMS = toRailItems('footer');
 
-/** The app shell: top bar, icon rail and the current area. */
+/** The app shell: top bar, icon rail and the current area's screen. */
 export function App() {
-  const routeId = useRouteId();
-  // The component gallery is a development page: it has a route but no rail entry.
-  const gallery = routeId === 'gallery';
-  const area =
-    AREAS.find((candidate) => candidate.id === routeId) ??
-    AREAS.find((candidate) => candidate.id === DEFAULT_AREA_ID);
-  const title = gallery ? 'Components' : (area?.label ?? '');
+  const hash = useSyncExternalStore(subscribeToHash, () => window.location.hash);
+  const { areaId, path } = parseRoute(hash);
+  // The gallery has a route but no rail entry.
+  const showGallery = Gallery !== null && areaId === 'gallery';
+  const area = showGallery
+    ? undefined
+    : (AREAS.find((candidate) => candidate.id === areaId) ??
+      AREAS.find((candidate) => candidate.id === DEFAULT_AREA_ID));
+  const title = showGallery ? 'Components' : (area?.label ?? '');
+  const Screen = area?.screen;
 
   useEffect(() => {
     document.title = `${title} · Bullseye`;
@@ -49,20 +67,18 @@ export function App() {
   return (
     <div className={styles.shell}>
       <TopBar siteName="Home" userName="Admin" className={styles.topbar} />
-      <IconRail
-        items={MAIN_ITEMS}
-        footerItems={FOOTER_ITEMS}
-        activeId={gallery ? null : (area?.id ?? null)}
-      />
+      <IconRail items={MAIN_ITEMS} footerItems={FOOTER_ITEMS} activeId={area?.id ?? null} />
       <main className={styles.main}>
         <h1 className="sr-only">{title}</h1>
-        {gallery ? (
-          <Gallery />
-        ) : area?.id === 'devices' ? (
-          <Devices />
-        ) : (
-          area && <Placeholder area={area} />
-        )}
+        {/* A screen that throws must not take the shell with it; another area starts clean. */}
+        <ErrorBoundary key={area?.id ?? 'gallery'}>
+          {Gallery && showGallery && (
+            <Suspense fallback={null}>
+              <Gallery />
+            </Suspense>
+          )}
+          {area && Screen && <Screen area={area} path={path} />}
+        </ErrorBoundary>
       </main>
     </div>
   );

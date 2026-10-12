@@ -8,6 +8,18 @@ import {
   Workflow,
   type LucideIcon,
 } from 'lucide-react';
+import type { ComponentType } from 'react';
+import { Devices } from './Devices';
+import { Placeholder } from './Placeholder';
+
+export interface ScreenProps {
+  area: Area;
+  /**
+   * The rest of the route after the area: `#/devices/gate/streams` gives the Devices
+   * screen `gate/streams`. Empty on the area's own page. What it means is up to the screen.
+   */
+  path: string;
+}
 
 export interface Area {
   id: string;
@@ -15,17 +27,21 @@ export interface Area {
   icon: LucideIcon;
   /** Where the rail shows it: main areas at the top, settings and logs at the bottom. */
   group: 'main' | 'footer';
+  screen: ComponentType<ScreenProps>;
 }
 
-/** The areas of the tech spec's "Core screens". Only Devices is built so far. */
+/**
+ * The areas of the tech spec's "Core screens": the rail, the routes and the screens
+ * all come from this list. Building an area means replacing its `Placeholder`.
+ */
 export const AREAS: readonly Area[] = [
-  { id: 'live', label: 'Live', icon: LayoutGrid, group: 'main' },
-  { id: 'timeline', label: 'Timeline', icon: History, group: 'main' },
-  { id: 'search', label: 'Search', icon: ScanSearch, group: 'main' },
-  { id: 'rules', label: 'Rules', icon: Workflow, group: 'main' },
-  { id: 'devices', label: 'Devices', icon: Cctv, group: 'main' },
-  { id: 'settings', label: 'Settings', icon: Settings, group: 'footer' },
-  { id: 'logs', label: 'Logs', icon: ClipboardList, group: 'footer' },
+  { id: 'live', label: 'Live', icon: LayoutGrid, group: 'main', screen: Placeholder },
+  { id: 'timeline', label: 'Timeline', icon: History, group: 'main', screen: Placeholder },
+  { id: 'search', label: 'Search', icon: ScanSearch, group: 'main', screen: Placeholder },
+  { id: 'rules', label: 'Rules', icon: Workflow, group: 'main', screen: Placeholder },
+  { id: 'devices', label: 'Devices', icon: Cctv, group: 'main', screen: Devices },
+  { id: 'settings', label: 'Settings', icon: Settings, group: 'footer', screen: Placeholder },
+  { id: 'logs', label: 'Logs', icon: ClipboardList, group: 'footer', screen: Placeholder },
 ];
 
 /** Devices is the landing area until the live grid exists. */

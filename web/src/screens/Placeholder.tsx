@@ -1,9 +1,9 @@
 import { Card } from '../components/Card';
-import type { Area } from './areas';
+import type { ScreenProps } from './areas';
 import styles from './screens.module.css';
 
 /** Stands in for an area that has no screen yet. */
-export function Placeholder({ area }: { area: Area }) {
+export function Placeholder({ area }: ScreenProps) {
   return (
     <div className={styles.page}>
       <Card title={area.label} icon={area.icon} className={styles.placeholderCard}>
