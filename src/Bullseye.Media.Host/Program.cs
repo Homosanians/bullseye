@@ -57,6 +57,9 @@ builder.Services.AddSingleton(services => new MediaCore(
 builder.Services.AddHostedService<MediaCoreService>();
 
 using IHost host = builder.Build();
+
+// Taken now: running the host to its end disposes its services.
+MediaCore core = host.Services.GetRequiredService<MediaCore>();
 try
 {
     await host.RunAsync().ConfigureAwait(false);
@@ -67,4 +70,4 @@ catch (OperationCanceledException)
 }
 
 // Anything but an orderly stop is a failure to whoever supervises the process: footage may be missing at the end.
-return host.Services.GetRequiredService<MediaCore>().StoppedCleanly == true ? 0 : 1;
+return core.StoppedCleanly == true ? 0 : 1;
