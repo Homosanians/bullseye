@@ -3,6 +3,7 @@
     <Project Path="src/Bullseye.Control.Onvif/Bullseye.Control.Onvif.csproj" />
     <Project Path="src/Bullseye.Diagnostics/Bullseye.Diagnostics.csproj" />
     <Project Path="src/Bullseye.Media.Domain/Bullseye.Media.Domain.csproj" />
+    <Project Path="src/Bullseye.Media.Host/Bullseye.Media.Host.csproj" />
     <Project Path="src/Bullseye.Media.Ingest.Rtsp/Bullseye.Media.Ingest.Rtsp.csproj" />
     <Project Path="src/Bullseye.Media.Mp4/Bullseye.Media.Mp4.csproj" />
     <Project Path="src/Bullseye.Media.Recording/Bullseye.Media.Recording.csproj" />

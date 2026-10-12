@@ -1,0 +1,41 @@
+// Records both cameras of CameraSim, main and sub, with the media core:
+//
+//   docker compose -f tools/CameraSim/compose.yaml up --detach --wait
+//   dotnet run --project src/Bullseye.Media.Host -- tools/CameraSim/recorder.example.json
+//   dotnet run --project tools/GapCheck -- recordings
+//
+// "volumeRoot" counts from the working directory. Stop the media core with Ctrl+C: it completes
+// the open segments first.
+//
+// A camera that asks for a login names the prefix of two environment variables, never the login
+// itself; an address with a user name or password in it is refused. For the simulator's protected
+// path that would be, with BULLSEYE_SIM_SECURE_USER and BULLSEYE_SIM_SECURE_PASSWORD set:
+//
+//   { "id": "secure", "credentialsEnv": "BULLSEYE_SIM_SECURE",
+//     "streams": [ { "role": "main", "address": "rtsp://127.0.0.1:8554/secure/main" } ] }
+{
+  "volumeRoot": "recordings",
+  "segmentSeconds": 60,
+  "gopCacheBytes": 16777216,
+  "logging": {
+    "default": "Information",
+    "categories": { "Microsoft": "Warning" },
+    "cameras": {}
+  },
+  "cameras": [
+    {
+      "id": "cam1",
+      "streams": [
+        { "role": "main", "address": "rtsp://127.0.0.1:8554/cam1/main" },
+        { "role": "sub", "address": "rtsp://127.0.0.1:8554/cam1/sub" }
+      ]
+    },
+    {
+      "id": "cam2",
+      "streams": [
+        { "role": "main", "address": "rtsp://127.0.0.1:8554/cam2/main" },
+        { "role": "sub", "address": "rtsp://127.0.0.1:8554/cam2/sub" }
+      ]
+    }
+  ]
+}

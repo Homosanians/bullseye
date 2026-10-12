@@ -1,0 +1,56 @@
+using Bullseye.Media.Ingest.Rtsp;
+using Microsoft.Extensions.Logging;
+
+namespace Bullseye.Media.Host;
+
+/// <summary>
+/// Every log line of the media core's own code. Lines about a stream name the camera and the
+/// stream as properties, so a severity rule for one camera applies to them. Addresses passed here
+/// have been through <c>SecretRedactor</c>; no method takes a password.
+/// </summary>
+internal static partial class HostLog
+{
+    [LoggerMessage(Level = LogLevel.Information, Message = "Media core starting: {Streams} stream(s) of {Cameras} camera(s), segments of {SegmentSeconds} s under {VolumeRoot}")]
+    public static partial void Starting(ILogger logger, int streams, int cameras, double segmentSeconds, string volumeRoot);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Recording {Camera}/{Stream} from {Address}, login {Login}")]
+    public static partial void StreamConfigured(ILogger logger, string camera, string stream, string address, string login);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Camera {Camera} has no login: {Problem} Its streams are tried without one")]
+    public static partial void LoginUnavailable(ILogger logger, string camera, string problem);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "{Camera}/{Stream}: {State}; {FramesReceived} frames received, {FramesWritten} written, {FramesDropped} dropped, {Segments} segments completed, {StorageFailures} storage failures, {Reconnects} reconnects; process working set {WorkingSetMegabytes} MB")]
+    public static partial void Status(
+        ILogger logger,
+        string camera,
+        string stream,
+        string state,
+        long framesReceived,
+        long framesWritten,
+        long framesDropped,
+        long segments,
+        long storageFailures,
+        long reconnects,
+        long workingSetMegabytes);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "{Camera}/{Stream} stopped for good and is not recorded until the media core is restarted: {Reason}. {Detail}")]
+    public static partial void StreamStopped(ILogger logger, string camera, string stream, RtspEndReason reason, string detail);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Receiving {Camera}/{Stream} failed unexpectedly; the stream is not recorded until the media core is restarted")]
+    public static partial void StreamCrashed(ILogger logger, Exception error, string camera, string stream);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The writer is behind for {Camera}/{Stream}: more than {MaxQueuedBytes} bytes wait to be written. Frames are dropped until a keyframe fits, and a new segment starts there")]
+    public static partial void WriterBehind(ILogger logger, string camera, string stream, long maxQueuedBytes);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Recording {Camera}/{Stream} failed unexpectedly ({Faults} time(s) so far); the segment is given up and the next keyframe starts a new one")]
+    public static partial void RecorderFault(ILogger logger, Exception error, string camera, string stream, long faults);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Work on the writing thread failed unexpectedly")]
+    public static partial void WriterFault(ILogger logger, Exception error);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "The writing thread did not finish within {Seconds} s; open segments may be left without their last frames")]
+    public static partial void WriterStuck(ILogger logger, double seconds);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Media core stopped: every stream ended and every open segment was completed")]
+    public static partial void Stopped(ILogger logger);
+}
