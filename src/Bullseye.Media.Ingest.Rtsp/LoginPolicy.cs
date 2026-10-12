@@ -1,3 +1,5 @@
+using System.Text.RegularExpressions;
+
 namespace Bullseye.Media.Ingest.Rtsp;
 
 /// <summary>What to do about a 401 answer.</summary>
@@ -22,8 +24,17 @@ public readonly record struct LoginDecision(LoginAction Action, string Reason);
 /// request to log in, a login gone stale, or a rejection. A rejection must end the
 /// session at once, because repeating a wrong password locks accounts.
 /// </summary>
-public static class LoginPolicy
+/// <summary>
+/// The challenge to answer, or none. <paramref name="Refusal"/> is set when a challenge
+/// could have been answered and was refused on purpose; it is the reason for the log.
+/// </summary>
+public readonly record struct ChallengeChoice(string? Challenge, string? Refusal);
+
+public static partial class LoginPolicy
 {
+    private const string BasicRefused =
+        "Basic was refused because the full offer is unknown: the camera may also have offered Digest, and Basic sends the password in the clear";
+
     /// <summary>A camera that answers 401 to this many logins in a row is not going to accept one.</summary>
     public const int MaxLoginsInARow = 2;
 
@@ -36,6 +47,19 @@ public static class LoginPolicy
     /// Basic. Returns null when nothing offered can be answered.
     /// </summary>
     public static string? ChooseChallenge(IEnumerable<string> offered)
+    {
+        ArgumentNullException.ThrowIfNull(offered);
+        return Choose([.. offered], fullOfferKnown: true).Challenge;
+    }
+
+    /// <summary>
+    /// As <see cref="ChooseChallenge"/>, for an offer that may not be all the camera sent.
+    /// <paramref name="fullOfferKnown"/> is false when the challenges come from the library's
+    /// single remembered header, or when the sniffer saw one it could not keep. Digest is
+    /// answered all the same. Basic is refused then, because the missing challenge may have
+    /// been the Digest one.
+    /// </summary>
+    public static ChallengeChoice Choose(IReadOnlyList<string> offered, bool fullOfferKnown)
     {
         ArgumentNullException.ThrowIfNull(offered);
         string? basic = null;
@@ -57,11 +81,21 @@ public static class LoginPolicy
             onlyBasic = false;
             if (digest is null && scheme.Equals("Digest", StringComparison.OrdinalIgnoreCase) && IsAnswerableDigest(parameters))
             {
-                digest = challenge;
+                digest = WithCanonicalAlgorithm(challenge);
             }
         }
 
-        return digest ?? (onlyBasic ? basic : null);
+        if (digest is not null)
+        {
+            return new ChallengeChoice(digest, null);
+        }
+
+        if (!onlyBasic || basic is null)
+        {
+            return new ChallengeChoice(null, null);
+        }
+
+        return fullOfferKnown ? new ChallengeChoice(basic, null) : new ChallengeChoice(null, BasicRefused);
     }
 
     /// <summary>True when the challenge says the nonce of the login just sent had expired.</summary>
@@ -75,7 +109,8 @@ public static class LoginPolicy
     /// <param name="loginAlreadySent">The request that was answered 401 carried a login.</param>
     /// <param name="isKeepAlive">That request was a keep-alive.</param>
     /// <param name="loginsInARow">How many logins have been sent since the camera last answered anything but 401.</param>
-    public static LoginDecision Decide(bool hasCredentials, string? challenge, bool loginAlreadySent, bool isKeepAlive, int loginsInARow)
+    /// <param name="whyNoChallenge">The <see cref="ChallengeChoice.Refusal"/>, when a challenge was refused on purpose.</param>
+    public static LoginDecision Decide(bool hasCredentials, string? challenge, bool loginAlreadySent, bool isKeepAlive, int loginsInARow, string? whyNoChallenge = null)
     {
         if (!hasCredentials)
         {
@@ -97,17 +132,29 @@ public static class LoginPolicy
 
         if (challenge is null)
         {
-            return new LoginDecision(LoginAction.Fail, "the camera answered 401 and offered no way to log in that can be used");
+            return new LoginDecision(LoginAction.Fail, whyNoChallenge ?? "the camera answered 401 and offered no way to log in that can be used");
         }
 
         return new LoginDecision(loginAlreadySent ? LoginAction.LoginAgain : LoginAction.Login, string.Empty);
     }
 
-    /// <summary>The library answers MD5 and SHA-256 and throws for anything else.</summary>
+    /// <summary>The library answers MD5 and SHA-256 and throws for anything else. Cameras write the name in any case.</summary>
     private static bool IsAnswerableDigest(Dictionary<string, string> parameters) =>
         parameters.ContainsKey("realm")
         && parameters.ContainsKey("nonce")
-        && (!parameters.TryGetValue("algorithm", out string? algorithm) || algorithm is "MD5" or "SHA-256");
+        && (!parameters.TryGetValue("algorithm", out string? algorithm)
+            || algorithm.Equals("MD5", StringComparison.OrdinalIgnoreCase)
+            || algorithm.Equals("SHA-256", StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>
+    /// The library compares the algorithm exactly and throws for <c>md5</c>, so the challenge
+    /// is handed on with the name in upper case and without quotes. Nothing else is touched.
+    /// </summary>
+    private static string WithCanonicalAlgorithm(string challenge) =>
+        AlgorithmParameter().Replace(challenge, match => "algorithm=" + match.Groups[1].Value.ToUpperInvariant(), 1);
+
+    [GeneratedRegex("""(?<![A-Za-z0-9_-])algorithm\s*=\s*"?(md5|sha-256)"?""", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex AlgorithmParameter();
 
     /// <summary>Splits <c>Scheme name=value, name="value"</c>. A comma or an equals sign inside quotes is part of the value.</summary>
     private static (string Scheme, Dictionary<string, string> Parameters) Parse(string challenge)

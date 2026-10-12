@@ -154,16 +154,20 @@ internal sealed partial class RtspStreamSession
     /// </summary>
     private void HandleUnauthorized(RtspResponse response, RtspRequest? request, bool isKeepAlive)
     {
-        // The library keeps only the last WWW-Authenticate header; the sniffer saw them all.
-        IReadOnlyList<string> offered = _sniffer.Take();
-        if (offered.Count == 0 && Header(response, RtspHeaderNames.WWWAuthenticate) is { } seen)
+        // The library keeps only the last WWW-Authenticate header; the sniffer saw them all, unless it
+        // says it could not keep one or saw none. Then the library's header is all there is to go on,
+        // the full offer is unknown, and the policy answers Digest but never Basic.
+        IReadOnlyList<string> offered = _sniffer.Take(out bool complete);
+        bool fullOfferKnown = complete && offered.Count > 0;
+        if (!fullOfferKnown && Header(response, RtspHeaderNames.WWWAuthenticate) is { } seen && !offered.Contains(seen, StringComparer.Ordinal))
         {
-            offered = [seen];
+            offered = [.. offered, seen];
         }
 
-        string? challenge = LoginPolicy.ChooseChallenge(offered);
+        ChallengeChoice choice = LoginPolicy.Choose(offered, fullOfferKnown);
+        string? challenge = choice.Challenge;
         bool sentLogin = request?.Headers.ContainsKey(RtspHeaderNames.Authorization) == true;
-        LoginDecision decision = LoginPolicy.Decide(_credentials is not null, challenge, sentLogin, isKeepAlive, _loginsInARow);
+        LoginDecision decision = LoginPolicy.Decide(_credentials is not null, challenge, sentLogin, isKeepAlive, _loginsInARow, choice.Refusal);
         if (decision.Action == LoginAction.Fail || _credentials is null || challenge is null)
         {
             End(RtspEndReason.AuthenticationFailed, decision.Reason);
