@@ -88,7 +88,8 @@ export function Modal({ title, onClose, children }: ModalProps) {
         tabIndex={-1}
         className={styles.modal}
       >
-        <header className={styles.title}>
+        {/* A div, not a header: outside the page layout a header would be a second banner landmark. */}
+        <div className={styles.title}>
           <h2 id={titleId}>{title}</h2>
           <button
             type="button"
@@ -99,7 +100,7 @@ export function Modal({ title, onClose, children }: ModalProps) {
           >
             <Icon icon={X} size="sm" />
           </button>
-        </header>
+        </div>
         {children}
       </div>
     </div>,
