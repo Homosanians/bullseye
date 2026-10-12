@@ -52,6 +52,12 @@ public enum AccessReason
 
     /// <summary>Denied: the action is not one this version knows.</summary>
     UnknownAction,
+
+    /// <summary>Denied: the camera id is not in canonical form, so it names no stored camera.</summary>
+    InvalidCameraId,
+
+    /// <summary>Denied: nobody is asking; the principal or its user is missing.</summary>
+    NoPrincipal,
 }
 
 public readonly record struct AccessDecision(bool Allowed, AccessReason Reason);
@@ -86,10 +92,18 @@ public static class AccessControl
     /// access is its own narrowing on top of the owner's current access, so narrowing
     /// the owner narrows every token they own at the next decision.
     /// </summary>
-    public static AccessDecision Decide(Principal who, AccessAction action, string? cameraId = null)
+    /// <remarks>
+    /// <paramref name="cameraId"/> must be the stored id of an existing camera, in canonical
+    /// form (<see cref="CameraIds.IsCanonical"/>). Any other spelling is denied, never
+    /// matched loosely, so a deny list cannot be passed with "Gate" or " gate". Nothing
+    /// here throws: a missing principal or user is a denial with a reason.
+    /// </remarks>
+    public static AccessDecision Decide(Principal? who, AccessAction action, string? cameraId = null)
     {
-        ArgumentNullException.ThrowIfNull(who);
-        User owner = who.User ?? throw new ArgumentException("A principal needs a user.", nameof(who));
+        if (who?.User is not User owner)
+        {
+            return Deny(AccessReason.NoPrincipal);
+        }
 
         AccessDecision asOwner = Evaluate(owner, owner.Role, tokenScope: null, action, cameraId);
         if (who.Token is not ApiToken token)
@@ -97,7 +111,8 @@ public static class AccessControl
             return asOwner;
         }
 
-        if (!string.Equals(token.OwnerId, owner.Id, StringComparison.Ordinal))
+        // Two missing ids are not the same owner.
+        if (token.OwnerId is null || owner.Id is null || !string.Equals(token.OwnerId, owner.Id, StringComparison.Ordinal))
         {
             return Deny(AccessReason.TokenOwnerMismatch);
         }
@@ -118,30 +133,42 @@ public static class AccessControl
     /// </summary>
     private static AccessDecision Evaluate(User owner, Role role, CameraScope? tokenScope, AccessAction action, string? cameraId)
     {
-        if (!Enum.IsDefined(action))
-        {
-            return Deny(AccessReason.UnknownAction);
-        }
-
         if (Rank(role) < 0)
         {
             return Deny(AccessReason.RoleTooLow);
         }
 
+        // Every action is named in a switch below. An action nobody named is denied,
+        // so a value added to the enum later allows nothing until it is given a rule.
         if (!ConcernsCamera(action))
         {
-            return action switch
+            switch (action)
             {
-                _ when role == Role.Admin => Allow(AccessReason.Admin),
-                AccessAction.AddCamera when role == Role.Editor => Allow(AccessReason.RoleAllows),
-                AccessAction.AddCamera => Deny(AccessReason.RoleTooLow),
-                _ => Deny(AccessReason.AdminOnly),
-            };
+                case AccessAction.AddCamera:
+                    return role switch
+                    {
+                        Role.Admin => Allow(AccessReason.Admin),
+                        Role.Editor => Allow(AccessReason.RoleAllows),
+                        _ => Deny(AccessReason.RoleTooLow),
+                    };
+
+                case AccessAction.ManageUsers:
+                case AccessAction.ChangeSystemSettings:
+                    return role == Role.Admin ? Allow(AccessReason.Admin) : Deny(AccessReason.AdminOnly);
+
+                default:
+                    return Deny(AccessReason.UnknownAction);
+            }
         }
 
         if (string.IsNullOrEmpty(cameraId))
         {
             return Deny(AccessReason.CameraRequired);
+        }
+
+        if (!CameraIds.IsCanonical(cameraId))
+        {
+            return Deny(AccessReason.InvalidCameraId);
         }
 
         // What the owner's own role and scopes give on this camera, cut down to the token's scope.
@@ -170,8 +197,11 @@ public static class AccessControl
 
                 return inEdit ? Allow(AccessReason.Admin) : Deny(AccessReason.OutsideEditScope);
 
-            default:
-                // The viewing actions. Whoever may edit a camera may always view it.
+            case AccessAction.ViewLive:
+            case AccessAction.ViewRecordings:
+            case AccessAction.Export:
+            case AccessAction.ViewEvents:
+                // Whoever may edit a camera may always view it.
                 if (!inView && !inEdit)
                 {
                     return Deny(AccessReason.OutsideViewScope);
@@ -181,6 +211,9 @@ public static class AccessControl
                     role == Role.Admin ? AccessReason.Admin
                     : inView ? AccessReason.InViewScope
                     : AccessReason.InEditScope);
+
+            default:
+                return Deny(AccessReason.UnknownAction);
         }
     }
 
@@ -205,23 +238,43 @@ public static class AccessControl
 public static class ScopeRules
 {
     /// <summary>
-    /// A camera was added. "All except" scopes take it in and "none except" scopes
-    /// leave it out without any change, because their lists only hold exceptions. The
-    /// one change: an editor who added the camera gets it in their edit scope, and
-    /// with that may view it. An admin who adds a camera changes no scope.
+    /// A camera was added. The id first leaves both of the user's lists: an id left
+    /// behind by a delete that was missed must not hand the new camera to whoever could
+    /// see the old one. After that "all except" scopes take the camera in and "none
+    /// except" scopes leave it out. Then the one grant: an editor who added the camera
+    /// gets it in their edit scope, and with that may view it. An admin who adds a
+    /// camera changes no scope. Apply this to every user, and
+    /// <see cref="CameraAdded(ApiToken, string)"/> to every token.
     ///
     /// Spec choice: the camera joins the editor's scope, not the scope of a token the
     /// editor may have used to add it; a token limited to a list stays limited to it.
     /// </summary>
-    public static User CameraAdded(User user, string cameraId, string addedByUserId)
+    /// <exception cref="ArgumentException">The id is not canonical.</exception>
+    public static User CameraAdded(User user, string cameraId, string? addedByUserId)
     {
         ArgumentNullException.ThrowIfNull(user);
-        ArgumentNullException.ThrowIfNull(cameraId);
+        RequireCanonical(cameraId);
 
-        bool addedIt = user.Role == Role.Editor && string.Equals(user.Id, addedByUserId, StringComparison.Ordinal);
+        User clean = CameraDeleted(user, cameraId);
+        bool addedIt = clean.Role == Role.Editor
+            && addedByUserId is not null
+            && string.Equals(clean.Id, addedByUserId, StringComparison.Ordinal);
         return addedIt
-            ? user with { EditScope = (user.EditScope ?? CameraScope.None).Including(cameraId) }
-            : user;
+            ? clean with { EditScope = (clean.EditScope ?? CameraScope.None).Including(cameraId) }
+            : clean;
+    }
+
+    /// <summary>
+    /// A camera was added: its id leaves the token's list, so a stale entry cannot let
+    /// the token reach the new camera. A token limited to a list stays outside it.
+    /// </summary>
+    /// <exception cref="ArgumentException">The id is not canonical.</exception>
+    public static ApiToken CameraAdded(ApiToken token, string cameraId)
+    {
+        ArgumentNullException.ThrowIfNull(token);
+        RequireCanonical(cameraId);
+
+        return CameraDeleted(token, cameraId);
     }
 
     /// <summary>
@@ -247,5 +300,13 @@ public static class ScopeRules
         ArgumentNullException.ThrowIfNull(cameraId);
 
         return token with { Scope = token.Scope?.Forgetting(cameraId) };
+    }
+
+    private static void RequireCanonical(string? cameraId)
+    {
+        if (!CameraIds.IsCanonical(cameraId))
+        {
+            throw new ArgumentException($"'{cameraId}' is not a canonical camera id.", nameof(cameraId));
+        }
     }
 }

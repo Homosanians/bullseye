@@ -190,6 +190,60 @@ public class AccessInvariantTests
         }
     }
 
+    [Theory]
+    [MemberData(nameof(Seeds))]
+    public void A_token_presented_with_a_user_who_does_not_own_it_is_always_denied(int seed)
+    {
+        var random = new Random(seed);
+        foreach (User user in Users(seed))
+        {
+            ApiToken foreign = Token(random, user) with { OwnerId = random.Next(3) == 0 ? null! : "someone-else" };
+
+            foreach ((AccessAction Action, string? Camera) request in Requests())
+            {
+                Assert.Equal(
+                    new AccessDecision(false, AccessReason.TokenOwnerMismatch),
+                    AccessControl.Decide(new Principal(user, foreign), request.Action, request.Camera));
+            }
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(Seeds))]
+    public void A_camera_added_under_an_id_still_in_the_lists_is_treated_like_any_new_camera(int seed)
+    {
+        var random = new Random(seed);
+        foreach (User user in Users(seed))
+        {
+            ApiToken token = Token(random, user);
+            string id = Cameras[random.Next(Cameras.Length)];
+            string addedBy = random.Next(2) == 0 ? user.Id : "someone-else";
+
+            User after = ScopeRules.CameraAdded(user, id, addedBy);
+            ApiToken tokenAfter = ScopeRules.CameraAdded(token, id);
+
+            // Only the shape of a scope, the role and having added the camera decide; the old lists do not.
+            bool addedIt = user.Role == Role.Editor && addedBy == user.Id;
+            bool edits = user.Role == Role.Admin
+                || (user.Role == Role.Editor && (addedIt || user.EditScope.Kind == ScopeKind.AllExcept));
+            bool views = edits || (user.Role != Role.Admin && user.ViewScope.Kind == ScopeKind.AllExcept);
+            Assert.Equal(edits, Allowed(new Principal(after), (AccessAction.EditCamera, id)));
+            Assert.Equal(views, Allowed(new Principal(after), (AccessAction.ViewLive, id)));
+
+            if (tokenAfter.Scope?.Kind == ScopeKind.NoneExcept)
+            {
+                Assert.All(
+                    AllActions.Where(AccessControl.ConcernsCamera),
+                    action => Assert.False(Allowed(new Principal(after, tokenAfter), (action, id))));
+            }
+
+            foreach ((AccessAction Action, string? Camera) request in Requests().Where(request => request.Camera != id))
+            {
+                Assert.Equal(Allowed(new Principal(user, token), request), Allowed(new Principal(after, tokenAfter), request));
+            }
+        }
+    }
+
     private static bool Allowed(Principal who, (AccessAction Action, string? Camera) request) =>
         AccessControl.Decide(who, request.Action, request.Camera).Allowed;
 

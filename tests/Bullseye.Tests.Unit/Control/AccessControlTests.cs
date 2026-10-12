@@ -141,6 +141,98 @@ public class AccessControlTests
         Assert.All(AllActions, action => Assert.False(Decide(odd, action, Camera).Allowed));
     }
 
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(9)]
+    [InlineData(99)]
+    public void An_action_value_outside_the_enum_is_denied_for_every_role_with_or_without_a_camera(int value)
+    {
+        var action = (AccessAction)value;
+
+        foreach (Role role in Enum.GetValues<Role>())
+        {
+            var user = new User("u", role, CameraScope.All, CameraScope.All);
+            Assert.Equal(Deny(AccessReason.UnknownAction), Decide(user, action, Camera));
+            Assert.Equal(Deny(AccessReason.UnknownAction), Decide(user, action, null));
+            Assert.Equal(
+                Deny(AccessReason.UnknownAction),
+                AccessControl.Decide(new Principal(user, new ApiToken("t", "u")), action, Camera));
+        }
+    }
+
+    [Theory]
+    [InlineData("Gate")]
+    [InlineData("GATE")]
+    [InlineData(" gate")]
+    [InlineData("gate ")]
+    [InlineData("gate\n")]
+    [InlineData("\tgate")]
+    [InlineData("gаte")] // Cyrillic a
+    [InlineData("gate/../yard")]
+    public void A_variant_of_a_listed_id_does_not_get_past_an_all_except_list(string variant)
+    {
+        User viewer = User.Viewer("v", CameraScope.AllExcept(Camera));
+        User editor = User.Editor("e", CameraScope.AllExcept(Camera), CameraScope.AllExcept(Camera));
+        var token = new Principal(User.Admin("a"), new ApiToken("t", "a", Scope: CameraScope.AllExcept(Camera)));
+
+        Assert.False(CameraScope.AllExcept(Camera).Contains(variant));
+        Assert.False(CameraScope.All.Contains(variant));
+        foreach (AccessAction action in AllActions.Where(AccessControl.ConcernsCamera))
+        {
+            Assert.Equal(Deny(AccessReason.InvalidCameraId), Decide(viewer, action, variant));
+            Assert.Equal(Deny(AccessReason.InvalidCameraId), Decide(editor, action, variant));
+            Assert.Equal(Deny(AccessReason.InvalidCameraId), Decide(User.Admin("a"), action, variant));
+            Assert.Equal(Deny(AccessReason.InvalidCameraId), AccessControl.Decide(token, action, variant));
+        }
+    }
+
+    [Theory]
+    [InlineData("Gate")]
+    [InlineData(" gate")]
+    [InlineData("gate ")]
+    [InlineData("")]
+    [InlineData(null)]
+    public void A_scope_cannot_be_built_with_an_id_that_is_not_canonical(string? id)
+    {
+        Assert.Throws<ArgumentException>(() => CameraScope.AllExcept(Camera, id!));
+        Assert.Throws<ArgumentException>(() => CameraScope.NoneExcept(id!));
+        Assert.Throws<ArgumentException>(() => CameraScope.All.Including(id!));
+        Assert.Throws<ArgumentException>(() => CameraScope.None.Including(id!));
+    }
+
+    [Fact]
+    public void A_missing_principal_or_user_is_denied_with_a_reason_and_nothing_throws()
+    {
+        foreach (AccessAction action in AllActions)
+        {
+            Assert.Equal(Deny(AccessReason.NoPrincipal), AccessControl.Decide(null, action, Camera));
+            Assert.Equal(Deny(AccessReason.NoPrincipal), AccessControl.Decide(new Principal(null!), action, Camera));
+            Assert.Equal(
+                Deny(AccessReason.NoPrincipal),
+                AccessControl.Decide(new Principal(null!, new ApiToken("t", null!)), action, Camera));
+        }
+    }
+
+    [Fact]
+    public void A_token_without_an_owner_id_does_not_match_a_user_without_an_id()
+    {
+        var nameless = new User(null!, Role.Admin, CameraScope.All, CameraScope.All);
+        var who = new Principal(nameless, new ApiToken("t", null!));
+
+        Assert.All(AllActions, action => Assert.Equal(Deny(AccessReason.TokenOwnerMismatch), AccessControl.Decide(who, action, Camera)));
+    }
+
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(3)]
+    [InlineData(99)]
+    public void A_token_with_a_role_cap_outside_the_enum_is_denied_everything(int cap)
+    {
+        var who = new Principal(User.Admin("a"), new ApiToken("t", "a", RoleCap: (Role)cap));
+
+        Assert.All(AllActions, action => Assert.Equal(Deny(AccessReason.TokenTooNarrow), AccessControl.Decide(who, action, Camera)));
+    }
+
     [Fact]
     public void A_user_with_missing_scopes_sees_nothing_and_nothing_throws()
     {
