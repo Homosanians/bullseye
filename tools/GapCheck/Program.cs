@@ -1,37 +1,96 @@
 using System.Globalization;
 using Bullseye.Tools.GapCheck;
 
-// Exit codes: 0 = no gaps, 1 = gaps or unreadable files found, 2 = bad arguments.
-if (args.Length is < 1 or > 2)
+// Exit codes: 0 = clean, 1 = gaps, overlaps or unreadable files found, 2 = bad arguments.
+const string Usage = """
+    usage: gapcheck <recordings-root> [--tolerance-ms N] [--from UTC] [--to UTC]
+      --tolerance-ms N   differences up to N milliseconds are ignored (default 5)
+      --from UTC         every stream must start by this time, e.g. 2026-10-12T08:00:00Z
+      --to UTC           every stream must reach this time
+    Without --from and --to, a recorder that stopped early still reports no gaps.
+    The segment being written right now always shows as TRUNCATED; that is not an error.
+    """;
+
+string? root = null;
+double toleranceMs = 5;
+DateTimeOffset? from = null;
+DateTimeOffset? to = null;
+CultureInfo inv = CultureInfo.InvariantCulture;
+
+for (int i = 0; i < args.Length; i++)
 {
-    Console.Error.WriteLine("usage: gapcheck <recordings-root> [tolerance-ms]");
-    return 2;
+    string argument = args[i];
+    string? value = i + 1 < args.Length ? args[i + 1] : null;
+    switch (argument)
+    {
+        case "--tolerance-ms":
+            if (!double.TryParse(value, NumberStyles.Float, inv, out toleranceMs) || !double.IsFinite(toleranceMs) || toleranceMs is < 0 or > 86_400_000)
+            {
+                return Fail($"not a tolerance in milliseconds: {value}");
+            }
+
+            i++;
+            break;
+        case "--from" or "--to":
+            if (!DateTimeOffset.TryParse(value, inv, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out DateTimeOffset time))
+            {
+                return Fail($"not a time: {value}");
+            }
+
+            if (argument == "--from")
+            {
+                from = time;
+            }
+            else
+            {
+                to = time;
+            }
+
+            i++;
+            break;
+        default:
+            if (root is not null || argument.StartsWith("--", StringComparison.Ordinal))
+            {
+                return Fail($"unexpected argument: {argument}");
+            }
+
+            root = argument;
+            break;
+    }
 }
 
-string root = args[0];
+if (root is null)
+{
+    return Fail("no recordings root given");
+}
+
 if (!Directory.Exists(root))
 {
-    Console.Error.WriteLine($"not a directory: {root}");
-    return 2;
+    return Fail($"not a directory: {root}");
 }
 
-double toleranceMs = 5;
-if (args.Length == 2
-    && (!double.TryParse(args[1], NumberStyles.Float, CultureInfo.InvariantCulture, out toleranceMs) || toleranceMs < 0))
+GapReport report = GapScanner.Scan(root, TimeSpan.FromMilliseconds(toleranceMs), from, to);
+const string Stamp = "yyyy-MM-ddTHH:mm:ss.fffZ";
+
+foreach (Coverage stream in report.Coverage)
 {
-    Console.Error.WriteLine($"not a tolerance in milliseconds: {args[1]}");
-    return 2;
+    Console.WriteLine(string.Create(
+        inv,
+        $"COVERS {stream.CameraId}/{Name(stream.Stream)} {stream.From.ToString(Stamp, inv)} -> {stream.To.ToString(Stamp, inv)}"));
 }
-
-GapReport report = GapScanner.Scan(root, TimeSpan.FromMilliseconds(toleranceMs));
-CultureInfo inv = CultureInfo.InvariantCulture;
 
 foreach (Gap gap in report.Gaps)
 {
-    string stream = gap.Stream.ToString().ToLowerInvariant();
     Console.WriteLine(string.Create(
         inv,
-        $"GAP {gap.CameraId}/{stream} {gap.From:yyyy-MM-ddTHH:mm:ss.fffZ} -> {gap.To:yyyy-MM-ddTHH:mm:ss.fffZ} ({gap.Length.TotalSeconds:F3} s)"));
+        $"GAP {gap.CameraId}/{Name(gap.Stream)} {gap.From.ToString(Stamp, inv)} -> {gap.To.ToString(Stamp, inv)} ({gap.Length.TotalSeconds:F3} s)"));
+}
+
+foreach (Overlap overlap in report.Overlaps)
+{
+    Console.WriteLine(string.Create(
+        inv,
+        $"OVERLAP {overlap.CameraId}/{Name(overlap.Stream)} {overlap.From.ToString(Stamp, inv)} -> {overlap.To.ToString(Stamp, inv)} ({overlap.Length.TotalSeconds:F3} s)"));
 }
 
 foreach (string file in report.TruncatedFiles)
@@ -46,6 +105,15 @@ foreach (string file in report.UnreadableFiles)
 
 Console.WriteLine(string.Create(
     inv,
-    $"{report.Segments} segments, {report.Gaps.Count} gaps, {report.TruncatedFiles.Count} truncated, {report.UnreadableFiles.Count} unreadable"));
+    $"{report.Segments} segments, {report.Gaps.Count} gaps, {report.Overlaps.Count} overlaps, {report.TruncatedFiles.Count} truncated, {report.UnreadableFiles.Count} unreadable"));
 
-return report.Gaps.Count == 0 && report.UnreadableFiles.Count == 0 ? 0 : 1;
+return report.IsClean ? 0 : 1;
+
+static string Name(Bullseye.Media.Domain.StreamRole stream) => stream == Bullseye.Media.Domain.StreamRole.Main ? "main" : "sub";
+
+static int Fail(string message)
+{
+    Console.Error.WriteLine(message);
+    Console.Error.WriteLine(Usage);
+    return 2;
+}
