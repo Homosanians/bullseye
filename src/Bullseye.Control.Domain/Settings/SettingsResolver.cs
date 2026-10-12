@@ -58,6 +58,16 @@ public static class SettingsResolver
             pass.Sources[SettingPaths.Schedule] = pass.Sources[SettingPaths.Mode];
         }
 
+        // The general rolls are resolved first, in statements of their own, because the
+        // per-type values fall back to their sources. Nothing below relies on the order
+        // in which an object initializer happens to run.
+        TimeSpan preRoll = pass.Value(SettingCatalog.PreRoll, layer => layer.PreRoll, defaults.PreRoll);
+        TimeSpan postRoll = pass.Value(SettingCatalog.PostRoll, layer => layer.PostRoll, defaults.PostRoll);
+        SortedDictionary<string, EventTypeSettings> perEventType = pass.PerEventType(
+            defaults,
+            pass.Sources[SettingPaths.PreRoll],
+            pass.Sources[SettingPaths.PostRoll]);
+
         var settings = new EffectiveSettings
         {
             Mode = recordingMode,
@@ -65,8 +75,8 @@ public static class SettingsResolver
             Streams = pass.Value(SettingCatalog.Streams, layer => layer.Streams, defaults.Streams),
             Audio = pass.Value(SettingCatalog.Audio, layer => layer.Audio, defaults.Audio),
             SegmentLength = pass.Value(SettingCatalog.SegmentLength, layer => layer.SegmentLength, defaults.SegmentLength),
-            PreRoll = pass.Value(SettingCatalog.PreRoll, layer => layer.PreRoll, defaults.PreRoll),
-            PostRoll = pass.Value(SettingCatalog.PostRoll, layer => layer.PostRoll, defaults.PostRoll),
+            PreRoll = preRoll,
+            PostRoll = postRoll,
             CountedEvents = pass.Reference(SettingCatalog.CountedEvents, layer => layer.CountedEvents, defaults.CountedEvents) ?? [],
             HoldWindow = pass.Value(SettingCatalog.HoldWindow, layer => layer.HoldWindow, defaults.HoldWindow),
             RetentionMainDays = pass.Value(SettingCatalog.RetentionMain, layer => layer.RetentionMainDays, defaults.RetentionMainDays),
@@ -76,10 +86,10 @@ public static class SettingsResolver
             MainSilenceTimeout = pass.Value(SettingCatalog.MainSilenceTimeout, layer => layer.MainSilenceTimeout, defaults.MainSilenceTimeout),
             SubSilenceTimeout = pass.Value(SettingCatalog.SubSilenceTimeout, layer => layer.SubSilenceTimeout, defaults.SubSilenceTimeout),
             LogRules = pass.Reference(SettingCatalog.LogRules, layer => layer.LogRules, defaults.LogRules) ?? [],
-            PerEventType = pass.PerEventType(defaults),
+            PerEventType = perEventType,
         };
 
-        return new ResolvedSettings(settings, pass.Sources);
+        return new ResolvedSettings(settings, pass.Sources.AsReadOnly());
     }
 
     private static EventTypeSettings? Entry(IReadOnlyDictionary<string, EventTypeSettings>? perType, string eventType) =>
@@ -129,7 +139,13 @@ public static class SettingsResolver
         /// Merges the per-type overrides of every layer, value by value. The result
         /// holds only what some layer set; the sources also cover the values that fall back.
         /// </summary>
-        public SortedDictionary<string, EventTypeSettings> PerEventType(EffectiveSettings defaults)
+        /// <param name="defaults">The built-in defaults, whose per-type values are the first layer.</param>
+        /// <param name="preRollSource">The source of the general pre-roll, for types that fall back to it.</param>
+        /// <param name="postRollSource">The source of the general post-roll, for types that fall back to it.</param>
+        public SortedDictionary<string, EventTypeSettings> PerEventType(
+            EffectiveSettings defaults,
+            SettingSource preRollSource,
+            SettingSource postRollSource)
         {
             var merged = new SortedDictionary<string, EventTypeSettings>(StringComparer.Ordinal);
             foreach (string eventType in MentionedEventTypes(defaults))
@@ -140,8 +156,8 @@ public static class SettingsResolver
                 string retentionPath = SettingPaths.RetentionFor(eventType);
 
                 var entry = new EventTypeSettings(
-                    PerType(SettingCatalog.PerTypePreRoll, preRollPath, eventType, e => e.PreRoll, shipped?.PreRoll, Sources[SettingPaths.PreRoll]),
-                    PerType(SettingCatalog.PerTypePostRoll, postRollPath, eventType, e => e.PostRoll, shipped?.PostRoll, Sources[SettingPaths.PostRoll]),
+                    PerType(SettingCatalog.PerTypePreRoll, preRollPath, eventType, e => e.PreRoll, shipped?.PreRoll, preRollSource),
+                    PerType(SettingCatalog.PerTypePostRoll, postRollPath, eventType, e => e.PostRoll, shipped?.PostRoll, postRollSource),
                     PerType(SettingCatalog.PerTypeRetention, retentionPath, eventType, e => e.RetentionDays, shipped?.RetentionDays, new SettingSource(SettingLayer.Default, retentionPath)));
 
                 if (entry != new EventTypeSettings())

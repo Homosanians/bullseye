@@ -101,6 +101,19 @@ public class SettingsResolverTests
     }
 
     [Fact]
+    public void The_sources_cannot_be_changed_by_whoever_receives_them()
+    {
+        var camera = new SettingsLayer { PerEventType = PerType("person", new EventTypeSettings(PostRoll: Seconds(60))) };
+
+        ResolvedSettings resolved = SettingsResolver.Resolve(Defaults, SettingsLayer.Empty, camera);
+
+        Assert.IsNotType<Dictionary<string, SettingSource>>(resolved.Sources);
+        var asCollection = Assert.IsAssignableFrom<ICollection<KeyValuePair<string, SettingSource>>>(resolved.Sources);
+        Assert.True(asCollection.IsReadOnly);
+        Assert.Throws<NotSupportedException>(() => asCollection.Clear());
+    }
+
+    [Fact]
     public void Settings_in_different_layers_resolve_independently()
     {
         var global = new SettingsLayer { Mode = RecordingMode.EventsOnly, PreRoll = Seconds(5), RetentionMainDays = 7 };
