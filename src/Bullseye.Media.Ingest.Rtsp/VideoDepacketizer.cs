@@ -32,6 +32,9 @@ public enum AccessUnitDiscard
 
     /// <summary>A packet of a kind the driver does not read.</summary>
     UnsupportedPacket,
+
+    /// <summary>The unit would have held more NAL units than any picture is cut into.</summary>
+    TooManyUnits,
 }
 
 /// <summary>
@@ -64,6 +67,24 @@ public enum AccessUnitDiscard
 /// </summary>
 public abstract class VideoDepacketizer
 {
+    /// <summary>
+    /// The most NAL units one access unit may hold. The byte cap alone does not bound memory:
+    /// every unit also costs an entry in two lists here and four bytes of start code in the
+    /// frame that is built from it, so a flood of one-byte units would cost many times the
+    /// cap. No picture needs this many units. H.265 allows at most 600 slice segments in a
+    /// picture at its highest level (6.2); H.264 sets no such number, but encoders cut a
+    /// picture into at most one slice per row of macroblocks, 270 rows for 4320 lines. A
+    /// handful of parameter sets and messages come on top. 4096 is several times all of that,
+    /// and at 24 bytes of list entries per unit it costs under 100 KiB.
+    /// </summary>
+    public const int MaxUnitsPerAccessUnit = 4096;
+
+    /// <summary>
+    /// The entries the two unit lists keep between access units. A list that an unusual access
+    /// unit grew past this is cut back once an access unit ends that needed far less.
+    /// </summary>
+    public const int UnitEntriesKept = 256;
+
     private const int FirstBufferBytes = 64 * 1024;
 
     /// <summary>
@@ -110,6 +131,12 @@ public abstract class VideoDepacketizer
 
     /// <summary>The size of the buffer the units are collected in. Never more than the cap.</summary>
     public int BufferCapacity => _buffer.Length;
+
+    /// <summary>
+    /// The entries allocated in the larger of the two lists that name the units of an access
+    /// unit. Never more than <see cref="MaxUnitsPerAccessUnit"/>.
+    /// </summary>
+    public int UnitListCapacity => Math.Max(_units.Capacity, _handedOver.Capacity);
 
     /// <summary>Access units handed over.</summary>
     public long CompletedAccessUnits { get; private set; }
@@ -246,7 +273,7 @@ public abstract class VideoDepacketizer
             return false;
         }
 
-        if (!Reserve(head.Length + rest.Length))
+        if (!RoomForUnit() || !Reserve(head.Length + rest.Length))
         {
             return false;
         }
@@ -273,7 +300,7 @@ public abstract class VideoDepacketizer
             return;
         }
 
-        if (!Reserve(header.Length + data.Length))
+        if (!RoomForUnit() || !Reserve(header.Length + data.Length))
         {
             return;
         }
@@ -368,6 +395,21 @@ public abstract class VideoDepacketizer
         return true;
     }
 
+    /// <summary>
+    /// Whether the access unit may get one more unit. A fragmented unit is counted when it is
+    /// begun, so the units listed are never more than <see cref="MaxUnitsPerAccessUnit"/>.
+    /// </summary>
+    private bool RoomForUnit()
+    {
+        if (_units.Count < MaxUnitsPerAccessUnit)
+        {
+            return true;
+        }
+
+        Discard(AccessUnitDiscard.TooManyUnits);
+        return false;
+    }
+
     /// <summary>Makes room for <paramref name="count"/> more bytes, or throws the access unit away when that would pass the cap.</summary>
     private bool Reserve(int count)
     {
@@ -408,6 +450,23 @@ public abstract class VideoDepacketizer
         LastDiscard = reason;
         _broken = true;
         Forget();
+
+        // Thrown away is rare, and what was thrown away may be what grew the list.
+        Trim(_units, 0);
+    }
+
+    /// <summary>
+    /// Gives back the room of a list that an unusual access unit grew, once an access unit of
+    /// <paramref name="used"/> entries shows that it is not needed. A stream whose every picture
+    /// has many units keeps its lists, so nothing is allocated per access unit.
+    /// </summary>
+    private static void Trim<T>(List<T> list, int used)
+    {
+        if (list.Capacity > UnitEntriesKept && list.Capacity / 4 > used)
+        {
+            list.Clear();
+            list.Capacity = UnitEntriesKept;
+        }
     }
 
     private void Forget()
@@ -425,7 +484,7 @@ public abstract class VideoDepacketizer
             return;
         }
 
-        _handedOver.Clear();
+        int count = _units.Count;
         foreach ((int offset, int length) in _units)
         {
             _handedOver.Add(_buffer.AsMemory(offset, length));
@@ -434,6 +493,17 @@ public abstract class VideoDepacketizer
         uint timestamp = _timestamp;
         Forget();
         CompletedAccessUnits++;
-        _completed(_handedOver, timestamp);
+        try
+        {
+            _completed(_handedOver, timestamp);
+        }
+        finally
+        {
+            // The list is emptied whatever the receiver did, so that it names no buffer: a buffer
+            // that has been replaced by a larger one would otherwise stay reachable through it.
+            _handedOver.Clear();
+            Trim(_units, count);
+            Trim(_handedOver, count);
+        }
     }
 }

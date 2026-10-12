@@ -36,6 +36,12 @@ internal sealed class DepacketizerRun
 
     public int MostCapacity { get; private set; }
 
+    /// <summary>The most entries the depacketizer's unit lists ever had room for, read after each packet.</summary>
+    public int MostUnitListCapacity { get; private set; }
+
+    /// <summary>The most units one handed-over access unit had.</summary>
+    public int MostUnitsDelivered { get; private set; }
+
     /// <summary>The bytes of the largest access unit handed over.</summary>
     public long LargestDelivered { get; private set; }
 
@@ -61,6 +67,7 @@ internal sealed class DepacketizerRun
     {
         _mostHeldBetweenPackets = Math.Max(_mostHeldBetweenPackets, Depacketizer.HeldBytes);
         MostCapacity = Math.Max(MostCapacity, Depacketizer.BufferCapacity);
+        MostUnitListCapacity = Math.Max(MostUnitListCapacity, Depacketizer.UnitListCapacity);
     }
 
     private void Take(IReadOnlyList<ReadOnlyMemory<byte>> units, uint timestamp)
@@ -72,6 +79,7 @@ internal sealed class DepacketizerRun
         }
 
         LargestDelivered = Math.Max(LargestDelivered, bytes);
+        MostUnitsDelivered = Math.Max(MostUnitsDelivered, units.Count);
         if (!MeasureOnly)
         {
             _delivered.Add((timestamp, [.. units.Select(unit => unit.ToArray())]));
@@ -117,6 +125,20 @@ internal static class VideoPayloads
         }
 
         return [.. payload];
+    }
+
+    /// <summary>The shortest unit a packet can carry: a slice header and nothing behind it.</summary>
+    public static byte[] SmallestSlice(VideoCodec codec) => Nal(codec, Slice);
+
+    /// <summary>
+    /// The data of a slice that says it is the first of its picture: H.264 first_mb_in_slice 0,
+    /// H.265 first_slice_segment_in_pic_flag, both the top bit of the byte after the header.
+    /// </summary>
+    public static byte[] FirstSlice(int length, int seed = 0)
+    {
+        byte[] data = Pattern(length, seed);
+        data[0] |= 0x80;
+        return data;
     }
 
     /// <summary>Bytes that are told apart by position, so a missing or doubled piece shows.</summary>

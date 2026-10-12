@@ -282,6 +282,7 @@ public sealed class RtspMediaReceiver : IDisposable
         AccessUnitDiscard.UnfinishedFragment => "a unit split over packets never ended",
         AccessUnitDiscard.MalformedPacket => "a malformed packet",
         AccessUnitDiscard.UnsupportedPacket => "a packet of a kind the driver does not read",
+        AccessUnitDiscard.TooManyUnits => $"more than {VideoDepacketizer.MaxUnitsPerAccessUnit} units in one frame",
         _ => "unknown",
     };
 
