@@ -13,6 +13,20 @@ public sealed record DeviceInformation(string Manufacturer, string Model, string
 /// <summary>One media profile: a stream the camera offers.</summary>
 public sealed record MediaProfile(string Token, string Name, string? Encoding, int? Width, int? Height);
 
+/// <summary>A picture size an encoder offers.</summary>
+public readonly record struct Resolution(int Width, int Height);
+
+/// <summary>
+/// What one codec of a stream can be set to. Ranges are text as the camera gave them:
+/// frame rates as a list or a "min-max" range, GOP length in frames, bitrate in kbit/s.
+/// </summary>
+public sealed record EncoderOptions(
+    string Encoding,
+    IReadOnlyList<Resolution> Resolutions,
+    string? FrameRates,
+    string? GovLength,
+    string? BitrateKbps);
+
 /// <summary>A device found on the network, before any login.</summary>
 public sealed record DiscoveredDevice(Uri DeviceService, string? Name, string? Hardware);
 
@@ -43,6 +57,8 @@ public static class OnvifMessages
 {
     private const string Soap = "http://www.w3.org/2003/05/soap-envelope";
     private const string DeviceWsdl = "http://www.onvif.org/ver10/device/wsdl";
+    public const string Media2Wsdl = "http://www.onvif.org/ver20/media/wsdl";
+
     private const string MediaWsdl = "http://www.onvif.org/ver10/media/wsdl";
     private const string Schema = "http://www.onvif.org/ver10/schema";
 
@@ -235,6 +251,108 @@ public static class OnvifMessages
         string? reason = fault.Descendants().FirstOrDefault(element => element.Name.LocalName == "Text")?.Value;
         string? subcode = fault.Descendants().LastOrDefault(element => element.Name.LocalName == "Value")?.Value;
         return string.Join(" ", new[] { reason, subcode is null ? null : $"({subcode})" }.Where(part => !string.IsNullOrWhiteSpace(part)));
+    }
+
+    public static string GetServices =>
+        $"<GetServices xmlns=\"{DeviceWsdl}\"><IncludeCapability>false</IncludeCapability></GetServices>";
+
+    /// <summary>Asks the camera to send a keyframe now on the streams of one profile.</summary>
+    public static string SetSynchronizationPoint(string profileToken) =>
+        $"<SetSynchronizationPoint xmlns=\"{MediaWsdl}\"><ProfileToken>{SecurityElement.Escape(profileToken)}</ProfileToken></SetSynchronizationPoint>";
+
+    /// <summary>
+    /// Asks what a profile's video encoder can be set to. The first media service only
+    /// knows JPEG, MPEG-4 and H.264; H.265 options need the second (<paramref name="media2"/>).
+    /// </summary>
+    public static string GetVideoEncoderConfigurationOptions(string profileToken, bool media2) =>
+        $"<GetVideoEncoderConfigurationOptions xmlns=\"{(media2 ? Media2Wsdl : MediaWsdl)}\">"
+        + $"<ProfileToken>{SecurityElement.Escape(profileToken)}</ProfileToken></GetVideoEncoderConfigurationOptions>";
+
+    /// <summary>The address of the service with the given namespace from a GetServices reply.</summary>
+    public static Uri? ParseServiceAddress(string xml, string serviceNamespace)
+    {
+        XElement? service = TryParse(xml)?.Descendants()
+            .Where(element => element.Name.LocalName == "Service")
+            .FirstOrDefault(element => string.Equals(Child(element, "Namespace")?.Trim(), serviceNamespace, StringComparison.OrdinalIgnoreCase));
+        string? address = service is null ? null : Child(service, "XAddr");
+        return Uri.TryCreate(address?.Trim(), UriKind.Absolute, out Uri? uri) ? uri : null;
+    }
+
+    /// <summary>
+    /// Reads encoder options from either media service. The second service gives one
+    /// Options element per codec with ranges in attributes; the first gives one element
+    /// per codec name (H264, JPEG, MPEG4) with ranges as child elements.
+    /// </summary>
+    public static IReadOnlyList<EncoderOptions> ParseEncoderOptions(string xml)
+    {
+        XDocument? document = TryParse(xml);
+        if (document is null)
+        {
+            return [];
+        }
+
+        var options = new List<EncoderOptions>();
+        foreach (XElement element in document.Descendants().Where(element => element.Name.LocalName == "Options"))
+        {
+            string? encoding = Child(element, "Encoding");
+            if (encoding is not null)
+            {
+                options.Add(new EncoderOptions(
+                    encoding.Trim(),
+                    Resolutions(element),
+                    element.Attribute("FrameRatesSupported")?.Value.Trim().Replace(" ", ", ", StringComparison.Ordinal),
+                    Range(element.Attribute("GovLengthRange")?.Value),
+                    MinMax(element.Elements().FirstOrDefault(child => child.Name.LocalName == "BitrateRange"))));
+                continue;
+            }
+
+            foreach (XElement codec in element.Elements().Where(child => child.Name.LocalName is "H264" or "JPEG" or "MPEG4"))
+            {
+                XElement? bitrate = element.Elements().FirstOrDefault(child => child.Name.LocalName == "Extension")?
+                    .Elements().FirstOrDefault(child => child.Name.LocalName == codec.Name.LocalName)?
+                    .Elements().FirstOrDefault(child => child.Name.LocalName == "BitrateRange");
+                options.Add(new EncoderOptions(
+                    codec.Name.LocalName,
+                    Resolutions(codec),
+                    MinMax(codec.Elements().FirstOrDefault(child => child.Name.LocalName == "FrameRateRange")),
+                    MinMax(codec.Elements().FirstOrDefault(child => child.Name.LocalName == "GovLengthRange")),
+                    MinMax(bitrate)));
+            }
+        }
+
+        return options;
+    }
+
+    private static List<Resolution> Resolutions(XElement parent)
+    {
+        var resolutions = new List<Resolution>();
+        foreach (XElement item in parent.Elements().Where(child => child.Name.LocalName == "ResolutionsAvailable"))
+        {
+            if (ParseInt(Child(item, "Width")) is { } width && ParseInt(Child(item, "Height")) is { } height)
+            {
+                resolutions.Add(new Resolution(width, height));
+            }
+        }
+
+        return resolutions;
+    }
+
+    private static string? MinMax(XElement? range)
+    {
+        if (range is null)
+        {
+            return null;
+        }
+
+        string? min = Child(range, "Min")?.Trim();
+        string? max = Child(range, "Max")?.Trim();
+        return string.IsNullOrEmpty(min) || string.IsNullOrEmpty(max) ? null : $"{min}-{max}";
+    }
+
+    private static string? Range(string? spaceSeparated)
+    {
+        string[] parts = (spaceSeparated ?? string.Empty).Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        return parts.Length == 2 ? $"{parts[0]}-{parts[1]}" : null;
     }
 
     private static XDocument? TryParse(string xml)

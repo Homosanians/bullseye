@@ -20,6 +20,15 @@ public sealed record StreamFacts(
     public double? GopSeconds => GopFrames is { } frames && FrameRate is > 0 ? frames / FrameRate : null;
 }
 
+/// <summary>What happened when the camera was asked for a keyframe during a capture.</summary>
+public enum KeyframeRequestOutcome
+{
+    Honored,
+    NotSeen,
+    CannotTell,
+    Refused,
+}
+
 /// <summary>Reads what ffprobe prints. Pure text handling, so it is tested without ffprobe.</summary>
 public static class FfprobeOutput
 {
@@ -65,13 +74,42 @@ public static class FfprobeOutput
     /// </summary>
     public static int? GopFrames(string packetFlagsCsv)
     {
+        List<int> intervals = KeyframeIntervals(packetFlagsCsv);
+        if (intervals.Count == 0)
+        {
+            return null;
+        }
+
+        intervals.Sort();
+        return intervals[intervals.Count / 2];
+    }
+
+    /// <summary>
+    /// Whether a keyframe asked for in the middle of a capture showed up. It shows as a
+    /// GOP clearly shorter than the stream's usual one. When the usual GOP is already
+    /// short, an extra keyframe cannot be told apart from an ordinary one.
+    /// </summary>
+    public static KeyframeRequestOutcome KeyframeRequestOutcome(string packetFlagsCsv, int? usualGopFrames)
+    {
+        if (usualGopFrames is not { } usual || usual < 20)
+        {
+            return CameraProbe.KeyframeRequestOutcome.CannotTell;
+        }
+
+        return KeyframeIntervals(packetFlagsCsv).Any(interval => interval < usual * 0.8)
+            ? CameraProbe.KeyframeRequestOutcome.Honored
+            : CameraProbe.KeyframeRequestOutcome.NotSeen;
+    }
+
+    /// <summary>Packet counts from each keyframe to the next, in the order seen.</summary>
+    private static List<int> KeyframeIntervals(string packetFlagsCsv)
+    {
         ArgumentNullException.ThrowIfNull(packetFlagsCsv);
         var intervals = new List<int>();
         int? sinceKey = null;
         foreach (string line in packetFlagsCsv.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
         {
-            bool isKey = line.Contains('K', StringComparison.Ordinal);
-            if (isKey)
+            if (line.Contains('K', StringComparison.Ordinal))
             {
                 // Two keyframes in a row are parameter sets plus the picture, not a one-frame GOP.
                 if (sinceKey is > 1)
@@ -87,13 +125,7 @@ public static class FfprobeOutput
             }
         }
 
-        if (intervals.Count == 0)
-        {
-            return null;
-        }
-
-        intervals.Sort();
-        return intervals[intervals.Count / 2];
+        return intervals;
     }
 
     private static string? Text(JsonElement element, string name) =>
@@ -158,6 +190,16 @@ public static class StreamProbe
             cancellationToken).ConfigureAwait(false);
 
         return FfprobeOutput.ParseStreams(streams, FfprobeOutput.GopFrames(packets));
+    }
+
+    /// <summary>Records which video packets are keyframes for the given number of seconds.</summary>
+    public static Task<string> CapturePacketFlagsAsync(Uri address, int seconds, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(address);
+        string interval = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"%+{seconds}");
+        return RunAsync(
+            ["-v", "error", "-rtsp_transport", "tcp", "-timeout", "8000000", "-select_streams", "v:0", "-read_intervals", interval, "-show_entries", "packet=flags", "-of", "csv=p=0", address.AbsoluteUri],
+            cancellationToken);
     }
 
     private static async Task<string> RunAsync(string[] arguments, CancellationToken cancellationToken)

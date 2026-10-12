@@ -83,6 +83,91 @@ public sealed partial class OnvifClient
         OnvifMessages.ParseStreamUri(
             await PostAsync(mediaService, OnvifMessages.GetStreamUri(profileToken), signed: true, cancellationToken).ConfigureAwait(false));
 
+    /// <summary>The second media service, which knows H.265, or null when the camera has none.</summary>
+    public async Task<Uri?> GetMedia2ServiceAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            string reply = await PostAsync(_deviceService, OnvifMessages.GetServices, signed: true, cancellationToken).ConfigureAwait(false);
+            Uri? media2 = OnvifMessages.ParseServiceAddress(reply, OnvifMessages.Media2Wsdl);
+            return media2 is null || media2.Host == _deviceService.Host
+                ? media2
+                : new UriBuilder(media2) { Host = _deviceService.Host, Port = _deviceService.Port }.Uri;
+        }
+        catch (OnvifException)
+        {
+            // Older cameras do not implement GetServices; they have no second media service either.
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// What the profile's encoder can be set to. Asks the second media service first,
+    /// because only it reports H.265, and falls back to the first. Empty when the camera
+    /// refuses both.
+    /// </summary>
+    public async Task<IReadOnlyList<EncoderOptions>> GetEncoderOptionsAsync(
+        Uri mediaService,
+        Uri? media2Service,
+        string profileToken,
+        CancellationToken cancellationToken)
+    {
+        if (media2Service is not null)
+        {
+            try
+            {
+                IReadOnlyList<EncoderOptions> fromMedia2 = OnvifMessages.ParseEncoderOptions(await PostAsync(
+                    media2Service,
+                    OnvifMessages.GetVideoEncoderConfigurationOptions(profileToken, media2: true),
+                    signed: true,
+                    cancellationToken).ConfigureAwait(false));
+                if (fromMedia2.Count > 0)
+                {
+                    return fromMedia2;
+                }
+            }
+            catch (OnvifException exception)
+            {
+                LogOptionsRefused("second", exception.Message);
+            }
+        }
+
+        try
+        {
+            return OnvifMessages.ParseEncoderOptions(await PostAsync(
+                mediaService,
+                OnvifMessages.GetVideoEncoderConfigurationOptions(profileToken, media2: false),
+                signed: true,
+                cancellationToken).ConfigureAwait(false));
+        }
+        catch (OnvifException exception)
+        {
+            LogOptionsRefused("first", exception.Message);
+            return [];
+        }
+    }
+
+    /// <summary>Asks the camera for a keyframe now. Returns false when the camera refuses.</summary>
+    public async Task<bool> RequestKeyframeAsync(Uri mediaService, string profileToken, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await PostAsync(mediaService, OnvifMessages.SetSynchronizationPoint(profileToken), signed: true, cancellationToken).ConfigureAwait(false);
+            return true;
+        }
+        catch (OnvifException exception)
+        {
+            LogKeyframeRefused(exception.Message);
+            return false;
+        }
+    }
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "The {Service} media service gave no encoder options: {Reason}")]
+    private partial void LogOptionsRefused(string service, string reason);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "The camera refused the keyframe request: {Reason}")]
+    private partial void LogKeyframeRefused(string reason);
+
     private async Task<string> PostAsync(Uri service, string body, bool signed, CancellationToken cancellationToken)
     {
         string? security = null;

@@ -61,3 +61,29 @@ public class FfprobeOutputTests
         Assert.Null(FfprobeOutput.GopFrames(flags));
     }
 }
+
+public class KeyframeRequestOutcomeTests
+{
+    private static string Flags(params int[] gops) =>
+        string.Join('\n', gops.SelectMany(gop => Enumerable.Range(0, gop).Select(i => i == 0 ? "K__" : "___"))) + "\nK__\n";
+
+    [Fact]
+    public void A_gop_clearly_shorter_than_usual_means_the_keyframe_came()
+    {
+        Assert.Equal(KeyframeRequestOutcome.Honored, FfprobeOutput.KeyframeRequestOutcome(Flags(100, 37, 100), usualGopFrames: 100));
+    }
+
+    [Fact]
+    public void Only_usual_gops_mean_no_extra_keyframe_was_seen()
+    {
+        Assert.Equal(KeyframeRequestOutcome.NotSeen, FfprobeOutput.KeyframeRequestOutcome(Flags(100, 100, 100), usualGopFrames: 100));
+    }
+
+    [Theory]
+    [InlineData(12)]
+    [InlineData(null)]
+    public void A_short_or_unknown_usual_gop_cannot_show_it(int? usual)
+    {
+        Assert.Equal(KeyframeRequestOutcome.CannotTell, FfprobeOutput.KeyframeRequestOutcome(Flags(12, 5, 12), usual));
+    }
+}

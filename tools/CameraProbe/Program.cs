@@ -92,6 +92,7 @@ if (user.Length == 0)
 string password = Environment.GetEnvironmentVariable("BULLSEYE_CAMERA_PASSWORD") ?? Prompt("ONVIF password: ", secret: true);
 
 var rows = new List<string>();
+var optionRows = new List<string>();
 bool failed = false;
 foreach (DiscoveredDevice device in devices)
 {
@@ -119,6 +120,7 @@ foreach (DiscoveredDevice device in devices)
         DeviceInformation info = await client.GetDeviceInformationAsync(cancel.Token);
         label = $"{info.Manufacturer} {info.Model}".Trim();
         Uri media = await client.GetMediaServiceAsync(cancel.Token);
+        Uri? media2 = await client.GetMedia2ServiceAsync(cancel.Token);
         IReadOnlyList<MediaProfile> profiles = await client.GetProfilesAsync(media, cancel.Token);
         ProbeLog.Profiles(log, label, profiles.Count);
         Console.Error.WriteLine($"[{host}] {label}: {profiles.Count} profile(s), about 20 s each");
@@ -146,6 +148,17 @@ foreach (DiscoveredDevice device in devices)
             {
                 StreamFacts facts = await StreamProbe.ProbeAsync(withLogin.Uri, cancel.Token);
                 rows.Add(Row(label, profile, facts));
+
+                IReadOnlyList<EncoderOptions> options = await client.GetEncoderOptionsAsync(media, media2, profile.Token, cancel.Token);
+                Console.Error.WriteLine($"[{host}]   asking {profile.Name} for a keyframe (12 s)...");
+                Task<string> capture = StreamProbe.CapturePacketFlagsAsync(withLogin.Uri, 12, cancel.Token);
+                await Task.Delay(TimeSpan.FromSeconds(5), cancel.Token);
+                bool accepted = await client.RequestKeyframeAsync(media, profile.Token, cancel.Token);
+                string flags = await capture;
+                KeyframeRequestOutcome outcome = accepted
+                    ? FfprobeOutput.KeyframeRequestOutcome(flags, facts.GopFrames)
+                    : KeyframeRequestOutcome.Refused;
+                optionRows.AddRange(OptionRows(label, profile, options, outcome));
             }
             catch (Exception exception) when (exception is Win32Exception or OperationCanceledException && !cancel.IsCancellationRequested)
             {
@@ -175,6 +188,14 @@ foreach (string row in rows)
     Console.WriteLine(row);
 }
 
+Console.WriteLine();
+Console.WriteLine("| Camera | Stream | Codec offered | Resolutions | Frame rates | GOP range (frames) | Bitrate (kbit/s) | Keyframe on request |");
+Console.WriteLine("| --- | --- | --- | --- | --- | --- | --- | --- |");
+foreach (string row in optionRows)
+{
+    Console.WriteLine(row);
+}
+
 return failed ? 1 : 0;
 
 static string Row(string label, MediaProfile profile, StreamFacts facts)
@@ -189,6 +210,29 @@ static string Row(string label, MediaProfile profile, StreamFacts facts)
     string b = facts.HasBFrames switch { true => "yes", false => "none", null => string.Empty };
     string audio = facts.AudioCodec is null ? "none" : string.Create(inv, $"{facts.AudioCodec} {facts.AudioSampleRate} Hz");
     return $"| {label} | {profile.Name} | {codec} | {size} | {rate} | {gop} | {b} | {audio} |";
+}
+
+static IEnumerable<string> OptionRows(string label, MediaProfile profile, IReadOnlyList<EncoderOptions> options, KeyframeRequestOutcome outcome)
+{
+    string keyframe = outcome switch
+    {
+        KeyframeRequestOutcome.Honored => "sent",
+        KeyframeRequestOutcome.NotSeen => "accepted, none seen",
+        KeyframeRequestOutcome.Refused => "refused",
+        _ => "cannot tell (GOP too short)",
+    };
+
+    if (options.Count == 0)
+    {
+        yield return $"| {label} | {profile.Name} | camera gave no options | | | | | {keyframe} |";
+        yield break;
+    }
+
+    foreach (EncoderOptions option in options)
+    {
+        string sizes = string.Join(", ", option.Resolutions.Select(size => $"{size.Width}x{size.Height}"));
+        yield return $"| {label} | {profile.Name} | {option.Encoding} | {sizes} | {option.FrameRates} | {option.GovLength} | {option.BitrateKbps} | {keyframe} |";
+    }
 }
 
 static string Prompt(string text, bool secret)
