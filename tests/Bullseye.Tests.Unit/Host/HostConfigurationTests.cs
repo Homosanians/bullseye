@@ -120,6 +120,9 @@ public class HostConfigurationTests
     [InlineData("rtsp://admin:hunter2-secret@192.0.2.10:554/stream1")]
     [InlineData("rtsp://admin@192.0.2.10:554/stream1")]
     [InlineData("rtsp://:hunter2-secret@192.0.2.10:554/stream1")]
+    [InlineData("rtsp://192.0.2.10:554/user=admin&password=hunter2-secret&channel=1.sdp")]
+    [InlineData("rtsp://192.0.2.10/user=admin_password=hunter2-secret_channel=1.sdp")]
+    [InlineData("rtsp://192.0.2.10/cam/realmonitor?channel=1&user=admin&PWD=hunter2-secret")]
     public void An_address_that_holds_credentials_is_rejected_and_the_message_does_not_repeat_them(string address)
     {
         string problem = OnlyProblemOf(With("rtsp://192.0.2.10:554/stream1", address));

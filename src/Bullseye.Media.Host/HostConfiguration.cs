@@ -219,8 +219,9 @@ public sealed record HostConfiguration(
             {
                 problems.Add($"{stream}: the address must be an rtsp:// or rtsps:// address.");
             }
-            else if (!string.IsNullOrEmpty(address.UserInfo))
+            else if (!string.IsNullOrEmpty(address.UserInfo) || SecretRedactor.HoldsPasswordParameter(address.PathAndQuery))
             {
+                // Before the host, or as a parameter of the path or query (/user=admin&password=x&channel=1.sdp).
                 problems.Add($"{stream}: the address holds a user name or password. Remove it and name the login's environment variables with credentialsEnv.");
             }
             else if (model.SilenceSeconds is < 1 or > MaxSilenceSeconds)
