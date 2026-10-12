@@ -291,6 +291,13 @@ public sealed class RtspMediaReceiver : IDisposable
     /// </summary>
     private void TakeFrame(IReadOnlyList<ReadOnlyMemory<byte>> nalUnits, uint rtpTimestamp)
     {
+        // One packet can complete two frames: the one before it by its timestamp, its own by its marker.
+        // When the first of them ended the session, the second is not delivered.
+        if (_failed || _disposed)
+        {
+            return;
+        }
+
         if (_builder.Build(nalUnits, rtpTimestamp) is { } unit)
         {
             DeliverVideo(unit, rtpTimestamp);

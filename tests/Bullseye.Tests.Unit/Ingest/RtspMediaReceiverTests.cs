@@ -344,6 +344,30 @@ public sealed partial class RtspMediaReceiverTests : IDisposable
     }
 
     [Fact]
+    public void A_video_sink_that_throws_is_not_called_for_the_second_frame_the_same_packet_completes()
+    {
+        int calls = 0;
+        using RtspMediaReceiver receiver = NewReceiver(callbacks: new RtspStreamCallbacks
+        {
+            Video = _ =>
+            {
+                calls++;
+                throw new InvalidOperationException("the recorder is full");
+            },
+        });
+        receiver.Start();
+        _time.Advance(TimeSpan.FromSeconds(1));
+
+        // The second packet ends the first frame by its timestamp and the second by its marker.
+        receiver.Receive(VideoData, Rtp(VideoPayloadType, 1000, marker: false, Idr));
+        receiver.Receive(VideoData, Rtp(VideoPayloadType, 4600, marker: true, NonIdr));
+
+        Assert.Equal(1, calls);
+        Assert.Equal(RtspEndReason.SinkFailed, Assert.Single(_ended).Reason);
+        Assert.Equal(1, receiver.VideoFrames);
+    }
+
+    [Fact]
     public void A_tracks_sink_that_throws_ends_the_session_before_any_frame()
     {
         int frames = 0;

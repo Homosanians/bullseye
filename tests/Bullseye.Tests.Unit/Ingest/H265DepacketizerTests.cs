@@ -122,7 +122,7 @@ public sealed class H265DepacketizerTests
 
         Assert.Empty(run.Delivered);
         Assert.Equal(0, run.MostHeld);
-        Assert.InRange(run.MostCapacity, 0, 4000);
+        Assert.Equal(0, run.MostCapacity);
         Assert.Equal(2000, run.Depacketizer.MalformedPackets);
         Assert.Equal(2001, run.Depacketizer.OrphanFragments);
         Assert.Equal(4001, run.Depacketizer.DiscardedAccessUnits);
