@@ -1,0 +1,150 @@
+---
+title: Logging
+---
+
+# Logging
+
+The recorder's log is the first place to look when something is wrong. This page says where the log goes, how to read a line, how to get more detail about one component or one camera, and what is kept out of the log.
+
+## Where the log goes
+
+The recorder writes its log to standard output, as plain text, one line per message. It does not write a log file. To keep the log, redirect the output or let whatever runs the recorder collect it.
+
+Configuration problems found at start are different: they are printed to standard error, and the recorder exits with code 2.
+
+## Reading a line
+
+```text
+13:05:09.412 INFO Bullseye.Media.Ingest.Rtsp: First keyframe after 380 ms {Camera=gate, Stream=main}
+```
+
+| Part | Meaning |
+| --- | --- |
+| `13:05:09.412` | The time of day, in UTC. There is no date. |
+| `INFO` | The level. See the table below. |
+| `Bullseye.Media.Ingest.Rtsp` | The category: the component that wrote the line. |
+| The text after the colon | The message. |
+| `{Camera=gate, Stream=main}` | The camera and the stream the line is about, on lines written while receiving a stream. |
+
+| Label | Level |
+| --- | --- |
+| `TRCE` | Trace |
+| `DBUG` | Debug |
+| `INFO` | Information |
+| `WARN` | Warning |
+| `FAIL` | Error |
+| `CRIT` | Critical |
+
+The recorder's own categories:
+
+| Category | Component |
+| --- | --- |
+| `Bullseye.Media.Host` | The recorder process: start, stop, the status lines, the writing thread. |
+| `Bullseye.Media.Ingest.Rtsp` | Connecting to cameras and receiving their streams. |
+| `Bullseye.Media.Recording` | Cutting streams into segments and storing them. |
+
+Categories that start with `Microsoft` come from the .NET hosting library.
+
+## The status line
+
+When it starts, then once a minute, and once more when it stops, the recorder writes one Information line per stream:
+
+```text
+13:06:00.004 INFO Bullseye.Media.Host: gate/main: Receiving; 1500 frames received, 1475 written, 0 dropped, 1 segments completed, 0 storage failures, 0 reconnects; process working set 86 MB
+```
+
+| Field | Meaning |
+| --- | --- |
+| State | `Connecting`, `Receiving`, `Reconnecting` or `Stopped`. |
+| Frames received | Video frames that arrived since the recorder started. |
+| Frames written | Frames that are in a file. |
+| Frames dropped | Frames that arrived and are in no file: before the first keyframe, after a break, when the disk was too slow, or when storing failed. |
+| Segments completed | Segment files finished. |
+| Storage failures | Times that writing to the disk failed. |
+| Reconnects | Connections to the camera after the first one. |
+| Working set | The memory of the whole recorder process, the same figure on every line. |
+
+Frames written lags behind frames received by up to one group of pictures, because a group is written when the next keyframe arrives. A steadily growing "dropped" count is the thing to look into.
+
+## Log rules
+
+The `logging` section of the [configuration](../configuration/index.md#logging) sets how much is logged. There are three kinds of rule.
+
+```json
+"logging": {
+  "default": "Information",
+  "categories": {
+    "Microsoft": "Warning",
+    "Bullseye.Media.Ingest": "Debug"
+  },
+  "cameras": {
+    "gate": "Trace"
+  }
+}
+```
+
+| Rule | Applies to |
+| --- | --- |
+| `default` | Every line that no other rule covers. `Information` when left out. |
+| `categories` | Lines whose category starts with the given text. `Bullseye.Media.Ingest` covers `Bullseye.Media.Ingest.Rtsp`. |
+| `cameras` | Lines about the camera with that id, from any component. |
+
+A line is written when its level is at or above the minimum that applies to it. The level names are `Trace`, `Debug`, `Information`, `Warning`, `Error`, `Critical` and `None`; `None` silences the lines it covers.
+
+When several rules match a line, the most specific one wins:
+
+1. A camera rule beats a category rule.
+2. Between two category rules, the longer prefix wins.
+3. The default applies only when nothing else matches.
+
+With the example above:
+
+| Line | Minimum level | Why |
+| --- | --- | --- |
+| An ingest line about camera `gate` | Trace | The camera rule beats the category rule. |
+| An ingest line about another camera | Debug | The category rule. |
+| A recorder line about another camera | Information | The default. |
+| A line from the .NET hosting library | Warning | The `Microsoft` category rule. |
+
+A camera rule can also make one camera quieter: `"gate": "Error"` hides that camera's warnings while the others keep theirs.
+
+The rules are read when the recorder starts. To change them, edit the file and restart the recorder.
+
+## What is kept out of the log
+
+Camera logins must not end up in a log. Three things work together.
+
+**Logins are not in the configuration.** The file names environment variables, and an address that carries a login is refused at start. So a password is not in the address the recorder logs. See [Credentials](../configuration/index.md#credentials).
+
+**The log shows only whether a login is used.** For each stream the recorder logs `login none` or `login from the environment`, never the user name or the password. Messages about a bad configuration never repeat an address.
+
+**Addresses are redacted before they are logged.** This matters for addresses that come from elsewhere, such as from a camera's own reply:
+
+- The user name and password in front of the host are removed.
+- The value of a parameter that is named like a secret is replaced with `***`, in the path, the query and the fragment. This covers names such as `password`, `passwd`, `pwd`, `pass`, `secret`, `token`, `key`, `auth` and `apikey`, in any letter case, and names that contain them as a word, such as `user_password` or `accessToken`.
+- When a secret was masked, the value of `user`, `username` or `usr` in the same text is masked too.
+
+:::warning Redaction is best effort
+
+The redactor guesses where a secret's value ends, and it cannot know every name a camera might use. It leans toward masking too much. Do not treat it as a guarantee: read a log before you post it publicly, and remember that it shows the addresses of your cameras.
+
+:::
+
+## Messages you may see
+
+| Message begins | Level | What it means | What to do |
+| --- | --- | --- | --- |
+| `Camera ... has no login` | Error | The user variable named by `credentialsEnv` is not set. The streams are tried without a login. | Set the variable and restart. |
+| `The camera rejected the login` | Warning | Wrong user name or password, or the camera asks for a login and none is configured. | Fix the login and restart. The stream is not tried again until then. |
+| `... stopped for good and is not recorded until the media core is restarted` | Error | The stream ended in a way that retrying would not fix. The line gives the reason. | Fix the cause and restart. |
+| `Session ended: Timeout` | Warning | No video arrived for `silenceSeconds`. The recorder reconnects. | If it repeats on a stream with rare keyframes, raise `silenceSeconds`. |
+| `Session ended: Refused` | Warning | The camera could not be reached, or answered with an error. The recorder reconnects. | Check the address and the network. |
+| `Session ended: Unusable` | Warning | The camera's answer could not be used: for example no H.264 or H.265 track, or an `rtsps://` address. | Check the address and the stream's codec. |
+| `The session ended with no keyframe` | Warning | The stream connected and never sent a keyframe in time. | Raise `silenceSeconds`, or shorten the keyframe interval on the camera. |
+| `The writer is behind` | Warning | The disk is too slow for this stream. Frames are dropped until a keyframe fits. | See [When the disk is slow](../recording/index.md#when-the-disk-is-slow). |
+| `Storing a segment ... failed` | Error | A write failed: disk full, read-only volume or another error. | Check the disk. Recording resumes by itself. |
+| `The recording of ... breaks here` | Warning | A break in the stream's time. The file ends and a new one starts at the next keyframe. | Occasional breaks are normal. Frequent ones point at the camera or the network. |
+| `Recovered the volume` | Information | Partial files from a crash were renamed or removed at start. | Nothing. |
+| `The partial file ... could not be recovered` | Warning | A partial file was left as it is. | Look at the file by hand. |
+
+For more detail about one camera, give it a camera rule at `Debug`. At that level the ingest component logs each answer from the camera, the login scheme it chose, the keep-alives it sent and the packets it dropped.

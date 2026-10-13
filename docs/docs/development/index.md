@@ -1,0 +1,121 @@
+---
+title: Building and testing
+---
+
+# Building and testing
+
+Bullseye is one repository that holds the server, the web app, the tools, the design system and this documentation.
+
+## Repository layout
+
+| Path | Content |
+| --- | --- |
+| `src/` | The server, C# on .NET 10 |
+| `tests/` | Unit tests and component tests |
+| `tools/` | `CameraSim`, `GapCheck` and `CameraProbe` |
+| `web/` | The web app: Vite, React and TypeScript |
+| `design-system/` | Design tokens, component styles and a specimen page. The web app builds from the tokens. |
+| `docs/` | This documentation site |
+| `internal/` | Internal working documents. Not published. |
+
+The projects under `src/`:
+
+| Project | Content |
+| --- | --- |
+| `Bullseye.Media.Host` | The recorder process |
+| `Bullseye.Media.Ingest.Rtsp` | Receiving streams over RTSP |
+| `Bullseye.Media.Recording` | Cutting a stream into segments |
+| `Bullseye.Media.Mp4` | Writing and reading fragmented MP4 |
+| `Bullseye.Media.Storage` | Storing segments as files |
+| `Bullseye.Media.Retention` | The retention planner. A library; the recorder does not use it yet. |
+| `Bullseye.Media.Domain` | Shared media types: frames, timelines, segment paths, the cache of recent video |
+| `Bullseye.Control.Onvif` | The ONVIF client and discovery |
+| `Bullseye.Control.Domain` | Settings and access rules. A library; no process uses it yet. |
+| `Bullseye.Diagnostics` | Log rules and the redaction of secrets |
+
+## What you need
+
+- The .NET SDK named in `global.json` (10.0).
+- Docker, for the simulated cameras and the component tests.
+- Node 24, for the web app and this site.
+- `ffprobe`, only for the camera probe and for some component tests.
+
+## Build and test the server
+
+Run these in the repository root.
+
+```bash
+dotnet build Bullseye.slnx
+dotnet test Bullseye.slnx
+```
+
+- The build treats warnings as errors.
+- `dotnet format Bullseye.slnx --verify-no-changes` checks the formatting, as CI does.
+
+There are two test projects:
+
+| Project | What it tests | Needs |
+| --- | --- | --- |
+| `tests/Bullseye.Tests.Unit` | The logic of every project, without a real camera or the simulator | Nothing |
+| `tests/Bullseye.Tests.Component` | The recorder and the RTSP receiver against simulated cameras | The [camera simulator](./camera-simulator.md) running |
+
+Without the simulator, the component tests that need it skip themselves and say why. Set `BULLSEYE_CAMERASIM_REQUIRED=1` to make a missing simulator a failure, as CI does.
+
+## Record from the simulator
+
+This runs the whole recording path on your machine without a real camera.
+
+1. Start the simulated cameras:
+
+   ```bash
+   docker compose -f tools/CameraSim/compose.yaml up --detach --wait
+   ```
+
+2. Start the recorder with the example configuration. It records two cameras, main and sub, into `recordings/`:
+
+   ```bash
+   dotnet run --project src/Bullseye.Media.Host -- tools/CameraSim/recorder.example.json
+   ```
+
+3. Let it run for a few minutes, then stop it with Ctrl+C. It completes the open segments first.
+
+4. Check what it recorded:
+
+   ```bash
+   dotnet run --project tools/GapCheck -- recordings
+   ```
+
+5. Stop the simulator:
+
+   ```bash
+   docker compose -f tools/CameraSim/compose.yaml down --volumes
+   ```
+
+[Recorder configuration](../configuration/index.md) explains the configuration file, and [Checking recordings](../recording/gapcheck.md) the gap checker's output.
+
+## Continuous integration
+
+Every pull request runs the checks below on GitHub Actions. They are defined in `.github/workflows/`.
+
+### `pull_request.yml`
+
+Runs for every pull request, except one that changes only `docs/`, `internal/` or Markdown files.
+
+| Job | What it does |
+| --- | --- |
+| .NET - Format, Build, Test | Checks the formatting, builds in Release, and runs the unit tests. |
+| CameraSim - Smoke | Starts the simulator, checks every simulated stream, and runs the component tests against it. A missing simulator is a failure here. |
+| Web - Lint | ESLint and the Prettier check. |
+| Web - Test | The web unit tests, the production build, and a check that the build holds neither the API mock nor the component gallery. The unit tests include the check that the web app's copy of the design tokens equals `design-system/tokens.css`. |
+| Web - E2E Tests | Builds the web app with the mocked API and drives it in a browser with Playwright. |
+
+### `docs.yml`
+
+Runs for pull requests that touch `docs/`. It installs the pinned dependencies and builds this site. A broken link fails the build. Nothing is deployed.
+
+### Rules the workflows follow
+
+- Every action is pinned by its commit, with the version in a comment.
+- Workflows get read-only access to the repository, and the checkout does not keep credentials.
+- A new push to a pull request cancels the run in progress.
+- Test results and browser reports are uploaded only when a job fails.
