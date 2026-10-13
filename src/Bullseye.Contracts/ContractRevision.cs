@@ -1,0 +1,31 @@
+namespace Bullseye.Contracts.Media;
+
+/// <summary>
+/// Which revision of <c>media_core.proto</c> a process was built with. Each side says its own
+/// (<see cref="DesiredConfiguration.ContractRevision"/>, <see cref="StatusReply.ContractRevision"/>)
+/// and relies on nothing newer than the other's. Most changes to the file need no new revision:
+/// an added field that an older peer may ignore is simply added. The number grows only with a
+/// change the other side must know about before it is relied on; the file's header has the rules.
+/// </summary>
+public static class ContractRevision
+{
+    /// <summary>The revision of this build. Revision 1 is the contract of Phase 1.</summary>
+    public const int Current = 1;
+
+    /// <summary>The revision the media core that sent <paramref name="status"/> was built with.</summary>
+    public static int Of(StatusReply status)
+    {
+        ArgumentNullException.ThrowIfNull(status);
+        return Sent(status.ContractRevision);
+    }
+
+    /// <summary>The revision the control plane that sent <paramref name="desired"/> was built with.</summary>
+    public static int Of(DesiredConfiguration desired)
+    {
+        ArgumentNullException.ThrowIfNull(desired);
+        return Sent(desired.ContractRevision);
+    }
+
+    /// <summary>A peer that says nothing, or nothing usable, is taken for the first revision: it had no field to say it in.</summary>
+    private static int Sent(int revision) => Math.Max(revision, 1);
+}

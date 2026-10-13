@@ -30,6 +30,8 @@ public class DomainPurityTests
         "Microsoft.Extensions.Hosting",
         "Microsoft.Extensions.DependencyInjection",
         "Microsoft.Extensions.Logging.Console",
+        "Bullseye.Security",
+        "Bullseye.Contracts",
     ];
 
     public static TheoryData<string> DomainAssemblyNames

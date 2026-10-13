@@ -1,5 +1,6 @@
 <Solution>
   <Folder Name="/src/">
+    <Project Path="src/Bullseye.Contracts/Bullseye.Contracts.csproj" />
     <Project Path="src/Bullseye.Control.Domain/Bullseye.Control.Domain.csproj" />
     <Project Path="src/Bullseye.Control.Onvif/Bullseye.Control.Onvif.csproj" />
     <Project Path="src/Bullseye.Diagnostics/Bullseye.Diagnostics.csproj" />
@@ -10,6 +11,7 @@
     <Project Path="src/Bullseye.Media.Retention/Bullseye.Media.Retention.csproj" />
     <Project Path="src/Bullseye.Media.Recording/Bullseye.Media.Recording.csproj" />
     <Project Path="src/Bullseye.Media.Storage/Bullseye.Media.Storage.csproj" />
+    <Project Path="src/Bullseye.Security/Bullseye.Security.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Bullseye.Tests.Component/Bullseye.Tests.Component.csproj" />

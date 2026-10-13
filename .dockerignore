@@ -1,0 +1,16 @@
+**/bin/
+**/obj/
+**/node_modules/
+**/dist/
+.git/
+.github/
+.superpowers/
+.claude/
+TestResults/
+recordings/
+docs/
+internal/
+design-system/verification/
+
+# Camera logins for the compose file: never part of the build context
+**/bullseye.env

@@ -39,6 +39,18 @@ export const RECORDING_MODE_LABEL: Record<RecordingMode, string> = {
   never: 'Never',
 };
 
-export function formatResolution(profile: StreamProfile): string {
-  return `${profile.width}×${profile.height}`;
+export function formatResolution(profile: Pick<StreamProfile, 'width' | 'height'>): string {
+  return profile.width === null || profile.height === null
+    ? 'unknown size'
+    : `${profile.width}×${profile.height}`;
+}
+
+/** "H.265, 3840×2160, 20 fps", leaving out what the camera did not say. */
+export function formatProfile(profile: StreamProfile): string {
+  const parts = [
+    profile.codec,
+    profile.width === null || profile.height === null ? null : formatResolution(profile),
+    profile.frameRate === null ? null : `${profile.frameRate} fps`,
+  ].filter((part): part is string => part !== null);
+  return parts.length > 0 ? parts.join(', ') : 'Not reported by the camera';
 }
