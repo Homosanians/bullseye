@@ -22,13 +22,13 @@ test('the device table renders every column and device', async ({ page }) => {
   const gate = table.getByRole('row', { name: /Gate/ });
   await expect(gate.getByRole('cell')).toHaveText([
     '',
-    'Bullet camera',
+    'Camera',
     'Gate',
     'Online',
     'Bullet 4K',
     '192.168.1.21',
-    'Excellent',
-    '4 minutes ago',
+    '–',
+    'None',
     'Always',
   ]);
   // The type icon and the status dot are drawn, not only named.
@@ -83,14 +83,17 @@ test('sorting by a header orders the rows and flips on the second click', async 
   expect((await columnTexts(table, ADDRESS)).slice(0, 2)).toEqual(['192.168.1.30', '192.168.1.29']);
 });
 
-test('sorting by last event puts the most recent first when descending', async ({ page }) => {
+test('sorting by recording mode puts the devices that never record last, and flips', async ({
+  page,
+}) => {
   const table = await openDevices(page);
-  const header = table.getByRole('columnheader', { name: 'Last event' }).getByRole('button');
+  const header = table.getByRole('columnheader', { name: 'Recording mode' }).getByRole('button');
 
   await header.click();
-  await header.click();
+  expect((await columnTexts(table, NAME)).slice(-2).sort()).toEqual(['Cellar', 'Stairs']);
 
-  expect((await columnTexts(table, NAME)).slice(0, 3)).toEqual(['Gate', 'Yard', 'Dune']);
+  await header.click();
+  expect((await columnTexts(table, NAME)).slice(0, 2).sort()).toEqual(['Cellar', 'Stairs']);
 });
 
 test('searching filters by name, model and address', async ({ page }) => {
