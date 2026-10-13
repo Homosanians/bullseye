@@ -24,5 +24,6 @@
     <ProjectReference Include="..\..\src\Bullseye.Control.Onvif\Bullseye.Control.Onvif.csproj" />
     <ProjectReference Include="..\..\tools\CameraProbe\CameraProbe.csproj" />
     <ProjectReference Include="..\..\src\Bullseye.Security\Bullseye.Security.csproj" />
+    <ProjectReference Include="..\..\src\Bullseye.Contracts\Bullseye.Contracts.csproj" />
   </ItemGroup>
 </Project>
