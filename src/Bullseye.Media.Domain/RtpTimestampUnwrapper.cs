@@ -3,6 +3,7 @@ namespace Bullseye.Media.Domain;
 /// <summary>
 /// Extends 32-bit RTP timestamps to 64 bits. At 90 kHz the 32-bit value wraps about
 /// every 13.3 hours, so a stream that runs for a day crosses the wrap at least once.
+/// One instance per track of one stream, used from one thread at a time.
 /// </summary>
 public sealed class RtpTimestampUnwrapper
 {

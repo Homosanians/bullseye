@@ -1,0 +1,267 @@
+using System.Text.RegularExpressions;
+using Bullseye.Contracts.Media;
+using Google.Protobuf.Reflection;
+
+namespace Bullseye.Tests.Unit.Contracts;
+
+/// <summary>
+/// The contract as the other process sees it: every name and every number. Two builds of
+/// Bullseye may speak it to each other, so what is listed here is never changed and never
+/// taken away; a change to the contract only adds lines to <see cref="Pinned"/>.
+/// </summary>
+public partial class MediaCoreContractShapeTests
+{
+    /// <summary>
+    /// Written out from the built contract. When this test fails after a change to the file:
+    /// an added line is added here too; a changed or missing line means the change breaks a
+    /// peer of another version and must be made another way (the file's header says how).
+    /// </summary>
+    private const string Pinned = """
+        package bullseye.media.v1
+        service MediaCoreControl
+          rpc Apply(DesiredConfiguration) returns (ApplyReply)
+          rpc GetStatus(StatusRequest) returns (StatusReply)
+          rpc GetCoverage(CoverageRequest) returns (CoverageReply)
+          rpc ListSegments(SegmentsRequest) returns (SegmentsReply)
+          rpc StartPreview(PreviewRequest) returns (PreviewReply)
+          rpc StopPreview(StopPreviewRequest) returns (StopPreviewReply)
+        enum StreamRole
+          0 STREAM_ROLE_UNSPECIFIED
+          1 STREAM_ROLE_MAIN
+          2 STREAM_ROLE_SUB
+        enum SlowDiskPriority
+          0 SLOW_DISK_PRIORITY_UNSPECIFIED
+          1 SLOW_DISK_PRIORITY_PROTECT_LOW_QUALITY
+          2 SLOW_DISK_PRIORITY_PROTECT_HIGH_QUALITY
+          3 SLOW_DISK_PRIORITY_EQUAL
+        enum StreamStatusState
+          0 STREAM_STATUS_STATE_UNSPECIFIED
+          1 STREAM_STATUS_STATE_CONNECTING
+          2 STREAM_STATUS_STATE_RECEIVING
+          3 STREAM_STATUS_STATE_RECONNECTING
+          4 STREAM_STATUS_STATE_STOPPED
+        enum AlertSeverity
+          0 ALERT_SEVERITY_UNSPECIFIED
+          1 ALERT_SEVERITY_WARNING
+          2 ALERT_SEVERITY_ERROR
+        message RetentionSettings
+          1 total_days int32
+          2 tiered bool
+          3 high_quality_days optional int32
+          4 event_days optional int32
+        message StreamSettings
+          1 role StreamRole
+          2 address string
+          3 silence_seconds optional int32
+          4 recorded bool
+        message CameraSettings
+          1 id string
+          2 user_name string
+          3 password string
+          4 streams repeated StreamSettings
+          5 retention RetentionSettings
+        message DesiredConfiguration
+          1 version int64
+          2 segment_seconds int32
+          3 write_queue_budget_bytes optional int64
+          4 slow_disk_priority SlowDiskPriority
+          5 space_limit_percent double
+          6 space_limit_bytes optional int64
+          7 global_retention RetentionSettings
+          8 cameras repeated CameraSettings
+          9 contract_revision int32
+        message ApplyReply
+          1 applied_version int64
+          2 streams_started int32
+          3 streams_stopped int32
+          4 streams_restarted int32
+        message StatusRequest
+        message StreamStatus
+          1 camera_id string
+          2 role StreamRole
+          3 state StreamStatusState
+          4 codec string
+          5 width int32
+          6 height int32
+          7 frames_per_second optional double
+          8 gop_seconds optional double
+          9 bits_per_second optional double
+          10 reconnects int64
+          11 frames_dropped int64
+          12 storage_failures int64
+          13 stopped_reason string
+          14 last_frame_unix_ms optional int64
+        message Alert
+          1 kind string
+          2 severity AlertSeverity
+          3 message string
+          4 camera_id string
+          5 since_unix_ms int64
+        message StorageStatus
+          1 limit_bytes int64
+          2 used_bytes int64
+          3 filesystem_bytes optional int64
+          4 reach_days optional double
+          5 segments int64
+        message StatusReply
+          1 applied_version int64
+          2 streams repeated StreamStatus
+          3 storage StorageStatus
+          4 alerts repeated Alert
+          5 working_set_bytes int64
+          6 contract_revision int32
+        message TimeRange
+          1 start_unix_ms int64
+          2 end_unix_ms int64
+        message CoverageRequest
+          1 camera_id string
+          2 from_unix_ms int64
+          3 to_unix_ms int64
+        message StreamCoverage
+          1 role StreamRole
+          2 ranges repeated TimeRange
+        message DroppedRange
+          1 role StreamRole
+          2 range TimeRange
+        message CoverageReply
+          1 streams repeated StreamCoverage
+          2 drops repeated DroppedRange
+        message SegmentsRequest
+          1 camera_id string
+          2 role StreamRole
+          3 from_unix_ms int64
+          4 to_unix_ms int64
+        message Segment
+          1 start_unix_ms int64
+          2 duration_ms int64
+          3 size_bytes int64
+          4 open bool
+        message SegmentsReply
+          1 segments repeated Segment
+        message PreviewRequest
+          1 preview_id string
+          2 user_name string
+          3 password string
+          4 streams repeated StreamSettings
+          5 wait_seconds int32
+          6 lifetime_seconds int32
+        message PreviewStream
+          1 role StreamRole
+          2 connected bool
+          3 codec string
+          4 width int32
+          5 height int32
+          6 frames_per_second optional double
+          7 gop_seconds optional double
+          8 bits_per_second optional double
+          9 problem string
+        message PreviewReply
+          1 streams repeated PreviewStream
+        message StopPreviewRequest
+          1 preview_id string
+        message StopPreviewReply
+        """;
+
+    [Fact]
+    public void Every_name_and_number_of_the_contract_is_the_one_that_was_agreed()
+    {
+        Assert.Equal(Pinned.ReplaceLineEndings("\n").Split('\n'), Describe(MediaCoreReflection.Descriptor));
+    }
+
+    [Fact]
+    public void Every_service_method_message_field_and_enum_value_of_the_file_says_what_it_is()
+    {
+        string[] lines = File.ReadAllLines(SolutionFiles.File("src", "Bullseye.Contracts", "media_core.proto"));
+        var bare = new List<string>();
+        int declarations = 0;
+        for (int i = 0; i < lines.Length; i++)
+        {
+            if (!Declaration().IsMatch(lines[i]))
+            {
+                continue;
+            }
+
+            declarations++;
+            if (i == 0 || !lines[i - 1].TrimStart().StartsWith("//", StringComparison.Ordinal))
+            {
+                bare.Add(lines[i].Trim());
+            }
+        }
+
+        // As many as the built contract has, so the pattern cannot quietly stop matching.
+        FileDescriptor file = MediaCoreReflection.Descriptor;
+        int expected = file.Services.Sum(service => 1 + service.Methods.Count)
+            + file.MessageTypes.Sum(message => 1 + message.Fields.InDeclarationOrder().Count)
+            + file.EnumTypes.Sum(type => 1 + type.Values.Count);
+        Assert.Equal(expected, declarations);
+        Assert.Empty(bare);
+    }
+
+    [Fact]
+    public void A_time_a_size_and_a_duration_say_their_unit_in_their_name()
+    {
+        // Integers only where a unit is meant, and the unit is in the name: no reader has to guess
+        // seconds from milliseconds. Counts and ids are listed here by name, once, as what they are.
+        string[] counts =
+        [
+            "version", "applied_version", "streams_started", "streams_stopped", "streams_restarted", "contract_revision",
+            "reconnects", "frames_dropped", "storage_failures", "segments", "width", "height",
+        ];
+        string[] units = ["_unix_ms", "_ms", "_seconds", "_days", "_bytes", "_percent", "_per_second"];
+
+        string[] unclear =
+        [
+            .. MediaCoreReflection.Descriptor.MessageTypes
+                .SelectMany(message => message.Fields.InDeclarationOrder())
+                .Where(field => field.FieldType is FieldType.Int32 or FieldType.Int64 or FieldType.Double)
+                .Where(field => !counts.Contains(field.Name) && !units.Any(unit => field.Name.EndsWith(unit, StringComparison.Ordinal)))
+                .Select(field => field.FullName),
+        ];
+
+        Assert.Empty(unclear);
+        Assert.All(
+            MediaCoreReflection.Descriptor.MessageTypes.SelectMany(message => message.Fields.InDeclarationOrder()).Where(field => field.Name.EndsWith("_unix_ms", StringComparison.Ordinal)),
+            field => Assert.Equal(FieldType.Int64, field.FieldType));
+    }
+
+    private static string[] Describe(FileDescriptor file)
+    {
+        var lines = new List<string> { $"package {file.Package}" };
+        foreach (ServiceDescriptor service in file.Services)
+        {
+            lines.Add($"service {service.Name}");
+            lines.AddRange(service.Methods.Select(method =>
+                $"  rpc {method.Name}({(method.IsClientStreaming ? "stream " : string.Empty)}{method.InputType.Name}) returns ({(method.IsServerStreaming ? "stream " : string.Empty)}{method.OutputType.Name})"));
+        }
+
+        foreach (EnumDescriptor type in file.EnumTypes)
+        {
+            lines.Add($"enum {type.Name}");
+            lines.AddRange(type.Values.OrderBy(value => value.Number).Select(value => $"  {value.Number} {value.Name}"));
+        }
+
+        foreach (MessageDescriptor message in file.MessageTypes)
+        {
+            Assert.Empty(message.NestedTypes);
+            Assert.Empty(message.EnumTypes);
+            lines.Add($"message {message.Name}");
+            lines.AddRange(message.Fields.InFieldNumberOrder().Select(field =>
+            {
+                string type = field.FieldType switch
+                {
+                    FieldType.Message => field.MessageType.Name,
+                    FieldType.Enum => field.EnumType.Name,
+                    _ => field.FieldType.ToString().ToLowerInvariant(),
+                };
+                string label = field.IsRepeated ? "repeated " : field.ToProto().Proto3Optional ? "optional " : string.Empty;
+                return $"  {field.FieldNumber} {field.Name} {label}{type}";
+            }));
+        }
+
+        return [.. lines];
+    }
+
+    /// <summary>A line of the file that declares a service, a method, a message, an enum, a field or an enum value.</summary>
+    [GeneratedRegex(@"^\s*(service \w+ \{|rpc \w+\(|message \w+ \{|enum \w+ \{|(optional |repeated )?[\w.]+ \w+ = \d+[ ;]|[A-Z][A-Z0-9_]* = \d+;)")]
+    private static partial Regex Declaration();
+}
