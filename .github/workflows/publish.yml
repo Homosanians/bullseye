@@ -1,0 +1,67 @@
+name: Publish image
+
+# A push to main publishes the tags "main" and "sha-<short sha>". A version tag (v1.2.3)
+# publishes "1.2.3" and "latest" as well. The repository is private, so the package is private
+# until the owner changes its visibility on GitHub.
+#
+# Only linux/amd64 is built until the repository is public (the arm64 build is CI time spent on
+# a private repository). The Dockerfile already maps TARGETARCH, so adding linux/arm64 to
+# "platforms" below is the whole change.
+#
+# NOT DONE: pruning old "sha-" tags. Every push to main leaves one more tag, and deleting package
+# versions needs either a pinned third-party action that has not been reviewed or an untested
+# script against the packages API, which could delete a tag someone deploys. Prune by hand in the
+# package settings on GitHub for now, or add a scheduled job once the retention rule is decided.
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  # A newer push to main replaces the build in progress; a release build always finishes.
+  cancel-in-progress: ${{ github.ref_type == 'branch' }}
+
+permissions:
+  contents: read
+
+jobs:
+  image:
+    name: Image - Build and push
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ghcr.io/homosanians/bullseye
+          flavor: latest=false
+          tags: |
+            type=raw,value=main,enable={{is_default_branch}}
+            type=sha,prefix=sha-,format=short
+            type=semver,pattern={{version}}
+            type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') }}
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          # Both are written by BuildKit into the registry next to the image and need no secret.
+          provenance: mode=max
+          sbom: true
