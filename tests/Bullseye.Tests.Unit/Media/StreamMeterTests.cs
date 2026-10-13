@@ -25,7 +25,7 @@ public class StreamMeterTests
     [Fact]
     public void Before_any_frame_nothing_is_known()
     {
-        Assert.Equal(new StreamMeasurement(null, null, null, 0, 0), new StreamMeter().Read());
+        Assert.Equal(new StreamMeasurement(null, null, null, 0, 0, null), new StreamMeter().Read());
     }
 
     [Fact]
@@ -34,7 +34,7 @@ public class StreamMeterTests
         var meter = new StreamMeter();
         meter.Add(Unit(0, true, 100));
 
-        Assert.Equal(new StreamMeasurement(null, null, null, 1, 1), meter.Read());
+        Assert.Equal(new StreamMeasurement(null, null, null, 1, 1, new MediaTime(0)), meter.Read());
     }
 
     [Fact]
@@ -123,7 +123,7 @@ public class StreamMeterTests
 
         meter.Reset();
 
-        Assert.Equal(new StreamMeasurement(null, null, null, 0, 0), meter.Read());
+        Assert.Equal(new StreamMeasurement(null, null, null, 0, 0, null), meter.Read());
     }
 
     [Fact]
@@ -230,6 +230,76 @@ public class StreamMeterTests
         Assert.Throws<ArgumentOutOfRangeException>(() => new StreamMeter(TimeSpan.Zero));
         Assert.Throws<ArgumentOutOfRangeException>(() => new StreamMeter(TimeSpan.FromSeconds(-1)));
         Assert.Throws<ArgumentOutOfRangeException>(() => new StreamMeter(TimeSpan.MaxValue));
+    }
+
+    [Fact]
+    public void The_time_of_the_newest_frame_is_reported_so_the_reader_can_tell_a_stale_measurement()
+    {
+        StreamMeter meter = Fed(seconds: 2, fps: 25, gopFrames: 25, keyBytes: 1_000, deltaBytes: 100);
+
+        Assert.Equal(new MediaTime(2 * Second), meter.Read().LastFrame);
+        meter.Reset();
+        Assert.Null(meter.Read().LastFrame);
+    }
+
+    [Fact]
+    public void No_pair_or_triple_of_times_makes_add_or_read_throw()
+    {
+        long[] times = [long.MinValue, long.MinValue + 5, -Second, 0, 1, Second, long.MaxValue - 5, long.MaxValue];
+        foreach (long a in times)
+        {
+            foreach (long b in times)
+            {
+                foreach (long c in times)
+                {
+                    var meter = new StreamMeter(TimeSpan.FromHours(1));
+                    foreach (long t in new[] { a, b, c })
+                    {
+                        meter.Add(Unit(t, t % 2 == 0, 10));
+                        StreamMeasurement m = meter.Read();
+                        Assert.True(m.FramesPerSecond is null or >= 0);
+                        Assert.True(m.BitsPerSecond is null or >= 0);
+                        Assert.True(m.GopSeconds is null or >= 0);
+                    }
+                }
+            }
+        }
+    }
+
+    [Fact]
+    public void Times_that_alternate_between_the_extremes_never_throw()
+    {
+        var meter = new StreamMeter();
+        for (int i = 0; i < 10_000; i++)
+        {
+            meter.Add(Unit(i % 2 == 0 ? long.MinValue + i : long.MaxValue - i, i % 3 == 0, 10));
+            _ = meter.Read();
+        }
+
+        Assert.Equal(10_000, meter.Read().Frames);
+    }
+
+    [Fact]
+    public void More_frames_than_the_cap_keep_the_recent_rate_not_the_whole_hour()
+    {
+        // A one-hour window, but only the newest StreamMeter.MaxFrames frames are held.
+        var meter = new StreamMeter(TimeSpan.FromHours(1));
+        long ticks = 0;
+        for (int i = 0; i < 3_000; i++)
+        {
+            meter.Add(Unit(ticks, i % 30 == 0, 100));
+            ticks += Second / 30;
+        }
+
+        for (int i = 0; i < 5_000; i++)
+        {
+            meter.Add(Unit(ticks, i % 60 == 0, 100));
+            ticks += Second / 60;
+        }
+
+        StreamMeasurement measured = meter.Read();
+        Assert.Equal(60, measured.FramesPerSecond!.Value, precision: 2);
+        Assert.Equal(8_000, measured.Frames);
     }
 
     [Fact]

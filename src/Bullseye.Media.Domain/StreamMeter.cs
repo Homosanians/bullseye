@@ -4,9 +4,10 @@ namespace Bullseye.Media.Domain;
 /// What a stream was measured to send over the last window. A rate is null until there is enough
 /// to measure it: two frames at different times for the frame rate and the bitrate, two keyframes
 /// for the GOP. <paramref name="Frames"/> and <paramref name="Keyframes"/> count everything since
-/// the meter was made or last reset.
+/// the meter was made or last reset. <paramref name="LastFrame"/> is the stream time of the newest
+/// frame, null before any frame since the meter was made or reset.
 /// </summary>
-public readonly record struct StreamMeasurement(double? FramesPerSecond, double? GopSeconds, double? BitsPerSecond, long Frames, long Keyframes);
+public readonly record struct StreamMeasurement(double? FramesPerSecond, double? GopSeconds, double? BitsPerSecond, long Frames, long Keyframes, MediaTime? LastFrame);
 
 /// <summary>
 /// Measures one stream from its frames: frame rate, GOP length and bitrate over a sliding window
@@ -27,7 +28,16 @@ public readonly record struct StreamMeasurement(double? FramesPerSecond, double?
 /// <para>
 /// Memory is fixed: at most <see cref="MaxFrames"/> frames and <see cref="MaxKeyframes"/>
 /// keyframes are held however long the window or however dense the frames; past that the oldest
-/// go first and the window is effectively shorter. Totals are 64-bit integers.
+/// go first and the window is effectively shorter. When the cap shortens the window below one GOP
+/// the frames held may contain no keyframe, and the bitrate reads low. A window shorter than one
+/// GOP shifts the bitrate the same way, up or down, depending on whether it catches a keyframe.
+/// Totals are 64-bit integers. No timestamp, however wrong, makes <see cref="Add"/> or
+/// <see cref="Read"/> throw: differences saturate instead of wrapping.
+/// </para>
+/// <para>
+/// The meter has no clock. A stream that stops keeps its last rates; the consumer decides when a
+/// measurement is stale, by comparing <see cref="StreamMeasurement.LastFrame"/> with its own
+/// time or by the stream's state.
 /// </para>
 /// <para>
 /// Threading: exactly one thread calls <see cref="Add"/>; any thread may call <see cref="Read"/>
@@ -71,7 +81,7 @@ public sealed class StreamMeter
         int bytes = unit.Data.Length;
         lock (_gate)
         {
-            if (_frames.Count > 0 && (ticks < _lastTicks || ticks - _lastTicks > _windowTicks))
+            if (_frames.Count > 0 && (ticks < _lastTicks || Minus(ticks, _lastTicks) > _windowTicks))
             {
                 ForgetWindow();
             }
@@ -87,14 +97,14 @@ public sealed class StreamMeter
                 _keyframeCount++;
             }
 
-            long cutoff = ticks - _windowTicks;
-            while (_frames.Count > MaxFrames || _frames.Peek().Ticks < cutoff)
+            long cutoff = Minus(ticks, _windowTicks);
+            while (_frames.Count > 0 && (_frames.Count > MaxFrames || _frames.Peek().Ticks < cutoff))
             {
                 _bytesInWindow -= _frames.Dequeue().Bytes;
             }
 
             // The two newest keyframes stay even when they are further apart than the window.
-            while (_keyframes.Count > MaxKeyframes || (_keyframes.Count > 2 && _keyframes.Peek() < cutoff))
+            while (_keyframes.Count > 0 && (_keyframes.Count > MaxKeyframes || (_keyframes.Count > 2 && _keyframes.Peek() < cutoff)))
             {
                 _keyframes.Dequeue();
             }
@@ -110,7 +120,7 @@ public sealed class StreamMeter
             if (_frames.Count >= 2)
             {
                 (long first, int firstBytes) = _frames.Peek();
-                long spanTicks = _lastTicks - first;
+                long spanTicks = Minus(_lastTicks, first);
                 if (spanTicks > 0)
                 {
                     double seconds = spanTicks / (double)MediaTime.ClockRate;
@@ -124,11 +134,11 @@ public sealed class StreamMeter
             double? gopSeconds = null;
             if (_keyframes.Count >= 2 && _newestKeyframe > _keyframes.Peek())
             {
-                long spanTicks = _newestKeyframe - _keyframes.Peek();
+                long spanTicks = Minus(_newestKeyframe, _keyframes.Peek());
                 gopSeconds = spanTicks / (double)MediaTime.ClockRate / (_keyframes.Count - 1);
             }
 
-            return new StreamMeasurement(framesPerSecond, gopSeconds, bitsPerSecond, _frameCount, _keyframeCount);
+            return new StreamMeasurement(framesPerSecond, gopSeconds, bitsPerSecond, _frameCount, _keyframeCount, _frameCount > 0 ? new MediaTime(_lastTicks) : null);
         }
     }
 
@@ -140,6 +150,13 @@ public sealed class StreamMeter
             _frameCount = 0;
             _keyframeCount = 0;
         }
+    }
+
+    /// <summary>a - b, held at the ends of the range instead of wrapping: a bad camera time must not throw or flip sign.</summary>
+    private static long Minus(long a, long b)
+    {
+        long difference = unchecked(a - b);
+        return ((a ^ b) & (a ^ difference)) < 0 ? (a < 0 ? long.MinValue : long.MaxValue) : difference;
     }
 
     private void ForgetWindow()
