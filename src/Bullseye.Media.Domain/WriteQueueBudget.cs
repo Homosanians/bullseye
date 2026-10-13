@@ -1,3 +1,5 @@
+using System.Diagnostics.CodeAnalysis;
+
 namespace Bullseye.Media.Domain;
 
 /// <summary>Which stream keeps its write queue when a slow disk exhausts the shared budget (<c>storage.slow_disk_priority</c>).</summary>
@@ -13,26 +15,61 @@ public enum WriteQueuePriority
     Equal,
 }
 
+/// <summary>Why <see cref="WriteQueueBudget"/> did not take a frame.</summary>
+public enum WriteQueueRefusal
+{
+    /// <summary>It was taken.</summary>
+    None,
+
+    /// <summary>All the queues together leave no room for it: the disk is too slow.</summary>
+    BudgetFull,
+
+    /// <summary>There is room, but the frame's class gives way and already holds its share: the disk is too slow.</summary>
+    ClassAtItsShare,
+
+    /// <summary>
+    /// The frame is larger than the whole budget, or than its class's share of it, so it would be refused
+    /// with every queue empty. The disk is not the cause: the budget is set too small for this stream.
+    /// </summary>
+    NeverFits,
+}
+
+/// <summary>The budget at one instant.</summary>
+/// <param name="TotalBytes">The whole budget.</param>
+/// <param name="UsedBytes">Reserved and not released, by all streams. Above <paramref name="TotalBytes"/> only after the budget was made smaller than what was queued.</param>
+/// <param name="MainBytes">The part of <paramref name="UsedBytes"/> that main streams hold.</param>
+/// <param name="SubBytes">The part of <paramref name="UsedBytes"/> that sub streams hold.</param>
+/// <param name="Priority">Which class gives way first.</param>
+/// <param name="DoubleReleases">How many times a reservation was released again after its first release. Anything but zero is a bug in a caller.</param>
+public readonly record struct WriteQueueUsage(long TotalBytes, long UsedBytes, long MainBytes, long SubBytes, WriteQueuePriority Priority, long DoubleReleases);
+
 /// <summary>
 /// The memory every stream's write queue shares (<c>storage.write_queue_budget_bytes</c>).
 /// Receiving never waits for the disk: a frame that does not fit is refused here, and its stream
 /// drops whole groups of pictures until one fits again. There is no fixed amount per stream.
 /// <para>
-/// Which stream gives way first: the class that gives way is refused whenever its frame would
-/// bring all the queues together above 1 - <see cref="ProtectedShare"/> of the budget, rounded
-/// down; the protected class may fill all of it. So when the disk stalls, the stream that gives
-/// way is refused first and the protected one still has room, however many streams of the other
-/// class push. The limit is on all queues together, not on one class's own: the class that gives
-/// way stops at three quarters even when no protected stream exists, and gets nothing while the
-/// protected class alone holds three quarters or more.
-/// With <see cref="WriteQueuePriority.Equal"/> both may fill all of it, first come first served:
-/// a frame is refused for its size and the room left, never for its class.
+/// Which stream gives way first: the class that gives way may hold, in its own queued frames, at
+/// most 1 - <see cref="ProtectedShare"/> of the budget, rounded down; the protected class may take
+/// everything that is free. So when the disk stalls, the class that gives way is refused first, and
+/// however many of its streams push, a quarter is left that only the protected class can use.
+/// Nothing is kept back for the class that gives way: while the protected class holds all of the
+/// budget it gets nothing.
+/// With <see cref="WriteQueuePriority.Equal"/> neither class has a share: first come, first served,
+/// a frame is refused for its size and the room left, never for its class, and one class can hold
+/// the whole budget until its frames are written.
 /// </para>
 /// <para>
-/// The budget counts bytes, not frames: it cannot tell whose bytes are given back. Whoever
-/// reserves must release exactly what it reserved, exactly once, whether the frame was written,
-/// abandoned or never queued. Releasing more than is reserved in all is caught here; releasing
-/// twice while other frames are queued is not, and would let the queues outgrow the budget.
+/// The share is counted whether or not any stream of the protected class exists. A recorder with
+/// only main streams under <see cref="WriteQueuePriority.ProtectLowQuality"/> would leave a quarter
+/// of the budget unused for sub streams that are not there. The budget does not know which streams
+/// are recorded; the host does, and must construct and reconfigure the budget with
+/// <see cref="PriorityFor"/> of the configured priority, which is <see cref="WriteQueuePriority.Equal"/>
+/// when there is nothing to protect.
+/// </para>
+/// <para>
+/// A frame that is taken comes back as a <see cref="WriteQueueReservation"/>, which whoever queued
+/// the frame must release once: when the frame is written, when it is abandoned, or when it could
+/// not be queued after all. A reservation never released keeps its bytes for good.
 /// </para>
 /// <para>
 /// Threading: safe for any number of threads. Every member is one short step under one lock,
@@ -51,17 +88,19 @@ public sealed class WriteQueueBudget
 
     private readonly Lock _gate = new();
     private long _total;
-    private long _givingWayCeiling;
-    private long _used;
+    private long _givingWayShare;
+    private long _usedMain;
+    private long _usedSub;
+    private long _doubleReleases;
     private WriteQueuePriority _priority;
 
     /// <param name="totalBytes">The whole budget; more than nothing.</param>
-    /// <param name="priority">Which class of stream gives way first.</param>
+    /// <param name="priority">Which class of stream gives way first; from <see cref="PriorityFor"/>.</param>
     public WriteQueueBudget(long totalBytes, WriteQueuePriority priority)
     {
         Validate(totalBytes, priority);
         _total = totalBytes;
-        _givingWayCeiling = GivingWayCeiling(totalBytes);
+        _givingWayShare = GivingWayShare(totalBytes);
         _priority = priority;
     }
 
@@ -83,7 +122,7 @@ public sealed class WriteQueueBudget
         {
             lock (_gate)
             {
-                return _used;
+                return _usedMain + _usedSub;
             }
         }
     }
@@ -99,14 +138,66 @@ public sealed class WriteQueueBudget
         }
     }
 
+    /// <summary>How many times a reservation was released again after its first release. Anything but zero is a bug in a caller; the count of bytes is not harmed by it.</summary>
+    public long DoubleReleases
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _doubleReleases;
+            }
+        }
+    }
+
     /// <summary>The budget when the setting is unset: 1/16 of the machine's memory, at least <see cref="MinimumBytes"/>.</summary>
     public static long DefaultBytes(long totalMemoryBytes) => Math.Max(MinimumBytes, totalMemoryBytes / 16);
+
+    /// <summary>
+    /// The smallest budget that can ever take a frame of <paramref name="largestFrameBytes"/> whatever
+    /// the priority and the frame's class: the one whose share for the class that gives way holds it.
+    /// A budget below this for a stream's largest keyframe refuses that stream for good
+    /// (<see cref="WriteQueueRefusal.NeverFits"/>), so a configured budget is checked against it.
+    /// </summary>
+    public static long SmallestBytesFor(long largestFrameBytes)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(largestFrameBytes);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(largestFrameBytes, GivingWayShare(long.MaxValue));
+        return (long)Math.Ceiling(largestFrameBytes / (1 - (decimal)ProtectedShare));
+    }
+
+    /// <summary>
+    /// The priority to give the budget: the configured one while a stream of the class it protects is
+    /// recorded, and <see cref="WriteQueuePriority.Equal"/> when none is, so that no part of the budget
+    /// is kept for streams that do not exist.
+    /// </summary>
+    /// <param name="configured">The setting, <c>storage.slow_disk_priority</c>.</param>
+    /// <param name="mainRecorded">Whether any main stream is recorded.</param>
+    /// <param name="subRecorded">Whether any sub stream is recorded.</param>
+    public static WriteQueuePriority PriorityFor(WriteQueuePriority configured, bool mainRecorded, bool subRecorded) => configured switch
+    {
+        WriteQueuePriority.ProtectLowQuality => subRecorded ? configured : WriteQueuePriority.Equal,
+        WriteQueuePriority.ProtectHighQuality => mainRecorded ? configured : WriteQueuePriority.Equal,
+        WriteQueuePriority.Equal => configured,
+        _ => throw new ArgumentOutOfRangeException(nameof(configured), configured, "There is no such priority."),
+    };
 
     /// <summary>
     /// Takes <paramref name="bytes"/> out of the budget for a frame of a stream, or refuses and takes nothing.
     /// It never waits: a frame larger than the whole budget is refused every time.
     /// </summary>
-    public bool TryReserve(StreamRole role, long bytes)
+    /// <param name="role">The class of the frame's stream.</param>
+    /// <param name="bytes">The frame's size; more than nothing.</param>
+    /// <param name="reservation">What to release once the frame is written or abandoned; null when refused.</param>
+    public bool TryReserve(StreamRole role, long bytes, [NotNullWhen(true)] out WriteQueueReservation? reservation) =>
+        TryReserve(role, bytes, out reservation, out _);
+
+    /// <inheritdoc cref="TryReserve(StreamRole, long, out WriteQueueReservation?)"/>
+    /// <param name="role">The class of the frame's stream.</param>
+    /// <param name="bytes">The frame's size; more than nothing.</param>
+    /// <param name="reservation">What to release once the frame is written or abandoned; null when refused.</param>
+    /// <param name="refusal">Why the frame was refused; <see cref="WriteQueueRefusal.None"/> when it was taken.</param>
+    public bool TryReserve(StreamRole role, long bytes, [NotNullWhen(true)] out WriteQueueReservation? reservation, out WriteQueueRefusal refusal)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(bytes);
         if (role is not (StreamRole.Main or StreamRole.Sub))
@@ -116,52 +207,72 @@ public sealed class WriteQueueBudget
 
         lock (_gate)
         {
-            long ceiling = GivesWay(role) ? _givingWayCeiling : _total;
-
-            // Not "_used + bytes > ceiling": that sum wraps for a huge size and would let it in.
-            // The room is negative while a budget made smaller is still overfull.
-            if (bytes > ceiling - _used)
+            refusal = Refusal(role, bytes);
+            if (refusal == WriteQueueRefusal.None)
             {
-                return false;
+                if (role == StreamRole.Main)
+                {
+                    _usedMain += bytes;
+                }
+                else
+                {
+                    _usedSub += bytes;
+                }
             }
-
-            _used += bytes;
-            return true;
         }
+
+        // Made outside the lock: nothing allocates while holding it. Nobody else can release these bytes meanwhile.
+        reservation = refusal == WriteQueueRefusal.None ? new WriteQueueReservation(this, role, bytes) : null;
+        return reservation is not null;
     }
 
-    /// <summary>Gives back what a written or abandoned frame had reserved. Call it once for each reservation, with the same size.</summary>
-    /// <exception cref="InvalidOperationException">More is released than is reserved: a bug in the caller. Nothing is changed.</exception>
-    public void Release(long bytes)
+    /// <summary>Total, used, used by each class, priority and double releases, all read at the same instant.</summary>
+    public WriteQueueUsage Snapshot()
     {
-        ArgumentOutOfRangeException.ThrowIfNegative(bytes);
-        long used;
         lock (_gate)
         {
-            used = _used;
-            if (bytes <= used)
-            {
-                _used = used - bytes;
-                return;
-            }
+            return new WriteQueueUsage(_total, _usedMain + _usedSub, _usedMain, _usedSub, _priority, _doubleReleases);
         }
-
-        throw new InvalidOperationException($"{bytes} bytes were released and only {used} are reserved.");
     }
 
     /// <summary>
-    /// A changed setting. It applies to the next frame; frames already queued stay counted, so a
-    /// budget made smaller refuses everything until the queue has drained below it.
+    /// A changed setting. It applies to the next frame; frames already queued stay counted for their
+    /// class, so a budget made smaller refuses everything until the queues have drained below it, and
+    /// a class that now gives way is refused until it holds less than its share.
     /// </summary>
     public void Reconfigure(long totalBytes, WriteQueuePriority priority)
     {
         Validate(totalBytes, priority);
-        long givingWayCeiling = GivingWayCeiling(totalBytes);
+        long givingWayShare = GivingWayShare(totalBytes);
         lock (_gate)
         {
             _total = totalBytes;
-            _givingWayCeiling = givingWayCeiling;
+            _givingWayShare = givingWayShare;
             _priority = priority;
+        }
+    }
+
+    /// <summary>The first and only giving back of a reservation's bytes. Only <see cref="WriteQueueReservation.Release"/> calls it, once.</summary>
+    internal void GiveBack(StreamRole role, long bytes)
+    {
+        lock (_gate)
+        {
+            if (role == StreamRole.Main)
+            {
+                _usedMain -= bytes;
+            }
+            else
+            {
+                _usedSub -= bytes;
+            }
+        }
+    }
+
+    internal void CountDoubleRelease()
+    {
+        lock (_gate)
+        {
+            _doubleReleases++;
         }
     }
 
@@ -174,13 +285,88 @@ public sealed class WriteQueueBudget
         }
     }
 
-    /// <summary>What the class that gives way may fill the queues to, rounded down. Decimal, so it is exact for any size.</summary>
-    private static long GivingWayCeiling(long totalBytes) => (long)(totalBytes * (1 - (decimal)ProtectedShare));
+    /// <summary>What the class that gives way may hold, rounded down. Decimal, so it is exact for any size.</summary>
+    private static long GivingWayShare(long totalBytes) => (long)(totalBytes * (1 - (decimal)ProtectedShare));
 
-    private bool GivesWay(StreamRole role) => _priority switch
+    /// <summary>
+    /// Call under the lock. Every comparison is "size against room", never "sum against limit": a sum
+    /// wraps for a huge size and would let it in. Room is negative while a budget made smaller, or a
+    /// class the priority turned against, still holds more than it now may.
+    /// </summary>
+    private WriteQueueRefusal Refusal(StreamRole role, long bytes)
     {
-        WriteQueuePriority.ProtectLowQuality => role == StreamRole.Main,
-        WriteQueuePriority.ProtectHighQuality => role == StreamRole.Sub,
-        _ => false,
-    };
+        bool givesWay = _priority switch
+        {
+            WriteQueuePriority.ProtectLowQuality => role == StreamRole.Main,
+            WriteQueuePriority.ProtectHighQuality => role == StreamRole.Sub,
+            _ => false,
+        };
+        long used = _usedMain + _usedSub;
+        long share = givesWay ? _givingWayShare : _total;
+        if (bytes > share)
+        {
+            return WriteQueueRefusal.NeverFits;
+        }
+
+        if (bytes > _total - used)
+        {
+            return WriteQueueRefusal.BudgetFull;
+        }
+
+        if (givesWay && bytes > share - (role == StreamRole.Main ? _usedMain : _usedSub))
+        {
+            return WriteQueueRefusal.ClassAtItsShare;
+        }
+
+        return WriteQueueRefusal.None;
+    }
+}
+
+/// <summary>
+/// The bytes one queued frame holds of the <see cref="WriteQueueBudget"/>. It can be made only by
+/// the budget, for bytes it really took, and gives them back once: a second
+/// <see cref="Release"/> does nothing but count itself, so no mistake in a caller can give back
+/// bytes that were not reserved or the same bytes twice.
+/// <para>
+/// An object and not a struct: a struct could be copied and each copy released. Making that safe
+/// without allocating needs a table of slots with generations inside the budget, more to go wrong
+/// under the lock than 32 bytes for a frame that already has its data and its queued work on the heap.
+/// </para>
+/// <para>Threading: safe for any number of threads; exactly one release takes effect.</para>
+/// </summary>
+public sealed class WriteQueueReservation
+{
+    private readonly WriteQueueBudget _budget;
+    private int _released;
+
+    internal WriteQueueReservation(WriteQueueBudget budget, StreamRole role, long bytes)
+    {
+        _budget = budget;
+        Role = role;
+        Bytes = bytes;
+    }
+
+    /// <summary>The class of stream the bytes are counted for.</summary>
+    public StreamRole Role { get; }
+
+    public long Bytes { get; }
+
+    public bool IsReleased => Volatile.Read(ref _released) != 0;
+
+    /// <summary>
+    /// Gives the bytes back to the budget. Call it once, when the frame is written, abandoned or could
+    /// not be queued. It never throws and never waits; a second call changes nothing and is counted in
+    /// <see cref="WriteQueueBudget.DoubleReleases"/>.
+    /// </summary>
+    public void Release()
+    {
+        if (Interlocked.Exchange(ref _released, 1) == 0)
+        {
+            _budget.GiveBack(Role, Bytes);
+        }
+        else
+        {
+            _budget.CountDoubleRelease();
+        }
+    }
 }
