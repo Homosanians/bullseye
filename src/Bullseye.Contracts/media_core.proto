@@ -1,0 +1,432 @@
+// The protocol between the control plane (client) and the media core (server).
+//
+// Transport: gRPC over HTTP/2 with TLS. Both ends present the one shared identity certificate
+// and accept no other, so whoever speaks this protocol is the other Bullseye process. Camera
+// logins travel in it (CameraSettings, PreviewRequest) and are protected by that connection only.
+//
+// SECRETS. The fields marked debug_redact hold a camera login. The mark names them for tools
+// and tests; the C# runtime does not act on it, so the text form of these messages (ToString,
+// the JSON formatter) prints the login in full. Therefore the rule: no message of this file is
+// ever handed to a logger, put into an exception message, or copied into the detail of a gRPC
+// status. A log line takes single values out of a message (see ContractLog); a status detail
+// says what is wrong without repeating an address, a user name or a password. Tests hold both
+// halves: which fields are marked, and that no log method anywhere takes a message.
+//
+// UNITS. A time is an integer: milliseconds since the Unix epoch, in UTC, in a field named
+// *_unix_ms. Integers are compared and subtracted without a library, they need no well-known
+// type on either side, and the millisecond is the precision segments are named and addressed
+// with; the media core's 90 kHz timeline stays inside the media core. A duration names its
+// unit (*_seconds, *_ms, *_days), a size is in bytes (*_bytes), a rate names what it is per
+// (*_per_second). Width and height are in pixels.
+//
+// ERRORS. A request the media core cannot use is INVALID_ARGUMENT with a reason for a person,
+// and changes nothing. A method this media core does not have is UNIMPLEMENTED. UNAVAILABLE,
+// DEADLINE_EXCEEDED, INTERNAL and UNKNOWN mean the media core did not answer properly; the
+// caller treats it as away and asks again later. Every method may be repeated safely.
+//
+// HOW THIS FILE CHANGES. The two processes ship in one image today and may run on two machines,
+// in two versions, later. So within bullseye.media.v1:
+//   1. Only additions: a new field, a new enum value, a new message, a new method. A field's
+//      number, type and meaning never change. A field that is no longer used is deleted and its
+//      number and name are listed as `reserved` in its message, so neither is used again; the
+//      same goes for an enum value.
+//   2. No field is required. A reader gives every absent field the meaning written beside it,
+//      and that meaning is what a sender did before the field existed. Where zero is a real
+//      value and "not said" must be told from it, the field is `optional`.
+//   3. Every enum starts with *_UNSPECIFIED = 0, which is what an absent field reads as. A value
+//      a reader does not know (a newer sender's) is treated as UNSPECIFIED, never as a failure
+//      of the whole message.
+//   4. A reader ignores fields it does not know. So a newer control plane talking to an older
+//      media core gets its new fields dropped without a word, and its new methods answered
+//      UNIMPLEMENTED: it reads StatusReply.contract_revision first and does not rely on anything
+//      newer than that; it never fails to start because the media core is older. A newer media
+//      core talking to an older control plane sees new fields absent and does what it did before
+//      they existed, and its new reply fields go unread.
+//   5. A change that an old peer must not ignore (ignoring it would lose footage, or record
+//      what must not be recorded) is not made as a field: it raises the revision, and the side
+//      that needs it checks the other's revision before relying on it.
+//   6. Anything that cannot be done by these rules is a new package, bullseye.media.v2, served
+//      beside this one until no v1 peer is left.
+// tests/Bullseye.Tests.Unit/Contracts pins every name and number of this file; a change there
+// that is not an added line breaks one of these rules.
+syntax = "proto3";
+
+package bullseye.media.v1;
+
+option csharp_namespace = "Bullseye.Contracts.Media";
+
+// What the control plane asks of the media core.
+service MediaCoreControl {
+  // The whole desired configuration. The media core works out what changed and restarts only
+  // the stream sessions that have to be. Applying the version it already runs changes nothing.
+  // Versions are compared for equality only: the last configuration applied is the one that runs.
+  rpc Apply(DesiredConfiguration) returns (ApplyReply);
+
+  // What runs now: the applied version, every stream's state and measurements, storage figures
+  // and what is wrong.
+  rpc GetStatus(StatusRequest) returns (StatusReply);
+
+  // Where footage of one camera exists in a time range, per stream, and where it was dropped.
+  rpc GetCoverage(CoverageRequest) returns (CoverageReply);
+
+  // The segments of one stream that overlap a time range, oldest first.
+  rpc ListSegments(SegmentsRequest) returns (SegmentsReply);
+
+  // Starts the streams of a camera that is not adopted yet, without recording them, waits until
+  // each has been measured or the wait is over, and keeps them running for the preview.
+  // Starting a preview id that already runs replaces it.
+  rpc StartPreview(PreviewRequest) returns (PreviewReply);
+
+  // Stops a preview before its lifetime is over. A preview that is not running is not an error.
+  rpc StopPreview(StopPreviewRequest) returns (StopPreviewReply);
+}
+
+// Which of a camera's two streams.
+enum StreamRole {
+  // Not said. In a request the media core refuses it; in a reply the reader skips the entry.
+  STREAM_ROLE_UNSPECIFIED = 0;
+  // The full-quality stream.
+  STREAM_ROLE_MAIN = 1;
+  // The low-resolution stream, for grids and the timeline.
+  STREAM_ROLE_SUB = 2;
+}
+
+// Which stream class keeps its write queue when the disk is too slow for all of them.
+enum SlowDiskPriority {
+  // Not said: the media core protects the low quality stream, as PROTECT_LOW_QUALITY.
+  SLOW_DISK_PRIORITY_UNSPECIFIED = 0;
+  // The main streams give way first.
+  SLOW_DISK_PRIORITY_PROTECT_LOW_QUALITY = 1;
+  // The sub streams give way first.
+  SLOW_DISK_PRIORITY_PROTECT_HIGH_QUALITY = 2;
+  // Neither class gives way before the other.
+  SLOW_DISK_PRIORITY_EQUAL = 3;
+}
+
+// How long footage of a camera is kept, with every setting layer already applied.
+message RetentionSettings {
+  // How many days the sub stream is kept, and the main stream too unless `tiered`. From 1.
+  // Absent or 0 is not a valid policy: the media core deletes nothing by age and raises the
+  // alert retention-policy-invalid.
+  int32 total_days = 1;
+  // True: the main stream is kept for high_quality_days only. Absent: false.
+  bool tiered = 2;
+  // How many days the main stream is kept when `tiered`. Absent: not set; with `tiered` that
+  // is an invalid policy, without it the field is not read.
+  optional int32 high_quality_days = 3;
+  // How many days footage around events is kept. Absent: events are kept no longer than
+  // anything else.
+  optional int32 event_days = 4;
+}
+
+// One stream of a camera: where it is pulled from and what is done with it.
+message StreamSettings {
+  // Main or sub. A camera has at most one stream of each role.
+  StreamRole role = 1;
+  // rtsp:// or rtsps://, never with a login in it: the login is in the message around this
+  // one. Absent is refused.
+  string address = 2;
+  // How long the stream may deliver no video before it is connected to again, 1 to 3600.
+  // Absent: the ingest driver's own default (20 s).
+  optional int32 silence_seconds = 3;
+  // True: written to disk. False or absent: received for live view only.
+  bool recorded = 4;
+}
+
+// One camera the media core is to run. Holds a camera login.
+message CameraSettings {
+  // The camera's id: a directory name (lowercase letters, digits, '-' and '_', at most 64).
+  // Absent is refused.
+  string id = 1;
+  // The login's user name. Absent or empty: the camera asks for no login, and `password` is
+  // not read.
+  string user_name = 2 [debug_redact = true];
+  // The login's password. May be empty with a user name set.
+  string password = 3 [debug_redact = true];
+  // One or two streams, main and sub.
+  repeated StreamSettings streams = 4;
+  // This camera's retention with every layer applied. Absent: global_retention of the
+  // configuration it is in.
+  RetentionSettings retention = 5;
+}
+
+// Everything the media core is to run, whole: a camera that is not listed is stopped.
+message DesiredConfiguration {
+  // Grows by one with every change the control plane makes. From 1; absent or 0 is refused.
+  int64 version = 1;
+  // How long a segment file is, 2 to 600. Absent or 0 is refused.
+  int32 segment_seconds = 2;
+  // How many bytes may wait to be written, over all streams. Absent: 1/16 of the machine's
+  // memory, at least 64 MiB.
+  optional int64 write_queue_budget_bytes = 3;
+  // Which stream class gives way first on a slow disk.
+  SlowDiskPriority slow_disk_priority = 4;
+  // How much of the recordings filesystem footage may fill, in percent, above 0 up to 100.
+  double space_limit_percent = 5;
+  // The same limit as a number of bytes. When set, it replaces the percent.
+  optional int64 space_limit_bytes = 6;
+  // For footage of cameras that are not in the list any more, and for a camera that carries
+  // no retention of its own. Absent is refused.
+  RetentionSettings global_retention = 7;
+  // The cameras to run. Empty: nothing is received or recorded; footage on disk stays and
+  // ages out under global_retention.
+  repeated CameraSettings cameras = 8;
+  // The revision of this contract the sender was built with (see ContractRevision in the C#
+  // project). Absent or 0: revision 1.
+  int32 contract_revision = 9;
+}
+
+// What applying a configuration did.
+message ApplyReply {
+  // The version that runs now: the one that was sent.
+  int64 applied_version = 1;
+  // How many streams were started because their camera is new.
+  int32 streams_started = 2;
+  // How many streams were stopped because their camera or stream is gone.
+  int32 streams_stopped = 3;
+  // How many streams were stopped and started again because their address, login or role
+  // changed.
+  int32 streams_restarted = 4;
+}
+
+// Nothing is asked for: the status is always whole.
+message StatusRequest {}
+
+// Where a stream is in its life.
+enum StreamStatusState {
+  // Not said, or a state this reader does not know: shown as unknown, not as receiving.
+  STREAM_STATUS_STATE_UNSPECIFIED = 0;
+  // Connecting to the camera for the first time.
+  STREAM_STATUS_STATE_CONNECTING = 1;
+  // Video is arriving.
+  STREAM_STATUS_STATE_RECEIVING = 2;
+  // The connection was lost and is being made again.
+  STREAM_STATUS_STATE_RECONNECTING = 3;
+  // Stopped for good until the configuration changes; stopped_reason says why.
+  STREAM_STATUS_STATE_STOPPED = 4;
+}
+
+// One running stream: its state and what it was measured to send.
+message StreamStatus {
+  // The camera the stream belongs to.
+  string camera_id = 1;
+  // Main or sub.
+  StreamRole role = 2;
+  // Where the stream is in its life.
+  StreamStatusState state = 3;
+  // The MediaSource codec string, such as avc1.64001F. Empty until a keyframe was seen.
+  string codec = 4;
+  // The picture's width in pixels. 0 until a keyframe was seen.
+  int32 width = 5;
+  // The picture's height in pixels. 0 until a keyframe was seen.
+  int32 height = 6;
+  // Frames per second over the last seconds. Absent until two frames were received.
+  optional double frames_per_second = 7;
+  // Seconds between keyframes. Absent until two keyframes were received.
+  optional double gop_seconds = 8;
+  // Bits per second over the last seconds. Absent until two frames were received.
+  optional double bits_per_second = 9;
+  // How many times the stream was connected to again since it was started.
+  int64 reconnects = 10;
+  // How many frames were dropped because the disk could not keep up.
+  int64 frames_dropped = 11;
+  // How many times a segment could not be written.
+  int64 storage_failures = 12;
+  // Why the stream stopped for good (a refused login, for one), in words that hold no address
+  // and no login. Empty while it runs.
+  string stopped_reason = 13;
+  // The time of the newest frame received. Absent before the first frame. A stream that went
+  // quiet keeps its last measurements; this field is how a reader tells they are stale.
+  optional int64 last_frame_unix_ms = 14;
+}
+
+// How bad an alert is.
+enum AlertSeverity {
+  // Not said, or a severity this reader does not know: shown as a warning.
+  ALERT_SEVERITY_UNSPECIFIED = 0;
+  // Something needs attention; recording goes on.
+  ALERT_SEVERITY_WARNING = 1;
+  // Footage is being lost or cannot be kept as configured.
+  ALERT_SEVERITY_ERROR = 2;
+}
+
+// One thing that is wrong now.
+message Alert {
+  // A stable name in lowercase with hyphens, for example disk-too-slow, storage-failing,
+  // stream-stopped, filesystem-unreadable, index-rebuilt, retention-policy-invalid,
+  // retention-limit-not-met, retention-locked-exceeds-limit, retention-limit-unreachable,
+  // retention-delete-failed. The set grows: a reader shows a kind it does not know by its
+  // message and never fails on it.
+  string kind = 1;
+  // How bad it is.
+  AlertSeverity severity = 2;
+  // One sentence for a person, in English. Holds no address and no login.
+  string message = 3;
+  // The camera the alert is about. Empty when it is about no single camera.
+  string camera_id = 4;
+  // Since when it has been so. 0 when the media core does not know.
+  int64 since_unix_ms = 5;
+}
+
+// The recordings location in figures.
+message StorageStatus {
+  // The effective limit: the smaller of the configured limit and what the filesystem can hold.
+  int64 limit_bytes = 1;
+  // How much the indexed footage takes, open segments included.
+  int64 used_bytes = 2;
+  // The size of the filesystem the recordings are on. Absent when it could not be read.
+  optional int64 filesystem_bytes = 3;
+  // How many days of footage the limit holds at the measured bitrates. Absent while nothing
+  // is measured.
+  optional double reach_days = 4;
+  // How many segments the index holds.
+  int64 segments = 5;
+}
+
+// Everything the media core reports about itself.
+message StatusReply {
+  // The version of the configuration that runs. 0 until one was applied or loaded from disk.
+  int64 applied_version = 1;
+  // Every stream of every configured camera. Previews are not listed.
+  repeated StreamStatus streams = 2;
+  // The recordings location. Absent until the first retention pass has measured it.
+  StorageStatus storage = 3;
+  // What is wrong now. Empty when nothing is.
+  repeated Alert alerts = 4;
+  // The media core's resident memory.
+  int64 working_set_bytes = 5;
+  // The revision of this contract the media core was built with. Absent or 0: revision 1.
+  // The control plane relies on nothing newer than this.
+  int32 contract_revision = 6;
+}
+
+// A stretch of time: from start, up to and not including end.
+message TimeRange {
+  // The first millisecond of the range.
+  int64 start_unix_ms = 1;
+  // The millisecond after the last one of the range.
+  int64 end_unix_ms = 2;
+}
+
+// Which footage is asked about.
+message CoverageRequest {
+  // The camera. It need not be configured any more: footage of a removed camera is still found.
+  string camera_id = 1;
+  // The start of the range asked about. Not negative.
+  int64 from_unix_ms = 2;
+  // The end of the range asked about, not included. Not before from_unix_ms.
+  int64 to_unix_ms = 3;
+}
+
+// Where one stream has footage.
+message StreamCoverage {
+  // Main or sub.
+  StreamRole role = 1;
+  // The stretches with footage, oldest first, not overlapping; neighbours are joined.
+  repeated TimeRange ranges = 2;
+}
+
+// A stretch in which frames of one stream were dropped because the disk could not keep up.
+message DroppedRange {
+  // Main or sub.
+  StreamRole role = 1;
+  // When. Absent is read as an empty range and skipped.
+  TimeRange range = 2;
+}
+
+// Where footage of a camera is and where it was dropped.
+message CoverageReply {
+  // One entry per stream role, also for a role without footage.
+  repeated StreamCoverage streams = 1;
+  // The dropped stretches that overlap the range, oldest first.
+  repeated DroppedRange drops = 2;
+}
+
+// Which segments are asked for.
+message SegmentsRequest {
+  // The camera. It need not be configured any more.
+  string camera_id = 1;
+  // Main or sub.
+  StreamRole role = 2;
+  // The start of the range asked about. Not negative.
+  int64 from_unix_ms = 3;
+  // The end of the range asked about, not included. Not before from_unix_ms.
+  int64 to_unix_ms = 4;
+}
+
+// One segment file.
+message Segment {
+  // The time of the segment's first frame. With the camera and the stream it names the
+  // segment: the video endpoint is asked for it by this number.
+  int64 start_unix_ms = 1;
+  // How much video the segment holds so far.
+  int64 duration_ms = 2;
+  // The file's size so far.
+  int64 size_bytes = 3;
+  // True: the segment is still being written, and its duration and size grow.
+  bool open = 4;
+}
+
+// The segments that overlap the range asked about.
+message SegmentsReply {
+  // Oldest first.
+  repeated Segment segments = 1;
+}
+
+// The streams to try for the wizard's stream test. Holds a camera login.
+message PreviewRequest {
+  // Chosen by the control plane; the live endpoint for previews is addressed with it, and the
+  // media ticket names it where a ticket names a camera. Spelled like a camera id. Absent is
+  // refused.
+  string preview_id = 1;
+  // The login's user name. Absent or empty: no login, and `password` is not read.
+  string user_name = 2 [debug_redact = true];
+  // The login's password. May be empty with a user name set.
+  string password = 3 [debug_redact = true];
+  // One or two streams, main and sub. `recorded` is not read: a preview is never recorded.
+  repeated StreamSettings streams = 4;
+  // How long to wait for the measurements before answering with what there is, 1 to 60.
+  // A value outside is brought into the range.
+  int32 wait_seconds = 5;
+  // The preview stops by itself after this long, 10 to 3600. A value outside is brought into
+  // the range.
+  int32 lifetime_seconds = 6;
+}
+
+// What one stream of a preview showed within the wait.
+message PreviewStream {
+  // Main or sub.
+  StreamRole role = 1;
+  // True: a picture arrived. False or absent: `problem` says why not.
+  bool connected = 2;
+  // The MediaSource codec string. Empty when no picture arrived.
+  string codec = 3;
+  // The picture's width in pixels. 0 when no picture arrived.
+  int32 width = 4;
+  // The picture's height in pixels. 0 when no picture arrived.
+  int32 height = 5;
+  // Frames per second. Absent when the wait was too short to measure it.
+  optional double frames_per_second = 6;
+  // Seconds between keyframes. Absent when fewer than two keyframes arrived within the wait.
+  optional double gop_seconds = 7;
+  // Bits per second. Absent when the wait was too short to measure it.
+  optional double bits_per_second = 8;
+  // Why it did not connect, in words for the user that hold no address and no login. Empty
+  // when it did.
+  string problem = 9;
+}
+
+// What the streams of a preview showed.
+message PreviewReply {
+  // One entry per stream that was asked for.
+  repeated PreviewStream streams = 1;
+}
+
+// Which preview to stop.
+message StopPreviewRequest {
+  // The id the preview was started with.
+  string preview_id = 1;
+}
+
+// Nothing to say: the preview is not running any more.
+message StopPreviewReply {}

@@ -1,5 +1,6 @@
 <Solution>
   <Folder Name="/src/">
+    <Project Path="src/Bullseye.Contracts/Bullseye.Contracts.csproj" />
     <Project Path="src/Bullseye.Control.Domain/Bullseye.Control.Domain.csproj" />
     <Project Path="src/Bullseye.Control.Onvif/Bullseye.Control.Onvif.csproj" />
     <Project Path="src/Bullseye.Diagnostics/Bullseye.Diagnostics.csproj" />
