@@ -7,6 +7,7 @@
     <Project Path="src/Bullseye.Media.Host/Bullseye.Media.Host.csproj" />
     <Project Path="src/Bullseye.Media.Ingest.Rtsp/Bullseye.Media.Ingest.Rtsp.csproj" />
     <Project Path="src/Bullseye.Media.Mp4/Bullseye.Media.Mp4.csproj" />
+    <Project Path="src/Bullseye.Media.Retention/Bullseye.Media.Retention.csproj" />
     <Project Path="src/Bullseye.Media.Recording/Bullseye.Media.Recording.csproj" />
     <Project Path="src/Bullseye.Media.Storage/Bullseye.Media.Storage.csproj" />
   </Folder>
