@@ -1,19 +1,31 @@
 ---
 title: Installation
+sidebar_position: 1
 ---
 
 # Installation
 
-:::warning Not available yet
+:::warning Preview
 
-There is nothing to install. Bullseye has no release, no container image and no installer.
+The image is a preview. It records the cameras listed in a configuration file and has no web
+interface yet. This page is rewritten when the image is usable end to end.
 
 :::
 
-## What is planned
+Bullseye ships as one container image, `ghcr.io/homosanians/bullseye`, for x86-64 Linux. While
+the repository is private the package is private too: sign in to the registry with a token that
+may read packages (`docker login ghcr.io`).
 
-The first release is planned as a single container image for x86-64 Linux, with every Bullseye process running under a supervisor inside it. A layout with several containers or several machines, a bare-metal install and an appliance are planned for later.
+1. Copy `deploy/docker-compose.yml` and `deploy/media.preview.json` from the repository into a
+   directory, and rename the second file to `media.json`.
+2. Replace the cameras in `media.json` with your own stream addresses. A login never goes in
+   that file; see the comment at its top.
+3. Run `docker compose up --detach`.
 
-## Running it today
+Recordings are standard fragmented MP4 files under the `recordings` volume, one directory per
+camera, stream, day and hour.
 
-The recorder runs from source. You need the .NET SDK and, for the simulated cameras, Docker. [Development](./development/index.md) has the steps.
+## Running from source
+
+The recorder also runs from source. You need the .NET SDK and, for the simulated cameras, Docker.
+[Development](./development/index.md) has the steps.
