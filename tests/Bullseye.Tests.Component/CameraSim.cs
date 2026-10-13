@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Net.Sockets;
 using System.Text;
 
@@ -10,7 +11,10 @@ namespace Bullseye.Tests.Component;
 /// <c>BULLSEYE_CAMERASIM</c> (default <c>rtsp://127.0.0.1:8554</c>),
 /// <c>BULLSEYE_CAMERASIM_BASIC</c> (default <c>rtsp://127.0.0.1:8555</c>) and
 /// <c>COMPOSE_PROJECT_NAME</c> (default <c>camerasim</c>, what Compose names it when
-/// started from its directory). With <c>BULLSEYE_CAMERASIM_REQUIRED=1</c> a missing
+/// started from its directory). The tests that pause the simulator restart it afterwards and
+/// have Compose bring it up again, on the ports of those two addresses unless
+/// <c>CAMERASIM_PORT</c> and <c>CAMERASIM_BASIC_PORT</c> say otherwise.
+/// With <c>BULLSEYE_CAMERASIM_REQUIRED=1</c> a missing
 /// simulator fails the tests instead of skipping them; CI sets it.
 /// </summary>
 internal static class CameraSim
@@ -20,6 +24,9 @@ internal static class CameraSim
     public const string Password = "sim-password";
 
     public const string HowToStart = "Start it with: docker compose -f tools/CameraSim/compose.yaml up --detach --wait";
+
+    /// <summary>How often Compose is asked to bring the simulator up after a restart before the test fails.</summary>
+    private const int RestartAttempts = 5;
 
     /// <summary>The server whose protected path asks for digest authentication. Open paths need no login.</summary>
     public static string DigestBase { get; } = Setting("BULLSEYE_CAMERASIM", "rtsp://127.0.0.1:8554").TrimEnd('/');
@@ -54,11 +61,29 @@ internal static class CameraSim
     /// ffmpeg runs 5 percent fast until it has made up the lost time, which takes twenty times
     /// the length of the pause; a restart puts it back on the clock in seconds. The encoded
     /// clips are in a volume and are not made again.
+    /// <para>
+    /// Whether the restart command succeeded is not what counts: on a busy machine Docker has failed
+    /// to start a container again ("bridge port not forwarding after 200ms") and left it stopped, and
+    /// every test after that found no simulator. What counts is that the cameras are up and healthy
+    /// afterwards, so "up" is asked for that, a few times over, and only that is judged.
+    /// </para>
     /// </summary>
     public static async Task RestartAsync()
     {
-        await ComposeAsync("restart", "camera", "camera-basic");
-        await ComposeAsync("up", "--detach", "--wait");
+        (_, string output) = await Task.Run(() => RunCompose("restart", "camera", "camera-basic"));
+        for (int attempt = 1; attempt <= RestartAttempts; attempt++)
+        {
+            (int exitCode, string up) = await Task.Run(() => RunCompose("up", "--detach", "--wait"));
+            if (exitCode == 0)
+            {
+                return;
+            }
+
+            output += $"\nup, attempt {attempt}: {up}";
+            await Task.Delay(TimeSpan.FromSeconds(2));
+        }
+
+        Assert.Fail($"The simulator did not come back after a restart and {RestartAttempts} attempts to bring it up: {output}");
     }
 
     private static string Setting(string name, string fallback)
@@ -132,6 +157,13 @@ internal static class CameraSim
             start.ArgumentList.Add(argument);
         }
 
+        // The compose file takes the host ports from the environment. A copy on other ports that was
+        // started from a shell with those set, while the tests were only given its addresses, would
+        // otherwise be made again on the default ports by "up" after a restart: beside whatever
+        // listens there, and out of reach of the tests. The addresses say which ports are meant.
+        PublishAt(start, "CAMERASIM_PORT", DigestBase);
+        PublishAt(start, "CAMERASIM_BASIC_PORT", BasicBase);
+
         using Process process = Process.Start(start) ?? throw new InvalidOperationException("docker did not start.");
         Task<string> errors = process.StandardError.ReadToEndAsync();
         string output = process.StandardOutput.ReadToEnd();
@@ -142,6 +174,16 @@ internal static class CameraSim
         }
 
         return (process.ExitCode, output + errors.Result);
+    }
+
+    /// <summary>Tells Compose the host port of a server, taken from its address, unless the environment already names one.</summary>
+    private static void PublishAt(ProcessStartInfo start, string variable, string address)
+    {
+        int port = new Uri(address).Port;
+        if (port > 0 && string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(variable)))
+        {
+            start.Environment[variable] = port.ToString(CultureInfo.InvariantCulture);
+        }
     }
 
     private static string ComposeFile()
