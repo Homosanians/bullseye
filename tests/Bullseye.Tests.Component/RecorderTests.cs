@@ -32,6 +32,9 @@ public class RecorderTests(ITestOutputHelper results)
     /// </summary>
     private static readonly TimeSpan Slack = TimeSpan.FromSeconds(1);
 
+    /// <summary>How long after a paused camera runs again a stream's recording may begin again; reasoned where it is used.</summary>
+    private static readonly TimeSpan MostAfterResume = TimeSpan.FromSeconds(40);
+
     /// <summary>One frame of the simulator's 25 a second.</summary>
     private static readonly TimeSpan FrameStep = TimeSpan.FromMilliseconds(40);
 
@@ -79,8 +82,12 @@ public class RecorderTests(ITestOutputHelper results)
             Assert.Equal(0, counters.FramesDropped + pipeline.Feed.FramesDropped);
             Assert.Equal(pipeline.FramesReceived, counters.FramesWritten);
 
-            // What was written is what the files cover at 25 frames a second, and at least the thousand waited for.
-            Assert.InRange((double)counters.FramesWritten, (seconds * 25) - 2, (seconds * 25) + 2);
+            // What was written is what the files cover at 25 frames a second, and at least the thousand
+            // waited for. To one frame: the coverage is the sum of the frames' lengths, the last of
+            // which repeats the one before it, so it is the frame count times 40 ms exactly while the
+            // timeline does not follow the clock, and within half a frame over these forty seconds
+            // when it does (0.05 %).
+            Assert.InRange((double)counters.FramesWritten, (seconds * 25) - 1, (seconds * 25) + 1);
             Assert.True(counters.FramesWritten >= 1000, $"{stream.Name}: {counters.FramesWritten} frames written\n{what}");
             Assert.Equal(0, pipeline.Reconnects);
 
@@ -124,6 +131,7 @@ public class RecorderTests(ITestOutputHelper results)
 
         DateTimeOffset paused;
         DateTimeOffset resuming;
+        DateTimeOffset resumed;
         DateTimeOffset to;
         Dictionary<SimulatedStream, DateTimeOffset> lastBefore;
         try
@@ -144,6 +152,7 @@ public class RecorderTests(ITestOutputHelper results)
             {
                 resuming = run.Now;
                 await CameraSim.UnpauseAsync();
+                resumed = run.Now;
             }
 
             await run.UntilAsync(r => r.Core.Streams.All(stream => stream.Reconnects >= 1), StreamRun.Patient, "every stream to come back");
@@ -158,7 +167,7 @@ public class RecorderTests(ITestOutputHelper results)
         }
 
         GapReport report = GapScanner.Scan(run.Root, Tolerance, from, to);
-        string pause = $"paused by {paused:O}, resumed after {resuming:O}; last frames before it: {string.Join(", ", lastBefore.Select(last => $"{last.Key.Name} {last.Value:O}"))}";
+        string pause = $"paused by {paused:O}, resumed between {resuming:O} and {resumed:O}; last frames before it: {string.Join(", ", lastBefore.Select(last => $"{last.Key.Name} {last.Value:O}"))}";
         string what = $"{pause}\n{RecordingRun.Describe(report)}\n{run.Log}";
         results.WriteLine(pause);
         results.WriteLine(RecordingRun.Describe(report));
@@ -173,13 +182,25 @@ public class RecorderTests(ITestOutputHelper results)
             // session in memory. Where it closes is the new session's doing, and a new session is anchored
             // to the clock when it begins, which is after the camera was resumed: a lower bound against
             // the clock, which a busy runner cannot break, since it only makes the stream come back later.
-            // How soon it came back is not asked here; that every frame which then arrived was written is.
+            //
+            // The gap begins one frame after the last frame, not two: the recorder gives the last frame
+            // of a session the length of the one before it, 40 ms, and both ends are frame times, so
+            // only the gap checker's own tolerance is allowed for.
+            //
+            // And it ends no later than forty seconds after the camera was resumed: the new session is
+            // anchored to a reading of the clock taken after that one, and its first keyframe is at most
+            // a second on. Once the camera answers again the receiver needs its longest wait between
+            // attempts (5 s), a handshake and a keyframe interval: a few seconds, and ten at the very
+            // worst if an attempt begun during the pause had to time out first. A runner would have to
+            // lose half a minute to break this; a stream that is not gone back for until much later,
+            // or a recorder that does not start a file with the new session's first keyframe, does.
             Gap gap = Assert.Single(report.Gaps, g => g.CameraId == stream.Camera && g.Stream == stream.Role);
             TimeSpan shortestPause = resuming - paused;
             Assert.True(
-                gap.From >= lastBefore[stream] && gap.From <= lastBefore[stream] + FrameStep + FrameStep + Tolerance,
+                gap.From >= lastBefore[stream] + FrameStep - Tolerance && gap.From <= lastBefore[stream] + FrameStep + Tolerance,
                 $"{stream.Name}: the gap begins at {gap.From:O}, the last frame before the pause was at {lastBefore[stream]:O}\n{what}");
             Assert.True(gap.To >= resuming - Slack, $"{stream.Name}: the gap ends at {gap.To:O}\n{what}");
+            Assert.True(gap.To <= resumed + MostAfterResume, $"{stream.Name}: the gap ends at {gap.To:O}, {(gap.To - resumed).TotalSeconds:F1} s after the camera was resumed\n{what}");
             Assert.True(gap.Length >= shortestPause - Slack, $"{stream.Name}: a gap of {gap.Length} for a pause of at least {shortestPause}\n{what}");
 
             StreamPipeline pipeline = PipelineOf(run, stream);
@@ -319,7 +340,9 @@ public class RecorderTests(ITestOutputHelper results)
         // Two files of five seconds each: one whole segment and the one being written.
         await host.UntilSegmentsAsync(SimulatedStream.Three, 2);
 
-        // A bound on the clock on purpose: stopping in time is the promise under test (a budget of 8 s under the container runtime's 10).
+        // A bound on the clock on purpose: stopping in time is the promise under test. Five seconds is
+        // what this test has always asked; the core's own stop budget is 8 s (MediaCoreOptions.StopBudget),
+        // so that it is gone before a container runtime's 10 s are up.
         DateTimeOffset asked = DateTimeOffset.UtcNow;
         host.Terminate();
         bool exited = await host.ExitsWithinAsync(TimeSpan.FromSeconds(5));

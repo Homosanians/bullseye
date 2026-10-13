@@ -182,12 +182,16 @@ internal sealed class RecordingRun : IAsyncDisposable
     }
 
     /// <summary>Waits until the condition holds, and fails with the log when it does not in time.</summary>
-    public async Task UntilAsync(Func<RecordingRun, bool> condition, TimeSpan timeout, string what)
+    public Task UntilAsync(Func<RecordingRun, bool> condition, TimeSpan timeout, string what) =>
+        UntilAsync(condition, timeout, () => what);
+
+    /// <summary>The same, with what was waited for worked out when the wait fails, so it can say how far things got.</summary>
+    private async Task UntilAsync(Func<RecordingRun, bool> condition, TimeSpan timeout, Func<string> what)
     {
         var waited = Stopwatch.StartNew();
         while (!condition(this))
         {
-            Assert.True(waited.Elapsed < timeout, $"Timed out after {timeout.TotalSeconds:F0} s waiting for {what}.\n{Log}");
+            Assert.True(waited.Elapsed < timeout, $"Timed out after {timeout.TotalSeconds:F0} s waiting for {what()}.\n{Log}");
             await Task.Delay(TimeSpan.FromMilliseconds(50));
         }
     }
@@ -199,11 +203,12 @@ internal sealed class RecordingRun : IAsyncDisposable
     /// </summary>
     public Task UntilMoreFramesAsync(int more, string what)
     {
-        Dictionary<StreamPipeline, long> wanted = Receiving.ToDictionary(stream => stream, stream => stream.FramesReceived + more);
+        Dictionary<StreamPipeline, long> had = Receiving.ToDictionary(stream => stream, stream => stream.FramesReceived);
         return UntilAsync(
-            _ => wanted.All(stream => stream.Key.FramesReceived >= stream.Value),
+            _ => had.All(stream => stream.Key.FramesReceived >= stream.Value + more),
             TimeSpan.FromSeconds(Math.Max(60, more / 25.0 * 4)),
-            $"{more} more frames of {wanted.Count} stream(s) ({what})");
+            () => $"{more} more frames of every stream ({what}); arrived: " +
+                string.Join(", ", had.Select(stream => $"{stream.Key.CameraId}/{stream.Key.StreamName} {stream.Key.FramesReceived - stream.Value} of {more}")));
     }
 
     /// <summary>The time of the newest frame a stream has received, which its GOP cache holds.</summary>
