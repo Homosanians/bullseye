@@ -4,7 +4,7 @@ import { expect, openDevices, test } from './fixtures';
 /*
  * Measures the rendered app in the browser and compares it with the design tokens.
  * The expected numbers are read from the page's own custom properties, which a unit
- * test keeps identical to docs/design-system/tokens.css; the two literals below pin
+ * test keeps identical to design-system/tokens.css; the two literals below pin
  * the headline values so that a wrong token cannot agree with itself.
  */
 

@@ -52,9 +52,9 @@ Routes are hash routes, and asset and API paths are relative, so the build works
 
 ## How the tokens flow
 
-1. `docs/design-system/tokens.css` is the source. It holds the measured design values; the reasoning is in `docs/design-system/README.md`.
+1. `design-system/tokens.css`, at the top level of the repository, is the source. It holds the measured design values; the reasoning is in `design-system/README.md`.
 2. `npm run tokens:sync` copies it to `src/styles/tokens.css`. That copy is never edited by hand, and Prettier skips it.
-3. `src/styles/tokens.test.ts` fails when the two files differ, so a change to either one alone does not pass `npm test`. `npm run tokens:check` runs only that test; the `design_tokens.yml` workflow runs it for pull requests that touch either file, because the main workflow skips changes under `docs/`.
+3. `src/styles/tokens.test.ts` fails when the two files differ, so a change to either one alone does not pass `npm test`. `npm run tokens:check` runs only that test. The pull-request workflow does not skip changes under `design-system/`, so its `npm test` step catches a change to either file.
 4. Components use only the tokens. A length written as a literal is a layout width of one reference view, or a measured value that has no token (the toast's 360, 40 and 44 px, the top bar's 159 px site cell); each has a comment saying so.
 5. `e2e/dimensions.spec.ts` measures the built app in the browser (rail, top bar, table rows, controls, card and modal) and compares it with the token values.
 
