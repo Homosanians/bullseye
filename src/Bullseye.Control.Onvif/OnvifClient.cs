@@ -79,7 +79,19 @@ public sealed partial class OnvifClient
         OnvifMessages.ParseProfiles(
             await PostAsync(mediaService, OnvifMessages.GetProfiles, signed: true, cancellationToken).ConfigureAwait(false));
 
+    /// <summary>
+    /// The stream address of a profile, safe to keep: without any login or secret parameter in it, and on
+    /// the host this camera was reached on. See <see cref="StreamAddress.Clean"/>.
+    /// </summary>
     public async Task<Uri> GetStreamUriAsync(Uri mediaService, string profileToken, CancellationToken cancellationToken) =>
+        StreamAddress.Clean(await GetStreamUriAsCameraWroteItAsync(mediaService, profileToken, cancellationToken).ConfigureAwait(false), _deviceService);
+
+    /// <summary>
+    /// The stream address exactly as the camera wrote it. Untrusted: it may hold a login, another host and
+    /// anything else, and must not be stored, logged or shown. For a caller that has to know what the camera
+    /// named, as the camera probe does to keep the camera's own host out of what it prints.
+    /// </summary>
+    public async Task<Uri> GetStreamUriAsCameraWroteItAsync(Uri mediaService, string profileToken, CancellationToken cancellationToken) =>
         OnvifMessages.ParseStreamUri(
             await PostAsync(mediaService, OnvifMessages.GetStreamUri(profileToken), signed: true, cancellationToken).ConfigureAwait(false));
 
@@ -195,17 +207,25 @@ public sealed partial class OnvifClient
                 Failure = OnvifFailure.Unreachable,
             };
         }
-
-        string? fault = OnvifMessages.ParseFault(reply);
-        if (fault is not null)
+        catch (OperationCanceledException exception) when (!cancellationToken.IsCancellationRequested)
         {
-            (string? reason, string? code) = OnvifMessages.ParseFaultParts(reply) ?? default;
-            throw new OnvifException($"The camera refused the request: {fault}")
+            // HttpClient reports its own timeout as a cancellation the caller did not ask for.
+            throw new OnvifException($"{SecretRedactor.RedactAddress(service)} did not answer in time.", exception)
+            {
+                Failure = OnvifFailure.Unreachable,
+            };
+        }
+
+        if (OnvifMessages.ParseFaultParts(reply) is { } parts)
+        {
+            // What the camera wrote goes into the separate members only: a message may reach a log
+            // above Debug or an answer to the API, and the reply can echo what it was sent.
+            throw new OnvifException("The camera refused the request.")
             {
                 Failure = OnvifFailure.Fault,
                 HttpStatus = status,
-                FaultCode = code,
-                FaultText = reason,
+                FaultCode = parts.Code,
+                FaultText = parts.Reason,
             };
         }
 

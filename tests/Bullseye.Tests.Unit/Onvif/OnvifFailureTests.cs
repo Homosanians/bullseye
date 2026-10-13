@@ -68,6 +68,81 @@ public class OnvifFailureTests
         Assert.Equal(OnvifFailure.UnreadableReply, failure.Failure);
     }
 
+    [Theory]
+    [InlineData("ter:NotAuthorized", "Sender not authorized")]
+    [InlineData("wsse:FailedAuthentication", "The security token could not be authenticated")]
+    [InlineData("ter:Unknown", "Wrong username or password; not authorized")]
+    public async Task A_fault_that_speaks_of_authorization_is_a_refused_login(string subcode, string text)
+    {
+        OnvifException failure = await FailureOfAsync(_ => Reply(HttpStatusCode.BadRequest, FaultOf(subcode, text)));
+
+        Assert.True(failure.IsLoginRefused);
+        Assert.Equal(OnvifFailure.Fault, failure.Failure);
+        Assert.Equal(subcode, failure.FaultCode);
+    }
+
+    [Fact]
+    public async Task Http_401_is_a_refused_login_whatever_the_body()
+    {
+        OnvifException failure = await FailureOfAsync(_ => Reply(HttpStatusCode.Unauthorized, "<html>401</html>"));
+
+        Assert.True(failure.IsLoginRefused);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.InternalServerError)]
+    [InlineData(HttpStatusCode.NotFound)]
+    public async Task Any_other_error_status_and_any_other_fault_are_not_a_refused_login(HttpStatusCode status)
+    {
+        Assert.False((await FailureOfAsync(_ => Reply(status, "<html/>"))).IsLoginRefused);
+        Assert.False((await FailureOfAsync(_ => Reply(HttpStatusCode.BadRequest, FaultOf("ter:ActionNotSupported", "Not supported")))).IsLoginRefused);
+        Assert.False(new OnvifException("plain").IsLoginRefused);
+    }
+
+    [Fact]
+    public async Task A_camera_that_does_not_answer_in_time_is_unreachable_and_cancelling_is_still_cancelling()
+    {
+        OnvifException slow = await FailureOfAsync(_ => throw new TaskCanceledException("timeout", new TimeoutException()));
+        Assert.Equal(OnvifFailure.Unreachable, slow.Failure);
+        Assert.False(slow.IsLoginRefused);
+
+        using var cancelled = new CancellationTokenSource();
+        await cancelled.CancelAsync();
+        using var handler = new StubHandler(_ => throw new OperationCanceledException(cancelled.Token));
+        using var http = new HttpClient(handler);
+        var client = new OnvifClient(http, new Uri("http://192.0.2.10/onvif/device_service"), TimeProvider.System, NullLogger<OnvifClient>.Instance);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => client.GetDeviceInformationAsync(cancelled.Token));
+    }
+
+    [Fact]
+    public async Task No_failure_message_holds_the_password_or_the_cameras_words()
+    {
+        OnvifException refused = await FailureOfAsync(_ => Reply(HttpStatusCode.Unauthorized, "denied for viewer:sim-password"));
+        OnvifException fault = await FailureOfAsync(_ => Reply(HttpStatusCode.BadRequest, FaultOf("ter:Odd", "echo viewer sim-password at nvr7.corp.example")));
+
+        Assert.DoesNotContain("sim-password", refused.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain("sim-password", fault.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("nvr7.corp.example", fault.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("ter:Odd", fault.Message, StringComparison.Ordinal);
+        Assert.Contains("nvr7.corp.example", fault.FaultText, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_profile_carries_its_frame_rate_limit_when_the_camera_gives_one()
+    {
+        const string Reply = "<a><Profiles token=\"p1\"><Name>Main</Name><VideoEncoderConfiguration><Encoding>H264</Encoding>"
+            + "<Resolution><Width>1920</Width><Height>1080</Height></Resolution><RateControl><FrameRateLimit>20</FrameRateLimit></RateControl>"
+            + "</VideoEncoderConfiguration></Profiles><Profiles token=\"p2\"><Name>Sub</Name></Profiles></a>";
+
+        IReadOnlyList<MediaProfile> profiles = OnvifMessages.ParseProfiles(Reply);
+
+        Assert.Equal(new MediaProfile("p1", "Main", "H264", 1920, 1080, 20), profiles[0]);
+        Assert.Equal(new MediaProfile("p2", "Sub", null, null, null), profiles[1]);
+    }
+
+    private static string FaultOf(string subcode, string text) =>
+        $"<s:Envelope xmlns:s=\"http://www.w3.org/2003/05/soap-envelope\"><s:Body><s:Fault><s:Code><s:Value>s:Sender</s:Value><s:Subcode><s:Value>{subcode}</s:Value></s:Subcode></s:Code><s:Reason><s:Text>{text}</s:Text></s:Reason></s:Fault></s:Body></s:Envelope>";
+
     private static HttpResponseMessage Reply(HttpStatusCode status, string body) => new(status) { Content = new StringContent(body) };
 
     private static async Task<OnvifException> FailureOfAsync(Func<HttpRequestMessage, HttpResponseMessage> respond)
@@ -75,6 +150,7 @@ public class OnvifFailureTests
         using var handler = new StubHandler(respond);
         using var http = new HttpClient(handler);
         var client = new OnvifClient(http, new Uri("http://192.0.2.10/onvif/device_service"), TimeProvider.System, NullLogger<OnvifClient>.Instance);
+        client.SetCredentials("viewer", "sim-password");
 
         return await Assert.ThrowsAsync<OnvifException>(() => client.GetDeviceInformationAsync(CancellationToken.None));
     }

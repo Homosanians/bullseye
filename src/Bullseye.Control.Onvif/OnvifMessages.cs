@@ -10,8 +10,8 @@ namespace Bullseye.Control.Onvif;
 /// <summary>What a camera says about itself.</summary>
 public sealed record DeviceInformation(string Manufacturer, string Model, string FirmwareVersion);
 
-/// <summary>One media profile: a stream the camera offers.</summary>
-public sealed record MediaProfile(string Token, string Name, string? Encoding, int? Width, int? Height);
+/// <summary>One media profile: a stream the camera offers. Anything the camera does not say is null.</summary>
+public sealed record MediaProfile(string Token, string Name, string? Encoding, int? Width, int? Height, int? FrameRate = null);
 
 /// <summary>A picture size an encoder offers.</summary>
 public readonly record struct Resolution(int Width, int Height);
@@ -84,6 +84,15 @@ public sealed class OnvifException : Exception
 
     /// <summary>The fault's reason in the camera's own words. Untrusted.</summary>
     public string? FaultText { get; init; }
+
+    /// <summary>
+    /// True when the camera refused the login: HTTP 401, or a fault whose code or reason speaks of
+    /// authorization. A caller that tells the user to check the user name and password asks this,
+    /// not <see cref="Failure"/> alone, because such a fault is a <see cref="OnvifFailure.Fault"/>.
+    /// </summary>
+    public bool IsLoginRefused =>
+        Failure == OnvifFailure.LoginRejected
+        || (Failure == OnvifFailure.Fault && OnvifMessages.IsAuthorizationFault($"{FaultText} {FaultCode}"));
 }
 
 /// <summary>
@@ -258,12 +267,14 @@ public static class OnvifMessages
 
             XElement? video = profile.Elements().FirstOrDefault(element => element.Name.LocalName == "VideoEncoderConfiguration");
             XElement? resolution = video?.Elements().FirstOrDefault(element => element.Name.LocalName == "Resolution");
+            XElement? rateControl = video?.Elements().FirstOrDefault(element => element.Name.LocalName == "RateControl");
             profiles.Add(new MediaProfile(
                 token,
                 Child(profile, "Name") ?? token,
                 video is null ? null : Child(video, "Encoding"),
                 ParseInt(resolution is null ? null : Child(resolution, "Width")),
-                ParseInt(resolution is null ? null : Child(resolution, "Height"))));
+                ParseInt(resolution is null ? null : Child(resolution, "Height")),
+                ParseInt(rateControl is null ? null : Child(rateControl, "FrameRateLimit"))));
         }
 
         return profiles;
@@ -282,6 +293,18 @@ public static class OnvifMessages
         ParseFaultParts(xml) is (var reason, var code)
             ? string.Join(" ", new[] { reason, code is null ? null : $"({code})" }.Where(part => !string.IsNullOrWhiteSpace(part)))
             : null;
+
+    /// <summary>
+    /// True when a fault text says the login was refused. Cameras word it differently; the ONVIF
+    /// subcode is <c>ter:NotAuthorized</c>, WS-Security's is <c>FailedAuthentication</c>, and some
+    /// only say it in the reason. The text is only read here, never kept.
+    /// </summary>
+    public static bool IsAuthorizationFault(string? fault) =>
+        fault is not null
+        && (fault.Contains("NotAuthorized", StringComparison.OrdinalIgnoreCase)
+            || fault.Contains("FailedAuthentication", StringComparison.OrdinalIgnoreCase)
+            || fault.Contains("not authorized", StringComparison.OrdinalIgnoreCase)
+            || fault.Contains("Unauthorized", StringComparison.OrdinalIgnoreCase));
 
     /// <summary>The reason and the most specific code of a SOAP fault, apart; null when the reply is no fault.</summary>
     public static (string? Reason, string? Code)? ParseFaultParts(string xml)
