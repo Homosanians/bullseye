@@ -1,0 +1,134 @@
+namespace Bullseye.Tools.CameraSim.Onvif;
+
+/// <summary>One media profile of a simulated camera, and the path of its stream on the simulator's RTSP server.</summary>
+public sealed record SimulatedProfile(string Token, string Name, string Encoding, int Width, int Height, int FrameRate, string RtspPath);
+
+/// <summary>
+/// A simulated camera as ONVIF describes it. The login is the test fixture of
+/// tools/CameraSim/mediamtx.yml and protects nothing.
+/// </summary>
+public sealed record SimulatedCamera(
+    string Name,
+    string Manufacturer,
+    string Model,
+    string UserName,
+    string Password,
+    IReadOnlyList<SimulatedProfile> Profiles)
+{
+    /// <summary>The port of the first camera. The others follow it, one port each.</summary>
+    public const int FirstPort = 8581;
+
+    private const string User = "viewer";
+    private const string Secret = "sim-password";
+
+    /// <summary>False for a camera that answers everything to anyone, and does not look at a login it is sent.</summary>
+    public bool RequiresLogin { get; init; } = true;
+
+    /// <summary>
+    /// False for an older camera: it refuses GetServices, has no second media service, and so
+    /// reports its encoder options through the first one only.
+    /// </summary>
+    public bool HasSecondMediaService { get; init; } = true;
+
+    /// <summary>
+    /// When set, the camera names this host in every address it hands out, whatever host it was
+    /// asked on: a camera behind NAT, or one that was configured for another network. Its service
+    /// addresses then also name the default HTTP port instead of the port it listens on.
+    /// </summary>
+    public string? AdvertisedHost { get; init; }
+
+    /// <summary>How long the camera takes to answer each request.</summary>
+    public TimeSpan AnswerDelay { get; init; }
+
+    /// <summary>True for a camera that accepts the connection and the request and then says nothing.</summary>
+    public bool NeverAnswers { get; init; }
+
+    public static SimulatedCamera Cam1 { get; } = new("Sim cam1", "CameraSim", "H264 Dual", User, Secret,
+    [
+        new SimulatedProfile("main", "Main stream", "H264", 1280, 720, 25, "cam1/main"),
+        new SimulatedProfile("sub", "Sub stream", "H264", 640, 360, 25, "cam1/sub"),
+    ]);
+
+    public static SimulatedCamera Cam2 { get; } = new("Sim cam2", "CameraSim", "H265 Dual", User, Secret,
+    [
+        new SimulatedProfile("main", "Main stream", "H265", 1280, 720, 25, "cam2/main"),
+        new SimulatedProfile("sub", "Sub stream", "H265", 640, 360, 25, "cam2/sub"),
+    ]);
+
+    /// <summary>One profile only, and its RTSP path asks for the same login.</summary>
+    public static SimulatedCamera Secure { get; } = new("Sim secure", "CameraSim", "H264 Single", User, Secret,
+    [
+        new SimulatedProfile("main", "Only stream", "H264", 640, 360, 25, "secure/main"),
+    ]);
+
+    /// <summary>
+    /// Shaped like the no-name units of the media-libraries decision record: the
+    /// manufacturer string is "H264" whatever the codec, the name it announces says nothing,
+    /// and after the two H.265 video profiles comes a third, a JPEG snapshot with no stream
+    /// behind its address.
+    /// </summary>
+    /// <remarks>
+    /// The probe data records that such a third profile exists and that it is a JPEG snapshot.
+    /// It does not record what a real unit returns as that profile's stream address, so the
+    /// address the simulator hands out for it (an RTSP path that nothing serves) is an assumption.
+    /// </remarks>
+    public static SimulatedCamera NoName { get; } = new("NVT IPC-model", "H264", "IPC_SIM98566_S38", User, Secret,
+    [
+        new SimulatedProfile("mainStream", "mainStream", "H265", 1280, 720, 25, "cam2/main"),
+        new SimulatedProfile("subStream", "subStream", "H265", 640, 360, 25, "cam2/sub"),
+        new SimulatedProfile("snapStream", "snapStream", "JPEG", 640, 360, 1, "noname/snap"),
+    ]);
+
+    /// <summary>Asks for no login, and is old: no second media service.</summary>
+    public static SimulatedCamera Open { get; } = new("Sim open", "CameraSim", "H264 Open", User, Secret,
+    [
+        new SimulatedProfile("main", "Main stream", "H264", 1280, 720, 25, "cam1/main"),
+        new SimulatedProfile("sub", "Sub stream", "H264", 640, 360, 25, "cam1/sub"),
+    ])
+    {
+        RequiresLogin = false,
+        HasSecondMediaService = false,
+    };
+
+    /// <summary>Hands out addresses on a host nobody can reach, from the documentation range.</summary>
+    public static SimulatedCamera Elsewhere { get; } = new("Sim elsewhere", "CameraSim", "H264 Elsewhere", User, Secret,
+    [
+        new SimulatedProfile("main", "Main stream", "H264", 1280, 720, 25, "cam1/main"),
+        new SimulatedProfile("sub", "Sub stream", "H264", 640, 360, 25, "cam1/sub"),
+    ])
+    {
+        AdvertisedHost = "192.0.2.77",
+    };
+
+    /// <summary>Takes two seconds over every answer.</summary>
+    public static SimulatedCamera Slow { get; } = new("Sim slow", "CameraSim", "H264 Slow", User, Secret,
+    [
+        new SimulatedProfile("main", "Main stream", "H264", 1280, 720, 25, "cam1/main"),
+        new SimulatedProfile("sub", "Sub stream", "H264", 640, 360, 25, "cam1/sub"),
+    ])
+    {
+        AnswerDelay = TimeSpan.FromSeconds(2),
+    };
+
+    /// <summary>Takes the request and never answers it.</summary>
+    public static SimulatedCamera Silent { get; } = new("Sim silent", "CameraSim", "H264 Silent", User, Secret,
+    [
+        new SimulatedProfile("main", "Main stream", "H264", 1280, 720, 25, "cam1/main"),
+    ])
+    {
+        NeverAnswers = true,
+    };
+
+    /// <summary>Which camera answers on which port of the simulator.</summary>
+    public static IReadOnlyDictionary<int, SimulatedCamera> ByPort { get; } = new Dictionary<int, SimulatedCamera>
+    {
+        [FirstPort] = Cam1,
+        [8582] = Cam2,
+        [8583] = Secure,
+        [8584] = NoName,
+        [8585] = Open,
+        [8586] = Elsewhere,
+        [8587] = Slow,
+        [8588] = Silent,
+    };
+}
