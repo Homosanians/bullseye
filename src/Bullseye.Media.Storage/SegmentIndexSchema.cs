@@ -1,0 +1,332 @@
+using System.Globalization;
+using Microsoft.Data.Sqlite;
+
+namespace Bullseye.Media.Storage;
+
+/// <summary>What <see cref="SegmentIndexSchema.Inspect"/> found at the index's path.</summary>
+internal enum IndexFileState
+{
+    /// <summary>No file.</summary>
+    Missing,
+
+    /// <summary>A file with no table in it: zero bytes, or a database that was made and never got its schema.</summary>
+    Empty,
+
+    /// <summary>An index of this release's schema version that passed the integrity check.</summary>
+    Usable,
+
+    /// <summary>Not a database, or a database whose pages do not hold together.</summary>
+    Damaged,
+}
+
+/// <summary>
+/// The tables of the segment index and their version. A later version adds a migration here.
+/// <para>
+/// Times, one representation each and none of them local: a segment's and a drop's start and end are
+/// Unix milliseconds in UTC (<c>start_ms</c>, <c>end_ms</c>), which is exactly what a segment's file name
+/// carries; a segment's length is in the product's 90 kHz ticks (<c>duration_ticks</c>). A segment
+/// covers [start_ms, start_ms + duration_ticks / 90). <c>stream</c> is 0 for main and 1 for sub.
+/// </para>
+/// <para>
+/// <c>segments</c> is kept narrow (about 40 bytes a row) because retention reads all of it: the keyframe
+/// offsets of a segment, some hundreds of bytes, are in <c>keyframes</c> under the same key. <c>totals</c>
+/// is one row that the triggers keep equal to the count and the byte sum of <c>segments</c>, inside the
+/// transaction of every change, so that the totals are never a walk over millions of rows.
+/// </para>
+/// </summary>
+public static class SegmentIndexSchema
+{
+    public const int Version = 1;
+
+    private const string VersionKey = "schema_version";
+
+    // Result codes of SQLite: the file is not a database, or it is one and is malformed.
+    private const int SqliteCorrupt = 11;
+    private const int SqliteNotADatabase = 26;
+
+    private const string Create = """
+        CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID;
+        CREATE TABLE segments (
+            camera TEXT NOT NULL,
+            stream INTEGER NOT NULL CHECK (stream IN (0, 1)),
+            start_ms INTEGER NOT NULL,
+            duration_ticks INTEGER NOT NULL CHECK (duration_ticks >= 0),
+            size_bytes INTEGER NOT NULL CHECK (size_bytes >= 0),
+            PRIMARY KEY (camera, stream, start_ms)
+        ) WITHOUT ROWID;
+        CREATE TABLE keyframes (
+            camera TEXT NOT NULL,
+            stream INTEGER NOT NULL,
+            start_ms INTEGER NOT NULL,
+            entries BLOB NOT NULL,
+            PRIMARY KEY (camera, stream, start_ms)
+        ) WITHOUT ROWID;
+        CREATE TABLE drops (
+            camera TEXT NOT NULL,
+            start_ms INTEGER NOT NULL,
+            stream INTEGER NOT NULL CHECK (stream IN (0, 1)),
+            end_ms INTEGER NOT NULL,
+            PRIMARY KEY (camera, start_ms, stream)
+        ) WITHOUT ROWID;
+        CREATE TABLE totals (
+            id INTEGER PRIMARY KEY CHECK (id = 1),
+            segments INTEGER NOT NULL,
+            bytes INTEGER NOT NULL
+        );
+        INSERT INTO totals (id, segments, bytes) VALUES (1, 0, 0);
+        CREATE TRIGGER segments_added AFTER INSERT ON segments BEGIN
+            UPDATE totals SET segments = segments + 1, bytes = bytes + NEW.size_bytes WHERE id = 1;
+        END;
+        CREATE TRIGGER segments_removed AFTER DELETE ON segments BEGIN
+            UPDATE totals SET segments = segments - 1, bytes = bytes - OLD.size_bytes WHERE id = 1;
+        END;
+        CREATE TRIGGER segments_resized AFTER UPDATE OF size_bytes ON segments BEGIN
+            UPDATE totals SET bytes = bytes - OLD.size_bytes + NEW.size_bytes WHERE id = 1;
+        END;
+        """;
+
+    /// <summary>
+    /// Looks at the file without changing it: the connection is read-only, so it neither switches the
+    /// journal mode nor writes the log back into the database when it closes.
+    /// </summary>
+    /// <exception cref="SegmentIndexException">The file is a sound database that this release must not touch.</exception>
+    internal static IndexFileState Inspect(string path)
+    {
+        if (!File.Exists(path))
+        {
+            return IndexFileState.Missing;
+        }
+
+        bool hadLog = File.Exists(path + "-wal");
+        bool hadMemory = File.Exists(path + "-shm");
+        try
+        {
+            using SqliteConnection connection = Open(path, SqliteOpenMode.ReadOnly);
+
+            // Every page is read once: a file that is not a database fails here, and so does one whose pages were damaged.
+            if (Scalar(connection, "PRAGMA quick_check(1);") as string != "ok")
+            {
+                return IndexFileState.Damaged;
+            }
+
+            if (Scalar(connection, "SELECT COUNT(*) FROM sqlite_schema;") is 0L)
+            {
+                return IndexFileState.Empty;
+            }
+
+            if (Scalar(connection, "SELECT COUNT(*) FROM sqlite_schema WHERE type = 'table' AND name = 'meta';") is 0L)
+            {
+                throw new SegmentIndexException(
+                    $"The file at {path} is a database, but not a segment index. It was left as it is. Move it away, and the index is rebuilt from the recordings at the next start.");
+            }
+
+            using SqliteCommand read = connection.CreateCommand();
+            read.CommandText = "SELECT value FROM meta WHERE key = $key;";
+            read.Parameters.AddWithValue("$key", VersionKey);
+            string found = read.ExecuteScalar() as string ?? "none";
+            if (int.TryParse(found, NumberStyles.None, CultureInfo.InvariantCulture, out int version) && version == Version)
+            {
+                return IndexFileState.Usable;
+            }
+
+            throw new SegmentIndexException(
+                $"The segment index at {path} is of schema version {found}; this release reads and writes version {Version.ToString(CultureInfo.InvariantCulture)} only. " +
+                "It was left as it is. Run the release that wrote it, or move the file away, and the index is rebuilt from the recordings at the next start.");
+        }
+        catch (SqliteException error) when (error.SqliteErrorCode is SqliteCorrupt or SqliteNotADatabase)
+        {
+            return IndexFileState.Damaged;
+        }
+        finally
+        {
+            Tidy(path, hadLog, hadMemory);
+        }
+    }
+
+    /// <summary>
+    /// Reading a database that is in write-ahead-log mode makes an empty log and a shared-memory file
+    /// beside it, and a read-only connection leaves them there. The two that this look made are taken
+    /// away again, so that a file that is refused is left with nothing new beside it. A log that was
+    /// there before, or that has anything in it, is not touched.
+    /// </summary>
+    private static void Tidy(string path, bool hadLog, bool hadMemory)
+    {
+        try
+        {
+            var log = new FileInfo(path + "-wal");
+            if (!hadLog && log.Exists && log.Length == 0)
+            {
+                log.Delete();
+            }
+
+            if (!hadMemory && !File.Exists(path + "-wal"))
+            {
+                File.Delete(path + "-shm");
+            }
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            // They do no harm where they are.
+        }
+    }
+
+    /// <summary>
+    /// Opens the one connection that writes. Write-ahead log, so that readers on their own connections
+    /// never wait for it and it never waits for them.
+    /// <para>
+    /// <c>synchronous = NORMAL</c>: a commit is written to the log and not forced to the disk; the log is
+    /// forced before it is copied into the database. A power failure therefore cannot damage the
+    /// database, but it can take back the last commits. That is the right trade here because no row is
+    /// the only record of anything: a lost row is a file without a row, a lost removal is a row without
+    /// a file, and <see cref="SegmentIndex.AddMissing"/> puts both right from the files at the next
+    /// start. <c>FULL</c> would force the disk on the volume's writing thread for every segment that
+    /// closes, about twice a second with 64 cameras, on the same disk that is recording.
+    /// </para>
+    /// </summary>
+    internal static SqliteConnection OpenWriter(string path, bool create)
+    {
+        SqliteConnection connection = Open(path, SqliteOpenMode.ReadWriteCreate);
+        try
+        {
+            if (!string.Equals(Scalar(connection, "PRAGMA journal_mode = WAL;") as string, "wal", StringComparison.OrdinalIgnoreCase))
+            {
+                throw new SegmentIndexException($"The segment index at {path} could not be put into write-ahead-log mode; the file system it is on may not support it.");
+            }
+
+            Execute(connection, "PRAGMA synchronous = NORMAL;");
+
+            // The log is cut back to this size after a checkpoint instead of staying as large as its largest moment.
+            Execute(connection, "PRAGMA journal_size_limit = 67108864;");
+            if (create)
+            {
+                using SqliteTransaction transaction = connection.BeginTransaction();
+                Execute(connection, Create, transaction);
+                using SqliteCommand version = connection.CreateCommand();
+                version.Transaction = transaction;
+                version.CommandText = "INSERT INTO meta (key, value) VALUES ($key, $value);";
+                version.Parameters.AddWithValue("$key", VersionKey);
+                version.Parameters.AddWithValue("$value", Version.ToString(CultureInfo.InvariantCulture));
+                version.ExecuteNonQuery();
+                transaction.Commit();
+            }
+
+            return connection;
+        }
+        catch
+        {
+            connection.Dispose();
+            throw;
+        }
+    }
+
+    /// <summary>A connection that only reads, for the queries.</summary>
+    internal static SqliteConnection OpenReader(string path) => Open(path, SqliteOpenMode.ReadOnly);
+
+    /// <summary>
+    /// Not pooled: a pooled connection keeps the file open after it is disposed, which on Windows stands
+    /// in the way of moving a damaged file aside, and the pool is the whole process's.
+    /// </summary>
+    private static SqliteConnection Open(string path, SqliteOpenMode mode)
+    {
+        var connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, Mode = mode, Pooling = false }.ToString());
+        try
+        {
+            connection.Open();
+            return connection;
+        }
+        catch
+        {
+            connection.Dispose();
+            throw;
+        }
+    }
+
+    private static object? Scalar(SqliteConnection connection, string sql)
+    {
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = sql;
+        return command.ExecuteScalar();
+    }
+
+    private static void Execute(SqliteConnection connection, string sql, SqliteTransaction? transaction = null)
+    {
+        using SqliteCommand command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = sql;
+        command.ExecuteNonQuery();
+    }
+}
+
+/// <summary>
+/// Every statement the index runs, each with all its values as parameters. They are here, apart from the
+/// code that runs them, so that a test can ask SQLite for the plan of exactly these texts.
+/// </summary>
+internal static class SegmentIndexSql
+{
+    /// <summary>How many rows one read of the closed segments fetches before it lets go of the database.</summary>
+    public const int PageSize = 4_096;
+
+    /// <summary>The rows of one stream that start in [$low, $high], in order of start.</summary>
+    public const string Range = """
+        SELECT start_ms, duration_ticks, size_bytes FROM segments
+        WHERE camera = $camera AND stream = $stream AND start_ms >= $low AND start_ms <= $high
+        ORDER BY start_ms;
+        """;
+
+    public const string Find = "SELECT duration_ticks, size_bytes FROM segments WHERE camera = $camera AND stream = $stream AND start_ms = $start;";
+
+    public const string Exists = "SELECT 1 FROM segments WHERE camera = $camera AND stream = $stream AND start_ms = $start;";
+
+    public const string ClosedFirstPage = """
+        SELECT camera, stream, start_ms, duration_ticks, size_bytes FROM segments
+        ORDER BY camera, stream, start_ms LIMIT $limit;
+        """;
+
+    public const string ClosedNextPage = """
+        SELECT camera, stream, start_ms, duration_ticks, size_bytes FROM segments
+        WHERE (camera, stream, start_ms) > ($camera, $stream, $start)
+        ORDER BY camera, stream, start_ms LIMIT $limit;
+        """;
+
+    public const string Totals = "SELECT segments, bytes FROM totals WHERE id = 1;";
+
+    public const string Keyframes = "SELECT entries FROM keyframes WHERE camera = $camera AND stream = $stream AND start_ms = $start;";
+
+    public const string Drops = """
+        SELECT stream, start_ms, end_ms FROM drops
+        WHERE camera = $camera AND start_ms < $to AND end_ms > $from
+        ORDER BY start_ms, stream;
+        """;
+
+    /// <summary>A segment's row as the recorder reports it at closing; it replaces a row a scan may have made meanwhile.</summary>
+    public const string UpsertSegment = """
+        INSERT INTO segments (camera, stream, start_ms, duration_ticks, size_bytes)
+        VALUES ($camera, $stream, $start, $duration, $size)
+        ON CONFLICT (camera, stream, start_ms) DO UPDATE SET duration_ticks = excluded.duration_ticks, size_bytes = excluded.size_bytes;
+        """;
+
+    public const string UpsertKeyframes = """
+        INSERT INTO keyframes (camera, stream, start_ms, entries)
+        VALUES ($camera, $stream, $start, $entries)
+        ON CONFLICT (camera, stream, start_ms) DO UPDATE SET entries = excluded.entries;
+        """;
+
+    /// <summary>A segment's row as a scan read it from the file; a row that is there already is the better one and stays.</summary>
+    public const string InsertMissing = """
+        INSERT INTO segments (camera, stream, start_ms, duration_ticks, size_bytes)
+        VALUES ($camera, $stream, $start, $duration, $size)
+        ON CONFLICT (camera, stream, start_ms) DO NOTHING;
+        """;
+
+    public const string DeleteSegment = "DELETE FROM segments WHERE camera = $camera AND stream = $stream AND start_ms = $start;";
+
+    public const string DeleteKeyframes = "DELETE FROM keyframes WHERE camera = $camera AND stream = $stream AND start_ms = $start;";
+
+    public const string UpsertDrop = """
+        INSERT INTO drops (camera, start_ms, stream, end_ms)
+        VALUES ($camera, $start, $stream, $end)
+        ON CONFLICT (camera, start_ms, stream) DO UPDATE SET end_ms = MAX(end_ms, excluded.end_ms);
+        """;
+
+    public const string ForgetDrops = "DELETE FROM drops WHERE end_ms < $before;";
+}
