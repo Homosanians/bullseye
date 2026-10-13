@@ -197,4 +197,28 @@ public class FragmentReaderTests
         Assert.Equal(500, stats.LongestDuration);
         Assert.True(stats.DurationCounts.Count <= 64);
     }
+
+    [Fact]
+    public void A_moof_followed_by_another_moof_is_dropped_and_the_one_with_data_counts()
+    {
+        // The first moof never got its mdat (the writer died and a new header followed). The index
+        // rebuild relies on this: such a fragment adds nothing to a segment's length.
+        FragmentScan scan = Read(Moov(1, 90_000), Moof(Traf(1, 0, 25, 3_600)), Fragment(90_000, 25));
+
+        Fragment only = Assert.Single(scan.Fragments);
+        Assert.Equal(90_000, only.BaseDecodeTime);
+        Assert.False(scan.Truncated);
+    }
+
+    [Fact]
+    public void A_fragment_without_a_tfdt_starts_at_zero()
+    {
+        byte[] traf = Box("traf", FullBox("tfhd", 0, 0x8, U32(1), U32(3_600)), FullBox("trun", 0, 0, U32(25)));
+
+        FragmentScan scan = Read(Moov(1, 90_000), Moof(traf), Mdat());
+
+        Fragment only = Assert.Single(scan.Fragments);
+        Assert.Equal(0, only.BaseDecodeTime);
+        Assert.Equal(90_000, only.Duration);
+    }
 }

@@ -441,4 +441,57 @@ public class FragmentedMp4WriterTests
 
         Assert.Equal([0x02000000u, 0x01010000u, 0x02000000u], inspected.Samples.Select(sample => sample.Flags));
     }
+
+    [Theory]
+    [MemberData(nameof(Codecs))]
+    public void The_end_of_the_last_fragment_is_reported_on_the_timeline(VideoCodec codec)
+    {
+        FragmentedMp4Writer writer = NewWriter(codec);
+        Assert.Null(writer.End);
+
+        writer.WriteFragment(Units(codec, 1_000_000, 25), new MediaTime(1_000_000 + (25L * Frame)));
+        Assert.Equal(new MediaTime(1_000_000 + (25L * Frame)), writer.End);
+
+        // Nothing follows: the last sample repeats the duration before it.
+        writer.WriteFragment(Units(codec, 1_000_000 + (25L * Frame), 10));
+        Assert.Equal(new MediaTime(1_000_000 + (35L * Frame)), writer.End);
+    }
+
+    [Fact]
+    public void A_fragment_that_is_refused_leaves_the_end_where_it_was()
+    {
+        FragmentedMp4Writer writer = NewWriter(VideoCodec.H264);
+        writer.WriteFragment(Units(VideoCodec.H264, 0, 25));
+        MediaTime? before = writer.End;
+
+        Assert.Throws<ArgumentException>(() => writer.WriteFragment([]));
+
+        Assert.Equal(before, writer.End);
+    }
+
+    [Theory]
+    [MemberData(nameof(Codecs))]
+    public void A_fragment_may_start_with_a_delta_frame_when_the_caller_allows_it(VideoCodec codec)
+    {
+        FragmentedMp4Writer writer = NewWriter(codec);
+        ReadOnlyMemory<byte> first = writer.WriteFragment(Units(codec, 0, 1), new MediaTime(Frame));
+        var delta = new AccessUnit(new MediaTime(Frame), false, Delta(codec));
+
+        ReadOnlyMemory<byte> second = writer.WriteFragment([delta], new MediaTime(2L * Frame), allowDeltaStart: true);
+
+        FragmentScan scan = Scan(writer, first, second);
+        Assert.Equal([new Fragment(1, 0, Frame, 1), new Fragment(1, Frame, Frame, 1)], scan.Fragments);
+        Assert.Equal(new MediaTime(2L * Frame), writer.End);
+    }
+
+    [Fact]
+    public void A_delta_start_is_refused_without_permission_and_always_for_a_writers_first_fragment()
+    {
+        var delta = new AccessUnit(new MediaTime(Frame), false, Delta(VideoCodec.H264));
+        FragmentedMp4Writer started = NewWriter(VideoCodec.H264);
+        started.WriteFragment(Units(VideoCodec.H264, 0, 1), new MediaTime(Frame));
+
+        Assert.Throws<ArgumentException>(() => started.WriteFragment([delta], new MediaTime(2L * Frame)));
+        Assert.Throws<ArgumentException>(() => NewWriter(VideoCodec.H264).WriteFragment([delta], new MediaTime(2L * Frame), allowDeltaStart: true));
+    }
 }

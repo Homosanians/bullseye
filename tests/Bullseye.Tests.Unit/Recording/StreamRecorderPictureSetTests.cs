@@ -34,6 +34,18 @@ public sealed class StreamRecorderPictureSetTests
     private VideoAccessUnitBuilder NewBuilder(VideoCodec codec, params byte[][] more) =>
         new(codec, new StreamTimeline(new UnifiedClock(_time)), SliceFixtures.Units([.. RealSets(codec), .. more]));
 
+    /// <summary>
+    /// Moves the server's clock to where a camera that is on time sends this frame. With the clock left
+    /// standing, the timeline would see a camera running ahead of it and hold its frames back.
+    /// </summary>
+    private void OnTime(uint frame)
+    {
+        if (frame > 0)
+        {
+            _time.Advance(TimeSpan.FromMilliseconds(40));
+        }
+    }
+
     /// <summary>The header of a segment: everything before its first fragment.</summary>
     private static byte[] Header(byte[] segment) => segment[..segment.AsSpan().IndexOf("moof"u8)];
 
@@ -99,6 +111,7 @@ public sealed class StreamRecorderPictureSetTests
         // 25 frames a second, a keyframe every second: keyframes name picture set 0, the others number 1.
         for (uint frame = 0; frame < 75; frame++)
         {
+            OnTime(frame);
             byte[] slice = frame % 25 == 0
                 ? SliceFixtures.KeySlice(codec, 0, filler: (int)frame)
                 : SliceFixtures.DeltaSlice(codec, 1, filler: (int)frame);
@@ -135,6 +148,7 @@ public sealed class StreamRecorderPictureSetTests
         // that names number 1, and from frame 12 on the slices name number 2.
         for (uint frame = 0; frame < 75; frame++)
         {
+            OnTime(frame);
             byte[] slice = frame % 25 == 0
                 ? SliceFixtures.KeySlice(codec, 0, filler: (int)frame)
                 : SliceFixtures.DeltaSlice(codec, frame >= 12 ? 2 : 1, filler: (int)frame);
@@ -181,6 +195,7 @@ public sealed class StreamRecorderPictureSetTests
         // In the first group the third frame names picture set 5, which nobody sent.
         for (uint frame = 0; frame < 27; frame++)
         {
+            OnTime(frame);
             byte[] slice = frame % 25 == 0
                 ? SliceFixtures.KeySlice(codec, 0, filler: (int)frame)
                 : SliceFixtures.DeltaSlice(codec, frame == 2 ? 5 : 0, filler: (int)frame);
@@ -223,6 +238,7 @@ public sealed class StreamRecorderPictureSetTests
         AccessUnit? first = null;
         for (uint frame = 0; frame < 50; frame++)
         {
+            OnTime(frame);
             byte[] slice = frame % 25 == 0
                 ? SliceFixtures.KeySlice(VideoCodec.H264, 255, filler: (int)frame)
                 : SliceFixtures.DeltaSlice(VideoCodec.H264, 0, filler: (int)frame);

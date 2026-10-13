@@ -38,7 +38,7 @@ The projects under `src/`:
 - The .NET SDK named in `global.json` (10.0).
 - Docker, for the simulated cameras and the component tests.
 - Node 24, for the web app and this site.
-- `ffprobe`, only for the camera probe and for some component tests.
+- `ffprobe`, only for some component tests.
 
 ## Build and test the server
 
