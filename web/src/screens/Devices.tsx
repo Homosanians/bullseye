@@ -15,6 +15,7 @@ import { LINK_QUALITY_LABEL, RECORDING_MODE_LABEL, STATUS_LABEL, formatLastEvent
 import styles from './screens.module.css';
 
 const KIND: Record<DeviceKind, { icon: LucideIcon; label: string }> = {
+  camera: { icon: Cctv, label: 'Camera' },
   bullet: { icon: Cctv, label: 'Bullet camera' },
   dome: { icon: Webcam, label: 'Dome camera' },
   turret: { icon: Webcam, label: 'Turret camera' },

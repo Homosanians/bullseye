@@ -15,7 +15,7 @@ import { Status } from '../components/Status';
 import { TextInput } from '../components/TextInput';
 import inputStyles from '../components/TextInput.module.css';
 import { describeError, type ErrorMessage } from './errors';
-import { formatResolution } from './format';
+import { formatProfile, formatResolution } from './format';
 import styles from './screens.module.css';
 
 /**
@@ -406,9 +406,7 @@ function RolesStep({
           {adoption.profiles.map((profile) => (
             <li key={profile.token} className={styles.profileRow}>
               <span>{profile.name}</span>
-              <span>
-                {profile.codec}, {formatResolution(profile)}, {profile.frameRate} fps
-              </span>
+              <span>{formatProfile(profile)}</span>
             </li>
           ))}
         </ul>
@@ -459,6 +457,21 @@ function TestStep({
   const [pending, setPending] = useState(false);
   const [failure, setFailure] = useState<ErrorMessage | null>(null);
 
+  // Until the real step exists (Task 32): the server confirms only an adoption that was tested.
+  const [tested, setTested] = useState(false);
+  useEffect(() => {
+    let current = true;
+    api.testAdoption(adoption.id).then(
+      () => {
+        if (current) setTested(true);
+      },
+      () => undefined,
+    );
+    return () => {
+      current = false;
+    };
+  }, [api, adoption.id]);
+
   const describe = (token: string) => {
     const profile = adoption.profiles.find((candidate) => candidate.token === token);
     return profile ? `${profile.name} (${formatResolution(profile)})` : token;
@@ -495,7 +508,7 @@ function TestStep({
         <Button block onClick={onBack} disabled={pending}>
           Back
         </Button>
-        <Button variant="primary" block onClick={confirm} disabled={pending}>
+        <Button variant="primary" block onClick={confirm} disabled={pending || !tested}>
           Start recording
         </Button>
       </ModalActions>
