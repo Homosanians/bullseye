@@ -34,6 +34,14 @@ public class ReceivedStreamTests(ITestOutputHelper results)
     /// <summary>An AAC frame of the simulator: 1,024 samples at 16 kHz.</summary>
     private static readonly TimeSpan AacFrame = TimeSpan.FromMilliseconds(64);
 
+    /// <summary>
+    /// How far a time may lie from where the camera's timestamps alone put it, over a second or less
+    /// of stream: the timeline follows the clock by at most 0.05 % of the stream time that passes
+    /// (<see cref="StreamTimeline.MaxSlew"/>), in whole ticks. It does so when the simulator runs more
+    /// than 200 ms behind the clock or ahead of it, which a busy runner brings about.
+    /// </summary>
+    private static readonly TimeSpan SlewAllowance = TimeSpan.FromMilliseconds(1);
+
     private static readonly ConcurrentDictionary<string, Lazy<Task<Recording>>> Recordings = new(StringComparer.Ordinal);
 
     public static TheoryData<string, VideoCodec> Streams => new()
@@ -184,10 +192,12 @@ public class ReceivedStreamTests(ITestOutputHelper results)
         // is a reading of the clock taken after the receiver was started and before the first frame
         // reached the test. Both ends are readings of the same clock taken in that order, which no runner
         // can turn around: a busy one only moves them apart. An anchor taken from anything else (the
-        // camera's own clock, the RTP timestamp, an old session) lies outside them.
+        // camera's own clock, the RTP timestamp, an old session) lies outside them. The millisecond is
+        // for the timeline's own correction: it follows the clock by at most 0.05 % of the stream time
+        // that passed, and less than a second passes before the first keyframe.
         MediaTime anchor = first.Item.Time.Add(-lead);
-        Assert.True(anchor >= recording.Started, what);
-        Assert.True(anchor <= first.At, what);
+        Assert.True(anchor >= recording.Started.Add(-SlewAllowance), what);
+        Assert.True(anchor <= first.At.Add(SlewAllowance), what);
 
         // How far the frames then arrive from their times is not judged, not even by its middle value:
         // with the anchor at the clock and the pace the camera's, it says how far the simulator ran
@@ -198,7 +208,9 @@ public class ReceivedStreamTests(ITestOutputHelper results)
         // n of the session lies n steps after the first, to within a step, from the first frame to the
         // last. This is asked of the frames' own times, so it holds however late or bunched they arrived:
         // a clock rate wrong by 2 % puts the last frame 200 ms off, and a timeline that re-anchors or
-        // follows arrival puts every frame after that off by as much as it moved.
+        // follows arrival puts every frame after that off by as much as it moved. The step leaves room
+        // for the timeline following the clock when the simulator runs behind it or ahead of it: 0.05 %
+        // of ten seconds is 5 ms.
         Assert.True(offPace.All(milliseconds => Math.Abs(milliseconds) <= FrameStep.TotalMilliseconds), what);
         Assert.DoesNotContain("timeline jumped", recording.Log, StringComparison.Ordinal);
     }
@@ -302,11 +314,20 @@ public class ReceivedStreamTests(ITestOutputHelper results)
         // its video and ends 0.2 s before it (encode.sh), so where the clip starts over the camera
         // itself sends no audio for a while, and ten seconds of video hold at most one such place.
         // That hole is the camera's and is longer than a frame, and it is not a whole number of
-        // frames, which is how it is told from frames that the receiver put together.
-        TimeSpan[] odd = [.. steps.Where(step => step != AacFrame)];
+        // frames, which is how it is told from frames that the receiver put together. "Exactly" is to
+        // a tenth of a millisecond, and "a whole number" to a millisecond: the timeline may be
+        // following the clock, by less than that over one step.
+        TimeSpan[] odd = [.. steps.Where(step => (step - AacFrame).Duration() > TimeSpan.FromMilliseconds(0.1))];
         Assert.True(odd.Length <= 1, what);
-        Assert.All(odd, step => Assert.True(step > AacFrame && step.Ticks % AacFrame.Ticks != 0, what));
+        Assert.All(odd, step => Assert.True(step > AacFrame && OffWholeFrames(step) > SlewAllowance, what));
         AssertAudioIsAnchoredToTheClock(recording);
+    }
+
+    /// <summary>How far a step is from the nearest whole number of AAC frames.</summary>
+    private static TimeSpan OffWholeFrames(TimeSpan step)
+    {
+        long rest = step.Ticks % AacFrame.Ticks;
+        return TimeSpan.FromTicks(Math.Min(rest, AacFrame.Ticks - rest));
     }
 
     /// <summary>

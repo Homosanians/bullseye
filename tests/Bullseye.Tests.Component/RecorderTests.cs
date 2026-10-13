@@ -71,13 +71,15 @@ public class RecorderTests(ITestOutputHelper results)
             RecorderCounters counters = pipeline.Recorder.Counters;
             List<string> files = RecordingRun.SegmentFiles(run.Root, stream);
 
-            // Segments of ten seconds, each cut at a keyframe, and the simulator sends one every second:
-            // every file but the last holds ten seconds exactly, so the files are as many as the time
-            // they cover holds segments, the last one begun counted. How long the runner took is not asked.
+            // Segments of ten seconds, each cut at the first keyframe at or after ten seconds, and the
+            // simulator sends a keyframe every second. So every file but the last holds ten groups of
+            // pictures, or eleven: when the simulator runs ahead of the clock the timeline holds back by
+            // up to 0.05 %, ten groups then fall a few milliseconds short of ten seconds, and the cut
+            // waits for the next keyframe. The files are as many as the time they cover holds such
+            // segments, the last one begun counted. How long the runner took is not asked.
             Coverage covered = CoverageOf(report, stream);
             double seconds = (covered.To - covered.From).TotalSeconds;
-            double segments = seconds / SegmentLength.TotalSeconds;
-            Assert.InRange((double)files.Count, Math.Ceiling(segments - 0.01), Math.Ceiling(segments + 0.01));
+            Assert.InRange((double)files.Count, Math.Ceiling((seconds / 11.01) - 0.01), Math.Ceiling((seconds / 10) + 0.01));
             Assert.True(files.Count >= 4, $"{stream.Name}: {files.Count} files\n{what}");
             Assert.Equal(files.Count, counters.SegmentsCompleted);
             Assert.Equal(0, counters.StorageFailures);
@@ -89,19 +91,22 @@ public class RecorderTests(ITestOutputHelper results)
             Assert.True(counters.FramesWritten >= 1000, $"{stream.Name}: {counters.FramesWritten} frames written\n{what}");
             Assert.Equal(0, pipeline.Reconnects);
 
-            // A whole segment in the middle: ten seconds, 250 frames, the right codec and size.
+            // A whole segment in the middle: ten groups of 25 frames, or eleven (see above), not cut
+            // before ten seconds, each group a second long to within the 0.05 % the timeline may
+            // follow the clock by, and the right codec and size.
+            using FileStream whole = File.OpenRead(files[1]);
+            FragmentScan scan = FragmentReader.Read(whole);
+            long duration = scan.Fragments.Sum(fragment => fragment.Duration);
+            Assert.False(scan.Truncated);
+            Assert.InRange(scan.Fragments.Count, 10, 11);
+            Assert.All(scan.Fragments, fragment => Assert.Equal(25, fragment.SampleCount));
+            Assert.True(duration >= 10 * MediaTime.ClockRate, $"{stream.Name}: {files[1]} holds {duration} ticks\n{what}");
+            Assert.InRange((double)duration, scan.Fragments.Count * MediaTime.ClockRate * 0.999, scan.Fragments.Count * MediaTime.ClockRate * 1.001);
             string? probed = await RecordingRun.ProbeAsync(files[1]);
             if (probed is not null)
             {
-                Assert.Equal($"{stream.Codec},{stream.Width},{stream.Height},250", probed);
+                Assert.Equal($"{stream.Codec},{stream.Width},{stream.Height},{scan.Fragments.Count * 25}", probed);
             }
-
-            using FileStream whole = File.OpenRead(files[1]);
-            FragmentScan scan = FragmentReader.Read(whole);
-            Assert.False(scan.Truncated);
-            Assert.Equal(10, scan.Fragments.Count);
-            Assert.All(scan.Fragments, fragment => Assert.Equal(25, fragment.SampleCount));
-            Assert.Equal(10 * MediaTime.ClockRate, scan.Fragments.Sum(fragment => fragment.Duration));
         }
     }
 

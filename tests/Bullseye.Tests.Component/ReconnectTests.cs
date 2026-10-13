@@ -201,8 +201,10 @@ public class ReconnectTests
             $"The new session is anchored {anchor.Since(firstEnd.At).TotalSeconds:F3} s after the old one ended and {afterwards[0].At.Since(anchor).TotalSeconds:F3} s before its first frame arrived; " +
             $"its first {behind.Length} frames arrived {behind.Min():F0} to {behind.Max():F0} ms after their time, median {Timing.Median(behind):F0} ms.\n{run.Log}";
         Assert.True(behind.Length == AfterReconnect, what);
-        Assert.True(anchor >= firstEnd.At, what);
-        Assert.True(anchor <= afterwards[0].At, what);
+
+        // The millisecond is for the timeline following the clock, by at most 0.05 % of the second or less before the keyframe.
+        Assert.True(anchor >= firstEnd.At.Add(-TimeSpan.FromMilliseconds(1)), what);
+        Assert.True(anchor <= afterwards[0].At.Add(TimeSpan.FromMilliseconds(1)), what);
 
         // And within the new session time keeps the camera's pace, frame by frame.
         Assert.All(Steps(afterwards.Take(AfterReconnect).Select(arrival => arrival.Item.Time)), step => Assert.InRange(step.TotalMilliseconds, FrameStep.TotalMilliseconds - 5, FrameStep.TotalMilliseconds + 5));
