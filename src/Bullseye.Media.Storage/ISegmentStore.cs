@@ -41,7 +41,13 @@ public interface ISegmentStore
     /// Every segment the store holds, open or completed, in no promised order. Whatever lies in
     /// the store and is not a segment is skipped. The start time is as exact as the store's naming: a millisecond.
     /// </summary>
-    /// <exception cref="SegmentStoreException">The store could not be read.</exception>
+    /// <remarks>
+    /// A part of the store that cannot be read does not stop the listing: every segment that can be
+    /// read is returned first, and after the last one the enumeration throws a single
+    /// <see cref="SegmentStoreException"/> that names every failure, so that a caller who rebuilds an
+    /// index from the listing knows that footage may be missing from it.
+    /// </remarks>
+    /// <exception cref="SegmentStoreException">Part of the store could not be read (thrown after the last readable entry).</exception>
     IEnumerable<SegmentEntry> List();
 
     /// <summary>
@@ -52,8 +58,15 @@ public interface ISegmentStore
     /// <exception cref="SegmentStoreException">The segment exists and could not be opened.</exception>
     Stream? OpenRead(SegmentId id);
 
-    /// <summary>Removes a segment. Afterwards it is not there; removing one that is not there does nothing.</summary>
-    /// <exception cref="SegmentStoreException">The segment is still there and could not be removed.</exception>
+    /// <summary>
+    /// Removes a segment. Afterwards it is not there; removing one that is not there does nothing.
+    /// A segment that has a live writer in this store (begun, not yet completed or disposed) is not removed.
+    /// </summary>
+    /// <exception cref="SegmentStoreException">
+    /// The segment is still there: it could not be removed, or it is being written
+    /// (<see cref="SegmentStoreFailure.InUse"/>), or something that is not a plain segment file is in its way
+    /// (<see cref="SegmentStoreFailure.Refused"/>).
+    /// </exception>
     void Delete(SegmentId id);
 }
 

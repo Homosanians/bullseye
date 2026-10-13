@@ -66,7 +66,13 @@ internal sealed class InMemorySegmentStore : ISegmentStore
 
     public void Delete(SegmentId id)
     {
-        if (_byPath.Remove(SegmentPath.For(id), out StoredSegment? segment))
+        string path = SegmentPath.For(id);
+        if (_byPath.TryGetValue(path, out StoredSegment? open) && !open.Completed && !open.Disposed)
+        {
+            throw new SegmentStoreException(SegmentStoreFailure.InUse, $"Segment {path} is being written.");
+        }
+
+        if (_byPath.Remove(path, out StoredSegment? segment))
         {
             _segments.Remove(segment);
         }

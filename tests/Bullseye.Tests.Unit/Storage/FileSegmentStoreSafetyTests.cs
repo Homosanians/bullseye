@@ -148,26 +148,70 @@ public sealed class FileSegmentStoreSafetyTests : IDisposable
     {
         string sentinel = OutsideWithSentinel();
         var store = new FileSegmentStore(Root);
-        string outsideCamera = Outside;
-        string outsideStream = Path.Combine(Outside, "sub");
-        string outsideDay = Path.Combine(outsideStream, "2026-10-12");
-        string outsideHour = Path.Combine(outsideDay, "23");
-        (string Link, string Target) = where switch
-        {
-            "camera" => (Path.Combine(Root, "gate"), outsideCamera),
-            "stream" => (Path.Combine(Root, "gate", "sub"), outsideStream),
-            "day" => (Path.Combine(Root, "gate", "sub", "2026-10-12"), outsideDay),
-            _ => (Path.Combine(Root, "gate", "sub", "2026-10-12", "23"), outsideHour),
-        };
-        Directory.CreateDirectory(Path.GetDirectoryName(Link)!);
-        Assert.True(Links.TryCreateDirectoryLink(Link, Target));
+        LinkOutOfTheRoot(where);
 
         SegmentStoreException error = Refused(() => store.Delete(Id));
 
+        Assert.Equal(SegmentStoreFailure.Refused, error.Failure);
         Assert.Contains("link", error.Message, StringComparison.OrdinalIgnoreCase);
         Assert.Equal([42, 42], File.ReadAllBytes(sentinel));
         Assert.Null(store.OpenRead(Id));
         Assert.Empty(store.List());
+    }
+
+    [DirectoryLinkTheory]
+    [InlineData("camera")]
+    [InlineData("stream")]
+    [InlineData("day")]
+    [InlineData("hour")]
+    public void Beginning_a_segment_through_a_link_in_the_path_is_refused_and_writes_nothing_outside_the_root(string where)
+    {
+        string sentinel = OutsideWithSentinel();
+        string[] before = [.. Directory.EnumerateFileSystemEntries(Outside, "*", SearchOption.AllDirectories)];
+        var store = new FileSegmentStore(Root);
+        LinkOutOfTheRoot(where);
+
+        SegmentStoreException error = Refused(() => store.Begin(Id with { StartUtc = Id.StartUtc.AddMinutes(-5) }, Header));
+
+        Assert.Equal(SegmentStoreFailure.Refused, error.Failure);
+        Assert.Contains("link", error.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal([42, 42], File.ReadAllBytes(sentinel));
+        Assert.Equal(before, Directory.EnumerateFileSystemEntries(Outside, "*", SearchOption.AllDirectories));
+    }
+
+    [RootLinkCreationFact]
+    public void Beginning_a_segment_through_a_root_that_is_itself_a_link_is_allowed()
+    {
+        string real = Path.Combine(_directory.Path, "real");
+        Directory.CreateDirectory(real);
+        Assert.True(Links.TryCreateDirectoryLink(Root, real));
+        var store = new FileSegmentStore(Root);
+
+        using (ISegmentWriter writer = store.Begin(Id, Header))
+        {
+            writer.Append(new byte[] { 5 });
+            writer.Complete();
+        }
+
+        Assert.Equal(new SegmentEntry(Id, 5), Assert.Single(new FileSegmentStore(real).List()));
+        store.Delete(Id);
+        Assert.Empty(new FileSegmentStore(real).List());
+    }
+
+    private void LinkOutOfTheRoot(string where)
+    {
+        string outsideStream = Path.Combine(Outside, "sub");
+        string outsideDay = Path.Combine(outsideStream, "2026-10-12");
+        string outsideHour = Path.Combine(outsideDay, "23");
+        (string link, string target) = where switch
+        {
+            "camera" => (Path.Combine(Root, "gate"), Outside),
+            "stream" => (Path.Combine(Root, "gate", "sub"), outsideStream),
+            "day" => (Path.Combine(Root, "gate", "sub", "2026-10-12"), outsideDay),
+            _ => (Path.Combine(Root, "gate", "sub", "2026-10-12", "23"), outsideHour),
+        };
+        Directory.CreateDirectory(Path.GetDirectoryName(link)!);
+        Assert.True(Links.TryCreateDirectoryLink(link, target));
     }
 
     [FileLinkFact]
@@ -264,30 +308,81 @@ public sealed class FileSegmentStoreSafetyTests : IDisposable
     }
 
     [Fact]
-    public void A_segment_deleted_while_it_is_written_does_not_stop_the_writer_and_can_be_begun_again_afterwards()
+    public void A_segment_that_is_being_written_cannot_be_deleted_and_the_writer_goes_on()
     {
         var store = new FileSegmentStore(Root);
         ISegmentWriter writer = store.Begin(Id, Header);
         writer.Append(new byte[] { 5 });
 
-        store.Delete(Id);
+        SegmentStoreException error = Refused(() => store.Delete(Id));
 
-        Assert.Null(store.OpenRead(Id));
+        Assert.Equal(SegmentStoreFailure.InUse, error.Failure);
+        Assert.Contains("20261012T235959999Z.mp4", error.Message, StringComparison.Ordinal);
+        writer.Append(new byte[] { 6 });
+        Assert.Equal([1, 2, 3, 4, 5, 6], TempDirectory.ReadShared(SegmentFile));
+        writer.Complete();
+        store.Delete(Id);
         Assert.Empty(store.List());
-        writer.Append(new byte[] { 6 }); // On Linux the bytes go to a file nobody can reach; on Windows to one waiting to be removed.
-        writer.Dispose();
-        using ISegmentWriter again = store.Begin(Id, Header);
-        Assert.Equal(Header, TempDirectory.ReadShared(SegmentFile));
     }
 
     [Fact]
-    public void The_name_of_a_deleted_segment_is_free_at_once_even_while_the_old_file_is_held_open()
+    public void An_abandoned_or_failed_segment_can_be_deleted_once_its_writer_is_disposed()
+    {
+        var store = new FileSegmentStore(Root);
+        ISegmentWriter writer = store.Begin(Id, Header);
+        Refused(() => store.Delete(Id));
+
+        writer.Dispose();
+        store.Delete(Id);
+
+        Assert.Empty(store.List());
+    }
+
+    [Fact]
+    public void A_segment_that_failed_to_begin_is_not_left_marked_as_open()
+    {
+        var store = new FileSegmentStore(Root);
+        Directory.CreateDirectory(Path.GetDirectoryName(SegmentFile)!);
+        File.WriteAllBytes(SegmentFile, [9]);
+        Assert.Throws<SegmentStoreException>(() => store.Begin(Id, Header));
+
+        store.Delete(Id);
+
+        Assert.Empty(store.List());
+    }
+
+    [Fact]
+    public async Task Many_threads_beginning_deleting_and_completing_never_delete_an_open_segment()
+    {
+        var store = new FileSegmentStore(Root);
+        SegmentId[] ids = [.. Enumerable.Range(0, 40).Select(i => new SegmentId("gate", StreamRole.Main, Id.StartUtc.AddMinutes(-i)))];
+
+        await Parallel.ForEachAsync(ids, new ParallelOptions { MaxDegreeOfParallelism = 8 }, (id, _) =>
+        {
+            ISegmentWriter writer = store.Begin(id, Header);
+            for (int attempt = 0; attempt < 5; attempt++)
+            {
+                Assert.Equal(SegmentStoreFailure.InUse, Refused(() => store.Delete(id)).Failure);
+            }
+
+            writer.Append(new byte[] { 5 });
+            writer.Complete();
+            store.Delete(id);
+            Assert.Null(store.OpenRead(id));
+            return ValueTask.CompletedTask;
+        });
+
+        Assert.Empty(store.List());
+    }
+
+    [Fact]
+    public void The_name_of_a_deleted_segment_is_free_at_once_even_while_a_reader_holds_the_old_file()
     {
         // Observed on Linux and on Windows 11 with NTFS: the name goes immediately and the holders keep a file
         // nobody can reach. On a file system that lacks this (FAT, exFAT, a share, an older Windows) the name may
         // stay taken until the last handle closes and Begin would fail; this test would then fail there.
-        var store = new FileSegmentStore(Root);
-        using ISegmentWriter writer = store.Begin(Id, Header);
+        FileSegmentStore store = StoreWith(Id);
+        using Stream reader = store.OpenRead(Id)!;
         store.Delete(Id);
 
         using ISegmentWriter again = store.Begin(Id, Header);
@@ -406,6 +501,213 @@ public sealed class FileSegmentStoreSafetyTests : IDisposable
         await remover;
         Assert.Empty(store.List());
     }
+
+    [Fact]
+    public async Task Beginning_and_listing_while_another_thread_tidies_the_directories_never_fails()
+    {
+        // The tidy of Delete done by hand, as fast as it can, against begins in the same hour. On Windows a
+        // directory being removed answers with UnauthorizedAccessException, not DirectoryNotFoundException.
+        var store = new FileSegmentStore(Root);
+        string day = Path.Combine(Root, "gate", "main", "2026-10-12");
+        string hour = Path.Combine(day, "23");
+        using var stop = new CancellationTokenSource();
+        Task remover = Task.Run(() =>
+        {
+            while (!stop.IsCancellationRequested)
+            {
+                try
+                {
+                    Directory.Delete(hour);
+                    Directory.Delete(day);
+                }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+                {
+                    // Not there, or not empty: as Delete's tidy would find it.
+                    Thread.SpinWait(30000);
+                }
+            }
+        });
+        var failures = new List<string>();
+        try
+        {
+            for (int i = 0; i < 300; i++)
+            {
+                var id = new SegmentId("gate", StreamRole.Main, Id.StartUtc.AddMilliseconds(-i));
+                try
+                {
+                    using ISegmentWriter writer = store.Begin(id, Header);
+                    writer.Complete();
+                    _ = store.List().Count();
+                    store.Delete(id);
+                }
+                catch (Exception error)
+                {
+                    failures.Add(error.GetType().Name + "/" + error.InnerException?.GetType().Name + ": " + error.Message);
+                }
+            }
+        }
+        finally
+        {
+            await stop.CancelAsync();
+            await remover;
+        }
+
+        Assert.True(failures.Count == 0, $"{failures.Count} failed, first: {failures.FirstOrDefault()}");
+    }
+
+    [Fact]
+    public void A_segment_is_deleted_and_the_partial_file_of_the_same_name_is_not()
+    {
+        FileSegmentStore store = StoreWith(Id);
+        string partial = SegmentFile + FileSegmentStore.PartialSuffix;
+        File.WriteAllBytes(partial, [7]);
+
+        store.Delete(Id);
+
+        Assert.False(File.Exists(SegmentFile));
+        Assert.Equal([7], File.ReadAllBytes(partial));
+        Assert.True(Directory.Exists(HourDirectory));
+    }
+
+    [Fact]
+    public void Delete_on_the_common_path_raises_no_exception_inside_the_store()
+    {
+        FileSegmentStore store = StoreWith(Id);
+        SegmentId other = Id with { StartUtc = Id.StartUtc.AddSeconds(-1) };
+        using (ISegmentWriter writer = store.Begin(other, Header))
+        {
+            writer.Complete();
+        }
+
+        int thread = Environment.CurrentManagedThreadId;
+        int thrown = 0;
+        void Count(object? sender, System.Runtime.ExceptionServices.FirstChanceExceptionEventArgs e)
+        {
+            if (Environment.CurrentManagedThreadId == thread)
+            {
+                Interlocked.Increment(ref thrown);
+            }
+        }
+
+        AppDomain.CurrentDomain.FirstChanceException += Count;
+        try
+        {
+            store.Delete(Id); // the hour still holds another segment: the tidy finds it not empty
+            store.Delete(Id); // already gone
+        }
+        finally
+        {
+            AppDomain.CurrentDomain.FirstChanceException -= Count;
+        }
+
+        Assert.Equal(0, thrown);
+    }
+
+    [Fact]
+    public void Listing_tens_of_thousands_of_files_takes_seconds_not_minutes()
+    {
+        var store = new FileSegmentStore(Root);
+        Directory.CreateDirectory(HourDirectory);
+        DateTimeOffset hourStart = new(2026, 10, 12, 23, 0, 0, TimeSpan.Zero);
+        const int count = 15_000;
+        for (int i = 0; i < count; i++)
+        {
+            using FileStream empty = File.Create(Path.Combine(HourDirectory, Path.GetFileName(SegmentPath.For(new SegmentId("gate", StreamRole.Sub, hourStart.AddMilliseconds(i * 100))))));
+        }
+
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        int listed = store.List().Count();
+        clock.Stop();
+
+        Assert.Equal(count, listed);
+        // About a tenth of a second when written, several seconds when each entry cost a refresh and a link lookup.
+        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(3), $"Listing {count} files took {clock.Elapsed}.");
+    }
+
+    [UnreadableDirectoryFact]
+    public void An_unreadable_directory_does_not_hide_the_cameras_after_it_and_is_reported_at_the_end()
+    {
+        var store = new FileSegmentStore(Root);
+        SegmentId first = new("aaa", StreamRole.Main, Id.StartUtc);
+        SegmentId second = new("zzz", StreamRole.Main, Id.StartUtc);
+        foreach (SegmentId id in (SegmentId[])[first, second])
+        {
+            using ISegmentWriter writer = store.Begin(id, Header);
+            writer.Complete();
+        }
+
+        using IDisposable? denied = Links.TryDenyListing(Path.Combine(Root, "aaa", "main", "2026-10-12", "23"));
+        Assert.NotNull(denied);
+        var seen = new List<SegmentId>();
+
+        SegmentStoreException error = Assert.Throws<SegmentStoreException>(() =>
+        {
+            foreach (SegmentEntry entry in store.List())
+            {
+                seen.Add(entry.Id);
+            }
+        });
+
+        Assert.Equal([second], seen);
+        Assert.Contains("aaa", error.Message, StringComparison.Ordinal);
+        AggregateException all = Assert.IsType<AggregateException>(error.InnerException);
+        Assert.Single(all.InnerExceptions);
+    }
+
+    [CaseInsensitiveFileSystemFact]
+    public void A_file_whose_name_differs_only_in_case_is_not_a_segment_for_list_read_or_delete()
+    {
+        var store = new FileSegmentStore(Root);
+        Directory.CreateDirectory(HourDirectory);
+        string shouting = Path.Combine(HourDirectory, "20261012T235959999Z.MP4");
+        File.WriteAllBytes(shouting, [8]);
+
+        Assert.Empty(store.List());
+        Assert.Null(store.OpenRead(Id));
+        SegmentStoreException error = Refused(() => store.Delete(Id));
+        Assert.Equal(SegmentStoreFailure.Refused, error.Failure);
+        Assert.Equal([8], File.ReadAllBytes(shouting));
+    }
+
+    [CaseInsensitiveFileSystemFact]
+    public void A_directory_whose_name_differs_only_in_case_is_not_a_segments_directory_for_read_delete_or_begin()
+    {
+        var store = new FileSegmentStore(Root);
+        string shouting = Path.Combine(Root, "GATE", "sub", "2026-10-12", "23");
+        Directory.CreateDirectory(shouting);
+        string file = Path.Combine(shouting, "20261012T235959999Z.mp4");
+        File.WriteAllBytes(file, [8]);
+
+        Assert.Empty(store.List());
+        Assert.Null(store.OpenRead(Id));
+        Assert.Equal(SegmentStoreFailure.Refused, Refused(() => store.Delete(Id)).Failure);
+        Assert.Equal(SegmentStoreFailure.Refused, Refused(() => store.Begin(Id, Header)).Failure);
+        Assert.Equal([8], File.ReadAllBytes(file));
+    }
+}
+
+internal sealed class RootLinkCreationFactAttribute : FactAttribute
+{
+    public RootLinkCreationFactAttribute()
+    {
+        Skip = Links.RootLinkCreationSkipReason;
+    }
+}
+
+internal sealed class UnreadableDirectoryFactAttribute : FactAttribute
+{
+    public UnreadableDirectoryFactAttribute()
+    {
+        Skip = Links.UnreadableDirectorySkipReason;
+    }
+}
+
+internal sealed class CaseInsensitiveFileSystemFactAttribute : FactAttribute
+{
+    public CaseInsensitiveFileSystemFactAttribute()
+    {
+        Skip = Links.CaseInsensitiveSkipReason;
+    }
 }
 
 /// <summary>A test that needs a directory link (a symbolic link, or a junction on Windows). Skipped, with the reason, where none can be made.</summary>
@@ -444,6 +746,116 @@ internal static class Links
     public static string? DirectoryLinkSkipReason => DirectoryReason.Value;
 
     public static string? FileLinkSkipReason => FileReason.Value;
+
+    public static string? RootLinkCreationSkipReason => RootCreation.Value;
+
+    public static string? UnreadableDirectorySkipReason => Unreadable.Value;
+
+    public static string? CaseInsensitiveSkipReason => CaseReason.Value;
+
+    private static readonly Lazy<string?> RootCreation = new(ProbeRootCreation);
+    private static readonly Lazy<string?> Unreadable = new(ProbeUnreadable);
+    private static readonly Lazy<string?> CaseReason = new(ProbeCase);
+
+    private static string? ProbeRootCreation()
+    {
+        using var temp = new TempDirectory();
+        string real = Path.Combine(temp.Path, "real");
+        Directory.CreateDirectory(real);
+        string link = Path.Combine(temp.Path, "link");
+        if (!TryCreateDirectoryLink(link, real))
+        {
+            return "A directory link cannot be made here.";
+        }
+
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(link, "a", "b"));
+            using var file = new FileStream(Path.Combine(link, "a", "b", "f"), FileMode.CreateNew, FileAccess.Write, FileShare.Read | FileShare.Delete, bufferSize: 0);
+            return Directory.Exists(Path.Combine(real, "a", "b")) ? null : "Directories made through a link do not arrive in this sandbox.";
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            return "Files cannot be created through a link in this sandbox: " + error.Message;
+        }
+    }
+
+    private static string? ProbeUnreadable()
+    {
+        using var temp = new TempDirectory();
+        string directory = Path.Combine(temp.Path, "closed");
+        Directory.CreateDirectory(directory);
+        using IDisposable? denied = TryDenyListing(directory);
+        return denied is null ? "A directory cannot be made unreadable for this user here (running as root, or no ACL rights)." : null;
+    }
+
+    private static string? ProbeCase()
+    {
+        using var temp = new TempDirectory();
+        File.WriteAllBytes(Path.Combine(temp.Path, "a"), [1]);
+        return File.Exists(Path.Combine(temp.Path, "A")) ? null : "The file system is case sensitive.";
+    }
+
+    /// <summary>Makes a directory unreadable for this user until the result is disposed; null when that cannot be done.</summary>
+    public static IDisposable? TryDenyListing(string directory)
+    {
+        try
+        {
+            IDisposable? restore = OperatingSystem.IsWindows() ? DenyOnWindows(directory) : DenyOnUnix(directory);
+            if (restore is null)
+            {
+                return null;
+            }
+
+            try
+            {
+                _ = Directory.EnumerateFileSystemEntries(directory).FirstOrDefault();
+            }
+            catch (UnauthorizedAccessException)
+            {
+                return restore;
+            }
+
+            restore.Dispose();
+            return null;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            return null;
+        }
+    }
+
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    private static Restore DenyOnWindows(string directory)
+    {
+        var info = new DirectoryInfo(directory);
+        var rule = new System.Security.AccessControl.FileSystemAccessRule(
+            System.Security.Principal.WindowsIdentity.GetCurrent().User!,
+            System.Security.AccessControl.FileSystemRights.ListDirectory,
+            System.Security.AccessControl.AccessControlType.Deny);
+        System.Security.AccessControl.DirectorySecurity security = info.GetAccessControl();
+        security.AddAccessRule(rule);
+        info.SetAccessControl(security);
+        return new Restore(() =>
+        {
+            System.Security.AccessControl.DirectorySecurity back = info.GetAccessControl();
+            back.RemoveAccessRule(rule);
+            info.SetAccessControl(back);
+        });
+    }
+
+    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+    private static Restore? DenyOnUnix(string directory)
+    {
+        UnixFileMode before = File.GetUnixFileMode(directory);
+        File.SetUnixFileMode(directory, UnixFileMode.None);
+        return new Restore(() => File.SetUnixFileMode(directory, before));
+    }
+
+    private sealed class Restore(Action undo) : IDisposable
+    {
+        public void Dispose() => undo();
+    }
 
     private static string? Probe(bool directory)
     {

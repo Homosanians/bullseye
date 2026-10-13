@@ -228,6 +228,28 @@ public abstract class SegmentStoreContract
     }
 
     [Fact]
+    public void A_segment_that_is_being_written_cannot_be_deleted_until_it_is_completed_or_abandoned()
+    {
+        ISegmentWriter writer = Store.Begin(Id(), Header);
+        writer.Append(First);
+
+        SegmentStoreException error = Assert.Throws<SegmentStoreException>(() => Store.Delete(Id()));
+
+        Assert.Equal(SegmentStoreFailure.InUse, error.Failure);
+        writer.Append(Second);
+        Assert.Equal([.. Header, .. First, .. Second], Stored(Id()));
+        writer.Complete();
+        Store.Delete(Id());
+        Assert.Null(Read(Id()));
+
+        ISegmentWriter abandoned = Store.Begin(Id(afterSeconds: 60), Header);
+        Assert.Throws<SegmentStoreException>(() => Store.Delete(Id(afterSeconds: 60)));
+        abandoned.Dispose();
+        Store.Delete(Id(afterSeconds: 60));
+        Assert.Empty(Store.List());
+    }
+
+    [Fact]
     public void Deleting_a_segment_that_is_not_there_does_nothing()
     {
         Store.Delete(Id());
