@@ -19,6 +19,7 @@
     <ProjectReference Include="..\..\src\Bullseye.Media.Recording\Bullseye.Media.Recording.csproj" />
     <ProjectReference Include="..\..\src\Bullseye.Media.Host\Bullseye.Media.Host.csproj" />
     <ProjectReference Include="..\..\tools\GapCheck\GapCheck.csproj" />
+    <ProjectReference Include="..\..\src\Bullseye.Control.Onvif\Bullseye.Control.Onvif.csproj" />
     <ProjectReference Include="..\..\tools\CameraProbe\CameraProbe.csproj" />
   </ItemGroup>
 </Project>

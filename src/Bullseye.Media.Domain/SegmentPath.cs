@@ -21,7 +21,8 @@ public static class SegmentPath
 
     /// <summary>
     /// Camera ids become directory names, so they are limited to lowercase letters, digits,
-    /// '-' and '_', must start with a letter or digit, and are at most 64 characters.
+    /// '-' and '_', must start with a letter or digit, are at most 64 characters, and are not a name
+    /// Windows reserves for a device (con, prn, aux, nul, com0-9, lpt0-9).
     /// </summary>
     public static bool IsValidCameraId(string? cameraId)
     {
@@ -43,8 +44,17 @@ public static class SegmentPath
             }
         }
 
-        return true;
+        return !IsWindowsDeviceName(cameraId);
     }
+
+    /// <summary>
+    /// The names Windows reserves for devices (con, prn, aux, nul, com0-9, lpt0-9): a directory of that
+    /// name cannot be used there. Refused on every system, so that an id valid on Linux stays valid when
+    /// the recordings are moved to Windows. Ids have no '.', so "nul.txt" cannot be one.
+    /// </summary>
+    private static bool IsWindowsDeviceName(string id) =>
+        id is "con" or "prn" or "aux" or "nul"
+        || (id.Length == 4 && (id.StartsWith("com", StringComparison.Ordinal) || id.StartsWith("lpt", StringComparison.Ordinal)) && char.IsAsciiDigit(id[3]));
 
     public static string For(SegmentId id)
     {

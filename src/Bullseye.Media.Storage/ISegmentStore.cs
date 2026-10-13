@@ -2,6 +2,9 @@ using Bullseye.Media.Domain;
 
 namespace Bullseye.Media.Storage;
 
+/// <summary>One segment a store holds, and how many bytes it takes there right now.</summary>
+public readonly record struct SegmentEntry(SegmentId Id, long SizeBytes);
+
 /// <summary>
 /// Where recorded segments go. A segment is named by camera, stream and start time, and is
 /// written as one header followed by whole fragments; where and how the bytes are kept is the
@@ -14,7 +17,8 @@ namespace Bullseye.Media.Storage;
 /// two segments of one stream that start in the same millisecond are the same segment, and
 /// beginning a segment that already exists fails instead of replacing it; a segment that was
 /// begun is readable up to the last fragment whose <see cref="ISegmentWriter.Append"/> returned,
-/// whether or not it was completed.
+/// whether or not it was completed; a segment that was deleted is gone for List, OpenRead and Begin
+/// alike, and deleting what is not there is not an error.
 /// </para>
 /// <para>Threading: calls for one segment come from one thread at a time. A store may be shared by many streams.</para>
 /// </summary>
@@ -32,6 +36,38 @@ public interface ISegmentStore
     /// </param>
     /// <exception cref="SegmentStoreException">The segment could not be created, or it exists already.</exception>
     ISegmentWriter Begin(SegmentId id, ReadOnlyMemory<byte> header);
+
+    /// <summary>
+    /// Every segment the store holds, open or completed, in no promised order. Whatever lies in
+    /// the store and is not a segment is skipped. The start time is as exact as the store's naming: a millisecond.
+    /// </summary>
+    /// <remarks>
+    /// A part of the store that cannot be read does not stop the listing: every segment that can be
+    /// read is returned first, and after the last one the enumeration throws a single
+    /// <see cref="SegmentStoreException"/> that names every failure, so that a caller who rebuilds an
+    /// index from the listing knows that footage may be missing from it.
+    /// </remarks>
+    /// <exception cref="SegmentStoreException">Part of the store could not be read (thrown after the last readable entry).</exception>
+    IEnumerable<SegmentEntry> List();
+
+    /// <summary>
+    /// A seekable, read-only stream over the segment as it is at this moment, or null when the
+    /// store has no such segment. A segment that is still being written can be read; its length
+    /// is the bytes handed over so far. The caller disposes the stream.
+    /// </summary>
+    /// <exception cref="SegmentStoreException">The segment exists and could not be opened.</exception>
+    Stream? OpenRead(SegmentId id);
+
+    /// <summary>
+    /// Removes a segment. Afterwards it is not there; removing one that is not there does nothing.
+    /// A segment that has a live writer in this store (begun, not yet completed or disposed) is not removed.
+    /// </summary>
+    /// <exception cref="SegmentStoreException">
+    /// The segment is still there: it could not be removed, or it is being written
+    /// (<see cref="SegmentStoreFailure.InUse"/>), or something that is not a plain segment file is in its way
+    /// (<see cref="SegmentStoreFailure.Refused"/>).
+    /// </exception>
+    void Delete(SegmentId id);
 }
 
 /// <summary>

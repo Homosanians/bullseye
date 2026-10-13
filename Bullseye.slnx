@@ -19,6 +19,7 @@
   </Folder>
   <Folder Name="/tools/">
     <Project Path="tools/CameraProbe/CameraProbe.csproj" />
+    <Project Path="tools/CameraSim/Onvif/CameraSim.Onvif.csproj" />
     <Project Path="tools/GapCheck/GapCheck.csproj" />
   </Folder>
 </Solution>

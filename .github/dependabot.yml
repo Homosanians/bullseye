@@ -8,6 +8,14 @@ updates:
     groups:
       docker:
         patterns: ["*"]
+  # The same base images, pinned in the camera simulator's ONVIF responder (test-only).
+  - package-ecosystem: docker
+    directory: /tools/CameraSim/Onvif
+    schedule:
+      interval: weekly
+    groups:
+      docker:
+        patterns: ["*"]
   # The actions pinned by commit SHA in .github/workflows.
   - package-ecosystem: github-actions
     directory: /
