@@ -13,6 +13,9 @@ internal sealed class HostProcess : IAsyncDisposable
 {
     private static readonly TimeSpan Soon = TimeSpan.FromSeconds(30);
 
+    /// <summary>How long a wait for segment files may take: a wait is not a check, and a busy runner is slow.</summary>
+    private static readonly TimeSpan Patient = TimeSpan.FromSeconds(120);
+
     private readonly StringBuilder _output = new();
     private readonly string _directory;
     private readonly Process _process;
@@ -83,6 +86,22 @@ internal sealed class HostProcess : IAsyncDisposable
             Assert.False(_process.HasExited, $"The host ended by itself.\n{Log}");
             Assert.True(waited.Elapsed < Soon, $"No segment file of every stream after {Soon.TotalSeconds:F0} s.\n{Log}");
             await Task.Delay(TimeSpan.FromMilliseconds(100));
+        }
+    }
+
+    /// <summary>
+    /// Waits until every stream has at least this many segment files, however long the runner takes
+    /// over it. The host is another process, so its files are the only thing a test can count; a file
+    /// exists from its first group of pictures.
+    /// </summary>
+    public async Task UntilSegmentsAsync(IReadOnlyList<SimulatedStream> streams, int files)
+    {
+        var waited = Stopwatch.StartNew();
+        while (!streams.All(stream => RecordingRun.SegmentFiles(Root, stream).Count >= files))
+        {
+            Assert.False(_process.HasExited, $"The host ended by itself.\n{Log}");
+            Assert.True(waited.Elapsed < Patient, $"No {files} segment files of every stream after {Patient.TotalSeconds:F0} s.\n{Log}");
+            await Task.Delay(TimeSpan.FromMilliseconds(200));
         }
     }
 

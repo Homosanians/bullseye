@@ -28,6 +28,7 @@ internal sealed class StreamRun : IAsyncDisposable
     private StreamRun(Uri address, string? user, string? password, TimeSpan? handshakeTimeout)
     {
         Clock = new UnifiedClock(TimeProvider.System);
+        Started = Clock.Now;
 
         // The synchronized writer locks on itself; Log takes the same lock to read.
         _logWriter = TextWriter.Synchronized(_log);
@@ -62,6 +63,9 @@ internal sealed class StreamRun : IAsyncDisposable
     }
 
     public UnifiedClock Clock { get; }
+
+    /// <summary>The clock's reading before the receiver was started: nothing it delivers was anchored earlier.</summary>
+    public MediaTime Started { get; }
 
     /// <summary>Completes when the receiver stops by itself or is stopped.</summary>
     public Task<RtspSessionEnd> Completion { get; }
@@ -121,6 +125,13 @@ internal sealed class StreamRun : IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// How long a wait for frames may take before the test fails. Generous on purpose: a wait is
+    /// not a check. Ten seconds of video take ten seconds on an idle machine and may take thirty
+    /// on a busy runner; only a stream that has really stopped takes a minute.
+    /// </summary>
+    public static readonly TimeSpan Patient = TimeSpan.FromSeconds(60);
+
     public static StreamRun Start(Uri address, string? user = null, string? password = null, TimeSpan? handshakeTimeout = null) =>
         new(address, user, password, handshakeTimeout);
 
@@ -130,10 +141,14 @@ internal sealed class StreamRun : IAsyncDisposable
         var waited = Stopwatch.StartNew();
         while (!condition(this))
         {
-            Assert.True(waited.Elapsed < timeout, $"Timed out after {timeout.TotalSeconds:F0} s waiting for {what}.\n{Log}");
+            Assert.True(waited.Elapsed < timeout, $"Timed out after {timeout.TotalSeconds:F0} s waiting for {what}; {VideoCount} video frames had arrived.\n{Log}");
             await Task.Delay(TimeSpan.FromMilliseconds(20));
         }
     }
+
+    /// <summary>Waits until this many video frames have arrived, however long the runner takes over it.</summary>
+    public Task UntilFramesAsync(int frames, string what) =>
+        UntilAsync(run => run.VideoCount >= frames, Patient, $"{frames} video frames ({what})");
 
     /// <summary>Waits for the receiver to stop by itself, and fails with the log when it keeps going.</summary>
     public async Task<RtspSessionEnd> EndsByItselfAsync(TimeSpan timeout)

@@ -72,6 +72,38 @@ internal sealed class RecordingRun : IAsyncDisposable
 
     public DateTimeOffset Now => Core.Clock.Now.ToUtc();
 
+    /// <summary>
+    /// The time, on the timeline, of the newest frame that every receiving stream has received: what
+    /// the recordings can be expected to reach once the core has stopped. Taken from the frames, not
+    /// from the clock, because a simulator on a busy machine runs behind the clock.
+    /// </summary>
+    public DateTimeOffset ReceivedThrough => Receiving.Min(NewestFrame);
+
+    /// <summary>
+    /// A time, on the timeline, by which every receiving stream had begun: the newest frame of the
+    /// stream that is furthest on. No stream's first frame is later than that, so the recordings can be
+    /// expected to start before it.
+    /// </summary>
+    public DateTimeOffset ReceivedByAllFrom => Receiving.Max(NewestFrame);
+
+    /// <summary>The streams that have delivered a frame. One whose login failed never does, and is not waited for.</summary>
+    private IEnumerable<StreamPipeline> Receiving
+    {
+        get
+        {
+            StreamPipeline[] receiving = [.. Core.Streams.Where(HasFrames)];
+            Assert.NotEmpty(receiving);
+            return receiving;
+        }
+    }
+
+    /// <summary>True once a stream's first frame is in its GOP cache, where <see cref="NewestFrame"/> reads it.</summary>
+    public static bool HasFrames(StreamPipeline stream)
+    {
+        ArgumentNullException.ThrowIfNull(stream);
+        return stream.Cache.Bytes > 0;
+    }
+
     /// <summary>Everything logged so far.</summary>
     public string Log
     {
@@ -158,6 +190,29 @@ internal sealed class RecordingRun : IAsyncDisposable
             Assert.True(waited.Elapsed < timeout, $"Timed out after {timeout.TotalSeconds:F0} s waiting for {what}.\n{Log}");
             await Task.Delay(TimeSpan.FromMilliseconds(50));
         }
+    }
+
+    /// <summary>
+    /// Waits until every stream that is receiving has received this many frames more than it has now,
+    /// however long the runner takes over it: a second of camera time is 25 frames, and may take more
+    /// than a second of the clock.
+    /// </summary>
+    public Task UntilMoreFramesAsync(int more, string what)
+    {
+        Dictionary<StreamPipeline, long> wanted = Receiving.ToDictionary(stream => stream, stream => stream.FramesReceived + more);
+        return UntilAsync(
+            _ => wanted.All(stream => stream.Key.FramesReceived >= stream.Value),
+            TimeSpan.FromSeconds(Math.Max(60, more / 25.0 * 4)),
+            $"{more} more frames of {wanted.Count} stream(s) ({what})");
+    }
+
+    /// <summary>The time of the newest frame a stream has received, which its GOP cache holds.</summary>
+    public static DateTimeOffset NewestFrame(StreamPipeline stream)
+    {
+        ArgumentNullException.ThrowIfNull(stream);
+        IReadOnlyList<AccessUnit> cached = stream.Cache.Snapshot();
+        Assert.True(cached.Count > 0, $"{stream.CameraId}/{stream.StreamName} has no frame in its cache.");
+        return cached[^1].Time.ToUtc();
     }
 
     public async ValueTask DisposeAsync()
