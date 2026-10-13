@@ -43,6 +43,9 @@ public sealed partial class RtspMediaReceiverTests : IDisposable
     private readonly SessionWatchdog _watchdog;
     private readonly Dictionary<int, ushort> _sequences = [];
 
+    // The logger of the receiver made last, for a test that opens the stream's scope around it.
+    private ILogger? _logger;
+
     public RtspMediaReceiverTests()
     {
         _watchdog = new SessionWatchdog(_time, Silence);
@@ -81,7 +84,7 @@ public sealed partial class RtspMediaReceiverTests : IDisposable
             _watchdog,
             MaxFrameBytes,
             _time,
-            provider.CreateLogger("Bullseye.Media.Ingest.Rtsp"))
+            _logger = provider.CreateLogger("Bullseye.Media.Ingest.Rtsp"))
         {
             Ended = (reason, detail) => _ended.Add((reason, detail)),
             ReceiverReportWanted = _reportsWanted.Add,
@@ -179,13 +182,13 @@ public sealed partial class RtspMediaReceiverTests : IDisposable
         receiver.Receive(VideoData, Frame(1000, Idr));
 
         receiver.Receive(VideoData, Rtp(VideoPayloadType, 4600, marker: false, NonIdr));
-        receiver.Receive(VideoData, Rtp(VideoPayloadType, 4600, marker: false, [0x41, 0x55]));
+        receiver.Receive(VideoData, Rtp(VideoPayloadType, 4600, marker: false, [0x41, 0x5D]));
         Assert.Single(_video);
-        receiver.Receive(VideoData, Rtp(VideoPayloadType, 8200, marker: true, [0x41, 0x77]));
+        receiver.Receive(VideoData, Rtp(VideoPayloadType, 8200, marker: true, [0x41, 0x7D]));
 
         Assert.Equal(3, _video.Count);
-        Assert.Equal([NonIdr, [0x41, 0x55]], NalUnits.Split(_video[1].Data).Select(nal => nal.ToArray()));
-        Assert.Equal([[0x41, 0x77]], NalUnits.Split(_video[2].Data).Select(nal => nal.ToArray()));
+        Assert.Equal([NonIdr, [0x41, 0x5D]], NalUnits.Split(_video[1].Data).Select(nal => nal.ToArray()));
+        Assert.Equal([[0x41, 0x7D]], NalUnits.Split(_video[2].Data).Select(nal => nal.ToArray()));
 
         // Its time is that of its own packets, not of the packet that showed it was over.
         Assert.Equal(TimeSpan.FromMilliseconds(40), _video[1].Time.Since(_video[0].Time));

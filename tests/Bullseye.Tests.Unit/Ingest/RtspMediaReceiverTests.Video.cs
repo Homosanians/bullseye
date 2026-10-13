@@ -91,7 +91,7 @@ public sealed partial class RtspMediaReceiverTests
         for (uint i = 1; i <= 50; i++)
         {
             uint timestamp = 1000 + (i * 3600);
-            receiver.Receive(VideoData, Rtp(VideoPayloadType, timestamp, marker: false, Fragment(codec, StartBit, Slice, (byte)i, 1)));
+            receiver.Receive(VideoData, Rtp(VideoPayloadType, timestamp, marker: false, Fragment(codec, StartBit, Slice, 0xE0, (byte)i, 1)));
             receiver.Receive(VideoData, Rtp(VideoPayloadType, timestamp, marker: false, Fragment(codec, 0, Slice, 2, 3)));
             receiver.Receive(VideoData, Rtp(VideoPayloadType, timestamp, marker: true, Fragment(codec, EndBit, Slice, 4, (byte)i)));
         }
@@ -99,7 +99,7 @@ public sealed partial class RtspMediaReceiverTests
         Assert.Equal(51, _video.Count);
         for (int i = 1; i <= 50; i++)
         {
-            Assert.Equal([Nal(codec, Slice, (byte)i, 1, 2, 3, 4, (byte)i)], NalUnits.Split(_video[i].Data).Select(nal => nal.ToArray()));
+            Assert.Equal([Nal(codec, Slice, 0xE0, (byte)i, 1, 2, 3, 4, (byte)i)], NalUnits.Split(_video[i].Data).Select(nal => nal.ToArray()));
         }
 
         Assert.Equal(0, receiver.DiscardedFrames);
@@ -120,7 +120,7 @@ public sealed partial class RtspMediaReceiverTests
             // A middle and an end with the marker, neither with a start; then an ordinary frame.
             receiver.Receive(VideoData, Rtp(VideoPayloadType, 1000 + (i * 10_800), marker: true, Fragment(codec, 0, Slice, filler)));
             receiver.Receive(VideoData, Rtp(VideoPayloadType, 4600 + (i * 10_800), marker: true, Fragment(codec, EndBit, Slice, filler)));
-            receiver.Receive(VideoData, Frame(8200 + (i * 10_800), Nal(codec, Slice, (byte)i)));
+            receiver.Receive(VideoData, Frame(8200 + (i * 10_800), Nal(codec, Slice, 0xE0, (byte)i)));
         }
 
         Assert.Equal(41, _video.Count);
@@ -329,11 +329,13 @@ public sealed partial class RtspMediaReceiverTests
         receiver.Receive(VideoData, Frame(4600, NonIdr));
         receiver.Receive(VideoData, Frame(8200, Idr));
 
-        // Video still begins with a keyframe that can be decoded: the frame between is dropped as before one.
+        // Video still begins with a keyframe that can be decoded: the frame between leans on the
+        // keyframe that was thrown away, and goes with it.
         AccessUnit unit = Assert.Single(_video);
         Assert.True(unit.IsKeyframe);
-        Assert.Equal(1, receiver.DiscardedFrames);
-        Assert.Equal(1, receiver.FramesBeforeKeyframe);
+        Assert.Equal(2, receiver.DiscardedFrames);
+        Assert.Equal(1, receiver.OutOfChainFrames);
+        Assert.Equal(0, receiver.FramesBeforeKeyframe);
         Assert.Contains("parameter sets are not known", Assert.Single(LogLines(), line => line.Contains("Threw away", StringComparison.Ordinal)), StringComparison.Ordinal);
     }
 
@@ -364,5 +366,79 @@ public sealed partial class RtspMediaReceiverTests
 
         string warning = Assert.Single(LogLines(), line => line.Contains("Threw away", StringComparison.Ordinal));
         Assert.Contains("sequence parameter set 4, named by picture parameter set 1, is not known", warning, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [MemberData(nameof(BothCodecs), MemberType = typeof(VideoPayloads))]
+    public void A_group_whose_slices_name_two_picture_sets_is_given_up_with_a_warning_that_names_the_stream_and_both(VideoCodec codec)
+    {
+        using RtspMediaReceiver receiver = NewReceiver(codec);
+        var options = new RtspStreamOptions { CameraId = "gate", Role = StreamRole.Main, Address = new Uri("rtsp://camera.test:8554/stream1") };
+        using IDisposable? scope = _logger!.BeginScope(RtspStreamReceiver.LogScope(options));
+        receiver.Start();
+
+        // The camera described picture set 0; number 2 comes in the stream, on the same sequence set.
+        receiver.Receive(VideoData, Frame(1000, SliceFixtures.Pps(codec, 2, 0)));
+        receiver.Receive(VideoData, Frame(1000, SliceFixtures.KeySlice(codec, 0)));
+        receiver.Receive(VideoData, Frame(4600, SliceFixtures.DeltaSlice(codec, 0)));
+        receiver.Receive(VideoData, Frame(8200, SliceFixtures.DeltaSlice(codec, 2)));
+        receiver.Receive(VideoData, Frame(11_800, SliceFixtures.DeltaSlice(codec, 0)));
+        _time.Advance(TimeSpan.FromSeconds(1));
+        receiver.Receive(VideoData, Frame(91_000, SliceFixtures.KeySlice(codec, 0)));
+        receiver.Receive(VideoData, Frame(94_600, SliceFixtures.DeltaSlice(codec, 0)));
+
+        Assert.Equal(["tracks " + codec + "/PCMA", "keyframe", "frame", "keyframe", "frame"], _events);
+        Assert.Equal(2, receiver.OutOfChainFrames);
+        Assert.Equal(2, receiver.DiscardedFrames);
+        string warning = Assert.Single(LogLines(), line => line.Contains("WARN", StringComparison.Ordinal));
+        Assert.Contains("a slice names picture parameter set 2", warning, StringComparison.Ordinal);
+        Assert.Contains("left with picture parameter set 0", warning, StringComparison.Ordinal);
+        Assert.EndsWith("{Camera=gate, Stream=main}", warning, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_group_given_up_is_warned_about_also_after_other_frames_were_thrown_away()
+    {
+        using RtspMediaReceiver receiver = NewReceiver();
+        receiver.Start();
+        receiver.Receive(VideoData, Frame(1000, SliceFixtures.Pps(VideoCodec.H264, 2, 0)));
+        receiver.Receive(VideoData, Frame(1000, SliceFixtures.KeySlice(VideoCodec.H264, 0)));
+
+        // Two frames lost to a packet of a kind that is not read: the first is a line, the second is not.
+        receiver.Receive(VideoData, Rtp(VideoPayloadType, 4600, marker: true, 0x7D, 0x85));
+        receiver.Receive(VideoData, Rtp(VideoPayloadType, 8200, marker: true, 0x7D, 0x85));
+        receiver.Receive(VideoData, Frame(11_800, SliceFixtures.DeltaSlice(VideoCodec.H264, 2)));
+
+        string[] warnings = [.. LogLines().Where(line => line.Contains("WARN", StringComparison.Ordinal))];
+        Assert.Equal(2, warnings.Length);
+        Assert.Contains("of a kind the driver does not read", warnings[0], StringComparison.Ordinal);
+        Assert.Contains("a slice names picture parameter set 2", warnings[1], StringComparison.Ordinal);
+        Assert.Equal(3, receiver.DiscardedFrames);
+    }
+
+    [Fact]
+    public void A_camera_that_mixes_picture_sets_in_every_group_cannot_flood_the_log()
+    {
+        using RtspMediaReceiver receiver = NewReceiver();
+        receiver.Start();
+        receiver.Receive(VideoData, Frame(0, SliceFixtures.Pps(VideoCodec.H264, 2, 0)));
+
+        for (uint group = 0; group < 600; group++)
+        {
+            uint at = group * 90_000;
+            _time.Advance(TimeSpan.FromSeconds(group == 0 ? 0 : 1));
+            receiver.Receive(VideoData, Frame(at, SliceFixtures.KeySlice(VideoCodec.H264, 0)));
+            receiver.Receive(VideoData, Frame(at + 3600, SliceFixtures.DeltaSlice(VideoCodec.H264, 2)));
+            receiver.Receive(VideoData, Frame(at + 7200, SliceFixtures.DeltaSlice(VideoCodec.H264, 2)));
+        }
+
+        // The first group given up is a warning, then every 250th: three for six hundred, whatever
+        // the number of frames that went with them.
+        string[] warnings = [.. LogLines().Where(line => line.Contains("WARN", StringComparison.Ordinal))];
+        Assert.Equal(600, _video.Count);
+        Assert.Equal(1200, receiver.OutOfChainFrames);
+        Assert.Equal(3, warnings.Length);
+        Assert.All(warnings, line => Assert.Contains("a slice names picture parameter set 2", line, StringComparison.Ordinal));
+        Assert.Contains("500 such group(s)", warnings[^1], StringComparison.Ordinal);
     }
 }

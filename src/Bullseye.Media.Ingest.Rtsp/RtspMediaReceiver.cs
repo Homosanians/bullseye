@@ -1,3 +1,4 @@
+using System.Globalization;
 using Bullseye.Media.Domain;
 using Microsoft.Extensions.Logging;
 using Rtsp.Rtcp;
@@ -115,10 +116,18 @@ public sealed class RtspMediaReceiver : IDisposable
     /// <summary>
     /// Video frames in progress that were thrown away: larger than the cap, hit by a lost,
     /// malformed or unsupported packet, holding a piece of a unit that has no beginning or no end,
-    /// stuffed with more units or parameter sets than a frame has, or a keyframe whose parameter
-    /// sets the camera has not sent.
+    /// stuffed with more units or parameter sets than a frame has, a keyframe whose parameter
+    /// sets the camera has not sent, or a frame of a group of pictures that was given up
+    /// (<see cref="VideoAccessUnitBuilder.OutOfChainFrames"/>).
     /// </summary>
-    public long DiscardedFrames => _depacketizer.DiscardedAccessUnits + _builder.RefusedAccessUnits + _builder.UnresolvedKeyframes;
+    public long DiscardedFrames => DiscardedOneByOne + _builder.OutOfChainFrames;
+
+    /// <summary>
+    /// Video frames thrown away because a slice named another picture parameter set than the
+    /// keyframe of its group of pictures, with the frames after them up to the next keyframe,
+    /// and the frames after a keyframe whose parameter sets were not known.
+    /// </summary>
+    public long OutOfChainFrames => _builder.OutOfChainFrames;
 
     /// <summary>Middle and end fragments dropped because no start fragment had opened a unit for them.</summary>
     public long OrphanFragments => _depacketizer.OrphanFragments;
@@ -128,6 +137,9 @@ public sealed class RtspMediaReceiver : IDisposable
 
     /// <summary>The most bytes ever held for a video frame in this session. Never more than the cap.</summary>
     public int MostHeldFrameBytes => _depacketizer.MostHeldBytes;
+
+    /// <summary>The frames thrown away each for a reason of its own, which the log names one at a time.</summary>
+    private long DiscardedOneByOne => _depacketizer.DiscardedAccessUnits + _builder.RefusedAccessUnits + _builder.UnresolvedKeyframes;
 
     /// <summary>Sets the interleaved channels of a track. A camera may choose its own in its SETUP answer.</summary>
     public void SetChannels(RtspTrackKind track, int data, int control)
@@ -273,11 +285,26 @@ public sealed class RtspMediaReceiver : IDisposable
         // The depacketizer calls TakeFrame for every frame this packet completes. What it throws away
         // instead, and what the builder refuses, shows in their counts: the first is logged, and then
         // whenever the count passes a multiple of 250.
-        long before = DiscardedFrames;
+        long before = DiscardedOneByOne;
         long refusedBefore = _builder.RefusedAccessUnits;
         long unresolvedBefore = _builder.UnresolvedKeyframes;
+        long mismatchesBefore = _builder.PictureSetMismatches;
         _depacketizer.Push(packet.SequenceNumber, packet.Timestamp, packet.Marker, packet.Payload);
-        long discarded = DiscardedFrames;
+
+        // A group of pictures given up for a picture parameter set has a line of its own, with the
+        // two numbers, and its own count: other frames thrown away before it must not keep it out
+        // of the log, and the frames that go with it are not each a line.
+        long mismatches = _builder.PictureSetMismatches;
+        if (mismatches != mismatchesBefore && (mismatchesBefore == 0 || mismatches / AnomaliesPerLogLine != mismatchesBefore / AnomaliesPerLogLine))
+        {
+            PictureSetMismatch mismatch = _builder.LastMismatch;
+            string named = mismatch.Named is { } number
+                ? string.Create(CultureInfo.InvariantCulture, $"picture parameter set {number}")
+                : "a picture parameter set number that none can have";
+            IngestLog.GroupGivenUp(_logger, named, mismatch.Established, mismatches);
+        }
+
+        long discarded = DiscardedOneByOne;
         if (discarded != before && (before == 0 || discarded / AnomaliesPerLogLine != before / AnomaliesPerLogLine))
         {
             string reason = _builder.RefusedAccessUnits != refusedBefore

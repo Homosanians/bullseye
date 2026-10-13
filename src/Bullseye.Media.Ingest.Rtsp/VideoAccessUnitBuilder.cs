@@ -41,6 +41,14 @@ public readonly record struct UnresolvedChain(int? PictureSet, int? SequenceSet,
 }
 
 /// <summary>
+/// A slice that named another picture parameter set than the one its group of pictures was
+/// set up with. <paramref name="Established"/> is the number the first slice of the group's
+/// keyframe named; <paramref name="Named"/> is the number the other slice named, or null when
+/// it named a number no picture parameter set can have.
+/// </summary>
+public readonly record struct PictureSetMismatch(int Established, int? Named);
+
+/// <summary>
 /// Turns the NAL units of one received frame into an <see cref="AccessUnit"/>: Annex B
 /// bytes, the keyframe flag from the NAL types, and the time from the stream's timeline.
 /// Every keyframe leaves with the parameter sets it uses, and with no others: the picture
@@ -48,7 +56,18 @@ public readonly record struct UnresolvedChain(int? PictureSet, int? SequenceSet,
 /// H.265, the video parameter set that one names, taken from the frame itself, from an
 /// earlier frame, or from the camera's description. So a recording or a viewer can start
 /// at any keyframe, and "the" set of each type in a keyframe is the right one however many
-/// sets the stream has. A keyframe whose sets are not all known is not delivered. One builder per session; the timeline is the stream's and outlives it.
+/// sets the stream has. A keyframe whose sets are not all known is not delivered.
+/// <para>
+/// A group of pictures leaves with that one picture parameter set. Every slice of every frame
+/// is asked which one it names; when a slice names another than its group's keyframe did, a
+/// consumer that holds one set of each type (an MP4 segment) could not decode it, so that
+/// frame and every frame up to the next keyframe are thrown away and counted in
+/// <see cref="OutOfChainFrames"/>. The frames of the group that left before it stay delivered.
+/// The next keyframe sets the chain up anew from its own first slice; when that chain is
+/// another one, the keyframe carries other sets, which is an ordinary change of configuration
+/// to whoever reads them. Frames before the session's first keyframe have no group and pass.
+/// </para>
+/// One builder per session; the timeline is the stream's and outlives it.
 /// </summary>
 public sealed class VideoAccessUnitBuilder
 {
@@ -69,6 +88,14 @@ public sealed class VideoAccessUnitBuilder
     // A set that comes again under its number takes the place of the one before, so a type never
     // has more sets here than it has numbers (ParameterSetIds.Count). A camera normally has one.
     private readonly SortedList<int, byte[]>[] _parameterSets;
+
+    // The picture parameter set the first slice of the last delivered keyframe named: the one its
+    // group of pictures left with. None before the first keyframe.
+    private int? _groupPictureSet;
+
+    // Set from an access unit that was thrown away for its picture set, or a keyframe whose sets
+    // are not known, until the next keyframe is delivered: what comes between leans on what is gone.
+    private bool _groupGivenUp;
 
     /// <param name="codec">The codec of the track.</param>
     /// <param name="timeline">The stream's video timeline, shared by every session of the stream.</param>
@@ -121,6 +148,24 @@ public sealed class VideoAccessUnitBuilder
     /// <summary>What was looked for and not found for the keyframe counted last in <see cref="UnresolvedKeyframes"/>.</summary>
     public UnresolvedChain LastUnresolved { get; private set; }
 
+    /// <summary>
+    /// Access units thrown away because they do not belong to a group of pictures that can be
+    /// decoded with the parameter sets its keyframe left with: one with a slice that names
+    /// another picture parameter set than the keyframe's first slice (the keyframe itself, when
+    /// its own slices disagree), and every access unit after such a one, or after a keyframe
+    /// counted in <see cref="UnresolvedKeyframes"/>, up to the next keyframe.
+    /// </summary>
+    public long OutOfChainFrames { get; private set; }
+
+    /// <summary>
+    /// Times a slice named another picture parameter set than its group's. Once per group:
+    /// the access units thrown away after it are counted in <see cref="OutOfChainFrames"/> only.
+    /// </summary>
+    public long PictureSetMismatches { get; private set; }
+
+    /// <summary>The two numbers of the mismatch counted last in <see cref="PictureSetMismatches"/>.</summary>
+    public PictureSetMismatch LastMismatch { get; private set; }
+
     /// <summary>The parameter sets remembered for the next keyframe, of every type together.</summary>
     public int RememberedParameterSets => _parameterSets.Sum(sets => sets.Count);
 
@@ -149,6 +194,10 @@ public sealed class VideoAccessUnitBuilder
     /// and counts it in <see cref="RefusedAccessUnits"/>, for units whose parameter sets pass
     /// a bound; nothing of those is remembered or copied. And returns null, counting it in
     /// <see cref="UnresolvedKeyframes"/>, for a keyframe whose parameter sets are not known.
+    /// And returns null, counting it in <see cref="OutOfChainFrames"/>, for a frame with a slice
+    /// that names another picture parameter set than its group's keyframe, and for every frame
+    /// after one that was thrown away for its sets, until the next keyframe. What is thrown
+    /// away does not move the timeline.
     /// </summary>
     public BuiltAccessUnit? Build(IReadOnlyList<ReadOnlyMemory<byte>> nalUnits, uint rtpTimestamp)
     {
@@ -193,13 +242,32 @@ public sealed class VideoAccessUnitBuilder
 
         if (isKeyframe)
         {
-            if (WithTheSetsItUses(nals) is not { } withSets)
+            if (WithTheSetsItUses(nals, out int established) is not { } withSets)
             {
+                // The frames behind it lean on it; the group before it says nothing about them.
                 UnresolvedKeyframes++;
+                _groupPictureSet = null;
+                _groupGivenUp = true;
+                return null;
+            }
+
+            if (NamesAnotherPictureSet(nals, established))
+            {
                 return null;
             }
 
             nals = withSets;
+            _groupPictureSet = established;
+            _groupGivenUp = false;
+        }
+        else if (_groupGivenUp)
+        {
+            OutOfChainFrames++;
+            return null;
+        }
+        else if (_groupPictureSet is { } ofGroup && NamesAnotherPictureSet(nals, ofGroup))
+        {
+            return null;
         }
 
         TimelineSample sample = _timeline.Map(rtpTimestamp);
@@ -301,6 +369,33 @@ public sealed class VideoAccessUnitBuilder
     }
 
     /// <summary>
+    /// Whether a slice among the units names another picture parameter set than
+    /// <paramref name="established"/>, the one the group's keyframe left with. Every slice that
+    /// has a slice header is asked, not only the first of the picture. When one does, the access
+    /// unit is counted as thrown away, with what it named, and the group is given up until the
+    /// next keyframe. A slice that ends before its number names nothing and is passed over: it is
+    /// a damaged frame for the decoder, as after any loss, not a frame that needs another set.
+    /// Each slice costs one read of its first bytes, at most 128 of them.
+    /// </summary>
+    private bool NamesAnotherPictureSet(List<ReadOnlyMemory<byte>> nals, int established)
+    {
+        foreach (ReadOnlyMemory<byte> nal in nals)
+        {
+            ParameterSetRead read = ParameterSetIds.ReadPictureSetOfSlice(_codec, nal.Span, out int named);
+            if (read == ParameterSetRead.NoSuchNumber || (read == ParameterSetRead.Found && named != established))
+            {
+                PictureSetMismatches++;
+                LastMismatch = new PictureSetMismatch(established, read == ParameterSetRead.Found ? named : null);
+                OutOfChainFrames++;
+                _groupGivenUp = true;
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
     /// Returns the keyframe with exactly the parameter sets it uses, each once: after an access
     /// unit delimiter and before everything else, video set (H.265), sequence set, picture set.
     /// They are found from the first slice, by the numbers each names, among the remembered
@@ -309,14 +404,17 @@ public sealed class VideoAccessUnitBuilder
     /// must not find one of another number first. Returns null when a set in the chain is not
     /// known or cannot be read, and says in <see cref="LastUnresolved"/> which one.
     /// </summary>
-    private List<ReadOnlyMemory<byte>>? WithTheSetsItUses(List<ReadOnlyMemory<byte>> nals)
+    private List<ReadOnlyMemory<byte>>? WithTheSetsItUses(List<ReadOnlyMemory<byte>> nals, out int pictureSet)
     {
         ReadOnlyMemory<byte> firstSlice = nals.Find(nal => IsPicture(NalUnits.TypeOf(_codec, nal.Span)));
         if (!ParameterSetIds.TryReadPictureSetOfSlice(_codec, firstSlice.Span, out int number))
         {
+            pictureSet = 0;
             LastUnresolved = default;
             return null;
         }
+
+        pictureSet = number;
 
         // From the picture set upwards: the last type of _parameterSetTypes first. What was looked
         // for is kept in that order, so that a chain that breaks can be named.

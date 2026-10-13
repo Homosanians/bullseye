@@ -13,7 +13,7 @@ public class VideoAccessUnitBuilderTests
     private static readonly byte[] Sps = [0x67, 0x64, 0x00, 0x1F, 0xAC];
     private static readonly byte[] Pps = [0x68, 0xEE, 0x3C];
     private static readonly byte[] Idr = [0x65, 0x88, 0x84, 0x00];
-    private static readonly byte[] IdrSecondSlice = [0x65, 0x11, 0x22];
+    private static readonly byte[] IdrSecondSlice = [0x65, 0x11, 0xA2];
     private static readonly byte[] NonIdr = [0x41, 0x9A, 0x01];
     private static readonly byte[] Sei = [0x06, 0x05, 0x01];
     private static readonly byte[] Aud = [0x09, 0xF0];
