@@ -268,6 +268,31 @@ public sealed class LiveHub
     }
 
     /// <summary>
+    /// The ingest session ended and the next has not begun: the camera is away. Every viewer is
+    /// ended as <see cref="LiveEnd.Restarted"/> and there is nothing to subscribe to until a new
+    /// session brings a keyframe. Without this call the viewers of a camera that went away would
+    /// wait on a picture that no longer moves, and a new one would be given the last cached
+    /// group as if it were live. Called from the receive thread, like <see cref="BeginSession"/>.
+    /// </summary>
+    public void EndSession()
+    {
+        Volatile.Write(ref _receiving, 1);
+        try
+        {
+            lock (_gate)
+            {
+                StartOver();
+                _configuration = null;
+                _last = null;
+            }
+        }
+        finally
+        {
+            Volatile.Write(ref _receiving, 0);
+        }
+    }
+
+    /// <summary>
     /// Takes one frame of the current session: into the cache and to every viewer. Frames before
     /// the first session and after <see cref="Close"/> are ignored.
     /// </summary>
@@ -448,8 +473,10 @@ public sealed class LiveHub
 
     /// <summary>
     /// The front of a frame up to its first slice, which is where its parameter sets stand: a set
-    /// behind a slice would belong to the next frame (ITU-T H.264 7.4.1.2.3, H.265 7.4.2.4.4).
-    /// So the cost of reading a keyframe's sets does not grow with the keyframe.
+    /// behind a slice would belong to the next frame (ITU-T H.264 7.4.1.2.3, H.265 7.4.2.4.4),
+    /// and the RTSP frame builder puts a keyframe's sets in front of it. So the cost of reading a
+    /// keyframe's sets does not grow with the keyframe. A source that put them behind a slice
+    /// would have its keyframes taken for keyframes without sets.
     /// </summary>
     private static ReadOnlyMemory<byte> FrontOf(VideoCodec codec, ReadOnlyMemory<byte> annexB)
     {

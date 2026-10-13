@@ -108,6 +108,33 @@ public class LiveHubTests
     }
 
     [Fact]
+    public void When_the_session_ends_every_subscription_ends_and_there_is_nothing_to_subscribe_to_until_the_next_brings_a_keyframe()
+    {
+        LiveHub hub = Started();
+        hub.Publish(Key(0));
+        hub.Publish(Delta(F));
+        using LiveSubscription before = hub.Subscribe()!;
+
+        hub.EndSession();
+
+        Assert.Equal(LiveEnd.Restarted, before.End);
+        Assert.Equal(0, hub.Viewers);
+        Assert.Null(hub.Subscribe());
+        Assert.Equal(VideoCodec.H264, hub.Codec);
+        Assert.Equal(0, hub.Cache.Bytes);
+        Assert.Equal(0, hub.Breaks);
+
+        // The next session starts wherever its clock is, and at its first keyframe with sets a viewer can start.
+        hub.BeginSession(VideoCodec.H264);
+        hub.Publish(BareKey(0));
+        Assert.Null(hub.Subscribe());
+        AccessUnit key = Key(F);
+        hub.Publish(key);
+        using LiveSubscription after = hub.Subscribe()!;
+        Assert.Equal([key], after.Backlog);
+    }
+
+    [Fact]
     public void A_viewer_that_leaves_is_forgotten_and_closing_the_hub_ends_the_rest()
     {
         LiveHub hub = Started();

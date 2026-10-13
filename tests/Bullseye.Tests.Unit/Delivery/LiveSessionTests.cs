@@ -229,6 +229,46 @@ public class LiveSessionTests
     }
 
     [Fact]
+    public async Task What_happens_to_one_viewer_does_not_reach_another_or_the_stream()
+    {
+        LiveHub hub = Started(Key(0), Delta(F));
+        await using LiveViewer broken = await LiveViewer.ConnectAsync();
+        await using LiveViewer watching = await LiveViewer.ConnectAsync();
+        Task brokenSession = Run(broken, hub.Subscribe()!);
+        Task watchingSession = Run(watching, hub.Subscribe()!);
+        await broken.UntilAsync(3);
+        await watching.UntilAsync(3);
+
+        // One viewer's connection breaks while frames keep coming.
+        broken.Client.Abort();
+        for (int i = 2; i <= 60; i++)
+        {
+            hub.Publish(Delta(i * F));
+        }
+
+        await brokenSession;
+
+        // The other has every frame but the newest, in one piece, and is still being served.
+        await watching.UntilAsync(2 + 60);
+        Assert.Equal(Enumerable.Range(0, 60).Select(i => Fragment(i * F, F, 1)), watching.Scan().Fragments);
+        Assert.Equal(1, hub.Viewers);
+
+        // A frame a viewer's writer refuses ends that viewer's session, in the session.
+        hub.Publish(new AccessUnit(At(61 * F), false, TestStreams.AnnexB(TestStreams.Pps264)));
+        hub.Publish(Delta(62 * F));
+        Assert.Equal((WebSocketCloseStatus)LiveSession.CloseRestarted, await watching.ClosedAsync());
+        await watchingSession;
+
+        // The stream took no harm: frames go on into the cache, and a new viewer starts at the next keyframe.
+        Assert.Equal(0, hub.Viewers);
+        Assert.Equal(0, hub.Faults);
+        AccessUnit key = Key(63 * F);
+        hub.Publish(key);
+        using LiveSubscription next = hub.Subscribe()!;
+        Assert.Equal([key], next.Backlog);
+    }
+
+    [Fact]
     public async Task A_session_given_a_connection_that_is_already_gone_ends_without_an_error()
     {
         LiveHub hub = Started(Key(0), Delta(F));
