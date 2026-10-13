@@ -36,7 +36,7 @@ public sealed class ControlDatabaseTests : IDisposable
     {
         using ControlDatabase database = ControlDatabase.Open(DatabasePath);
 
-        Assert.Equal("5", Scalar(database, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN ('meta', 'cameras', 'settings', 'users', 'sessions');"));
+        Assert.Equal("6", Scalar(database, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN ('meta', 'cameras', 'retired_camera_ids', 'settings', 'users', 'sessions');"));
         Assert.Equal("1", Scalar(database, "SELECT value FROM meta WHERE key = 'schema_version';"));
         Assert.Equal("wal", Scalar(database, "PRAGMA journal_mode;"));
         Assert.Equal("1", Scalar(database, "PRAGMA foreign_keys;"));
@@ -192,6 +192,171 @@ public sealed class ControlDatabaseTests : IDisposable
         Assert.Contains("newer release", error.Message, StringComparison.Ordinal);
         Assert.Equal(before, TempDirectory.ReadShared(DatabasePath));
         Assert.Empty(Directory.GetFiles(_directory.Path, "*.bak*"));
+    }
+
+    [Theory]
+    [InlineData("abc")]
+    [InlineData("-3")]
+    [InlineData("1.5")]
+    [InlineData("")]
+    [InlineData("99999999999999999999")]
+    public void A_configuration_version_that_is_not_a_number_is_refused_and_never_read_as_zero(string stored)
+    {
+        using (ControlDatabase database = ControlDatabase.Open(DatabasePath))
+        {
+            Run(database, "INSERT INTO meta (key, value) VALUES ('config_version', '7');");
+            using (SqliteConnection connection = database.Connect())
+            using (SqliteCommand command = connection.CreateCommand())
+            {
+                command.CommandText = "UPDATE meta SET value = $value WHERE key = 'config_version';";
+                command.Parameters.AddWithValue("$value", stored);
+                command.ExecuteNonQuery();
+            }
+
+            // Found while running: no number is handed out, and what is stored stays.
+            Assert.Throws<InvalidDataException>(() => database.ConfigVersion);
+            Assert.Throws<InvalidDataException>(() => database.Write((c, t) => database.NextConfigVersion(c, t)));
+            Assert.Equal(stored, Scalar(database, "SELECT value FROM meta WHERE key = 'config_version';"));
+        }
+
+        byte[] before = File.ReadAllBytes(DatabasePath);
+        string[] files = Directory.GetFiles(_directory.Path);
+
+        InvalidDataException error = Assert.Throws<InvalidDataException>(() => ControlDatabase.Open(DatabasePath));
+
+        Assert.Contains("configuration version", error.Message, StringComparison.Ordinal);
+        Assert.Equal(before, TempDirectory.ReadShared(DatabasePath));
+        Assert.Equal(files, Directory.GetFiles(_directory.Path));
+    }
+
+    [Fact]
+    public void The_last_configuration_version_is_not_followed_by_a_smaller_one()
+    {
+        using ControlDatabase database = ControlDatabase.Open(DatabasePath);
+        Run(database, "INSERT INTO meta (key, value) VALUES ('config_version', '9223372036854775806');");
+
+        Assert.Equal(long.MaxValue, database.Write((c, t) => database.NextConfigVersion(c, t)));
+        Assert.Throws<InvalidDataException>(() => database.Write((c, t) => database.NextConfigVersion(c, t)));
+
+        Assert.Equal(long.MaxValue, database.ConfigVersion);
+    }
+
+    [Fact]
+    public void The_configuration_version_can_be_raised_to_a_floor_and_is_never_lowered_by_it()
+    {
+        using ControlDatabase database = ControlDatabase.Open(DatabasePath);
+
+        Assert.Equal(0, database.EnsureConfigVersionAtLeast(0));
+        Assert.Equal(40, database.EnsureConfigVersionAtLeast(40));
+        Assert.Equal(40, database.EnsureConfigVersionAtLeast(12));
+        Assert.Equal(40, database.ConfigVersion);
+        Assert.Equal(41, database.Write((c, t) => database.NextConfigVersion(c, t)));
+        Assert.Throws<ArgumentOutOfRangeException>(() => database.EnsureConfigVersionAtLeast(-1));
+
+        Run(database, "UPDATE meta SET value = 'forty' WHERE key = 'config_version';");
+        Assert.Throws<InvalidDataException>(() => database.EnsureConfigVersionAtLeast(50));
+        Assert.Equal("forty", Scalar(database, "SELECT value FROM meta WHERE key = 'config_version';"));
+    }
+
+    [Fact]
+    public void Raising_the_floor_from_many_threads_beside_changes_never_takes_a_version_back()
+    {
+        using ControlDatabase database = ControlDatabase.Open(DatabasePath);
+        var seen = new System.Collections.Concurrent.ConcurrentBag<long>();
+
+        Parallel.For(0, 8, new ParallelOptions { MaxDegreeOfParallelism = 8 }, thread =>
+        {
+            for (int i = 1; i <= 20; i++)
+            {
+                seen.Add(thread % 2 == 0
+                    ? database.EnsureConfigVersionAtLeast(i * 10)
+                    : database.Write((c, t) => database.NextConfigVersion(c, t)));
+            }
+        });
+
+        // Four threads took twenty versions each, all different, and the floor of 200 was reached before or among them.
+        Assert.InRange(database.ConfigVersion, 200, 280);
+        Assert.Equal(database.ConfigVersion, seen.Max());
+    }
+
+    [Fact]
+    public void On_unix_the_database_its_lock_and_its_backup_are_for_their_owner_only()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            // There are no modes on Windows: files take the access rules of their directory.
+            return;
+        }
+
+        ControlDatabase.Open(DatabasePath).Dispose();
+        ControlDatabase.Open(DatabasePath, [.. ControlDatabase.Migrations, SecondMigration]).Dispose();
+
+        const UnixFileMode OwnerOnly = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+        Assert.Equal(OwnerOnly, File.GetUnixFileMode(DatabasePath));
+        Assert.Equal(OwnerOnly, File.GetUnixFileMode(DatabasePath + ".lock"));
+        Assert.Equal(OwnerOnly, File.GetUnixFileMode(DatabasePath + ".v1.bak"));
+    }
+
+    [Fact]
+    public void A_database_is_open_once_and_a_second_opening_fails_at_once_and_says_why()
+    {
+        using (ControlDatabase first = ControlDatabase.Open(DatabasePath))
+        {
+            long started = Environment.TickCount64;
+            IOException error = Assert.Throws<IOException>(() => ControlDatabase.Open(DatabasePath));
+
+            Assert.InRange(Environment.TickCount64 - started, 0, 5000);
+            Assert.Contains(DatabasePath, error.Message, StringComparison.Ordinal);
+            Assert.Contains("already open", error.Message, StringComparison.Ordinal);
+
+            // The one that has it is not disturbed.
+            Assert.Equal(1, first.Write((c, t) => first.NextConfigVersion(c, t)));
+        }
+
+        using ControlDatabase afterwards = ControlDatabase.Open(DatabasePath);
+        Assert.Equal(1, afterwards.ConfigVersion);
+    }
+
+    [Fact]
+    public void A_newer_database_that_is_not_in_log_mode_is_refused_with_every_byte_and_every_file_as_it_was()
+    {
+        using (ControlDatabase database = ControlDatabase.Open(DatabasePath))
+        {
+            Run(database, "UPDATE meta SET value = '99' WHERE key = 'schema_version';");
+        }
+
+        // As a newer release might leave it: not in write-ahead-log mode. Turning the log on would rewrite its header.
+        string plain = new SqliteConnectionStringBuilder { DataSource = DatabasePath, Pooling = false }.ToString();
+        using (var connection = new SqliteConnection(plain))
+        {
+            connection.Open();
+            using SqliteCommand command = connection.CreateCommand();
+            command.CommandText = "PRAGMA journal_mode = DELETE;";
+            Assert.Equal("delete", command.ExecuteScalar());
+        }
+
+        byte[] before = File.ReadAllBytes(DatabasePath);
+        string[] files = Directory.GetFiles(_directory.Path);
+
+        Assert.Throws<InvalidDataException>(() => ControlDatabase.Open(DatabasePath));
+
+        Assert.Equal(before, TempDirectory.ReadShared(DatabasePath));
+        Assert.Equal(files, Directory.GetFiles(_directory.Path));
+    }
+
+    [Fact]
+    public void A_refused_database_in_log_mode_has_no_new_files_beside_it()
+    {
+        using (ControlDatabase database = ControlDatabase.Open(DatabasePath))
+        {
+            Run(database, "UPDATE meta SET value = '99' WHERE key = 'schema_version';");
+        }
+
+        string[] files = Directory.GetFiles(_directory.Path);
+
+        Assert.Throws<InvalidDataException>(() => ControlDatabase.Open(DatabasePath));
+
+        Assert.Equal(files, Directory.GetFiles(_directory.Path));
     }
 
     [Fact]
