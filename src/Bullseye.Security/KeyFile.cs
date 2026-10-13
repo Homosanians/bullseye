@@ -48,7 +48,7 @@ public static class KeyFile
 
     /// <summary>The key in the file at <paramref name="path"/>, made first when there is no such file.</summary>
     /// <exception cref="InvalidDataException">The file is there and does not hold <paramref name="length"/> bytes.</exception>
-    /// <exception cref="IOException">The file had to be made and the lock beside it stayed taken.</exception>
+    /// <exception cref="IOException">The file had to be made, and the lock beside it stayed taken or could not be opened.</exception>
     public static byte[] LoadOrCreate(string path, int length = 32)
     {
         ArgumentException.ThrowIfNullOrEmpty(path);
@@ -75,7 +75,7 @@ public static class KeyFile
     /// what the first maker wrote, which need not be what this call would have written.
     /// </summary>
     /// <returns>True when this call wrote the file, false when it was there.</returns>
-    /// <exception cref="IOException">The lock beside the file stayed taken for half a minute.</exception>
+    /// <exception cref="IOException">The lock beside the file stayed taken for half a minute, or could not be opened for another reason, which is told at once.</exception>
     public static bool CreateOnce(string path, Func<byte[]> create) => CreateOnce(path, create, LockAttempts);
 
     internal static bool CreateOnce(string path, Func<byte[]> create, int lockAttempts)
@@ -170,8 +170,18 @@ public static class KeyFile
             {
                 return OpenOwnerOnly(lockPath, FileMode.OpenOrCreate);
             }
-            catch (IOException held) when (held is not (DirectoryNotFoundException or PathTooLongException))
+            catch (UnauthorizedAccessException denied)
             {
+                throw new UnauthorizedAccessException(CannotOpen(lockPath, denied), denied);
+            }
+            catch (IOException held)
+            {
+                // Only "someone else has it" is worth waiting for. A full disk or a directory that is gone will not pass.
+                if (!IsTakenByAnother(held))
+                {
+                    throw new IOException(CannotOpen(lockPath, held), held);
+                }
+
                 if (File.Exists(full))
                 {
                     return null;
@@ -185,6 +195,36 @@ public static class KeyFile
 
             Thread.Sleep(LockRetryMilliseconds);
         }
+    }
+
+    private static string CannotOpen(string lockPath, Exception cause) =>
+        $"The lock file {lockPath} could not be opened, so the file beside it was not made: {cause.Message}";
+
+    /// <summary>
+    /// True when opening the lock file failed because another open holds it, and for no other reason.
+    /// The runtime gives no type for this, only the operating system's number in <c>HResult</c>:
+    /// on Windows a sharing violation (32) or a lock violation (33) as an HRESULT, elsewhere the
+    /// raw <c>EWOULDBLOCK</c> that taking the file lock answered with, which is 11 on Linux and 35
+    /// on macOS and the BSDs.
+    /// </summary>
+    private static bool IsTakenByAnother(IOException error)
+    {
+        const int SharingViolation = unchecked((int)0x80070020);
+        const int LockViolation = unchecked((int)0x80070021);
+        const int WouldBlockOnLinux = 11;
+        const int WouldBlockElsewhere = 35;
+
+        if (error.GetType() != typeof(IOException))
+        {
+            return false;
+        }
+
+        if (OperatingSystem.IsWindows())
+        {
+            return error.HResult is SharingViolation or LockViolation;
+        }
+
+        return error.HResult == (OperatingSystem.IsLinux() ? WouldBlockOnLinux : WouldBlockElsewhere);
     }
 
     /// <summary>Removes what a start that died half way left under another name. Called with the lock held.</summary>

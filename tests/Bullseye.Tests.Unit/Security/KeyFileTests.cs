@@ -174,6 +174,81 @@ public sealed class KeyFileTests : IDisposable
         Assert.Equal(32, KeyFile.LoadOrCreate(path).Length);
     }
 
+    /// <summary>
+    /// A directory where the lock file should be cannot be opened as a file, and waiting will not change
+    /// that. On Windows the refusal is "access denied"; on Linux it is an I/O error that is not "taken by another".
+    /// </summary>
+    [Fact]
+    public void A_lock_file_that_cannot_be_opened_fails_at_once_and_says_what_failed()
+    {
+        string path = Path.Combine(_directory.Path, "blocked.key");
+        Directory.CreateDirectory(path + ".lock");
+        bool called = false;
+        long started = Environment.TickCount64;
+
+        Exception failed = Assert.ThrowsAny<Exception>(() => KeyFile.CreateOnce(path, () =>
+        {
+            called = true;
+            return new byte[32];
+        }));
+
+        // Had it been taken for a lock held by another, it would have been tried for half a minute.
+        Assert.InRange(Environment.TickCount64 - started, 0, 5_000);
+        Assert.True(failed is IOException or UnauthorizedAccessException, failed.GetType().FullName);
+        Assert.Contains("blocked.key.lock", failed.Message, StringComparison.Ordinal);
+        Assert.Contains("could not be opened", failed.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("stayed taken", failed.Message, StringComparison.Ordinal);
+        Assert.NotNull(failed.InnerException);
+        Assert.False(called);
+        Assert.False(File.Exists(path));
+    }
+
+    /// <summary>
+    /// Runs on Unix only, and not as root, who may write anywhere: on Windows a read-only directory
+    /// still takes new files, so there is nothing to refuse.
+    /// </summary>
+    [Fact]
+    public void On_unix_a_key_directory_that_cannot_be_written_to_fails_at_once_and_says_what_failed()
+    {
+        string keys = Path.Combine(_directory.Path, "read-only");
+        string path = Path.Combine(keys, "control.key");
+        Directory.CreateDirectory(keys);
+        if (OperatingSystem.IsWindows() || Environment.IsPrivilegedProcess)
+        {
+            return;
+        }
+
+        File.SetUnixFileMode(keys, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+        try
+        {
+            long started = Environment.TickCount64;
+
+            UnauthorizedAccessException failed = Assert.Throws<UnauthorizedAccessException>(() => KeyFile.LoadOrCreate(path));
+
+            Assert.InRange(Environment.TickCount64 - started, 0, 5_000);
+            Assert.Contains("control.key.lock", failed.Message, StringComparison.Ordinal);
+            Assert.Contains("could not be opened", failed.Message, StringComparison.Ordinal);
+            Assert.Empty(Directory.GetFiles(keys));
+        }
+        finally
+        {
+            File.SetUnixFileMode(keys, OwnerOnlyDirectory);
+        }
+    }
+
+    [Fact]
+    public void A_key_directory_that_cannot_be_made_fails_at_once()
+    {
+        string notADirectory = Path.Combine(_directory.Path, "file");
+        File.WriteAllBytes(notADirectory, [1]);
+        long started = Environment.TickCount64;
+
+        Assert.ThrowsAny<IOException>(() => KeyFile.LoadOrCreate(Path.Combine(notADirectory, "control.key")));
+
+        Assert.InRange(Environment.TickCount64 - started, 0, 5_000);
+        Assert.Equal([1], File.ReadAllBytes(notADirectory));
+    }
+
     [Fact]
     public async Task A_starter_that_waits_for_the_lock_gets_the_key_the_holder_made()
     {
