@@ -6,8 +6,28 @@
 #   secure/main           cam1/sub again, but only for user "viewer", password "sim-password".
 #                         Port 8554 asks for it with digest authentication, port 8555 with basic.
 #
+#   ONVIF, one simulated camera per port, each at http://<host>:<port>/onvif/device_service.
+#   They answer the Device and Media calls of the adoption wizard: clock, device information,
+#   capabilities, services, profiles, stream addresses, encoder options, keyframe request.
+#   Except where noted the login is "viewer" / "sim-password" as a WS-Security digest; a wrong
+#   or missing one gets a SOAP fault. Same address as RTSP, like a real camera.
+#     8581  cam1       main and sub, H.264
+#     8582  cam2       main and sub, H.265
+#     8583  secure     one H.264 profile; its RTSP path asks for the login too
+#     8584  no-name    calls its manufacturer "H264"; two H.265 profiles and a JPEG snapshot profile
+#     8585  open       no login asked; no second media service (an older camera)
+#     8586  elsewhere  names the host 192.0.2.77 in every address it hands out
+#     8587  slow       takes two seconds over every answer
+#     8588  silent     takes the request and never answers
+#
 # The credentials are fixtures for tests and protect nothing.
-# Set CAMERASIM_PORT and CAMERASIM_BASIC_PORT to move the host ports.
+# Every port is published on all addresses of the host, as Compose does by default.
+# Set CAMERASIM_PORT and CAMERASIM_BASIC_PORT to move the RTSP host ports, and
+# CAMERASIM_ONVIF_PORTS (a range of eight, default 8581-8588) to move the ONVIF ones.
+# The simulated cameras name RTSP port 8554 in their stream addresses, which is right inside
+# the Compose network and on the host with the default ports. A host that reaches RTSP on
+# another port says so with CAMERASIM_ONVIF_RTSP_PORT.
+# WS-Discovery is not answered here: multicast does not cross the Compose network.
 services:
   # Runs once and exits. Live H.265 encoding cannot hold 25 fps on a two-CPU Docker
   # machine, so cam2 loops clips that are encoded here, before the cameras start.
@@ -25,6 +45,8 @@ services:
         condition: service_completed_successfully
     ports:
       - "${CAMERASIM_PORT:-8554}:8554"
+      # The ONVIF responder below listens in this container's network namespace.
+      - "${CAMERASIM_ONVIF_PORTS:-8581-8588}:8581-8588"
     volumes:
       - ./mediamtx.yml:/mediamtx.yml:ro
       - media:/media:ro
@@ -55,6 +77,26 @@ services:
       test: ["CMD", "ffprobe", "-v", "error", "-rtsp_transport", "tcp", "rtsp://localhost:8554/secure/main"]
       interval: 3s
       timeout: 10s
+      retries: 20
+
+  # Shares the camera's network namespace, so ONVIF and RTSP answer on one address.
+  # A container loses that namespace when the camera's container restarts, so it is
+  # restarted with it.
+  onvif:
+    build:
+      context: ../..
+      dockerfile: tools/CameraSim/Onvif/Dockerfile
+    network_mode: "service:camera"
+    environment:
+      CAMERASIM_ONVIF_RTSP_PORT: "${CAMERASIM_ONVIF_RTSP_PORT:-8554}"
+    depends_on:
+      camera:
+        condition: service_healthy
+        restart: true
+    healthcheck:
+      test: ["CMD", "dotnet", "/app/camerasim-onvif.dll", "--check"]
+      interval: 5s
+      timeout: 15s
       retries: 20
 
 volumes:

@@ -3,8 +3,8 @@
 # and that the protected path refuses a wrong password. Then stops it, unless --keep is
 # given, which leaves it running for the component tests.
 #
-# Docker Compose reads COMPOSE_PROJECT_NAME, CAMERASIM_PORT and CAMERASIM_BASIC_PORT
-# from the environment, so a second copy can run beside another one.
+# Docker Compose reads COMPOSE_PROJECT_NAME, CAMERASIM_PORT, CAMERASIM_BASIC_PORT and
+# CAMERASIM_ONVIF_PORTS from the environment, so a second copy can run beside another one.
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -70,5 +70,8 @@ refused "secure/main, digest, no login" probe camera-basic v:0 rtsp://camera:855
 expect "secure/main, basic, right password" "h264,640,360" \
   "$(probe camera v:0 rtsp://viewer:sim-password@camera-basic:8554/secure/main)"
 refused "secure/main, basic, wrong password" probe camera v:0 rtsp://viewer:wrong@camera-basic:8554/secure/main
+
+# The ONVIF responder: its health check has already asked every camera for its clock.
+expect "onvif" "healthy" "$(docker inspect --format '{{.State.Health.Status}}' "$(docker compose ps --quiet onvif)")"
 
 echo "CameraSim OK"
