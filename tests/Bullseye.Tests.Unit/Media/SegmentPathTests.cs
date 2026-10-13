@@ -55,6 +55,37 @@ public class SegmentPathTests
     }
 
     [Theory]
+    [InlineData("con")]
+    [InlineData("prn")]
+    [InlineData("aux")]
+    [InlineData("nul")]
+    [InlineData("com0")]
+    [InlineData("com1")]
+    [InlineData("com9")]
+    [InlineData("lpt0")]
+    [InlineData("lpt1")]
+    [InlineData("lpt9")]
+    [InlineData("nul.txt")]
+    public void A_camera_id_that_is_a_windows_device_name_is_rejected_on_every_system(string cameraId)
+    {
+        Assert.False(SegmentPath.IsValidCameraId(cameraId));
+        Assert.Throws<ArgumentException>(() => SegmentPath.For(new SegmentId(cameraId, StreamRole.Main, Start)));
+    }
+
+    [Theory]
+    [InlineData("console")]
+    [InlineData("com")]
+    [InlineData("com10")]
+    [InlineData("nul1")]
+    [InlineData("lpt")]
+    [InlineData("aux-1")]
+    [InlineData("my-con")]
+    public void A_camera_id_that_only_starts_like_a_device_name_is_valid(string cameraId)
+    {
+        Assert.True(SegmentPath.IsValidCameraId(cameraId));
+    }
+
+    [Theory]
     [InlineData("")]
     [InlineData("Gate")]
     [InlineData("..")]

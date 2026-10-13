@@ -11,6 +11,15 @@ public enum SegmentStoreFailure
 
     /// <summary>The volume is read-only or write-protected, or the process may not write there.</summary>
     ReadOnly,
+
+    /// <summary>
+    /// The store would not do it, whatever the disk says: a link or a name spelled differently in the
+    /// path of a segment (links are never followed, so nothing is written, read or removed through one).
+    /// </summary>
+    Refused,
+
+    /// <summary>The segment is being written, and a segment that is being written is not deleted.</summary>
+    InUse,
 }
 
 /// <summary>

@@ -149,6 +149,146 @@ public abstract class SegmentStoreContract
     }
 
     [Fact]
+    public void Listing_gives_every_segment_with_its_size_whether_open_or_completed()
+    {
+        using ISegmentWriter open = Store.Begin(Id(), Header);
+        open.Append(First);
+        using (ISegmentWriter done = Store.Begin(Id(camera: "yard", stream: StreamRole.Sub), Header))
+        {
+            done.Complete();
+        }
+
+        SegmentEntry[] listed = [.. Store.List().OrderBy(entry => entry.Id.CameraId, StringComparer.Ordinal)];
+
+        Assert.Equal(
+            [
+                new SegmentEntry(Id(), Header.Length + First.Length),
+                new SegmentEntry(Id(camera: "yard", stream: StreamRole.Sub), Header.Length),
+            ],
+            listed);
+    }
+
+    [Fact]
+    public void Listing_gives_the_start_time_to_the_millisecond()
+    {
+        SegmentId finer = Id() with { StartUtc = Start.AddTicks(4_000) }; // 0.4 ms after a whole millisecond
+        using ISegmentWriter writer = Store.Begin(finer, Header);
+
+        SegmentEntry listed = Assert.Single(Store.List());
+
+        Assert.Equal(Start, listed.Id.StartUtc);
+    }
+
+    [Fact]
+    public void An_empty_store_lists_nothing()
+    {
+        Assert.Empty(Store.List());
+    }
+
+    [Fact]
+    public void A_segment_can_be_read_through_a_seekable_stream_while_it_is_written()
+    {
+        using ISegmentWriter writer = Store.Begin(Id(), Header);
+        writer.Append(First);
+
+        using Stream? stream = Store.OpenRead(Id());
+
+        Assert.NotNull(stream);
+        Assert.True(stream.CanSeek);
+        Assert.False(stream.CanWrite);
+        Assert.Equal(Header.Length + First.Length, stream.Length);
+        stream.Position = Header.Length;
+        byte[] read = new byte[First.Length];
+        stream.ReadExactly(read);
+        Assert.Equal(First, read);
+        writer.Append(Second);
+    }
+
+    [Fact]
+    public void Reading_a_segment_that_is_not_there_gives_nothing()
+    {
+        Assert.Null(Store.OpenRead(Id()));
+    }
+
+    [Fact]
+    public void A_deleted_segment_is_gone_and_the_others_stay()
+    {
+        foreach (SegmentId id in (SegmentId[])[Id(), Id(afterSeconds: 60)])
+        {
+            using ISegmentWriter writer = Store.Begin(id, Header);
+            writer.Complete();
+        }
+
+        Store.Delete(Id());
+
+        Assert.Null(Read(Id()));
+        Assert.Null(Store.OpenRead(Id()));
+        Assert.Equal(Header, Stored(Id(afterSeconds: 60)));
+        Assert.Equal(Id(afterSeconds: 60), Assert.Single(Store.List()).Id);
+    }
+
+    [Fact]
+    public void A_segment_that_is_being_written_cannot_be_deleted_until_it_is_completed_or_abandoned()
+    {
+        ISegmentWriter writer = Store.Begin(Id(), Header);
+        writer.Append(First);
+
+        SegmentStoreException error = Assert.Throws<SegmentStoreException>(() => Store.Delete(Id()));
+
+        Assert.Equal(SegmentStoreFailure.InUse, error.Failure);
+        writer.Append(Second);
+        Assert.Equal([.. Header, .. First, .. Second], Stored(Id()));
+        writer.Complete();
+        Store.Delete(Id());
+        Assert.Null(Read(Id()));
+
+        ISegmentWriter abandoned = Store.Begin(Id(afterSeconds: 60), Header);
+        Assert.Throws<SegmentStoreException>(() => Store.Delete(Id(afterSeconds: 60)));
+        abandoned.Dispose();
+        Store.Delete(Id(afterSeconds: 60));
+        Assert.Empty(Store.List());
+    }
+
+    [Fact]
+    public void Deleting_a_segment_that_is_not_there_does_nothing()
+    {
+        Store.Delete(Id());
+        Store.Delete(Id());
+
+        Assert.Empty(Store.List());
+    }
+
+    [Fact]
+    public void A_deleted_segment_can_be_begun_again()
+    {
+        using (ISegmentWriter writer = Store.Begin(Id(), Header))
+        {
+            writer.Complete();
+        }
+
+        Store.Delete(Id());
+        using ISegmentWriter again = Store.Begin(Id(), Second);
+
+        Assert.Equal(Second, Stored(Id()));
+    }
+
+    [Theory]
+    [InlineData("../escape")]
+    [InlineData("..")]
+    [InlineData(".")]
+    [InlineData("a/b")]
+    [InlineData("a\\b")]
+    [InlineData("/etc")]
+    [InlineData("C:")]
+    [InlineData("Gate")]
+    [InlineData("")]
+    public void A_camera_id_that_cannot_be_a_directory_name_is_refused_by_read_and_delete_as_a_bug_of_the_caller(string camera)
+    {
+        Assert.Throws<ArgumentException>(() => Store.OpenRead(Id(camera: camera)));
+        Assert.Throws<ArgumentException>(() => Store.Delete(Id(camera: camera)));
+    }
+
+    [Fact]
     public void A_camera_id_that_cannot_be_a_directory_name_is_a_bug_of_the_caller_not_a_storage_failure()
     {
         Assert.Throws<ArgumentException>(() => Store.Begin(Id(camera: "../escape"), Header));
