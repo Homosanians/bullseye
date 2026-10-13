@@ -279,4 +279,21 @@ public sealed class VideoAccessUnitBuilderBoundsTests
         Assert.Null(builder.Build([new byte[] { 0x65, 0x88, 0x84, 0x00 }], 1000));
         Assert.Equal(1, builder.UnresolvedKeyframes);
     }
+
+    [Fact]
+    public void Zero_bytes_at_the_end_of_a_described_parameter_set_are_padding_and_are_cut_off()
+    {
+        byte[] sps = [0x67, 0x42, 0x00, 0x0A, 0xF8];
+        byte[] pps = [0x68, 0xCE, 0x01];
+        var builder = new VideoAccessUnitBuilder(
+            VideoCodec.H264,
+            new StreamTimeline(new UnifiedClock(new ManualTimeProvider(DateTimeOffset.UnixEpoch))),
+            [(byte[])[.. sps, 0, 0, 0, 0], (byte[])[0, 0, 0, 1, .. pps, 0]]);
+        byte[] slice = [0x65, 0x88, 0x84, 0x21];
+
+        BuiltAccessUnit? keyframe = builder.Build([slice], 1000);
+
+        Assert.Equal(sps.Length + pps.Length, builder.RememberedParameterSetBytes);
+        Assert.Equal((byte[])[0, 0, 0, 1, .. sps, 0, 0, 0, 1, .. pps, 0, 0, 0, 1, .. slice], keyframe!.Value.Unit.Data.ToArray());
+    }
 }

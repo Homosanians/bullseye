@@ -112,8 +112,12 @@ public enum SliceStart
 /// (<see cref="NalUnits.HasStartCodeEmulation"/>): the consumer puts start codes between the
 /// units and copies them as they are, so such a unit would be split there in other places.
 /// The access unit of a unit that holds one is thrown away, also when the sequence only comes
-/// about where two fragments are joined. Every byte is looked at once as it is copied in, and
-/// the two bytes before a fragment once more with it. 00 00 03 passes.</item>
+/// about where two fragments are joined. 00 00 03 passes. Zero bytes at the end of a unit are
+/// not such a sequence: they are padding a byte stream may have behind a unit, which some
+/// packetizers leave on it, and are cut off before anything else is done with the unit. A
+/// whole unit is cut before it is counted against the two caps; a fragmented one when its last
+/// fragment has come, so until then its padding counts against the byte cap. Each unit is
+/// looked through once, when it is whole.</item>
 /// <item>A packet with no payload is skipped: it is counted and its sequence number is
 /// followed, and nothing else of it is looked at.</item>
 /// <item><see cref="Push"/> throws for no payload; only an exception thrown by the
@@ -233,7 +237,7 @@ public abstract class VideoDepacketizer
 
     /// <summary>
     /// Units that held a sequence no NAL unit may hold (<see cref="AccessUnitDiscard.StartCodeInUnit"/>).
-    /// The packet that brought the sequence, or its last byte, is counted in <see cref="MalformedPackets"/> as well.
+    /// Counted here only, not in <see cref="MalformedPackets"/>: the packets were well formed.
     /// </summary>
     public long StartCodeUnits { get; private set; }
 
@@ -434,6 +438,18 @@ public abstract class VideoDepacketizer
             return false;
         }
 
+        // Padding first, so that it counts against no cap.
+        rest = WithoutPadding(rest);
+        if (rest.IsEmpty)
+        {
+            head = WithoutPadding(head);
+            if (head.IsEmpty)
+            {
+                DropMalformed();
+                return false;
+            }
+        }
+
         if (!RoomForUnit() || !Reserve(head.Length + rest.Length))
         {
             return false;
@@ -442,7 +458,7 @@ public abstract class VideoDepacketizer
         int start = _used;
         Write(head);
         Write(rest);
-        if (HoldsStartCode(start, start) || !BeginsWhereItShould(start, whole: true))
+        if (HoldsStartCode(start) || !BeginsWhereItShould(start, whole: true))
         {
             return false;
         }
@@ -476,10 +492,7 @@ public abstract class VideoDepacketizer
         _fragmentStart = _used;
         Write(header);
         Write(data);
-        if (!HoldsStartCode(_fragmentStart, _fragmentStart))
-        {
-            BeginsWhereItShould(_fragmentStart, whole: false);
-        }
+        BeginsWhereItShould(_fragmentStart, whole: false);
     }
 
     /// <summary>
@@ -505,9 +518,17 @@ public abstract class VideoDepacketizer
             return;
         }
 
-        int joinedAt = _used;
         Write(data);
-        if (!HoldsStartCode(_fragmentStart, joinedAt) && BeginsWhereItShould(_fragmentStart, whole: last) && last)
+        if (!last)
+        {
+            BeginsWhereItShould(_fragmentStart, whole: false);
+            return;
+        }
+
+        // The unit is whole: its padding goes, whichever fragments brought it, and what is left is
+        // looked through once. Its rebuilt header is never zero, so something is always left.
+        _used = _fragmentStart + WithoutPadding(_buffer.AsSpan(_fragmentStart, _used - _fragmentStart)).Length;
+        if (!HoldsStartCode(_fragmentStart) && BeginsWhereItShould(_fragmentStart, whole: true))
         {
             _fragmentOpen = false;
             _units.Add((_fragmentStart, _used - _fragmentStart));
@@ -600,24 +621,24 @@ public abstract class VideoDepacketizer
         return false;
     }
 
+    /// <summary>The bytes without the zero bytes at their end.</summary>
+    private static ReadOnlySpan<byte> WithoutPadding(ReadOnlySpan<byte> bytes) =>
+        bytes[..(bytes.LastIndexOfAnyExcept((byte)0) + 1)];
+
     /// <summary>
-    /// Looks at the bytes just written to the unit that begins at <paramref name="unitStart"/>,
-    /// from <paramref name="writtenFrom"/> to the end of what is held, for a sequence no unit may
-    /// hold, and throws the access unit away when there is one. The two bytes before them are
-    /// looked at again, never bytes of the unit before: a sequence may come about where two
-    /// fragments are joined, but not where two units meet. So a unit costs one pass over its
-    /// bytes however many fragments it came in.
+    /// Looks through the whole unit that begins at <paramref name="unitStart"/> and ends where
+    /// the held bytes end, its padding already cut off, for a sequence no unit may hold, and
+    /// throws the access unit away when there is one. Never bytes of the unit before: a
+    /// sequence may come about where two fragments are joined, but not where two units meet.
     /// </summary>
-    private bool HoldsStartCode(int unitStart, int writtenFrom)
+    private bool HoldsStartCode(int unitStart)
     {
-        int from = Math.Max(unitStart, writtenFrom - 2);
-        if (!NalUnits.HasStartCodeEmulation(_buffer.AsSpan(from, _used - from)))
+        if (!NalUnits.HasStartCodeEmulation(_buffer.AsSpan(unitStart, _used - unitStart)))
         {
             return false;
         }
 
         StartCodeUnits++;
-        MalformedPackets++;
         Discard(AccessUnitDiscard.StartCodeInUnit);
         return true;
     }

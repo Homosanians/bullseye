@@ -10,7 +10,8 @@ namespace Bullseye.Tests.Unit.Ingest;
 /// builder puts start codes between the units and copies them as they are, so a unit that
 /// holds one would be split there in other places than the camera cut it. The depacketizer
 /// throws the access unit of such a unit away. 00 00 03, the sequence an encoder puts in to
-/// avoid the others, passes.
+/// avoid the others, passes. Zero bytes at the end of a unit are padding, which a byte stream
+/// may have there and some packetizers leave on the unit: they are cut off, not refused.
 /// </summary>
 public sealed class VideoDepacketizerStartCodeTests
 {
@@ -27,7 +28,11 @@ public sealed class VideoDepacketizerStartCodeTests
                 {
                     foreach (string place in (string[])["start", "middle", "end"])
                     {
-                        data.Add(codec, third, place);
+                        // Three zero bytes at the end of a unit are padding, and have tests of their own.
+                        if (third != 0 || place != "end")
+                        {
+                            data.Add(codec, third, place);
+                        }
                     }
                 }
             }
@@ -79,7 +84,7 @@ public sealed class VideoDepacketizerStartCodeTests
         Assert.Equal(1, run.Depacketizer.DiscardedAccessUnits);
         Assert.Equal(AccessUnitDiscard.StartCodeInUnit, run.Depacketizer.LastDiscard);
         Assert.Equal(units, run.Depacketizer.StartCodeUnits);
-        Assert.Equal(units, run.Depacketizer.MalformedPackets);
+        Assert.Equal(0, run.Depacketizer.MalformedPackets);
         Assert.Equal(0, run.Depacketizer.HeldBytes);
 
         // The access unit after it is taken again.
@@ -189,7 +194,7 @@ public sealed class VideoDepacketizerStartCodeTests
     public void Zero_bytes_that_never_come_to_three_in_a_unit_pass(VideoCodec codec)
     {
         DepacketizerRun run = BegunRun(codec);
-        byte[] unit = Nal(codec, Slice, 0x80, 0, 1, 0, 2, 0, 0x91, 0, 0, 4, 0, 0, 0xFF, 0, 0);
+        byte[] unit = Nal(codec, Slice, 0x80, 0, 1, 0, 2, 0, 0x91, 0, 0, 4, 0, 0, 0xFF, 0, 0x7F);
 
         run.Push(4600, marker: true, unit);
 
@@ -204,16 +209,105 @@ public sealed class VideoDepacketizerStartCodeTests
         DepacketizerRun run = BegunRun(codec);
 
         // The first ends with two zero bytes; the second begins with a header of 01 (H.264: a slice
-        // of no importance) or 00 01 (H.265: a slice of type 0). Each unit is clean in itself.
-        byte[] first = Nal(codec, Slice, 0x80, 0x91, 0, 0);
+        // of no importance) or 00 01 (H.265: a slice of type 0). Each unit is clean in itself, and
+        // the zero bytes are padding of the first.
+        byte[] padded = Nal(codec, Slice, 0x80, 0x91, 0, 0);
+        byte[] first = padded[..^2];
         byte[] second = codec == VideoCodec.H264 ? [0x01, 0x80, 0x92] : [0x00, 0x01, 0x80, 0x92];
 
-        run.Push(4600, marker: true, Aggregate(codec, first, second));
-        run.Push(8200, marker: false, first);
+        run.Push(4600, marker: true, Aggregate(codec, padded, second));
+        run.Push(8200, marker: false, padded);
         run.Push(8200, marker: true, second);
 
         Assert.Equal(0, run.Depacketizer.DiscardedAccessUnits);
         Assert.Equal([[first, second], [first, second]], run.Delivered.Skip(1).Select(unit => unit.Units));
+    }
+
+    [Theory]
+    [InlineData(VideoCodec.H264, 1)]
+    [InlineData(VideoCodec.H264, 2)]
+    [InlineData(VideoCodec.H264, 5000)]
+    [InlineData(VideoCodec.H265, 1)]
+    [InlineData(VideoCodec.H265, 2)]
+    [InlineData(VideoCodec.H265, 5000)]
+    public void Zero_bytes_at_the_end_of_a_unit_are_padding_and_are_cut_off(VideoCodec codec, int zeros)
+    {
+        // The cap is 4000 bytes: the padding of a whole unit is cut off before it is counted against it.
+        DepacketizerRun run = BegunRun(codec);
+        byte[] unit = Nal(codec, Slice, 0x80, 0x91, 0, 0x92);
+        byte[] padded = [.. unit, .. new byte[zeros]];
+
+        run.Push(4600, marker: true, padded);
+        run.Push(8200, marker: true, Aggregate(codec, padded, padded));
+        run.Push(11_800, marker: false, Fragment(codec, StartBit, Slice, 0x80, 0x91));
+        run.Push(11_800, marker: true, Fragment(codec, EndBit, Slice, [0, 0x92, .. new byte[Math.Min(zeros, 3000)]]));
+
+        Assert.Equal([[unit], [unit, unit], [unit]], run.Delivered.Skip(1).Select(delivered => delivered.Units));
+        Assert.Equal(0, run.Depacketizer.DiscardedAccessUnits);
+        Assert.Equal(0, run.Depacketizer.StartCodeUnits);
+        Assert.Equal(0, run.Depacketizer.HeldBytes);
+    }
+
+    [Theory]
+    [MemberData(nameof(BothCodecs), MemberType = typeof(VideoPayloads))]
+    public void Padding_that_comes_in_several_fragments_is_cut_off_when_the_unit_is_whole(VideoCodec codec)
+    {
+        DepacketizerRun run = BegunRun(codec);
+
+        // Zero bytes at the end of a middle fragment may be data or padding; the last fragment tells.
+        run.Push(4600, marker: false, Fragment(codec, StartBit, Slice, 0x80, 0x91, 0, 0));
+        run.Push(4600, marker: false, Fragment(codec, 0, Slice, 0x03, 0x92, 0, 0));
+        run.Push(4600, marker: false, Fragment(codec, 0, Slice, 0, 0));
+        run.Push(4600, marker: true, Fragment(codec, EndBit, Slice, 0));
+
+        Assert.Equal([Nal(codec, Slice, 0x80, 0x91, 0, 0, 0x03, 0x92)], run.Delivered[^1].Units);
+        Assert.Equal(0, run.Depacketizer.DiscardedAccessUnits);
+    }
+
+    [Theory]
+    [MemberData(nameof(BothCodecs), MemberType = typeof(VideoPayloads))]
+    public void Zero_bytes_inside_what_is_left_still_cost_the_access_unit(VideoCodec codec)
+    {
+        DepacketizerRun run = BegunRun(codec);
+
+        run.Push(4600, marker: true, Nal(codec, Slice, 0x80, 0, 0, 0, 0x91, 0, 0, 0, 0));
+
+        AssertThrownAway(run);
+    }
+
+    [Theory]
+    [MemberData(nameof(BothCodecs), MemberType = typeof(VideoPayloads))]
+    public void A_fragmented_unit_of_nothing_but_padding_behind_its_header_is_its_header(VideoCodec codec)
+    {
+        DepacketizerRun run = BegunRun(codec);
+
+        run.Push(4600, marker: false, Fragment(codec, StartBit, Slice, 0, 0));
+        run.Push(4600, marker: true, Fragment(codec, EndBit, Slice, 0, 0, 0));
+
+        // The header a fragmented unit is given is never zero, so the unit is never empty.
+        Assert.Equal([Nal(codec, Slice)], run.Delivered[^1].Units);
+        Assert.Equal(0, run.Depacketizer.DiscardedAccessUnits);
+    }
+
+    [Theory]
+    [InlineData(VideoCodec.H264, false, AccessUnitDiscard.UnsupportedPacket)]
+    [InlineData(VideoCodec.H264, true, AccessUnitDiscard.MalformedPacket)]
+    [InlineData(VideoCodec.H265, false, AccessUnitDiscard.MalformedPacket)]
+    [InlineData(VideoCodec.H265, true, AccessUnitDiscard.MalformedPacket)]
+    public void A_unit_of_nothing_but_zero_bytes_costs_its_access_unit(VideoCodec codec, bool aggregated, AccessUnitDiscard reason)
+    {
+        // Such a unit has no header that could be one: H.264 type 0, H.265 temporal id 0. That is
+        // found before anything is cut off: in H.264 a packet of its own with type 0 is of a kind
+        // that is not read, everywhere else it is malformed.
+        DepacketizerRun run = BegunRun(codec);
+        byte[] zeros = [0, 0, 0, 0];
+
+        run.Push(4600, marker: true, aggregated ? Aggregate(codec, Nal(codec, Slice, 0x80), zeros) : zeros);
+
+        Assert.Single(run.Delivered);
+        Assert.Equal(1, run.Depacketizer.DiscardedAccessUnits);
+        Assert.Equal(reason, run.Depacketizer.LastDiscard);
+        Assert.Equal(0, run.Depacketizer.StartCodeUnits);
     }
 
     [Fact]

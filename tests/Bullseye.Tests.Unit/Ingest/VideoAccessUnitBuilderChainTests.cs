@@ -289,7 +289,7 @@ public sealed class VideoAccessUnitBuilderChainTests
     {
         // The H.265 sequence set has them in its profile, before its own number. A picture set
         // cannot have one before the numbers it begins with, so there it follows them.
-        byte[] pps = [.. Pps(codec, 1, 1), 0x00, 0x00, 0x03, 0x01, 0x00, 0x00, 0x03, 0x00];
+        byte[] pps = [.. Pps(codec, 1, 1), 0x00, 0x00, 0x03, 0x01, 0x00, 0x00, 0x03, 0x00, 0x80];
         byte[][] chain = [.. Chain(codec, 1)[..^1], pps];
         VideoAccessUnitBuilder builder = NewBuilder(codec, [.. Chain(codec, 0), .. chain]);
 

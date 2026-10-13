@@ -24,7 +24,7 @@ public sealed partial class RtspMediaReceiverTests : IDisposable
 
     private static readonly byte[] Sps = [0x67, 0x42, 0x00, 0x0A, 0x80];
     private static readonly byte[] Pps = [0x68, 0xCE, 0x01];
-    private static readonly byte[] Idr = [0x65, 0x88, 0x84, 0x00];
+    private static readonly byte[] Idr = [0x65, 0x88, 0x84, 0x21];
     private static readonly byte[] NonIdr = [0x41, 0x9A, 0x01];
 
     // The sets an H.265 camera describes, each number 0 and naming number 0, as a keyframe's first slice does.
