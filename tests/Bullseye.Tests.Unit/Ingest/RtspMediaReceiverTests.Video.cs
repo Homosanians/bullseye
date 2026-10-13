@@ -461,4 +461,25 @@ public sealed partial class RtspMediaReceiverTests
         Assert.All(warnings, line => Assert.Contains("a slice names picture parameter set 2", line, StringComparison.Ordinal));
         Assert.Contains("500 such group(s)", warnings[^1], StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void Frames_behind_a_first_keyframe_that_was_thrown_away_for_its_picture_sets_are_still_frames_before_a_keyframe()
+    {
+        using RtspMediaReceiver receiver = NewReceiver();
+        receiver.Start();
+
+        // The session's first keyframe has a second slice that names picture set 5, which nobody
+        // sent. No group was delivered yet, so the frames behind it are what they were: frames
+        // before a keyframe, which the session reports when no keyframe ever comes.
+        receiver.Receive(VideoData, Rtp(VideoPayloadType, 1000, marker: false, SliceFixtures.KeySlice(VideoCodec.H264, 0)));
+        receiver.Receive(VideoData, Rtp(VideoPayloadType, 1000, marker: true, SliceFixtures.KeySlice(VideoCodec.H264, 5, first: false)));
+        receiver.Receive(VideoData, Frame(4600, SliceFixtures.DeltaSlice(VideoCodec.H264, 0)));
+        receiver.Receive(VideoData, Frame(8200, SliceFixtures.DeltaSlice(VideoCodec.H264, 0)));
+
+        Assert.Empty(_video);
+        Assert.Equal(2, receiver.FramesBeforeKeyframe);
+        Assert.Equal(1, receiver.OutOfChainFrames);
+        Assert.Equal(1, receiver.DiscardedFrames);
+        Assert.Contains("a slice names picture parameter set 5", Assert.Single(LogLines(), line => line.Contains("WARN", StringComparison.Ordinal)), StringComparison.Ordinal);
+    }
 }

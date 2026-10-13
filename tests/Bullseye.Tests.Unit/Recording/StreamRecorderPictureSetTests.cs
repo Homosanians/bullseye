@@ -210,4 +210,37 @@ public sealed class StreamRecorderPictureSetTests
         Assert.True(segment.Completed);
         Assert.DoesNotContain(h.Log.Lines, line => line.Level >= LogLevel.Warning);
     }
+
+    [Fact]
+    public void A_stream_with_256_picture_sets_on_one_sequence_set_is_still_written_group_after_group()
+    {
+        var h = new RecorderHarness();
+        byte[][] others = [.. Enumerable.Range(1, 255).Select(id => PictureSet(VideoCodec.H264, id))];
+        VideoAccessUnitBuilder builder = NewBuilder(VideoCodec.H264, others);
+
+        // Keyframes name the highest number, the other frames the lowest. An avcC record names at
+        // most 255 picture sets, so the keyframe leaves with that many, and the writer takes it.
+        AccessUnit? first = null;
+        for (uint frame = 0; frame < 50; frame++)
+        {
+            byte[] slice = frame % 25 == 0
+                ? SliceFixtures.KeySlice(VideoCodec.H264, 255, filler: (int)frame)
+                : SliceFixtures.DeltaSlice(VideoCodec.H264, 0, filler: (int)frame);
+            AccessUnit unit = builder.Build(SliceFixtures.Units([slice]), frame * (uint)F)!.Value.Unit;
+            first ??= unit;
+            h.Recorder.Append(unit);
+        }
+
+        h.Recorder.Complete();
+
+        Assert.Equal(255, Bullseye.Media.Mp4.CodecConfiguration.FromAnnexB(VideoCodec.H264, first!.Data).PictureSets.Count);
+        Assert.Equal(50, h.Counters.FramesWritten);
+        Assert.Equal(0, h.Counters.FramesDropped);
+        RecordedSegment segment = Assert.Single(h.Segments);
+        Assert.Equal([Fragment(0, S, 25), Fragment(S, S, 25)], segment.Fragments);
+        Assert.True(Holds(Header(segment.Bytes), others[^1]));
+        Assert.False(Holds(Header(segment.Bytes), others[^2]));
+        AssertEverySliceNames(VideoCodec.H264, segment.Bytes, 0, 255);
+        Assert.DoesNotContain(h.Log.Lines, line => line.Level >= LogLevel.Warning);
+    }
 }

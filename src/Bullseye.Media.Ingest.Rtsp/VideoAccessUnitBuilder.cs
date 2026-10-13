@@ -92,6 +92,13 @@ public sealed class VideoAccessUnitBuilder
     /// </summary>
     public const int MaxParameterSetBytes = 4096;
 
+    /// <summary>
+    /// The most picture parameter sets an H.264 keyframe leaves with. H.264 has 256 numbers, but
+    /// the avcC record of an MP4 file counts its picture sets in one byte, so a keyframe with all
+    /// 256 could never be written. H.265 has 64 numbers and needs no such limit.
+    /// </summary>
+    public const int MaxH264GroupPictureSets = 255;
+
     private static readonly int[] H264ParameterSetTypes = [7, 8];
     private static readonly int[] H265ParameterSetTypes = [32, 33, 34];
 
@@ -202,8 +209,18 @@ public sealed class VideoAccessUnitBuilder
     /// The most bytes of parameter sets that are ever remembered for a codec: one set of
     /// <see cref="MaxParameterSetBytes"/> under every number its types have. H.264: 32 + 256
     /// numbers, 1,179,648 bytes. H.265: 16 + 16 + 64 numbers, 393,216 bytes. A keyframe is
-    /// given one sequence set, for H.265 one video set, and at most every picture set, so no
-    /// more than this is ever put in front of one.
+    /// given one sequence set, for H.265 one video set, and at most every picture set (H.264:
+    /// <see cref="MaxH264GroupPictureSets"/> of them), so no more than this is ever put in front
+    /// of one.
+    /// <para>
+    /// So the bytes of a delivered frame are at most C + 4 N + (T - 1 + P)(S + 4): C the byte cap
+    /// of the depacketizer and N its unit limit (<see cref="VideoDepacketizer.UnitLimitFor"/>),
+    /// each unit behind a start code of four bytes; T the parameter set types of the codec (2 or
+    /// 3), of which all but the picture sets are put in front of a keyframe once; P the picture
+    /// sets on the keyframe's sequence set, at most 255 for H.264 and 64 for H.265; and S
+    /// <see cref="MaxParameterSetBytes"/>. For the default cap of 8 MiB that is 8 MiB + 32 KiB
+    /// + 256 x 4100 bytes for H.264, a little over 9 MiB.
+    /// </para>
     /// </summary>
     public static int MaxRememberedParameterSetBytes(VideoCodec codec) =>
         (codec == VideoCodec.H264 ? H264ParameterSetTypes : H265ParameterSetTypes).Sum(type => ParameterSetIds.Count(codec, type)) * MaxParameterSetBytes;
@@ -418,8 +435,11 @@ public sealed class VideoAccessUnitBuilder
             {
                 PictureSetMismatches++;
                 LastMismatch = new PictureSetMismatch(read == ParameterSetRead.Found ? named : null, group.Ids[^1], [.. group.PictureSets.Keys]);
+                // Before the first keyframe that was delivered there is no group to give up: when the
+                // session's first keyframe is the one thrown away here, the frames behind it stay
+                // frames before a keyframe, as after a first keyframe whose sets are not known.
                 OutOfChainFrames++;
-                _groupGivenUp = true;
+                _groupGivenUp = _keyframeDelivered;
                 return true;
             }
         }
@@ -530,6 +550,19 @@ public sealed class VideoAccessUnitBuilder
             if (ParameterSetIds.TryReadNamedSet(_codec, known.Value, out int named) && named == ids[^1])
             {
                 pictureSets.Add(known.Key, known.Value);
+            }
+        }
+
+        // An H.264 stream with a picture set under every number: the one the first slice names
+        // stays, with the lowest numbers. A slice that names the one left out costs its group.
+        if (_codec == VideoCodec.H264)
+        {
+            for (int at = pictureSets.Count - 1; pictureSets.Count > MaxH264GroupPictureSets; at--)
+            {
+                if (pictureSets.Keys[at] != lookedFor[0])
+                {
+                    pictureSets.RemoveAt(at);
+                }
             }
         }
 

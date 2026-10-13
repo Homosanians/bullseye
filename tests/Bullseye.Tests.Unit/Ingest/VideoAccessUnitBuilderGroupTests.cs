@@ -234,20 +234,35 @@ public sealed class VideoAccessUnitBuilderGroupTests
     public void A_keyframe_with_a_slice_that_names_a_picture_set_outside_its_own_sets_is_thrown_away_with_its_group(VideoCodec codec)
     {
         VideoAccessUnitBuilder builder = NewBuilder(codec);
+        Delivered(builder, 0, KeySlice(codec, 0));
 
         bool[] delivered =
         [
-            Delivered(builder, 0, KeySlice(codec, 0), KeySlice(codec, 7, first: false)),
-            Delivered(builder, 3600, DeltaSlice(codec, 0)),
-            Delivered(builder, 7200, DeltaSlice(codec, 1)),
-            Delivered(builder, 90_000, KeySlice(codec, 0), KeySlice(codec, 1, first: false)),
+            Delivered(builder, 90_000, KeySlice(codec, 0), KeySlice(codec, 7, first: false)),
             Delivered(builder, 93_600, DeltaSlice(codec, 0)),
+            Delivered(builder, 97_200, DeltaSlice(codec, 1)),
+            Delivered(builder, 180_000, KeySlice(codec, 0), KeySlice(codec, 1, first: false)),
+            Delivered(builder, 183_600, DeltaSlice(codec, 0)),
         ];
 
         Assert.Equal([false, false, false, true, true], delivered);
         Assert.Equal(3, builder.OutOfChainFrames);
         Assert.Equal(1, builder.PictureSetMismatches);
         Assert.Equal(new PictureSetMismatch(7, 0, [0, 1]), builder.LastMismatch);
+    }
+
+    [Theory]
+    [MemberData(nameof(BothCodecs))]
+    public void The_frames_after_a_first_keyframe_thrown_away_for_its_picture_sets_are_still_frames_before_a_keyframe(VideoCodec codec)
+    {
+        VideoAccessUnitBuilder builder = NewBuilder(codec);
+
+        // No group was delivered yet, so there is none to give up: the keyframe is counted, and
+        // the frames behind it pass to whoever waits for the first keyframe and counts them.
+        Assert.False(Delivered(builder, 0, KeySlice(codec, 0), KeySlice(codec, 7, first: false)));
+        Assert.True(Delivered(builder, 3600, DeltaSlice(codec, 0)));
+        Assert.Equal(1, builder.OutOfChainFrames);
+        Assert.Equal(1, builder.PictureSetMismatches);
     }
 
     [Theory]
@@ -369,5 +384,39 @@ public sealed class VideoAccessUnitBuilderGroupTests
         MediaTime next = builder.Build(Units([KeySlice(codec, 0)]), 90_000)!.Value.Unit.Time;
 
         Assert.Equal(90_000, next.Ticks - first.Ticks);
+    }
+
+    [Fact]
+    public void An_h264_group_leaves_with_at_most_255_picture_sets_its_keyframes_own_among_them()
+    {
+        // H.264 has 256 numbers, and an avcC record names at most 255 sets. All 256 on one sequence set.
+        byte[][] all = [.. Enumerable.Range(0, 256).Select(id => Pps(VideoCodec.H264, id, 0))];
+        VideoAccessUnitBuilder builder = NewBuilder(VideoCodec.H264, [Sps(VideoCodec.H264, 0), .. all]);
+
+        // The keyframe names the highest: it stays, with the 254 lowest. Number 254 is left out.
+        byte[] keyframe = Data(builder, 0, KeySlice(VideoCodec.H264, 255));
+        bool lowest = Delivered(builder, 3600, DeltaSlice(VideoCodec.H264, 0));
+        bool kept = Delivered(builder, 7200, DeltaSlice(VideoCodec.H264, 253));
+        bool leftOut = Delivered(builder, 10_800, DeltaSlice(VideoCodec.H264, 254));
+
+        Assert.Equal(AnnexB([Sps(VideoCodec.H264, 0), .. all[..254], all[255], KeySlice(VideoCodec.H264, 255)]), keyframe);
+        Assert.Equal([true, true, false], [lowest, kept, leftOut]);
+        Assert.Equal(254, builder.LastMismatch.Named);
+        Assert.Equal(255, builder.LastMismatch.Configured.Count);
+
+        // A keyframe that names a low number leaves with the 255 lowest.
+        byte[] next = Data(builder, 90_000, KeySlice(VideoCodec.H264, 3));
+        Assert.Equal(AnnexB([Sps(VideoCodec.H264, 0), .. all[..255], KeySlice(VideoCodec.H264, 3)]), next);
+    }
+
+    [Fact]
+    public void An_h265_group_leaves_with_all_64_picture_sets()
+    {
+        byte[][] all = [.. Enumerable.Range(0, 64).Select(id => Pps(VideoCodec.H265, id, 0))];
+        VideoAccessUnitBuilder builder = NewBuilder(VideoCodec.H265, [Vps(0), Sps(VideoCodec.H265, 0), .. all]);
+
+        byte[] keyframe = Data(builder, 0, KeySlice(VideoCodec.H265, 63));
+
+        Assert.Equal(AnnexB([Vps(0), Sps(VideoCodec.H265, 0), .. all, KeySlice(VideoCodec.H265, 63)]), keyframe);
     }
 }
