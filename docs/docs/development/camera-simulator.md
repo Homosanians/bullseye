@@ -24,7 +24,7 @@ The simulator is built on MediaMTX with ffmpeg. All streams are 25 fps with a ke
 - `secure/main` needs the test login. The file `tools/CameraSim/compose.yaml` names it.
 - Port 8554 asks for the login with Digest authentication. Port 8555 serves the same protected stream and asks with Basic authentication.
 - The picture is a test pattern with a frame counter. Both streams of `cam1` are cut from one source, so they show the same counter.
-- The H.265 streams are encoded once, when the simulator starts, and then looped. The first start therefore takes longer.
+- The H.265 streams are short clips that are encoded before the cameras start, and then looped. The clips are kept in a Docker volume, so a start is slower when the volume is new, which it is after `down --volumes`.
 
 ## Start and stop
 

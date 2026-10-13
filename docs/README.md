@@ -10,14 +10,14 @@ Node 24. All commands run in `docs/`.
 
 | Command             | What it does                                                               |
 | ------------------- | -------------------------------------------------------------------------- |
-| `npm ci`            | Install the pinned dependencies                                            |
+| `npm ci`            | Install the pinned dependencies (CI adds `--ignore-scripts`)                |
 | `npm start`         | Dev server on port 3000; it reloads a page when its file changes           |
 | `npm run build`     | Build the static site into `build/`. A broken link or anchor fails it      |
 | `npm run serve`     | Serve `build/` locally, to look at what the build made                     |
 | `npm run typecheck` | Type-check `docusaurus.config.ts` and `sidebars.ts`                        |
 | `npm run clear`     | Remove the build cache (`.docusaurus/`), when the dev server shows old text |
 
-The `docs.yml` workflow runs `npm ci` and `npm run build` for every pull request that touches `docs/`. Nothing deploys the site yet, and the `url` in `docusaurus.config.ts` is a placeholder.
+The `docs.yml` workflow runs `npm ci --ignore-scripts` and `npm run build` for every pull request that touches `docs/`. Nothing deploys the site yet, and the `url` in `docusaurus.config.ts` is a placeholder.
 
 ## Writing pages
 

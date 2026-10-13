@@ -8,7 +8,7 @@ The recorder writes each stream as a series of segment files. A segment is a sta
 
 :::warning Nothing is deleted
 
-The recorder has no retention yet. It writes until the disk is full and never removes a file. Remove old files yourself until retention ships. Deleting whole segment files is safe; the recorder does not read them back.
+The recorder has no retention yet. It writes until the disk is full and never removes a file. Remove old files yourself until retention ships. The recorder does not read finished segments back, so removing them does not disturb it. Leave the newest file of each stream alone: it is still being written.
 
 :::
 
@@ -72,10 +72,11 @@ The recorder never writes over a partial file. The gap checker reads `*.mp4` fil
 
 ## How safe the footage is
 
-- Each fragment is handed to the operating system in one write, as soon as it is complete. Killing the recorder loses at most the fragment in progress.
+- Each fragment is handed to the operating system in one write, as soon as it is complete. That is when the next keyframe arrives.
+- Killing the recorder loses what was not handed over yet: the group of pictures being received, and any video still waiting in the stream's write queue.
 - The file is forced to the disk when the segment is completed. Between those two points, a power failure can lose what the operating system had not written yet.
 - The segment being written already has its final name. To a reader it looks like a file cut short after its last whole fragment. The gap checker reports such a file as `TRUNCATED`, which is not an error.
-- Files are open for others to read, rename and delete while they are written. Copying or deleting recordings does not disturb the recorder.
+- Files are open for others to read, rename and delete while they are written, so copying recordings never blocks the recorder. Deleting the file that is being written loses that segment's footage; the recorder carries on with the next one.
 
 ## When the disk is slow
 
@@ -85,7 +86,7 @@ Receiving video never waits for the disk. One thread writes to the volume, and e
 - When a stream's queue is full, its frames are dropped until a keyframe fits in the queue again. The recorder never thins out a group of pictures, because one missing frame would spoil the rest of it.
 - A new file starts at that keyframe, so the hole is a clean gap between two files.
 - A warning is logged that names the camera and the stream: "The writer is behind". The dropped frames are counted in the stream's status line.
-- Other streams are affected only if their own queues fill.
+- All streams of a volume share the one writing thread, so a disk that is too slow backs up every stream, and each one drops frames when its own queue is full.
 
 A shared memory budget for all streams, with a setting for which stream gives way first, is planned: see [Planned settings](../configuration/planned-settings.md#when-the-disk-is-too-slow).
 
