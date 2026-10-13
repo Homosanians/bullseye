@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Text;
 using Bullseye.Control.Host.Store;
 using Bullseye.Security;
+using Bullseye.Tests.Unit.Media;
 using Bullseye.Tests.Unit.Storage;
 using Microsoft.Data.Sqlite;
 
@@ -12,14 +13,17 @@ public sealed class CameraStoreTests : IDisposable
     private static readonly byte[] Key = [.. Enumerable.Range(1, 32).Select(i => (byte)i)];
     private static readonly DateTimeOffset Created = new(2026, 10, 13, 8, 0, 0, TimeSpan.Zero);
 
+    private static readonly DateTimeOffset Deleted = Created.AddDays(3);
+
     private readonly TempDirectory _directory = new();
+    private readonly ManualTimeProvider _time = new(Deleted);
     private readonly ControlDatabase _database;
     private readonly CameraStore _store;
 
     public CameraStoreTests()
     {
         _database = ControlDatabase.Open(Path.Combine(_directory.Path, ControlDatabase.FileName));
-        _store = new CameraStore(_database, new SecretBox(Key, SecretPurposes.CameraCredential));
+        _store = new CameraStore(_database, new SecretBox(Key, SecretPurposes.CameraCredential), _time);
     }
 
     public void Dispose()
@@ -300,6 +304,89 @@ public sealed class CameraStoreTests : IDisposable
         Assert.Empty(_store.List());
     }
 
+    [Theory]
+    [InlineData("admin:secret@192.0.2.30")]
+    [InlineData("admin@192.0.2.30")]
+    [InlineData("192.0.2.30:8080")]
+    [InlineData("192.0.2.30/onvif?password=hunter2")]
+    [InlineData("http://192.0.2.30")]
+    [InlineData("cam gate")]
+    [InlineData(" ")]
+    public void A_host_that_is_more_than_a_host_is_refused_without_repeating_it(string host)
+    {
+        ArgumentException error = Assert.Throws<ArgumentException>(() => _store.Add(Camera("gate") with { Host = host, DeviceService = null }, Secret()));
+
+        Assert.DoesNotContain("secret", error.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("hunter2", error.Message, StringComparison.Ordinal);
+        Assert.Empty(_store.List());
+        Assert.Equal(0, _database.ConfigVersion);
+    }
+
+    [Theory]
+    [InlineData("192.0.2.30")]
+    [InlineData("Cam-Gate.lan")]
+    [InlineData("2001:db8::30")]
+    [InlineData("[2001:db8::30]")]
+    public void A_bare_host_name_or_address_is_a_host(string host)
+    {
+        _store.Add(Camera("gate") with { Host = host, DeviceService = null }, Secret());
+
+        Assert.True(_store.HasHost(host));
+    }
+
+    [Theory]
+    [InlineData("http://192.0.2.10/onvif/device_service?password=hunter2")]
+    [InlineData("http://192.0.2.10/onvif/device_service#hunter2")]
+    [InlineData("http://admin:hunter2@192.0.2.10/onvif/device_service")]
+    [InlineData("file:///etc/passwd")]
+    [InlineData("rtsp://192.0.2.10/onvif/device_service")]
+    [InlineData("/onvif/device_service")]
+    public void A_device_service_address_that_could_carry_a_login_or_is_not_http_is_refused(string address)
+    {
+        ArgumentException error = Assert.Throws<ArgumentException>(() => _store.Add(
+            Camera("gate") with { DeviceService = new Uri(address, UriKind.RelativeOrAbsolute) },
+            Secret()));
+
+        Assert.DoesNotContain("hunter2", error.Message, StringComparison.Ordinal);
+        Assert.Empty(_store.List());
+    }
+
+    [Fact]
+    public void A_device_service_address_may_be_https_and_have_a_port()
+    {
+        CameraRecord camera = Camera("gate") with { DeviceService = new Uri("https://192.0.2.10:8443/onvif/device_service") };
+        _store.Add(camera, Secret());
+
+        Assert.Equal(camera, _store.Find("gate"));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData("\t\n")]
+    public void A_camera_is_not_renamed_to_nothing(string name)
+    {
+        _store.Add(Camera("gate"), Secret());
+
+        Assert.Throws<ArgumentException>(() => _store.Rename("gate", name));
+
+        Assert.Equal("Gate", _store.Find("gate")!.Name);
+    }
+
+    [Fact]
+    public void A_name_has_a_longest_length()
+    {
+        _store.Add(Camera("gate"), Secret());
+        string longest = new('n', 200);
+
+        Assert.True(_store.Rename("gate", longest));
+        Assert.Throws<ArgumentException>(() => _store.Rename("gate", longest + "n"));
+        Assert.Throws<ArgumentException>(() => _store.Add(Camera("yard", "192.0.2.11") with { Name = longest + "n" }, Secret()));
+        Assert.Throws<ArgumentException>(() => _store.Add(Camera("yard", "192.0.2.11") with { Name = " " }, Secret()));
+
+        Assert.Equal(longest, Assert.Single(_store.List()).Name);
+    }
+
     [Fact]
     public void A_stream_address_that_is_not_an_rtsp_address_is_refused()
     {
@@ -337,6 +424,115 @@ public sealed class CameraStoreTests : IDisposable
         using SqliteCommand command = connection.CreateCommand();
         command.CommandText = "SELECT group_concat(scope, ' ') FROM (SELECT scope FROM settings ORDER BY scope);";
         Assert.Equal("camera:gate-2 global", command.ExecuteScalar());
+    }
+
+    [Fact]
+    public void The_id_of_a_deleted_camera_is_retired_and_no_new_camera_takes_it()
+    {
+        _store.Add(Camera("gate"), Secret());
+        _store.Delete("gate");
+
+        CameraIdRetiredException error = Assert.Throws<CameraIdRetiredException>(() => _store.Add(Camera("gate", "192.0.2.99"), Secret("other")));
+
+        Assert.Equal("gate", error.Id);
+        Assert.Empty(_store.List());
+        Assert.Equal(2, _database.ConfigVersion);
+        Assert.False(_store.IsIdFree("gate"));
+        Assert.Equal([new RetiredCameraId("gate", Deleted)], _store.RetiredIds());
+    }
+
+    [Fact]
+    public void A_live_id_and_a_retired_id_are_refused_differently_and_both_are_taken()
+    {
+        _store.Add(Camera("gate"), Secret());
+        _store.Add(Camera("yard", "192.0.2.11"), Secret());
+        _store.Delete("yard");
+
+        Assert.Throws<CameraExistsException>(() => _store.Add(Camera("gate"), Secret()));
+        Assert.Throws<CameraIdRetiredException>(() => _store.Add(Camera("yard"), Secret()));
+
+        Assert.Equal(["gate", "yard"], _store.TakenIds().Order());
+        Assert.False(_store.IsIdFree("gate"));
+        Assert.False(_store.IsIdFree("yard"));
+        Assert.True(_store.IsIdFree("gate-2"));
+        Assert.False(_store.IsIdFree("Gate 2"));
+        Assert.False(_store.IsIdFree("nul"));
+    }
+
+    [Fact]
+    public void A_retired_id_that_is_released_can_be_a_camera_again_and_starts_without_the_old_secret()
+    {
+        _store.Add(Camera("gate"), Secret("old-password"));
+        _store.Delete("gate");
+
+        Assert.True(_store.ReleaseRetiredId("gate"));
+        Assert.False(_store.ReleaseRetiredId("gate"));
+
+        // Letting an id go is no change the media core hears of.
+        Assert.Equal(2, _database.ConfigVersion);
+        Assert.True(_store.IsIdFree("gate"));
+        Assert.Empty(_store.RetiredIds());
+        Assert.Equal(3, _store.Add(Camera("gate", "192.0.2.99"), Secret("new-password")));
+        Assert.Equal("new-password", _store.Secret("gate").Password);
+    }
+
+    [Fact]
+    public void Releasing_an_id_that_is_a_camera_or_was_never_one_does_nothing()
+    {
+        _store.Add(Camera("gate"), Secret());
+
+        Assert.False(_store.ReleaseRetiredId("gate"));
+        Assert.False(_store.ReleaseRetiredId("nobody"));
+
+        Assert.Single(_store.List());
+    }
+
+    [Fact]
+    public void An_id_deleted_twice_over_its_life_is_retired_with_the_later_time()
+    {
+        _store.Add(Camera("gate"), Secret());
+        _store.Delete("gate");
+        _store.ReleaseRetiredId("gate");
+        _time.Advance(TimeSpan.FromHours(5));
+        _store.Add(Camera("gate"), Secret());
+        _store.Delete("gate");
+
+        Assert.Equal([new RetiredCameraId("gate", Deleted.AddHours(5))], _store.RetiredIds());
+    }
+
+    [Theory]
+    [InlineData("device_service", "'not an address'")]
+    [InlineData("device_service", "'http://admin:a-password-in-a-column@192.0.2.10/onvif/device_service'")]
+    [InlineData("device_service", "'file:///etc/passwd'")]
+    [InlineData("device_service", "x'00ff'")]
+    [InlineData("created_ms", "9223372036854775807")]
+    [InlineData("created_ms", "-9223372036854775808")]
+    [InlineData("created_ms", "'soon'")]
+    public void A_camera_with_one_column_that_cannot_be_read_is_listed_with_its_problem_beside_the_others(string column, string value)
+    {
+        _store.Add(Camera("gate"), Secret());
+        _store.Add(Camera("yard", "192.0.2.11"), Secret("other"));
+        Run($"UPDATE cameras SET {column} = {value} WHERE id = 'gate';");
+
+        IReadOnlyList<CameraRecord> listed = _store.List();
+        IReadOnlyList<StoredCamera> withSecrets = _store.ListWithSecrets();
+        CameraRecord? found = _store.Find("gate");
+
+        Assert.Equal(["gate", "yard"], listed.Select(camera => camera.Id));
+        Assert.Equal(Camera("yard", "192.0.2.11"), listed[1]);
+        Assert.Null(listed[1].Problem);
+        foreach (CameraRecord gate in new[] { listed[0], withSecrets[0].Camera, found! })
+        {
+            Assert.NotNull(gate.Problem);
+            Assert.DoesNotContain("a-password-in-a-column", gate.ToString(), StringComparison.Ordinal);
+            Assert.Equal("Gate", gate.Name);
+            Assert.Equal("192.0.2.10", gate.Host);
+            Assert.True(column == "device_service" ? gate.DeviceService is null : gate.CreatedUtc == DateTimeOffset.UnixEpoch);
+        }
+
+        // What is wrong with the row is not wrong with its secret.
+        Assert.Equal("sim-password", withSecrets[0].Secret!.Password);
+        Assert.Equal("other", withSecrets[1].Secret!.Password);
     }
 
     [Fact]
