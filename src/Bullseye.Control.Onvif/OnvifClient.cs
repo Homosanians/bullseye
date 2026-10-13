@@ -190,20 +190,34 @@ public sealed partial class OnvifClient
         }
         catch (HttpRequestException exception)
         {
-            throw new OnvifException($"Could not reach {SecretRedactor.RedactAddress(service)}: {exception.Message}", exception);
+            throw new OnvifException($"Could not reach {SecretRedactor.RedactAddress(service)}: {exception.Message}", exception)
+            {
+                Failure = OnvifFailure.Unreachable,
+            };
         }
 
         string? fault = OnvifMessages.ParseFault(reply);
         if (fault is not null)
         {
-            throw new OnvifException($"The camera refused the request: {fault}");
+            (string? reason, string? code) = OnvifMessages.ParseFaultParts(reply) ?? default;
+            throw new OnvifException($"The camera refused the request: {fault}")
+            {
+                Failure = OnvifFailure.Fault,
+                HttpStatus = status,
+                FaultCode = code,
+                FaultText = reason,
+            };
         }
 
         if (status is < 200 or >= 300)
         {
-            throw new OnvifException(status == 401
-                ? "The camera rejected the login (HTTP 401). It may need a separate ONVIF user or digest authentication."
-                : $"The camera answered HTTP {status}.");
+            throw status == 401
+                ? new OnvifException("The camera rejected the login (HTTP 401). It may need a separate ONVIF user or digest authentication.")
+                {
+                    Failure = OnvifFailure.LoginRejected,
+                    HttpStatus = status,
+                }
+                : new OnvifException($"The camera answered HTTP {status}.") { Failure = OnvifFailure.HttpStatus, HttpStatus = status };
         }
 
         return reply;
