@@ -47,6 +47,12 @@ public enum AccessUnitDiscard
     /// the packet that began this one was lost with that.
     /// </summary>
     ReceiverFailed,
+
+    /// <summary>
+    /// A unit held 00 00 00, 00 00 01 or 00 00 02, which no NAL unit may: in an Annex B stream
+    /// it would be cut in other places than the camera cut it.
+    /// </summary>
+    StartCodeInUnit,
 }
 
 /// <summary>What the first bytes of a NAL unit say about where it stands in its picture.</summary>
@@ -102,6 +108,12 @@ public enum SliceStart
 /// <item>The bytes handed over are exactly bytes copied from packets of that access
 /// unit. The buffer is used again for the next one, but a handed-over unit only ever
 /// spans bytes written for it.</item>
+/// <item>No unit handed over holds 00 00 00, 00 00 01 or 00 00 02
+/// (<see cref="NalUnits.HasStartCodeEmulation"/>): the consumer puts start codes between the
+/// units and copies them as they are, so such a unit would be split there in other places.
+/// The access unit of a unit that holds one is thrown away, also when the sequence only comes
+/// about where two fragments are joined. Every byte is looked at once as it is copied in, and
+/// the two bytes before a fragment once more with it. 00 00 03 passes.</item>
 /// <item>A packet with no payload is skipped: it is counted and its sequence number is
 /// followed, and nothing else of it is looked at.</item>
 /// <item><see cref="Push"/> throws for no payload; only an exception thrown by the
@@ -218,6 +230,12 @@ public abstract class VideoDepacketizer
 
     /// <summary>Packets dropped because they do not add up or break the payload format.</summary>
     public long MalformedPackets { get; private set; }
+
+    /// <summary>
+    /// Units that held a sequence no NAL unit may hold (<see cref="AccessUnitDiscard.StartCodeInUnit"/>).
+    /// The packet that brought the sequence, or its last byte, is counted in <see cref="MalformedPackets"/> as well.
+    /// </summary>
+    public long StartCodeUnits { get; private set; }
 
     /// <summary>Packets dropped because they are of a kind this depacketizer does not read.</summary>
     public long UnsupportedPackets { get; private set; }
@@ -424,7 +442,7 @@ public abstract class VideoDepacketizer
         int start = _used;
         Write(head);
         Write(rest);
-        if (!BeginsWhereItShould(start, whole: true))
+        if (HoldsStartCode(start, start) || !BeginsWhereItShould(start, whole: true))
         {
             return false;
         }
@@ -458,7 +476,10 @@ public abstract class VideoDepacketizer
         _fragmentStart = _used;
         Write(header);
         Write(data);
-        BeginsWhereItShould(_fragmentStart, whole: false);
+        if (!HoldsStartCode(_fragmentStart, _fragmentStart))
+        {
+            BeginsWhereItShould(_fragmentStart, whole: false);
+        }
     }
 
     /// <summary>
@@ -484,8 +505,9 @@ public abstract class VideoDepacketizer
             return;
         }
 
+        int joinedAt = _used;
         Write(data);
-        if (BeginsWhereItShould(_fragmentStart, whole: last) && last)
+        if (!HoldsStartCode(_fragmentStart, joinedAt) && BeginsWhereItShould(_fragmentStart, whole: last) && last)
         {
             _fragmentOpen = false;
             _units.Add((_fragmentStart, _used - _fragmentStart));
@@ -576,6 +598,28 @@ public abstract class VideoDepacketizer
 
         Discard(_missingBeginning);
         return false;
+    }
+
+    /// <summary>
+    /// Looks at the bytes just written to the unit that begins at <paramref name="unitStart"/>,
+    /// from <paramref name="writtenFrom"/> to the end of what is held, for a sequence no unit may
+    /// hold, and throws the access unit away when there is one. The two bytes before them are
+    /// looked at again, never bytes of the unit before: a sequence may come about where two
+    /// fragments are joined, but not where two units meet. So a unit costs one pass over its
+    /// bytes however many fragments it came in.
+    /// </summary>
+    private bool HoldsStartCode(int unitStart, int writtenFrom)
+    {
+        int from = Math.Max(unitStart, writtenFrom - 2);
+        if (!NalUnits.HasStartCodeEmulation(_buffer.AsSpan(from, _used - from)))
+        {
+            return false;
+        }
+
+        StartCodeUnits++;
+        MalformedPackets++;
+        Discard(AccessUnitDiscard.StartCodeInUnit);
+        return true;
     }
 
     /// <summary>

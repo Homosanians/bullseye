@@ -213,7 +213,7 @@ public sealed class VideoDepacketizerTests
     public void Middle_and_end_fragments_with_no_start_are_never_held(VideoCodec codec)
     {
         var run = new DepacketizerRun(codec);
-        byte[] filler = new byte[900];
+        byte[] filler = Filler(900);
         byte[] key = Nal(codec, KeySlice(codec), 0x81);
         run.Push(1000, marker: true, key);
 
@@ -278,9 +278,9 @@ public sealed class VideoDepacketizerTests
     public void A_start_that_is_never_followed_by_an_end_is_cut_at_the_cap(VideoCodec codec)
     {
         var run = new DepacketizerRun(codec, Cap);
-        byte[] filler = new byte[900];
+        byte[] filler = Filler(900);
 
-        run.Push(1000, marker: false, Fragment(codec, StartBit, Slice, [0x80, .. new byte[899]]));
+        run.Push(1000, marker: false, Fragment(codec, StartBit, Slice, [0x80, .. Filler(899)]));
         for (int i = 0; i < 2000; i++)
         {
             run.Push(1000, marker: false, Fragment(codec, 0, Slice, filler));
@@ -308,7 +308,7 @@ public sealed class VideoDepacketizerTests
     public void Whole_units_without_marker_or_new_timestamp_are_cut_at_the_cap(VideoCodec codec)
     {
         var run = new DepacketizerRun(codec, Cap);
-        byte[] unit = Nal(codec, Slice, [0x80, .. new byte[899]]);
+        byte[] unit = Nal(codec, Slice, [0x80, .. Filler(899)]);
 
         for (int i = 0; i < 2000; i++)
         {
@@ -328,7 +328,7 @@ public sealed class VideoDepacketizerTests
         var sameTimestamp = new DepacketizerRun(codec, Cap);
         var newTimestamps = new DepacketizerRun(codec, Cap);
         var marked = new DepacketizerRun(codec, Cap);
-        byte[] start = Fragment(codec, StartBit, Slice, [0x80, .. new byte[899]]);
+        byte[] start = Fragment(codec, StartBit, Slice, [0x80, .. Filler(899)]);
 
         for (uint i = 0; i < 2000; i++)
         {

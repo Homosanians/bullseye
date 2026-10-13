@@ -141,6 +141,12 @@ internal static class VideoPayloads
         return data;
     }
 
+    /// <summary>
+    /// Bytes that say nothing, for payloads that only have to be long. None is zero: a unit
+    /// may not hold three zero bytes in a row, and one that does is thrown away for that.
+    /// </summary>
+    public static byte[] Filler(int length) => [.. Enumerable.Repeat((byte)0xA5, length)];
+
     /// <summary>Bytes that are told apart by position, so a missing or doubled piece shows.</summary>
     public static byte[] Pattern(int length, int seed = 0)
     {

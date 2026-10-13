@@ -326,6 +326,7 @@ public sealed class RtspMediaReceiver : IDisposable
         AccessUnitDiscard.UnsupportedPacket => "a packet of a kind the driver does not read",
         AccessUnitDiscard.ReceiverFailed => "its first packet was lost when the frame before it could not be handed over",
         AccessUnitDiscard.StartedInTheMiddle => "the session began in the middle of it",
+        AccessUnitDiscard.StartCodeInUnit => "a unit holds 00 00 00, 00 00 01 or 00 00 02, which no unit may: it would be cut apart there",
         AccessUnitDiscard.TooManyUnits => $"more than {_depacketizer.MaxUnits} units in one frame",
         _ => "unknown",
     };

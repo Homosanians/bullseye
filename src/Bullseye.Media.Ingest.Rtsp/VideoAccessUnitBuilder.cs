@@ -118,11 +118,14 @@ public sealed class VideoAccessUnitBuilder
         {
             // A description is untrusted too. There is no frame to refuse here, so what passes
             // a bound is left out: a set that is too large, one whose number does not exist, and
-            // one that ends before its number.
+            // one that ends before its number, and one that holds a sequence no unit may hold, which
+            // would be cut apart in the frame it is put in front of.
             foreach (ReadOnlyMemory<byte> nal in describedParameterSets)
             {
                 ReadOnlyMemory<byte> bare = WithoutStartCode(nal);
-                if (bare.Length <= MaxParameterSetBytes && ParameterSetIds.TryRead(_codec, bare.Span, out int id))
+                if (bare.Length <= MaxParameterSetBytes
+                    && !NalUnits.HasStartCodeEmulation(bare.Span)
+                    && ParameterSetIds.TryRead(_codec, bare.Span, out int id))
                 {
                     Remember(bare, id);
                 }

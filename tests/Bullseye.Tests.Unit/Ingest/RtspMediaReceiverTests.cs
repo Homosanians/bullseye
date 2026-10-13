@@ -202,7 +202,7 @@ public sealed partial class RtspMediaReceiverTests : IDisposable
     {
         using RtspMediaReceiver receiver = NewReceiver();
         receiver.Start();
-        byte[] piece = [0x41, 0x80, .. new byte[997]];
+        byte[] piece = [0x41, 0x80, .. VideoPayloads.Filler(997)];
 
         for (int i = 0; i < 100; i++)
         {
@@ -224,11 +224,11 @@ public sealed partial class RtspMediaReceiverTests : IDisposable
     {
         using RtspMediaReceiver receiver = NewReceiver();
         receiver.Start();
-        receiver.Receive(VideoData, Rtp(VideoPayloadType, 1000, marker: false, [0x7C, 0x85, 0x80, .. new byte[899]]));
+        receiver.Receive(VideoData, Rtp(VideoPayloadType, 1000, marker: false, [0x7C, 0x85, 0x80, .. VideoPayloads.Filler(899)]));
 
         for (int i = 0; i < 50; i++)
         {
-            receiver.Receive(VideoData, Rtp(VideoPayloadType, 1000, marker: false, [0x7C, 0x05, .. new byte[900]]));
+            receiver.Receive(VideoData, Rtp(VideoPayloadType, 1000, marker: false, [0x7C, 0x05, .. VideoPayloads.Filler(900)]));
         }
 
         // The start and three more fit under the cap; the next one throws the frame away.
