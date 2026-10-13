@@ -454,8 +454,22 @@ public sealed class FileSegmentStore : ISegmentStore
     }
 
     /// <summary>A symbolic link or a junction. The link lookup is a system call, so it is asked only of entries that say they are reparse points.</summary>
-    private static bool IsLink(FileSystemInfo entry) =>
-        (entry.Attributes & FileAttributes.ReparsePoint) != 0 && entry.LinkTarget is not null;
+    private static bool IsLink(FileSystemInfo entry)
+    {
+        try
+        {
+            // An entry removed since the directory was read has no attributes to ask for: on some systems the
+            // answer is every flag at once. It is not a link; whoever reads it next finds it gone.
+            FileAttributes attributes = entry.Attributes;
+            return attributes != (FileAttributes)(-1)
+                && (attributes & FileAttributes.ReparsePoint) != 0
+                && entry.LinkTarget is not null;
+        }
+        catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return false;
+        }
+    }
 
     /// <summary>
     /// What lies in a directory and matches <paramref name="pattern"/>; nothing when the directory is not
@@ -496,13 +510,15 @@ public sealed class FileSegmentStore : ISegmentStore
             return null;
         }
 
-        if (!_open.ContainsKey(name))
-        {
-            return new SegmentEntry(id, file.Length);
-        }
-
         try
         {
+            if (!_open.ContainsKey(name))
+            {
+                // Where the directory listing does not carry the size, reading it asks the file system, and a
+                // delete may have removed the file since: that segment is gone, like one never listed.
+                return new SegmentEntry(id, file.Length);
+            }
+
             // An open segment is asked afresh: the size in the directory listing can lag behind a file being written.
             file.Refresh();
             return file.Exists ? new SegmentEntry(id, file.Length) : null;
