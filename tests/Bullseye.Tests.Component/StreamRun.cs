@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.Globalization;
+using System.Text.RegularExpressions;
 using Bullseye.Diagnostics;
 using Bullseye.Media.Domain;
 using Bullseye.Media.Ingest.Rtsp;
@@ -8,6 +10,53 @@ namespace Bullseye.Tests.Component;
 
 /// <summary>Something a stream delivered, with the clock reading at the moment it arrived.</summary>
 internal sealed record Arrival<T>(T Item, MediaTime At);
+
+/// <summary>What the receiver's own log says about a run, for assertions and for their failure messages.</summary>
+internal static partial class ReceiverLog
+{
+    /// <summary>
+    /// How many gaps in the RTP sequence numbers the receiver counted in the sessions that have ended.
+    /// A gap is a packet that never reached the receiver: the simulator or the network lost it. With
+    /// none, a frame that is missing was lost inside the receiver.
+    /// </summary>
+    public static int SequenceGaps(string log) =>
+        GapsLine().Matches(log).Sum(line => int.Parse(line.Groups[1].Value, CultureInfo.InvariantCulture));
+
+    /// <summary>The sentence a failure about missing or misplaced frames ends with, and the log after it.</summary>
+    public static string Losses(string log)
+    {
+        int gaps = SequenceGaps(log);
+        string verdict = gaps == 0
+            ? "The receiver counted no gap in the RTP sequence numbers: every packet reached it, so what is missing was lost in the product."
+            : $"The receiver counted {gaps} gap(s) in the RTP sequence numbers: packets were lost before they reached it, by the simulator or the network, and the frames they belonged to are missing for that reason.";
+        return $"{verdict}\n{log}";
+    }
+
+    /// <summary>How many frames each session dropped while it waited for its first keyframe, in the order of the sessions that saw one.</summary>
+    public static IReadOnlyList<int> DroppedBeforeKeyframe(string log) =>
+        [.. DroppedLine().Matches(log).Select(line => int.Parse(line.Groups[1].Value, CultureInfo.InvariantCulture))];
+
+    /// <summary>
+    /// The time of day of every line that holds the text, as the log's own clock wrote it. Two of them
+    /// are readings of one clock in the order the receiver did the two things.
+    /// </summary>
+    public static IReadOnlyList<TimeSpan> TimesOf(string log, string text) =>
+        [
+            .. log.Split('\n')
+                .Where(line => line.Contains(text, StringComparison.Ordinal))
+                .Select(line => TimeSpan.ParseExact(line[..12], @"hh\:mm\:ss\.fff", CultureInfo.InvariantCulture)),
+        ];
+
+    /// <summary>The time from one line of the log to a later one, across midnight too.</summary>
+    public static TimeSpan Between(TimeSpan earlier, TimeSpan later) =>
+        later >= earlier ? later - earlier : later - earlier + TimeSpan.FromDays(1);
+
+    [GeneratedRegex(@"(\d+) gap\(s\) in the sequence numbers", RegexOptions.CultureInvariant)]
+    private static partial Regex GapsLine();
+
+    [GeneratedRegex(@"Dropped (\d+) frame\(s\) before the first keyframe", RegexOptions.CultureInvariant)]
+    private static partial Regex DroppedLine();
+}
 
 /// <summary>
 /// One <see cref="RtspStreamReceiver"/> running against an address, with everything it
@@ -20,7 +69,7 @@ internal sealed class StreamRun : IAsyncDisposable
     private readonly List<Arrival<AudioFrame>> _audio = [];
     private readonly List<RtcpSenderReport> _reports = [];
     private readonly List<Arrival<RtspSessionEnd>> _ends = [];
-    private readonly List<RtspStreamTracks> _tracks = [];
+    private readonly List<Arrival<RtspStreamTracks>> _tracks = [];
     private readonly StringWriter _log = new();
     private readonly TextWriter _logWriter;
     private readonly CancellationTokenSource _cancel = new();
@@ -47,7 +96,7 @@ internal sealed class StreamRun : IAsyncDisposable
         };
         var callbacks = new RtspStreamCallbacks
         {
-            Tracks = tracks => Add(_tracks, tracks),
+            Tracks = tracks => Add(_tracks, new Arrival<RtspStreamTracks>(tracks, Clock.Now)),
             Video = unit => Add(_video, new Arrival<AccessUnit>(unit, Clock.Now)),
             Audio = frame => Add(_audio, new Arrival<AudioFrame>(frame, Clock.Now)),
             SenderReport = report => Add(_reports, report),
@@ -78,7 +127,14 @@ internal sealed class StreamRun : IAsyncDisposable
 
     public IReadOnlyList<Arrival<RtspSessionEnd>> Ends => Snapshot(_ends);
 
-    public IReadOnlyList<RtspStreamTracks> Tracks => Snapshot(_tracks);
+    public IReadOnlyList<RtspStreamTracks> Tracks => [.. Described.Select(described => described.Item)];
+
+    /// <summary>
+    /// The description of each session, with the clock's reading when the receiver handed it over.
+    /// The receiver does that before it asks the camera to play, so no frame of the session exists
+    /// yet: the session's timeline is anchored after this reading, whatever the runner does.
+    /// </summary>
+    public IReadOnlyList<Arrival<RtspStreamTracks>> Described => Snapshot(_tracks);
 
     public int VideoCount
     {

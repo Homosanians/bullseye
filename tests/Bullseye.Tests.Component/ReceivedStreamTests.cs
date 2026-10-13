@@ -1,6 +1,5 @@
 using System.Collections.Concurrent;
 using System.Globalization;
-using System.Text.RegularExpressions;
 using Bullseye.Media.Domain;
 using Bullseye.Media.Ingest.Rtsp;
 using Xunit.Abstractions;
@@ -42,6 +41,9 @@ public class ReceivedStreamTests(ITestOutputHelper results)
     /// </summary>
     private static readonly TimeSpan SlewAllowance = TimeSpan.FromMilliseconds(1);
 
+    /// <summary>The same over the ten seconds of a recording: 0.05 % of them is 5 ms, and this is twice that.</summary>
+    private static readonly TimeSpan PaceAllowance = TimeSpan.FromMilliseconds(10);
+
     private static readonly ConcurrentDictionary<string, Lazy<Task<Recording>>> Recordings = new(StringComparer.Ordinal);
 
     public static TheoryData<string, VideoCodec> Streams => new()
@@ -74,7 +76,7 @@ public class ReceivedStreamTests(ITestOutputHelper results)
         MediaTime from = video[0].Item.Time;
         MediaTime to = video[^1].Item.Time;
         return new Recording(
-            run.Started,
+            run.Described[0].At,
             video,
             [.. run.Audio.Where(arrival => arrival.Item.Time >= from && arrival.Item.Time < to)], // audio starts before the first keyframe does
             run.Audio[0],
@@ -104,11 +106,13 @@ public class ReceivedStreamTests(ITestOutputHelper results)
         // A session begins with a keyframe, whatever the camera sent first.
         Assert.True(recording.Video[0].Item.IsKeyframe);
 
-        // Counted in frames and measured in the camera's own time: a clock rate that is wrong by
-        // 2 % moves this by 200 ms, a lost or doubled frame by 40 ms. How long the runner took is not asked.
-        Assert.Equal(Frames, recording.Video.Count);
+        // The first 251 frames, measured in the camera's own time: a clock rate that is wrong by 2 %
+        // moves this by 200 ms, a lost or doubled frame by 40 ms. How long the runner took is not asked.
+        // The message says whether a packet failed to reach the receiver, which is not the product's doing.
         TimeSpan spanned = recording.Video[^1].Item.Time.Since(recording.Video[0].Item.Time);
-        Assert.InRange(spanned.TotalMilliseconds, Span.TotalMilliseconds * 0.99, Span.TotalMilliseconds * 1.01);
+        Assert.True(
+            spanned.TotalMilliseconds >= Span.TotalMilliseconds * 0.99 && spanned.TotalMilliseconds <= Span.TotalMilliseconds * 1.01,
+            $"{path}: {Frames - 1} frame intervals span {spanned.TotalMilliseconds:F1} ms, not {Span.TotalMilliseconds:F0} ms within 1 %. {ReceiverLog.Losses(recording.Log)}");
         Assert.Empty(recording.Ends);
     }
 
@@ -119,10 +123,11 @@ public class ReceivedStreamTests(ITestOutputHelper results)
         Recording recording = await RecordingOf(path);
 
         List<TimeSpan> gaps = Steps(recording.Video.Where(arrival => arrival.Item.IsKeyframe).Select(arrival => arrival.Item.Time));
+        string what = $"{path}: {gaps.Count} keyframe intervals of {string.Join(", ", gaps.Select(gap => gap.TotalMilliseconds.ToString("F0", CultureInfo.InvariantCulture)))} ms. {ReceiverLog.Losses(recording.Log)}";
 
         // 251 frames with a keyframe every 25: eleven keyframes, ten gaps, whatever the runner did meanwhile.
-        Assert.Equal(10, gaps.Count);
-        Assert.All(gaps, gap => Assert.InRange(gap.TotalSeconds, 0.9, 1.1));
+        Assert.True(gaps.Count == 10, what);
+        Assert.True(gaps.TrueForAll(gap => gap.TotalSeconds is >= 0.9 and <= 1.1), what);
         Assert.Contains(recording.Video, arrival => !arrival.Item.IsKeyframe);
     }
 
@@ -132,10 +137,14 @@ public class ReceivedStreamTests(ITestOutputHelper results)
     {
         Recording recording = await RecordingOf(path);
 
+        // A step of two frame lengths is a frame that is not there. Whether a packet of it never
+        // reached the receiver, or the receiver had it and dropped the frame, is in the message.
         List<TimeSpan> steps = Steps(recording.Video.Select(arrival => arrival.Item.Time));
-        Assert.All(steps, step => Assert.True(step > TimeSpan.Zero, "Time went backward or stood still."));
-        Assert.All(steps, step => Assert.InRange(step.TotalMilliseconds, FrameStep.TotalMilliseconds - 5, FrameStep.TotalMilliseconds + 5));
-        Assert.InRange(steps.Average(step => step.TotalMilliseconds), 39.5, 40.5);
+        string odd = string.Join(", ", steps.Select((step, index) => (step, index)).Where(at => Math.Abs(at.step.TotalMilliseconds - FrameStep.TotalMilliseconds) > 5).Select(at => $"{at.step.TotalMilliseconds:F1} ms after frame {at.index}"));
+        string what = $"{path}: {steps.Count} steps, average {steps.Average(step => step.TotalMilliseconds):F2} ms; not 40 ms within 5: {(odd.Length == 0 ? "none" : odd)}. {ReceiverLog.Losses(recording.Log)}";
+        Assert.True(steps.TrueForAll(step => step > TimeSpan.Zero), "Time went backward or stood still. " + what);
+        Assert.True(odd.Length == 0, what);
+        Assert.True(steps.Average(step => step.TotalMilliseconds) is >= 39.5 and <= 40.5, what);
         Assert.DoesNotContain("timeline jumped", recording.Log, StringComparison.Ordinal);
     }
 
@@ -177,26 +186,29 @@ public class ReceivedStreamTests(ITestOutputHelper results)
         double[] behind = [.. recording.Video.Select(arrival => arrival.At.Since(arrival.Item.Time).TotalMilliseconds)];
         double[] offPace = [.. recording.Video.Select((arrival, index) => arrival.Item.Time.Since(first.Item.Time).TotalMilliseconds - (index * FrameStep.TotalMilliseconds))];
         double[] settled = behind[(behind.Length / 4)..];
-        TimeSpan lead = DroppedBeforeKeyframe(recording.Log) * FrameStep;
+        TimeSpan lead = ReceiverLog.DroppedBeforeKeyframe(recording.Log)[0] * FrameStep;
+        MediaTime anchor = first.Item.Time.Add(-lead);
         string what =
             $"{path}: {behind.Length} frames arrived {behind.Min():F0} to {behind.Max():F0} ms after their time, median {Timing.Median(behind):F0} ms; " +
             $"after the first quarter the middle half within {Timing.Percentile(settled, 25):F0} to {Timing.Percentile(settled, 75):F0} ms. " +
-            $"The first frame's time is {first.Item.Time.Since(recording.Started).TotalMilliseconds:F0} ms after the receiver was started and {behind[0]:F1} ms before it arrived, " +
-            $"with {lead.TotalMilliseconds:F0} ms of frames dropped before it. Frame times lie {offPace.Min():F2} to {offPace.Max():F2} ms from 25 a second";
+            $"The anchor is {anchor.Since(recording.Described).TotalMilliseconds:F1} ms after the stream was described and {first.At.Since(anchor).TotalMilliseconds:F1} ms before the first frame arrived, " +
+            $"with {lead.TotalMilliseconds:F0} ms of frames dropped before that one. Frame times lie {offPace.Min():F2} to {offPace.Max():F2} ms from 25 a second";
 
         results.WriteLine(what);
 
         // 1. The anchor is the clock. The timeline takes the clock's reading for the first frame of the
         // session it maps: one of the frames dropped while waiting for a keyframe when there are any,
         // and then the first frame delivered lies that many frame steps after the anchor. So the anchor
-        // is a reading of the clock taken after the receiver was started and before the first frame
-        // reached the test. Both ends are readings of the same clock taken in that order, which no runner
-        // can turn around: a busy one only moves them apart. An anchor taken from anything else (the
-        // camera's own clock, the RTP timestamp, an old session) lies outside them. The millisecond is
-        // for the timeline's own correction: it follows the clock by at most 0.05 % of the stream time
-        // that passed, and less than a second passes before the first keyframe.
-        MediaTime anchor = first.Item.Time.Add(-lead);
-        Assert.True(anchor >= recording.Started.Add(-SlewAllowance), what);
+        // is a reading of the clock taken after the receiver handed over the stream's description,
+        // which it does before it asks the camera to play and so before any frame exists, and before
+        // the first frame reached the test. Readings of the same clock taken in that order, which no
+        // runner can turn around: a busy one only moves them apart. And they are close: from the
+        // description to the first frame is one request and its answer, a few tens of milliseconds on
+        // an idle machine, so an anchor that is stale by more than that, or taken from anything but
+        // the clock (the camera's own, the RTP timestamp, an old session), lies outside them. The
+        // millisecond is for the timeline's own correction: it follows the clock by at most 0.05 % of
+        // the stream time that passed, and less than a second passes before the first keyframe.
+        Assert.True(anchor >= recording.Described.Add(-SlewAllowance), what);
         Assert.True(anchor <= first.At.Add(SlewAllowance), what);
 
         // How far the frames then arrive from their times is not judged, not even by its middle value:
@@ -205,22 +217,14 @@ public class ReceivedStreamTests(ITestOutputHelper results)
         // frames of cam1 has been 1,069 ms late, with every frame's time exactly where its number puts it.
 
         // 2. Time neither drifts nor jumps. The simulator stamps its frames 40 ms apart, so frame number
-        // n of the session lies n steps after the first, to within a step, from the first frame to the
-        // last. This is asked of the frames' own times, so it holds however late or bunched they arrived:
-        // a clock rate wrong by 2 % puts the last frame 200 ms off, and a timeline that re-anchors or
-        // follows arrival puts every frame after that off by as much as it moved. The step leaves room
-        // for the timeline following the clock when the simulator runs behind it or ahead of it: 0.05 %
-        // of ten seconds is 5 ms.
-        Assert.True(offPace.All(milliseconds => Math.Abs(milliseconds) <= FrameStep.TotalMilliseconds), what);
+        // n of the session lies n steps after the first, from the first frame to the last. This is asked
+        // of the frames' own times, so it holds however late or bunched they arrived: a clock rate wrong
+        // by 2 % puts the last frame 200 ms off, a lost frame puts every frame after it 40 ms off, and a
+        // timeline that re-anchors or follows arrival puts them off by as much as it moved. The 10 ms
+        // are twice what the timeline may follow the clock by over these ten seconds (0.05 %), which it
+        // does when the simulator runs behind the clock or ahead of it.
+        Assert.True(offPace.All(milliseconds => Math.Abs(milliseconds) <= PaceAllowance.TotalMilliseconds), $"{what}. {ReceiverLog.Losses(recording.Log)}");
         Assert.DoesNotContain("timeline jumped", recording.Log, StringComparison.Ordinal);
-    }
-
-    /// <summary>How many frames the receiver says it dropped while it waited for the session's first keyframe.</summary>
-    private static int DroppedBeforeKeyframe(string log)
-    {
-        Match line = Regex.Match(log, @"Dropped (\d+) frame\(s\) before the first keyframe", RegexOptions.CultureInvariant);
-        Assert.True(line.Success, log);
-        return int.Parse(line.Groups[1].Value, CultureInfo.InvariantCulture);
     }
 
     [SimulatorTheory]
@@ -278,7 +282,10 @@ public class ReceivedStreamTests(ITestOutputHelper results)
         // Audio and video are anchored to the clock each on its own, so the audio beside ten seconds of
         // video need not be ten seconds to the packet; but it is most of them, or the check below says little.
         Assert.True(seconds >= Span.TotalSeconds / 2, $"Only {seconds:F1} s of audio beside {Span.TotalSeconds:F0} s of video.");
-        Assert.InRange(bytes, (8000 * seconds) - audio[0].Item.Data.Length, (8000 * seconds) + audio[0].Item.Data.Length);
+
+        // Exact but for the timeline following the clock: 0.1 % of the bytes, twice what it may move
+        // by, which is about 80 bytes of ten seconds and far less than the packet a loss would cost.
+        Assert.InRange(bytes, 8000 * seconds * 0.999, 8000 * seconds * 1.001);
         AssertAudioFollowsItsOwnClock(recording, bytesPerSecond: 8000);
     }
 
@@ -332,15 +339,16 @@ public class ReceivedStreamTests(ITestOutputHelper results)
 
     /// <summary>
     /// Audio is anchored to the clock on its own, like video: its first frame takes the clock's reading
-    /// when it is mapped, which is after the receiver was started and before that frame reached the
-    /// test. Two readings of one clock in an order no runner can turn around; how late the packets then
-    /// arrived is not asked, because it says how punctual the simulator was.
+    /// when it is mapped, which is after the receiver handed over the stream's description (it does
+    /// that before it asks the camera to play) and before that frame reached the test. Readings of one
+    /// clock in an order no runner can turn around; how late the packets then arrived is not asked,
+    /// because it says how punctual the simulator was.
     /// </summary>
     private static void AssertAudioIsAnchoredToTheClock(Recording recording)
     {
         Arrival<AudioFrame> first = recording.FirstAudio;
-        string what = $"The first audio frame's time is {first.Item.Time.Since(recording.Started).TotalMilliseconds:F0} ms after the receiver was started and {first.At.Since(first.Item.Time).TotalMilliseconds:F1} ms before it arrived.";
-        Assert.True(first.Item.Time >= recording.Started, what);
+        string what = $"The first audio frame's time is {first.Item.Time.Since(recording.Described).TotalMilliseconds:F1} ms after the stream was described and {first.At.Since(first.Item.Time).TotalMilliseconds:F1} ms before it arrived.";
+        Assert.True(first.Item.Time >= recording.Described, what);
         Assert.True(first.Item.Time <= first.At, what);
         Assert.DoesNotContain("The Audio timeline jumped", recording.Log, StringComparison.Ordinal);
     }
@@ -359,7 +367,7 @@ public class ReceivedStreamTests(ITestOutputHelper results)
     }
 
     private sealed record Recording(
-        MediaTime Started,
+        MediaTime Described,
         IReadOnlyList<Arrival<AccessUnit>> Video,
         IReadOnlyList<Arrival<AudioFrame>> Audio,
         Arrival<AudioFrame> FirstAudio,
