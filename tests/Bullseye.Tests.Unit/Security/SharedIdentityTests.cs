@@ -46,7 +46,7 @@ public sealed class SharedIdentityTests : IDisposable
         using X509Certificate2 second = SharedIdentity.LoadOrCreate(path, TimeProvider.System);
 
         Assert.Equal(written, File.ReadAllBytes(path));
-        Assert.Equal([path], Directory.GetFiles(_directory.Path));
+        Assert.Equal([path, path + ".lock"], Directory.GetFiles(_directory.Path).Order(StringComparer.Ordinal));
     }
 
     [Fact]
@@ -99,17 +99,17 @@ public sealed class SharedIdentityTests : IDisposable
     }
 
     [Fact]
-    public void Many_starts_at_once_agree_on_one_identity()
+    public async Task Many_starts_at_once_agree_on_one_identity()
     {
         string path = Path.Combine(_directory.Path, "raced", "interprocess.pfx");
         var loaded = new X509Certificate2?[8];
 
         try
         {
-            Parallel.For(0, loaded.Length, new ParallelOptions { MaxDegreeOfParallelism = loaded.Length }, i => loaded[i] = SharedIdentity.LoadOrCreate(path, TimeProvider.System));
+            await Starters.AtOnceAsync(loaded.Length, i => loaded[i] = SharedIdentity.LoadOrCreate(path, TimeProvider.System));
 
             Assert.All(loaded, certificate => Assert.True(SharedIdentity.IsSame(loaded[0]!, certificate)));
-            Assert.Equal([path], Directory.GetFiles(Path.GetDirectoryName(path)!));
+            Assert.Equal([path, path + ".lock"], Directory.GetFiles(Path.GetDirectoryName(path)!).Order(StringComparer.Ordinal));
         }
         finally
         {
@@ -130,17 +130,60 @@ public sealed class SharedIdentityTests : IDisposable
         Assert.Equal([1, 2, 3], File.ReadAllBytes(path));
     }
 
+    /// <summary>The assertions after the first block run on Unix only: Windows has no file modes.</summary>
     [Fact]
-    public void On_unix_only_the_owner_may_read_the_identity()
+    public void On_unix_only_the_owner_may_read_the_identity_and_open_its_lock()
     {
+        string path = Path.Combine(_directory.Path, "keys", "owner.pfx");
+        using X509Certificate2 identity = SharedIdentity.LoadOrCreate(path, TimeProvider.System);
+
         if (OperatingSystem.IsWindows())
         {
+            Assert.False(KeyFile.IsOpenToOthers(path));
             return;
         }
 
-        string path = Path.Combine(_directory.Path, "owner.pfx");
-        using X509Certificate2 identity = SharedIdentity.LoadOrCreate(path, TimeProvider.System);
-
         Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(path));
+        Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(path + ".lock"));
+        Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute, File.GetUnixFileMode(Path.GetDirectoryName(path)!));
+        Assert.False(KeyFile.IsOpenToOthers(path));
+    }
+
+    /// <summary>
+    /// Runs on Windows only, where loading puts the private key into the user's key store as a file.
+    /// Elsewhere the key is in memory and there is no file to look for.
+    /// </summary>
+    [Fact]
+    public void On_windows_disposing_the_identity_removes_the_private_key_it_put_into_the_key_store()
+    {
+        X509Certificate2 identity = SharedIdentity.LoadOrCreate(Path.Combine(_directory.Path, "interprocess.pfx"), TimeProvider.System);
+        try
+        {
+            if (!OperatingSystem.IsWindows())
+            {
+                return;
+            }
+
+            string stored;
+            using (ECDsa? key = identity.GetECDsaPrivateKey())
+            {
+                stored = Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                    "Microsoft",
+                    "Crypto",
+                    "Keys",
+                    Assert.IsType<ECDsaCng>(key).Key.UniqueName!);
+            }
+
+            Assert.True(File.Exists(stored), "The key store holds the private key while the identity is in use.");
+
+            identity.Dispose();
+
+            Assert.False(File.Exists(stored), "Disposing the identity removes the private key from the key store.");
+        }
+        finally
+        {
+            identity.Dispose();
+        }
     }
 }

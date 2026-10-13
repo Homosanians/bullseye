@@ -5,6 +5,11 @@ namespace Bullseye.Tests.Unit.Security;
 
 public sealed class KeyFileTests : IDisposable
 {
+    private const UnixFileMode OwnerOnlyFile = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+    private const UnixFileMode OwnerOnlyDirectory = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
+    private const UnixFileMode OpenFile = OwnerOnlyFile | UnixFileMode.GroupRead | UnixFileMode.OtherRead;
+    private const UnixFileMode OpenDirectory = OwnerOnlyDirectory | UnixFileMode.GroupRead | UnixFileMode.GroupExecute | UnixFileMode.OtherRead | UnixFileMode.OtherExecute;
+
     private readonly TempDirectory _directory = new();
 
     public void Dispose() => _directory.Dispose();
@@ -84,29 +89,287 @@ public sealed class KeyFileTests : IDisposable
         Assert.Equal(64, KeyFile.LoadOrCreate(Path.Combine(_directory.Path, "wide.key"), 64).Length);
     }
 
+    /// <summary>
+    /// Each caller opens the lock file for itself, and the operating system refuses the second open
+    /// whether it comes from this process or another, so callers in one process meet the same lock
+    /// that separate processes would. On Windows the move is atomic by itself, so only on Unix does
+    /// this test depend on the lock.
+    /// </summary>
     [Fact]
-    public void Many_starts_at_once_agree_on_one_key_and_leave_nothing_else_behind()
+    public async Task Many_starts_at_once_agree_on_one_key_and_leave_only_the_key_and_its_lock()
     {
-        string path = Path.Combine(_directory.Path, "raced", "media-ticket.key");
-        byte[][] keys = new byte[16][];
+        for (int round = 0; round < 5; round++)
+        {
+            string path = Path.Combine(_directory.Path, "raced-" + round, "media-ticket.key");
+            byte[][] keys = new byte[16][];
 
-        Parallel.For(0, keys.Length, new ParallelOptions { MaxDegreeOfParallelism = keys.Length }, i => keys[i] = KeyFile.LoadOrCreate(path));
+            await Starters.AtOnceAsync(keys.Length, i => keys[i] = KeyFile.LoadOrCreate(path));
 
-        Assert.All(keys, key => Assert.Equal(keys[0], key));
-        Assert.Equal([path], Directory.GetFiles(Path.GetDirectoryName(path)!));
+            Assert.All(keys, key => Assert.Equal(keys[0], key));
+            Assert.Equal(keys[0], File.ReadAllBytes(path));
+            Assert.Equal([path, path + ".lock"], Directory.GetFiles(Path.GetDirectoryName(path)!).Order(StringComparer.Ordinal));
+        }
     }
 
+    [Fact]
+    public async Task Of_many_makers_at_once_one_makes_the_file_and_the_others_do_not_even_try()
+    {
+        string path = Path.Combine(_directory.Path, "once", "identity.bin");
+        int made = 0;
+        int wrote = 0;
+
+        await Starters.AtOnceAsync(16, i =>
+        {
+            bool mine = KeyFile.CreateOnce(path, () =>
+            {
+                Interlocked.Increment(ref made);
+                return [(byte)i, 1, 2, 3];
+            });
+            if (mine)
+            {
+                Interlocked.Increment(ref wrote);
+            }
+        });
+
+        Assert.Equal(1, made);
+        Assert.Equal(1, wrote);
+        Assert.Equal([1, 2, 3], File.ReadAllBytes(path)[1..]);
+    }
+
+    [Fact]
+    public void A_file_that_is_there_is_not_made_again_and_not_touched()
+    {
+        string path = Path.Combine(_directory.Path, "there.key");
+        File.WriteAllBytes(path, [7, 7, 7]);
+
+        bool wrote = KeyFile.CreateOnce(path, () => throw new InvalidOperationException("The maker must not be called."));
+
+        Assert.False(wrote);
+        Assert.Equal([7, 7, 7], File.ReadAllBytes(path));
+        Assert.False(File.Exists(path + ".lock"));
+    }
+
+    [Fact]
+    public void While_another_holds_the_lock_no_key_is_made_and_the_wait_ends_with_an_error_that_names_the_lock()
+    {
+        string path = Path.Combine(_directory.Path, "held.key");
+        bool called = false;
+
+        using (HoldLock(path))
+        {
+            IOException refused = Assert.Throws<IOException>(() => KeyFile.CreateOnce(
+                path,
+                () =>
+                {
+                    called = true;
+                    return new byte[32];
+                },
+                lockAttempts: 3));
+
+            Assert.Contains("held.key.lock", refused.Message, StringComparison.Ordinal);
+            Assert.False(called);
+            Assert.False(File.Exists(path));
+        }
+
+        Assert.Equal(32, KeyFile.LoadOrCreate(path).Length);
+    }
+
+    [Fact]
+    public async Task A_starter_that_waits_for_the_lock_gets_the_key_the_holder_made()
+    {
+        string path = Path.Combine(_directory.Path, "waited.key");
+        byte[] winner = [.. Enumerable.Range(100, 32).Select(i => (byte)i)];
+        Task<byte[]> waiting;
+
+        using (HoldLock(path))
+        {
+            waiting = Task.Run(() => KeyFile.LoadOrCreate(path));
+
+            // The waiter is given time to meet the lock; whether it has or not, it must come back with the winner's key.
+            // The key appears whole, as it does when a holder moves it into place.
+            await Task.Delay(200);
+            string elsewhere = Path.Combine(_directory.Path, "elsewhere");
+            File.WriteAllBytes(elsewhere, winner);
+            File.Move(elsewhere, path);
+        }
+
+        Assert.Equal(winner, await waiting);
+    }
+
+    [Fact]
+    public void A_key_that_is_there_is_read_without_the_lock()
+    {
+        string path = Path.Combine(_directory.Path, "read.key");
+        byte[] key = KeyFile.LoadOrCreate(path);
+
+        using (HoldLock(path))
+        {
+            Assert.Equal(key, KeyFile.LoadOrCreate(path));
+        }
+    }
+
+    [Fact]
+    public void A_lock_file_left_by_a_starter_that_died_is_in_nobodys_way()
+    {
+        string path = Path.Combine(_directory.Path, "stale.key");
+        File.WriteAllBytes(path + ".lock", []);
+
+        Assert.Equal(32, KeyFile.LoadOrCreate(path).Length);
+        Assert.True(File.Exists(path + ".lock"));
+    }
+
+    [Fact]
+    public void What_a_start_that_died_half_way_left_under_another_name_is_removed_and_nothing_else_is()
+    {
+        string path = Path.Combine(_directory.Path, "control.key");
+        string leftover = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        string[] others = [Path.Combine(_directory.Path, "media.key." + Guid.NewGuid().ToString("N") + ".tmp"), path + ".bak", Path.Combine(_directory.Path, "control.tmp")];
+        File.WriteAllBytes(leftover, new byte[32]);
+        foreach (string other in others)
+        {
+            File.WriteAllBytes(other, [1]);
+        }
+
+        byte[] key = KeyFile.LoadOrCreate(path);
+
+        Assert.False(File.Exists(leftover));
+        Assert.All(others, other => Assert.True(File.Exists(other)));
+        Assert.NotEqual(new byte[32], key);
+    }
+
+    [Fact]
+    public void A_maker_that_fails_leaves_no_file_and_does_not_keep_the_lock()
+    {
+        string path = Path.Combine(_directory.Path, "failed.key");
+
+        Assert.Throws<InvalidOperationException>(() => KeyFile.CreateOnce(path, () => throw new InvalidOperationException("No bytes today.")));
+
+        Assert.Equal([path + ".lock"], Directory.GetFiles(_directory.Path));
+        Assert.True(KeyFile.CreateOnce(path, () => [1, 2, 3], lockAttempts: 1));
+        Assert.Equal([1, 2, 3], File.ReadAllBytes(path));
+    }
+
+    [Fact]
+    public void What_the_maker_gave_is_wiped_once_it_is_written()
+    {
+        string path = Path.Combine(_directory.Path, "wiped.key");
+        byte[] given = [9, 9, 9, 9];
+
+        KeyFile.CreateOnce(path, () => given);
+
+        Assert.Equal(new byte[4], given);
+        Assert.Equal([9, 9, 9, 9], File.ReadAllBytes(path));
+    }
+
+    /// <summary>The assertions after the first block run on Unix only: Windows has no file modes.</summary>
     [Fact]
     public void On_unix_only_the_owner_may_read_the_key()
     {
-        if (OperatingSystem.IsWindows())
-        {
-            return;
-        }
-
         string path = Path.Combine(_directory.Path, "owner.key");
         KeyFile.LoadOrCreate(path);
 
-        Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(path));
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.False(KeyFile.IsOpenToOthers(path));
+            return;
+        }
+
+        Assert.Equal(OwnerOnlyFile, File.GetUnixFileMode(path));
+        Assert.False(KeyFile.IsOpenToOthers(path));
     }
+
+    /// <summary>The assertions after the first block run on Unix only.</summary>
+    [Fact]
+    public void On_unix_only_the_owner_may_open_the_lock_file()
+    {
+        string path = Path.Combine(_directory.Path, "locked.key");
+        KeyFile.LoadOrCreate(path);
+
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.False(KeyFile.IsOpenToOthers(path + ".lock"));
+            return;
+        }
+
+        Assert.Equal(OwnerOnlyFile, File.GetUnixFileMode(path + ".lock"));
+    }
+
+    /// <summary>The assertions after the first block run on Unix only.</summary>
+    [Fact]
+    public void On_unix_a_key_directory_that_is_made_is_for_its_owner_only_and_the_one_above_it_is_not_narrowed()
+    {
+        string above = Path.Combine(_directory.Path, "data");
+        string keys = Path.Combine(above, "keys");
+        KeyFile.LoadOrCreate(Path.Combine(keys, "control.key"));
+
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.False(KeyFile.IsOpenToOthers(keys));
+            return;
+        }
+
+        Assert.Equal(OwnerOnlyDirectory, File.GetUnixFileMode(keys));
+        Assert.False(KeyFile.IsOpenToOthers(keys));
+
+        // The directory above was made on the way with the mode any directory gets; set aside the umask, which may narrow it.
+        Assert.Equal(File.GetUnixFileMode(_directory.Path), File.GetUnixFileMode(above));
+    }
+
+    /// <summary>The assertions after the first block run on Unix only.</summary>
+    [Fact]
+    public void On_unix_a_key_and_a_directory_that_are_open_to_others_are_used_as_they_are_and_told_of()
+    {
+        string keys = Path.Combine(_directory.Path, "mounted");
+        string path = Path.Combine(keys, "control.key");
+        Directory.CreateDirectory(keys);
+        File.WriteAllBytes(path, new byte[32]);
+
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Equal(new byte[32], KeyFile.LoadOrCreate(path));
+            Assert.False(KeyFile.IsOpenToOthers(path));
+            Assert.False(KeyFile.IsOpenToOthers(keys));
+            return;
+        }
+
+        File.SetUnixFileMode(keys, OpenDirectory);
+        File.SetUnixFileMode(path, OpenFile);
+
+        Assert.Equal(new byte[32], KeyFile.LoadOrCreate(path));
+        KeyFile.LoadOrCreate(Path.Combine(keys, "second.key"));
+
+        Assert.True(KeyFile.IsOpenToOthers(path));
+        Assert.True(KeyFile.IsOpenToOthers(keys));
+        Assert.Equal(OpenFile, File.GetUnixFileMode(path));
+        Assert.Equal(OpenDirectory, File.GetUnixFileMode(keys));
+        Assert.False(KeyFile.IsOpenToOthers(Path.Combine(keys, "second.key")));
+    }
+
+    /// <summary>The assertions after the first block run on Unix only.</summary>
+    [Theory]
+    [InlineData(UnixFileMode.GroupRead)]
+    [InlineData(UnixFileMode.GroupWrite)]
+    [InlineData(UnixFileMode.GroupExecute)]
+    [InlineData(UnixFileMode.OtherRead)]
+    [InlineData(UnixFileMode.OtherWrite)]
+    [InlineData(UnixFileMode.OtherExecute)]
+    public void On_unix_any_right_of_anyone_but_the_owner_counts_as_open(UnixFileMode right)
+    {
+        string path = Path.Combine(_directory.Path, "one-right.key");
+        KeyFile.LoadOrCreate(path);
+
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.False(KeyFile.IsOpenToOthers(path));
+            return;
+        }
+
+        File.SetUnixFileMode(path, OwnerOnlyFile | right);
+
+        Assert.True(KeyFile.IsOpenToOthers(path));
+    }
+
+    /// <summary>Holds the lock beside <paramref name="path"/> the way another starter would.</summary>
+    private static FileStream HoldLock(string path) =>
+        new(path + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
 }

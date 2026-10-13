@@ -12,28 +12,28 @@ namespace Bullseye.Security;
 /// <para>
 /// The file is a PKCS#12 store without a password: what guards the private key is the file itself,
 /// which on Unix only its owner may read and which on Windows has the access rules of its directory.
+/// It is made the way a key file is (<see cref="KeyFile.CreateOnce(string, Func{byte[]})"/>), so
+/// processes that start at once end up with one identity.
 /// </para>
 /// </summary>
 public static class SharedIdentity
 {
+    /// <summary>
+    /// The identity in the file at <paramref name="path"/>, made first when there is no such file.
+    /// <para>
+    /// The certificate belongs to the caller, who disposes it: a host loads it once, keeps it for
+    /// as long as it listens or calls, and disposes it when it shuts down. That matters on Windows,
+    /// where loading puts the private key into the user's key store as a file of its own, which
+    /// TLS there needs, and only disposing the certificate removes that file again; a process that
+    /// is killed leaves it behind. On Linux the key is in memory only and disposing frees it.
+    /// </para>
+    /// </summary>
     public static X509Certificate2 LoadOrCreate(string path, TimeProvider time)
     {
         ArgumentException.ThrowIfNullOrEmpty(path);
         ArgumentNullException.ThrowIfNull(time);
         string full = Path.GetFullPath(path);
-        if (!File.Exists(full))
-        {
-            byte[] made = Create(time.GetUtcNow());
-            try
-            {
-                KeyFile.Create(full, made);
-            }
-            finally
-            {
-                // It holds the private key. What is used is the file, loaded below: another process may have made it first.
-                CryptographicOperations.ZeroMemory(made);
-            }
-        }
+        KeyFile.CreateOnce(full, () => Create(time.GetUtcNow()));
 
         // The default key storage, not an ephemeral key: on Windows TLS cannot use an ephemeral one.
         return X509CertificateLoader.LoadPkcs12FromFile(full, password: null);
@@ -58,6 +58,7 @@ public static class SharedIdentity
         return CryptographicOperations.FixedTimeEquals(ours, theirs);
     }
 
+    /// <summary>A new identity as the bytes of a PKCS#12 store. They hold the private key; the caller wipes them.</summary>
     private static byte[] Create(DateTimeOffset now)
     {
         using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
