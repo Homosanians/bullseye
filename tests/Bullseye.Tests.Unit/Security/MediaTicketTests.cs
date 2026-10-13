@@ -71,7 +71,7 @@ public class MediaTicketTests
 
     /// <summary>
     /// The ticket both hosts must agree on, worked out outside this code base with Python's hmac, hashlib
-    /// and base64 modules: key bytes 1 to 32, payload "gate\nsub\nlive\n1791878460", HMAC-SHA256, both
+    /// and base64 modules: key bytes 1 to 32, payload "bullseye-media-ticket-v1\ngate\nsub\nlive\n1791878460", HMAC-SHA256, both
     /// parts base64url without padding.
     /// </summary>
     [Fact]
@@ -81,7 +81,7 @@ public class MediaTicketTests
 
         string ticket = signer.Issue("gate", "sub", MediaTicket.UseLive, TimeSpan.FromSeconds(60));
 
-        Assert.Equal("Z2F0ZQpzdWIKbGl2ZQoxNzkxODc4NDYw.YaMnB-cWu3nEp2EUHEi9XiKNT9DPo4lteWco7V9xrNg", ticket);
+        Assert.Equal("YnVsbHNleWUtbWVkaWEtdGlja2V0LXYxCmdhdGUKc3ViCmxpdmUKMTc5MTg3ODQ2MA.2xjxQMORDcc-nb-hVT_XTJIuyocid6cIXhx_4aSglS4", ticket);
     }
 
     [Fact]
@@ -222,13 +222,13 @@ public class MediaTicketTests
     [InlineData("gate\n\nlive\n1791878460")]
     [InlineData("gate\nsub\n\n1791878460")]
     [InlineData("")]
-    public void A_payload_that_is_not_four_good_lines_is_refused_without_throwing_even_when_correctly_signed(string payload)
+    public void A_payload_whose_lines_after_the_first_are_not_four_good_ones_is_refused_without_throwing_even_when_correctly_signed(string payload)
     {
         Assert.False(new MediaTicketSigner(Key, _time).TryRead(Signed(Encoding.UTF8.GetBytes(payload)), out _));
     }
 
     [Fact]
-    public void A_correctly_signed_payload_of_four_good_lines_made_by_hand_is_accepted()
+    public void A_correctly_signed_payload_of_the_ticket_line_and_four_good_lines_made_by_hand_is_accepted()
     {
         // Shows that the helper of the test above signs the way the signer does, so its refusals are for the payload.
         Assert.True(new MediaTicketSigner(Key, _time).TryRead(Signed(Encoding.UTF8.GetBytes("gate\nsub\nlive\n1791878460")), out MediaTicket? read));
@@ -247,7 +247,7 @@ public class MediaTicketTests
     public void A_ticket_longer_than_1024_characters_is_neither_issued_nor_read()
     {
         var signer = new MediaTicketSigner(Key, _time);
-        string longest = new('c', 700);
+        string longest = new('c', 680);
 
         Assert.True(signer.TryRead(signer.Issue(longest, "sub", MediaTicket.UseLive, TimeSpan.FromSeconds(60)), out _));
         Assert.Throws<ArgumentException>(() => signer.Issue(new string('c', 800), "sub", MediaTicket.UseLive, TimeSpan.FromSeconds(60)));
@@ -297,8 +297,152 @@ public class MediaTicketTests
 
         Assert.Throws<ArgumentOutOfRangeException>(() => signer.Issue("gate", "sub", MediaTicket.UseLive, TimeSpan.Zero));
         Assert.Throws<ArgumentOutOfRangeException>(() => signer.Issue("gate", "sub", MediaTicket.UseLive, TimeSpan.FromSeconds(-1)));
-        Assert.Throws<ArgumentOutOfRangeException>(() => signer.Issue("gate", "sub", MediaTicket.UseLive, TimeSpan.FromMilliseconds(999)));
         Assert.Throws<ArgumentOutOfRangeException>(() => signer.Issue("gate", "sub", MediaTicket.UseLive, TimeSpan.MaxValue));
+        Assert.Throws<ArgumentOutOfRangeException>(() => signer.Issue("gate", "sub", MediaTicket.UseLive, TimeSpan.FromDays(4_000_000)));
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(999)]
+    [InlineData(1001)]
+    [InlineData(1500)]
+    [InlineData(59_999)]
+    [InlineData(60_001)]
+    public void A_lifetime_that_is_not_whole_seconds_is_refused_and_not_rounded(int milliseconds)
+    {
+        var signer = new MediaTicketSigner(Key, _time);
+
+        ArgumentOutOfRangeException refused = Assert.Throws<ArgumentOutOfRangeException>(
+            () => signer.Issue("gate", "sub", MediaTicket.UseLive, TimeSpan.FromMilliseconds(milliseconds)));
+
+        Assert.Equal("lifetime", refused.ParamName);
+        Assert.Contains("whole seconds", refused.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_lifetime_of_one_tick_more_than_a_second_is_refused()
+    {
+        var signer = new MediaTicketSigner(Key, _time);
+
+        Assert.Throws<ArgumentOutOfRangeException>(() => signer.Issue("gate", "sub", MediaTicket.UseLive, TimeSpan.FromTicks(TimeSpan.TicksPerSecond + 1)));
+    }
+
+    [Fact]
+    public void A_ticket_of_one_second_is_issued_and_read()
+    {
+        var signer = new MediaTicketSigner(Key, _time);
+
+        Assert.True(signer.TryRead(signer.Issue("gate", "sub", MediaTicket.UseLive, TimeSpan.FromSeconds(1)), out MediaTicket? read));
+        Assert.Equal(_time.GetUtcNow().AddSeconds(1), read.ExpiresUtc);
+    }
+
+    [Fact]
+    public void A_ticket_of_sixty_seconds_issued_late_in_a_second_lives_a_little_over_fifty_nine()
+    {
+        var signer = new MediaTicketSigner(Key, _time);
+        DateTimeOffset wholeSecond = _time.GetUtcNow();
+        _time.Advance(TimeSpan.FromMilliseconds(900));
+
+        string ticket = signer.Issue("gate", "sub", MediaTicket.UseLive, TimeSpan.FromSeconds(60));
+
+        // The expiry is the second the issue fell in plus the lifetime: the part of that second already gone is lost.
+        Assert.True(signer.TryRead(ticket, out MediaTicket? read));
+        Assert.Equal(wholeSecond.AddSeconds(60), read.ExpiresUtc);
+
+        _time.Advance(TimeSpan.FromMilliseconds(59_099));
+        Assert.True(signer.TryRead(ticket, out _));
+
+        _time.Advance(TimeSpan.FromMilliseconds(1));
+        Assert.False(signer.TryRead(ticket, out _));
+    }
+
+    [Fact]
+    public void A_ticket_is_read_for_what_is_asked_only_when_it_is_for_exactly_that()
+    {
+        var signer = new MediaTicketSigner(Key, _time);
+        string ticket = signer.Issue("gate", "sub", MediaTicket.UseLive, TimeSpan.FromSeconds(60));
+
+        Assert.True(signer.TryRead(ticket, "gate", "sub", MediaTicket.UseLive, out MediaTicket? read));
+        Assert.Equal(new MediaTicket("gate", "sub", MediaTicket.UseLive, _time.GetUtcNow().AddSeconds(60)), read);
+    }
+
+    [Theory]
+    [InlineData("yard", "sub", "live")]
+    [InlineData("gate", "main", "live")]
+    [InlineData("gate", "sub", "recordings")]
+    [InlineData("Gate", "sub", "live")]
+    [InlineData("gate", "SUB", "live")]
+    [InlineData("gate", "sub", "Live")]
+    [InlineData("gate ", "sub", "live")]
+    [InlineData("gat", "sub", "live")]
+    [InlineData("", "sub", "live")]
+    [InlineData("gate", "", "live")]
+    [InlineData("gate", "sub", "")]
+    [InlineData("sub", "gate", "live")]
+    [InlineData(null, "sub", "live")]
+    [InlineData("gate", null, "live")]
+    [InlineData("gate", "sub", null)]
+    public void A_good_ticket_for_something_else_is_refused_and_gives_nothing_back(string? cameraId, string? stream, string? use)
+    {
+        var signer = new MediaTicketSigner(Key, _time);
+        string ticket = signer.Issue("gate", "sub", MediaTicket.UseLive, TimeSpan.FromSeconds(60));
+
+        Assert.False(signer.TryRead(ticket, cameraId!, stream!, use!, out MediaTicket? read));
+        Assert.Null(read);
+    }
+
+    [Fact]
+    public void Asking_for_the_right_thing_does_not_make_a_bad_ticket_good()
+    {
+        var signer = new MediaTicketSigner(Key, _time);
+        string ticket = signer.Issue("gate", "sub", MediaTicket.UseLive, TimeSpan.FromSeconds(60));
+        string changed = ticket[..^1] + (ticket[^1] == 'A' ? 'E' : 'A');
+
+        Assert.False(signer.TryRead(changed, "gate", "sub", MediaTicket.UseLive, out _));
+        Assert.False(signer.TryRead(null, "gate", "sub", MediaTicket.UseLive, out _));
+        Assert.False(signer.TryRead("not-a-ticket", "gate", "sub", MediaTicket.UseLive, out _));
+        Assert.False(new MediaTicketSigner(new byte[32], _time).TryRead(ticket, "gate", "sub", MediaTicket.UseLive, out _));
+
+        _time.Advance(TimeSpan.FromSeconds(60));
+        Assert.False(signer.TryRead(ticket, "gate", "sub", MediaTicket.UseLive, out _));
+    }
+
+    [Theory]
+    [InlineData("gate\nsub\nlive\n1791878460")]
+    [InlineData("bullseye-media-ticket-v2\ngate\nsub\nlive\n1791878460")]
+    [InlineData("bullseye-media-ticket-v10\ngate\nsub\nlive\n1791878460")]
+    [InlineData("Bullseye-media-ticket-v1\ngate\nsub\nlive\n1791878460")]
+    [InlineData("bullseye-media-ticket-v1 \ngate\nsub\nlive\n1791878460")]
+    [InlineData("bullseye-media-ticket-v1\r\ngate\nsub\nlive\n1791878460")]
+    [InlineData("v1\ngate\nsub\nlive\n1791878460")]
+    [InlineData("\ngate\nsub\nlive\n1791878460")]
+    [InlineData("gate\nsub\nlive\n1791878460\nbullseye-media-ticket-v1")]
+    [InlineData("bullseye-media-ticket-v1\nbullseye-media-ticket-v1\ngate\nsub\nlive\n1791878460")]
+    public void A_correctly_signed_payload_that_does_not_begin_with_the_ticket_line_is_refused(string payload)
+    {
+        Assert.False(new MediaTicketSigner(Key, _time).TryRead(SignedWhole(Encoding.UTF8.GetBytes(payload)), out _));
+    }
+
+    [Theory]
+    [InlineData("gate\nsub\nlive\n01791878460")]
+    [InlineData("gate\nsub\nlive\n001791878460")]
+    [InlineData("gate\nsub\nlive\n00000000000000000001791878460")]
+    public void An_expiry_spelled_with_zeros_in_front_is_refused(string rest)
+    {
+        Assert.False(new MediaTicketSigner(Key, _time).TryRead(Signed(Encoding.UTF8.GetBytes(rest)), out _));
+    }
+
+    /// <summary>
+    /// Test Case 2 of RFC 4231, for the primitive a ticket is signed with. The expected value is the
+    /// RFC's and was also worked out with Python's hmac and hashlib modules. The signer itself cannot
+    /// take the vector: its key is four bytes, and the signer refuses a key under 32.
+    /// </summary>
+    [Fact]
+    public void The_platforms_hmac_sha256_gives_the_standard_vector()
+    {
+        byte[] mac = HMACSHA256.HashData("Jefe"u8, "what do ya want for nothing?"u8);
+
+        Assert.Equal("5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843", Convert.ToHexStringLower(mac));
     }
 
     [Fact]
@@ -354,8 +498,11 @@ public class MediaTicketTests
         Assert.Equal(typeof(MediaTicketSigner).FullName, signer.ToString());
     }
 
-    /// <summary>A ticket for any payload, signed with the test key by the platform's HMAC directly.</summary>
-    private static string Signed(byte[] payload) =>
+    /// <summary>A ticket whose payload is the first line every ticket has and then <paramref name="rest"/>, correctly signed.</summary>
+    private static string Signed(byte[] rest) => SignedWhole([.. "bullseye-media-ticket-v1\n"u8, .. rest]);
+
+    /// <summary>A ticket for any payload at all, signed with the test key by the platform's HMAC directly.</summary>
+    private static string SignedWhole(byte[] payload) =>
         Base64Url.EncodeToString(payload) + "." + Base64Url.EncodeToString(HMACSHA256.HashData(Key, payload));
 
     /// <summary>The same base64url text with a spare bit of its last character set: a lenient decoder reads the same bytes.</summary>

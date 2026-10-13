@@ -19,8 +19,11 @@ public sealed record MediaTicket(string CameraId, string Stream, string Use, Dat
 
 /// <summary>
 /// Issues and checks media tickets: <c>base64url(payload).base64url(HMAC-SHA256(payload))</c>,
-/// where the payload is four lines: camera, stream, use, expiry in Unix seconds. The control
-/// plane issues, the media core checks; both read the key from the same key file.
+/// where the payload is five lines of UTF-8 with a line feed between them: the fixed line
+/// <c>bullseye-media-ticket-v1</c>, then camera, stream, use, and the expiry in Unix seconds.
+/// The first line says what the signed bytes are and in which version of this format, so that a
+/// signature made for a ticket is good for nothing else and a later format cannot be taken for
+/// this one. The control plane issues, the media core checks; both read the key from the same key file.
 /// <para>
 /// A ticket is a bearer token: whoever holds it may use it, any number of times, until it expires.
 /// It is not kept, counted or revoked, so its lifetime is its only limit; keep that short. A ticket
@@ -33,7 +36,10 @@ public sealed class MediaTicketSigner
     /// <summary>The longest ticket read or issued, in characters.</summary>
     private const int MaxLength = 1024;
 
-    private const int FieldCount = 4;
+    /// <summary>The first line of every payload: what the signed bytes are, and the version of the format.</summary>
+    private const string FirstLine = "bullseye-media-ticket-v1";
+
+    private const int LineCount = 5;
 
     /// <summary>Throws on text that is not UTF-8 and on bytes that are not text, where the default puts U+FFFD.</summary>
     private static readonly UTF8Encoding StrictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
@@ -56,28 +62,33 @@ public sealed class MediaTicketSigner
         _time = time;
     }
 
+    /// <summary>
+    /// A ticket for one use of one stream of one camera, good for <paramref name="lifetime"/>, which
+    /// is a whole number of seconds, one at least. The expiry is a whole second: the second in which
+    /// the ticket is issued plus the lifetime. So a ticket of N seconds lives between N−1 and N
+    /// seconds, by however much of the present second is already gone; nothing is rounded up.
+    /// </summary>
     /// <exception cref="ArgumentException">A field is empty, holds a line break or is not text, or the ticket would be too long to be read.</exception>
-    /// <exception cref="ArgumentOutOfRangeException">The lifetime ends at once or beyond the last date there is.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The lifetime is not a whole number of seconds, is less than one, or ends beyond the last date there is.</exception>
     public string Issue(string cameraId, string stream, string use, TimeSpan lifetime)
     {
         RequireField(cameraId, nameof(cameraId));
         RequireField(stream, nameof(stream));
         RequireField(use, nameof(use));
-
-        DateTimeOffset now = _time.GetUtcNow();
-        if (lifetime <= TimeSpan.Zero || lifetime > DateTimeOffset.MaxValue - now)
+        if (lifetime <= TimeSpan.Zero || lifetime.Ticks % TimeSpan.TicksPerSecond != 0)
         {
-            throw new ArgumentOutOfRangeException(nameof(lifetime), lifetime, "The lifetime must be more than nothing and end within the calendar.");
+            throw new ArgumentOutOfRangeException(nameof(lifetime), lifetime, "The lifetime of a ticket is in whole seconds, one at least. A part of a second is not rounded; give whole seconds.");
         }
 
-        // The expiry is in whole seconds, rounded down; a lifetime that ends within the present second is no lifetime.
-        long expires = now.Add(lifetime).ToUnixTimeSeconds();
-        if (DateTimeOffset.FromUnixTimeSeconds(expires) <= now)
+        long issued = _time.GetUtcNow().ToUnixTimeSeconds();
+        long seconds = lifetime.Ticks / TimeSpan.TicksPerSecond;
+        if (seconds > LastUnixSecond - issued)
         {
-            throw new ArgumentOutOfRangeException(nameof(lifetime), lifetime, "The lifetime ends within the present second.");
+            throw new ArgumentOutOfRangeException(nameof(lifetime), lifetime, "The lifetime ends beyond the last date there is.");
         }
 
-        byte[] payload = StrictUtf8.GetBytes(string.Join('\n', cameraId, stream, use, expires.ToString(CultureInfo.InvariantCulture)));
+        long expires = issued + seconds;
+        byte[] payload = StrictUtf8.GetBytes(string.Join('\n', FirstLine, cameraId, stream, use, expires.ToString(CultureInfo.InvariantCulture)));
         Span<byte> signature = stackalloc byte[HMACSHA256.HashSizeInBytes];
         HMACSHA256.HashData(_key, payload, signature);
         string ticket = Base64Url.EncodeToString(payload) + "." + Base64Url.EncodeToString(signature);
@@ -88,7 +99,31 @@ public sealed class MediaTicketSigner
 
     /// <summary>
     /// True when <paramref name="ticket"/> was issued with this key, is spelled the one way a ticket
-    /// is spelled and has not expired. What it allows is for the caller to compare with what is asked.
+    /// is spelled, has not expired by this signer's clock, and is for exactly this camera, stream
+    /// and use (compared character by character, case and all). This is the check to make before
+    /// serving anything: a ticket that is good but for something else is refused like a bad one.
+    /// Never throws, whatever is given.
+    /// </summary>
+    public bool TryRead(string? ticket, string cameraId, string stream, string use, [NotNullWhen(true)] out MediaTicket? read)
+    {
+        if (TryRead(ticket, out MediaTicket? any)
+            && string.Equals(any.CameraId, cameraId, StringComparison.Ordinal)
+            && string.Equals(any.Stream, stream, StringComparison.Ordinal)
+            && string.Equals(any.Use, use, StringComparison.Ordinal))
+        {
+            read = any;
+            return true;
+        }
+
+        read = null;
+        return false;
+    }
+
+    /// <summary>
+    /// True when <paramref name="ticket"/> was issued with this key, is spelled the one way a ticket
+    /// is spelled and has not expired. It says nothing about whether the ticket is for what is being
+    /// asked: a caller that serves something uses the overload that takes the camera, the stream
+    /// and the use, and this one only where the ticket itself is the question.
     /// Never throws, whatever the text.
     /// </summary>
     public bool TryRead(string? ticket, [NotNullWhen(true)] out MediaTicket? read)
@@ -125,13 +160,16 @@ public sealed class MediaTicketSigner
             return false;
         }
 
-        string[] parts = text.Split('\n');
-        if (parts.Length != FieldCount
-            || parts[0].Length == 0
-            || parts[1].Length == 0
-            || parts[2].Length == 0
-            || !long.TryParse(parts[3], NumberStyles.None, CultureInfo.InvariantCulture, out long expires)
-            || expires > LastUnixSecond)
+        // The expiry has one spelling too: digits only, and none of them a zero in front.
+        string[] lines = text.Split('\n');
+        if (lines.Length != LineCount
+            || !string.Equals(lines[0], FirstLine, StringComparison.Ordinal)
+            || lines[1].Length == 0
+            || lines[2].Length == 0
+            || lines[3].Length == 0
+            || !long.TryParse(lines[4], NumberStyles.None, CultureInfo.InvariantCulture, out long expires)
+            || expires > LastUnixSecond
+            || !string.Equals(lines[4], expires.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal))
         {
             return false;
         }
@@ -142,7 +180,7 @@ public sealed class MediaTicketSigner
             return false;
         }
 
-        read = new MediaTicket(parts[0], parts[1], parts[2], expiresUtc);
+        read = new MediaTicket(lines[1], lines[2], lines[3], expiresUtc);
         return true;
     }
 
