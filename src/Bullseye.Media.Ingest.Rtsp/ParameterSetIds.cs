@@ -169,46 +169,61 @@ public static class ParameterSetIds
     /// slice_pic_parameter_set_id. False for a unit that is no slice with such a header, for one
     /// that ends before the number, and for a number that does not exist.
     /// </summary>
-    public static bool TryReadPictureSetOfSlice(VideoCodec codec, ReadOnlySpan<byte> slice, out int pictureSet)
+    public static bool TryReadPictureSetOfSlice(VideoCodec codec, ReadOnlySpan<byte> slice, out int pictureSet) =>
+        ReadPictureSetOfSlice(codec, slice, out pictureSet) == ParameterSetRead.Found;
+
+    /// <summary>
+    /// Reads from a coded slice the number of the picture parameter set it uses, as
+    /// <see cref="TryReadPictureSetOfSlice"/> does, and says what became of it:
+    /// <see cref="ParameterSetRead.NotAParameterSet"/> for a unit that has no slice header (H.264
+    /// data partitions B and C among them, which name no picture parameter set),
+    /// <see cref="ParameterSetRead.CutOff"/> for a slice that ends before the end of the number,
+    /// and <see cref="ParameterSetRead.NoSuchNumber"/> for a number no picture parameter set can have.
+    /// <paramref name="pictureSet"/> is the number only for <see cref="ParameterSetRead.Found"/>.
+    /// </summary>
+    public static ParameterSetRead ReadPictureSetOfSlice(VideoCodec codec, ReadOnlySpan<byte> slice, out int pictureSet)
     {
         pictureSet = 0;
         if (slice.Length < HeaderLength(codec))
         {
-            return false;
+            return ParameterSetRead.NotAParameterSet;
         }
 
         int type = NalUnits.TypeOf(codec, slice);
+        if (codec == VideoCodec.H264 ? type is not (1 or 2 or 5) : type > 31)
+        {
+            // H.264: slices, data partition A and IDR slices begin with a slice header.
+            return ParameterSetRead.NotAParameterSet;
+        }
+
         var bits = new Bits(NalUnits.RemoveEmulationPrevention(slice[..Math.Min(slice.Length, BytesRead)]));
         bits.Skip(HeaderLength(codec) * 8);
-        int read;
         if (codec == VideoCodec.H264)
         {
-            // Slices, data partition A and IDR slices begin with a slice header.
-            if (type is not (1 or 2 or 5) || bits.ReadUe() < 0 || bits.ReadUe() < 0)
+            if (bits.ReadUe() < 0 || bits.ReadUe() < 0)
             {
-                return false;
+                // A number before it that cannot be read: what follows is not where it would be.
+                return ParameterSetRead.CutOff;
             }
-
-            read = bits.ReadUe();
         }
         else
         {
-            if (type > 31)
-            {
-                return false;
-            }
-
             bits.Skip(type is >= 16 and <= 23 ? 2 : 1);
-            read = bits.ReadUe();
         }
 
-        if (bits.PastTheEnd || read < 0 || read >= Count(codec, codec == VideoCodec.H264 ? H264Pps : H265Pps))
+        int read = bits.ReadUe();
+        if (bits.PastTheEnd)
         {
-            return false;
+            return ParameterSetRead.CutOff;
+        }
+
+        if (read < 0 || read >= Count(codec, codec == VideoCodec.H264 ? H264Pps : H265Pps))
+        {
+            return ParameterSetRead.NoSuchNumber;
         }
 
         pictureSet = read;
-        return true;
+        return ParameterSetRead.Found;
     }
 
     private static int HeaderLength(VideoCodec codec) => codec == VideoCodec.H264 ? 1 : 2;

@@ -8,7 +8,7 @@ public sealed class H264DepacketizerTests
 {
     private static readonly byte[] Sps = [0x67, 0x42, 0x00, 0x0A];
     private static readonly byte[] Pps = [0x68, 0xCE, 0x01];
-    private static readonly byte[] Idr = [0x65, 0x88, 0x84, 0x00];
+    private static readonly byte[] Idr = [0x65, 0x88, 0x84, 0x21];
 
     private static DepacketizerRun NewRun(int cap = 4000) => new(VideoCodec.H264, cap);
 

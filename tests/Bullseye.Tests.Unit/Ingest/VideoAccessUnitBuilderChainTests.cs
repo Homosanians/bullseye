@@ -197,8 +197,54 @@ public sealed class VideoAccessUnitBuilderChainTests
 
         Assert.Null(builder.Build(Units([key[..header]]), 1000));
         Assert.Null(builder.Build(Units([manyZeros]), 4600));
+        Assert.Equal(default, builder.LastUnresolved);
+        Assert.StartsWith("its first slice names no picture parameter set", builder.LastUnresolved.ToString(), StringComparison.Ordinal);
         Assert.NotNull(builder.Build(Units([key]), 8200));
         Assert.Equal(2, builder.UnresolvedKeyframes);
+    }
+
+    [Theory]
+    [InlineData(VideoCodec.H264, 8)]
+    [InlineData(VideoCodec.H264, 7)]
+    [InlineData(VideoCodec.H265, 34)]
+    [InlineData(VideoCodec.H265, 33)]
+    [InlineData(VideoCodec.H265, 32)]
+    public void A_keyframe_that_names_a_set_nobody_sent_says_which_one_was_looked_for(VideoCodec codec, int missingType)
+    {
+        // Picture set 9 names sequence set 3, which for H.265 names video set 5. One of them is left out.
+        byte[][] chain = codec == VideoCodec.H264
+            ? [Sps(codec, 3), Pps(codec, 9, 3)]
+            : [Vps(5), Sps(codec, 3, 5), Pps(codec, 9, 3)];
+        VideoAccessUnitBuilder builder = NewBuilder(codec, [.. Chain(codec, 0), .. chain.Where(set => NalUnits.TypeOf(codec, set) != missingType)]);
+
+        Assert.Null(builder.Build(Units([Key(codec, 9)]), 1000));
+
+        UnresolvedChain expected = missingType switch
+        {
+            8 or 34 => new(9, null, null, CutOff: false),
+            7 or 33 => new(9, 3, null, CutOff: false),
+            _ => new(9, 3, 5, CutOff: false),
+        };
+        Assert.Equal(expected, builder.LastUnresolved);
+        string words = builder.LastUnresolved.ToString();
+        Assert.EndsWith("is not known", words, StringComparison.Ordinal);
+        Assert.Contains("picture parameter set 9", words, StringComparison.Ordinal);
+        Assert.Equal(missingType is not (8 or 34), words.Contains("sequence parameter set 3", StringComparison.Ordinal));
+        Assert.Equal(missingType == 32, words.StartsWith("video parameter set 5", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [MemberData(nameof(BothCodecs))]
+    public void A_keyframe_whose_picture_set_ends_before_it_names_the_next_says_so(VideoCodec codec)
+    {
+        // The header of a picture set and the number 1, and nothing behind it.
+        byte[] cutOff = codec == VideoCodec.H264 ? [0x68, 0x40] : [0x44, 0x01, 0x40];
+        VideoAccessUnitBuilder builder = NewBuilder(codec, [.. Chain(codec, 0), cutOff]);
+
+        Assert.Null(builder.Build(Units([Key(codec, 1)]), 1000));
+
+        Assert.Equal(new UnresolvedChain(1, null, null, CutOff: true), builder.LastUnresolved);
+        Assert.Equal("picture parameter set 1 ends before it names the set it is built on", builder.LastUnresolved.ToString());
     }
 
     [Theory]
@@ -243,7 +289,7 @@ public sealed class VideoAccessUnitBuilderChainTests
     {
         // The H.265 sequence set has them in its profile, before its own number. A picture set
         // cannot have one before the numbers it begins with, so there it follows them.
-        byte[] pps = [.. Pps(codec, 1, 1), 0x00, 0x00, 0x03, 0x01, 0x00, 0x00, 0x03, 0x00];
+        byte[] pps = [.. Pps(codec, 1, 1), 0x00, 0x00, 0x03, 0x01, 0x00, 0x00, 0x03, 0x00, 0x80];
         byte[][] chain = [.. Chain(codec, 1)[..^1], pps];
         VideoAccessUnitBuilder builder = NewBuilder(codec, [.. Chain(codec, 0), .. chain]);
 

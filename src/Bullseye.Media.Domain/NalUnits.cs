@@ -64,6 +64,41 @@ public static class NalUnits
         return [.. result];
     }
 
+    /// <summary>
+    /// Whether a NAL unit, given without a start code, holds one of the three-byte sequences
+    /// that may not stand anywhere in a unit: 00 00 00, 00 00 01 and 00 00 02 (ITU-T H.264
+    /// 7.4.1 and H.265 7.4.2, the rule emulation prevention exists to keep). The second is a
+    /// start code and the first holds one as soon as a 01 follows, so in an Annex B stream such
+    /// a unit is cut in other places than its sender cut it. 00 00 03 is the emulation
+    /// prevention sequence itself and is no such sequence, whatever follows it.
+    /// <para>
+    /// The cost is one pass over the unit: a vectorised search for two zero bytes, and one look
+    /// at the byte behind each pair found. At worst, a unit of nothing but 00 00 03, that is one
+    /// search call for every three bytes; nothing is allocated.
+    /// </para>
+    /// </summary>
+    public static bool HasStartCodeEmulation(ReadOnlySpan<byte> nal)
+    {
+        ReadOnlySpan<byte> zeros = [0, 0];
+        while (true)
+        {
+            int at = nal.IndexOf(zeros);
+            if (at < 0 || at + 2 >= nal.Length)
+            {
+                // The first pair found is the last two bytes: there is no third byte, here or later.
+                return false;
+            }
+
+            if (nal[at + 2] <= 2)
+            {
+                return true;
+            }
+
+            // The third byte is not zero, so no pair begins inside these three.
+            nal = nal[(at + 3)..];
+        }
+    }
+
     /// <summary>The NAL unit type: 5 bits of the first byte for H.264, 6 bits for H.265.</summary>
     /// <exception cref="ArgumentException">The unit is empty (H.265: shorter than its 2-byte header).</exception>
     public static int TypeOf(VideoCodec codec, ReadOnlySpan<byte> nal)

@@ -270,4 +270,25 @@ public sealed class RtspStreamSessionTests : IDisposable
         Assert.False(returnedEarly, "A close returned while the caller's callback was still running.");
         Assert.Equal(RtspEndReason.Canceled, (await running).Reason);
     }
+
+    [Fact]
+    public async Task The_warning_for_a_group_given_up_names_the_camera_and_the_stream_of_the_session()
+    {
+        using RtspStreamSession session = NewSession();
+        Task<RtspSessionEnd> running = session.RunAsync(_cancel.Token);
+        await _camera.Playing.WaitAsync(Guard);
+
+        // A keyframe, a frame whose slice names picture set 5, which the camera never sent, and the
+        // next keyframe: when that one has been delivered, the frame between has been dealt with.
+        _camera.SendFrame(1000, Idr);
+        _camera.SendFrame(4600, SliceFixtures.DeltaSlice(VideoCodec.H264, 5));
+        _camera.SendFrame(8200, Idr);
+        await _twoFrames.Task.WaitAsync(Guard);
+        await _cancel.CancelAsync();
+        await running.WaitAsync(Guard);
+
+        string warning = Assert.Single(Log.Split(Environment.NewLine), line => line.Contains("a slice names picture parameter set 5", StringComparison.Ordinal));
+        Assert.Contains("WARN", warning, StringComparison.Ordinal);
+        Assert.Contains("the video of gate/main", warning, StringComparison.Ordinal);
+    }
 }

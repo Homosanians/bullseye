@@ -225,6 +225,8 @@ internal sealed partial class RtspStreamSession
             _time,
             _logger)
         {
+            CameraId = _options.CameraId,
+            StreamName = _options.RoleName,
             Ended = (reason, detail) => End(reason, detail),
             ReceiverReportWanted = channel => _receiverReports.Writer.TryWrite(channel),
         };

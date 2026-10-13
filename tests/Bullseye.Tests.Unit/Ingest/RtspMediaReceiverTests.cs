@@ -24,7 +24,7 @@ public sealed partial class RtspMediaReceiverTests : IDisposable
 
     private static readonly byte[] Sps = [0x67, 0x42, 0x00, 0x0A, 0x80];
     private static readonly byte[] Pps = [0x68, 0xCE, 0x01];
-    private static readonly byte[] Idr = [0x65, 0x88, 0x84, 0x00];
+    private static readonly byte[] Idr = [0x65, 0x88, 0x84, 0x21];
     private static readonly byte[] NonIdr = [0x41, 0x9A, 0x01];
 
     // The sets an H.265 camera describes, each number 0 and naming number 0, as a keyframe's first slice does.
@@ -42,6 +42,9 @@ public sealed partial class RtspMediaReceiverTests : IDisposable
     private readonly List<int> _reportsWanted = [];
     private readonly SessionWatchdog _watchdog;
     private readonly Dictionary<int, ushort> _sequences = [];
+
+    // The logger of the receiver made last, for a test that opens the stream's scope around it.
+    private ILogger? _logger;
 
     public RtspMediaReceiverTests()
     {
@@ -81,8 +84,10 @@ public sealed partial class RtspMediaReceiverTests : IDisposable
             _watchdog,
             MaxFrameBytes,
             _time,
-            provider.CreateLogger("Bullseye.Media.Ingest.Rtsp"))
+            _logger = provider.CreateLogger("Bullseye.Media.Ingest.Rtsp"))
         {
+            CameraId = "gate",
+            StreamName = "main",
             Ended = (reason, detail) => _ended.Add((reason, detail)),
             ReceiverReportWanted = _reportsWanted.Add,
         };
@@ -179,13 +184,13 @@ public sealed partial class RtspMediaReceiverTests : IDisposable
         receiver.Receive(VideoData, Frame(1000, Idr));
 
         receiver.Receive(VideoData, Rtp(VideoPayloadType, 4600, marker: false, NonIdr));
-        receiver.Receive(VideoData, Rtp(VideoPayloadType, 4600, marker: false, [0x41, 0x55]));
+        receiver.Receive(VideoData, Rtp(VideoPayloadType, 4600, marker: false, [0x41, 0x5D]));
         Assert.Single(_video);
-        receiver.Receive(VideoData, Rtp(VideoPayloadType, 8200, marker: true, [0x41, 0x77]));
+        receiver.Receive(VideoData, Rtp(VideoPayloadType, 8200, marker: true, [0x41, 0x7D]));
 
         Assert.Equal(3, _video.Count);
-        Assert.Equal([NonIdr, [0x41, 0x55]], NalUnits.Split(_video[1].Data).Select(nal => nal.ToArray()));
-        Assert.Equal([[0x41, 0x77]], NalUnits.Split(_video[2].Data).Select(nal => nal.ToArray()));
+        Assert.Equal([NonIdr, [0x41, 0x5D]], NalUnits.Split(_video[1].Data).Select(nal => nal.ToArray()));
+        Assert.Equal([[0x41, 0x7D]], NalUnits.Split(_video[2].Data).Select(nal => nal.ToArray()));
 
         // Its time is that of its own packets, not of the packet that showed it was over.
         Assert.Equal(TimeSpan.FromMilliseconds(40), _video[1].Time.Since(_video[0].Time));
@@ -199,7 +204,7 @@ public sealed partial class RtspMediaReceiverTests : IDisposable
     {
         using RtspMediaReceiver receiver = NewReceiver();
         receiver.Start();
-        byte[] piece = [0x41, 0x80, .. new byte[997]];
+        byte[] piece = [0x41, 0x80, .. VideoPayloads.Filler(997)];
 
         for (int i = 0; i < 100; i++)
         {
@@ -221,11 +226,11 @@ public sealed partial class RtspMediaReceiverTests : IDisposable
     {
         using RtspMediaReceiver receiver = NewReceiver();
         receiver.Start();
-        receiver.Receive(VideoData, Rtp(VideoPayloadType, 1000, marker: false, [0x7C, 0x85, 0x80, .. new byte[899]]));
+        receiver.Receive(VideoData, Rtp(VideoPayloadType, 1000, marker: false, [0x7C, 0x85, 0x80, .. VideoPayloads.Filler(899)]));
 
         for (int i = 0; i < 50; i++)
         {
-            receiver.Receive(VideoData, Rtp(VideoPayloadType, 1000, marker: false, [0x7C, 0x05, .. new byte[900]]));
+            receiver.Receive(VideoData, Rtp(VideoPayloadType, 1000, marker: false, [0x7C, 0x05, .. VideoPayloads.Filler(900)]));
         }
 
         // The start and three more fit under the cap; the next one throws the frame away.

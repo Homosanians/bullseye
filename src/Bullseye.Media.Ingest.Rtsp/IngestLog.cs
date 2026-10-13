@@ -66,6 +66,9 @@ internal static partial class IngestLog
     [LoggerMessage(Level = LogLevel.Warning, Message = "Threw away the video frame in progress: {Reason} ({Count} so far in this session)")]
     public static partial void FrameDiscarded(ILogger logger, string reason, long count);
 
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Threw away the video of {Camera}/{Stream} up to the next keyframe: a slice names {Named}, which is not one of the picture parameter sets its group of pictures began with ({Configured}, on sequence parameter set {SequenceSet}). It is unknown, came after the keyframe, changed since, or is on another sequence parameter set. The next keyframe takes it in when the camera has sent it ({Count} such group(s) so far in this session)")]
+    public static partial void GroupGivenUp(ILogger logger, string camera, string stream, string named, string configured, int sequenceSet, long count);
+
     [LoggerMessage(Level = LogLevel.Debug, Message = "Video thrown away in this session: {Frames} frame(s) in progress; packets: {Malformed} malformed, {Unsupported} of a kind not read, {Orphans} fragment(s) without a start, {Late} late or repeated, {Ignored} of frames already given up; {Gaps} gap(s) in the sequence numbers")]
     public static partial void VideoDropped(ILogger logger, long frames, long malformed, long unsupported, long orphans, long late, long ignored, long gaps);
 

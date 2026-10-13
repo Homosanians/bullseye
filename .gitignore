@@ -12,3 +12,6 @@ recordings/
 docs/node_modules/
 docs/build/
 docs/.docusaurus/
+
+# Scratch of the planning and review process
+.superpowers/
