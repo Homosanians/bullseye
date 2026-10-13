@@ -12,22 +12,32 @@ using Microsoft.Extensions.Logging;
 //                    reports. No host, no address, no user name, no password.
 //   standard error   Progress lines and log lines. They name each camera by its index in
 //                    this run, "camera 3", and by vendor and model once the camera has said
-//                    them. No host, no address, no user name, no password: every line goes
-//                    through HostScrubber, which also takes hosts out of the error messages
-//                    of the libraries and of the cameras themselves. A stream address is
-//                    logged at Debug only (--debug-camera), without its login and with the
-//                    camera's name in place of the host.
-//                    The index is a position in this run, not a name that lasts.
+//                    them. The index is a position in this run, not a name that lasts.
+//                    No host, no address, no user name, no password.
+//   a failure        Fixed words and at most a code or a number: "the camera refused the
+//                    request (fault ter:NotAuthorized)", "the camera answered HTTP 503". What
+//                    a camera or a library said in its own words is not printed.
+//   --debug-camera   Adds, for that camera, the Debug lines: the own words of the camera and
+//                    of the libraries, and the stream address without its login and with
+//                    the camera's name in place of the host.
 //   --show-hosts     Adds, once, before any camera is spoken to, one line per camera on
 //                    standard error that ties the index to the host: "camera 3 = <host>".
 //                    These are the only lines that ever hold a host.
 //   the prompts      "ONVIF user" and "ONVIF password" on standard error. What is typed for
 //                    the password is not shown. Neither is printed or logged afterwards, put
 //                    into an address or a command line, or written to a file.
-//
 //   --help           The usage line on standard output, and nothing else.
 //   a bad command    What is wrong with it and the usage line on standard error, exit code
-//   line             2. A mistyped argument is named by its position and never repeated.
+//   line             2. A mistyped argument is named by its position and never repeated; so
+//                    is an address that cannot be read or that holds a login.
+//   an error nobody  "cameraprobe stopped on an unexpected <type of the error>." on standard
+//   expected         error, exit code 1. Never the error's message or its stack.
+//
+// How that is kept: text that came from a camera or from a library is untrusted. Each
+// piece of it is cleaned before it is put into a line (HostScrubber.Untrusted: printable
+// ASCII only, no "|", hosts and addresses replaced, the login masked, cut at a cap), and
+// every finished line is checked once more (HostScrubber.Scrub in ScrubbingWriter). The
+// rule and what it cannot see are written down on HostScrubber.
 //
 // usage: cameraprobe [--verbose] [--show-hosts] [--debug-camera <index|host>] [address ...]
 //   address            a camera's IP or its ONVIF device service URL; skips discovery
@@ -36,6 +46,19 @@ using Microsoft.Extensions.Logging;
 //   --debug-camera c   log everything about one camera at Debug; c is its index or its host
 // Credentials: typed at the prompt, or taken from BULLSEYE_CAMERA_USER and
 // BULLSEYE_CAMERA_PASSWORD.
+
+// An error that escapes on a thread of its own would be printed by the runtime, message, stack
+// and all. It is named by its type here, and the process ends before the runtime gets to it.
+AppDomain.CurrentDomain.UnhandledException += (_, e) =>
+{
+    Console.Error.WriteLine(ProbeRun.Unexpected(e.ExceptionObject));
+    Environment.Exit(1);
+};
+TaskScheduler.UnobservedTaskException += (_, e) =>
+{
+    e.SetObserved();
+    Console.Error.WriteLine(ProbeRun.Unexpected(e.Exception));
+};
 
 using var cancel = new CancellationTokenSource();
 Console.CancelKeyPress += (_, e) =>

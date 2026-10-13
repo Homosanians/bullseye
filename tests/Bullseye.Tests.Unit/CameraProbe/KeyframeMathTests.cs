@@ -61,10 +61,43 @@ public class KeyframeMathTests
     }
 
     [Fact]
-    public void A_short_or_unknown_usual_gop_cannot_show_it()
+    public void A_short_usual_gop_cannot_show_it()
     {
         Assert.Equal(KeyframeRequestOutcome.CannotTell, KeyframeMath.RequestOutcome(Frames(12, 12, 5), Frames(12, 12)));
-        Assert.Equal(KeyframeRequestOutcome.CannotTell, KeyframeMath.RequestOutcome(Frames(60), Frames(20, 60)));
+    }
+
+    [Fact]
+    public void Fewer_than_two_keyframes_before_the_request_leave_the_gop_unknown()
+    {
+        Assert.Equal(KeyframeRequestOutcome.GopUnknown, KeyframeMath.RequestOutcome(Frames(60), Frames(20, 60)));
+        Assert.Equal(KeyframeRequestOutcome.GopUnknown, KeyframeMath.RequestOutcome([], Frames(20, 60)));
+    }
+
+    [Fact]
+    public void A_keyframe_off_the_usual_grid_is_an_answer_even_when_its_gop_is_nearly_whole()
+    {
+        // A GOP of 50, asked 20 frames in, answered a second later: the GOP that ends there has
+        // 45 frames, which is not clearly short, but the keyframe is 5 frames off the grid.
+        Assert.Equal(
+            KeyframeRequestOutcome.Honored,
+            KeyframeMath.RequestOutcome(Frames(50, 50, 20), [.. Enumerable.Repeat(false, 25), .. Frames(50, 30)]));
+    }
+
+    [Fact]
+    public void A_keyframe_a_frame_or_two_off_the_grid_is_a_lost_frame_and_no_answer()
+    {
+        Assert.Equal(
+            KeyframeRequestOutcome.NotSeen,
+            KeyframeMath.RequestOutcome(Frames(50, 50, 20), [.. Enumerable.Repeat(false, 28), .. Frames(50, 30)]));
+    }
+
+    [Fact]
+    public void The_grid_is_only_trusted_when_the_gops_before_the_request_kept_to_it()
+    {
+        // GOPs of 100, 60 and 100 before: there is no grid, and only a clearly short GOP counts.
+        Assert.Equal(
+            KeyframeRequestOutcome.NotSeen,
+            KeyframeMath.RequestOutcome(Frames(100, 60, 100, 100, 10), [.. Enumerable.Repeat(false, 75), .. Frames(100, 5)]));
     }
 
     /// <summary>Frames at 25 a second, 40 ms apart, as they arrived.</summary>
@@ -72,13 +105,13 @@ public class KeyframeMathTests
         [.. Frames(gops).Select((keyframe, i) => new WatchedFrame(new MediaTime(i * 3600L), keyframe))];
 
     [Fact]
-    public void A_keyframe_asked_for_late_in_a_long_gop_cannot_be_told_from_the_one_that_was_due()
+    public void A_keyframe_asked_for_just_before_the_next_one_cannot_be_told_from_it()
     {
-        // An 8 s GOP at 25 frames a second, asked 7 s into it: the keyframe that comes ends a GOP
-        // of 7 s, too close to the usual 8 s to count. This is why the request waits for its moment.
+        // An 8 s GOP at 25 frames a second, asked 7.8 s into it: the keyframe that comes is the
+        // one that was due, give or take a few frames. This is why the request waits for its moment.
         Assert.Equal(
             KeyframeRequestOutcome.NotSeen,
-            KeyframeMath.RequestOutcome(Frames(200, 175), [false, false, .. Frames(173)]));
+            KeyframeMath.RequestOutcome(Frames(200, 195), [false, false, .. Frames(173)]));
     }
 
     [Fact]

@@ -24,9 +24,19 @@ public sealed record StreamFacts(
 /// <summary>What happened when the camera was asked for a keyframe while its stream was watched.</summary>
 public enum KeyframeRequestOutcome
 {
+    /// <summary>A keyframe came where none was due.</summary>
     Honored,
+
+    /// <summary>The camera accepted the request, and every keyframe after it came when it was due anyway.</summary>
     NotSeen,
+
+    /// <summary>The usual GOP is so short that an extra keyframe could not be told from an ordinary one.</summary>
     CannotTell,
+
+    /// <summary>Fewer than two keyframes came before the request, so it is not known when one was due.</summary>
+    GopUnknown,
+
+    /// <summary>The camera refused the request.</summary>
     Refused,
 }
 
@@ -43,7 +53,7 @@ public sealed class StreamWatch
 {
     public RtspEndReason? Failure { get; init; }
 
-    /// <summary>The driver's own words for the failure. They may name a host: scrub before printing.</summary>
+    /// <summary>The driver's own words for the failure. They quote the camera: untrusted text.</summary>
     public string FailureDetail { get; init; } = string.Empty;
 
     public VideoCodec? Video { get; init; }
@@ -88,19 +98,43 @@ public static class KeyframeMath
 
     /// <summary>
     /// Whether a keyframe asked for between <paramref name="before"/> and <paramref name="after"/>
-    /// showed up. It shows as a GOP that ends after the request and is clearly shorter than
-    /// the usual one, which is taken from the frames before the request.
+    /// showed up. The usual GOP is taken from the frames before the request. A keyframe after
+    /// the request is an answer when it ends a GOP clearly shorter than the usual one, or,
+    /// for a camera whose GOPs before the request were all of one length, when it does not
+    /// fall where a keyframe was due: the keyframes of such a camera lie on a grid, and one
+    /// off the grid was asked for, even when it ends a GOP that is nearly whole. A frame or
+    /// two off the grid is a lost frame, not an answer.
     /// </summary>
     public static KeyframeRequestOutcome RequestOutcome(IReadOnlyList<bool> before, IReadOnlyList<bool> after)
     {
         ArgumentNullException.ThrowIfNull(before);
         ArgumentNullException.ThrowIfNull(after);
-        if (GopFrames(before) is not { } usual || usual < ShortestTellingGop)
+        if (GopFrames(before) is not { } usual)
+        {
+            return KeyframeRequestOutcome.GopUnknown;
+        }
+
+        if (usual < ShortestTellingGop)
         {
             return KeyframeRequestOutcome.CannotTell;
         }
 
-        return Intervals([.. before, .. after]).Any(interval => interval.End >= before.Count && interval.Frames < usual * 0.8)
+        List<(int Frames, int End)> gops = Intervals([.. before, .. after]);
+        if (gops.Any(gop => gop.End >= before.Count && gop.Frames < usual * 0.8))
+        {
+            return KeyframeRequestOutcome.Honored;
+        }
+
+        int slack = Math.Max(2, usual / 20);
+        bool onGrid = gops.Where(gop => gop.End < before.Count).All(gop => Math.Abs(gop.Frames - usual) <= slack);
+        int last = gops.Where(gop => gop.End < before.Count).Max(gop => gop.End);
+        bool OffGrid(int keyframe)
+        {
+            int past = (keyframe - last) % usual;
+            return Math.Min(past, usual - past) > slack;
+        }
+
+        return onGrid && gops.Any(gop => gop.End >= before.Count && OffGrid(gop.End))
             ? KeyframeRequestOutcome.Honored
             : KeyframeRequestOutcome.NotSeen;
     }

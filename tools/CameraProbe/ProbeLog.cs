@@ -3,9 +3,11 @@ using Microsoft.Extensions.Logging;
 namespace Bullseye.Tools.CameraProbe;
 
 /// <summary>
-/// The probe's own log lines. Every line is written through the scrubbing writer, so a
-/// reason that quotes a host comes out with the camera's name in its place. The stream
-/// address is logged at Debug only, and only after <c>SecretRedactor.RedactAddress</c>.
+/// The probe's own log lines. What they say about a failure at Warning is fixed wording
+/// with at most a code or a number. A camera's or a library's own words are logged at
+/// Debug only, so only under <c>--debug-camera</c>. Every text value handed to these
+/// methods has been through <see cref="HostScrubber.Untrusted"/> or is fixed wording: the
+/// lines of this category are written as composed.
 /// </summary>
 internal static partial class ProbeLog
 {
@@ -18,9 +20,9 @@ internal static partial class ProbeLog
     [LoggerMessage(Level = LogLevel.Warning, Message = "{Label}: {Reason}")]
     public static partial void CameraFailed(ILogger logger, string label, string reason);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "{Label}: the probe of this camera stopped on an unexpected {Error}: {Reason}")]
-    public static partial void CameraCrashed(ILogger logger, string label, string error, string reason);
+    [LoggerMessage(Level = LogLevel.Warning, Message = "{Label}, {Profile}: {Reason}")]
+    public static partial void StreamFailed(ILogger logger, string label, string profile, string reason);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "{Label}, {Profile}: the stream ended by itself ({Reason}). {Detail}")]
-    public static partial void StreamFailed(ILogger logger, string label, string profile, string reason, string detail);
+    [LoggerMessage(Level = LogLevel.Debug, Message = "{Label}: {What} in the camera's or the library's own words: {Text}")]
+    public static partial void OwnWords(ILogger logger, string label, string what, string text);
 }

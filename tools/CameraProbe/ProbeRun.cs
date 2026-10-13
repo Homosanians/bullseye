@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Net.Sockets;
+using System.Text.RegularExpressions;
 using Bullseye.Control.Onvif;
 using Bullseye.Diagnostics;
 using Bullseye.Media.Domain;
@@ -42,14 +44,24 @@ public sealed class ProbeSeams
 
 /// <summary>
 /// One run of the probe. It owns every line the tool prints: the tables go to
-/// <c>output</c>, progress and log lines to <c>error</c>, and both pass through a
-/// <see cref="HostScrubber"/> that knows the hosts of this run. The one exception is the
-/// index-to-host mapping, written as it is when <c>--show-hosts</c> asks for it.
+/// <c>output</c>, progress and log lines to <c>error</c>.
+/// <para>
+/// A line is made of the tool's own fixed words and of pieces that came from outside.
+/// Every outside piece (anything a camera supplied, anything a library said) goes through
+/// <see cref="HostScrubber.Untrusted"/> before it is put into a line; for the libraries'
+/// log lines <see cref="GuardedLoggerProvider"/> does that. The finished line then goes
+/// through <see cref="HostScrubber.Scrub"/> in a <see cref="ScrubbingWriter"/>. For a
+/// failure the tool prints fixed words and at most a code or a number; a camera's or a
+/// library's own words are logged at Debug only, so only under <c>--debug-camera</c>.
+/// </para>
+/// The one exception to all of it is the index-to-host mapping, written as it is when
+/// <c>--show-hosts</c> asks for it.
 /// </summary>
-public sealed class ProbeRun
+public sealed partial class ProbeRun
 {
     private const string Category = "Bullseye.Tools.CameraProbe";
     private const string UnknownCamera = "(unknown camera)";
+    private const string Unnamed = "(unnamed)";
 
     private readonly ProbeOptions _options;
     private readonly ProbeSeams _seams;
@@ -69,6 +81,18 @@ public sealed class ProbeRun
         _rawError = error;
         _time = time ?? TimeProvider.System;
     }
+
+    /// <summary>
+    /// What is printed for an error nobody expected: the names of its type and of the types
+    /// inside it, which come from code. Never its message, which can hold anything.
+    /// </summary>
+    public static string Unexpected(object? error) => error switch
+    {
+        AggregateException several =>
+            $"cameraprobe stopped on an unexpected {nameof(AggregateException)} ({string.Join(", ", several.InnerExceptions.Select(inner => inner.GetType().Name).Distinct(StringComparer.Ordinal))}).",
+        Exception one => $"cameraprobe stopped on an unexpected {one.GetType().Name}.",
+        _ => "cameraprobe stopped on an unexpected error.",
+    };
 
     /// <summary>Returns the exit code: 0 when every camera was read, 1 when something failed, 2 for a command line that cannot be used.</summary>
     public async Task<int> RunAsync(CancellationToken cancellation)
@@ -91,8 +115,9 @@ public sealed class ProbeRun
         using var error = new ScrubbingWriter(_rawError, scrubber);
         LogLevel level = _options.Verbose ? LogLevel.Information : LogLevel.Warning;
         var rules = new LogRuleSource(new LogRuleSet(level));
-        using var provider = new RuleConsoleLoggerProvider(rules, error, _time);
-        using ILoggerFactory loggers = LoggerFactory.Create(builder => builder.SetMinimumLevel(LogLevel.Trace).AddProvider(provider));
+        using var console = new RuleConsoleLoggerProvider(rules, error, _time);
+        using var guarded = new GuardedLoggerProvider(console, scrubber, Category);
+        using ILoggerFactory loggers = LoggerFactory.Create(builder => builder.SetMinimumLevel(LogLevel.Trace).AddProvider(guarded));
         var pass = new Pass(_options, _seams, scrubber, output, error, _rawError, rules, level, loggers);
 
         try
@@ -104,14 +129,18 @@ public sealed class ProbeRun
             error.WriteLine("Stopped.");
             return 1;
         }
-#pragma warning disable CA1031 // The runtime would print an unhandled exception as it is, host and all. This prints it scrubbed.
+#pragma warning disable CA1031 // The runtime would print an unhandled exception as it is, host and all. This names its type.
         catch (Exception unexpected)
 #pragma warning restore CA1031
         {
-            error.WriteLine($"cameraprobe stopped on an unexpected {unexpected.GetType().Name}: {unexpected.Message}");
+            error.WriteLine(Unexpected(unexpected));
             return 1;
         }
     }
+
+    /// <summary>A fault code is printed when it is a plain code such as <c>ter:NotAuthorized</c>, and never otherwise.</summary>
+    [GeneratedRegex("^[A-Za-z][A-Za-z0-9_:\\-]{0,47}$", RegexOptions.CultureInvariant, 1000)]
+    private static partial Regex PlainCode();
 
     /// <summary>The state of one run, so that its steps do not pass a dozen arguments around.</summary>
     private sealed class Pass(
@@ -146,18 +175,16 @@ public sealed class ProbeRun
             var roster = new CameraRoster(devices);
             foreach (RosterCamera camera in roster.Cameras)
             {
-                scrubber.AddHost(camera.Device.DeviceService.Host, camera.Name);
+                scrubber.AddHost(camera.Device.DeviceService.Host, camera.Device.DeviceService.Port, camera.Name);
             }
 
             ListCameras(roster);
             SetDebugCameras(roster);
 
+            // Neither part of the login is ever handed to anything that prints. Should a camera or a
+            // library quote one back, it is masked in that piece of text and nowhere else.
             ProbeLogin login = seams.AskLogin();
-
-            // Neither is ever handed to anything that prints. Should a camera or a library quote
-            // one back in an error, it is masked like a host is.
-            scrubber.AddSecret(login.Password);
-            scrubber.AddSecret(login.UserName);
+            scrubber.SetLogin(login.UserName, login.Password);
 
             IStreamWatcher watcher = seams.WatchStreams(loggers);
             bool failed = false;
@@ -170,7 +197,13 @@ public sealed class ProbeRun
             return failed ? 1 : 0;
         }
 
-        /// <summary>The cameras named on the command line, or found on the network. Null when an address cannot be read.</summary>
+        /// <summary>A field a camera supplied, cleaned; see <see cref="HostScrubber.Untrusted"/>.</summary>
+        private string Field(string? text) => scrubber.Untrusted(text, HostScrubber.FieldCap);
+
+        /// <summary>A sentence of a camera or a library, cleaned, for a Debug line.</summary>
+        private string Words(string? text) => scrubber.Untrusted(text, HostScrubber.DetailCap);
+
+        /// <summary>The cameras named on the command line, or found on the network. Null when an address cannot be used.</summary>
         private async Task<List<DiscoveredDevice>?> FindCamerasAsync(CancellationToken cancellation)
         {
             if (options.Addresses.Count == 0)
@@ -179,6 +212,8 @@ public sealed class ProbeRun
                 return [.. await seams.Discover(loggers, cancellation).ConfigureAwait(false)];
             }
 
+            // A problem is named by the position of the address, never by its text: what was typed
+            // may hold a host or a login.
             var devices = new List<DiscoveredDevice>();
             for (int i = 0; i < options.Addresses.Count; i++)
             {
@@ -186,10 +221,17 @@ public sealed class ProbeRun
                 string text = address.Contains("://", StringComparison.Ordinal) ? address : $"http://{address}/onvif/device_service";
                 if (!Uri.TryCreate(text, UriKind.Absolute, out Uri? service) || service.Host.Length == 0)
                 {
-                    // By position, not by value: what was typed may be an address after all.
                     error.WriteLine(string.Create(
                         CultureInfo.InvariantCulture,
                         $"The text given as address {i + 1} is not a camera's IP address or the URL of its ONVIF device service."));
+                    return null;
+                }
+
+                if (service.UserInfo.Length > 0)
+                {
+                    error.WriteLine(string.Create(
+                        CultureInfo.InvariantCulture,
+                        $"The text given as address {i + 1} holds a login. Give the address alone: the login is asked for, or taken from the environment, and a command line can be read by every user of this computer."));
                     return null;
                 }
 
@@ -204,7 +246,8 @@ public sealed class ProbeRun
             error.WriteLine(string.Create(CultureInfo.InvariantCulture, $"{roster.Cameras.Count} camera(s):"));
             foreach (RosterCamera camera in roster.Cameras)
             {
-                error.WriteLine($"  {camera.Name}  {camera.Device.Name} {camera.Device.Hardware}".TrimEnd());
+                // What a camera calls itself when it answers discovery is the camera's text.
+                error.WriteLine($"  {camera.Name}  {Field(camera.Device.Name)} {Field(camera.Device.Hardware)}".TrimEnd());
             }
 
             if (!options.ShowHosts)
@@ -244,7 +287,7 @@ public sealed class ProbeRun
         private async Task<bool> ProbeCameraAsync(RosterCamera camera, ProbeLogin login, IStreamWatcher watcher, CancellationToken cancellation)
         {
             using IDisposable? scope = _log.BeginScope(new Dictionary<string, object?>(StringComparer.Ordinal) { ["Camera"] = camera.ScopeValue });
-            string label = $"{camera.Device.Name} {camera.Device.Hardware}".Trim();
+            string label = $"{Field(camera.Device.Name)} {Field(camera.Device.Hardware)}".Trim();
             string Shown() => label.Length == 0 ? UnknownCamera : label;
 
             try
@@ -252,33 +295,36 @@ public sealed class ProbeRun
                 using ICameraSession session = seams.OpenCamera(camera.Device, login, loggers);
                 error.WriteLine($"[{camera.Name}] logging in...");
                 DeviceInformation info = await session.LogInAsync(cancellation).ConfigureAwait(false);
-                label = $"{info.Manufacturer} {info.Model}".Trim();
+                label = $"{Field(info.Manufacturer)} {Field(info.Model)}".Trim();
 
                 IReadOnlyList<MediaProfile> profiles = await session.GetProfilesAsync(cancellation).ConfigureAwait(false);
                 string shown = Shown();
                 ProbeLog.Profiles(_log, shown, profiles.Count);
-                error.WriteLine(string.Create(CultureInfo.InvariantCulture, $"[{camera.Name}] {shown}: {profiles.Count} profile(s), about 25 s each and up to one keyframe interval more"));
+                error.WriteLine(string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"[{camera.Name}] {shown}: {profiles.Count} profile(s), about 25 s each and up to one keyframe interval more"));
 
                 bool allRead = true;
                 bool loginRejected = false;
                 for (int i = 0; i < profiles.Count; i++)
                 {
                     MediaProfile profile = profiles[i];
+                    string name = Field(profile.Name) is { Length: > 0 } given ? given : Unnamed;
                     if (string.Equals(profile.Encoding, "JPEG", StringComparison.OrdinalIgnoreCase))
                     {
-                        _rows.Add($"| {Shown()} | {profile.Name} | JPEG snapshot profile, not a video stream | | | | | |");
+                        _rows.Add($"| {shown} | {name} | JPEG snapshot profile, not a video stream | | | | | |");
                         continue;
                     }
 
                     if (loginRejected)
                     {
                         // A second wrong login could lock the account.
-                        _rows.Add($"| {Shown()} | {profile.Name} | not opened: the camera rejected the login for another stream | | | | | |");
+                        _rows.Add($"| {shown} | {name} | not opened: the camera rejected the login for another stream | | | | | |");
                         continue;
                     }
 
                     StreamRole role = i == 0 ? StreamRole.Main : StreamRole.Sub;
-                    RtspEndReason? failure = await ProbeStreamAsync(camera, session, profile, role, Shown(), login, watcher, cancellation).ConfigureAwait(false);
+                    RtspEndReason? failure = await ProbeStreamAsync(camera, session, profile, name, role, shown, login, watcher, cancellation).ConfigureAwait(false);
                     allRead &= failure is null;
                     loginRejected = failure == RtspEndReason.AuthenticationFailed;
                 }
@@ -287,8 +333,10 @@ public sealed class ProbeRun
             }
             catch (OnvifException refused)
             {
-                ProbeLog.CameraFailed(_log, Shown(), refused.Message);
-                _rows.Add($"| {Shown()} | | failed; the reason is in the log line above | | | | | |");
+                string shown = Shown();
+                ProbeLog.CameraFailed(_log, shown, InWords(refused));
+                OwnWords(shown, "the failure", refused.FaultText ?? refused.Message);
+                _rows.Add($"| {shown} | | failed; the reason is in the log line above | | | | | |");
             }
             catch (OperationCanceledException) when (!cancellation.IsCancellationRequested)
             {
@@ -298,8 +346,10 @@ public sealed class ProbeRun
             catch (Exception unexpected) when (unexpected is not OperationCanceledException)
 #pragma warning restore CA1031
             {
-                ProbeLog.CameraCrashed(_log, Shown(), unexpected.GetType().Name, unexpected.Message);
-                _rows.Add($"| {Shown()} | | failed; the reason is in the log line above | | | | | |");
+                string shown = Shown();
+                ProbeLog.CameraFailed(_log, shown, $"the probe of this camera stopped on an unexpected {unexpected.GetType().Name}");
+                OwnWords(shown, "the error", unexpected.Message);
+                _rows.Add($"| {shown} | | failed; the reason is in the log line above | | | | | |");
             }
 
             return false;
@@ -310,6 +360,7 @@ public sealed class ProbeRun
             RosterCamera camera,
             ICameraSession session,
             MediaProfile profile,
+            string name,
             StreamRole role,
             string label,
             ProbeLogin login,
@@ -329,9 +380,10 @@ public sealed class ProbeRun
                 Password = string.Empty,
             }.Uri;
 
-            string redacted = SecretRedactor.RedactAddress(address);
-            ProbeLog.Watching(_log, profile.Name, redacted);
-            error.WriteLine($"[{camera.Name}] {label}: watching {profile.Name}, and asking it for a keyframe on the way...");
+            // The path and the query are the camera's text, and a camera can put a host there too.
+            string redacted = Words(SecretRedactor.RedactAddress(address));
+            ProbeLog.Watching(_log, name, redacted);
+            error.WriteLine($"[{camera.Name}] {label}: watching {name}, and asking it for a keyframe on the way...");
 
             bool accepted = false;
             StreamWatch watch = await watcher.WatchAsync(
@@ -341,12 +393,13 @@ public sealed class ProbeRun
 
             if (watch.Failure is { } failure)
             {
-                ProbeLog.StreamFailed(_log, label, profile.Name, failure.ToString(), watch.FailureDetail);
-                _rows.Add($"| {label} | {profile.Name} | could not probe: {WhyInWords(failure)} | | | | | |");
+                ProbeLog.StreamFailed(_log, label, name, InWords(failure));
+                OwnWords($"{label}, {name}", "the failure", watch.FailureDetail);
+                _rows.Add($"| {label} | {name} | could not probe: {InWords(failure)} | | | | | |");
                 return failure;
             }
 
-            _rows.Add(Row(label, profile, StreamFactsReader.Read(watch)));
+            _rows.Add(Row(label, name, StreamFactsReader.Read(watch)));
 
             IReadOnlyList<EncoderOptions> encoder = await session.GetEncoderOptionsAsync(profile.Token, cancellation).ConfigureAwait(false);
             KeyframeRequestOutcome outcome = accepted
@@ -354,8 +407,17 @@ public sealed class ProbeRun
                     [.. watch.Before.Select(frame => frame.IsKeyframe)],
                     [.. watch.After.Select(frame => frame.IsKeyframe)])
                 : KeyframeRequestOutcome.Refused;
-            _optionRows.AddRange(OptionRows(label, profile, encoder, outcome));
+            _optionRows.AddRange(OptionRows(label, name, encoder, outcome));
             return null;
+        }
+
+        /// <summary>Logs what a camera or a library said in its own words: at Debug, cleaned, and only when there is something.</summary>
+        private void OwnWords(string label, string what, string? text)
+        {
+            if (_log.IsEnabled(LogLevel.Debug) && Words(text) is { Length: > 0 } words)
+            {
+                ProbeLog.OwnWords(_log, label, what, words);
+            }
         }
 
         private void PrintTables()
@@ -376,8 +438,44 @@ public sealed class ProbeRun
             }
         }
 
-        /// <summary>A failure in fixed words for the table; the driver's own words go to the log.</summary>
-        private static string WhyInWords(RtspEndReason reason) => reason switch
+        /// <summary>
+        /// A failed ONVIF request in fixed words. Of what the camera sent, only a status number
+        /// and a fault code that is a plain code are used; of what the platform reported, only
+        /// the name of the kind of error.
+        /// </summary>
+        private string InWords(OnvifException failure) => failure.Failure switch
+        {
+            OnvifFailure.Unreachable => Unreachable(failure) is { } kind
+                ? $"the camera could not be reached ({kind})"
+                : "the camera could not be reached",
+            OnvifFailure.Fault => failure.FaultCode is { } code && PlainCode().IsMatch(code) && Field(code) == code
+                ? $"the camera refused the request (fault {code})"
+                : "the camera refused the request (its fault code is not shown)",
+            OnvifFailure.LoginRejected => "the camera rejected the login (HTTP 401); it may need a separate ONVIF user or digest authentication",
+            OnvifFailure.HttpStatus => string.Create(CultureInfo.InvariantCulture, $"the camera answered HTTP {failure.HttpStatus}"),
+            OnvifFailure.UnreadableReply => "the camera's reply could not be read",
+            _ => "the camera's reply could not be used",
+        };
+
+        /// <summary>The platform's name for why a camera could not be reached, when it gave one.</summary>
+        private static string? Unreachable(OnvifException failure)
+        {
+            for (Exception? inner = failure.InnerException; inner is not null; inner = inner.InnerException)
+            {
+                switch (inner)
+                {
+                    case HttpRequestException { HttpRequestError: not HttpRequestError.Unknown } http:
+                        return http.HttpRequestError.ToString();
+                    case SocketException socket:
+                        return socket.SocketErrorCode.ToString();
+                }
+            }
+
+            return null;
+        }
+
+        /// <summary>A failed stream in fixed words for the table and the log; the driver's own words go to Debug.</summary>
+        private static string InWords(RtspEndReason reason) => reason switch
         {
             RtspEndReason.AuthenticationFailed => "the camera rejected the login for the stream",
             RtspEndReason.Timeout => "the stream did not answer in time",
@@ -387,7 +485,7 @@ public sealed class ProbeRun
             _ => "the stream failed",
         };
 
-        private static string Row(string label, MediaProfile profile, StreamFacts facts)
+        private string Row(string label, string name, StreamFacts facts)
         {
             CultureInfo inv = CultureInfo.InvariantCulture;
             string codec = facts.VideoCodec is null ? "no video found" : $"{facts.VideoCodec} {facts.VideoProfile}".Trim();
@@ -399,30 +497,31 @@ public sealed class ProbeRun
             string b = facts.HasBFrames switch { true => "yes", false => "none", null => "not measured" };
             string audio = facts.AudioCodec is null
                 ? "none the driver reads"
-                : string.Create(inv, $"{facts.AudioCodec} {facts.AudioSampleRate} Hz");
-            return $"| {label} | {profile.Name} | {codec} | {size} | {rate} | {gop} | {b} | {audio} |";
+                : string.Create(inv, $"{Field(facts.AudioCodec)} {facts.AudioSampleRate} Hz");
+            return $"| {label} | {name} | {codec} | {size} | {rate} | {gop} | {b} | {audio} |";
         }
 
-        private static IEnumerable<string> OptionRows(string label, MediaProfile profile, IReadOnlyList<EncoderOptions> encoder, KeyframeRequestOutcome outcome)
+        private IEnumerable<string> OptionRows(string label, string name, IReadOnlyList<EncoderOptions> encoder, KeyframeRequestOutcome outcome)
         {
             string keyframe = outcome switch
             {
                 KeyframeRequestOutcome.Honored => "sent",
                 KeyframeRequestOutcome.NotSeen => "accepted, none seen",
                 KeyframeRequestOutcome.Refused => "refused",
+                KeyframeRequestOutcome.GopUnknown => "cannot tell (fewer than two keyframes before the request)",
                 _ => "cannot tell (GOP too short)",
             };
 
             if (encoder.Count == 0)
             {
-                yield return $"| {label} | {profile.Name} | camera gave no options | | | | | {keyframe} |";
+                yield return $"| {label} | {name} | camera gave no options | | | | | {keyframe} |";
                 yield break;
             }
 
             foreach (EncoderOptions option in encoder)
             {
                 string sizes = string.Join(", ", option.Resolutions.Select(size => string.Create(CultureInfo.InvariantCulture, $"{size.Width}x{size.Height}")));
-                yield return $"| {label} | {profile.Name} | {option.Encoding} | {sizes} | {option.FrameRates} | {option.GovLength} | {option.BitrateKbps} | {keyframe} |";
+                yield return $"| {label} | {name} | {Field(option.Encoding)} | {sizes} | {Field(option.FrameRates)} | {Field(option.GovLength)} | {Field(option.BitrateKbps)} | {keyframe} |";
             }
         }
     }

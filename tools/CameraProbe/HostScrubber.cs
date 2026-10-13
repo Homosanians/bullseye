@@ -1,37 +1,327 @@
+using System.Globalization;
+using System.Net;
+using System.Net.Sockets;
+using System.Security;
 using System.Text;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using Bullseye.Diagnostics;
 
 namespace Bullseye.Tools.CameraProbe;
 
 /// <summary>
-/// Takes hosts and addresses out of text that is about to be printed. Error messages and
-/// log lines of libraries and cameras name the host they talked to, and nobody can list
-/// every such message, so the tool does not try: every line it prints, its own included,
-/// goes through here.
-/// <list type="bullet">
-/// <item>A login inside an address is removed and secret parameters are masked, by <see cref="SecretRedactor"/>.</item>
-/// <item>A host that belongs to a camera of this run becomes that camera's name, <c>camera 3</c>.</item>
-/// <item>The host and port of any other address, and any other IP address, become <c>(address)</c>.</item>
-/// <item>A secret given to <see cref="AddSecret"/> becomes <c>***</c>.</item>
+/// Keeps hosts, the login and hostile characters out of what the probe prints. It works at
+/// two levels, and which text goes through which is the whole design.
+/// <para>
+/// <b>Untrusted text</b> is every piece of text the tool did not write itself: what a
+/// camera supplies (the name and hardware it announces, manufacturer, model, profile names,
+/// encoder strings, fault codes and fault text, status text, the path of a stream address)
+/// and what a library says about a camera (the arguments of its log lines, the messages of
+/// its exceptions). Each such piece goes through <see cref="Untrusted"/> before it is put
+/// into a line, and this is the one rule for it:
+/// </para>
+/// <list type="number">
+/// <item>Characters that only look different are made plain (fullwidth forms), and characters that do not show (zero-width, direction overrides, soft hyphens) are removed.</item>
+/// <item>The login is masked as <c>***</c>: the user name in any case, the password as typed, each also percent-encoded, form-encoded, XML-escaped and JSON-escaped, and the two packed for a Basic header. A match must be a whole word: it never begins or ends inside a longer run of letters and digits. Any <c>Basic</c> or <c>Digest</c> credential is masked whatever it holds.</item>
+/// <item>A host of this run becomes its camera's name, <c>camera 3</c>, also by its short name. The host of any address, any IP address and any name shaped like a host name (a dotted name ending in a top-level domain or in <c>.lan</c>, <c>.local</c>, <c>.home</c> and the like) becomes <c>(address)</c>.</item>
+/// <item>Everything that is not printable ASCII becomes <c>?</c>, and so does <c>|</c>: no escape sequence, no line break that would forge a line, no bar that would add a table column.</item>
+/// <item>The text is cut at a cap and the cut is marked with <c>...</c>.</item>
 /// </list>
-/// What it cannot see: a host name nobody registered that stands alone, outside an address.
+/// <para>
+/// <b>Every line</b>, the tool's own words included, then goes through <see cref="Scrub"/>
+/// in <see cref="ScrubbingWriter"/> as a last line of defence: control and format
+/// characters are removed, credentials are masked, and hosts and IP addresses are replaced
+/// as above. The login is not looked for at this level, on purpose: the tool's own words
+/// ("camera", "user", "main", the numbers of a resolution) could be someone's user name or
+/// password, and masking them would give that away.
+/// </para>
+/// What it cannot see: a host name that was never registered, has no dot or no known
+/// ending, and stands outside an address; and a host or login a camera spells out in some
+/// way of its own.
 /// </summary>
 public sealed partial class HostScrubber
 {
     public const string Unknown = "(address)";
+
+    /// <summary>The cap of a field: a name, a model, an encoder string.</summary>
+    public const int FieldCap = 64;
+
+    /// <summary>The cap of a sentence shown under <c>--debug-camera</c>: a fault text, an error message, an address.</summary>
+    public const int DetailCap = 160;
+
     private const string Mask = "***";
 
-    /// <summary>Shorter secrets are not searched for: masking every "1" would leave nothing readable.</summary>
-    private const int ShortestSecret = 4;
+    /// <summary>Untrusted text is cut here before anything is matched, so that a camera cannot make matching slow.</summary>
+    private const int LongestUntrusted = 4096;
+
+    private static readonly TimeSpan MatchTimeout = TimeSpan.FromSeconds(1);
 
     private readonly Lock _gate = new();
-    private readonly Dictionary<string, string> _labels = new(StringComparer.OrdinalIgnoreCase);
-    private volatile KnownHost[] _hosts = [];
-    private volatile string[] _secrets = [];
+    private readonly List<Entry> _entries = [];
+    private volatile Hosts _hosts = Hosts.None;
+    private volatile Login _login = Login.None;
 
-    /// <summary>From now on <paramref name="host"/> is printed as <paramref name="label"/>. The first label of a host stays.</summary>
-    public void AddHost(string host, string label)
+    /// <summary>From now on <paramref name="host"/>, on any port, is printed as <paramref name="label"/>.</summary>
+    public void AddHost(string host, string label) => Add(host, null, label);
+
+    /// <summary>
+    /// From now on <paramref name="host"/> is printed as <paramref name="label"/>. Two cameras
+    /// on one host are told apart by <paramref name="port"/>; where no port says which one is
+    /// meant, both names are printed.
+    /// </summary>
+    public void AddHost(string host, int port, string label) => Add(host, port, label);
+
+    /// <summary>The login to mask in untrusted text, in every spelling. An empty part is not looked for.</summary>
+    public void SetLogin(string userName, string password)
+    {
+        ArgumentNullException.ThrowIfNull(userName);
+        ArgumentNullException.ThrowIfNull(password);
+        var words = new List<(string Text, bool AnyCase)>();
+        words.AddRange(Spellings(userName).Select(text => (text, true)));
+        words.AddRange(Spellings(password).Select(text => (text, false)));
+
+        string packed = Convert.ToBase64String(Encoding.UTF8.GetBytes($"{userName}:{password}"));
+        _login = new Login(
+            [.. words.OrderByDescending(word => word.Text.Length).Select(word => WholeWord(word.Text, word.AnyCase))],
+            userName.Length + password.Length == 0 ? [] : [.. new[] { packed, packed.TrimEnd('=') }.Distinct(StringComparer.Ordinal)]);
+    }
+
+    /// <summary>Cleans one piece of untrusted text by the rule in this type's remarks.</summary>
+    public string Untrusted(string? text, int cap = FieldCap)
+    {
+        if (string.IsNullOrEmpty(text))
+        {
+            return string.Empty;
+        }
+
+        try
+        {
+            string result = Plain(text.Length > LongestUntrusted ? text[..LongestUntrusted] : text, keepControls: true);
+            foreach (Regex word in _login.Words)
+            {
+                result = word.Replace(result, Mask);
+            }
+
+            result = Credentials(result);
+            result = EscapedDotOrHyphen().Replace(result, match => match.Value[2] is 'E' or 'e' ? "." : "-");
+            result = SecretRedactor.RedactAddress(result);
+            result = ReplaceHosts(result, untrusted: true);
+
+            var printable = new StringBuilder(result.Length);
+            foreach (char letter in result)
+            {
+                char shown = letter is < ' ' or > '~' or '|' ? '?' : letter;
+                if (shown != ' ' || (printable.Length > 0 && printable[^1] != ' '))
+                {
+                    printable.Append(shown);
+                }
+            }
+
+            result = printable.ToString().TrimEnd();
+            return result.Length > cap ? result[..cap] + "..." : result;
+        }
+        catch (RegexMatchTimeoutException)
+        {
+            // Better to show nothing than something that may hold a host or a login.
+            return Mask;
+        }
+    }
+
+    /// <summary>The last line of defence for one whole line; see this type's remarks.</summary>
+    public string Scrub(string? text)
+    {
+        if (string.IsNullOrEmpty(text))
+        {
+            return string.Empty;
+        }
+
+        try
+        {
+            string result = Credentials(Plain(text, keepControls: false));
+            result = EscapedDotOrHyphen().Replace(result, match => match.Value[2] is 'E' or 'e' ? "." : "-");
+            result = SecretRedactor.RedactAddress(result);
+            return ReplaceHosts(result, untrusted: false);
+        }
+        catch (RegexMatchTimeoutException)
+        {
+            return Mask;
+        }
+    }
+
+    /// <summary>
+    /// Makes look-alike characters plain and removes the ones that do not show. For a whole
+    /// line, control characters are removed too and what is still not ASCII becomes <c>?</c>;
+    /// in untrusted text they stay for now, to be made visible as <c>?</c> at the end.
+    /// </summary>
+    private static string Plain(string text, bool keepControls)
+    {
+        bool ascii = true;
+        foreach (char letter in text)
+        {
+            ascii &= letter is >= ' ' and <= '~';
+        }
+
+        if (ascii)
+        {
+            return text;
+        }
+
+        string normal;
+        try
+        {
+            normal = text.Normalize(NormalizationForm.FormKC);
+        }
+        catch (ArgumentException)
+        {
+            // Half a surrogate pair: not text. It becomes question marks below.
+            normal = text;
+        }
+
+        var plain = new StringBuilder(normal.Length);
+        foreach (char letter in normal)
+        {
+            switch (CharUnicodeInfo.GetUnicodeCategory(letter))
+            {
+                case UnicodeCategory.Format:
+                    break;
+                case UnicodeCategory.Control or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator:
+                    if (keepControls)
+                    {
+                        plain.Append('\n');
+                    }
+
+                    break;
+                default:
+                    plain.Append(keepControls || letter <= '~' ? letter : '?');
+                    break;
+            }
+        }
+
+        return plain.ToString();
+    }
+
+    /// <summary>Masks credentials that are recognised by their shape, whatever they hold.</summary>
+    private string Credentials(string text)
+    {
+        string result = text;
+        foreach (string packed in _login.Packed)
+        {
+            result = result.Replace(packed, Mask, StringComparison.Ordinal);
+        }
+
+        // "Basic authentication" is two words; "Basic dXNlcjpwYXNz" is a credential.
+        result = BasicCredential().Replace(result, match =>
+            PlainWord().IsMatch(match.Groups["token"].Value) ? match.Value : $"{match.Groups["word"].Value} {Mask}");
+        result = DigestCredential().Replace(result, match => $"{match.Groups["word"].Value} {Mask}{match.Value[match.Value.TrimEnd().Length..]}");
+        return DigestField().Replace(result, match => $"{match.Groups["name"].Value}=\"{Mask}\"");
+    }
+
+    private string ReplaceHosts(string text, bool untrusted)
+    {
+        // Names first and in one pass: a name put in for a host is never read again as a host,
+        // which it would be when a camera's host name is a word of a name, as in "camera.example".
+        Hosts hosts = _hosts;
+        string named = (untrusted ? hosts.EveryName : hosts.DottedNames) is { } names
+            ? names.Replace(text, match => Named(hosts, hosts.FullNames[match.Groups["name"].Value], null, match.Groups["port"]))
+            : text;
+        string result = AddressAuthority().Replace(named, match => InAddress(hosts, named, match));
+        result = BracketedIPv6().Replace(result, match =>
+            match.Groups["inner"].Value.Count(letter => letter == ':') < 2
+                ? match.Value
+                : Named(hosts, null, ParseAddress(match.Groups["inner"].Value), match.Groups["port"]));
+        result = BareIPv6().Replace(result, match => BareIPv6(hosts, match));
+        result = IPv4().Replace(result, match =>
+            ParseAddress(match.Groups["ip"].Value) is { } address ? Named(hosts, null, address, match.Groups["port"]) : match.Value);
+        return untrusted ? HostShaped().Replace(result, Unknown) : result;
+    }
+
+    /// <summary>The scheme and the name for the host of an address; user, host and port all go.</summary>
+    private static string InAddress(Hosts hosts, string text, Match match)
+    {
+        // Scrubbed before: "rtsp://camera 1/..." would be read as the host "camera", which nobody registered.
+        ReadOnlySpan<char> after = text.AsSpan(match.Groups["authority"].Index);
+        foreach (string label in hosts.Labels)
+        {
+            if (after.StartsWith(label, StringComparison.Ordinal))
+            {
+                return match.Value;
+            }
+        }
+
+        string authority = match.Groups["authority"].Value;
+        string host = authority[(authority.LastIndexOf('@') + 1)..];
+        int? port = null;
+        int colon = host.StartsWith('[') ? host.IndexOf("]:", StringComparison.Ordinal) + 1 : host.LastIndexOf(':');
+        if (colon > 0)
+        {
+            port = int.TryParse(host[(colon + 1)..], NumberStyles.None, CultureInfo.InvariantCulture, out int number) ? number : null;
+            host = host[..colon];
+        }
+
+        return match.Groups["scheme"].Value + (hosts.Resolve(host, ParseAddress(host), port)?.Label ?? Unknown);
+    }
+
+    private static string BareIPv6(Hosts hosts, Match match)
+    {
+        string text = match.Groups["ip"].Value;
+        string tail = string.Empty;
+        if (text.EndsWith(':') && !text.EndsWith("::", StringComparison.Ordinal))
+        {
+            // "at fe80::1:" ends a clause; the colon is not part of the address.
+            tail = ":";
+            text = text[..^1];
+        }
+
+        bool looksLikeOne = text.Count(letter => letter == ':') >= 2 && text.Any(char.IsAsciiHexDigit);
+        return looksLikeOne && ParseAddress(text) is { } address
+            ? (hosts.Resolve(null, address, null)?.Label ?? Unknown) + tail
+            : match.Value;
+    }
+
+    /// <summary>The name for a host, with the port after it unless the port is what told two cameras apart.</summary>
+    private static string Named(Hosts hosts, string? name, IPAddress? address, Group port)
+    {
+        int? number = port.Success ? int.Parse(port.Value, CultureInfo.InvariantCulture) : null;
+        (string label, bool byPort) = hosts.Resolve(name, address, number) ?? (Unknown, false);
+        return port.Success && !byPort ? $"{label}:{port.Value}" : label;
+    }
+
+    /// <summary>
+    /// Reads an IP address in any spelling: with brackets, with a zone, IPv4 written as IPv6.
+    /// Null for anything else. A run of digits is not an address here, though the platform
+    /// would read one as IPv4.
+    /// </summary>
+    private static IPAddress? ParseAddress(string text)
+    {
+        string bare = text.Trim().TrimStart('[').TrimEnd(']');
+        int zone = bare.IndexOf('%', StringComparison.Ordinal);
+        bare = zone < 0 ? bare : bare[..zone];
+        if (bare.Contains(':', StringComparison.Ordinal))
+        {
+            return IPAddress.TryParse(bare, out IPAddress? parsed) && parsed.AddressFamily == AddressFamily.InterNetworkV6
+                ? (parsed.IsIPv4MappedToIPv6 ? parsed.MapToIPv4() : parsed)
+                : null;
+        }
+
+        string[] parts = bare.Split('.');
+        byte[] bytes = new byte[4];
+        if (parts.Length != 4)
+        {
+            return null;
+        }
+
+        for (int i = 0; i < 4; i++)
+        {
+            if (parts[i].Length is 0 or > 3 || !byte.TryParse(parts[i], NumberStyles.None, CultureInfo.InvariantCulture, out bytes[i]))
+            {
+                return null;
+            }
+        }
+
+        return new IPAddress(bytes);
+    }
+
+    private void Add(string host, int? port, string label)
     {
         ArgumentNullException.ThrowIfNull(host);
         ArgumentNullException.ThrowIfNull(label);
@@ -43,133 +333,193 @@ public sealed partial class HostScrubber
 
         lock (_gate)
         {
-            // An IPv6 host is written with brackets in an address and without them elsewhere.
-            string[] spellings = bare.Contains(':', StringComparison.Ordinal) ? [$"[{bare}]", bare] : [bare];
-            foreach (string spelling in spellings)
-            {
-                _labels.TryAdd(spelling, label);
-            }
-
-            // Longest first, so that one host is never replaced inside a longer one.
-            _hosts =
-            [
-                .. _labels
-                    .OrderByDescending(pair => pair.Key.Length)
-                    .ThenBy(pair => pair.Key, StringComparer.Ordinal)
-                    .Select(pair => new KnownHost(Standalone(pair.Key), pair.Value)),
-            ];
+            _entries.Add(new Entry(bare, ParseAddress(bare), port, label));
+            _hosts = Hosts.Of(_entries);
         }
     }
 
-    /// <summary>From now on <paramref name="secret"/> is printed as <c>***</c>, as typed and as it is escaped in an address.</summary>
-    public void AddSecret(string? secret)
+    /// <summary>Every way a secret could be written back: as it is and in the encodings of addresses, forms, XML and JSON.</summary>
+    private static IEnumerable<string> Spellings(string secret)
     {
-        if (secret is null || secret.Length < ShortestSecret)
+        if (secret.Length == 0)
         {
-            return;
+            return [];
         }
 
-        lock (_gate)
-        {
-            _secrets =
-            [
-                .. _secrets
-                    .Concat([secret, Uri.EscapeDataString(secret)])
-                    .Distinct(StringComparer.Ordinal)
-                    .OrderByDescending(value => value.Length),
-            ];
-        }
+        string json = JsonSerializer.Serialize(secret)[1..^1];
+        string[] spellings =
+        [
+            secret,
+            Uri.EscapeDataString(secret),
+            WebUtility.UrlEncode(secret),
+            SecurityElement.Escape(secret) ?? secret,
+            json,
+        ];
+
+        // Escapes are written with upper-case or lower-case hex digits; the platform writes upper.
+        return spellings
+            .Concat(spellings.Select(spelling => HexEscape().Replace(spelling, match => match.Value.ToLowerInvariant())))
+            .Distinct(StringComparer.Ordinal);
     }
 
-    public string Scrub(string? text)
+    /// <summary>Matches the text where no letter or digit continues it on a side that itself is a letter or digit.</summary>
+    private static Regex WholeWord(string text, bool anyCase)
     {
-        if (string.IsNullOrEmpty(text))
-        {
-            return string.Empty;
-        }
-
-        try
-        {
-            string result = text;
-            foreach (string secret in _secrets)
-            {
-                result = result.Replace(secret, Mask, StringComparison.Ordinal);
-            }
-
-            result = SecretRedactor.RedactAddress(result);
-            result = AddressAuthority().Replace(result, match => match.Groups["scheme"].Value + LabelOf(match.Groups["authority"].Value));
-            foreach (KnownHost host in _hosts)
-            {
-                result = host.Pattern.Replace(result, host.Label);
-            }
-
-            result = BracketedIPv6().Replace(result, Unknown);
-            return IPv4().Replace(result, Unknown);
-        }
-        catch (RegexMatchTimeoutException)
-        {
-            // Better to show nothing than something that may hold a host.
-            return Mask;
-        }
-    }
-
-    private static Regex Standalone(string host)
-    {
-        // A host stands alone when no letter, digit, dot or hyphen continues it on either side;
-        // a dot that ends a sentence does not continue it.
-        string pattern = host.StartsWith('[')
-            ? Regex.Escape(host)
-            : $@"(?<![A-Za-z0-9.\-]){Regex.Escape(host)}(?![A-Za-z0-9\-]|\.[A-Za-z0-9])";
-        return new Regex(pattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
-    }
-
-    /// <summary>The name for the host of an address's authority part: user, host and port together.</summary>
-    private string LabelOf(string authority)
-    {
-        string host = authority[(authority.LastIndexOf('@') + 1)..];
-        if (host.StartsWith('['))
-        {
-            int close = host.IndexOf(']', StringComparison.Ordinal);
-            host = close < 0 ? host : host[..(close + 1)];
-        }
-        else
-        {
-            int port = host.IndexOf(':', StringComparison.Ordinal);
-            host = port < 0 ? host : host[..port];
-        }
-
-        lock (_gate)
-        {
-            return _labels.TryGetValue(host, out string? label) ? label : Unknown;
-        }
+        string before = char.IsAsciiLetterOrDigit(text[0]) ? "(?<![A-Za-z0-9])" : string.Empty;
+        string after = char.IsAsciiLetterOrDigit(text[^1]) ? "(?![A-Za-z0-9])" : string.Empty;
+        return new Regex(
+            before + Regex.Escape(text) + after,
+            RegexOptions.CultureInvariant | (anyCase ? RegexOptions.IgnoreCase : RegexOptions.None),
+            MatchTimeout);
     }
 
     [GeneratedRegex(@"(?<scheme>[A-Za-z][A-Za-z0-9+.\-]*://)(?<authority>[^/\s?#""'<>\\]+)", RegexOptions.CultureInvariant, 1000)]
     private static partial Regex AddressAuthority();
 
-    [GeneratedRegex(@"\[(?=[^\]]*:[^\]]*:)[0-9A-Za-z:.%]+\]", RegexOptions.CultureInvariant, 1000)]
+    [GeneratedRegex(@"\[(?<inner>[0-9A-Za-z:.%]{2,64})\](?::(?<port>[0-9]{1,5})(?![0-9]))?", RegexOptions.CultureInvariant, 1000)]
     private static partial Regex BracketedIPv6();
 
-    [GeneratedRegex(@"(?<![\w.])(?:\d{1,3}\.){3}\d{1,3}(?!\w|\.\d)", RegexOptions.CultureInvariant, 1000)]
+    [GeneratedRegex(@"(?<![0-9A-Za-z:.%])(?<ip>[0-9A-Fa-f:]{2,45}(?:\.[0-9]{1,3}){0,3})(?:%[0-9A-Za-z_\-]{1,32})?", RegexOptions.CultureInvariant, 1000)]
+    private static partial Regex BareIPv6();
+
+    [GeneratedRegex(@"(?<![0-9.])(?<ip>(?:[0-9]{1,3}\.){3}[0-9]{1,3})(?![0-9]|\.[0-9])(?::(?<port>[0-9]{1,5})(?![0-9]))?", RegexOptions.CultureInvariant, 1000)]
     private static partial Regex IPv4();
 
-    private sealed record KnownHost(Regex Pattern, string Label);
+    [GeneratedRegex(
+        @"(?<![A-Za-z0-9.\-_@%])(?:[A-Za-z0-9](?:[A-Za-z0-9\-]{0,61}[A-Za-z0-9])?\.)+(?:lan|local|localdomain|localhost|home|internal|intranet|private|corp|domain|example|test|invalid|arpa|com|net|org|edu|gov|mil|info|biz|io|dev|app|cloud|tech|online|site|xyz|top|ru|de|uk|cn|jp|fr|nl|eu|tv|cc|ca|au|br|pl|se|fi|ch|cz|kr|tw|ua|by|kz)(?![A-Za-z0-9\-]|\.[A-Za-z0-9])",
+        RegexOptions.CultureInvariant | RegexOptions.IgnoreCase,
+        1000)]
+    private static partial Regex HostShaped();
+
+    [GeneratedRegex("%2[EeDd]", RegexOptions.CultureInvariant, 1000)]
+    private static partial Regex EscapedDotOrHyphen();
+
+    [GeneratedRegex(@"%[0-9A-F]{2}|\\u[0-9A-F]{4}", RegexOptions.CultureInvariant, 1000)]
+    private static partial Regex HexEscape();
+
+    [GeneratedRegex(@"\b(?<word>Basic)\s+(?<token>[A-Za-z0-9+/_\-]{8,}={0,2})", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase, 1000)]
+    private static partial Regex BasicCredential();
+
+    [GeneratedRegex("^[A-Za-z]?[a-z]+$", RegexOptions.CultureInvariant, 1000)]
+    private static partial Regex PlainWord();
+
+    [GeneratedRegex(@"\b(?<word>Digest)\s+(?:[A-Za-z\-]{1,32}\s*=\s*(?:""[^""]*""|[^\s,""]+)\s*,?\s*)+", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase, 1000)]
+    private static partial Regex DigestCredential();
+
+    [GeneratedRegex(@"\b(?<name>username|response|nonce|cnonce|opaque)\s*=\s*""[^""]*""", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase, 1000)]
+    private static partial Regex DigestField();
+
+    private sealed record Entry(string Host, IPAddress? Address, int? Port, string Label);
+
+    private sealed record Login(Regex[] Words, string[] Packed)
+    {
+        public static Login None { get; } = new([], []);
+    }
+
+    /// <summary>The hosts of the run as they stood after the last one was added; never changed afterwards.</summary>
+    /// <param name="Entries">Every host with its port and its camera's name.</param>
+    /// <param name="DottedNames">Matches the host names that have a dot. Null when there is none.</param>
+    /// <param name="EveryName">Matches every host name, the short names too. Null when there is none.</param>
+    /// <param name="FullNames">The host a matched name stands for: itself, or the host it is the short name of.</param>
+    /// <param name="Labels">Every camera name and <see cref="Unknown"/>, longest first.</param>
+    private sealed record Hosts(Entry[] Entries, Regex? DottedNames, Regex? EveryName, Dictionary<string, string> FullNames, string[] Labels)
+    {
+        public static Hosts None { get; } = new([], null, null, [], [Unknown]);
+
+        public static Hosts Of(IReadOnlyCollection<Entry> entries)
+        {
+            // Longest first, so that one name is never replaced inside a longer one.
+            string[] names =
+            [
+                .. entries.Where(entry => entry.Address is null)
+                    .Select(entry => entry.Host)
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .OrderByDescending(name => name.Length)
+                    .ThenBy(name => name, StringComparer.Ordinal),
+            ];
+            string[] dotted = [.. names.Where(name => name.Contains('.', StringComparison.Ordinal))];
+            var full = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (string name in names)
+            {
+                full[name] = name;
+            }
+
+            // "cam-front" for "cam-front.lan": how people and devices call a host among themselves.
+            foreach (string name in dotted)
+            {
+                string brief = name[..name.IndexOf('.', StringComparison.Ordinal)];
+                if (brief.Length >= 3 && brief.Any(char.IsAsciiLetter))
+                {
+                    full.TryAdd(brief, name);
+                }
+            }
+
+            return new Hosts(
+                [.. entries],
+                Standalone(dotted),
+                Standalone([.. full.Keys.OrderByDescending(name => name.Length).ThenBy(name => name, StringComparer.Ordinal)]),
+                full,
+                [.. entries.Select(entry => entry.Label).Append(Unknown).Distinct(StringComparer.Ordinal).OrderByDescending(label => label.Length)]);
+        }
+
+        /// <summary>The name for a host, and whether it was the port that picked it among several cameras on the host.</summary>
+        public (string Label, bool ByPort)? Resolve(string? name, IPAddress? address, int? port)
+        {
+            Entry[] found =
+            [
+                .. Entries.Where(entry => address is not null
+                    ? address.Equals(entry.Address)
+                    : entry.Address is null && string.Equals(entry.Host, name, StringComparison.OrdinalIgnoreCase)),
+            ];
+            if (found.Length == 0)
+            {
+                return null;
+            }
+
+            string[] onPort = [.. found.Where(entry => port is not null && entry.Port == port).Select(entry => entry.Label).Distinct(StringComparer.Ordinal)];
+            return onPort.Length == 1
+                ? (onPort[0], true)
+                : (string.Join('+', found.Select(entry => entry.Label).Distinct(StringComparer.Ordinal)), false);
+        }
+
+        /// <summary>
+        /// Matches any of the names where it stands alone: no letter, digit, dot or hyphen
+        /// continues it on either side, and a dot that ends a sentence does not continue it.
+        /// A port may follow. The names are given longest first.
+        /// </summary>
+        private static Regex? Standalone(string[] names) => names.Length == 0
+            ? null
+            : new Regex(
+                $@"(?<![A-Za-z0-9.\-])(?<name>{string.Join('|', names.Select(Regex.Escape))})(?![A-Za-z0-9\-]|\.[A-Za-z0-9])(?::(?<port>[0-9]{{1,5}})(?![0-9]))?",
+                RegexOptions.IgnoreCase | RegexOptions.CultureInvariant,
+                MatchTimeout);
+    }
 }
 
 /// <summary>
-/// A writer that passes every line through a <see cref="HostScrubber"/> before the line
+/// A writer that passes every line through <see cref="HostScrubber.Scrub"/> before the line
 /// reaches the writer behind it. It collects text until a line ends, because a host can
-/// arrive in pieces. The writer behind it belongs to the caller and is not closed.
+/// arrive in pieces. A line longer than <see cref="LongestLine"/> is cut and marked, so that
+/// nothing can make the tool hold or match megabytes. The writer behind it belongs to the
+/// caller and is not closed.
 /// </summary>
 public sealed class ScrubbingWriter : TextWriter
 {
+    public const int LongestLine = 64 * 1024;
+
+    private const string CutMark = " [line cut]";
+
+    /// <summary>How far back a cut looks for a space, so that it does not go through the middle of an address.</summary>
+    private const int CutBack = 256;
+
     private readonly TextWriter _inner;
     private readonly HostScrubber _scrubber;
     private readonly Lock _gate = new();
     private readonly StringBuilder _line = new();
+    private bool _cut;
 
     public ScrubbingWriter(TextWriter inner, HostScrubber scrubber)
-        : base(System.Globalization.CultureInfo.InvariantCulture)
+        : base(CultureInfo.InvariantCulture)
     {
         ArgumentNullException.ThrowIfNull(inner);
         ArgumentNullException.ThrowIfNull(scrubber);
@@ -260,7 +610,15 @@ public sealed class ScrubbingWriter : TextWriter
         {
             EndLine();
         }
-        else if (value != '\r')
+        else if (value == '\r' || _cut)
+        {
+            // A carriage return never reaches the terminal; what follows a cut is dropped up to the line's end.
+        }
+        else if (_line.Length >= LongestLine)
+        {
+            _cut = true;
+        }
+        else
         {
             _line.Append(value);
         }
@@ -269,7 +627,16 @@ public sealed class ScrubbingWriter : TextWriter
     private void EndLine()
     {
         string line = _line.ToString();
+        bool cut = _cut;
         _line.Clear();
-        _inner.WriteLine(_scrubber.Scrub(line));
+        _cut = false;
+        if (cut)
+        {
+            // Back to the last space: an address the cut went through would no longer look like one.
+            int space = line.LastIndexOf(' ', line.Length - 1, Math.Min(CutBack, line.Length));
+            line = line[..(space >= 0 ? space : line.Length - Math.Min(CutBack, line.Length))];
+        }
+
+        _inner.WriteLine(_scrubber.Scrub(line) + (cut ? CutMark : string.Empty));
     }
 }

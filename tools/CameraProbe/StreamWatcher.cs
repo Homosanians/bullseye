@@ -88,8 +88,9 @@ public sealed class RtspStreamWatcher : IStreamWatcher
     private readonly ILogger _logger;
 
     /// <param name="logger">
-    /// Where the driver logs. Its Information lines are written at Debug here: they hold
-    /// the stream address, and for a probe they are detail.
+    /// Where the driver logs. Its Information lines are written at Debug here: for a probe
+    /// they are detail. Lines that carry an address or a camera's words are dealt with by
+    /// <see cref="GuardedLoggerProvider"/>, whatever their level.
     /// </param>
     public RtspStreamWatcher(StreamWatchPlan plan, TimeProvider time, ILogger logger)
     {
