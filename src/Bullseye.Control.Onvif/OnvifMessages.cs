@@ -50,6 +50,12 @@ public enum OnvifFailure
 
     /// <summary>The reply is not XML.</summary>
     UnreadableReply,
+
+    /// <summary>
+    /// The camera put a login into the path of its stream address, where it cannot be cut out.
+    /// The message tells the user what to do; a caller must show it, not skip the profile.
+    /// </summary>
+    StreamAddressHoldsLogin,
 }
 
 /// <summary>An ONVIF request that the camera refused or answered unreadably.</summary>
@@ -92,7 +98,7 @@ public sealed class OnvifException : Exception
     /// </summary>
     public bool IsLoginRefused =>
         Failure == OnvifFailure.LoginRejected
-        || (Failure == OnvifFailure.Fault && OnvifMessages.IsAuthorizationFault($"{FaultText} {FaultCode}"));
+        || (Failure == OnvifFailure.Fault && OnvifMessages.IsAuthorizationFault(FaultText, FaultCode));
 }
 
 /// <summary>
@@ -294,17 +300,95 @@ public static class OnvifMessages
             ? string.Join(" ", new[] { reason, code is null ? null : $"({code})" }.Where(part => !string.IsNullOrWhiteSpace(part)))
             : null;
 
+    private const int MaxCodeLength = 128;
+    private const int MaxTextLength = 1024;
+
+    private static readonly string[] AuthorizationCodes = ["NotAuthorized", "FailedAuthentication", "Unauthorized"];
+
+    /// <summary>ONVIF fault names that say something else than a refused login. SOAP's own Sender and Receiver say nothing and are not here.</summary>
+    private static readonly string[] OtherCodes =
+    [
+        "WellFormed", "TagMismatch", "Tag", "Namespace", "MissingAttr", "ProhibAttr", "InvalidArgs", "InvalidArgVal",
+        "UnknownAction", "OperationProhibited", "ActionNotSupported", "Action", "OutofMemory", "CriticalError",
+        "NoProfile", "NoConfig", "NoSource", "ConfigModify", "ConfigurationConflict", "ProfileExists", "MaxNVTProfiles",
+        "DeletionOfFixedProfile", "IncompleteConfiguration", "InvalidStreamSetup", "StreamConflict",
+    ];
+
+    private static readonly string[] AuthorizationPhrases =
+    [
+        "authentication failed", "invalid user", "invalid username", "invalid password", "bad credentials",
+        "unauthorized", "unauthorised", "not authorized", "not authorised",
+    ];
+
     /// <summary>
-    /// True when a fault text says the login was refused. Cameras word it differently; the ONVIF
-    /// subcode is <c>ter:NotAuthorized</c>, WS-Security's is <c>FailedAuthentication</c>, and some
-    /// only say it in the reason. The text is only read here, never kept.
+    /// True when a fault says the login was refused. The code decides when it is one we know: the name
+    /// after the last colon, whatever the prefix, case ignored. Only without a known code does the
+    /// wording decide, and then only login-specific phrases as whole words count. Neither is kept, and
+    /// only the first <c>1024</c> characters of the text are read.
     /// </summary>
-    public static bool IsAuthorizationFault(string? fault) =>
-        fault is not null
-        && (fault.Contains("NotAuthorized", StringComparison.OrdinalIgnoreCase)
-            || fault.Contains("FailedAuthentication", StringComparison.OrdinalIgnoreCase)
-            || fault.Contains("not authorized", StringComparison.OrdinalIgnoreCase)
-            || fault.Contains("Unauthorized", StringComparison.OrdinalIgnoreCase));
+    public static bool IsAuthorizationFault(string? text, string? code)
+    {
+        if (code is { Length: > 0 and <= MaxCodeLength })
+        {
+            ReadOnlySpan<char> name = code.AsSpan().Trim();
+            int colon = name.LastIndexOf(':');
+            name = colon >= 0 ? name[(colon + 1)..] : name;
+            if (Matches(AuthorizationCodes, name))
+            {
+                return true;
+            }
+
+            if (Matches(OtherCodes, name))
+            {
+                return false;
+            }
+        }
+
+        if (string.IsNullOrEmpty(text))
+        {
+            return false;
+        }
+
+        ReadOnlySpan<char> read = text.AsSpan(0, Math.Min(text.Length, MaxTextLength));
+        foreach (string phrase in AuthorizationPhrases)
+        {
+            int from = 0;
+            while (from < read.Length)
+            {
+                int found = read[from..].IndexOf(phrase, StringComparison.OrdinalIgnoreCase);
+                if (found < 0)
+                {
+                    break;
+                }
+
+                int start = from + found;
+                int end = start + phrase.Length;
+                bool wholeStart = start == 0 || !char.IsLetter(read[start - 1]);
+                bool wholeEnd = end == read.Length || !char.IsLetter(read[end]);
+                if (wholeStart && wholeEnd)
+                {
+                    return true;
+                }
+
+                from = start + 1;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool Matches(string[] names, ReadOnlySpan<char> name)
+    {
+        foreach (string known in names)
+        {
+            if (name.Equals(known, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     /// <summary>The reason and the most specific code of a SOAP fault, apart; null when the reply is no fault.</summary>
     public static (string? Reason, string? Code)? ParseFaultParts(string xml)

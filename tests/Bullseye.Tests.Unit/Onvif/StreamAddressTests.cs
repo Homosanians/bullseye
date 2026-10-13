@@ -71,8 +71,53 @@ public class StreamAddressTests
 
         OnvifException error = Assert.Throws<OnvifException>(() => StreamAddress.Clean(address, Device));
 
+        Assert.Equal(OnvifFailure.StreamAddressHoldsLogin, error.Failure);
+        Assert.False(error.IsLoginRefused);
+        Assert.Equal("The camera puts its login in the stream address. Enter the stream address by hand.", error.Message);
+    }
+
+    [Fact]
+    public void An_address_that_is_not_rtsp_is_not_the_login_case()
+    {
+        OnvifException error = Assert.Throws<OnvifException>(() => StreamAddress.Clean(new Uri("http://192.0.2.10/a;password=x"), Device));
+
         Assert.Equal(OnvifFailure.Other, error.Failure);
-        Assert.DoesNotContain("sim-password", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void An_ipv6_camera_keeps_its_brackets_and_replaces_a_named_host()
+    {
+        var device = new Uri("http://[2001:db8::10]/onvif/device_service");
+
+        Assert.Equal("rtsp://[2001:db8::10]:554/live", StreamAddress.Clean(new Uri("rtsp://admin:x@[2001:db8::10]:554/live"), device).OriginalString);
+        Assert.Equal("rtsp://[2001:db8::10]:554/live", StreamAddress.Clean(new Uri("rtsp://10.0.0.5:554/live"), device).OriginalString);
+        Assert.Equal("rtsp://192.0.2.10:554/live", StreamAddress.Clean(new Uri("rtsp://[2001:db8::10]:554/live"), Device).OriginalString);
+    }
+
+    [Fact]
+    public void An_rtsps_address_stays_rtsps()
+    {
+        Uri cleaned = StreamAddress.Clean(new Uri("rtsps://u:p@10.0.0.5:322/live"), Device);
+
+        Assert.Equal("rtsps://192.0.2.10:322/live", cleaned.OriginalString);
+    }
+
+    [Fact]
+    public void Percent_encoded_user_info_is_stripped_too()
+    {
+        Uri cleaned = StreamAddress.Clean(new Uri("rtsp://adm%40in:p%3Aw%40d@192.0.2.10/live"), Device);
+
+        Assert.Equal("rtsp://192.0.2.10/live", cleaned.OriginalString);
+    }
+
+    [Fact]
+    public void A_very_long_address_is_cleaned_without_trouble()
+    {
+        string path = new('a', 100_000);
+
+        Uri cleaned = StreamAddress.Clean(new Uri($"rtsp://u:p@10.0.0.5/{path}?x=1&password=y"), Device);
+
+        Assert.Equal($"rtsp://192.0.2.10/{path}?x=1", cleaned.OriginalString);
     }
 
     [Theory]

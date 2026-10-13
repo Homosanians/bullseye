@@ -81,6 +81,41 @@ public class OnvifFailureTests
         Assert.Equal(subcode, failure.FaultCode);
     }
 
+    [Theory]
+    [InlineData("NotAuthorized", "x", true)]
+    [InlineData("ter:NOTAUTHORIZED", "anything", true)]
+    [InlineData("a:b:FailedAuthentication", "anything", true)]
+    [InlineData("wsse:Unauthorized", "anything", true)]
+    [InlineData("ter:ActionNotSupported", "user is unauthorized for this action", false)]
+    [InlineData("ter:NoProfile", "Profile not authorized for stream", false)]
+    [InlineData("ter:InvalidArgVal", "invalid user argument", false)]
+    [InlineData("ter:Unknown", "Wrong username or password; not authorized", true)]
+    [InlineData("env:Sender", "Authentication failed", true)]
+    [InlineData(null, "Invalid username or password", true)]
+    [InlineData(null, "Bad credentials", true)]
+    [InlineData(null, "Request is Unauthorised", true)]
+    [InlineData(null, "Not Authorised", true)]
+    [InlineData(null, "invalid password", true)]
+    [InlineData(null, "The user is not authorizedly named", false)]
+    [InlineData(null, "Profile token invalid", false)]
+    [InlineData(null, "Sender not supported", false)]
+    [InlineData(null, null, false)]
+    public void Authorization_is_read_from_the_code_first_and_the_wording_only_without_a_known_code(string? code, string? text, bool refused)
+    {
+        Assert.Equal(refused, OnvifMessages.IsAuthorizationFault(text, code));
+    }
+
+    [Fact]
+    public void A_very_long_fault_is_read_in_bounded_time()
+    {
+        string text = new string('x', 5_000_000) + " not authorized";
+
+        Assert.False(OnvifMessages.IsAuthorizationFault(text, null));
+
+        // A code of absurd length is not a code: the wording decides.
+        Assert.True(OnvifMessages.IsAuthorizationFault("not authorized", new string('c', 5_000_000)));
+    }
+
     [Fact]
     public async Task Http_401_is_a_refused_login_whatever_the_body()
     {

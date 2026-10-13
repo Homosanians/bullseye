@@ -14,6 +14,11 @@ public static class StreamAddress
     /// The address without user info, without a fragment, without any query parameter named like a
     /// password, and on the host of <paramref name="deviceService"/>. The port, the path and the other
     /// query parameters are the camera's and stay.
+    /// <para>
+    /// Replacing the host breaks a device that serves its streams from another host (a recorder
+    /// fronting several cameras) and a camera reached through a forwarded port. Such a camera is
+    /// added by entering the stream address by hand.
+    /// </para>
     /// </summary>
     /// <exception cref="OnvifException">
     /// The address is not an rtsp or rtsps address with a host, or it holds a password-like parameter
@@ -30,7 +35,10 @@ public static class StreamAddress
 
         if (SecretRedactor.HoldsPasswordParameter(fromCamera.AbsolutePath))
         {
-            throw new OnvifException("The camera handed out a stream address with a login in its path, which is not kept.");
+            throw new OnvifException("The camera puts its login in the stream address. Enter the stream address by hand.")
+            {
+                Failure = OnvifFailure.StreamAddressHoldsLogin,
+            };
         }
 
         var builder = new UriBuilder(fromCamera)

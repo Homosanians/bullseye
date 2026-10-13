@@ -91,6 +91,7 @@ public sealed partial class OnvifClient
     /// anything else, and must not be stored, logged or shown. For a caller that has to know what the camera
     /// named, as the camera probe does to keep the camera's own host out of what it prints.
     /// </summary>
+    [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
     public async Task<Uri> GetStreamUriAsCameraWroteItAsync(Uri mediaService, string profileToken, CancellationToken cancellationToken) =>
         OnvifMessages.ParseStreamUri(
             await PostAsync(mediaService, OnvifMessages.GetStreamUri(profileToken), signed: true, cancellationToken).ConfigureAwait(false));
