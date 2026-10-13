@@ -26,14 +26,17 @@ internal static class SliceFixtures
             w.Put(0xA0 + id, 8);
         })];
 
-    /// <summary>A picture parameter set with its number, naming the sequence set <paramref name="parent"/>.</summary>
-    public static byte[] Pps(VideoCodec codec, int id, int parent)
+    /// <summary>
+    /// A picture parameter set with its number, naming the sequence set <paramref name="parent"/>.
+    /// <paramref name="tail"/> is what stands behind the two numbers, for a set that is sent again with other content.
+    /// </summary>
+    public static byte[] Pps(VideoCodec codec, int id, int parent, int? tail = null)
     {
         byte[] body = Rbsp(w =>
         {
             w.Ue(id);
             w.Ue(parent);
-            w.Put(0xC0 + id, 8);
+            w.Put(tail ?? (0xC0 + id), 8);
         });
         return codec == VideoCodec.H264 ? [0x68, .. body] : [0x44, 0x01, .. body];
     }

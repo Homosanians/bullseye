@@ -86,6 +86,8 @@ public sealed partial class RtspMediaReceiverTests : IDisposable
             _time,
             _logger = provider.CreateLogger("Bullseye.Media.Ingest.Rtsp"))
         {
+            CameraId = "gate",
+            StreamName = "main",
             Ended = (reason, detail) => _ended.Add((reason, detail)),
             ReceiverReportWanted = _reportsWanted.Add,
         };

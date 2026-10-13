@@ -102,6 +102,12 @@ public sealed class RtspMediaReceiver : IDisposable
     /// </summary>
     public Action<int> ReceiverReportWanted { get; init; } = static _ => { };
 
+    /// <summary>The camera the stream belongs to, for log lines that name it in their text.</summary>
+    public string CameraId { get; init; } = "unknown";
+
+    /// <summary>The name of the stream's role ("main", "sub"), for log lines that name it in their text.</summary>
+    public string StreamName { get; init; } = "unknown";
+
     public VideoTrackDescription Video { get; }
 
     /// <summary>The audio track being received; null when the camera has none or it was dropped.</summary>
@@ -123,8 +129,8 @@ public sealed class RtspMediaReceiver : IDisposable
     public long DiscardedFrames => DiscardedOneByOne + _builder.OutOfChainFrames;
 
     /// <summary>
-    /// Video frames thrown away because a slice named another picture parameter set than the
-    /// keyframe of its group of pictures, with the frames after them up to the next keyframe,
+    /// Video frames thrown away because a slice named a picture parameter set that the keyframe
+    /// of its group of pictures did not leave with, with the frames after them up to the next keyframe,
     /// and the frames after a keyframe whose parameter sets were not known.
     /// </summary>
     public long OutOfChainFrames => _builder.OutOfChainFrames;
@@ -292,7 +298,7 @@ public sealed class RtspMediaReceiver : IDisposable
         _depacketizer.Push(packet.SequenceNumber, packet.Timestamp, packet.Marker, packet.Payload);
 
         // A group of pictures given up for a picture parameter set has a line of its own, with the
-        // two numbers, and its own count: other frames thrown away before it must not keep it out
+        // stream, the number named and the numbers the group has, and its own count: other frames thrown away before it must not keep it out
         // of the log, and the frames that go with it are not each a line.
         long mismatches = _builder.PictureSetMismatches;
         if (mismatches != mismatchesBefore && (mismatchesBefore == 0 || mismatches / AnomaliesPerLogLine != mismatchesBefore / AnomaliesPerLogLine))
@@ -301,7 +307,8 @@ public sealed class RtspMediaReceiver : IDisposable
             string named = mismatch.Named is { } number
                 ? string.Create(CultureInfo.InvariantCulture, $"picture parameter set {number}")
                 : "a picture parameter set number that none can have";
-            IngestLog.GroupGivenUp(_logger, named, mismatch.Established, mismatches);
+            string configured = string.Join(", ", mismatch.Configured.Select(id => id.ToString(CultureInfo.InvariantCulture)));
+            IngestLog.GroupGivenUp(_logger, CameraId, StreamName, named, configured, mismatch.SequenceSet, mismatches);
         }
 
         long discarded = DiscardedOneByOne;
