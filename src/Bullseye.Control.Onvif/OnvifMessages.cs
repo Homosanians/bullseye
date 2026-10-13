@@ -30,6 +30,28 @@ public sealed record EncoderOptions(
 /// <summary>A device found on the network, before any login.</summary>
 public sealed record DiscoveredDevice(Uri DeviceService, string? Name, string? Hardware);
 
+/// <summary>What went wrong with an ONVIF request.</summary>
+public enum OnvifFailure
+{
+    /// <summary>The reply was read but did not hold what was asked for.</summary>
+    Other,
+
+    /// <summary>No answer came: the inner exception says why.</summary>
+    Unreachable,
+
+    /// <summary>The camera answered with a SOAP fault.</summary>
+    Fault,
+
+    /// <summary>The camera answered HTTP 401 without a fault.</summary>
+    LoginRejected,
+
+    /// <summary>The camera answered another HTTP error status without a fault.</summary>
+    HttpStatus,
+
+    /// <summary>The reply is not XML.</summary>
+    UnreadableReply,
+}
+
 /// <summary>An ONVIF request that the camera refused or answered unreadably.</summary>
 public sealed class OnvifException : Exception
 {
@@ -46,6 +68,22 @@ public sealed class OnvifException : Exception
         : base(message, innerException)
     {
     }
+
+    /// <summary>
+    /// What went wrong, apart from the message. The message is for a log read by the owner
+    /// of the camera: it quotes the camera and names its address. A caller that prints for
+    /// other eyes words the failure from these members instead.
+    /// </summary>
+    public OnvifFailure Failure { get; init; }
+
+    /// <summary>The HTTP status of the camera's answer, when there was an answer.</summary>
+    public int? HttpStatus { get; init; }
+
+    /// <summary>The fault's most specific code, such as <c>ter:NotAuthorized</c>, as the camera wrote it. Untrusted.</summary>
+    public string? FaultCode { get; init; }
+
+    /// <summary>The fault's reason in the camera's own words. Untrusted.</summary>
+    public string? FaultText { get; init; }
 }
 
 /// <summary>
@@ -240,7 +278,13 @@ public static class OnvifMessages
     }
 
     /// <summary>The fault text of a SOAP fault, or null when the reply is not a fault.</summary>
-    public static string? ParseFault(string xml)
+    public static string? ParseFault(string xml) =>
+        ParseFaultParts(xml) is (var reason, var code)
+            ? string.Join(" ", new[] { reason, code is null ? null : $"({code})" }.Where(part => !string.IsNullOrWhiteSpace(part)))
+            : null;
+
+    /// <summary>The reason and the most specific code of a SOAP fault, apart; null when the reply is no fault.</summary>
+    public static (string? Reason, string? Code)? ParseFaultParts(string xml)
     {
         XElement? fault = TryParse(xml)?.Descendants().FirstOrDefault(element => element.Name.LocalName == "Fault");
         if (fault is null)
@@ -249,8 +293,8 @@ public static class OnvifMessages
         }
 
         string? reason = fault.Descendants().FirstOrDefault(element => element.Name.LocalName == "Text")?.Value;
-        string? subcode = fault.Descendants().LastOrDefault(element => element.Name.LocalName == "Value")?.Value;
-        return string.Join(" ", new[] { reason, subcode is null ? null : $"({subcode})" }.Where(part => !string.IsNullOrWhiteSpace(part)));
+        string? code = fault.Descendants().LastOrDefault(element => element.Name.LocalName == "Value")?.Value;
+        return (reason, code);
     }
 
     public static string GetServices =>
@@ -376,7 +420,7 @@ public static class OnvifMessages
     }
 
     private static XDocument ParseOrThrow(string xml) =>
-        TryParse(xml) ?? throw new OnvifException("The camera's reply is not readable XML.");
+        TryParse(xml) ?? throw new OnvifException("The camera's reply is not readable XML.") { Failure = OnvifFailure.UnreadableReply };
 
     private static string? Child(XElement parent, string localName) =>
         parent.Elements().FirstOrDefault(element => element.Name.LocalName == localName)?.Value;

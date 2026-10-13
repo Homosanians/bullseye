@@ -1,6 +1,7 @@
-using System.Diagnostics;
 using System.Globalization;
-using System.Text.Json;
+using Bullseye.Media.Domain;
+using Bullseye.Media.Ingest.Rtsp;
+using Bullseye.Media.Mp4;
 
 namespace Bullseye.Tools.CameraProbe;
 
@@ -20,222 +21,308 @@ public sealed record StreamFacts(
     public double? GopSeconds => GopFrames is { } frames && FrameRate is > 0 ? frames / FrameRate : null;
 }
 
-/// <summary>What happened when the camera was asked for a keyframe during a capture.</summary>
+/// <summary>What happened when the camera was asked for a keyframe while its stream was watched.</summary>
 public enum KeyframeRequestOutcome
 {
+    /// <summary>A keyframe came where none was due.</summary>
     Honored,
+
+    /// <summary>The camera accepted the request, and every keyframe after it came when it was due anyway.</summary>
     NotSeen,
+
+    /// <summary>The usual GOP is so short that an extra keyframe could not be told from an ordinary one.</summary>
     CannotTell,
+
+    /// <summary>Fewer than two keyframes came before the request, so it is not known when one was due.</summary>
+    GopUnknown,
+
+    /// <summary>The camera refused the request.</summary>
     Refused,
 }
 
-/// <summary>Reads what ffprobe prints. Pure text handling, so it is tested without ffprobe.</summary>
-public static class FfprobeOutput
+/// <summary>One video frame as it arrived: when it is shown, and whether it is a keyframe.</summary>
+public sealed record WatchedFrame(MediaTime Time, bool IsKeyframe);
+
+/// <summary>
+/// What watching one stream gave: the tracks the camera described, the first keyframe with
+/// its parameter sets, and the frames in the order they arrived, those before the keyframe
+/// request apart from those after it. <see cref="Failure"/> is set when the stream ended by
+/// itself; whatever arrived before that is still here.
+/// </summary>
+public sealed class StreamWatch
 {
-    /// <summary>Reads the JSON of <c>ffprobe -show_streams -of json</c>.</summary>
-    public static StreamFacts ParseStreams(string json, int? gopFrames)
-    {
-        string? videoCodec = null, videoProfile = null, audioCodec = null;
-        int? width = null, height = null, sampleRate = null;
-        double? frameRate = null;
-        bool? hasBFrames = null;
+    public RtspEndReason? Failure { get; init; }
 
-        using JsonDocument document = JsonDocument.Parse(string.IsNullOrWhiteSpace(json) ? "{}" : json);
-        if (document.RootElement.TryGetProperty("streams", out JsonElement streams) && streams.ValueKind == JsonValueKind.Array)
-        {
-            foreach (JsonElement stream in streams.EnumerateArray())
-            {
-                string? type = Text(stream, "codec_type");
-                if (type == "video" && videoCodec is null)
-                {
-                    videoCodec = Text(stream, "codec_name");
-                    videoProfile = Text(stream, "profile");
-                    width = Number(stream, "width");
-                    height = Number(stream, "height");
-                    frameRate = Rate(Text(stream, "avg_frame_rate")) ?? Rate(Text(stream, "r_frame_rate"));
-                    hasBFrames = Number(stream, "has_b_frames") is { } count ? count > 0 : null;
-                }
-                else if (type == "audio" && audioCodec is null)
-                {
-                    audioCodec = Text(stream, "codec_name");
-                    sampleRate = Number(stream, "sample_rate");
-                }
-            }
-        }
+    /// <summary>The driver's own words for the failure. They quote the camera: untrusted text.</summary>
+    public string FailureDetail { get; init; } = string.Empty;
 
-        return new StreamFacts(videoCodec, videoProfile, width, height, frameRate, hasBFrames, gopFrames, audioCodec, sampleRate);
-    }
+    public VideoCodec? Video { get; init; }
+
+    /// <summary>The first frame of the session, Annex B, parameter sets included. Empty when none arrived.</summary>
+    public ReadOnlyMemory<byte> FirstKeyframe { get; init; }
+
+    /// <summary><c>PCMA</c>, <c>PCMU</c> or <c>AAC</c>, as the driver names it.</summary>
+    public string? AudioCodec { get; init; }
+
+    public int? AudioClockRate { get; init; }
+
+    public IReadOnlyList<WatchedFrame> Before { get; init; } = [];
+
+    public IReadOnlyList<WatchedFrame> After { get; init; } = [];
+}
+
+/// <summary>Counting from keyframe to keyframe. Frames are counted, not timed, because cameras adjust their timestamps mid-stream.</summary>
+public static class KeyframeMath
+{
+    /// <summary>A usual GOP shorter than this cannot show an extra keyframe: it could not be told from an ordinary one.</summary>
+    private const int ShortestTellingGop = 20;
+
+    /// <summary>How far into a GOP the keyframe request goes out, as a part of the GOP.</summary>
+    private const double RequestPoint = 0.4;
 
     /// <summary>
-    /// Works out the GOP length in frames from <c>ffprobe -show_entries packet=flags -of csv=p=0</c>:
-    /// the median number of packets from one keyframe to the next. Packets are counted
-    /// instead of timestamps, because timestamps over RTSP are adjusted mid-stream.
-    /// Returns null when fewer than two keyframes were seen.
+    /// The GOP length in frames: the median number of frames from one keyframe to the next.
+    /// Null when fewer than two keyframes were seen.
     /// </summary>
-    public static int? GopFrames(string packetFlagsCsv)
+    public static int? GopFrames(IReadOnlyList<bool> keyframes)
     {
-        List<int> intervals = KeyframeIntervals(packetFlagsCsv);
-        if (intervals.Count == 0)
+        List<int> lengths = [.. Intervals(keyframes).Select(interval => interval.Frames)];
+        if (lengths.Count == 0)
         {
             return null;
         }
 
-        intervals.Sort();
-        return intervals[intervals.Count / 2];
+        lengths.Sort();
+        return lengths[lengths.Count / 2];
     }
 
     /// <summary>
-    /// Whether a keyframe asked for in the middle of a capture showed up. It shows as a
-    /// GOP clearly shorter than the stream's usual one. When the usual GOP is already
-    /// short, an extra keyframe cannot be told apart from an ordinary one.
+    /// Whether a keyframe asked for between <paramref name="before"/> and <paramref name="after"/>
+    /// showed up. The usual GOP is taken from the frames before the request. A keyframe after
+    /// the request is an answer when it ends a GOP clearly shorter than the usual one, or,
+    /// for a camera whose GOPs before the request were all of one length, when it does not
+    /// fall where a keyframe was due: the keyframes of such a camera lie on a grid, and one
+    /// off the grid was asked for, even when it ends a GOP that is nearly whole. A frame or
+    /// two off the grid is a lost frame, not an answer.
     /// </summary>
-    public static KeyframeRequestOutcome KeyframeRequestOutcome(string packetFlagsCsv, int? usualGopFrames)
+    public static KeyframeRequestOutcome RequestOutcome(IReadOnlyList<bool> before, IReadOnlyList<bool> after)
     {
-        if (usualGopFrames is not { } usual || usual < 20)
+        ArgumentNullException.ThrowIfNull(before);
+        ArgumentNullException.ThrowIfNull(after);
+        if (GopFrames(before) is not { } usual)
         {
-            return CameraProbe.KeyframeRequestOutcome.CannotTell;
+            return KeyframeRequestOutcome.GopUnknown;
         }
 
-        return KeyframeIntervals(packetFlagsCsv).Any(interval => interval < usual * 0.8)
-            ? CameraProbe.KeyframeRequestOutcome.Honored
-            : CameraProbe.KeyframeRequestOutcome.NotSeen;
+        if (usual < ShortestTellingGop)
+        {
+            return KeyframeRequestOutcome.CannotTell;
+        }
+
+        List<(int Frames, int End)> gops = Intervals([.. before, .. after]);
+        if (gops.Any(gop => gop.End >= before.Count && gop.Frames < usual * 0.8))
+        {
+            return KeyframeRequestOutcome.Honored;
+        }
+
+        int slack = Math.Max(2, usual / 20);
+        bool onGrid = gops.Where(gop => gop.End < before.Count).All(gop => Math.Abs(gop.Frames - usual) <= slack);
+        int last = gops.Where(gop => gop.End < before.Count).Max(gop => gop.End);
+        bool OffGrid(int keyframe)
+        {
+            int past = (keyframe - last) % usual;
+            return Math.Min(past, usual - past) > slack;
+        }
+
+        return onGrid && gops.Any(gop => gop.End >= before.Count && OffGrid(gop.End))
+            ? KeyframeRequestOutcome.Honored
+            : KeyframeRequestOutcome.NotSeen;
     }
 
-    /// <summary>Packet counts from each keyframe to the next, in the order seen.</summary>
-    private static List<int> KeyframeIntervals(string packetFlagsCsv)
+    /// <summary>
+    /// How long to wait before asking for a keyframe, given the frames watched so far. A
+    /// keyframe that comes on request is only told from the one that was due anyway when it
+    /// comes well before that one: so the request goes out two fifths of a GOP after a
+    /// keyframe, where the keyframe it brings ends a GOP less than half the usual length.
+    /// Asked at any fixed moment instead, a camera with a long GOP is asked late in it as
+    /// often as not, and an answer cannot be seen. Zero when the GOP is unknown or too short
+    /// to tell anything.
+    /// </summary>
+    public static TimeSpan RequestDelay(IReadOnlyList<WatchedFrame> before)
     {
-        ArgumentNullException.ThrowIfNull(packetFlagsCsv);
-        var intervals = new List<int>();
-        int? sinceKey = null;
-        foreach (string line in packetFlagsCsv.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        ArgumentNullException.ThrowIfNull(before);
+        bool[] keyframes = [.. before.Select(frame => frame.IsKeyframe)];
+        if (GopFrames(keyframes) is not { } usual || usual < ShortestTellingGop)
         {
-            if (line.Contains('K', StringComparison.Ordinal))
-            {
-                // Two keyframes in a row are parameter sets plus the picture, not a one-frame GOP.
-                if (sinceKey is > 1)
-                {
-                    intervals.Add(sinceKey.Value);
-                }
+            return TimeSpan.Zero;
+        }
 
-                sinceKey = 1;
-            }
-            else if (sinceKey is not null)
+        double seconds = before.Max(frame => frame.Time).Since(before.Min(frame => frame.Time)).TotalSeconds;
+        if (seconds <= 0)
+        {
+            return TimeSpan.Zero;
+        }
+
+        // How far into its GOP the next frame will be, and how many frames until it is two fifths in.
+        int into = before.Count - Array.LastIndexOf(keyframes, true);
+        int wait = (int)Math.Round(usual * RequestPoint) - into;
+        while (wait < 0)
+        {
+            wait += usual;
+        }
+
+        return TimeSpan.FromSeconds(wait * seconds / (before.Count - 1));
+    }
+
+    /// <summary>Each complete GOP: how many frames it has, and the position of the keyframe that ended it.</summary>
+    private static List<(int Frames, int End)> Intervals(IReadOnlyList<bool> keyframes)
+    {
+        ArgumentNullException.ThrowIfNull(keyframes);
+        var intervals = new List<(int Frames, int End)>();
+        int last = -1;
+        for (int i = 0; i < keyframes.Count; i++)
+        {
+            if (!keyframes[i])
             {
-                sinceKey++;
+                continue;
             }
+
+            if (last >= 0)
+            {
+                intervals.Add((i - last, i));
+            }
+
+            last = i;
         }
 
         return intervals;
     }
-
-    private static string? Text(JsonElement element, string name) =>
-        element.TryGetProperty(name, out JsonElement value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
-
-    private static int? Number(JsonElement element, string name)
-    {
-        if (!element.TryGetProperty(name, out JsonElement value))
-        {
-            return null;
-        }
-
-        return value.ValueKind switch
-        {
-            JsonValueKind.Number when value.TryGetInt32(out int number) => number,
-            JsonValueKind.String when int.TryParse(value.GetString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsed) => parsed,
-            _ => null,
-        };
-    }
-
-    private static double? Rate(string? fraction)
-    {
-        if (string.IsNullOrEmpty(fraction))
-        {
-            return null;
-        }
-
-        string[] parts = fraction.Split('/');
-        if (!double.TryParse(parts[0], NumberStyles.Float, CultureInfo.InvariantCulture, out double numerator))
-        {
-            return null;
-        }
-
-        double denominator = 1;
-        if (parts.Length == 2 && !double.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out denominator))
-        {
-            return null;
-        }
-
-        return denominator > 0 && numerator > 0 ? numerator / denominator : null;
-    }
 }
 
-/// <summary>
-/// Opens a stream with ffprobe and reports what it carries. This is a stand-in until the
-/// project has its own RTSP ingest; the wizard's "test" step will use that instead.
-/// </summary>
-public static class StreamProbe
+/// <summary>Works the facts of a stream out of what was watched. Pure, so it is tested without a camera.</summary>
+public static class StreamFactsReader
 {
-    private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(30);
-
-    public static async Task<StreamFacts> ProbeAsync(Uri address, CancellationToken cancellationToken)
+    public static StreamFacts Read(StreamWatch watch)
     {
-        ArgumentNullException.ThrowIfNull(address);
-        string url = address.AbsoluteUri;
-
-        string streams = await RunAsync(
-            ["-v", "error", "-rtsp_transport", "tcp", "-timeout", "8000000", "-show_streams", "-of", "json", url],
-            cancellationToken).ConfigureAwait(false);
-        string packets = await RunAsync(
-            ["-v", "error", "-rtsp_transport", "tcp", "-timeout", "8000000", "-select_streams", "v:0", "-read_intervals", "%+15", "-show_entries", "packet=flags", "-of", "csv=p=0", url],
-            cancellationToken).ConfigureAwait(false);
-
-        return FfprobeOutput.ParseStreams(streams, FfprobeOutput.GopFrames(packets));
-    }
-
-    /// <summary>Records which video packets are keyframes for the given number of seconds.</summary>
-    public static Task<string> CapturePacketFlagsAsync(Uri address, int seconds, CancellationToken cancellationToken)
-    {
-        ArgumentNullException.ThrowIfNull(address);
-        string interval = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"%+{seconds}");
-        return RunAsync(
-            ["-v", "error", "-rtsp_transport", "tcp", "-timeout", "8000000", "-select_streams", "v:0", "-read_intervals", interval, "-show_entries", "packet=flags", "-of", "csv=p=0", address.AbsoluteUri],
-            cancellationToken);
-    }
-
-    private static async Task<string> RunAsync(string[] arguments, CancellationToken cancellationToken)
-    {
-        var start = new ProcessStartInfo("ffprobe")
+        ArgumentNullException.ThrowIfNull(watch);
+        if (watch.Video is not { } codec)
         {
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-        };
-        foreach (string argument in arguments)
-        {
-            start.ArgumentList.Add(argument);
+            return new StreamFacts(null, null, null, null, null, null, null, AudioName(watch.AudioCodec), watch.AudioClockRate);
         }
 
-        using var process = new Process { StartInfo = start };
-        process.Start();
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeout.CancelAfter(Timeout);
-        try
+        (string? profile, int? width, int? height) = Picture(codec, watch.FirstKeyframe);
+        WatchedFrame[] frames = [.. watch.Before, .. watch.After];
+        return new StreamFacts(
+            codec == VideoCodec.H264 ? "h264" : "hevc",
+            profile,
+            width,
+            height,
+            FrameRate(frames),
+            HasBFrames(frames),
+            KeyframeMath.GopFrames([.. watch.Before.Select(frame => frame.IsKeyframe)]),
+            AudioName(watch.AudioCodec),
+            watch.AudioCodec is null ? null : watch.AudioClockRate);
+    }
+
+    /// <summary>Frames per second over the whole watch: the frames after the first, over the time from the earliest to the latest.</summary>
+    private static double? FrameRate(WatchedFrame[] frames)
+    {
+        if (frames.Length < 2)
         {
-            Task<string> output = process.StandardOutput.ReadToEndAsync(timeout.Token);
-            Task<string> errors = process.StandardError.ReadToEndAsync(timeout.Token);
-            await process.WaitForExitAsync(timeout.Token).ConfigureAwait(false);
-            await errors.ConfigureAwait(false);
-            return await output.ConfigureAwait(false);
+            return null;
         }
-        catch (OperationCanceledException)
+
+        double seconds = frames.Max(frame => frame.Time).Since(frames.Min(frame => frame.Time)).TotalSeconds;
+        return seconds > 0 ? (frames.Length - 1) / seconds : null;
+    }
+
+    /// <summary>
+    /// A stream has B-frames when a frame is shown before one that arrived ahead of it. Without
+    /// them every frame is shown later than the one before.
+    /// </summary>
+    private static bool? HasBFrames(WatchedFrame[] frames)
+    {
+        if (frames.Length < 2)
         {
-            if (!process.HasExited)
+            return null;
+        }
+
+        for (int i = 1; i < frames.Length; i++)
+        {
+            if (frames[i].Time < frames[i - 1].Time)
             {
-                process.Kill(entireProcessTree: true);
+                return true;
             }
-
-            throw;
         }
+
+        return false;
     }
+
+    private static (string? Profile, int? Width, int? Height) Picture(VideoCodec codec, ReadOnlyMemory<byte> keyframe)
+    {
+        int spsType = codec == VideoCodec.H264 ? 7 : 33;
+        foreach (ReadOnlyMemory<byte> nal in NalUnits.Split(keyframe))
+        {
+            try
+            {
+                if (NalUnits.TypeOf(codec, nal.Span) != spsType)
+                {
+                    continue;
+                }
+
+                if (codec == VideoCodec.H264)
+                {
+                    H264Sps sps = H264Sps.Parse(nal.Span);
+                    return (H264Profile(sps), sps.Width, sps.Height);
+                }
+                else
+                {
+                    H265Sps sps = H265Sps.Parse(nal.Span);
+                    return (H265Profile(sps), sps.Width, sps.Height);
+                }
+            }
+            catch (Exception error) when (error is InvalidDataException or ArgumentException or NotSupportedException)
+            {
+                // A parameter set this tool cannot read: the codec is still known, the rest is not.
+                return (null, null, null);
+            }
+        }
+
+        return (null, null, null);
+    }
+
+    /// <summary>The names ffprobe uses, so the table reads as it did.</summary>
+    private static string H264Profile(H264Sps sps)
+    {
+        bool constraint1 = (sps.ConstraintFlags & 0x40) != 0;
+        return sps.ProfileIdc switch
+        {
+            66 => constraint1 ? "Constrained Baseline" : "Baseline",
+            77 => "Main",
+            88 => "Extended",
+            100 => "High",
+            110 => "High 10",
+            122 => "High 4:2:2",
+            244 => "High 4:4:4 Predictive",
+            _ => string.Create(CultureInfo.InvariantCulture, $"profile {sps.ProfileIdc}"),
+        };
+    }
+
+    private static string H265Profile(H265Sps sps) => sps.ProfileIdc switch
+    {
+        1 => "Main",
+        2 => "Main 10",
+        3 => "Main Still Picture",
+        4 => "Rext",
+        _ => string.Create(CultureInfo.InvariantCulture, $"profile {sps.ProfileIdc}"),
+    };
+
+    private static string? AudioName(string? codec) => codec switch
+    {
+        null => null,
+        "PCMA" => "pcm_alaw",
+        "PCMU" => "pcm_mulaw",
+        "AAC" => "aac",
+        _ => codec,
+    };
 }
