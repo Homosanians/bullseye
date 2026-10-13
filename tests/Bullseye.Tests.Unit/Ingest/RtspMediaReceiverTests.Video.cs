@@ -329,13 +329,12 @@ public sealed partial class RtspMediaReceiverTests
         receiver.Receive(VideoData, Frame(4600, NonIdr));
         receiver.Receive(VideoData, Frame(8200, Idr));
 
-        // Video still begins with a keyframe that can be decoded: the frame between leans on the
-        // keyframe that was thrown away, and goes with it.
+        // Video still begins with a keyframe that can be decoded: the frame between is dropped as before one.
         AccessUnit unit = Assert.Single(_video);
         Assert.True(unit.IsKeyframe);
-        Assert.Equal(2, receiver.DiscardedFrames);
-        Assert.Equal(1, receiver.OutOfChainFrames);
-        Assert.Equal(0, receiver.FramesBeforeKeyframe);
+        Assert.Equal(1, receiver.DiscardedFrames);
+        Assert.Equal(0, receiver.OutOfChainFrames);
+        Assert.Equal(1, receiver.FramesBeforeKeyframe);
         Assert.Contains("parameter sets are not known", Assert.Single(LogLines(), line => line.Contains("Threw away", StringComparison.Ordinal)), StringComparison.Ordinal);
     }
 

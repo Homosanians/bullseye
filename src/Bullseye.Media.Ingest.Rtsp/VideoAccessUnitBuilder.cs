@@ -248,9 +248,11 @@ public sealed class VideoAccessUnitBuilder
             if (WithTheSetsItUses(nals, out int established) is not { } withSets)
             {
                 // The frames behind it lean on it; the group before it says nothing about them.
+                // Before the first keyframe that was delivered there is no group to give up: those
+                // frames stay what they were, frames before a keyframe, for whoever counts them.
                 UnresolvedKeyframes++;
+                _groupGivenUp |= _groupPictureSet is not null;
                 _groupPictureSet = null;
-                _groupGivenUp = true;
                 return null;
             }
 

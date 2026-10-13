@@ -150,6 +150,19 @@ public sealed class VideoAccessUnitBuilderGroupTests
 
     [Theory]
     [MemberData(nameof(BothCodecs))]
+    public void The_frames_after_an_unresolved_keyframe_that_no_keyframe_came_before_are_still_frames_before_a_keyframe(VideoCodec codec)
+    {
+        VideoAccessUnitBuilder builder = NewBuilder(codec);
+
+        // No group was delivered yet, so there is none to give up: whoever waits for the first
+        // keyframe counts these frames, and warns when it never comes.
+        Assert.False(Delivered(builder, 0, KeySlice(codec, 5)));
+        Assert.True(Delivered(builder, 3600, DeltaSlice(codec, 0)));
+        Assert.Equal(0, builder.OutOfChainFrames);
+    }
+
+    [Theory]
+    [MemberData(nameof(BothCodecs))]
     public void A_slice_that_names_a_number_no_picture_set_can_have_is_another_picture_set(VideoCodec codec)
     {
         VideoAccessUnitBuilder builder = NewBuilder(codec);

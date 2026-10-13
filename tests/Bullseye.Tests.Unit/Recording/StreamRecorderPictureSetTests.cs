@@ -101,8 +101,9 @@ public sealed class StreamRecorderPictureSetTests
         Assert.True(segment.Bytes.AsSpan().IndexOf(TestStreams.Pps264) >= 0);
         Assert.True(segment.Bytes.AsSpan().IndexOf(OtherPps) < 0);
 
-        // Recording goes on at the next keyframe, in the same segment: the hole is shorter than a
-        // jump, so the last frame before it lasts until that keyframe, as after a frame lost on the way.
+        // Recording goes on at the next keyframe, in the same segment. The recorder is not told that
+        // frames were thrown away before it, as it is not for a frame the depacketizer gives up: the
+        // hole is shorter than a jump, so the last frame before it lasts until that keyframe.
         Assert.Equal([Fragment(0, S, 2), Fragment(S, 2 * F, 2)], segment.Fragments);
         Assert.True(segment.Completed);
         Assert.DoesNotContain(h.Log.Lines, line => line.Level >= Microsoft.Extensions.Logging.LogLevel.Warning);
