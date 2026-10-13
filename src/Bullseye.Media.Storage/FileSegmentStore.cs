@@ -72,14 +72,14 @@ public sealed class FileSegmentStore : ISegmentStore
         {
             for (int attempt = 1; file is null; attempt++)
             {
-                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-                if (File.Exists(path))
-                {
-                    throw new SegmentStoreException(SegmentStoreFailure.Io, $"Beginning segment {name} failed (Io): the file exists already.");
-                }
-
                 try
                 {
+                    Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                    if (File.Exists(path))
+                    {
+                        throw new SegmentStoreException(SegmentStoreFailure.Io, $"Beginning segment {name} failed (Io): the file exists already.");
+                    }
+
                     // CreateNew, never Create: a partial file that is already there may be a whole segment whose
                     // rename did not reach the disk before the power failed, and it must not be emptied.
                     // No buffer in this process: each Write is one call to the operating system.
@@ -87,8 +87,8 @@ public sealed class FileSegmentStore : ISegmentStore
                 }
                 catch (DirectoryNotFoundException) when (attempt < DirectoryRaceRetries)
                 {
-                    // Delete removes an hour directory the moment its last file goes, which can fall between
-                    // making the directory and creating the file in it. Make it again.
+                    // Delete removes an hour directory, then its day, the moment the last file goes, which can fall
+                    // between making the directories and creating the file in them. Make them again.
                 }
             }
 
@@ -195,9 +195,10 @@ public sealed class FileSegmentStore : ISegmentStore
     /// A file that is open elsewhere: the writer, and readers made by <see cref="OpenRead"/>, share
     /// delete, so the call succeeds. On Linux the name goes at once and the holders go on with a file
     /// nobody can reach (the bytes a writer appends from then on are lost, and the space comes back
-    /// when it closes the file). On Windows 10 and later with NTFS, .NET deletes with POSIX semantics
-    /// and it is the same; on an older Windows the file would stay "delete pending" until the last
-    /// handle closed, and beginning the same segment again would fail until then. A program that
+    /// when it closes the file). On Windows 11 with NTFS, as tested, the name is also free at once.
+    /// On a file system or Windows version where it is not (older Windows, FAT, exFAT, a network
+    /// share are possible), the file may stay "delete pending" until the last handle closes, and
+    /// beginning the same segment again would fail until then; that was not tested. A program that
     /// opened the file without sharing delete makes the call fail on Windows, with the segment still
     /// there and the cause in the exception, so the caller keeps its record of the file and tries
     /// again; on Linux that program does not stop the delete. A retention pass should leave the

@@ -129,6 +129,16 @@ public sealed class FileSegmentStoreSafetyTests : IDisposable
         Assert.True(Directory.Exists(Root));
     }
 
+    [Fact]
+    public void A_stream_that_is_neither_main_nor_sub_is_refused_by_read_and_delete()
+    {
+        var store = new FileSegmentStore(Root);
+        SegmentId unknown = Id with { Stream = (StreamRole)42 };
+
+        Assert.ThrowsAny<ArgumentException>(() => store.Delete(unknown));
+        Assert.ThrowsAny<ArgumentException>(() => store.OpenRead(unknown));
+    }
+
     [DirectoryLinkTheory]
     [InlineData("camera")]
     [InlineData("stream")]
@@ -273,9 +283,9 @@ public sealed class FileSegmentStoreSafetyTests : IDisposable
     [Fact]
     public void The_name_of_a_deleted_segment_is_free_at_once_even_while_the_old_file_is_held_open()
     {
-        // .NET deletes with POSIX semantics on current Windows (10 1709 and later, NTFS) as on Linux: the name
-        // goes immediately and the holders keep a file nobody can reach. On an older Windows, or a file system
-        // that lacks this, the name would stay taken until the last handle closed and Begin would fail.
+        // Observed on Linux and on Windows 11 with NTFS: the name goes immediately and the holders keep a file
+        // nobody can reach. On a file system that lacks this (FAT, exFAT, a share, an older Windows) the name may
+        // stay taken until the last handle closes and Begin would fail; this test would then fail there.
         var store = new FileSegmentStore(Root);
         using ISegmentWriter writer = store.Begin(Id, Header);
         store.Delete(Id);
