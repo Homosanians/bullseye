@@ -1,4 +1,4 @@
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { ApiError, createApiClient } from './client';
 import {
   MOCK_ADMIN_PASSWORD,
@@ -10,11 +10,13 @@ import {
 import {
   PROBLEM_ADOPTION_NOT_TESTED,
   PROBLEM_CAMERA_EXISTS,
+  PROBLEM_CAMERA_UNREACHABLE,
   PROBLEM_NOT_FOUND,
   PROBLEM_SESSION_REQUIRED,
   PROBLEM_SETUP_DONE,
   PROBLEM_SIGN_IN_REFUSED,
   PROBLEM_VALIDATION,
+  ROUTES,
 } from './types';
 
 const NOW = Date.parse('2026-10-13T12:00:00Z');
@@ -61,13 +63,42 @@ test('a wrong password is a 422, and the first account exists already', async ()
   expect([done.status, done.type]).toEqual([409, PROBLEM_SETUP_DONE]);
 });
 
-test('signing out ends the session, and signing out again is not an error', async () => {
+test('signing out ends the session, and signing out without one is a 401 like any other call', async () => {
   const { client } = box();
 
   await client.signOut();
-  await client.signOut();
 
   expect(await client.getSession()).toEqual({ state: 'signedOut', userName: null });
+  expect((await problemOf(client.signOut())).type).toBe(PROBLEM_SESSION_REQUIRED);
+});
+
+test('every route but the three open ones answers 401 without a session, and the client says so once', async () => {
+  const { plane } = box();
+  const onSessionLost = vi.fn();
+  const client = createApiClient({ fetch: plane.fetch, onSessionLost });
+  plane.signOut();
+  const OPEN = ['GET session', 'POST setup', 'POST session'];
+
+  for (const key of ROUTES.filter((route) => !OPEN.includes(route))) {
+    const [method = '', template = ''] = key.split(' ');
+    const response = await plane.fetch(`api/v1/${template.replace('{id}', 'x')}`, { method });
+    const body = (await response.json()) as { type: string };
+    expect([key, response.status, body.type]).toEqual([key, 401, PROBLEM_SESSION_REQUIRED]);
+  }
+
+  await problemOf(client.listDevices());
+  expect(onSessionLost).toHaveBeenCalledTimes(1);
+});
+
+test('the seed holds only what the server can send', async () => {
+  const { client } = box();
+
+  const devices = await client.listDevices();
+
+  expect(devices.map((device) => device.kind)).toEqual(devices.map(() => 'camera'));
+  expect(devices.every((device) => device.linkQuality === null)).toBe(true);
+  expect(devices.every((device) => device.lastEventAt === null)).toBe(true);
+  expect(devices.every((device) => ['always', 'never'].includes(device.recordingMode))).toBe(true);
 });
 
 test('an adoption must be tested before it is confirmed, and the test reports both streams', async () => {
@@ -89,11 +120,13 @@ test('an adoption must be tested before it is confirmed, and the test reports bo
   expect(device.streams.map((stream) => stream.role)).toEqual(['main', 'sub']);
 });
 
-test('assigning other roles voids the test', async () => {
+test('assigning other roles voids the test, and the same roles keep it', async () => {
   const { client } = box();
   const adoption = await client.startAdoption({ cameraId: 'found-barn', ...ONVIF });
   await client.testAdoption(adoption.id);
 
+  await client.assignRoles(adoption.id, adoption.roles);
+  await client.assignRoles(adoption.id, adoption.roles);
   await client.assignRoles(adoption.id, {
     mainProfileToken: 'profile_3',
     subProfileToken: 'profile_2',
@@ -104,16 +137,57 @@ test('assigning other roles voids the test', async () => {
   );
 });
 
-test('a confirmed adoption is a device, and the camera cannot be adopted a second time', async () => {
+test('roles that keep the tested streams keep the test', async () => {
   const { client } = box();
   const adoption = await client.startAdoption({ cameraId: 'found-barn', ...ONVIF });
   await client.testAdoption(adoption.id);
+
+  await client.assignRoles(adoption.id, adoption.roles);
+
+  expect((await client.confirmAdoption(adoption.id)).id).toBe('barn');
+});
+
+test('an unknown stream profile is one error under mainProfileToken', async () => {
+  const { client } = box();
+  const adoption = await client.startAdoption({ cameraId: 'found-barn', ...ONVIF });
+
+  const refused = await problemOf(
+    client.assignRoles(adoption.id, { mainProfileToken: 'x', subProfileToken: 'y' }),
+  );
+
+  expect(refused.type).toBe(PROBLEM_VALIDATION);
+  expect(refused.errors?.map((error) => error.path)).toEqual(['mainProfileToken']);
+});
+
+test('a confirmed adoption is a device, and the camera cannot be adopted a second time', async () => {
+  const { client } = box();
+  const adoption = await client.startAdoption({ cameraId: 'found-barn', ...ONVIF });
+  const second = await client.startAdoption({ cameraId: 'found-barn', ...ONVIF });
+  await client.testAdoption(adoption.id);
+  await client.testAdoption(second.id);
   await client.confirmAdoption(adoption.id);
 
   const again = await problemOf(client.startAdoption({ cameraId: 'found-barn', ...ONVIF }));
-
   expect([again.status, again.type]).toEqual([409, PROBLEM_CAMERA_EXISTS]);
+  const late = await problemOf(client.confirmAdoption(second.id));
+  expect([late.status, late.type]).toEqual([409, PROBLEM_CAMERA_EXISTS]);
   expect((await problemOf(client.testAdoption('adoption-99'))).type).toBe(PROBLEM_NOT_FOUND);
+});
+
+test('probing a camera that is a device already is a 409, an empty address a validation problem', async () => {
+  const { client } = box();
+  const adoption = await client.startAdoption({ cameraId: 'found-quay', ...ONVIF });
+  await client.testAdoption(adoption.id);
+  await client.confirmAdoption(adoption.id);
+
+  const exists = await problemOf(client.probeCamera({ address: '10.0.8.15' }));
+  expect([exists.status, exists.type]).toEqual([409, PROBLEM_CAMERA_EXISTS]);
+  const empty = await problemOf(client.probeCamera({ address: ' ' }));
+  expect(empty.type).toBe(PROBLEM_VALIDATION);
+  expect(empty.errors?.map((error) => error.path)).toEqual(['address']);
+  expect((await problemOf(client.probeCamera({ address: '203.0.113.9' }))).type).toBe(
+    PROBLEM_CAMERA_UNREACHABLE,
+  );
 });
 
 test('a camera can be added by its stream addresses, and its profile facts are unknown', async () => {
@@ -167,6 +241,23 @@ test('an address with a login in it, or not rtsp, is refused field by field', as
   expect(JSON.stringify(refused)).not.toContain('secret');
 });
 
+test('rtsps addresses are accepted, and a name over 64 characters is not', async () => {
+  const { client } = box();
+  const request = {
+    name: 'Secure',
+    mainAddress: 'rtsps://192.0.2.81/main',
+    subAddress: null,
+    username: '',
+    password: '',
+  };
+
+  expect((await client.startManualAdoption(request)).camera.address).toBe('192.0.2.81');
+
+  const long = await problemOf(client.startManualAdoption({ ...request, name: 'x'.repeat(65) }));
+  expect(long.errors?.map((error) => error.path)).toEqual(['name']);
+  await client.startManualAdoption({ ...request, name: 'x'.repeat(64) });
+});
+
 test('coverage has a gap, and the segments of a range lie inside it', async () => {
   const { client } = box();
   const from = new Date(NOW - 3 * HOUR).toISOString();
@@ -182,8 +273,9 @@ test('coverage has a gap, and the segments of a range lie inside it', async () =
   expect(segments.filter((segment) => segment.open)).toHaveLength(1);
   const open = segments.find((segment) => segment.open);
   expect(Date.parse(open?.start ?? '') + (open?.durationMs ?? 0)).toBeLessThanOrEqual(NOW);
-  const starts = segments.map((segment) => segment.start);
-  expect(starts).toEqual([...starts].sort());
+  // Times are instants: compare them as numbers, never as strings.
+  const starts = segments.map((segment) => Date.parse(segment.start));
+  expect(starts).toEqual([...starts].sort((a, b) => a - b));
 });
 
 test('coverage and segments of a device that does not exist are 404', async () => {
@@ -204,7 +296,35 @@ test('a range that is missing or backwards is a validation problem', async () =>
   const backwards = await problemOf(client.getCoverage('gate', { from: later, to: earlier }));
   expect(backwards.type).toBe(PROBLEM_VALIDATION);
   const missing = await problemOf(client.getCoverage('gate', { from: 'soon', to: later }));
-  expect(missing.errors?.map((error) => error.path)).toEqual(['from']);
+  // Which field the error names is not promised on these routes.
+  expect(missing.type).toBe(PROBLEM_VALIDATION);
+  expect(missing.errors?.length).toBeGreaterThan(0);
+});
+
+test('a range over 400 days, or from before the year 2000, is refused', async () => {
+  const { client } = box();
+  const to = new Date(NOW).toISOString();
+
+  const long = await problemOf(
+    client.listSegments('gate', {
+      stream: 'sub',
+      from: new Date(NOW - 401 * 24 * HOUR).toISOString(),
+      to,
+    }),
+  );
+  const old = await problemOf(
+    client.getCoverage('gate', {
+      from: '1999-12-31T23:00:00.000Z',
+      to: '2000-01-02T00:00:00.000Z',
+    }),
+  );
+  const fine = await client.getCoverage('gate', {
+    from: new Date(NOW - 400 * 24 * HOUR).toISOString(),
+    to,
+  });
+
+  expect([long.type, old.type]).toEqual([PROBLEM_VALIDATION, PROBLEM_VALIDATION]);
+  expect(fine.streams).toHaveLength(2);
 });
 
 test('settings are validated, and a good change is returned with its source', async () => {

@@ -67,11 +67,15 @@ function isDeviceStream(value: unknown): value is DeviceStream {
   );
 }
 
+/**
+ * Accepts a `kind` this build does not know: `knownKind` turns it into 'camera' before the UI
+ * sees it, so the guard's claim holds for what the client hands out.
+ */
 export function isDevice(value: unknown): value is Device {
   return (
     isRecord(value) &&
     isString(value.id) &&
-    isOneOf(DEVICE_KINDS, value.kind) &&
+    isString(value.kind) &&
     isString(value.name) &&
     isOneOf(DEVICE_STATUSES, value.status) &&
     isString(value.model) &&
@@ -83,6 +87,13 @@ export function isDevice(value: unknown): value is Device {
     Array.isArray(value.streams) &&
     value.streams.every(isDeviceStream)
   );
+}
+
+/** A device whose kind this build does not know is shown as a generic camera. */
+export function knownKind(device: Device): Device {
+  return (DEVICE_KINDS as readonly string[]).includes(device.kind)
+    ? device
+    : { ...device, kind: 'camera' };
 }
 
 export function isDiscoveredCamera(value: unknown): value is DiscoveredCamera {

@@ -9,6 +9,7 @@ import {
   isSession,
   isSettings,
   isStreamTest,
+  knownKind,
   toProblem,
   type Guard,
 } from './shapes';
@@ -44,12 +45,15 @@ import type {
 export class ApiError extends Error {
   readonly status: number;
   readonly problem: ProblemDetails;
+  /** From the `Retry-After` header of a 429, in seconds; undefined when absent or not a number. */
+  readonly retryAfterSeconds: number | undefined;
 
-  constructor(problem: ProblemDetails) {
+  constructor(problem: ProblemDetails, retryAfterSeconds?: number) {
     super(problem.title);
     this.name = 'ApiError';
     this.status = problem.status;
     this.problem = problem;
+    this.retryAfterSeconds = retryAfterSeconds;
   }
 }
 
@@ -143,6 +147,11 @@ const SHAPES: { [Key in RouteKey]: Guard<ApiRoutes[Key]['response']> | null } = 
   'GET health': isHealth,
 };
 
+/** `Retry-After` is a number of seconds or an HTTP date; only the first is kept. */
+function retryAfterOf(header: string | null): number | undefined {
+  return header !== null && /^\d+$/.test(header.trim()) ? Number(header) : undefined;
+}
+
 /** A WebSocket needs an absolute address; it is the page's own origin, with the socket scheme. */
 function socketUrl(path: string): string {
   const url = new URL(path, document.baseURI);
@@ -181,7 +190,10 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     if (!response.ok) {
       const parsed: unknown = await response.json().catch(() => null);
       if (response.status === 401) options.onSessionLost?.();
-      throw new ApiError(toProblem(parsed, response.status));
+      throw new ApiError(
+        toProblem(parsed, response.status),
+        retryAfterOf(response.headers.get('Retry-After')),
+      );
     }
 
     const isExpected: Guard<ApiRoutes[Key]['response']> | null = SHAPES[route];
@@ -211,7 +223,7 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
       return call('DELETE session', null, undefined);
     },
     async listDevices() {
-      return (await call('GET devices', null, undefined)).items;
+      return (await call('GET devices', null, undefined)).items.map(knownKind);
     },
     deleteDevice(deviceId) {
       return call('DELETE devices/{id}', deviceId, undefined);
@@ -241,7 +253,7 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
       return call('POST adoptions/{id}/test', adoptionId, undefined);
     },
     confirmAdoption(adoptionId) {
-      return call('POST adoptions/{id}/confirm', adoptionId, undefined);
+      return call('POST adoptions/{id}/confirm', adoptionId, undefined).then(knownKind);
     },
     cancelAdoption(adoptionId) {
       return call('DELETE adoptions/{id}', adoptionId, undefined);

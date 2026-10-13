@@ -22,7 +22,6 @@ import {
   type Adoption,
   type ApiRoutes,
   type Device,
-  type DeviceKind,
   type DeviceStream,
   type DiscoveredCamera,
   type FieldError,
@@ -79,59 +78,41 @@ const SETTINGS: MockSetting[] = [
   },
 ];
 
-const MINUTE = 60_000;
-const HOUR = 60 * MINUTE;
-
-function seedDevices(now: number): Device[] {
-  const ago = (ms: number) => new Date(now - ms).toISOString();
+/** What the server can send in Phase 1: every device is a camera, with no link quality or event. */
+function seedDevices(): Device[] {
   return [
-    device('gate', 'bullet', 'Gate', 'Bullet 4K', '192.168.1.21', ago(4 * MINUTE)),
-    device('yard', 'dome', 'Yard', 'Dome 2K', '192.168.1.22', ago(31 * MINUTE)),
-    device('hall', 'turret', 'Hall', 'Turret 2K', '192.168.1.23', ago(2 * HOUR), {
-      linkQuality: 'good',
-      recordingMode: 'events',
-    }),
-    device('porch', 'doorbell', 'Porch', 'Doorbell HD', '192.168.1.24', ago(3 * HOUR)),
-    device('workshop', 'dome', 'Workshop', 'Dome 2K', '192.168.1.25', ago(26 * HOUR), {
-      status: 'offline',
-      linkQuality: null,
-    }),
-    device('gantry', 'bullet', 'Gantry', 'Bullet 4K', '192.168.1.26', ago(5 * HOUR), {
-      linkQuality: 'poor',
-    }),
-    device('dune', 'bullet', 'Dune', 'Bullet 2K', '192.168.1.27', ago(47 * MINUTE)),
-    device('cellar', 'turret', 'Cellar', 'Turret HD', '192.168.1.28', null, {
+    device('gate', 'Gate', 'Bullet 4K', '192.168.1.21'),
+    device('yard', 'Yard', 'Dome 2K', '192.168.1.22'),
+    device('hall', 'Hall', 'Turret 2K', '192.168.1.23'),
+    device('porch', 'Porch', 'Doorbell HD', '192.168.1.24'),
+    device('workshop', 'Workshop', 'Dome 2K', '192.168.1.25', { status: 'offline' }),
+    device('gantry', 'Gantry', 'Bullet 4K', '192.168.1.26'),
+    device('dune', 'Dune', 'Bullet 2K', '192.168.1.27'),
+    device('cellar', 'Cellar', 'Turret HD', '192.168.1.28', {
       status: 'connecting',
-      linkQuality: null,
       recordingMode: 'never',
     }),
-    device('stairs', 'dome', 'Stairs', 'Dome HD', '192.168.1.29', ago(9 * HOUR), {
-      recordingMode: 'events',
-    }),
-    device('orchard', 'bullet', 'Orchard', 'Bullet 4K', '192.168.1.30', ago(75 * HOUR), {
-      linkQuality: 'good',
-    }),
+    device('stairs', 'Stairs', 'Dome HD', '192.168.1.29', { recordingMode: 'never' }),
+    device('orchard', 'Orchard', 'Bullet 4K', '192.168.1.30'),
   ];
 }
 
 function device(
   id: string,
-  kind: DeviceKind,
   name: string,
   model: string,
   address: string,
-  lastEventAt: string | null,
   overrides: Partial<Device> = {},
 ): Device {
   return {
     id,
-    kind,
+    kind: 'camera',
     name,
     status: 'online',
     model,
     address,
-    linkQuality: 'excellent',
-    lastEventAt,
+    linkQuality: null,
+    lastEventAt: null,
     recordingMode: 'always',
     streams: [
       stream('main', 'hvc1.1.6.L150.90', 3840, 2160, 20, 2, 6000),
@@ -154,7 +135,6 @@ function stream(
 }
 
 interface SimulatedCamera extends DiscoveredCamera {
-  kind: DeviceKind;
   /** False for a camera on another subnet: multicast discovery misses it, its address finds it. */
   discoverable: boolean;
   profiles: StreamProfile[];
@@ -166,7 +146,6 @@ const CAMERAS: SimulatedCamera[] = [
     name: 'Barn',
     model: 'Bullet 4K',
     address: '192.168.1.61',
-    kind: 'bullet',
     discoverable: true,
     profiles: [
       profile('profile_1', 'Main stream', 'H.265', 3840, 2160, 20),
@@ -179,7 +158,6 @@ const CAMERAS: SimulatedCamera[] = [
     name: 'Attic',
     model: 'Dome 2K',
     address: '192.168.1.62',
-    kind: 'dome',
     discoverable: true,
     profiles: [
       profile('profile_1', 'Main stream', 'H.264', 2560, 1440, 25),
@@ -191,7 +169,6 @@ const CAMERAS: SimulatedCamera[] = [
     name: 'Shed',
     model: 'Turret HD',
     address: '192.168.1.63',
-    kind: 'turret',
     discoverable: true,
     profiles: [profile('profile_1', 'Main stream', 'H.264', 1920, 1080, 25)],
   },
@@ -200,7 +177,6 @@ const CAMERAS: SimulatedCamera[] = [
     name: 'Quay',
     model: 'Dome 2K',
     address: '10.0.8.15',
-    kind: 'dome',
     discoverable: false,
     profiles: [
       profile('profile_1', 'Main stream', 'H.264', 2560, 1440, 25),
@@ -301,11 +277,14 @@ function uniqueId(name: string, taken: (id: string) => boolean): string {
   return candidate;
 }
 
-const isRtsp = (address: string) => /^rtsp:\/\/[^@/\s]+(\/\S*)?$/.test(address);
-const RTSP_MESSAGE = 'Must be an rtsp:// address without a login in it.';
+const isRtsp = (address: string) => /^rtsps?:\/\/[^@/\s]+(\/\S*)?$/.test(address);
+const RTSP_MESSAGE = 'Must be an rtsp:// or rtsps:// address without a login in it.';
 
 const HOUR_MS = 3_600_000;
 const SEGMENT_MS = 60_000;
+const MAX_RANGE_MS = 400 * 24 * HOUR_MS;
+const YEAR_2000 = Date.UTC(2000, 0, 1);
+const NAME_LIMIT = 64;
 
 export interface MockControlPlane {
   /** A `fetch` that never touches the network. */
@@ -318,7 +297,7 @@ export interface MockControlPlane {
 
 /** Each call returns a fresh, independent box. */
 export function createMockControlPlane(now: number = Date.now()): MockControlPlane {
-  const devices = seedDevices(now);
+  const devices = seedDevices();
   const adoptions = new Map<string, Adoption>();
   /** The measured streams of each adoption whose current roles passed their test. */
   const tested = new Map<string, StreamTestResult[]>();
@@ -326,7 +305,10 @@ export function createMockControlPlane(now: number = Date.now()): MockControlPla
   let nextAdoption = 1;
   let signedIn = true;
 
-  const notAdopted = () => CAMERAS.filter((camera) => !devices.some((d) => d.id === camera.id));
+  /** Device id to the id of the simulated camera it was adopted from. */
+  const adopted = new Map<string, string>();
+  const isAdopted = (cameraId: string) => [...adopted.values()].includes(cameraId);
+  const notAdopted = () => CAMERAS.filter((camera) => !isAdopted(camera.id));
   const missing = () => notFound('The adoption was not found');
   const deviceMissing = () => notFound('The device was not found');
 
@@ -351,16 +333,23 @@ export function createMockControlPlane(now: number = Date.now()): MockControlPla
     [now - 110 * SEGMENT_MS - 20_000, now],
   ];
 
-  /** Reads `from` and `to` of a query; what is wrong with them is returned as field errors. */
+  /**
+   * Reads `from` and `to` of a query. Like the server, it reports one error, and the UI must not
+   * rely on its path: a time that cannot be read, or a range that is backwards, longer than 400
+   * days or from before the year 2000.
+   */
   function readRange(query: URLSearchParams): { from: number; to: number; errors: FieldError[] } {
     const from = Date.parse(query.get('from') ?? '');
     const to = Date.parse(query.get('to') ?? '');
-    const errors: FieldError[] = [
-      ...(Number.isNaN(from) ? [{ path: 'from', message: 'from must be an ISO 8601 time.' }] : []),
-      ...(Number.isNaN(to) ? [{ path: 'to', message: 'to must be an ISO 8601 time.' }] : []),
-    ];
-    if (errors.length === 0 && to <= from)
-      errors.push({ path: 'to', message: 'to must be after from.' });
+    const errors: FieldError[] = [];
+    if (Number.isNaN(from) || Number.isNaN(to)) {
+      errors.push({
+        path: 'from',
+        message: 'from and to must be times such as 2026-10-13T08:00:00Z.',
+      });
+    } else if (to <= from || to - from > MAX_RANGE_MS || from < YEAR_2000) {
+      errors.push({ path: 'to', message: 'to must be after from, and at most 400 days after it.' });
+    }
     return { from, to, errors };
   }
 
@@ -391,6 +380,7 @@ export function createMockControlPlane(now: number = Date.now()): MockControlPla
       const index = devices.findIndex((candidate) => candidate.id === id);
       if (index < 0) return deviceMissing();
       devices.splice(index, 1);
+      adopted.delete(id);
       return noContent;
     },
 
@@ -443,7 +433,15 @@ export function createMockControlPlane(now: number = Date.now()): MockControlPla
 
     'POST discovery/probe': (request) => {
       const address = request.address.trim().toLowerCase();
-      const camera = notAdopted().find((candidate) => candidate.address === address);
+      if (address === '') {
+        return invalid('Give an address', [
+          { path: 'address', message: 'Give the camera address.' },
+        ]);
+      }
+      const camera = CAMERAS.find((candidate) => candidate.address === address);
+      if (camera && isAdopted(camera.id)) {
+        return problem(409, 'The camera is a device already', { type: PROBLEM_CAMERA_EXISTS });
+      }
       return camera
         ? ok(200, toDiscovered(camera))
         : problem(422, 'No camera answered at that address', {
@@ -453,7 +451,7 @@ export function createMockControlPlane(now: number = Date.now()): MockControlPla
     },
 
     'POST adoptions': (request) => {
-      if (devices.some((candidate) => candidate.id === request.cameraId)) {
+      if (isAdopted(request.cameraId)) {
         return problem(409, 'The camera is a device already', { type: PROBLEM_CAMERA_EXISTS });
       }
       const camera = notAdopted().find((candidate) => candidate.id === request.cameraId);
@@ -481,8 +479,8 @@ export function createMockControlPlane(now: number = Date.now()): MockControlPla
 
     'POST adoptions/manual': (request) => {
       const errors: FieldError[] = [
-        ...(request.name.trim() === ''
-          ? [{ path: 'name', message: 'Give the camera a name.' }]
+        ...(request.name.trim() === '' || request.name.trim().length > NAME_LIMIT
+          ? [{ path: 'name', message: `Give the camera a name of up to ${NAME_LIMIT} characters.` }]
           : []),
         ...(isRtsp(request.mainAddress) ? [] : [{ path: 'mainAddress', message: RTSP_MESSAGE }]),
         ...(request.subAddress === null || isRtsp(request.subAddress)
@@ -520,21 +518,21 @@ export function createMockControlPlane(now: number = Date.now()): MockControlPla
       const adoption = adoptions.get(id);
       if (!adoption) return missing();
       const known = (token: string) => adoption.profiles.some((p) => p.token === token);
-      const errors: FieldError[] = [
-        ...(known(request.mainProfileToken)
-          ? []
-          : [{ path: 'mainProfileToken', message: 'The camera has no such stream profile.' }]),
-        ...(known(request.subProfileToken)
-          ? []
-          : [{ path: 'subProfileToken', message: 'The camera has no such stream profile.' }]),
-      ];
-      if (errors.length > 0) return invalid('Unknown stream profile', errors);
+      // One error for either token, under mainProfileToken, as the server reports it.
+      if (!known(request.mainProfileToken) || !known(request.subProfileToken)) {
+        return invalid('Unknown stream profile', [
+          { path: 'mainProfileToken', message: 'The camera has no such stream profile.' },
+        ]);
+      }
+      const changed =
+        adoption.roles.mainProfileToken !== request.mainProfileToken ||
+        adoption.roles.subProfileToken !== request.subProfileToken;
       adoption.roles = {
         mainProfileToken: request.mainProfileToken,
         subProfileToken: request.subProfileToken,
       };
-      // What was tested is no longer what will be recorded.
-      tested.delete(id);
+      // What was tested is no longer what will be recorded; the same roles keep the test.
+      if (changed) tested.delete(id);
       return ok(200, adoption);
     },
 
@@ -581,28 +579,25 @@ export function createMockControlPlane(now: number = Date.now()): MockControlPla
       }
       const { camera } = adoption;
       const manual = camera.id.startsWith('manual-');
-      const simulated = CAMERAS.find((candidate) => candidate.id === camera.id);
-      const created = device(
-        manual ? uniqueId(camera.name, (taken) => devices.some((d) => d.id === taken)) : camera.id,
-        manual ? 'camera' : (simulated?.kind ?? 'camera'),
-        camera.name,
-        camera.model,
-        camera.address,
-        null,
-        {
-          streams: measured.map((result) => ({
-            role: result.role,
-            state: 'receiving',
-            codec: mediaSourceCodec(result.codec),
-            width: result.width,
-            height: result.height,
-            frameRate: result.frameRate,
-            gopSeconds: result.gopSeconds,
-            bitrateKbps: result.bitrateKbps,
-          })),
-        },
-      );
+      if (!manual && isAdopted(camera.id)) {
+        return problem(409, 'The camera is a device already', { type: PROBLEM_CAMERA_EXISTS });
+      }
+      // The device id is a slug of the name, numbered on collision (D17), for both ways in.
+      const deviceId = uniqueId(camera.name, (taken) => devices.some((d) => d.id === taken));
+      const created = device(deviceId, camera.name, camera.model, camera.address, {
+        streams: measured.map((result) => ({
+          role: result.role,
+          state: 'receiving',
+          codec: mediaSourceCodec(result.codec),
+          width: result.width,
+          height: result.height,
+          frameRate: result.frameRate,
+          gopSeconds: result.gopSeconds,
+          bitrateKbps: result.bitrateKbps,
+        })),
+      });
       devices.push(created);
+      if (!manual) adopted.set(deviceId, camera.id);
       adoptions.delete(id);
       tested.delete(id);
       return ok(201, created);
@@ -653,7 +648,7 @@ export function createMockControlPlane(now: number = Date.now()): MockControlPla
   }).sort((a, b) => Number(a.key.includes('{')) - Number(b.key.includes('{')));
 
   /** The routes that answer without a session. */
-  const OPEN: readonly RouteKey[] = ['GET session', 'POST session', 'POST setup', 'DELETE session'];
+  const OPEN: readonly RouteKey[] = ['GET session', 'POST session', 'POST setup'];
 
   function answer(method: string, target: string, body: unknown): Answer<unknown> {
     const [path = '', search = ''] = target.split('?');

@@ -61,6 +61,10 @@ export const PROBLEM_ADOPTION_NOT_TESTED = 'urn:bullseye:problem:adoption-not-te
 export const PROBLEM_MEDIA_UNAVAILABLE = 'urn:bullseye:problem:media-core-unavailable';
 /** 404: the device, adoption or recording asked for does not exist. */
 export const PROBLEM_NOT_FOUND = 'urn:bullseye:problem:not-found';
+/** 403: the session may not do this. */
+export const PROBLEM_FORBIDDEN = 'urn:bullseye:problem:forbidden';
+/** 403: a state-changing request claims an origin that is not this site's. */
+export const PROBLEM_CROSS_ORIGIN = 'urn:bullseye:problem:cross-origin';
 
 // ---------- Session ----------
 
@@ -82,7 +86,12 @@ export interface Credentials {
 
 // ---------- Devices ----------
 
-/** The server sends 'camera': ONVIF does not say what shape a camera has. */
+/**
+ * The server sends 'camera': ONVIF does not say what shape a camera has. One image ships the
+ * server and this app, so both ends know the same enum values; the one value the client
+ * tolerates anyway is an unknown device `kind`, which it shows as 'camera'. Any other
+ * unknown value makes the answer a `MalformedResponseError`.
+ */
 export const DEVICE_KINDS = ['camera', 'bullet', 'dome', 'turret', 'doorbell'] as const;
 export const DEVICE_STATUSES = ['online', 'offline', 'connecting'] as const;
 export const LINK_QUALITIES = ['excellent', 'good', 'poor'] as const;
@@ -149,7 +158,8 @@ export interface ProbeCameraRequest {
 
 /**
  * Fails with 422 and `PROBLEM_CAMERA_LOGIN_REFUSED`, with `hints`, when the camera refuses the
- * login, and with 409 and `PROBLEM_CAMERA_EXISTS` when the camera is a device already.
+ * login, with 422 and `PROBLEM_CAMERA_UNREACHABLE` when the camera does not answer, and with 409
+ * and `PROBLEM_CAMERA_EXISTS` when the camera is a device already.
  */
 export interface StartAdoptionRequest {
   cameraId: string;
@@ -171,7 +181,8 @@ export interface StreamProfile {
 /**
  * A camera without usable ONVIF, added by its stream addresses. The addresses hold no login;
  * the user name and password are given apart, and may both be empty.
- * Fails with 422 and `PROBLEM_VALIDATION` for an address that is not rtsp:// or holds a login.
+ * Fails with 422 and `PROBLEM_VALIDATION` for an address that is not rtsp:// or rtsps:// or holds
+ * a login, and for a name that is empty or longer than 64 characters.
  */
 export interface ManualAdoptionRequest {
   name: string;
@@ -231,7 +242,10 @@ export interface StreamTest {
 
 // ---------- Recordings ----------
 
-/** Half-open: from `start` up to, not including, `end`. ISO 8601 UTC with milliseconds. */
+/**
+ * Half-open: from `start` up to, not including, `end`. Times are ISO 8601 instants: compare them
+ * with `Date.parse`, never as strings (the server may send another number of fraction digits).
+ */
 export interface TimeRange {
   start: string;
   end: string;
@@ -298,7 +312,7 @@ export const HEALTH_STATUSES = ['ok', 'warning', 'error'] as const;
 export type HealthStatus = (typeof HEALTH_STATUSES)[number];
 
 export interface HealthAlert {
-  /** A stable name such as `disk-too-slow`, `retention-limit-not-met`, `stream-stopped`. */
+  /** A stable name such as `retention-target-not-met`, `media-core-unreachable`, `camera-not-recorded`. */
   kind: string;
   severity: 'warning' | 'error';
   message: string;
@@ -336,39 +350,58 @@ interface Route<Request, Response> {
 
 /**
  * Every JSON endpoint, as "METHOD path" under `api/v1`. Every route but `GET session`,
- * `POST session` and `POST setup` answers 401 with `PROBLEM_SESSION_REQUIRED` without a session.
+ * `POST session` and `POST setup` answers 401 with `PROBLEM_SESSION_REQUIRED` without a session
+ * (`DELETE session` included), and a state-changing request that claims another origin gets 403
+ * with `PROBLEM_CROSS_ORIGIN`. Where a route lists its errors, 401, 403 and 5xx are not repeated.
  */
 export interface ApiRoutes {
   /** Tells whether to show the first-run screen, the sign-in screen or the app. Needs no session. */
   'GET session': Route<undefined, Session>;
-  /** Makes the first admin and signs in (200). 409 `PROBLEM_SETUP_DONE` once an account exists. */
+  /**
+   * Makes the first admin and signs in (200). 409 `PROBLEM_SETUP_DONE` once an account exists;
+   * 422 `PROBLEM_VALIDATION`.
+   */
   'POST setup': Route<Credentials, Session>;
-  /** Signs in (200). 422 `PROBLEM_SIGN_IN_REFUSED`; 429 `PROBLEM_TOO_MANY_ATTEMPTS`. */
+  /** Signs in (200). 422 `PROBLEM_SIGN_IN_REFUSED`; 429 `PROBLEM_TOO_MANY_ATTEMPTS` with `Retry-After`. */
   'POST session': Route<Credentials, Session>;
-  /** Signs out (204), and is not an error without a session. */
+  /** Signs out (204). Without a session it is a 401 like any other call. */
   'DELETE session': Route<undefined, undefined>;
   'GET devices': Route<undefined, ListResponse<Device>>;
-  /** Stops and forgets the camera (204). Its footage stays until retention removes it. */
+  /** Stops and forgets the camera (204). Its footage stays until retention removes it. 404. */
   'DELETE devices/{id}': Route<undefined, undefined>;
-  /** Query: `from`, `to`, both required ISO 8601. 404 for an unknown device; 422 for a bad range. */
+  /**
+   * Query: `from`, `to`, both required ISO 8601. Errors: 404 `PROBLEM_NOT_FOUND` for an unknown
+   * device; 422 `PROBLEM_VALIDATION` for a range that is missing, not a time, backwards, longer
+   * than 400 days, or starting before the year 2000 (`errors[].path` is not a per-field promise
+   * here); 503 `PROBLEM_MEDIA_UNAVAILABLE`.
+   */
   'GET devices/{id}/coverage': Route<undefined, Coverage>;
   /**
-   * Query: `stream` (`main` or `sub`), `from`, `to`, all required. Every segment that overlaps
-   * the range, oldest first. 404 for an unknown device; 422 for a bad query.
+   * Query: `stream` (`main` or `sub`), `from`, `to`, all required; the same range rules and
+   * errors as coverage. Every segment that overlaps the range, oldest first.
    */
   'GET devices/{id}/segments': Route<undefined, ListResponse<RecordedSegment>>;
   'GET discovery/cameras': Route<undefined, ListResponse<DiscoveredCamera>>;
+  /**
+   * 422 `PROBLEM_CAMERA_UNREACHABLE`; 409 `PROBLEM_CAMERA_EXISTS` when the camera at that
+   * address is a device already; 422 `PROBLEM_VALIDATION` (path `address`) for an empty address.
+   */
   'POST discovery/probe': Route<ProbeCameraRequest, DiscoveredCamera>;
+  /** (201.) Errors: see `StartAdoptionRequest`; 404 when the camera is no longer available. */
   'POST adoptions': Route<StartAdoptionRequest, Adoption>;
   /** Like `POST adoptions`, for a camera added by its stream addresses (201). */
   'POST adoptions/manual': Route<ManualAdoptionRequest, Adoption>;
-  /** Assigning roles voids an earlier test of the adoption. */
+  /**
+   * Assigning other roles voids an earlier test of the adoption; the same roles keep it.
+   * 404; 422 `PROBLEM_VALIDATION` with one error, path `mainProfileToken`, for an unknown token.
+   */
   'PUT adoptions/{id}/roles': Route<AssignRolesRequest, Adoption>;
-  /** Connects both assigned streams and measures them. Takes up to twenty seconds. */
+  /** Connects both assigned streams and measures them. Takes up to twenty seconds. 404; 503. */
   'POST adoptions/{id}/test': Route<undefined, StreamTest>;
   /**
    * Ends the adoption: the camera becomes a device and recording starts (201).
-   * 409 `PROBLEM_ADOPTION_NOT_TESTED` unless the current roles were tested and passed.
+   * 409 `PROBLEM_ADOPTION_NOT_TESTED` unless the current roles were tested and passed;
+   * 409 `PROBLEM_CAMERA_EXISTS` when the camera became a device meanwhile; 404; 503.
    */
   'POST adoptions/{id}/confirm': Route<undefined, Device>;
   /** Abandons the adoption and forgets the credential. */
@@ -411,6 +444,13 @@ export const ALL_ROUTES_LISTED: UnlistedRoute extends never ? true : never = tru
  * Endpoints that carry video, not JSON, so they have no entry in `ApiRoutes`:
  * live and preview are WebSockets (see src/video/liveStream.ts for the messages), a recording
  * is a fragmented MP4 file. `{start}` is the segment's start in Unix milliseconds plus `.mp4`.
+ *
+ * The session cookie authenticates these requests like any other; there is no ticket in the
+ * address. A socket closes with 4001 (the stream restarted: reconnect now), 4002 (this viewer was
+ * too slow: reconnect), 4004 (no such stream, or it has no keyframe yet: try again shortly) or
+ * 1001 (going away). A refused upgrade cannot carry a body, so a lost session shows as a failed
+ * connection: ask `GET session`. The recording file answers 401, 404 and 503
+ * (`PROBLEM_MEDIA_UNAVAILABLE`) as problem details.
  */
 export const MEDIA_ROUTES = [
   'GET devices/{id}/live/{stream}',

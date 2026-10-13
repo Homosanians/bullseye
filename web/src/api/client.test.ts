@@ -11,6 +11,7 @@ import {
   PROBLEM_CAMERA_UNREACHABLE,
   PROBLEM_SESSION_REQUIRED,
   PROBLEM_SIGN_IN_REFUSED,
+  PROBLEM_TOO_MANY_ATTEMPTS,
   PROBLEM_VALIDATION,
 } from './types';
 
@@ -52,7 +53,7 @@ test('adopts a discovered camera: login, roles, confirm', async () => {
   // Recording starts only after the streams were tested.
   await api.testAdoption(adoption.id);
   const device = await api.confirmAdoption(adoption.id);
-  expect(device).toMatchObject({ id: 'found-barn', name: 'Barn' });
+  expect(device).toMatchObject({ id: 'barn', name: 'Barn', kind: 'camera' });
   expect(box.openAdoptions()).toEqual([]);
   expect((await api.listDevices()).map((d) => d.name)).toContain('Barn');
   expect((await api.listDiscoveredCameras()).map((c) => c.name)).not.toContain('Barn');
@@ -354,4 +355,128 @@ test('calls that answer 204 go to their routes', async () => {
   await client.deleteDevice('front gate');
 
   expect(seen).toEqual(['DELETE api/v1/session', 'DELETE api/v1/devices/front%20gate']);
+});
+
+test('the wait of a 429 is kept on the error, in seconds', async () => {
+  const tooMany = (retryAfter?: string) =>
+    createApiClient({
+      fetch: () =>
+        Promise.resolve(
+          Response.json(
+            { type: PROBLEM_TOO_MANY_ATTEMPTS, title: 'Wait', status: 429 },
+            { status: 429, headers: retryAfter === undefined ? {} : { 'Retry-After': retryAfter } },
+          ),
+        ),
+    });
+  const waitOf = async (client: ReturnType<typeof tooMany>) => {
+    const error: unknown = await client
+      .signIn({ username: 'a', password: 'b' })
+      .catch((caught: unknown) => caught);
+    return (error as ApiError).retryAfterSeconds;
+  };
+
+  expect(await waitOf(tooMany('120'))).toBe(120);
+  expect(await waitOf(tooMany())).toBeUndefined();
+  expect(await waitOf(tooMany('Wed, 21 Oct 2026 07:28:00 GMT'))).toBeUndefined();
+});
+
+const DEVICE = {
+  id: 'gate',
+  kind: 'camera',
+  name: 'Gate',
+  status: 'online',
+  model: 'Bullet',
+  address: '192.0.2.21',
+  linkQuality: null,
+  lastEventAt: null,
+  recordingMode: 'always',
+  streams: [
+    {
+      role: 'main',
+      state: 'receiving',
+      codec: null,
+      width: null,
+      height: null,
+      frameRate: null,
+      gopSeconds: null,
+      bitrateKbps: null,
+    },
+  ],
+};
+
+test('a device kind this build does not know is shown as a camera, not refused', async () => {
+  const client = createApiClient({
+    fetch: serving(200, { items: [{ ...DEVICE, kind: 'ptz-dome' }] }).fetch,
+  });
+
+  expect((await client.listDevices()).map((device) => device.kind)).toEqual(['camera']);
+});
+
+test('any other unknown enum value is not what the API promises', async () => {
+  for (const change of [{ status: 'asleep' }, { recordingMode: 'sometimes' }]) {
+    const client = createApiClient({
+      fetch: serving(200, { items: [{ ...DEVICE, ...change }] }).fetch,
+    });
+
+    await expect(client.listDevices()).rejects.toBeInstanceOf(MalformedResponseError);
+  }
+});
+
+test('a stream in a state nobody knows is not what the API promises', async () => {
+  const stream = { ...DEVICE.streams[0], state: 'dreaming' };
+  const client = createApiClient({
+    fetch: serving(200, { items: [{ ...DEVICE, streams: [stream] }] }).fetch,
+  });
+
+  await expect(client.listDevices()).rejects.toBeInstanceOf(MalformedResponseError);
+});
+
+test('a stream test that is not the promised shape is refused', async () => {
+  const result = {
+    role: 'main',
+    connected: true,
+    codec: null,
+    width: null,
+    height: null,
+    frameRate: null,
+    gopSeconds: null,
+    bitrateKbps: null,
+    problem: null,
+  };
+  const good = { streams: [result], storageBytesPerDay: null, passed: true };
+  const bad = [
+    { ...good, passed: 'yes' },
+    { ...good, storageBytesPerDay: undefined },
+    { ...good, streams: [{ ...result, role: 'third' }] },
+    { ...good, streams: [{ ...result, problem: 3 }] },
+  ];
+
+  const accepted = await createApiClient({ fetch: serving(200, good).fetch }).testAdoption('a');
+  expect(accepted.passed).toBe(true);
+  for (const body of bad) {
+    const client = createApiClient({ fetch: serving(200, body).fetch });
+
+    await expect(client.testAdoption('a')).rejects.toBeInstanceOf(MalformedResponseError);
+  }
+});
+
+test('a segment that is not the promised shape is refused', async () => {
+  const good = { start: '2026-10-13T08:00:00.000Z', durationMs: 60000, sizeBytes: 1, open: false };
+  const bad = [
+    { ...good, start: 'noon' },
+    { ...good, open: 'no' },
+    { ...good, durationMs: null },
+    { ...good, sizeBytes: undefined },
+  ];
+  const query = { stream: 'main', ...RANGE } as const;
+
+  const accepted = await createApiClient({
+    fetch: serving(200, { items: [good] }).fetch,
+  }).listSegments('a', query);
+  expect(accepted).toHaveLength(1);
+  for (const body of bad) {
+    const client = createApiClient({ fetch: serving(200, { items: [body] }).fetch });
+
+    await expect(client.listSegments('a', query)).rejects.toBeInstanceOf(MalformedResponseError);
+  }
 });

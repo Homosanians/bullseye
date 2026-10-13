@@ -92,12 +92,12 @@ test('adopts a camera through the modal, after a wrong password', async ({ page 
   await expect(table.locator('tbody tr')).toHaveCount(11);
   await expect(table.getByRole('row', { name: /Barn/ }).getByRole('cell')).toHaveText([
     '',
-    'Bullet camera',
+    'Camera',
     'Barn',
     'Online',
     'Bullet 4K',
     '192.168.1.61',
-    'Excellent',
+    '–',
     'None',
     'Always',
   ]);
