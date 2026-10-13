@@ -1,5 +1,6 @@
 # Bullseye on one machine. PREVIEW: the image records the cameras listed in ./media.json and
-# has no web interface yet. This file is the one the end-to-end test starts, so it cannot rot.
+# has no web interface yet. A later task makes the end-to-end test start this file, so that it
+# cannot rot. Needs Docker Compose 2.24 or later (for "required: false" and the long bind form).
 name: bullseye
 services:
   bullseye:
@@ -9,6 +10,11 @@ services:
     init: true
     # The media core completes its open segments within 8 seconds of being asked to stop.
     stop_grace_period: 20s
+    # Camera logins, if any camera in media.json names a "credentialsEnv": copy
+    # bullseye.env.example to bullseye.env and fill it in. The file is optional.
+    env_file:
+      - path: ./bullseye.env
+        required: false
     environment:
       TZ: ${TZ:-UTC}
     volumes:
@@ -16,7 +22,13 @@ services:
       # The recordings. Put this on the big disk: replace "recordings" with a host path such as
       # /mnt/video, owned by user id 1654 (sudo chown 1654:1654 /mnt/video).
       - recordings:/recordings
-      - ./media.json:/config/media.json:ro
+      # Long form, so that a missing media.json is an error and not a directory Docker creates.
+      - type: bind
+        source: ./media.json
+        target: /config/media.json
+        read_only: true
+        bind:
+          create_host_path: false
 
 volumes:
   data:

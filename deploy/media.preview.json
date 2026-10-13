@@ -1,6 +1,7 @@
-// The recorder-only preview configuration used by deploy/smoke.sh: both CameraSim cameras.
-// Replace the cameras with your own while the image is a preview. A login never goes in this
-// file: name the prefix of two environment variables with "credentialsEnv" instead.
+// The recorder-only preview configuration used by deploy/smoke.sh: camera cam1 of CameraSim,
+// main and sub. Replace the camera with your own while the image is a preview. A login never
+// goes in this file: name the prefix of two environment variables with "credentialsEnv"
+// instead; see the installation page.
 {
   "volumeRoot": "/recordings",
   "segmentSeconds": 10,

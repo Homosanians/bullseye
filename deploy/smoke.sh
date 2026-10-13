@@ -5,18 +5,20 @@
 set -euo pipefail
 image="${1:?usage: deploy/smoke.sh <image>}"
 here="$(cd "$(dirname "$0")" && pwd)"
-name=bullseye-smoke
+# Names unique to this run, so that two runs, or another project's containers, never meet and
+# the cleanup removes only what this run created.
+suffix="$$-$RANDOM"
+name="bullseye-smoke-$suffix"
 # A named volume, not a host directory: it takes the image's owner (user 1654) with no chmod,
 # and it behaves the same on a Linux runner and on Docker Desktop, whose host-directory mounts
 # fail a directory listing now and then.
-volume=bullseye-smoke-recordings
+volume="bullseye-smoke-recordings-$suffix"
 cleanup() {
   docker rm --force "$name" >/dev/null 2>&1 || true
   docker volume rm "$volume" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
 
-cleanup # a run that was killed leaves its container and recordings behind
 docker volume create "$volume" >/dev/null
 # Host networking: the configuration reaches CameraSim on 127.0.0.1:8554.
 docker run --detach --name "$name" --network host \
@@ -43,7 +45,7 @@ fi
 
 [ "$(docker exec "$name" id -u)" != 0 ] || { echo "the container runs as root" >&2; exit 1; }
 
-docker stop --time 15 "$name" >/dev/null
+docker stop -t 15 "$name" >/dev/null
 code="$(docker inspect --format '{{.State.ExitCode}}' "$name")"
 if [ "$code" != 0 ]; then
   docker logs "$name" >&2

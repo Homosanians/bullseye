@@ -1,21 +1,25 @@
 name: Publish image
 
-# A push to main publishes the tags "main" and "sha-<short sha>". A version tag (v1.2.3)
-# publishes "1.2.3" and "latest" as well. The repository is private, so the package is private
-# until the owner changes its visibility on GitHub.
+# A push to main publishes the tags "main" and "sha-<short sha>". A release tag (v1.2.3)
+# publishes "1.2.3" and "latest" as well; a prerelease tag (v1.2.3-rc.1) publishes "1.2.3-rc.1"
+# only, because the metadata action's flavor "latest=auto" gives "latest" to non-prerelease
+# semver tags alone. Other "v*" tags do not trigger a build. The repository is private, so the
+# package is private until the owner changes its visibility on GitHub.
 #
 # Only linux/amd64 is built until the repository is public (the arm64 build is CI time spent on
 # a private repository). The Dockerfile already maps TARGETARCH, so adding linux/arm64 to
 # "platforms" below is the whole change.
 #
-# NOT DONE: pruning old "sha-" tags. Every push to main leaves one more tag, and deleting package
-# versions needs either a pinned third-party action that has not been reviewed or an untested
-# script against the packages API, which could delete a tag someone deploys. Prune by hand in the
-# package settings on GitHub for now, or add a scheduled job once the retention rule is decided.
+# Old "sha-" tags are not pruned: that waits until the repository is public. Deleting the untagged
+# versions that pruning leaves behind would also delete the provenance and SBOM attestation
+# manifests BuildKit stores next to each image, which have no tag of their own, so the image
+# would lose its attestations. Until then, remove old tags by hand in the package settings.
 on:
   push:
     branches: [main]
-    tags: ["v*"]
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]+"
+      - "v[0-9]+.[0-9]+.[0-9]+-*"
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -47,12 +51,13 @@ jobs:
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
           images: ghcr.io/homosanians/bullseye
-          flavor: latest=false
+          # latest=auto: a non-prerelease semver tag gets "latest". The action keeps the verdict
+          # of the first entry below that produces a tag, so the semver entry must stay first.
+          flavor: latest=auto
           tags: |
+            type=semver,pattern={{version}}
             type=raw,value=main,enable={{is_default_branch}}
             type=sha,prefix=sha-,format=short
-            type=semver,pattern={{version}}
-            type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') }}
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .

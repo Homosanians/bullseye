@@ -108,6 +108,8 @@ jobs:
           push: false
           tags: bullseye:pr
           cache-from: type=gha
+      - name: Check the compose file
+        run: docker compose --file deploy/docker-compose.yml config --quiet
       - name: Start CameraSim
         run: bash tools/CameraSim/smoke.sh --keep
       - name: Smoke-test the image
