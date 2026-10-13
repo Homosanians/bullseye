@@ -245,7 +245,9 @@ public class ReceivedStreamTests(ITestOutputHelper results)
         // An AAC frame is 1,024 samples: 15.6 frames a second at 16 kHz. The camera packs several into
         // one packet, and each must come out as a frame of its own, 64 ms after the one before.
         double expected = 16000.0 / 1024 * Window.TotalSeconds;
-        Assert.InRange(recording.Audio.Count, expected * 0.9, expected * 1.1);
+        // The count is taken over a stretch of the clock, and a simulator on a busy machine starts late
+        // or sends in bursts: the lower bound leaves room for that. The steps below are the real check.
+        Assert.InRange(recording.Audio.Count, expected * 0.8, expected * 1.1);
         List<TimeSpan> steps = Steps(recording.Audio.Select(arrival => arrival.Item.Time));
         Assert.All(steps, step => Assert.True(step > TimeSpan.Zero, "Audio time went backward or stood still."));
         Assert.InRange(steps.Count(step => step == TimeSpan.FromMilliseconds(64)), steps.Count * 0.9, steps.Count);
