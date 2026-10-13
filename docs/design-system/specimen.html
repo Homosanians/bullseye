@@ -1,0 +1,525 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bullseye design system specimen</title>
+<!-- The only external request: the open Lato face (SIL OFL). The system fallback stack in tokens.css applies when offline. -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Lato:wght@400;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="components.css">
+<style>
+  /* Specimen scaffolding only: one fixed-height frame per reference view. */
+  body { background: var(--color-surface-page); }
+  .view { position: relative; height: 806px; overflow: hidden; margin-bottom: var(--space-6); outline: 1px solid var(--color-border); }
+  .view__name { position: absolute; right: 8px; bottom: 4px; z-index: 5; font-size: var(--font-size-sm); color: var(--color-text-placeholder); }
+  .toolbar { display: flex; align-items: center; gap: var(--space-2); height: var(--size-control); }
+  .toolbar__end { margin-left: auto; display: flex; align-items: center; gap: var(--space-2); }
+  .placeholder { background: var(--color-border); border-radius: var(--radius-control); }
+</style>
+</head>
+<body>
+<!-- Icons: Lucide (ISC License, Copyright (c) Lucide Icons and Contributors), inlined so the page makes no icon requests. -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-activity" viewBox="0 0 24 24"><path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"/></symbol>
+  <symbol id="i-arrow-down" viewBox="0 0 24 24"><path d="M12 5v14"/><path d="m19 12-7 7-7-7"/></symbol>
+  <symbol id="i-battery-full" viewBox="0 0 24 24"><path d="M10 10v4"/><path d="M14 10v4"/><path d="M22 14v-4"/><path d="M6 10v4"/><rect x="2" y="6" width="16" height="12" rx="2"/></symbol>
+  <symbol id="i-battery-low" viewBox="0 0 24 24"><path d="M22 14v-4"/><path d="M6 14v-4"/><rect x="2" y="6" width="16" height="12" rx="2"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24"><path d="M10.268 21a2 2 0 0 0 3.464 0"/><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"/></symbol>
+  <symbol id="i-calendar-days" viewBox="0 0 24 24"><path d="M8 2v3"/><path d="M16 2v3"/><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18"/><path d="M8 13h.01"/><path d="M12 13h.01"/><path d="M16 13h.01"/><path d="M8 17h.01"/><path d="M12 17h.01"/><path d="M16 17h.01"/></symbol>
+  <symbol id="i-car" viewBox="0 0 24 24"><path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2"/><circle cx="7" cy="17" r="2"/><path d="M9 17h6"/><circle cx="17" cy="17" r="2"/></symbol>
+  <symbol id="i-cctv" viewBox="0 0 24 24"><path d="M16.75 12h3.632a1 1 0 0 1 .894 1.447l-2.034 4.069a1 1 0 0 1-1.708.134l-2.124-2.97"/><path d="M17.106 9.053a1 1 0 0 1 .447 1.341l-3.106 6.211a1 1 0 0 1-1.342.447L3.61 12.3a2.92 2.92 0 0 1-1.3-3.91L3.69 5.6a2.92 2.92 0 0 1 3.92-1.3z"/><path d="M2 19h3.76a2 2 0 0 0 1.8-1.1L9 15"/><path d="M2 21v-4"/><path d="M7 9h.01"/></symbol>
+  <symbol id="i-chevron-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-chevron-left" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></symbol>
+  <symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+  <symbol id="i-chevron-up" viewBox="0 0 24 24"><path d="m18 15-6-6-6 6"/></symbol>
+  <symbol id="i-circle-check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m16 9-5.5 5.5L8 12"/></symbol>
+  <symbol id="i-clipboard-list" viewBox="0 0 24 24"><rect width="8" height="4" x="8" y="2" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M12 11h4"/><path d="M12 16h4"/><path d="M8 11h.01"/><path d="M8 16h.01"/></symbol>
+  <symbol id="i-contact" viewBox="0 0 24 24"><path d="M16 2v2"/><path d="M7 21v-2a2 2 0 012-2h6a2 2 0 012 2v2"/><path d="M8 2v2"/><circle cx="12" cy="10" r="3"/><rect x="3" y="3" width="18" height="18" rx="2"/></symbol>
+  <symbol id="i-contrast" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 18a6 6 0 0 0 0-12v12z"/></symbol>
+  <symbol id="i-credit-card" viewBox="0 0 24 24"><rect width="20" height="14" x="2" y="5" rx="2"/><line x1="2" x2="22" y1="10" y2="10"/><path d="M6 14h2"/></symbol>
+  <symbol id="i-disc" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="2"/></symbol>
+  <symbol id="i-door-closed" viewBox="0 0 24 24"><path d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16"/><path d="M2 21h20"/><path d="M9 12h.01"/></symbol>
+  <symbol id="i-eye-off" viewBox="0 0 24 24"><path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49"/><path d="M14.084 14.158a3 3 0 0 1-4.242-4.242"/><path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143"/><path d="m2 2 20 20"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/></symbol>
+  <symbol id="i-film" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M7 3v18"/><path d="M3 7.5h4"/><path d="M3 12h18"/><path d="M3 16.5h4"/><path d="M17 3v18"/><path d="M17 7.5h4"/><path d="M17 16.5h4"/></symbol>
+  <symbol id="i-flask-conical" viewBox="0 0 24 24"><path d="M14 2v6a2 2 0 0 0 .245.96l5.51 10.08A2 2 0 0 1 18 22H6a2 2 0 0 1-1.755-2.96l5.51-10.08A2 2 0 0 0 10 8V2"/><path d="M6.453 15h11.094"/><path d="M8.5 2h7"/></symbol>
+  <symbol id="i-folder-check" viewBox="0 0 24 24"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/><path d="m9 13 2 2 4-4"/></symbol>
+  <symbol id="i-frame" viewBox="0 0 24 24"><line x1="22" x2="2" y1="6" y2="6"/><line x1="22" x2="2" y1="18" y2="18"/><line x1="6" x2="6" y1="2" y2="22"/><line x1="18" x2="18" y1="2" y2="22"/></symbol>
+  <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></symbol>
+  <symbol id="i-layout-grid" viewBox="0 0 24 24"><rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/></symbol>
+  <symbol id="i-lightbulb" viewBox="0 0 24 24"><path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5"/><path d="M9 18h6"/><path d="M10 22h4"/></symbol>
+  <symbol id="i-lock-open" viewBox="0 0 24 24"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/></symbol>
+  <symbol id="i-map" viewBox="0 0 24 24"><path d="M14.106 5.553a2 2 0 0 0 1.788 0l3.659-1.83A1 1 0 0 1 21 4.619v12.764a1 1 0 0 1-.553.894l-4.553 2.277a2 2 0 0 1-1.788 0l-4.212-2.106a2 2 0 0 0-1.788 0l-3.659 1.83A1 1 0 0 1 3 19.381V6.618a1 1 0 0 1 .553-.894l4.553-2.277a2 2 0 0 1 1.788 0z"/><path d="M15 5.764v15"/><path d="M9 3.236v15"/></symbol>
+  <symbol id="i-monitor-cog" viewBox="0 0 24 24"><path d="M12 17v4"/><path d="m14.305 7.53.923-.382"/><path d="m15.228 4.852-.923-.383"/><path d="m16.852 3.228-.383-.924"/><path d="m16.852 8.772-.383.923"/><path d="m19.148 3.228.383-.924"/><path d="m19.53 9.696-.382-.924"/><path d="m20.772 4.852.924-.383"/><path d="m20.772 7.148.924.383"/><path d="M22 13v2a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7"/><path d="M8 21h8"/><circle cx="18" cy="6" r="3"/></symbol>
+  <symbol id="i-move" viewBox="0 0 24 24"><path d="M12 2v20"/><path d="m15 19-3 3-3-3"/><path d="m19 9 3 3-3 3"/><path d="M2 12h20"/><path d="m5 9-3 3 3 3"/><path d="m9 5 3-3 3 3"/></symbol>
+  <symbol id="i-network" viewBox="0 0 24 24"><rect x="16" y="16" width="6" height="6" rx="1"/><rect x="2" y="16" width="6" height="6" rx="1"/><rect x="9" y="2" width="6" height="6" rx="1"/><path d="M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3"/><path d="M12 12V8"/></symbol>
+  <symbol id="i-panel-left" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/></symbol>
+  <symbol id="i-person-standing" viewBox="0 0 24 24"><circle cx="12" cy="5" r="1"/><path d="m9 20 3-6 3 6"/><path d="m6 8 6 2 6-2"/><path d="M12 10v4"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z"/></symbol>
+  <symbol id="i-rectangle-ellipsis" viewBox="0 0 24 24"><rect width="20" height="12" x="2" y="6" rx="2"/><path d="M12 12h.01"/><path d="M17 12h.01"/><path d="M7 12h.01"/></symbol>
+  <symbol id="i-scan-face" viewBox="0 0 24 24"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><path d="M9 9h.01"/><path d="M15 9h.01"/></symbol>
+  <symbol id="i-scan-search" viewBox="0 0 24 24"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><circle cx="12" cy="12" r="3"/><path d="m16 16-1.9-1.9"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24"><path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="i-shapes" viewBox="0 0 24 24"><path d="M8.3 10a.7.7 0 0 1-.626-1.079L11.4 3a.7.7 0 0 1 1.198-.043L16.3 8.9a.7.7 0 0 1-.572 1.1Z"/><rect x="3" y="14" width="7" height="7" rx="1"/><circle cx="17.5" cy="17.5" r="3.5"/></symbol>
+  <symbol id="i-shield-check" viewBox="0 0 24 24"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></symbol>
+  <symbol id="i-siren" viewBox="0 0 24 24"><path d="M7 18v-6a5 5 0 1 1 10 0v6"/><path d="M5 21a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-1a2 2 0 0 0-2-2H7a2 2 0 0 0-2 2z"/><path d="M21 12h1"/><path d="M18.5 4.5 18 5"/><path d="M2 12h1"/><path d="M12 2v1"/><path d="m4.929 4.929.707.707"/><path d="M12 12v6"/></symbol>
+  <symbol id="i-sliders-horizontal" viewBox="0 0 24 24"><path d="M10 5H3"/><path d="M12 19H3"/><path d="M14 3v4"/><path d="M16 17v4"/><path d="M21 12h-9"/><path d="M21 19h-5"/><path d="M21 5h-7"/><path d="M8 10v4"/><path d="M8 12H3"/></symbol>
+  <symbol id="i-smartphone" viewBox="0 0 24 24"><rect width="14" height="20" x="5" y="2" rx="2" ry="2"/><path d="M12 18h.01"/></symbol>
+  <symbol id="i-smile" viewBox="0 0 24 24"><path d="M15 10V9"/><path d="M16.472 15a6 6 0 01-8.943 0"/><path d="M9 10V9"/><circle cx="12" cy="12" r="10"/></symbol>
+  <symbol id="i-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></symbol>
+  <symbol id="i-ticket" viewBox="0 0 24 24"><path d="M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z"/><path d="M13 5v2"/><path d="M13 17v2"/><path d="M13 11v2"/></symbol>
+  <symbol id="i-user-cog" viewBox="0 0 24 24"><path d="M10 15H6a4 4 0 0 0-4 4v2"/><path d="m14.305 16.53.923-.382"/><path d="m15.228 13.852-.923-.383"/><path d="m16.852 12.228-.383-.923"/><path d="m16.852 17.772-.383.924"/><path d="m19.148 12.228.383-.923"/><path d="m19.53 18.696-.382-.924"/><path d="m20.772 13.852.924-.383"/><path d="m20.772 16.148.924.383"/><circle cx="18" cy="15" r="3"/><circle cx="9" cy="7" r="4"/></symbol>
+  <symbol id="i-users" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><path d="M16 3.128a4 4 0 0 1 0 7.744"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><circle cx="9" cy="7" r="4"/></symbol>
+  <symbol id="i-video" viewBox="0 0 24 24"><path d="m16 13 5.223 3.482a.5.5 0 0 0 .777-.416V7.87a.5.5 0 0 0-.752-.432L16 10.5"/><rect x="2" y="6" width="14" height="12" rx="2"/></symbol>
+  <symbol id="i-webhook" viewBox="0 0 24 24"><path d="M18 16.98h-5.99c-1.1 0-1.95.94-2.48 1.9A4 4 0 0 1 2 17c.01-.7.2-1.4.57-2"/><path d="m6 17 3.13-5.78c.53-.97.1-2.18-.5-3.1a4 4 0 1 1 6.89-4.06"/><path d="m12 6 3.13 5.73C15.66 12.7 16.9 13 18 13a4 4 0 0 1 0 8"/></symbol>
+  <symbol id="i-wind" viewBox="0 0 24 24"><path d="M12.8 19.6A2 2 0 1 0 14 16H2"/><path d="M17.5 8a2.5 2.5 0 1 1 2 4H2"/><path d="M9.8 4.4A2 2 0 1 1 11 8H2"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></symbol>
+</svg>
+
+<!-- (a) App shell: icon rail and top bar ............................................................. -->
+<section class="view" id="view-a">
+  <div class="shell">
+    <header class="topbar">
+      <div class="topbar__site"><svg class="icon" aria-hidden="true"><use href="#i-globe"/></svg>Main site<svg class="icon" aria-hidden="true"><use href="#i-chevron-down"/></svg></div>
+      <a class="topbar__app"><svg class="icon" aria-hidden="true"><use href="#i-disc"/></svg></a>
+      <a class="topbar__app topbar__app--active"><svg class="icon" aria-hidden="true"><use href="#i-video"/></svg>Cameras</a>
+      <a class="topbar__app"><svg class="icon" aria-hidden="true"><use href="#i-door-closed"/></svg></a>
+      <a class="topbar__app"><svg class="icon" aria-hidden="true"><use href="#i-panel-left"/></svg></a>
+      <a class="topbar__app"><svg class="icon" aria-hidden="true"><use href="#i-smartphone"/></svg></a>
+      <div class="topbar__end"><svg class="icon" aria-hidden="true"><use href="#i-contrast"/></svg><span class="avatar"></span></div>
+    </header>
+    <nav class="rail">
+      <a class="rail__item rail__item--active"><svg class="icon icon--rail" aria-hidden="true"><use href="#i-layout-grid"/></svg></a><a class="rail__item"><svg class="icon icon--rail" aria-hidden="true"><use href="#i-scan-search"/></svg></a><a class="rail__item"><svg class="icon icon--rail" aria-hidden="true"><use href="#i-cctv"/></svg></a><a class="rail__item"><svg class="icon icon--rail" aria-hidden="true"><use href="#i-play"/></svg></a><a class="rail__item"><svg class="icon icon--rail" aria-hidden="true"><use href="#i-folder-check"/></svg></a>
+      <span class="rail__spacer"></span>
+      <a class="rail__item"><svg class="icon icon--rail" aria-hidden="true"><use href="#i-settings"/></svg></a><a class="rail__item"><svg class="icon icon--rail" aria-hidden="true"><use href="#i-clipboard-list"/></svg></a><a class="rail__item"><svg class="icon icon--rail" aria-hidden="true"><use href="#i-siren"/></svg></a><a class="rail__item"><svg class="icon icon--rail" aria-hidden="true"><use href="#i-map"/></svg></a>
+    </nav>
+    <main class="main"></main>
+  </div>
+  <span class="view__name">a. app shell</span>
+</section>
+
+<!-- (b) Device table ................................................................................... -->
+<section class="view" id="view-b">
+  <div class="shell">
+    <header class="topbar">
+      <div class="topbar__site"><svg class="icon" aria-hidden="true"><use href="#i-globe"/></svg>Main site<svg class="icon" aria-hidden="true"><use href="#i-chevron-down"/></svg></div>
+      <a class="topbar__app"><svg class="icon" aria-hidden="true"><use href="#i-disc"/></svg></a>
+      <a class="topbar__app topbar__app--active"><svg class="icon" aria-hidden="true"><use href="#i-video"/></svg>Cameras</a>
+      <a class="topbar__app"><svg class="icon" aria-hidden="true"><use href="#i-door-closed"/></svg></a>
+      <a class="topbar__app"><svg class="icon" aria-hidden="true"><use href="#i-panel-left"/></svg></a>
+      <a class="topbar__app"><svg class="icon" aria-hidden="true"><use href="#i-smartphone"/></svg></a>
+      <div class="topbar__end"><svg class="icon" aria-hidden="true"><use href="#i-contrast"/></svg><span class="avatar"></span></div>
+    </header>
+    <nav class="rail">
+      <a class="rail__item"><svg class="icon icon--rail" aria-hidden="true"><use href="#i-layout-grid"/></svg></a><a class="rail__item"><svg class="icon icon--rail" aria-hidden="true"><use href="#i-scan-search"/></svg></a><a class="rail__item rail__item--active"><svg class="icon icon--rail" aria-hidden="true"><use href="#i-cctv"/></svg></a><a class="rail__item"><svg class="icon icon--rail" aria-hidden="true"><use href="#i-play"/></svg></a><a class="rail__item"><svg class="icon icon--rail" aria-hidden="true"><use href="#i-folder-check"/></svg></a>
+      <span class="rail__spacer"></span>
+      <a class="rail__item"><svg class="icon icon--rail" aria-hidden="true"><use href="#i-settings"/></svg></a><a class="rail__item"><svg class="icon icon--rail" aria-hidden="true"><use href="#i-clipboard-list"/></svg></a><a class="rail__item"><svg class="icon icon--rail" aria-hidden="true"><use href="#i-siren"/></svg></a><a class="rail__item"><svg class="icon icon--rail" aria-hidden="true"><use href="#i-map"/></svg></a>
+    </nav>
+    <main class="main"><div class="page" style="padding-right:0">
+      <div class="toolbar"><label class="input" style="width:248px"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg><input placeholder="Search"></label></div>
+      <div style="margin-top:var(--space-4);width:1282px"><table class="table">
+        <colgroup><col style="width:24px"><col style="width:60px"><col style="width:180px"><col span="6" style="width:169.3px"><col></colgroup>
+        <thead><tr><th class="col-dot"></th><th>Type</th><th>Name</th><th>Status</th><th>Model</th><th>IP address</th><th>Experience</th><th>Last event</th><th>Recording mode</th><th></th></tr></thead>
+        <tbody>
+          <tr><td class="col-dot"><span class="dot"></span></td><td class="col-type"><span class="type-glyph"></span></td><td>Gate</td><td>Online</td><td>Bullet 4K</td><td>192.168.1.197</td><td class="text-success">Excellent</td><td>30 minutes ago</td><td>Never</td><td></td></tr>
+          <tr><td class="col-dot"><span class="dot"></span></td><td class="col-type"><span class="type-glyph"></span></td><td>Yard</td><td>Online</td><td>Compact</td><td>192.168.0.1</td><td class="text-success">Excellent</td><td>40 minutes ago</td><td>Always, HD</td><td></td></tr>
+          <tr><td class="col-dot"><span class="dot"></span></td><td class="col-type"><span class="type-glyph"></span></td><td>Side door</td><td>Online</td><td>Doorbell</td><td>192.168.0.25</td><td class="text-success">Excellent</td><td>1 hour ago</td><td>Always, HD</td><td></td></tr>
+          <tr><td class="col-dot"><span class="dot"></span></td><td class="col-type"><span class="type-glyph"></span></td><td>Lobby 1</td><td>Online</td><td>Turret</td><td>192.168.0.50</td><td class="text-success">Excellent</td><td>1 hour ago</td><td>Custom schedule, 4K</td><td></td></tr>
+          <tr><td class="col-dot"><span class="dot"></span></td><td class="col-type"><span class="type-glyph"></span></td><td>Lobby 2</td><td>Online</td><td>Turret</td><td>192.168.1.100</td><td class="text-success">Excellent</td><td>1 hour ago</td><td>Custom schedule, 4K</td><td></td></tr>
+          <tr class="is-selected"><td class="col-dot"><span class="dot"></span></td><td class="col-type"><span class="type-glyph"></span></td><td>Workshop</td><td>Online</td><td>Dome</td><td>192.168.2.5</td><td class="text-success">Excellent</td><td>1 hour ago</td><td>Always, 4K</td><td></td></tr>
+          <tr><td class="col-dot"><span class="dot"></span></td><td class="col-type"><span class="type-glyph"></span></td><td>Store room</td><td>Online</td><td>Dome</td><td>192.168.2.25</td><td class="text-success">Excellent</td><td>1 hour ago</td><td>Always, 2K</td><td></td></tr>
+          <tr><td class="col-dot"><span class="dot"></span></td><td class="col-type"><span class="type-glyph"></span></td><td>Server room</td><td>Online</td><td>Compact</td><td>192.168.10.10</td><td class="text-success">Excellent</td><td>1 hour ago</td><td>Always, HD</td><td></td></tr>
+          <tr><td class="col-dot"><span class="dot"></span></td><td class="col-type"><span class="type-glyph"></span></td><td>Office 1</td><td>Online</td><td>Dome</td><td>192.168.10.75</td><td class="text-success">Excellent</td><td>1 hour ago</td><td>Always, 4K</td><td></td></tr>
+          <tr><td class="col-dot"><span class="dot"></span></td><td class="col-type"><span class="type-glyph"></span></td><td>Office 2</td><td>Online</td><td>Dome</td><td>192.168.20.20</td><td class="text-success">Excellent</td><td>1 hour ago</td><td>Always, 4K</td><td></td></tr>
+          <tr><td class="col-dot"><span class="dot"></span></td><td class="col-type"><span class="type-glyph"></span></td><td>Kitchen</td><td>Online</td><td>Compact</td><td>192.168.30.30</td><td class="text-success">Excellent</td><td>1 hour ago</td><td>Always, HD</td><td></td></tr>
+          <tr><td class="col-dot"><span class="dot"></span></td><td class="col-type"><span class="type-glyph"></span></td><td>Meeting room</td><td>Online</td><td>Dome</td><td>192.168.50.50</td><td class="text-success">Excellent</td><td>2 hours ago</td><td>Always, 2K</td><td></td></tr>
+          <tr><td class="col-dot"><span class="dot"></span></td><td class="col-type"><span class="type-glyph"></span></td><td>Car park</td><td>Online</td><td>Bullet 4K</td><td>192.168.75.75</td><td class="text-success">Excellent</td><td>2 hours ago</td><td>Always, 4K</td><td></td></tr>
+          <tr><td class="col-dot"><span class="dot"></span></td><td class="col-type"><span class="type-glyph"></span></td><td>Loading bay</td><td>Online</td><td>Bullet 4K</td><td>192.168.100.99</td><td class="text-success">Excellent</td><td>Nov 12, 2026 5:05 PM</td><td>Always, HD</td><td></td></tr>
+          <tr><td class="col-dot"><span class="dot"></span></td><td class="col-type"><span class="type-glyph"></span></td><td>Hallway 1</td><td>Online</td><td>Dome</td><td>192.168.101.101</td><td class="text-success">Excellent</td><td>Nov 12, 2026 5:05 PM</td><td>Always, 4K</td><td></td></tr>
+          <tr><td class="col-dot"><span class="dot"></span></td><td class="col-type"><span class="type-glyph"></span></td><td>Hallway 2</td><td>Online</td><td>Dome</td><td>192.168.150.150</td><td class="text-success">Excellent</td><td>Nov 12, 2026 4:58 PM</td><td>Always, 2K</td><td></td></tr>
+          <tr><td class="col-dot"><span class="dot"></span></td><td class="col-type"><span class="type-glyph"></span></td><td>North door</td><td>Online</td><td>Turret</td><td>192.168.200.25</td><td class="text-success">Excellent</td><td>Nov 12, 2026 4:35 PM</td><td>Custom schedule, 4K</td><td></td></tr>
+          <tr><td class="col-dot"><span class="dot"></span></td><td class="col-type"><span class="type-glyph"></span></td><td>Barrier</td><td>Online</td><td>Plate reader</td><td>192.168.201.50</td><td class="text-success">Excellent</td><td>Nov 12, 2026 4:34 PM</td><td>Always, 4K</td><td></td></tr>
+          <tr><td class="col-dot"><span class="dot"></span></td><td class="col-type"><span class="type-glyph"></span></td><td>Gantry</td><td>Online</td><td>Bullet 4K</td><td>192.168.202.75</td><td class="text-success">Excellent</td><td>Nov 12, 2026 4:31 PM</td><td>Always, 4K</td><td></td></tr>
+          <tr><td class="col-dot"><span class="dot"></span></td><td class="col-type"><span class="type-glyph"></span></td><td>Lift 1</td><td>Online</td><td>Dome</td><td>192.168.250.100</td><td class="text-success">Excellent</td><td>Nov 12, 2026 3:28 PM</td><td>Always, 4K</td><td></td></tr>
+          <tr><td class="col-dot"><span class="dot"></span></td><td class="col-type"><span class="type-glyph"></span></td><td>Lift 2</td><td>Online</td><td>Dome</td><td>192.168.251.150</td><td class="text-success">Excellent</td><td>Nov 12, 2026 3:12 PM</td><td>Always, 2K</td><td></td></tr>
+        </tbody>
+      </table></div>
+    </div></main>
+  </div>
+  <span class="view__name">b. device table</span>
+</section>
+
+<!-- (c) Adoption modal over a dimmed table ............................................................. -->
+<section class="view" id="view-c">
+  <div class="shell">
+    <header class="topbar">
+      <div class="topbar__site"><svg class="icon" aria-hidden="true"><use href="#i-globe"/></svg>Main site<svg class="icon" aria-hidden="true"><use href="#i-chevron-down"/></svg></div>
+      <a class="topbar__app"><svg class="icon" aria-hidden="true"><use href="#i-disc"/></svg></a>
+      <a class="topbar__app topbar__app--active"><svg class="icon" aria-hidden="true"><use href="#i-video"/></svg>Cameras</a>
+      <a class="topbar__app"><svg class="icon" aria-hidden="true"><use href="#i-door-closed"/></svg></a>
+      <a class="topbar__app"><svg class="icon" aria-hidden="true"><use href="#i-panel-left"/></svg></a>
+      <a class="topbar__app"><svg class="icon" aria-hidden="true"><use href="#i-smartphone"/></svg></a>
+      <div class="topbar__end"><svg class="icon" aria-hidden="true"><use href="#i-contrast"/></svg><span class="avatar"></span></div>
+    </header>
+    <nav class="rail">
+      <a class="rail__item"><svg class="icon icon--rail" aria-hidden="true"><use href="#i-layout-grid"/></svg></a><a class="rail__item"><svg class="icon icon--rail" aria-hidden="true"><use href="#i-scan-search"/></svg></a><a class="rail__item rail__item--active"><svg class="icon icon--rail" aria-hidden="true"><use href="#i-cctv"/></svg></a><a class="rail__item"><svg class="icon icon--rail" aria-hidden="true"><use href="#i-play"/></svg></a><a class="rail__item"><svg class="icon icon--rail" aria-hidden="true"><use href="#i-folder-check"/></svg></a>
+      <span class="rail__spacer"></span>
+      <a class="rail__item"><svg class="icon icon--rail" aria-hidden="true"><use href="#i-settings"/></svg></a><a class="rail__item"><svg class="icon icon--rail" aria-hidden="true"><use href="#i-clipboard-list"/></svg></a><a class="rail__item"><svg class="icon icon--rail" aria-hidden="true"><use href="#i-siren"/></svg></a><a class="rail__item"><svg class="icon icon--rail" aria-hidden="true"><use href="#i-map"/></svg></a>
+    </nav>
+    <main class="main"><div class="page" style="padding-right:0">
+      <div class="toolbar"><label class="input" style="width:248px"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg><input placeholder="Search"></label></div>
+      <div style="margin-top:var(--space-4);width:1282px"><table class="table">
+        <colgroup><col style="width:24px"><col style="width:60px"><col style="width:180px"><col span="6" style="width:169.3px"><col></colgroup>
+        <thead><tr><th class="col-dot"></th><th>Type</th><th>Name</th><th>Status</th><th>Model</th><th>IP address</th><th>Experience</th><th>Last event</th><th>Recording mode</th><th></th></tr></thead>
+        <tbody>
+          <tr><td class="col-dot"><span class="dot"></span></td><td class="col-type"><span class="type-glyph"></span></td><td>Gate</td><td>Online</td><td>Bullet 4K</td><td>192.168.1.197</td><td class="text-success">Excellent</td><td>30 minutes ago</td><td>Never</td><td></td></tr>
+          <tr><td class="col-dot"><span class="dot"></span></td><td class="col-type"><span class="type-glyph"></span></td><td>Yard</td><td>Online</td><td>Compact</td><td>192.168.0.1</td><td class="text-success">Excellent</td><td>40 minutes ago</td><td>Always, HD</td><td></td></tr>
+          <tr><td class="col-dot"><span class="dot"></span></td><td class="col-type"><span class="type-glyph"></span></td><td>Side door</td><td>Online</td><td>Doorbell</td><td>192.168.0.25</td><td class="text-success">Excellent</td><td>1 hour ago</td><td>Always, HD</td><td></td></tr>
+          <tr><td class="col-dot"><span class="dot"></span></td><td class="col-type"><span class="type-glyph"></span></td><td>Lobby 1</td><td>Online</td><td>Turret</td><td>192.168.0.50</td><td class="text-success">Excellent</td><td>1 hour ago</td><td>Custom schedule, 4K</td><td></td></tr>
+          <tr><td class="col-dot"><span class="dot"></span></td><td class="col-type"><span class="type-glyph"></span></td><td>Lobby 2</td><td>Online</td><td>Turret</td><td>192.168.1.100</td><td class="text-success">Excellent</td><td>1 hour ago</td><td>Custom schedule, 4K</td><td></td></tr>
+          <tr><td class="col-dot"><span class="dot"></span></td><td class="col-type"><span class="type-glyph"></span></td><td>Workshop</td><td>Online</td><td>Dome</td><td>192.168.2.5</td><td class="text-success">Excellent</td><td>1 hour ago</td><td>Always, 4K</td><td></td></tr>
+          <tr><td class="col-dot"><span class="dot"></span></td><td class="col-type"><span class="type-glyph"></span></td><td>Store room</td><td>Online</td><td>Dome</td><td>192.168.2.25</td><td class="text-success">Excellent</td><td>1 hour ago</td><td>Always, 2K</td><td></td></tr>
+          <tr><td class="col-dot"><span class="dot"></span></td><td class="col-type"><span class="type-glyph"></span></td><td>Server room</td><td>Online</td><td>Compact</td><td>192.168.10.10</td><td class="text-success">Excellent</td><td>1 hour ago</td><td>Always, HD</td><td></td></tr>
+          <tr><td class="col-dot"><span class="dot"></span></td><td class="col-type"><span class="type-glyph"></span></td><td>Office 1</td><td>Online</td><td>Dome</td><td>192.168.10.75</td><td class="text-success">Excellent</td><td>1 hour ago</td><td>Always, 4K</td><td></td></tr>
+          <tr><td class="col-dot"><span class="dot"></span></td><td class="col-type"><span class="type-glyph"></span></td><td>Office 2</td><td>Online</td><td>Dome</td><td>192.168.20.20</td><td class="text-success">Excellent</td><td>1 hour ago</td><td>Always, 4K</td><td></td></tr>
+        </tbody>
+      </table></div>
+    </div></main>
+  </div>
+  <div class="scrim"></div>
+  <div class="modal" role="dialog" aria-labelledby="adopt-title" style="top:151px">
+    <div class="modal__title" id="adopt-title">New camera found
+      <button class="modal__close" aria-label="Close"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
+    </div>
+    <div class="placeholder" style="width:130px;height:112px;margin:var(--space-6) auto 0;margin-top:32px"></div>
+    <div style="margin-top:var(--space-6);text-align:center">ONVIF camera</div>
+    <div class="text-sm" style="text-align:center">Model 2183-G2</div>
+    <p class="text-sm" style="margin:var(--space-4) 0 var(--space-2)">Enter the ONVIF credentials of the camera to complete the adoption. <a class="link">Learn more</a></p>
+    <label class="field"><span class="field__label">Username</span><span class="input"><input></span></label>
+    <label class="field" style="margin-top:var(--space-2)"><span class="field__label">Password</span><span class="input"><input type="password"><svg class="icon" aria-hidden="true"><use href="#i-eye-off"/></svg></span></label>
+    <div class="modal__actions">
+      <button class="btn btn--secondary btn--block">Cancel</button>
+      <button class="btn btn--primary btn--block" disabled>Proceed</button>
+    </div>
+  </div>
+  <span class="view__name">c. modal</span>
+</section>
+
+<!-- (d) Rule builder: three cards ...................................................................... -->
+<section class="view" id="view-d">
+  <div class="shell">
+    <header class="topbar">
+      <div class="topbar__site"><svg class="icon" aria-hidden="true"><use href="#i-globe"/></svg>Main site<svg class="icon" aria-hidden="true"><use href="#i-chevron-down"/></svg></div>
+      <a class="topbar__app"><svg class="icon" aria-hidden="true"><use href="#i-disc"/></svg></a>
+      <a class="topbar__app topbar__app--active"><svg class="icon" aria-hidden="true"><use href="#i-video"/></svg>Cameras</a>
+      <a class="topbar__app"><svg class="icon" aria-hidden="true"><use href="#i-door-closed"/></svg></a>
+      <a class="topbar__app"><svg class="icon" aria-hidden="true"><use href="#i-panel-left"/></svg></a>
+      <a class="topbar__app"><svg class="icon" aria-hidden="true"><use href="#i-smartphone"/></svg></a>
+      <div class="topbar__end"><svg class="icon" aria-hidden="true"><use href="#i-contrast"/></svg><span class="avatar"></span></div>
+    </header>
+    <nav class="rail">
+      <a class="rail__item"><svg class="icon icon--rail" aria-hidden="true"><use href="#i-layout-grid"/></svg></a><a class="rail__item"><svg class="icon icon--rail" aria-hidden="true"><use href="#i-scan-search"/></svg></a><a class="rail__item"><svg class="icon icon--rail" aria-hidden="true"><use href="#i-cctv"/></svg></a><a class="rail__item"><svg class="icon icon--rail" aria-hidden="true"><use href="#i-play"/></svg></a><a class="rail__item"><svg class="icon icon--rail" aria-hidden="true"><use href="#i-folder-check"/></svg></a>
+      <span class="rail__spacer"></span>
+      <a class="rail__item"><svg class="icon icon--rail" aria-hidden="true"><use href="#i-settings"/></svg></a><a class="rail__item"><svg class="icon icon--rail" aria-hidden="true"><use href="#i-clipboard-list"/></svg></a><a class="rail__item rail__item--active"><svg class="icon icon--rail" aria-hidden="true"><use href="#i-siren"/></svg></a><a class="rail__item"><svg class="icon icon--rail" aria-hidden="true"><use href="#i-map"/></svg></a>
+    </nav>
+    <main class="main"><div class="page">
+      <nav class="breadcrumb"><a>Alarm rules</a><svg class="icon" aria-hidden="true"><use href="#i-chevron-right"/></svg><span>Gate - no helmet</span></nav>
+      <div style="display:flex;gap:var(--space-2);margin-top:var(--space-4)">
+        <label class="input" style="width:367px"><input value="Gate - no helmet"></label>
+        <button class="btn btn--primary">Create</button>
+      </div>
+      <div style="display:flex;gap:var(--space-2);margin-top:var(--space-2);align-items:flex-start">
+        <!-- Trigger -->
+        <section class="card" style="flex:1">
+          <h2 class="card__header" style="margin-top:0;font-size:inherit"><svg class="icon" aria-hidden="true"><use href="#i-target"/></svg>Trigger</h2>
+          <div class="tiles">
+            <div class="tile"><svg class="icon" aria-hidden="true"><use href="#i-scan-face"/></svg>Face ID</div>
+            <div class="tile"><svg class="icon" aria-hidden="true"><use href="#i-rectangle-ellipsis"/></svg>LPR</div>
+            <div class="tile tile--selected"><svg class="icon" aria-hidden="true"><use href="#i-person-standing"/></svg>Objects</div>
+            <div class="tile"><svg class="icon" aria-hidden="true"><use href="#i-wind"/></svg>Activity</div>
+            <div class="tile"><svg class="icon" aria-hidden="true"><use href="#i-activity"/></svg>Sensors</div>
+            <div class="tile"><svg class="icon" aria-hidden="true"><use href="#i-monitor-cog"/></svg>System</div>
+          </div>
+          <div class="check-list" style="margin-top:var(--space-4)">
+            <label class="check"><input type="checkbox">Person</label>
+            <label class="check"><input type="checkbox">Vehicle</label>
+            <label class="check"><input type="checkbox">Package</label>
+            <label class="check"><input type="checkbox">Animal</label>
+            <label class="check"><input type="checkbox" checked>AI key enhanced <span class="badge" style="margin-left:calc(var(--space-1) - var(--space-2))"><svg class="icon" aria-hidden="true"><use href="#i-flask-conical"/></svg>Labs</span></label>
+          </div>
+          <label class="input input--outline" style="margin-top:var(--space-2)"><input value="no helmet"><svg class="icon icon--xs" aria-hidden="true"><use href="#i-x"/></svg></label>
+          <div class="text-sm text-tertiary" style="display:flex;justify-content:space-between;width:336px;margin-top:var(--space-2)"><span>Match confidence</span><span>70%</span></div>
+          <div class="slider" style="--value:61.6%;width:336px;margin-top:var(--space-1)"></div>
+        </section>
+        <!-- Scope -->
+        <section class="card" style="flex:1">
+          <h2 class="card__header" style="margin-top:0;font-size:inherit"><svg class="icon" aria-hidden="true"><use href="#i-users"/></svg>Scope</h2>
+          <div class="option-row" style="height:var(--size-control)">
+            <label class="radio"><input type="radio" name="scope" checked>Include</label>
+            <label class="radio"><input type="radio" name="scope">Exclude</label>
+            <a class="link" style="margin-left:auto">Select all</a>
+          </div>
+          <div class="panel" style="margin-top:var(--space-2)">
+            <div style="display:flex;gap:var(--space-2)">
+              <label class="input" style="flex:1"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg><input placeholder="Search"></label>
+              <div class="select" style="width:142px">Select tag<svg class="icon" aria-hidden="true"><use href="#i-chevron-down"/></svg></div>
+            </div>
+            <div class="check-list check-list--rows" style="margin:var(--space-3) 0 calc(var(--space-3) - var(--space-2))">
+              <label class="check"><input type="checkbox"><svg class="icon icon--filled" aria-hidden="true"><use href="#i-video"/></svg><span style="margin-left:calc(var(--space-1) - var(--space-2))">Gate</span><span class="text-placeholder" style="margin-left:auto;display:flex;gap:var(--space-2);color:var(--color-text-placeholder)"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-frame"/></svg>2</span></label>
+              <label class="check"><input type="checkbox"><svg class="icon icon--filled" aria-hidden="true"><use href="#i-video"/></svg><span style="margin-left:calc(var(--space-1) - var(--space-2))">Yard</span><span style="margin-left:auto;display:flex;gap:var(--space-2);color:var(--color-text-placeholder)"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-frame"/></svg>4</span></label>
+              <label class="check"><input type="checkbox"><svg class="icon icon--filled" aria-hidden="true"><use href="#i-video"/></svg><span style="margin-left:calc(var(--space-1) - var(--space-2))">Workshop interior</span><span style="margin-left:auto;display:flex;gap:var(--space-2);color:var(--color-text-placeholder)"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-frame"/></svg>2</span></label>
+              <label class="check"><input type="checkbox"><svg class="icon icon--filled" aria-hidden="true"><use href="#i-video"/></svg><span style="margin-left:calc(var(--space-1) - var(--space-2))">Car park</span></label>
+              <label class="check"><input type="checkbox"><svg class="icon icon--filled" aria-hidden="true"><use href="#i-video"/></svg><span style="margin-left:calc(var(--space-1) - var(--space-2))">Office door</span></label>
+            </div>
+          </div>
+        </section>
+        <!-- Action -->
+        <section class="card" style="flex:1;min-height:356px">
+          <h2 class="card__header" style="margin-top:0;font-size:inherit"><svg class="icon" aria-hidden="true"><use href="#i-shapes"/></svg>Action</h2>
+          <div class="tiles">
+            <div class="tile tile--selected text-sm"><svg class="icon" aria-hidden="true"><use href="#i-bell"/></svg>Notify</div>
+            <div class="tile text-sm"><svg class="icon" aria-hidden="true"><use href="#i-webhook"/></svg>Webhook</div>
+            <div class="tile text-sm"><svg class="icon" aria-hidden="true"><use href="#i-lock-open"/></svg>Unlock</div>
+            <div class="tile text-sm"><svg class="icon" aria-hidden="true"><use href="#i-play"/></svg>Sound</div>
+            <div class="tile text-sm"><svg class="icon" aria-hidden="true"><use href="#i-lightbulb"/></svg>Light</div>
+            <div class="tile text-sm"><svg class="icon" aria-hidden="true"><use href="#i-move"/></svg>PTZ</div>
+          </div>
+          <div class="field field--compact" style="margin-top:var(--space-2)">
+            <span class="field__label">Receivers</span>
+            <div class="chip-field"><span class="chip"><span class="chip__avatar"></span>Sam Reed<svg class="icon icon--xs" aria-hidden="true"><use href="#i-x"/></svg></span></div>
+          </div>
+          <div class="option-row" style="height:var(--line-height-md);margin-top:var(--space-2)">
+            <label class="radio"><input type="radio" name="content" checked>Default content</label>
+            <label class="radio"><input type="radio" name="content">Custom content</label>
+          </div>
+          <a class="link" style="display:block;margin-top:var(--space-5)">Add action</a>
+          <label class="check" style="height:var(--line-height-md);margin-top:var(--space-5)"><input type="checkbox">Ignore repeated actions <svg class="icon icon--accent" aria-hidden="true"><use href="#i-info"/></svg></label>
+        </section>
+      </div>
+    </div></main>
+  </div>
+  <span class="view__name">d. rule builder</span>
+</section>
+
+<!-- (e) Detections: filter sidebar and thumbnail cards ................................................. -->
+<section class="view" id="view-e">
+  <div class="shell">
+    <header class="topbar">
+      <div class="topbar__site"><svg class="icon" aria-hidden="true"><use href="#i-globe"/></svg>Main site<svg class="icon" aria-hidden="true"><use href="#i-chevron-down"/></svg></div>
+      <a class="topbar__app"><svg class="icon" aria-hidden="true"><use href="#i-disc"/></svg></a>
+      <a class="topbar__app topbar__app--active"><svg class="icon" aria-hidden="true"><use href="#i-video"/></svg>Cameras</a>
+      <a class="topbar__app"><svg class="icon" aria-hidden="true"><use href="#i-door-closed"/></svg></a>
+      <a class="topbar__app"><svg class="icon" aria-hidden="true"><use href="#i-panel-left"/></svg></a>
+      <a class="topbar__app"><svg class="icon" aria-hidden="true"><use href="#i-smartphone"/></svg></a>
+      <div class="topbar__end"><svg class="icon" aria-hidden="true"><use href="#i-contrast"/></svg><span class="avatar"></span></div>
+    </header>
+    <nav class="rail">
+      <a class="rail__item"><svg class="icon icon--rail" aria-hidden="true"><use href="#i-layout-grid"/></svg></a><a class="rail__item rail__item--active"><svg class="icon icon--rail" aria-hidden="true"><use href="#i-scan-search"/></svg></a><a class="rail__item"><svg class="icon icon--rail" aria-hidden="true"><use href="#i-cctv"/></svg></a><a class="rail__item"><svg class="icon icon--rail" aria-hidden="true"><use href="#i-play"/></svg></a><a class="rail__item"><svg class="icon icon--rail" aria-hidden="true"><use href="#i-folder-check"/></svg></a>
+      <span class="rail__spacer"></span>
+      <a class="rail__item"><svg class="icon icon--rail" aria-hidden="true"><use href="#i-settings"/></svg></a><a class="rail__item"><svg class="icon icon--rail" aria-hidden="true"><use href="#i-clipboard-list"/></svg></a><a class="rail__item"><svg class="icon icon--rail" aria-hidden="true"><use href="#i-siren"/></svg></a><a class="rail__item"><svg class="icon icon--rail" aria-hidden="true"><use href="#i-map"/></svg></a>
+    </nav>
+    <main class="main"><div class="page" style="display:flex;gap:var(--space-4);padding-top:var(--space-3);padding-right:var(--space-3)">
+      <aside class="filters">
+        <label class="input input--outline"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg><input placeholder="Find anything..."></label>
+        <div class="icon-tabs">
+          <span class="icon-tabs__item"><svg class="icon" aria-hidden="true"><use href="#i-film"/></svg></span><span class="icon-tabs__item icon-tabs__item--selected"><svg class="icon" aria-hidden="true"><use href="#i-person-standing"/></svg></span>
+          <span class="icon-tabs__item"><svg class="icon" aria-hidden="true"><use href="#i-smile"/></svg></span><span class="icon-tabs__item"><svg class="icon" aria-hidden="true"><use href="#i-car"/></svg></span><span class="icon-tabs__item"><svg class="icon" aria-hidden="true"><use href="#i-rectangle-ellipsis"/></svg></span>
+        </div>
+        <div class="card card--tight"><div class="select select--filled">Cameras<svg class="icon" aria-hidden="true"><use href="#i-chevron-down"/></svg></div></div>
+        <div class="segmented segmented--fill">
+          <span class="segmented__item">1H</span><span class="segmented__item">1D</span><span class="segmented__item">1W</span><span class="segmented__item">1M</span><span class="segmented__item"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-calendar-days"/></svg></span>
+        </div>
+        <div class="card card--tight" style="height:var(--size-control);display:flex;align-items:center"><label class="check"><input type="checkbox">Flagged</label></div>
+        <div class="card card--tight">
+          <div class="filter-group__title">Event type<svg class="icon" aria-hidden="true"><use href="#i-chevron-up"/></svg></div>
+          <div class="check-grid"><label class="check"><input type="checkbox">Loitering</label><label class="check"><input type="checkbox">Line crossing</label></div>
+        </div>
+        <div class="card card--tight">
+          <div class="check-grid"><label class="check"><input type="checkbox">Person</label><label class="check"><input type="checkbox">Male</label><label class="check"><input type="checkbox">Female</label></div>
+        </div>
+        <div class="card card--tight">
+          <div class="filter-group__title">Upper clothing<svg class="icon" aria-hidden="true"><use href="#i-chevron-up"/></svg></div>
+          <div class="swatches">
+            <span class="swatch swatch--light" style="background:#ffffff"></span><span class="swatch" style="background:#dee0e4"></span><span class="swatch" style="background:#212327"></span>
+            <span class="swatch" style="background:#9f6c1a"></span><span class="swatch" style="background:#f03c3e"></span><span class="swatch" style="background:#f5a623"></span>
+            <span class="swatch" style="background:#ffdc1b"></span><span class="swatch" style="background:#006fff"></span><span class="swatch" style="background:#3bcc66"></span>
+            <span class="swatch" style="background:#a151e0"></span><span class="swatch" style="background:#fdd8d9"></span>
+          </div>
+        </div>
+        <div class="card card--tight">
+          <div class="filter-group__title">Accessory<svg class="icon" aria-hidden="true"><use href="#i-chevron-up"/></svg></div>
+          <div class="check-grid"><label class="check"><input type="checkbox">Glasses</label><label class="check"><input type="checkbox">Hat</label><label class="check"><input type="checkbox">Backpack</label><label class="check"><input type="checkbox">Handbag</label><label class="check"><input type="checkbox">Helmet</label><label class="check"><input type="checkbox">Mask</label></div>
+        </div>
+        <a class="link" style="color:var(--color-accent-line)">Clear</a>
+      </aside>
+      <div class="thumb-grid" style="flex:1;align-content:start">
+        <figure class="thumb thumb--a" style="margin:0"><figcaption class="thumb__label"><b>Gate</b>May 27, 2026, 13:00</figcaption><span class="thumb__badge thumb__badge--start"><svg class="icon" aria-hidden="true"><use href="#i-person-standing"/></svg></span><span class="thumb__badge thumb__badge--end">90%</span></figure>
+        <figure class="thumb thumb--b" style="margin:0"><figcaption class="thumb__label"><b>Yard</b>May 27, 2026, 12:07</figcaption><span class="thumb__badge thumb__badge--start"><svg class="icon" aria-hidden="true"><use href="#i-person-standing"/></svg></span><span class="thumb__badge thumb__badge--end">90%</span></figure>
+        <figure class="thumb thumb--c" style="margin:0"><figcaption class="thumb__label"><b>Lobby 1</b>May 27, 2026, 11:14</figcaption><span class="thumb__badge thumb__badge--start"><svg class="icon" aria-hidden="true"><use href="#i-person-standing"/></svg></span><span class="thumb__badge thumb__badge--end">90%</span></figure>
+        <figure class="thumb thumb--d" style="margin:0"><figcaption class="thumb__label"><b>Car park</b>May 27, 2026, 10:21</figcaption><span class="thumb__badge thumb__badge--start"><svg class="icon" aria-hidden="true"><use href="#i-person-standing"/></svg></span><span class="thumb__badge thumb__badge--end">90%</span></figure>
+        <figure class="thumb thumb--a" style="margin:0"><figcaption class="thumb__label"><b>Side door</b>May 27, 2026, 09:28</figcaption><span class="thumb__badge thumb__badge--start"><svg class="icon" aria-hidden="true"><use href="#i-person-standing"/></svg></span><span class="thumb__badge thumb__badge--end">90%</span></figure>
+        <figure class="thumb thumb--b" style="margin:0"><figcaption class="thumb__label"><b>Workshop</b>May 27, 2026, 08:35</figcaption><span class="thumb__badge thumb__badge--start"><svg class="icon" aria-hidden="true"><use href="#i-person-standing"/></svg></span><span class="thumb__badge thumb__badge--end">90%</span></figure>
+        <figure class="thumb thumb--c" style="margin:0"><figcaption class="thumb__label"><b>Gate</b>May 27, 2026, 13:42</figcaption><span class="thumb__badge thumb__badge--start"><svg class="icon" aria-hidden="true"><use href="#i-person-standing"/></svg></span><span class="thumb__badge thumb__badge--end">90%</span></figure>
+        <figure class="thumb thumb--d" style="margin:0"><figcaption class="thumb__label"><b>Yard</b>May 27, 2026, 12:49</figcaption><span class="thumb__badge thumb__badge--start"><svg class="icon" aria-hidden="true"><use href="#i-person-standing"/></svg></span><span class="thumb__badge thumb__badge--end">90%</span></figure>
+        <figure class="thumb thumb--a" style="margin:0"><figcaption class="thumb__label"><b>Lobby 1</b>May 27, 2026, 11:56</figcaption><span class="thumb__badge thumb__badge--start"><svg class="icon" aria-hidden="true"><use href="#i-person-standing"/></svg></span><span class="thumb__badge thumb__badge--end">90%</span></figure>
+        <figure class="thumb thumb--b" style="margin:0"><figcaption class="thumb__label"><b>Car park</b>May 27, 2026, 10:03</figcaption><span class="thumb__badge thumb__badge--start"><svg class="icon" aria-hidden="true"><use href="#i-person-standing"/></svg></span><span class="thumb__badge thumb__badge--end">90%</span></figure>
+        <figure class="thumb thumb--c" style="margin:0"><figcaption class="thumb__label"><b>Side door</b>May 27, 2026, 09:10</figcaption><span class="thumb__badge thumb__badge--start"><svg class="icon" aria-hidden="true"><use href="#i-person-standing"/></svg></span><span class="thumb__badge thumb__badge--end">90%</span></figure>
+        <figure class="thumb thumb--d" style="margin:0"><figcaption class="thumb__label"><b>Workshop</b>May 27, 2026, 08:17</figcaption><span class="thumb__badge thumb__badge--start"><svg class="icon" aria-hidden="true"><use href="#i-person-standing"/></svg></span><span class="thumb__badge thumb__badge--end">90%</span></figure>
+        <figure class="thumb thumb--a" style="margin:0"><figcaption class="thumb__label"><b>Gate</b>May 27, 2026, 13:24</figcaption><span class="thumb__badge thumb__badge--start"><svg class="icon" aria-hidden="true"><use href="#i-person-standing"/></svg></span><span class="thumb__badge thumb__badge--end">90%</span></figure>
+        <figure class="thumb thumb--b" style="margin:0"><figcaption class="thumb__label"><b>Yard</b>May 27, 2026, 12:31</figcaption><span class="thumb__badge thumb__badge--start"><svg class="icon" aria-hidden="true"><use href="#i-person-standing"/></svg></span><span class="thumb__badge thumb__badge--end">90%</span></figure>
+        <figure class="thumb thumb--c" style="margin:0"><figcaption class="thumb__label"><b>Lobby 1</b>May 27, 2026, 11:38</figcaption><span class="thumb__badge thumb__badge--start"><svg class="icon" aria-hidden="true"><use href="#i-person-standing"/></svg></span><span class="thumb__badge thumb__badge--end">90%</span></figure>
+        <figure class="thumb thumb--d" style="margin:0"><figcaption class="thumb__label"><b>Car park</b>May 27, 2026, 10:45</figcaption><span class="thumb__badge thumb__badge--start"><svg class="icon" aria-hidden="true"><use href="#i-person-standing"/></svg></span><span class="thumb__badge thumb__badge--end">90%</span></figure>
+        <figure class="thumb thumb--a" style="margin:0"><figcaption class="thumb__label"><b>Side door</b>May 27, 2026, 09:52</figcaption><span class="thumb__badge thumb__badge--start"><svg class="icon" aria-hidden="true"><use href="#i-person-standing"/></svg></span><span class="thumb__badge thumb__badge--end">90%</span></figure>
+        <figure class="thumb thumb--b" style="margin:0"><figcaption class="thumb__label"><b>Workshop</b>May 27, 2026, 08:59</figcaption><span class="thumb__badge thumb__badge--start"><svg class="icon" aria-hidden="true"><use href="#i-person-standing"/></svg></span><span class="thumb__badge thumb__badge--end">90%</span></figure>
+        <figure class="thumb thumb--c" style="margin:0"><figcaption class="thumb__label"><b>Gate</b>May 27, 2026, 13:06</figcaption><span class="thumb__badge thumb__badge--start"><svg class="icon" aria-hidden="true"><use href="#i-person-standing"/></svg></span><span class="thumb__badge thumb__badge--end">90%</span></figure>
+        <figure class="thumb thumb--d" style="margin:0"><figcaption class="thumb__label"><b>Yard</b>May 27, 2026, 12:13</figcaption><span class="thumb__badge thumb__badge--start"><svg class="icon" aria-hidden="true"><use href="#i-person-standing"/></svg></span><span class="thumb__badge thumb__badge--end">90%</span></figure>
+        <figure class="thumb thumb--a" style="margin:0"><figcaption class="thumb__label"><b>Lobby 1</b>May 27, 2026, 11:20</figcaption><span class="thumb__badge thumb__badge--start"><svg class="icon" aria-hidden="true"><use href="#i-person-standing"/></svg></span><span class="thumb__badge thumb__badge--end">90%</span></figure>
+        <figure class="thumb thumb--b" style="margin:0"><figcaption class="thumb__label"><b>Car park</b>May 27, 2026, 10:27</figcaption><span class="thumb__badge thumb__badge--start"><svg class="icon" aria-hidden="true"><use href="#i-person-standing"/></svg></span><span class="thumb__badge thumb__badge--end">90%</span></figure>
+        <figure class="thumb thumb--c" style="margin:0"><figcaption class="thumb__label"><b>Side door</b>May 27, 2026, 09:34</figcaption><span class="thumb__badge thumb__badge--start"><svg class="icon" aria-hidden="true"><use href="#i-person-standing"/></svg></span><span class="thumb__badge thumb__badge--end">90%</span></figure>
+        <figure class="thumb thumb--d" style="margin:0"><figcaption class="thumb__label"><b>Workshop</b>May 27, 2026, 08:41</figcaption><span class="thumb__badge thumb__badge--start"><svg class="icon" aria-hidden="true"><use href="#i-person-standing"/></svg></span><span class="thumb__badge thumb__badge--end">90%</span></figure>
+      </div>
+    </div></main>
+  </div>
+  <span class="view__name">e. detections</span>
+</section>
+
+<!-- (f) Policy form: radio rows and segmented track ..................................................... -->
+<section class="view" id="view-f">
+  <div class="shell">
+    <header class="topbar">
+      <div class="topbar__site"><svg class="icon" aria-hidden="true"><use href="#i-globe"/></svg>Main site<svg class="icon" aria-hidden="true"><use href="#i-chevron-down"/></svg></div>
+      <a class="topbar__app"><svg class="icon" aria-hidden="true"><use href="#i-disc"/></svg></a>
+      <a class="topbar__app topbar__app--active"><svg class="icon" aria-hidden="true"><use href="#i-video"/></svg>Cameras</a>
+      <a class="topbar__app"><svg class="icon" aria-hidden="true"><use href="#i-door-closed"/></svg></a>
+      <a class="topbar__app"><svg class="icon" aria-hidden="true"><use href="#i-panel-left"/></svg></a>
+      <a class="topbar__app"><svg class="icon" aria-hidden="true"><use href="#i-smartphone"/></svg></a>
+      <div class="topbar__end"><svg class="icon" aria-hidden="true"><use href="#i-contrast"/></svg><span class="avatar"></span></div>
+    </header>
+    <nav class="rail">
+      <a class="rail__item"><svg class="icon icon--rail" aria-hidden="true"><use href="#i-layout-grid"/></svg></a><a class="rail__item"><svg class="icon icon--rail" aria-hidden="true"><use href="#i-scan-search"/></svg></a><a class="rail__item"><svg class="icon icon--rail" aria-hidden="true"><use href="#i-cctv"/></svg></a><a class="rail__item"><svg class="icon icon--rail" aria-hidden="true"><use href="#i-play"/></svg></a><a class="rail__item"><svg class="icon icon--rail" aria-hidden="true"><use href="#i-folder-check"/></svg></a>
+      <span class="rail__spacer"></span>
+      <a class="rail__item rail__item--active"><svg class="icon icon--rail" aria-hidden="true"><use href="#i-settings"/></svg></a><a class="rail__item"><svg class="icon icon--rail" aria-hidden="true"><use href="#i-clipboard-list"/></svg></a><a class="rail__item"><svg class="icon icon--rail" aria-hidden="true"><use href="#i-siren"/></svg></a><a class="rail__item"><svg class="icon icon--rail" aria-hidden="true"><use href="#i-map"/></svg></a>
+    </nav>
+    <main class="main" style="display:flex">
+      <nav class="nav">
+        <a class="nav__item"><svg class="icon" aria-hidden="true"><use href="#i-sliders-horizontal"/></svg>General</a>
+        <a class="nav__item nav__item--selected"><svg class="icon" aria-hidden="true"><use href="#i-shield-check"/></svg>Policies &amp; schedules</a>
+        <a class="nav__item"><svg class="icon" aria-hidden="true"><use href="#i-credit-card"/></svg>Storage</a>
+        <a class="nav__item"><svg class="icon" aria-hidden="true"><use href="#i-ticket"/></svg>Licences</a>
+        <a class="nav__item"><svg class="icon" aria-hidden="true"><use href="#i-contact"/></svg>Visitors</a>
+        <div class="nav__divider"></div>
+        <a class="nav__item"><svg class="icon" aria-hidden="true"><use href="#i-network"/></svg>Network</a>
+        <a class="nav__item"><svg class="icon" aria-hidden="true"><use href="#i-user-cog"/></svg>Admins &amp; users</a>
+        <div class="nav__divider"></div>
+        <div class="nav__meta">Bullseye 0.1<a>View release notes</a><a>Report a problem</a></div>
+      </nav>
+      <div style="position:relative;flex:1;padding:var(--space-4) var(--space-4) 0 32px">
+        <button class="btn" aria-label="Back" style="position:absolute;left:-1px;top:var(--space-4);width:var(--space-6);padding:0;border:1px solid var(--color-border);border-left-color:var(--color-surface-page);border-radius:0 var(--radius-control) var(--radius-control) 0;background:var(--color-surface-page)"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-chevron-left"/></svg></button>
+        <div class="form-row"><span class="form-row__label">Name</span><label class="input" style="width:348px"><input></label></div>
+        <div class="form-row"><span class="form-row__label">Cameras</span><div class="option-row"><label class="radio"><input type="radio" name="cams" checked>All</label><label class="radio"><input type="radio" name="cams">Custom</label></div></div>
+        <div class="form-row"><span class="form-row__label">Users</span><div class="option-row"><label class="radio"><input type="radio" name="users" checked>All</label><label class="radio"><input type="radio" name="users">Custom</label></div></div>
+        <div class="form-row"><span class="form-row__label">Schedule</span><div class="segmented-track"><span class="segmented-track__item segmented-track__item--selected">Always</span><span class="segmented-track__item">Predefined</span><span class="segmented-track__item">Custom</span></div></div>
+        <div style="position:absolute;left:104px;top:694px;display:flex;gap:var(--space-2)"><button class="btn btn--primary">Create</button><button class="btn btn--ghost">Cancel</button></div>
+      </div>
+    </main>
+  </div>
+  <span class="view__name">f. policy form</span>
+</section>
+
+<!-- (g) Sensor table with checkboxes and chart header controls ......................................... -->
+<section class="view" id="view-g">
+  <div class="shell">
+    <header class="topbar">
+      <div class="topbar__site"><svg class="icon" aria-hidden="true"><use href="#i-globe"/></svg>Main site<svg class="icon" aria-hidden="true"><use href="#i-chevron-down"/></svg></div>
+      <a class="topbar__app"><svg class="icon" aria-hidden="true"><use href="#i-disc"/></svg></a>
+      <a class="topbar__app topbar__app--active"><svg class="icon" aria-hidden="true"><use href="#i-video"/></svg>Cameras</a>
+      <a class="topbar__app"><svg class="icon" aria-hidden="true"><use href="#i-door-closed"/></svg></a>
+      <a class="topbar__app"><svg class="icon" aria-hidden="true"><use href="#i-panel-left"/></svg></a>
+      <a class="topbar__app"><svg class="icon" aria-hidden="true"><use href="#i-smartphone"/></svg></a>
+      <div class="topbar__end"><svg class="icon" aria-hidden="true"><use href="#i-contrast"/></svg><span class="avatar"></span></div>
+    </header>
+    <nav class="rail">
+      <a class="rail__item"><svg class="icon icon--rail" aria-hidden="true"><use href="#i-layout-grid"/></svg></a><a class="rail__item"><svg class="icon icon--rail" aria-hidden="true"><use href="#i-scan-search"/></svg></a><a class="rail__item rail__item--active"><svg class="icon icon--rail" aria-hidden="true"><use href="#i-cctv"/></svg></a><a class="rail__item"><svg class="icon icon--rail" aria-hidden="true"><use href="#i-play"/></svg></a><a class="rail__item"><svg class="icon icon--rail" aria-hidden="true"><use href="#i-folder-check"/></svg></a>
+      <span class="rail__spacer"></span>
+      <a class="rail__item"><svg class="icon icon--rail" aria-hidden="true"><use href="#i-settings"/></svg></a><a class="rail__item"><svg class="icon icon--rail" aria-hidden="true"><use href="#i-clipboard-list"/></svg></a><a class="rail__item"><svg class="icon icon--rail" aria-hidden="true"><use href="#i-siren"/></svg></a><a class="rail__item"><svg class="icon icon--rail" aria-hidden="true"><use href="#i-map"/></svg></a>
+    </nav>
+    <main class="main"><div class="page" style="padding-right:0">
+      <div class="toolbar" style="width:1288px">
+        <label class="input" style="width:248px"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg><input placeholder="Search"></label>
+        <div class="segmented"><span class="segmented__item segmented__item--selected">Temperature</span><span class="segmented__item">Humidity</span><span class="segmented__item">Light</span></div>
+        <div class="toolbar__end">
+          <button class="btn btn--link"><svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg>Sensor settings</button>
+          <button class="btn btn--link"><svg class="icon" aria-hidden="true"><use href="#i-siren"/></svg>Create alarm</button>
+          <div class="segmented"><span class="segmented__item segmented__item--selected">1D</span><span class="segmented__item">1W</span><span class="segmented__item">1M</span><span class="segmented__item"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-calendar-days"/></svg></span></div>
+          <button class="btn" aria-label="Close" style="width:var(--size-control);padding:0;margin-left:var(--space-1)"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
+        </div>
+      </div>
+      <div class="chart" style="margin-top:var(--space-2);height:196px;width:1288px"><svg width="1288" height="196" role="img" aria-label="Sensor temperature, last day">
+        <line class="grid" x1="40" x2="1280" y1="10.0" y2="10.0"/><text x="32" y="14.0" text-anchor="end">75</text><line class="grid" x1="40" x2="1280" y1="42.6" y2="42.6"/><text x="32" y="46.6" text-anchor="end">60</text><line class="grid" x1="40" x2="1280" y1="75.2" y2="75.2"/><text x="32" y="79.2" text-anchor="end">45</text><line class="grid" x1="40" x2="1280" y1="107.8" y2="107.8"/><text x="32" y="111.8" text-anchor="end">30</text><line class="grid" x1="40" x2="1280" y1="140.4" y2="140.4"/><text x="32" y="144.4" text-anchor="end">15</text><line class="grid" x1="40" x2="1280" y1="173.0" y2="173.0"/>
+        <line class="grid" x1="40.0" x2="40.0" y1="10" y2="173"/><line class="grid" x1="89.6" x2="89.6" y1="10" y2="173"/><line class="grid" x1="139.2" x2="139.2" y1="10" y2="173"/><line class="grid" x1="188.8" x2="188.8" y1="10" y2="173"/><line class="grid" x1="238.4" x2="238.4" y1="10" y2="173"/><line class="grid" x1="288.0" x2="288.0" y1="10" y2="173"/><line class="grid" x1="337.6" x2="337.6" y1="10" y2="173"/><line class="grid" x1="387.2" x2="387.2" y1="10" y2="173"/><line class="grid" x1="436.8" x2="436.8" y1="10" y2="173"/><line class="grid" x1="486.4" x2="486.4" y1="10" y2="173"/><line class="grid" x1="536.0" x2="536.0" y1="10" y2="173"/><line class="grid" x1="585.6" x2="585.6" y1="10" y2="173"/><line class="grid" x1="635.2" x2="635.2" y1="10" y2="173"/><line class="grid" x1="684.8" x2="684.8" y1="10" y2="173"/><line class="grid" x1="734.4" x2="734.4" y1="10" y2="173"/><line class="grid" x1="784.0" x2="784.0" y1="10" y2="173"/><line class="grid" x1="833.6" x2="833.6" y1="10" y2="173"/><line class="grid" x1="883.2" x2="883.2" y1="10" y2="173"/><line class="grid" x1="932.8" x2="932.8" y1="10" y2="173"/><line class="grid" x1="982.4" x2="982.4" y1="10" y2="173"/><line class="grid" x1="1032.0" x2="1032.0" y1="10" y2="173"/><line class="grid" x1="1081.6" x2="1081.6" y1="10" y2="173"/><line class="grid" x1="1131.2" x2="1131.2" y1="10" y2="173"/><line class="grid" x1="1180.8" x2="1180.8" y1="10" y2="173"/><line class="grid" x1="1230.4" x2="1230.4" y1="10" y2="173"/><line class="grid" x1="1280.0" x2="1280.0" y1="10" y2="173"/>
+        <text x="89.6" y="187" text-anchor="middle">12 AM</text><text x="139.2" y="187" text-anchor="middle">11 PM</text><text x="188.8" y="187" text-anchor="middle">10 PM</text><text x="238.4" y="187" text-anchor="middle">9 PM</text><text x="288.0" y="187" text-anchor="middle">8 PM</text><text x="337.6" y="187" text-anchor="middle">7 PM</text><text x="387.2" y="187" text-anchor="middle">6 PM</text><text x="436.8" y="187" text-anchor="middle">5 PM</text><text x="486.4" y="187" text-anchor="middle">4 PM</text><text x="536.0" y="187" text-anchor="middle">3 PM</text><text x="585.6" y="187" text-anchor="middle">2 PM</text><text x="635.2" y="187" text-anchor="middle">1 PM</text><text x="684.8" y="187" text-anchor="middle">12 PM</text><text x="734.4" y="187" text-anchor="middle">11 AM</text><text x="784.0" y="187" text-anchor="middle">10 AM</text><text x="833.6" y="187" text-anchor="middle">9 AM</text><text x="883.2" y="187" text-anchor="middle">8 AM</text><text x="932.8" y="187" text-anchor="middle">7 AM</text><text x="982.4" y="187" text-anchor="middle">6 AM</text><text x="1032.0" y="187" text-anchor="middle">5 AM</text><text x="1081.6" y="187" text-anchor="middle">4 AM</text><text x="1131.2" y="187" text-anchor="middle">3 AM</text><text x="1180.8" y="187" text-anchor="middle">2 AM</text><text x="1230.4" y="187" text-anchor="middle">1 AM</text><text x="1280.0" y="187" text-anchor="middle">Now</text>
+        <polyline class="series" style="stroke:var(--color-series-2)" points="40.0,136.1 65.8,124.0 91.7,132.3 117.5,133.3 143.3,126.5 169.2,129.1 195.0,131.8 220.8,126.2 246.7,126.2 272.5,129.0 298.3,127.1 324.2,127.8 350.0,125.4 375.8,132.9 401.7,131.2 427.5,126.8 453.3,127.0 479.2,135.4 505.0,127.1 530.8,130.0 556.7,124.0 582.5,125.5 608.3,134.5 634.2,129.4 660.0,124.0 685.8,127.1 711.7,127.7 737.5,128.5 763.3,124.2 789.2,124.2 815.0,131.2 840.8,131.7 866.7,125.1 892.5,131.7 918.3,94.9 944.2,132.2 970.0,130.5 995.8,132.2 1021.7,123.8 1047.5,128.8 1073.3,126.5 1099.2,124.6 1125.0,135.3 1150.8,132.5 1176.7,128.7 1202.5,129.4 1228.3,130.6 1254.2,133.5 1280.0,124.2"/>
+        <polyline class="series" style="stroke:var(--color-series-4)" points="40.0,126.4 65.8,121.0 91.7,121.4 117.5,115.8 143.3,111.3 169.2,118.4 195.0,124.5 220.8,120.3 246.7,122.4 272.5,121.0 298.3,120.0 324.2,121.6 350.0,118.1 375.8,116.7 401.7,123.3 427.5,111.6 453.3,119.4 479.2,112.4 505.0,116.3 530.8,116.3 556.7,118.4 582.5,118.6 608.3,115.4 634.2,111.0 660.0,120.5 685.8,115.0 711.7,123.0 737.5,117.2 763.3,121.3 789.2,121.6 815.0,120.6 840.8,113.5 866.7,112.1 892.5,125.4 918.3,61.0 944.2,126.0 970.0,120.3 995.8,124.7 1021.7,126.0 1047.5,110.0 1073.3,123.5 1099.2,116.4 1125.0,124.9 1150.8,119.4 1176.7,117.1 1202.5,125.0 1228.3,111.3 1254.2,112.0 1280.0,111.9"/>
+        <polyline class="series" style="stroke:var(--color-series-5)" points="40.0,119.7 65.8,119.5 91.7,120.7 117.5,125.0 143.3,127.3 169.2,125.2 195.0,126.7 220.8,127.3 246.7,122.0 272.5,125.3 298.3,120.9 324.2,123.1 350.0,121.4 375.8,125.3 401.7,119.7 427.5,125.3 453.3,124.1 479.2,119.6 505.0,126.3 530.8,123.1 556.7,127.3 582.5,119.4 608.3,121.8 634.2,119.3 660.0,127.2 685.8,119.5 711.7,125.7 737.5,118.9 763.3,122.4 789.2,121.5 815.0,125.0 840.8,125.4 866.7,125.5 892.5,122.5 918.3,100.8 944.2,120.7 970.0,121.3 995.8,121.2 1021.7,123.0 1047.5,127.1 1073.3,126.4 1099.2,119.4 1125.0,126.2 1150.8,121.4 1176.7,119.6 1202.5,127.0 1228.3,119.7 1254.2,119.9 1280.0,118.7"/>
+        <polyline class="series" style="stroke:var(--color-series-3)" points="40.0,158.0 65.8,158.8 91.7,160.3 117.5,161.1 143.3,159.0 169.2,158.3 195.0,160.4 220.8,161.1 246.7,160.4 272.5,158.3 298.3,159.7 324.2,160.6 350.0,159.4 375.8,158.9 401.7,160.7 427.5,159.0 453.3,160.3 479.2,161.3 505.0,160.8 530.8,157.8 556.7,157.8 582.5,159.4 608.3,158.3 634.2,158.1 660.0,161.3 685.8,159.3 711.7,161.5 737.5,160.0 763.3,159.7 789.2,158.8 815.0,158.0 840.8,160.0 866.7,161.3 892.5,160.2 918.3,148.4 944.2,159.3 970.0,159.9 995.8,159.7 1021.7,159.9 1047.5,158.8 1073.3,160.6 1099.2,158.9 1125.0,162.0 1150.8,160.8 1176.7,159.8 1202.5,161.3 1228.3,159.0 1254.2,160.9 1280.0,161.1"/>
+      </svg></div>
+      <div style="margin-top:var(--space-2);width:1282px"><table class="table">
+        <colgroup><col style="width:24px"><col style="width:24px"><col style="width:60px"><col style="width:191px"><col style="width:170px"><col span="6" style="width:135px"><col></colgroup>
+        <thead><tr><th class="col-check"><label class="check"><input type="checkbox" checked aria-label="Select all"></label></th><th class="col-dot"></th><th>Type</th><th>Name</th><th>Model</th><th>Temperature (&deg;C) <svg class="icon icon--sm sort" aria-hidden="true"><use href="#i-arrow-down"/></svg></th><th>Humidity (RH) <svg class="icon icon--sm sort" aria-hidden="true"><use href="#i-arrow-down"/></svg></th><th>Light (lux) <svg class="icon icon--sm sort" aria-hidden="true"><use href="#i-arrow-down"/></svg></th><th>Leak <svg class="icon icon--sm sort" aria-hidden="true"><use href="#i-arrow-down"/></svg></th><th>Motion <svg class="icon icon--sm sort" aria-hidden="true"><use href="#i-arrow-down"/></svg></th><th>Tamper <svg class="icon icon--sm sort" aria-hidden="true"><use href="#i-arrow-down"/></svg></th><th></th></tr></thead>
+        <tbody>
+          <tr><td class="col-check"><label class="check" style="--check-color:var(--color-series-2)"><input type="checkbox" checked aria-label="Plot Workshop 1"></label></td><td class="col-dot"><span class="dot"></span></td><td class="col-type"><span class="type-glyph"></span></td><td><span style="display:flex;justify-content:space-between;align-items:center">Workshop 1<svg style="color:var(--color-status-warning);margin-right:36px" class="icon icon--sm" aria-hidden="true"><use href="#i-battery-low"/></svg></span></td><td>UP sensor</td><td class="text-success">32</td><td class="text-danger">80%</td><td>25</td><td class="text-success">None</td><td>10:12 AM</td><td>-</td><td></td></tr>
+          <tr><td class="col-check"><label class="check" style="--check-color:var(--color-series-3)"><input type="checkbox" checked aria-label="Plot Workshop 2"></label></td><td class="col-dot"><span class="dot"></span></td><td class="col-type"><span class="type-glyph"></span></td><td><span style="display:flex;justify-content:space-between;align-items:center">Workshop 2<svg style="color:var(--color-status-success);margin-right:36px" class="icon icon--sm" aria-hidden="true"><use href="#i-battery-full"/></svg></span></td><td>UP sensor</td><td class="text-danger">50</td><td class="text-success">42%</td><td>21</td><td class="text-danger">Leak detected</td><td>9:08 AM</td><td>-</td><td></td></tr>
+          <tr><td class="col-check"><label class="check"><input type="checkbox" aria-label="Plot Server room"></label></td><td class="col-dot"><span class="dot"></span></td><td class="col-type"><span class="type-glyph"></span></td><td><span style="display:flex;justify-content:space-between;align-items:center">Server room<svg style="color:var(--color-status-success);margin-right:36px" class="icon icon--sm" aria-hidden="true"><use href="#i-battery-full"/></svg></span></td><td>UP sensor</td><td>32</td><td>35%</td><td>2</td><td class="text-success">None</td><td>9:07 AM</td><td>-</td><td></td></tr>
+          <tr><td class="col-check"><label class="check"><input type="checkbox" aria-label="Plot Office 1"></label></td><td class="col-dot"><span class="dot"></span></td><td class="col-type"><span class="type-glyph"></span></td><td><span style="display:flex;justify-content:space-between;align-items:center">Office 1<svg style="color:var(--color-status-warning);margin-right:36px" class="icon icon--sm" aria-hidden="true"><use href="#i-battery-low"/></svg></span></td><td>UP sensor</td><td>32</td><td>47%</td><td>25</td><td class="text-success">None</td><td>8:05 AM</td><td>-</td><td></td></tr>
+          <tr><td class="col-check"><label class="check"><input type="checkbox" aria-label="Plot Office 2"></label></td><td class="col-dot"><span class="dot"></span></td><td class="col-type"><span class="type-glyph"></span></td><td><span style="display:flex;justify-content:space-between;align-items:center">Office 2<svg style="color:var(--color-status-warning);margin-right:36px" class="icon icon--sm" aria-hidden="true"><use href="#i-battery-low"/></svg></span></td><td>UP sensor</td><td>29</td><td>46%</td><td>25</td><td class="text-success">None</td><td>8:01 AM</td><td>-</td><td></td></tr>
+          <tr><td class="col-check"><label class="check"><input type="checkbox" aria-label="Plot Kitchen"></label></td><td class="col-dot"><span class="dot"></span></td><td class="col-type"><span class="type-glyph"></span></td><td><span style="display:flex;justify-content:space-between;align-items:center">Kitchen<svg style="color:var(--color-status-success);margin-right:36px" class="icon icon--sm" aria-hidden="true"><use href="#i-battery-full"/></svg></span></td><td>UP sensor</td><td>15</td><td>43%</td><td>4</td><td class="text-success">None</td><td>8:00 AM</td><td>-</td><td></td></tr>
+          <tr><td class="col-check"><label class="check" style="--check-color:var(--color-series-4)"><input type="checkbox" checked aria-label="Plot Store room 1"></label></td><td class="col-dot"><span class="dot"></span></td><td class="col-type"><span class="type-glyph"></span></td><td><span style="display:flex;justify-content:space-between;align-items:center">Store room 1<svg style="color:var(--color-status-success);margin-right:36px" class="icon icon--sm" aria-hidden="true"><use href="#i-battery-full"/></svg></span></td><td>UP sensor</td><td>28</td><td>39%</td><td>22</td><td class="text-success">None</td><td>7:54 AM</td><td>-</td><td></td></tr>
+          <tr><td class="col-check"><label class="check" style="--check-color:var(--color-series-5)"><input type="checkbox" checked aria-label="Plot Store room 2"></label></td><td class="col-dot"><span class="dot"></span></td><td class="col-type"><span class="type-glyph"></span></td><td><span style="display:flex;justify-content:space-between;align-items:center">Store room 2<svg style="color:var(--color-status-success);margin-right:36px" class="icon icon--sm" aria-hidden="true"><use href="#i-battery-full"/></svg></span></td><td>UP sensor</td><td>27</td><td>38%</td><td>23</td><td class="text-success">None</td><td>7:13 AM</td><td>-</td><td></td></tr>
+          <tr><td class="col-check"><label class="check"><input type="checkbox" aria-label="Plot Locker room 1"></label></td><td class="col-dot"><span class="dot"></span></td><td class="col-type"><span class="type-glyph"></span></td><td><span style="display:flex;justify-content:space-between;align-items:center">Locker room 1<svg style="color:var(--color-status-success);margin-right:36px" class="icon icon--sm" aria-hidden="true"><use href="#i-battery-full"/></svg></span></td><td>UP sensor</td><td>14</td><td>41%</td><td>27</td><td class="text-success">None</td><td>7:10 AM</td><td>-</td><td></td></tr>
+          <tr><td class="col-check"><label class="check"><input type="checkbox" aria-label="Plot Locker room 2"></label></td><td class="col-dot"><span class="dot"></span></td><td class="col-type"><span class="type-glyph"></span></td><td><span style="display:flex;justify-content:space-between;align-items:center">Locker room 2<svg style="color:var(--color-status-success);margin-right:36px" class="icon icon--sm" aria-hidden="true"><use href="#i-battery-full"/></svg></span></td><td>UP sensor</td><td>16</td><td>44%</td><td>27</td><td class="text-success">None</td><td>7:08 AM</td><td>-</td><td></td></tr>
+          <tr><td class="col-check"><label class="check"><input type="checkbox" aria-label="Plot Meeting room"></label></td><td class="col-dot"><span class="dot"></span></td><td class="col-type"><span class="type-glyph"></span></td><td><span style="display:flex;justify-content:space-between;align-items:center">Meeting room<svg style="color:var(--color-status-success);margin-right:36px" class="icon icon--sm" aria-hidden="true"><use href="#i-battery-full"/></svg></span></td><td>UP sensor</td><td>22</td><td>33%</td><td>15</td><td class="text-success">None</td><td>-</td><td>-</td><td></td></tr>
+          <tr><td class="col-check"><label class="check"><input type="checkbox" aria-label="Plot Service room"></label></td><td class="col-dot"><span class="dot"></span></td><td class="col-type"><span class="type-glyph"></span></td><td><span style="display:flex;justify-content:space-between;align-items:center">Service room<svg style="color:var(--color-status-success);margin-right:36px" class="icon icon--sm" aria-hidden="true"><use href="#i-battery-full"/></svg></span></td><td>UP sensor</td><td>26</td><td>37%</td><td>26</td><td class="text-success">None</td><td>-</td><td>-</td><td></td></tr>
+          <tr><td class="col-check"><label class="check"><input type="checkbox" aria-label="Plot Sink"></label></td><td class="col-dot"><span class="dot"></span></td><td class="col-type"><span class="type-glyph"></span></td><td><span style="display:flex;justify-content:space-between;align-items:center">Sink<svg style="color:var(--color-status-success);margin-right:36px" class="icon icon--sm" aria-hidden="true"><use href="#i-battery-full"/></svg></span></td><td>UP sensor</td><td>15</td><td>39%</td><td>9</td><td class="text-success">None</td><td>-</td><td>-</td><td></td></tr>
+          <tr><td class="col-check"><label class="check"><input type="checkbox" aria-label="Plot Loading bay"></label></td><td class="col-dot"><span class="dot"></span></td><td class="col-type"><span class="type-glyph"></span></td><td><span style="display:flex;justify-content:space-between;align-items:center">Loading bay<svg style="color:var(--color-status-success);margin-right:36px" class="icon icon--sm" aria-hidden="true"><use href="#i-battery-full"/></svg></span></td><td>UP sensor</td><td>27</td><td>32%</td><td>4</td><td class="text-success">None</td><td>6:45 AM</td><td>-</td><td></td></tr>
+        </tbody>
+      </table></div>
+    </div></main>
+  </div>
+  <span class="view__name">g. sensor table</span>
+</section>
+
+<!-- Additional components not tied to one of the seven views ........................................... -->
+<section class="view" id="view-h" style="height:auto;padding:var(--space-4)">
+  <div style="display:flex;gap:var(--space-6);align-items:flex-start;flex-wrap:wrap">
+    <div class="toast"><div class="toast__title">1 case archived</div><div class="toast__row"><svg class="icon" aria-hidden="true"><use href="#i-file"/></svg>Yard_May-14.zip<svg class="icon" aria-hidden="true"><use href="#i-circle-check"/></svg></div></div>
+    <div class="card" style="width:280px">
+      <h2 class="card__header" style="margin-top:0;font-size:inherit">Users<span class="card__action"><svg class="icon" aria-hidden="true"><use href="#i-chevron-right"/></svg></span></h2>
+      <div class="count-row">Active users<span class="count-row__count">120</span></div>
+      <div class="count-row">Active visitors<span class="count-row__count">24</span></div>
+      <div class="count-row">Active credentials<span class="count-row__count">228</span></div>
+    </div>
+    <div class="map" style="width:320px;height:180px">
+      <span class="map-cluster" style="left:40px;top:24px">2</span><span class="map-cluster" style="left:220px;top:40px">4</span>
+      <span class="map-label" style="left:60px;top:100px">North site <span class="dot"></span>24</span>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:var(--space-2)">
+      <span class="pill"><span class="dot"></span>Yard incident</span>
+      <span><span class="badge"><svg class="icon" aria-hidden="true"><use href="#i-flask-conical"/></svg>Labs</span> <span class="badge badge--subtle">New</span></span>
+      <span><span class="dot"></span> <span class="dot dot--warning"></span> <span class="dot dot--danger"></span></span>
+    </div>
+    <div class="timeline" style="width:760px">
+      <div class="timeline__entry"><span class="timeline__time">02:10:01 PM</span><div class="timeline__title">Yard stairs</div>
+        <div class="timeline__body"><div class="timeline__thumb"></div><div class="note" style="flex:1">A person enters the yard by the east stairs.</div></div></div>
+      <div class="timeline__entry"><span class="timeline__time">02:10:52 PM</span><div class="timeline__title">Gate</div>
+        <div class="timeline__body"><div class="timeline__thumb"></div><div class="note" style="flex:1">The same person leaves through the gate.</div></div></div>
+    </div>
+  </div>
+  <span class="view__name">h. further components</span>
+</section>
+</body>
+</html>

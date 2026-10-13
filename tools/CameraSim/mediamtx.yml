@@ -1,16 +1,57 @@
-# One ffmpeg process publishes both streams of cam1: 1280x720 main and 640x360 sub,
-# H.264, 25 fps, a keyframe every second, no B-frames.
+# Cameras on port 8554. Anyone may read cam1 and cam2; secure/ needs the test user,
+# asked for with digest authentication. Publishing is for the ffmpeg processes below only.
+rtspAuthMethods: [digest]
+authMethod: internal
+authInternalUsers:
+  - user: any
+    ips: ['127.0.0.1', '::1']
+    permissions:
+      - action: publish
+      - action: read
+      - action: api
+  - user: any
+    permissions:
+      - action: read
+        path: '~^cam[0-9]+/'
+  - user: viewer
+    pass: sim-password
+    permissions:
+      - action: read
+        path: '~^secure/'
+
 paths:
+  # One ffmpeg process publishes both streams of cam1: 1280x720 main and 640x360 sub,
+  # H.264, 25 fps, a keyframe every second, no B-frames. Main also carries a G.711 A-law tone.
   cam1/main:
     runOnInit: >-
       ffmpeg -hide_banner -loglevel warning -re
       -f lavfi -i testsrc2=size=1280x720:rate=25
+      -f lavfi -i sine=frequency=440:sample_rate=8000
       -filter_complex "[0:v]split=2[m][s0];[s0]scale=640:360[s]"
       -map "[m]" -c:v libx264 -preset veryfast -tune zerolatency -pix_fmt yuv420p
       -bf 0 -g 25 -keyint_min 25 -sc_threshold 0 -b:v 2M
+      -map 1:a -c:a pcm_alaw -ar 8000 -ac 1
       -f rtsp -rtsp_transport tcp rtsp://localhost:8554/cam1/main
       -map "[s]" -c:v libx264 -preset veryfast -tune zerolatency -pix_fmt yuv420p
       -bf 0 -g 25 -keyint_min 25 -sc_threshold 0 -b:v 300k
       -f rtsp -rtsp_transport tcp rtsp://localhost:8554/cam1/sub
     runOnInitRestart: yes
   cam1/sub:
+
+  # cam2 loops the H.265 clips that the media service encoded (see encode.sh), without
+  # re-encoding. Main carries AAC audio at 16 kHz.
+  cam2/main:
+    runOnInit: >-
+      ffmpeg -hide_banner -loglevel warning -re -stream_loop -1 -i /media/main265.mkv
+      -map 0 -c copy -f rtsp -rtsp_transport tcp rtsp://localhost:8554/cam2/main
+    runOnInitRestart: yes
+  cam2/sub:
+    runOnInit: >-
+      ffmpeg -hide_banner -loglevel warning -re -stream_loop -1 -i /media/sub265.mkv
+      -map 0 -c copy -f rtsp -rtsp_transport tcp rtsp://localhost:8554/cam2/sub
+    runOnInitRestart: yes
+
+  # cam1/sub again, behind a login.
+  secure/main:
+    source: rtsp://127.0.0.1:8554/cam1/sub
+    rtspTransport: tcp

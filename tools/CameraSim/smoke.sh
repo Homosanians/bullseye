@@ -1,21 +1,74 @@
 #!/usr/bin/env bash
-# Starts CameraSim, checks that both streams are H.264 at the expected sizes, then stops it.
+# Starts CameraSim and checks every path: codec and size of the video, the audio codec,
+# and that the protected path refuses a wrong password. Then stops it, unless --keep is
+# given, which leaves it running for the component tests.
+#
+# Docker Compose reads COMPOSE_PROJECT_NAME, CAMERASIM_PORT and CAMERASIM_BASIC_PORT
+# from the environment, so a second copy can run beside another one.
 set -euo pipefail
 cd "$(dirname "$0")"
-trap 'docker compose down --volumes' EXIT
+
+keep=no
+if [ "${1:-}" = "--keep" ]; then
+  keep=yes
+fi
+
+stop() {
+  status=$?
+  if [ "$keep" = no ] || [ "$status" -ne 0 ]; then
+    docker compose down --volumes
+  fi
+}
+trap stop EXIT
 
 docker compose up --detach --wait
 
+# Probes run inside the containers, so they do not depend on ffprobe or on the host ports.
 probe() {
-  docker compose exec -T camera ffprobe -v error -rtsp_transport tcp \
-    -select_streams v:0 -show_entries stream=codec_name,width,height -of csv=p=0 \
-    "rtsp://localhost:8554/$1"
+  service="$1"
+  stream="$2"
+  address="$3"
+  docker compose exec -T "$service" ffprobe -v error -rtsp_transport tcp \
+    -select_streams "$stream" -show_entries stream=codec_name,width,height,sample_rate -of csv=p=0 \
+    "$address"
 }
 
-main="$(probe cam1/main)"
-sub="$(probe cam1/sub)"
-echo "main: $main"
-echo "sub:  $sub"
-[ "$main" = "h264,1280,720" ]
-[ "$sub" = "h264,640,360" ]
+expect() {
+  name="$1"
+  wanted="$2"
+  got="$3"
+  echo "$name: $got"
+  if [ "$got" != "$wanted" ]; then
+    echo "expected $wanted" >&2
+    exit 1
+  fi
+}
+
+refused() {
+  name="$1"
+  shift
+  if "$@" >/dev/null 2>&1; then
+    echo "$name: a login that should fail was accepted" >&2
+    exit 1
+  fi
+  echo "$name: refused"
+}
+
+local=rtsp://localhost:8554
+expect "cam1/main video" "h264,1280,720" "$(probe camera v:0 $local/cam1/main)"
+expect "cam1/main audio" "pcm_alaw,8000" "$(probe camera a:0 $local/cam1/main)"
+expect "cam1/sub video" "h264,640,360" "$(probe camera v:0 $local/cam1/sub)"
+expect "cam2/main video" "hevc,1280,720" "$(probe camera v:0 $local/cam2/main)"
+expect "cam2/main audio" "aac,16000" "$(probe camera a:0 $local/cam2/main)"
+expect "cam2/sub video" "hevc,640,360" "$(probe camera v:0 $local/cam2/sub)"
+
+# The login is checked from the other container: requests from localhost are let in without one.
+expect "secure/main, digest, right password" "h264,640,360" \
+  "$(probe camera-basic v:0 rtsp://viewer:sim-password@camera:8554/secure/main)"
+refused "secure/main, digest, wrong password" probe camera-basic v:0 rtsp://viewer:wrong@camera:8554/secure/main
+refused "secure/main, digest, no login" probe camera-basic v:0 rtsp://camera:8554/secure/main
+expect "secure/main, basic, right password" "h264,640,360" \
+  "$(probe camera v:0 rtsp://viewer:sim-password@camera-basic:8554/secure/main)"
+refused "secure/main, basic, wrong password" probe camera v:0 rtsp://viewer:wrong@camera-basic:8554/secure/main
+
 echo "CameraSim OK"

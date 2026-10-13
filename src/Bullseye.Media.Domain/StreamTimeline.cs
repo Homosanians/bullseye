@@ -21,6 +21,7 @@ public sealed class StreamTimeline
     private readonly long _maxReorder;
     private readonly RtpTimestampUnwrapper _unwrapper = new();
     private bool _started;
+    private bool _restarted;
     private long _anchorRtp;
     private MediaTime _anchorTime;
     private long _lastRtp;
@@ -44,6 +45,14 @@ public sealed class StreamTimeline
         _maxReorder = (long)((maxReorder ?? TimeSpan.FromSeconds(1)).TotalSeconds * clockRate);
     }
 
+    /// <summary>
+    /// Tells the timeline that the stream starts over, as it does when the camera is
+    /// connected to again: the next timestamp has nothing to do with the ones before it,
+    /// however close it happens to be. That timestamp is anchored to the clock like a jump,
+    /// never at or before a time already handed out. Before the first packet this does nothing.
+    /// </summary>
+    public void Restart() => _restarted = _started;
+
     public TimelineSample Map(uint rtpTimestamp)
     {
         long rtp = _unwrapper.Unwrap(rtpTimestamp);
@@ -57,8 +66,10 @@ public sealed class StreamTimeline
         }
 
         long step = rtp - _lastRtp;
-        if (step > _maxForwardGap || step < -_maxReorder)
+        if (_restarted || step > _maxForwardGap || step < -_maxReorder)
         {
+            _restarted = false;
+
             // Re-anchor to the clock, but never at or before a time already handed out.
             MediaTime floor = new(_latest.Ticks + 1);
             Anchor(rtp, now > floor ? now : floor);

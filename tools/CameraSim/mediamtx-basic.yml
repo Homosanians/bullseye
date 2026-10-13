@@ -1,0 +1,20 @@
+# The protected stream on port 8555, asked for with basic authentication. MediaMTX sets
+# the authentication method per server, so basic needs a server of its own.
+rtspAuthMethods: [basic]
+authMethod: internal
+authInternalUsers:
+  - user: any
+    ips: ['127.0.0.1', '::1']
+    permissions:
+      - action: read
+      - action: api
+  - user: viewer
+    pass: sim-password
+    permissions:
+      - action: read
+        path: '~^secure/'
+
+paths:
+  secure/main:
+    source: rtsp://camera:8554/cam1/sub
+    rtspTransport: tcp
