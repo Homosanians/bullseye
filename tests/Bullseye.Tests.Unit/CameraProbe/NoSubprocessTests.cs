@@ -47,6 +47,45 @@ public class NoSubprocessTests
         Assert.DoesNotContain(found, name => name.StartsWith("System.Diagnostics.Process", StringComparison.Ordinal));
     }
 
+    [Fact]
+    public void Nothing_the_probe_is_built_on_starts_a_process_either()
+    {
+        IReadOnlyList<Assembly> libraries = LibrariesOf(typeof(ProbeRun).Assembly);
+
+        // The project's own libraries and the RTSP library; the platform's assemblies are not looked into.
+        Assert.Contains(libraries, library => library.GetName().Name == "Bullseye.Media.Ingest.Rtsp");
+        Assert.Contains(libraries, library => library.GetName().Name == "Bullseye.Control.Onvif");
+        Assert.Contains(libraries, library => library == typeof(global::Rtsp.RtspListener).Assembly);
+        Assert.All(libraries, library => Assert.DoesNotContain(
+            TypeReferences(library),
+            name => name.StartsWith("System.Diagnostics.Process", StringComparison.Ordinal)));
+    }
+
+    /// <summary>Every assembly the given one is built on, directly or not, that is not part of the platform.</summary>
+    private static IReadOnlyList<Assembly> LibrariesOf(Assembly root)
+    {
+        var seen = new Dictionary<string, Assembly>(StringComparer.Ordinal);
+        var pending = new Queue<Assembly>([root]);
+        while (pending.TryDequeue(out Assembly? assembly))
+        {
+            foreach (AssemblyName reference in assembly.GetReferencedAssemblies())
+            {
+                string name = reference.Name ?? string.Empty;
+                bool platform = name.StartsWith("System", StringComparison.Ordinal)
+                    || name.StartsWith("Microsoft.", StringComparison.Ordinal)
+                    || name is "netstandard" or "mscorlib";
+                if (!platform && !seen.ContainsKey(name))
+                {
+                    Assembly library = Assembly.Load(reference);
+                    seen.Add(name, library);
+                    pending.Enqueue(library);
+                }
+            }
+        }
+
+        return [.. seen.Values];
+    }
+
     /// <summary>The full names of the types of other assemblies that the assembly's code names.</summary>
     private static IReadOnlyList<string> TypeReferences(Assembly assembly)
     {

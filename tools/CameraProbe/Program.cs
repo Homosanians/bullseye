@@ -4,8 +4,8 @@ using Bullseye.Tools.CameraProbe;
 using Microsoft.Extensions.Logging;
 
 // cameraprobe: finds ONVIF cameras, logs in, reads their stream links and encoder options,
-// and watches each stream for about 25 s with the project's own RTSP driver to report what
-// it carries. It starts no other program.
+// and watches each stream for about 25 s, and up to one keyframe interval more, with the
+// project's own RTSP driver to report what it carries. It starts no other program.
 //
 // What is printed where:
 //   standard output  Two Markdown tables. They name each camera by the vendor and model it
@@ -17,12 +17,17 @@ using Microsoft.Extensions.Logging;
 //                    of the libraries and of the cameras themselves. A stream address is
 //                    logged at Debug only (--debug-camera), without its login and with the
 //                    camera's name in place of the host.
+//                    The index is a position in this run, not a name that lasts.
 //   --show-hosts     Adds, once, before any camera is spoken to, one line per camera on
 //                    standard error that ties the index to the host: "camera 3 = <host>".
 //                    These are the only lines that ever hold a host.
 //   the prompts      "ONVIF user" and "ONVIF password" on standard error. What is typed for
 //                    the password is not shown. Neither is printed or logged afterwards, put
 //                    into an address or a command line, or written to a file.
+//
+//   --help           The usage line on standard output, and nothing else.
+//   a bad command    What is wrong with it and the usage line on standard error, exit code
+//   line             2. A mistyped argument is named by its position and never repeated.
 //
 // usage: cameraprobe [--verbose] [--show-hosts] [--debug-camera <index|host>] [address ...]
 //   address            a camera's IP or its ONVIF device service URL; skips discovery

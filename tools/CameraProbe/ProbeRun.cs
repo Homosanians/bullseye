@@ -257,7 +257,7 @@ public sealed class ProbeRun
                 IReadOnlyList<MediaProfile> profiles = await session.GetProfilesAsync(cancellation).ConfigureAwait(false);
                 string shown = Shown();
                 ProbeLog.Profiles(_log, shown, profiles.Count);
-                error.WriteLine(string.Create(CultureInfo.InvariantCulture, $"[{camera.Name}] {shown}: {profiles.Count} profile(s), about 25 s each"));
+                error.WriteLine(string.Create(CultureInfo.InvariantCulture, $"[{camera.Name}] {shown}: {profiles.Count} profile(s), about 25 s each and up to one keyframe interval more"));
 
                 bool allRead = true;
                 bool loginRejected = false;

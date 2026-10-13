@@ -61,6 +61,8 @@ dotnet run --project tools/CameraProbe -- 192.0.2.10 192.0.2.11
 
 The probe numbers the cameras of a run from 1: in the order you named them, or in the order of their hosts when it found them itself. Every line it prints calls a camera by that index, `camera 3`, and adds the manufacturer and model once the camera has reported them.
 
+An index is a position in one run, not a name that lasts. When a camera joins the network or stops answering discovery, the cameras after it get other indices in the next run.
+
 To see which host an index stands for, add `--show-hosts`. The probe then prints one line per camera before it speaks to any of them:
 
 ```text
@@ -86,15 +88,17 @@ The tables name each camera by the manufacturer and model it reports. They hold 
 
 On standard error, progress lines and log lines. They name each camera by its index. They hold no host, no address, no user name and no password, and that includes the error messages of cameras and libraries, which often quote the address they failed to reach: every line is checked before it is printed. A camera's host is replaced with the camera's index, any other address with `(address)`, and the login with `***`.
 
-The only lines that hold a host are the ones `--show-hosts` adds. Leave the flag out, and the whole output can be published as it is.
+The only lines the probe writes a host into are the ones `--show-hosts` adds. Leave the flag out before you publish the output, and still read it through once: the check has one limit, described under [Things to know](#things-to-know).
 
 A stream address is logged only at Debug, so only with `--debug-camera`. It is logged without its login, with secret parameters masked, and with the camera's index in place of the host.
 
-Each stream takes about 25 seconds. The exit code is 0 when every camera was read, 1 when something failed or no camera answered, and 2 when the command line cannot be used.
+Each stream takes about 25 seconds, and up to one keyframe interval more. With `--help` the probe prints only its usage line. The exit code is 0 when every camera was read, 1 when something failed or no camera answered, and 2 when the command line cannot be used.
 
 ### Where the stream facts come from
 
-The probe opens each stream once with the built-in RTSP driver and watches it for about 22 seconds from its first frame. After 15 seconds it asks the camera for a keyframe.
+The probe opens each stream once with the built-in RTSP driver. It watches for 15 seconds from the first frame, asks the camera for a keyframe, and watches for 7 seconds more.
+
+The request does not go out at the 15-second mark exactly. The probe waits, for less than one keyframe interval, until two fifths of an interval have passed since the last keyframe. A keyframe that then arrives early is clearly an answer to the request; one asked for just before the next keyframe was due could not be told from it.
 
 | Fact | Source |
 | --- | --- |
@@ -104,12 +108,18 @@ The probe opens each stream once with the built-in RTSP driver and watches it fo
 | Keyframe interval | Counted in frames from one keyframe to the next, over the 15 seconds before the keyframe request. |
 | B-frames | `yes` when a frame is to be shown before one that arrived ahead of it, which is how B-frames arrive. |
 | Audio codec and sample rate | The stream description. |
-| Keyframe on request | A keyframe interval clearly shorter than usual after the request. |
+| Keyframe on request | A keyframe interval that ends after the request and is shorter than four fifths of the usual one. |
 
 Earlier versions of the probe read these facts with `ffprobe`. Two things are lost with it:
 
 - **Audio the driver does not read.** The driver reads G.711 and AAC. A stream with another audio codec shows `none the driver reads`, where `ffprobe` named the codec.
 - **Video the driver does not read.** The driver reads H.264 and H.265. Any other video stream shows `could not probe: the built-in driver cannot read this stream`. Bullseye could not record such a stream either.
+
+Three facts are still reported but are worked out differently:
+
+- **Frame rate** is counted from the frames received. `ffprobe` reported the rate the stream announces.
+- **B-frames** shows `yes` only when frames did arrive out of display order during the watch. A stream that allows B-frames and sends none shows `none`.
+- **Profile** names are the common ones. A rare variant of an H.264 profile is shown under the name of its base profile.
 
 A fact that could not be worked out shows as `not read` or `not measured`.
 

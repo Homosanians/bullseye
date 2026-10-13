@@ -18,7 +18,8 @@ public sealed record RosterCamera(int Index, DiscoveredDevice Device)
 
 /// <summary>
 /// The cameras of one run, numbered from 1 in the order they were named or found.
-/// Discovery sorts by host, so the same network gives the same numbers every run.
+/// An index is a position in this run only: discovery sorts by host, so a camera that
+/// joins or stops answering moves the indices after it.
 /// </summary>
 public sealed class CameraRoster
 {

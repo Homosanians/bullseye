@@ -53,15 +53,15 @@ public sealed class StreamTarget
 }
 
 /// <summary>
-/// How long a stream is watched: <paramref name="BeforeRequest"/> from its first frame to
-/// the keyframe request, <paramref name="AfterRequest"/> from there to the end.
+/// How long a stream is watched: at least <paramref name="BeforeRequest"/> from its first
+/// frame to the keyframe request, then <paramref name="AfterRequest"/> to the end. Between
+/// the two the watch goes on for up to one more GOP, until the moment the request can be
+/// answered visibly; see <see cref="KeyframeMath.RequestDelay"/>.
 /// </summary>
 public sealed record StreamWatchPlan(TimeSpan BeforeRequest, TimeSpan AfterRequest)
 {
     /// <summary>15 s to count GOPs of cameras that send a keyframe as rarely as every 7 s, then 7 s to see the keyframe asked for.</summary>
     public static StreamWatchPlan Default { get; } = new(TimeSpan.FromSeconds(15), TimeSpan.FromSeconds(7));
-
-    public TimeSpan Total => BeforeRequest + AfterRequest;
 }
 
 /// <summary>Opens a stream for a bounded time and reports what arrived.</summary>
@@ -171,7 +171,9 @@ public sealed class RtspStreamWatcher : IStreamWatcher
         {
             // The driver's own timeouts bound the wait for the first frame.
             await Task.WhenAny(firstFrame.Task, sessionOver.Task, run).ConfigureAwait(false);
-            if (firstFrame.Task.IsCompleted && await WaitAsync(_plan.BeforeRequest).ConfigureAwait(false))
+            if (firstFrame.Task.IsCompleted
+                && await WaitAsync(_plan.BeforeRequest).ConfigureAwait(false)
+                && await WaitAsync(RequestDelay()).ConfigureAwait(false))
             {
                 lock (gate)
                 {
@@ -209,6 +211,15 @@ public sealed class RtspStreamWatcher : IStreamWatcher
                 Before = [.. frames.Take(split)],
                 After = [.. frames.Skip(split)],
             };
+        }
+
+        // The wait that puts the keyframe request where its answer can be seen; less than one GOP.
+        TimeSpan RequestDelay()
+        {
+            lock (gate)
+            {
+                return KeyframeMath.RequestDelay(frames);
+            }
         }
 
         // True when the time passed with the stream still up.

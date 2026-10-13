@@ -67,6 +67,9 @@ public static class KeyframeMath
     /// <summary>A usual GOP shorter than this cannot show an extra keyframe: it could not be told from an ordinary one.</summary>
     private const int ShortestTellingGop = 20;
 
+    /// <summary>How far into a GOP the keyframe request goes out, as a part of the GOP.</summary>
+    private const double RequestPoint = 0.4;
+
     /// <summary>
     /// The GOP length in frames: the median number of frames from one keyframe to the next.
     /// Null when fewer than two keyframes were seen.
@@ -100,6 +103,41 @@ public static class KeyframeMath
         return Intervals([.. before, .. after]).Any(interval => interval.End >= before.Count && interval.Frames < usual * 0.8)
             ? KeyframeRequestOutcome.Honored
             : KeyframeRequestOutcome.NotSeen;
+    }
+
+    /// <summary>
+    /// How long to wait before asking for a keyframe, given the frames watched so far. A
+    /// keyframe that comes on request is only told from the one that was due anyway when it
+    /// comes well before that one: so the request goes out two fifths of a GOP after a
+    /// keyframe, where the keyframe it brings ends a GOP less than half the usual length.
+    /// Asked at any fixed moment instead, a camera with a long GOP is asked late in it as
+    /// often as not, and an answer cannot be seen. Zero when the GOP is unknown or too short
+    /// to tell anything.
+    /// </summary>
+    public static TimeSpan RequestDelay(IReadOnlyList<WatchedFrame> before)
+    {
+        ArgumentNullException.ThrowIfNull(before);
+        bool[] keyframes = [.. before.Select(frame => frame.IsKeyframe)];
+        if (GopFrames(keyframes) is not { } usual || usual < ShortestTellingGop)
+        {
+            return TimeSpan.Zero;
+        }
+
+        double seconds = before.Max(frame => frame.Time).Since(before.Min(frame => frame.Time)).TotalSeconds;
+        if (seconds <= 0)
+        {
+            return TimeSpan.Zero;
+        }
+
+        // How far into its GOP the next frame will be, and how many frames until it is two fifths in.
+        int into = before.Count - Array.LastIndexOf(keyframes, true);
+        int wait = (int)Math.Round(usual * RequestPoint) - into;
+        while (wait < 0)
+        {
+            wait += usual;
+        }
+
+        return TimeSpan.FromSeconds(wait * seconds / (before.Count - 1));
     }
 
     /// <summary>Each complete GOP: how many frames it has, and the position of the keyframe that ended it.</summary>

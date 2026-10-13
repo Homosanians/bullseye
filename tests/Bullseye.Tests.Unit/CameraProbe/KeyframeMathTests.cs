@@ -1,3 +1,4 @@
+using Bullseye.Media.Domain;
 using Bullseye.Tools.CameraProbe;
 
 namespace Bullseye.Tests.Unit.CameraProbe;
@@ -64,5 +65,55 @@ public class KeyframeMathTests
     {
         Assert.Equal(KeyframeRequestOutcome.CannotTell, KeyframeMath.RequestOutcome(Frames(12, 12, 5), Frames(12, 12)));
         Assert.Equal(KeyframeRequestOutcome.CannotTell, KeyframeMath.RequestOutcome(Frames(60), Frames(20, 60)));
+    }
+
+    /// <summary>Frames at 25 a second, 40 ms apart, as they arrived.</summary>
+    private static WatchedFrame[] Watched(params int[] gops) =>
+        [.. Frames(gops).Select((keyframe, i) => new WatchedFrame(new MediaTime(i * 3600L), keyframe))];
+
+    [Fact]
+    public void A_keyframe_asked_for_late_in_a_long_gop_cannot_be_told_from_the_one_that_was_due()
+    {
+        // An 8 s GOP at 25 frames a second, asked 7 s into it: the keyframe that comes ends a GOP
+        // of 7 s, too close to the usual 8 s to count. This is why the request waits for its moment.
+        Assert.Equal(
+            KeyframeRequestOutcome.NotSeen,
+            KeyframeMath.RequestOutcome(Frames(200, 175), [false, false, .. Frames(173)]));
+    }
+
+    [Fact]
+    public void The_request_waits_until_two_fifths_of_a_gop_have_passed_since_a_keyframe()
+    {
+        // 175 frames into a GOP of 200: frame 80 of the next GOP is 105 frames away, 4.2 s.
+        WatchedFrame[] before = Watched(200, 175);
+
+        TimeSpan wait = KeyframeMath.RequestDelay(before);
+
+        Assert.Equal(4.2, wait.TotalSeconds, precision: 3);
+
+        // Asked then, a keyframe that comes at once ends a GOP of 80 frames, clearly short of 200.
+        bool[] waited = [.. before.Select(frame => frame.IsKeyframe), .. Enumerable.Repeat(false, 25), .. Frames(80)];
+        Assert.Equal(KeyframeRequestOutcome.Honored, KeyframeMath.RequestOutcome(waited, [false, false, .. Frames(120)]));
+    }
+
+    [Fact]
+    public void The_request_goes_out_at_once_when_the_moment_is_now()
+    {
+        Assert.Equal(TimeSpan.Zero, KeyframeMath.RequestDelay(Watched(50, 50, 20)));
+    }
+
+    [Fact]
+    public void Early_in_a_gop_the_wait_is_the_rest_of_the_two_fifths()
+    {
+        // 5 frames into a GOP of 50: frame 20 is 15 frames away, 0.6 s.
+        Assert.Equal(0.6, KeyframeMath.RequestDelay(Watched(50, 50, 5)).TotalSeconds, precision: 3);
+    }
+
+    [Fact]
+    public void There_is_no_wait_when_the_gop_is_unknown_or_too_short_to_tell()
+    {
+        Assert.Equal(TimeSpan.Zero, KeyframeMath.RequestDelay([]));
+        Assert.Equal(TimeSpan.Zero, KeyframeMath.RequestDelay(Watched(300)));
+        Assert.Equal(TimeSpan.Zero, KeyframeMath.RequestDelay(Watched(12, 12, 12, 3)));
     }
 }
