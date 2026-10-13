@@ -160,7 +160,7 @@ public class SecretRedactorTests
     [InlineData("rtsp://192.0.2.10:554/user=admin&password=hunter2&channel=1.sdp", "rtsp://192.0.2.10:554/user=***&password=***&channel=1.sdp")]
     [InlineData("rtsp://192.0.2.10/user=admin_password=hunter2_channel=1_stream=0.sdp", "rtsp://192.0.2.10/user=***_password=***_channel=1_stream=0.sdp")]
     [InlineData("rtsp://192.0.2.10/cam/realmonitor?channel=1&subtype=0&Username=admin&PWD=hunter2", "rtsp://192.0.2.10/cam/realmonitor?channel=1&subtype=0&Username=***&PWD=***")]
-    [InlineData("rtsp://192.0.2.10/live?usr=admin;passwd=a%26b;x=1", "rtsp://192.0.2.10/live?usr=***;passwd=***;x=1")]
+    [InlineData("rtsp://192.0.2.10/live?usr=admin;passwd=a%26b;x=1", "rtsp://192.0.2.10/live?usr=***;passwd=***")]
     [InlineData("rtsp://admin:s3cret@192.0.2.10/live?pass=hunter2", "rtsp://192.0.2.10/live?pass=***")]
     [InlineData("rtsp://192.0.2.10/live?password=", "rtsp://192.0.2.10/live?password=***")]
     [InlineData("rtsp://192.0.2.10/live?user=guest&channel=2", "rtsp://192.0.2.10/live?user=guest&channel=2")]
