@@ -336,4 +336,33 @@ public sealed partial class RtspMediaReceiverTests
         Assert.Equal(1, receiver.FramesBeforeKeyframe);
         Assert.Contains("parameter sets are not known", Assert.Single(LogLines(), line => line.Contains("Threw away", StringComparison.Ordinal)), StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void The_warning_for_an_unresolved_keyframe_names_the_picture_set_it_looked_for()
+    {
+        using RtspMediaReceiver receiver = NewReceiver();
+        receiver.Start();
+
+        // An IDR slice that uses picture parameter set 5; the camera described number 0.
+        receiver.Receive(VideoData, Frame(1000, 0x65, 0x88, 0x30));
+
+        string warning = Assert.Single(LogLines(), line => line.Contains("Threw away", StringComparison.Ordinal));
+        Assert.Contains("WARN", warning, StringComparison.Ordinal);
+        Assert.Contains("picture parameter set 5 is not known", warning, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void The_warning_for_an_unresolved_keyframe_names_the_sequence_set_when_that_is_the_missing_link()
+    {
+        using RtspMediaReceiver receiver = NewReceiver();
+        receiver.Start();
+
+        // Picture parameter set 1, which names sequence parameter set 4; the camera described number 0 of each.
+        // Then an IDR slice that uses picture parameter set 1.
+        receiver.Receive(VideoData, Frame(1000, 0x68, 0x45, 0x80));
+        receiver.Receive(VideoData, Frame(1000, 0x65, 0x88, 0x50));
+
+        string warning = Assert.Single(LogLines(), line => line.Contains("Threw away", StringComparison.Ordinal));
+        Assert.Contains("sequence parameter set 4, named by picture parameter set 1, is not known", warning, StringComparison.Ordinal);
+    }
 }

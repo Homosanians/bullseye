@@ -9,6 +9,38 @@ namespace Bullseye.Media.Ingest.Rtsp;
 public readonly record struct BuiltAccessUnit(AccessUnit Unit, TimelineSample Sample);
 
 /// <summary>
+/// How far the chain of parameter sets of a keyframe was followed before it broke: the number
+/// of each set that was looked for, and null for the ones that were never reached. The last
+/// number that is not null is where it broke: that set is not known, or, with
+/// <paramref name="CutOff"/>, it is known but ends before it names the next one. With no number
+/// at all, the first slice ended before it named its picture parameter set, or named one that
+/// does not exist.
+/// </summary>
+public readonly record struct UnresolvedChain(int? PictureSet, int? SequenceSet, int? VideoSet, bool CutOff)
+{
+    /// <summary>Says in words which set was looked for and what was wrong with it.</summary>
+    public override string ToString()
+    {
+        if (PictureSet is not { } picture)
+        {
+            return "its first slice names no picture parameter set that can be read";
+        }
+
+        string broken = $"picture parameter set {picture}";
+        if (SequenceSet is { } sequence)
+        {
+            broken = $"sequence parameter set {sequence}, named by {broken},";
+            if (VideoSet is { } video)
+            {
+                broken = $"video parameter set {video}, named by sequence parameter set {sequence} of picture parameter set {picture},";
+            }
+        }
+
+        return CutOff ? $"{broken} ends before it names the set it is built on" : $"{broken} is not known";
+    }
+}
+
+/// <summary>
 /// Turns the NAL units of one received frame into an <see cref="AccessUnit"/>: Annex B
 /// bytes, the keyframe flag from the NAL types, and the time from the stream's timeline.
 /// Every keyframe leaves with the parameter sets it uses, and with no others: the picture
@@ -85,6 +117,9 @@ public sealed class VideoAccessUnitBuilder
     /// set is not put in their place on a guess.
     /// </summary>
     public long UnresolvedKeyframes { get; private set; }
+
+    /// <summary>What was looked for and not found for the keyframe counted last in <see cref="UnresolvedKeyframes"/>.</summary>
+    public UnresolvedChain LastUnresolved { get; private set; }
 
     /// <summary>The parameter sets remembered for the next keyframe, of every type together.</summary>
     public int RememberedParameterSets => _parameterSets.Sum(sets => sets.Count);
@@ -272,30 +307,32 @@ public sealed class VideoAccessUnitBuilder
     /// sets, which include the ones this frame brought. Other parameter sets the frame brought
     /// are remembered but left out of it: a consumer that reads "the" sequence set of a keyframe
     /// must not find one of another number first. Returns null when a set in the chain is not
-    /// known or cannot be read.
+    /// known or cannot be read, and says in <see cref="LastUnresolved"/> which one.
     /// </summary>
     private List<ReadOnlyMemory<byte>>? WithTheSetsItUses(List<ReadOnlyMemory<byte>> nals)
     {
         ReadOnlyMemory<byte> firstSlice = nals.Find(nal => IsPicture(NalUnits.TypeOf(_codec, nal.Span)));
         if (!ParameterSetIds.TryReadPictureSetOfSlice(_codec, firstSlice.Span, out int number))
         {
+            LastUnresolved = default;
             return null;
         }
 
-        // From the picture set upwards: the last type of _parameterSetTypes first.
+        // From the picture set upwards: the last type of _parameterSetTypes first. What was looked
+        // for is kept in that order, so that a chain that breaks can be named.
         var used = new ReadOnlyMemory<byte>[_parameterSetTypes.Length];
+        Span<int?> lookedFor = [null, null, null];
         for (int index = used.Length - 1; index >= 0; index--)
         {
-            if (!_parameterSets[index].TryGetValue(number, out byte[]? set))
+            lookedFor[used.Length - 1 - index] = number;
+            bool known = _parameterSets[index].TryGetValue(number, out byte[]? set);
+            if (!known || (index > 0 && !ParameterSetIds.TryReadNamedSet(_codec, set, out number)))
             {
+                LastUnresolved = new UnresolvedChain(lookedFor[0], lookedFor[1], lookedFor[2], CutOff: known);
                 return null;
             }
 
             used[index] = set;
-            if (index > 0 && !ParameterSetIds.TryReadNamedSet(_codec, set, out number))
-            {
-                return null;
-            }
         }
 
         var result = new List<ReadOnlyMemory<byte>>(nals.Count + used.Length);

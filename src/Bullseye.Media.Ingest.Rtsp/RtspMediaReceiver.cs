@@ -283,7 +283,7 @@ public sealed class RtspMediaReceiver : IDisposable
             string reason = _builder.RefusedAccessUnits != refusedBefore
                 ? $"more parameter sets than a stream can have (more of a type than the type has numbers, one with a number that does not exist, or one over {VideoAccessUnitBuilder.MaxParameterSetBytes} bytes)"
                 : _builder.UnresolvedKeyframes != unresolvedBefore
-                    ? "a keyframe whose parameter sets are not known: the camera has not sent the ones its first slice names, in the stream or in its description"
+                    ? $"a keyframe whose parameter sets are not known: {_builder.LastUnresolved}. The camera has not sent what its first slice names, in the stream or in its description"
                     : Describe(_depacketizer.LastDiscard);
             IngestLog.FrameDiscarded(_logger, reason, discarded);
         }
