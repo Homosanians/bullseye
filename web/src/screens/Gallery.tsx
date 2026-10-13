@@ -29,7 +29,7 @@ import styles from './screens.module.css';
 
 /**
  * Every base component on one page, at `#/gallery`. A development page: it is how
- * a component is looked at next to docs/design-system/specimen.html, and where the
+ * a component is looked at next to design-system/specimen.html, and where the
  * e2e dimension check measures the components no screen uses yet.
  */
 export function Gallery() {
