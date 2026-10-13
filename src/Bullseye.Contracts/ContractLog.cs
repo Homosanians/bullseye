@@ -8,6 +8,17 @@ namespace Bullseye.Contracts.Media;
 /// method anywhere takes one (a test holds that for every project), and a host that wants to say
 /// what it sent or received calls these. Nothing here reads a user name, a password or an address.
 /// </summary>
+/// <remarks>
+/// Nothing calls this yet: the two ends of the contract do not exist. It is here for them.
+/// The media core calls <see cref="Configuration"/> where it is handed a configuration to apply
+/// and <see cref="Preview"/> where a preview is asked for (<c>MediaControl</c> in
+/// <c>Bullseye.Media.Host</c>, Task 23 of the Phase 1 plan); the control plane calls
+/// <see cref="Configuration"/> where it pushes one (<c>MediaLink</c> in
+/// <c>Bullseye.Control.Host</c>, Task 25). Each adds its own line beside it to say what it did.
+/// Should both end up logging the values themselves, this class goes, and with it the mention
+/// of it in the header of <c>media_core.proto</c>; the tests that keep messages out of logs do
+/// not depend on it.
+/// </remarks>
 public static partial class ContractLog
 {
     /// <summary>Says which configuration this is and how much is in it. The caller's own line says what it does with it.</summary>
