@@ -2,8 +2,12 @@ using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 using Bullseye.Media.Domain;
+using Bullseye.Media.Mp4;
 
 namespace Bullseye.Tests.Component;
+
+/// <summary>A segment file that was being written, and how many whole fragments it held when it was looked at.</summary>
+internal sealed record OpenSegment(string File, int Fragments);
 
 /// <summary>
 /// The real media core process (Bullseye.Media.Host, built next to these tests), started with a
@@ -102,6 +106,50 @@ internal sealed class HostProcess : IAsyncDisposable
             Assert.False(_process.HasExited, $"The host ended by itself.\n{Log}");
             Assert.True(waited.Elapsed < Patient, $"No {files} segment files of every stream after {Patient.TotalSeconds:F0} s.\n{Log}");
             await Task.Delay(TimeSpan.FromMilliseconds(200));
+        }
+    }
+
+    /// <summary>
+    /// Waits until the newest segment file of every stream holds part of a segment: a whole fragment
+    /// at least, and fewer than a whole segment has. That is a file the host is in the middle of
+    /// writing. It says for each stream which file that was and how many fragments it held. A recorder
+    /// that kept an open segment in memory until its end would never get here: its files hold nothing,
+    /// and then a whole segment at once.
+    /// </summary>
+    public async Task<IReadOnlyDictionary<SimulatedStream, OpenSegment>> UntilOpenSegmentsHoldFootageAsync(IReadOnlyList<SimulatedStream> streams, int fragmentsInSegment)
+    {
+        var waited = Stopwatch.StartNew();
+        while (true)
+        {
+            var newest = streams.ToDictionary(stream => stream, NewestSegment);
+            if (newest.Values.All(segment => segment is { Fragments: > 0 } && segment.Fragments < fragmentsInSegment))
+            {
+                return newest.ToDictionary(segment => segment.Key, segment => segment.Value!);
+            }
+
+            Assert.False(_process.HasExited, $"The host ended by itself.\n{Log}");
+            Assert.True(waited.Elapsed < Patient, $"The newest segment file of every stream never held a part of a segment at one and the same moment in {Patient.TotalSeconds:F0} s.\n{Log}");
+            await Task.Delay(TimeSpan.FromMilliseconds(100));
+        }
+    }
+
+    /// <summary>The newest segment file of a stream and the whole fragments in it; null when there is none or it cannot be read just now.</summary>
+    private OpenSegment? NewestSegment(SimulatedStream stream)
+    {
+        try
+        {
+            if (RecordingRun.SegmentFiles(Root, stream) is not [.., string file])
+            {
+                return null;
+            }
+
+            // The host holds the file open for writing; sharing everything lets it be read anyway.
+            using var input = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            return new OpenSegment(file, FragmentReader.Read(input).Fragments.Count);
+        }
+        catch (IOException)
+        {
+            return null;
         }
     }
 

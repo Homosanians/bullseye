@@ -240,6 +240,10 @@ public class RecorderTests(ITestOutputHelper results)
 
         // Four files of five seconds each: three whole segments and the one being written.
         await host.UntilSegmentsAsync(SimulatedStream.Three, 4);
+
+        // And part of a segment in the file each stream is writing, so the kill finds every stream in
+        // the middle of one. A fragment is a group of pictures, a second long, so a segment has five.
+        IReadOnlyDictionary<SimulatedStream, OpenSegment> open = await host.UntilOpenSegmentsHoldFootageAsync(SimulatedStream.Three, fragmentsInSegment: 5);
         Assert.False(host.HasExited, host.Log);
 
         DateTimeOffset killed = DateTimeOffset.UtcNow;
@@ -281,13 +285,19 @@ public class RecorderTests(ITestOutputHelper results)
             Assert.True(files.Count(file => report.TruncatedFiles.Any(name => file.Replace('\\', '/').EndsWith(name, StringComparison.Ordinal))) <= 1, what);
 
             // No hole before the kill. Every file but the newest is a whole segment of five seconds, so
-            // the files cover that many segments at least, in one piece (the report is clean), and what
-            // is on disk reaches the newest file, the one that was open: nothing was held back in memory
-            // from a segment already left. When the process died is printed, and not compared with anything.
+            // the files cover that many segments at least, in one piece (the report is clean). And what
+            // was written of the open segment before the kill is still there after it: the file that was
+            // seen with whole fragments reads at least as many, and the stream is covered through them,
+            // a second each. When the process died is printed, and not compared with a frame's time.
             Coverage coverage = CoverageOf(report, stream);
             TimeSpan whole = (files.Count - 1) * HostSegmentLength;
             Assert.True(coverage.To - coverage.From >= whole - Tolerance, $"{stream.Name}: {files.Count} files cover {coverage.To - coverage.From}\n{what}");
-            Assert.True(coverage.To >= SegmentStart(host.Root, files[^1]) - Tolerance, $"{stream.Name}: covered to {coverage.To:O}, the newest file is {files[^1]}\n{what}");
+            OpenSegment seen = open[stream];
+            using FileStream written = File.OpenRead(seen.File);
+            Assert.True(FragmentReader.Read(written).Fragments.Count >= seen.Fragments, $"{stream.Name}: {seen.File} held {seen.Fragments} fragments before the kill\n{what}");
+            Assert.True(
+                coverage.To >= SegmentStart(host.Root, seen.File) + TimeSpan.FromSeconds(seen.Fragments) - Tolerance,
+                $"{stream.Name}: covered to {coverage.To:O}; {seen.File} held {seen.Fragments} fragments before the kill\n{what}");
         }
     }
 
