@@ -1,3 +1,5 @@
+using Bullseye.Media.Domain;
+
 namespace Bullseye.Tests.Unit.Mp4;
 
 /// <summary>
@@ -37,6 +39,51 @@ internal static class TestStreams
     public static byte[] Keyframe265(int size = 40) => AnnexB(Vps265, Sps265, Pps265, Slice265(irap: true, size));
 
     public static byte[] Delta265(int size = 40) => AnnexB(Slice265(irap: false, size));
+
+    /// <summary>
+    /// A picture parameter set of number 0 again under another number, and the same in everything
+    /// else: the single bit that codes number 0 gives way to the code of <paramref name="id"/>,
+    /// and the bits behind it move up.
+    /// </summary>
+    public static byte[] WithPictureSetId(VideoCodec codec, byte[] numberZero, int id)
+    {
+        int header = codec == VideoCodec.H264 ? 1 : 2;
+        var bits = new List<bool>();
+        foreach (byte value in numberZero.AsSpan(header))
+        {
+            for (int bit = 7; bit >= 0; bit--)
+            {
+                bits.Add(((value >> bit) & 1) == 1);
+            }
+        }
+
+        // Up to the stop bit, which is the last bit that is set; without the first, which is the number.
+        Assert.True(bits[0]);
+        List<bool> rest = bits[1..(bits.LastIndexOf(true) + 1)];
+        var writer = new BitWriter();
+        writer.Ue(id);
+        byte[] front = writer.ToRbsp();
+        int frontBits = (2 * (64 - System.Numerics.BitOperations.LeadingZeroCount((ulong)id + 1))) - 1;
+        var moved = new List<bool>();
+        for (int i = 0; i < frontBits; i++)
+        {
+            moved.Add(((front[i / 8] >> (7 - (i % 8))) & 1) == 1);
+        }
+
+        moved.AddRange(rest);
+        byte[] body = new byte[(moved.Count + 7) / 8];
+        for (int i = 0; i < moved.Count; i++)
+        {
+            if (moved[i])
+            {
+                body[i / 8] |= (byte)(0x80 >> (i % 8));
+            }
+        }
+
+        byte[] set = [.. numberZero[..header], .. body];
+        Assert.False(NalUnits.HasStartCodeEmulation(set));
+        return set;
+    }
 
     private static byte[] Filler(int size) => [.. Enumerable.Repeat((byte)0xAB, size)];
 }
