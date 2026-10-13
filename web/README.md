@@ -21,7 +21,7 @@ Node 24. All commands run in `web/`.
 
 Playwright drives the Chrome installed on the machine. Set `PW_BUNDLED_BROWSER=1` to use Playwright's own Chromium instead (CI does; install it with `npx playwright install chromium`). After a failure the report is in `playwright-report/`.
 
-The simulated cameras accept one ONVIF login, `MOCK_ONVIF_USERNAME` and `MOCK_ONVIF_PASSWORD` in `src/api/mock.ts`. Any other login gets the refused-login answer. One simulated camera is on another subnet: discovery does not list it, "Add by address" finds it.
+The simulated cameras accept one ONVIF login, `MOCK_ONVIF_USERNAME` and `MOCK_ONVIF_PASSWORD` in `src/api/mock.ts`. Any other login gets the refused-login answer. The mock starts signed in; the only account is `MOCK_ADMIN_USERNAME` and `MOCK_ADMIN_PASSWORD`. One simulated camera is on another subnet: discovery does not list it, "Add by address" finds it.
 
 Two build flags, set in `.env.development` and `.env.e2e` and absent from a production build:
 
@@ -32,20 +32,21 @@ Two build flags, set in `.env.development` and `.env.e2e` and absent from a prod
 
 ## Layout
 
-| Path               | Content                                                                                                                                                                                                         |
-| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/styles/`      | `tokens.css` (copied, see below) and `base.css`                                                                                                                                                                 |
-| `src/components/`  | The base components, each with its CSS module and tests                                                                                                                                                         |
-| `src/api/`         | `types.ts`: the API shapes and the route map, a proposal for the control plane's OpenAPI; `client.ts`: the typed client; `shapes.ts`: the runtime checks of what the server sends; `mock.ts`: the in-memory API |
-| `src/screens/`     | `areas.ts`: the list of areas with their screens; Devices, the adoption modal, the placeholder, the component gallery                                                                                           |
-| `e2e/`             | Playwright tests, including the dimension check against the tokens                                                                                                                                              |
-| `public/licenses/` | The licenses of the bundled font (Lato, SIL OFL 1.1) and icons (Lucide, ISC); they ship in `dist/licenses/`                                                                                                     |
+| Path               | Content                                                                                                                                                                                                        |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/styles/`      | `tokens.css` (copied, see below) and `base.css`                                                                                                                                                                |
+| `src/components/`  | The base components, each with its CSS module and tests                                                                                                                                                        |
+| `src/api/`         | `types.ts`: the API shapes and the route map, the contract the control plane implements; `client.ts`: the typed client; `shapes.ts`: the runtime checks of what the server sends; `mock.ts`: the in-memory API |
+| `src/screens/`     | `areas.ts`: the list of areas with their screens; Devices, the adoption modal, the placeholder, the component gallery                                                                                          |
+| `e2e/`             | Playwright tests, including the dimension check against the tokens                                                                                                                                             |
+| `public/licenses/` | The licenses of the bundled font (Lato, SIL OFL 1.1) and icons (Lucide, ISC); they ship in `dist/licenses/`                                                                                                    |
 
 Routes are hash routes, and asset and API paths are relative, so the build works under any base path. The first segment picks the area and the rest goes to the area's screen as `path` (`#/devices/gate` gives Devices the path `gate`). Adding a screen is one line in `src/screens/areas.ts`.
 
 ## The API client
 
-- `ApiRoutes` in `types.ts` is the one list of endpoints. The client and the mock are both typed by it, so a mock answer that diverges from the types, or a route without a handler, does not compile.
+- `ApiRoutes` in `types.ts` is the one list of JSON endpoints; `ROUTES` is the same list as a value. The client and the mock are both typed by it, so a mock answer that diverges from the types, or a route without a handler, does not compile. The three video endpoints are in `MEDIA_ROUTES`. The server's OpenAPI document is to be checked in as `src/api/openapi.json`, and `contract.test.ts` then fails when the two disagree.
+- A 401 means the session ended: the client calls `onSessionLost` and the call still fails with its `ApiError`. A wrong password for this site is a 422 with `urn:bullseye:problem:sign-in-refused`. Every route but `GET session`, `POST session`, `POST setup` and `DELETE session` answers 401 without a session; the mock does the same after `signOut()`.
 - A call fails in one of three ways: `ApiError` (the server answered with an error, with its problem details), `NetworkError` (no answer arrived) or `MalformedResponseError` (a 2xx that is not the promised shape). The screens word each differently.
 - The UI branches on a problem's `type` URI, never on the status. A camera that refuses its login is a 422 with `urn:bullseye:problem:camera-login-refused`; 401 is left for the user's own session.
 - Leaving the adoption modal after the login (Cancel, Escape, the backdrop, or the screen going away) sends `DELETE adoptions/{id}`. A closed tab sends nothing, so the server must also expire abandoned adoptions.
