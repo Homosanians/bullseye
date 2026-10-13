@@ -50,7 +50,7 @@ public sealed class OnvifCameraSession : ICameraSession
         _client.GetProfilesAsync(Media, cancellation);
 
     public Task<Uri> GetStreamUriAsync(string profileToken, CancellationToken cancellation) =>
-        _client.GetStreamUriAsync(Media, profileToken, cancellation);
+        _client.GetStreamUriAsCameraWroteItAsync(Media, profileToken, cancellation);
 
     public Task<IReadOnlyList<EncoderOptions>> GetEncoderOptionsAsync(string profileToken, CancellationToken cancellation) =>
         _client.GetEncoderOptionsAsync(Media, _media2, profileToken, cancellation);

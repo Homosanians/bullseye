@@ -110,7 +110,7 @@ public class OnvifResponderTests
         await wrong.SyncClockAsync(None);
 
         OnvifException error = await Assert.ThrowsAsync<OnvifException>(() => wrong.GetDeviceInformationAsync(None));
-        Assert.Contains("NotAuthorized", error.Message, StringComparison.Ordinal);
+        Assert.True(error.IsLoginRefused);
     }
 
     [Fact]
