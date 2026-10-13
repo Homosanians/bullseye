@@ -1,0 +1,168 @@
+using Bullseye.Control.Domain.Settings;
+using Bullseye.Media.Domain;
+
+namespace Bullseye.Tests.Unit.Control;
+
+public class SettingsComparisonTests
+{
+    private static readonly EffectiveSettings Base = BuiltInDefaults.Settings;
+
+    /// <summary>Every setting that applies without restarting a session, with one change to it.</summary>
+    private static readonly Dictionary<string, Func<EffectiveSettings, EffectiveSettings>> LiveEdits = new(StringComparer.Ordinal)
+    {
+        [SettingPaths.Mode] = s => s with { Mode = RecordingMode.Never },
+        [SettingPaths.SegmentLength] = s => s with { SegmentLength = TimeSpan.FromSeconds(30) },
+        [SettingPaths.PreRoll] = s => s with { PreRoll = TimeSpan.FromSeconds(42) },
+        [SettingPaths.PostRoll] = s => s with { PostRoll = TimeSpan.FromSeconds(42) },
+        [SettingPaths.CountedEvents] = s => s with { CountedEvents = [new CountedEvent(EventSource.ServerMotion)] },
+        [SettingPaths.HoldWindow] = s => s with { HoldWindow = TimeSpan.FromSeconds(42) },
+        [SettingPaths.RetentionTotalDays] = s => s with { RetentionTotalDays = 45 },
+        [SettingPaths.RetentionTiered] = s => s with { RetentionTiered = true },
+        [SettingPaths.RetentionHighQualityDays] = s => s with { RetentionHighQualityDays = 3 },
+        [SettingPaths.RetentionEventDays] = s => s with { RetentionEventDays = 90 },
+        [SettingPaths.SpaceLimitPercent] = s => s with { SpaceLimitPercent = 75.5 },
+        [SettingPaths.SpaceLimitBytes] = s => s with { SpaceLimitBytes = 1_000_000 },
+        [SettingPaths.WriteQueueBudgetBytes] = s => s with { WriteQueueBudgetBytes = 128L * 1024 * 1024 },
+        [SettingPaths.SlowDiskPriority] = s => s with { SlowDiskPriority = SlowDiskPriority.Equal },
+        [SettingPaths.LockedShareWarningPercent] = s => s with { LockedShareWarningPercent = 33 },
+        [SettingPaths.MainSilenceTimeout] = s => s with { MainSilenceTimeout = TimeSpan.FromSeconds(42) },
+        [SettingPaths.SubSilenceTimeout] = s => s with { SubSilenceTimeout = TimeSpan.FromSeconds(42) },
+        [SettingPaths.LogRules] = s => s with { LogRules = [new LogRuleSetting(LogSeverity.Debug, CategoryPrefix: "Bullseye")] },
+        [SettingPaths.DisabledAlertRules] = s => s with { DisabledAlertRules = ["gate-person"] },
+        [SettingPaths.FaceRecognition] = s => s with { FaceRecognition = true },
+        [SettingPaths.Jurisdiction] = s => s with { Jurisdiction = "eu-gdpr" },
+        [SettingPaths.UnknownFaceDays] = s => s with { UnknownFaceRetention = UnknownFaceRetention.Indefinite },
+    };
+
+    public static TheoryData<string> LivePaths => [.. LiveEdits.Keys];
+
+    [Theory]
+    [MemberData(nameof(LivePaths))]
+    public void These_settings_apply_live(string path)
+    {
+        EffectiveSettings after = LiveEdits[path](Base);
+
+        SettingChange change = Assert.Single(SettingsComparison.Compare(Base, after));
+
+        Assert.Equal(path, change.Path);
+        Assert.Equal(ChangeImpact.Live, change.Impact);
+        Assert.Empty(change.RestartStreams);
+
+        // The same change undone is reported the same way.
+        Assert.Equal(path, Assert.Single(SettingsComparison.Compare(after, Base)).Path);
+    }
+
+    [Fact]
+    public void Every_setting_is_classified()
+    {
+        IEnumerable<string> classified = LiveEdits.Keys.Append(SettingPaths.Streams).Append(SettingPaths.Audio);
+        IEnumerable<string> all = SettingCatalog.All.Select(info => info.Path);
+
+        Assert.Equal(all.Order(StringComparer.Ordinal), classified.Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public void Equal_configs_built_separately_have_no_changes()
+    {
+        EffectiveSettings Build() => Base with
+        {
+            CountedEvents = [new CountedEvent(EventSource.OnvifProfileM, "person"), new CountedEvent(EventSource.ServerAnalytics)],
+            LogRules = [new LogRuleSetting(LogSeverity.Debug, CategoryPrefix: "Bullseye")],
+            DisabledAlertRules = ["gate-person", "yard-vehicle"],
+            RetentionEventDays = 90,
+        };
+
+        Assert.Empty(SettingsComparison.Compare(Build(), Build()));
+    }
+
+    [Fact]
+    public void Counted_events_and_alert_rules_are_sets_so_order_and_repeats_change_nothing()
+    {
+        var person = new CountedEvent(EventSource.OnvifProfileM, "person");
+        var analytics = new CountedEvent(EventSource.ServerAnalytics);
+        EffectiveSettings before = Base with { CountedEvents = [person, analytics], DisabledAlertRules = ["a", "b"] };
+        EffectiveSettings after = Base with { CountedEvents = [analytics, person, analytics], DisabledAlertRules = ["b", "a", "a"] };
+
+        Assert.Empty(SettingsComparison.Compare(before, after));
+    }
+
+    [Fact]
+    public void An_optional_setting_going_from_unset_to_a_value_or_back_is_a_change()
+    {
+        EffectiveSettings unset = Base with { RetentionEventDays = null, SpaceLimitBytes = null, WriteQueueBudgetBytes = null };
+        EffectiveSettings set = Base with { RetentionEventDays = 90, SpaceLimitBytes = 1_000_000, WriteQueueBudgetBytes = 128L * 1024 * 1024 };
+        string[] paths = [SettingPaths.RetentionEventDays, SettingPaths.SpaceLimitBytes, SettingPaths.WriteQueueBudgetBytes];
+
+        Assert.Equal(paths, SettingsComparison.Compare(unset, set).Select(change => change.Path).Order(StringComparer.Ordinal));
+        Assert.Equal(paths, SettingsComparison.Compare(set, unset).Select(change => change.Path).Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public void A_camera_that_unsets_the_event_days_shows_as_a_change_of_that_setting()
+    {
+        var global = new SettingsLayer { RetentionEventDays = 90 };
+        EffectiveSettings before = SettingsResolver.Resolve(Base, global, SettingsLayer.Empty).Settings;
+        EffectiveSettings after = SettingsResolver.Resolve(Base, global, new SettingsLayer { RetentionEventDays = OptionalValue.Unset<int>() }).Settings;
+
+        SettingChange change = Assert.Single(SettingsComparison.Compare(before, after));
+
+        Assert.Equal(SettingPaths.RetentionEventDays, change.Path);
+        Assert.Equal(ChangeImpact.Live, change.Impact);
+    }
+
+    [Theory]
+    [InlineData(RecordedStreams.Both, RecordedStreams.Main, new[] { StreamRole.Sub })]
+    [InlineData(RecordedStreams.Main, RecordedStreams.Both, new[] { StreamRole.Sub })]
+    [InlineData(RecordedStreams.Both, RecordedStreams.Sub, new[] { StreamRole.Main })]
+    [InlineData(RecordedStreams.Sub, RecordedStreams.Both, new[] { StreamRole.Main })]
+    [InlineData(RecordedStreams.Main, RecordedStreams.Sub, new[] { StreamRole.Main, StreamRole.Sub })]
+    public void A_recorded_streams_change_restarts_only_the_stream_that_starts_or_stops_recording(
+        RecordedStreams from,
+        RecordedStreams to,
+        StreamRole[] restarted)
+    {
+        SettingChange change = Assert.Single(SettingsComparison.Compare(Base with { Streams = from }, Base with { Streams = to }));
+
+        Assert.Equal(SettingPaths.Streams, change.Path);
+        Assert.Equal(ChangeImpact.RestartsSession, change.Impact);
+        Assert.Equal(restarted, change.RestartStreams);
+    }
+
+    [Theory]
+    [InlineData(RecordedStreams.Both, new[] { StreamRole.Main, StreamRole.Sub })]
+    [InlineData(RecordedStreams.Main, new[] { StreamRole.Main })]
+    [InlineData(RecordedStreams.Sub, new[] { StreamRole.Sub })]
+    public void An_audio_change_restarts_the_recorded_streams(RecordedStreams streams, StreamRole[] restarted)
+    {
+        EffectiveSettings before = Base with { Streams = streams, Audio = false };
+
+        SettingChange change = Assert.Single(SettingsComparison.Compare(before, before with { Audio = true }));
+
+        Assert.Equal(SettingPaths.Audio, change.Path);
+        Assert.Equal(ChangeImpact.RestartsSession, change.Impact);
+        Assert.Equal(restarted, change.RestartStreams);
+    }
+
+    [Fact]
+    public void Several_changes_are_all_reported_and_the_restarts_add_up()
+    {
+        EffectiveSettings before = Base with { Streams = RecordedStreams.Both, Audio = false };
+        EffectiveSettings after = before with { Streams = RecordedStreams.Main, Audio = true, PreRoll = TimeSpan.FromSeconds(42) };
+
+        IReadOnlyList<SettingChange> changes = SettingsComparison.Compare(before, after);
+
+        Assert.Equal(
+            [SettingPaths.PreRoll, SettingPaths.Audio, SettingPaths.Streams],
+            changes.Select(change => change.Path).Order(StringComparer.Ordinal));
+        Assert.Equal([StreamRole.Main, StreamRole.Sub], SettingsComparison.StreamsToRestart(changes));
+    }
+
+    [Fact]
+    public void Live_changes_restart_nothing()
+    {
+        IReadOnlyList<SettingChange> changes = SettingsComparison.Compare(Base, Base with { PreRoll = TimeSpan.FromSeconds(42), RetentionTotalDays = 3 });
+
+        Assert.Equal(2, changes.Count);
+        Assert.Empty(SettingsComparison.StreamsToRestart(changes));
+    }
+}

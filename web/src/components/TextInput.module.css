@@ -1,0 +1,100 @@
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1-5);
+  min-width: 0;
+}
+
+.compact {
+  gap: var(--space-1);
+}
+
+.label {
+  font-size: var(--font-size-label);
+  line-height: var(--line-height-sm);
+  color: var(--color-text-tertiary);
+}
+
+.input {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: var(--size-control);
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-control);
+  color: var(--color-text-primary);
+}
+
+.input input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: inherit;
+}
+
+.input input::placeholder {
+  color: var(--color-text-placeholder);
+}
+
+.input input:disabled {
+  color: var(--color-text-placeholder);
+}
+
+/* The search field draws its own magnifier; the browser's clear button has no specified look. */
+.input input[type='search'] {
+  appearance: none;
+}
+
+.input input[type='search']::-webkit-search-cancel-button,
+.input input[type='search']::-webkit-search-decoration {
+  appearance: none;
+}
+
+.outline {
+  background: var(--color-surface-page);
+  border: var(--border-width) solid var(--color-border);
+  padding: 0 calc(var(--space-2) - var(--border-width));
+}
+
+/* Estimate: a 1 px accent inset ring on a focused input (README, "Not measured reliably"). */
+.input:has(input:focus-visible) {
+  box-shadow: inset 0 0 0 var(--border-width) var(--color-focus-ring);
+}
+
+/* Estimate: error states are not visible in the references; the danger colour marks them. */
+.invalid,
+.invalid:has(input:focus-visible) {
+  box-shadow: inset 0 0 0 var(--border-width) var(--color-status-danger);
+}
+
+.error {
+  font-size: var(--font-size-helper);
+  line-height: var(--line-height-sm);
+  color: var(--color-status-danger);
+}
+
+.leadingIcon {
+  color: var(--color-text-tertiary);
+}
+
+/* Layout width of the search field in the reference table views (README, "Layout widths"). */
+.search {
+  width: 248px;
+}
+
+/* An icon button inside the field, such as the password's show and hide switch. */
+.adornment {
+  display: flex;
+  flex: none;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--color-text-tertiary);
+  cursor: pointer;
+}

@@ -1,0 +1,28 @@
+.icon {
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: var(--icon-stroke);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.md {
+  width: var(--size-icon);
+  height: var(--size-icon);
+}
+
+.sm {
+  width: var(--space-4);
+  height: var(--space-4);
+}
+
+.xs {
+  width: var(--space-3);
+  height: var(--space-3);
+}
+
+.rail {
+  width: var(--size-icon-rail);
+  height: var(--size-icon-rail);
+}

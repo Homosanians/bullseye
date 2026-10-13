@@ -15,6 +15,7 @@ public sealed class VolumeWriter : IDisposable
     private readonly Lock _gate = new();
     private bool _stopped;
     private bool _disposed;
+    private bool _stopWaited;
 
     /// <param name="name">Names the thread, for a debugger or a dump.</param>
     /// <param name="onError">Told what a piece of work threw. Called on the writing thread.</param>
@@ -47,6 +48,8 @@ public sealed class VolumeWriter : IDisposable
     /// <summary>
     /// Takes no more work, lets the thread finish what is queued and waits for it. False when the
     /// thread is still busy after <paramref name="timeout"/>, as it is when the disk hangs.
+    /// Whoever stops the writer decides how long to wait; disposing it afterwards does not wait
+    /// again for a thread that stopping already gave up on.
     /// </summary>
     public bool Stop(TimeSpan timeout)
     {
@@ -57,6 +60,8 @@ public sealed class VolumeWriter : IDisposable
                 _stopped = true;
                 _work.CompleteAdding();
             }
+
+            _stopWaited = true;
         }
 
         return _thread.Join(timeout);
@@ -70,7 +75,16 @@ public sealed class VolumeWriter : IDisposable
         }
 
         _disposed = true;
-        if (Stop(TimeSpan.FromSeconds(5)))
+
+        // Without an earlier stop this is the only wait for the thread, and it is bounded; after one, the
+        // owner has had its say and a thread still busy is left to the process's end.
+        bool waited;
+        lock (_gate)
+        {
+            waited = _stopWaited;
+        }
+
+        if (Stop(waited ? TimeSpan.Zero : TimeSpan.FromSeconds(5)))
         {
             _work.Dispose();
         }

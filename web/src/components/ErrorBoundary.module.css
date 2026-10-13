@@ -1,0 +1,9 @@
+/* Estimate: error states are not in the references; the danger colour marks them. */
+.failed {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--size-control);
+  padding: var(--space-4);
+  color: var(--color-status-danger);
+}

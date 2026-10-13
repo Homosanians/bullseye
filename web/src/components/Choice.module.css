@@ -1,0 +1,61 @@
+/* Checkbox and radio share the 16 px box, the label gap and the outline colour. */
+.choice {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: var(--size-check);
+  line-height: var(--size-check);
+  color: var(--color-text-secondary);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.choice input {
+  appearance: none;
+  flex: none;
+  margin: 0;
+  width: var(--size-check);
+  height: var(--size-check);
+  /* Estimate: the outline colour was read from a blurred 1 px line. */
+  border: var(--border-width) solid var(--color-border-control);
+  background: var(--color-surface-page);
+  cursor: inherit;
+}
+
+/* Not measured: a disabled choice uses the token named for disabled text. */
+.choice:has(input:disabled) {
+  color: var(--color-text-placeholder);
+  cursor: default;
+}
+
+.check input {
+  border-radius: var(--radius-control);
+}
+
+/* Estimate: the tick's stroke is about 1.5 px. */
+.check input:checked {
+  border-color: var(--check-color, var(--color-accent));
+  background: var(--check-color, var(--color-accent))
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23fff' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4.5 8.2l2.3 2.3 4.7-4.9'/%3E%3C/svg%3E")
+    center / 100% no-repeat;
+}
+
+.radio input {
+  border-radius: var(--radius-round);
+}
+
+.radio input:checked {
+  border-color: var(--color-accent);
+  background: radial-gradient(
+    circle,
+    var(--color-accent) 0,
+    var(--color-accent) calc(var(--size-radio-dot) / 2),
+    transparent calc(var(--size-radio-dot) / 2 + 0.5px)
+  );
+}
+
+.optionRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+}

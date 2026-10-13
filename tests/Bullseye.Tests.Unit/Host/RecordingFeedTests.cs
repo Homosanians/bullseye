@@ -249,6 +249,29 @@ public class VolumeWriterTests
     }
 
     [Fact]
+    public void A_stop_that_gave_up_on_a_blocked_thread_is_not_waited_out_again_by_disposal()
+    {
+        using var release = new ManualResetEventSlim();
+        using var started = new ManualResetEventSlim();
+        var writer = new VolumeWriter("test", static _ => { });
+        writer.Post(() =>
+        {
+            started.Set();
+            release.Wait(Soon);
+        });
+        Assert.True(started.Wait(Soon));
+        Assert.False(writer.Stop(TimeSpan.FromMilliseconds(100)));
+
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        writer.Dispose();
+        TimeSpan disposing = watch.Elapsed;
+        release.Set();
+
+        // Disposal used to join the same stuck thread for another five seconds.
+        Assert.True(disposing < TimeSpan.FromSeconds(1), $"disposal took {disposing}");
+    }
+
+    [Fact]
     public void Stopping_twice_and_disposing_after_stopping_is_harmless()
     {
         var writer = new VolumeWriter("test", static _ => { });

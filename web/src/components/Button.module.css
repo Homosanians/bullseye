@@ -1,0 +1,57 @@
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  height: var(--size-control);
+  padding: 0 var(--space-4);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  font-size: var(--font-size-button);
+  line-height: var(--line-height-md);
+  color: var(--color-text-secondary);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.button:disabled {
+  cursor: default;
+}
+
+.primary {
+  background: var(--color-accent);
+  color: var(--color-text-on-accent);
+}
+
+/* Estimate: hover and pressed are not visible in any reference frame. */
+.primary:hover {
+  background: var(--color-accent-hover);
+}
+
+.primary:active {
+  background: var(--color-accent-pressed);
+}
+
+.primary:disabled {
+  background: var(--color-accent-disabled);
+  color: var(--color-text-on-accent);
+}
+
+.secondary {
+  background: var(--color-surface-hover);
+}
+
+.text {
+  color: var(--color-text-tertiary);
+}
+
+/* Only the disabled primary button was measured; these use the token named for disabled text. */
+.secondary:disabled,
+.text:disabled {
+  color: var(--color-text-placeholder);
+}
+
+.block {
+  flex: 1;
+}

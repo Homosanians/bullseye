@@ -60,6 +60,17 @@ internal static class Mp4Builder
         return Box("traf", tfhd, tfdt, trun);
     }
 
+    /// <summary>A traf whose trun lists every sample's duration (flag 0x100).</summary>
+    public static byte[] TrafWithDurations(uint trackId, ulong baseTime, params uint[] durations)
+    {
+        byte[] trun = FullBox("trun", 0, 0x100, [U32((uint)durations.Length), .. durations.Select(U32)]);
+        return Box("traf", FullBox("tfhd", 0, 0, U32(trackId)), FullBox("tfdt", 1, 0, U64(baseTime)), trun);
+    }
+
+    /// <summary>One complete fragment of track 1 with a duration per sample.</summary>
+    public static byte[] FragmentWithDurations(ulong baseTime, params uint[] durations) =>
+        Concat(Moof(TrafWithDurations(1, baseTime, durations)), Mdat());
+
     public static byte[] Moof(params byte[][] trafs) => Box("moof", trafs);
 
     public static byte[] Mdat(int payloadBytes = 16) => Box("mdat", new byte[payloadBytes]);

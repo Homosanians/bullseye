@@ -10,7 +10,7 @@ public class DomainPurityTests
     /// Assemblies that hold logic only. Add each new *.Domain project here. The recorder is here too:
     /// it reaches storage through the seam in Bullseye.Media.Storage and logs through the logging abstractions.
     /// </summary>
-    private static readonly string[] DomainAssemblies = ["Bullseye.Media.Domain", "Bullseye.Media.Recording"];
+    private static readonly string[] DomainAssemblies = ["Bullseye.Media.Domain", "Bullseye.Media.Recording", "Bullseye.Control.Domain", "Bullseye.Media.Retention"];
 
     /// <summary>Infrastructure a domain assembly must not use, by assembly-name prefix.</summary>
     private static readonly string[] Forbidden =

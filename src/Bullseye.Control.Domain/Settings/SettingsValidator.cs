@@ -1,0 +1,465 @@
+using System.Globalization;
+
+namespace Bullseye.Control.Domain.Settings;
+
+/// <summary>
+/// One thing wrong: the setting's path and what is wrong with it. A problem between
+/// two settings also names where each of the two values came from.
+/// </summary>
+public sealed record SettingProblem(string Path, string Message, IReadOnlyList<SettingSource>? Sources = null);
+
+/// <summary>A problem found in an installation: which camera it is about, or null for the global layer.</summary>
+public sealed record InstallationProblem(string? CameraId, SettingProblem Problem);
+
+/// <summary>
+/// The ranges the validator enforces. Both ends are allowed values. Days, percents and
+/// bytes follow the owner's retention table of 2026-10-13, which gives days no upper end.
+/// </summary>
+public static class SettingLimits
+{
+    public const int MinRetentionDays = 1;
+    public const double MinPercent = 1;
+    public const double MaxPercent = 100;
+
+    /// <summary>A set write-queue budget is at least the 64 MiB the unset default never goes below.</summary>
+    public const long MinWriteQueueBudgetBytes = 64L * 1024 * 1024;
+
+    public const int MaxJurisdictionLength = 64;
+
+    public static TimeSpan MaxRoll { get; } = TimeSpan.FromMinutes(10);
+
+    public static TimeSpan MaxHoldWindow { get; } = TimeSpan.FromHours(24);
+
+    public static TimeSpan MinSegmentLength { get; } = TimeSpan.FromSeconds(2);
+
+    public static TimeSpan MaxSegmentLength { get; } = TimeSpan.FromMinutes(10);
+
+    /// <summary>The silence range is the media host's: 1 to 3600 seconds.</summary>
+    public static TimeSpan MinSilenceTimeout { get; } = TimeSpan.FromSeconds(1);
+
+    public static TimeSpan MaxSilenceTimeout { get; } = TimeSpan.FromSeconds(3600);
+}
+
+/// <summary>
+/// Checks settings before they are saved. Returns every problem at once and never
+/// throws, whatever it is given: the input is whatever a client sent.
+/// </summary>
+public static class SettingsValidator
+{
+    /// <summary>Checks one layer on its own: levels, ranges and shapes.</summary>
+    /// <param name="layer">The settings to check.</param>
+    /// <param name="level">Which layer they would be saved to: global, camera or mode.</param>
+    public static IReadOnlyList<SettingProblem> Validate(
+        SettingsLayer? layer,
+        SettingLayer level,
+        IReadOnlyCollection<string>? knownRuleIds = null)
+    {
+        if (layer is null)
+        {
+            return [new SettingProblem(string.Empty, "No settings were given.")];
+        }
+
+        if (level is not (SettingLayer.Global or SettingLayer.Camera or SettingLayer.Mode))
+        {
+            return [new SettingProblem(string.Empty, "Settings are saved to the global, camera or mode level only.")];
+        }
+
+        var check = new Check(level);
+
+        check.Level(SettingCatalog.Mode, layer.Mode is not null);
+        check.Defined(SettingPaths.Mode, layer.Mode);
+
+        check.Level(SettingCatalog.Streams, layer.Streams is not null);
+        check.Defined(SettingPaths.Streams, layer.Streams);
+
+        check.Level(SettingCatalog.Audio, layer.Audio is not null);
+
+        check.Level(SettingCatalog.SegmentLength, layer.SegmentLength is not null);
+        check.Range(SettingPaths.SegmentLength, layer.SegmentLength, SettingLimits.MinSegmentLength, SettingLimits.MaxSegmentLength);
+
+        check.Level(SettingCatalog.PreRoll, layer.PreRoll is not null);
+        check.Range(SettingPaths.PreRoll, layer.PreRoll, TimeSpan.Zero, SettingLimits.MaxRoll);
+
+        check.Level(SettingCatalog.PostRoll, layer.PostRoll is not null);
+        check.Range(SettingPaths.PostRoll, layer.PostRoll, TimeSpan.Zero, SettingLimits.MaxRoll);
+
+        check.Level(SettingCatalog.CountedEvents, layer.CountedEvents is not null);
+        check.CountedEvents(layer.CountedEvents);
+
+        check.Level(SettingCatalog.HoldWindow, layer.HoldWindow is not null);
+        check.Range(SettingPaths.HoldWindow, layer.HoldWindow, TimeSpan.Zero, SettingLimits.MaxHoldWindow);
+
+        check.Level(SettingCatalog.RetentionTotalDays, layer.RetentionTotalDays is not null);
+        check.AtLeast(SettingPaths.RetentionTotalDays, layer.RetentionTotalDays, SettingLimits.MinRetentionDays, "day");
+
+        check.Level(SettingCatalog.RetentionTiered, layer.RetentionTiered is not null);
+
+        check.Level(SettingCatalog.RetentionHighQualityDays, layer.RetentionHighQualityDays is not null);
+        check.AtLeast(SettingPaths.RetentionHighQualityDays, layer.RetentionHighQualityDays, SettingLimits.MinRetentionDays, "day");
+
+        check.Level(SettingCatalog.RetentionEventDays, layer.RetentionEventDays is not null);
+        check.AtLeast(SettingPaths.RetentionEventDays, layer.RetentionEventDays?.Value, SettingLimits.MinRetentionDays, "day");
+
+        check.Level(SettingCatalog.SpaceLimitPercent, layer.SpaceLimitPercent is not null);
+        check.Percent(SettingPaths.SpaceLimitPercent, layer.SpaceLimitPercent);
+
+        check.Level(SettingCatalog.SpaceLimitBytes, layer.SpaceLimitBytes is not null);
+        check.AtLeast(SettingPaths.SpaceLimitBytes, layer.SpaceLimitBytes?.Value, 1, "byte");
+
+        check.Level(SettingCatalog.WriteQueueBudgetBytes, layer.WriteQueueBudgetBytes is not null);
+        check.AtLeast(SettingPaths.WriteQueueBudgetBytes, layer.WriteQueueBudgetBytes?.Value, SettingLimits.MinWriteQueueBudgetBytes, "bytes (64 MiB)");
+
+        check.Level(SettingCatalog.SlowDiskPriority, layer.SlowDiskPriority is not null);
+        check.Defined(SettingPaths.SlowDiskPriority, layer.SlowDiskPriority);
+
+        check.Level(SettingCatalog.LockedShareWarningPercent, layer.LockedShareWarningPercent is not null);
+        check.Percent(SettingPaths.LockedShareWarningPercent, layer.LockedShareWarningPercent);
+
+        check.Level(SettingCatalog.DisabledAlertRules, layer.DisabledAlertRules is not null);
+        check.AlertRules(layer.DisabledAlertRules, knownRuleIds);
+
+        check.Level(SettingCatalog.Jurisdiction, layer.Jurisdiction is not null);
+        check.Jurisdiction(layer.Jurisdiction);
+
+        check.Level(SettingCatalog.FaceRecognition, layer.FaceRecognition is not null);
+
+        check.Level(SettingCatalog.UnknownFaceDays, layer.UnknownFaceRetention is not null);
+        check.UnknownFaces(layer.UnknownFaceRetention);
+
+        check.Level(SettingCatalog.MainSilenceTimeout, layer.MainSilenceTimeout is not null);
+        check.Range(SettingPaths.MainSilenceTimeout, layer.MainSilenceTimeout, SettingLimits.MinSilenceTimeout, SettingLimits.MaxSilenceTimeout);
+
+        check.Level(SettingCatalog.SubSilenceTimeout, layer.SubSilenceTimeout is not null);
+        check.Range(SettingPaths.SubSilenceTimeout, layer.SubSilenceTimeout, SettingLimits.MinSilenceTimeout, SettingLimits.MaxSilenceTimeout);
+
+        check.Level(SettingCatalog.LogRules, layer.LogRules is not null);
+        check.LogRules(layer.LogRules);
+
+        return check.Problems;
+    }
+
+    /// <summary>
+    /// Checks the rules that hold between settings, on the values as they resolve for
+    /// one camera. Run it on the result of resolving the layers as they would be after
+    /// the save, for every camera the save touches.
+    /// </summary>
+    /// <remarks>
+    /// Both rules apply only while the resolved <c>retention.tiered</c> is on (owner
+    /// ruling, 2026-10-13); with tiering off the high-quality days are unused and block nothing.
+    /// <list type="bullet">
+    /// <item><c>retention.high_quality_days</c> must not exceed <c>retention.total_days</c>.</item>
+    /// <item>The camera must record both main and sub, because tiering keeps each for a
+    /// different time. Reported at <c>retention.tiered</c>.</item>
+    /// </list>
+    /// Each problem names the layer and path both of its values came from.
+    /// </remarks>
+    public static IReadOnlyList<SettingProblem> ValidateResolved(ResolvedSettings? resolved)
+    {
+        if (resolved?.Settings is not EffectiveSettings settings)
+        {
+            return [new SettingProblem(string.Empty, "No settings were given.")];
+        }
+
+        if (!settings.RetentionTiered)
+        {
+            return [];
+        }
+
+        var problems = new List<SettingProblem>();
+        SettingSource tiered = SourceOf(resolved, SettingPaths.RetentionTiered);
+
+        if (settings.RetentionHighQualityDays > settings.RetentionTotalDays)
+        {
+            SettingSource high = SourceOf(resolved, SettingPaths.RetentionHighQualityDays);
+            SettingSource total = SourceOf(resolved, SettingPaths.RetentionTotalDays);
+            string message = string.Create(
+                CultureInfo.InvariantCulture,
+                $"{high.Path} is {settings.RetentionHighQualityDays} ({Describe(high.Layer)}) but must not exceed {total.Path}, which is {settings.RetentionTotalDays} ({Describe(total.Layer)}).");
+            problems.Add(new SettingProblem(SettingPaths.RetentionHighQualityDays, message, [high, total]));
+        }
+
+        if (settings.Streams != RecordedStreams.Both)
+        {
+            SettingSource streams = SourceOf(resolved, SettingPaths.Streams);
+            string message =
+                $"{tiered.Path} is on ({Describe(tiered.Layer)}) and needs both main and sub recorded, but {streams.Path} records only one of them ({Describe(streams.Layer)}).";
+            problems.Add(new SettingProblem(SettingPaths.RetentionTiered, message, [tiered, streams]));
+        }
+
+        return problems;
+    }
+
+    /// <summary>
+    /// Checks a whole installation in one call, so that no caller has to remember which
+    /// checks belong together: every layer on its own, and the rules between settings on
+    /// the values as they resolve, for the global layer alone and for each camera.
+    /// </summary>
+    /// <param name="defaults">The built-in defaults the layers resolve on.</param>
+    /// <param name="global">The global layer.</param>
+    /// <param name="cameras">Each camera's overrides, by camera id.</param>
+    /// <returns>Every problem, with the id of the camera it is about, or null for the global layer.</returns>
+    /// <remarks>
+    /// A problem between settings that the global layer has on its own is reported for
+    /// the global layer and again for every camera that inherits it, since it is wrong
+    /// for each of them. Mode layers are not part of this check: a mode can only set the
+    /// recording mode and the disabled alert rules, which no rule between settings reads;
+    /// check each with <see cref="Validate(SettingsLayer?, SettingLayer, IReadOnlyCollection{string}?)"/>.
+    /// </remarks>
+    public static IReadOnlyList<InstallationProblem> ValidateInstallation(
+        EffectiveSettings? defaults,
+        SettingsLayer? global,
+        IReadOnlyDictionary<string, SettingsLayer>? cameras)
+    {
+        if (defaults is null)
+        {
+            return [new InstallationProblem(null, new SettingProblem(string.Empty, "No defaults were given."))];
+        }
+
+        var problems = new List<InstallationProblem>();
+        Collect(null, global, SettingLayer.Global, SettingsResolver.Resolve(defaults, global ?? SettingsLayer.Empty));
+
+        foreach ((string cameraId, SettingsLayer? camera) in (cameras ?? new Dictionary<string, SettingsLayer>()).OrderBy(pair => pair.Key, StringComparer.Ordinal))
+        {
+            Collect(cameraId, camera, SettingLayer.Camera, SettingsResolver.Resolve(defaults, global ?? SettingsLayer.Empty, camera));
+        }
+
+        return problems;
+
+        void Collect(string? cameraId, SettingsLayer? layer, SettingLayer level, ResolvedSettings resolved)
+        {
+            foreach (SettingProblem problem in Validate(layer, level).Concat(ValidateResolved(resolved)))
+            {
+                problems.Add(new InstallationProblem(cameraId, problem));
+            }
+        }
+    }
+
+    /// <summary>Checks a manual mode switch before it is stored. No selection is valid.</summary>
+    /// <param name="selection">The switch.</param>
+    /// <param name="knownModes">The names of the modes that exist, or null to skip that check.</param>
+    public static IReadOnlyList<SettingProblem> Validate(ManualModeSelection? selection, IReadOnlyCollection<string>? knownModes = null)
+    {
+        if (selection is null)
+        {
+            return [];
+        }
+
+        var problems = new List<SettingProblem>();
+        string modePath = $"{SettingPaths.ManualMode}.mode";
+        if (!IsTrimmedName(selection.Mode))
+        {
+            problems.Add(new SettingProblem(modePath, "A mode's name must not be empty or start or end with whitespace."));
+        }
+        else if (knownModes is not null && !knownModes.Contains(selection.Mode, StringComparer.Ordinal))
+        {
+            problems.Add(new SettingProblem(modePath, $"There is no mode '{selection.Mode}'."));
+        }
+
+        if (!Enum.IsDefined(selection.Hold))
+        {
+            problems.Add(new SettingProblem($"{SettingPaths.ManualMode}.hold", "Not one of the ways a switch can hold."));
+        }
+
+        return problems;
+    }
+
+    /// <summary>Checks the weekly schedule of modes.</summary>
+    /// <param name="schedule">The schedule; null means there is none, which is valid.</param>
+    /// <param name="knownModes">The names of the modes that exist, or null to skip that check.</param>
+    public static IReadOnlyList<SettingProblem> Validate(ModeSchedule? schedule, IReadOnlyCollection<string>? knownModes = null)
+    {
+        if (schedule is null)
+        {
+            return [];
+        }
+
+        if (!schedule.IsFullWeek)
+        {
+            string message = string.Create(
+                CultureInfo.InvariantCulture,
+                $"A schedule covers a full week of {ModeSchedule.HoursPerWeek} hours; this one has {schedule.Hours?.Count ?? 0}.");
+            return [new SettingProblem(SettingPaths.ModeSchedule, message)];
+        }
+
+        var problems = new List<SettingProblem>();
+        for (int hour = 0; hour < schedule.Hours.Count; hour++)
+        {
+            string? mode = schedule.Hours[hour];
+            if (!IsTrimmedName(mode))
+            {
+                problems.Add(new SettingProblem(Indexed(SettingPaths.ModeSchedule, hour), "Every hour needs a mode."));
+            }
+            else if (knownModes is not null && !knownModes.Contains(mode, StringComparer.Ordinal))
+            {
+                problems.Add(new SettingProblem(Indexed(SettingPaths.ModeSchedule, hour), $"There is no mode '{mode}'."));
+            }
+        }
+
+        return problems;
+    }
+
+    private static SettingSource SourceOf(ResolvedSettings resolved, string path) =>
+        resolved.Sources is not null && resolved.Sources.TryGetValue(path, out SettingSource source)
+            ? source
+            : new SettingSource(SettingLayer.Default, path);
+
+    private static string Describe(SettingLayer layer) => layer switch
+    {
+        SettingLayer.Global => "set at the global level",
+        SettingLayer.Camera => "set on the camera",
+        SettingLayer.Mode => "set by the mode",
+        _ => "the built-in default",
+    };
+
+    private static bool IsTrimmedName([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] string? name) =>
+        !string.IsNullOrEmpty(name) && !char.IsWhiteSpace(name[0]) && !char.IsWhiteSpace(name[^1]);
+
+    private sealed class Check(SettingLayer level)
+    {
+        public List<SettingProblem> Problems { get; } = [];
+
+        public void Level(SettingInfo info, bool isSet)
+        {
+            if (isSet && !info.AllowedAt(level))
+            {
+                string name = level switch
+                {
+                    SettingLayer.Camera => "a camera",
+                    SettingLayer.Mode => "a mode",
+                    _ => "the global level",
+                };
+                Add(info.Path, $"This setting cannot be set on {name}.");
+            }
+        }
+
+        public void Defined<T>(string path, T? value)
+            where T : struct, Enum
+        {
+            if (value is T given && !Enum.IsDefined(given))
+            {
+                Add(path, "Not one of the allowed values.");
+            }
+        }
+
+        public void Range(string path, TimeSpan? value, TimeSpan min, TimeSpan max)
+        {
+            if (value is TimeSpan given && (given < min || given > max))
+            {
+                Add(path, string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"Must be between {min.TotalSeconds} and {max.TotalSeconds} seconds."));
+            }
+        }
+
+        public void AtLeast(string path, long? value, long min, string unit)
+        {
+            if (value is long given && given < min)
+            {
+                Add(path, string.Create(CultureInfo.InvariantCulture, $"Must be at least {min} {unit}."));
+            }
+        }
+
+        public void Percent(string path, double? value)
+        {
+            // Written so that NaN, which fails every comparison, is a problem too.
+            if (value is double given && !(given >= SettingLimits.MinPercent && given <= SettingLimits.MaxPercent))
+            {
+                Add(path, string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"Must be a number between {SettingLimits.MinPercent} and {SettingLimits.MaxPercent} percent."));
+            }
+        }
+
+        public void CountedEvents(IReadOnlyList<CountedEvent>? counted)
+        {
+            for (int i = 0; i < (counted?.Count ?? 0); i++)
+            {
+                string path = Indexed(SettingPaths.CountedEvents, i);
+                CountedEvent? entry = counted![i];
+                if (entry is null)
+                {
+                    Add(path, "The entry is empty.");
+                }
+                else if (!Enum.IsDefined(entry.Source))
+                {
+                    Add(path, "Not one of the event sources.");
+                }
+                else if (entry.Kind is not null && !IsTrimmedName(entry.Kind))
+                {
+                    Add(path, "A kind must not be empty or start or end with whitespace; leave it out to count every kind.");
+                }
+                else if (entry.Kind is not null && !string.Equals(entry.Kind, entry.Kind.ToLowerInvariant(), StringComparison.Ordinal))
+                {
+                    // Kinds compare by ordinal, so "Person" would never match the "person" events carry.
+                    Add(path, $"A kind is written in lower case: '{entry.Kind.ToLowerInvariant()}'.");
+                }
+            }
+        }
+
+        public void AlertRules(IReadOnlyList<string>? ruleIds, IReadOnlyCollection<string>? knownRuleIds)
+        {
+            for (int i = 0; i < (ruleIds?.Count ?? 0); i++)
+            {
+                string? ruleId = ruleIds![i];
+                if (!IsTrimmedName(ruleId))
+                {
+                    Add(Indexed(SettingPaths.DisabledAlertRules, i), "A rule id must not be empty or start or end with whitespace.");
+                }
+                else if (knownRuleIds is not null && !knownRuleIds.Contains(ruleId, StringComparer.Ordinal))
+                {
+                    // An unknown id switches nothing off, so the rule the user meant would keep alerting.
+                    Add(Indexed(SettingPaths.DisabledAlertRules, i), $"There is no alert rule '{ruleId}'.");
+                }
+            }
+        }
+
+        public void Jurisdiction(string? jurisdiction)
+        {
+            if (jurisdiction is not null
+                && (!IsTrimmedName(jurisdiction) || jurisdiction.Length > SettingLimits.MaxJurisdictionLength))
+            {
+                Add(SettingPaths.Jurisdiction, string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"Must be a preset's name of at most {SettingLimits.MaxJurisdictionLength} characters, without surrounding whitespace; \"none\" for no preset."));
+            }
+        }
+
+        public void UnknownFaces(UnknownFaceRetention? retention)
+        {
+            if (retention is { IsIndefinite: false, Days: < 0 })
+            {
+                Add(SettingPaths.UnknownFaceDays, "Must be 0 or more days, or indefinite.");
+            }
+        }
+
+        public void LogRules(IReadOnlyList<LogRuleSetting>? rules)
+        {
+            for (int i = 0; i < (rules?.Count ?? 0); i++)
+            {
+                string path = Indexed(SettingPaths.LogRules, i);
+                LogRuleSetting? rule = rules![i];
+                if (rule is null)
+                {
+                    Add(path, "The rule is empty.");
+                }
+                else if (!Enum.IsDefined(rule.MinimumLevel))
+                {
+                    Add(path, "The minimum level is not a log level.");
+                }
+                else if (rule.CategoryPrefix is { Length: 0 } || rule.AttributeName is { Length: 0 })
+                {
+                    Add(path, "A category prefix or attribute name must not be empty; leave it out instead.");
+                }
+                else if ((rule.AttributeName is null) != (rule.AttributeValue is null))
+                {
+                    Add(path, "An attribute rule needs both the attribute's name and its value.");
+                }
+            }
+        }
+
+        private void Add(string path, string message) => Problems.Add(new SettingProblem(path, message));
+    }
+
+    private static string Indexed(string path, int index) =>
+        string.Create(CultureInfo.InvariantCulture, $"{path}[{index}]");
+}

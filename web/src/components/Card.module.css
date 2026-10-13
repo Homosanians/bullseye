@@ -1,0 +1,39 @@
+.card {
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-page);
+  /* The padding is measured from the outer edge, so the border is part of it. */
+  padding: calc(var(--space-4) - var(--border-width));
+  box-shadow: var(--shadow-card);
+}
+
+.focused {
+  border-color: var(--color-focus-ring);
+}
+
+.tight {
+  padding: calc(var(--space-2) - var(--border-width));
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  height: var(--line-height-md);
+  margin-bottom: var(--space-4);
+  font-weight: var(--font-weight-bold);
+  color: var(--color-text-primary);
+}
+
+.header:last-child {
+  margin-bottom: 0;
+}
+
+.icon {
+  color: var(--color-text-tertiary);
+}
+
+.action {
+  margin-left: auto;
+  font-weight: var(--font-weight-regular);
+}
