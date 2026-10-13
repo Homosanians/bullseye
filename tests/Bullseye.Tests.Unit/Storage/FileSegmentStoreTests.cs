@@ -55,6 +55,44 @@ public sealed class FileSegmentStoreTests : IDisposable
     }
 
     [Fact]
+    public void Deleting_the_last_segment_of_an_hour_removes_the_empty_hour_and_day_directories()
+    {
+        var store = new FileSegmentStore(Root);
+        using (ISegmentWriter writer = store.Begin(Id, Header))
+        {
+            writer.Complete();
+        }
+
+        store.Delete(Id);
+
+        Assert.False(Directory.Exists(Path.Combine(Root, "gate", "sub", "2026-10-12")));
+        Assert.True(Directory.Exists(Path.Combine(Root, "gate", "sub")));
+    }
+
+    [Fact]
+    public void Listing_skips_partial_files_and_files_that_are_not_at_a_segments_path()
+    {
+        var store = new FileSegmentStore(Root);
+        using (ISegmentWriter writer = store.Begin(Id, Header))
+        {
+            writer.Complete();
+        }
+
+        string hour = Path.GetDirectoryName(SegmentFile)!;
+        File.WriteAllBytes(Path.Combine(hour, "20261012T235958000Z.mp4.part"), [1]);
+        File.WriteAllBytes(Path.Combine(hour, "notes.mp4"), [1]);
+        File.WriteAllBytes(Path.Combine(Root, "index.sqlite"), [1]);
+
+        Assert.Equal([new SegmentEntry(Id, Header.Length)], store.List());
+    }
+
+    [Fact]
+    public void A_store_whose_root_does_not_exist_yet_lists_nothing()
+    {
+        Assert.Empty(new FileSegmentStore(Root).List());
+    }
+
+    [Fact]
     public void A_completed_segment_is_closed_so_the_file_can_be_opened_for_itself_alone()
     {
         var store = new FileSegmentStore(Root);
