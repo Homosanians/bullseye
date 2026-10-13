@@ -42,6 +42,12 @@ public sealed class FileSegmentStore : ISegmentStore
 {
     private const string SegmentExtension = ".mp4";
 
+    /// <summary>A segment's path has five parts; the file is the fifth, below four directories.</summary>
+    private const int FileLevel = 4;
+
+    /// <summary>How often <see cref="Begin"/> makes a directory again that <see cref="Delete"/> removed under it.</summary>
+    private const int DirectoryRaceRetries = 5;
+
     /// <summary>Added to the file name until the header is on disk.</summary>
     public const string PartialSuffix = ".part";
 
@@ -64,16 +70,28 @@ public sealed class FileSegmentStore : ISegmentStore
         bool begun = false;
         try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            if (File.Exists(path))
+            for (int attempt = 1; file is null; attempt++)
             {
-                throw new SegmentStoreException(SegmentStoreFailure.Io, $"Beginning segment {name} failed (Io): the file exists already.");
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                if (File.Exists(path))
+                {
+                    throw new SegmentStoreException(SegmentStoreFailure.Io, $"Beginning segment {name} failed (Io): the file exists already.");
+                }
+
+                try
+                {
+                    // CreateNew, never Create: a partial file that is already there may be a whole segment whose
+                    // rename did not reach the disk before the power failed, and it must not be emptied.
+                    // No buffer in this process: each Write is one call to the operating system.
+                    file = new FileStream(partial, FileMode.CreateNew, FileAccess.Write, FileShare.Read | FileShare.Delete, bufferSize: 0);
+                }
+                catch (DirectoryNotFoundException) when (attempt < DirectoryRaceRetries)
+                {
+                    // Delete removes an hour directory the moment its last file goes, which can fall between
+                    // making the directory and creating the file in it. Make it again.
+                }
             }
 
-            // CreateNew, never Create: a partial file that is already there may be a whole segment whose
-            // rename did not reach the disk before the power failed, and it must not be emptied.
-            // No buffer in this process: each Write is one call to the operating system.
-            file = new FileStream(partial, FileMode.CreateNew, FileAccess.Write, FileShare.Read | FileShare.Delete, bufferSize: 0);
             file.Write(header.Span);
             file.Flush(flushToDisk: true);
 
@@ -99,64 +117,59 @@ public sealed class FileSegmentStore : ISegmentStore
         }
     }
 
+    /// <summary>
+    /// Walks the five levels of the layout (camera, stream, day, hour, file) by hand instead of
+    /// asking the file system for everything below the root, so that a link is never followed:
+    /// a directory or a file that is a symbolic link or a junction is skipped, and so is anything
+    /// that does not sit where a segment's path puts it. Directories and files that vanish while
+    /// the walk is on (retention, a rename) are skipped; any other failure is thrown.
+    /// </summary>
     public IEnumerable<SegmentEntry> List()
     {
-        if (!Directory.Exists(Root))
+        var pending = new Stack<(string Directory, int Depth)>();
+        pending.Push((Root, 0));
+        while (pending.Count > 0)
         {
-            yield break;
-        }
-
-        IEnumerator<string> files;
-        try
-        {
-            files = Directory.EnumerateFiles(Root, "*" + SegmentExtension, SearchOption.AllDirectories).GetEnumerator();
-        }
-        catch (Exception error) when (SegmentStoreException.IsFileSystemError(error))
-        {
-            throw SegmentStoreException.From(error, "Listing the segments");
-        }
-
-        using (files)
-        {
-            while (true)
+            (string directory, int depth) = pending.Pop();
+            foreach (FileSystemInfo child in ReadDirectory(directory))
             {
-                SegmentEntry? entry = null;
-                try
+                if (child.LinkTarget is not null)
                 {
-                    if (!files.MoveNext())
-                    {
-                        yield break;
-                    }
-
-                    string name = Path.GetRelativePath(Root, files.Current).Replace('\\', '/');
-                    if (SegmentPath.TryParse(name, out SegmentId id))
-                    {
-                        entry = new SegmentEntry(id, new FileInfo(files.Current).Length);
-                    }
-                }
-                catch (FileNotFoundException)
-                {
-                    // Deleted between the listing and the look: not there any more.
-                }
-                catch (Exception error) when (SegmentStoreException.IsFileSystemError(error))
-                {
-                    throw SegmentStoreException.From(error, "Listing the segments");
+                    continue;
                 }
 
-                if (entry is { } found)
+                if (depth < FileLevel)
                 {
-                    yield return found;
+                    if (child is DirectoryInfo)
+                    {
+                        pending.Push((child.FullName, depth + 1));
+                    }
+
+                    continue;
+                }
+
+                if (child is FileInfo file && TryEntry(file) is { } entry)
+                {
+                    yield return entry;
                 }
             }
         }
     }
 
+    /// <summary>
+    /// A stream over the segment, or null when there is no such segment. A link anywhere on the
+    /// path, or a directory in the place of the file, is not a segment of this store: null, never a read through it.
+    /// </summary>
     public Stream? OpenRead(SegmentId id)
     {
         string name = SegmentPath.For(id);
-        string path = Path.Combine(Root, name.Replace('/', Path.DirectorySeparatorChar));
         try
         {
+            if (Inspect(name, out string path) != PathState.File)
+            {
+                return null;
+            }
+
             // The writer keeps the file open for writing, and retention may delete it while it is read.
             return new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, bufferSize: 64 * 1024, FileOptions.SequentialScan);
         }
@@ -170,15 +183,50 @@ public sealed class FileSegmentStore : ISegmentStore
         }
     }
 
+    /// <summary>
+    /// Removes the file at the segment's path and nothing else. The path is built from the id alone
+    /// (<see cref="SegmentPath.For"/> refuses an id that is not a camera, stream and time), and each
+    /// level below the root is looked at first: a link, or a directory where the file should be, is
+    /// refused with a <see cref="SegmentStoreException"/> that names the segment, and is not touched.
+    /// A <c>.mp4.part</c> file is another name and is never reached. The hour and the day directory are
+    /// removed afterwards only if they are empty (no recursive delete anywhere), so a directory with
+    /// content stays.
+    /// <para>
+    /// A file that is open elsewhere: the writer, and readers made by <see cref="OpenRead"/>, share
+    /// delete, so the call succeeds. On Linux the name goes at once and the holders go on with a file
+    /// nobody can reach (the bytes a writer appends from then on are lost, and the space comes back
+    /// when it closes the file). On Windows 10 and later with NTFS, .NET deletes with POSIX semantics
+    /// and it is the same; on an older Windows the file would stay "delete pending" until the last
+    /// handle closed, and beginning the same segment again would fail until then. A program that
+    /// opened the file without sharing delete makes the call fail on Windows, with the segment still
+    /// there and the cause in the exception, so the caller keeps its record of the file and tries
+    /// again; on Linux that program does not stop the delete. A retention pass should leave the
+    /// segments that are still being written alone: this method does not know which they are.
+    /// </para>
+    /// <para>
+    /// Between the check and the delete another process with write access to the volume could swap a
+    /// directory for a link. The volume is the recorder's own; the check is not a defence against that.
+    /// </para>
+    /// </summary>
     public void Delete(SegmentId id)
     {
         string name = SegmentPath.For(id);
-        string path = Path.Combine(Root, name.Replace('/', Path.DirectorySeparatorChar));
+        string path;
         try
         {
+            switch (Inspect(name, out path))
+            {
+                case PathState.Missing:
+                    return;
+                case PathState.Link:
+                    throw new SegmentStoreException(SegmentStoreFailure.Io, $"Deleting segment {name} failed (Io): a link is in the way, and links are not followed.");
+                case PathState.Directory:
+                    throw new SegmentStoreException(SegmentStoreFailure.Io, $"Deleting segment {name} failed (Io): it is a directory, not a file.");
+            }
+
             File.Delete(path);
         }
-        catch (DirectoryNotFoundException)
+        catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException)
         {
             return;
         }
@@ -202,6 +250,107 @@ public sealed class FileSegmentStore : ISegmentStore
             }
 
             directory = Path.GetDirectoryName(directory);
+        }
+    }
+
+    private enum PathState
+    {
+        /// <summary>Nothing at the segment's path, or a level above it is missing or is a file.</summary>
+        Missing,
+
+        /// <summary>A regular file.</summary>
+        File,
+
+        /// <summary>A link at some level, or at the file itself.</summary>
+        Link,
+
+        /// <summary>A directory where the file should be.</summary>
+        Directory,
+    }
+
+    /// <summary>
+    /// Looks at each level between the root and the file, without following anything. The root itself
+    /// may be a link: the operator chose it.
+    /// </summary>
+    private PathState Inspect(string name, out string path)
+    {
+        string[] parts = name.Split('/');
+        string directory = Root;
+        for (int level = 0; level < FileLevel; level++)
+        {
+            directory = Path.Combine(directory, parts[level]);
+            var info = new DirectoryInfo(directory);
+            if (info.LinkTarget is not null)
+            {
+                path = directory;
+                return PathState.Link;
+            }
+
+            if (!info.Exists)
+            {
+                path = directory;
+                return PathState.Missing;
+            }
+        }
+
+        path = Path.Combine(directory, parts[FileLevel]);
+        var file = new FileInfo(path);
+        if (file.LinkTarget is not null)
+        {
+            return PathState.Link;
+        }
+
+        if (System.IO.Directory.Exists(path))
+        {
+            return PathState.Directory;
+        }
+
+        return file.Exists ? PathState.File : PathState.Missing;
+    }
+
+    /// <summary>What lies in a directory; nothing when it is not there (any more).</summary>
+    private static FileSystemInfo[] ReadDirectory(string directory)
+    {
+        try
+        {
+            return [.. new DirectoryInfo(directory).EnumerateFileSystemInfos()];
+        }
+        catch (Exception error) when (error is DirectoryNotFoundException or FileNotFoundException)
+        {
+            return [];
+        }
+        catch (Exception error) when (SegmentStoreException.IsFileSystemError(error))
+        {
+            throw SegmentStoreException.From(error, $"Listing the segments in {directory}");
+        }
+    }
+
+    private SegmentEntry? TryEntry(FileInfo file)
+    {
+        if (!file.Name.EndsWith(SegmentExtension, StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        string name = Path.GetRelativePath(Root, file.FullName).Replace('\\', '/');
+        if (!SegmentPath.TryParse(name, out SegmentId id))
+        {
+            return null;
+        }
+
+        try
+        {
+            // Asked afresh: the size from the directory listing can lag behind a file that is open for writing.
+            file.Refresh();
+            return file.Exists ? new SegmentEntry(id, file.Length) : null;
+        }
+        catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return null;
+        }
+        catch (Exception error) when (SegmentStoreException.IsFileSystemError(error))
+        {
+            throw SegmentStoreException.From(error, $"Listing segment {name}");
         }
     }
 
