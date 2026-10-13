@@ -59,7 +59,8 @@ public sealed class OnvifResponder(SimulatedCamera camera, TimeProvider time)
             return Fault("ter:NotAuthorized", "Sender not authorized");
         }
 
-        // What the camera calls itself in the addresses it hands out.
+        // What the camera calls itself in the addresses it hands out. The client chose the Host
+        // header, so it is escaped wherever it goes into a reply.
         string host = camera.AdvertisedHost ?? HostOf(authority);
         string services = camera.AdvertisedHost ?? authority;
         bool media2 = call.Name.NamespaceName == Media2Wsdl;
@@ -85,7 +86,7 @@ public sealed class OnvifResponder(SimulatedCamera camera, TimeProvider time)
                 + "</tds:GetServicesResponse>"),
             "GetProfiles" => Ok("<trt:GetProfilesResponse>" + string.Concat(camera.Profiles.Select(Profile)) + "</trt:GetProfilesResponse>"),
             "GetStreamUri" => camera.Profiles.FirstOrDefault(profile => profile.Token == token) is { } profile
-                ? Ok($"<trt:GetStreamUriResponse><trt:MediaUri><tt:Uri>rtsp://{host}:{RtspPort.ToString(CultureInfo.InvariantCulture)}/{profile.RtspPath}</tt:Uri>"
+                ? Ok($"<trt:GetStreamUriResponse><trt:MediaUri><tt:Uri>rtsp://{Escape(host)}:{RtspPort.ToString(CultureInfo.InvariantCulture)}/{profile.RtspPath}</tt:Uri>"
                     + "<tt:InvalidAfterConnect>false</tt:InvalidAfterConnect><tt:InvalidAfterReboot>false</tt:InvalidAfterReboot><tt:Timeout>PT0S</tt:Timeout></trt:MediaUri></trt:GetStreamUriResponse>")
                 : NoProfile(),
             "GetVideoEncoderConfigurationOptions" when media2 && !camera.HasSecondMediaService => NotSupported(name),

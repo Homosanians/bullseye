@@ -236,6 +236,25 @@ public class OnvifResponderTests
     }
 
     [Theory]
+    [InlineData("a&b")]
+    [InlineData("a<b")]
+    [InlineData("a\"b'c>d:8581")]
+    public void A_host_header_with_markup_in_it_stays_text_in_every_address(string authority)
+    {
+        var responder = new OnvifResponder(SimulatedCamera.Cam1, _time);
+        string host = authority.Split(':')[0];
+
+        string stream = responder.Handle(Signed(OnvifMessages.GetStreamUri("main")), authority).Body;
+        string capabilities = responder.Handle(Signed(OnvifMessages.GetMediaCapabilities), authority).Body;
+        string services = responder.Handle(Signed(OnvifMessages.GetServices), authority).Body;
+
+        Assert.Equal($"rtsp://{host}:8554/cam1/main", System.Xml.Linq.XDocument.Parse(stream).Descendants().Single(element => element.Name.LocalName == "Uri").Value);
+        Assert.All(
+            System.Xml.Linq.XDocument.Parse(capabilities).Descendants().Concat(System.Xml.Linq.XDocument.Parse(services).Descendants()).Where(element => element.Name.LocalName == "XAddr"),
+            address => Assert.StartsWith($"http://{authority}/onvif/", address.Value, StringComparison.Ordinal));
+    }
+
+    [Theory]
     [InlineData("viewer", "sim-password", 0, true)]
     [InlineData("viewer", "sim-password", 29, true)]
     [InlineData("viewer", "sim-password", -29, true)]
