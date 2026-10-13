@@ -2,7 +2,7 @@ using Bullseye.Media.Domain;
 
 namespace Bullseye.Media.Mp4;
 
-/// <summary>Thrown when an access unit carries parameter sets that differ from the ones in the init segment.</summary>
+/// <summary>Thrown when an access unit carries a parameter set that is none of the ones in the init segment.</summary>
 public sealed class CodecConfigurationChangedException(string message, CodecConfiguration? newConfiguration)
     : InvalidOperationException(message)
 {
@@ -32,7 +32,9 @@ public sealed class CodecConfigurationChangedException(string message, CodecConf
 /// </para>
 /// <para>
 /// Not supported: B-frames (every composition offset is 0, so decode order must equal display
-/// order), more than one SPS/PPS/VPS per stream, and any track other than the one video track.
+/// order), more than one SPS or VPS per stream, and any track other than the one video track.
+/// Several PPS are: a parameter set in an access unit that is equal to any one of the configuration
+/// is left out of the sample, and only one that differs from all of them is a change of configuration.
 /// </para>
 /// </summary>
 public sealed class FragmentedMp4Writer
@@ -128,7 +130,7 @@ public sealed class FragmentedMp4Writer
             else if (!Configuration.HoldsParameterSet(type, nal.Span))
             {
                 throw new CodecConfigurationChangedException(
-                    $"A {codec} parameter set (NAL type {type}) differs from the one in the init segment; a new init segment is needed.",
+                    $"A {codec} parameter set (NAL type {type}) is none of the ones in the init segment; a new init segment is needed.",
                     TryConfigurationOf(unit));
             }
         }

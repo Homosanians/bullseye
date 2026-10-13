@@ -67,6 +67,32 @@ public class NalUnitsTests
     }
 
     [Theory]
+    [InlineData(new byte[] { 0x65, 0, 0, 0, 0x80 })]
+    [InlineData(new byte[] { 0x65, 0x80, 0, 0, 1, 0x80 })]
+    [InlineData(new byte[] { 0x65, 0x80, 0, 0, 2 })]
+    [InlineData(new byte[] { 0, 0, 1 })]
+    [InlineData(new byte[] { 0x65, 0, 0, 3, 0, 0, 3, 0, 0, 0 })]
+    [InlineData(new byte[] { 0x65, 0, 0, 0xFF, 0, 0, 0, 0xFF })]
+    public void A_unit_that_holds_00_00_and_a_byte_of_0_1_or_2_emulates_a_start_code(byte[] nal)
+    {
+        Assert.True(NalUnits.HasStartCodeEmulation(nal));
+    }
+
+    [Theory]
+    [InlineData(new byte[] { })]
+    [InlineData(new byte[] { 0 })]
+    [InlineData(new byte[] { 0, 0 })]
+    [InlineData(new byte[] { 0x65, 0x80, 0, 0 })]
+    [InlineData(new byte[] { 0x65, 0, 0, 3 })]
+    [InlineData(new byte[] { 0x65, 0, 0, 3, 0, 0, 3, 1, 0, 0, 3, 2, 0, 0, 3, 3 })]
+    [InlineData(new byte[] { 0x65, 0, 0, 3, 0xFF })]
+    [InlineData(new byte[] { 0x65, 0, 0, 4, 0, 1, 0, 2, 0, 0xFF, 0, 0 })]
+    public void A_unit_with_emulation_prevention_bytes_or_scattered_zeros_emulates_none(byte[] nal)
+    {
+        Assert.False(NalUnits.HasStartCodeEmulation(nal));
+    }
+
+    [Theory]
     [InlineData(0x67, 7)]
     [InlineData(0x68, 8)]
     [InlineData(0x65, 5)]
