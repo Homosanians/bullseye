@@ -9,6 +9,12 @@ namespace Bullseye.Tools.CameraSim.Onvif;
 /// nothing until a probe arrives, and then sends one match per camera to the address the
 /// probe came from and nowhere else. It announces nothing on its own.
 /// </summary>
+/// <remarks>
+/// Off by default, and for a reason: once enabled it answers every probe with one datagram per
+/// camera, sent to the source address of the probe. UDP source addresses can be forged, so on a
+/// network that is not trusted this is a way to have the simulator send eight datagrams to a
+/// third party for each one it receives. Enable it only on a network you control.
+/// </remarks>
 public sealed class DiscoveryResponder : IDisposable
 {
     /// <summary>The group and port WS-Discovery probes are sent to.</summary>

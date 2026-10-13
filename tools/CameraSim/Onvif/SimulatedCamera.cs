@@ -67,6 +67,11 @@ public sealed record SimulatedCamera(
     /// and after the two H.265 video profiles comes a third, a JPEG snapshot with no stream
     /// behind its address.
     /// </summary>
+    /// <remarks>
+    /// The probe data records that such a third profile exists and that it is a JPEG snapshot.
+    /// It does not record what a real unit returns as that profile's stream address, so the
+    /// address the simulator hands out for it (an RTSP path that nothing serves) is an assumption.
+    /// </remarks>
     public static SimulatedCamera NoName { get; } = new("NVT IPC-model", "H264", "IPC_SIM98566_S38", User, Secret,
     [
         new SimulatedProfile("mainStream", "mainStream", "H265", 1280, 720, 25, "cam2/main"),
