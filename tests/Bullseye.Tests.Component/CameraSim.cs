@@ -164,6 +164,12 @@ internal static class CameraSim
         PublishAt(start, "CAMERASIM_PORT", DigestBase);
         PublishAt(start, "CAMERASIM_BASIC_PORT", BasicBase);
 
+        // The ONVIF cameras are published as a range of eight ports from the first one's.
+        if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("CAMERASIM_ONVIF_PORTS")))
+        {
+            start.Environment["CAMERASIM_ONVIF_PORTS"] = string.Create(CultureInfo.InvariantCulture, $"{OnvifSim.First.Port}-{OnvifSim.First.Port + 7}");
+        }
+
         using Process process = Process.Start(start) ?? throw new InvalidOperationException("docker did not start.");
         Task<string> errors = process.StandardError.ReadToEndAsync();
         string output = process.StandardOutput.ReadToEnd();
