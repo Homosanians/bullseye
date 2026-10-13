@@ -8,7 +8,7 @@ const string Usage = """
       --from UTC         every stream must start by this time, e.g. 2026-10-12T08:00:00Z
       --to UTC           every stream must reach this time
     Without --from and --to, a recorder that stopped early still reports no gaps.
-    The segment being written right now always shows as TRUNCATED; that is not an error.
+    The segment being written right now may show as TRUNCATED; that is not an error.
     """;
 
 string? root = null;

@@ -1,0 +1,457 @@
+using Bullseye.Media.Domain;
+using Microsoft.Extensions.Logging;
+using Rtsp.Rtcp;
+
+namespace Bullseye.Media.Ingest.Rtsp;
+
+/// <summary>
+/// The receive path of one session, apart from the socket: interleaved packets in,
+/// frames and sender reports out to the caller's callbacks. One instance per session,
+/// used from one thread at a time.
+/// What it guarantees to the caller: <see cref="RtspStreamCallbacks.Tracks"/> is raised
+/// by <see cref="Start"/> before anything else, and video then begins with a keyframe.
+/// Packets are untrusted input. Video is put together by the driver's own depacketizers
+/// (<see cref="VideoDepacketizer"/>), which hold no more than <c>maxFrameBytes</c> for a
+/// frame in progress and hand a frame over whole or not at all; what they throw away is
+/// counted here and logged without flooding the log. A packet whose RTP header does not
+/// fit it (<see cref="RtpHeader"/>) is dropped before anything reads it.
+/// An exception from one of the caller's callbacks is not a malformed packet: it ends
+/// the session with <see cref="RtspEndReason.SinkFailed"/>.
+/// </summary>
+public sealed class RtspMediaReceiver : IDisposable
+{
+    private const int SenderReportType = 200;
+    private const int GoodbyeType = 203;
+    private const int SenderReportLength = 28;
+
+    /// <summary>The first of a kind of anomaly is logged, then every this many, so a broken camera cannot flood the log.</summary>
+    private const int AnomaliesPerLogLine = 250;
+
+    private static readonly TimeSpan DriftWorthLogging = TimeSpan.FromSeconds(1);
+
+    private readonly RtspStreamTimelines _timelines;
+    private readonly RtspStreamCallbacks _callbacks;
+    private readonly SessionWatchdog _watchdog;
+    private readonly int _maxFrameBytes;
+    private readonly TimeProvider _time;
+    private readonly ILogger _logger;
+    private readonly long _createdAt;
+    private readonly VideoDepacketizer _depacketizer;
+    private readonly VideoAccessUnitBuilder _builder;
+
+    private AacDepacketizer? _aac;
+    private StreamTimeline? _audioTimeline;
+    private int _videoData;
+    private int _videoControl = 1;
+    private int _audioData = 2;
+    private int _audioControl = 3;
+    private long _audioFrames;
+    private long _videoFrames;
+    private long _framesBeforeKeyframe;
+    private long _malformedPackets;
+    private bool _started;
+    private bool _failed;
+    private bool _disposed;
+    private bool _sawKeyframe;
+    private bool _drifting;
+
+    /// <param name="video">The video track the camera described.</param>
+    /// <param name="audio">The audio track to receive, or null for none.</param>
+    /// <param name="timelines">The stream's timelines, already restarted for this session.</param>
+    /// <param name="callbacks">Where frames and reports go.</param>
+    /// <param name="watchdog">Told about every video frame delivered to the caller, and about nothing else.</param>
+    /// <param name="maxFrameBytes">The most bytes one video frame may hold while its packets are collected.</param>
+    /// <param name="time">The clock, for the log.</param>
+    /// <param name="logger">The stream's logger; the caller has opened the camera scope.</param>
+    public RtspMediaReceiver(
+        VideoTrackDescription video,
+        AudioTrackDescription? audio,
+        RtspStreamTimelines timelines,
+        RtspStreamCallbacks callbacks,
+        SessionWatchdog watchdog,
+        int maxFrameBytes,
+        TimeProvider time,
+        ILogger logger)
+    {
+        ArgumentNullException.ThrowIfNull(video);
+        ArgumentNullException.ThrowIfNull(timelines);
+        ArgumentNullException.ThrowIfNull(callbacks);
+        ArgumentNullException.ThrowIfNull(watchdog);
+        ArgumentNullException.ThrowIfNull(time);
+        ArgumentNullException.ThrowIfNull(logger);
+        Video = video;
+        Audio = audio;
+        _timelines = timelines;
+        _callbacks = callbacks;
+        _watchdog = watchdog;
+        _maxFrameBytes = maxFrameBytes;
+        _time = time;
+        _logger = logger;
+        _createdAt = time.GetTimestamp();
+        _builder = new VideoAccessUnitBuilder(video.Codec, timelines.Video, video.ParameterSets);
+        _depacketizer = VideoDepacketizer.Create(video.Codec, video.HasDecodingOrderNumbers, maxFrameBytes, TakeFrame);
+    }
+
+    /// <summary>Called when the session must end: a goodbye from the camera, or a callback of the caller's that threw.</summary>
+    public Action<RtspEndReason, string> Ended { get; init; } = static (_, _) => { };
+
+    /// <summary>
+    /// Called with a control channel when a sender report arrived on it and a receiver report
+    /// should go back. The receiver never sends anything itself, so it never blocks on the socket.
+    /// </summary>
+    public Action<int> ReceiverReportWanted { get; init; } = static _ => { };
+
+    public VideoTrackDescription Video { get; }
+
+    /// <summary>The audio track being received; null when the camera has none or it was dropped.</summary>
+    public AudioTrackDescription? Audio { get; private set; }
+
+    /// <summary>Video access units delivered to the caller. May be read from any thread.</summary>
+    public long VideoFrames => Interlocked.Read(ref _videoFrames);
+
+    /// <summary>Frames dropped because they came before the session's first keyframe. May be read from any thread.</summary>
+    public long FramesBeforeKeyframe => Interlocked.Read(ref _framesBeforeKeyframe);
+
+    /// <summary>
+    /// Video frames in progress that were thrown away: larger than the cap, hit by a lost,
+    /// malformed or unsupported packet, holding a piece of a unit that has no beginning or no end,
+    /// stuffed with more units or parameter sets than a frame has, or a keyframe whose parameter
+    /// sets the camera has not sent.
+    /// </summary>
+    public long DiscardedFrames => _depacketizer.DiscardedAccessUnits + _builder.RefusedAccessUnits + _builder.UnresolvedKeyframes;
+
+    /// <summary>Middle and end fragments dropped because no start fragment had opened a unit for them.</summary>
+    public long OrphanFragments => _depacketizer.OrphanFragments;
+
+    /// <summary>The bytes held for the video frame in progress. Never more than the cap.</summary>
+    public int HeldFrameBytes => _depacketizer.HeldBytes;
+
+    /// <summary>The most bytes ever held for a video frame in this session. Never more than the cap.</summary>
+    public int MostHeldFrameBytes => _depacketizer.MostHeldBytes;
+
+    /// <summary>Sets the interleaved channels of a track. A camera may choose its own in its SETUP answer.</summary>
+    public void SetChannels(RtspTrackKind track, int data, int control)
+    {
+        if (track == RtspTrackKind.Video)
+        {
+            _videoData = data;
+            _videoControl = control;
+        }
+        else
+        {
+            _audioData = data;
+            _audioControl = control;
+        }
+    }
+
+    /// <summary>Gives up the audio track, for a camera that refuses to set it up.</summary>
+    public void DropAudio() => Audio = null;
+
+    /// <summary>
+    /// Tells the caller which tracks are coming, and lets packets through from then on.
+    /// Returns false when the caller's callback threw; the session has then been ended.
+    /// </summary>
+    public bool Start()
+    {
+        if (_started || _failed)
+        {
+            return !_failed;
+        }
+
+        if (Audio is { } audio)
+        {
+            _aac = audio.Codec == "AAC" ? new AacDepacketizer() : null;
+            _audioTimeline = _timelines.Audio(audio.ClockRate);
+        }
+
+        var tracks = new RtspStreamTracks(
+            Video.Codec,
+            Audio is null ? null : new RtspAudioTrack(Audio.Codec, Audio.ClockRate, Convert.FromHexString(Audio.AacConfiguration)));
+        _started = Deliver(_callbacks.Tracks, tracks, nameof(RtspStreamCallbacks.Tracks));
+        if (_started && Video.HasDecodingOrderNumbers)
+        {
+            // The depacketizer steps over the decoding order numbers and delivers in arrival order.
+            IngestLog.ReorderingNotSupported(_logger, Video.Codec);
+        }
+
+        return _started;
+    }
+
+    /// <summary>Takes one interleaved packet. Never throws, whatever the packet holds.</summary>
+    public void Receive(int channel, ReadOnlySpan<byte> packet)
+    {
+        if (!_started || _failed || _disposed || packet.IsEmpty)
+        {
+            return;
+        }
+
+        try
+        {
+            if (channel == _videoData)
+            {
+                ReceiveVideo(packet);
+            }
+            else if (Audio is not null && channel == _audioData)
+            {
+                ReceiveAudio(Audio, packet);
+            }
+            else if (channel == _videoControl)
+            {
+                ReceiveControl(RtspTrackKind.Video, channel, packet);
+            }
+            else if (Audio is not null && channel == _audioControl)
+            {
+                ReceiveControl(RtspTrackKind.Audio, channel, packet);
+            }
+        }
+        catch (Exception error) when (IsParseError(error))
+        {
+            // Only parsing can end up here: the caller's callbacks are guarded one by one in Deliver,
+            // which catches everything they throw, so their failures are never taken for a bad packet.
+            Malformed("interleaved", packet.Length);
+        }
+    }
+
+    /// <summary>Ends the receiving, and sums up once what the session dropped, when it dropped anything.</summary>
+    public void Dispose()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
+        VideoDepacketizer video = _depacketizer;
+        long packets = video.MalformedPackets + video.UnsupportedPackets + video.OrphanFragments + video.LatePackets + video.IgnoredPackets;
+        if (DiscardedFrames + packets + video.SequenceGaps > 0)
+        {
+            IngestLog.VideoDropped(
+                _logger,
+                DiscardedFrames,
+                video.MalformedPackets,
+                video.UnsupportedPackets,
+                video.OrphanFragments,
+                video.LatePackets,
+                video.IgnoredPackets,
+                video.SequenceGaps);
+        }
+    }
+
+    private static bool IsParseError(Exception error) =>
+        error is IndexOutOfRangeException or ArgumentException or InvalidOperationException or FormatException or OverflowException;
+
+    /// <summary>Reads the RTP header. Returns false for a packet that is malformed or not of this track.</summary>
+    private bool TryRead(ReadOnlySpan<byte> data, int payloadType, string kind, out RtpHeader header)
+    {
+        if (!RtpHeader.TryRead(data, out header))
+        {
+            Malformed(kind, data.Length);
+            return false;
+        }
+
+        // Anything else on the channel (a second payload type, comfort noise) is not for this track.
+        return header.PayloadType == payloadType;
+    }
+
+    /// <summary>Counts a packet that could not be read, and says so for the first and every 250th.</summary>
+    private void Malformed(string kind, int length)
+    {
+        _malformedPackets++;
+        if (_malformedPackets == 1 || _malformedPackets % AnomaliesPerLogLine == 0)
+        {
+            IngestLog.MalformedPacket(_logger, kind, length, _malformedPackets);
+        }
+    }
+
+    private void ReceiveVideo(ReadOnlySpan<byte> data)
+    {
+        if (!TryRead(data, Video.PayloadType, "video RTP", out RtpHeader packet))
+        {
+            return;
+        }
+
+        // The depacketizer calls TakeFrame for every frame this packet completes. What it throws away
+        // instead, and what the builder refuses, shows in their counts: the first is logged, and then
+        // whenever the count passes a multiple of 250.
+        long before = DiscardedFrames;
+        long refusedBefore = _builder.RefusedAccessUnits;
+        long unresolvedBefore = _builder.UnresolvedKeyframes;
+        _depacketizer.Push(packet.SequenceNumber, packet.Timestamp, packet.Marker, packet.Payload);
+        long discarded = DiscardedFrames;
+        if (discarded != before && (before == 0 || discarded / AnomaliesPerLogLine != before / AnomaliesPerLogLine))
+        {
+            string reason = _builder.RefusedAccessUnits != refusedBefore
+                ? $"more parameter sets than a stream can have (more of a type than the type has numbers, one with a number that does not exist, or one over {VideoAccessUnitBuilder.MaxParameterSetBytes} bytes)"
+                : _builder.UnresolvedKeyframes != unresolvedBefore
+                    ? "a keyframe whose parameter sets are not known: the camera has not sent the ones its first slice names, in the stream or in its description"
+                    : Describe(_depacketizer.LastDiscard);
+            IngestLog.FrameDiscarded(_logger, reason, discarded);
+        }
+    }
+
+    private string Describe(AccessUnitDiscard reason) => reason switch
+    {
+        AccessUnitDiscard.TooLarge => $"larger than {_maxFrameBytes} bytes",
+        AccessUnitDiscard.PacketLoss => "a packet of it was lost or came out of order",
+        AccessUnitDiscard.OrphanFragment => "a piece of a unit came without its beginning",
+        AccessUnitDiscard.UnfinishedFragment => "a unit split over packets never ended",
+        AccessUnitDiscard.MalformedPacket => "a malformed packet",
+        AccessUnitDiscard.UnsupportedPacket => "a packet of a kind the driver does not read",
+        AccessUnitDiscard.ReceiverFailed => "its first packet was lost when the frame before it could not be handed over",
+        AccessUnitDiscard.StartedInTheMiddle => "the session began in the middle of it",
+        AccessUnitDiscard.TooManyUnits => $"more than {_depacketizer.MaxUnits} units in one frame",
+        _ => "unknown",
+    };
+
+    /// <summary>
+    /// One whole frame from the depacketizer, with the timestamp its own packets carried. The
+    /// units lie in the depacketizer's buffer; the builder copies them into the access unit.
+    /// </summary>
+    private void TakeFrame(IReadOnlyList<ReadOnlyMemory<byte>> nalUnits, uint rtpTimestamp)
+    {
+        // One packet can complete two frames: the one before it by its timestamp, its own by its marker.
+        // When the first of them ended the session, the second is not delivered.
+        if (_failed || _disposed)
+        {
+            return;
+        }
+
+        if (_builder.Build(nalUnits, rtpTimestamp) is { } unit)
+        {
+            DeliverVideo(unit, rtpTimestamp);
+        }
+    }
+
+    private void DeliverVideo(BuiltAccessUnit unit, uint rtpTimestamp)
+    {
+        if (!_sawKeyframe)
+        {
+            if (!unit.Unit.IsKeyframe)
+            {
+                // Nothing can be decoded before a keyframe, and a consumer starting a new file needs one first.
+                Interlocked.Increment(ref _framesBeforeKeyframe);
+                return;
+            }
+
+            _sawKeyframe = true;
+            if (_logger.IsEnabled(LogLevel.Information))
+            {
+                long milliseconds = (long)_time.GetElapsedTime(_createdAt).TotalMilliseconds;
+                IngestLog.FirstKeyframe(_logger, milliseconds);
+            }
+
+            IngestLog.FramesBeforeKeyframe(_logger, FramesBeforeKeyframe);
+        }
+        else if (unit.Sample.Jumped)
+        {
+            IngestLog.TimelineJumped(_logger, RtspTrackKind.Video, unit.Sample.Drift.TotalMilliseconds, rtpTimestamp);
+        }
+
+        // A camera that sends faster or slower than its own timestamps say pulls the timeline away from
+        // the clock. The timeline does not correct that; it is logged when it starts and when it is over.
+        bool drifting = unit.Sample.Drift.Duration() > DriftWorthLogging;
+        if (drifting != _drifting)
+        {
+            _drifting = drifting;
+            IngestLog.Drift(_logger, drifting ? "has moved" : "is back to", unit.Sample.Drift.TotalMilliseconds);
+        }
+
+        // A frame the caller can use: that, and nothing else, keeps the session alive. Frames dropped
+        // while waiting for a keyframe do not, so a stream that never sends one ends with a timeout.
+        _watchdog.PacketReceived();
+        Interlocked.Increment(ref _videoFrames);
+        Deliver(_callbacks.Video, unit.Unit, nameof(RtspStreamCallbacks.Video));
+    }
+
+    private void ReceiveAudio(AudioTrackDescription description, ReadOnlySpan<byte> data)
+    {
+        if (_audioTimeline is not { } timeline || !TryRead(data, description.PayloadType, "audio RTP", out RtpHeader packet))
+        {
+            return;
+        }
+
+        // G.711 is the payload as it is: one packet, one frame. AAC packets hold whole frames or a piece of one.
+        IReadOnlyList<byte[]> frames = _aac is { } aac
+            ? aac.Read(packet.Payload, packet.Marker)
+            : packet.Payload.IsEmpty ? [] : [packet.Payload.ToArray()];
+        uint rtpTimestamp = packet.Timestamp;
+        foreach (byte[] payload in frames)
+        {
+            TimelineSample sample = timeline.Map(rtpTimestamp);
+            if (sample.Jumped && _audioFrames > 0)
+            {
+                IngestLog.TimelineJumped(_logger, RtspTrackKind.Audio, sample.Drift.TotalMilliseconds, rtpTimestamp);
+            }
+
+            _audioFrames++;
+            if (!Deliver(_callbacks.Audio, new AudioFrame(sample.Time, description.Codec, description.ClockRate, payload), nameof(RtspStreamCallbacks.Audio)))
+            {
+                return;
+            }
+
+            // The timestamp is that of the packet's first frame; each further one is a frame length later.
+            rtpTimestamp = unchecked(rtpTimestamp + (uint)StreamDescription.AacFrameTicks);
+        }
+    }
+
+    private void ReceiveControl(RtspTrackKind kind, int channel, ReadOnlySpan<byte> data)
+    {
+        // One RTCP packet usually holds several: a sender report followed by a source description.
+        ReadOnlySpan<byte> rest = data;
+        while (rest.Length >= 4)
+        {
+            var packet = new RtcpPacket(rest);
+            int length = (packet.Length + 1) * 4;
+            if (!packet.IsWellFormed || length > rest.Length)
+            {
+                Malformed("RTCP", data.Length);
+                return;
+            }
+
+            if (packet.PacketType == SenderReportType && length >= SenderReportLength)
+            {
+                var report = new RtcpSenderReport(
+                    kind,
+                    new DateTimeOffset(DateTime.SpecifyKind(packet.SenderReport.Clock, DateTimeKind.Utc)),
+                    packet.SenderReport.RtpTimestamp);
+                IngestLog.SenderReport(_logger, kind, report.NtpTime, report.RtpTimestamp);
+                if (!Deliver(_callbacks.SenderReport, report, nameof(RtspStreamCallbacks.SenderReport)))
+                {
+                    return;
+                }
+
+                ReceiverReportWanted(channel);
+            }
+            else if (packet.PacketType == GoodbyeType)
+            {
+                _failed = true;
+                Ended(RtspEndReason.ClosedByCamera, "the camera said goodbye");
+                return;
+            }
+
+            rest = rest[length..];
+        }
+    }
+
+    /// <summary>
+    /// Calls one of the caller's callbacks. Whatever it throws is the caller's failure, not
+    /// a bad packet: it is logged with the exception and ends the session, naming the callback.
+    /// </summary>
+    private bool Deliver<T>(Action<T> sink, T item, string name)
+    {
+        try
+        {
+            sink(item);
+            return true;
+        }
+#pragma warning disable CA1031 // Any exception from the caller's code must end the session cleanly instead of killing the reader thread.
+        catch (Exception error)
+#pragma warning restore CA1031
+        {
+            _failed = true;
+            IngestLog.SinkFailed(_logger, error, name);
+            Ended(RtspEndReason.SinkFailed, $"the {name} callback threw {error.GetType().Name}");
+            return false;
+        }
+    }
+}

@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="..\Bullseye.Media.Domain\Bullseye.Media.Domain.csproj" />
+    <ProjectReference Include="..\Bullseye.Media.Mp4\Bullseye.Media.Mp4.csproj" />
+    <ProjectReference Include="..\Bullseye.Media.Storage\Bullseye.Media.Storage.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
+  </ItemGroup>
+</Project>
