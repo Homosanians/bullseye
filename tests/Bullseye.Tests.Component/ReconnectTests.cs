@@ -1,7 +1,5 @@
-using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
-using System.Text.RegularExpressions;
 using Bullseye.Media.Domain;
 using Bullseye.Media.Ingest.Rtsp;
 
@@ -14,6 +12,9 @@ public class ReconnectTests
     private static readonly TimeSpan Soon = TimeSpan.FromSeconds(20);
     private static readonly TimeSpan SilenceTimeout = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan FrameStep = TimeSpan.FromMilliseconds(40);
+
+    /// <summary>The longest a retry may be waited for; see <see cref="AssertNextAttemptComesSoon"/>.</summary>
+    private static readonly TimeSpan MostBeforeRetry = TimeSpan.FromSeconds(10);
 
     /// <summary>How many frames of the session after a reconnect are looked at: two seconds of video.</summary>
     private const int AfterReconnect = 50;
@@ -36,7 +37,7 @@ public class ReconnectTests
         }
 
         await using StreamRun run = StreamRun.Start(new Uri($"rtsp://127.0.0.1:{port}/cam1/main"));
-        await run.UntilAsync(r => r.EndCount >= 3, TimeSpan.FromSeconds(40), "three failed attempts");
+        await run.UntilAsync(r => r.EndCount >= 3, StreamRun.Patient, "three failed attempts");
         RtspSessionEnd stopped = await run.StopAsync();
 
         IReadOnlyList<Arrival<RtspSessionEnd>> ends = run.Ends;
@@ -44,10 +45,33 @@ public class ReconnectTests
         Assert.Contains("Reconnecting in 1 s", run.Log, StringComparison.Ordinal);
         Assert.Contains("Reconnecting in 2 s", run.Log, StringComparison.Ordinal);
 
-        // Lower bounds only: a busy runner makes a wait longer, never shorter, so these cannot fail for the runner's sake.
+        // The waits are not too short. Lower bounds: a busy runner makes a wait longer, never shorter,
+        // so these cannot fail for the runner's sake.
         Assert.True(ends[1].At.Since(ends[0].At) >= TimeSpan.FromSeconds(0.9), run.Log);
         Assert.True(ends[2].At.Since(ends[1].At) >= TimeSpan.FromSeconds(1.9), run.Log);
+
+        // And they are not too long.
+        AssertNextAttemptComesSoon(run.Log, afterEnd: 1);
+        AssertNextAttemptComesSoon(run.Log, afterEnd: 2);
         Assert.Equal(RtspEndReason.Canceled, stopped.Reason);
+    }
+
+    /// <summary>
+    /// The attempt after a session's end starts within ten seconds of it: the time from the log line
+    /// of the end to the log line of the next "Connecting to", two readings of the log's clock in the
+    /// order the receiver wrote them. What lies between is the wait before the retry and nothing else,
+    /// no connection and no camera. The receiver never waits longer than five seconds
+    /// (<see cref="RtspStreamOptions.MaxRetryDelay"/>), and one or two here, so a runner would have to
+    /// hold a timer back for eight seconds to break this, while a wait that is ten times too long,
+    /// or a retry that is forgotten, does.
+    /// </summary>
+    private static void AssertNextAttemptComesSoon(string log, int afterEnd)
+    {
+        IReadOnlyList<TimeSpan> ends = ReceiverLog.TimesOf(log, "Session ended: ");
+        IReadOnlyList<TimeSpan> attempts = ReceiverLog.TimesOf(log, "Connecting to ");
+        Assert.True(ends.Count >= afterEnd && attempts.Count > afterEnd, $"No attempt after session end {afterEnd}: {ends.Count} ends and {attempts.Count} attempts.\n{log}");
+        TimeSpan waited = ReceiverLog.Between(ends[afterEnd - 1], attempts[afterEnd]);
+        Assert.True(waited < MostBeforeRetry, $"The attempt after session end {afterEnd} began {waited.TotalSeconds:F1} s after it.\n{log}");
     }
 
     [Fact]
@@ -172,13 +196,20 @@ public class ReconnectTests
         // The session counts exactly what it delivered: the frames that arrived before it ended.
         Assert.Equal(firstSession.Length, firstEnd.Item.VideoFrames);
 
-        // The watchdog waits out the silence: it fires no sooner than the timeout after the last frame.
-        // A lower bound, which a busy runner cannot break: it only makes a timer later. There is no
-        // upper bound beyond the wait above.
+        // The watchdog waits out the silence, and no longer than it must. From the last frame's arrival
+        // to the session's end are two readings of one clock in that order. The lower bound a busy
+        // runner cannot break: it only makes a timer later. The upper bound is four times the timeout:
+        // the watchdog looks every quarter of a second, so a runner would have to hold it back for
+        // fifteen seconds, while a watchdog that takes the default timeout of 20 s for this stream's
+        // five, or does not fire until something else ends the session, is past it.
         TimeSpan silence = firstEnd.At.Since(firstSession[^1].At);
         Assert.True(silence >= SilenceTimeout - TimeSpan.FromMilliseconds(500), $"The watchdog fired {silence.TotalSeconds:F1} s after the last frame.\n{run.Log}");
+        Assert.True(silence < 4 * SilenceTimeout, $"The watchdog fired {silence.TotalSeconds:F1} s after the last frame.\n{run.Log}");
         Assert.Contains("Reconnecting in 1 s", run.Log, StringComparison.Ordinal);
         Assert.Contains("(attempt 2)", run.Log, StringComparison.Ordinal);
+
+        // And the receiver goes back for the camera at once, not when it is too late.
+        AssertNextAttemptComesSoon(run.Log, afterEnd: 1);
 
         // Every session maps onto one timeline, restarted when the session begins: time never goes
         // backward across the reconnect, and the outage shows as a gap of at least its real length.
@@ -186,24 +217,31 @@ public class ReconnectTests
         Assert.All(steps, step => Assert.True(step > TimeSpan.Zero, "Time went backward across the reconnect."));
         Assert.InRange(afterwards[0].Item.Time.Since(firstSession[^1].Item.Time).TotalSeconds, SilenceTimeout.TotalSeconds, 60);
 
+        // The new session begins with a keyframe, like the first: what the camera sent before one is dropped.
+        Assert.True(afterwards[0].Item.IsKeyframe, run.Log);
+
         // The new session sits at the clock again. It is anchored to the clock's reading when the first
-        // frame of the session is mapped: after the old session ended, and before the first frame
+        // frame of the session is mapped. That is after the receiver handed over the new session's
+        // description, which it does before it asks the camera to play, and before the first frame
         // delivered reached the test, less the frames dropped ahead of it while waiting for a keyframe.
         // Readings of one clock in an order no runner can turn around; a busy one only moves them apart.
         // A session placed on the old one's timeline begins where that one stopped, the whole silence
-        // before the old session's end. How late the frames then arrive is the simulator's doing after
-        // a pause, and is printed with the log, not judged.
-        Match dropped = Regex.Match(run.Log, @"Dropped (\d+) frame\(s\) before the first keyframe", RegexOptions.CultureInvariant | RegexOptions.RightToLeft);
-        Assert.True(dropped.Success, run.Log);
-        MediaTime anchor = afterwards[0].Item.Time.Add(-int.Parse(dropped.Groups[1].Value, CultureInfo.InvariantCulture) * FrameStep);
+        // before this, and an anchor that is stale lies before the description. How late the frames
+        // then arrive is the simulator's doing after a pause, and is printed with the log, not judged.
+        Arrival<RtspStreamTracks> described = run.Described.Last(session => session.At < afterwards[0].At);
+        IReadOnlyList<int> dropped = ReceiverLog.DroppedBeforeKeyframe(run.Log);
+        Assert.True(dropped.Count >= 2, run.Log);
+        MediaTime anchor = afterwards[0].Item.Time.Add(-dropped[^1] * FrameStep);
         double[] behind = [.. afterwards.Take(AfterReconnect).Select(arrival => arrival.At.Since(arrival.Item.Time).TotalMilliseconds)];
         string what =
-            $"The new session is anchored {anchor.Since(firstEnd.At).TotalSeconds:F3} s after the old one ended and {afterwards[0].At.Since(anchor).TotalSeconds:F3} s before its first frame arrived; " +
+            $"The new session was described {described.At.Since(firstEnd.At).TotalSeconds:F3} s after the old one ended; it is anchored {anchor.Since(described.At).TotalMilliseconds:F1} ms after that " +
+            $"and {afterwards[0].At.Since(anchor).TotalMilliseconds:F1} ms before its first frame arrived; " +
             $"its first {behind.Length} frames arrived {behind.Min():F0} to {behind.Max():F0} ms after their time, median {Timing.Median(behind):F0} ms.\n{run.Log}";
         Assert.True(behind.Length == AfterReconnect, what);
+        Assert.True(described.At > firstEnd.At, what);
 
         // The millisecond is for the timeline following the clock, by at most 0.05 % of the second or less before the keyframe.
-        Assert.True(anchor >= firstEnd.At.Add(-TimeSpan.FromMilliseconds(1)), what);
+        Assert.True(anchor >= described.At.Add(-TimeSpan.FromMilliseconds(1)), what);
         Assert.True(anchor <= afterwards[0].At.Add(TimeSpan.FromMilliseconds(1)), what);
 
         // And within the new session time keeps the camera's pace, frame by frame.
