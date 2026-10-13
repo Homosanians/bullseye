@@ -5,14 +5,30 @@
 import {
   DEVICE_KINDS,
   DEVICE_STATUSES,
+  HEALTH_STATUSES,
   LINK_QUALITIES,
   RECORDING_MODES,
+  SESSION_STATES,
+  SETTING_SOURCES,
+  STREAM_ROLES,
+  STREAM_STATES,
   type Adoption,
+  type Coverage,
   type Device,
+  type DeviceStream,
   type DiscoveredCamera,
+  type FieldError,
+  type Health,
   type ListResponse,
   type ProblemDetails,
+  type RecordedSegment,
+  type Session,
+  type SettingScalar,
+  type Settings,
   type StreamProfile,
+  type StreamTest,
+  type StreamTestResult,
+  type TimeRange,
 } from './types';
 
 export type Guard<Value> = (value: unknown) => value is Value;
@@ -25,15 +41,41 @@ const isString = (value: unknown): value is string => typeof value === 'string';
 const isNumber = (value: unknown): value is number =>
   typeof value === 'number' && Number.isFinite(value);
 
+const isNullable =
+  <Value>(isValue: Guard<Value>) =>
+  (value: unknown): value is Value | null =>
+    value === null || isValue(value);
+
+const isIso = (value: unknown): value is string =>
+  isString(value) && !Number.isNaN(Date.parse(value));
+
 function isOneOf<Value extends string>(values: readonly Value[], value: unknown): value is Value {
   return isString(value) && (values as readonly string[]).includes(value);
 }
 
+function isDeviceStream(value: unknown): value is DeviceStream {
+  return (
+    isRecord(value) &&
+    isOneOf(STREAM_ROLES, value.role) &&
+    isOneOf(STREAM_STATES, value.state) &&
+    isNullable(isString)(value.codec) &&
+    isNullable(isNumber)(value.width) &&
+    isNullable(isNumber)(value.height) &&
+    isNullable(isNumber)(value.frameRate) &&
+    isNullable(isNumber)(value.gopSeconds) &&
+    isNullable(isNumber)(value.bitrateKbps)
+  );
+}
+
+/**
+ * Accepts a `kind` this build does not know: `knownKind` turns it into 'camera' before the UI
+ * sees it, so the guard's claim holds for what the client hands out.
+ */
 export function isDevice(value: unknown): value is Device {
   return (
     isRecord(value) &&
     isString(value.id) &&
-    isOneOf(DEVICE_KINDS, value.kind) &&
+    isString(value.kind) &&
     isString(value.name) &&
     isOneOf(DEVICE_STATUSES, value.status) &&
     isString(value.model) &&
@@ -41,8 +83,17 @@ export function isDevice(value: unknown): value is Device {
     (value.linkQuality === null || isOneOf(LINK_QUALITIES, value.linkQuality)) &&
     (value.lastEventAt === null ||
       (isString(value.lastEventAt) && !Number.isNaN(Date.parse(value.lastEventAt)))) &&
-    isOneOf(RECORDING_MODES, value.recordingMode)
+    isOneOf(RECORDING_MODES, value.recordingMode) &&
+    Array.isArray(value.streams) &&
+    value.streams.every(isDeviceStream)
   );
+}
+
+/** A device whose kind this build does not know is shown as a generic camera. */
+export function knownKind(device: Device): Device {
+  return (DEVICE_KINDS as readonly string[]).includes(device.kind)
+    ? device
+    : { ...device, kind: 'camera' };
 }
 
 export function isDiscoveredCamera(value: unknown): value is DiscoveredCamera {
@@ -60,10 +111,10 @@ function isStreamProfile(value: unknown): value is StreamProfile {
     isRecord(value) &&
     isString(value.token) &&
     isString(value.name) &&
-    isString(value.codec) &&
-    isNumber(value.width) &&
-    isNumber(value.height) &&
-    isNumber(value.frameRate)
+    isNullable(isString)(value.codec) &&
+    isNullable(isNumber)(value.width) &&
+    isNullable(isNumber)(value.height) &&
+    isNullable(isNumber)(value.frameRate)
   );
 }
 
@@ -78,6 +129,117 @@ export function isAdoption(value: unknown): value is Adoption {
     isRecord(value.roles) &&
     isString(value.roles.mainProfileToken) &&
     isString(value.roles.subProfileToken)
+  );
+}
+
+function isFieldError(value: unknown): value is FieldError {
+  return isRecord(value) && isString(value.path) && isString(value.message);
+}
+
+export function isSession(value: unknown): value is Session {
+  return (
+    isRecord(value) && isOneOf(SESSION_STATES, value.state) && isNullable(isString)(value.userName)
+  );
+}
+
+function isTimeRange(value: unknown): value is TimeRange {
+  return isRecord(value) && isIso(value.start) && isIso(value.end);
+}
+
+export function isCoverage(value: unknown): value is Coverage {
+  return (
+    isRecord(value) &&
+    Array.isArray(value.streams) &&
+    value.streams.every(
+      (stream) =>
+        isRecord(stream) &&
+        isOneOf(STREAM_ROLES, stream.role) &&
+        Array.isArray(stream.ranges) &&
+        stream.ranges.every(isTimeRange),
+    ) &&
+    Array.isArray(value.drops) &&
+    value.drops.every(
+      (drop) => isRecord(drop) && isTimeRange(drop) && isOneOf(STREAM_ROLES, drop.role),
+    )
+  );
+}
+
+export function isRecordedSegment(value: unknown): value is RecordedSegment {
+  return (
+    isRecord(value) &&
+    isIso(value.start) &&
+    isNumber(value.durationMs) &&
+    isNumber(value.sizeBytes) &&
+    typeof value.open === 'boolean'
+  );
+}
+
+function isStreamTestResult(value: unknown): value is StreamTestResult {
+  return (
+    isRecord(value) &&
+    isOneOf(STREAM_ROLES, value.role) &&
+    typeof value.connected === 'boolean' &&
+    isNullable(isString)(value.codec) &&
+    isNullable(isNumber)(value.width) &&
+    isNullable(isNumber)(value.height) &&
+    isNullable(isNumber)(value.frameRate) &&
+    isNullable(isNumber)(value.gopSeconds) &&
+    isNullable(isNumber)(value.bitrateKbps) &&
+    isNullable(isString)(value.problem)
+  );
+}
+
+export function isStreamTest(value: unknown): value is StreamTest {
+  return (
+    isRecord(value) &&
+    Array.isArray(value.streams) &&
+    value.streams.every(isStreamTestResult) &&
+    isNullable(isNumber)(value.storageBytesPerDay) &&
+    typeof value.passed === 'boolean'
+  );
+}
+
+const isSettingScalar = (value: unknown): value is SettingScalar | null =>
+  value === null || isNumber(value) || isString(value) || typeof value === 'boolean';
+
+export function isSettings(value: unknown): value is Settings {
+  return (
+    isRecord(value) &&
+    Array.isArray(value.values) &&
+    value.values.every(
+      (entry) =>
+        isRecord(entry) &&
+        isString(entry.path) &&
+        isSettingScalar(entry.value) &&
+        isOneOf(SETTING_SOURCES, entry.source) &&
+        isString(entry.unit) &&
+        isString(entry.description),
+    )
+  );
+}
+
+export function isHealth(value: unknown): value is Health {
+  if (!isRecord(value)) return false;
+  const { storage } = value;
+  return (
+    isOneOf(HEALTH_STATUSES, value.status) &&
+    Array.isArray(value.alerts) &&
+    value.alerts.every(
+      (alert) =>
+        isRecord(alert) &&
+        isString(alert.kind) &&
+        (alert.severity === 'warning' || alert.severity === 'error') &&
+        isString(alert.message) &&
+        isNullable(isString)(alert.cameraId) &&
+        isIso(alert.since),
+    ) &&
+    (storage === null ||
+      (isRecord(storage) &&
+        isNumber(storage.limitBytes) &&
+        isNumber(storage.usedBytes) &&
+        isNullable(isNumber)(storage.filesystemBytes) &&
+        isNullable(isNumber)(storage.reachDays) &&
+        isNumber(storage.totalDays)))
   );
 }
 
@@ -100,5 +262,6 @@ export function toProblem(value: unknown, status: number): ProblemDetails {
   };
   if (isString(body.detail)) problem.detail = body.detail;
   if (Array.isArray(body.hints) && body.hints.every(isString)) problem.hints = body.hints;
+  if (Array.isArray(body.errors) && body.errors.every(isFieldError)) problem.errors = body.errors;
   return problem;
 }

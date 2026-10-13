@@ -1,21 +1,27 @@
 /*
  * API shapes used by the web UI.
  *
- * These are a PROPOSAL for the control plane's OpenAPI document, not a contract:
- * no server exists yet. They hold only what the shell, the Devices table and the
- * adoption flow need. Once the control plane generates its OpenAPI spec, this file
- * is replaced by types generated from it.
+ * These are the shapes of the control plane's API. The server's OpenAPI document is checked in
+ * as openapi.json once the control host generates it; contract.test.ts then fails when this
+ * file's route map and that document disagree. The shapes stay hand-written, and the runtime
+ * checks in shapes.ts catch a server that sends something else.
  *
- * Conventions assumed: JSON over REST under `api/v1`, camelCase names, ISO 8601
- * UTC timestamps, lists wrapped in `{ items }`, and errors as RFC 9457 problem
- * details (`application/problem+json`), which is what ASP.NET Core produces.
+ * Conventions: JSON over REST under `api/v1`, camelCase names, ISO 8601 UTC timestamps, lists
+ * wrapped in `{ items }`, and errors as RFC 9457 problem details
+ * (`application/problem+json`), which is what ASP.NET Core produces.
  *
- * `ApiRoutes` at the end is the one list of endpoints. The client and the mock are
+ * `ApiRoutes` near the end is the one list of JSON endpoints. The client and the mock are
  * both typed by it, so a mock answer that diverges from these shapes does not compile.
  */
 
 export interface ListResponse<Item> {
   items: Item[];
+}
+
+/** One setting or field the server refused, in a 422 with `PROBLEM_VALIDATION`. */
+export interface FieldError {
+  path: string;
+  message: string;
 }
 
 /** Body of every non-2xx response. */
@@ -27,26 +33,91 @@ export interface ProblemDetails {
   detail?: string;
   /** Extension member: the usual causes of this failure, for the user to check. */
   hints?: string[];
+  /** Extension member: what is wrong with which field. */
+  errors?: FieldError[];
 }
 
 /*
  * Problem types the UI knows. A camera that refuses its login is a 422 with its own
- * type, never a 401: 401 is reserved for the user's own session having expired.
+ * type, never a 401: 401 is reserved for the user's own session having ended.
  */
 export const PROBLEM_CAMERA_LOGIN_REFUSED = 'urn:bullseye:problem:camera-login-refused';
 export const PROBLEM_CAMERA_UNREACHABLE = 'urn:bullseye:problem:camera-unreachable';
+/** 401: there is no session, or it ended. The only 401 the API sends. */
+export const PROBLEM_SESSION_REQUIRED = 'urn:bullseye:problem:session-required';
+/** 422: the user name or password of this site is wrong. Not a 401: there was no session to lose. */
+export const PROBLEM_SIGN_IN_REFUSED = 'urn:bullseye:problem:sign-in-refused';
+/** 429: too many failed sign-ins; `Retry-After` says when to try again. */
+export const PROBLEM_TOO_MANY_ATTEMPTS = 'urn:bullseye:problem:too-many-attempts';
+/** 409: the first account exists already. */
+export const PROBLEM_SETUP_DONE = 'urn:bullseye:problem:setup-done';
+/** 422: a field or setting was refused; `errors` says which and why. */
+export const PROBLEM_VALIDATION = 'urn:bullseye:problem:validation';
+/** 409: the camera is already a device. */
+export const PROBLEM_CAMERA_EXISTS = 'urn:bullseye:problem:camera-exists';
+/** 409: recording starts only after the stream test passed. */
+export const PROBLEM_ADOPTION_NOT_TESTED = 'urn:bullseye:problem:adoption-not-tested';
+/** 503: the control plane is up and the media core does not answer. Recording may still run. */
+export const PROBLEM_MEDIA_UNAVAILABLE = 'urn:bullseye:problem:media-core-unavailable';
+/** 404: the device, adoption or recording asked for does not exist. */
+export const PROBLEM_NOT_FOUND = 'urn:bullseye:problem:not-found';
+/** 403: the session may not do this. */
+export const PROBLEM_FORBIDDEN = 'urn:bullseye:problem:forbidden';
+/** 403: a state-changing request claims an origin that is not this site's. */
+export const PROBLEM_CROSS_ORIGIN = 'urn:bullseye:problem:cross-origin';
+
+// ---------- Session ----------
+
+export const SESSION_STATES = ['setup', 'signedOut', 'signedIn'] as const;
+/** `setup`: no account exists yet and the first one must be made. */
+export type SessionState = (typeof SESSION_STATES)[number];
+
+export interface Session {
+  state: SessionState;
+  /** Null unless signed in. */
+  userName: string | null;
+}
+
+/** For `POST setup` (makes the first admin and signs in) and `POST session`. */
+export interface Credentials {
+  username: string;
+  password: string;
+}
 
 // ---------- Devices ----------
 
-export const DEVICE_KINDS = ['bullet', 'dome', 'turret', 'doorbell'] as const;
+/**
+ * The server sends 'camera': ONVIF does not say what shape a camera has. One image ships the
+ * server and this app, so both ends know the same enum values; the one value the client
+ * tolerates anyway is an unknown device `kind`, which it shows as 'camera'. Any other
+ * unknown value makes the answer a `MalformedResponseError`.
+ */
+export const DEVICE_KINDS = ['camera', 'bullet', 'dome', 'turret', 'doorbell'] as const;
 export const DEVICE_STATUSES = ['online', 'offline', 'connecting'] as const;
 export const LINK_QUALITIES = ['excellent', 'good', 'poor'] as const;
 export const RECORDING_MODES = ['always', 'events', 'never'] as const;
+export const STREAM_ROLES = ['main', 'sub'] as const;
+export const STREAM_STATES = ['connecting', 'receiving', 'reconnecting', 'stopped'] as const;
 
 export type DeviceKind = (typeof DEVICE_KINDS)[number];
 export type DeviceStatus = (typeof DEVICE_STATUSES)[number];
 export type LinkQuality = (typeof LINK_QUALITIES)[number];
 export type RecordingMode = (typeof RECORDING_MODES)[number];
+export type StreamRole = (typeof STREAM_ROLES)[number];
+export type StreamState = (typeof STREAM_STATES)[number];
+
+/** One stream of a device as the media core measures it. A fact is null until it was measured. */
+export interface DeviceStream {
+  role: StreamRole;
+  state: StreamState;
+  /** As the browser's MediaSource wants it, such as `avc1.64001F` or `hvc1.1.6.L93.90`. */
+  codec: string | null;
+  width: number | null;
+  height: number | null;
+  frameRate: number | null;
+  gopSeconds: number | null;
+  bitrateKbps: number | null;
+}
 
 /** One row of the Devices table. */
 export interface Device {
@@ -57,11 +128,13 @@ export interface Device {
   model: string;
   /** IP address or host name on the LAN. */
   address: string;
-  /** Null while the device is not connected. */
+  /** Null while the device is not connected. Always null in Phase 1. */
   linkQuality: LinkQuality | null;
-  /** Null when the device has not reported an event yet. */
+  /** Null when the device has not reported an event yet. Always null in Phase 1. */
   lastEventAt: string | null;
   recordingMode: RecordingMode;
+  /** Main first. A camera with one stream has one entry. */
+  streams: DeviceStream[];
 }
 
 // ---------- Adoption ----------
@@ -83,21 +156,41 @@ export interface ProbeCameraRequest {
   address: string;
 }
 
-/** Fails with 422 and `PROBLEM_CAMERA_LOGIN_REFUSED`, with `hints`, when the camera refuses the login. */
+/**
+ * Fails with 422 and `PROBLEM_CAMERA_LOGIN_REFUSED`, with `hints`, when the camera refuses the
+ * login, with 422 and `PROBLEM_CAMERA_UNREACHABLE` when the camera does not answer, and with 409
+ * and `PROBLEM_CAMERA_EXISTS` when the camera is a device already.
+ */
 export interface StartAdoptionRequest {
   cameraId: string;
   username: string;
   password: string;
 }
 
-/** One media profile the camera offers, with its stream link kept on the server. */
+/** One media profile the camera offers. What the camera does not say is null. */
 export interface StreamProfile {
   token: string;
   name: string;
-  codec: string;
-  width: number;
-  height: number;
-  frameRate: number;
+  /** As the camera names it (`H264`, `H.265`), for display only. */
+  codec: string | null;
+  width: number | null;
+  height: number | null;
+  frameRate: number | null;
+}
+
+/**
+ * A camera without usable ONVIF, added by its stream addresses. The addresses hold no login;
+ * the user name and password are given apart, and may both be empty.
+ * Fails with 422 and `PROBLEM_VALIDATION` for an address that is not rtsp:// or rtsps:// or holds
+ * a login, and for a name that is empty or longer than 64 characters.
+ */
+export interface ManualAdoptionRequest {
+  name: string;
+  mainAddress: string;
+  /** Null for a camera with one stream: it is then main and sub at once. */
+  subAddress: string | null;
+  username: string;
+  password: string;
 }
 
 export interface StreamRoles {
@@ -124,6 +217,128 @@ export interface Adoption {
 
 export type AssignRolesRequest = StreamRoles;
 
+export interface StreamTestResult {
+  role: StreamRole;
+  connected: boolean;
+  codec: string | null;
+  width: number | null;
+  height: number | null;
+  frameRate: number | null;
+  gopSeconds: number | null;
+  bitrateKbps: number | null;
+  /** Why the stream did not connect, in words for the user; null when it did. */
+  problem: string | null;
+}
+
+/** What the wizard's test step found. While it is open, the preview sockets of the adoption deliver video. */
+export interface StreamTest {
+  /** One entry per assigned stream, main first; a camera whose main and sub are one profile has one entry. */
+  streams: StreamTestResult[];
+  /** Both streams recorded for a day at the measured bitrates; null when a bitrate is unknown. */
+  storageBytesPerDay: number | null;
+  /** True when every assigned stream delivered a keyframe. Only then can the adoption be confirmed. */
+  passed: boolean;
+}
+
+// ---------- Recordings ----------
+
+/**
+ * Half-open: from `start` up to, not including, `end`. Times are ISO 8601 instants: compare them
+ * with `Date.parse`, never as strings (the server may send another number of fraction digits).
+ */
+export interface TimeRange {
+  start: string;
+  end: string;
+}
+
+export interface CoverageStream {
+  role: StreamRole;
+  /** Where footage exists, oldest first, never overlapping. */
+  ranges: TimeRange[];
+}
+
+/** Footage that was dropped because the disk was too slow. */
+export interface Drop extends TimeRange {
+  role: StreamRole;
+}
+
+export interface Coverage {
+  streams: CoverageStream[];
+  drops: Drop[];
+}
+
+/** One segment file. The file plays from 0; `start` places it on the timeline. */
+export interface RecordedSegment {
+  start: string;
+  durationMs: number;
+  sizeBytes: number;
+  /** True for the segment still being written: it grows, so ask again for more. */
+  open: boolean;
+}
+
+// ---------- Settings ----------
+
+export const SETTING_SOURCES = ['default', 'global', 'camera'] as const;
+export type SettingSource = (typeof SETTING_SOURCES)[number];
+
+export type SettingScalar = number | boolean | string;
+
+export interface SettingValue {
+  /** The setting's path in the catalog, such as `retention.total_days`. */
+  path: string;
+  /** Null when the setting has no value (an optional setting that is unset). */
+  value: SettingScalar | null;
+  source: SettingSource;
+  unit: string;
+  description: string;
+}
+
+export interface Settings {
+  values: SettingValue[];
+}
+
+/**
+ * A value of null removes the setting from the global layer, so it is inherited again.
+ * All or nothing: if any value is refused, none is saved. Fails with 422, `PROBLEM_VALIDATION`
+ * and one `errors` entry per refused path.
+ */
+export interface UpdateSettingsRequest {
+  values: Record<string, SettingScalar | null>;
+}
+
+// ---------- Health ----------
+
+export const HEALTH_STATUSES = ['ok', 'warning', 'error'] as const;
+export type HealthStatus = (typeof HEALTH_STATUSES)[number];
+
+export interface HealthAlert {
+  /** A stable name such as `retention-target-not-met`, `media-core-unreachable`, `camera-not-recorded`. */
+  kind: string;
+  severity: 'warning' | 'error';
+  message: string;
+  cameraId: string | null;
+  since: string;
+}
+
+export interface StorageHealth {
+  /** The effective space limit. */
+  limitBytes: number;
+  usedBytes: number;
+  /** What the filesystem can really hold; null when it could not be read. */
+  filesystemBytes: number | null;
+  /** How many days of footage the limit holds at the measured bitrates; null until measured. */
+  reachDays: number | null;
+  /** The total age asked for. */
+  totalDays: number;
+}
+
+export interface Health {
+  status: HealthStatus;
+  alerts: HealthAlert[];
+  /** Null while the media core cannot be asked. */
+  storage: StorageHealth | null;
+}
+
 // ---------- Endpoints ----------
 
 interface Route<Request, Response> {
@@ -133,17 +348,112 @@ interface Route<Request, Response> {
   response: Response;
 }
 
-/** Every endpoint, as "METHOD path" under `api/v1`. */
+/**
+ * Every JSON endpoint, as "METHOD path" under `api/v1`. Every route but `GET session`,
+ * `POST session` and `POST setup` answers 401 with `PROBLEM_SESSION_REQUIRED` without a session
+ * (`DELETE session` included), and a state-changing request that claims another origin gets 403
+ * with `PROBLEM_CROSS_ORIGIN`. Where a route lists its errors, 401, 403 and 5xx are not repeated.
+ */
 export interface ApiRoutes {
+  /** Tells whether to show the first-run screen, the sign-in screen or the app. Needs no session. */
+  'GET session': Route<undefined, Session>;
+  /**
+   * Makes the first admin and signs in (200). 409 `PROBLEM_SETUP_DONE` once an account exists;
+   * 422 `PROBLEM_VALIDATION`.
+   */
+  'POST setup': Route<Credentials, Session>;
+  /** Signs in (200). 422 `PROBLEM_SIGN_IN_REFUSED`; 429 `PROBLEM_TOO_MANY_ATTEMPTS` with `Retry-After`. */
+  'POST session': Route<Credentials, Session>;
+  /** Signs out (204). Without a session it is a 401 like any other call. */
+  'DELETE session': Route<undefined, undefined>;
   'GET devices': Route<undefined, ListResponse<Device>>;
+  /** Stops and forgets the camera (204). Its footage stays until retention removes it. 404. */
+  'DELETE devices/{id}': Route<undefined, undefined>;
+  /**
+   * Query: `from`, `to`, both required ISO 8601. Errors: 404 `PROBLEM_NOT_FOUND` for an unknown
+   * device; 422 `PROBLEM_VALIDATION` for a range that is missing, not a time, backwards, longer
+   * than 400 days, or starting before the year 2000 (`errors[].path` is not a per-field promise
+   * here); 503 `PROBLEM_MEDIA_UNAVAILABLE`.
+   */
+  'GET devices/{id}/coverage': Route<undefined, Coverage>;
+  /**
+   * Query: `stream` (`main` or `sub`), `from`, `to`, all required; the same range rules and
+   * errors as coverage. Every segment that overlaps the range, oldest first.
+   */
+  'GET devices/{id}/segments': Route<undefined, ListResponse<RecordedSegment>>;
   'GET discovery/cameras': Route<undefined, ListResponse<DiscoveredCamera>>;
+  /**
+   * 422 `PROBLEM_CAMERA_UNREACHABLE`; 409 `PROBLEM_CAMERA_EXISTS` when the camera at that
+   * address is a device already; 422 `PROBLEM_VALIDATION` (path `address`) for an empty address.
+   */
   'POST discovery/probe': Route<ProbeCameraRequest, DiscoveredCamera>;
+  /** (201.) Errors: see `StartAdoptionRequest`; 404 when the camera is no longer available. */
   'POST adoptions': Route<StartAdoptionRequest, Adoption>;
+  /** Like `POST adoptions`, for a camera added by its stream addresses (201). */
+  'POST adoptions/manual': Route<ManualAdoptionRequest, Adoption>;
+  /**
+   * Assigning other roles voids an earlier test of the adoption; the same roles keep it.
+   * 404; 422 `PROBLEM_VALIDATION` with one error, path `mainProfileToken`, for an unknown token.
+   */
   'PUT adoptions/{id}/roles': Route<AssignRolesRequest, Adoption>;
-  /** Ends the adoption: the camera becomes a device and recording starts. */
+  /** Connects both assigned streams and measures them. Takes up to twenty seconds. 404; 503. */
+  'POST adoptions/{id}/test': Route<undefined, StreamTest>;
+  /**
+   * Ends the adoption: the camera becomes a device and recording starts (201).
+   * 409 `PROBLEM_ADOPTION_NOT_TESTED` unless the current roles were tested and passed;
+   * 409 `PROBLEM_CAMERA_EXISTS` when the camera became a device meanwhile; 404; 503.
+   */
   'POST adoptions/{id}/confirm': Route<undefined, Device>;
   /** Abandons the adoption and forgets the credential. */
   'DELETE adoptions/{id}': Route<undefined, undefined>;
+  'GET settings': Route<undefined, Settings>;
+  'PATCH settings': Route<UpdateSettingsRequest, Settings>;
+  'GET health': Route<undefined, Health>;
 }
 
 export type RouteKey = keyof ApiRoutes;
+
+/** Every key of `ApiRoutes` as a value, for the mock's router and for the contract test. */
+export const ROUTES = [
+  'GET session',
+  'POST setup',
+  'POST session',
+  'DELETE session',
+  'GET devices',
+  'DELETE devices/{id}',
+  'GET devices/{id}/coverage',
+  'GET devices/{id}/segments',
+  'GET discovery/cameras',
+  'POST discovery/probe',
+  'POST adoptions',
+  'POST adoptions/manual',
+  'PUT adoptions/{id}/roles',
+  'POST adoptions/{id}/test',
+  'POST adoptions/{id}/confirm',
+  'DELETE adoptions/{id}',
+  'GET settings',
+  'PATCH settings',
+  'GET health',
+] as const satisfies readonly RouteKey[];
+
+// Fails to compile when a route is in ApiRoutes and not in ROUTES.
+type UnlistedRoute = Exclude<RouteKey, (typeof ROUTES)[number]>;
+export const ALL_ROUTES_LISTED: UnlistedRoute extends never ? true : never = true;
+
+/**
+ * Endpoints that carry video, not JSON, so they have no entry in `ApiRoutes`:
+ * live and preview are WebSockets (see src/video/liveStream.ts for the messages), a recording
+ * is a fragmented MP4 file. `{start}` is the segment's start in Unix milliseconds plus `.mp4`.
+ *
+ * The session cookie authenticates these requests like any other; there is no ticket in the
+ * address. A socket closes with 4001 (the stream restarted: reconnect now), 4002 (this viewer was
+ * too slow: reconnect), 4004 (no such stream, it has no keyframe yet, or the recorder does not answer: try again shortly) or
+ * 1001 (going away). A refused upgrade cannot carry a body, so a lost session shows as a failed
+ * connection: ask `GET session`. The recording file answers 401, 404 and 503
+ * (`PROBLEM_MEDIA_UNAVAILABLE`) as problem details.
+ */
+export const MEDIA_ROUTES = [
+  'GET devices/{id}/live/{stream}',
+  'GET adoptions/{id}/preview/{stream}',
+  'GET devices/{id}/recordings/{stream}/{start}',
+] as const;
