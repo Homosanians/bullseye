@@ -28,13 +28,14 @@ The client changes no setting on the camera.
 
 ## The camera probe
 
-The probe finds cameras, logs in to each, opens every stream for a short time and prints what it found as two tables.
+The probe finds cameras, logs in to each, watches every stream for a short time and prints what it found as two tables.
 
 ### What it needs
 
 - The .NET SDK, to run it from source.
-- `ffprobe` on the `PATH`. The probe uses ffprobe to open the streams.
-- One ONVIF user name and password. The same login is used for every camera in a run.
+- One ONVIF user name and password. The same login is used for every camera in a run, for ONVIF and for the streams.
+
+The probe needs no other program. It reads the streams with the RTSP driver the recorder uses, and it starts no process.
 
 ### Running it
 
@@ -52,12 +53,27 @@ dotnet run --project tools/CameraProbe -- 192.0.2.10 192.0.2.11
 | --- | --- |
 | `address` | A camera's IP address, or the full address of its ONVIF device service. Any number of them. Skips discovery. |
 | `--verbose` | Log at Information instead of Warning. |
-| `--debug-camera HOST` | Log everything about the camera at that host at Debug. |
+| `--show-hosts` | Print, once at the start, which host each camera index stands for. |
+| `--debug-camera CAMERA` | Log everything about one camera at Debug. `CAMERA` is the camera's index in the list the probe prints, or its host. Can be given more than once. |
 | `--help` | Print the usage line. |
+
+### How cameras are named
+
+The probe numbers the cameras of a run from 1: in the order you named them, or in the order of their hosts when it found them itself. Every line it prints calls a camera by that index, `camera 3`, and adds the manufacturer and model once the camera has reported them.
+
+To see which host an index stands for, add `--show-hosts`. The probe then prints one line per camera before it speaks to any of them:
+
+```text
+Hosts, shown because --show-hosts was given; keep these lines to yourself:
+  camera 1 = 192.0.2.10
+  camera 2 = 192.0.2.11
+```
 
 ### The login
 
 The probe asks for the user name and the password at the prompt. The password is not shown as you type. An empty user name is taken as `admin`. To run it without a prompt, set the two environment variables `BULLSEYE_CAMERA_USER` and `BULLSEYE_CAMERA_PASSWORD`.
+
+The login stays in the probe's memory. It is not printed, not logged, not written to a file, and not put into an address or a command line, so other users of the computer cannot read it from the process list.
 
 ### What it prints
 
@@ -68,13 +84,41 @@ On standard output, two Markdown tables:
 
 The tables name each camera by the manufacturer and model it reports. They hold no address, user name or password.
 
-Progress and log lines go to standard error. Those lines do show each camera's host address, so keep them out of anything you publish. Stream addresses in log lines have their login removed.
+On standard error, progress lines and log lines. They name each camera by its index. They hold no host, no address, no user name and no password, and that includes the error messages of cameras and libraries, which often quote the address they failed to reach: every line is checked before it is printed. A camera's host is replaced with the camera's index, any other address with `(address)`, and the login with `***`.
 
-Each stream takes about 20 seconds. The exit code is 0 when every camera was read and 1 when something failed or no camera answered.
+The only lines that hold a host are the ones `--show-hosts` adds. Leave the flag out, and the whole output can be published as it is.
+
+A stream address is logged only at Debug, so only with `--debug-camera`. It is logged without its login, with secret parameters masked, and with the camera's index in place of the host.
+
+Each stream takes about 25 seconds. The exit code is 0 when every camera was read, 1 when something failed or no camera answered, and 2 when the command line cannot be used.
+
+### Where the stream facts come from
+
+The probe opens each stream once with the built-in RTSP driver and watches it for about 22 seconds from its first frame. After 15 seconds it asks the camera for a keyframe.
+
+| Fact | Source |
+| --- | --- |
+| Video codec | The stream description the camera sends. |
+| Profile and resolution | The sequence parameter set of the first keyframe. |
+| Frame rate | Counted: the frames received over the time they span. It is the rate the camera sent, not the rate it announces. |
+| Keyframe interval | Counted in frames from one keyframe to the next, over the 15 seconds before the keyframe request. |
+| B-frames | `yes` when a frame is to be shown before one that arrived ahead of it, which is how B-frames arrive. |
+| Audio codec and sample rate | The stream description. |
+| Keyframe on request | A keyframe interval clearly shorter than usual after the request. |
+
+Earlier versions of the probe read these facts with `ffprobe`. Two things are lost with it:
+
+- **Audio the driver does not read.** The driver reads G.711 and AAC. A stream with another audio codec shows `none the driver reads`, where `ffprobe` named the codec.
+- **Video the driver does not read.** The driver reads H.264 and H.265. Any other video stream shows `could not probe: the built-in driver cannot read this stream`. Bullseye could not record such a stream either.
+
+A fact that could not be worked out shows as `not read` or `not measured`.
 
 ### Things to know
 
 - **HTTPS certificates are not checked.** Cameras that offer ONVIF over HTTPS use self-signed certificates, and the probe accepts any certificate. Use it only on a network you trust.
 - **The probe asks each stream for one keyframe.** That is its only request that is not a read.
 - **A JPEG snapshot profile is listed and not opened.** Some cameras list one next to their video profiles.
+- **A stream is opened at the camera's own host.** Some cameras put another host into the stream address they report; the probe keeps the path and the port and uses the host it already reached.
+- **After one rejected stream login the camera's other streams are not opened.** Cameras lock an account that is tried too often.
+- **A host name that stands alone is not recognised.** A camera or a network device may put a host name the probe never used into an error message, outside an address. IP addresses and whole addresses are always removed.
 - **What a camera offers is not always what it does.** See [Camera notes](./camera-notes.md).

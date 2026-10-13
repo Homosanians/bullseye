@@ -4,7 +4,7 @@ title: Camera notes
 
 # Camera notes
 
-These are facts read from seven real cameras with the [camera probe](./discovery.md): ONVIF discovery, login, the profiles and their stream addresses, then a short look at each stream with ffprobe.
+These are facts read from seven real cameras with the [camera probe](./discovery.md): ONVIF discovery, login, the profiles and their stream addresses, then a short look at each stream with ffprobe, which the probe used at the time.
 
 :::note What this list is and is not
 
