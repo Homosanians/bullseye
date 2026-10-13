@@ -92,8 +92,8 @@ public sealed class KeyFileTests : IDisposable
     /// <summary>
     /// Each caller opens the lock file for itself, and the operating system refuses the second open
     /// whether it comes from this process or another, so callers in one process meet the same lock
-    /// that separate processes would. On Windows the move is atomic by itself, so only on Unix does
-    /// this test depend on the lock.
+    /// that separate processes would. The test depends on the lock on every platform: without it a
+    /// second maker's move fails on Windows, and on Unix it would replace the first one's key.
     /// </summary>
     [Fact]
     public async Task Many_starts_at_once_agree_on_one_key_and_leave_only_the_key_and_its_lock()
