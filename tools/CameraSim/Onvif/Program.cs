@@ -15,7 +15,10 @@ using Bullseye.Tools.CameraSim.Onvif;
 //   CAMERASIM_ONVIF_PORT       the port of the first camera, default 8581; the others follow it.
 //   CAMERASIM_ONVIF_RTSP_PORT  the RTSP port named in stream addresses, default 8554.
 //   CAMERASIM_ONVIF_DISCOVERY  set to 1 to answer WS-Discovery probes on UDP 3702. Off by default.
-//                              Even when on, nothing is sent except answers to the sender of a probe.
+//                              When on, a probe is answered with one datagram per camera, sent to the
+//                              probe's source address and nowhere else. A source address can be
+//                              forged, which makes this a reflector on a network that is not
+//                              trusted: that is why it is off by default.
 
 IPAddress bind = IPAddress.Parse(Setting("CAMERASIM_ONVIF_BIND", "127.0.0.1"));
 int firstPort = int.Parse(Setting("CAMERASIM_ONVIF_PORT", "8581"), CultureInfo.InvariantCulture);
@@ -35,8 +38,18 @@ WebApplicationBuilder builder = WebApplication.CreateSlimBuilder(args);
 builder.Logging.SetMinimumLevel(LogLevel.Warning);
 builder.WebHost.ConfigureKestrel(kestrel =>
 {
-    // A SOAP request of the wizard is under two kilobytes.
-    kestrel.Limits.MaxRequestBodySize = 64 * 1024;
+    // The request handler refuses a body over 64 KB itself, with HTTP 413, the same for a body
+    // with a Content-Length and for a chunked one. This is the hard stop behind it: what is left
+    // of a refused body is read and thrown away up to here, so the client gets to read the
+    // refusal, and past it Kestrel ends the request.
+    kestrel.Limits.MaxRequestBodySize = 1024 * 1024;
+
+    // The silent camera holds a connection for as long as the client leaves it open, and the
+    // slow one for two seconds. A stray client that keeps opening them must not be able to use
+    // up the machine's sockets: past this many connections the next ones are closed at once.
+    kestrel.Limits.MaxConcurrentConnections = 256;
+    kestrel.Limits.MaxRequestHeaderCount = 32;
+    kestrel.Limits.MaxRequestHeadersTotalSize = 8 * 1024;
     foreach (int port in responders.Keys)
     {
         kestrel.Listen(bind, port);
@@ -56,8 +69,13 @@ app.MapPost("/onvif/{service}", async (HttpContext context, IHostApplicationLife
     using var stopping = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted, lifetime.ApplicationStopping);
     try
     {
-        using var reader = new StreamReader(context.Request.Body, Encoding.UTF8);
-        string request = await reader.ReadToEndAsync(stopping.Token);
+        string? request = await ReadRequestAsync(context.Request, stopping.Token);
+        if (request is null)
+        {
+            context.Response.StatusCode = StatusCodes.Status413PayloadTooLarge;
+            return;
+        }
+
         if (responder.Camera.NeverAnswers)
         {
             // Held until the client gives up or the simulator stops.
@@ -93,6 +111,33 @@ await app.RunAsync();
 await stop.CancelAsync();
 await probes;
 return 0;
+
+// The request as text, or null when it is larger than a camera would take. A SOAP request of the
+// wizard is under two kilobytes. Counted while reading, so a chunked body is held to the same
+// limit as one that states its length.
+static async Task<string?> ReadRequestAsync(HttpRequest request, CancellationToken cancellation)
+{
+    const int MaxRequestBytes = 64 * 1024;
+    if (request.ContentLength > MaxRequestBytes)
+    {
+        return null;
+    }
+
+    using var body = new MemoryStream();
+    byte[] buffer = new byte[8 * 1024];
+    int read;
+    while ((read = await request.Body.ReadAsync(buffer, cancellation)) > 0)
+    {
+        if (body.Length + read > MaxRequestBytes)
+        {
+            return null;
+        }
+
+        body.Write(buffer, 0, read);
+    }
+
+    return Encoding.UTF8.GetString(body.GetBuffer(), 0, (int)body.Length);
+}
 
 static string Setting(string name, string fallback)
 {

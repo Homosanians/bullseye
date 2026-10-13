@@ -223,12 +223,46 @@ public sealed class OnvifSimulatorTests : IDisposable
         using HttpResponseMessage get = await _http.GetAsync(OnvifSim.DeviceService(0), patience.Token);
         using var content = new StringContent(OnvifMessages.Envelope(OnvifMessages.GetSystemDateAndTime), Encoding.UTF8, "application/soap+xml");
         using HttpResponseMessage elsewhere = await _http.PostAsync(new Uri(OnvifSim.DeviceService(0), "/admin"), content, patience.Token);
-        using var large = new StringContent(new string('x', 200_000), Encoding.UTF8, "application/soap+xml");
-        using HttpResponseMessage tooLarge = await _http.PostAsync(OnvifSim.DeviceService(0), large, patience.Token);
 
         Assert.Equal(HttpStatusCode.MethodNotAllowed, get.StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, elsewhere.StatusCode);
-        Assert.Equal(HttpStatusCode.RequestEntityTooLarge, tooLarge.StatusCode);
+        Assert.NotEqual(default, await CameraTimeAsync(0));
+    }
+
+    /// <summary>
+    /// The simulator takes 64 KB of request. More gets HTTP 413 whether the body states its length
+    /// or comes in chunks, and a body of exactly the limit is read and judged as a request.
+    /// </summary>
+    [OnvifSimulatorTheory]
+    [InlineData(64 * 1024, false, HttpStatusCode.BadRequest)]
+    [InlineData(64 * 1024, true, HttpStatusCode.BadRequest)]
+    [InlineData((64 * 1024) + 1, false, HttpStatusCode.RequestEntityTooLarge)]
+    [InlineData((64 * 1024) + 1, true, HttpStatusCode.RequestEntityTooLarge)]
+    [InlineData(100 * 1024, false, HttpStatusCode.RequestEntityTooLarge)]
+    [InlineData(100 * 1024, true, HttpStatusCode.RequestEntityTooLarge)]
+    public async Task A_request_over_the_size_limit_is_refused_the_same_way_with_a_stated_length_and_in_chunks(int bytes, bool chunked, HttpStatusCode expected)
+    {
+        using var patience = new CancellationTokenSource(Patience);
+        using var request = new HttpRequestMessage(HttpMethod.Post, OnvifSim.DeviceService(0))
+        {
+            Content = new ByteArrayContent(Encoding.ASCII.GetBytes(new string('x', bytes))),
+        };
+        request.Content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/soap+xml");
+        request.Headers.TransferEncodingChunked = chunked;
+
+        using HttpResponseMessage reply = await _http.SendAsync(request, patience.Token);
+        string body = await reply.Content.ReadAsStringAsync(patience.Token);
+
+        Assert.Equal(expected, reply.StatusCode);
+        if (expected == HttpStatusCode.RequestEntityTooLarge)
+        {
+            Assert.Empty(body);
+        }
+        else
+        {
+            Assert.Contains("(ter:WellFormed)", OnvifMessages.ParseFault(body), StringComparison.Ordinal);
+        }
+
         Assert.NotEqual(default, await CameraTimeAsync(0));
     }
 
