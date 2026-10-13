@@ -1,0 +1,81 @@
+/* Outline variant: a bordered box, items separated by a 16 px high divider. */
+.outline {
+  display: inline-flex;
+  align-items: center;
+  height: var(--size-control);
+  padding: 0 calc(var(--space-1) - var(--border-width));
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-page);
+}
+
+.outline .item {
+  height: var(--space-4);
+  padding: 0 var(--space-2);
+  line-height: var(--space-4);
+  color: var(--color-text-tertiary);
+}
+
+.outline .item + .item {
+  border-left: var(--border-width) solid var(--color-border);
+}
+
+.outline .selected {
+  color: var(--color-accent);
+}
+
+/* Track variant: a grey track; the selected item is a white pill. */
+.track {
+  display: inline-flex;
+  height: var(--size-control);
+  padding: var(--space-0-5);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-bar);
+}
+
+.track .item {
+  /* The track's 2 px padding leaves 28 px: the measured pill height. */
+  height: var(--size-control-sm);
+  padding: 0 var(--space-4);
+  border-radius: var(--radius-control);
+  color: var(--color-text-secondary);
+}
+
+.track .selected {
+  background: var(--color-surface-page);
+  color: var(--color-accent);
+  /* Estimate: the pill's shadow is one or two pixels in the references. */
+  box-shadow: var(--shadow-pill);
+}
+
+.item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.item:has(input:disabled) {
+  color: var(--color-text-placeholder);
+  cursor: default;
+}
+
+/* Estimate: the shared focus ring, drawn around the item that holds the focused radio. */
+.item:has(input:focus-visible) {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+}
+
+.fill {
+  display: flex;
+}
+
+.fill .item {
+  flex: 1;
+}
+
+.track.fill .item {
+  padding: 0;
+}

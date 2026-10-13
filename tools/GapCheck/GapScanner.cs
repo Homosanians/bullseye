@@ -15,6 +15,21 @@ public sealed record Overlap(string CameraId, StreamRole Stream, DateTimeOffset 
     public TimeSpan Length => To - From;
 }
 
+/// <summary>
+/// One sample, usually a frame, that lasts much longer than the stream's typical one: the
+/// trace of a camera or an encoder that froze and then went on. The recorder keeps such a
+/// frame as one stretched sample, so it is not a gap in the timeline.
+/// </summary>
+public sealed record Stall(
+    string CameraId,
+    StreamRole Stream,
+    DateTimeOffset Start,
+    TimeSpan Length,
+    TimeSpan TypicalInterval);
+
+/// <summary>A stream whose stall detection reached a bound on what it remembers, so its stalls may be incomplete.</summary>
+public sealed record StallLimit(string CameraId, StreamRole Stream);
+
 /// <summary>The first recorded instant and the last one of a stream.</summary>
 public sealed record Coverage(string CameraId, StreamRole Stream, DateTimeOffset From, DateTimeOffset To);
 
@@ -31,6 +46,20 @@ public sealed record GapReport(
     IReadOnlyList<string> TruncatedFiles,
     IReadOnlyList<string> UnreadableFiles)
 {
+    /// <summary>
+    /// Samples much longer than their stream's typical one. Not a recording fault by themselves,
+    /// so they do not affect <see cref="IsClean"/>.
+    /// </summary>
+    public IReadOnlyList<Stall> Stalls { get; init; } = [];
+
+    /// <summary>The streams whose stall detection reached a bound; see <see cref="GapScanner"/>.</summary>
+    public IReadOnlyList<StallLimit> StallLimits { get; init; } = [];
+
+    /// <summary>The last line gapcheck prints. The stalls count comes last so that readers of the older line still parse it.</summary>
+    public string Summary() => string.Create(
+        System.Globalization.CultureInfo.InvariantCulture,
+        $"{Segments} segments, {Gaps.Count} gaps, {Overlaps.Count} overlaps, {TruncatedFiles.Count} truncated, {UnreadableFiles.Count} unreadable, {Stalls.Count} stalls");
+
     public bool IsClean => Gaps.Count == 0 && Overlaps.Count == 0 && UnreadableFiles.Count == 0;
 }
 
@@ -42,6 +71,18 @@ public sealed record GapReport(
 /// fragment, and keep video as the lowest-numbered track. Only <c>*.mp4</c> files are read: a file
 /// store names a segment <c>.mp4.part</c> until its header is on disk; the store itself renames or removes
 /// what a crash leaves under that name when the host next starts.
+/// <para>
+/// Stalls are found separately from gaps. Per stream, the typical interval is the median sample
+/// duration over every scanned segment; a sample longer than the larger of the stall factor times that
+/// interval and the stall floor is a stall. The reader reports only the longest sample of each
+/// fragment, so at most one stall is found per fragment. A stream whose rate changes for good must not
+/// report every frame after the change: when three consecutive fragments have a median sample that is
+/// itself long, of similar length (within a factor of two of the one before), the first two are reported and
+/// the third makes that median the new typical interval. A long sample among short ones is a freeze and is
+/// reported every time, however often it repeats. When a fragment's median is back within twice the stream's
+/// overall typical interval, the pace returns to that. Memory per stream does not grow with its length: see
+/// <c>StreamSamples</c>.
+/// </para>
 /// </summary>
 public static class GapScanner
 {
@@ -49,17 +90,32 @@ public static class GapScanner
     /// <param name="tolerance">Differences up to this are ignored.</param>
     /// <param name="expectedFrom">When given, a stream that starts later than this has a gap at its start.</param>
     /// <param name="expectedTo">When given, a stream that ends earlier than this has a gap at its end.</param>
+    /// <param name="stallFactor">A sample is a stall when it lasts more than this many times the stream's typical interval (at least 1).</param>
+    /// <param name="stallFloor">...and also more than this; null means 250 ms.</param>
     public static GapReport Scan(
         string root,
         TimeSpan tolerance,
         DateTimeOffset? expectedFrom = null,
-        DateTimeOffset? expectedTo = null)
+        DateTimeOffset? expectedTo = null,
+        double stallFactor = GapCheckOptions.DefaultStallFactor,
+        TimeSpan? stallFloor = null,
+        int maxStallBuckets = GapCheckOptions.DefaultMaxStallBuckets,
+        int maxStallEvents = GapCheckOptions.DefaultMaxStallEvents)
     {
         ArgumentException.ThrowIfNullOrEmpty(root);
+        if (!double.IsFinite(stallFactor) || stallFactor < 1)
+        {
+            throw new ArgumentOutOfRangeException(nameof(stallFactor), stallFactor, "The stall factor must be a finite number of at least 1.");
+        }
+
+        TimeSpan floor = stallFloor ?? GapCheckOptions.DefaultStallFloor;
+        ArgumentOutOfRangeException.ThrowIfLessThan(floor, TimeSpan.Zero, nameof(stallFloor));
 
         var gaps = new List<Gap>();
         var overlaps = new List<Overlap>();
         var coverage = new List<Coverage>();
+        var stalls = new List<Stall>();
+        var stallLimits = new List<StallLimit>();
         var truncated = new List<string>();
         var unreadable = new List<string>();
         var segments = new List<(SegmentId Id, string File)>();
@@ -88,6 +144,7 @@ public static class GapScanner
             (string camera, StreamRole role) = stream.Key;
             DateTimeOffset? firstStart = null;
             DateTimeOffset? latestEnd = null;
+            var samples = new StreamSamples(stallFactor, floor.TotalSeconds, maxStallBuckets, maxStallEvents);
 
             foreach ((SegmentId id, string file) in stream.OrderBy(segment => segment.Id.StartUtc))
             {
@@ -121,6 +178,7 @@ public static class GapScanner
                 }
 
                 readable++;
+                CollectSamples(scan, track, id.StartUtc, timescale, samples);
                 if (scan.Truncated)
                 {
                     truncated.Add(name);
@@ -184,10 +242,190 @@ public static class GapScanner
                     gaps.Add(new Gap(camera, role, to, wantedTo));
                 }
             }
+
+            FindStalls(camera, role, samples, stalls);
+            if (samples.Truncated)
+            {
+                stallLimits.Add(new StallLimit(camera, role));
+            }
         }
 
-        return new GapReport(readable, gaps, overlaps, coverage, truncated, unreadable);
+        return new GapReport(readable, gaps, overlaps, coverage, truncated, unreadable) { Stalls = stalls, StallLimits = stallLimits };
     }
+
+    private static void CollectSamples(
+        FragmentScan scan,
+        List<Fragment> track,
+        DateTimeOffset segmentStart,
+        uint timescale,
+        StreamSamples samples)
+    {
+        uint trackId = track[0].TrackId;
+        List<FragmentSampleStats> stats = [.. scan.SampleStats.Where(item => item.TrackId == trackId)];
+        if (stats.Count != track.Count)
+        {
+            return;
+        }
+
+        long first = track[0].BaseDecodeTime;
+        foreach (FragmentSampleStats item in stats)
+        {
+            samples.Add(
+                segmentStart + ToTimeSpan(item.LongestStart - first, timescale),
+                (double)item.LongestDuration / timescale,
+                [.. item.DurationCounts.Select(entry => ((double)entry.Duration / timescale, entry.Count))]);
+        }
+    }
+
+    private static void FindStalls(string camera, StreamRole role, StreamSamples samples, List<Stall> stalls)
+    {
+        double global = samples.Typical();
+        if (global <= 0)
+        {
+            return;
+        }
+
+        double typical = global;
+        double previousMedian = 0;
+        int previousIndex = -2;
+        int run = 0;
+        foreach (SampleEvent item in samples.Events)
+        {
+            if (item.Median <= 2 * global)
+            {
+                // The camera is back at its usual pace.
+                typical = global;
+            }
+
+            double threshold = Math.Max(samples.Factor * typical, samples.Floor);
+            if (item.Longest <= threshold)
+            {
+                run = 0;
+                previousIndex = -2;
+                continue;
+            }
+
+            // A long sample in a fragment whose median sample is long too is a slower pace; a long sample among
+            // short ones is a freeze, and a freeze is always reported, however often it repeats.
+            if (item.Median > threshold)
+            {
+                bool continues = run > 0 && item.Index == previousIndex + 1 && item.Median <= previousMedian * 2 && item.Median >= previousMedian / 2;
+                run = continues ? run + 1 : 1;
+                previousMedian = item.Median;
+                previousIndex = item.Index;
+                if (run >= 3)
+                {
+                    // Three fragments in a row at this pace: it is the camera's pace now, not a freeze.
+                    typical = item.Median;
+                    run = 0;
+                    continue;
+                }
+            }
+            else
+            {
+                run = 0;
+                previousIndex = -2;
+            }
+
+            stalls.Add(new Stall(camera, role, item.Start, TimeSpan.FromSeconds(item.Longest), TimeSpan.FromSeconds(typical)));
+        }
+    }
+
+    /// <summary>The duration that half of all samples, counted by number, do not exceed.</summary>
+    private static double WeightedMedian(IEnumerable<(double Seconds, long Count)> entries)
+    {
+        var list = entries.OrderBy(entry => entry.Seconds).ToList();
+        long total = list.Sum(entry => entry.Count);
+        if (total == 0)
+        {
+            return 0;
+        }
+
+        long seen = 0;
+        foreach ((double seconds, long count) in list)
+        {
+            seen += count;
+            if (seen * 2 >= total)
+            {
+                return seconds;
+            }
+        }
+
+        return 0;
+    }
+
+    private readonly record struct SampleEvent(int Index, DateTimeOffset Start, double Longest, double Median);
+
+    /// <summary>
+    /// What stall detection keeps of one stream, in a space that does not grow with the number of
+    /// fragments: a histogram of sample durations (0.1 ms steps, at most 4096 distinct values), and
+    /// an event for each fragment that holds a sample long against the stream's pace so far or
+    /// whose median sample differs from the previous event's by more than a factor of two (at most 100000).
+    /// </summary>
+    private sealed class StreamSamples(double factor, double floor, int maxBuckets, int maxEvents)
+    {
+        private const int RefreshEvery = 64;
+
+        private readonly Dictionary<long, long> _histogram = [];
+        private double _running;
+        private double _lastMedian;
+        private int _index;
+
+        public double Factor { get; } = factor;
+
+        public double Floor { get; } = floor;
+
+        public List<SampleEvent> Events { get; } = [];
+
+        /// <summary>True once something was left out because a bound was reached.</summary>
+        public bool Truncated { get; private set; }
+
+        public void Add(DateTimeOffset start, double longest, (double Seconds, long Count)[] counts)
+        {
+            foreach ((double seconds, long count) in counts)
+            {
+                long key = (long)Math.Round(seconds * 10_000);
+                if (_histogram.TryGetValue(key, out long have))
+                {
+                    _histogram[key] = have + count;
+                }
+                else if (_histogram.Count < maxBuckets)
+                {
+                    _histogram[key] = count;
+                }
+                else
+                {
+                    Truncated = true;
+                }
+            }
+
+            if (_index % RefreshEvery == 0)
+            {
+                _running = Typical();
+            }
+
+            double median = WeightedMedian(counts);
+            bool isLong = longest > Math.Max(Floor, _running * Factor / 2);
+            bool changed = _lastMedian <= 0 || median > _lastMedian * 2 || median < _lastMedian / 2;
+            if (isLong || changed)
+            {
+                if (Events.Count < maxEvents)
+                {
+                    Events.Add(new SampleEvent(_index, start, longest, median));
+                    _lastMedian = median;
+                }
+                else
+                {
+                    Truncated = true;
+                }
+            }
+
+            _index++;
+        }
+
+        public double Typical() => WeightedMedian(_histogram.Select(pair => (pair.Key / 10_000.0, pair.Value)));
+    }
+
 
     /// <summary>Continuity is judged on the lowest-numbered track, which is the video track.</summary>
     private static bool TrySelectTrack(FragmentScan scan, out List<Fragment> track, out uint timescale)

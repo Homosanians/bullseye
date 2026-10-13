@@ -1,0 +1,20 @@
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  height: var(--size-badge);
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-control);
+  background: var(--color-accent);
+  color: var(--color-text-on-accent);
+  font-size: var(--font-size-badge);
+  line-height: var(--line-height-sm);
+  font-weight: var(--font-weight-bold);
+  white-space: nowrap;
+}
+
+.subtle {
+  height: var(--size-badge-sm);
+  background: var(--color-accent-subtle);
+  color: var(--color-accent);
+}

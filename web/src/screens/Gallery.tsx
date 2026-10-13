@@ -1,0 +1,216 @@
+import {
+  Bell,
+  Car,
+  Cctv,
+  File,
+  FlaskConical,
+  PersonStanding,
+  SlidersHorizontal,
+} from 'lucide-react';
+import { useState } from 'react';
+import { Badge } from '../components/Badge';
+import { Breadcrumb } from '../components/Breadcrumb';
+import { Button } from '../components/Button';
+import { Card } from '../components/Card';
+import { Checkbox } from '../components/Checkbox';
+import { Chip, ChipField } from '../components/Chip';
+import { Modal, ModalActions } from '../components/Modal';
+import { RadioGroup } from '../components/Radio';
+import { SearchField } from '../components/SearchField';
+import { SegmentedControl } from '../components/SegmentedControl';
+import { Select } from '../components/Select';
+import { Slider } from '../components/Slider';
+import { StatusDot } from '../components/StatusDot';
+import { TextInput } from '../components/TextInput';
+import { TileTabs } from '../components/TileTabs';
+import { Toast, ToastRow } from '../components/Toast';
+import { areaHref } from './areas';
+import styles from './screens.module.css';
+
+/**
+ * Every base component on one page, at `#/gallery`. A development page: it is how
+ * a component is looked at next to docs/design-system/specimen.html, and where the
+ * e2e dimension check measures the components no screen uses yet.
+ */
+export function Gallery() {
+  const [trigger, setTrigger] = useState('person');
+  const [schedule, setSchedule] = useState('always');
+  const [range, setRange] = useState('1d');
+  const [scope, setScope] = useState('all');
+  const [confidence, setConfidence] = useState(60);
+  const [receivers, setReceivers] = useState(['Ada', 'Lin']);
+  const [modalOpen, setModalOpen] = useState(false);
+
+  return (
+    <div className={styles.page}>
+      <Breadcrumb
+        items={[{ label: 'Devices', href: areaHref('devices') }, { label: 'Components' }]}
+      />
+      <div className={styles.gallery} style={{ marginTop: 'var(--space-4)' }}>
+        <Card title="Buttons" icon={SlidersHorizontal}>
+          <div className={styles.row}>
+            <Button variant="primary">Create</Button>
+            <Button variant="primary" disabled>
+              Proceed
+            </Button>
+            <Button>Cancel</Button>
+            <Button variant="text">Cancel</Button>
+            <Button
+              onClick={() => {
+                setModalOpen(true);
+              }}
+            >
+              Open modal
+            </Button>
+          </div>
+        </Card>
+
+        <Card title="Fields" icon={SlidersHorizontal}>
+          <div className={styles.stack}>
+            <SearchField />
+            <TextInput label="Name" defaultValue="Gate" className={styles.stretch} />
+            <TextInput
+              label="Address"
+              variant="outline"
+              defaultValue="192.168.1"
+              error="Enter a complete address"
+              className={styles.stretch}
+            />
+            <Select
+              label="Tag"
+              options={[
+                { value: 'outdoor', label: 'Outdoor' },
+                { value: 'indoor', label: 'Indoor' },
+              ]}
+            />
+            <Select
+              label="Site"
+              variant="filled"
+              options={[{ value: 'all', label: 'All sites' }]}
+            />
+          </div>
+        </Card>
+
+        <Card title="Choices" icon={SlidersHorizontal} focused>
+          <div className={styles.stack}>
+            <Checkbox label="Person" defaultChecked />
+            <Checkbox label="Vehicle" />
+            <RadioGroup
+              label="Cameras"
+              options={[
+                { value: 'all', label: 'All' },
+                { value: 'custom', label: 'Custom' },
+              ]}
+              value={scope}
+              onChange={setScope}
+            />
+            <SegmentedControl
+              label="Range"
+              options={[
+                { value: '1d', label: '1D' },
+                { value: '1w', label: '1W' },
+                { value: '1m', label: '1M' },
+              ]}
+              value={range}
+              onChange={setRange}
+            />
+            <SegmentedControl
+              label="Schedule"
+              variant="track"
+              options={[
+                { value: 'always', label: 'Always' },
+                { value: 'predefined', label: 'Predefined' },
+                { value: 'custom', label: 'Custom' },
+              ]}
+              value={schedule}
+              onChange={setSchedule}
+            />
+          </div>
+        </Card>
+
+        <Card title="Trigger" icon={Bell}>
+          <div className={styles.stack}>
+            <TileTabs
+              label="Trigger source"
+              className={styles.stretch}
+              tabs={[
+                { value: 'person', label: 'Person', icon: PersonStanding },
+                { value: 'vehicle', label: 'Vehicle', icon: Car },
+                { value: 'camera', label: 'Camera', icon: Cctv },
+              ]}
+              value={trigger}
+              onChange={setTrigger}
+            />
+            <Slider
+              label="Match confidence"
+              value={confidence}
+              onChange={setConfidence}
+              formatValue={(value) => `${value}%`}
+              className={styles.stretch}
+            />
+          </div>
+        </Card>
+
+        <Card title="Marks" icon={SlidersHorizontal}>
+          <div className={styles.stack}>
+            <div className={styles.row}>
+              <Badge icon={FlaskConical}>Labs</Badge>
+              <Badge variant="subtle">New</Badge>
+              <StatusDot label="Online" />
+              <StatusDot tone="warning" label="Connecting" />
+              <StatusDot tone="danger" label="Offline" />
+            </div>
+            <ChipField className={styles.stretch}>
+              {receivers.map((name) => (
+                <Chip
+                  key={name}
+                  label={name}
+                  avatar
+                  onRemove={() => {
+                    setReceivers((list) => list.filter((entry) => entry !== name));
+                  }}
+                />
+              ))}
+            </ChipField>
+          </div>
+        </Card>
+
+        <Toast title="1 clip exported">
+          <ToastRow icon={File} done>
+            Yard_May-14.zip
+          </ToastRow>
+        </Toast>
+      </div>
+
+      {modalOpen && (
+        <Modal
+          title="Example"
+          onClose={() => {
+            setModalOpen(false);
+          }}
+        >
+          <p className={styles.intro}>A modal with the scrim over the whole viewport.</p>
+          <ModalActions>
+            <Button
+              block
+              onClick={() => {
+                setModalOpen(false);
+              }}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="primary"
+              block
+              onClick={() => {
+                setModalOpen(false);
+              }}
+            >
+              Done
+            </Button>
+          </ModalActions>
+        </Modal>
+      )}
+    </div>
+  );
+}

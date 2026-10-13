@@ -1,0 +1,54 @@
+import { ChevronDown } from 'lucide-react';
+import { useId, type SelectHTMLAttributes } from 'react';
+import { cx } from './cx';
+import { Icon } from './Icon';
+import styles from './Select.module.css';
+import fieldStyles from './TextInput.module.css';
+
+export interface SelectOption {
+  value: string;
+  label: string;
+}
+
+export interface SelectProps extends SelectHTMLAttributes<HTMLSelectElement> {
+  label: string;
+  hideLabel?: boolean;
+  options: readonly SelectOption[];
+  /** White with a border (default) or filled grey. */
+  variant?: 'outline' | 'filled';
+}
+
+/**
+ * A native select with the design system's closed state. The open list is not
+ * visible in any reference frame, so it is left to the browser.
+ */
+export function Select({
+  label,
+  hideLabel = false,
+  options,
+  variant = 'outline',
+  className,
+  id,
+  ...rest
+}: SelectProps) {
+  const generatedId = useId();
+  const selectId = id ?? generatedId;
+
+  return (
+    <div className={cx(fieldStyles.field, className)}>
+      <label htmlFor={selectId} className={hideLabel ? 'sr-only' : fieldStyles.label}>
+        {label}
+      </label>
+      <div className={cx(styles.select, variant === 'filled' && styles.filled)}>
+        <select id={selectId} {...rest}>
+          {options.map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label}
+            </option>
+          ))}
+        </select>
+        <Icon icon={ChevronDown} size="sm" className={styles.chevron} />
+      </div>
+    </div>
+  );
+}

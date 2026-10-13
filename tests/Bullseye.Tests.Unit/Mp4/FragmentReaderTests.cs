@@ -147,4 +147,54 @@ public class FragmentReaderTests
 
         Assert.Equal([new Fragment(1, 0, 7_200, 2)], scan.Fragments);
     }
+
+    [Fact]
+    public void Reports_the_longest_sample_and_where_it_starts_for_per_sample_durations()
+    {
+        FragmentScan scan = Read(Moov(1, 90_000), FragmentWithDurations(1_000, 3_600, 3_600, 36_000, 3_600));
+
+        FragmentSampleStats stats = Assert.Single(scan.SampleStats);
+        Assert.Equal(1u, stats.TrackId);
+        Assert.Equal(1_000, stats.BaseDecodeTime);
+        Assert.Equal(36_000, stats.LongestDuration);
+        Assert.Equal(1_000 + 7_200, stats.LongestStart);
+        Assert.Equal([new DurationCount(3_600, 3), new DurationCount(36_000, 1)], stats.DurationCounts);
+    }
+
+    [Fact]
+    public void Reports_the_default_duration_as_the_longest_sample_of_a_default_duration_fragment()
+    {
+        FragmentScan scan = Read(Moov(1, 90_000), Fragment(90_000, 25));
+
+        FragmentSampleStats stats = Assert.Single(scan.SampleStats);
+        Assert.Equal(3_600, stats.LongestDuration);
+        Assert.Equal(90_000, stats.LongestStart);
+        Assert.Equal([new DurationCount(3_600, 25)], stats.DurationCounts);
+    }
+
+    [Fact]
+    public void Keeps_the_sample_stats_aligned_with_the_fragments_and_drops_an_incomplete_one()
+    {
+        FragmentScan scan = Read(
+            Moov(1, 90_000),
+            Fragment(0, 25),
+            FragmentWithDurations(90_000, 3_600, 7_200),
+            Moof(TrafWithDurations(1, 180_000, 3_600)));
+
+        Assert.Equal(2, scan.Fragments.Count);
+        Assert.Equal([0L, 90_000L], scan.SampleStats.Select(stats => stats.BaseDecodeTime));
+        Assert.True(scan.Truncated);
+    }
+
+    [Fact]
+    public void Caps_the_distinct_durations_it_remembers_but_still_finds_the_longest()
+    {
+        uint[] durations = [.. Enumerable.Range(1, 500).Select(i => (uint)i)];
+
+        FragmentScan scan = Read(Moov(1, 90_000), FragmentWithDurations(0, durations));
+
+        FragmentSampleStats stats = Assert.Single(scan.SampleStats);
+        Assert.Equal(500, stats.LongestDuration);
+        Assert.True(stats.DurationCounts.Count <= 64);
+    }
 }

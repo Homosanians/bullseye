@@ -1,0 +1,147 @@
+namespace Bullseye.Control.Domain.Settings;
+
+/// <summary>
+/// Where an effective value came from: the layer, and the path of the setting that
+/// supplied it.
+/// </summary>
+public readonly record struct SettingSource(SettingLayer Layer, string Path);
+
+/// <summary>
+/// One camera's effective settings and the source of every setting, keyed by path.
+/// A setting whose source is an earlier layer than the one being edited is inherited;
+/// "reset to inherited" removes the value from the layer named here.
+/// </summary>
+public sealed record ResolvedSettings(
+    EffectiveSettings Settings,
+    IReadOnlyDictionary<string, SettingSource> Sources);
+
+/// <summary>
+/// Resolves the setting layers into one effective config for a camera. A pure
+/// function: the same layers always give the same result, and nothing is read from
+/// outside the arguments.
+/// </summary>
+public static class SettingsResolver
+{
+    /// <summary>
+    /// Applies the layers in order: defaults, global, the camera's overrides, the
+    /// active mode's overrides for that camera. A later layer wins. Which mode is
+    /// active is not decided here; see <see cref="Modes.Active"/>.
+    ///
+    /// Choices:
+    /// <list type="bullet">
+    /// <item>A value stored at a layer the setting does not belong to (a segment length
+    /// on a camera, a retention number in a mode) is ignored here; the validator reports
+    /// it before it is saved.</item>
+    /// <item>An optional setting (event days, the two byte limits) that no layer sets
+    /// stays unset. A later layer returns it to unset with <see cref="OptionalValue.Unset{T}"/>,
+    /// which is a statement of its own and not the same as leaving the setting out.</item>
+    /// </list>
+    /// </summary>
+    public static ResolvedSettings Resolve(
+        EffectiveSettings defaults,
+        SettingsLayer global,
+        SettingsLayer? camera = null,
+        SettingsLayer? mode = null)
+    {
+        ArgumentNullException.ThrowIfNull(defaults);
+        ArgumentNullException.ThrowIfNull(global);
+
+        var pass = new Pass(global, camera, mode);
+
+        var settings = new EffectiveSettings
+        {
+            Mode = pass.Value(SettingCatalog.Mode, layer => layer.Mode, defaults.Mode),
+            Streams = pass.Value(SettingCatalog.Streams, layer => layer.Streams, defaults.Streams),
+            Audio = pass.Value(SettingCatalog.Audio, layer => layer.Audio, defaults.Audio),
+            SegmentLength = pass.Value(SettingCatalog.SegmentLength, layer => layer.SegmentLength, defaults.SegmentLength),
+            PreRoll = pass.Value(SettingCatalog.PreRoll, layer => layer.PreRoll, defaults.PreRoll),
+            PostRoll = pass.Value(SettingCatalog.PostRoll, layer => layer.PostRoll, defaults.PostRoll),
+            CountedEvents = pass.Reference(SettingCatalog.CountedEvents, layer => layer.CountedEvents, defaults.CountedEvents) ?? [],
+            HoldWindow = pass.Value(SettingCatalog.HoldWindow, layer => layer.HoldWindow, defaults.HoldWindow),
+            RetentionTotalDays = pass.Value(SettingCatalog.RetentionTotalDays, layer => layer.RetentionTotalDays, defaults.RetentionTotalDays),
+            RetentionTiered = pass.Value(SettingCatalog.RetentionTiered, layer => layer.RetentionTiered, defaults.RetentionTiered),
+            RetentionHighQualityDays = pass.Value(SettingCatalog.RetentionHighQualityDays, layer => layer.RetentionHighQualityDays, defaults.RetentionHighQualityDays),
+            RetentionEventDays = pass.Optional(SettingCatalog.RetentionEventDays, layer => layer.RetentionEventDays, defaults.RetentionEventDays),
+            SpaceLimitPercent = pass.Value(SettingCatalog.SpaceLimitPercent, layer => layer.SpaceLimitPercent, defaults.SpaceLimitPercent),
+            SpaceLimitBytes = pass.Optional(SettingCatalog.SpaceLimitBytes, layer => layer.SpaceLimitBytes, defaults.SpaceLimitBytes),
+            WriteQueueBudgetBytes = pass.Optional(SettingCatalog.WriteQueueBudgetBytes, layer => layer.WriteQueueBudgetBytes, defaults.WriteQueueBudgetBytes),
+            SlowDiskPriority = pass.Value(SettingCatalog.SlowDiskPriority, layer => layer.SlowDiskPriority, defaults.SlowDiskPriority),
+            LockedShareWarningPercent = pass.Value(SettingCatalog.LockedShareWarningPercent, layer => layer.LockedShareWarningPercent, defaults.LockedShareWarningPercent),
+            MainSilenceTimeout = pass.Value(SettingCatalog.MainSilenceTimeout, layer => layer.MainSilenceTimeout, defaults.MainSilenceTimeout),
+            SubSilenceTimeout = pass.Value(SettingCatalog.SubSilenceTimeout, layer => layer.SubSilenceTimeout, defaults.SubSilenceTimeout),
+            LogRules = pass.Reference(SettingCatalog.LogRules, layer => layer.LogRules, defaults.LogRules) ?? [],
+            DisabledAlertRules = pass.Reference(SettingCatalog.DisabledAlertRules, layer => layer.DisabledAlertRules, defaults.DisabledAlertRules) ?? [],
+            FaceRecognition = pass.Value(SettingCatalog.FaceRecognition, layer => layer.FaceRecognition, defaults.FaceRecognition),
+            Jurisdiction = pass.Reference(SettingCatalog.Jurisdiction, layer => layer.Jurisdiction, defaults.Jurisdiction) ?? "none",
+            UnknownFaceRetention = pass.Value(SettingCatalog.UnknownFaceDays, layer => layer.UnknownFaceRetention, defaults.UnknownFaceRetention),
+        };
+
+        return new ResolvedSettings(settings, pass.Sources.AsReadOnly());
+    }
+
+    /// <summary>One resolution: the layers, latest first, and the sources found so far.</summary>
+    private sealed class Pass(SettingsLayer global, SettingsLayer? camera, SettingsLayer? mode)
+    {
+        private readonly (SettingLayer Level, SettingsLayer? Values)[] _layers =
+        [
+            (SettingLayer.Mode, mode),
+            (SettingLayer.Camera, camera),
+            (SettingLayer.Global, global),
+        ];
+
+        public Dictionary<string, SettingSource> Sources { get; } = new(StringComparer.Ordinal);
+
+        /// <summary>A setting that always has a value.</summary>
+        public T Value<T>(SettingInfo info, Func<SettingsLayer, T?> read, T fallback)
+            where T : struct
+        {
+            foreach ((SettingLayer level, SettingsLayer? values) in _layers)
+            {
+                if (values is not null && info.AllowedAt(level) && read(values) is T found)
+                {
+                    Sources[info.Path] = new SettingSource(level, info.Path);
+                    return found;
+                }
+            }
+
+            Sources[info.Path] = new SettingSource(SettingLayer.Default, info.Path);
+            return fallback;
+        }
+
+        /// <summary>
+        /// A setting that may have no value. The latest layer that says anything wins,
+        /// and "unset here" is something to say: it gives no value, and that layer is the source.
+        /// </summary>
+        public T? Optional<T>(SettingInfo info, Func<SettingsLayer, OptionalValue<T>?> read, T? fallback)
+            where T : struct
+        {
+            foreach ((SettingLayer level, SettingsLayer? values) in _layers)
+            {
+                if (values is not null && info.AllowedAt(level) && read(values) is OptionalValue<T> found)
+                {
+                    Sources[info.Path] = new SettingSource(level, info.Path);
+                    return found.Value;
+                }
+            }
+
+            Sources[info.Path] = new SettingSource(SettingLayer.Default, info.Path);
+            return fallback;
+        }
+
+        public T? Reference<T>(SettingInfo info, Func<SettingsLayer, T?> read, T? fallback)
+            where T : class
+        {
+            foreach ((SettingLayer level, SettingsLayer? values) in _layers)
+            {
+                if (values is not null && info.AllowedAt(level) && read(values) is T found)
+                {
+                    Sources[info.Path] = new SettingSource(level, info.Path);
+                    return found;
+                }
+            }
+
+            Sources[info.Path] = new SettingSource(SettingLayer.Default, info.Path);
+            return fallback;
+        }
+    }
+}
