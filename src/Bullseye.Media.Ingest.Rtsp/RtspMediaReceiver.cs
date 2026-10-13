@@ -383,7 +383,8 @@ public sealed class RtspMediaReceiver : IDisposable
         }
 
         // A camera that sends faster or slower than its own timestamps say pulls the timeline away from
-        // the clock. The timeline does not correct that; it is logged when it starts and when it is over.
+        // the clock. The timeline follows the clock by StreamTimeline.MaxSlew at most, so a camera further
+        // off than that, or one that fell far behind at once, still drifts; it is logged when it starts and when it is over.
         bool drifting = unit.Sample.Drift.Duration() > DriftWorthLogging;
         if (drifting != _drifting)
         {
