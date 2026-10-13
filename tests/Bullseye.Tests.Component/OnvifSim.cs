@@ -1,0 +1,76 @@
+using System.Globalization;
+using System.Text;
+
+namespace Bullseye.Tests.Component;
+
+/// <summary>
+/// The ONVIF half of the simulator in tools/CameraSim, as these tests reach it: one simulated
+/// camera per port. <c>BULLSEYE_CAMERASIM_ONVIF</c> is the address of the first one (default
+/// <c>http://127.0.0.1:8581</c>); the others are on the ports after it, in the order of
+/// tools/CameraSim/compose.yaml. <c>CAMERASIM_ONVIF_RTSP_PORT</c> (default 8554) is the RTSP
+/// port the simulator was told to name in stream addresses, the same variable Compose reads.
+/// </summary>
+internal static class OnvifSim
+{
+    public const string HowToStart = "Start it with: docker compose -f tools/CameraSim/compose.yaml up --detach --wait";
+
+    public static Uri First { get; } = new(Setting("BULLSEYE_CAMERASIM_ONVIF", "http://127.0.0.1:8581"));
+
+    public static int RtspPort { get; } = int.Parse(Setting("CAMERASIM_ONVIF_RTSP_PORT", "8554"), CultureInfo.InvariantCulture);
+
+    private static Lazy<string?> Unreachable { get; } = new(WhyUnreachable);
+
+    /// <summary>Null when the simulator answers ONVIF; otherwise why the tests that need it are skipped.</summary>
+    public static string? SkipReason => CameraSim.Required ? null : Unreachable.Value;
+
+    /// <summary>The device service of the camera that many ports after the first.</summary>
+    public static Uri DeviceService(int offset) =>
+        new UriBuilder(First) { Port = First.Port + offset, Path = "/onvif/device_service" }.Uri;
+
+    private static string Setting(string name, string fallback)
+    {
+        string? value = Environment.GetEnvironmentVariable(name);
+        return string.IsNullOrWhiteSpace(value) ? fallback : value.Trim();
+    }
+
+    /// <summary>Asks the first camera for its clock: anything else listening on the port is not the simulator.</summary>
+    private static string? WhyUnreachable()
+    {
+        string unreachable = $"CameraSim does not answer ONVIF at {First}. {HowToStart}";
+        try
+        {
+            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(5) };
+            using var content = new StringContent(
+                "<s:Envelope xmlns:s=\"http://www.w3.org/2003/05/soap-envelope\"><s:Body><GetSystemDateAndTime xmlns=\"http://www.onvif.org/ver10/device/wsdl\"/></s:Body></s:Envelope>",
+                Encoding.UTF8,
+                "application/soap+xml");
+            using HttpResponseMessage reply = http.PostAsync(DeviceService(0), content).GetAwaiter().GetResult();
+            string body = reply.Content.ReadAsStringAsync().GetAwaiter().GetResult();
+            return reply.IsSuccessStatusCode && body.Contains("UTCDateTime", StringComparison.Ordinal) ? null : unreachable;
+        }
+        catch (Exception error) when (error is HttpRequestException or OperationCanceledException or IOException)
+        {
+            return unreachable;
+        }
+    }
+}
+
+/// <summary>A test that needs the simulator's ONVIF cameras. It is skipped, with the reason, when they do not answer.</summary>
+[AttributeUsage(AttributeTargets.Method)]
+internal sealed class OnvifSimulatorFactAttribute : FactAttribute
+{
+    public OnvifSimulatorFactAttribute()
+    {
+        Skip = OnvifSim.SkipReason;
+    }
+}
+
+/// <summary>A test with cases that needs the simulator's ONVIF cameras.</summary>
+[AttributeUsage(AttributeTargets.Method)]
+internal sealed class OnvifSimulatorTheoryAttribute : TheoryAttribute
+{
+    public OnvifSimulatorTheoryAttribute()
+    {
+        Skip = OnvifSim.SkipReason;
+    }
+}
