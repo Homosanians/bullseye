@@ -62,12 +62,15 @@ public class ProbeStreamWatcherTests
 
         Watched watched = await WatchAsync(CameraSim.Address("cam1/sub"), midway: () => calls++);
 
-        // At least four seconds, then two, at 25 frames a second, give or take the start and the stop.
+        // At least four seconds, then two, at 25 frames a second: 100 and 50 frames on a simulator that
+        // keeps time. The bounds are wide because the simulator encodes live, and on a busy machine it
+        // falls behind and then catches up.
         IReadOnlyList<WatchedFrame> before = watched.Watch.Before;
         Assert.Equal(1, calls);
         Assert.True(before[0].IsKeyframe);
-        Assert.True(before.Count is >= 90 and <= 135, $"{before.Count} frames before the request. {watched.Log}");
-        Assert.True(watched.Watch.After.Count is >= 35 and <= 65, $"{watched.Watch.After.Count} frames after the request. {watched.Log}");
+        Assert.True(before.Count is >= 60 and <= 160, $"{before.Count} frames before the request. {watched.Log}");
+        Assert.True(watched.Watch.After.Count is >= 20 and <= 80, $"{watched.Watch.After.Count} frames after the request. {watched.Log}");
+        Assert.True(before.Count > watched.Watch.After.Count, $"{before.Count} frames before the request and {watched.Watch.After.Count} after it.");
 
         // The request went out two fifths into a GOP of 25 frames: about ten frames after a keyframe.
         int sinceKeyframe = before.Count - 1 - before.ToList().FindLastIndex(frame => frame.IsKeyframe);

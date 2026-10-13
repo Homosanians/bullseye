@@ -105,6 +105,7 @@ A camera supplies text: the name it announces, its manufacturer and model, the n
   2. The login is masked as `***`: the user name in any case, the password as typed, and both in the encodings a device could echo them in. Any `Basic` or `Digest` credential is masked whatever it holds.
   3. A host of this run becomes its camera's index. The host of any address, any IP address, and any name shaped like a host name (a dotted name that ends in a top-level domain or in `.lan`, `.local`, `.home` and the like) become `(address)`.
   4. Everything that is not printable ASCII becomes `?`, and so does `|`. A camera cannot send an escape sequence to your terminal, start a line that looks like one of the probe's, or add a column to a table.
+     A control character placed inside an address or inside the login does not hide it: steps 2 and 3 are also done with those characters taken out. Where it cannot be told whether such a character stands inside a host name or beside it, the whole word shows as `***`.
   5. The text is cut at 64 characters for a field and 160 for a sentence, and the cut is marked with `...`.
 - **Every finished line is checked once more**: control characters are removed, and hosts, IP addresses and credentials are replaced as above. A line longer than 64 KiB is cut and marked.
 

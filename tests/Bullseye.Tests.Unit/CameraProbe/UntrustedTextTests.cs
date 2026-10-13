@@ -35,6 +35,18 @@ public class UntrustedTextTests
         Assert.Equal(expected, Scrubber().Untrusted(text));
     }
 
+    [Theory]
+    [InlineData("nvr.corp.example\nFAKE")]
+    [InlineData("see cam-front.lan\u001bFAKE now")]
+    public void Where_it_cannot_be_told_whether_the_character_stands_inside_or_beside_the_whole_word_is_masked(string text)
+    {
+        string cleaned = Scrubber().Untrusted(text);
+
+        Assert.Contains("***", cleaned, StringComparison.Ordinal);
+        Assert.DoesNotContain("example", cleaned, StringComparison.Ordinal);
+        Assert.DoesNotContain("lan", cleaned, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void Letters_outside_ascii_become_question_marks()
     {
@@ -74,9 +86,44 @@ public class UntrustedTextTests
     [Fact]
     public void A_name_put_in_for_a_host_is_not_read_again_as_a_host()
     {
-        // The host "camera.example" has the short name "camera", which every camera's name begins with.
-        Assert.Equal("camera 2 and camera 5 and camera 3", Scrubber().Untrusted("192.0.2.10 and cam-front.lan and camera"));
-        Assert.Equal("rtsp://camera 2/a and http://camera 5/b", Scrubber().Untrusted("rtsp://192.0.2.10/a and http://cam-front.lan/b"));
+        // The host "camera.example" has the short name "camera", which every camera's name begins
+        // with: that short name is not looked for, or "camera 5" would become "camera 3 5".
+        HostScrubber scrubber = Scrubber();
+
+        Assert.Equal("camera 2 and camera 5 and the camera", scrubber.Untrusted("192.0.2.10 and cam-front.lan and the camera"));
+        Assert.Equal("rtsp://camera 2/a and http://camera 5/b", scrubber.Untrusted("rtsp://192.0.2.10/a and http://cam-front.lan/b"));
+        Assert.Equal("camera 2 and camera 5", scrubber.Untrusted(scrubber.Untrusted("192.0.2.10 and cam-front.lan")));
+    }
+
+    [Theory]
+    [InlineData("model 192.0.\n2.10")]
+    [InlineData("model 192.0.2\u001b.10 x")]
+    [InlineData("model 192.0\u0007.2.10")]
+    [InlineData("see 198.51.\r\n100.7")]
+    [InlineData("at cam-front\t.lan")]
+    [InlineData("at nvr.corp\u0000.example")]
+    [InlineData("user ivan-the-\ninstaller")]
+    [InlineData("password Zx81-kettle\u001b drum/&<p")]
+    [InlineData("rtsp://192.0.\u009b2.10/a")]
+    public void A_control_character_inside_an_address_or_the_login_does_not_get_it_through(string text)
+    {
+        string cleaned = Scrubber().Untrusted(text, HostScrubber.DetailCap);
+
+        // Read as a person would read it: with the marks of the removed characters taken out again.
+        string read = cleaned.Replace("?", string.Empty, StringComparison.Ordinal);
+        Assert.All(
+            (string[])["192.0", "2.10", "198.51", "100.7", "cam-front", ".lan", "corp", "example", "ivan", "installer", "kettle", "drum"],
+            part => Assert.DoesNotContain(part, read, StringComparison.OrdinalIgnoreCase));
+        Assert.All(cleaned, letter => Assert.InRange(letter, ' ', '~'));
+    }
+
+    [Theory]
+    [InlineData("nvr.corp.example\n[2J", "(address)?[2J")]
+    [InlineData("192.0.2.10\u001b[2J", "camera 2?[2J")]
+    [InlineData("said Zx81-kettle drum/&<p\u0007now", "said ***?now")]
+    public void A_control_character_beside_one_is_still_shown_as_a_question_mark(string text, string expected)
+    {
+        Assert.Equal(expected, Scrubber().Untrusted(text));
     }
 
     [Fact]

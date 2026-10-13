@@ -28,6 +28,11 @@ namespace Bullseye.Tools.CameraProbe;
 /// <item>The text is cut at a cap and the cut is marked with <c>...</c>.</item>
 /// </list>
 /// <para>
+/// Steps 2 and 3 are done with the control characters in place, so that step 4 can show
+/// them, and again without them, so that one placed inside an address or the login hides
+/// nothing; see <see cref="Judged"/>.
+/// </para>
+/// <para>
 /// <b>Every line</b>, the tool's own words included, then goes through <see cref="Scrub"/>
 /// in <see cref="ScrubbingWriter"/> as a last line of defence: control and format
 /// characters are removed, credentials are masked, and hosts and IP addresses are replaced
@@ -96,16 +101,20 @@ public sealed partial class HostScrubber
 
         try
         {
-            string result = Plain(text.Length > LongestUntrusted ? text[..LongestUntrusted] : text, keepControls: true);
-            foreach (Regex word in _login.Words)
+            // Control characters are kept while matching, as line breaks, so that they can be shown
+            // as "?" afterwards. But one put inside an address or the login hides it from the
+            // matching, and "192.0.?2.10" still reads as an address. So every word with a control
+            // character in it is judged with and without that character first, and the whole text
+            // is matched once more at the end with the control characters taken out, for a login
+            // that has spaces in it.
+            string plain = Plain(text.Length > LongestUntrusted ? text[..LongestUntrusted] : text, keepControls: true);
+            string result = Masked(WordWithControl().Replace(plain, match => Judged(match.Value)));
+            if (result.Contains('\n', StringComparison.Ordinal))
             {
-                result = word.Replace(result, Mask);
+                string joined = result.Replace("\n", string.Empty, StringComparison.Ordinal);
+                string again = Masked(joined);
+                result = string.Equals(again, joined, StringComparison.Ordinal) ? result : again;
             }
-
-            result = Credentials(result);
-            result = EscapedDotOrHyphen().Replace(result, match => match.Value[2] is 'E' or 'e' ? "." : "-");
-            result = SecretRedactor.RedactAddress(result);
-            result = ReplaceHosts(result, untrusted: true);
 
             var printable = new StringBuilder(result.Length);
             foreach (char letter in result)
@@ -125,6 +134,42 @@ public sealed partial class HostScrubber
             // Better to show nothing than something that may hold a host or a login.
             return Mask;
         }
+    }
+
+    /// <summary>Steps 2 and 3 of the rule: the login, credentials, hosts and addresses.</summary>
+    private string Masked(string text)
+    {
+        string result = text;
+        foreach (Regex word in _login.Words)
+        {
+            result = word.Replace(result, Mask);
+        }
+
+        result = Credentials(result);
+        result = EscapedDotOrHyphen().Replace(result, match => match.Value[2] is 'E' or 'e' ? "." : "-");
+        result = SecretRedactor.RedactAddress(result);
+        return ReplaceHosts(result, untrusted: true);
+    }
+
+    /// <summary>
+    /// One word that has control characters in it, masked. The characters may stand between
+    /// two things ("host.lan" and a forged line after it) or inside one ("192.0." and "2.10"),
+    /// and only the first reading keeps a word's ends where they are, only the second finds
+    /// what was split. Where the readings agree the characters stay, to be shown; where only
+    /// the second finds something, it is used; where they find different things, the whole
+    /// word is masked.
+    /// </summary>
+    private string Judged(string word)
+    {
+        string joined = word.Replace("\n", string.Empty, StringComparison.Ordinal);
+        string apart = Masked(word);
+        string together = Masked(joined);
+        if (string.Equals(apart, word, StringComparison.Ordinal))
+        {
+            return string.Equals(together, joined, StringComparison.Ordinal) ? word : together;
+        }
+
+        return string.Equals(apart.Replace("\n", string.Empty, StringComparison.Ordinal), together, StringComparison.Ordinal) ? apart : Mask;
     }
 
     /// <summary>The last line of defence for one whole line; see this type's remarks.</summary>
@@ -391,6 +436,10 @@ public sealed partial class HostScrubber
         1000)]
     private static partial Regex HostShaped();
 
+    /// <summary>A run without a space that holds a control character, which <see cref="Plain"/> has made a line break.</summary>
+    [GeneratedRegex(@"[^ \n]*\n[^ ]*", RegexOptions.CultureInvariant, 1000)]
+    private static partial Regex WordWithControl();
+
     [GeneratedRegex("%2[EeDd]", RegexOptions.CultureInvariant, 1000)]
     private static partial Regex EscapedDotOrHyphen();
 
@@ -452,6 +501,13 @@ public sealed partial class HostScrubber
                 {
                     full.TryAdd(brief, name);
                 }
+            }
+
+            // A name that a camera's name begins with, as "camera" does, is not looked for alone:
+            // it would be found in the names this type puts in, and in half the sentences about cameras.
+            foreach (string word in entries.Select(entry => entry.Label.Split(' ')[0]).Distinct(StringComparer.OrdinalIgnoreCase))
+            {
+                full.Remove(word);
             }
 
             return new Hosts(
