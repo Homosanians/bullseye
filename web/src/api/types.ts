@@ -447,7 +447,7 @@ export const ALL_ROUTES_LISTED: UnlistedRoute extends never ? true : never = tru
  *
  * The session cookie authenticates these requests like any other; there is no ticket in the
  * address. A socket closes with 4001 (the stream restarted: reconnect now), 4002 (this viewer was
- * too slow: reconnect), 4004 (no such stream, or it has no keyframe yet: try again shortly) or
+ * too slow: reconnect), 4004 (no such stream, it has no keyframe yet, or the recorder does not answer: try again shortly) or
  * 1001 (going away). A refused upgrade cannot carry a body, so a lost session shows as a failed
  * connection: ask `GET session`. The recording file answers 401, 404 and 503
  * (`PROBLEM_MEDIA_UNAVAILABLE`) as problem details.
