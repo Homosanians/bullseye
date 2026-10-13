@@ -35,6 +35,7 @@ public sealed class CodecConfigurationChangedException(string message, CodecConf
 /// order), more than one SPS or VPS per stream, and any track other than the one video track.
 /// Several PPS are: a parameter set in an access unit that is equal to any one of the configuration
 /// is left out of the sample, and only one that differs from all of them is a change of configuration.
+/// A fragment that starts with a delta frame (allowDeltaStart) is for live delivery only and must never be written to a file.
 /// </para>
 /// </summary>
 public sealed class FragmentedMp4Writer
@@ -63,21 +64,37 @@ public sealed class FragmentedMp4Writer
 
     public CodecConfiguration Configuration { get; }
 
+    /// <summary>
+    /// Where the last fragment written ends on the timeline: the time of its first sample plus the
+    /// durations of all its samples. Null until a fragment has been written. The index takes a
+    /// segment's length from here, so it agrees with the file to the tick.
+    /// </summary>
+    public MediaTime? End { get; private set; }
+
     /// <summary>ftyp + moov for the configured codec.</summary>
     public ReadOnlyMemory<byte> CreateInitSegment() => InitSegment.Create(Configuration);
 
     /// <summary>
     /// Writes one moof+mdat fragment. The writer is unchanged when this throws.
     /// </summary>
-    /// <param name="units">The access units in Annex B form, in time order; the first must be a keyframe.</param>
+    /// <param name="units">
+    /// The access units in Annex B form, in time order; the first must be a keyframe unless
+    /// <paramref name="allowDeltaStart"/> lets it be another frame.
+    /// </param>
     /// <param name="nextFragmentStart">
     /// The time of the first access unit of the next fragment, when it is known. It sets the duration
     /// of this fragment's last sample.
     /// </param>
-    /// <exception cref="ArgumentException">The fragment is empty, does not start with a keyframe, has times
+    /// <param name="allowDeltaStart">
+    /// Lets a fragment start with a frame that is not a keyframe. Live delivery sends one fragment
+    /// per frame; a file never does, so a file's fragments each decode from the init segment
+    /// alone. The first fragment of a writer starts with a keyframe whatever this says.
+    /// </param>
+    /// <exception cref="ArgumentException">The fragment is empty, does not start with a keyframe (and
+    /// <paramref name="allowDeltaStart"/> is not set, or it is the writer's first fragment), has times
     /// that do not increase, starts before the first sample written, or an access unit holds no NAL unit.</exception>
     /// <exception cref="CodecConfigurationChangedException">A parameter set differs from the init segment's.</exception>
-    public ReadOnlyMemory<byte> WriteFragment(IReadOnlyList<AccessUnit> units, MediaTime? nextFragmentStart = null)
+    public ReadOnlyMemory<byte> WriteFragment(IReadOnlyList<AccessUnit> units, MediaTime? nextFragmentStart = null, bool allowDeltaStart = false)
     {
         ArgumentNullException.ThrowIfNull(units);
         if (units.Count == 0)
@@ -85,13 +102,15 @@ public sealed class FragmentedMp4Writer
             throw new ArgumentException("A fragment needs at least one access unit.", nameof(units));
         }
 
-        if (!units[0].IsKeyframe)
+        bool mustStartWithKeyframe = !allowDeltaStart || _originTicks is null;
+        if (mustStartWithKeyframe && !units[0].IsKeyframe)
         {
             throw new ArgumentException("A fragment must start with a keyframe so it decodes from the init segment alone.", nameof(units));
         }
 
         List<ReadOnlyMemory<byte>>[] samples = [.. units.Select(PrepareSample)];
-        if (!samples[0].Any(nal => NalUnits.IsKeyframeNal(Configuration.Codec, NalUnits.TypeOf(Configuration.Codec, nal.Span))))
+        if (units[0].IsKeyframe
+            && !samples[0].Any(nal => NalUnits.IsKeyframeNal(Configuration.Codec, NalUnits.TypeOf(Configuration.Codec, nal.Span))))
         {
             throw new ArgumentException("The first access unit is flagged as a keyframe but holds no keyframe slice.", nameof(units));
         }
@@ -112,6 +131,7 @@ public sealed class FragmentedMp4Writer
         _originTicks = origin;
         _lastDuration = durations[^1];
         _sequence++;
+        End = new MediaTime(units[0].Time.Ticks + durations.Sum());
         return fragment;
     }
 
