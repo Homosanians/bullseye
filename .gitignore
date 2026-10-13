@@ -7,3 +7,8 @@ TestResults/
 artifacts/
 node_modules/
 recordings/
+
+# The documentation site
+docs/node_modules/
+docs/build/
+docs/.docusaurus/
