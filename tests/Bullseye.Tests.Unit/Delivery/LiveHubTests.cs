@@ -352,7 +352,9 @@ public class LiveHubTests
     {
         LiveHub hub = Started();
         hub.Publish(Key(0));
-        const int Frames = 20_000;
+        const int Joins = 200;
+        const int MostFrames = 20_000_000;
+        int joined = 0;
         using var done = new CancellationTokenSource();
         Task<int>[] viewers =
         [
@@ -368,6 +370,7 @@ public class LiveHubTests
                     }
 
                     joins++;
+                    Interlocked.Increment(ref joined);
                     var seen = subscription.Backlog.Select(unit => unit.Time.Ticks).ToList();
                     Assert.True(subscription.Backlog[0].IsKeyframe);
                     seen.AddRange(Drain(subscription).Select(unit => unit.Time.Ticks));
@@ -378,15 +381,17 @@ public class LiveHubTests
             })),
         ];
 
-        for (int i = 1; i <= Frames; i++)
+        // The publisher never waits for a viewer, so it is the frames that go on until enough viewers got in.
+        AccessUnit delta = Delta(0);
+        for (long i = 1; i <= MostFrames && Volatile.Read(ref joined) < Joins; i++)
         {
-            hub.Publish(i % 25 == 0 ? Key(i * F) : Delta(i * F));
+            hub.Publish(i % 25 == 0 ? Key(i * F) : delta with { Time = At(i * F) });
         }
 
         await done.CancelAsync();
-        int[] joined = await Task.WhenAll(viewers);
+        int[] each = await Task.WhenAll(viewers);
 
-        Assert.All(joined, count => Assert.True(count > 0));
+        Assert.True(each.Sum() >= Joins, $"{each.Sum()} viewers joined.");
         Assert.Equal(0, hub.Viewers);
         Assert.Equal(0, hub.Faults);
     }

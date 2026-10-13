@@ -149,12 +149,12 @@ public class LiveSessionTests
     [Fact]
     public async Task A_viewer_that_stops_reading_while_frames_keep_coming_is_closed_with_4002_when_it_reads_again()
     {
-        // Frames large enough that the connection's buffers fill and the session's send waits.
-        const int Size = 1024 * 1024;
+        // Frames large enough, and buffers small enough, that the connection fills and the session's send waits.
+        const int Size = 64 * 1024;
         var hub = new LiveHub(64L * Size, maxViewerBytes: 4L * Size);
         hub.BeginSession(VideoCodec.H264);
         hub.Publish(new AccessUnit(At(0), true, TestStreams.Keyframe264(Size)));
-        await using LiveViewer viewer = await LiveViewer.ConnectAsync(reading: false);
+        await using LiveViewer viewer = await LiveViewer.ConnectAsync(reading: false, bufferBytes: 8 * 1024);
         LiveSubscription subscription = hub.Subscribe()!;
         Task session = Run(viewer, subscription);
 
@@ -179,8 +179,8 @@ public class LiveSessionTests
     [Fact]
     public async Task A_viewer_that_never_reads_again_is_given_up_on_after_the_send_timeout()
     {
-        const int Size = 4 * 1024 * 1024;
-        var hub = new LiveHub(256L * 1024 * 1024, maxViewerBytes: 256L * 1024 * 1024);
+        const int Size = 64 * 1024;
+        var hub = new LiveHub(64L * Size, maxViewerBytes: 64L * Size);
         hub.BeginSession(VideoCodec.H264);
         hub.Publish(new AccessUnit(At(0), true, TestStreams.Keyframe264(Size)));
         for (int i = 1; i <= 12; i++)
@@ -188,7 +188,7 @@ public class LiveSessionTests
             hub.Publish(new AccessUnit(At(i * F), false, TestStreams.Delta264(Size)));
         }
 
-        await using LiveViewer viewer = await LiveViewer.ConnectAsync(reading: false);
+        await using LiveViewer viewer = await LiveViewer.ConnectAsync(reading: false, bufferBytes: 8 * 1024);
 
         await Run(viewer, hub.Subscribe()!, sendTimeout: TimeSpan.FromMilliseconds(300));
 

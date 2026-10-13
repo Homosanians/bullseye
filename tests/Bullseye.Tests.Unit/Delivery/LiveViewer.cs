@@ -56,11 +56,30 @@ internal sealed class LiveViewer : IAsyncDisposable
     /// <summary>The binary messages behind the init segment: the fragments.</summary>
     public IReadOnlyList<ReceivedMessage> Fragments => [.. Messages.Where(message => !message.IsText).Skip(1)];
 
-    public static async Task<LiveViewer> ConnectAsync(bool reading = true)
+    /// <param name="reading">Whether the viewer reads from the start; otherwise from <see cref="StartReading"/> on.</param>
+    /// <param name="bufferBytes">
+    /// The size of the connection's buffers at both ends, for a test of a viewer that does not
+    /// read: the smaller they are, the fewer bytes it takes until a send has to wait.
+    /// </param>
+    public static async Task<LiveViewer> ConnectAsync(bool reading = true, int? bufferBytes = null)
     {
         using var listener = new TcpListener(IPAddress.Loopback, 0);
+        if (bufferBytes is { } size)
+        {
+            // An accepted connection takes its buffers from the listener, and the window a
+            // connection offers is settled when it is made.
+            listener.Server.SendBufferSize = size;
+            listener.Server.ReceiveBufferSize = size;
+        }
+
         listener.Start();
         var client = new TcpClient { NoDelay = true };
+        if (bufferBytes is { } clientSize)
+        {
+            client.ReceiveBufferSize = clientSize;
+            client.SendBufferSize = clientSize;
+        }
+
         await client.ConnectAsync(IPAddress.Loopback, ((IPEndPoint)listener.LocalEndpoint).Port);
         TcpClient server = await listener.AcceptTcpClientAsync();
 

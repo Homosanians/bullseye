@@ -128,8 +128,9 @@ public sealed class LiveSubscription : IDisposable
 /// <para>
 /// The lock is also taken by a viewer that joins (for a copy of the references of the cached
 /// group), by one that leaves (for a search among at most <c>maxViewers</c>) and by the
-/// counters; none of them does anything else under it, so the receive thread waits for
-/// microseconds at most.
+/// counters; none of them does anything else under it. Viewers give way: one that is about to
+/// take the lock waits while the receive thread wants it, so the receive thread waits only for
+/// those that were at the lock already, which is microseconds.
 /// </para>
 /// <para>
 /// Memory: a hub holds the cache (<c>gopCacheBytes</c>) and, for all its viewers together, the
@@ -166,6 +167,9 @@ public sealed class LiveHub
     private CodecConfiguration? _configuration;
     private MediaTime? _last;
     private int _codec = NoCodec;
+
+    // Not zero while the receive thread wants the lock or holds it. See GiveWayToTheReceiveThread.
+    private int _receiving;
     private int _open;
     private bool _closed;
     private long _slowViewersEnded;
@@ -246,12 +250,20 @@ public sealed class LiveHub
     /// </summary>
     public void BeginSession(VideoCodec codec)
     {
-        lock (_gate)
+        Volatile.Write(ref _receiving, 1);
+        try
         {
-            Volatile.Write(ref _codec, (int)codec);
-            StartOver();
-            _configuration = null;
-            _last = null;
+            lock (_gate)
+            {
+                Volatile.Write(ref _codec, (int)codec);
+                StartOver();
+                _configuration = null;
+                _last = null;
+            }
+        }
+        finally
+        {
+            Volatile.Write(ref _receiving, 0);
         }
     }
 
@@ -281,6 +293,7 @@ public sealed class LiveHub
     /// </summary>
     public LiveSubscription? Subscribe()
     {
+        GiveWayToTheReceiveThread();
         lock (_gate)
         {
             if (_closed || _configuration is not { } configuration)
@@ -323,6 +336,7 @@ public sealed class LiveHub
     /// </summary>
     internal void Remove(LiveSubscription subscription)
     {
+        GiveWayToTheReceiveThread();
         lock (_gate)
         {
             if (subscription.Disposed)
@@ -372,40 +386,63 @@ public sealed class LiveHub
             }
         }
 
-        lock (_gate)
+        Volatile.Write(ref _receiving, 1);
+        try
         {
-            if (_closed)
+            lock (_gate)
             {
-                return;
-            }
-
-            bool joins = _last is not { } last || (unit.Time > last && unit.Time.Ticks - last.Ticks <= MaxStepTicks);
-            _last = unit.Time;
-            if (unit.IsKeyframe)
-            {
-                CodecConfiguration? configuration = unreadable ? null : carried ?? _configuration;
-                joins &= Equals(configuration, _configuration) || _configuration is null;
-                _configuration = configuration;
-            }
-
-            if (!joins)
-            {
-                // What a viewer holds and what comes now cannot go into one timeline with one init
-                // segment. Its writer would refuse the frame; ending it here says so at once, and
-                // the emptied cache keeps a new viewer from starting on the far side of the break.
-                _breaks++;
-                StartOver();
-            }
-
-            _cache.Append(unit);
-            for (int i = _viewers.Count - 1; i >= 0; i--)
-            {
-                if (!_viewers[i].Offer(unit, _maxViewerBytes))
+                if (_closed)
                 {
-                    _viewers.RemoveAt(i);
-                    _slowViewersEnded++;
+                    return;
+                }
+
+                bool joins = _last is not { } last || (unit.Time > last && unit.Time.Ticks - last.Ticks <= MaxStepTicks);
+                _last = unit.Time;
+                if (unit.IsKeyframe)
+                {
+                    CodecConfiguration? configuration = unreadable ? null : carried ?? _configuration;
+                    joins &= Equals(configuration, _configuration) || _configuration is null;
+                    _configuration = configuration;
+                }
+
+                if (!joins)
+                {
+                    // What a viewer holds and what comes now cannot go into one timeline with one init
+                    // segment. Its writer would refuse the frame; ending it here says so at once, and
+                    // the emptied cache keeps a new viewer from starting on the far side of the break.
+                    _breaks++;
+                    StartOver();
+                }
+
+                _cache.Append(unit);
+                for (int i = _viewers.Count - 1; i >= 0; i--)
+                {
+                    if (!_viewers[i].Offer(unit, _maxViewerBytes))
+                    {
+                        _viewers.RemoveAt(i);
+                        _slowViewersEnded++;
+                    }
                 }
             }
+        }
+        finally
+        {
+            Volatile.Write(ref _receiving, 0);
+        }
+    }
+
+    /// <summary>
+    /// Viewers wait here while the receive thread wants the lock, so that it only ever waits for
+    /// those of them that were at the lock already, however many keep joining and leaving. A lock
+    /// by itself is not fair: threads that take it over and over can keep another one out for long
+    /// (measured: half a second, with four threads doing nothing else).
+    /// </summary>
+    private void GiveWayToTheReceiveThread()
+    {
+        var wait = default(SpinWait);
+        while (Volatile.Read(ref _receiving) != 0)
+        {
+            wait.SpinOnce();
         }
     }
 
