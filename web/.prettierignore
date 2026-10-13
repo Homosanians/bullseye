@@ -3,6 +3,6 @@ coverage/
 playwright-report/
 test-results/
 package-lock.json
-# Byte-for-byte copy of docs/design-system/tokens.css; formatting it would make the two drift.
+# Byte-for-byte copy of design-system/tokens.css; formatting it would make the two drift.
 src/styles/tokens.css
 public/licenses/

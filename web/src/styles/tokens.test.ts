@@ -7,8 +7,8 @@ function read(path: string): string {
   return readFileSync(resolve(import.meta.dirname, path), 'utf8').replaceAll('\r\n', '\n');
 }
 
-test('src/styles/tokens.css is an unchanged copy of docs/design-system/tokens.css', () => {
-  const source = read('../../../docs/design-system/tokens.css');
+test('src/styles/tokens.css is an unchanged copy of design-system/tokens.css', () => {
+  const source = read('../../../design-system/tokens.css');
   const copy = read('./tokens.css');
 
   expect(source).toContain('--size-control: 32px');
