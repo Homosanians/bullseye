@@ -15,7 +15,7 @@ public class SecretBoxTests
     [Fact]
     public void What_is_sealed_opens_to_the_same_bytes()
     {
-        var box = new SecretBox(Key);
+        var box = new SecretBox(Key, SecretPurposes.CameraCredential);
 
         Assert.Equal(Secret, box.Open(box.Seal(Secret, Camera), Camera));
     }
@@ -23,7 +23,7 @@ public class SecretBoxTests
     [Fact]
     public void Sealing_the_same_secret_twice_gives_different_bytes_and_neither_shows_it()
     {
-        var box = new SecretBox(Key);
+        var box = new SecretBox(Key, SecretPurposes.CameraCredential);
 
         byte[] first = box.Seal(Secret, Camera);
         byte[] second = box.Seal(Secret, Camera);
@@ -35,7 +35,7 @@ public class SecretBoxTests
     [Fact]
     public void A_secret_sealed_for_one_camera_does_not_open_for_another()
     {
-        var box = new SecretBox(Key);
+        var box = new SecretBox(Key, SecretPurposes.CameraCredential);
 
         Assert.Throws<SecretBoxException>(() => box.Open(box.Seal(Secret, Camera), Encoding.UTF8.GetBytes("yard")));
     }
@@ -43,23 +43,23 @@ public class SecretBoxTests
     [Fact]
     public void A_changed_byte_a_short_input_and_another_key_all_fail_the_same_way()
     {
-        var box = new SecretBox(Key);
+        var box = new SecretBox(Key, SecretPurposes.CameraCredential);
         byte[] sealedData = box.Seal(Secret, Camera);
         byte[] changed = [.. sealedData];
         changed[^1] ^= 1;
 
         Assert.Throws<SecretBoxException>(() => box.Open(changed, Camera));
         Assert.Throws<SecretBoxException>(() => box.Open([1, 2, 3], Camera));
-        Assert.Throws<SecretBoxException>(() => new SecretBox(new byte[32]).Open(sealedData, Camera));
+        Assert.Throws<SecretBoxException>(() => new SecretBox(new byte[32], SecretPurposes.CameraCredential).Open(sealedData, Camera));
     }
 
     [Fact]
     public void A_key_that_is_not_32_bytes_is_refused()
     {
-        Assert.Throws<ArgumentException>(() => new SecretBox(new byte[16]));
-        Assert.Throws<ArgumentException>(() => new SecretBox(new byte[24]));
-        Assert.Throws<ArgumentException>(() => new SecretBox(new byte[33]));
-        Assert.Throws<ArgumentException>(() => new SecretBox([]));
+        Assert.Throws<ArgumentException>(() => new SecretBox(new byte[16], SecretPurposes.CameraCredential));
+        Assert.Throws<ArgumentException>(() => new SecretBox(new byte[24], SecretPurposes.CameraCredential));
+        Assert.Throws<ArgumentException>(() => new SecretBox(new byte[33], SecretPurposes.CameraCredential));
+        Assert.Throws<ArgumentException>(() => new SecretBox([], SecretPurposes.CameraCredential));
     }
 
     /// <summary>
@@ -98,24 +98,48 @@ public class SecretBoxTests
     /// </summary>
     [Theory]
     [InlineData("camera-credential", "01a0a1a2a3a4a5a6a7a8a9aaabb037a77b297fc8344015abb32707b5d8cab8504b8dd429770861d00f")]
-    [InlineData("", "01a0a1a2a3a4a5a6a7a8a9aaab323b6cd893908f70f71fecf46e55b56ecab8504b8dd429770861d00f")]
+    [InlineData("applied-configuration", "01a0a1a2a3a4a5a6a7a8a9aaab87c7dd26fde035af1141d0fde9c7033fcab8504b8dd429770861d00f")]
     public void Bytes_sealed_elsewhere_to_the_written_format_open_to_the_secret(string purpose, string sealedHex)
     {
         Assert.Equal(Secret, new SecretBox(Key, purpose).Open(Convert.FromHexString(sealedHex), Camera));
     }
 
+    /// <summary>
+    /// The labels are part of what every seal authenticates. A change to one of them makes all that was
+    /// sealed under it unreadable, so this test fails when one is changed, and is meant to.
+    /// </summary>
     [Fact]
-    public void A_box_without_a_purpose_is_a_box_with_the_empty_purpose()
+    public void The_named_purposes_are_the_labels_sealed_data_was_made_with()
     {
-        byte[] sealedData = Convert.FromHexString("01a0a1a2a3a4a5a6a7a8a9aaab323b6cd893908f70f71fecf46e55b56ecab8504b8dd429770861d00f");
+        Assert.Equal("camera-credential", SecretPurposes.CameraCredential);
+        Assert.Equal("applied-configuration", SecretPurposes.AppliedConfiguration);
 
-        Assert.Equal(Secret, new SecretBox(Key).Open(sealedData, Camera));
-        Assert.Equal(Secret, new SecretBox(Key, string.Empty).Open(new SecretBox(Key).Seal(Secret, Camera), Camera));
+        Assert.Equal(Secret, new SecretBox(Key, SecretPurposes.CameraCredential).Open(
+            Convert.FromHexString("01a0a1a2a3a4a5a6a7a8a9aaabb037a77b297fc8344015abb32707b5d8cab8504b8dd429770861d00f"), Camera));
+        Assert.Equal(Secret, new SecretBox(Key, SecretPurposes.AppliedConfiguration).Open(
+            Convert.FromHexString("01a0a1a2a3a4a5a6a7a8a9aaab87c7dd26fde035af1141d0fde9c7033fcab8504b8dd429770861d00f"), Camera));
+    }
+
+    [Fact]
+    public void What_is_sealed_for_one_named_purpose_does_not_open_for_the_other()
+    {
+        byte[] sealedData = new SecretBox(Key, SecretPurposes.CameraCredential).Seal(Secret, Camera);
+
+        Assert.Throws<SecretBoxException>(() => new SecretBox(Key, SecretPurposes.AppliedConfiguration).Open(sealedData, Camera));
+    }
+
+    [Fact]
+    public void A_box_cannot_be_made_without_naming_a_purpose()
+    {
+        Assert.All(
+            typeof(SecretBox).GetConstructors(),
+            constructor => Assert.Contains(constructor.GetParameters(), parameter => parameter.Name == "purpose"));
+        Assert.Throws<ArgumentException>(() => new SecretBox(Key, string.Empty));
     }
 
     [Theory]
     [InlineData("camera-credential")]
-    [InlineData("")]
+    [InlineData("p")]
     [InlineData("настройки")]
     public void What_the_box_seals_opens_with_the_platforms_cipher_given_the_written_format(string purpose)
     {
@@ -138,8 +162,6 @@ public class SecretBoxTests
         Assert.Throws<SecretBoxException>(() => new SecretBox(Key, "applied-configuration").Open(sealedData, Camera));
         Assert.Throws<SecretBoxException>(() => new SecretBox(Key, "camera-credentia").Open(sealedData, Camera));
         Assert.Throws<SecretBoxException>(() => new SecretBox(Key, "Camera-credential").Open(sealedData, Camera));
-        Assert.Throws<SecretBoxException>(() => new SecretBox(Key, string.Empty).Open(sealedData, Camera));
-        Assert.Throws<SecretBoxException>(() => new SecretBox(Key).Open(sealedData, Camera));
     }
 
     [Fact]
@@ -150,8 +172,7 @@ public class SecretBoxTests
         Assert.Equal(Secret, new SecretBox(Key, "ab").Open(sealedData, "c"u8));
         Assert.Throws<SecretBoxException>(() => new SecretBox(Key, "a").Open(sealedData, "bc"u8));
         Assert.Throws<SecretBoxException>(() => new SecretBox(Key, "abc").Open(sealedData, []));
-        Assert.Throws<SecretBoxException>(() => new SecretBox(Key, string.Empty).Open(sealedData, "abc"u8));
-        Assert.Throws<SecretBoxException>(() => new SecretBox(Key, string.Empty).Open(sealedData, [2, .. "abc"u8]));
+        Assert.Throws<SecretBoxException>(() => new SecretBox(Key, "abc").Open(sealedData, "c"u8));
     }
 
     [Fact]
@@ -166,18 +187,18 @@ public class SecretBoxTests
         nonce.CopyTo(without, 1);
 
         using var aes = new AesGcm(Key, tagSizeInBytes: 16);
-        aes.Encrypt(nonce, Secret, with.AsSpan(HeaderLength), with.AsSpan(13, 16), [1, 0, .. Camera]);
-        aes.Encrypt(nonce, Secret, without.AsSpan(HeaderLength), without.AsSpan(13, 16), [0, .. Camera]);
+        aes.Encrypt(nonce, Secret, with.AsSpan(HeaderLength), with.AsSpan(13, 16), [1, 1, (byte)'p', .. Camera]);
+        aes.Encrypt(nonce, Secret, without.AsSpan(HeaderLength), without.AsSpan(13, 16), [1, (byte)'p', .. Camera]);
 
-        Assert.Equal(Secret, new SecretBox(Key).Open(with, Camera));
-        Assert.Throws<SecretBoxException>(() => new SecretBox(Key).Open(without, Camera));
-        Assert.Throws<SecretBoxException>(() => new SecretBox(Key).Open(without, [0, .. Camera]));
+        Assert.Equal(Secret, new SecretBox(Key, "p").Open(with, Camera));
+        Assert.Throws<SecretBoxException>(() => new SecretBox(Key, "p").Open(without, Camera));
     }
 
     [Fact]
     public void A_purpose_that_is_missing_too_long_or_not_text_is_refused()
     {
         Assert.Throws<ArgumentNullException>(() => new SecretBox(Key, null!));
+        Assert.Throws<ArgumentException>(() => new SecretBox(Key, string.Empty));
         Assert.Throws<ArgumentException>(() => new SecretBox(Key, new string('p', 256)));
         Assert.Throws<ArgumentException>(() => new SecretBox(Key, new string('п', 128)));
         Assert.ThrowsAny<ArgumentException>(() => new SecretBox(Key, "half" + (char)0xD800));
@@ -203,7 +224,7 @@ public class SecretBoxTests
     [Fact]
     public void The_sealed_bytes_are_the_secret_and_29_more_starting_with_the_version()
     {
-        byte[] sealedData = new SecretBox(Key).Seal(Secret, Camera);
+        byte[] sealedData = new SecretBox(Key, SecretPurposes.CameraCredential).Seal(Secret, Camera);
 
         Assert.Equal(HeaderLength + Secret.Length, sealedData.Length);
         Assert.Equal(1, sealedData[0]);
@@ -212,7 +233,7 @@ public class SecretBoxTests
     [Fact]
     public void A_thousand_seals_use_a_thousand_different_nonces()
     {
-        var box = new SecretBox(Key);
+        var box = new SecretBox(Key, SecretPurposes.CameraCredential);
         var nonces = new HashSet<string>(StringComparer.Ordinal);
 
         for (int i = 0; i < 1000; i++)
@@ -226,7 +247,7 @@ public class SecretBoxTests
     [Fact]
     public void A_change_of_any_one_bit_anywhere_is_refused()
     {
-        var box = new SecretBox(Key);
+        var box = new SecretBox(Key, SecretPurposes.CameraCredential);
         byte[] sealedData = box.Seal(Secret, Camera);
 
         // Covers the version (byte 0), the nonce (1 to 12), the tag (13 to 28) and the ciphertext (the rest).
@@ -242,7 +263,7 @@ public class SecretBoxTests
     [Fact]
     public void A_change_of_any_one_bit_of_the_associated_data_is_refused()
     {
-        var box = new SecretBox(Key);
+        var box = new SecretBox(Key, SecretPurposes.CameraCredential);
         byte[] sealedData = box.Seal(Secret, Camera);
 
         for (int bit = 0; bit < Camera.Length * 8; bit++)
@@ -261,7 +282,7 @@ public class SecretBoxTests
     [Fact]
     public void Input_cut_short_at_any_length_is_refused()
     {
-        var box = new SecretBox(Key);
+        var box = new SecretBox(Key, SecretPurposes.CameraCredential);
         byte[] sealedData = box.Seal(Secret, Camera);
 
         for (int length = 0; length < sealedData.Length; length++)
@@ -275,7 +296,7 @@ public class SecretBoxTests
     [Fact]
     public void Input_with_a_byte_added_and_input_of_another_version_are_refused()
     {
-        var box = new SecretBox(Key);
+        var box = new SecretBox(Key, SecretPurposes.CameraCredential);
         byte[] sealedData = box.Seal(Secret, Camera);
         byte[] versionTwo = [.. sealedData];
         versionTwo[0] = 2;
@@ -290,17 +311,17 @@ public class SecretBoxTests
     [Fact]
     public void A_key_that_differs_in_one_bit_does_not_open()
     {
-        byte[] sealedData = new SecretBox(Key).Seal(Secret, Camera);
+        byte[] sealedData = new SecretBox(Key, SecretPurposes.CameraCredential).Seal(Secret, Camera);
         byte[] other = [.. Key];
         other[31] ^= 0x80;
 
-        Assert.Throws<SecretBoxException>(() => new SecretBox(other).Open(sealedData, Camera));
+        Assert.Throws<SecretBoxException>(() => new SecretBox(other, SecretPurposes.CameraCredential).Open(sealedData, Camera));
     }
 
     [Fact]
     public void An_empty_secret_and_empty_associated_data_seal_and_open()
     {
-        var box = new SecretBox(Key);
+        var box = new SecretBox(Key, SecretPurposes.CameraCredential);
 
         byte[] sealedData = box.Seal([], []);
 
@@ -312,7 +333,7 @@ public class SecretBoxTests
     [Fact]
     public void Every_failure_says_the_same_and_names_no_cause()
     {
-        var box = new SecretBox(Key);
+        var box = new SecretBox(Key, SecretPurposes.CameraCredential);
         byte[] sealedData = box.Seal(Secret, Camera);
         byte[] changed = [.. sealedData];
         changed[^1] ^= 1;
@@ -325,7 +346,7 @@ public class SecretBoxTests
             Assert.Throws<SecretBoxException>(() => box.Open([1, 2, 3], Camera)),
             Assert.Throws<SecretBoxException>(() => box.Open(otherVersion, Camera)),
             Assert.Throws<SecretBoxException>(() => box.Open(sealedData, Encoding.UTF8.GetBytes("yard"))),
-            Assert.Throws<SecretBoxException>(() => new SecretBox(new byte[32]).Open(sealedData, Camera)),
+            Assert.Throws<SecretBoxException>(() => new SecretBox(new byte[32], SecretPurposes.CameraCredential).Open(sealedData, Camera)),
         ];
 
         Assert.All(failures, failure =>
@@ -339,7 +360,7 @@ public class SecretBoxTests
     public void The_box_keeps_its_own_copy_of_the_key_and_does_not_print_it()
     {
         byte[] key = [.. Key];
-        var box = new SecretBox(key);
+        var box = new SecretBox(key, SecretPurposes.CameraCredential);
         byte[] sealedData = box.Seal(Secret, Camera);
 
         Array.Clear(key);

@@ -28,13 +28,13 @@ public sealed class SecretBoxException : Exception
 /// The format, version 1. The output is: version (1 byte, the value 1), nonce (12 bytes), tag
 /// (16 bytes), ciphertext (as long as the plaintext). What the cipher authenticates beside the
 /// ciphertext is: version (the same byte), the length of the purpose in bytes (1 byte), the
-/// purpose (UTF-8, at most 255 bytes), then the caller's associated data. Neither the purpose nor
+/// purpose (UTF-8, 1 to 255 bytes), then the caller's associated data. Neither the purpose nor
 /// the associated data is stored: both must be given again to open.
 /// </para>
 /// <para>
-/// The purpose says what kind of thing a box seals ("camera-credential"), so that bytes sealed for
-/// one use do not open as another even under the same key; a box made without one has the empty
-/// purpose. The associated data ties a sealed secret to its owner, so a row copied onto another
+/// The purpose says what kind of thing a box seals, so that bytes sealed for one use do not open
+/// as another even under the same key. Every box has one, and the labels in use are the constants
+/// of <see cref="SecretPurposes"/>. The associated data ties a sealed secret to its owner, so a row copied onto another
 /// camera's row does not open. The length byte keeps the two apart: purpose "ab" with data "c" is
 /// not purpose "a" with data "bc".
 /// </para>
@@ -61,17 +61,14 @@ public sealed class SecretBox
     /// <summary>What goes in front of the caller's associated data: version, length of the purpose, purpose.</summary>
     private readonly byte[] _bound;
 
-    /// <summary>A box with the empty purpose.</summary>
-    public SecretBox(ReadOnlySpan<byte> key)
-        : this(key, string.Empty)
-    {
-    }
-
-    /// <summary>A box whose seals open only in a box of the same key and the same <paramref name="purpose"/>.</summary>
-    /// <exception cref="ArgumentException">The key is not 32 bytes, or the purpose is not text or is longer than 255 bytes of UTF-8.</exception>
+    /// <summary>
+    /// A box whose seals open only in a box of the same key and the same <paramref name="purpose"/>.
+    /// There is no box without a purpose; take the label from <see cref="SecretPurposes"/>.
+    /// </summary>
+    /// <exception cref="ArgumentException">The key is not 32 bytes, or the purpose is empty, not text or longer than 255 bytes of UTF-8.</exception>
     public SecretBox(ReadOnlySpan<byte> key, string purpose)
     {
-        ArgumentNullException.ThrowIfNull(purpose);
+        ArgumentException.ThrowIfNullOrEmpty(purpose);
         if (key.Length != KeyLength)
         {
             throw new ArgumentException("The key must be 32 bytes.", nameof(key));
