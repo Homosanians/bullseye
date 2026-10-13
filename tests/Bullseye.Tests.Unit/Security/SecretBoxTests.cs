@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text;
 using Bullseye.Security;
 
@@ -63,11 +64,12 @@ public class SecretBoxTests
 
     /// <summary>
     /// Test Case 16 of "The Galois/Counter Mode of Operation (GCM)" by McGrew and Viega: a 256-bit key,
-    /// a 96-bit nonce, associated data and a 128-bit tag. Laid out as version, nonce, tag, ciphertext,
-    /// it must open to the plaintext of the vector, which pins both the cipher and the layout.
+    /// a 96-bit nonce, associated data and a 128-bit tag, given to the platform's cipher with the
+    /// parameters the box uses. The box itself cannot take the vector: it puts its own version and
+    /// purpose in front of the associated data, and the vector's associated data is fixed.
     /// </summary>
     [Fact]
-    public void A_standard_vector_laid_out_as_version_nonce_tag_ciphertext_opens_to_its_plaintext()
+    public void The_platforms_cipher_with_the_boxs_parameters_gives_the_standard_vector()
     {
         byte[] key = Convert.FromHexString("feffe9928665731c6d6a8f9467308308feffe9928665731c6d6a8f9467308308");
         byte[] nonce = Convert.FromHexString("cafebabefacedbaddecaf888");
@@ -75,8 +77,127 @@ public class SecretBoxTests
         byte[] associated = Convert.FromHexString("feedfacedeadbeeffeedfacedeadbeefabaddad2");
         byte[] ciphertext = Convert.FromHexString("522dc1f099567d07f47f37a32a84427d643a8cdcbfe5c0c97598a2bd2555d1aa8cb08e48590dbb3da7b08b1056828838c5f61e6393ba7a0abcc9f662");
         byte[] tag = Convert.FromHexString("76fc6ece0f4e1768cddf8853bb2d551b");
+        byte[] sealedBytes = new byte[plaintext.Length];
+        byte[] madeTag = new byte[16];
+        byte[] opened = new byte[plaintext.Length];
 
-        Assert.Equal(plaintext, new SecretBox(key).Open([1, .. nonce, .. tag, .. ciphertext], associated));
+        using var aes = new AesGcm(key, tagSizeInBytes: 16);
+        aes.Encrypt(nonce, plaintext, sealedBytes, madeTag, associated);
+        aes.Decrypt(nonce, ciphertext, tag, opened, associated);
+
+        Assert.Equal(ciphertext, sealedBytes);
+        Assert.Equal(tag, madeTag);
+        Assert.Equal(plaintext, opened);
+    }
+
+    /// <summary>
+    /// Sealed bytes worked out outside this code base with the AESGCM class of Python's cryptography
+    /// package: key bytes 1 to 32, nonce a0 to ab, plaintext "sim-password", and as associated data
+    /// 01, the length of the purpose in one byte, the purpose, then "gate". Laid out as version,
+    /// nonce, tag, ciphertext. This pins the cipher, the layout and what is authenticated.
+    /// </summary>
+    [Theory]
+    [InlineData("camera-credential", "01a0a1a2a3a4a5a6a7a8a9aaabb037a77b297fc8344015abb32707b5d8cab8504b8dd429770861d00f")]
+    [InlineData("", "01a0a1a2a3a4a5a6a7a8a9aaab323b6cd893908f70f71fecf46e55b56ecab8504b8dd429770861d00f")]
+    public void Bytes_sealed_elsewhere_to_the_written_format_open_to_the_secret(string purpose, string sealedHex)
+    {
+        Assert.Equal(Secret, new SecretBox(Key, purpose).Open(Convert.FromHexString(sealedHex), Camera));
+    }
+
+    [Fact]
+    public void A_box_without_a_purpose_is_a_box_with_the_empty_purpose()
+    {
+        byte[] sealedData = Convert.FromHexString("01a0a1a2a3a4a5a6a7a8a9aaab323b6cd893908f70f71fecf46e55b56ecab8504b8dd429770861d00f");
+
+        Assert.Equal(Secret, new SecretBox(Key).Open(sealedData, Camera));
+        Assert.Equal(Secret, new SecretBox(Key, string.Empty).Open(new SecretBox(Key).Seal(Secret, Camera), Camera));
+    }
+
+    [Theory]
+    [InlineData("camera-credential")]
+    [InlineData("")]
+    [InlineData("настройки")]
+    public void What_the_box_seals_opens_with_the_platforms_cipher_given_the_written_format(string purpose)
+    {
+        byte[] label = Encoding.UTF8.GetBytes(purpose);
+        byte[] sealedData = new SecretBox(Key, purpose).Seal(Secret, Camera);
+        byte[] opened = new byte[sealedData.Length - HeaderLength];
+
+        using var aes = new AesGcm(Key, tagSizeInBytes: 16);
+        aes.Decrypt(sealedData.AsSpan(1, 12), sealedData.AsSpan(HeaderLength), sealedData.AsSpan(13, 16), opened, [1, (byte)label.Length, .. label, .. Camera]);
+
+        Assert.Equal(Secret, opened);
+    }
+
+    [Fact]
+    public void A_secret_sealed_for_one_purpose_does_not_open_for_another()
+    {
+        byte[] sealedData = new SecretBox(Key, "camera-credential").Seal(Secret, Camera);
+
+        Assert.Equal(Secret, new SecretBox(Key, "camera-credential").Open(sealedData, Camera));
+        Assert.Throws<SecretBoxException>(() => new SecretBox(Key, "applied-configuration").Open(sealedData, Camera));
+        Assert.Throws<SecretBoxException>(() => new SecretBox(Key, "camera-credentia").Open(sealedData, Camera));
+        Assert.Throws<SecretBoxException>(() => new SecretBox(Key, "Camera-credential").Open(sealedData, Camera));
+        Assert.Throws<SecretBoxException>(() => new SecretBox(Key, string.Empty).Open(sealedData, Camera));
+        Assert.Throws<SecretBoxException>(() => new SecretBox(Key).Open(sealedData, Camera));
+    }
+
+    [Fact]
+    public void Where_the_purpose_ends_and_the_associated_data_begins_cannot_be_moved()
+    {
+        byte[] sealedData = new SecretBox(Key, "ab").Seal(Secret, "c"u8);
+
+        Assert.Equal(Secret, new SecretBox(Key, "ab").Open(sealedData, "c"u8));
+        Assert.Throws<SecretBoxException>(() => new SecretBox(Key, "a").Open(sealedData, "bc"u8));
+        Assert.Throws<SecretBoxException>(() => new SecretBox(Key, "abc").Open(sealedData, []));
+        Assert.Throws<SecretBoxException>(() => new SecretBox(Key, string.Empty).Open(sealedData, "abc"u8));
+        Assert.Throws<SecretBoxException>(() => new SecretBox(Key, string.Empty).Open(sealedData, [2, .. "abc"u8]));
+    }
+
+    [Fact]
+    public void The_version_is_part_of_what_is_authenticated()
+    {
+        // The same secret sealed with the platform's cipher directly, once with the version in the associated data and once without.
+        byte[] nonce = Convert.FromHexString("a0a1a2a3a4a5a6a7a8a9aaab");
+        byte[] with = new byte[HeaderLength + Secret.Length];
+        byte[] without = new byte[HeaderLength + Secret.Length];
+        with[0] = without[0] = 1;
+        nonce.CopyTo(with, 1);
+        nonce.CopyTo(without, 1);
+
+        using var aes = new AesGcm(Key, tagSizeInBytes: 16);
+        aes.Encrypt(nonce, Secret, with.AsSpan(HeaderLength), with.AsSpan(13, 16), [1, 0, .. Camera]);
+        aes.Encrypt(nonce, Secret, without.AsSpan(HeaderLength), without.AsSpan(13, 16), [0, .. Camera]);
+
+        Assert.Equal(Secret, new SecretBox(Key).Open(with, Camera));
+        Assert.Throws<SecretBoxException>(() => new SecretBox(Key).Open(without, Camera));
+        Assert.Throws<SecretBoxException>(() => new SecretBox(Key).Open(without, [0, .. Camera]));
+    }
+
+    [Fact]
+    public void A_purpose_that_is_missing_too_long_or_not_text_is_refused()
+    {
+        Assert.Throws<ArgumentNullException>(() => new SecretBox(Key, null!));
+        Assert.Throws<ArgumentException>(() => new SecretBox(Key, new string('p', 256)));
+        Assert.Throws<ArgumentException>(() => new SecretBox(Key, new string('п', 128)));
+        Assert.ThrowsAny<ArgumentException>(() => new SecretBox(Key, "half" + (char)0xD800));
+
+        byte[] sealedData = new SecretBox(Key, new string('p', 255)).Seal(Secret, Camera);
+        Assert.Equal(Secret, new SecretBox(Key, new string('p', 255)).Open(sealedData, Camera));
+    }
+
+    [Fact]
+    public void Associated_data_far_longer_than_a_camera_id_seals_and_opens()
+    {
+        var box = new SecretBox(Key, "camera-credential");
+        byte[] associated = new byte[10_000];
+        associated[9_999] = 1;
+
+        byte[] sealedData = box.Seal(Secret, associated);
+
+        Assert.Equal(Secret, box.Open(sealedData, associated));
+        associated[9_999] = 2;
+        Assert.Throws<SecretBoxException>(() => box.Open(sealedData, associated));
     }
 
     [Fact]
