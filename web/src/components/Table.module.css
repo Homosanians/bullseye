@@ -1,0 +1,112 @@
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: var(--font-size-table);
+}
+
+.table th,
+.table td {
+  height: var(--size-row);
+  padding: 0 var(--space-2);
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: middle;
+  color: var(--color-text-secondary);
+}
+
+.table th {
+  font-weight: var(--font-weight-bold);
+}
+
+/* The rule belongs to the top of each body row and closes the last one. No header fill, no zebra. */
+.table td {
+  border-top: var(--border-width) solid var(--color-border);
+}
+
+.table tbody tr:last-child td {
+  border-bottom: var(--border-width) solid var(--color-border);
+}
+
+/* A click anywhere on a selectable row selects it; nothing covers the cells, so their text can still be selected and copied. */
+.table tbody tr.selectable {
+  cursor: pointer;
+}
+
+.table tbody tr:hover td {
+  background: var(--color-surface-hover);
+}
+
+.table tbody tr.selected td {
+  background: var(--color-surface-selected);
+  color: var(--color-text-primary);
+}
+
+/* Status column: 24 px wide, the 6 px dot's centre 14 px from the table edge. */
+.table .dotCell {
+  padding: 0 0 0 calc(var(--space-2) + (var(--space-3) - var(--size-dot)) / 2);
+  line-height: 0;
+}
+
+/* Type column: a 20 px glyph at the cell's 8 px padding. */
+.table .typeCell {
+  line-height: 0;
+  color: var(--color-text-tertiary);
+}
+
+.sortButton {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  font-weight: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+.sortButton svg {
+  color: var(--color-text-tertiary);
+}
+
+/*
+ * Not specified: the references show the same grey arrow on every sortable header and
+ * no sorted state. The column in use gets the accent arrow, pointing the sort's way.
+ */
+.sorted svg {
+  color: var(--color-accent);
+}
+
+.rowButton {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  background: none;
+  text-align: left;
+  text-overflow: ellipsis;
+  color: inherit;
+  cursor: pointer;
+}
+
+/*
+ * The shared focus ring, drawn around the whole row, since the button stands for the
+ * row, and inside it, because the cells clip and the table ends at the page edge.
+ */
+.rowButton:focus-visible {
+  outline: 0;
+}
+
+.table tbody tr:has(.rowButton:focus-visible) {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: -2px;
+}
+
+.table .empty {
+  color: var(--color-text-tertiary);
+}

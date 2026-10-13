@@ -1,0 +1,231 @@
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { useState } from 'react';
+import { expect, test, vi } from 'vitest';
+import { StatusDot } from './StatusDot';
+import { Table, type SortState, type TableColumn } from './Table';
+
+interface Camera {
+  id: string;
+  name: string;
+  model: string;
+}
+
+const CAMERAS: Camera[] = [
+  { id: 'gate', name: 'Gate', model: 'Bullet 4K' },
+  { id: 'yard', name: 'Yard', model: 'Dome 2K' },
+  { id: 'hall', name: 'Hall', model: 'Turret 2K' },
+];
+
+const COLUMNS: TableColumn<Camera>[] = [
+  { key: 'dot', header: 'State', hideHeader: true, kind: 'dot', render: () => <StatusDot /> },
+  { key: 'name', header: 'Name', sortable: true, width: 180, render: (camera) => camera.name },
+  { key: 'model', header: 'Model', render: (camera) => camera.model },
+];
+
+function Cameras({
+  rows = CAMERAS,
+  sort = null,
+  onSort,
+  onSelect,
+}: {
+  rows?: Camera[];
+  sort?: SortState | null;
+  onSort?: (key: string) => void;
+  onSelect?: (key: string) => void;
+}) {
+  const [selected, setSelected] = useState<string | null>(null);
+  return (
+    <Table
+      label="Cameras"
+      columns={COLUMNS}
+      rows={rows}
+      rowKey={(camera) => camera.id}
+      sort={sort}
+      onSort={onSort}
+      selection={{
+        columnKey: 'name',
+        selectedKey: selected,
+        onSelect: (key) => {
+          setSelected(key);
+          onSelect?.(key);
+        },
+      }}
+      empty="No cameras."
+    />
+  );
+}
+
+const row = (name: string) => {
+  const found = screen.getByRole('button', { name }).closest('tr');
+  if (!found) throw new Error(`no row for ${name}`);
+  return found;
+};
+
+test('renders a named table with a header row and one row per item', () => {
+  render(<Cameras />);
+
+  const table = screen.getByRole('table', { name: 'Cameras' });
+  expect(
+    within(table)
+      .getAllByRole('columnheader')
+      .map((th) => th.textContent),
+  ).toEqual(['State', 'Name', 'Model']);
+  expect(within(table).getAllByRole('row')).toHaveLength(4);
+  expect(within(row('Yard')).getByText('Dome 2K')).toBeInTheDocument();
+});
+
+test('hides a header visually but keeps it for assistive technology', () => {
+  render(<Cameras />);
+
+  expect(screen.getByText('State')).toHaveClass('sr-only');
+});
+
+test('renders the status dot column', () => {
+  render(<Cameras />);
+
+  const cell = row('Gate').querySelector('td');
+  expect(cell).toHaveClass('dotCell');
+  expect(cell?.querySelector('[data-tone="success"]')).not.toBeNull();
+});
+
+test('a sortable header is a button; other headers are not', () => {
+  render(<Cameras />);
+
+  expect(screen.getByRole('button', { name: 'Name' })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Model' })).not.toBeInTheDocument();
+});
+
+test('announces the sort state of a sortable header', () => {
+  const { rerender } = render(<Cameras />);
+  const header = () => screen.getByRole('columnheader', { name: 'Name' });
+  expect(header()).toHaveAttribute('aria-sort', 'none');
+  expect(screen.getByRole('columnheader', { name: 'Model' })).not.toHaveAttribute('aria-sort');
+
+  rerender(<Cameras sort={{ key: 'name', direction: 'ascending' }} />);
+  expect(header()).toHaveAttribute('aria-sort', 'ascending');
+  expect(screen.getByRole('button', { name: 'Name' })).toHaveClass('sorted');
+
+  rerender(<Cameras sort={{ key: 'name', direction: 'descending' }} />);
+  expect(header()).toHaveAttribute('aria-sort', 'descending');
+});
+
+test('asks for a sort by click, Enter and Space on the header', async () => {
+  const user = userEvent.setup();
+  const onSort = vi.fn();
+  render(<Cameras onSort={onSort} />);
+
+  await user.click(screen.getByRole('button', { name: 'Name' }));
+  await user.keyboard('{Enter}');
+  await user.keyboard(' ');
+
+  expect(onSort).toHaveBeenCalledTimes(3);
+  expect(onSort).toHaveBeenCalledWith('name');
+});
+
+const pressed = (name: string) => screen.getByRole('button', { name }).getAttribute('aria-pressed');
+
+test('no row is selected at first', () => {
+  render(<Cameras />);
+
+  expect(['Gate', 'Yard', 'Hall'].map(pressed)).toEqual(['false', 'false', 'false']);
+});
+
+test('selects a row by click and marks it', async () => {
+  const user = userEvent.setup();
+  const onSelect = vi.fn();
+  render(<Cameras onSelect={onSelect} />);
+
+  await user.click(screen.getByRole('button', { name: 'Yard' }));
+
+  expect(onSelect).toHaveBeenCalledWith('yard');
+  expect(pressed('Yard')).toBe('true');
+  expect(row('Yard')).toHaveClass('selected');
+  expect(pressed('Gate')).toBe('false');
+});
+
+test('says "pressed" on the row button only: a plain table row has no selected state', async () => {
+  const user = userEvent.setup();
+  render(<Cameras />);
+
+  await user.click(screen.getByRole('button', { name: 'Yard' }));
+
+  for (const tr of screen.getAllByRole('row')) {
+    expect(tr).not.toHaveAttribute('aria-selected');
+  }
+});
+
+test('a click on any cell of the row selects it, once', async () => {
+  const user = userEvent.setup();
+  const onSelect = vi.fn();
+  render(<Cameras onSelect={onSelect} />);
+
+  await user.click(screen.getByText('Dome 2K'));
+  expect(onSelect).toHaveBeenCalledExactlyOnceWith('yard');
+
+  // The button is inside the row: its click must not count twice.
+  await user.click(screen.getByRole('button', { name: 'Hall' }));
+  expect(onSelect).toHaveBeenCalledTimes(2);
+  expect(onSelect).toHaveBeenLastCalledWith('hall');
+});
+
+test('selecting cell text with the pointer does not select the row', async () => {
+  const user = userEvent.setup();
+  const onSelect = vi.fn();
+  render(<Cameras onSelect={onSelect} />);
+  const cell = screen.getByText('Dome 2K');
+
+  // A drag across the text leaves a selection behind when the click arrives.
+  await user.pointer([
+    { keys: '[MouseLeft>]', target: cell, offset: 0 },
+    { target: cell, offset: 4 },
+    { keys: '[/MouseLeft]' },
+  ]);
+
+  expect(window.getSelection()?.toString()).toBe('Dome');
+  expect(onSelect).not.toHaveBeenCalled();
+});
+
+test('no layer covers the cells, so their text can be selected', () => {
+  render(<Cameras />);
+
+  // The row button used to stretch an ::after over the whole row.
+  expect(screen.getByRole('button', { name: 'Gate' })).not.toHaveClass('rowCover');
+  expect(row('Gate')).toHaveClass('selectable');
+});
+
+test('rows are reached with Tab, walked with the arrow keys and selected with Enter or Space', async () => {
+  const user = userEvent.setup();
+  render(<Cameras />);
+
+  await user.tab(); // the Name header
+  await user.tab();
+  expect(screen.getByRole('button', { name: 'Gate' })).toHaveFocus();
+
+  await user.keyboard('{ArrowDown}{ArrowDown}');
+  expect(screen.getByRole('button', { name: 'Hall' })).toHaveFocus();
+  await user.keyboard('{ArrowDown}');
+  expect(screen.getByRole('button', { name: 'Hall' })).toHaveFocus();
+
+  await user.keyboard('{Enter}');
+  expect(pressed('Hall')).toBe('true');
+
+  await user.keyboard('{ArrowUp}');
+  await user.keyboard(' ');
+  expect(pressed('Yard')).toBe('true');
+  expect(pressed('Hall')).toBe('false');
+});
+
+test('shows the empty text when there are no rows', () => {
+  render(<Cameras rows={[]} />);
+
+  expect(screen.getByRole('cell', { name: 'No cameras.' })).toHaveAttribute('colspan', '3');
+});
+
+test('without selection, cells hold plain content', () => {
+  render(<Table label="Cameras" columns={COLUMNS} rows={CAMERAS} rowKey={(c) => c.id} />);
+
+  expect(screen.getByRole('cell', { name: 'Gate' })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Gate' })).not.toBeInTheDocument();
+  expect(screen.getAllByRole('row')[1]).not.toHaveClass('selectable');
+});

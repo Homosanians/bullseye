@@ -1,0 +1,70 @@
+.slider {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-0-5);
+}
+
+.head {
+  display: flex;
+  justify-content: space-between;
+  font-size: var(--font-size-label);
+  line-height: var(--line-height-sm);
+  color: var(--color-text-tertiary);
+}
+
+.slider input {
+  /* The filled part ends under the thumb's centre, which travels the width minus one thumb. */
+  --fill: calc(var(--size-slider-thumb) / 2 + (100% - var(--size-slider-thumb)) * var(--ratio, 0));
+  appearance: none;
+  width: 100%;
+  height: var(--size-slider-thumb);
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.slider input::-webkit-slider-runnable-track {
+  height: var(--size-slider-track);
+  border-radius: var(--radius-round);
+  background: linear-gradient(
+    to right,
+    var(--color-accent) var(--fill),
+    var(--color-border) var(--fill)
+  );
+}
+
+.slider input::-moz-range-track {
+  height: var(--size-slider-track);
+  border-radius: var(--radius-round);
+  background: linear-gradient(
+    to right,
+    var(--color-accent) var(--fill),
+    var(--color-border) var(--fill)
+  );
+}
+
+.slider input::-webkit-slider-thumb {
+  appearance: none;
+  width: var(--size-slider-thumb);
+  height: var(--size-slider-thumb);
+  margin-top: calc((var(--size-slider-track) - var(--size-slider-thumb)) / 2);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-round);
+  background: var(--color-surface-page);
+  /* Estimate: the thumb's shadow is one or two pixels in the references. */
+  box-shadow: var(--shadow-pill);
+}
+
+.slider input::-moz-range-thumb {
+  box-sizing: border-box;
+  width: var(--size-slider-thumb);
+  height: var(--size-slider-thumb);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-round);
+  background: var(--color-surface-page);
+  box-shadow: var(--shadow-pill);
+}
+
+.slider input:disabled {
+  cursor: default;
+}

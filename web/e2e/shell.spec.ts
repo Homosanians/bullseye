@@ -1,0 +1,69 @@
+import { expect, test } from './fixtures';
+
+test('opens on Devices inside the shell', async ({ page }) => {
+  await page.goto('./');
+
+  await expect(page.getByRole('banner')).toContainText('Home');
+  await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link')).toHaveCount(7);
+  await expect(page.getByRole('link', { name: 'Devices' })).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByRole('table', { name: 'Devices' })).toBeVisible();
+  await expect(page).toHaveTitle('Devices · Bullseye');
+});
+
+test('the rail navigates between the areas', async ({ page }) => {
+  await page.goto('./');
+  const rail = page.getByRole('navigation', { name: 'Main' });
+
+  for (const area of ['Live', 'Timeline', 'Search', 'Rules', 'Settings', 'Logs']) {
+    await rail.getByRole('link', { name: area }).click();
+
+    await expect(page).toHaveURL(new RegExp(`#/${area.toLowerCase()}$`));
+    await expect(rail.getByRole('link', { name: area })).toHaveAttribute('aria-current', 'page');
+    await expect(rail.locator('[aria-current="page"]')).toHaveCount(1);
+    await expect(page.getByRole('region', { name: area })).toContainText('not built yet');
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(area);
+    await expect(page).toHaveTitle(`${area} · Bullseye`);
+  }
+
+  await rail.getByRole('link', { name: 'Devices' }).click();
+  await expect(page.getByRole('table', { name: 'Devices' })).toBeVisible();
+});
+
+test('the rail works from the keyboard, and the browser history follows', async ({ page }) => {
+  await page.goto('./');
+  await expect(page.getByRole('table', { name: 'Devices' })).toBeVisible();
+
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('link', { name: 'Live' })).toBeFocused();
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('link', { name: 'Rules' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('region', { name: 'Rules' })).toBeVisible();
+
+  await page.goBack();
+  await expect(page.getByRole('table', { name: 'Devices' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Devices' })).toHaveAttribute('aria-current', 'page');
+});
+
+test('the active rail icon takes the accent colour', async ({ page }) => {
+  await page.goto('./#/live');
+  const accent = await page.evaluate(() => {
+    const probe = document.createElement('span');
+    probe.style.color = 'var(--color-accent)';
+    document.body.append(probe);
+    const colour = getComputedStyle(probe).color;
+    probe.remove();
+    return colour;
+  });
+
+  await expect(page.getByRole('link', { name: 'Live' })).toHaveCSS('color', accent);
+  await expect(page.getByRole('link', { name: 'Devices' })).not.toHaveCSS('color', accent);
+});
+
+test('an unknown address falls back to Devices', async ({ page }) => {
+  await page.goto('./#/no-such-area');
+
+  await expect(page.getByRole('table', { name: 'Devices' })).toBeVisible();
+});

@@ -1,0 +1,17 @@
+.shell {
+  display: grid;
+  grid-template-columns: var(--size-rail) 1fr;
+  grid-template-rows: var(--size-topbar) 1fr;
+  height: 100%;
+  background: var(--color-surface-page);
+  overflow: hidden;
+}
+
+.topbar {
+  grid-column: 1 / -1;
+}
+
+.main {
+  min-width: 0;
+  overflow: auto;
+}

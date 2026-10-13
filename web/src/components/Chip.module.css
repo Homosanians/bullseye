@@ -1,0 +1,48 @@
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  height: var(--size-chip);
+  padding: 0 var(--space-1) 0 var(--space-0-5);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-chip);
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+}
+
+/* Only the chip with an avatar was measured; without one the text gets the 4 px inset on both sides. */
+.noAvatar {
+  padding-left: var(--space-1);
+}
+
+.avatar {
+  width: var(--size-avatar-sm);
+  height: var(--size-avatar-sm);
+  border-radius: var(--radius-control);
+  background: var(--color-border-control);
+}
+
+.remove {
+  display: flex;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--color-text-tertiary);
+  cursor: pointer;
+}
+
+/* Inside the 24 px chip the shared ring would be clipped by neighbours; it hugs the icon instead. */
+.remove:focus-visible {
+  outline-offset: 0;
+}
+
+.field {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  height: var(--size-control);
+  padding: 0 calc(var(--space-1) - var(--border-width));
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-control);
+}
