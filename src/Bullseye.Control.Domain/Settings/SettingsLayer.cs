@@ -1,0 +1,242 @@
+namespace Bullseye.Control.Domain.Settings;
+
+/// <summary>The layers a setting's value can come from, earliest first. A later layer wins.</summary>
+public enum SettingLayer
+{
+    Default,
+    Global,
+    Camera,
+    Mode,
+}
+
+/// <summary>
+/// The settings stored at one layer: the global layer, one camera's overrides, or a
+/// mode's overrides for one camera. Every setting is optional; a setting left out is
+/// inherited from the layer before.
+/// </summary>
+public sealed record SettingsLayer
+{
+    public static SettingsLayer Empty { get; } = new();
+
+    public RecordingMode? Mode { get; init; }
+
+    public RecordedStreams? Streams { get; init; }
+
+    public bool? Audio { get; init; }
+
+    /// <summary>Seconds per segment file. Global only.</summary>
+    public TimeSpan? SegmentLength { get; init; }
+
+    public TimeSpan? PreRoll { get; init; }
+
+    public TimeSpan? PostRoll { get; init; }
+
+    /// <summary>
+    /// Which sources and kinds count as events, for event retention and alerts. A layer
+    /// that sets the list replaces the inherited list as a whole; lists are not merged.
+    /// </summary>
+    public IReadOnlyList<CountedEvent>? CountedEvents { get; init; }
+
+    public TimeSpan? HoldWindow { get; init; }
+
+    /// <summary><c>retention.total_days</c>: how long anything recorded is kept.</summary>
+    public int? RetentionTotalDays { get; init; }
+
+    /// <summary><c>retention.tiered</c>: the high/low quality feature.</summary>
+    public bool? RetentionTiered { get; init; }
+
+    /// <summary><c>retention.high_quality_days</c>: how long the main stream is kept when tiered.</summary>
+    public int? RetentionHighQualityDays { get; init; }
+
+    /// <summary>
+    /// <c>retention.event_days</c>: how long event footage is kept. Like the two byte
+    /// settings below it has three states at a layer: left out (inherit), a value, or
+    /// <see cref="OptionalValue.Unset{T}"/>, which says "no value here" and so returns a
+    /// camera to "same as the total days" when the global layer sets a number.
+    /// </summary>
+    public OptionalValue<int>? RetentionEventDays { get; init; }
+
+    public double? SpaceLimitPercent { get; init; }
+
+    public OptionalValue<long>? SpaceLimitBytes { get; init; }
+
+    public OptionalValue<long>? WriteQueueBudgetBytes { get; init; }
+
+    public SlowDiskPriority? SlowDiskPriority { get; init; }
+
+    public double? LockedShareWarningPercent { get; init; }
+
+    public TimeSpan? MainSilenceTimeout { get; init; }
+
+    public TimeSpan? SubSilenceTimeout { get; init; }
+
+    /// <summary>Log severity rules. Global only; a layer that sets the list replaces it as a whole.</summary>
+    public IReadOnlyList<LogRuleSetting>? LogRules { get; init; }
+
+    /// <summary>
+    /// The ids of the alert rules a mode switches off. Mode only: this and the recording
+    /// mode are all a mode may change. The list replaces as a whole. Rules are listed
+    /// by what is off, so a mistyped, renamed or later-created rule stays active: every
+    /// mistake fails toward alerting.
+    /// </summary>
+    public IReadOnlyList<string>? DisabledAlertRules { get; init; }
+
+    /// <summary>The jurisdiction preset. Global only.</summary>
+    public string? Jurisdiction { get; init; }
+
+    /// <summary><c>analysis.face_recognition</c>: off unless switched on, per camera or globally.</summary>
+    public bool? FaceRecognition { get; init; }
+
+    public UnknownFaceRetention? UnknownFaceRetention { get; init; }
+}
+
+/// <summary>
+/// One camera's settings with every layer applied. The built-in defaults have this
+/// same shape, so the compiler guarantees they leave nothing unset that needs a value.
+/// </summary>
+public sealed record EffectiveSettings
+{
+    public required RecordingMode Mode { get; init; }
+
+    public required RecordedStreams Streams { get; init; }
+
+    public required bool Audio { get; init; }
+
+    public required TimeSpan SegmentLength { get; init; }
+
+    public required TimeSpan PreRoll { get; init; }
+
+    public required TimeSpan PostRoll { get; init; }
+
+    public required IReadOnlyList<CountedEvent> CountedEvents { get; init; }
+
+    public required TimeSpan HoldWindow { get; init; }
+
+    public required int RetentionTotalDays { get; init; }
+
+    public required bool RetentionTiered { get; init; }
+
+    /// <summary>Used only when <see cref="RetentionTiered"/>; never more than <see cref="RetentionTotalDays"/>.</summary>
+    public required int RetentionHighQualityDays { get; init; }
+
+    /// <summary>Null when unset: event footage is then kept as long as everything else.</summary>
+    public int? RetentionEventDays { get; init; }
+
+    /// <summary>The space limit as a share of the recordings volume, in percent.</summary>
+    public required double SpaceLimitPercent { get; init; }
+
+    /// <summary>When set, replaces <see cref="SpaceLimitPercent"/>.</summary>
+    public long? SpaceLimitBytes { get; init; }
+
+    /// <summary>Null when unset: 1/16 of RAM, at least 64 MiB, decided by the media host.</summary>
+    public long? WriteQueueBudgetBytes { get; init; }
+
+    public required SlowDiskPriority SlowDiskPriority { get; init; }
+
+    /// <summary>Warn when locked clips pass this share of the space limit, in percent.</summary>
+    public required double LockedShareWarningPercent { get; init; }
+
+    public required TimeSpan MainSilenceTimeout { get; init; }
+
+    public required TimeSpan SubSilenceTimeout { get; init; }
+
+    public IReadOnlyList<LogRuleSetting> LogRules { get; init; } = [];
+
+    /// <summary>The alert rules the active mode switches off. Empty: every rule is active.</summary>
+    public IReadOnlyList<string> DisabledAlertRules { get; init; } = [];
+
+    public required string Jurisdiction { get; init; }
+
+    public required bool FaceRecognition { get; init; }
+
+    public required UnknownFaceRetention UnknownFaceRetention { get; init; }
+
+    /// <summary>How long event footage is kept: its own number, or the total age when unset.</summary>
+    public int EventRetentionDays => RetentionEventDays ?? RetentionTotalDays;
+
+    /// <summary>How long the main stream is kept: the high-quality days when tiered, else the total age.</summary>
+    public int MainRetentionDays => RetentionTiered ? RetentionHighQualityDays : RetentionTotalDays;
+
+    /// <summary>
+    /// Whether an event of this source and kind protects footage and alerts. The list is
+    /// a union: an event counts when any entry matches it, so "any kind" of a source next
+    /// to a specific kind of the same source still counts every kind.
+    /// </summary>
+    public bool Counts(EventSource source, string? kind) =>
+        CountedEvents.Any(counted => counted is not null && counted.Matches(source, kind));
+
+    /// <summary>True unless the active mode lists the rule as off. An id nobody listed is active.</summary>
+    public bool AlertRuleEnabled(string ruleId) =>
+        !(DisabledAlertRules ?? []).Contains(ruleId, StringComparer.Ordinal);
+
+    /// <summary>These settings written out as a layer with every setting that has a value set.</summary>
+    public SettingsLayer AsLayer() => new()
+    {
+        Mode = Mode,
+        Streams = Streams,
+        Audio = Audio,
+        SegmentLength = SegmentLength,
+        PreRoll = PreRoll,
+        PostRoll = PostRoll,
+        CountedEvents = CountedEvents,
+        HoldWindow = HoldWindow,
+        RetentionTotalDays = RetentionTotalDays,
+        RetentionTiered = RetentionTiered,
+        RetentionHighQualityDays = RetentionHighQualityDays,
+        RetentionEventDays = OptionalValue.From(RetentionEventDays),
+        SpaceLimitPercent = SpaceLimitPercent,
+        SpaceLimitBytes = OptionalValue.From(SpaceLimitBytes),
+        WriteQueueBudgetBytes = OptionalValue.From(WriteQueueBudgetBytes),
+        SlowDiskPriority = SlowDiskPriority,
+        LockedShareWarningPercent = LockedShareWarningPercent,
+        MainSilenceTimeout = MainSilenceTimeout,
+        SubSilenceTimeout = SubSilenceTimeout,
+        LogRules = LogRules,
+
+        // Only a mode switches rules off, so a list with nothing in it is left out.
+        DisabledAlertRules = DisabledAlertRules is { Count: > 0 } ? DisabledAlertRules : null,
+        Jurisdiction = Jurisdiction,
+        FaceRecognition = FaceRecognition,
+        UnknownFaceRetention = UnknownFaceRetention,
+    };
+}
+
+/// <summary>
+/// The defaults shipped with the release: layer 1. Most are the table the owner
+/// accepted on 2026-10-13. That table does not cover everything; the rest are declared
+/// here so that nobody takes them for the owner's:
+/// <list type="bullet">
+/// <item>Silence timeouts, 20 s: the media host's own default, copied.</item>
+/// <item>Hold window, 10 minutes: the coordinator's ruling; the spec lists it as open.</item>
+/// <item>Unknown faces, 14 days: the coordinator's ruling.</item>
+/// <item>Face recognition, off: a project decision, "off by default, switched on per camera".</item>
+/// <item>Jurisdiction, "none": no preset until one is picked.</item>
+/// </list>
+/// </summary>
+public static class BuiltInDefaults
+{
+    public static EffectiveSettings Settings { get; } = new()
+    {
+        Mode = RecordingMode.Always,
+        Streams = RecordedStreams.Both,
+        Audio = false,
+        SegmentLength = TimeSpan.FromSeconds(60),
+        PreRoll = TimeSpan.FromSeconds(5),
+        PostRoll = TimeSpan.FromSeconds(10),
+
+        // Detections count; plain motion (Profile T, server motion) does not.
+        CountedEvents = [new CountedEvent(EventSource.OnvifProfileM), new CountedEvent(EventSource.ServerAnalytics)],
+        HoldWindow = TimeSpan.FromMinutes(10),
+        RetentionTotalDays = 30,
+        RetentionTiered = false,
+        RetentionHighQualityDays = 14,
+        SpaceLimitPercent = 90,
+        SlowDiskPriority = SlowDiskPriority.ProtectLowQuality,
+        LockedShareWarningPercent = 20,
+        MainSilenceTimeout = TimeSpan.FromSeconds(20),
+        SubSilenceTimeout = TimeSpan.FromSeconds(20),
+        Jurisdiction = "none",
+        FaceRecognition = false,
+        UnknownFaceRetention = UnknownFaceRetention.OfDays(14),
+    };
+}
