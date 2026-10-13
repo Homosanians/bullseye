@@ -4,7 +4,7 @@ title: Recording and storage
 
 # Recording and storage
 
-The recorder writes each stream as a series of segment files. A segment is a standard fragmented MP4 file that any media player and ffmpeg can open. There is no private container format and no database you need in order to read your footage.
+The recorder writes each stream as a series of segment files. A segment is a standard fragmented MP4 file. A player that supports the codec can open it, and so can ffmpeg. There is no private container format and no database you need in order to read your footage.
 
 :::warning Nothing is deleted
 

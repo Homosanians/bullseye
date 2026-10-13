@@ -18,9 +18,9 @@ Cameras are named by vendor and class only.
 
 | Camera | Main stream | Sub stream | Audio |
 | --- | --- | --- | --- |
-| Unbranded 1440p camera, model string names NT98566 (unit A) | H.264 Main, 2560x1440, 25 fps, keyframe every 1.9 s | H.264 Main, 800x448, 25 fps, keyframe every 1.9 s | G.711 A-law, 8 kHz |
-| Unbranded 1440p camera, model string names NT98566 (unit B) | H.265 Main, 2560x1440, 25 fps, keyframe every 1 s | H.265 Main, 800x448, 25 fps, keyframe every 0.5 s | G.711 A-law, 8 kHz |
-| Unbranded 1440p camera, model string names GK7205V200 | H.265 Main, 2560x1440, 25 fps, keyframe every 1.6 s | H.265 Main, 800x448, 25 fps, keyframe every 0.5 s | G.711 A-law, 8 kHz |
+| Unbranded 1440p camera A | H.264 Main, 2560x1440, 25 fps, keyframe every 1.9 s | H.264 Main, 800x448, 25 fps, keyframe every 1.9 s | G.711 A-law, 8 kHz |
+| Unbranded 1440p camera B | H.265 Main, 2560x1440, 25 fps, keyframe every 1 s | H.265 Main, 800x448, 25 fps, keyframe every 0.5 s | G.711 A-law, 8 kHz |
+| Unbranded 1440p camera C | H.265 Main, 2560x1440, 25 fps, keyframe every 1.6 s | H.265 Main, 800x448, 25 fps, keyframe every 0.5 s | G.711 A-law, 8 kHz |
 | Hikvision 1080p model (two units) | H.265 Main, 1920x1080, 25 fps, keyframe every 4 s | H.265 Main, 640x360, 6 fps on one unit and 10 fps on the other, keyframe every 8.3 s and 5 s | none |
 | Hikvision 1440p model | H.265 Main, 2560x1440, 20 fps, keyframe every 4 s | H.265 Main, 640x480, 20 fps, keyframe every 2.5 s | G.711 µ-law, 8 kHz |
 | Dahua 1080p model | H.265 Main, 1920x1080, 25 fps, keyframe every 3.6 s | H.265 Main, 704x576, 25 fps, keyframe every 2 s | AAC, 16 kHz |
@@ -31,8 +31,8 @@ No camera sent B-frames.
 
 | Camera | Codecs offered | Frame rates offered | Keyframe interval range (frames) | Bitrate range (kbit/s), main / sub |
 | --- | --- | --- | --- | --- |
-| Unbranded, NT98566 (both units) | H.264, H.265 | 1 to 25, every whole number | 1 to 300 | 32 to 10240 / 32 to 8192 |
-| Unbranded, GK7205V200 | H.264, H.265 | main 1 to 21, sub 1 to 24 | 1 to 300 | 32 to 10240 / 32 to 8192 |
+| Unbranded 1440p cameras A and B | H.264, H.265 | 1 to 25, every whole number | 1 to 300 | 32 to 10240 / 32 to 8192 |
+| Unbranded 1440p camera C | H.264, H.265 | main 1 to 21, sub 1 to 24 | 1 to 300 | 32 to 10240 / 32 to 8192 |
 | Hikvision 1080p model (both units) | H.264, H.265; JPEG on the sub stream | 17 steps from 25 down to 0.0625 | 1 to 400 | 32 to 8192 / 32 to 8192 |
 | Hikvision 1440p model | H.264, H.265; JPEG on the sub stream | the same steps; main up to 20, sub up to 25 | 1 to 400 | 32 to 8192 / 32 to 8192 |
 | Dahua 1080p model | H.264, H.265; JPEG on the sub stream | 1 to 25, every whole number | 1 to 150 | 512 to 5632 / 188 to 1536 |
@@ -58,7 +58,7 @@ No camera sent B-frames.
 ### Identity
 
 - **The unbranded cameras do not report a real manufacturer.** They reported the text "H264" as their manufacturer. Only the model string identifies them.
-- **The same model can be configured differently.** Two units with the same model string sent different codecs. Stream facts belong to a camera, not to a model.
+- **The same model can be configured differently.** Unbranded cameras A and B report the same model string and sent different codecs. Stream facts belong to a camera, not to a model.
 - **Some cameras list a third profile that is a JPEG snapshot,** not a video stream.
 
 ### ONVIF

@@ -6,12 +6,14 @@ import { themes as prismThemes } from 'prism-react-renderer';
 // Nothing is loaded from another origin: no analytics, no external fonts or scripts, no hosted search.
 const config: Config = {
   title: 'Bullseye',
-  tagline: 'An open-source, self-hosted network video recorder',
+  tagline: 'A self-hosted network video recorder',
 
   // The site is not deployed yet and has no address. This is a placeholder on a reserved
   // top-level domain; replace it when the site gets a home.
   url: 'https://bullseye.invalid',
   baseUrl: '/',
+  // The banner is an inline script that warns about a wrong baseUrl; the site ships no inline diagnostics.
+  baseUrlIssueBanner: false,
 
   onBrokenLinks: 'throw',
   onBrokenAnchors: 'throw',

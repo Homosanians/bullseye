@@ -56,9 +56,9 @@ When it starts, then once a minute, and once more when it stops, the recorder wr
 | Field | Meaning |
 | --- | --- |
 | State | `Connecting`, `Receiving`, `Reconnecting` or `Stopped`. |
-| Frames received | Video frames that arrived since the recorder started. |
+| Frames received | Video frames taken in since the recorder started, counted from the first keyframe of each connection. Frames that arrive before that keyframe are dropped earlier and are in neither this count nor the dropped count. |
 | Frames written | Frames that are in a file. |
-| Frames dropped | Frames that arrived and are in no file: before the first keyframe, after a break, when the disk was too slow, or when storing failed. |
+| Frames dropped | Received frames that are in no file: after a break until the next keyframe, when the disk was too slow, or when storing failed. |
 | Segments completed | Segment files finished. |
 | Storage failures | Times that writing to the disk failed. |
 | Reconnects | Connections to the camera after the first one. |
@@ -137,8 +137,9 @@ The redactor guesses where a secret's value ends, and it cannot know every name 
 | `Camera ... has no login` | Error | The user variable named by `credentialsEnv` is not set. The streams are tried without a login. | Set the variable and restart. |
 | `The camera rejected the login` | Warning | Wrong user name or password, or the camera asks for a login and none is configured. | Fix the login and restart. The stream is not tried again until then. |
 | `... stopped for good and is not recorded until the media core is restarted` | Error | The stream ended in a way that retrying would not fix. The line gives the reason. | Fix the cause and restart. |
-| `Session ended: Timeout` | Warning | No video arrived for `silenceSeconds`. The recorder reconnects. | If it repeats on a stream with rare keyframes, raise `silenceSeconds`. |
+| `Session ended: Timeout` | Warning | Either the camera did not answer the connection attempt within 10 seconds, or the stream played and no video arrived for `silenceSeconds`. The rest of the line says which. The recorder reconnects. | No answer to the connection: check the address and the network; `silenceSeconds` does not help. No video on a stream with rare keyframes: raise `silenceSeconds`. |
 | `Session ended: Refused` | Warning | The camera could not be reached, or answered with an error. The recorder reconnects. | Check the address and the network. |
+| `Session ended: ClosedByCamera` | Warning | The camera closed the connection or said goodbye, or a request could not be sent because the connection was gone. The recorder reconnects. | If it repeats, look at the camera and the network between it and the recorder. |
 | `Session ended: Unusable` | Warning | The camera's answer could not be used: for example no H.264 or H.265 track, or an `rtsps://` address. | Check the address and the stream's codec. |
 | `The session ended with no keyframe` | Warning | The stream connected and never sent a keyframe in time. | Raise `silenceSeconds`, or shorten the keyframe interval on the camera. |
 | `The writer is behind` | Warning | The disk is too slow for this stream. Frames are dropped until a keyframe fits. | See [When the disk is slow](../recording/index.md#when-the-disk-is-slow). |

@@ -46,7 +46,9 @@ A working file for the simulated cameras is in the repository at `tools/CameraSi
 - Key names are written exactly as shown, in camelCase. They are case-sensitive.
 - Comments (`//` and `/* */`) and trailing commas are allowed.
 - A key the recorder does not know is an error. So is a value of the wrong type.
-- When the file has problems, the recorder prints every problem it found and exits with code 2. The messages never repeat an address, because a wrong address may hold a password.
+- When the file is not valid JSON of the expected shape (a syntax error, an unknown key, a value of the wrong type), the recorder prints that one problem, the first it meets, and exits with code 2.
+- When the shape is right and values are wrong (a missing key, a number out of range, a bad address), it prints every such problem it found and exits with code 2.
+- The messages never repeat an address, because a wrong address may hold a password.
 
 ## Top-level keys
 

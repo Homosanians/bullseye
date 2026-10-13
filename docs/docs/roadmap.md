@@ -18,7 +18,7 @@ There are no dates. Bullseye is pre-release, and [Introduction](./index.md) says
 | 5. Access control | Users, roles, per-camera permissions, API tokens with an explicit role, an audit log, optional single sign-on. | The access decision is tested for every combination of role, permission and action. |
 | 6. Analysis | Motion and object detection on the server, face recognition (off by default, switched on per camera), licence plates, attributes. Needs the [Analysis tier](./hardware.md). | Detection and recording run together without a recording gap; every match shows what it is based on and how confident it is. |
 | 7. Search | Search across cameras by similarity, by photo and by free text. Needs the [Search tier](./hardware.md). | Every result comes with its reason and its score; accuracy is measured and published before it is promised. |
-| 8. Remote access and public beta | Remote access without port forwarding, push to the phone, a mobile app. A public beta, lists of tested cameras and hardware, an installer. | People outside the project run it without help. |
+| 8. Remote access | Remote access. | People outside the project run it without help. |
 
 ## Later, in no fixed order
 
@@ -33,5 +33,5 @@ There are no dates. Bullseye is pre-release, and [Introduction](./index.md) says
 
 - **Recording comes first.** Under load, live view and transcoding give way first, then detection. Recording is protected.
 - **Recording never decodes video.** That is what keeps the recorder small.
-- **Recordings stay standard MP4 files** that any player opens.
+- **Recordings stay standard MP4 files** that a player that supports the codec opens.
 - **The camera's codec is your choice.** Bullseye is planned to work with what the camera sends and never to make a codec a condition for adding a camera.

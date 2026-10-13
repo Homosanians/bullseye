@@ -5,7 +5,7 @@ title: Introduction
 
 # Introduction
 
-Bullseye is an open-source, self-hosted network video recorder (NVR) for ONVIF and RTSP cameras of any vendor. The aim is a recorder that runs on a small Intel mini PC with 4 GB of memory, and that adds analysis and search on stronger hardware without becoming a different product.
+Bullseye is a self-hosted network video recorder (NVR) for ONVIF and RTSP cameras of any vendor. Its source will be opened under a licence that is not decided yet. The aim is a recorder that runs on a small Intel mini PC with 4 GB of memory, and that adds analysis and search on stronger hardware without becoming a different product.
 
 :::warning Pre-release
 

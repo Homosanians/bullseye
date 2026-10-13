@@ -41,7 +41,7 @@ To check the simulator itself, run the smoke script. It starts the simulator, ch
 bash tools/CameraSim/smoke.sh
 ```
 
-With `--keep`, the script leaves the simulator running.
+With `--keep`, the script leaves the simulator running when every check passed. When a check fails, it stops the simulator all the same.
 
 ## Addresses
 

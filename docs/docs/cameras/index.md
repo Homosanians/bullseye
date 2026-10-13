@@ -14,7 +14,7 @@ This page says what the recorder takes from a camera today. It describes the cod
 | Video | H.264 and H.265 |
 | Audio | Received for G.711 (A-law and µ-law) and AAC; not written to the recordings |
 | Streams per camera | One or two: main and sub |
-| Login | Digest, or Basic when the camera offers nothing else |
+| Login | Digest, or Basic when the camera is known to offer nothing else |
 
 Not supported today: RTSP over TLS (`rtsps://`), media over UDP, MJPEG, Opus audio, and every protocol other than RTSP.
 
@@ -31,7 +31,7 @@ The recorder takes the first H.264 or H.265 video track the camera describes. A 
 - Video is never decoded or converted. The camera's encoded video goes into the file as it arrived.
 - Recording starts at a keyframe. Frames that arrive before the first keyframe of a connection are dropped, so a stream with a long keyframe interval takes that long to start.
 - A camera whose video has parameter sets that change mid-stream is handled: the current file ends and a new one starts with the new parameters.
-- Cameras that announce packets out of decoding order are not supported. The recorder logs a warning and takes the packets in the order they arrive, and such video may not play.
+- H.265 cameras that announce packets out of decoding order are not supported. The recorder logs a warning and takes the packets in the order they arrive, and such video may not play.
 
 ## Audio
 
@@ -51,7 +51,7 @@ Audio is not recorded. The files hold video only, because the MP4 writer has no 
 The login comes from environment variables, never from the address. See [Credentials](../configuration/index.md#credentials).
 
 - When the camera offers Digest authentication, Digest is used.
-- Basic authentication sends the password unprotected, so it is used only when the camera offers nothing but Basic.
+- Basic authentication sends the password unprotected, so it is used only when the camera offers nothing but Basic. When the recorder could not read everything the camera offered, it refuses Basic as well, because the part it missed may have been a Digest offer.
 - When the camera rejects the login, or asks for one and none is configured, the stream **stops and is not tried again** until the recorder is restarted. Repeating a wrong password locks the account on many cameras. The log says so at error level and names the camera and the stream.
 
 ## When a stream goes away

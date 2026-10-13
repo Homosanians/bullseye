@@ -57,7 +57,7 @@ dotnet run --project tools/CameraProbe -- 192.0.2.10 192.0.2.11
 
 ### The login
 
-The probe asks for the user name and the password at the prompt. The password is not shown as you type. To run it without a prompt, set the two environment variables `BULLSEYE_CAMERA_USER` and `BULLSEYE_CAMERA_PASSWORD`.
+The probe asks for the user name and the password at the prompt. The password is not shown as you type. An empty user name is taken as `admin`. To run it without a prompt, set the two environment variables `BULLSEYE_CAMERA_USER` and `BULLSEYE_CAMERA_PASSWORD`.
 
 ### What it prints
 

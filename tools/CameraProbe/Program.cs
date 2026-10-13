@@ -8,8 +8,9 @@ using Bullseye.Tools.CameraProbe;
 using Microsoft.Extensions.Logging;
 
 // cameraprobe: finds ONVIF cameras, logs in, reads their stream links and reports what
-// each stream carries. The report names cameras by vendor and model only: no addresses,
-// user names or passwords are printed.
+// each stream carries. The report, the tables on standard output, names cameras by vendor
+// and model only and holds no addresses. The progress lines and the log on standard error
+// name each camera's host. No user name or password is printed.
 //
 // usage: cameraprobe [--verbose] [--debug-camera <host>] [address ...]
 //   address            a camera's IP or its ONVIF device service URL; skips discovery
