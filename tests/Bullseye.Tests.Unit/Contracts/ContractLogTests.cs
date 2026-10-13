@@ -106,31 +106,59 @@ public partial class ContractLogTests
     [Fact]
     public void The_check_finds_a_log_method_that_takes_a_message()
     {
-        // The test assembly holds three on purpose (below); the check must report each of them.
-        IReadOnlyList<string> found = LogMethodsThatTakeAMessage(typeof(ContractLogTests).Assembly);
+        // The test assembly holds these on purpose (below); the check must report each of them,
+        // and must not report the one that takes values only.
+        Assembly tests = typeof(ContractLogTests).Assembly;
 
-        Assert.Equal(["LeakyLog.Bag", "LeakyLog.Many", "LeakyLog.Whole"], found);
+        IReadOnlyList<string> found = LogMethodsThatTakeAMessage(tests, [tests]);
+
+        Assert.Equal(["LeakyLog.Bag", "LeakyLog.Built", "LeakyLog.Many", "LeakyLog.Whole", "LeakyLog.Wrapped"], found);
+        Assert.Contains(LogMethodsOf(tests), method => method.Name == nameof(LeakyLog.Harmless));
     }
 
     [Fact]
     public void No_log_method_of_any_project_takes_a_message_of_the_contract()
     {
-        // Every assembly of ours that is built beside the tests, so a project added later is covered
-        // from the day the tests reference it. A message is logged by taking values out of it.
-        Assembly[] ours =
-        [
-            .. Directory.EnumerateFiles(AppContext.BaseDirectory, "*.dll")
-                .Where(file => Path.GetFileName(file) is string name
-                    && (name.StartsWith("Bullseye.", StringComparison.Ordinal) || name is "gapcheck.dll" or "cameraprobe.dll")
-                    && !name.StartsWith("Bullseye.Tests.", StringComparison.Ordinal))
-                .Select(file => Assembly.Load(AssemblyName.GetAssemblyName(file))),
-        ];
+        // The projects come from the solution, not from what happens to lie in the test's folder:
+        // a project the unit tests do not reference would otherwise go unchecked without a word.
+        // The fix for a project named here is a ProjectReference in Bullseye.Tests.Unit.csproj.
+        IReadOnlyList<SolutionProject> projects = SolutionFiles.Projects();
+
+        Assert.Empty(NotBuiltBesideTheTests(projects));
+        Assembly[] ours = [.. projects.Select(SolutionFiles.Load)];
 
         Assert.Contains(typeof(ContractLog).Assembly, ours);
         Assert.Contains(ours, assembly => assembly.GetName().Name == "Bullseye.Media.Host");
         Assert.True(ours.Sum(assembly => LogMethodsOf(assembly).Count()) > 20, "The check found too few log methods to be looking in the right place.");
-        Assert.All(ours, assembly => Assert.Empty(LogMethodsThatTakeAMessage(assembly)));
+        Assert.All(ours, assembly => Assert.Empty(LogMethodsThatTakeAMessage(assembly, ours)));
     }
+
+    [Fact]
+    public void The_projects_are_read_from_the_solution_and_one_without_an_assembly_here_is_named()
+    {
+        IReadOnlyList<SolutionProject> projects = SolutionFiles.Projects("""
+            <Solution>
+              <Folder Name="/src/">
+                <Project Path="src/Bullseye.Media.Host/Bullseye.Media.Host.csproj" />
+                <Project Path="src/Bullseye.Nowhere/Bullseye.Nowhere.csproj" />
+              </Folder>
+              <Folder Name="/tests/">
+                <Project Path="tests/Bullseye.Tests.Unit/Bullseye.Tests.Unit.csproj" />
+              </Folder>
+              <Folder Name="/tools/">
+                <Project Path="tools/GapCheck/GapCheck.csproj" />
+              </Folder>
+            </Solution>
+            """);
+
+        // A tool is named by its project file, not by its folder; the tests themselves are not listed.
+        Assert.Equal(["Bullseye.Media.Host", "Bullseye.Nowhere", "gapcheck"], projects.Select(project => project.AssemblyName));
+        Assert.Equal(["src/Bullseye.Nowhere/Bullseye.Nowhere.csproj"], NotBuiltBesideTheTests(projects));
+    }
+
+    /// <summary>The projects whose assembly was not built beside the tests, by the path the solution gives them.</summary>
+    private static IReadOnlyList<string> NotBuiltBesideTheTests(IReadOnlyList<SolutionProject> projects) =>
+        [.. projects.Where(project => !File.Exists(project.BesideTheTests)).Select(project => project.Path)];
 
     private static IEnumerable<MethodInfo> LogMethodsOf(Assembly assembly) =>
         assembly.GetTypes()
@@ -141,20 +169,39 @@ public partial class ContractLogTests
     /// The <c>[LoggerMessage]</c> methods with a parameter through which a message could reach the
     /// log: a message, a collection of them, or a type so wide (object, a type parameter) that one fits.
     /// </summary>
-    private static IReadOnlyList<string> LogMethodsThatTakeAMessage(Assembly assembly) =>
+    private static IReadOnlyList<string> LogMethodsThatTakeAMessage(Assembly assembly, IReadOnlyCollection<Assembly> ours) =>
     [
         .. LogMethodsOf(assembly)
-            .Where(method => method.GetParameters().Any(parameter => CouldHoldAMessage(parameter.ParameterType)))
+            .Where(method => method.GetParameters().Any(parameter => CouldHoldAMessage(parameter.ParameterType, ours)))
             .Select(method => $"{method.DeclaringType?.Name}.{method.Name}")
             .Order(StringComparer.Ordinal),
     ];
 
-    private static bool CouldHoldAMessage(Type type) =>
+    /// <summary>
+    /// A message, a collection of them, a type so wide that one fits, or a type of ours that
+    /// carries one of those in the open: a record around a message prints the message. It looks
+    /// one level into our own types and no deeper, not into fields, and not into types of other
+    /// libraries.
+    /// </summary>
+    private static bool CouldHoldAMessage(Type type, IReadOnlyCollection<Assembly> ours) =>
+        IsOrHoldsAMessage(type) || Carried(type, ours).Any(IsOrHoldsAMessage);
+
+    private static bool IsOrHoldsAMessage(Type type) =>
         type == typeof(object)
         || type.IsGenericParameter
         || typeof(IMessage).IsAssignableFrom(type)
-        || (type.HasElementType && CouldHoldAMessage(type.GetElementType()!))
-        || (type.IsGenericType && type.GetGenericArguments().Any(CouldHoldAMessage));
+        || (type.HasElementType && IsOrHoldsAMessage(type.GetElementType()!))
+        || (type.IsGenericType && type.GetGenericArguments().Any(IsOrHoldsAMessage));
+
+    /// <summary>What a type of ours carries in the open: the types of its public properties and of its public constructors' parameters.</summary>
+    private static IEnumerable<Type> Carried(Type type, IReadOnlyCollection<Assembly> ours)
+    {
+        type = Nullable.GetUnderlyingType(type) ?? type;
+        return type.IsEnum || !ours.Contains(type.Assembly)
+            ? []
+            : type.GetProperties(BindingFlags.Public | BindingFlags.Instance).Select(property => property.PropertyType)
+                .Concat(type.GetConstructors().SelectMany(constructor => constructor.GetParameters()).Select(parameter => parameter.ParameterType));
+    }
 
     /// <summary>What must never be written: here only so that the check above is seen to find it.</summary>
     private static partial class LeakyLog
@@ -167,5 +214,26 @@ public partial class ContractLogTests
 
         [LoggerMessage(Level = LogLevel.Information, Message = "Anything {Anything}")]
         public static partial void Bag(ILogger logger, object anything);
+
+        [LoggerMessage(Level = LogLevel.Information, Message = "Wrapped {Wrapped}")]
+        public static partial void Wrapped(ILogger logger, Wrapper wrapped);
+
+        [LoggerMessage(Level = LogLevel.Information, Message = "Built {Built}")]
+        public static partial void Built(ILogger logger, Builder built);
+
+        [LoggerMessage(Level = LogLevel.Information, Message = "Summary {Summary} of {Camera}")]
+        public static partial void Harmless(ILogger logger, Summary summary, string camera);
     }
+
+    /// <summary>A record around a message: its text form prints the message, login and all.</summary>
+    private sealed record Wrapper(string Id, CameraSettings Camera);
+
+    /// <summary>The same hidden a little better: nothing public but the constructor says what is inside.</summary>
+    private sealed class Builder(IReadOnlyList<PreviewRequest> requests)
+    {
+        public override string ToString() => string.Join(", ", requests);
+    }
+
+    /// <summary>Values only: what a log method's parameter of our own type may look like.</summary>
+    private sealed record Summary(string Id, int Streams, StreamRole Role);
 }

@@ -171,7 +171,7 @@ public partial class MediaCoreContractShapeTests
     [Fact]
     public void Every_service_method_message_field_and_enum_value_of_the_file_says_what_it_is()
     {
-        string[] lines = File.ReadAllLines(RepositoryFile("src", "Bullseye.Contracts", "media_core.proto"));
+        string[] lines = File.ReadAllLines(SolutionFiles.File("src", "Bullseye.Contracts", "media_core.proto"));
         var bare = new List<string>();
         int declarations = 0;
         for (int i = 0; i < lines.Length; i++)
@@ -259,20 +259,6 @@ public partial class MediaCoreContractShapeTests
         }
 
         return [.. lines];
-    }
-
-    private static string RepositoryFile(params string[] parts)
-    {
-        for (DirectoryInfo? directory = new(AppContext.BaseDirectory); directory is not null; directory = directory.Parent)
-        {
-            string candidate = Path.Combine([directory.FullName, .. parts]);
-            if (File.Exists(candidate))
-            {
-                return candidate;
-            }
-        }
-
-        throw new InvalidOperationException($"{string.Join('/', parts)} was not found above the test directory.");
     }
 
     /// <summary>A line of the file that declares a service, a method, a message, an enum, a field or an enum value.</summary>
