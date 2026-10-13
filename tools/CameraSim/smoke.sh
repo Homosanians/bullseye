@@ -4,7 +4,8 @@
 # given, which leaves it running for the component tests.
 #
 # Docker Compose reads COMPOSE_PROJECT_NAME, CAMERASIM_PORT, CAMERASIM_BASIC_PORT and
-# CAMERASIM_ONVIF_PORTS from the environment, so a second copy can run beside another one.
+# CAMERASIM_ONVIF_PORTS from the environment, so a second copy can run beside another one,
+# and CAMERASIM_BIND, the host address the ports are published on (default 127.0.0.1).
 set -euo pipefail
 cd "$(dirname "$0")"
 

@@ -13,7 +13,8 @@ RUN dotnet publish tools/CameraSim/Onvif/CameraSim.Onvif.csproj --no-restore --c
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0.12@sha256:222759b391a1aaf241166672c8f99b2d4ada452e7b5319f3c6e8f265a37b5ad4
 # Outside a container the simulator listens on 127.0.0.1 only. Inside one it has to listen on
-# every address of the container, and the Compose file decides which ports the host publishes.
+# every address of the container, and the Compose file decides which ports the host publishes
+# and on which of its addresses (127.0.0.1 unless CAMERASIM_BIND says otherwise).
 ENV CAMERASIM_ONVIF_BIND=0.0.0.0 \
     DOTNET_gcServer=0
 COPY --from=build /out /app

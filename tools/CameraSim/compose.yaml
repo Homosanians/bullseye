@@ -21,7 +21,9 @@
 #     8588  silent     takes the request and never answers
 #
 # The credentials are fixtures for tests and protect nothing.
-# Every port is published on all addresses of the host, as Compose does by default.
+# Every port is published on 127.0.0.1 only, so nothing but this machine reaches the fake
+# cameras. Set CAMERASIM_BIND to another address of the host (or 0.0.0.0 for all of them) to
+# let other machines in. Containers in the Compose network reach "camera" either way.
 # Set CAMERASIM_PORT and CAMERASIM_BASIC_PORT to move the RTSP host ports, and
 # CAMERASIM_ONVIF_PORTS (a range of eight, default 8581-8588) to move the ONVIF ones.
 # The simulated cameras name RTSP port 8554 in their stream addresses, which is right inside
@@ -44,9 +46,9 @@ services:
       media:
         condition: service_completed_successfully
     ports:
-      - "${CAMERASIM_PORT:-8554}:8554"
+      - "${CAMERASIM_BIND:-127.0.0.1}:${CAMERASIM_PORT:-8554}:8554"
       # The ONVIF responder below listens in this container's network namespace.
-      - "${CAMERASIM_ONVIF_PORTS:-8581-8588}:8581-8588"
+      - "${CAMERASIM_BIND:-127.0.0.1}:${CAMERASIM_ONVIF_PORTS:-8581-8588}:8581-8588"
     volumes:
       - ./mediamtx.yml:/mediamtx.yml:ro
       - media:/media:ro
@@ -70,7 +72,7 @@ services:
       camera:
         condition: service_healthy
     ports:
-      - "${CAMERASIM_BASIC_PORT:-8555}:8554"
+      - "${CAMERASIM_BIND:-127.0.0.1}:${CAMERASIM_BASIC_PORT:-8555}:8554"
     volumes:
       - ./mediamtx-basic.yml:/mediamtx.yml:ro
     healthcheck:
