@@ -59,6 +59,17 @@ public sealed partial class HostScrubber
     /// <summary>Untrusted text is cut here before anything is matched, so that a camera cannot make matching slow.</summary>
     private const int LongestUntrusted = 4096;
 
+    /// <summary>
+    /// What a dotted name must end in to be taken for a host name: the endings home and office
+    /// networks and their routers use, the ones reserved for documentation and tests, and the
+    /// common top-level domains. This is the one list; a name with another ending is not seen.
+    /// </summary>
+    private const string HostEndings =
+        "lan|local|localdomain|localhost|home|house|box|me|office|work|workgroup|internal|intranet|int|private|priv|corp|company|domain|dmz|mgmt|network|wifi|wlan|router|gateway|nas|cluster|svc|"
+        + "example|test|invalid|arpa|"
+        + "com|net|org|edu|gov|mil|info|biz|io|dev|app|cloud|tech|online|site|xyz|top|"
+        + "ru|de|uk|cn|jp|fr|nl|eu|tv|cc|ca|au|br|pl|se|fi|ch|cz|kr|tw|ua|by|kz";
+
     private static readonly TimeSpan MatchTimeout = TimeSpan.FromSeconds(1);
 
     private readonly Lock _gate = new();
@@ -424,14 +435,14 @@ public sealed partial class HostScrubber
     [GeneratedRegex(@"\[(?<inner>[0-9A-Za-z:.%]{2,64})\](?::(?<port>[0-9]{1,5})(?![0-9]))?", RegexOptions.CultureInvariant, 1000)]
     private static partial Regex BracketedIPv6();
 
-    [GeneratedRegex(@"(?<![0-9A-Za-z:.%])(?<ip>[0-9A-Fa-f:]{2,45}(?:\.[0-9]{1,3}){0,3})(?:%[0-9A-Za-z_\-]{1,32})?", RegexOptions.CultureInvariant, 1000)]
+    [GeneratedRegex(@"(?<![0-9A-Za-z.%])(?<ip>[0-9A-Fa-f:]{2,45}(?:\.[0-9]{1,3}){0,3})(?:%[0-9A-Za-z_\-]{1,32})?", RegexOptions.CultureInvariant, 1000)]
     private static partial Regex BareIPv6();
 
     [GeneratedRegex(@"(?<![0-9.])(?<ip>(?:[0-9]{1,3}\.){3}[0-9]{1,3})(?![0-9]|\.[0-9])(?::(?<port>[0-9]{1,5})(?![0-9]))?", RegexOptions.CultureInvariant, 1000)]
     private static partial Regex IPv4();
 
     [GeneratedRegex(
-        @"(?<![A-Za-z0-9.\-_@%])(?:[A-Za-z0-9](?:[A-Za-z0-9\-]{0,61}[A-Za-z0-9])?\.)+(?:lan|local|localdomain|localhost|home|internal|intranet|private|corp|domain|example|test|invalid|arpa|com|net|org|edu|gov|mil|info|biz|io|dev|app|cloud|tech|online|site|xyz|top|ru|de|uk|cn|jp|fr|nl|eu|tv|cc|ca|au|br|pl|se|fi|ch|cz|kr|tw|ua|by|kz)(?![A-Za-z0-9\-]|\.[A-Za-z0-9])",
+        @"(?<![A-Za-z0-9.\-_@%])(?:[A-Za-z0-9](?:[A-Za-z0-9\-]{0,61}[A-Za-z0-9])?\.)+(?:" + HostEndings + @")(?![A-Za-z0-9\-]|\.[A-Za-z0-9])",
         RegexOptions.CultureInvariant | RegexOptions.IgnoreCase,
         1000)]
     private static partial Regex HostShaped();

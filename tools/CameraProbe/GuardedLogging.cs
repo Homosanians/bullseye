@@ -13,7 +13,7 @@ namespace Bullseye.Tools.CameraProbe;
 /// <list type="bullet">
 /// <item>Numbers, names from the code (enums), booleans and times are written as they are.</item>
 /// <item>Every other value, text above all, is untrusted: it goes through <see cref="HostScrubber.Untrusted"/>, and the line is written at Debug whatever level the library gave it. So a line that carries an address or a camera's words is seen only under <c>--debug-camera</c>, and cleaned.</item>
-/// <item>A message without a template is untrusted as a whole.</item>
+/// <item>A message without a template is untrusted as a whole. So is a template that has no value to fill in, unless it comes from one of this project's own libraries (a category that begins with <c>Bullseye.</c>).</item>
 /// <item>An exception is never handed on, because the log would print all of it. The line names its type, and its message follows on a line of its own at Debug, cleaned.</item>
 /// </list>
 /// The lines of the probe's own category are passed through unchanged: the probe cleans
@@ -21,6 +21,9 @@ namespace Bullseye.Tools.CameraProbe;
 /// </summary>
 public sealed class GuardedLoggerProvider : ILoggerProvider, ISupportExternalScope
 {
+    /// <summary>The categories of this project's libraries, whose templates are known to be fixed text.</summary>
+    private const string OwnLibraries = "Bullseye.";
+
     private readonly ILoggerProvider _inner;
     private readonly HostScrubber _scrubber;
     private readonly string _trustedCategory;
@@ -38,7 +41,9 @@ public sealed class GuardedLoggerProvider : ILoggerProvider, ISupportExternalSco
     public ILogger CreateLogger(string categoryName)
     {
         ILogger logger = _inner.CreateLogger(categoryName);
-        return string.Equals(categoryName, _trustedCategory, StringComparison.Ordinal) ? logger : new GuardedLogger(logger, _scrubber);
+        return string.Equals(categoryName, _trustedCategory, StringComparison.Ordinal)
+            ? logger
+            : new GuardedLogger(logger, _scrubber, categoryName.StartsWith(OwnLibraries, StringComparison.Ordinal));
     }
 
     public void SetScopeProvider(IExternalScopeProvider scopeProvider) => (_inner as ISupportExternalScope)?.SetScopeProvider(scopeProvider);
@@ -48,7 +53,7 @@ public sealed class GuardedLoggerProvider : ILoggerProvider, ISupportExternalSco
         // The provider behind this one belongs to the caller.
     }
 
-    private sealed class GuardedLogger(ILogger inner, HostScrubber scrubber) : ILogger
+    private sealed class GuardedLogger(ILogger inner, HostScrubber scrubber, bool ownLibrary) : ILogger
     {
         private const string TemplateKey = "{OriginalFormat}";
 
@@ -89,6 +94,14 @@ public sealed class GuardedLoggerProvider : ILoggerProvider, ISupportExternalSco
         private (string Message, bool Untrusted)? Render(IReadOnlyList<KeyValuePair<string, object?>> values)
         {
             if (values.FirstOrDefault(pair => pair.Key == TemplateKey).Value is not string template)
+            {
+                return null;
+            }
+
+            // A template without a value to fill in may be no template at all: a library that logs a
+            // text it built itself, with a camera's words in it, hands that text over as the template.
+            // This project's libraries log through fixed templates only; of others it is not known.
+            if (!ownLibrary && !template.Contains('{', StringComparison.Ordinal))
             {
                 return null;
             }

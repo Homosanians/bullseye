@@ -59,6 +59,8 @@ public class UntrustedTextTests
     [InlineData("NVR nvr7.corp.example says no (nvr7.corp.example:8080)", "NVR (address) says no ((address):8080)")]
     [InlineData("see www.vendor.com or cam.local or box.internal", "see (address) or (address) or (address)")]
     [InlineData("answer from 198.51.100.7 and fe80::1%eth0", "answer from (address) and (address)")]
+    [InlineData("fritz.box, nas.office, cam3.me and sw1.mgmt.intranet", "(address), (address), (address) and (address)")]
+    [InlineData("door.corp or door.internal or nvr.workgroup or pi.home.arpa", "(address) or (address) or (address) or (address)")]
     public void Anything_shaped_like_a_host_name_or_an_address_is_replaced(string text, string expected)
     {
         Assert.Equal(expected, Scrubber().Untrusted(text));

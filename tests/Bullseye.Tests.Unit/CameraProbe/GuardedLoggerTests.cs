@@ -124,6 +124,24 @@ public sealed class GuardedLoggerTests : IDisposable
     }
 
     [Fact]
+    public void A_template_without_values_is_only_trusted_from_the_projects_own_libraries()
+    {
+        // A library that logs a text it built itself hands that text over as the template.
+        List<KeyValuePair<string, object?>> state = [new("{OriginalFormat}", "connecting to 192.0.2.10\u001b[2J")];
+
+        Logger(LogLevel.Warning, "Other.Library").Log(LogLevel.Warning, default, state, null, static (_, _) => "unused");
+        Assert.Empty(Lines);
+
+        Logger(LogLevel.Debug, "Other.Library").Log(LogLevel.Warning, default, state, null, static (values, _) => (string)values[0].Value!);
+        Assert.EndsWith(" DBUG Other.Library: connecting to camera 1?[2J", Assert.Single(Lines), StringComparison.Ordinal);
+
+        _written.GetStringBuilder().Clear();
+        List<KeyValuePair<string, object?>> own = [new("{OriginalFormat}", "The session failed unexpectedly")];
+        Logger(LogLevel.Warning).Log(LogLevel.Warning, default, own, null, static (_, _) => "unused");
+        Assert.EndsWith(" WARN Bullseye.Media.Ingest.Rtsp: The session failed unexpectedly", Assert.Single(Lines), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void The_probes_own_lines_are_written_as_the_probe_composed_them()
     {
         ILogger logger = Logger(LogLevel.Warning, Probe);

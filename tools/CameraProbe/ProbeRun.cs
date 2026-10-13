@@ -1,6 +1,5 @@
 using System.Globalization;
 using System.Net.Sockets;
-using System.Text.RegularExpressions;
 using Bullseye.Control.Onvif;
 using Bullseye.Diagnostics;
 using Bullseye.Media.Domain;
@@ -57,7 +56,7 @@ public sealed class ProbeSeams
 /// The one exception to all of it is the index-to-host mapping, written as it is when
 /// <c>--show-hosts</c> asks for it.
 /// </summary>
-public sealed partial class ProbeRun
+public sealed class ProbeRun
 {
     private const string Category = "Bullseye.Tools.CameraProbe";
     private const string UnknownCamera = "(unknown camera)";
@@ -138,10 +137,6 @@ public sealed partial class ProbeRun
         }
     }
 
-    /// <summary>A fault code is printed when it is a plain code such as <c>ter:NotAuthorized</c>, and never otherwise.</summary>
-    [GeneratedRegex("^[A-Za-z][A-Za-z0-9_:\\-]{0,47}$", RegexOptions.CultureInvariant, 1000)]
-    private static partial Regex PlainCode();
-
     /// <summary>The state of one run, so that its steps do not pass a dozen arguments around.</summary>
     private sealed class Pass(
         ProbeOptions options,
@@ -178,13 +173,17 @@ public sealed partial class ProbeRun
                 scrubber.AddHost(camera.Device.DeviceService.Host, camera.Device.DeviceService.Port, camera.Name);
             }
 
-            ListCameras(roster);
-            SetDebugCameras(roster);
+            error.WriteLine(string.Create(CultureInfo.InvariantCulture, $"{roster.Cameras.Count} camera(s)."));
 
             // Neither part of the login is ever handed to anything that prints. Should a camera or a
-            // library quote one back, it is masked in that piece of text and nowhere else.
+            // library quote one back, it is masked in that piece of text and nowhere else. The login
+            // is asked for before anything a camera said is printed, the list of cameras included:
+            // what a camera calls itself may be the user name.
             ProbeLogin login = seams.AskLogin();
             scrubber.SetLogin(login.UserName, login.Password);
+
+            ListCameras(roster);
+            SetDebugCameras(roster);
 
             IStreamWatcher watcher = seams.WatchStreams(loggers);
             bool failed = false;
@@ -235,6 +234,14 @@ public sealed partial class ProbeRun
                     return null;
                 }
 
+                if (SecretRedactor.HoldsPasswordParameter(text))
+                {
+                    error.WriteLine(string.Create(
+                        CultureInfo.InvariantCulture,
+                        $"The text given as address {i + 1} holds a parameter named like a password or a token. Give the address without it: a command line can be read by every user of this computer."));
+                    return null;
+                }
+
                 devices.Add(new DiscoveredDevice(service, null, null));
             }
 
@@ -243,7 +250,6 @@ public sealed partial class ProbeRun
 
         private void ListCameras(CameraRoster roster)
         {
-            error.WriteLine(string.Create(CultureInfo.InvariantCulture, $"{roster.Cameras.Count} camera(s):"));
             foreach (RosterCamera camera in roster.Cameras)
             {
                 // What a camera calls itself when it answers discovery is the camera's text.
@@ -335,7 +341,10 @@ public sealed partial class ProbeRun
             {
                 string shown = Shown();
                 ProbeLog.CameraFailed(_log, shown, InWords(refused));
-                OwnWords(shown, "the failure", refused.FaultText ?? refused.Message);
+                OwnWords(
+                    shown,
+                    "the failure",
+                    refused.Failure == OnvifFailure.Fault ? $"code {refused.FaultCode}, text {refused.FaultText}" : refused.Message);
                 _rows.Add($"| {shown} | | failed; the reason is in the log line above | | | | | |");
             }
             catch (OperationCanceledException) when (!cancellation.IsCancellationRequested)
@@ -440,16 +449,16 @@ public sealed partial class ProbeRun
 
         /// <summary>
         /// A failed ONVIF request in fixed words. Of what the camera sent, only a status number
-        /// and a fault code that is a plain code are used; of what the platform reported, only
-        /// the name of the kind of error.
+        /// is used, and a fault code when it is one of <see cref="FaultCodes"/>, printed by the
+        /// probe's own name for it; of what the platform reported, only the name of the kind of error.
         /// </summary>
-        private string InWords(OnvifException failure) => failure.Failure switch
+        private static string InWords(OnvifException failure) => failure.Failure switch
         {
             OnvifFailure.Unreachable => Unreachable(failure) is { } kind
                 ? $"the camera could not be reached ({kind})"
                 : "the camera could not be reached",
-            OnvifFailure.Fault => failure.FaultCode is { } code && PlainCode().IsMatch(code) && Field(code) == code
-                ? $"the camera refused the request (fault {code})"
+            OnvifFailure.Fault => FaultCodes.NameToPrint(failure.FaultCode) is { } name
+                ? $"the camera refused the request (fault {name})"
                 : "the camera refused the request (its fault code is not shown)",
             OnvifFailure.LoginRejected => "the camera rejected the login (HTTP 401); it may need a separate ONVIF user or digest authentication",
             OnvifFailure.HttpStatus => string.Create(CultureInfo.InvariantCulture, $"the camera answered HTTP {failure.HttpStatus}"),

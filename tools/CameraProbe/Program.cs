@@ -15,8 +15,12 @@ using Microsoft.Extensions.Logging;
 //                    them. The index is a position in this run, not a name that lasts.
 //                    No host, no address, no user name, no password.
 //   a failure        Fixed words and at most a code or a number: "the camera refused the
-//                    request (fault ter:NotAuthorized)", "the camera answered HTTP 503". What
-//                    a camera or a library said in its own words is not printed.
+//                    request (fault NotAuthorized)", "the camera answered HTTP 503". A fault
+//                    code is printed only when it is a known one (FaultCodes), and then by
+//                    the probe's own name for it. What a camera or a library said in its own
+//                    words is not printed. The driver's warnings about single frames and
+//                    about drift are not printed either: they carry text, and text from
+//                    outside is for --debug-camera.
 //   --debug-camera   Adds, for that camera, the Debug lines: the own words of the camera and
 //                    of the libraries, and the stream address without its login and with
 //                    the camera's name in place of the host.
@@ -29,7 +33,8 @@ using Microsoft.Extensions.Logging;
 //   --help           The usage line on standard output, and nothing else.
 //   a bad command    What is wrong with it and the usage line on standard error, exit code
 //   line             2. A mistyped argument is named by its position and never repeated; so
-//                    is an address that cannot be read or that holds a login.
+//                    is an address that cannot be read, or that holds a login or a
+//                    parameter named like a password.
 //   an error nobody  "cameraprobe stopped on an unexpected <type of the error>." on standard
 //   expected         error, exit code 1. Never the error's message or its stack.
 //

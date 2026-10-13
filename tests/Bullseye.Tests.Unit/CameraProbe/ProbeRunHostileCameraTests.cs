@@ -94,7 +94,7 @@ public class ProbeRunHostileCameraTests
         Outcome outcome = await RunWithLoginAsync(script, "ubt", "abc", Host);
 
         string warning = Assert.Single(outcome.ErrorLines, line => line.Contains(" WARN ", StringComparison.Ordinal));
-        Assert.EndsWith("(unknown camera): the camera refused the request (fault ter:NotAuthorized) {Camera=1}", warning, StringComparison.Ordinal);
+        Assert.EndsWith("(unknown camera): the camera refused the request (fault NotAuthorized) {Camera=1}", warning, StringComparison.Ordinal);
         Assert.DoesNotContain(outcome.Lines, line => line.Contains("Sender", StringComparison.Ordinal) || line.Contains("nvr7", StringComparison.Ordinal));
         Assert.DoesNotContain(outcome.Lines, line => line.Contains("ubt", StringComparison.Ordinal) || line.Contains("abc", StringComparison.Ordinal));
         Assert.Equal(1, outcome.ExitCode);
@@ -128,7 +128,20 @@ public class ProbeRunHostileCameraTests
     [InlineData("nvr7.corp.example")]
     [InlineData("ivan-the-installer")]
     [InlineData("")]
-    public async Task A_fault_code_that_is_not_a_plain_code_is_not_printed(string code)
+    [InlineData("x:2001:db8::10")]
+    [InlineData("ip-192-0-2-10")]
+    [InlineData("C000020A")]
+    [InlineData("ter:3221225994")]
+    [InlineData("NVR7-FRONTDOOR-ACME")]
+    [InlineData("ter:NVR7FRONTDOOR")]
+    [InlineData("xZx81-kettle-drum")]
+    [InlineData("ter:xZx81kettledrum")]
+    [InlineData("NotAuthorized")]
+    [InlineData("C000020A0:NotAuthorized")]
+    [InlineData("192-0-2:NotAuthorized")]
+    [InlineData("ter:notauthorized")]
+    [InlineData("ter:NotAuthorized:192.0.2.10")]
+    public async Task A_fault_code_the_probe_does_not_know_is_not_printed(string code)
     {
         var script = new Script { LoginThrows = new OnvifException("unused") { Failure = OnvifFailure.Fault, FaultCode = code } };
 
@@ -136,6 +149,65 @@ public class ProbeRunHostileCameraTests
 
         string warning = Assert.Single(outcome.ErrorLines, line => line.Contains(" WARN ", StringComparison.Ordinal));
         Assert.EndsWith("the camera refused the request (its fault code is not shown) {Camera=1}", warning, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("ter:NotAuthorized", "NotAuthorized")]
+    [InlineData("env:Sender", "Sender")]
+    [InlineData("s:Receiver", "Receiver")]
+    [InlineData("SOAPENV1:ActionNotSupported", "ActionNotSupported")]
+    [InlineData("ter:InvalidArgVal", "InvalidArgVal")]
+    [InlineData("ter:NoProfile", "NoProfile")]
+    public async Task A_known_fault_code_is_printed_by_its_name_and_none_of_the_cameras_letters(string code, string name)
+    {
+        var script = new Script { LoginThrows = new OnvifException("unused") { Failure = OnvifFailure.Fault, FaultCode = code } };
+
+        Outcome outcome = await RunAsync(script, Host);
+
+        string warning = Assert.Single(outcome.ErrorLines, line => line.Contains(" WARN ", StringComparison.Ordinal));
+        Assert.EndsWith($"the camera refused the request (fault {name}) {{Camera=1}}", warning, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task The_code_as_the_camera_wrote_it_is_shown_under_debug_camera_cleaned()
+    {
+        var script = new Script
+        {
+            LoginThrows = new OnvifException("unused") { Failure = OnvifFailure.Fault, FaultCode = "x:2001:db8::10", FaultText = "no" },
+        };
+
+        Outcome outcome = await RunAsync(script, "--debug-camera", "1", Host);
+
+        Assert.Contains(outcome.ErrorLines, line => line.Contains(" DBUG ", StringComparison.Ordinal) && line.EndsWith("code x:(address), text no {Camera=1}", StringComparison.Ordinal));
+        Assert.DoesNotContain(outcome.Lines, line => line.Contains("db8", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task What_discovery_heard_is_listed_once_the_login_is_known_so_that_a_name_equal_to_it_is_masked()
+    {
+        var found = new DiscoveredDevice(new Uri($"http://{Host}/onvif/device_service"), User, "Dome");
+        var script = new Script { Found = [found] };
+
+        Outcome outcome = await RunAsync(script);
+
+        Assert.Contains("  camera 1  *** Dome", outcome.ErrorLines);
+        Assert.DoesNotContain(outcome.Lines, line => line.Contains(User, StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Theory]
+    [InlineData("http://192.0.2.10/onvif/device_service?password=hunter2-secret")]
+    [InlineData("http://192.0.2.10/onvif/device_service?user=admin&pwd=hunter2-secret")]
+    [InlineData("192.0.2.10/x?token=hunter2-secret")]
+    public async Task An_address_with_a_password_parameter_is_refused_by_its_position(string address)
+    {
+        var script = new Script();
+
+        Outcome outcome = await RunAsync(script, "--show-hosts", address);
+
+        Assert.Equal(2, outcome.ExitCode);
+        Assert.Equal(0, script.Opened);
+        Assert.Contains(outcome.ErrorLines, line => line.Contains("address 1", StringComparison.Ordinal) && line.Contains("password", StringComparison.Ordinal));
+        Assert.DoesNotContain(outcome.Lines, line => line.Contains("hunter2", StringComparison.Ordinal) || line.Contains("192.0.2", StringComparison.Ordinal));
     }
 
     [Fact]

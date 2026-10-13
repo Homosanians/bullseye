@@ -79,7 +79,9 @@ The probe asks for the user name and the password at the prompt. The password is
 
 The login stays in the probe's memory. It is not printed, not logged, not written to a file, and not put into an address or a command line, so other users of the computer cannot read it from the process list.
 
-For the same reason the probe refuses an address that has a login in it, such as `http://user:password@192.0.2.10/`: what you type on a command line can be read by other users too. It names the address by its position and prints none of it.
+For the same reason the probe refuses an address that has a login in it, such as `http://user:password@192.0.2.10/`, or a parameter named like a password or a token, such as `?password=...`: what you type on a command line can be read by other users too. It names the address by its position and prints none of it.
+
+The probe asks for the login before it lists the cameras, because the list holds what each camera calls itself, and that is cleaned with the login known.
 
 ### What it prints
 
@@ -98,12 +100,12 @@ The only lines the probe writes a host into are the ones `--show-hosts` adds.
 
 A camera supplies text: the name it announces, its manufacturer and model, the names of its profiles, what its encoder offers, its fault messages. A camera can put anything there, and so can a device that answers in a camera's place. The probe treats all of it, and everything a library says about a camera, as untrusted:
 
-- **A failure is reported in the probe's own words**, with at most a code or a number: `the camera refused the request (fault ter:NotAuthorized)`, `the camera answered HTTP 503`, `the camera could not be reached (ConnectionError)`. The camera's own message is not printed. A fault code is printed only when it is a plain code.
-- **A camera's or a library's own words appear only with `--debug-camera`**, on Debug lines, and cleaned by the rule below.
+- **A failure is reported in the probe's own words**, with at most a code or a number: `the camera refused the request (fault NotAuthorized)`, `the camera answered HTTP 503`, `the camera could not be reached (ConnectionError)`. The camera's own message is not printed. A fault code is the camera's text too, so it is printed only when it is one of the codes the SOAP and ONVIF standards name, and then by the probe's own spelling of its name; any other code shows as `its fault code is not shown`.
+- **A camera's or a library's own words appear only with `--debug-camera`**, on Debug lines, and cleaned by the rule below. That includes the RTSP driver's warnings about a discarded frame, about a session that ended, and about video time drifting from the clock: they carry text, so without `--debug-camera` you do not see them. The probe reports a stream that failed in its own words either way.
 - **Every piece of such text is cleaned before it is put into a line.** One rule covers all of it:
   1. Characters that only look different are made plain, and characters that do not show are removed.
   2. The login is masked as `***`: the user name in any case, the password as typed, and both in the encodings a device could echo them in. Any `Basic` or `Digest` credential is masked whatever it holds.
-  3. A host of this run becomes its camera's index. The host of any address, any IP address, and any name shaped like a host name (a dotted name that ends in a top-level domain or in `.lan`, `.local`, `.home` and the like) become `(address)`.
+  3. A host of this run becomes its camera's index. The host of any address, any IP address, and any name shaped like a host name (a dotted name that ends in a common top-level domain or in an ending private networks use, such as `.lan`, `.local`, `.home`, `.box`, `.office`, `.corp` or `.internal`) become `(address)`.
   4. Everything that is not printable ASCII becomes `?`, and so does `|`. A camera cannot send an escape sequence to your terminal, start a line that looks like one of the probe's, or add a column to a table.
      A control character placed inside an address or inside the login does not hide it: steps 2 and 3 are also done with those characters taken out. Where it cannot be told whether such a character stands inside a host name or beside it, the whole word shows as `***`.
   5. The text is cut at 64 characters for a field and 160 for a sentence, and the cut is marked with `...`.
