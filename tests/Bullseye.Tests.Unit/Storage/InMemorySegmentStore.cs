@@ -58,6 +58,24 @@ internal sealed class InMemorySegmentStore : ISegmentStore
 
     public byte[]? Read(SegmentId id) => _byPath.TryGetValue(SegmentPath.For(id), out StoredSegment? segment) ? segment.Bytes : null;
 
+    public IEnumerable<SegmentEntry> List() =>
+        [.. _segments.Select(segment => new SegmentEntry(Truncated(segment.Id), segment.Bytes.Length))];
+
+    public Stream? OpenRead(SegmentId id) =>
+        _byPath.TryGetValue(SegmentPath.For(id), out StoredSegment? segment) ? new MemoryStream(segment.Bytes, writable: false) : null;
+
+    public void Delete(SegmentId id)
+    {
+        if (_byPath.Remove(SegmentPath.For(id), out StoredSegment? segment))
+        {
+            _segments.Remove(segment);
+        }
+    }
+
+    /// <summary>The id as a path keeps it: to the millisecond, like the store on disk.</summary>
+    private static SegmentId Truncated(SegmentId id) =>
+        SegmentPath.TryParse(SegmentPath.For(id), out SegmentId parsed) ? parsed : id;
+
     private sealed class Writer(StoredSegment segment) : ISegmentWriter
     {
         public void Append(ReadOnlyMemory<byte> fragment)
@@ -86,7 +104,7 @@ internal sealed class InMemorySegmentStore : ISegmentStore
 
 /// <summary>
 /// A store that fails on demand. <see cref="FailWhen"/> is asked before every operation
-/// ("begin", "append" or "complete"); when it says yes, the operation throws as a full disk would
+/// ("begin", "append", "complete", "list", "read" or "delete"); when it says yes, the operation throws as a full disk would
 /// and nothing is stored.
 /// </summary>
 internal sealed class FaultInjectingSegmentStore : ISegmentStore
@@ -104,6 +122,24 @@ internal sealed class FaultInjectingSegmentStore : ISegmentStore
     {
         Check("begin");
         return new Writer(this, Inner.Begin(id, header));
+    }
+
+    public IEnumerable<SegmentEntry> List()
+    {
+        Check("list");
+        return Inner.List();
+    }
+
+    public Stream? OpenRead(SegmentId id)
+    {
+        Check("read");
+        return Inner.OpenRead(id);
+    }
+
+    public void Delete(SegmentId id)
+    {
+        Check("delete");
+        Inner.Delete(id);
     }
 
     private void Check(string operation)

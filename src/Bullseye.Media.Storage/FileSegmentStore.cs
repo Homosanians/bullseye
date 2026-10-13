@@ -99,6 +99,112 @@ public sealed class FileSegmentStore : ISegmentStore
         }
     }
 
+    public IEnumerable<SegmentEntry> List()
+    {
+        if (!Directory.Exists(Root))
+        {
+            yield break;
+        }
+
+        IEnumerator<string> files;
+        try
+        {
+            files = Directory.EnumerateFiles(Root, "*" + SegmentExtension, SearchOption.AllDirectories).GetEnumerator();
+        }
+        catch (Exception error) when (SegmentStoreException.IsFileSystemError(error))
+        {
+            throw SegmentStoreException.From(error, "Listing the segments");
+        }
+
+        using (files)
+        {
+            while (true)
+            {
+                SegmentEntry? entry = null;
+                try
+                {
+                    if (!files.MoveNext())
+                    {
+                        yield break;
+                    }
+
+                    string name = Path.GetRelativePath(Root, files.Current).Replace('\\', '/');
+                    if (SegmentPath.TryParse(name, out SegmentId id))
+                    {
+                        entry = new SegmentEntry(id, new FileInfo(files.Current).Length);
+                    }
+                }
+                catch (FileNotFoundException)
+                {
+                    // Deleted between the listing and the look: not there any more.
+                }
+                catch (Exception error) when (SegmentStoreException.IsFileSystemError(error))
+                {
+                    throw SegmentStoreException.From(error, "Listing the segments");
+                }
+
+                if (entry is { } found)
+                {
+                    yield return found;
+                }
+            }
+        }
+    }
+
+    public Stream? OpenRead(SegmentId id)
+    {
+        string name = SegmentPath.For(id);
+        string path = Path.Combine(Root, name.Replace('/', Path.DirectorySeparatorChar));
+        try
+        {
+            // The writer keeps the file open for writing, and retention may delete it while it is read.
+            return new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, bufferSize: 64 * 1024, FileOptions.SequentialScan);
+        }
+        catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return null;
+        }
+        catch (Exception error) when (SegmentStoreException.IsFileSystemError(error))
+        {
+            throw SegmentStoreException.From(error, $"Opening segment {name}");
+        }
+    }
+
+    public void Delete(SegmentId id)
+    {
+        string name = SegmentPath.For(id);
+        string path = Path.Combine(Root, name.Replace('/', Path.DirectorySeparatorChar));
+        try
+        {
+            File.Delete(path);
+        }
+        catch (DirectoryNotFoundException)
+        {
+            return;
+        }
+        catch (Exception error) when (SegmentStoreException.IsFileSystemError(error))
+        {
+            throw SegmentStoreException.From(error, $"Deleting segment {name}");
+        }
+
+        // The hour and the day directory go when they are empty; the stream and camera directories stay.
+        string? directory = Path.GetDirectoryName(path);
+        for (int level = 0; level < 2 && directory is not null; level++)
+        {
+            try
+            {
+                Directory.Delete(directory, recursive: false);
+            }
+            catch (Exception error) when (SegmentStoreException.IsFileSystemError(error))
+            {
+                // Not empty, or already gone: either way there is nothing more to tidy.
+                break;
+            }
+
+            directory = Path.GetDirectoryName(directory);
+        }
+    }
+
     /// <summary>
     /// Deals with the <c>.mp4.part</c> files a crash or a power failure left under the root. Meant
     /// to run once, before anything records. A partial file in which a reader finds a header and at
