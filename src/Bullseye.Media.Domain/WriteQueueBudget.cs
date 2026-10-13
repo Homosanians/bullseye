@@ -330,7 +330,7 @@ public sealed class WriteQueueBudget
 /// <para>
 /// An object and not a struct: a struct could be copied and each copy released. Making that safe
 /// without allocating needs a table of slots with generations inside the budget, more to go wrong
-/// under the lock than 32 bytes for a frame that already has its data and its queued work on the heap.
+/// under the lock than 40 bytes for a frame that already has its data and its queued work on the heap.
 /// </para>
 /// <para>Threading: safe for any number of threads; exactly one release takes effect.</para>
 /// </summary>
