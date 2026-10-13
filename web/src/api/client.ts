@@ -1,8 +1,14 @@
 import {
   isAdoption,
+  isCoverage,
   isDevice,
   isDiscoveredCamera,
+  isHealth,
   isListOf,
+  isRecordedSegment,
+  isSession,
+  isSettings,
+  isStreamTest,
   toProblem,
   type Guard,
 } from './shapes';
@@ -10,12 +16,22 @@ import type {
   Adoption,
   ApiRoutes,
   AssignRolesRequest,
+  Coverage,
+  Credentials,
   Device,
   DiscoveredCamera,
+  Health,
+  ManualAdoptionRequest,
   ProbeCameraRequest,
   ProblemDetails,
+  RecordedSegment,
   RouteKey,
+  Session,
+  Settings,
   StartAdoptionRequest,
+  StreamRole,
+  StreamTest,
+  UpdateSettingsRequest,
 } from './types';
 
 /*
@@ -54,16 +70,43 @@ export class MalformedResponseError extends Error {
 }
 
 export interface ApiClient {
+  /** Tells whether to show the first-run screen, the sign-in screen or the app. */
+  getSession(): Promise<Session>;
+  /** Makes the first admin account and signs in. Only works while no account exists. */
+  setUp(request: Credentials): Promise<Session>;
+  signIn(request: Credentials): Promise<Session>;
+  signOut(): Promise<void>;
   listDevices(): Promise<Device[]>;
+  /** Stops and forgets the camera. Its footage stays until retention removes it. */
+  deleteDevice(deviceId: string): Promise<void>;
+  getCoverage(deviceId: string, range: { from: string; to: string }): Promise<Coverage>;
+  /** Every segment that overlaps the range, oldest first. */
+  listSegments(
+    deviceId: string,
+    query: { stream: StreamRole; from: string; to: string },
+  ): Promise<RecordedSegment[]>;
   listDiscoveredCameras(): Promise<DiscoveredCamera[]>;
   /** Asks one address for a camera that discovery did not list. */
   probeCamera(request: ProbeCameraRequest): Promise<DiscoveredCamera>;
   startAdoption(request: StartAdoptionRequest): Promise<Adoption>;
+  /** Adds a camera by its stream addresses, for one without usable ONVIF. */
+  startManualAdoption(request: ManualAdoptionRequest): Promise<Adoption>;
   assignRoles(adoptionId: string, request: AssignRolesRequest): Promise<Adoption>;
-  /** Ends the adoption: the camera becomes a device and recording starts. */
+  /** Connects and measures both assigned streams. Takes up to twenty seconds. */
+  testAdoption(adoptionId: string): Promise<StreamTest>;
+  /** Ends the adoption: the camera becomes a device and recording starts. Needs a passed test. */
   confirmAdoption(adoptionId: string): Promise<Device>;
   /** Abandons the adoption, so the server forgets the camera's credential. */
   cancelAdoption(adoptionId: string): Promise<void>;
+  getSettings(): Promise<Settings>;
+  updateSettings(request: UpdateSettingsRequest): Promise<Settings>;
+  getHealth(): Promise<Health>;
+  /** The WebSocket address of a device's live stream, on this page's origin. */
+  liveUrl(deviceId: string, stream: StreamRole): string;
+  /** The WebSocket address of an adoption's preview while its test is open. */
+  previewUrl(adoptionId: string, stream: StreamRole): string;
+  /** The address of one segment file, relative like every API path. `start` is the segment's start. */
+  segmentUrl(deviceId: string, stream: StreamRole, start: string): string;
 }
 
 export type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
@@ -73,18 +116,39 @@ export interface ApiClientOptions {
   fetch?: Fetch;
   /** Relative by default, so the app works under any base path. */
   baseUrl?: string;
+  /** Called when the server answers 401: the session ended. The call still fails with its ApiError. */
+  onSessionLost?: () => void;
 }
 
 /** How to check each route's 2xx body; null where the answer has none. */
 const SHAPES: { [Key in RouteKey]: Guard<ApiRoutes[Key]['response']> | null } = {
+  'GET session': isSession,
+  'POST setup': isSession,
+  'POST session': isSession,
+  'DELETE session': null,
   'GET devices': isListOf(isDevice),
+  'DELETE devices/{id}': null,
+  'GET devices/{id}/coverage': isCoverage,
+  'GET devices/{id}/segments': isListOf(isRecordedSegment),
   'GET discovery/cameras': isListOf(isDiscoveredCamera),
   'POST discovery/probe': isDiscoveredCamera,
   'POST adoptions': isAdoption,
+  'POST adoptions/manual': isAdoption,
   'PUT adoptions/{id}/roles': isAdoption,
+  'POST adoptions/{id}/test': isStreamTest,
   'POST adoptions/{id}/confirm': isDevice,
   'DELETE adoptions/{id}': null,
+  'GET settings': isSettings,
+  'PATCH settings': isSettings,
+  'GET health': isHealth,
 };
+
+/** A WebSocket needs an absolute address; it is the page's own origin, with the socket scheme. */
+function socketUrl(path: string): string {
+  const url = new URL(path, document.baseURI);
+  url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+  return url.toString();
+}
 
 export function createApiClient(options: ApiClientOptions = {}): ApiClient {
   const send: Fetch = options.fetch ?? ((input, init) => fetch(input, init));
@@ -94,13 +158,15 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     route: Key,
     id: string | null,
     body: ApiRoutes[Key]['request'],
+    query?: Record<string, string>,
   ): Promise<ApiRoutes[Key]['response']> {
     const [method = 'GET', template = ''] = route.split(' ');
     const path = template.replace('{id}', encodeURIComponent(id ?? ''));
+    const search = query ? `?${new URLSearchParams(query).toString()}` : '';
 
     let response: Response;
     try {
-      response = await send(`${baseUrl}/${path}`, {
+      response = await send(`${baseUrl}/${path}${search}`, {
         method,
         headers: {
           Accept: 'application/json',
@@ -114,6 +180,7 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
 
     if (!response.ok) {
       const parsed: unknown = await response.json().catch(() => null);
+      if (response.status === 401) options.onSessionLost?.();
       throw new ApiError(toProblem(parsed, response.status));
     }
 
@@ -131,8 +198,29 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
   }
 
   return {
+    getSession() {
+      return call('GET session', null, undefined);
+    },
+    setUp(body) {
+      return call('POST setup', null, body);
+    },
+    signIn(body) {
+      return call('POST session', null, body);
+    },
+    signOut() {
+      return call('DELETE session', null, undefined);
+    },
     async listDevices() {
       return (await call('GET devices', null, undefined)).items;
+    },
+    deleteDevice(deviceId) {
+      return call('DELETE devices/{id}', deviceId, undefined);
+    },
+    getCoverage(deviceId, range) {
+      return call('GET devices/{id}/coverage', deviceId, undefined, range);
+    },
+    async listSegments(deviceId, query) {
+      return (await call('GET devices/{id}/segments', deviceId, undefined, query)).items;
     },
     async listDiscoveredCameras() {
       return (await call('GET discovery/cameras', null, undefined)).items;
@@ -143,14 +231,40 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     startAdoption(body) {
       return call('POST adoptions', null, body);
     },
+    startManualAdoption(body) {
+      return call('POST adoptions/manual', null, body);
+    },
     assignRoles(adoptionId, body) {
       return call('PUT adoptions/{id}/roles', adoptionId, body);
+    },
+    testAdoption(adoptionId) {
+      return call('POST adoptions/{id}/test', adoptionId, undefined);
     },
     confirmAdoption(adoptionId) {
       return call('POST adoptions/{id}/confirm', adoptionId, undefined);
     },
     cancelAdoption(adoptionId) {
       return call('DELETE adoptions/{id}', adoptionId, undefined);
+    },
+    getSettings() {
+      return call('GET settings', null, undefined);
+    },
+    updateSettings(body) {
+      return call('PATCH settings', null, body);
+    },
+    getHealth() {
+      return call('GET health', null, undefined);
+    },
+    liveUrl(deviceId, stream) {
+      return socketUrl(`${baseUrl}/devices/${encodeURIComponent(deviceId)}/live/${stream}`);
+    },
+    previewUrl(adoptionId, stream) {
+      return socketUrl(`${baseUrl}/adoptions/${encodeURIComponent(adoptionId)}/preview/${stream}`);
+    },
+    segmentUrl(deviceId, stream, start) {
+      const at = Date.parse(start);
+      if (Number.isNaN(at)) throw new RangeError('A segment start must be an ISO 8601 time');
+      return `${baseUrl}/devices/${encodeURIComponent(deviceId)}/recordings/${stream}/${at}.mp4`;
     },
   };
 }
