@@ -1,0 +1,445 @@
+using System.Net;
+using System.Security.Cryptography.X509Certificates;
+using Bullseye.Control.Domain.Settings;
+using Bullseye.Control.Host.Hosting;
+using Bullseye.Control.Host.Media;
+using Bullseye.Control.Host.Store;
+using Bullseye.Media.Domain;
+using Bullseye.Media.Host;
+using Bullseye.Media.Storage;
+using Bullseye.Security;
+using Bullseye.Tests.Unit.ControlHost;
+using Bullseye.Tests.Unit.Media;
+using Bullseye.Tests.Unit.Storage;
+using Grpc.Core;
+using Grpc.Net.Client;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting.Server;
+using Microsoft.AspNetCore.Hosting.Server.Features;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Wire = Bullseye.Contracts.Media;
+
+namespace Bullseye.Tests.Unit.Host;
+
+/// <summary>
+/// The media core as a process runs it in serve mode, on a loopback port of its own with real mutual TLS, spoken to
+/// by the control plane's own client (<see cref="GrpcMediaCore"/>). Cameras are stand-ins; both ends run on clocks that
+/// only a test moves, so no limit fires under load.
+/// </summary>
+public sealed class ServeHostTests : IDisposable
+{
+    private const string MadeUpUser = "u-3e9a-made-up-viewer";
+    private const string MadeUpPassword = "p-c41f-made-up-password-y";
+    private static readonly TimeSpan Soon = TimeSpan.FromSeconds(10);
+
+    private readonly TempDirectory _directory = new();
+    private readonly StandInCameras _cameras = new();
+    private readonly ManualTimeProvider _time = new(new DateTimeOffset(2026, 10, 14, 9, 0, 0, TimeSpan.Zero));
+
+    public void Dispose()
+    {
+        _cameras.Dispose();
+        _directory.Dispose();
+    }
+
+    private ServeOptions Options => new()
+    {
+        RecordingsRoot = Path.Combine(_directory.Path, "recordings"),
+        DataDirectory = Path.Combine(_directory.Path, "data"),
+        ListenAddress = new IPEndPoint(IPAddress.Loopback, 0),
+        LogLevel = LogLevel.Trace,
+    };
+
+    private string IdentityFile => Path.Combine(Options.Keys, ServeHost.IdentityFileName);
+
+    private async Task<WebApplication> StartAsync(ILoggerProvider? logs = null, StandInCameras? cameras = null, Action<WebApplicationBuilder>? also = null)
+    {
+        WebApplication app = ServeHost.Build(
+            Options,
+            builder =>
+            {
+                builder.Services.AddSingleton<TimeProvider>(_time);
+                builder.Services.AddSingleton(new MediaCoreOptions { Sessions = (cameras ?? _cameras).Sessions });
+                if (logs is not null)
+                {
+                    builder.Logging.AddProvider(logs);
+                }
+
+                also?.Invoke(builder);
+            },
+            TextWriter.Null);
+        await app.StartAsync();
+        return app;
+    }
+
+    private static Uri Address(WebApplication app) =>
+        new(app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single());
+
+    private GrpcMediaCore Client(WebApplication app, ILoggerFactory? loggers = null, string? keys = null) =>
+        new(new ControlOptions { DataDirectory = _directory.Path, KeyDirectory = keys ?? Options.Keys, MediaCoreAddress = Address(app) }, _time, loggers);
+
+    private static Wire.DesiredConfiguration Desired(long version, string user = MadeUpUser, string password = MadeUpPassword) => new()
+    {
+        Version = version,
+        SegmentSeconds = 60,
+        SpaceLimitPercent = 90,
+        GlobalRetention = new Wire.RetentionSettings { TotalDays = 30 },
+        Cameras =
+        {
+            new Wire.CameraSettings
+            {
+                Id = "gate",
+                UserName = user,
+                Password = password,
+                Retention = new Wire.RetentionSettings { TotalDays = 30 },
+                Streams = { new Wire.StreamSettings { Role = Wire.StreamRole.Main, Address = "rtsp://192.0.2.10/main", SilenceSeconds = 20, Recorded = true } },
+            },
+        },
+    };
+
+    private static Wire.MediaCoreControl.MediaCoreControlClient Stranger(Uri address, X509Certificate2 server, X509Certificate2? shown, out IDisposable owned)
+    {
+        var handler = new SocketsHttpHandler();
+        handler.SslOptions.RemoteCertificateValidationCallback = (_, presented, _, _) => SharedIdentity.IsSame(server, presented);
+        if (shown is not null)
+        {
+            handler.SslOptions.ClientCertificates = [shown];
+        }
+
+        var channel = GrpcChannel.ForAddress(address, new GrpcChannelOptions { HttpHandler = handler, DisposeHttpClient = true });
+        owned = channel;
+        return new Wire.MediaCoreControl.MediaCoreControlClient(channel);
+    }
+
+    [Fact]
+    public async Task The_control_planes_own_client_applies_and_reads_back_over_mutual_tls_with_the_one_identity()
+    {
+        await using WebApplication app = await StartAsync();
+        using GrpcMediaCore media = Client(app);
+
+        Wire.ApplyReply reply = await media.ApplyAsync(Desired(4), CancellationToken.None);
+        Assert.True(SpinWait.SpinUntil(() => _cameras.Began("gate/main") == 1, Soon));
+        Wire.StatusReply status = await media.GetStatusAsync(CancellationToken.None);
+
+        Assert.Equal((4L, Wire.ApplyOutcome.Applied, 1), (reply.AppliedVersion, reply.Outcome, reply.StreamsStarted));
+        Assert.Equal(4, status.AppliedVersion);
+        Assert.Equal("gate", Assert.Single(status.Streams).CameraId);
+        Assert.Equal(Wire.ContractRevision.Current, status.ContractRevision);
+        Assert.Equal(_time.GetUtcNow().ToUnixTimeMilliseconds(), status.StartedUnixMs);
+        Assert.Equal((MadeUpUser, MadeUpPassword), (_cameras.Last("gate/main").Options.UserName, _cameras.Last("gate/main").Options.Password));
+        await app.StopAsync();
+    }
+
+    [Fact]
+    public async Task A_caller_with_another_identity_or_none_is_refused_and_the_client_refuses_a_server_with_another()
+    {
+        await using WebApplication app = await StartAsync();
+        using X509Certificate2 ours = SharedIdentity.LoadOrCreate(IdentityFile, TimeProvider.System);
+        using X509Certificate2 theirs = SharedIdentity.LoadOrCreate(Path.Combine(_directory.Path, "other", ServeHost.IdentityFileName), TimeProvider.System);
+
+        Wire.MediaCoreControl.MediaCoreControlClient stranger = Stranger(Address(app), ours, theirs, out IDisposable strangerChannel);
+        Wire.MediaCoreControl.MediaCoreControlClient nobody = Stranger(Address(app), ours, null, out IDisposable nobodyChannel);
+        using (strangerChannel)
+        using (nobodyChannel)
+        {
+            await Assert.ThrowsAsync<RpcException>(async () => await stranger.GetStatusAsync(new Wire.StatusRequest()));
+            await Assert.ThrowsAsync<RpcException>(async () => await nobody.GetStatusAsync(new Wire.StatusRequest()));
+        }
+
+        // The control plane's client with another identity file trusts neither the server nor is trusted by it.
+        using GrpcMediaCore other = Client(app, keys: Path.Combine(_directory.Path, "other"));
+        await Assert.ThrowsAsync<MediaUnavailableException>(() => other.GetStatusAsync(CancellationToken.None));
+
+        Wire.MediaCoreControl.MediaCoreControlClient member = Stranger(Address(app), ours, ours, out IDisposable memberChannel);
+        using (memberChannel)
+        {
+            Assert.Equal(0, (await member.GetStatusAsync(new Wire.StatusRequest())).AppliedVersion);
+        }
+
+        await app.StopAsync();
+    }
+
+    [Fact]
+    public async Task The_listener_speaks_http_1_too_for_the_live_websocket_with_the_same_identity()
+    {
+        await using WebApplication app = await StartAsync();
+        using X509Certificate2 ours = SharedIdentity.LoadOrCreate(IdentityFile, TimeProvider.System);
+        using var handler = new SocketsHttpHandler();
+        handler.SslOptions.ClientCertificates = [ours];
+        handler.SslOptions.RemoteCertificateValidationCallback = (_, presented, _, _) => SharedIdentity.IsSame(ours, presented);
+        using var http = new HttpClient(handler);
+
+        using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(Address(app), "/nothing-here")) { Version = HttpVersion.Version11, VersionPolicy = HttpVersionPolicy.RequestVersionExact };
+        using HttpResponseMessage answer = await http.SendAsync(request);
+
+        Assert.Equal((HttpVersion.Version11, HttpStatusCode.NotFound), (answer.Version, answer.StatusCode));
+        await app.StopAsync();
+    }
+
+    [Fact]
+    public async Task An_identity_long_past_its_dates_still_joins_the_two_processes()
+    {
+        // Ten years is the identity's life (D2); what is trusted is that it is this certificate, not its dates. Made 11 years ago.
+        using (SharedIdentity.LoadOrCreate(IdentityFile, new ManualTimeProvider(_time.GetUtcNow().AddYears(-11))))
+        {
+        }
+
+        await using WebApplication app = await StartAsync();
+        using GrpcMediaCore media = Client(app);
+
+        Assert.Equal(0, (await media.GetStatusAsync(CancellationToken.None)).AppliedVersion);
+        await app.StopAsync();
+    }
+
+    [Fact]
+    public async Task The_identity_is_disposed_with_the_host()
+    {
+        WebApplication app = await StartAsync();
+        X509Certificate2 identity = app.Services.GetRequiredService<X509Certificate2>();
+        Assert.NotEqual(IntPtr.Zero, identity.Handle);
+
+        await app.StopAsync();
+        await app.DisposeAsync();
+
+        Assert.Equal(IntPtr.Zero, identity.Handle);
+    }
+
+    [Fact]
+    public async Task A_configuration_refused_whole_comes_back_as_its_plain_reason()
+    {
+        await using WebApplication app = await StartAsync();
+        using GrpcMediaCore media = Client(app);
+        Wire.DesiredConfiguration broken = Desired(4);
+        broken.SegmentSeconds = 1;
+
+        MediaRefusedException refused = await Assert.ThrowsAsync<MediaRefusedException>(() => media.ApplyAsync(broken, CancellationToken.None));
+
+        Assert.Equal("The segment length must be between 2 and 600 seconds.", refused.Message);
+        Assert.Equal(0, (await media.GetStatusAsync(CancellationToken.None)).AppliedVersion);
+        await app.StopAsync();
+    }
+
+    [Fact]
+    public async Task No_line_of_either_end_holds_the_login_even_with_every_category_at_trace()
+    {
+        var logs = new CapturedLogs();
+        await using WebApplication app = await StartAsync(logs);
+        using var loggers = LoggerFactory.Create(builder => builder.SetMinimumLevel(LogLevel.Trace).AddProvider(logs));
+        using GrpcMediaCore media = Client(app, loggers);
+
+        await media.ApplyAsync(Desired(4), CancellationToken.None);
+        await media.GetStatusAsync(CancellationToken.None);
+        Wire.DesiredConfiguration refusedWhole = Desired(5);
+        refusedWhole.SegmentSeconds = 0;
+        await Assert.ThrowsAsync<MediaRefusedException>(() => media.ApplyAsync(refusedWhole, CancellationToken.None));
+        Wire.DesiredConfiguration refusedCamera = Desired(6);
+        refusedCamera.Cameras[0].Streams[0].Address = $"rtsp://{MadeUpUser}:{MadeUpPassword}@192.0.2.10/main";
+        Wire.ApplyReply reply = await media.ApplyAsync(refusedCamera, CancellationToken.None);
+        await media.StartPreviewAsync(
+            new Wire.PreviewRequest
+            {
+                PreviewId = "p1",
+                UserName = MadeUpUser,
+                Password = MadeUpPassword,
+                WaitSeconds = 5,
+                LifetimeSeconds = 60,
+                Streams = { new Wire.StreamSettings { Role = Wire.StreamRole.Main, Address = "rtsp://192.0.2.10/main" } },
+            },
+            CancellationToken.None);
+        await media.StopPreviewAsync("p1", CancellationToken.None);
+        await app.StopAsync();
+
+        // Both ends' gRPC lines are there to be searched, and the core's own, or the test proves nothing.
+        Assert.Contains(logs.Lines, line => line.Category.StartsWith("Grpc.Net.Client", StringComparison.Ordinal));
+        Assert.Contains(logs.Lines, line => line.Category.StartsWith("Grpc.AspNetCore", StringComparison.Ordinal));
+        Assert.Contains(logs.Lines, line => line.Category.StartsWith("Microsoft.AspNetCore", StringComparison.Ordinal));
+        Assert.Contains(logs.Lines, line => line.Category == "Bullseye.Media.Host" && line.Message.Contains("Preview p1 started", StringComparison.Ordinal));
+        Assert.Contains(logs.Lines, line => line.Category == "Bullseye.Media.Host" && line.Message.Contains("is refused", StringComparison.Ordinal));
+        Assert.DoesNotContain(MadeUpPassword, logs.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain(MadeUpUser, logs.Text, StringComparison.Ordinal);
+        Assert.All(reply.Refused, refusal => Assert.DoesNotContain(MadeUpPassword, refusal.Reason, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_core_that_was_told_what_to_record_records_it_again_after_a_restart_with_nobody_connected()
+    {
+        await using (WebApplication first = await StartAsync())
+        {
+            using GrpcMediaCore media = Client(first);
+            await media.ApplyAsync(Desired(9), CancellationToken.None);
+            await first.StopAsync();
+        }
+
+        // The same stand-in cameras, whose frames go on later than the first run's, as a real camera's would.
+        await using WebApplication second = await StartAsync();
+
+        // Nobody has connected: the core runs what was saved, version and login included.
+        MediaCore core = second.Services.GetRequiredService<MediaCore>();
+        Assert.Equal(9, core.Configuration.Version);
+        Assert.Equal("gate", Assert.Single(core.Streams).CameraId);
+        Assert.True(SpinWait.SpinUntil(() => _cameras.Began("gate/main") == 2, Soon));
+        Assert.Equal((MadeUpUser, MadeUpPassword), (_cameras.Last("gate/main").Options.UserName, _cameras.Last("gate/main").Options.Password));
+        Assert.Empty(second.Services.GetRequiredService<MediaControl>().Status().Alerts);
+
+        // The push at the connect that follows changes nothing that runs.
+        using GrpcMediaCore media2 = Client(second);
+        Wire.ApplyReply reply = await media2.ApplyAsync(Desired(9), CancellationToken.None);
+        Assert.Equal((Wire.ApplyOutcome.Applied, 0, 0, 0), (reply.Outcome, reply.StreamsStarted, reply.StreamsStopped, reply.StreamsRestarted));
+        Assert.Equal(2, _cameras.Began("gate/main"));
+        await second.StopAsync();
+    }
+
+    [Fact]
+    public async Task A_damaged_saved_configuration_starts_the_core_empty_and_says_so_instead_of_failing_every_start()
+    {
+        Directory.CreateDirectory(Options.DataDirectory);
+        await File.WriteAllBytesAsync(Path.Combine(Options.DataDirectory, AppliedConfigurationFile.FileName), [1, 2, 3, 4, 5]);
+
+        await using WebApplication app = await StartAsync();
+        using GrpcMediaCore media = Client(app);
+        Wire.StatusReply status = await media.GetStatusAsync(CancellationToken.None);
+
+        Assert.Equal(0, status.AppliedVersion);
+        Assert.Empty(status.Streams);
+        Assert.Equal("saved-configuration-unreadable", Assert.Single(status.Alerts).Kind);
+
+        await media.ApplyAsync(Desired(2), CancellationToken.None);
+        Assert.Empty((await media.GetStatusAsync(CancellationToken.None)).Alerts);
+        Assert.Equal(2, app.Services.GetRequiredService<AppliedConfigurationFile>().Load()!.Version);
+        await app.StopAsync();
+    }
+
+    [Fact]
+    public async Task A_preview_past_the_limit_reaches_the_control_plane_as_a_refusal_that_says_the_limit_was_reached()
+    {
+        await using WebApplication app = await StartAsync();
+        using GrpcMediaCore media = Client(app);
+        Wire.PreviewRequest Preview(string id) => new() { PreviewId = id, WaitSeconds = 5, LifetimeSeconds = 600, Streams = { new Wire.StreamSettings { Role = Wire.StreamRole.Main, Address = $"rtsp://192.0.2.10/{id}" } } };
+        for (int i = 0; i < PreviewStreams.MaxPreviews; i++)
+        {
+            await media.StartPreviewAsync(Preview($"p{i}"), CancellationToken.None);
+        }
+
+        MediaRefusedException refused = await Assert.ThrowsAsync<MediaRefusedException>(() => media.StartPreviewAsync(Preview("p9"), CancellationToken.None));
+
+        Assert.True(refused.LimitReached);
+        Assert.Equal(PreviewStreams.LimitMessage, refused.Message);
+        Assert.Equal(PreviewStreams.MaxPreviews, app.Services.GetRequiredService<PreviewStreams>().Count);
+        await app.StopAsync();
+    }
+
+    [Fact]
+    public async Task A_media_key_that_is_not_a_key_is_moved_aside_and_the_core_starts_empty_instead_of_failing_every_start()
+    {
+        Directory.CreateDirectory(Options.Keys);
+        string key = Path.Combine(Options.Keys, ServeHost.KeyFileName);
+        await File.WriteAllBytesAsync(key, [1, 2, 3, 4, 5]);
+
+        await using WebApplication app = await StartAsync();
+        using GrpcMediaCore media = Client(app);
+        Wire.StatusReply status = await media.GetStatusAsync(CancellationToken.None);
+
+        Assert.Equal(0, status.AppliedVersion);
+        Assert.Equal("saved-configuration-unreadable", Assert.Single(status.Alerts).Kind);
+        Assert.Equal(32, new FileInfo(key).Length);
+        string aside = Assert.Single(Directory.GetFiles(Options.Keys, ServeHost.KeyFileName + ".unusable-*"));
+        Assert.Equal([1, 2, 3, 4, 5], await File.ReadAllBytesAsync(aside));
+
+        Wire.ApplyReply reply = await media.ApplyAsync(Desired(3), CancellationToken.None);
+        Assert.Equal(Wire.ApplyOutcome.Applied, reply.Outcome);
+        Assert.Empty((await media.GetStatusAsync(CancellationToken.None)).Alerts);
+        Assert.Equal(3, app.Services.GetRequiredService<AppliedConfigurationFile>().Load()!.Version);
+        await app.StopAsync();
+    }
+
+    [Fact]
+    public async Task Segments_are_unavailable_never_empty_while_the_index_has_not_read_the_whole_volume()
+    {
+        // A volume that cannot be listed: the core's reconcile fails, and the index does not account for everything.
+        var store = new FaultInjectingSegmentStore { FailWhen = static operation => operation == "list" };
+        await using WebApplication app = await StartAsync(also: builder => builder.Services.AddSingleton<ISegmentStore>(store));
+        using GrpcMediaCore media = Client(app);
+        SegmentIndex index = app.Services.GetRequiredService<SegmentIndex>();
+        Assert.True(SpinWait.SpinUntil(() => store.Operations.Contains("list"), Soon));
+        Assert.False(index.IsComplete);
+
+        // The control plane gives a deleted camera's id out again only on an empty answer for both streams.
+        await Assert.ThrowsAsync<MediaUnavailableException>(() => media.ListSegmentsAsync(new Wire.SegmentsRequest { CameraId = "gone", Role = Wire.StreamRole.Main, FromUnixMs = 0, ToUnixMs = 1_000 }, CancellationToken.None));
+        Assert.True(SpinWait.SpinUntil(() => app.Services.GetRequiredService<MediaCore>().IndexReconcileFailing, Soon));
+        Assert.Equal("index-incomplete", Assert.Single((await media.GetStatusAsync(CancellationToken.None)).Alerts).Kind);
+
+        index.AddMissing(new InMemorySegmentStore());
+        Wire.SegmentsReply listed = await media.ListSegmentsAsync(new Wire.SegmentsRequest { CameraId = "gone", Role = Wire.StreamRole.Main, FromUnixMs = 0, ToUnixMs = 1_000 }, CancellationToken.None);
+        Assert.Empty(listed.Segments);
+        await app.StopAsync();
+    }
+
+    [Fact]
+    public async Task What_the_control_planes_builder_sends_is_applied_whole_with_nothing_refused()
+    {
+        // The pushes the control plane makes, not hand-written ones: every setting a user may save must pass the core.
+        var created = new DateTimeOffset(2026, 10, 13, 8, 0, 0, TimeSpan.Zero);
+        CameraRecord[] cameras = [new("gate", "Gate", "CameraSim", "H264 Dual", "192.0.2.10", null, "main", "sub", created), new("yard", "Yard", "CameraSim", "H264 Dual", "192.0.2.11", null, "main", null, created)];
+        CameraSecret Secret(string id) => new(MadeUpUser, MadeUpPassword, new Uri($"rtsp://192.0.2.10/{id}/main"), id == "gate" ? new Uri("rtsp://192.0.2.10/gate/sub") : null);
+        var global = new SettingsLayer
+        {
+            SegmentLength = TimeSpan.FromSeconds(2),
+            SpaceLimitPercent = 1,
+            SpaceLimitBytes = 1,
+            WriteQueueBudgetBytes = SettingLimits.MinWriteQueueBudgetBytes,
+            SlowDiskPriority = SlowDiskPriority.ProtectHighQuality,
+            RetentionTotalDays = 1,
+        };
+        var layers = new Dictionary<string, SettingsLayer>
+        {
+            ["gate"] = new() { RetentionTiered = true, RetentionHighQualityDays = 1, RetentionEventDays = 400, MainSilenceTimeout = SettingLimits.MaxSilenceTimeout, SubSilenceTimeout = SettingLimits.MinSilenceTimeout },
+            ["yard"] = new() { Mode = RecordingMode.Never },
+        };
+        await using WebApplication app = await StartAsync();
+        using GrpcMediaCore media = Client(app);
+
+        Wire.ApplyReply first = await media.ApplyAsync(DesiredConfigurationBuilder.Build(1, cameras, Secret, global, layers), CancellationToken.None);
+        Assert.True(SpinWait.SpinUntil(() => _cameras.Total == 3, Soon));
+
+        // The yard camera's login no longer opens: the next push keeps it as it runs.
+        Wire.DesiredConfiguration second = DesiredConfigurationBuilder.Build(2, cameras, id => id == "yard" ? throw new SecretBoxException("made up") : Secret(id), global with { SegmentLength = TimeSpan.FromMinutes(10) }, layers);
+        Wire.ApplyReply reply = await media.ApplyAsync(second, CancellationToken.None);
+
+        Assert.Equal((Wire.ApplyOutcome.Applied, 3, 0), (first.Outcome, first.StreamsStarted, first.Refused.Count));
+        Assert.Equal(["yard"], second.KeptCameras);
+        Assert.Equal((Wire.ApplyOutcome.Applied, 0, 0, 0, 0), (reply.Outcome, reply.StreamsStarted, reply.StreamsStopped, reply.StreamsRestarted, reply.Refused.Count));
+        Assert.Equal(3, _cameras.Total);
+        MediaCore core = app.Services.GetRequiredService<MediaCore>();
+        Assert.Equal((2L, TimeSpan.FromMinutes(10)), (core.Configuration.Version, core.Configuration.SegmentLength));
+        Assert.Equal([("gate", (long?)2), ("yard", 1)], core.Cameras.Select(camera => (camera.CameraId, camera.RunsVersion)));
+        await app.StopAsync();
+    }
+
+    [Fact]
+    public async Task A_camera_kept_by_the_control_plane_goes_on_recording_through_the_push()
+    {
+        await using WebApplication app = await StartAsync();
+        using GrpcMediaCore media = Client(app);
+        await media.ApplyAsync(Desired(4), CancellationToken.None);
+        Assert.True(SpinWait.SpinUntil(() => _cameras.Began("gate/main") == 1, Soon));
+
+        var kept = new Wire.DesiredConfiguration { Version = 5, SegmentSeconds = 60, SpaceLimitPercent = 90, GlobalRetention = new Wire.RetentionSettings { TotalDays = 30 }, KeptCameras = { "gate" } };
+        Wire.ApplyReply reply = await media.ApplyAsync(kept, CancellationToken.None);
+        Wire.StatusReply status = await media.GetStatusAsync(CancellationToken.None);
+
+        Assert.Equal((Wire.ApplyOutcome.Applied, 0, 0, 0), (reply.Outcome, reply.StreamsStarted, reply.StreamsStopped, reply.StreamsRestarted));
+        Assert.False(_cameras.Last("gate/main").ToldToStop);
+        Wire.CameraState gate = Assert.Single(status.Cameras);
+        Assert.Equal(("gate", 4L), (gate.CameraId, gate.RunsVersion));
+        Assert.Equal(5, app.Services.GetRequiredService<AppliedConfigurationFile>().Load()!.Version);
+        await app.StopAsync();
+        await app.DisposeAsync();
+
+        // Started again from the saved file, with nobody connected: the camera says what it runs as it did before.
+        await using WebApplication again = await StartAsync();
+        Wire.CameraState restored = Assert.Single(again.Services.GetRequiredService<MediaControl>().Status().Cameras);
+        Assert.Equal(("gate", 4L, WireMapping.KeptReason), (restored.CameraId, restored.RunsVersion, restored.RefusedReason));
+        await again.StopAsync();
+    }
+}

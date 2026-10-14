@@ -55,6 +55,12 @@ public static class Problems
     /// </summary>
     public const string CameraIdRetired = "urn:bullseye:problem:camera-id-retired";
 
+    /// <summary>
+    /// 409: the media core previews as many cameras as it may at once (four), so this camera's stream test cannot run
+    /// now. Another wizard is to be closed, or its adoption cancelled, and the test tried again.
+    /// </summary>
+    public const string PreviewsBusy = "urn:bullseye:problem:previews-busy";
+
     /// <summary>5xx: something failed on the server. Nothing about it is in the answer; the log has the type and the stack.</summary>
     public const string Internal = "urn:bullseye:problem:internal-error";
 

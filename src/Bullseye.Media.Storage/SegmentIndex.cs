@@ -192,8 +192,14 @@ public sealed class SegmentIndex : IDisposable
     /// The file is of another schema version or is not a segment index (it was not changed), or another
     /// index, in this process or another, has this file open.
     /// </exception>
+    /// <param name="setAsideUnopenable">
+    /// True: a file that SQLite refuses to open or to write for the file's own sake (no permission on it, it cannot be
+    /// opened, it is read-only: <c>PERM</c>, <c>CANTOPEN</c>, <c>READONLY</c>) is moved aside, once and under the lock, and
+    /// a new index is made, as for a damaged one. That is the file of another user after the owner of a volume changed.
+    /// When the move or the new file fails too, the first failure is thrown. False: such a file is a <see cref="SqliteException"/>.
+    /// </param>
     /// <exception cref="SqliteException">The file could not be opened or written: no access, a full or failing disk, held by a foreign program.</exception>
-    public static SegmentIndex OpenOrRebuild(string path, ISegmentStore store, TimeProvider time, out IndexRecovery recovery, bool fill = true, bool verify = true)
+    public static SegmentIndex OpenOrRebuild(string path, ISegmentStore store, TimeProvider time, out IndexRecovery recovery, bool fill = true, bool verify = true, bool setAsideUnopenable = false)
     {
         ArgumentException.ThrowIfNullOrEmpty(path);
         ArgumentNullException.ThrowIfNull(store);
@@ -208,19 +214,27 @@ public sealed class SegmentIndex : IDisposable
         string? setAside = null;
         try
         {
-            IndexFileState state = SegmentIndexSchema.Inspect(full, verify);
-            if (state == IndexFileState.Damaged)
+            try
             {
-                setAside = SetAside(full, time, withDatabase: true);
+                (index, made, setAside) = Open(full, held, time, verify);
             }
-            else if (state == IndexFileState.Missing && (File.Exists(full + "-wal") || File.Exists(full + "-shm")))
+            catch (SqliteException error) when (setAsideUnopenable && IsUnopenable(error) && File.Exists(full))
             {
-                // The log of a database that is gone: left in place it would be read as the log of the new one.
-                setAside = SetAside(full, time, withDatabase: false);
-            }
+                // Once: a new file that cannot be made either is the directory's fault, not the file's.
+                string aside;
+                try
+                {
+                    aside = SetAside(full, time, withDatabase: true);
+                    (index, made, _) = Open(full, held, time, verify);
+                }
+                catch (Exception again) when (again is IOException or UnauthorizedAccessException or SqliteException)
+                {
+                    System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(error);
+                    throw;
+                }
 
-            made = state != IndexFileState.Usable;
-            index = new SegmentIndex(full, SegmentIndexSchema.OpenWriter(full, create: made), held, time);
+                setAside = aside;
+            }
         }
         catch
         {
@@ -240,6 +254,28 @@ public sealed class SegmentIndex : IDisposable
             throw;
         }
     }
+
+    /// <summary>Looks at the file and opens it, moving a damaged one aside first. Called with the lock held.</summary>
+    private static (SegmentIndex Index, bool Made, string? SetAside) Open(string full, FileStream held, TimeProvider time, bool verify)
+    {
+        string? setAside = null;
+        IndexFileState state = SegmentIndexSchema.Inspect(full, verify);
+        if (state == IndexFileState.Damaged)
+        {
+            setAside = SetAside(full, time, withDatabase: true);
+        }
+        else if (state == IndexFileState.Missing && (File.Exists(full + "-wal") || File.Exists(full + "-shm")))
+        {
+            // The log of a database that is gone: left in place it would be read as the log of the new one.
+            setAside = SetAside(full, time, withDatabase: false);
+        }
+
+        bool made = state != IndexFileState.Usable;
+        return (new SegmentIndex(full, SegmentIndexSchema.OpenWriter(full, create: made), held, time), made, setAside);
+    }
+
+    /// <summary>SQLite's PERM (3), READONLY (8) and CANTOPEN (14), extended codes included: the file, not the disk and not another program.</summary>
+    private static bool IsUnopenable(SqliteException error) => (error.SqliteErrorCode & 0xFF) is 3 or 8 or 14;
 
     /// <summary>
     /// Takes the lock file beside the index, which the index keeps open, shared with nobody, for as long

@@ -80,6 +80,7 @@ public static class AdoptionApi
         .RequireAccess(AccessAction.AddCamera)
         .Produces<StreamTestModel>()
         .ProducesProblem(StatusCodes.Status404NotFound)
+        .ProducesProblem(StatusCodes.Status409Conflict)
         .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
 
         api.MapPost("adoptions/{id}/confirm", ConfirmAsync)
@@ -322,6 +323,11 @@ public static class AdoptionApi
         catch (MediaUnavailableException)
         {
             return MediaDown("The stream test could not run. Recording of your other cameras may still be running. Try again in a moment.");
+        }
+        catch (MediaRefusedException error) when (error.LimitReached)
+        {
+            // The core's words are plain by the contract; a fixed text is kept in case a core says nothing.
+            return Problems.Of(StatusCodes.Status409Conflict, Problems.PreviewsBusy, "Too many cameras are being tested at once", "Close another camera wizard, or cancel its adoption, and test again.");
         }
         catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested)
         {

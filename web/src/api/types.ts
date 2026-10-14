@@ -49,6 +49,8 @@ export interface ProblemDetails {
  */
 export const PROBLEM_CAMERA_LOGIN_REFUSED = 'urn:bullseye:problem:camera-login-refused';
 export const PROBLEM_CAMERA_UNREACHABLE = 'urn:bullseye:problem:camera-unreachable';
+/** 409: the recorder previews as many cameras as it may; close another wizard and test again. */
+export const PROBLEM_PREVIEWS_BUSY = 'urn:bullseye:problem:previews-busy';
 /** 401: there is no session, or it ended. The only 401 the API sends. */
 export const PROBLEM_SESSION_REQUIRED = 'urn:bullseye:problem:session-required';
 /** 422: the user name or password of this site is wrong. Not a 401: there was no session to lose. */
@@ -444,6 +446,11 @@ export const ALERT_KINDS = [
   'retention-locked-exceeds-limit',
   'retention-limit-unreachable',
   'retention-delete-failed',
+  'saved-configuration-unreadable',
+  'index-row-invalid',
+  'configuration-not-saved',
+  'write-queue-budget-too-small',
+  'index-incomplete',
 ] as const;
 
 export interface HealthAlert {

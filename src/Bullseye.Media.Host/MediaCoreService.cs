@@ -15,20 +15,52 @@ internal sealed class MediaCoreService(MediaCore core, TimeProvider time, Retent
 {
     private static readonly TimeSpan StatusInterval = TimeSpan.FromSeconds(60);
 
+    /// <summary>How often a busy index file is tried before the start gives up, and how long it waits between two tries.</summary>
+    internal const int BusyAttempts = 3;
+
+    internal static readonly TimeSpan BusyPause = TimeSpan.FromSeconds(2);
+
     /// <summary>
     /// The start of the volume, in its order. The index is opened first, which takes its lock file: a second process
     /// on the same volume is refused here, before it has touched anything, and in particular before it could rename or
     /// remove a partial file that the first process is writing. Opening it lists no segment (it is neither checked nor
     /// filled here: the core does both beside the recording, which never waits for a scan). Then what a crash or a
     /// power failure left half-named is put right, before anything records and before the core's reconcile lists the volume.
+    /// <para>
+    /// What cannot be opened is told apart by its cause. A file the process may not read or write (another user's, after
+    /// the owner of the volume changed; read-only) is moved aside once and a new index made, as for a damaged one, so the
+    /// recording goes on. A file another program holds busy is tried again a few times. Anything else (another version,
+    /// another program's file, a second process on the volume, a full or failing disk) stops the start: the process
+    /// exits 3, for recording would not work there either, or would touch what it must not.
+    /// </para>
     /// </summary>
     /// <exception cref="SegmentIndexException">The index file is of another version, another program's, or in use: the process must not start.</exception>
-    /// <exception cref="Microsoft.Data.Sqlite.SqliteException">The index file could not be opened or made.</exception>
-    internal static SegmentIndex OpenIndex(FileSegmentStore store, ILogger logger, TimeProvider time)
+    /// <exception cref="Microsoft.Data.Sqlite.SqliteException">The index file could not be opened or made, and moving it aside did not help.</exception>
+    internal static SegmentIndex OpenIndex(FileSegmentStore store, ILogger logger, TimeProvider time) => OpenIndex(store, logger, time, out _);
+
+    /// <param name="setAside">Where an index that could not be used was moved; null when none was.</param>
+    internal static SegmentIndex OpenIndex(FileSegmentStore store, ILogger logger, TimeProvider time, out string? setAside)
     {
         string path = Path.Combine(store.Root, SegmentIndex.FileName);
-        SegmentIndex index = SegmentIndex.OpenOrRebuild(path, store, time, out IndexRecovery recovery, fill: false, verify: false);
-        if (recovery.SetAside is { } setAside)
+        SegmentIndex index;
+        IndexRecovery recovery;
+        for (int attempt = 1; ; attempt++)
+        {
+            try
+            {
+                index = SegmentIndex.OpenOrRebuild(path, store, time, out recovery, fill: false, verify: false, setAsideUnopenable: true);
+                break;
+            }
+            catch (Microsoft.Data.Sqlite.SqliteException error) when ((error.SqliteErrorCode & 0xFF) is 5 or 6 && attempt < BusyAttempts)
+            {
+                // BUSY or LOCKED: another program has the file open. It is never moved aside for that: it may be someone's open copy.
+                HostLog.IndexBusy(logger, path, BusyPause.TotalSeconds);
+                Task.Delay(BusyPause, time).GetAwaiter().GetResult();
+            }
+        }
+
+        setAside = recovery.SetAside;
+        if (setAside is not null)
         {
             HostLog.IndexSetAside(logger, path, setAside);
         }
