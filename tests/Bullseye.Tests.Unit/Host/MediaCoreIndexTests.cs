@@ -424,6 +424,80 @@ public sealed class MediaCoreIndexTests : IDisposable
         Assert.Equal(files.Sum(file => file.Fragments), core.Streams[0].Recorder.Counters.FragmentsWritten);
     }
 
+    [Fact]
+    public async Task A_database_still_held_when_the_core_stops_does_not_hold_the_stop_and_the_next_start_reads_back_what_could_not_be_written()
+    {
+        var time = new ManualTimeProvider(StartUtc);
+        SegmentIndex index = NewIndex();
+        MediaCore core = Started(NewCore(index, TimeSpan.FromSeconds(1), [Camera("gate")], time, budget: TimeSpan.FromSeconds(8)));
+        Until(() => Reconciles() == 1, "the start-up reconcile did not run");
+
+        using var foreign = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = IndexPath, Pooling = false }.ToString());
+        foreign.Open();
+        using (SqliteCommand begin = foreign.CreateCommand())
+        {
+            begin.CommandText = "BEGIN IMMEDIATE;";
+            begin.ExecuteNonQuery();
+        }
+
+        _cameras.Last("gate/main").Deliver(groups: 30);
+        Until(() => index.PendingWrites >= 2, "the closed segments were not kept waiting");
+
+        // The stop, with the database held all through it, on a clock the test steps a second at a time.
+        Task<bool> stopping = core.StopAsync();
+        for (int step = 0; step < 100 && !stopping.IsCompleted; step++)
+        {
+            time.Advance(TimeSpan.FromSeconds(1));
+            await Task.WhenAny(stopping, Task.Delay(50));
+        }
+
+        Assert.True(stopping.IsCompleted, "the stop was held past its budget");
+        Assert.True(await stopping);
+        await core.DisposeAsync();
+
+        // Let go: the next start's reconcile gives every file its row; nothing that was written is lost.
+        using (SqliteCommand rollback = foreign.CreateCommand())
+        {
+            rollback.CommandText = "ROLLBACK;";
+            rollback.ExecuteNonQuery();
+        }
+
+        foreign.Close();
+
+        // The stop may have stopped waiting for the close (this clock runs faster than the database's busy wait); it closes on its own.
+        Until(() => !File.Exists(IndexPath + ".lock"), "the index never closed");
+        SegmentIndex next = Reopened();
+        next.AddMissing(_store);
+        Assert.Equal(_store.Segments().Select(file => SegmentPath.For(file.Id)).Order(), Ids(next).Select(SegmentPath.For).Order());
+    }
+
+    [Theory]
+    [InlineData(5, "busy")]
+    [InlineData(6, "busy")]
+    [InlineData(13, "full")]
+    [InlineData(11, "corrupt")]
+    [InlineData(26, "corrupt")]
+    [InlineData(10, "io")]
+    [InlineData(8, "refused")]
+    [InlineData(1, "sqlite")]
+    [InlineData(5 | (1 << 8), "busy")] // an extended code of busy
+    public void A_database_failure_is_told_by_a_cause_from_a_fixed_list(int code, string cause) =>
+        Assert.Equal(cause, IndexFeed.CauseOf(new SqliteException("made up", code)));
+
+    [Fact]
+    public void A_damaged_index_asks_for_a_check_and_a_full_disk_does_not()
+    {
+        int checks = 0;
+        var feed = new IndexFeed(NewIndex(), _log, verify: () => Interlocked.Increment(ref checks));
+
+        feed.Fault("gate", StreamRole.Main, new SqliteException("made up", 13));
+        feed.Fault("gate", StreamRole.Main, new SqliteException("made up", 11));
+        feed.Fault("gate", StreamRole.Sub, new SqliteException("made up", 11));
+
+        Assert.Equal(2, checks);
+        Assert.Equal(["full", "corrupt"], _log.At(LogLevel.Warning).Select(line => (string)line.Properties["Cause"]!));
+    }
+
     /// <summary>Counts the index's report failures of cause "busy", on any core's meter.</summary>
     private sealed class FaultListener : IDisposable
     {
