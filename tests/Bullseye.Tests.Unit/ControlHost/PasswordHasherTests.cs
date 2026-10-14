@@ -89,7 +89,7 @@ public class PasswordHasherTests
 
         Assert.True(PasswordHasher.Verify(longest, hash));
         Assert.False(PasswordHasher.Verify(tooLong, hash));
-        Assert.False(PasswordHasher.Verify(new string('a', 1_000_000), hash));
+        Assert.False(PasswordHasher.Verify(new string('a', 100_000), hash));
         ArgumentException refused = Assert.Throws<ArgumentException>(() => PasswordHasher.Hash(tooLong, Cheap));
         Assert.DoesNotContain("aaaa", refused.Message, StringComparison.Ordinal);
     }

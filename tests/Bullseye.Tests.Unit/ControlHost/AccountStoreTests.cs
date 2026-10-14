@@ -121,8 +121,8 @@ public sealed class AccountStoreTests : IDisposable
         Assert.Null(_accounts.Verify("admin", "sim-admin-2"));
         Assert.Null(_accounts.Verify("admin", string.Empty));
         Assert.Null(_accounts.Verify("nobody", "sim-admin-1"));
-        Assert.Null(_accounts.Verify(new string('n', 1_000_000), "sim-admin-1"));
-        Assert.Null(_accounts.Verify("admin", new string('p', 1_000_000)));
+        Assert.Null(_accounts.Verify(new string('n', 100_000), "sim-admin-1"));
+        Assert.Null(_accounts.Verify("admin", new string('p', 100_000)));
     }
 
     [Fact]

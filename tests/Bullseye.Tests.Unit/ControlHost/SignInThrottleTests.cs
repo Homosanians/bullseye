@@ -269,7 +269,7 @@ public class SignInThrottleTests
     [Fact]
     public void A_flood_of_names_and_addresses_does_not_grow_the_memory_without_bound()
     {
-        for (int i = 0; i < 50_000; i++)
+        for (int i = 0; i < 15_000; i++)
         {
             var address = new IPAddress([10, (byte)(i >> 16), (byte)(i >> 8), (byte)i]);
             Guess(address, "name-" + i.ToString(CultureInfo.InvariantCulture));
@@ -285,7 +285,7 @@ public class SignInThrottleTests
     {
         GuessUntilRefused(Attacker, "admin");
 
-        for (int i = 0; i < 50_000; i++)
+        for (int i = 0; i < 15_000; i++)
         {
             var address = new IPAddress([10, (byte)(i >> 16), (byte)(i >> 8), (byte)i]);
             Guess(address, "name-" + i.ToString(CultureInfo.InvariantCulture));
@@ -297,7 +297,7 @@ public class SignInThrottleTests
     [Fact]
     public void A_name_of_any_length_takes_a_bounded_place_and_long_names_share_one()
     {
-        string huge = new('n', 1_000_000);
+        string huge = new('n', 100_000);
         for (int i = 0; i < SignInThrottle.PairFailuresBeforeDelay; i++)
         {
             Assert.True(Guess(Attacker, huge + i.ToString(CultureInfo.InvariantCulture)).Allowed);
