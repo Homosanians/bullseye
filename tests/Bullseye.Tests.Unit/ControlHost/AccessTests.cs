@@ -1,0 +1,85 @@
+using System.Net;
+using Bullseye.Control.Domain.Access;
+using Bullseye.Control.Host.Api;
+using Bullseye.Control.Host.Hosting;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace Bullseye.Tests.Unit.ControlHost;
+
+/// <summary>How the access decision is applied to the routes, for every task that adds one.</summary>
+public class AccessTests
+{
+    /// <summary>The routes that answer without a session. Nothing is added here without a reason in the report.</summary>
+    private static readonly string[] Open = ["GET api/v1/session", "POST api/v1/session", "POST api/v1/setup"];
+
+    private static string PathOf(RouteEndpoint endpoint) => (endpoint.RoutePattern.RawText ?? string.Empty).TrimStart('/');
+
+    private static string KeyOf(RouteEndpoint endpoint) =>
+        $"{string.Join(",", endpoint.Metadata.GetMetadata<HttpMethodMetadata>()?.HttpMethods ?? ["*"])} {PathOf(endpoint)}";
+
+    private static bool IsApi(RouteEndpoint endpoint) => PathOf(endpoint) == "api" || PathOf(endpoint).StartsWith("api/", StringComparison.OrdinalIgnoreCase);
+
+    [Fact]
+    public async Task Every_api_route_states_its_access_action_or_is_one_of_the_three_open_ones()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        RouteEndpoint[] all = [.. host.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>()];
+        RouteEndpoint[] routes = [.. all.Where(IsApi).Where(endpoint => endpoint.Metadata.GetMetadata<Access.FallbackMetadata>() is null)];
+
+        Assert.NotEmpty(routes);
+        foreach (RouteEndpoint route in routes)
+        {
+            bool open = route.Metadata.GetMetadata<Access.OpenRouteMetadata>() is not null;
+            bool states = route.Metadata.GetMetadata<Access.ActionMetadata>() is not null;
+            Assert.True(open != states, $"{KeyOf(route)} must either state an access action or be open, and not both");
+            Assert.Equal(open, Open.Contains(KeyOf(route)));
+        }
+
+        // Outside api/ there is the OpenAPI document and nothing else; the fallback is under api/.
+        Assert.Equal(["GET openapi/{documentName}.json"], all.Where(endpoint => !IsApi(endpoint)).Select(KeyOf));
+        Assert.Single(all, endpoint => endpoint.Metadata.GetMetadata<Access.FallbackMetadata>() is not null && IsApi(endpoint));
+    }
+    [Fact]
+    public async Task A_route_without_a_stated_action_still_needs_a_session_whatever_kind_of_endpoint_it_is()
+    {
+        // Routes a later task might add and forget to state an action for: a handler, and a plain
+        // request delegate (which endpoint filters never see).
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync(null, withAdmin: true, https: false, app =>
+        {
+            RouteGroupBuilder api = app.MapApi();
+            api.MapGet("forgotten", () => "ok");
+            api.Map("raw", (RequestDelegate)(context => context.Response.WriteAsync("ok")));
+
+            // Mapped beside the group: on the app with a leading slash, and in a group of its own.
+            app.MapGet("/api/v1/beside", () => "ok");
+            app.MapGroup("/api/v1").MapGet("own-group", () => "ok");
+        });
+
+        string[] paths = ["api/v1/forgotten", "api/v1/raw", "api/v1/beside", "api/v1/own-group", "API/V1/beside"];
+        foreach (string path in paths)
+        {
+            Assert.Equal(HttpStatusCode.Unauthorized, (await host.Client.GetAsync(path)).StatusCode);
+        }
+
+        await host.SignInAsync();
+        foreach (string path in paths)
+        {
+            Assert.Equal(HttpStatusCode.OK, (await host.Client.GetAsync(path)).StatusCode);
+        }
+    }
+
+    [Fact]
+    public void The_principal_of_the_one_admin_is_allowed_everything_and_a_camera_action_needs_a_camera()
+    {
+        var context = new DefaultHttpContext();
+        Assert.Null(context.Principal());
+
+        Principal admin = new(User.Admin("u1"));
+        Assert.True(AccessControl.Decide(admin, AccessAction.AddCamera).Allowed);
+        Assert.False(AccessControl.Decide(admin, AccessAction.ViewLive).Allowed);
+        Assert.True(AccessControl.Decide(admin, AccessAction.ViewLive, "gate").Allowed);
+    }
+}
