@@ -43,6 +43,23 @@ public class StreamRecorderTests
     }
 
     [Fact]
+    public void A_segment_length_changed_while_recording_applies_from_the_next_cut_and_does_not_cut_the_open_segment()
+    {
+        var h = new RecorderHarness();
+
+        h.FeedStream(0, 30 * S);
+        h.Recorder.SegmentLength = TimeSpan.FromSeconds(40);
+        Assert.Equal(TimeSpan.FromSeconds(40), h.Recorder.SegmentLength);
+        h.FeedStream(30 * S + F, 100 * S, continuing: true);
+        h.Recorder.Complete();
+
+        // The open segment was not cut at the change; it ends at 40 s, and the next one is 40 s long too.
+        Assert.Equal([0, 40, 80], h.Starts);
+        Assert.Equal(0, h.Counters.FramesDropped);
+        Assert.Throws<ArgumentOutOfRangeException>(() => h.Recorder.SegmentLength = TimeSpan.Zero);
+    }
+
+    [Fact]
     public void A_segment_is_named_by_the_timeline_time_of_its_first_frame_and_starts_with_the_init_segment()
     {
         var h = new RecorderHarness();

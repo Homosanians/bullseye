@@ -70,7 +70,7 @@ public sealed class StreamRecorder
     private readonly ILogger _logger;
     private readonly string _streamName;
     private readonly TimeSpan _maxSampleDuration;
-    private readonly long _segmentTicks;
+    private long _segmentTicks;
     private readonly long _maxSampleTicks;
     private readonly long _jumpToleranceTicks;
     private readonly long _jumpFactor;
@@ -140,6 +140,20 @@ public sealed class StreamRecorder
     public string CameraId { get; }
 
     public StreamRole Stream { get; }
+
+    /// <summary>
+    /// A new segment starts at the first keyframe at or after this long into the current one. It
+    /// may be changed while recording, from the thread that calls the recorder; the change applies at the next keyframe.
+    /// </summary>
+    public TimeSpan SegmentLength
+    {
+        get => TimeSpan.FromTicks(_segmentTicks >= long.MaxValue / 1000 ? long.MaxValue : _segmentTicks * 1000 / 9);
+        set
+        {
+            ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(value, TimeSpan.Zero);
+            _segmentTicks = Ticks(value);
+        }
+    }
 
     public RecorderCounters Counters => new(
         Volatile.Read(ref _segmentsCompleted),
