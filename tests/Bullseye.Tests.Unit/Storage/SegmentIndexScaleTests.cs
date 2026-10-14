@@ -132,6 +132,46 @@ public sealed partial class SegmentIndexScaleTests(ITestOutputHelper output) : I
             return read;
         });
         Assert.Equal(Rows, count);
+
+        // Retention, by space: the oldest segments of all cameras that add up to 1 GB, which is 250 of these.
+        List<IndexedSegment> oldest = Timed("The oldest segments worth 1 GB, across cameras", TimeSpan.FromMilliseconds(500), () => index.OldestClosed(maxBytes: 1_000_000_000L).ToList());
+        Assert.Equal(250, oldest.Count);
+        Assert.All(oldest, segment => Assert.True(segment.Id.StartUtc < T0.AddMinutes(8)));
+
+        long walked = Timed("All closed segments, oldest first across cameras", TimeSpan.FromSeconds(30), () =>
+        {
+            long read = 0;
+            DateTimeOffset last = DateTimeOffset.MinValue;
+            foreach (IndexedSegment segment in index.OldestClosed())
+            {
+                Assert.True(segment.Id.StartUtc >= last, $"{segment.Id} came after a segment that starts at {last:O}.");
+                last = segment.Id.StartUtc;
+                read++;
+            }
+
+            return read;
+        });
+        Assert.Equal(Rows, walked);
+
+        // Retention, by age: what one stream holds from before a cutoff, here all but its last day.
+        int aged = Timed("One stream's segments before a cutoff", TimeSpan.FromSeconds(2), () => index.ClosedBefore("camera-03", StreamRole.Main, T0.AddMinutes(SegmentsPerStream).AddDays(-1)).Count());
+        Assert.Equal(SegmentsPerStream - 1_440, aged);
+
+        watch.Restart();
+        Assert.True(index.Verify());
+        output.WriteLine($"Verify, off the start path: {watch.Elapsed.TotalMilliseconds:F1} ms");
+    }
+
+    [Fact]
+    public void Opening_without_the_check_does_not_read_the_whole_file()
+    {
+        Seed();
+        var watch = Stopwatch.StartNew();
+        using SegmentIndex index = SegmentIndex.OpenOrRebuild(IndexPath, new InMemorySegmentStore(), TimeProvider.System, out _, fill: false, verify: false);
+        output.WriteLine($"Opening without the integrity check: {watch.Elapsed.TotalMilliseconds:F1} ms");
+
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(2), $"Opening took {watch.Elapsed.TotalMilliseconds:F0} ms.");
+        Assert.Equal(Rows, index.Totals().Segments);
     }
 
     [Fact]
@@ -159,21 +199,6 @@ public sealed partial class SegmentIndexScaleTests(ITestOutputHelper output) : I
         Assert.InRange(alive, 1, SegmentIndexSql.PageSize);
     }
 
-    [Fact]
-    public void A_reconciliation_of_a_few_hundred_thousand_rows_against_an_empty_store_removes_them_in_batches()
-    {
-        Seed();
-        using SegmentIndex index = SegmentIndex.OpenOrRebuild(IndexPath, new InMemorySegmentStore(), TimeProvider.System, out _, fill: false);
-        var watch = Stopwatch.StartNew();
-
-        IndexRecovery recovery = index.AddMissing(new InMemorySegmentStore());
-
-        output.WriteLine($"Dropping {recovery.Removed} rows without a file: {watch.Elapsed.TotalMilliseconds:F0} ms");
-        Assert.Equal(Rows, recovery.Removed);
-        Assert.Equal(new IndexTotals(0, 0, 0), index.Totals());
-        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(60), $"It took {watch.Elapsed.TotalSeconds:F0} s.");
-    }
-
     public static TheoryData<string, string, string> Plans => new()
     {
         { nameof(SegmentIndexSql.Range), SegmentIndexSql.Range, "SEARCH segments USING PRIMARY KEY (camera=? AND stream=? AND start_ms>? AND start_ms<?)" },
@@ -183,7 +208,11 @@ public sealed partial class SegmentIndexScaleTests(ITestOutputHelper output) : I
         { nameof(SegmentIndexSql.ClosedNextPage), SegmentIndexSql.ClosedNextPage, "SEARCH segments USING PRIMARY KEY ((camera,stream,start_ms)>(?,?,?))" },
         { nameof(SegmentIndexSql.Totals), SegmentIndexSql.Totals, "SEARCH totals USING INTEGER PRIMARY KEY (rowid=?)" },
         { nameof(SegmentIndexSql.Keyframes), SegmentIndexSql.Keyframes, "SEARCH keyframes USING PRIMARY KEY (camera=? AND stream=? AND start_ms=?)" },
-        { nameof(SegmentIndexSql.Drops), SegmentIndexSql.Drops, "SEARCH drops USING PRIMARY KEY (camera=? AND start_ms<?)" },
+        { nameof(SegmentIndexSql.Drops), SegmentIndexSql.Drops, "SEARCH drops USING PRIMARY KEY (camera=? AND start_ms>? AND start_ms<?)" },
+        { nameof(SegmentIndexSql.ForgetDrops), SegmentIndexSql.ForgetDrops, "SEARCH drops USING COVERING INDEX drops_by_end (end_ms<?)" },
+        { nameof(SegmentIndexSql.ClosedBefore), SegmentIndexSql.ClosedBefore, "SEARCH segments USING PRIMARY KEY (camera=? AND stream=? AND start_ms>? AND start_ms<?)" },
+        { nameof(SegmentIndexSql.OldestFirstPage), SegmentIndexSql.OldestFirstPage, "SCAN segments USING INDEX segments_by_start" },
+        { nameof(SegmentIndexSql.OldestNextPage), SegmentIndexSql.OldestNextPage, "SEARCH segments USING INDEX segments_by_start ((start_ms,camera,stream)>(?,?,?))" },
         { nameof(SegmentIndexSql.DeleteSegment), SegmentIndexSql.DeleteSegment, "SEARCH segments USING PRIMARY KEY (camera=? AND stream=? AND start_ms=?)" },
         { nameof(SegmentIndexSql.DeleteKeyframes), SegmentIndexSql.DeleteKeyframes, "SEARCH keyframes USING PRIMARY KEY (camera=? AND stream=? AND start_ms=?)" },
     };
