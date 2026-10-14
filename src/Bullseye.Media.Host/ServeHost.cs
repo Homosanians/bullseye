@@ -10,6 +10,36 @@ namespace Bullseye.Media.Host;
 /// <summary>The saved configuration as it was read at the start: null when there was none or it could not be used.</summary>
 internal sealed record SavedAtStart(CoreConfiguration? Configuration, bool Unreadable);
 
+/// <summary>The media core's key as it was found at the start: <paramref name="SetAside"/> is where one that could not be used went.</summary>
+internal sealed record MediaKey(byte[] Key, string? SetAside)
+{
+    /// <summary>
+    /// The key in <paramref name="path"/>, made when there is none. A file that is not a key (another length: a bad restore,
+    /// a hand edit, a disk that filled up) is moved aside to <c>media.key.unusable-&lt;ms&gt;</c> and a new key is made: the key
+    /// guards only the saved configuration, which the control plane sends again at its next connect, so losing it costs
+    /// a wait and never footage. A key directory that cannot be written is thrown as it is (the process exits 2).
+    /// </summary>
+    public static MediaKey LoadOrReplace(string path, TimeProvider time)
+    {
+        try
+        {
+            return new MediaKey(KeyFile.LoadOrCreate(path), null);
+        }
+        catch (InvalidDataException)
+        {
+            string stamp = time.GetUtcNow().ToUnixTimeMilliseconds().ToString(System.Globalization.CultureInfo.InvariantCulture);
+            string aside = $"{path}.unusable-{stamp}";
+            for (int again = 2; File.Exists(aside); again++)
+            {
+                aside = $"{path}.unusable-{stamp}-{again.ToString(System.Globalization.CultureInfo.InvariantCulture)}";
+            }
+
+            File.Move(path, aside);
+            return new MediaKey(KeyFile.LoadOrCreate(path), aside);
+        }
+    }
+}
+
 /// <summary>
 /// The composition root of serve mode: the media core as the control plane's partner (decision D2). It listens on one TLS
 /// endpoint on the loopback, HTTP/1.1 and HTTP/2 (the live WebSocket of Task 24 is HTTP/1.1), where it presents the
@@ -76,15 +106,18 @@ public static class ServeHost
         builder.Services.AddSingleton(new MediaCoreOptions());
         builder.Services.AddSingleton(_ => new FileSegmentStore(options.RecordingsRoot));
         builder.Services.AddSingleton<ISegmentStore>(services => services.GetRequiredService<FileSegmentStore>());
-        builder.Services.AddSingleton(_ => new AppliedConfigurationFile(
+        builder.Services.AddSingleton(services => MediaKey.LoadOrReplace(Path.Combine(options.Keys, KeyFileName), services.GetRequiredService<TimeProvider>()));
+        builder.Services.AddSingleton(services => new AppliedConfigurationFile(
             Path.Combine(options.DataDirectory, AppliedConfigurationFile.FileName),
-            new SecretBox(KeyFile.LoadOrCreate(Path.Combine(options.Keys, KeyFileName)), SecretPurposes.AppliedConfiguration)));
+            new SecretBox(services.GetRequiredService<MediaKey>().Key, SecretPurposes.AppliedConfiguration)));
         builder.Services.AddSingleton(MediaComposition.Volume);
         builder.Services.AddSingleton(MediaComposition.Index);
         builder.Services.AddSingleton(services =>
         {
+            // A key that was replaced opens nothing saved under the old one: what was saved is lost until the next push.
+            MediaKey key = services.GetRequiredService<MediaKey>();
             CoreConfiguration? saved = services.GetRequiredService<AppliedConfigurationFile>().Load(out bool unreadable);
-            return new SavedAtStart(saved, unreadable);
+            return new SavedAtStart(saved, unreadable || key.SetAside is not null);
         });
         builder.Services.AddSingleton(services =>
         {
@@ -92,6 +125,11 @@ public static class ServeHost
             ILogger logger = loggers.CreateLogger("Bullseye.Media.Host");
             SavedAtStart saved = services.GetRequiredService<SavedAtStart>();
             AppliedConfigurationFile file = services.GetRequiredService<AppliedConfigurationFile>();
+            if (services.GetRequiredService<MediaKey>().SetAside is { } aside)
+            {
+                HostLog.MediaKeySetAside(logger, Path.Combine(options.Keys, KeyFileName), aside);
+            }
+
             if (saved.Unreadable)
             {
                 HostLog.SavedConfigurationUnreadable(logger, file.FilePath);

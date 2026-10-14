@@ -311,6 +311,30 @@ public sealed class ServeHostTests : IDisposable
     }
 
     [Fact]
+    public async Task A_media_key_that_is_not_a_key_is_moved_aside_and_the_core_starts_empty_instead_of_failing_every_start()
+    {
+        Directory.CreateDirectory(Options.Keys);
+        string key = Path.Combine(Options.Keys, ServeHost.KeyFileName);
+        await File.WriteAllBytesAsync(key, [1, 2, 3, 4, 5]);
+
+        await using WebApplication app = await StartAsync();
+        using GrpcMediaCore media = Client(app);
+        Wire.StatusReply status = await media.GetStatusAsync(CancellationToken.None);
+
+        Assert.Equal(0, status.AppliedVersion);
+        Assert.Equal("saved-configuration-unreadable", Assert.Single(status.Alerts).Kind);
+        Assert.Equal(32, new FileInfo(key).Length);
+        string aside = Assert.Single(Directory.GetFiles(Options.Keys, ServeHost.KeyFileName + ".unusable-*"));
+        Assert.Equal([1, 2, 3, 4, 5], await File.ReadAllBytesAsync(aside));
+
+        Wire.ApplyReply reply = await media.ApplyAsync(Desired(3), CancellationToken.None);
+        Assert.Equal(Wire.ApplyOutcome.Applied, reply.Outcome);
+        Assert.Empty((await media.GetStatusAsync(CancellationToken.None)).Alerts);
+        Assert.Equal(3, app.Services.GetRequiredService<AppliedConfigurationFile>().Load()!.Version);
+        await app.StopAsync();
+    }
+
+    [Fact]
     public async Task Segments_are_unavailable_never_empty_while_the_index_has_not_read_the_whole_volume()
     {
         // A volume that cannot be listed: the core's reconcile fails, and the index does not account for everything.

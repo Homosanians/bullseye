@@ -241,4 +241,7 @@ internal static partial class HostLog
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "{What} is open to other users of this machine; only the user the media core runs as should be able to read it")]
     public static partial void SecretOpenToOthers(ILogger logger, string what);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "The media core's key {Path} is not a key and was moved to {SetAside}; a new one was made. What was saved under the old one cannot be read: nothing is recorded until the control plane sends its configuration")]
+    public static partial void MediaKeySetAside(ILogger logger, string path, string setAside);
 }
