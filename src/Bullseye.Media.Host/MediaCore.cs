@@ -1,3 +1,4 @@
+using System.Diagnostics.Metrics;
 using Bullseye.Media.Domain;
 using Bullseye.Media.Ingest.Rtsp;
 using Bullseye.Media.Recording;
@@ -19,12 +20,16 @@ namespace Bullseye.Media.Host;
 /// open segment on the writing thread, and the thread ends when its queue is empty.
 /// </para>
 /// <para>
-/// Threading: every member is safe from any thread. Configurations are applied one at a time, in
-/// the order they were asked for; the stop is the last of them.
+/// Threading: every member is safe from any thread. One worker changes the set of streams: it
+/// applies one configuration at a time, and of the configurations asked for while it is busy it
+/// keeps only the newest. The stop ends its work.
 /// </para>
 /// </summary>
 public sealed class MediaCore : IAsyncDisposable
 {
+    /// <summary>The name of the meter the media core's measurements are on.</summary>
+    public const string MeterName = "Bullseye.Media";
+
     private readonly ILogger _logger;
     private readonly ILoggerFactory _loggers;
     private readonly ISegmentStore _store;
@@ -32,17 +37,32 @@ public sealed class MediaCore : IAsyncDisposable
     private readonly Func<long> _workingSet;
     private readonly MediaCoreOptions _options;
     private readonly TimeProvider _time;
+    private readonly Meter _meter;
+    private readonly Counter<long> _applies;
+    private readonly Histogram<double> _applyDuration;
+    private readonly Counter<long> _streamRestarts;
+    private readonly Counter<long> _camerasRefused;
 
     // Cancelled when the stop begins: an apply that is waiting for something gives the wait up.
     private readonly CancellationTokenSource _stopSignal = new();
+    private readonly CancellationToken _stopToken;
 
-    // Guards everything below. Held for bookkeeping only, never across a wait.
+    // Guards everything below. Held for bookkeeping only: never across a wait, a log line or the making of a pipeline.
     private readonly Lock _gate = new();
     private readonly List<Running> _streams = [];
     private CoreConfiguration _configuration;
 
-    // The last apply asked for; the next one begins when it has ended. This chain is the queue.
-    private Task _applying = Task.CompletedTask;
+    // For each camera that runs, the version of the configuration its settings were taken from.
+    private Dictionary<string, long> _cameraVersions = new(StringComparer.Ordinal);
+    private IReadOnlyList<CameraRefusal> _refused = [];
+
+    // What the worker has still to do: at most one configuration, the newest asked for, and the retries.
+    private PendingApply? _pendingApply;
+    private List<(string CameraId, TaskCompletionSource<int> Done)> _pendingRetries = [];
+    private long? _applyingVersion;
+    private int _waiting;
+    private bool _working;
+    private Task _worker = Task.CompletedTask;
     private Task<bool>? _stopping;
     private bool _started;
 
@@ -80,7 +100,9 @@ public sealed class MediaCore : IAsyncDisposable
     /// <param name="volumeRoot">The recordings location; names the writing thread.</param>
     /// <param name="configuration">
     /// What to run at the start; <see cref="ApplyAsync"/> replaces it later. A camera in it that cannot
-    /// be used is left out and named in the log, as <see cref="ApplyAsync"/> would refuse it.
+    /// be used is left out and named in the log and in <see cref="Cameras"/>, as <see cref="ApplyAsync"/> would refuse it.
+    /// Its version is taken as it is, whatever it is: a core that starts has applied nothing before.
+    /// A JSON file is version 1 (<see cref="HostConfiguration.ToCore"/>).
     /// </param>
     /// <param name="store">Where segments go.</param>
     /// <param name="loggers">The process's loggers.</param>
@@ -118,6 +140,7 @@ public sealed class MediaCore : IAsyncDisposable
         }
 
         _time = time;
+        _stopToken = _stopSignal.Token;
         Clock = new UnifiedClock(time);
         _writer = new VolumeWriter(volumeRoot, error => HostLog.WriterFault(_logger, error));
 
@@ -129,10 +152,23 @@ public sealed class MediaCore : IAsyncDisposable
         }
 
         _configuration = plan.Effective;
+        _refused = plan.Refused;
+        _cameraVersions = plan.Effective.Cameras.ToDictionary(camera => camera.Id, _ => configuration.Version, StringComparer.Ordinal);
         foreach ((CoreCamera camera, CoreStream stream) in plan.Starting)
         {
             _streams.Add(Create(camera, stream, plan.Effective));
         }
+
+        // The scope tells this core's measurements from another's in the same process; a test has many.
+        _meter = new Meter(new MeterOptions(MeterName) { Scope = this });
+        _applies = _meter.CreateCounter<long>("bullseye.core.applies", description: "Configurations handed to the media core, by what became of each: applied, refused, abandoned or superseded.");
+        _applyDuration = _meter.CreateHistogram<double>("bullseye.core.apply.duration", unit: "s", description: "How long applying one configuration took.");
+        _streamRestarts = _meter.CreateCounter<long>("bullseye.core.stream.restarts", description: "Streams connected to again, by camera, stream and what changed.");
+        _camerasRefused = _meter.CreateCounter<long>("bullseye.core.cameras.refused", description: "Cameras of a configuration that were refused.");
+        _meter.CreateObservableGauge("bullseye.core.streams", StreamsByState, description: "Streams the media core runs, by state.");
+        _meter.CreateObservableGauge("bullseye.core.applied.version", () => Configuration.Version, description: "The version of the configuration that runs.");
+        _meter.CreateObservableGauge("bullseye.core.applies.pending", () => Volatile.Read(ref _waiting), description: "Callers waiting for a configuration to be applied.");
+        _camerasRefused.Add(plan.Refused.Count);
 
         HostLog.Starting(_logger, _streams.Count, plan.Effective.Cameras.Count, configuration.SegmentLength.TotalSeconds, volumeRoot);
     }
@@ -145,7 +181,8 @@ public sealed class MediaCore : IAsyncDisposable
 
     /// <summary>
     /// The configuration that runs now: the last one applied, with every camera that was refused
-    /// replaced by what ran for it before, or left out when nothing did.
+    /// replaced by what ran for it before, or left out when nothing did. Its version is that of the
+    /// last one applied; <see cref="Cameras"/> says which cameras run something older than that.
     /// </summary>
     public CoreConfiguration Configuration
     {
@@ -154,6 +191,33 @@ public sealed class MediaCore : IAsyncDisposable
             lock (_gate)
             {
                 return _configuration;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Every camera of the configuration last applied, by id: the version of the configuration its
+    /// running settings were taken from, and, for one that was refused, why. A refused camera
+    /// either runs an earlier configuration or, when it never had a usable one, nothing.
+    /// </summary>
+    public IReadOnlyList<AppliedCamera> Cameras
+    {
+        get
+        {
+            lock (_gate)
+            {
+                var cameras = new List<AppliedCamera>();
+                foreach (CoreCamera camera in _configuration.Cameras)
+                {
+                    string? reason = _refused.FirstOrDefault(refusal => string.Equals(refusal.CameraId, camera.Id, StringComparison.Ordinal))?.Reason;
+                    cameras.Add(new AppliedCamera(camera.Id, _cameraVersions[camera.Id], reason));
+                }
+
+                cameras.AddRange(_refused
+                    .Where(refusal => !_cameraVersions.ContainsKey(refusal.CameraId))
+                    .Select(refusal => new AppliedCamera(refusal.CameraId, null, refusal.Reason)));
+                cameras.Sort(static (a, b) => string.CompareOrdinal(a.CameraId, b.CameraId));
+                return cameras;
             }
         }
     }
@@ -204,14 +268,21 @@ public sealed class MediaCore : IAsyncDisposable
     /// <list type="bullet">
     /// <item>a stream that is new is started; one that is gone is stopped, and its segment completed;</item>
     /// <item>a stream whose address changed is connected to again, alone; a camera whose login changed has each of its streams connected to again;</item>
-    /// <item>a silence timeout, and whether a stream is recorded, change on the session that runs; the segment length applies to every recorder from its next cut; retention and the other settings touch no stream;</item>
+    /// <item>a silence timeout, and whether a stream is recorded, change on the session that runs; the segment length
+    /// applies to every recorder at its next keyframe (a shorter length ends the open segment there, cleanly); retention and the other settings touch no stream;</item>
     /// <item>every other stream is not touched: it keeps its session, its GOP cache and its open segment.</item>
     /// </list>
     /// A camera that cannot be used (see <see cref="ApplyResult.Refused"/>) is refused alone: what ran for it
     /// before runs on, and the rest of the configuration is applied.
     /// <para>
-    /// Calls are handled one at a time, in the order they were made, each from start to end before the
-    /// next begins; none is skipped. When the task completes, the configuration runs: the receivers of
+    /// One configuration is applied at a time, from start to end. Of those asked for while one is being applied,
+    /// only the newest is kept: it replaces one that waits, whose caller is answered, once the newest has been
+    /// applied, with that result marked <see cref="ApplyOutcome.Superseded"/>. A configuration whose version is
+    /// lower than the one that runs, is being applied or waits is not applied (<see cref="ApplyOutcome.OlderVersion"/>);
+    /// one with the same version is compared like any other, and changes nothing when it says the same.
+    /// </para>
+    /// <para>
+    /// When the task completes with <see cref="ApplyOutcome.Applied"/>, the configuration runs: the receivers of
     /// stopped streams have ended (or were given up on after <see cref="MediaCoreOptions.ReceiverStopTimeout"/>)
     /// and their segments are completed on disk (unless the writing thread did not get to it within
     /// <see cref="MediaCoreOptions.WriterStopTimeout"/>, which is logged); the two waits together never take
@@ -229,9 +300,12 @@ public sealed class MediaCore : IAsyncDisposable
         ArgumentNullException.ThrowIfNull(desired);
         if (CoreRules.ProblemOf(desired) is { } problem)
         {
+            _applies.Add(1, new KeyValuePair<string, object?>("outcome", "refused"));
             throw new ArgumentException(problem, nameof(desired));
         }
 
+        var done = new TaskCompletionSource<ApplyResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        ApplyResult? older = null;
         lock (_gate)
         {
             if (!_started || _stopping is not null)
@@ -239,32 +313,156 @@ public sealed class MediaCore : IAsyncDisposable
                 return Task.FromException<ApplyResult>(NotRunning());
             }
 
-            // Nothing of it runs here: the first thing it does is wait, off this thread, for the one before it.
-            Task<ApplyResult> mine = ApplyAfterAsync(_applying, desired);
-            _applying = mine;
-            return mine;
+            long newest = Math.Max(_configuration.Version, Math.Max(_applyingVersion ?? long.MinValue, _pendingApply?.Desired.Version ?? long.MinValue));
+            if (desired.Version < newest)
+            {
+                older = new ApplyResult(0, 0, 0) { Outcome = ApplyOutcome.OlderVersion, Version = _configuration.Version, Refused = _refused };
+            }
+            else
+            {
+                // The one that waited, if one did, is not applied: its callers are answered with this one's result.
+                List<TaskCompletionSource<ApplyResult>> waiters = _pendingApply?.Waiters ?? [];
+                waiters.Add(done);
+                _pendingApply = new PendingApply(desired, waiters);
+                Interlocked.Increment(ref _waiting);
+                Work();
+            }
         }
+
+        if (older is { } result)
+        {
+            _applies.Add(1, new KeyValuePair<string, object?>("outcome", "refused"));
+            HostLog.OlderVersion(_logger, desired.Version, result.Version);
+            return Task.FromResult(result);
+        }
+
+        return done.Task;
+    }
+
+    /// <summary>
+    /// Connects again to every stream of <paramref name="cameraId"/> that has stopped for good, as a
+    /// stream does when the camera rejects its login, without any change to the configuration.
+    /// Nothing does this by itself: a rejected login that is repeated locks camera accounts, so it is
+    /// tried again only when somebody asks. Returns how many streams were started again; 0 for a
+    /// camera that is not configured or whose streams all run. Takes its turn with the configurations being applied.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The core was not started, or was stopped before the retry's turn came.</exception>
+    public Task<int> RetryAsync(string cameraId)
+    {
+        ArgumentNullException.ThrowIfNull(cameraId);
+        var done = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+        lock (_gate)
+        {
+            if (!_started || _stopping is not null)
+            {
+                return Task.FromException<int>(NotRunning());
+            }
+
+            _pendingRetries.Add((cameraId, done));
+            Work();
+        }
+
+        return done.Task;
     }
 
     private static InvalidOperationException NotRunning() => new("The media core is not running; the configuration was not applied.");
 
-    private async Task<ApplyResult> ApplyAfterAsync(Task before, CoreConfiguration desired)
+    /// <summary>Has the worker run, if it does not already. Called under the lock.</summary>
+    private void Work()
     {
-        await before.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing | ConfigureAwaitOptions.ForceYielding);
+        if (!_working)
+        {
+            _working = true;
+            _worker = Task.Run(WorkAsync);
+        }
+    }
+
+    /// <summary>The one place the set of streams is changed from while the core runs. Never throws.</summary>
+    private async Task WorkAsync()
+    {
+        while (true)
+        {
+            PendingApply? apply;
+            List<(string CameraId, TaskCompletionSource<int> Done)> retries;
+            lock (_gate)
+            {
+                apply = _pendingApply;
+                retries = _pendingRetries;
+                _pendingApply = null;
+                _pendingRetries = [];
+                _applyingVersion = apply?.Desired.Version;
+                if (apply is null && retries.Count == 0)
+                {
+                    _working = false;
+                    return;
+                }
+            }
+
+            if (apply is not null)
+            {
+                await ApplyAndAnswerAsync(apply).ConfigureAwait(false);
+                lock (_gate)
+                {
+                    _applyingVersion = null;
+                }
+            }
+
+            foreach ((string cameraId, TaskCompletionSource<int> done) in retries)
+            {
+                try
+                {
+                    done.TrySetResult(RetryOne(cameraId));
+                }
+#pragma warning disable CA1031 // Whatever it is belongs to the caller of this retry; the worker goes on to the next piece of work.
+                catch (Exception error)
+#pragma warning restore CA1031
+                {
+                    done.TrySetException(error is OperationCanceledException ? NotRunning() : error);
+                }
+            }
+        }
+    }
+
+    private async Task ApplyAndAnswerAsync(PendingApply apply)
+    {
+        long begun = _time.GetTimestamp();
+        int superseded = apply.Waiters.Count - 1;
         try
         {
-            return await ApplyOneAsync(desired).ConfigureAwait(false);
+            ApplyResult result = await ApplyOneAsync(apply.Desired).ConfigureAwait(false);
+            _applyDuration.Record(_time.GetElapsedTime(begun).TotalSeconds);
+            _applies.Add(1, new KeyValuePair<string, object?>("outcome", "applied"));
+            _applies.Add(superseded, new KeyValuePair<string, object?>("outcome", "superseded"));
+            for (int i = 0; i < apply.Waiters.Count; i++)
+            {
+                apply.Waiters[i].TrySetResult(i == superseded ? result : result with { Outcome = ApplyOutcome.Superseded });
+            }
         }
-        catch (OperationCanceledException) when (_stopSignal.IsCancellationRequested)
+#pragma warning disable CA1031 // Whatever it is belongs to the callers of this apply; the worker goes on to the next piece of work.
+        catch (Exception error)
+#pragma warning restore CA1031
         {
-            HostLog.ApplyAbandoned(_logger, desired.Version);
-            throw NotRunning();
+            bool abandoned = error is OperationCanceledException && _stopToken.IsCancellationRequested;
+            if (abandoned)
+            {
+                HostLog.ApplyAbandoned(_logger, apply.Desired.Version);
+            }
+
+            _applies.Add(apply.Waiters.Count, new KeyValuePair<string, object?>("outcome", abandoned ? "abandoned" : "refused"));
+            foreach (TaskCompletionSource<ApplyResult> waiter in apply.Waiters)
+            {
+                waiter.TrySetException(abandoned ? NotRunning() : error);
+            }
+        }
+        finally
+        {
+            Interlocked.Add(ref _waiting, -apply.Waiters.Count);
         }
     }
 
     private async Task<ApplyResult> ApplyOneAsync(CoreConfiguration desired)
     {
-        CancellationToken stopping = _stopSignal.Token;
+        CancellationToken stopping = _stopToken;
         Plan plan;
         lock (_gate)
         {
@@ -299,10 +497,11 @@ public sealed class MediaCore : IAsyncDisposable
         await EndReceiversAsync(leaving, Min(_options.ReceiverStopTimeout, _options.StopBudget), stopping).ConfigureAwait(false);
 
         bool posted = leaving.Count > 0;
-        int adjusted = 0;
+        var adjusted = new List<(StreamPipeline Pipeline, string Change)>();
         lock (_gate)
         {
-            // A stop that began in the meantime owns every stream now, the ones just ended too.
+            // A stop that began in the meantime has taken its list of streams and owns every one of them:
+            // nothing is added to the set behind its back, however late this apply gets here.
             stopping.ThrowIfCancellationRequested();
             _streams.RemoveAll(leaving.Contains);
             foreach ((Running running, CoreCamera camera, CoreStream stream) in plan.Kept)
@@ -310,8 +509,7 @@ public sealed class MediaCore : IAsyncDisposable
                 if (ChangeOnSession(running.Stream, stream) is { } change)
                 {
                     running.Pipeline.Adjust(stream);
-                    HostLog.StreamAdjusted(_logger, running.Pipeline.CameraId, running.Pipeline.StreamName, change);
-                    adjusted++;
+                    adjusted.Add((running.Pipeline, change));
                     posted = true;
                 }
 
@@ -337,14 +535,30 @@ public sealed class MediaCore : IAsyncDisposable
                 Run(added);
             }
 
-            _streams.Sort(static (a, b) =>
-            {
-                int byCamera = string.CompareOrdinal(a.Pipeline.CameraId, b.Pipeline.CameraId);
-                return byCamera != 0 ? byCamera : a.Pipeline.Role.CompareTo(b.Pipeline.Role);
-            });
+            SortStreams();
+            var refusedIds = plan.Refused.Select(refusal => refusal.CameraId).ToHashSet(StringComparer.Ordinal);
+            _cameraVersions = plan.Effective.Cameras.ToDictionary(
+                camera => camera.Id,
+                camera => refusedIds.Contains(camera.Id) ? _cameraVersions[camera.Id] : desired.Version,
+                StringComparer.Ordinal);
+            _refused = plan.Refused;
             _configuration = plan.Effective;
         }
 
+        foreach ((StreamPipeline pipeline, string change) in adjusted)
+        {
+            HostLog.StreamAdjusted(_logger, pipeline.CameraId, pipeline.StreamName, change);
+        }
+
+        foreach ((Running running, string? change) in plan.Leaving)
+        {
+            if (change is not null)
+            {
+                CountRestart(running.Pipeline, change);
+            }
+        }
+
+        _camerasRefused.Add(plan.Refused.Count);
         if (posted)
         {
             await WrittenAsync(desired.Version, Min(_options.WriterStopTimeout, Left(begun)), stopping).ConfigureAwait(false);
@@ -352,11 +566,71 @@ public sealed class MediaCore : IAsyncDisposable
 
         var result = new ApplyResult(plan.Starting.Count - plan.Restarted, plan.Leaving.Count - plan.Restarted, plan.Restarted)
         {
-            Adjusted = adjusted,
+            Adjusted = adjusted.Count,
             Refused = plan.Refused,
+            Version = desired.Version,
         };
         HostLog.Applied(_logger, desired.Version, result.Started, result.Stopped, result.Restarted, result.Adjusted, result.Refused.Count);
         return result;
+    }
+
+    /// <summary>Starts again the streams of one camera that have ended for good. Returns how many.</summary>
+    private int RetryOne(string cameraId)
+    {
+        List<Running> ended;
+        CoreConfiguration configuration;
+        lock (_gate)
+        {
+            _stopToken.ThrowIfCancellationRequested();
+            ended = [.. _streams.Where(running => running.Task is { IsCompleted: true } && string.Equals(running.Pipeline.CameraId, cameraId, StringComparison.Ordinal))];
+            configuration = _configuration;
+        }
+
+        // Only this worker changes the set of streams, so what was found is still there below.
+        List<Running> again = [.. ended.Select(running => Create(running.Camera, running.Stream, configuration))];
+        lock (_gate)
+        {
+            _stopToken.ThrowIfCancellationRequested();
+            _streams.RemoveAll(ended.Contains);
+            foreach (Running added in again)
+            {
+                _streams.Add(added);
+                Run(added);
+            }
+
+            SortStreams();
+        }
+
+        foreach (Running running in again)
+        {
+            HostLog.StreamRetried(_logger, running.Pipeline.CameraId, running.Pipeline.StreamName);
+            CountRestart(running.Pipeline, "retry");
+        }
+
+        return again.Count;
+    }
+
+    /// <summary>Called under the lock.</summary>
+    private void SortStreams() => _streams.Sort(static (a, b) =>
+    {
+        int byCamera = string.CompareOrdinal(a.Pipeline.CameraId, b.Pipeline.CameraId);
+        return byCamera != 0 ? byCamera : a.Pipeline.Role.CompareTo(b.Pipeline.Role);
+    });
+
+    /// <summary>The camera id is the control plane's own, checked against the rule for ids; nothing a camera said is a tag.</summary>
+    private void CountRestart(StreamPipeline pipeline, string change) => _streamRestarts.Add(
+        1,
+        new KeyValuePair<string, object?>("camera", pipeline.CameraId),
+        new KeyValuePair<string, object?>("stream", pipeline.StreamName),
+        new KeyValuePair<string, object?>("change", change.Replace(' ', '_')));
+
+    private IEnumerable<Measurement<int>> StreamsByState()
+    {
+        StreamState[] states = [.. Streams.Select(stream => stream.State)];
+        foreach (StreamState state in Enum.GetValues<StreamState>())
+        {
+            yield return new Measurement<int>(states.Count(one => one == state), new KeyValuePair<string, object?>("state", state.ToString()));
+        }
     }
 
     /// <summary>What of a stream's session changes while it runs, in words for the log; null when nothing does.</summary>
@@ -401,7 +675,8 @@ public sealed class MediaCore : IAsyncDisposable
     /// <summary>
     /// Stops every stream and completes every open segment, within <see cref="MediaCoreOptions.StopBudget"/>
     /// in all (8 s by default, to fit the 10 s a container runtime gives before it kills): that covers
-    /// an apply that was in progress, which gives up its waits at once, the wait for the receivers, the
+    /// an apply that was in progress, which gives up its waits at once and is itself waited for no longer
+    /// than a receiver is, the wait for the receivers, the
     /// wait for the writing thread, and the disposal that follows, which
     /// does not wait again for a thread stopping gave up on. Receivers are
     /// cancelled and waited for; one that does not end in time is given up on, and its recorder
@@ -412,29 +687,65 @@ public sealed class MediaCore : IAsyncDisposable
     /// </summary>
     public Task<bool> StopAsync()
     {
+        PendingApply? apply = null;
+        List<(string CameraId, TaskCompletionSource<int> Done)> retries = [];
+        Task<bool> stopping;
         lock (_gate)
         {
             if (_stopping is null)
             {
                 long begun = _time.GetTimestamp();
                 Volatile.Write(ref _stopping, Task.Run(() => StopOnceAsync(begun)));
+
+                // What waits its turn never gets one.
+                apply = _pendingApply;
+                retries = _pendingRetries;
+                _pendingApply = null;
+                _pendingRetries = [];
             }
 
-            return _stopping!;
+            stopping = _stopping!;
         }
+
+        if (apply is not null)
+        {
+            HostLog.ApplyAbandoned(_logger, apply.Desired.Version);
+            _applies.Add(apply.Waiters.Count, new KeyValuePair<string, object?>("outcome", "abandoned"));
+            Interlocked.Add(ref _waiting, -apply.Waiters.Count);
+            foreach (TaskCompletionSource<ApplyResult> waiter in apply.Waiters)
+            {
+                waiter.TrySetException(NotRunning());
+            }
+        }
+
+        foreach ((_, TaskCompletionSource<int> done) in retries)
+        {
+            done.TrySetException(NotRunning());
+        }
+
+        return stopping;
     }
 
     private async Task<bool> StopOnceAsync(long begun)
     {
-        // An apply in progress stops waiting, and neither it nor one behind it changes the streams from here on.
-        await _stopSignal.CancelAsync().ConfigureAwait(false);
-        Task applying;
+        // An apply in progress stops waiting. Its callbacks run elsewhere: the stop does not wait for them.
+        _ = _stopSignal.CancelAsync();
+        Task worker;
         lock (_gate)
         {
-            applying = _applying;
+            worker = _worker;
         }
 
-        await applying.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        try
+        {
+            // It ends at once unless something holds it up; then it is given up on like a receiver, and
+            // the check it makes before it changes the set of streams keeps it from adding to what is stopped below.
+            await worker.WaitAsync(Min(_options.ReceiverStopTimeout, Left(begun)), _time).ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            HostLog.ApplyOutlastsStop(_logger);
+        }
 
         List<Running> all;
         lock (_gate)
@@ -468,7 +779,9 @@ public sealed class MediaCore : IAsyncDisposable
 
     /// <summary>
     /// Cancels these streams, waits for their receivers and has each recorder complete its segment.
-    /// A receiver that does not end in time is given up on and named in the log; false when one was.
+    /// Telling a receiver to stop may itself take long (what listens for the cancellation runs then),
+    /// so the telling is inside the wait too, and all are told at once. A receiver that does not end in
+    /// time is given up on and named in the log; false when one was.
     /// </summary>
     /// <exception cref="OperationCanceledException"><paramref name="abandon"/> was cancelled during the wait. No stream was closed.</exception>
     private async Task<bool> EndReceiversAsync(List<Running> streams, TimeSpan wait, CancellationToken abandon)
@@ -478,16 +791,20 @@ public sealed class MediaCore : IAsyncDisposable
             return true;
         }
 
+        var ending = new List<Task>();
         foreach (Running running in streams)
         {
-            await running.CancelAsync().ConfigureAwait(false);
+            ending.Add(running.CancelAsync());
+            if (running.Task is { } run)
+            {
+                ending.Add(run);
+            }
         }
 
         bool ended = true;
-        Task[] runs = [.. streams.Where(running => running.Task is not null).Select(running => (Task)running.Task!)];
         try
         {
-            await Task.WhenAll(runs).WaitAsync(wait, _time, abandon).ConfigureAwait(false);
+            await Task.WhenAll(ending).WaitAsync(wait, _time, abandon).ConfigureAwait(false);
         }
         catch (TimeoutException)
         {
@@ -563,8 +880,12 @@ public sealed class MediaCore : IAsyncDisposable
     {
         await StopAsync().ConfigureAwait(false);
         _writer.Dispose();
+        _meter.Dispose();
         _stopSignal.Dispose();
     }
+
+    /// <summary>A configuration that waits to be applied, and everyone who waits for it: the caller who asked for it last, and before it the callers of the ones it replaced.</summary>
+    private sealed record PendingApply(CoreConfiguration Desired, List<TaskCompletionSource<ApplyResult>> Waiters);
 
     /// <summary>One stream as it runs: its pipeline, what it was made from, and how to stop it alone.</summary>
     private sealed class Running(StreamPipeline pipeline, CoreCamera camera, CoreStream stream) : IDisposable
@@ -584,7 +905,10 @@ public sealed class MediaCore : IAsyncDisposable
         /// <summary>The receiver's run; null until the core has started the stream.</summary>
         public Task<RtspSessionEnd>? Task { get; set; }
 
-        /// <summary>Tells the receiver to end. Does nothing for one that has ended already.</summary>
+        /// <summary>
+        /// Tells the receiver to end; does nothing for one that has ended already. Returns at once: the
+        /// task completes when everything that listens for the cancellation has heard, which may take long. Never fails.
+        /// </summary>
         public async Task CancelAsync()
         {
             if (Volatile.Read(ref _released) != 0)
@@ -596,9 +920,10 @@ public sealed class MediaCore : IAsyncDisposable
             {
                 await _cancel.CancelAsync().ConfigureAwait(false);
             }
-            catch (ObjectDisposedException)
+#pragma warning disable CA1031 // The receiver ended meanwhile, or something that listened threw: either way there is nobody left to tell.
+            catch (Exception)
+#pragma warning restore CA1031
             {
-                // The receiver ended between the check and the call; there is nobody left to tell.
             }
         }
 
@@ -618,7 +943,7 @@ public sealed class MediaCore : IAsyncDisposable
         /// <summary>The configuration that runs once the plan is carried out: the desired one, less what was refused.</summary>
         public required CoreConfiguration Effective { get; init; }
 
-        public required IReadOnlyList<CameraRefusal> Refused { get; init; }
+        public required List<CameraRefusal> Refused { get; init; }
 
         /// <summary>Streams to stop: with the change that makes each start again, or null for one that is gone.</summary>
         public required List<(Running Running, string? Change)> Leaving { get; init; }
@@ -720,7 +1045,8 @@ public sealed class MediaCoreOptions
 {
     /// <summary>
     /// The most that stopping, from the first cancellation to the writing thread's last wait, may take
-    /// in all: the container runtime kills a process 10 s after it asks it to stop.
+    /// in all: the container runtime kills a process 10 s after it asks it to stop. Stopping the streams
+    /// of one applied configuration is held to the same budget.
     /// </summary>
     public TimeSpan StopBudget { get; init; } = TimeSpan.FromSeconds(8);
 

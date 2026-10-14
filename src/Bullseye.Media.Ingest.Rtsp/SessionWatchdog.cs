@@ -50,13 +50,20 @@ public sealed class SessionWatchdog
     /// <paramref name="timeout"/> is asked at every check, so a new value counts within a quarter of a
     /// second, against the silence there already is, and without the session being connected again.
     /// It is called on the watchdog's thread and must return at once. An answer that is not above
-    /// zero is ignored: the last usable one stays in force. Safe from any thread.
+    /// zero is ignored, the first one too: the last usable timeout stays in force, which before the
+    /// first usable answer is the one the watchdog had. Nothing is thrown for such an answer: a session
+    /// must not end over a setting. Safe from any thread.
     /// </summary>
     public void Restart(Func<TimeSpan> timeout)
     {
         ArgumentNullException.ThrowIfNull(timeout);
-        Restart(timeout());
+        if (timeout() is { } first && first > TimeSpan.Zero)
+        {
+            Interlocked.Exchange(ref _timeoutTicks, first.Ticks);
+        }
+
         Volatile.Write(ref _liveTimeout, timeout);
+        PacketReceived();
     }
 
     /// <summary>

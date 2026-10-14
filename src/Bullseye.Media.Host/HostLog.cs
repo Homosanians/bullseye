@@ -84,6 +84,15 @@ internal static partial class HostLog
     [LoggerMessage(Level = LogLevel.Warning, Message = "The writing thread did not get to the changes of configuration version {Version} within {Seconds} s; the segments of its stopped streams are completed when it does")]
     public static partial void ApplyNotWritten(ILogger logger, long version, double seconds);
 
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Configuration version {Version} is not applied: it is older than version {Newest}, which runs or is on its way")]
+    public static partial void OlderVersion(ILogger logger, long version, long newest);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "{Camera}/{Stream} had stopped for good and is connected to again because it was asked for")]
+    public static partial void StreamRetried(ILogger logger, string camera, string stream);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "A configuration was still being applied when the time the stop gives it ran out; the stop goes on without it, and it changes nothing from here on")]
+    public static partial void ApplyOutlastsStop(ILogger logger);
+
     [LoggerMessage(Level = LogLevel.Warning, Message = "Configuration version {Version} was not applied: the media core is stopping")]
     public static partial void ApplyAbandoned(ILogger logger, long version);
 }

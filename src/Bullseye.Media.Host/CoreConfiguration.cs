@@ -6,7 +6,12 @@ namespace Bullseye.Media.Host;
 
 /// <summary>One stream of a camera. <paramref name="Recorded"/> false: received for live view, not written.</summary>
 #pragma warning disable CA1711 // It is a camera's stream, not a System.IO.Stream, and later tasks of the plan call it by this name.
-public sealed record CoreStream(StreamRole Role, Uri Address, TimeSpan SilenceTimeout, bool Recorded);
+public sealed record CoreStream(StreamRole Role, Uri Address, TimeSpan SilenceTimeout, bool Recorded)
+{
+    /// <summary>With the address as a log may show it: without a user name or password, wherever in it they are.</summary>
+    public override string ToString() =>
+        $"CoreStream {{ Role = {Role}, Address = {SecretRedactor.RedactAddress(Address)}, SilenceTimeout = {SilenceTimeout}, Recorded = {Recorded} }}";
+}
 #pragma warning restore CA1711
 
 /// <summary>
@@ -69,6 +74,34 @@ public sealed record CoreConfiguration(
 public sealed record CameraRefusal(string CameraId, string Reason);
 
 /// <summary>
+/// One camera of the configuration last applied, as the media core has it. <paramref name="RunsVersion"/>
+/// is the version of the configuration its running settings were taken from, or null when nothing
+/// runs for it. <paramref name="RefusedReason"/> is null for a camera that runs what was asked; otherwise
+/// the camera was refused for that reason, and runs an earlier configuration or nothing.
+/// </summary>
+public sealed record AppliedCamera(string CameraId, long? RunsVersion, string? RefusedReason)
+{
+    /// <summary>True when the camera runs what the configuration last applied asked for.</summary>
+    public bool AsAsked => RefusedReason is null;
+}
+
+/// <summary>What became of a configuration handed to <see cref="MediaCore.ApplyAsync"/>.</summary>
+public enum ApplyOutcome
+{
+    /// <summary>It was applied, and runs.</summary>
+    Applied,
+
+    /// <summary>
+    /// It was not applied: a newer one was asked for before its turn came, and that one was applied
+    /// instead. The rest of the result is that apply's.
+    /// </summary>
+    Superseded,
+
+    /// <summary>It was not applied: its version is lower than the one that runs, is being applied or waits. Nothing was changed.</summary>
+    OlderVersion,
+}
+
+/// <summary>
 /// What applying a configuration did to the stream sessions. <paramref name="Started"/>,
 /// <paramref name="Stopped"/> and <paramref name="Restarted"/> count sessions that were begun,
 /// ended, or ended and begun again; every other stream kept its session.
@@ -93,14 +126,22 @@ public readonly record struct ApplyResult(int Started, int Stopped, int Restarte
         init => _refused = value;
     }
 
+    /// <summary>What became of the configuration; the counts are those of the apply that ran, if one did.</summary>
+    public ApplyOutcome Outcome { get; init; }
+
+    /// <summary>The version of the configuration that is in effect when the call returns.</summary>
+    public long Version { get; init; }
+
     public bool Equals(ApplyResult other) =>
         Started == other.Started
         && Stopped == other.Stopped
         && Restarted == other.Restarted
         && Adjusted == other.Adjusted
+        && Outcome == other.Outcome
+        && Version == other.Version
         && Refused.SequenceEqual(other.Refused);
 
-    public override int GetHashCode() => HashCode.Combine(Started, Stopped, Restarted, Adjusted, Refused.Count);
+    public override int GetHashCode() => HashCode.Combine(Started, Stopped, Restarted, Adjusted, Refused.Count, Outcome, Version);
 }
 
 /// <summary>

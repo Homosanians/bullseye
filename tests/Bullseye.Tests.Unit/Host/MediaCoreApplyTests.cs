@@ -69,21 +69,21 @@ public sealed class MediaCoreApplyTests : IDisposable
         Sessions = _cameras.Sessions,
     };
 
-    private MediaCore NewCore(CoreConfiguration configuration, ISegmentStore? store = null, MediaCoreOptions? options = null, string volumeRoot = "volume") => new(
+    private MediaCore NewCore(CoreConfiguration configuration, ISegmentStore? store = null, MediaCoreOptions? options = null, string volumeRoot = "volume", ILoggerFactory? loggers = null) => new(
         volumeRoot,
         configuration,
         store ?? _store,
-        new RecordedLogFactory(_log),
+        loggers ?? new RecordedLogFactory(_log),
         TimeProvider.System,
         static () => 64L * 1024 * 1024,
         options ?? Options());
 
     private MediaCore StartedCore(params CoreCamera[] cameras) => Started(NewCore(Config(1, cameras)));
 
-    private MediaCore Started(MediaCore core)
+    private MediaCore Started(MediaCore core, int? sessions = null)
     {
         core.Start();
-        UntilSessions(core.Streams.Count);
+        UntilSessions(sessions ?? core.Streams.Count);
         return core;
     }
 
@@ -103,6 +103,9 @@ public sealed class MediaCoreApplyTests : IDisposable
         Assert.True(core.Writer.Post(() => done.TrySetResult()));
         await done.Task.WaitAsync(Soon);
     }
+
+    /// <summary>What an apply did to the streams, without the version it left in effect.</summary>
+    private static ApplyResult Counts(ApplyResult result) => result with { Version = 0 };
 
     private static long Dropped(StreamPipeline stream) => stream.Recorder.Counters.FramesDropped + stream.Feed.FramesDropped;
 
@@ -129,7 +132,7 @@ public sealed class MediaCoreApplyTests : IDisposable
         ApplyResult result = await core.ApplyAsync(Config(2, Camera("gate"), Camera("yard")));
         UntilSessions(2);
 
-        Assert.Equal(new ApplyResult(Started: 1, Stopped: 0, Restarted: 0), result);
+        Assert.Equal(new ApplyResult(Started: 1, Stopped: 0, Restarted: 0), Counts(result));
         Assert.Equal(["gate", "yard"], core.Streams.Select(stream => stream.CameraId));
         Assert.Equal(1, _cameras.Began("gate/main"));
         Assert.Equal(2, core.Configuration.Version);
@@ -149,7 +152,7 @@ public sealed class MediaCoreApplyTests : IDisposable
         ApplyResult result = await core.ApplyAsync(Config(2, Camera("gate")));
 
         // Before any stop of the core: the removal itself completed the segment.
-        Assert.Equal(new ApplyResult(Started: 0, Stopped: 1, Restarted: 0), result);
+        Assert.Equal(new ApplyResult(Started: 0, Stopped: 1, Restarted: 0), Counts(result));
         Assert.Equal(["gate"], core.Streams.Select(stream => stream.CameraId));
         Assert.Equal(StreamState.Stopped, yard.State);
         Assert.Equal(1, _cameras.Began("gate/main"));
@@ -168,7 +171,7 @@ public sealed class MediaCoreApplyTests : IDisposable
         ApplyResult result = await core.ApplyAsync(Config(2, Camera("gate", mainPath: "other", withSub: true), Camera("yard")));
         UntilSessions(4);
 
-        Assert.Equal(new ApplyResult(Started: 0, Stopped: 0, Restarted: 1), result);
+        Assert.Equal(new ApplyResult(Started: 0, Stopped: 0, Restarted: 1), Counts(result));
         Assert.Equal(2, _cameras.Began("gate/main"));
         Assert.Equal(1, _cameras.Began("gate/sub"));
         Assert.Equal(1, _cameras.Began("yard/main"));
@@ -184,7 +187,7 @@ public sealed class MediaCoreApplyTests : IDisposable
         ApplyResult result = await core.ApplyAsync(Config(2, Camera("gate", password: "two", withSub: true), Camera("yard")));
         UntilSessions(5);
 
-        Assert.Equal(new ApplyResult(Started: 0, Stopped: 0, Restarted: 2), result);
+        Assert.Equal(new ApplyResult(Started: 0, Stopped: 0, Restarted: 2), Counts(result));
         Assert.Equal(1, _cameras.Began("yard/main"));
         Assert.Equal("two", _cameras.Last("gate/main").Options.Password);
         Assert.Equal("two", _cameras.Last("gate/sub").Options.Password);
@@ -200,8 +203,8 @@ public sealed class MediaCoreApplyTests : IDisposable
         StandInSession sub = _cameras.Last("gate/sub");
         ApplyResult removed = await core.ApplyAsync(Config(3, Camera("gate"), Camera("yard")));
 
-        Assert.Equal(new ApplyResult(Started: 1, Stopped: 0, Restarted: 0), added);
-        Assert.Equal(new ApplyResult(Started: 0, Stopped: 1, Restarted: 0), removed);
+        Assert.Equal(new ApplyResult(Started: 1, Stopped: 0, Restarted: 0), Counts(added));
+        Assert.Equal(new ApplyResult(Started: 0, Stopped: 1, Restarted: 0), Counts(removed));
         Assert.True(sub.Ended);
         Assert.Equal(["gate/main", "yard/main"], Ids(core));
         Assert.Equal(1, _cameras.Began("gate/main"));
@@ -251,9 +254,9 @@ public sealed class MediaCoreApplyTests : IDisposable
         await delivering;
         await WrittenAsync(core);
 
-        Assert.Equal(new ApplyResult(0, 0, Restarted: 1), address);
-        Assert.Equal(new ApplyResult(0, 0, Restarted: 1), login);
-        Assert.Equal(new ApplyResult(0, Stopped: 1, 0), removal);
+        Assert.Equal(new ApplyResult(0, 0, Restarted: 1), Counts(address));
+        Assert.Equal(new ApplyResult(0, 0, Restarted: 1), Counts(login));
+        Assert.Equal(new ApplyResult(0, Stopped: 1, 0), Counts(removal));
         Assert.Same(yard, Pipeline(core, "yard"));
         Assert.Equal(1, _cameras.Began("yard/main"));
         Assert.False(session.ToldToStop);
@@ -287,10 +290,58 @@ public sealed class MediaCoreApplyTests : IDisposable
         // The apply is still waiting for the gate camera, and the yard camera's frames are on disk all the same.
         Assert.False(applying.IsCompleted);
         Assert.Equal(before + 6, yard.Recorder.Counters.FramesWritten);
-        Assert.Equal(new ApplyResult(0, Stopped: 1, 0), await applying.WaitAsync(Soon));
+        Assert.Equal(new ApplyResult(0, Stopped: 1, 0), Counts(await applying.WaitAsync(Soon)));
         Assert.Equal(0, Dropped(yard));
         LoggedLine error = Assert.Single(_log.At(LogLevel.Error));
         Assert.Contains("gate/main did not stop", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task While_a_camera_is_connected_to_again_the_other_is_written_inside_every_such_apply()
+    {
+        static CoreConfiguration Hour(CoreConfiguration configuration) => configuration with { SegmentLength = TimeSpan.FromHours(1) };
+        _cameras.Behave("gate", StandInBehaviour.Slow);
+        await using MediaCore core = Started(NewCore(Hour(Config(1, Camera("gate"), Camera("yard")))));
+        StreamPipeline yard = Pipeline(core, "yard");
+        StandInSession session = _cameras.Last("yard/main");
+        CoreConfiguration[] changes =
+        [
+            Hour(Config(2, Camera("gate", mainPath: "one"), Camera("yard"))),
+            Hour(Config(3, Camera("gate", mainPath: "one", password: Secret), Camera("yard"))),
+            Hour(Config(4, Camera("gate", mainPath: "two", password: Secret), Camera("yard"))),
+        ];
+
+        for (int i = 0; i < changes.Length; i++)
+        {
+            StandInSession gate = _cameras.Last("gate/main");
+            await WrittenAsync(core);
+            long before = yard.Recorder.Counters.FramesWritten;
+
+            // The gate camera takes a second and a half to let go; the apply waits for it, and the yard camera is written meanwhile.
+            Task<ApplyResult> applying = core.ApplyAsync(changes[i]);
+            Until(() => gate.ToldToStop, "the gate camera was never told to stop");
+            session.Deliver(groups: 3);
+            await WrittenAsync(core);
+            long inside = yard.Recorder.Counters.FramesWritten;
+            bool stillApplying = !applying.IsCompleted;
+
+            Assert.True(stillApplying, $"apply {i} ended before the yard camera's frames were looked at");
+            Assert.Equal(before + 6, inside);
+            Assert.Equal(1, (await applying.WaitAsync(Soon)).Restarted);
+            Until(() => _cameras.Began("gate/main") == i + 2, "the gate camera did not come back");
+        }
+
+        Assert.Same(yard, Pipeline(core, "yard"));
+        Assert.Equal(1, _cameras.Began("yard/main"));
+        Assert.False(session.ToldToStop);
+        Assert.Equal(StreamState.Receiving, yard.State);
+        Assert.Equal(0, yard.Reconnects);
+        Assert.Equal(0, Dropped(yard));
+        await WrittenAsync(core);
+        StoredSegment segment = Assert.Single(_store.Segments, stored => stored.Id.CameraId == "yard");
+        Assert.False(segment.Completed);
+        Assert.Equal(0, yard.Recorder.Counters.SegmentsCompleted);
+        Assert.Equal(yard.FramesReceived - 2, yard.Recorder.Counters.FramesWritten);
     }
 
     // ---- (b) what applies without a new session ----
@@ -306,32 +357,36 @@ public sealed class MediaCoreApplyTests : IDisposable
         ApplyResult result = await core.ApplyAsync(Config(2, Camera("gate", withSub: true, mainSilence: TimeSpan.FromSeconds(45))));
 
         // The session asks for its timeout at every check of its watchdog: this is what it is told from now on.
-        Assert.Equal(new ApplyResult(0, 0, 0) { Adjusted = 1 }, result);
+        Assert.Equal(new ApplyResult(0, 0, 0) { Adjusted = 1 }, Counts(result));
         Assert.Equal(TimeSpan.FromSeconds(45), main.Options.LiveSilenceTimeout!());
         Assert.Equal(TimeSpan.FromSeconds(20), sub.Options.LiveSilenceTimeout!());
         Assert.Equal(TimeSpan.FromSeconds(45), Pipeline(core, "gate").SilenceTimeout);
         Assert.Equal(2, _cameras.Total);
         Assert.False(main.ToldToStop);
-        Assert.Equal(default, await core.ApplyAsync(Config(3, Camera("gate", withSub: true, mainSilence: TimeSpan.FromSeconds(45)))));
+        Assert.Equal(default, Counts(await core.ApplyAsync(Config(3, Camera("gate", withSub: true, mainSilence: TimeSpan.FromSeconds(45))))));
     }
 
     [Fact]
-    public async Task A_changed_segment_length_applies_from_the_next_cut_without_a_new_session_or_a_cut_segment()
+    public async Task A_shorter_segment_length_ends_the_open_segment_at_its_next_keyframe_cleanly_and_without_a_new_session()
     {
         await using MediaCore core = StartedCore(Camera("gate"));
         StreamPipeline gate = Pipeline(core, "gate");
+        StandInSession session = _cameras.Last("gate/main");
+        session.Deliver(groups: 3);
 
+        // Keyframes every 80 ms. The open segment is 400 ms long by now, which is more than the new length.
         ApplyResult result = await core.ApplyAsync(Config(2, Camera("gate")) with { SegmentLength = TimeSpan.FromMilliseconds(200) });
-        _cameras.Last("gate/main").Deliver(groups: 4);
+        session.Deliver(groups: 4);
         await WrittenAsync(core);
 
-        // Keyframes every 80 ms: the segment that was open goes on to the first keyframe 200 ms in, at 240 ms.
-        Assert.Equal(default, result);
-        Assert.Equal([3, 2], _store.Segments.Select(segment => segment.Fragments));
-        Assert.Equal([true, false], _store.Segments.Select(segment => segment.Completed));
+        // It ends at its next keyframe, whole and completed; the one after it is cut at the first keyframe 200 ms in.
+        Assert.Equal(default, Counts(result));
+        Assert.Equal([5, 3], _store.Segments.Select(segment => segment.Fragments));
+        Assert.All(_store.Segments, segment => Assert.True(segment.Completed && segment.Disposed));
         Assert.Equal(TimeSpan.FromMilliseconds(200), core.Configuration.SegmentLength);
         Assert.Equal(1, _cameras.Total);
         Assert.Equal(0, Dropped(gate));
+        Assert.Equal(16, gate.Recorder.Counters.FramesWritten);
     }
 
     [Fact]
@@ -343,7 +398,7 @@ public sealed class MediaCoreApplyTests : IDisposable
 
         ApplyResult off = await core.ApplyAsync(Config(2, Camera("gate", recorded: false)));
 
-        Assert.Equal(new ApplyResult(0, 0, 0) { Adjusted = 1 }, off);
+        Assert.Equal(new ApplyResult(0, 0, 0) { Adjusted = 1 }, Counts(off));
         Assert.False(gate.Recorded);
         StoredSegment first = Assert.Single(_store.Segments);
         Assert.True(first.Completed && first.Disposed);
@@ -361,7 +416,7 @@ public sealed class MediaCoreApplyTests : IDisposable
         session.Deliver(groups: 2);
         await WrittenAsync(core);
 
-        Assert.Equal(new ApplyResult(0, 0, 0) { Adjusted = 1 }, on);
+        Assert.Equal(new ApplyResult(0, 0, 0) { Adjusted = 1 }, Counts(on));
         Assert.True(gate.Recorded);
         Assert.Equal(2, _store.Segments.Count);
         Assert.Equal(1, _store.Segments[1].Fragments);
@@ -379,7 +434,7 @@ public sealed class MediaCoreApplyTests : IDisposable
 
         ApplyResult result = await core.ApplyAsync(Config(2, Camera("gate", retention: week)) with { SpaceLimitPercent = 80 });
 
-        Assert.Equal(default, result);
+        Assert.Equal(default, Counts(result));
         Assert.Equal(7, core.Configuration.Cameras[0].Retention.TotalDays);
         Assert.Equal(80, core.Configuration.SpaceLimitPercent);
         Assert.Equal(1, _cameras.Total);
@@ -400,7 +455,7 @@ public sealed class MediaCoreApplyTests : IDisposable
         ApplyResult removed = await core.ApplyAsync(Config(2, Camera("gate")));
 
         // All of this holds when the apply returns, with the core still running.
-        Assert.Equal(new ApplyResult(0, Stopped: 1, 0), removed);
+        Assert.Equal(new ApplyResult(0, Stopped: 1, 0), Counts(removed));
         Assert.True(session.Ended);
         Assert.Equal(StreamState.Stopped, yard.State);
         Assert.Equal(0, yard.Feed.QueuedBytes);
@@ -429,7 +484,7 @@ public sealed class MediaCoreApplyTests : IDisposable
 
         ApplyResult added = await core.ApplyAsync(Config(3, Camera("gate"), Camera("yard")));
         UntilSessions(3);
-        Assert.Equal(new ApplyResult(Started: 1, 0, 0), added);
+        Assert.Equal(new ApplyResult(Started: 1, 0, 0), Counts(added));
         Assert.True(await core.StopAsync().WaitAsync(Soon));
         string again = Assert.Single(Directory.GetFiles(Path.Combine(volume.Path, "yard"), "*", SearchOption.AllDirectories));
         Assert.NotEqual(file, again);
@@ -450,7 +505,7 @@ public sealed class MediaCoreApplyTests : IDisposable
         int attempts = _cameras.Attempts("yard/main");
         await Task.Delay(TimeSpan.FromMilliseconds(1500));
 
-        Assert.Equal(new ApplyResult(0, Stopped: 1, 0), removed);
+        Assert.Equal(new ApplyResult(0, Stopped: 1, 0), Counts(removed));
         Assert.Equal(attempts, _cameras.Attempts("yard/main"));
         Assert.Empty(_log.At(LogLevel.Error));
     }
@@ -473,7 +528,7 @@ public sealed class MediaCoreApplyTests : IDisposable
         stuck.Deliver(groups: 2);
         await WrittenAsync(core);
 
-        Assert.Equal(new ApplyResult(0, Stopped: 1, 0), removed);
+        Assert.Equal(new ApplyResult(0, Stopped: 1, 0), Counts(removed));
         Assert.Equal(StreamState.Stopped, yard.State);
         Assert.Equal(4, yard.FramesReceived);
         StoredSegment segment = Assert.Single(_store.Segments, stored => stored.Id.CameraId == "yard");
@@ -486,9 +541,68 @@ public sealed class MediaCoreApplyTests : IDisposable
         _cameras.Behave("yard", StandInBehaviour.Obedient);
         ApplyResult added = await core.ApplyAsync(Config(3, Camera("gate"), Camera("yard")));
         UntilSessions(3);
-        Assert.Equal(new ApplyResult(Started: 1, 0, 0), added);
+        Assert.Equal(new ApplyResult(Started: 1, 0, 0), Counts(added));
         Assert.True(await core.StopAsync().WaitAsync(Soon));
         Assert.Equal(2, _store.Segments.Count(stored => stored.Id.CameraId == "yard" && stored.Completed));
+    }
+
+    [Fact]
+    public async Task A_removal_stays_within_the_budget_when_telling_the_camera_to_stop_holds_the_teller_up()
+    {
+        _cameras.Behave("yard", StandInBehaviour.BlocksWhoeverStopsIt);
+        await using MediaCore core = Started(NewCore(
+            Config(1, Camera("gate"), Camera("yard")),
+            options: Options(receiverStop: TimeSpan.FromMilliseconds(500), budget: TimeSpan.FromSeconds(5))));
+
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        ApplyResult removed = await core.ApplyAsync(Config(2, Camera("gate"))).WaitAsync(Soon);
+        TimeSpan took = watch.Elapsed;
+
+        Assert.True(took < TimeSpan.FromSeconds(5), $"the removal took {took}, and the budget is 5 s");
+        Assert.Equal(1, removed.Stopped);
+        Assert.Equal(["gate/main"], Ids(core));
+        await WrittenAsync(core);
+        Assert.Contains(_store.Segments, segment => segment.Id.CameraId == "yard" && segment.Completed);
+    }
+
+    [Fact]
+    public async Task Connecting_again_stays_within_the_budget_when_telling_the_camera_to_stop_holds_the_teller_up()
+    {
+        _cameras.Behave("yard", StandInBehaviour.BlocksWhoeverStopsIt);
+        await using MediaCore core = Started(NewCore(
+            Config(1, Camera("gate"), Camera("yard")),
+            options: Options(receiverStop: TimeSpan.FromMilliseconds(500), budget: TimeSpan.FromSeconds(5))));
+        _cameras.Behave("yard", StandInBehaviour.Obedient);
+
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        ApplyResult changed = await core.ApplyAsync(Config(2, Camera("gate"), Camera("yard", mainPath: "other"))).WaitAsync(Soon);
+        ApplyResult next = await core.ApplyAsync(Config(3, Camera("gate"), Camera("yard", mainPath: "other"), Camera("barn"))).WaitAsync(Soon);
+        TimeSpan took = watch.Elapsed;
+
+        Assert.True(took < TimeSpan.FromSeconds(5), $"the two applies took {took}, and the budget of one is 5 s");
+        Assert.Equal(1, changed.Restarted);
+        Assert.Equal(1, next.Started);
+        Until(() => _cameras.Began("yard/main") == 2 && _cameras.Began("barn/main") == 1, "the streams did not start");
+    }
+
+    [Fact]
+    public async Task A_stop_stays_within_the_budget_when_telling_a_camera_to_stop_holds_the_teller_up()
+    {
+        _cameras.Behave("yard", StandInBehaviour.BlocksWhoeverStopsIt);
+        MediaCore core = Started(NewCore(
+            Config(1, Camera("gate"), Camera("yard")),
+            options: Options(receiverStop: TimeSpan.FromMilliseconds(500), budget: TimeSpan.FromSeconds(5))));
+
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        bool clean = await core.StopAsync().WaitAsync(Soon);
+        await core.DisposeAsync();
+        TimeSpan took = watch.Elapsed;
+
+        Assert.True(took < TimeSpan.FromSeconds(5), $"the stop took {took}, and the budget is 5 s");
+        Assert.False(clean);
+        Until(() => _cameras.Last("gate/main").Ended, "the gate camera's session did not end");
+        Assert.Equal(2, _store.Segments.Count);
+        Assert.All(_store.Segments, segment => Assert.True(segment.Completed));
     }
 
     // ---- (d) the same again, and many in a row ----
@@ -503,8 +617,8 @@ public sealed class MediaCoreApplyTests : IDisposable
         ApplyResult again = await core.ApplyAsync(Config(2, Camera("gate", password: Secret, withSub: true)));
         await WrittenAsync(core);
 
-        Assert.Equal(default, same);
-        Assert.Equal(default, again);
+        Assert.Equal(default, Counts(same));
+        Assert.Equal(default, Counts(again));
         Assert.Equal(2, _cameras.Total);
         Assert.Equal(streams, core.Streams);
         Assert.Equal(2, core.Configuration.Version);
@@ -513,36 +627,48 @@ public sealed class MediaCoreApplyTests : IDisposable
     }
 
     [Fact]
-    public async Task A_storm_of_configurations_is_applied_one_at_a_time_in_the_order_asked_and_ends_in_the_last()
+    public async Task A_storm_of_configurations_ends_in_the_last_skips_what_was_overtaken_and_never_interleaves()
     {
         const int Count = 30;
+        _cameras.Behave("gate", StandInBehaviour.Slow);
         await using MediaCore core = StartedCore(Camera("gate"), Camera("yard"));
         StandInSession yard = _cameras.Last("yard/main");
 
-        // None is awaited before the next is asked for: the gate camera's address changes every time, the barn camera comes and goes.
+        // None is awaited before the next is asked for. The first takes a second and a half, for the gate
+        // camera is slow to let go; the 29 behind it all arrive meanwhile, and only the newest of them is kept.
         var asked = new List<Task<ApplyResult>>();
+        StandInSession first = _cameras.Last("gate/main");
         for (int i = 0; i < Count; i++)
         {
             CoreCamera gate = Camera("gate", mainPath: $"path{i % 3}");
             asked.Add(core.ApplyAsync(i % 2 == 0 ? Config(2 + i, gate, Camera("yard"), Camera("barn")) : Config(2 + i, gate, Camera("yard"))));
+            if (i == 0)
+            {
+                // The first is under way before the rest arrive; otherwise it would be overtaken like them.
+                Until(() => first.ToldToStop, "the first configuration was never begun");
+            }
         }
 
         ApplyResult[] results = await Task.WhenAll(asked).WaitAsync(TimeSpan.FromSeconds(60));
         Until(() => _cameras.Live("gate/main") == 1, "the gate camera did not come back");
 
+        // It ends in the last.
         Assert.Equal(1 + Count, core.Configuration.Version);
         Assert.Equal(["gate/main", "yard/main"], Ids(core));
         Assert.Equal("rtsp://192.0.2.1/gate/path2", _cameras.Last("gate/main").Options.Address.OriginalString);
-        for (int i = 0; i < Count; i++)
-        {
-            Assert.Equal(new ApplyResult(Started: i % 2 == 0 ? 1 : 0, Stopped: i % 2 == 0 ? 0 : 1, Restarted: 1), results[i]);
-        }
 
-        long[] applied = [.. _log.Lines.Where(line => line.Message.Contains("applied", StringComparison.Ordinal)).Select(line => (long)line.Properties["Version"]!)];
-        Assert.Equal(Enumerable.Range(2, Count).Select(version => (long)version), applied);
+        // Two were applied, the first and the last; every caller in between is told so, with what the last one did.
+        long[] applied = [.. _log.Lines.Where(line => line.Message.Contains(" applied: ", StringComparison.Ordinal)).Select(line => (long)line.Properties["Version"]!)];
+        Assert.Equal([2L, 1 + Count], applied);
+        Assert.Equal(new ApplyResult(Started: 1, Stopped: 0, Restarted: 1) { Version = 2 }, results[0]);
+        ApplyResult last = results[^1];
+        Assert.Equal(new ApplyResult(Started: 0, Stopped: 1, Restarted: 1) { Version = 1 + Count }, last);
+        Assert.All(results[1..^1], result => Assert.Equal(last with { Outcome = ApplyOutcome.Superseded }, result));
 
-        // Never two connections to one stream, and the camera nobody changed was never touched.
+        // Never two connections to one stream; a stream is connected to again once per apply that ran, not once per push;
+        // and the camera nobody changed was never touched.
         Assert.Equal(1, _cameras.MostAtOnce("gate/main"));
+        Assert.InRange(_cameras.Began("gate/main"), 2, 3); // 2 when the second apply ended the first one's new session before it had begun
         Assert.True(_cameras.MostAtOnce("barn/main") <= 1);
         Assert.Equal(0, _cameras.Live("barn/main"));
         Assert.Equal(1, _cameras.Began("yard/main"));
@@ -550,6 +676,170 @@ public sealed class MediaCoreApplyTests : IDisposable
         await WrittenAsync(core);
         Assert.False(Assert.Single(_store.Segments, segment => segment.Id.CameraId == "yard").Completed);
         Assert.Empty(_log.At(LogLevel.Error));
+    }
+
+    [Fact]
+    public async Task A_configuration_older_than_the_one_that_runs_is_not_applied_and_says_which_version_is_in_effect()
+    {
+        await using MediaCore core = Started(NewCore(Config(5, Camera("gate"))));
+
+        ApplyResult newer = await core.ApplyAsync(Config(6, Camera("gate"), Camera("yard")));
+        UntilSessions(2);
+        ApplyResult older = await core.ApplyAsync(Config(3, Camera("gate", mainPath: "other")));
+        ApplyResult same = await core.ApplyAsync(Config(6, Camera("gate"), Camera("yard", mainPath: "other")));
+        UntilSessions(3);
+
+        Assert.Equal((ApplyOutcome.Applied, 6L, 1), (newer.Outcome, newer.Version, newer.Started));
+        Assert.Equal(new ApplyResult(0, 0, 0) { Outcome = ApplyOutcome.OlderVersion, Version = 6 }, older);
+        Assert.Equal(1, _cameras.Began("gate/main"));
+        Assert.False(_cameras.Last("gate/main").ToldToStop);
+
+        // The same version again is compared like any other: here it says something else, so that is applied.
+        Assert.Equal((ApplyOutcome.Applied, 6L, 1), (same.Outcome, same.Version, same.Restarted));
+        Assert.Equal(6, core.Configuration.Version);
+        Assert.Contains(_log.At(LogLevel.Warning), line => line.Message.Contains("older than version 6", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_configuration_older_than_one_that_waits_its_turn_is_not_applied_either()
+    {
+        _cameras.Behave("gate", StandInBehaviour.Slow);
+        await using MediaCore core = StartedCore(Camera("gate"), Camera("yard"));
+
+        StandInSession gate = _cameras.Last("gate/main");
+        Task<ApplyResult> applying = core.ApplyAsync(Config(7, Camera("gate", mainPath: "other"), Camera("yard")));
+        Until(() => gate.ToldToStop, "the first configuration was never begun");
+        Task<ApplyResult> waiting = core.ApplyAsync(Config(9, Camera("gate", mainPath: "other"), Camera("yard"), Camera("barn")));
+        ApplyResult older = await core.ApplyAsync(Config(8, Camera("yard"))).WaitAsync(Soon);
+
+        Assert.Equal(new ApplyResult(0, 0, 0) { Outcome = ApplyOutcome.OlderVersion, Version = 1 }, older);
+        ApplyResult first = await applying.WaitAsync(Soon);
+        ApplyResult second = await waiting.WaitAsync(Soon);
+        Assert.Equal((ApplyOutcome.Applied, 7L), (first.Outcome, first.Version));
+        Assert.Equal((ApplyOutcome.Applied, 9L, 1), (second.Outcome, second.Version, second.Started));
+        Assert.Equal(["barn/main", "gate/main", "yard/main"], Ids(core));
+    }
+
+    [Fact]
+    public async Task Every_camera_says_which_version_it_runs_and_why_it_does_not_run_what_was_asked()
+    {
+        await using MediaCore core = StartedCore(Camera("gate"));
+        Assert.Equal([new AppliedCamera("gate", 1, null)], core.Cameras);
+        var broken = new CoreCamera("gate", "viewer", Secret, [Stream("gate", StreamRole.Main, "main") with { Address = new Uri("http://192.0.2.9/main") }], CoreConfiguration.DefaultRetention);
+
+        ApplyResult result = await core.ApplyAsync(Config(2, Unusable("no stream"), broken, Camera("yard")));
+        UntilSessions(2);
+
+        // The configuration in effect is version 2, and two of its cameras do not run it: one runs version 1, one nothing.
+        Assert.Equal((ApplyOutcome.Applied, 2L), (result.Outcome, result.Version));
+        Assert.Equal(["bad", "gate"], result.Refused.Select(refusal => refusal.CameraId));
+        Assert.Equal(2, core.Configuration.Version);
+        AppliedCamera[] cameras = [.. core.Cameras];
+        Assert.Equal(["bad", "gate", "yard"], cameras.Select(camera => camera.CameraId));
+        Assert.Equal([null, 1L, 2L], cameras.Select(camera => camera.RunsVersion));
+        Assert.Equal([false, false, true], cameras.Select(camera => camera.AsAsked));
+        Assert.Equal(result.Refused.Select(refusal => refusal.Reason), cameras.Take(2).Select(camera => camera.RefusedReason));
+
+        ApplyResult mended = await core.ApplyAsync(Config(3, Camera("gate", mainPath: "other"), Camera("yard")));
+
+        Assert.Empty(mended.Refused);
+        Assert.Equal([new AppliedCamera("gate", 3, null), new AppliedCamera("yard", 3, null)], core.Cameras);
+    }
+
+    // ---- a stream that stopped for good ----
+
+    [Fact]
+    public async Task A_stream_that_stopped_for_good_is_tried_again_only_when_asked_and_no_other_is_touched()
+    {
+        _cameras.Behave("gate", StandInBehaviour.RejectsLogin);
+        await using MediaCore core = Started(NewCore(Config(1, Camera("gate", password: Secret, withSub: true), Camera("yard"))), sessions: 1);
+        Until(() => core.Streams.Count(stream => stream.State == StreamState.Stopped) == 2, "the gate camera's streams did not stop");
+        StreamPipeline stopped = Pipeline(core, "gate");
+
+        // Nothing tries the login again by itself: not time, and not the same configuration pushed again.
+        ApplyResult same = await core.ApplyAsync(Config(2, Camera("gate", password: Secret, withSub: true), Camera("yard")));
+        await Task.Delay(TimeSpan.FromMilliseconds(1500));
+        Assert.Equal(default, Counts(same));
+        Assert.Equal((1, 1), (_cameras.Attempts("gate/main"), _cameras.Attempts("gate/sub")));
+        Assert.Equal(0, await core.RetryAsync("yard"));
+        Assert.Equal(0, await core.RetryAsync("nobody"));
+
+        _cameras.Behave("gate", StandInBehaviour.Obedient);
+        int retried = await core.RetryAsync("gate");
+        UntilSessions(3);
+
+        Assert.Equal(2, retried);
+        Assert.Equal((2, 2), (_cameras.Attempts("gate/main"), _cameras.Attempts("gate/sub")));
+        Assert.NotSame(stopped, Pipeline(core, "gate"));
+        Until(() => Pipeline(core, "gate").State == StreamState.Receiving, "the gate camera is not received");
+        Assert.Equal(["gate/main", "gate/sub", "yard/main"], Ids(core));
+        Assert.Equal(1, _cameras.Began("yard/main"));
+        Assert.False(_cameras.Last("yard/main").ToldToStop);
+        Assert.Equal(0, await core.RetryAsync("gate"));
+        AssertNoLoginInTheLog(Secret, "viewer");
+
+        await core.StopAsync().WaitAsync(Soon);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => core.RetryAsync("gate"));
+    }
+
+    // ---- measurements ----
+
+    [Fact]
+    public async Task What_the_core_does_with_configurations_is_measured_and_no_tag_holds_an_address_or_a_login()
+    {
+        await using MediaCore core = StartedCore(Camera("gate"), Camera("yard"));
+        var counted = new System.Collections.Concurrent.ConcurrentBag<(string Name, double Value, string Tags)>();
+        using var listener = new System.Diagnostics.Metrics.MeterListener();
+        listener.InstrumentPublished = (instrument, listening) =>
+        {
+            // Other tests run other cores at the same time, on meters of the same name; the scope is this core.
+            if (instrument.Meter.Name == MediaCore.MeterName && ReferenceEquals(instrument.Meter.Scope, core))
+            {
+                listening.EnableMeasurementEvents(instrument);
+            }
+        };
+        static string Tags(ReadOnlySpan<KeyValuePair<string, object?>> tags)
+        {
+            var parts = new List<string>();
+            foreach (KeyValuePair<string, object?> tag in tags)
+            {
+                parts.Add($"{tag.Key}={tag.Value}");
+            }
+
+            return string.Join(",", parts);
+        }
+
+        listener.SetMeasurementEventCallback<long>((instrument, value, tags, _) => counted.Add((instrument.Name, value, Tags(tags))));
+        listener.SetMeasurementEventCallback<int>((instrument, value, tags, _) => counted.Add((instrument.Name, value, Tags(tags))));
+        listener.SetMeasurementEventCallback<double>((instrument, value, tags, _) => counted.Add((instrument.Name, value, Tags(tags))));
+        listener.Start();
+
+        await core.ApplyAsync(Config(2, Camera("gate", mainPath: "other"), Camera("yard"), Unusable("an address with a login in it")));
+        UntilSessions(3);
+        await core.ApplyAsync(Config(3, Camera("gate", mainPath: "other", password: Secret), Camera("yard", mainPath: "other", password: Secret)));
+        await core.ApplyAsync(Config(1, Camera("gate")));
+        UntilSessions(5);
+        Until(() => core.Streams.All(stream => stream.State == StreamState.Receiving), "a stream is not received");
+        listener.RecordObservableInstruments();
+
+        double Sum(string name, string tags = "") => counted.Where(one => one.Name == name && one.Tags == tags).Sum(one => one.Value);
+        Assert.Equal(2, Sum("bullseye.core.applies", "outcome=applied"));
+        Assert.Equal(1, Sum("bullseye.core.applies", "outcome=refused"));
+        Assert.Equal(2, counted.Count(one => one.Name == "bullseye.core.apply.duration" && one.Value >= 0));
+        Assert.Equal(1, Sum("bullseye.core.stream.restarts", "camera=gate,stream=main,change=address"));
+        Assert.Equal(1, Sum("bullseye.core.stream.restarts", "camera=gate,stream=main,change=login"));
+        Assert.Equal(1, Sum("bullseye.core.stream.restarts", "camera=yard,stream=main,change=address_and_login"));
+        Assert.Equal(1, Sum("bullseye.core.cameras.refused"));
+        Assert.Equal(3, Sum("bullseye.core.applied.version"));
+        Assert.Equal(0, Sum("bullseye.core.applies.pending"));
+        Assert.Equal(2, Sum("bullseye.core.streams", "state=Receiving"));
+        Assert.Equal(0, Sum("bullseye.core.streams", "state=Stopped"));
+        Assert.All(counted, one =>
+        {
+            Assert.DoesNotContain("192.0.2", one.Tags, StringComparison.Ordinal);
+            Assert.DoesNotContain(Secret, one.Tags, StringComparison.Ordinal);
+            Assert.DoesNotContain("viewer", one.Tags, StringComparison.Ordinal);
+        });
     }
 
     // ---- (e) a camera that cannot be used is refused alone ----
@@ -645,7 +935,7 @@ public sealed class MediaCoreApplyTests : IDisposable
         ApplyResult usable = await core.ApplyAsync(Config(3, Camera("gate", password: Secret), Camera("yard", mainPath: "other")));
         UntilSessions(4);
 
-        Assert.Equal(new ApplyResult(0, 0, Restarted: 1), usable);
+        Assert.Equal(new ApplyResult(0, 0, Restarted: 1), Counts(usable));
         Assert.Equal(Secret, _cameras.Last("gate/main").Options.Password);
         AssertNoLoginInTheLog(Secret, "viewer");
     }
@@ -730,7 +1020,7 @@ public sealed class MediaCoreApplyTests : IDisposable
         ApplyResult result = await core.ApplyAsync(Config(2, Camera("dead", withSub: true), Camera("gate"), Camera("yard")));
         UntilSessions(2);
 
-        Assert.Equal(new ApplyResult(Started: 3, 0, 0), result);
+        Assert.Equal(new ApplyResult(Started: 3, 0, 0), Counts(result));
         Assert.Empty(result.Refused);
         Assert.Equal(StreamState.Receiving, Pipeline(core, "yard").State);
         Assert.Equal(1, _cameras.Began("gate/main"));
@@ -801,6 +1091,48 @@ public sealed class MediaCoreApplyTests : IDisposable
         Until(() => _cameras.Live("gate/main") + _cameras.Live("yard/main") + _cameras.Live("barn/main") == 0, "a session outlived the stop");
         Assert.All(_store.Segments, segment => Assert.True(segment.Completed));
         Assert.Empty(_log.At(LogLevel.Error));
+    }
+
+    [Fact]
+    public async Task An_apply_that_outlasts_the_stop_adds_no_stream_once_the_stop_has_taken_its_list()
+    {
+        // The apply is held up, by a log line that does not return, after its wait and before it changes the set of streams.
+        _cameras.Behave("yard", StandInBehaviour.Stuck);
+        using var loggers = new GatedLogFactory(_log, holdAt: "yard/main did not stop");
+        MediaCore core = Started(NewCore(
+            Config(1, Camera("gate"), Camera("yard")),
+            options: Options(receiverStop: TimeSpan.FromMilliseconds(300), budget: TimeSpan.FromSeconds(6)),
+            loggers: loggers));
+
+        Task<ApplyResult> applying = core.ApplyAsync(Config(2, Camera("gate"), Camera("barn")));
+        await loggers.Held.WaitAsync(Soon);
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        await core.StopAsync().WaitAsync(Soon);
+        TimeSpan took = watch.Elapsed;
+        loggers.LetGo();
+
+        // The stop did not wait for it beyond its budget, and what the apply does afterwards changes nothing.
+        Assert.True(took < TimeSpan.FromSeconds(6), $"the stop took {took}, and the budget is 6 s");
+        await Assert.ThrowsAsync<InvalidOperationException>(() => applying.WaitAsync(Soon));
+        Assert.Equal(["gate/main", "yard/main"], Ids(core));
+        Assert.Equal(1, core.Configuration.Version);
+        await Task.Delay(TimeSpan.FromMilliseconds(300));
+        Assert.Equal(0, _cameras.Attempts("barn/main"));
+        Until(() => _cameras.Last("gate/main").Ended, "the gate camera's session did not end");
+        await core.DisposeAsync();
+    }
+
+    [Fact]
+    public void A_stream_prints_its_address_without_a_login()
+    {
+        var stream = new CoreStream(StreamRole.Main, new Uri($"rtsp://viewer:{Secret}@192.0.2.9/main?user=viewer&password={Secret}"), TimeSpan.FromSeconds(20), Recorded: true);
+
+        string printed = stream.ToString();
+
+        Assert.DoesNotContain(Secret, printed, StringComparison.Ordinal);
+        Assert.DoesNotContain("viewer:", printed, StringComparison.Ordinal);
+        Assert.Contains("192.0.2.9/main", printed, StringComparison.Ordinal);
+        Assert.Contains("Main", printed, StringComparison.Ordinal);
     }
 
     [Fact]

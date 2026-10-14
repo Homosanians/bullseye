@@ -166,6 +166,24 @@ public class SessionWatchdogTests
     }
 
     [Fact]
+    public async Task A_source_whose_first_answer_is_not_usable_leaves_the_timeout_before_it_in_force_until_it_gives_one()
+    {
+        TimeSpan current = TimeSpan.Zero;
+        var watchdog = new SessionWatchdog(_time, TimeSpan.FromSeconds(10));
+        _time.Advance(TimeSpan.FromSeconds(3));
+
+        watchdog.Restart(() => current); // does not throw: a session must not end over a setting
+        Assert.Equal(TimeSpan.Zero, watchdog.Silence);
+        Task<RtspEndReason> watching = watchdog.WaitAsync(() => true, CancellationToken.None);
+        await AdvanceAsync(watching, TimeSpan.FromSeconds(4));
+        current = Timeout;
+        await AdvanceAsync(watching, TimeSpan.FromSeconds(60));
+
+        Assert.Equal(RtspEndReason.Timeout, await watching.WaitAsync(Guard));
+        Assert.Equal(Start + TimeSpan.FromSeconds(3) + Timeout, _time.GetUtcNow());
+    }
+
+    [Fact]
     public void Silence_is_the_time_since_the_last_packet()
     {
         var watchdog = new SessionWatchdog(_time, Timeout);

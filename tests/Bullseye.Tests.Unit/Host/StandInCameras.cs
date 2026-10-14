@@ -16,6 +16,15 @@ internal enum StandInBehaviour
 
     /// <summary>Refuses every connection, as a camera that is switched off does.</summary>
     Unreachable,
+
+    /// <summary>Delivers, and takes most of a second to end its session after it is told to.</summary>
+    Slow,
+
+    /// <summary>Delivers, and when it is told to stop, whoever tells it is held up for as long as the test lasts.</summary>
+    BlocksWhoeverStopsIt,
+
+    /// <summary>Rejects the login, which ends a stream for good.</summary>
+    RejectsLogin,
 }
 
 /// <summary>
@@ -88,7 +97,13 @@ internal sealed class StandInCameras : IDisposable
     private readonly Dictionary<string, int> _attempts = new(StringComparer.Ordinal);
     private readonly Dictionary<string, int> _mostAtOnce = new(StringComparer.Ordinal);
     private readonly TaskCompletionSource _never = new(TaskCreationOptions.RunContinuationsAsynchronously);
+#pragma warning disable CA2213 // Never disposed on purpose: a callback may still be waiting on it when the test ends, and is let go by Set.
+    private readonly ManualResetEventSlim _testOver = new();
+#pragma warning restore CA2213
     private int _number;
+
+    /// <summary>How long a <see cref="StandInBehaviour.Slow"/> camera takes to end its session.</summary>
+    public static TimeSpan SlowStop { get; } = TimeSpan.FromMilliseconds(1500);
 
     /// <summary>What to hand the media core as <see cref="MediaCoreOptions.Sessions"/>.</summary>
     public Func<RtspStreamOptions, RtspStreamCallbacks, RtspSessionRunner> Sessions =>
@@ -106,7 +121,11 @@ internal sealed class StandInCameras : IDisposable
         }
     }
 
-    public void Dispose() => _never.TrySetResult();
+    public void Dispose()
+    {
+        _never.TrySetResult();
+        _testOver.Set();
+    }
 
     /// <summary>Sets how a camera behaves from its next connection on.</summary>
     public void Behave(string camera, StandInBehaviour behaviour)
@@ -177,6 +196,11 @@ internal sealed class StandInCameras : IDisposable
             return new RtspSessionEnd(RtspEndReason.Refused, 0, "the stand-in camera is switched off");
         }
 
+        if (behaviour == StandInBehaviour.RejectsLogin)
+        {
+            return new RtspSessionEnd(RtspEndReason.AuthenticationFailed, 0, "the stand-in camera rejected the login");
+        }
+
         var session = new StandInSession(stream, options, callbacks, Interlocked.Increment(ref _number) * 1000 * S);
         session.Begin();
         session.Deliver(groups: 2);
@@ -188,9 +212,31 @@ internal sealed class StandInCameras : IDisposable
         }
 
         using CancellationTokenRegistration told = cancellation.Register(() => session.ToldToStop = true);
+        if (behaviour == StandInBehaviour.BlocksWhoeverStopsIt)
+        {
+            // Registered last, so it runs first: nothing of this session hears of the stop while it blocks.
+            cancellation.Register(() =>
+            {
+                session.ToldToStop = true;
+                _testOver.Wait();
+            });
+        }
+
         if (behaviour == StandInBehaviour.Stuck)
         {
             await _never.Task;
+        }
+        else if (behaviour == StandInBehaviour.Slow)
+        {
+            try
+            {
+                await Task.Delay(Timeout.InfiniteTimeSpan, cancellation);
+            }
+            catch (OperationCanceledException)
+            {
+            }
+
+            await Task.Delay(SlowStop, CancellationToken.None);
         }
         else
         {
@@ -209,5 +255,46 @@ internal sealed class StandInCameras : IDisposable
         }
 
         return new RtspSessionEnd(RtspEndReason.Canceled, 4, "ended by the test");
+    }
+}
+
+/// <summary>
+/// A log that holds up whoever writes the first line containing a given text, until the test lets go.
+/// It stands in for anything that makes a step of the media core take long where it should not.
+/// </summary>
+internal sealed class GatedLogFactory(Bullseye.Tests.Unit.Recording.RecordedLog log, string holdAt) : Microsoft.Extensions.Logging.ILoggerFactory, Microsoft.Extensions.Logging.ILogger
+{
+    private readonly TaskCompletionSource _held = new(TaskCreationOptions.RunContinuationsAsynchronously);
+#pragma warning disable CA2213 // Never disposed on purpose: the held writer may still be waiting when the test ends.
+    private readonly ManualResetEventSlim _letGo = new();
+#pragma warning restore CA2213
+    private int _used;
+
+    /// <summary>Completes once a writer is being held.</summary>
+    public Task Held => _held.Task;
+
+    public void LetGo() => _letGo.Set();
+
+    public void AddProvider(Microsoft.Extensions.Logging.ILoggerProvider provider)
+    {
+    }
+
+    public Microsoft.Extensions.Logging.ILogger CreateLogger(string categoryName) => this;
+
+    public void Dispose() => _letGo.Set();
+
+    public IDisposable? BeginScope<TState>(TState state)
+        where TState : notnull => null;
+
+    public bool IsEnabled(Microsoft.Extensions.Logging.LogLevel logLevel) => true;
+
+    public void Log<TState>(Microsoft.Extensions.Logging.LogLevel logLevel, Microsoft.Extensions.Logging.EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+    {
+        log.Log(logLevel, eventId, state, exception, formatter);
+        if (formatter(state, exception).Contains(holdAt, StringComparison.Ordinal) && Interlocked.Exchange(ref _used, 1) == 0)
+        {
+            _held.TrySetResult();
+            _letGo.Wait();
+        }
     }
 }
