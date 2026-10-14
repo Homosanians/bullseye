@@ -1,3 +1,4 @@
+using System.Diagnostics.Metrics;
 using System.Globalization;
 using Bullseye.Media.Domain;
 using Bullseye.Media.Ingest.Rtsp;
@@ -52,6 +53,8 @@ public sealed class MediaControl
     private readonly ServeStart _start;
     private readonly DateTimeOffset _startedAt;
     private readonly Lock _saveGate = new();
+    private readonly Counter<long> _pushes;
+    private readonly Counter<long> _saves;
 
     // What the status remembers between two calls: since when each alert has been, and when each stream's writes last failed.
     private readonly Lock _statusGate = new();
@@ -82,6 +85,11 @@ public sealed class MediaControl
         _start = start;
         _startedAt = time.GetUtcNow();
         _savedUnreadable = start.SavedConfigurationUnreadable;
+
+        // On the core's meter: no tag holds an address, a login or anything a camera said.
+        _pushes = core.Meter.CreateCounter<long>("bullseye.serve.pushes", unit: "{configuration}", description: "Configurations the control plane sent, by what became of each: applied, superseded, older_version, refused (whole) or not_ready.");
+        _saves = core.Meter.CreateCounter<long>("bullseye.serve.saves", unit: "{save}", description: "Saves of the configuration that runs, by outcome: saved or failed.");
+        core.Meter.CreateObservableGauge("bullseye.serve.previews", () => (long)previews.Count, unit: "{preview}", description: "The wizard's previews that run.");
     }
 
     /// <summary>
@@ -112,8 +120,16 @@ public sealed class MediaControl
         }
         catch (InvalidOperationException)
         {
+            Count(_pushes, "not_ready");
             throw new MediaCoreNotReadyException("The media core is not running; the configuration may not have been applied.");
         }
+
+        Count(_pushes, result.Outcome switch
+        {
+            ApplyOutcome.Applied => "applied",
+            ApplyOutcome.Superseded => "superseded",
+            _ => "older_version",
+        });
 
         if (result.Outcome == ApplyOutcome.Applied)
         {
@@ -376,16 +392,21 @@ public sealed class MediaControl
             {
                 _saved.Save(running);
                 Volatile.Write(ref _savedUnreadable, false);
+                Count(_saves, "saved");
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException)
             {
+                Count(_saves, "failed");
                 HostLog.ConfigurationNotSaved(_logger, error, running.Version, _saved.FilePath);
             }
         }
     }
 
+    private static void Count(Counter<long> counter, string outcome) => counter.Add(1, new KeyValuePair<string, object?>("outcome", outcome));
+
     private ArgumentException Refused(long version, string problems)
     {
+        Count(_pushes, "refused");
         HostLog.ConfigurationRefused(_logger, version, problems);
         return new ArgumentException(problems);
     }

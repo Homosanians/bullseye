@@ -186,6 +186,23 @@ public sealed class MediaControlTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task What_became_of_each_push_and_each_save_is_measured_on_the_cores_meter()
+    {
+        using var readings = new Bullseye.Tests.Unit.ControlHost.MeterReadings(_core.Meter);
+        Start();
+        await _control.ApplyAsync(Desired(4, Camera("gate")));
+        await _control.ApplyAsync(Desired(3, Camera("gate")));
+        Wire.DesiredConfiguration broken = Desired(5);
+        broken.Version = 0;
+        await Assert.ThrowsAsync<ArgumentException>(() => _control.ApplyAsync(broken));
+        readings.Collect();
+
+        Assert.Equal((1L, 1L, 1L), (readings.Sum("bullseye.serve.pushes", "outcome", "applied"), readings.Sum("bullseye.serve.pushes", "outcome", "older_version"), readings.Sum("bullseye.serve.pushes", "outcome", "refused")));
+        Assert.Equal(1, readings.Sum("bullseye.serve.saves", "outcome", "saved"));
+        Assert.Equal(0, readings.Last("bullseye.serve.previews"));
+    }
+
+    [Fact]
     public async Task An_older_version_is_answered_with_the_one_that_runs_and_is_not_saved()
     {
         Start();
