@@ -540,6 +540,156 @@ public sealed class ServeHostTests : IDisposable
         await app.StopAsync();
     }
 
+    private async Task<(WebApplication App, GrpcMediaCore Media, WebSocket Viewer)> WatchingAsync(Action<WebApplicationBuilder>? also = null)
+    {
+        WebApplication app = await StartAsync(also: also);
+        GrpcMediaCore media = Client(app);
+        await media.ApplyAsync(Desired(4), CancellationToken.None);
+        Assert.True(SpinWait.SpinUntil(() => _cameras.Began("gate/main") == 1, Soon));
+        WebSocket viewer = await media.OpenLiveAsync("gate", "main", Signer().Issue("gate", "main", MediaTicket.UseLive, TimeSpan.FromSeconds(60)), CancellationToken.None);
+        Assert.Equal(WebSocketMessageType.Text, (await ReceiveAsync(viewer)).Type);
+        return (app, media, viewer);
+    }
+
+    private static async Task<WebSocketCloseStatus?> ClosedAsync(WebSocket socket)
+    {
+        while (true)
+        {
+            (WebSocketMessageType type, _, WebSocketCloseStatus? close) = await ReceiveAsync(socket);
+            if (type == WebSocketMessageType.Close)
+            {
+                return close;
+            }
+        }
+    }
+
+    [Fact]
+    public async Task A_viewer_whose_frame_does_not_fit_in_the_shared_live_budget_is_closed_with_4002()
+    {
+        (WebApplication app, GrpcMediaCore media, WebSocket viewer) = await WatchingAsync(builder => builder.Services.AddSingleton(new MediaCoreOptions { Sessions = _cameras.Sessions, LiveMemoryBytes = 1 }));
+        await using (app)
+        using (media)
+        using (viewer)
+        {
+            _cameras.Last("gate/main").Deliver(groups: 1);
+
+            Assert.Equal((WebSocketCloseStatus)4002, await ClosedAsync(viewer));
+            await app.StopAsync();
+        }
+    }
+
+    [Fact]
+    public async Task When_the_media_core_stops_its_viewers_are_closed_with_1001_before_their_streams_close()
+    {
+        (WebApplication app, GrpcMediaCore media, WebSocket viewer) = await WatchingAsync();
+        await using (app)
+        using (media)
+        using (viewer)
+        {
+            Task stopping = app.StopAsync();
+
+            Assert.Equal(WebSocketCloseStatus.EndpointUnavailable, await ClosedAsync(viewer));
+            await stopping;
+        }
+    }
+
+    [Fact]
+    public async Task A_segment_file_is_streamed_and_its_reading_stops_when_the_client_goes_away()
+    {
+        var huge = new SegmentId("yard", StreamRole.Main, new DateTimeOffset(2026, 10, 14, 8, 0, 0, TimeSpan.Zero));
+        var file = new CountingStream(128L * 1024 * 1024);
+        var logs = new CapturedLogs();
+        await using WebApplication app = await StartAsync(logs, also: builder => builder.Services.AddSingleton<ISegmentStore>(services => new OneHugeFile(services.GetRequiredService<FileSegmentStore>(), huge, file)));
+        SegmentIndex index = app.Services.GetRequiredService<SegmentIndex>();
+        index.Opened(huge, 100);
+        index.Grown(huge, file.Length, 600L * 90_000, new KeyframeEntry(0, 100));
+        index.Closed(huge);
+        using GrpcMediaCore media = Client(app);
+
+        using (HttpResponseMessage response = await media.GetSegmentAsync("yard", "main", huge.StartUtc.ToUnixTimeMilliseconds(), Signer().Issue("yard", "main", MediaTicket.UseRecordings, TimeSpan.FromSeconds(60)), range: null, CancellationToken.None))
+        {
+            Assert.Equal(file.Length, response.Content.Headers.ContentLength);
+            await using Stream body = await response.Content.ReadAsStreamAsync();
+            byte[] some = new byte[64 * 1024];
+            await body.ReadExactlyAsync(some);
+        }
+
+        Assert.True(SpinWait.SpinUntil(() => file.Disposed, Soon), "the file was never let go");
+        Assert.True(file.BytesRead < 32L * 1024 * 1024, $"{file.BytesRead} bytes were read for a client that took 64 KiB");
+        Assert.DoesNotContain(logs.Lines, line => line.Level >= LogLevel.Error);
+        await app.StopAsync();
+    }
+
+    /// <summary>A file of zeros of a given length that counts what is read of it.</summary>
+    private sealed class CountingStream(long length) : Stream
+    {
+        private long _position;
+        private long _read;
+        private int _disposed;
+
+        public long BytesRead => Interlocked.Read(ref _read);
+
+        public bool Disposed => Volatile.Read(ref _disposed) == 1;
+
+        public override bool CanRead => true;
+
+        public override bool CanSeek => true;
+
+        public override bool CanWrite => false;
+
+        public override long Length => length;
+
+        public override long Position
+        {
+            get => _position;
+            set => _position = value;
+        }
+
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            int n = (int)Math.Max(0, Math.Min(count, length - _position));
+            Array.Clear(buffer, offset, n);
+            _position += n;
+            Interlocked.Add(ref _read, n);
+            return n;
+        }
+
+        public override long Seek(long offset, SeekOrigin origin) => _position = origin switch
+        {
+            SeekOrigin.Begin => offset,
+            SeekOrigin.Current => _position + offset,
+            _ => length + offset,
+        };
+
+        public override void Flush()
+        {
+        }
+
+        public override void SetLength(long value) => throw new NotSupportedException();
+
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        protected override void Dispose(bool disposing)
+        {
+            Volatile.Write(ref _disposed, 1);
+            base.Dispose(disposing);
+        }
+    }
+
+    /// <summary>The volume's own store, but for one segment, which is a huge file that is not on the disk.</summary>
+    private sealed class OneHugeFile(ISegmentStore inner, SegmentId huge, Stream file) : ISegmentStore
+    {
+        public ISegmentWriter Begin(SegmentId id, ReadOnlyMemory<byte> header) => inner.Begin(id, header);
+
+        public IEnumerable<SegmentEntry> List() => inner.List();
+
+        public Stream? OpenRead(SegmentId id) => id == huge ? file : inner.OpenRead(id);
+
+        public bool IsWriting(SegmentId id) => inner.IsWriting(id);
+
+        public void Delete(SegmentId id) => inner.Delete(id);
+    }
+
     [Fact]
     public async Task A_ticket_key_that_is_not_a_key_is_set_aside_and_a_new_one_made()
     {

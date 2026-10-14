@@ -224,6 +224,14 @@ public static class MediaEndpoints
     private static async Task ServeAsync(HttpContext context, Stream body, bool open, VideoMetrics? metrics)
     {
         HttpResponse response = context.Response;
+
+        // A player that holds enough stops reading, for as long as it is paused (it relies on that backpressure through the
+        // relay). Kestrel's least response rate would cut such a response after a few seconds: not for these.
+        if (context.Features.Get<Microsoft.AspNetCore.Server.Kestrel.Core.Features.IHttpMinResponseDataRateFeature>() is { } rate)
+        {
+            rate.MinDataRate = null;
+        }
+
         long length = body.Length;
         response.Headers.AcceptRanges = "bytes";
         response.Headers.CacheControl = open ? "no-store" : ClosedCacheControl;
@@ -268,7 +276,7 @@ public static class MediaEndpoints
                 left -= read;
             }
         }
-        catch (OperationCanceledException) when (aborted.IsCancellationRequested)
+        catch (Exception error) when (aborted.IsCancellationRequested && error is OperationCanceledException or IOException)
         {
             // The client went away: nothing more is read.
         }
