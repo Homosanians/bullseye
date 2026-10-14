@@ -817,4 +817,122 @@ public sealed class RetentionExecutorTests : IDisposable
         Assert.Null(VolumeFigures.Read(string.Empty));
         Assert.Null(VolumeFigures.Read("\0"));
     }
+
+    /// <summary>
+    /// A fixed set of seeds from the review's adversarial probe: windows of 15, 60 and unbounded; events or none; the
+    /// filesystem or the configured limit binding. Seeds 24 and 36 once stalled on kept event footage (review I1).
+    /// </summary>
+    public static TheoryData<int, int, bool> AdversarialSeeds()
+    {
+        var data = new TheoryData<int, int, bool>();
+        foreach (int seed in new[] { 1, 2, 3, 4, 5, 6, 9, 12, 18, 24, 30, 36, 42, 48 })
+        {
+            data.Add(seed, seed % 3 == 0 ? 15 : (seed % 3 == 1 ? 60 : 100_000), seed % 2 == 0);
+        }
+
+        return data;
+    }
+
+    [Theory]
+    [MemberData(nameof(AdversarialSeeds))]
+    public async Task Pass_after_pass_retention_deletes_exactly_what_the_planner_would_given_every_segment_and_event_at_once(int seed, int window, bool withEvents)
+    {
+        var random = new Random(seed * 7919);
+        var cameras = new List<CoreCamera>();
+        for (int c = 0; c < 8; c++)
+        {
+            double total = 3 + random.Next(30);
+            bool tiered = random.Next(2) == 0;
+            double? high = tiered ? Math.Max(1, Math.Round(total * (0.1 + (random.NextDouble() * 0.8)), 2)) : null;
+            double? eventDays = random.Next(3) == 0 ? total + random.Next(10) : null;
+            cameras.Add(new CoreCamera($"c{c}", null, null, [], CoreConfiguration.DefaultRetention with { TotalDays = total, Tiered = tiered, HighQualityDays = high, EventDays = eventDays }));
+        }
+
+        var events = new List<RecordedEvent>();
+        foreach (string camera in cameras.Select(camera => camera.Id).Concat(["gone1", "gone2"]))
+        {
+            foreach (StreamRole stream in new[] { StreamRole.Main, StreamRole.Sub })
+            {
+                for (double age = 40; age > 0.01; age -= 0.05 + (random.NextDouble() * 1.5))
+                {
+                    long units = 1 + random.Next(30);
+                    var length = TimeSpan.FromSeconds(10 + random.Next(1800));
+                    SegmentId id = Id(age, camera, stream);
+                    if (OnDisk.Contains(id))
+                    {
+                        continue;
+                    }
+
+                    Recorded(age, units, camera, stream, length);
+                    if (withEvents && random.Next(25) == 0)
+                    {
+                        events.Add(new RecordedEvent(camera, id.StartUtc.AddSeconds(random.Next(5)), id.StartUtc.AddSeconds(5 + random.Next(60)), Counted: random.Next(4) != 0, TimeSpan.FromSeconds(random.Next(30)), TimeSpan.FromSeconds(random.Next(30))));
+                    }
+                }
+            }
+        }
+
+        _marks = new RetentionMarks(events, []);
+        long closed = _index.Totals().ClosedBytes;
+        long limit = (long)(closed * (0.2 + (random.NextDouble() * 0.5)));
+        long free = random.Next(2) == 0 ? (long)(closed * 0.05) : closed * 10;
+        long volume = closed + free + 1;
+        _configuration = _configuration with { Cameras = cameras, SpaceLimitBytes = limit };
+        _volume = new VolumeFigures(volume, free);
+
+        var policy = new RetentionPolicy
+        {
+            Global = _configuration.GlobalRetention,
+            Cameras = cameras.ToDictionary(camera => camera.Id, camera => camera.Retention, StringComparer.Ordinal),
+            SpaceLimitBytes = limit,
+        };
+        var everything = new RetentionSnapshot
+        {
+            Segments = [.. _index.AllClosed().Select(segment => new RecordedSegment(segment.Id, TimeSpan.FromTicks(segment.DurationTicks * 1000 / 9), segment.SizeBytes))],
+            Events = events,
+            Locked = [],
+            FilesystemCapacityBytes = closed + free,
+        };
+        HashSet<SegmentId> expected = [.. RetentionPlanner.Plan(everything, policy, Now).Deletions.Select(deletion => deletion.Segment)];
+        HashSet<SegmentId> before = [.. OnDisk];
+        var deleted = new HashSet<SegmentId>();
+
+        using RetentionExecutor executor = Executor(new RetentionExecutorOptions { MinReserveBytes = 0, ReserveShare = 0, MaxSnapshotSegments = window, MaxRounds = 1_000 });
+        for (int pass = 0; pass < 200; pass++)
+        {
+            RetentionReport report = await executor.RunOnceAsync(CancellationToken.None);
+            HashSet<SegmentId> after = [.. OnDisk];
+            HashSet<SegmentId> gone = [.. before.Except(after)];
+            Assert.Empty(gone.Except(expected));
+            deleted.UnionWith(gone);
+            before = after;
+
+            // The disk frees what was deleted, as a real one would.
+            _volume = new VolumeFigures(volume, free + (closed - _index.Totals().ClosedBytes));
+            if (report.Deleted == 0)
+            {
+                break;
+            }
+        }
+
+        Assert.Empty(expected.Except(deleted));
+    }
+
+    [Fact]
+    public async Task Kept_event_footage_larger_than_a_window_does_not_stop_regular_footage_from_going_for_space()
+    {
+        // Twenty old segments carry an event that keeps them ninety days; the window is ten. The limit is exceeded,
+        // and the regular footage behind the event footage must still go, as the planner given everything would have it.
+        var gate = new CoreCamera("gate", null, null, [], CoreConfiguration.DefaultRetention with { TotalDays = 30, EventDays = 90 });
+        _configuration = _configuration with { Cameras = [gate], SpaceLimitBytes = 30 * U };
+        SegmentId[] evented = [.. Enumerable.Range(0, 20).Select(i => Recorded(60 - i, units: 1))];
+        SegmentId[] regular = [.. Enumerable.Range(0, 20).Select(i => Recorded(20 - (i * 0.5), units: 1))];
+        _marks = new RetentionMarks([new RecordedEvent("gate", evented[0].StartUtc, evented[^1].StartUtc.AddSeconds(1), Counted: true, TimeSpan.Zero, TimeSpan.Zero)], []);
+
+        RetentionReport report = await Executor(new RetentionExecutorOptions { MaxSnapshotSegments = 10, MinReserveBytes = 0, ReserveShare = 0 }).RunOnceAsync(CancellationToken.None);
+
+        // 40 recorded, 30 allowed: the ten oldest regular segments go; all the event footage stays.
+        Assert.Equal(10, report.Deleted);
+        Assert.Equal([.. evented, .. regular[10..]], OnDisk);
+    }
 }

@@ -594,8 +594,17 @@ public sealed class RetentionExecutor : IDisposable
                         continue;
                     }
 
+                    // Footage its protection keeps past its regular days cannot go: it is kept, outside the window, so that it
+                    // never fills the window that what can go needs.
+                    Mark mark = _marks.Classify(segment);
+                    bool agedOut = AgedOut(segment, mark);
+                    if (!agedOut && mark != Mark.None)
+                    {
+                        continue;
+                    }
+
                     window[segment.Id] = segment;
-                    if (IsExpired(segment))
+                    if (agedOut)
                     {
                         expiredBytes += segment.SizeBytes;
                     }
@@ -619,13 +628,11 @@ public sealed class RetentionExecutor : IDisposable
             Walk? walk = null;
             if (space)
             {
-                // The bytes to free beyond what ages out. Aged-out footage that may be protected is counted as kept here.
-                long protectedExpired = window.Values.Where(segment => IsExpired(segment) && _marks.Touches(segment)).Sum(segment => segment.SizeBytes);
-                long high = totals.ClosedBytes - (expiredBytes - protectedExpired) - limit!.Value;
-                long low = totals.ClosedBytes - expiredBytes - limit.Value;
-                if (high > 0)
+                // The bytes to free beyond what ages out, judged by each segment's class as the planner judges it.
+                long needed = totals.ClosedBytes - expiredBytes - limit!.Value;
+                if (needed > 0)
                 {
-                    walk = WalkFor(streams, high, low, window.Count);
+                    walk = WalkFor(streams, needed, window.Count);
                     foreach (IndexedSegment segment in walk.Taken)
                     {
                         window[segment.Id] = segment;
@@ -649,7 +656,7 @@ public sealed class RetentionExecutor : IDisposable
             var deletions = new List<Deletion>(plan.Deletions.Count);
             foreach (Deletion deletion in plan.Deletions)
             {
-                if (deletion.Reason == DeletionReason.SpacePressure && (walk is null || !walk.Allows(deletion.Segment)))
+                if (deletion.Reason == DeletionReason.SpacePressure && (walk is null || !walk.Allows(deletion)))
                 {
                     continue;
                 }
@@ -666,13 +673,13 @@ public sealed class RetentionExecutor : IDisposable
         }
 
         /// <summary>
-        /// The segments in the planner's order for space, walked until the ones that may go for space hold
-        /// <paramref name="high"/> bytes, then on past every one that could tie with the last.
+        /// The segments in the planner's order for space, walked until the regular ones hold <paramref name="needed"/>
+        /// bytes, then on past every one that could tie with the last. Only regular footage counts against the window's
+        /// bound: protected footage met on the way is taken while there is room for it and otherwise left outside, kept.
         /// </summary>
-        /// <param name="high">The bytes to free counting protected aged-out footage as kept: at least what the planner frees for space.</param>
-        /// <param name="low">The bytes to free counting all aged-out footage as gone: at most what the planner frees for space.</param>
+        /// <param name="needed">The bytes to free beyond what ages out.</param>
         /// <param name="already">Segments already in the window.</param>
-        private Walk WalkFor(IReadOnlyList<(string CameraId, StreamRole Stream)> streams, long high, long low, int already)
+        private Walk WalkFor(IReadOnlyList<(string CameraId, StreamRole Stream)> streams, long needed, int already)
         {
             // A tiered camera's main stream is ranked by its age times total / high: a source of its own, read oldest first.
             var sources = new List<Source>();
@@ -705,6 +712,7 @@ public sealed class RetentionExecutor : IDisposable
             var pending = new PriorityQueue<Item, double>();
             double? stopAt = null;
             int limit = owner._options.MaxSnapshotSegments - already;
+            int protectedTaken = 0;
             try
             {
                 while (heads.TryDequeue(out Source? source, out _))
@@ -717,14 +725,28 @@ public sealed class RetentionExecutor : IDisposable
                         heads.Enqueue(source, -source.Head);
                     }
 
-                    if (_excluded.Contains(segment.Id) || owner.Waiting(segment.Id, now) || IsExpired(segment))
+                    Mark mark = _marks.Classify(segment);
+                    if (_excluded.Contains(segment.Id) || owner.Waiting(segment.Id, now) || AgedOut(segment, mark))
                     {
                         // Passed over: kept, or already in the window as aged out.
+                    }
+                    else if (mark != Mark.None)
+                    {
+                        // Protected: in the window only so that a whole walk shows everything; it never counts against the bound.
+                        if (protectedTaken < owner._options.MaxSnapshotSegments)
+                        {
+                            walk.Taken.Add(segment);
+                            protectedTaken++;
+                        }
+                        else
+                        {
+                            walk.Lossy = true;
+                        }
                     }
                     else
                     {
                         double key = (_now - EndTicks(segment)) * scale;
-                        pending.Enqueue(new Item(segment, key, !_marks.Touches(segment)), -key);
+                        pending.Enqueue(new Item(segment, key, Countable: true), -key);
                     }
 
                     double frontier = Frontier(heads);
@@ -736,13 +758,13 @@ public sealed class RetentionExecutor : IDisposable
                             walk.Take(pending.Dequeue());
                         }
 
-                        if (walk.CountedBytes >= high)
+                        if (walk.CountedBytes >= needed)
                         {
                             stopAt = frontier;
                         }
-                        else if (walk.Taken.Count + pending.Count >= limit)
+                        else if (walk.CountedSegments >= limit)
                         {
-                            walk.Truncate(low);
+                            walk.Truncate(needed);
                             return walk;
                         }
                     }
@@ -759,7 +781,7 @@ public sealed class RetentionExecutor : IDisposable
                     walk.Take(pending.Dequeue());
                 }
 
-                walk.Exhausted = heads.Count == 0 && stopAt is null;
+                walk.Exhausted = heads.Count == 0 && stopAt is null && !walk.Lossy;
                 return walk;
             }
             finally
@@ -783,8 +805,25 @@ public sealed class RetentionExecutor : IDisposable
             return (long)Math.Round(days * TimeSpan.TicksPerDay);
         }
 
-        /// <summary>The planner's expiry for regular footage: its age from its end has reached its target.</summary>
-        private bool IsExpired(IndexedSegment segment) => _now - EndTicks(segment) >= RegularTarget(segment.Id.CameraId, segment.Id.Stream);
+        /// <summary>
+        /// The planner's expiry: the segment's age from its end has reached its target. Regular footage has its stream's
+        /// target, event footage the larger of that and the event days, locked or held-back footage none.
+        /// </summary>
+        private bool AgedOut(IndexedSegment segment, Mark mark)
+        {
+            long target = RegularTarget(segment.Id.CameraId, segment.Id.Stream);
+            switch (mark)
+            {
+                case Mark.Locked or Mark.Held:
+                    return false;
+                case Mark.Event:
+                    CameraRetention retention = RetentionOf(segment.Id.CameraId);
+                    target = Math.Max(target, (long)Math.Round((retention.EventDays ?? retention.TotalDays) * TimeSpan.TicksPerDay));
+                    break;
+            }
+
+            return _now - EndTicks(segment) >= target;
+        }
 
         /// <summary>Whether footage ending at <paramref name="endTicks"/> has aged out as <paramref name="deletion"/>'s class.</summary>
         private bool HasAgedOut(Deletion deletion, long endTicks)
@@ -1085,8 +1124,16 @@ public sealed class RetentionExecutor : IDisposable
 
         public long CountedBytes { get; private set; }
 
-        /// <summary>Every segment was read: the window holds them all, and the planner's choice stands as it is.</summary>
+        public int CountedSegments => _counted.Count;
+
+        /// <summary>
+        /// Every segment was read and is in the window, protected footage too: the planner's choice stands as it is,
+        /// event footage for space included.
+        /// </summary>
         public bool Exhausted { get; set; }
+
+        /// <summary>Protected footage met on the walk was more than the window holds, so some of it is outside: the walk is never exhausted.</summary>
+        public bool Lossy { get; set; }
 
         /// <summary>The walk reached its bound before the bytes to free: only a part of the deletions for space is proven.</summary>
         public bool Truncated { get; private set; }
@@ -1101,15 +1148,18 @@ public sealed class RetentionExecutor : IDisposable
             }
         }
 
-        /// <summary>Allows, of what was counted, the part that comes before <paramref name="low"/> bytes: that much goes for space whatever else is on the volume.</summary>
-        public void Truncate(long low)
+        /// <summary>
+        /// Allows, of the regular footage counted, in the planner's order, the part that comes before <paramref name="needed"/>
+        /// bytes: that much goes for space whatever else is on the volume. With anything to free, that is never nothing.
+        /// </summary>
+        public void Truncate(long needed)
         {
             Truncated = true;
             _allowed = [];
             long before = 0;
             foreach (Item item in _counted)
             {
-                if (before >= low)
+                if (before >= needed)
                 {
                     break;
                 }
@@ -1119,41 +1169,66 @@ public sealed class RetentionExecutor : IDisposable
             }
         }
 
-        public bool Allows(SegmentId id)
+        public bool Allows(Deletion deletion)
         {
             if (Exhausted)
             {
                 return true;
             }
 
+            // Event footage goes for space only once no regular footage is left anywhere, which only a whole walk can show.
+            if (deletion.Class == FootageClass.Event)
+            {
+                return false;
+            }
+
             _allowed ??= [.. _counted.Select(item => item.Segment.Id)];
-            return _allowed.Contains(id);
+            return _allowed.Contains(deletion.Segment);
         }
     }
 
-    /// <summary>Events and locks by camera, to tell, generously, which segments they may protect.</summary>
+    /// <summary>What protects a segment beyond its days, as the planner judges it.</summary>
+    private enum Mark
+    {
+        /// <summary>Nothing: regular footage.</summary>
+        None,
+
+        /// <summary>A counted event's protected range shares an instant with it: kept for the event days.</summary>
+        Event,
+
+        /// <summary>A locked range shares an instant with it: never deleted.</summary>
+        Locked,
+
+        /// <summary>Its camera has an event or lock row that makes no sense: nothing of the camera is deleted.</summary>
+        Held,
+    }
+
+    /// <summary>
+    /// Events and locks by camera, judged the planner's way: a segment's [start, end) (one of no length counts as the
+    /// instant at its start) shares an instant with a closed range [start − pre-roll, end + post-roll] or [start, end].
+    /// </summary>
     private sealed class MarkIndex
     {
-        private readonly Dictionary<string, List<(long From, long To)>> _ranges = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, List<(long From, long To)>> _locks = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, List<(long From, long To)>> _events = new(StringComparer.Ordinal);
         private readonly HashSet<string> _heldCameras = new(StringComparer.Ordinal);
         private readonly bool _holdAll;
 
         public MarkIndex(RetentionMarks marks)
         {
-            long slack = TimeSpan.TicksPerSecond;
             foreach (LockedRange locked in marks.Locked ?? [])
             {
-                if (string.IsNullOrEmpty(locked.CameraId))
+                if (locked.CameraId is null)
                 {
                     _holdAll = true;
                 }
-                else if (locked.EndUtc < locked.StartUtc)
+                else if (locked.EndUtc.UtcTicks < locked.StartUtc.UtcTicks)
                 {
                     _heldCameras.Add(locked.CameraId);
                 }
                 else
                 {
-                    Add(locked.CameraId, locked.StartUtc.UtcTicks - slack, locked.EndUtc.UtcTicks + slack);
+                    Add(_locks, locked.CameraId, locked.StartUtc.UtcTicks, locked.EndUtc.UtcTicks);
                 }
             }
 
@@ -1164,48 +1239,56 @@ public sealed class RetentionExecutor : IDisposable
                     continue;
                 }
 
-                if (string.IsNullOrEmpty(recorded.CameraId))
+                if (recorded.CameraId is null)
                 {
                     _holdAll = true;
                 }
-                else if (recorded.PreRoll < TimeSpan.Zero || recorded.PostRoll < TimeSpan.Zero || recorded.EndUtc < recorded.StartUtc)
+                else if (recorded.PreRoll < TimeSpan.Zero || recorded.PostRoll < TimeSpan.Zero || (recorded.EndUtc is { } end && end.UtcTicks < recorded.StartUtc.UtcTicks))
                 {
                     _heldCameras.Add(recorded.CameraId);
                 }
                 else
                 {
-                    long to = recorded.EndUtc is { } end ? end.UtcTicks + recorded.PostRoll.Ticks + slack : long.MaxValue;
-                    Add(recorded.CameraId, recorded.StartUtc.UtcTicks - recorded.PreRoll.Ticks - slack, to);
+                    long start = recorded.StartUtc.UtcTicks;
+                    long from = start < recorded.PreRoll.Ticks ? 0 : start - recorded.PreRoll.Ticks;
+                    long to = recorded.EndUtc is { } until ? Capped(until.UtcTicks, recorded.PostRoll.Ticks) : long.MaxValue;
+                    Add(_events, recorded.CameraId, from, to);
                 }
             }
         }
 
-        /// <summary>Whether an event or a lock may protect the segment, or its camera is held back whole.</summary>
-        public bool Touches(IndexedSegment segment)
+        public Mark Classify(IndexedSegment segment)
         {
-            if (_holdAll || _heldCameras.Contains(segment.Id.CameraId))
-            {
-                return true;
-            }
-
-            if (!_ranges.TryGetValue(segment.Id.CameraId, out List<(long From, long To)>? ranges))
-            {
-                return false;
-            }
-
+            string camera = segment.Id.CameraId;
             long start = segment.Id.StartUtc.UtcTicks;
-            long end = EndTicks(segment) + TimeSpan.TicksPerSecond;
-            return ranges.Exists(range => range.From <= end && start <= range.To);
+            long end = EndTicks(segment);
+            end = end > start ? end : Capped(start, 1);
+            if (Overlaps(_locks, camera, start, end))
+            {
+                return Mark.Locked;
+            }
+
+            if (_holdAll || _heldCameras.Contains(camera))
+            {
+                return Mark.Held;
+            }
+
+            return Overlaps(_events, camera, start, end) ? Mark.Event : Mark.None;
         }
 
-        private void Add(string camera, long from, long to)
+        private static bool Overlaps(Dictionary<string, List<(long From, long To)>> ranges, string camera, long start, long end) =>
+            ranges.TryGetValue(camera, out List<(long From, long To)>? list) && list.Exists(range => range.From < end && start <= range.To);
+
+        private static long Capped(long value, long add) => value > long.MaxValue - add ? long.MaxValue : value + add;
+
+        private static void Add(Dictionary<string, List<(long From, long To)>> ranges, string camera, long from, long to)
         {
-            if (!_ranges.TryGetValue(camera, out List<(long From, long To)>? ranges))
+            if (!ranges.TryGetValue(camera, out List<(long From, long To)>? list))
             {
-                _ranges[camera] = ranges = [];
+                ranges[camera] = list = [];
             }
 
-            ranges.Add((from, to));
+            list.Add((from, to));
         }
     }
 }
