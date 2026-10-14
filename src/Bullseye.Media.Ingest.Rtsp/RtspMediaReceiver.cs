@@ -446,10 +446,13 @@ public sealed class RtspMediaReceiver : IDisposable
 
             if (packet.PacketType == SenderReportType && length >= SenderReportLength)
             {
+                // On the receive thread, as every Map of the track's timeline is.
+                StreamTimeline? timeline = kind == RtspTrackKind.Video ? _timelines.Video : _audioTimeline;
                 var report = new RtcpSenderReport(
                     kind,
                     new DateTimeOffset(DateTime.SpecifyKind(packet.SenderReport.Clock, DateTimeKind.Utc)),
-                    packet.SenderReport.RtpTimestamp);
+                    packet.SenderReport.RtpTimestamp,
+                    timeline?.TimeOf(packet.SenderReport.RtpTimestamp));
                 IngestLog.SenderReport(_logger, kind, report.NtpTime, report.RtpTimestamp);
                 if (!Deliver(_callbacks.SenderReport, report, nameof(RtspStreamCallbacks.SenderReport)))
                 {

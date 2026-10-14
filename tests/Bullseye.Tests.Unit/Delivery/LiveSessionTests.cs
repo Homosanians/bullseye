@@ -58,6 +58,35 @@ public class LiveSessionTests
     }
 
     [Fact]
+    public async Task A_viewer_is_told_when_the_cameras_clock_is_learnt_or_moves_and_not_otherwise()
+    {
+        LiveHub hub = Started(Key(0), Delta(F));
+        await using LiveViewer viewer = await LiveViewer.ConnectAsync();
+        Task session = Run(viewer, hub.Subscribe()!);
+        await viewer.UntilAsync(3);
+
+        hub.CameraClock(At(F), StartUtc.AddMilliseconds(40 + 250));
+        hub.Publish(Delta(2 * F));
+        await viewer.UntilAsync(5);
+        hub.CameraClock(At(2 * F), StartUtc.AddMilliseconds(80 + 250.4));
+        hub.Publish(Delta(3 * F));
+        await viewer.UntilAsync(6);
+        hub.CameraClock(At(3 * F), StartUtc.AddMilliseconds(120 + 252));
+        hub.Publish(Delta(4 * F));
+        await viewer.UntilAsync(8);
+        hub.Close();
+        await viewer.ClosedAsync();
+        await session;
+
+        // The description, the init segment, a fragment; then the clock in front of the next
+        // fragment, nothing for a move of less than a millisecond, and the next move.
+        IReadOnlyList<ReceivedMessage> messages = viewer.Messages;
+        Assert.Equal([true, false, false, true, false, false, true, false], messages.Select(message => message.IsText));
+        Assert.Equal("{\"type\":\"clock\",\"cameraOffsetMs\":250}", messages[3].Text);
+        Assert.Equal("{\"type\":\"clock\",\"cameraOffsetMs\":252}", messages[6].Text);
+    }
+
+    [Fact]
     public async Task A_new_ingest_session_closes_the_viewer_with_4001()
     {
         LiveHub hub = Started(Key(0), Delta(F));

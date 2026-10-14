@@ -19,6 +19,10 @@ public readonly record struct LiveMessage(bool IsText, ReadOnlyMemory<byte> Payl
 /// on the server's clock (<c>startMs</c>, Unix milliseconds of the unified timeline), so that a
 /// browser holding two streams of one camera, each joined at its own keyframe, can tell which
 /// frames of the two are the same moment: a frame at <c>tfdt</c> t is at <c>startMs + t</c>.
+/// Each stream's timeline is anchored apart, though, at the arrival of its own first packet; where
+/// the camera's sender reports tell its clock, <c>cameraOffsetMs</c> says how far that clock is
+/// from the timeline, and <c>startMs + cameraOffsetMs + t</c> is the moment on the camera's
+/// clock, which one camera keeps for all its streams.
 /// <para>
 /// A frame this cannot write throws <see cref="ArgumentException"/>,
 /// <see cref="InvalidDataException"/> or <see cref="CodecConfigurationChangedException"/>: a
@@ -35,6 +39,7 @@ public sealed class LiveFragmenter
 
     private readonly VideoCodec _codec;
     private readonly CodecConfiguration? _configuration;
+    private readonly TimeSpan? _cameraOffset;
     private FragmentedMp4Writer? _writer;
     private AccessUnit? _held;
 
@@ -48,12 +53,27 @@ public sealed class LiveFragmenter
     }
 
     /// <summary>For a stream whose configuration is known: <see cref="LiveSubscription.Configuration"/>.</summary>
-    public LiveFragmenter(CodecConfiguration configuration)
+    /// <param name="configuration">The parameter sets every frame decodes with.</param>
+    /// <param name="cameraOffset">
+    /// <see cref="LiveSubscription.CameraOffset"/> when the viewer joined: said in the description
+    /// as <c>cameraOffsetMs</c>. Later moves are sent with <see cref="Clock"/>.
+    /// </param>
+    public LiveFragmenter(CodecConfiguration configuration, TimeSpan? cameraOffset = null)
     {
         ArgumentNullException.ThrowIfNull(configuration);
         _codec = configuration.Codec;
         _configuration = configuration;
+        _cameraOffset = cameraOffset;
     }
+
+    /// <summary>
+    /// The camera's clock moved against the timeline, or became known: a text message of its own,
+    /// <c>{"type":"clock","cameraOffsetMs":…}</c>, between two fragments.
+    /// </summary>
+    public static LiveMessage Clock(TimeSpan cameraOffset) =>
+        new(true, Encoding.UTF8.GetBytes(string.Create(CultureInfo.InvariantCulture, $"{{\"type\":\"clock\",\"cameraOffsetMs\":{Milliseconds(cameraOffset):0.###}}}")));
+
+    private static decimal Milliseconds(TimeSpan span) => span.Ticks / (decimal)TimeSpan.TicksPerMillisecond;
 
     /// <summary>
     /// Takes the next frame and returns what can be sent now: for the first frame the description
@@ -74,9 +94,12 @@ public sealed class LiveFragmenter
             // Unix milliseconds to a thousandth (a 90 kHz tick is 1/90 ms): exact as a decimal,
             // and well inside what a JavaScript number holds exactly.
             decimal startMs = unit.Time.Ticks / TicksPerMillisecond;
+            string clock = _cameraOffset is { } offset
+                ? string.Create(CultureInfo.InvariantCulture, $",\"cameraOffsetMs\":{Milliseconds(offset):0.###}")
+                : string.Empty;
             string description = string.Create(
                 CultureInfo.InvariantCulture,
-                $"{{\"type\":\"init\",\"codec\":\"{configuration.CodecString}\",\"width\":{configuration.Width},\"height\":{configuration.Height},\"startMs\":{startMs:0.###}}}");
+                $"{{\"type\":\"init\",\"codec\":\"{configuration.CodecString}\",\"width\":{configuration.Width},\"height\":{configuration.Height},\"startMs\":{startMs:0.###}{clock}}}");
             _writer = writer;
             _held = unit;
             return [new LiveMessage(true, Encoding.UTF8.GetBytes(description)), new LiveMessage(false, writer.CreateInitSegment())];

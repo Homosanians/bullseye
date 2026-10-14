@@ -431,6 +431,23 @@ public sealed partial class RtspMediaReceiverTests : IDisposable
     }
 
     [Fact]
+    public void A_sender_report_says_where_its_timestamp_lies_on_the_timeline_of_its_track()
+    {
+        using RtspMediaReceiver receiver = NewReceiver();
+        receiver.Start();
+        receiver.Receive(VideoData, Frame(1000, Idr));
+        _time.Advance(TimeSpan.FromMilliseconds(55));
+
+        // Two frames after the one delivered; the audio track has had no packet yet.
+        receiver.Receive(VideoControl, SenderReport(1000 + 7200));
+        receiver.Receive(AudioControl, SenderReport(777));
+
+        Assert.Equal(_video[0].Time.Ticks + 7200, _reports[0].Time?.Ticks);
+        Assert.Null(_reports[1].Time);
+        Assert.Equal(Start, _reports[0].NtpTime);
+    }
+
+    [Fact]
     public void A_goodbye_ends_the_session_as_closed_by_camera()
     {
         using RtspMediaReceiver receiver = NewReceiver();

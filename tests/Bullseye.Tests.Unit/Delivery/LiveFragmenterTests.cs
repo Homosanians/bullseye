@@ -209,6 +209,28 @@ public class LiveFragmenterTests
         Assert.Equal(mainStart + (mainTfdt / 90m), subStart + (subTfdt / 90m));
     }
 
+    [Fact]
+    public void Where_the_cameras_clock_is_known_the_description_says_how_far_it_is_from_the_timeline()
+    {
+        CodecConfiguration configuration = CodecConfiguration.FromAnnexB(VideoCodec.H264, Key(0).Data);
+        var fragmenter = new LiveFragmenter(configuration, TimeSpan.FromMilliseconds(-12.5));
+
+        string description = Encoding.UTF8.GetString(fragmenter.Push(Key(0))[0].Payload.Span);
+
+        Assert.Equal(
+            $"{{\"type\":\"init\",\"codec\":\"avc1.64001F\",\"width\":640,\"height\":360,\"startMs\":{StartMs(0)},\"cameraOffsetMs\":-12.5}}",
+            description);
+    }
+
+    [Fact]
+    public void A_move_of_the_cameras_clock_is_a_text_message_of_its_own()
+    {
+        LiveMessage message = LiveFragmenter.Clock(TimeSpan.FromMilliseconds(250.25));
+
+        Assert.True(message.IsText);
+        Assert.Equal("{\"type\":\"clock\",\"cameraOffsetMs\":250.25}", Encoding.UTF8.GetString(message.Payload.Span));
+    }
+
     private static decimal StartOf(LiveMessage description)
     {
         string text = Encoding.UTF8.GetString(description.Payload.Span);
