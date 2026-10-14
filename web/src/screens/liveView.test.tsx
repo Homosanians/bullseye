@@ -151,6 +151,24 @@ test('pressing a tile opens its main stream out of sight; one that is not opened
   expect(window.location.hash).toBe('#/live');
 });
 
+test('tabbing across the grid opens no main stream for the tiles it passes', async () => {
+  const { sockets, gatePlays } = renderRoute();
+  await gatePlays();
+
+  act(() => {
+    screen.getByRole('button', { name: 'Show Gate large' }).focus();
+  });
+  act(() => {
+    screen.getByRole('button', { name: 'Show Yard large' }).focus();
+  });
+  act(() => {
+    screen.getByRole('button', { name: 'Show Yard large' }).blur();
+  });
+  await new Promise((resolve) => setTimeout(resolve, 400));
+
+  expect(sockets.opened.filter((socket) => socket.url.endsWith('/live/main'))).toEqual([]);
+});
+
 test('a tile opens large on main, with its name as the heading, and Escape takes the focus back to it', async () => {
   const user = userEvent.setup();
   const { sockets, socketOf, gatePlays } = renderRoute();

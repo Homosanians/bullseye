@@ -11,7 +11,11 @@ import { LivePlayer, type SwitchFailure } from '../video/livePlayer';
 import type { LiveState } from '../video/liveStream';
 import styles from './screens.module.css';
 
-/** A pointer resting on a tile this long starts opening its main stream out of sight. */
+/**
+ * A pointer resting on a tile, or the keyboard's focus staying on it, this long starts opening
+ * its main stream out of sight. Not at once: moving the pointer across a wall, or tabbing
+ * through it, must not open a main stream per tile it passes.
+ */
 export const HOVER_PREPARE_MS = 150;
 
 export interface LiveTileProps {
@@ -372,6 +376,14 @@ export function LiveTile({
   const prepare = () => {
     if (mainAddress !== null) playerRef.current?.prepare(mainAddress, codecOf('main'));
   };
+  const prepareSoon = () => {
+    if (hoverTimer.current !== null) return;
+    hoverTimer.current = setTimeout(() => {
+      hoverTimer.current = null;
+      const { pressed, focused, hovered } = intent.current;
+      if (pressed || focused || hovered) prepare();
+    }, HOVER_PREPARE_MS);
+  };
   const settle = () => {
     const { pressed, focused, hovered } = intent.current;
     if (!pressed && !focused && !hovered) playerRef.current?.cancelPrepared();
@@ -469,22 +481,16 @@ export function LiveTile({
           onPointerEnter={(event) => {
             if (event.pointerType !== 'mouse') return;
             intent.current.hovered = true;
-            if (hoverTimer.current !== null) clearTimeout(hoverTimer.current);
-            hoverTimer.current = setTimeout(() => {
-              hoverTimer.current = null;
-              if (intent.current.hovered) prepare();
-            }, HOVER_PREPARE_MS);
+            prepareSoon();
           }}
           onPointerLeave={() => {
             intent.current.hovered = false;
             intent.current.pressed = false;
-            if (hoverTimer.current !== null) clearTimeout(hoverTimer.current);
-            hoverTimer.current = null;
             settle();
           }}
           onFocus={() => {
             intent.current.focused = true;
-            prepare();
+            prepareSoon();
           }}
           onBlur={() => {
             intent.current.focused = false;
