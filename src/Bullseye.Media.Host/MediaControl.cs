@@ -1,5 +1,6 @@
 using System.Diagnostics.Metrics;
 using System.Globalization;
+using Bullseye.Diagnostics;
 using Bullseye.Media.Domain;
 using Bullseye.Media.Ingest.Rtsp;
 using Bullseye.Media.Retention;
@@ -59,8 +60,9 @@ public sealed class MediaControl
     // What the status remembers between two calls: since when each alert has been, and when each stream's writes last failed.
     private readonly Lock _statusGate = new();
     private Dictionary<(string Kind, string Camera), DateTimeOffset> _since = [];
-    private Dictionary<(string Camera, StreamRole Role), (long Failures, DateTimeOffset At, DateTimeOffset Since)> _storageFailures = [];
+    private Dictionary<(string What, string Camera, StreamRole Role), (long Count, DateTimeOffset At, DateTimeOffset Since)> _growing = [];
     private bool _savedUnreadable;
+    private bool _saveFailing;
 
     public MediaControl(MediaCore core, AppliedConfigurationFile saved, PreviewStreams previews, Func<RetentionReport?> retention, ILogger logger)
         : this(core, saved, previews, retention, logger, TimeProvider.System, ServeStart.Clean)
@@ -190,20 +192,26 @@ public sealed class MediaControl
 
         var alerts = new List<(Wire.Alert Alert, DateTimeOffset? Since)>();
         IReadOnlyList<StreamStatus> streams = _core.Status();
-        Dictionary<(string Camera, StreamRole Role), DateTimeOffset?> failing = StorageFailing(streams, now);
+        Dictionary<(string What, string Camera, StreamRole Role), DateTimeOffset?> growing = Growing(streams, now);
         foreach (StreamStatus stream in streams)
         {
             reply.Streams.Add(Wired(stream));
             string role = stream.Role == StreamRole.Main ? "main" : "sub";
-            if (stream.StoppedReason is { } reason)
+            if (stream.StoppedReason is { } stopped)
             {
-                // The reason may carry what the camera said: it goes on as plain text, never as markup.
-                alerts.Add((Alert("stream-stopped", Wire.AlertSeverity.Error, $"The {role} stream stopped and is not received until its address or login changes or it is tried again: {reason}", stream.CameraId), null));
+                // The reason may carry what the camera said, and the control plane shows it as it is: plain text, never
+                // markup, and masked like an address in a log line in case a camera ever puts a login in what it says.
+                alerts.Add((Alert("stream-stopped", Wire.AlertSeverity.Error, $"The {role} stream stopped and is not received until its address or login changes or it is tried again: {SecretRedactor.RedactAddress(stopped)}", stream.CameraId), null));
             }
 
-            if (failing[(stream.CameraId, stream.Role)] is { } failingSince)
+            if (growing[("storage", stream.CameraId, stream.Role)] is { } failingSince)
             {
                 alerts.Add((Alert("storage-failing", Wire.AlertSeverity.Error, $"Segments of the {role} stream could not be written to the recordings location.", stream.CameraId), failingSince));
+            }
+
+            if (growing[("budget", stream.CameraId, stream.Role)] is { } tooLargeSince)
+            {
+                alerts.Add((Alert("write-queue-budget-too-small", Wire.AlertSeverity.Warning, $"Frames of the {role} stream are larger than the write-queue budget can hold, so they are dropped: set storage.write_queue_budget_bytes higher or leave it unset.", stream.CameraId), tooLargeSince));
             }
         }
 
@@ -233,6 +241,16 @@ public sealed class MediaControl
         if (_start.IndexSetAside is not null && (index is { IsComplete: false } || now - _startedAt < IndexRebuiltShown))
         {
             alerts.Add((Alert("index-rebuilt", Wire.AlertSeverity.Warning, "The index of the recordings could not be used and was moved aside; a new one is being made from the files.", string.Empty), _startedAt));
+        }
+
+        if (index is { IsComplete: false } && _core.IndexReconcileFailing)
+        {
+            alerts.Add((Alert("index-incomplete", Wire.AlertSeverity.Warning, "Part of the recordings location could not be listed, so the index of the recordings does not account for everything there; footage there is kept, and old footage is deleted by age only.", string.Empty), null));
+        }
+
+        if (Volatile.Read(ref _saveFailing))
+        {
+            alerts.Add((Alert("configuration-not-saved", Wire.AlertSeverity.Warning, "The recorder runs the newest settings but could not save them, so it would start with older ones.", string.Empty), null));
         }
 
         if (Volatile.Read(ref _savedUnreadable))
@@ -392,10 +410,14 @@ public sealed class MediaControl
             {
                 _saved.Save(running);
                 Volatile.Write(ref _savedUnreadable, false);
+                Volatile.Write(ref _saveFailing, false);
                 Count(_saves, "saved");
             }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+#pragma warning disable CA1031 // The configuration runs whatever the save did: the answer is Applied, and the failure is told.
+            catch (Exception error)
+#pragma warning restore CA1031
             {
+                Volatile.Write(ref _saveFailing, true);
                 Count(_saves, "failed");
                 HostLog.ConfigurationNotSaved(_logger, error, running.Version, _saved.FilePath);
             }
@@ -428,7 +450,7 @@ public sealed class MediaControl
             Reconnects = stream.Reconnects,
             FramesDropped = stream.FramesDropped,
             StorageFailures = stream.StorageFailures,
-            StoppedReason = stream.StoppedReason ?? string.Empty,
+            StoppedReason = stream.StoppedReason is { } stopped ? SecretRedactor.RedactAddress(stopped) : string.Empty,
         };
         StreamMeasurement measured = stream.Measured;
         if (measured.FramesPerSecond is { } frames)
@@ -455,36 +477,40 @@ public sealed class MediaControl
     }
 
     /// <summary>
-    /// For each stream, since when its writes have been failing, while a failure was counted within <see cref="AlertLinger"/>;
-    /// null otherwise. The counts only grow while a pipeline lives, so a growth since the last look is a new failure; at the
-    /// first look, failures already counted (in this process) are taken as new.
+    /// For each stream and each count that means trouble while it grows (<c>storage</c>: writes that failed; <c>budget</c>:
+    /// frames larger than the write-queue budget), since when it has been growing, while it grew within
+    /// <see cref="AlertLinger"/>; null otherwise. The counts only grow while a pipeline lives, so a growth since the last
+    /// look is new trouble; at the first look, what was already counted (in this process) is taken as new.
     /// </summary>
-    private Dictionary<(string Camera, StreamRole Role), DateTimeOffset?> StorageFailing(IReadOnlyList<StreamStatus> streams, DateTimeOffset now)
+    private Dictionary<(string What, string Camera, StreamRole Role), DateTimeOffset?> Growing(IReadOnlyList<StreamStatus> streams, DateTimeOffset now)
     {
-        var answer = new Dictionary<(string Camera, StreamRole Role), DateTimeOffset?>();
+        var answer = new Dictionary<(string What, string Camera, StreamRole Role), DateTimeOffset?>();
         lock (_statusGate)
         {
-            var kept = new Dictionary<(string Camera, StreamRole Role), (long Failures, DateTimeOffset At, DateTimeOffset Since)>();
+            var kept = new Dictionary<(string What, string Camera, StreamRole Role), (long Count, DateTimeOffset At, DateTimeOffset Since)>();
             foreach (StreamStatus stream in streams)
             {
-                (string, StreamRole) key = (stream.CameraId, stream.Role);
-                (long Failures, DateTimeOffset At, DateTimeOffset Since) seen = _storageFailures.GetValueOrDefault(key, (0, DateTimeOffset.MinValue, now));
-                if (stream.StorageFailures > seen.Failures)
+                foreach ((string what, long count) in (ReadOnlySpan<(string, long)>)[("storage", stream.StorageFailures), ("budget", stream.SlowDisk.FramesDroppedTooLarge)])
                 {
-                    bool episode = now - seen.At <= AlertLinger;
-                    seen = (stream.StorageFailures, now, episode ? seen.Since : now);
-                }
-                else if (stream.StorageFailures < seen.Failures)
-                {
-                    // A new pipeline of the stream counts from zero again; when the last failure was is still known.
-                    seen = seen with { Failures = stream.StorageFailures };
-                }
+                    (string, string, StreamRole) key = (what, stream.CameraId, stream.Role);
+                    (long Count, DateTimeOffset At, DateTimeOffset Since) seen = _growing.GetValueOrDefault(key, (0, DateTimeOffset.MinValue, now));
+                    if (count > seen.Count)
+                    {
+                        bool episode = now - seen.At <= AlertLinger;
+                        seen = (count, now, episode ? seen.Since : now);
+                    }
+                    else if (count < seen.Count)
+                    {
+                        // A new pipeline of the stream counts from zero again; when the count last grew is still known.
+                        seen = seen with { Count = count };
+                    }
 
-                kept[key] = seen;
-                answer[key] = now - seen.At <= AlertLinger ? seen.Since : null;
+                    kept[key] = seen;
+                    answer[key] = now - seen.At <= AlertLinger ? seen.Since : null;
+                }
             }
 
-            _storageFailures = kept;
+            _growing = kept;
         }
 
         return answer;
@@ -558,8 +584,8 @@ public sealed class MediaControl
                 RetentionAlertKind.LimitNotMet => ("retention-limit-not-met", Wire.AlertSeverity.Error, "What is kept is over the space limit, because what remains may not be deleted."),
                 RetentionAlertKind.LimitUnreachable => ("retention-limit-unreachable", Wire.AlertSeverity.Warning, "The space limit is more than the recordings location can hold, so the smaller figure is used."),
 
-                // A row of the index that makes no sense holds back deletion: the index is in doubt, as with failing storage.
-                RetentionAlertKind.SnapshotRowInvalid => ("storage-failing", Wire.AlertSeverity.Warning, "A row of the index of the recordings makes no sense, so footage it concerns is not deleted."),
+                // A row of the index that makes no sense holds back deletion, and the index is in doubt.
+                RetentionAlertKind.SnapshotRowInvalid => ("index-row-invalid", Wire.AlertSeverity.Warning, "A row of the index of the recordings makes no sense, so footage it concerns is not deleted."),
                 _ => null,
             };
             if (said is { } known)

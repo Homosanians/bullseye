@@ -366,6 +366,8 @@ public sealed class ServeHostTests : IDisposable
 
         // The control plane gives a deleted camera's id out again only on an empty answer for both streams.
         await Assert.ThrowsAsync<MediaUnavailableException>(() => media.ListSegmentsAsync(new Wire.SegmentsRequest { CameraId = "gone", Role = Wire.StreamRole.Main, FromUnixMs = 0, ToUnixMs = 1_000 }, CancellationToken.None));
+        Assert.True(SpinWait.SpinUntil(() => app.Services.GetRequiredService<MediaCore>().IndexReconcileFailing, Soon));
+        Assert.Equal("index-incomplete", Assert.Single((await media.GetStatusAsync(CancellationToken.None)).Alerts).Kind);
 
         index.AddMissing(new InMemorySegmentStore());
         Wire.SegmentsReply listed = await media.ListSegmentsAsync(new Wire.SegmentsRequest { CameraId = "gone", Role = Wire.StreamRole.Main, FromUnixMs = 0, ToUnixMs = 1_000 }, CancellationToken.None);

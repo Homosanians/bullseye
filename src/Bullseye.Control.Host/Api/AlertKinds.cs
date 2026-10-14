@@ -70,12 +70,24 @@ public static class AlertKinds
     /// <summary>Error: the configuration the media core saved could not be read at its start, so it records nothing until the control plane's push.</summary>
     public const string SavedConfigurationUnreadable = "saved-configuration-unreadable";
 
+    /// <summary>Warning, for a camera when it is known: a row of the recorder's index makes no sense, so footage it concerns is not deleted.</summary>
+    public const string IndexRowInvalid = "index-row-invalid";
+
+    /// <summary>Warning: the recorder runs the newest settings but could not save them, so it would start with older ones.</summary>
+    public const string ConfigurationNotSaved = "configuration-not-saved";
+
+    /// <summary>Warning, for a camera: its frames are larger than the write-queue budget can hold, so they are dropped; a configuration problem, not the disk.</summary>
+    public const string WriteQueueBudgetTooSmall = "write-queue-budget-too-small";
+
+    /// <summary>Warning: the recorder cannot read the whole recordings location, so its index does not account for everything there.</summary>
+    public const string IndexIncomplete = "index-incomplete";
+
     /// <summary>The media core's kinds this release knows: the list in the comment of <c>Alert.kind</c> in <c>media_core.proto</c>.</summary>
     public static IReadOnlyList<string> MediaCore { get; } =
     [
         DiskTooSlow, StorageFailing, StreamStopped, FilesystemUnreadable, IndexRebuilt, RetentionPolicyInvalid,
         RetentionLimitNotMet, RetentionLockedExceedsLimit, RetentionLimitUnreachable, RetentionDeleteFailed,
-        SavedConfigurationUnreadable,
+        SavedConfigurationUnreadable, IndexRowInvalid, ConfigurationNotSaved, WriteQueueBudgetTooSmall, IndexIncomplete,
     ];
 
     /// <summary>Every kind listed above, in the order above.</summary>
@@ -85,6 +97,6 @@ public static class AlertKinds
         DatabaseBehindMediaCore, SettingsUnreadable, CameraRecordDamaged, RetentionTargetNotMet,
         DiskTooSlow, StorageFailing, StreamStopped, FilesystemUnreadable, IndexRebuilt, RetentionPolicyInvalid,
         RetentionLimitNotMet, RetentionLockedExceedsLimit, RetentionLimitUnreachable, RetentionDeleteFailed,
-        SavedConfigurationUnreadable,
+        SavedConfigurationUnreadable, IndexRowInvalid, ConfigurationNotSaved, WriteQueueBudgetTooSmall, IndexIncomplete,
     ];
 }

@@ -458,6 +458,11 @@ internal sealed class IndexUpkeep : IDisposable
         }
     }
 
+    /// <summary>True while the last reconcile failed, or its listing of the volume did, until one succeeds whole.</summary>
+    public bool ReconcileFailing => Volatile.Read(ref _reconcileFailing);
+
+    private bool _reconcileFailing;
+
     /// <summary>One reconcile. False when it is to be tried again after <paramref name="retry"/>.</summary>
     private bool Reconcile(TimeSpan retry, CancellationToken stopping)
     {
@@ -480,6 +485,7 @@ internal sealed class IndexUpkeep : IDisposable
                 _reconciles?.Add(1, new KeyValuePair<string, object?>("outcome", "failed"));
                 HostLog.IndexReconcileFailed(_logger, error, IndexFeed.CauseOf(error), retry.TotalSeconds);
             });
+            Volatile.Write(ref _reconcileFailing, true);
             return false;
         }
 #pragma warning disable CA1031 // The stop closed the index under the scan.
@@ -501,6 +507,7 @@ internal sealed class IndexUpkeep : IDisposable
                 HostLog.IndexListingFailed(_logger, failure, retry.TotalSeconds);
             }
         });
+        Volatile.Write(ref _reconcileFailing, recovery.ListingFailure is not null);
         return recovery.ListingFailure is null;
     }
 

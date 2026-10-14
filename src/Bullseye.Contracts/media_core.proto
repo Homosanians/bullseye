@@ -295,7 +295,8 @@ message Alert {
   // A stable name in lowercase with hyphens, for example disk-too-slow, storage-failing,
   // stream-stopped, filesystem-unreadable, index-rebuilt, retention-policy-invalid,
   // retention-limit-not-met, retention-locked-exceeds-limit, retention-limit-unreachable,
-  // retention-delete-failed, saved-configuration-unreadable. The set grows: a reader shows a kind it does not know by its
+  // retention-delete-failed, saved-configuration-unreadable, index-row-invalid,
+  // configuration-not-saved, write-queue-budget-too-small, index-incomplete. The set grows: a reader shows a kind it does not know by its
   // message and never fails on it.
   string kind = 1;
   // How bad it is.

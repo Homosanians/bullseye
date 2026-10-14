@@ -439,6 +439,9 @@ public sealed class MediaCore : IAsyncDisposable
     /// <summary>The index of the volume every segment is reported to (<see cref="MediaCoreOptions.Index"/>); null when none is kept.</summary>
     public SegmentIndex? Index => _options.Index;
 
+    /// <summary>True while the index's reconcile with the files fails, or cannot list the whole volume: the index then does not account for everything on it.</summary>
+    public bool IndexReconcileFailing => _upkeep?.ReconcileFailing ?? false;
+
     /// <summary>
     /// Segment events that feed <paramref name="index"/> the reports of ONE recorder, and never throw: a report the
     /// index refuses or throws on costs a Warning line (once per cause) and nothing else, for the files, from which

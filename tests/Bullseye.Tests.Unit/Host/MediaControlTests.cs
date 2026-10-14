@@ -64,6 +64,12 @@ public sealed class MediaControlTests : IAsyncDisposable
             return new RtspSessionEnd(RtspEndReason.AuthenticationFailed, 0, "the camera answered 401");
         }
 
+        if (options.Address.AbsolutePath.EndsWith("chatty", StringComparison.Ordinal))
+        {
+            // A camera that repeats an address with a login in what it says.
+            return new RtspSessionEnd(RtspEndReason.AuthenticationFailed, 0, $"see rtsp://viewer:{Password}@192.0.2.1/x?password={Password}");
+        }
+
         if (options.Address.AbsolutePath.EndsWith("silent", StringComparison.Ordinal))
         {
             // Connected, and no picture ever comes.
@@ -298,7 +304,7 @@ public sealed class MediaControlTests : IAsyncDisposable
                 ("retention-limit-unreachable", Wire.AlertSeverity.Warning, string.Empty),
                 ("retention-limit-not-met", Wire.AlertSeverity.Error, string.Empty),
                 ("retention-locked-exceeds-limit", Wire.AlertSeverity.Error, string.Empty),
-                ("storage-failing", Wire.AlertSeverity.Warning, "yard"),
+                ("index-row-invalid", Wire.AlertSeverity.Warning, "yard"),
             ],
             status.Alerts.Select(alert => (alert.Kind, alert.Severity, alert.CameraId)));
         Assert.All(status.Alerts, alert => Assert.Equal(_time.GetUtcNow().ToUnixTimeMilliseconds(), alert.SinceUnixMs));
@@ -377,6 +383,55 @@ public sealed class MediaControlTests : IAsyncDisposable
         Wire.RetryCameraReply retried = await _control.RetryCameraAsync(new Wire.RetryCameraRequest { CameraId = "door" });
         Assert.Equal(1, retried.StreamsRestarted);
         Assert.Throws<ArgumentException>(() => _control.RetryCameraAsync(new Wire.RetryCameraRequest { CameraId = "../x" }).GetAwaiter().GetResult());
+    }
+
+    [Fact]
+    public async Task What_a_camera_says_when_it_stops_reaches_the_status_without_a_login()
+    {
+        Start();
+        await _control.ApplyAsync(Desired(1, Camera("door", path: "chatty")));
+        Assert.True(SpinWait.SpinUntil(() => _core.Streams.Single().State == StreamState.Stopped, Soon));
+
+        Wire.Alert stopped = Assert.Single(_control.Status().Alerts);
+
+        Assert.Equal("stream-stopped", stopped.Kind);
+        Assert.DoesNotContain(Password, stopped.Message, StringComparison.Ordinal);
+        Assert.Contains("192.0.2.1/x", stopped.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Frames_larger_than_the_write_queue_budget_raise_their_own_alert_for_the_camera()
+    {
+        Start();
+        Wire.DesiredConfiguration desired = Desired(1, Camera("gate"));
+        desired.WriteQueueBudgetBytes = 16;
+        await _control.ApplyAsync(desired);
+        UntilSessions(1);
+
+        Wire.Alert alert = Assert.Single(_control.Status().Alerts, alert => alert.Kind == "write-queue-budget-too-small");
+
+        Assert.Equal(("gate", Wire.AlertSeverity.Warning), (alert.CameraId, alert.Severity));
+        _time.Advance(MediaControl.AlertLinger + TimeSpan.FromSeconds(1));
+        Assert.DoesNotContain(_control.Status().Alerts, alert => alert.Kind == "write-queue-budget-too-small");
+    }
+
+    [Fact]
+    public async Task A_save_that_fails_after_the_apply_is_answered_applied_and_said_until_a_save_works()
+    {
+        string blocker = Path.Combine(_directory.Path, "not-a-directory");
+        await File.WriteAllBytesAsync(blocker, [1]);
+        var saved = new AppliedConfigurationFile(Path.Combine(blocker, AppliedConfigurationFile.FileName), new SecretBox(new byte[32], SecretPurposes.AppliedConfiguration));
+        var control = new MediaControl(_core, saved, _previews, () => null, _log, _time, ServeStart.Clean);
+        Start();
+
+        Wire.ApplyReply reply = await control.ApplyAsync(Desired(1, Camera("gate")));
+
+        Assert.Equal(Wire.ApplyOutcome.Applied, reply.Outcome);
+        Wire.Alert alert = Assert.Single(control.Status().Alerts);
+        Assert.Equal(("configuration-not-saved", Wire.AlertSeverity.Warning), (alert.Kind, alert.Severity));
+        File.Delete(blocker);
+        await control.ApplyAsync(Desired(2, Camera("gate")));
+        Assert.Empty(control.Status().Alerts);
     }
 
     [Fact]

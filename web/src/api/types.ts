@@ -445,6 +445,10 @@ export const ALERT_KINDS = [
   'retention-limit-unreachable',
   'retention-delete-failed',
   'saved-configuration-unreadable',
+  'index-row-invalid',
+  'configuration-not-saved',
+  'write-queue-budget-too-small',
+  'index-incomplete',
 ] as const;
 
 export interface HealthAlert {
