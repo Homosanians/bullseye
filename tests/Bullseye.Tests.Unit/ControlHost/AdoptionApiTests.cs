@@ -65,6 +65,7 @@ public class AdoptionApiTests
                     "192.0.2.63" => new SimulatedCameraHandler(new OnvifResponder(SimulatedCamera.NoName, host!.Time)),
                     "192.0.2.64" => new SimulatedCameraHandler(new OnvifResponder(LoginInPath, host!.Time)),
                     "192.0.2.65" => new SilentHandler(cameras.SilentAsked),
+                    "192.0.2.66" => new HugeHandler(),
                     _ => new SimulatedCameraHandler(new OnvifResponder(SimulatedCamera.Cam1, host!.Time)) { Unreachable = true },
                 };
             });
@@ -964,6 +965,84 @@ public class AdoptionApiTests
         {
             await Task.Delay(10, bound.Token);
         }
+    }
+
+    [Fact]
+    public async Task A_reply_larger_than_a_camera_writes_is_not_read_and_the_camera_counts_as_unreachable()
+    {
+        await using ControlHostFixture host = await HostAsync();
+
+        (HttpStatusCode status, JsonElement problem, _) = await SendAsync(host.Client, HttpMethod.Post, "discovery/probe", new { address = "192.0.2.66" });
+
+        Assert.Equal((HttpStatusCode.UnprocessableEntity, "urn:bullseye:problem:camera-unreachable"), (status, problem.GetProperty("type").GetString()));
+    }
+
+    [Fact]
+    public async Task An_adoption_lets_go_of_its_login_and_addresses_when_it_is_cancelled_expires_is_confirmed_or_the_host_stops()
+    {
+        await using ControlHostFixture host = await HostAsync();
+        AdoptionService adoptions = Adoptions(host);
+
+        PendingAdoption cancelled = adoptions.Find(IdOf(await LoggedInAsync(host)))!;
+        Assert.Equal("viewer", cancelled.UserName);
+        await SendAsync(host.Client, HttpMethod.Delete, $"adoptions/{cancelled.Id}");
+        LetGo(cancelled);
+
+        PendingAdoption expired = adoptions.Find(IdOf((await SendAsync(host.Client, HttpMethod.Post, "adoptions/manual", new { name = "Old cam", mainAddress = "rtsp://192.0.2.80/main", subAddress = "rtsp://192.0.2.80/sub", username = "someone", password = "made-up" })).Body))!;
+        host.Time.Advance(AdoptionService.Lifetime + TimeSpan.FromSeconds(1));
+        LetGo(expired);
+
+        PendingAdoption confirmed = adoptions.Find(IdOf(await LoggedInAsync(host, "192.0.2.62")))!;
+        await SendAsync(host.Client, HttpMethod.Post, $"adoptions/{confirmed.Id}/test");
+        Assert.Equal(HttpStatusCode.Created, (await SendAsync(host.Client, HttpMethod.Post, $"adoptions/{confirmed.Id}/confirm")).Status);
+        LetGo(confirmed);
+
+        PendingAdoption stopped = adoptions.Find(IdOf((await SendAsync(host.Client, HttpMethod.Post, "adoptions/manual", new { name = "Older cam", mainAddress = "rtsp://192.0.2.81/main", subAddress = (string?)null, username = "someone", password = "made-up" })).Body))!;
+        adoptions.Dispose();
+        LetGo(stopped);
+
+        // A confirmation after the shutdown finds nothing, and does not trip over a disposed gate.
+        await Assert.ThrowsAsync<AdoptionGoneException>(() => adoptions.ConfirmAsync(stopped.Id, CancellationToken.None));
+        Assert.Equal(0, adoptions.Open);
+
+        static void LetGo(PendingAdoption adoption)
+        {
+            Assert.Throws<InvalidOperationException>(() => adoption.UserName);
+            Assert.Throws<InvalidOperationException>(() => adoption.Password);
+            Assert.All(adoption.Profiles, profile => Assert.Throws<InvalidOperationException>(() => profile.Address));
+        }
+    }
+
+    [Fact]
+    public async Task Every_field_by_hand_that_is_wrong_is_reported_at_once_with_the_login()
+    {
+        await using ControlHostFixture host = await HostAsync();
+
+        (HttpStatusCode status, JsonElement problem, _) = await SendAsync(host.Client, HttpMethod.Post, "adoptions/manual", new { name = "", mainAddress = "http://192.0.2.80/main", subAddress = (string?)null, username = "", password = "made-up" });
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, status);
+        Assert.Equal(["name", "mainAddress", "username"], problem.GetProperty("errors").EnumerateArray().Select(error => error.GetProperty("path").GetString()));
+    }
+
+    [Theory]
+    [InlineData("Gate\u202E")]
+    [InlineData("\u200EGate")]
+    [InlineData("Ga\u200Bte")]
+    public async Task A_name_by_hand_with_a_format_character_is_refused(string escaped)
+    {
+        await using ControlHostFixture host = await HostAsync();
+        string name = System.Text.RegularExpressions.Regex.Unescape(escaped);
+
+        (HttpStatusCode status, JsonElement problem, _) = await SendAsync(host.Client, HttpMethod.Post, "adoptions/manual", new { name, mainAddress = "rtsp://192.0.2.80/main", subAddress = (string?)null, username = "", password = "" });
+
+        Assert.Equal((HttpStatusCode.UnprocessableEntity, "name"), (status, problem.GetProperty("errors")[0].GetProperty("path").GetString()));
+    }
+
+    /// <summary>A camera whose answer is far larger than any ONVIF reply.</summary>
+    private sealed class HugeHandler : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(new byte[(2 * CameraNetwork.MaxReplyBytes) + 1]) });
     }
 
     /// <summary>A camera that takes the request and never answers it, until the caller gives up.</summary>

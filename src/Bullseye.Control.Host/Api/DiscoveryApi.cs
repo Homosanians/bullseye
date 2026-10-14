@@ -1,6 +1,7 @@
 using Bullseye.Control.Domain.Access;
 using Bullseye.Control.Host.Adoption;
 using Bullseye.Control.Host.Hosting;
+using Bullseye.Control.Host.Store;
 using Bullseye.Control.Onvif;
 
 namespace Bullseye.Control.Host.Api;
@@ -28,12 +29,13 @@ public static class DiscoveryApi
     {
         ArgumentNullException.ThrowIfNull(api);
 
-        api.MapGet("discovery/cameras", async (CameraDiscovery discover, DiscoveryCache cache, AdoptionService adoptions, ILoggerFactory loggers, CancellationToken cancellation) =>
+        api.MapGet("discovery/cameras", async (CameraDiscovery discover, DiscoveryCache cache, CameraStore cameras, ILoggerFactory loggers, CancellationToken cancellation) =>
         {
             IReadOnlyList<DiscoveredDevice> devices = await discover(Wait, cancellation).ConfigureAwait(false);
+            IReadOnlyList<CameraRecord> adopted = cameras.List();
             var listed = new List<DiscoveredCameraModel>();
             int refused = 0;
-            int adopted = 0;
+            int already = 0;
             foreach (DiscoveredDevice device in devices)
             {
                 // The address came in a multicast reply, which anyone on the network can send.
@@ -43,9 +45,9 @@ public static class DiscoveryApi
                     continue;
                 }
 
-                if (adoptions.IsDeviceAlready(device.DeviceService, null))
+                if (AdoptionService.IsDeviceAlready(adopted, device.DeviceService))
                 {
-                    adopted++;
+                    already++;
                     continue;
                 }
 
@@ -57,7 +59,7 @@ public static class DiscoveryApi
 
             ILogger logger = loggers.CreateLogger(ControlLog.AdoptionCategory);
             int found = devices.Count;
-            ControlLog.DiscoveryListed(logger, found, listed.Count, refused, adopted);
+            ControlLog.DiscoveryListed(logger, found, listed.Count, refused, already);
             return new ListModel<DiscoveredCameraModel>(listed);
         })
         .WithName("DiscoverCameras").WithTags("Adoption")

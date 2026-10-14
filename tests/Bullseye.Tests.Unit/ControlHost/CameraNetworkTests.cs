@@ -90,18 +90,39 @@ public class CameraNetworkTests
     }
 
     [Theory]
-    [InlineData("127.0.0.1")]
-    [InlineData("localhost")]
-    public async Task The_products_connector_does_not_connect_to_the_loopback_even_by_name(string host)
+    [InlineData("127.0.0.1", false)]
+    [InlineData("localhost", false)]
+    [InlineData("camera.lan", true)]
+    public async Task The_products_connector_does_not_connect_to_the_loopback_even_by_name(string host, bool throughResolver)
     {
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
         int port = ((IPEndPoint)listener.LocalEndpoint).Port;
-        using HttpClient client = CameraNetwork.Client(CameraNetwork.Handler());
+        using var bound = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        Task<TcpClient> accepted = listener.AcceptTcpClientAsync(bound.Token).AsTask();
 
-        HttpRequestException error = await Assert.ThrowsAsync<HttpRequestException>(() => client.GetAsync(new Uri($"http://{host}:{port}/onvif/device_service")));
+        // A name with one address on the loopback and one at a metadata service: neither is dialled.
+        HostResolver? resolve = throughResolver ? (_, _) => Task.FromResult<IPAddress[]>([IPAddress.Loopback, IPAddress.Parse("169.254.169.254")]) : null;
+        using HttpClient client = CameraNetwork.Client(CameraNetwork.Handler(resolve));
+
+        HttpRequestException error = await Assert.ThrowsAsync<HttpRequestException>(() => client.GetAsync(new Uri($"http://{host}:{port}/onvif/device_service"), bound.Token));
 
         Assert.True(CameraNetwork.IsRefusal(error));
-        Assert.False(listener.Pending());
+        Assert.False(accepted.IsCompleted);
+        listener.Stop();
+    }
+
+    [Fact]
+    public async Task A_name_counts_as_local_only_when_every_address_it_has_is()
+    {
+        var time = new Bullseye.Tests.Unit.Media.ManualTimeProvider(DateTimeOffset.UnixEpoch);
+        static HostResolver To(params string[] addresses) => (_, _) => Task.FromResult<IPAddress[]>([.. addresses.Select(IPAddress.Parse)]);
+
+        Assert.Equal(HostCheck.Local, await CameraNetwork.CheckAsync("cam.lan", To("192.168.1.5", "fd00::5"), time, CancellationToken.None));
+        Assert.Equal(HostCheck.NotLocal, await CameraNetwork.CheckAsync("cam.lan", To("192.168.1.5", "127.0.0.1"), time, CancellationToken.None));
+        Assert.Equal(HostCheck.DoesNotResolve, await CameraNetwork.CheckAsync("cam.lan", To(), time, CancellationToken.None));
+        Assert.Equal(HostCheck.DoesNotResolve, await CameraNetwork.CheckAsync("cam.lan", (_, _) => throw new SocketException(11001), time, CancellationToken.None));
+        Assert.Equal(HostCheck.NotLocal, await CameraNetwork.CheckAsync("169.254.169.254.", To("192.168.1.5"), time, CancellationToken.None));
+        Assert.Equal(HostCheck.Local, await CameraNetwork.CheckAsync("192.168.1.5", (_, _) => throw new InvalidOperationException("A literal is not resolved."), time, CancellationToken.None));
     }
 }

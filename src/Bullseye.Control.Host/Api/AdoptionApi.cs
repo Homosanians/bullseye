@@ -121,9 +121,11 @@ public static class AdoptionApi
             return Problems.Missing("The camera");
         }
 
-        if (Login(request.Username, request.Password) is { } refused)
+        var loginErrors = new List<FieldError>();
+        LoginErrors(request.Username, request.Password, loginErrors);
+        if (loginErrors.Count > 0)
         {
-            return refused;
+            return Problems.Invalid([.. loginErrors]);
         }
 
         if (adoptions.IsDeviceAlready(found.DeviceService, null))
@@ -206,7 +208,8 @@ public static class AdoptionApi
         ManualAdoptionRequest request = body.Value!;
         var errors = new List<FieldError>();
         string name = (request.Name ?? string.Empty).Trim();
-        if (name.Length is 0 or > CameraText.MaxLength || name.Any(char.IsControl))
+        // Control and format characters (a right-to-left override, say) are refused, as they are dropped from a camera's own name.
+        if (name.Length is 0 or > CameraText.MaxLength || name.Any(letter => char.IsControl(letter) || char.GetUnicodeCategory(letter) == System.Globalization.UnicodeCategory.Format))
         {
             errors.Add(new FieldError("name", $"Give the camera a name of up to {CameraText.MaxLength} characters."));
         }
@@ -217,11 +220,7 @@ public static class AdoptionApi
 
         Uri? main = StreamAddress(request.MainAddress, "mainAddress", errors);
         Uri? sub = request.SubAddress is null ? null : StreamAddress(request.SubAddress, "subAddress", errors);
-        if (Login(request.Username, request.Password) is { } refused)
-        {
-            return refused;
-        }
-
+        LoginErrors(request.Username, request.Password, errors);
         if (errors.Count > 0 || main is null)
         {
             return Problems.Invalid([.. errors]);
@@ -395,10 +394,9 @@ public static class AdoptionApi
 
     private const string NotLocal = "The box only reaches cameras on your local network: a private address (such as 192.168.x.x or 10.x.x.x) or a name that resolves to one.";
 
-    /// <summary>422 for a login that cannot be one, or null. No message repeats either value.</summary>
-    private static IResult? Login(string? userName, string? password)
+    /// <summary>Adds what is wrong with a login to <paramref name="errors"/>. No message repeats either value.</summary>
+    private static void LoginErrors(string? userName, string? password, List<FieldError> errors)
     {
-        var errors = new List<FieldError>();
         if ((userName?.Length ?? 0) > MaxLoginLength || (userName?.Any(char.IsControl) ?? false))
         {
             errors.Add(new FieldError("username", $"A user name is at most {MaxLoginLength} characters, without control characters."));
@@ -414,8 +412,6 @@ public static class AdoptionApi
             // An empty user name means the camera asks for no login: the password would never be used.
             errors.Add(new FieldError("username", "A password needs a user name; leave both empty for a camera that asks for no login."));
         }
-
-        return errors.Count > 0 ? Problems.Invalid([.. errors]) : null;
     }
 
     /// <summary>An rtsp:// or rtsps:// address with a host and without a login before it. The address is never repeated in a problem.</summary>

@@ -12,6 +12,8 @@ namespace Bullseye.Control.Host.Adoption;
 /// <remarks>Not a record: a record prints every member, and the address may hold what works like a password.</remarks>
 public sealed class AdoptionProfile(string token, string name, string? codec, int? width, int? height, int? frameRate, Uri address)
 {
+    private Uri? _address = address ?? throw new ArgumentNullException(nameof(address));
+
     public string Token { get; } = token;
 
     public string Name { get; } = name;
@@ -25,7 +27,11 @@ public sealed class AdoptionProfile(string token, string name, string? codec, in
 
     public int? FrameRate { get; } = frameRate;
 
-    public Uri Address { get; } = address;
+    /// <summary>The stream address; gone once the adoption is forgotten. Read under the adoption's gate.</summary>
+    /// <exception cref="InvalidOperationException">The adoption was forgotten.</exception>
+    public Uri Address => _address ?? throw new InvalidOperationException("The adoption was forgotten with its stream addresses.");
+
+    internal void ForgetAddress() => _address = null;
 
     public override string ToString() => $"{nameof(AdoptionProfile)} {Token}";
 }
@@ -104,10 +110,15 @@ public sealed class PendingAdoption
 
     internal string Password => _password ?? throw new InvalidOperationException("The adoption was forgotten with its login.");
 
+    /// <summary>Lets go of the login and of the stream addresses, which are the camera's secret too.</summary>
     internal void ForgetLogin()
     {
         _userName = null;
         _password = null;
+        foreach (AdoptionProfile profile in Profiles)
+        {
+            profile.ForgetAddress();
+        }
     }
 
     public override string ToString() => $"{nameof(PendingAdoption)} {Id}";
@@ -354,6 +365,8 @@ public sealed class AdoptionService(IMediaCore media, CameraStore cameras, Media
             StreamRoles roles;
             string userName;
             string password;
+            Uri main;
+            Uri? sub;
             lock (adoption.Gate)
             {
                 if (adoption.Ended)
@@ -369,10 +382,10 @@ public sealed class AdoptionService(IMediaCore media, CameraStore cameras, Media
                 roles = adoption.Roles;
                 userName = adoption.UserName;
                 password = adoption.Password;
+                main = adoption.Profiles.First(profile => profile.Token == roles.Main).Address;
+                sub = roles.OneStream ? null : adoption.Profiles.First(profile => profile.Token == roles.Sub).Address;
             }
 
-            Uri main = adoption.Profiles.First(profile => profile.Token == roles.Main).Address;
-            Uri? sub = roles.OneStream ? null : adoption.Profiles.First(profile => profile.Token == roles.Sub).Address;
             if (IsDeviceAlready(adoption.Found?.DeviceService, main))
             {
                 return new ConfirmOutcome(null, ConfirmRefusal.CameraExists);
@@ -420,10 +433,17 @@ public sealed class AdoptionService(IMediaCore media, CameraStore cameras, Media
     {
         if (deviceService is not null)
         {
-            return cameras.List().Any(camera => DeviceServices.SameCamera(camera.DeviceService, deviceService));
+            return IsDeviceAlready(cameras.List(), deviceService);
         }
 
         return mainAddress is not null && cameras.ListWithSecrets().Any(camera => camera.Secret?.MainAddress == mainAddress);
+    }
+
+    /// <summary>True when one of <paramref name="devices"/> has this device service (host and port): for a caller that asks about many with one read of the store.</summary>
+    public static bool IsDeviceAlready(IReadOnlyList<CameraRecord> devices, Uri deviceService)
+    {
+        ArgumentNullException.ThrowIfNull(devices);
+        return devices.Any(camera => DeviceServices.SameCamera(camera.DeviceService, deviceService));
     }
 
     /// <summary>
@@ -480,7 +500,7 @@ public sealed class AdoptionService(IMediaCore media, CameraStore cameras, Media
             }
         }
 
-        _confirming.Dispose();
+        // _confirming is left to the collector: a confirmation that holds it at shutdown releases it after this.
     }
 
     /// <summary>
@@ -545,9 +565,9 @@ public sealed class AdoptionService(IMediaCore media, CameraStore cameras, Media
         string[] hosts;
         lock (adoption.Gate)
         {
-            hosts = [adoption.Host, .. adoption.Profiles.Select(profile => profile.Address.Host)];
             // Ending is decided under the gate and the token is cancelled after it, so both are asked.
             ThrowWhenOver(adoption, run);
+            hosts = [adoption.Host, .. adoption.Profiles.Select(profile => profile.Address.Host)];
             TimeSpan left = adoption.Created + Lifetime - time.GetUtcNow();
             request = new Wire.PreviewRequest
             {
@@ -559,12 +579,11 @@ public sealed class AdoptionService(IMediaCore media, CameraStore cameras, Media
                 // The preview lives as long as the adoption: the page opens its sockets after the test.
                 LifetimeSeconds = (int)Math.Clamp(Math.Ceiling(left.TotalSeconds), 10, Lifetime.TotalSeconds),
             };
-        }
-
-        request.Streams.Add(new Wire.StreamSettings { Role = Wire.StreamRole.Main, Address = Address(adoption, run.Roles.Main), SilenceSeconds = TestSilenceSeconds });
-        if (!run.Roles.OneStream)
-        {
-            request.Streams.Add(new Wire.StreamSettings { Role = Wire.StreamRole.Sub, Address = Address(adoption, run.Roles.Sub), SilenceSeconds = TestSilenceSeconds });
+            request.Streams.Add(new Wire.StreamSettings { Role = Wire.StreamRole.Main, Address = Address(adoption, run.Roles.Main), SilenceSeconds = TestSilenceSeconds });
+            if (!run.Roles.OneStream)
+            {
+                request.Streams.Add(new Wire.StreamSettings { Role = Wire.StreamRole.Sub, Address = Address(adoption, run.Roles.Sub), SilenceSeconds = TestSilenceSeconds });
+            }
         }
 
         using var limit = new CancellationTokenSource(TestLimit, time);
