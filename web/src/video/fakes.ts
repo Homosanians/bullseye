@@ -130,6 +130,20 @@ export class FakeVideo extends EventTarget implements VideoLike {
     this.time = time;
   }
 
+  /**
+   * The clock moving on by `seconds` with `edge` buffered and frames of `frame` seconds, as
+   * Chrome plays it: a playing video stops where the last buffered frame begins and says
+   * `waiting`. It does not play into the last frame. Returns whether it stalled.
+   */
+  advance(seconds: number, edge: number, frame: number): boolean {
+    if (this.paused) return false;
+    const limit = edge - frame;
+    this.time = Math.max(this.time, Math.min(this.time + seconds, limit));
+    if (this.time < limit - 1e-9) return false;
+    this.emit('waiting');
+    return true;
+  }
+
   removeAttribute(name: string) {
     if (name === 'src') this.src = '';
   }

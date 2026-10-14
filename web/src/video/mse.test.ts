@@ -216,75 +216,125 @@ test('waiting before anything is buffered is the start, not a stall: nothing is 
   expect(video.seeks).toEqual([]);
 });
 
-/** Frames of one length arriving one by one, the playhead moving at the pace of the clock between them. */
+/**
+ * Frames of one length arriving one by one, a frame's length apart, with the video behaving
+ * between them as Chrome does (see `FakeVideo.advance`). Counts what a viewer would notice.
+ */
 function playFrames(made: Awaited<ReturnType<typeof opened>>, seconds: number, count: number) {
   const { mse, video, buffer } = made;
-  const events = { waiting: 0, pauses: 0 };
+  const seen = { waiting: 0, heldFrames: 0 };
   for (let index = 0; index < count; index++) {
-    const edge = buffer().ranges[0]?.[1] ?? 0;
+    const edge = (buffer().ranges[0]?.[1] ?? 0) + seconds;
     mse.append(bytes(1));
-    buffer().finish([0, edge + seconds]);
-    // Until the next frame arrives the picture plays on, as far as there is video.
-    if (!video.paused) {
-      const reached = Math.min(video.currentTime + seconds, edge + seconds);
-      video.playTo(reached);
-      if (reached >= edge + seconds) {
-        events.waiting += 1;
-        video.emit('waiting');
-      }
-    }
-    if (video.paused) events.pauses += 1;
+    buffer().finish([0, edge]);
+    if (video.advance(seconds, edge, seconds)) seen.waiting += 1;
+    if (video.paused) seen.heldFrames += 1;
   }
-  return events;
+  return seen;
 }
 
-test('a camera of one frame a second plays without a stall, a hold or a seek at every frame', async () => {
+const edgeOf = (made: Awaited<ReturnType<typeof opened>>) => made.buffer().ranges[0]?.[1] ?? 0;
+
+test.each([
+  ['one frame a second', 1],
+  ['two frames a second', 0.5],
+])(
+  'a camera of %s is shown frame by frame: no stall, every frame, one frame behind',
+  async (_, frame) => {
+    const made = await opened();
+    const { video } = made;
+    playFrames(made, frame, 4);
+    video.seeks.length = 0;
+    const plays = video.plays;
+
+    const seen = playFrames(made, frame, 60);
+
+    // It does not play at all: a video cannot play smoothly towards a frame that is not there yet.
+    expect(seen.waiting).toBe(0);
+    expect(video.paused).toBe(true);
+    expect(video.plays).toBe(plays);
+    // One seek for each frame, to the middle of the newest one.
+    expect(video.seeks).toHaveLength(60);
+    expect(video.currentTime).toBeCloseTo(edgeOf(made) - frame / 2, 6);
+    expect(
+      video.seeks.every((time, index) => index === 0 || time > (video.seeks[index - 1] ?? 0)),
+    ).toBe(true);
+  },
+);
+
+test('a camera of five frames a second plays on, half a second behind, and never stalls', async () => {
   const made = await opened();
-  const { video, buffer } = made;
-
-  // The start: a few frames to build the cushion a slow stream needs.
-  playFrames(made, 1, 6);
-  video.seeks.length = 0;
-  const plays = video.plays;
-  const steady = playFrames(made, 1, 60);
-
-  expect(steady).toEqual({ waiting: 0, pauses: 0 });
-  expect(video.seeks).toEqual([]);
-  expect(video.plays).toBe(plays);
-  // It sits between one and two of its frames behind, not half a second.
-  const ahead = (buffer().ranges[0]?.[1] ?? 0) - video.currentTime;
-  expect(ahead).toBeGreaterThanOrEqual(1);
-  expect(ahead).toBeLessThanOrEqual(2.5);
-});
-
-test('a camera of five frames a second keeps the half second', async () => {
-  const made = await opened();
-  const { video, buffer } = made;
+  const { video } = made;
 
   playFrames(made, 0.2, 10);
   video.seeks.length = 0;
+  const plays = video.plays;
   const steady = playFrames(made, 0.2, 100);
 
-  expect(steady).toEqual({ waiting: 0, pauses: 0 });
+  expect(steady).toEqual({ waiting: 0, heldFrames: 0 });
   expect(video.seeks).toEqual([]);
-  const ahead = (buffer().ranges[0]?.[1] ?? 0) - video.currentTime;
-  expect(ahead).toBeGreaterThanOrEqual(LIVE_EDGE_SECONDS - 0.2 - 1e-9);
+  expect(video.plays).toBe(plays);
+  const ahead = edgeOf(made) - video.currentTime;
+  expect(ahead).toBeGreaterThan(0.2);
   expect(ahead).toBeLessThanOrEqual(LIVE_LAG_LIMIT_SECONDS + 1e-9);
 });
 
-test('a slow camera that fell behind still jumps to its edge', async () => {
+test('a camera that slows down is stepped, and one that speeds up again plays again', async () => {
   const made = await opened();
-  const { mse, video, buffer } = made;
-  playFrames(made, 1, 6);
+  const { video } = made;
+  playFrames(made, 0.2, 10);
+  expect(video.paused).toBe(false);
+
+  // Night mode: one frame a second. The second slow frame settles it.
+  playFrames(made, 1, 2);
+  expect(video.paused).toBe(true);
+  expect(video.currentTime).toBeCloseTo(edgeOf(made) - 0.5, 6);
+  const stepped = playFrames(made, 1, 10);
+  expect(stepped.waiting).toBe(0);
+  expect(video.currentTime).toBeCloseTo(edgeOf(made) - 0.5, 6);
+
+  // Day again. It plays as soon as its cushion is there, and then never stalls.
+  const plays = video.plays;
+  playFrames(made, 0.2, 5);
+  expect(video.paused).toBe(false);
+  expect(video.plays).toBe(plays + 1);
   video.seeks.length = 0;
-  const edge = buffer().ranges[0]?.[1] ?? 0;
-  video.playTo(edge - 5);
+  expect(playFrames(made, 0.2, 50)).toEqual({ waiting: 0, heldFrames: 0 });
+  expect(video.seeks).toEqual([]);
+});
 
-  mse.append(bytes(1));
-  buffer().finish([0, edge + 1]);
+test('a pace near the border does not flap between the two ways of showing', async () => {
+  const stepping = await opened();
+  playFrames(stepping, 0.5, 4);
+  expect(stepping.video.paused).toBe(true);
+  // Slower than the border on the way in; it has to get clearly faster to leave.
+  const plays = stepping.video.plays;
+  for (const frame of [0.38, 0.42, 0.36, 0.41, 0.33, 0.4]) playFrames(stepping, frame, 1);
+  expect(stepping.video.paused).toBe(true);
+  expect(stepping.video.plays).toBe(plays);
+  playFrames(stepping, 0.25, 4);
+  expect(stepping.video.paused).toBe(false);
 
-  // One and a half frames behind the newest.
-  expect(video.seeks).toEqual([edge + 1 - 1.5]);
+  const playing = await opened();
+  playFrames(playing, 0.2, 10);
+  playing.video.seeks.length = 0;
+  for (const frame of [0.38, 0.42, 0.36, 0.41, 0.33, 0.39]) playFrames(playing, frame, 1);
+  // Never two frames in a row at the border or beyond: it goes on playing.
+  expect(playing.video.seeks).toEqual([]);
+});
+
+test('one long frame after a pause of the camera does not turn a fast camera into a stepped one', async () => {
+  const made = await opened();
+  const { video } = made;
+  playFrames(made, 0.04, 30);
+
+  playFrames(made, 3, 1);
+  video.seeks.length = 0;
+  playFrames(made, 0.04, 30);
+
+  // No seek at every frame: it plays.
+  expect(video.seeks).toEqual([]);
+  expect(video.paused).toBe(false);
 });
 
 test('a stream that does not start at zero is played from where it starts', async () => {

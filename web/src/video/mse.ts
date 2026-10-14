@@ -10,8 +10,10 @@
  *
  * The live rules, in seconds of video:
  *
- * - The player aims at LIVE_EDGE_SECONDS behind the newest frame and is never allowed closer.
- *   A player right at the edge has no cushion and stalls on every frame.
+ * - The player aims at LIVE_EDGE_SECONDS behind the newest frame. A player right at the edge
+ *   has no cushion and stalls on every frame. It can start closer than that: it begins where
+ *   the server's backlog puts it (a picture at once matters more), and gets its cushion at the
+ *   first stall, by the hold below.
  * - Whenever more than LIVE_LAG_LIMIT_SECONDS (the edge plus half a second) is buffered ahead,
  *   it jumps to the edge. Without this a player sits wherever the first burst left it, and
  *   falls behind for good by the length of every pause of the camera.
@@ -20,8 +22,14 @@
  *   A `waiting` before anything is buffered is the start, and is left alone.
  * - Both distances grow with the camera's frame length: the edge is at least one and a half
  *   frames, and the limit at least one frame more than the edge. At 5 frames a second and
- *   above nothing changes; a camera of one frame a second sits 1 to 2 s behind instead of
- *   stalling, holding and seeking at every frame.
+ *   above nothing changes.
+ * - A slow camera is not played, it is stepped. A browser stalls when the playhead reaches
+ *   the last buffered frame, so a video cannot play towards a frame that comes a second
+ *   later without stalling at every one, or sitting seconds behind. With frames of
+ *   STEP_ENTER_SECONDS or longer the video is paused and, after every append, moved to the
+ *   middle of the newest frame: every frame is shown, one frame late (measured in Chrome
+ *   154: 1006 ms behind at 1 frame a second, 508 ms at 2, no stall, none dropped). It plays
+ *   again when the frames get shorter than STEP_LEAVE_SECONDS.
  * - It keeps LIVE_KEEP_SECONDS behind the playhead and removes what is older, in steps of
  *   LIVE_TRIM_SLACK_SECONDS and only up to a keyframe it has seen (see fragment.ts for why).
  */
@@ -47,10 +55,16 @@ export const LIVE_TRIM_SLACK_SECONDS = 5;
 export const LIVE_MAX_BUFFER_SECONDS = 120;
 /** A live queue larger than this means the tab cannot keep up; the player fails and its owner reconnects. */
 export const MAX_LIVE_QUEUE_BYTES = 32 * 1024 * 1024;
+/** A live stream whose last two frames are both this long or longer is stepped, not played. */
+export const STEP_ENTER_SECONDS = 0.4;
+/** A stepped stream plays again when a frame is shorter than this. Lower than the way in, so a pace at the border does not flap. */
+export const STEP_LEAVE_SECONDS = 0.3;
 /** How much a player of recordings keeps behind the playhead when the buffer is full. */
 const KEEP_BEHIND_SECONDS = 5;
 /** A removal ends this far before a keyframe, so that rounding can never take the keyframe with it. */
 const KEYFRAME_GUARD_SECONDS = 0.001;
+/** A stepped player already this close to where it should be is left there. */
+const STEP_MIN_SECONDS = 0.01;
 /** A jump forward of less than this is not worth a seek. */
 const JUMP_MIN_SECONDS = 0.05;
 
@@ -122,6 +136,8 @@ export class MsePlayer {
   private readonly keyframes: number[] = [];
   /** True while a live player waits, paused, for its cushion. */
   private holding = false;
+  /** True while a live player shows a slow stream frame by frame, paused. */
+  private stepping = false;
   /** Where the buffer ended when the append in flight began. */
   private appendedAt: number | null = null;
   /** By how much the last two appends made the buffer longer: the length of their frames. */
@@ -280,7 +296,8 @@ export class MsePlayer {
     if (this.stopped || this.reason !== null || this.video.seeking) return;
     const edge = this.edge();
     // Nothing is buffered yet: this is the start. A hold here would only delay the first picture.
-    if (edge === null) return;
+    // A stepped stream is paused and does not stall; an event from before it was is not for it.
+    if (edge === null || this.stepping) return;
     const behind = this.edgeSeconds();
     if (edge - behind > this.video.currentTime + JUMP_MIN_SECONDS) {
       this.video.currentTime = edge - behind;
@@ -401,13 +418,32 @@ export class MsePlayer {
 
     // The server starts every viewer at zero. Should it ever not, play from where the video starts.
     if (video.currentTime < start) video.currentTime = start;
-    const behind = this.edgeSeconds();
-    if (!video.seeking && edge - video.currentTime > this.lagLimitSeconds()) {
-      video.currentTime = edge - behind;
-    }
-    if (this.holding && edge - video.currentTime >= behind) {
-      this.holding = false;
-      this.play();
+    const frame = this.frameSeconds();
+    if (frame >= (this.stepping ? STEP_LEAVE_SECONDS : STEP_ENTER_SECONDS)) {
+      if (!this.stepping) {
+        this.stepping = true;
+        this.holding = false;
+        video.pause();
+      }
+      // The middle of the newest frame: well inside it, whatever rounding does to its ends.
+      const target = edge - frame / 2;
+      if (!video.seeking && Math.abs(video.currentTime - target) > STEP_MIN_SECONDS) {
+        video.currentTime = target;
+      }
+    } else {
+      if (this.stepping) {
+        // Faster again: play, as soon as the cushion is there.
+        this.stepping = false;
+        this.holding = true;
+      }
+      const behind = this.edgeSeconds();
+      if (!video.seeking && edge - video.currentTime > this.lagLimitSeconds()) {
+        video.currentTime = edge - behind;
+      }
+      if (this.holding && edge - video.currentTime >= behind) {
+        this.holding = false;
+        this.play();
+      }
     }
 
     const keepFrom = video.currentTime - LIVE_KEEP_SECONDS;
