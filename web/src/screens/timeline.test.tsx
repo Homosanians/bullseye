@@ -1,0 +1,527 @@
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import type { ReactNode } from 'react';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { createApiClient } from '../api/client';
+import { ApiContext } from '../api/context';
+import { createMockControlPlane } from '../api/mock';
+import { sessionLost } from '../api/sessionLost';
+import { FetchBytesContext, LiveSocketContext, idleSocket } from '../video/context';
+import { fakeSourceClass, recordedFile } from '../video/fakes';
+import {
+  RecordedPlayer,
+  RecordingFetchError,
+  RecordingsUnavailable,
+  type FetchBytes,
+} from '../video/recordedPlayer';
+import { AREAS } from './areas';
+import { Live } from './Live';
+import { HIDDEN_RELEASE_MS, Timeline } from './Timeline';
+import { TimelineBar } from './TimelineBar';
+
+const NOW = Date.parse('2026-10-13T12:00:00Z');
+const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
+/** The width the bar is measured at in these tests. */
+const WIDTH = 1000;
+const TIMELINE = (() => {
+  const area = AREAS.find((candidate) => candidate.id === 'timeline');
+  if (!area) throw new Error('There is no Timeline area');
+  return area;
+})();
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+/** The bar is WIDTH pixels wide from x = 0, so a time is a position. */
+function measureBars() {
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({
+    left: 0,
+    top: 0,
+    right: WIDTH,
+    bottom: 40,
+    width: WIDTH,
+    height: 40,
+    x: 0,
+    y: 0,
+    toJSON: () => ({}),
+  });
+}
+
+test('the bar shows where footage exists and reports the time of a click and of the arrow keys', async () => {
+  const user = userEvent.setup();
+  const onPick = vi.fn();
+  render(
+    <TimelineBar
+      label="Recordings of Gate"
+      fromMs={NOW - 6 * HOUR}
+      toMs={NOW}
+      coverage={[
+        {
+          start: new Date(NOW - 6 * HOUR).toISOString(),
+          end: new Date(NOW - 2 * HOUR).toISOString(),
+        },
+      ]}
+      drops={[
+        {
+          role: 'main',
+          start: new Date(NOW - 5 * HOUR).toISOString(),
+          end: new Date(NOW - 5 * HOUR + 4000).toISOString(),
+          cause: 'writerBehind',
+        },
+      ]}
+      cursorMs={NOW - 3 * HOUR}
+      onPick={onPick}
+    />,
+  );
+
+  const bar = screen.getByRole('slider', { name: 'Recordings of Gate' });
+  expect(bar).toHaveAttribute('aria-valuemin', String(NOW - 6 * HOUR));
+  expect(bar).toHaveAttribute('aria-valuemax', String(NOW));
+  expect(bar).toHaveAttribute('aria-valuenow', String(NOW - 3 * HOUR));
+  expect(bar).toHaveAttribute('aria-valuetext', expect.stringContaining('9:00'));
+  expect(within(bar).getAllByTestId('coverage')).toHaveLength(1);
+  expect(within(bar).getByTitle(/disk was too slow/)).toBeInTheDocument();
+
+  bar.focus();
+  await user.keyboard('{ArrowRight}');
+  expect(onPick).toHaveBeenLastCalledWith(NOW - 3 * HOUR + 10_000);
+  await user.keyboard('{Shift>}{ArrowLeft}{/Shift}');
+  expect(onPick).toHaveBeenLastCalledWith(NOW - 3 * HOUR - 60_000);
+  await user.keyboard('{PageUp}');
+  expect(onPick).toHaveBeenLastCalledWith(NOW - 3 * HOUR + 600_000);
+  await user.keyboard('{PageDown}');
+  expect(onPick).toHaveBeenLastCalledWith(NOW - 3 * HOUR - 600_000);
+  await user.keyboard('{Home}');
+  expect(onPick).toHaveBeenLastCalledWith(NOW - 6 * HOUR);
+  await user.keyboard('{End}');
+  expect(onPick).toHaveBeenLastCalledWith(NOW);
+});
+
+test('the value text names the zone, and says what is at the moment', () => {
+  render(
+    <TimelineBar
+      label="Recordings"
+      fromMs={NOW - HOUR}
+      toMs={NOW}
+      coverage={[]}
+      cursorMs={NOW - HOUR / 2}
+      timeZone="America/New_York"
+      describe={() => 'not recorded'}
+      onPick={() => undefined}
+    />,
+  );
+
+  expect(screen.getByRole('slider')).toHaveAttribute(
+    'aria-valuetext',
+    'Tue, Oct 13, 2026, 7:30:00 AM EDT, not recorded',
+  );
+});
+
+test('the day the clocks go back is drawn with its 25 hours, and a click on the second 1 AM is that hour', () => {
+  measureBars();
+  const onPick = vi.fn();
+  const fromMs = Date.parse('2026-11-01T04:00:00Z');
+  const toMs = fromMs + 25 * HOUR;
+  render(
+    <TimelineBar
+      label="Recordings"
+      fromMs={fromMs}
+      toMs={toMs}
+      coverage={[]}
+      timeZone="America/New_York"
+      onPick={onPick}
+    />,
+  );
+
+  const bar = screen.getByRole('slider');
+  const ticks = [...bar.querySelectorAll<HTMLElement>('[aria-hidden="true"]')].filter(
+    (tick) => tick.textContent !== '',
+  );
+  // Every two hours by the wall clock: 2 AM comes three hours after midnight that day.
+  expect(ticks.slice(0, 3).map((tick) => tick.textContent)).toEqual(['12 AM', '2 AM', '4 AM']);
+  expect(parseFloat(ticks[1]?.style.left ?? '')).toBeCloseTo((3 / 25) * 100);
+
+  // Half past the second one o'clock: 2.5 hours after midnight, of 25.
+  fireEvent.pointerDown(bar, { pointerId: 1, clientX: (2.5 / 25) * WIDTH });
+  fireEvent.pointerUp(bar, { pointerId: 1, clientX: (2.5 / 25) * WIDTH });
+  expect(onPick).toHaveBeenCalledWith(Date.parse('2026-11-01T06:30:00Z'));
+});
+
+test('on a wide bar every hour of a 25-hour day has its tick, the one o’clock twice', () => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      private readonly callback: ResizeObserverCallback;
+      constructor(callback: ResizeObserverCallback) {
+        this.callback = callback;
+      }
+      observe() {
+        this.callback(
+          [{ contentRect: { width: 3000 } } as ResizeObserverEntry],
+          this as unknown as ResizeObserver,
+        );
+      }
+      disconnect() {
+        return undefined;
+      }
+    },
+  );
+  const fromMs = Date.parse('2026-11-01T04:00:00Z');
+  render(
+    <TimelineBar
+      label="Recordings"
+      fromMs={fromMs}
+      toMs={fromMs + 25 * HOUR}
+      coverage={[]}
+      timeZone="America/New_York"
+      onPick={() => undefined}
+    />,
+  );
+
+  const labels = [...screen.getByRole('slider').querySelectorAll('[aria-hidden="true"]')]
+    .map((tick) => tick.textContent)
+    .filter((text) => text !== '');
+  expect(labels).toHaveLength(26);
+  expect(labels.slice(0, 4)).toEqual(['12 AM', '1 AM', '1 AM', '2 AM']);
+});
+
+test('a drag pans, two fingers and the wheel zoom, a tap picks, and + and − zoom from the keyboard', async () => {
+  measureBars();
+  const user = userEvent.setup();
+  const onPick = vi.fn();
+  const onPan = vi.fn();
+  const onZoom = vi.fn();
+  render(
+    <TimelineBar
+      label="Recordings"
+      fromMs={NOW - 10 * HOUR}
+      toMs={NOW}
+      coverage={[]}
+      cursorMs={NOW - HOUR}
+      onPick={onPick}
+      onPan={onPan}
+      onZoom={onZoom}
+    />,
+  );
+  const bar = screen.getByRole('slider');
+
+  // A drag of a tenth of the bar to the right shows an hour earlier.
+  fireEvent.pointerDown(bar, { pointerId: 1, clientX: 500 });
+  fireEvent.pointerMove(bar, { pointerId: 1, clientX: 502 });
+  expect(onPan).not.toHaveBeenCalled();
+  fireEvent.pointerMove(bar, { pointerId: 1, clientX: 600 });
+  fireEvent.pointerUp(bar, { pointerId: 1, clientX: 600 });
+  expect(onPan).toHaveBeenCalledTimes(1);
+  expect(onPan.mock.calls[0]?.[0]).toBeCloseTo(-HOUR);
+  expect(onPick).not.toHaveBeenCalled();
+
+  // A tap that moves a pixel or two is still a tap.
+  fireEvent.pointerDown(bar, { pointerId: 2, clientX: 900 });
+  fireEvent.pointerMove(bar, { pointerId: 2, clientX: 901 });
+  fireEvent.pointerUp(bar, { pointerId: 2, clientX: 901 });
+  expect(onPick).toHaveBeenCalledWith(NOW - 10 * HOUR + Math.round(0.901 * 10 * HOUR));
+
+  // Two fingers apart to twice their distance: zoom in by half, around their middle.
+  fireEvent.pointerDown(bar, { pointerId: 3, clientX: 400 });
+  fireEvent.pointerDown(bar, { pointerId: 4, clientX: 600 });
+  fireEvent.pointerMove(bar, { pointerId: 4, clientX: 800 });
+  expect(onZoom).toHaveBeenLastCalledWith(0.5, NOW - 10 * HOUR + 0.6 * 10 * HOUR);
+  fireEvent.pointerUp(bar, { pointerId: 4, clientX: 800 });
+  fireEvent.pointerUp(bar, { pointerId: 3, clientX: 400 });
+  expect(onPick).toHaveBeenCalledTimes(1);
+
+  // The wheel: down zooms out, around the pointer, and the page does not scroll.
+  const wheel = new WheelEvent('wheel', { deltaY: 100, clientX: 250, cancelable: true });
+  bar.dispatchEvent(wheel);
+  expect(wheel.defaultPrevented).toBe(true);
+  expect(onZoom.mock.lastCall?.[0]).toBeGreaterThan(1);
+  expect(onZoom.mock.lastCall?.[1]).toBe(NOW - 10 * HOUR + 0.25 * 10 * HOUR);
+
+  bar.focus();
+  await user.keyboard('+');
+  expect(onZoom).toHaveBeenLastCalledWith(0.5, NOW - HOUR);
+  await user.keyboard('-');
+  expect(onZoom).toHaveBeenLastCalledWith(2, NOW - HOUR);
+});
+
+test('lost footage is striped and says why, footage of the other quality only is drawn apart', () => {
+  render(
+    <TimelineBar
+      label="Recordings"
+      fromMs={NOW - HOUR}
+      toMs={NOW}
+      coverage={[]}
+      otherCoverage={[
+        { start: new Date(NOW - HOUR).toISOString(), end: new Date(NOW - HOUR / 2).toISOString() },
+      ]}
+      drops={[
+        {
+          role: 'sub',
+          start: new Date(NOW - 10 * 60_000).toISOString(),
+          end: new Date(NOW - 9 * 60_000).toISOString(),
+          cause: 'storageFailure',
+        },
+        {
+          role: 'sub',
+          start: new Date(NOW - 5 * 60_000).toISOString(),
+          end: new Date(NOW - 4 * 60_000).toISOString(),
+          cause: 'somethingNew',
+        },
+      ]}
+      timeZone="UTC"
+      onPick={() => undefined}
+    />,
+  );
+
+  const drops = screen.getAllByTestId('drop');
+  expect(drops.map((drop) => drop.title)).toEqual([
+    'Footage lost: writing to the disk failed (standard quality, 11:50:00 AM to 11:51:00 AM)',
+    'Footage lost: the recorder could not store it (standard quality, 11:55:00 AM to 11:56:00 AM)',
+  ]);
+  expect(screen.getAllByTestId('other-quality')).toHaveLength(1);
+  expect(screen.queryAllByTestId('coverage')).toHaveLength(0);
+});
+
+// ---------- The screen ----------
+
+function app(children: ReactNode, fetchBytes?: FetchBytes) {
+  const box = createMockControlPlane(NOW);
+  return (
+    <ApiContext value={createApiClient({ fetch: box.fetch })}>
+      <LiveSocketContext value={idleSocket}>
+        <FetchBytesContext value={fetchBytes}>{children}</FetchBytesContext>
+      </LiveSocketContext>
+    </ApiContext>
+  );
+}
+
+beforeEach(() => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  vi.setSystemTime(NOW);
+});
+
+/** The position on the bar of the default view (the last day) for a time. */
+const xOf = (timeMs: number) => ((timeMs - (NOW - DAY)) / DAY) * WIDTH;
+
+async function clickAt(timeMs: number) {
+  const bar = await screen.findByRole('slider', { name: /Recordings of/ });
+  await screen.findAllByTestId('coverage');
+  fireEvent.pointerDown(bar, { pointerId: 1, clientX: xOf(timeMs) });
+  fireEvent.pointerUp(bar, { pointerId: 1, clientX: xOf(timeMs) });
+  return bar;
+}
+
+const playback = () => screen.getByRole('status', { name: 'Playback' });
+
+test('the camera view lists the cameras, shows the day of footage and says when the browser cannot play here', async () => {
+  render(app(<Timeline area={TIMELINE} path="yard" />));
+
+  expect(await screen.findByRole('combobox', { name: 'Camera' })).toHaveValue('yard');
+  const bar = await screen.findByRole('slider', { name: 'Recordings of Yard' });
+  expect(await within(bar).findAllByTestId('coverage')).toHaveLength(2);
+  expect(playback()).toHaveTextContent('Click the timeline to play a recording.');
+  expect(screen.getByText(/Times are in this browser’s time zone, UTC/)).toBeInTheDocument();
+
+  measureBars();
+  await clickAt(NOW - 3 * HOUR);
+  expect(await screen.findByText('This browser cannot play video here.')).toBe(playback());
+});
+
+test('a camera that does not exist says so', async () => {
+  render(app(<Timeline area={TIMELINE} path="no-such-camera" />));
+
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'There is no camera “no-such-camera”.',
+  );
+});
+
+test('without a camera in the address the first one is shown', async () => {
+  render(app(<Timeline area={TIMELINE} path="" />));
+
+  expect(await screen.findByRole('combobox', { name: 'Camera' })).toHaveValue('gate');
+});
+
+test('a click on footage plays it in the quality chosen, and the demo says it has no files', async () => {
+  vi.stubGlobal('MediaSource', fakeSourceClass().Source);
+  measureBars();
+  const asked: string[] = [];
+  render(
+    app(<Timeline area={TIMELINE} path="gate" />, (url) => {
+      asked.push(url);
+      return Promise.reject(new RecordingsUnavailable('The demo has no recordings to play.'));
+    }),
+  );
+
+  await clickAt(NOW - 3 * HOUR);
+  expect(await screen.findByText('The demo has no recordings to play.')).toBe(playback());
+  expect(asked).toHaveLength(1);
+  expect(asked[0]).toMatch(/devices\/gate\/recordings\/sub\/\d+\.mp4$/);
+
+  await userEvent.click(screen.getByRole('radio', { name: 'High quality' }));
+  await clickAt(NOW - 3 * HOUR);
+  await vi.waitFor(() => {
+    expect(asked.at(-1)).toMatch(/recordings\/main\//);
+  });
+});
+
+test('a click in a gap says what is missing and why, and offers the next footage', async () => {
+  vi.stubGlobal('MediaSource', fakeSourceClass().Source);
+  measureBars();
+  const fetchBytes = vi.fn<FetchBytes>(() =>
+    Promise.reject(new RecordingsUnavailable('The demo has no recordings to play.')),
+  );
+  render(app(<Timeline area={TIMELINE} path="gate" />, fetchBytes));
+
+  // The mock's gap starts two hours ago and lasts about ten minutes; the camera was away.
+  await clickAt(NOW - 2 * HOUR + 5 * 60_000);
+  expect(await screen.findByText(/^No footage at 10:05:00 AM\./)).toBe(playback());
+  expect(playback()).toHaveTextContent(
+    'Nothing was recorded from 10:00:00 AM to 10:09:40 AM: the camera was away or not recording.',
+  );
+  expect(fetchBytes).not.toHaveBeenCalled();
+
+  const offer = screen.getByRole('button', { name: /^Play from Tue, Oct 13, 2026, 10:09:40 AM/ });
+  await userEvent.click(offer);
+  await vi.waitFor(() => {
+    expect(fetchBytes).toHaveBeenCalledTimes(1);
+  });
+  expect(String(fetchBytes.mock.calls[0]?.[0])).toContain(
+    `/sub/${NOW - 2 * HOUR + 9 * 60_000 + 40_000}.mp4`,
+  );
+});
+
+test('in high quality the same gap begins with footage the disk was too slow to take', async () => {
+  measureBars();
+  render(app(<Timeline area={TIMELINE} path="gate" />));
+  await userEvent.click(await screen.findByRole('radio', { name: 'High quality' }));
+
+  await clickAt(NOW - 2 * HOUR + 5 * 60_000);
+  expect(
+    await screen.findByText(
+      'No footage at 10:05:00 AM. Footage from 10:00:00 AM to 10:09:40 AM is missing. Part of it was lost (the disk was too slow); for the rest nothing was recorded.',
+    ),
+  ).toBe(playback());
+  // On the bar, the drop is there in its own pattern, with why.
+  expect(
+    screen.getByTitle(/^Footage lost: the disk was too slow \(high quality/),
+  ).toBeInTheDocument();
+});
+
+test('a click before the oldest footage says so and offers the oldest', async () => {
+  measureBars();
+  render(app(<Timeline area={TIMELINE} path="gate" />));
+
+  await clickAt(NOW - 20 * HOUR);
+  expect(
+    await screen.findByText('No footage is kept from before Tue, Oct 13, 2026, 6:00:00 AM UTC.'),
+  ).toBe(playback());
+  expect(
+    screen.getByRole('button', { name: 'Play from Tue, Oct 13, 2026, 6:00:00 AM UTC' }),
+  ).toBeVisible();
+});
+
+test('a click at the live edge shows the live picture', async () => {
+  measureBars();
+  render(app(<Timeline area={TIMELINE} path="gate" />));
+
+  await clickAt(NOW - 1000);
+  expect(
+    await screen.findByText('Click the timeline to play a recording. Showing the live picture.'),
+  ).toBe(playback());
+  expect(screen.getByRole('figure', { name: 'Gate' })).toBeInTheDocument();
+});
+
+test('the keyboard moves the playhead, the view follows it, and its time is told', async () => {
+  measureBars();
+  render(app(<Timeline area={TIMELINE} path="gate" />));
+  const bar = await clickAt(NOW - 20 * HOUR);
+  await screen.findByText(/No footage is kept/);
+
+  bar.focus();
+  await userEvent.keyboard('{Home}');
+  expect(bar).toHaveAttribute(
+    'aria-valuetext',
+    expect.stringMatching(/^Mon, Oct 12, 2026, 12:00:00 PM UTC, not recorded/),
+  );
+  await userEvent.keyboard('{ArrowLeft}');
+  // Out of the view, which moves to show it: the bar now ends half a day later.
+  expect(Number(bar.getAttribute('aria-valuenow'))).toBe(NOW - DAY - 10_000);
+  expect(Number(bar.getAttribute('aria-valuemax'))).toBe(NOW - DAY - 10_000 + DAY / 2);
+
+  await userEvent.click(screen.getByRole('button', { name: 'Zoom in' }));
+  expect(
+    Number(bar.getAttribute('aria-valuemax')) - Number(bar.getAttribute('aria-valuemin')),
+  ).toBe(DAY / 2);
+});
+
+test('picking a day shows that local day whole', async () => {
+  render(app(<Timeline area={TIMELINE} path="gate" />));
+  const day = await screen.findByLabelText('Day');
+
+  fireEvent.change(day, { target: { value: '2026-10-11' } });
+  const bar = screen.getByRole('slider', { name: 'Recordings of Gate' });
+  expect(bar).toHaveAttribute('aria-valuemin', String(Date.parse('2026-10-11T00:00:00Z')));
+  expect(bar).toHaveAttribute('aria-valuemax', String(Date.parse('2026-10-12T00:00:00Z')));
+});
+
+test('a lost session while fetching a recording takes the app to the sign-in', async () => {
+  vi.stubGlobal('MediaSource', fakeSourceClass().Source);
+  measureBars();
+  const raise = vi.spyOn(sessionLost, 'raise').mockReturnValue(undefined);
+  render(
+    app(<Timeline area={TIMELINE} path="gate" />, () =>
+      Promise.reject(new RecordingFetchError(401)),
+    ),
+  );
+
+  await clickAt(NOW - 3 * HOUR);
+  expect(await screen.findByText(/session has ended/)).toBe(playback());
+  expect(raise).toHaveBeenCalledTimes(1);
+});
+
+test('a hidden tab lets go of the recording after a moment, and leaving the screen stops it', async () => {
+  vi.stubGlobal('MediaSource', fakeSourceClass().Source);
+  measureBars();
+  const suspend = vi.spyOn(RecordedPlayer.prototype, 'suspend');
+  const wake = vi.spyOn(RecordedPlayer.prototype, 'wake');
+  const stop = vi.spyOn(RecordedPlayer.prototype, 'stop');
+  const view = render(
+    app(<Timeline area={TIMELINE} path="gate" />, () => Promise.resolve(recordedFile([0, 2]))),
+  );
+  await clickAt(NOW - 3 * HOUR);
+  await screen.findByText('Loading the recording…');
+
+  const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+  act(() => {
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  act(() => {
+    vi.advanceTimersByTime(HIDDEN_RELEASE_MS - 1);
+  });
+  expect(suspend).not.toHaveBeenCalled();
+  act(() => {
+    vi.advanceTimersByTime(1);
+  });
+  expect(suspend).toHaveBeenCalledTimes(1);
+
+  visibility.mockReturnValue('visible');
+  act(() => {
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  expect(wake).toHaveBeenCalledTimes(1);
+
+  view.unmount();
+  expect(stop).toHaveBeenCalled();
+});
+
+test('the name of a tile in the live grid opens the camera view', async () => {
+  render(app(<Live />));
+
+  const link = await screen.findByRole('link', { name: 'Gate' });
+  expect(link).toHaveAttribute('href', '#/timeline/gate');
+  expect(screen.getByRole('figure', { name: 'Gate' })).toBeInTheDocument();
+});
