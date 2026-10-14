@@ -23,6 +23,8 @@ import {
   type ProblemDetails,
   type RecordedSegment,
   type Session,
+  type SettingData,
+  type SettingItem,
   type SettingScalar,
   type Settings,
   type StreamProfile,
@@ -133,7 +135,12 @@ export function isAdoption(value: unknown): value is Adoption {
 }
 
 function isFieldError(value: unknown): value is FieldError {
-  return isRecord(value) && isString(value.path) && isString(value.message);
+  return (
+    isRecord(value) &&
+    isString(value.path) &&
+    isString(value.message) &&
+    (value.cameraId === undefined || isNullable(isString)(value.cameraId))
+  );
 }
 
 export function isSession(value: unknown): value is Session {
@@ -199,18 +206,25 @@ export function isStreamTest(value: unknown): value is StreamTest {
   );
 }
 
-const isSettingScalar = (value: unknown): value is SettingScalar | null =>
-  value === null || isNumber(value) || isString(value) || typeof value === 'boolean';
+const isSettingScalar = (value: unknown): value is SettingScalar =>
+  isNumber(value) || isString(value) || typeof value === 'boolean';
+
+const isSettingItem = (value: unknown): value is SettingItem =>
+  isString(value) || (isRecord(value) && Object.values(value).every(isSettingScalar));
+
+const isSettingData = (value: unknown): value is SettingData | null =>
+  value === null || isSettingScalar(value) || (Array.isArray(value) && value.every(isSettingItem));
 
 export function isSettings(value: unknown): value is Settings {
   return (
     isRecord(value) &&
+    isNumber(value.revision) &&
     Array.isArray(value.values) &&
     value.values.every(
       (entry) =>
         isRecord(entry) &&
         isString(entry.path) &&
-        isSettingScalar(entry.value) &&
+        isSettingData(entry.value) &&
         isOneOf(SETTING_SOURCES, entry.source) &&
         isString(entry.unit) &&
         isString(entry.description),
