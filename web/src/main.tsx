@@ -8,11 +8,14 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createApiClient, type Fetch } from './api/client';
 import { ApiContext } from './api/context';
+import { sessionLost } from './api/sessionLost';
 import { App } from './App';
+import { SessionGate } from './screens/SessionGate';
 
 async function start() {
-  // No control plane exists yet. Builds made with VITE_API_MOCK=1 (development and e2e)
-  // answer the API in memory; in any other build the mock is not part of the bundle.
+  // A control plane exists now, and a production build talks to it. Builds made with
+  // VITE_API_MOCK=1 (development and e2e) still answer the API in memory, so the app can be
+  // worked on without a box; in any other build the mock is not part of the bundle.
   let mockFetch: Fetch | undefined;
   if (import.meta.env.VITE_API_MOCK === '1') {
     mockFetch = (await import('./api/mock')).createMockFetch();
@@ -23,8 +26,17 @@ async function start() {
 
   createRoot(root).render(
     <StrictMode>
-      <ApiContext value={createApiClient({ fetch: mockFetch })}>
-        <App />
+      <ApiContext
+        value={createApiClient({
+          fetch: mockFetch,
+          onSessionLost: () => {
+            sessionLost.raise();
+          },
+        })}
+      >
+        <SessionGate>
+          {(session, signOut) => <App session={session} onSignOut={signOut} />}
+        </SessionGate>
       </ApiContext>
     </StrictMode>,
   );

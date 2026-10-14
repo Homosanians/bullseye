@@ -1,0 +1,38 @@
+namespace Bullseye.Control.Domain.Settings;
+
+/// <summary>A setting that the pushed configuration carries, and the contract field it feeds ("Message.field").</summary>
+public sealed record RecorderBinding(string Path, string ContractField);
+
+/// <summary>
+/// The settings the media core is told of: the ones that feed a field of <c>DesiredConfiguration</c>
+/// or of its camera, stream and retention messages (<c>media_core.proto</c>). A change to any other
+/// setting (jurisdiction, alert rules, log rules, counted events, face recognition, pre- and post-roll,
+/// hold window, audio …) is the control plane's own and takes no configuration version. This domain
+/// project cannot read the contract; a test in the unit project checks every entry against the proto
+/// and fails when a contract field has no entry here and is not listed there as fed by no setting.
+/// </summary>
+public static class RecorderBoundSettings
+{
+    public static IReadOnlyList<RecorderBinding> All { get; } =
+    [
+        new(SettingPaths.SegmentLength, "DesiredConfiguration.segment_seconds"),
+        new(SettingPaths.WriteQueueBudgetBytes, "DesiredConfiguration.write_queue_budget_bytes"),
+        new(SettingPaths.SlowDiskPriority, "DesiredConfiguration.slow_disk_priority"),
+        new(SettingPaths.SpaceLimitPercent, "DesiredConfiguration.space_limit_percent"),
+        new(SettingPaths.SpaceLimitBytes, "DesiredConfiguration.space_limit_bytes"),
+        new(SettingPaths.RetentionTotalDays, "RetentionSettings.total_days"),
+        new(SettingPaths.RetentionTiered, "RetentionSettings.tiered"),
+        new(SettingPaths.RetentionHighQualityDays, "RetentionSettings.high_quality_days"),
+        new(SettingPaths.RetentionEventDays, "RetentionSettings.event_days"),
+        new(SettingPaths.MainSilenceTimeout, "StreamSettings.silence_seconds"),
+        new(SettingPaths.SubSilenceTimeout, "StreamSettings.silence_seconds"),
+
+        // Which streams are recorded, and whether the camera records at all (mode never), is the stream's flag.
+        new(SettingPaths.Streams, "StreamSettings.recorded"),
+        new(SettingPaths.Mode, "StreamSettings.recorded"),
+    ];
+
+    private static HashSet<string> BoundPaths { get; } = [.. All.Select(binding => binding.Path)];
+
+    public static bool IsBound(string path) => BoundPaths.Contains(path);
+}

@@ -75,7 +75,7 @@
 .error {
   font-size: var(--font-size-helper);
   line-height: var(--line-height-sm);
-  color: var(--color-status-danger);
+  color: var(--color-text-danger);
 }
 
 .leadingIcon {

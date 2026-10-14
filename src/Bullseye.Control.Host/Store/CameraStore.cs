@@ -148,7 +148,7 @@ public sealed class CameraStore(ControlDatabase database, SecretBox box, TimePro
     private const int PrimaryKeyViolation = 1555;
 
     /// <summary>The scope a camera's settings layer is stored under; it goes when the camera goes.</summary>
-    private const string SettingsScopePrefix = "camera:";
+    private const string SettingsScopePrefix = SettingsStore.CameraScopePrefix;
 
     private readonly TimeProvider _time = time ?? TimeProvider.System;
 

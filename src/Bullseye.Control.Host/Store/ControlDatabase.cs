@@ -101,7 +101,8 @@ public sealed class ControlDatabase : IDisposable
         CREATE TABLE settings (
             scope TEXT PRIMARY KEY,
             json TEXT NOT NULL,
-            updated_ms INTEGER NOT NULL
+            updated_ms INTEGER NOT NULL,
+            revision INTEGER NOT NULL DEFAULT 1
         ) WITHOUT ROWID;
         CREATE TABLE users (
             id TEXT PRIMARY KEY,
