@@ -64,6 +64,9 @@ internal sealed class InMemorySegmentStore : ISegmentStore
     public Stream? OpenRead(SegmentId id) =>
         _byPath.TryGetValue(SegmentPath.For(id), out StoredSegment? segment) ? new MemoryStream(segment.Bytes, writable: false) : null;
 
+    public bool IsWriting(SegmentId id) =>
+        _byPath.TryGetValue(SegmentPath.For(id), out StoredSegment? segment) && !segment.Completed && !segment.Disposed;
+
     public void Delete(SegmentId id)
     {
         string path = SegmentPath.For(id);
@@ -141,6 +144,8 @@ internal sealed class FaultInjectingSegmentStore : ISegmentStore
         Check("read");
         return Inner.OpenRead(id);
     }
+
+    public bool IsWriting(SegmentId id) => Inner.IsWriting(id);
 
     public void Delete(SegmentId id)
     {
