@@ -190,7 +190,13 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
     const tile = [...(grid.current?.querySelectorAll<HTMLElement>('[data-device]') ?? [])].find(
       (figure) => figure.dataset.device === was,
     );
-    tile?.querySelector<HTMLElement>('[data-open]')?.focus({ preventScroll: true });
+    const opener = tile?.querySelector<HTMLElement>('[data-open]');
+    if (opener) {
+      // The focus coming back is not the user's wish to open the camera again (see LiveTile).
+      opener.dataset.returning = '';
+      opener.focus({ preventScroll: true });
+      delete opener.dataset.returning;
+    }
   }, [stagedId]);
 
   return (

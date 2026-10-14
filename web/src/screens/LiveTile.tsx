@@ -396,8 +396,14 @@ export function LiveTile({
   );
 
   // The one-camera view: its heading takes the focus when it opens.
+  // The button over the picture is gone while the view is open, and takes no leave of the
+  // pointer or the focus: what it knew of them is forgotten, so the way back asks for nothing.
   useEffect(() => {
-    if (staged) heading.current?.focus();
+    if (!staged) return;
+    heading.current?.focus();
+    intent.current = { pressed: false, focused: false, hovered: false };
+    if (hoverTimer.current !== null) clearTimeout(hoverTimer.current);
+    hoverTimer.current = null;
   }, [staged]);
 
   let state: TileState = 'connecting';
@@ -488,7 +494,9 @@ export function LiveTile({
             intent.current.pressed = false;
             settle();
           }}
-          onFocus={() => {
+          onFocus={(event) => {
+            // The focus given back on the way out of the one-camera view asks for nothing.
+            if (event.currentTarget.dataset.returning !== undefined) return;
             intent.current.focused = true;
             prepareSoon();
           }}

@@ -210,6 +210,26 @@ test('a tile opens large on main, with its name as the heading, and Escape takes
   expect(yard.closest('li')).not.toHaveAttribute('inert');
 });
 
+test('the focus given back on the way out opens no main stream again', async () => {
+  const user = userEvent.setup();
+  const { sockets, gatePlays } = renderRoute();
+  await gatePlays();
+  await user.click(screen.getByRole('button', { name: 'Show Gate large' }));
+  await screen.findByRole('heading', { level: 2, name: 'Gate' });
+
+  await user.keyboard('{Escape}');
+  await waitFor(() => {
+    expect(screen.getByRole('button', { name: 'Show Gate large' })).toHaveFocus();
+  });
+  const mains = () => sockets.opened.filter((socket) => socket.url.endsWith('/gate/live/main'));
+
+  const before = mains().length;
+  await new Promise((resolve) => setTimeout(resolve, 400));
+
+  expect(mains()).toHaveLength(before);
+  expect(mains().every((socket) => socket.closed)).toBe(true);
+});
+
 test('the way back is a button, and the browser’s Back', async () => {
   const user = userEvent.setup();
   const { gatePlays } = renderRoute();
