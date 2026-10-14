@@ -46,4 +46,27 @@ public sealed class MediaCoreServiceTests : IDisposable
         Assert.True(File.Exists(Path.Combine(_directory.Path, SegmentIndex.FileName)));
         Assert.Contains(_log.Lines, line => line.Message.Contains("Recovered the volume", StringComparison.Ordinal));
     }
+
+    [Fact]
+    public void An_index_file_the_process_may_not_open_is_moved_aside_once_and_a_new_one_is_made()
+    {
+        // The Docker case: the volume changed owner, the camera directories are writable, the old index file is not.
+        // Unix only: Windows has no such mode bits, and root opens the file whatever they say.
+        if (OperatingSystem.IsWindows() || Environment.IsPrivilegedProcess)
+        {
+            return;
+        }
+
+        string path = Path.Combine(_directory.Path, SegmentIndex.FileName);
+        MediaCoreService.OpenIndex(new FileSegmentStore(_directory.Path), _log, TimeProvider.System).Dispose();
+        File.SetUnixFileMode(path, UnixFileMode.None);
+
+        using SegmentIndex index = MediaCoreService.OpenIndex(new FileSegmentStore(_directory.Path), _log, TimeProvider.System, out string? setAside);
+
+        Assert.NotNull(setAside);
+        Assert.True(File.Exists(setAside));
+        Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(path) & (UnixFileMode.UserRead | UnixFileMode.UserWrite));
+        Assert.Equal(0, index.Totals().Segments);
+        Assert.Contains(_log.Lines, line => line.Message.Contains("could not be used and was moved", StringComparison.Ordinal));
+    }
 }

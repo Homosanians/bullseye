@@ -214,4 +214,34 @@ internal static partial class HostLog
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The retention pass did not end within {Seconds} s of the stop; the media core stops all the same, and whatever the pass left half done is put right at the next start")]
     public static partial void RetentionNotStopped(ILogger logger, double seconds);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Camera {Camera} is kept as it runs by configuration version {Version}: {Reason}")]
+    public static partial void CameraKept(ILogger logger, string camera, long version, string reason);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The segment index at {Path} is held busy by another program; it is tried again in {Seconds} s")]
+    public static partial void IndexBusy(ILogger logger, string path, double seconds);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Media core listening for the control plane on {Address}; recording from the saved configuration version {Version} with {Cameras} camera(s)")]
+    public static partial void ServeStarting(ILogger logger, string address, long version, int cameras);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "The saved configuration {File} could not be read (another key, or a damaged file); nothing is recorded until the control plane sends its configuration")]
+    public static partial void SavedConfigurationUnreadable(ILogger logger, string file);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Configuration version {Version} from the control plane was refused and nothing was changed: {Problems}")]
+    public static partial void ConfigurationRefused(ILogger logger, long version, string problems);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Configuration version {Version} runs but could not be saved to {File}; a restart before the next save starts from the configuration saved before")]
+    public static partial void ConfigurationNotSaved(ILogger logger, Exception error, long version, string file);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Preview {Preview} started with {Streams} stream(s)")]
+    public static partial void PreviewStarted(ILogger logger, string preview, int streams);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Preview {Preview} stopped")]
+    public static partial void PreviewStopped(ILogger logger, string preview);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "{What} is open to other users of this machine; only the user the media core runs as should be able to read it")]
+    public static partial void SecretOpenToOthers(ILogger logger, string what);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "The media core's key {Path} is not a key and was moved to {SetAside}; a new one was made. What was saved under the old one cannot be read: nothing is recorded until the control plane sends its configuration")]
+    public static partial void MediaKeySetAside(ILogger logger, string path, string setAside);
 }

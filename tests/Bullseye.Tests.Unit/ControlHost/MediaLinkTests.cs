@@ -648,6 +648,8 @@ public class MediaLinkTests
     [InlineData("index-rebuilt")]
     [InlineData("filesystem-unreadable")]
     [InlineData("storage-failing")]
+    [InlineData("index-row-invalid")]
+    [InlineData("index-incomplete")]
     public async Task No_id_is_released_while_the_media_core_says_its_index_may_not_be_whole(string kind)
     {
         await using ControlHostFixture host = await ControlHostFixture.StartAsync();

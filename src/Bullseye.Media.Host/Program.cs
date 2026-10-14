@@ -1,20 +1,31 @@
+using System.Security.Cryptography;
 using Bullseye.Diagnostics;
 using Bullseye.Media.Host;
 using Bullseye.Media.Storage;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
-using Microsoft.Extensions.Logging;
 
 // The media core process: the composition root. It records every configured stream to
-// fragmented-MP4 segment files and keeps a GOP cache per stream.
+// fragmented-MP4 segment files and keeps a GOP cache per stream. Two ways to start:
+//   Bullseye.Media.Host --serve              the product: the configuration comes from the control plane and is saved
+//   Bullseye.Media.Host <configuration.json> a recorder on its own, and what the component tests use
 // Exit codes: 0 = stopped in order, 1 = stopped, but a receiver or the writing thread did not finish in time,
-// 2 = bad arguments or configuration, 3 = the segment index of the volume cannot be used (nothing was recorded).
+// 2 = bad arguments or configuration, or the process could not start, 3 = the segment index of the volume cannot be
+// used (nothing was recorded).
 const string Usage = """
-    usage: Bullseye.Media.Host <configuration.json>
-    The configuration names the volume root, the segment length, the log rules and the cameras;
+    usage: Bullseye.Media.Host --serve
+           Bullseye.Media.Host <configuration.json>
+    --serve listens for the control plane on BULLSEYE_MEDIA_LISTEN (127.0.0.1:7443), records to
+    BULLSEYE_RECORDINGS (/recordings) and keeps what it is told, sealed, in BULLSEYE_DATA (/data),
+    with its keys in BULLSEYE_KEY_DIR (<data>/keys); at the next start it records from that before
+    the control plane has connected.
+    A configuration file names the volume root, the segment length, the log rules and the cameras;
     see tools/CameraSim/recorder.example.json. Camera logins are read from environment variables,
     never from the file. Stop with Ctrl+C or SIGTERM: open segments are completed first.
     """;
+
+if (args is ["--serve"])
+{
+    return await ServeAsync().ConfigureAwait(false);
+}
 
 if (args.Length != 1 || args[0].StartsWith('-'))
 {
@@ -50,10 +61,8 @@ builder.Services.AddSingleton(new FileSegmentStore(configuration.VolumeRoot));
 builder.Services.AddSingleton<ISegmentStore>(services => services.GetRequiredService<FileSegmentStore>());
 
 // The index at the root of the volume, opened before the core is made (the core owns it from then on and closes it in its stop).
-builder.Services.AddSingleton(services => MediaCoreService.OpenIndex(
-    services.GetRequiredService<FileSegmentStore>(),
-    services.GetRequiredService<ILoggerFactory>().CreateLogger("Bullseye.Media.Host"),
-    services.GetRequiredService<TimeProvider>()));
+builder.Services.AddSingleton(MediaComposition.Volume);
+builder.Services.AddSingleton(MediaComposition.Index);
 builder.Services.AddSingleton(services => new MediaCore(
     services.GetRequiredService<HostConfiguration>(),
     services.GetRequiredService<ISegmentStore>(),
@@ -64,21 +73,7 @@ builder.Services.AddSingleton(services => new MediaCore(
     options: new MediaCoreOptions { Index = services.GetRequiredService<SegmentIndex>() }));
 
 // Retention: deletes what the planner plans, through the volume's writing thread, measured on the core's meter.
-builder.Services.AddSingleton(services =>
-{
-    MediaCore core = services.GetRequiredService<MediaCore>();
-    FileSegmentStore store = services.GetRequiredService<FileSegmentStore>();
-    return new RetentionExecutor(
-        services.GetRequiredService<SegmentIndex>(),
-        store,
-        core.Writer.Post,
-        () => core.Configuration,
-        () => VolumeFigures.Read(store.Root),
-        services.GetRequiredService<TimeProvider>(),
-        services.GetRequiredService<ILoggerFactory>().CreateLogger("Bullseye.Media.Retention"),
-        recordedBitsPerSecond: core.RecordedBitsPerSecond,
-        meter: core.Meter);
-});
+builder.Services.AddSingleton(MediaComposition.Retention);
 builder.Services.AddHostedService<MediaCoreService>();
 
 using IHost host = builder.Build();
@@ -109,3 +104,77 @@ catch (OperationCanceledException)
 
 // Anything but an orderly stop is a failure to whoever supervises the process: footage may be missing at the end.
 return core.StoppedCleanly == true ? 0 : 1;
+
+// Serve mode: the same core, configured by the control plane over gRPC (ServeHost), and its exit codes.
+static async Task<int> ServeAsync()
+{
+    ServeOptions options;
+    try
+    {
+        options = ServeOptions.FromEnvironment(Environment.GetEnvironmentVariable);
+    }
+    catch (ServeOptionsException error)
+    {
+        foreach (string problem in error.Problems)
+        {
+            Console.Error.WriteLine(problem);
+        }
+
+        return 2;
+    }
+
+    WebApplication app;
+    try
+    {
+        app = ServeHost.Build(options);
+    }
+    catch (Exception error) when (error is IOException or UnauthorizedAccessException or CryptographicException or InvalidDataException)
+    {
+        // The shared identity could not be loaded or made.
+        Console.Error.WriteLine($"The media core cannot start: {error.Message}");
+        return 2;
+    }
+
+    await using (app.ConfigureAwait(false))
+    {
+        // The index first, on its own, as in file mode: only what opening it throws means "the index cannot be used".
+        try
+        {
+            _ = app.Services.GetRequiredService<SegmentIndex>();
+        }
+        catch (Exception error) when (error is SegmentIndexException or Microsoft.Data.Sqlite.SqliteException or IOException or UnauthorizedAccessException)
+        {
+            Console.Error.WriteLine($"The segment index of {options.RecordingsRoot} cannot be used: {error.Message}");
+            return 3;
+        }
+
+        MediaCore served;
+        try
+        {
+            served = app.Services.GetRequiredService<MediaCore>();
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or CryptographicException or InvalidDataException)
+        {
+            // The media core's key could not be loaded or made.
+            Console.Error.WriteLine($"The media core cannot start: {error.Message}");
+            return 2;
+        }
+
+        try
+        {
+            await app.RunAsync().ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            // The host gave up waiting for the stop; the exit code says it was not clean.
+        }
+        catch (IOException error)
+        {
+            // The listener could not be bound: another process has the port.
+            Console.Error.WriteLine($"The media core cannot listen on {options.ListenAddress}: {error.Message}");
+            return 2;
+        }
+
+        return served.StoppedCleanly == true ? 0 : 1;
+    }
+}

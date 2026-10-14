@@ -1,0 +1,186 @@
+using Bullseye.Media.Domain;
+using Bullseye.Media.Retention;
+using Wire = Bullseye.Contracts.Media;
+
+namespace Bullseye.Media.Host;
+
+/// <summary>
+/// Between the contract's messages and the core's own types. The control plane is trusted to be the control plane (the
+/// connection proved that), not to be right: what it sends is checked before anything is stopped or started.
+/// <para>
+/// Two kinds of fault, as the core has them. A fault in the part every camera shares (the version, the segment length,
+/// the space limit, the global retention) refuses the whole configuration: nothing is changed. A fault in one camera
+/// refuses that camera alone, as the core refuses a camera it cannot use: what ran for it runs on, and the rest is
+/// applied. The camera rules themselves are the core's (<see cref="CoreRules"/>); this only reads what it is given into
+/// the core's types, and refuses here only what cannot even be read into them (an unspecified role, an address that is
+/// no address). No problem or reason repeats an address, a user name or a password.
+/// </para>
+/// </summary>
+public static class WireMapping
+{
+    /// <summary>The range the settings validator enforces too: 2 s to 10 min (decision D28).</summary>
+    public const int MinSegmentSeconds = 2;
+
+    public const int MaxSegmentSeconds = 600;
+
+    /// <summary>The ingest driver's own default, for a stream that does not say (<c>silence_seconds</c> absent).</summary>
+    public static readonly TimeSpan DefaultSilenceTimeout = TimeSpan.FromSeconds(20);
+
+    /// <summary>What a camera listed in <c>kept_cameras</c> is reported with.</summary>
+    public const string KeptReason = "Kept as it ran: the control plane cannot open its login now, so it runs with the settings and the login it had.";
+
+    /// <summary>Main or sub; null for a role that is not one of them (unspecified, or one this build does not know).</summary>
+    public static StreamRole? ToDomain(Wire.StreamRole role) => role switch
+    {
+        Wire.StreamRole.Main => StreamRole.Main,
+        Wire.StreamRole.Sub => StreamRole.Sub,
+        _ => null,
+    };
+
+    public static Wire.StreamRole ToWire(StreamRole role) => role switch
+    {
+        StreamRole.Main => Wire.StreamRole.Main,
+        StreamRole.Sub => Wire.StreamRole.Sub,
+        _ => Wire.StreamRole.Unspecified,
+    };
+
+    public static Wire.StreamStatusState ToWire(StreamState state) => state switch
+    {
+        StreamState.Connecting => Wire.StreamStatusState.Connecting,
+        StreamState.Receiving => Wire.StreamStatusState.Receiving,
+        StreamState.Reconnecting => Wire.StreamStatusState.Reconnecting,
+        StreamState.Stopped => Wire.StreamStatusState.Stopped,
+        _ => Wire.StreamStatusState.Unspecified,
+    };
+
+    /// <summary>
+    /// The configuration the core is to run, and the cameras it is not to change (<paramref name="holds"/>: those listed
+    /// in <c>kept_cameras</c>, and those that could not be read, refused). <paramref name="problems"/> is not empty when
+    /// the whole configuration is refused; then the configuration returned is not to be applied.
+    /// </summary>
+    public static CoreConfiguration ToCore(Wire.DesiredConfiguration desired, long gopCacheBytes, out IReadOnlyList<string> problems, out IReadOnlyList<CameraHold> holds)
+    {
+        ArgumentNullException.ThrowIfNull(desired);
+        var found = new List<string>();
+        if (desired.Version < 1)
+        {
+            found.Add("The version must be at least 1.");
+        }
+
+        if (desired.SegmentSeconds is < MinSegmentSeconds or > MaxSegmentSeconds)
+        {
+            found.Add($"The segment length must be between {MinSegmentSeconds} and {MaxSegmentSeconds} seconds.");
+        }
+
+        if (!(desired.SpaceLimitPercent > 0 && desired.SpaceLimitPercent <= 100))
+        {
+            found.Add("The space limit must be above 0 and at most 100 percent.");
+        }
+
+        if (desired.HasSpaceLimitBytes && desired.SpaceLimitBytes < 1)
+        {
+            found.Add("The space limit in bytes, when it is set, must be above zero.");
+        }
+
+        if (desired.HasWriteQueueBudgetBytes && desired.WriteQueueBudgetBytes < 1)
+        {
+            found.Add("The write-queue budget, when it is set, must be above zero.");
+        }
+
+        if (desired.GlobalRetention is null)
+        {
+            found.Add("The global retention is missing.");
+        }
+
+        CameraRetention global = Retention(desired.GlobalRetention);
+        var cameras = new List<CoreCamera>();
+        var held = new List<CameraHold>();
+        foreach (Wire.CameraSettings camera in desired.Cameras)
+        {
+            if (Streams(camera.Streams, out string? problem) is { } streams)
+            {
+                bool login = camera.UserName.Length > 0;
+                cameras.Add(new CoreCamera(
+                    camera.Id,
+                    login ? camera.UserName : null,
+                    login ? camera.Password : null,
+                    streams,
+                    camera.Retention is null ? global : Retention(camera.Retention)));
+            }
+            else
+            {
+                held.Add(new CameraHold(camera.Id, problem!, Refused: true));
+            }
+        }
+
+        foreach (string id in desired.KeptCameras)
+        {
+            held.Add(new CameraHold(id, KeptReason, Refused: false));
+        }
+
+        problems = found;
+        holds = held;
+        return new CoreConfiguration(
+            desired.Version,
+            TimeSpan.FromSeconds(Math.Clamp(desired.SegmentSeconds, MinSegmentSeconds, MaxSegmentSeconds)),
+            gopCacheBytes,
+            desired.HasWriteQueueBudgetBytes ? desired.WriteQueueBudgetBytes : null,
+            desired.SlowDiskPriority switch
+            {
+                Wire.SlowDiskPriority.ProtectHighQuality => WriteQueuePriority.ProtectHighQuality,
+                Wire.SlowDiskPriority.Equal => WriteQueuePriority.Equal,
+
+                // Unspecified, or one this build does not know: the contract says it reads as protecting the low quality stream.
+                _ => WriteQueuePriority.ProtectLowQuality,
+            },
+            desired.SpaceLimitPercent,
+            desired.HasSpaceLimitBytes ? desired.SpaceLimitBytes : null,
+            global,
+            cameras);
+    }
+
+    /// <summary>
+    /// The streams of a camera or a preview, read into the core's types; null with a <paramref name="problem"/> when one
+    /// cannot be read at all. What the core demands of a stream that can be read (a scheme, no login in it, a silence
+    /// timeout in range, one stream per role) is the core's to check.
+    /// </summary>
+    public static IReadOnlyList<CoreStream>? Streams(IEnumerable<Wire.StreamSettings> streams, out string? problem)
+    {
+        ArgumentNullException.ThrowIfNull(streams);
+        var result = new List<CoreStream>();
+        foreach (Wire.StreamSettings stream in streams)
+        {
+            if (ToDomain(stream.Role) is not { } role)
+            {
+                problem = "The role of a stream must be main or sub.";
+                return null;
+            }
+
+            string name = role == StreamRole.Main ? "main" : "sub";
+
+            // The address is never repeated in a problem: when it is wrong it may well hold a password.
+            if (!Uri.TryCreate(stream.Address, UriKind.Absolute, out Uri? address))
+            {
+                problem = $"The address of the {name} stream must be an rtsp:// or rtsps:// address.";
+                return null;
+            }
+
+            TimeSpan silence = stream.HasSilenceSeconds ? TimeSpan.FromSeconds(stream.SilenceSeconds) : DefaultSilenceTimeout;
+            result.Add(new CoreStream(role, address, silence, stream.Recorded));
+        }
+
+        problem = null;
+        return result;
+    }
+
+    /// <summary>The days as they are sent: a policy that makes no sense (zero days) is the planner's to refuse, which deletes nothing and says so.</summary>
+    private static CameraRetention Retention(Wire.RetentionSettings? retention) => retention is null
+        ? CoreConfiguration.DefaultRetention
+        : new CameraRetention
+        {
+            TotalDays = retention.TotalDays,
+            Tiered = retention.Tiered,
+            HighQualityDays = retention.HasHighQualityDays ? retention.HighQualityDays : null,
+            EventDays = retention.HasEventDays ? retention.EventDays : null,
+        };
+}

@@ -1,0 +1,200 @@
+using Bullseye.Media.Domain;
+using Bullseye.Media.Host;
+using Wire = Bullseye.Contracts.Media;
+
+namespace Bullseye.Tests.Unit.Host;
+
+public class WireMappingTests
+{
+    private const string Password = "sim-password-4b1e";
+
+    private static Wire.DesiredConfiguration Desired(Action<Wire.DesiredConfiguration>? change = null)
+    {
+        var desired = new Wire.DesiredConfiguration
+        {
+            Version = 3,
+            SegmentSeconds = 60,
+            SpaceLimitPercent = 90,
+            GlobalRetention = new Wire.RetentionSettings { TotalDays = 30 },
+            Cameras =
+            {
+                new Wire.CameraSettings
+                {
+                    Id = "gate",
+                    UserName = "viewer",
+                    Password = Password,
+                    Retention = new Wire.RetentionSettings { TotalDays = 14, Tiered = true, HighQualityDays = 7 },
+                    Streams =
+                    {
+                        new Wire.StreamSettings { Role = Wire.StreamRole.Main, Address = "rtsp://192.0.2.10/main", SilenceSeconds = 20, Recorded = true },
+                        new Wire.StreamSettings { Role = Wire.StreamRole.Sub, Address = "rtsp://192.0.2.10/sub", SilenceSeconds = 40, Recorded = true },
+                    },
+                },
+            },
+        };
+        change?.Invoke(desired);
+        return desired;
+    }
+
+    private static CoreConfiguration Map(Wire.DesiredConfiguration desired, out IReadOnlyList<string> problems, out IReadOnlyList<CameraHold> holds) =>
+        WireMapping.ToCore(desired, gopCacheBytes: 1_000, out problems, out holds);
+
+    [Fact]
+    public void A_desired_configuration_becomes_the_one_the_core_runs_on()
+    {
+        CoreConfiguration core = Map(Desired(), out IReadOnlyList<string> problems, out IReadOnlyList<CameraHold> holds);
+
+        Assert.Empty(problems);
+        Assert.Empty(holds);
+        Assert.Equal((3L, TimeSpan.FromSeconds(60), 1_000L, 90d), (core.Version, core.SegmentLength, core.GopCacheBytes, core.SpaceLimitPercent));
+        Assert.Null(core.WriteQueueBudgetBytes);
+        Assert.Null(core.SpaceLimitBytes);
+        Assert.Equal(WriteQueuePriority.ProtectLowQuality, core.SlowDiskPriority);
+        Assert.Equal(30d, core.GlobalRetention.TotalDays);
+        CoreCamera gate = Assert.Single(core.Cameras);
+        Assert.Equal(("viewer", Password), (gate.UserName, gate.Password));
+        Assert.Equal((14d, true, 7d), (gate.Retention.TotalDays, gate.Retention.Tiered, gate.Retention.HighQualityDays));
+        Assert.Null(gate.Retention.EventDays);
+        Assert.Equal(new CoreStream(StreamRole.Sub, new Uri("rtsp://192.0.2.10/sub"), TimeSpan.FromSeconds(40), true), gate.Streams[1]);
+        Assert.Null(CoreRules.ProblemOf(core));
+        Assert.Null(CoreRules.ProblemOf(gate));
+    }
+
+    [Fact]
+    public void The_settings_that_may_be_left_out_are_read_as_the_contract_says()
+    {
+        CoreConfiguration core = Map(
+            Desired(desired =>
+            {
+                desired.Cameras[0].Retention = null;
+                desired.Cameras[0].Streams[0].ClearSilenceSeconds();
+                desired.SlowDiskPriority = Wire.SlowDiskPriority.Equal;
+                desired.SpaceLimitBytes = 5_000_000_000;
+                desired.WriteQueueBudgetBytes = 200_000_000;
+            }),
+            out IReadOnlyList<string> problems,
+            out _);
+
+        Assert.Empty(problems);
+        Assert.Equal((WriteQueuePriority.Equal, 5_000_000_000L, 200_000_000L), (core.SlowDiskPriority, core.SpaceLimitBytes, core.WriteQueueBudgetBytes));
+        Assert.Same(core.GlobalRetention, core.Cameras[0].Retention);
+        Assert.Equal(TimeSpan.FromSeconds(20), core.Cameras[0].Streams[0].SilenceTimeout);
+    }
+
+    [Fact]
+    public void An_empty_login_is_no_login_and_the_password_is_not_read()
+    {
+        CoreConfiguration core = Map(Desired(desired => desired.Cameras[0].UserName = string.Empty), out _, out _);
+
+        Assert.Null(core.Cameras[0].UserName);
+        Assert.Null(core.Cameras[0].Password);
+        Assert.Null(CoreRules.ProblemOf(core.Cameras[0]));
+    }
+
+    public static TheoryData<string, Action<Wire.DesiredConfiguration>> RefusedWhole => new()
+    {
+        { "version", desired => desired.Version = 0 },
+        { "segment", desired => desired.SegmentSeconds = 0 },
+        { "segment", desired => desired.SegmentSeconds = 1 },
+        { "segment", desired => desired.SegmentSeconds = 601 },
+        { "space limit", desired => desired.SpaceLimitPercent = 0 },
+        { "space limit", desired => desired.SpaceLimitPercent = 100.5 },
+        { "space limit", desired => desired.SpaceLimitPercent = double.NaN },
+        { "space limit", desired => desired.SpaceLimitBytes = 0 },
+        { "write-queue", desired => desired.WriteQueueBudgetBytes = -1 },
+        { "retention", desired => desired.GlobalRetention = null },
+    };
+
+    [Theory]
+    [MemberData(nameof(RefusedWhole))]
+    public void A_configuration_whose_shared_part_cannot_be_run_is_refused_whole_with_a_reason(string about, Action<Wire.DesiredConfiguration> change)
+    {
+        Map(Desired(change), out IReadOnlyList<string> problems, out _);
+
+        string problem = Assert.Single(problems);
+        Assert.Contains(about, problem, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(Password, problem, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Segments_of_two_seconds_and_of_ten_minutes_are_accepted()
+    {
+        Map(Desired(desired => desired.SegmentSeconds = 2), out IReadOnlyList<string> shortest, out _);
+        Map(Desired(desired => desired.SegmentSeconds = 600), out IReadOnlyList<string> longest, out _);
+
+        Assert.Empty(shortest);
+        Assert.Empty(longest);
+    }
+
+    public static TheoryData<string, Action<Wire.DesiredConfiguration>> Unreadable => new()
+    {
+        { "role", desired => desired.Cameras[0].Streams[1].Role = Wire.StreamRole.Unspecified },
+        { "role", desired => desired.Cameras[0].Streams[1].Role = (Wire.StreamRole)7 },
+        { "address", desired => desired.Cameras[0].Streams[0].Address = "not an address at all, " + Password },
+        { "address", desired => desired.Cameras[0].Streams[0].Address = string.Empty },
+    };
+
+    [Theory]
+    [MemberData(nameof(Unreadable))]
+    public void A_camera_that_cannot_be_read_is_refused_alone_and_the_reason_names_no_secret(string about, Action<Wire.DesiredConfiguration> change)
+    {
+        CoreConfiguration core = Map(
+            Desired(desired =>
+            {
+                change(desired);
+                desired.Cameras.Add(new Wire.CameraSettings { Id = "yard", Streams = { new Wire.StreamSettings { Role = Wire.StreamRole.Main, Address = "rtsp://192.0.2.11/main" } } });
+            }),
+            out IReadOnlyList<string> problems,
+            out IReadOnlyList<CameraHold> holds);
+
+        Assert.Empty(problems);
+        Assert.Equal("yard", Assert.Single(core.Cameras).Id);
+        CameraHold hold = Assert.Single(holds);
+        Assert.Equal(("gate", true), (hold.CameraId, hold.Refused));
+        Assert.Contains(about, hold.Reason, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(Password, hold.Reason, StringComparison.Ordinal);
+        Assert.DoesNotContain("192.0.2", hold.Reason, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void What_the_core_judges_for_itself_is_passed_on_for_it_to_refuse()
+    {
+        // A login in the address, another scheme, a bad id, a silence out of range, the same role twice: the core's
+        // own rules refuse each, for the camera alone, with the reasons a JSON file gets.
+        CoreConfiguration core = Map(
+            Desired(desired =>
+            {
+                desired.Cameras[0].Streams[0].Address = $"rtsp://admin:{Password}@192.0.2.10/main";
+                desired.Cameras.Add(desired.Cameras[0].Clone());
+                desired.Cameras[1].Id = "../escape";
+                desired.Cameras[1].Streams[0].Address = "http://192.0.2.10/video";
+            }),
+            out IReadOnlyList<string> problems,
+            out IReadOnlyList<CameraHold> holds);
+
+        Assert.Empty(problems);
+        Assert.Empty(holds);
+        Assert.Contains("login", CoreRules.ProblemOf(core.Cameras[0]), StringComparison.Ordinal);
+        Assert.NotNull(CoreRules.ProblemOf(core.Cameras[1]));
+    }
+
+    [Fact]
+    public void A_kept_camera_is_held_as_it_runs_and_not_refused()
+    {
+        Map(Desired(desired => desired.KeptCameras.Add("yard")), out _, out IReadOnlyList<CameraHold> holds);
+
+        Assert.Equal([new CameraHold("yard", WireMapping.KeptReason, Refused: false)], holds);
+    }
+
+    [Fact]
+    public void Each_state_and_role_maps_to_its_own_value_on_the_wire()
+    {
+        Assert.Equal(
+            [Wire.StreamStatusState.Connecting, Wire.StreamStatusState.Receiving, Wire.StreamStatusState.Reconnecting, Wire.StreamStatusState.Stopped],
+            Enum.GetValues<StreamState>().Select(WireMapping.ToWire));
+        Assert.Equal(Wire.StreamStatusState.Unspecified, WireMapping.ToWire((StreamState)42));
+        Assert.Equal([Wire.StreamRole.Main, Wire.StreamRole.Sub], Enum.GetValues<StreamRole>().Select(WireMapping.ToWire));
+        Assert.Equal((StreamRole?)StreamRole.Sub, WireMapping.ToDomain(Wire.StreamRole.Sub));
+        Assert.Null(WireMapping.ToDomain(Wire.StreamRole.Unspecified));
+    }
+}

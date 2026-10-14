@@ -30,7 +30,7 @@ public sealed class HostConfigurationException(IReadOnlyList<string> problems) :
 /// <code>
 /// {
 ///   "volumeRoot": "recordings",          // where segments go; a relative path counts from the working directory
-///   "segmentSeconds": 60,                // optional, 1 to 3600
+///   "segmentSeconds": 60,                // optional, 2 to 600
 ///   "gopCacheBytes": 16777216,           // optional, per stream
 ///   "logging": {                         // optional
 ///     "default": "Information",
@@ -65,7 +65,8 @@ public sealed record HostConfiguration(
 {
     public const int DefaultSegmentSeconds = 60;
     public const long DefaultGopCacheBytes = 16 * 1024 * 1024;
-    private const int MaxSegmentSeconds = 3600;
+    private const int MinSegmentSeconds = 2;
+    private const int MaxSegmentSeconds = 600;
     private const int MaxSilenceSeconds = 3600;
 
     private static readonly JsonSerializerOptions Json = new()
@@ -122,9 +123,9 @@ public sealed record HostConfiguration(
         }
 
         int segmentSeconds = file.SegmentSeconds ?? DefaultSegmentSeconds;
-        if (segmentSeconds is < 1 or > MaxSegmentSeconds)
+        if (segmentSeconds is < MinSegmentSeconds or > MaxSegmentSeconds)
         {
-            problems.Add($"segmentSeconds must be between 1 and {MaxSegmentSeconds}.");
+            problems.Add($"segmentSeconds must be between {MinSegmentSeconds} and {MaxSegmentSeconds}.");
         }
 
         long gopCacheBytes = file.GopCacheBytes ?? DefaultGopCacheBytes;

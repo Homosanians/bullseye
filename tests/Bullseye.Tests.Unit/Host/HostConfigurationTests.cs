@@ -162,6 +162,8 @@ public class HostConfigurationTests
     [InlineData("\"cameras\": [", "\"segmentSeconds\": 0, \"cameras\": [", "segmentSeconds")]
     [InlineData("\"cameras\": [", "\"segmentSeconds\": -5, \"cameras\": [", "segmentSeconds")]
     [InlineData("\"cameras\": [", "\"segmentSeconds\": 86400, \"cameras\": [", "segmentSeconds")]
+    [InlineData("\"cameras\": [", "\"segmentSeconds\": 1, \"cameras\": [", "segmentSeconds")]
+    [InlineData("\"cameras\": [", "\"segmentSeconds\": 601, \"cameras\": [", "segmentSeconds")]
     [InlineData("\"cameras\": [", "\"gopCacheBytes\": 0, \"cameras\": [", "gopCacheBytes")]
     [InlineData("\"cameras\": [", "\"logging\": { \"default\": \"Loud\" }, \"cameras\": [", "Loud")]
     [InlineData("\"cameras\": [", "\"logging\": { \"categories\": { \"Bullseye\": \"debug \" } }, \"cameras\": [", "Bullseye")]
@@ -178,6 +180,16 @@ public class HostConfigurationTests
         string problem = OnlyProblemOf(With(old, replacement));
 
         Assert.Contains(expectedInProblem, problem, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(2)]
+    [InlineData(600)]
+    public void A_segment_of_two_seconds_to_ten_minutes_is_accepted(int seconds)
+    {
+        HostConfiguration configuration = HostConfiguration.Parse(With("\"cameras\": [", $"\"segmentSeconds\": {seconds}, \"cameras\": ["));
+
+        Assert.Equal(TimeSpan.FromSeconds(seconds), configuration.SegmentLength);
     }
 
     [Theory]
