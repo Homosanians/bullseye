@@ -661,6 +661,19 @@ public sealed class MediaControlTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task What_a_camera_says_when_it_ends_a_preview_never_reaches_the_problem_which_is_one_of_the_fixed_texts()
+    {
+        Start();
+
+        Wire.PreviewReply reply = await _control.StartPreviewAsync(Preview("talker", "chatty"), CancellationToken.None).WaitAsync(Soon);
+
+        string problem = Assert.Single(reply.Streams).Problem;
+        Assert.Equal("The camera refused the login for this stream.", problem);
+        Assert.DoesNotContain(Password, problem, StringComparison.Ordinal);
+        Assert.DoesNotContain("192.0.2.1", problem, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task While_a_running_preview_is_replaced_its_place_is_kept_for_it_and_a_new_id_is_refused()
     {
         Start();
