@@ -16,13 +16,45 @@ public enum StreamState
     Stopped,
 }
 
+/// <summary>What every stream pipeline of a core shares.</summary>
+public sealed class StreamPipelineServices
+{
+    public required ISegmentStore Store { get; init; }
+
+    public required VolumeWriter Writer { get; init; }
+
+    public required UnifiedClock Clock { get; init; }
+
+    public required TimeProvider Time { get; init; }
+
+    public required ILoggerFactory Loggers { get; init; }
+
+    public required TimeSpan SegmentLength { get; init; }
+
+    public required long GopCacheBytes { get; init; }
+
+    /// <summary>Stands in for the RTSP session in tests; null in the product.</summary>
+    public Func<RtspStreamOptions, RtspStreamCallbacks, RtspSessionRunner>? Sessions { get; init; }
+
+    /// <summary>
+    /// The meter the core's measurements are on (<see cref="MediaCore.MeterName"/>), for whatever a
+    /// pipeline measures. Null when nothing is measured, as in a test that makes a pipeline by hand.
+    /// </summary>
+    public System.Diagnostics.Metrics.Meter? Meter { get; init; }
+}
+
 /// <summary>
 /// One stream of one camera, end to end: the RTSP receiver, the GOP cache a live viewer will read
-/// from, and the recorder behind its feed. Video goes to the cache and to the recorder. Audio is
-/// received by the driver and ignored here: the MP4 writer has no audio track yet.
+/// from, and the recorder behind its feed. Video goes to the cache and, for a stream that is
+/// recorded, to the recorder. Audio is received by the driver and ignored here: the MP4 writer has no audio track yet.
 /// <para>
 /// A stream fails alone. Whatever ends its receiver (a rejected login, a bug) is logged and leaves
 /// every other stream as it was; a failing store costs segments and never ends the stream.
+/// </para>
+/// <para>
+/// Its camera, role, address and login are fixed for its life: a change to one of them is another
+/// pipeline. Its silence timeout and whether it is recorded may change while it runs
+/// (<see cref="Adjust"/>), without a new session.
 /// </para>
 /// </summary>
 public sealed class StreamPipeline
@@ -35,59 +67,66 @@ public sealed class StreamPipeline
     private readonly TimeProvider _time;
     private readonly ILogger _ingestLogger;
     private readonly ILogger _logger;
+    private readonly Func<RtspStreamOptions, RtspStreamCallbacks, RtspSessionRunner>? _sessionRunner;
+
+    // Everything said to the feed is said under this lock, so the receive thread and whoever
+    // changes or closes the stream never speak at once, and nothing follows the last word. It is
+    // held only for as long as queuing one piece of work takes: the receive thread never waits on it for more.
+    private readonly Lock _recording = new();
+    private bool _recorded;
+    private bool _waitingForKeyframe;
+    private VideoCodec? _sessionCodec;
+    private bool _closed;
+
+    private long _silenceTicks;
     private long _framesReceived;
     private long _sessions;
-    private readonly Func<RtspStreamOptions, RtspStreamCallbacks, RtspSessionRunner>? _sessionRunner;
     private int _state = (int)StreamState.Connecting;
-    private int _closed;
 
-    public StreamPipeline(
-        CameraConfiguration camera,
-        StreamConfiguration stream,
-        CameraLogin login,
-        HostConfiguration configuration,
-        ISegmentStore store,
-        VolumeWriter writer,
-        UnifiedClock clock,
-        TimeProvider time,
-        ILoggerFactory loggers,
-        Func<RtspStreamOptions, RtspStreamCallbacks, RtspSessionRunner>? sessions = null)
+    public StreamPipeline(CoreCamera camera, CoreStream stream, StreamPipelineServices services)
     {
         ArgumentNullException.ThrowIfNull(camera);
         ArgumentNullException.ThrowIfNull(stream);
-        ArgumentNullException.ThrowIfNull(login);
-        ArgumentNullException.ThrowIfNull(configuration);
-        ArgumentNullException.ThrowIfNull(store);
-        ArgumentNullException.ThrowIfNull(writer);
-        ArgumentNullException.ThrowIfNull(clock);
-        ArgumentNullException.ThrowIfNull(time);
-        ArgumentNullException.ThrowIfNull(loggers);
+        ArgumentNullException.ThrowIfNull(services);
 
-        _clock = clock;
-        _time = time;
-        _sessionRunner = sessions;
-        _logger = loggers.CreateLogger("Bullseye.Media.Host");
-        _ingestLogger = loggers.CreateLogger("Bullseye.Media.Ingest.Rtsp");
+        _clock = services.Clock;
+        _time = services.Time;
+        _sessionRunner = services.Sessions;
+        _logger = services.Loggers.CreateLogger("Bullseye.Media.Host");
+        _ingestLogger = services.Loggers.CreateLogger("Bullseye.Media.Ingest.Rtsp");
+        _recorded = stream.Recorded;
+        _silenceTicks = stream.SilenceTimeout.Ticks;
         _options = new RtspStreamOptions
         {
             CameraId = camera.Id,
             Role = stream.Role,
             Address = stream.Address,
-            UserName = login.UserName,
-            Password = login.Password,
-            SilenceTimeout = stream.SilenceTimeout ?? RtspStreamOptions.DefaultSilenceTimeout,
+            UserName = camera.UserName,
+            Password = camera.Password,
+            SilenceTimeout = stream.SilenceTimeout,
+
+            // Asked by the session at every check of its watchdog, so a new timeout needs no new session.
+            LiveSilenceTimeout = () => SilenceTimeout,
         };
 
-        Cache = new GopCache(configuration.GopCacheBytes);
+        Cache = new GopCache(services.GopCacheBytes);
         Recorder = new StreamRecorder(
             camera.Id,
             stream.Role,
-            store,
-            new StreamRecorderOptions { SegmentLength = configuration.SegmentLength },
-            loggers.CreateLogger("Bullseye.Media.Recording"));
-        Feed = new RecordingFeed(Recorder, writer.Post, MaxQueuedBytes, _logger);
+            services.Store,
+            new StreamRecorderOptions { SegmentLength = services.SegmentLength },
+            services.Loggers.CreateLogger("Bullseye.Media.Recording"));
+        Feed = new RecordingFeed(Recorder, services.Writer.Post, MaxQueuedBytes, _logger);
         string address = SecretRedactor.RedactAddress(stream.Address);
-        HostLog.StreamConfigured(_logger, CameraId, StreamName, address, login.UserName is null ? "none" : "from the environment");
+        string login = camera.UserName is null ? "none" : "given";
+        if (stream.Recorded)
+        {
+            HostLog.StreamConfigured(_logger, CameraId, StreamName, address, login);
+        }
+        else
+        {
+            HostLog.StreamConfiguredForLiveOnly(_logger, CameraId, StreamName, address, login);
+        }
     }
 
     public string CameraId => _options.CameraId;
@@ -103,6 +142,21 @@ public sealed class StreamPipeline
 
     public RecordingFeed Feed { get; }
 
+    /// <summary>False for a stream that is received for live view only: its frames reach the cache and never the recorder.</summary>
+    public bool Recorded
+    {
+        get
+        {
+            lock (_recording)
+            {
+                return _recorded;
+            }
+        }
+    }
+
+    /// <summary>How long the stream may deliver no video before its session is ended and connected again.</summary>
+    public TimeSpan SilenceTimeout => TimeSpan.FromTicks(Interlocked.Read(ref _silenceTicks));
+
     public long FramesReceived => Interlocked.Read(ref _framesReceived);
 
     /// <summary>How many sessions delivered a description after the first one.</summary>
@@ -110,7 +164,39 @@ public sealed class StreamPipeline
 
     public StreamState State => (StreamState)Volatile.Read(ref _state);
 
-    private bool IsClosed => Volatile.Read(ref _closed) != 0;
+    /// <summary>
+    /// Changes what can change without a new session, to what <paramref name="stream"/> says: the
+    /// silence timeout, which the running session follows from its next check, and whether the
+    /// stream is recorded. Turned off, the recorder writes what it holds and completes its
+    /// segment, and the stream goes on being received. Turned on, recording begins at the next
+    /// keyframe, with no frame counted as dropped for the wait. Safe from any thread; after
+    /// <see cref="Close"/> it does nothing.
+    /// </summary>
+    public void Adjust(CoreStream stream)
+    {
+        ArgumentNullException.ThrowIfNull(stream);
+        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(stream.SilenceTimeout, TimeSpan.Zero, nameof(stream));
+        Interlocked.Exchange(ref _silenceTicks, stream.SilenceTimeout.Ticks);
+        lock (_recording)
+        {
+            if (_closed || _recorded == stream.Recorded)
+            {
+                return;
+            }
+
+            _recorded = stream.Recorded;
+            if (!_recorded)
+            {
+                Feed.Complete();
+            }
+            else if (_sessionCodec is { } codec)
+            {
+                // In the middle of a session: the recorder is told of it now, and is given nothing until a keyframe.
+                Feed.BeginSession(codec);
+                _waitingForKeyframe = true;
+            }
+        }
+    }
 
     /// <summary>
     /// Receives until cancelled or until the receiver gives up, then has the recorder complete its
@@ -123,34 +209,69 @@ public sealed class StreamPipeline
             // Each of these runs on the receive thread and only queues: see RecordingFeed.
             Tracks = tracks =>
             {
-                if (IsClosed)
+                lock (_recording)
                 {
-                    return;
-                }
+                    if (_closed)
+                    {
+                        return;
+                    }
 
-                Interlocked.Increment(ref _sessions);
-                Volatile.Write(ref _state, (int)StreamState.Receiving);
-                Feed.BeginSession(tracks.Video);
+                    Interlocked.Increment(ref _sessions);
+                    Volatile.Write(ref _state, (int)StreamState.Receiving);
+                    _sessionCodec = tracks.Video;
+                    _waitingForKeyframe = false;
+                    if (_recorded)
+                    {
+                        Feed.BeginSession(tracks.Video);
+                    }
+                }
             },
             Video = unit =>
             {
-                if (IsClosed)
+                lock (_recording)
                 {
-                    return;
-                }
+                    if (_closed)
+                    {
+                        return;
+                    }
 
-                Interlocked.Increment(ref _framesReceived);
-                Cache.Append(unit);
-                Feed.Append(unit);
+                    Interlocked.Increment(ref _framesReceived);
+                    Cache.Append(unit);
+                    if (!_recorded)
+                    {
+                        return;
+                    }
+
+                    if (_waitingForKeyframe)
+                    {
+                        if (!unit.IsKeyframe)
+                        {
+                            return;
+                        }
+
+                        _waitingForKeyframe = false;
+                    }
+
+                    Feed.Append(unit);
+                }
             },
             SessionEnded = _ =>
             {
                 // The camera may stay away for hours: what the recorder holds goes to disk now and the
                 // segment is completed, instead of waiting in memory for a session that may never come.
-                if (!IsClosed)
+                lock (_recording)
                 {
+                    if (_closed)
+                    {
+                        return;
+                    }
+
                     Volatile.Write(ref _state, (int)StreamState.Reconnecting);
-                    Feed.Complete();
+                    _sessionCodec = null;
+                    if (_recorded)
+                    {
+                        Feed.Complete();
+                    }
                 }
             },
         };
@@ -182,13 +303,21 @@ public sealed class StreamPipeline
     /// <summary>
     /// Ends the stream's recording: the recorder writes what it holds and completes its segment, and
     /// whatever the receiver still delivers is ignored. Called when the receiver has ended, and by
-    /// the media core for a receiver that did not end in time when the process stops. Only the first call does anything.
+    /// the media core for a receiver that did not end in time when its stream is removed or the
+    /// process stops. Only the first call does anything.
     /// </summary>
     public void Close()
     {
-        if (Interlocked.Exchange(ref _closed, 1) == 0)
+        lock (_recording)
         {
+            if (_closed)
+            {
+                return;
+            }
+
+            _closed = true;
             Volatile.Write(ref _state, (int)StreamState.Stopped);
+            _sessionCodec = null;
             Feed.Complete();
         }
     }

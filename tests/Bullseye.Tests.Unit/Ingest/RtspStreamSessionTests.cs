@@ -47,7 +47,7 @@ public sealed class RtspStreamSessionTests : IDisposable
         }
     }
 
-    private RtspStreamSession NewSession(RtspStreamCallbacks? callbacks = null, TimeSpan? silenceTimeout = null)
+    private RtspStreamSession NewSession(RtspStreamCallbacks? callbacks = null, TimeSpan? silenceTimeout = null, Func<TimeSpan>? liveSilenceTimeout = null)
     {
         var provider = new RuleConsoleLoggerProvider(new LogRuleSource(new LogRuleSet(LogLevel.Trace)), _logWriter, TimeProvider.System);
         var options = new RtspStreamOptions
@@ -56,6 +56,7 @@ public sealed class RtspStreamSessionTests : IDisposable
             Role = StreamRole.Main,
             Address = new Uri("rtsp://camera.test/stream"),
             SilenceTimeout = silenceTimeout ?? RtspStreamOptions.DefaultSilenceTimeout,
+            LiveSilenceTimeout = liveSilenceTimeout,
         };
         callbacks ??= new RtspStreamCallbacks { Video = Collect };
         return new RtspStreamSession(
@@ -165,7 +166,9 @@ public sealed class RtspStreamSessionTests : IDisposable
     [Fact]
     public async Task A_session_the_watchdog_ends_before_any_keyframe_came_says_once_how_many_frames_it_dropped()
     {
-        using RtspStreamSession session = NewSession(silenceTimeout: TimeSpan.FromMilliseconds(300));
+        // Ten minutes of silence allowed until the frames have been handled: no clock decides whether they were in time.
+        long silence = TimeSpan.FromMinutes(10).Ticks;
+        using RtspStreamSession session = NewSession(liveSilenceTimeout: () => TimeSpan.FromTicks(Volatile.Read(ref silence)));
         Task<RtspSessionEnd> running = session.RunAsync(_cancel.Token);
         await _camera.Playing.WaitAsync(Guard);
 
@@ -176,6 +179,7 @@ public sealed class RtspStreamSessionTests : IDisposable
 
         _camera.SendSenderReport();
         await _camera.ReceiverReport.WaitAsync(Guard); // the frames before it have been handled
+        Volatile.Write(ref silence, TimeSpan.FromMilliseconds(1).Ticks); // only now may the watchdog end it
         RtspSessionEnd end = await running.WaitAsync(Guard);
 
         Assert.Equal(RtspEndReason.Timeout, end.Reason);
@@ -208,15 +212,34 @@ public sealed class RtspStreamSessionTests : IDisposable
     [Fact]
     public async Task A_session_that_timed_out_after_delivering_frames_has_no_keyframe_to_complain_about()
     {
-        using RtspStreamSession session = NewSession(silenceTimeout: TimeSpan.FromMilliseconds(300));
+        long silence = TimeSpan.FromMinutes(10).Ticks;
+        using RtspStreamSession session = NewSession(liveSilenceTimeout: () => TimeSpan.FromTicks(Volatile.Read(ref silence)));
         Task<RtspSessionEnd> running = session.RunAsync(_cancel.Token);
         await PlayTwoFramesAsync();
 
+        Volatile.Write(ref silence, TimeSpan.FromMilliseconds(1).Ticks); // only now may the watchdog end it
         RtspSessionEnd end = await running.WaitAsync(Guard);
 
         Assert.Equal(RtspEndReason.Timeout, end.Reason);
         Assert.Equal(2, end.VideoFrames);
         Assert.DoesNotContain("no keyframe", Log, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_silence_timeout_lowered_while_the_stream_plays_ends_the_session_that_is_already_silent_for_that_long()
+    {
+        long current = TimeSpan.FromMinutes(10).Ticks;
+        using RtspStreamSession session = NewSession(liveSilenceTimeout: () => TimeSpan.FromTicks(Volatile.Read(ref current)));
+        Task<RtspSessionEnd> running = session.RunAsync(_cancel.Token);
+        await PlayTwoFramesAsync();
+        await Task.Delay(TimeSpan.FromMilliseconds(600));
+        Assert.False(running.IsCompleted);
+
+        Volatile.Write(ref current, TimeSpan.FromMilliseconds(300).Ticks);
+        RtspSessionEnd end = await running.WaitAsync(Guard);
+
+        Assert.Equal(RtspEndReason.Timeout, end.Reason);
+        Assert.Equal(2, end.VideoFrames);
     }
 
     [Fact]

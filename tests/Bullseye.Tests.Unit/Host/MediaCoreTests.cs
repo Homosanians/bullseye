@@ -3,6 +3,7 @@ using Bullseye.Media.Domain;
 using Bullseye.Media.Host;
 using Bullseye.Media.Ingest.Rtsp;
 using Bullseye.Media.Storage;
+using Bullseye.Tests.Unit.Media;
 using Bullseye.Tests.Unit.Recording;
 using Bullseye.Tests.Unit.Storage;
 using Microsoft.Extensions.Logging;
@@ -197,18 +198,25 @@ public sealed class MediaCoreTests : IDisposable
             StopBudget = TimeSpan.FromMilliseconds(900),
             Sessions = Sessions(static camera => camera != "stuck"),
         };
-        var core = new MediaCore(Configuration("gate", "stuck"), store, new RecordedLogFactory(_log), TimeProvider.System, static _ => null, null, options);
+
+        // On a clock the test moves: what is asserted is what the core allotted, not what a busy machine made of it.
+        var time = new ManualTimeProvider(DateTimeOffset.UnixEpoch);
+        var core = new MediaCore(Configuration("gate", "stuck"), store, new RecordedLogFactory(_log), time, static _ => null, null, options);
         StartAndDeliver(core);
 
-        var watch = System.Diagnostics.Stopwatch.StartNew();
-        bool clean = await core.StopAsync().WaitAsync(Soon);
-        await core.DisposeAsync();
-        TimeSpan total = watch.Elapsed;
+        Task<bool> stopping = core.StopAsync();
+        Assert.Equal(TimeSpan.FromMilliseconds(600), await time.NextDelayAsync().WaitAsync(Soon)); // the receivers' share
+        time.Advance(TimeSpan.FromMilliseconds(600));
+        bool clean = await stopping.WaitAsync(Soon);
+        await core.DisposeAsync().AsTask().WaitAsync(Soon);
         disk.Set();
 
         Assert.False(clean);
         Assert.False(core.StoppedCleanly);
-        Assert.True(total < TimeSpan.FromSeconds(3), $"stop and disposal took {total}");
+        LoggedLine receiver = Assert.Single(_log.At(LogLevel.Error), line => line.Message.Contains("did not stop", StringComparison.Ordinal));
+        Assert.Equal(0.6, (double)receiver.Properties["Seconds"]!, 3);
+        LoggedLine writer = Assert.Single(_log.At(LogLevel.Error), line => line.Message.Contains("writing thread did not finish", StringComparison.Ordinal));
+        Assert.Equal(0.3, (double)writer.Properties["Seconds"]!, 3); // what was left of 900 ms, not the 10 s it was allowed
     }
 
     [Theory]

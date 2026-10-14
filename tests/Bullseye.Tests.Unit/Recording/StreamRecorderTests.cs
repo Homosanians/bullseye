@@ -43,6 +43,28 @@ public class StreamRecorderTests
     }
 
     [Fact]
+    public void A_segment_length_changed_while_recording_applies_at_the_next_keyframe()
+    {
+        var h = new RecorderHarness();
+
+        // Longer than what is open: the open segment goes on to the new length.
+        h.FeedStream(0, 30 * S);
+        h.Recorder.SegmentLength = TimeSpan.FromSeconds(80);
+        Assert.Equal(TimeSpan.FromSeconds(80), h.Recorder.SegmentLength);
+        h.FeedStream(30 * S + F, 100 * S, continuing: true);
+
+        // Shorter than what is open (20 s by now): the open segment ends at its next keyframe, early and cleanly.
+        h.Recorder.SegmentLength = TimeSpan.FromSeconds(10);
+        h.FeedStream(100 * S + F, 125 * S, continuing: true);
+        h.Recorder.Complete();
+
+        Assert.Equal([0, 80, 101, 111, 121], h.Starts);
+        Assert.All(h.Segments, segment => Assert.True(segment.Completed && segment.Closed));
+        Assert.Equal(0, h.Counters.FramesDropped);
+        Assert.Throws<ArgumentOutOfRangeException>(() => h.Recorder.SegmentLength = TimeSpan.Zero);
+    }
+
+    [Fact]
     public void A_segment_is_named_by_the_timeline_time_of_its_first_frame_and_starts_with_the_init_segment()
     {
         var h = new RecorderHarness();

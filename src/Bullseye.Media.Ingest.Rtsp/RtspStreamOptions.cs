@@ -47,6 +47,14 @@ public sealed class RtspStreamOptions
     public TimeSpan SilenceTimeout { get; init; } = DefaultSilenceTimeout;
 
     /// <summary>
+    /// The silence timeout as it is now, for a stream whose timeout may be changed while it is
+    /// received: when set, a session asks it at every check of its watchdog instead of using
+    /// <see cref="SilenceTimeout"/>, so a change needs no new connection. It must return at once.
+    /// Null for a timeout that never changes.
+    /// </summary>
+    public Func<TimeSpan>? LiveSilenceTimeout { get; init; }
+
+    /// <summary>
     /// The longest wait for the TCP connection and for each answer up to PLAY. It is separate
     /// from the silence timeout, which only counts once the stream plays, and shorter by
     /// default: a camera answers a request within a second or two even while it starts an

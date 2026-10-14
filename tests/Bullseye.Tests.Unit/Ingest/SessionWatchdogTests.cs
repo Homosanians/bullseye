@@ -132,6 +132,58 @@ public class SessionWatchdogTests
     }
 
     [Fact]
+    public async Task A_timeout_read_from_a_source_is_followed_while_it_waits_without_starting_the_count_again()
+    {
+        // As a stream whose silence timeout is changed while it plays: the session goes on, the new value counts.
+        TimeSpan current = TimeSpan.FromSeconds(40);
+        var watchdog = new SessionWatchdog(_time, TimeSpan.FromSeconds(10));
+        watchdog.Restart(() => current);
+        Task<RtspEndReason> watching = watchdog.WaitAsync(() => true, CancellationToken.None);
+        await AdvanceAsync(watching, TimeSpan.FromSeconds(12));
+        Assert.False(watching.IsCompleted); // the fixed 10 s it was made with no longer count
+
+        current = TimeSpan.FromSeconds(20);
+        await AdvanceAsync(watching, TimeSpan.FromSeconds(60));
+
+        Assert.Equal(RtspEndReason.Timeout, await watching.WaitAsync(Guard));
+        Assert.Equal(Start + TimeSpan.FromSeconds(20), _time.GetUtcNow());
+    }
+
+    [Fact]
+    public async Task A_source_that_gives_no_usable_timeout_leaves_the_last_usable_one_in_force()
+    {
+        TimeSpan current = Timeout;
+        var watchdog = new SessionWatchdog(_time, TimeSpan.FromSeconds(10));
+        watchdog.Restart(() => current);
+        Task<RtspEndReason> watching = watchdog.WaitAsync(() => true, CancellationToken.None);
+        await AdvanceAsync(watching, TimeSpan.FromSeconds(1));
+
+        current = TimeSpan.Zero;
+        await AdvanceAsync(watching, TimeSpan.FromSeconds(60));
+
+        Assert.Equal(RtspEndReason.Timeout, await watching.WaitAsync(Guard));
+        Assert.Equal(Start + Timeout, _time.GetUtcNow());
+    }
+
+    [Fact]
+    public async Task A_source_whose_first_answer_is_not_usable_leaves_the_timeout_before_it_in_force_until_it_gives_one()
+    {
+        TimeSpan current = TimeSpan.Zero;
+        var watchdog = new SessionWatchdog(_time, TimeSpan.FromSeconds(10));
+        _time.Advance(TimeSpan.FromSeconds(3));
+
+        watchdog.Restart(() => current); // does not throw: a session must not end over a setting
+        Assert.Equal(TimeSpan.Zero, watchdog.Silence);
+        Task<RtspEndReason> watching = watchdog.WaitAsync(() => true, CancellationToken.None);
+        await AdvanceAsync(watching, TimeSpan.FromSeconds(4));
+        current = Timeout;
+        await AdvanceAsync(watching, TimeSpan.FromSeconds(60));
+
+        Assert.Equal(RtspEndReason.Timeout, await watching.WaitAsync(Guard));
+        Assert.Equal(Start + TimeSpan.FromSeconds(3) + Timeout, _time.GetUtcNow());
+    }
+
+    [Fact]
     public void Silence_is_the_time_since_the_last_packet()
     {
         var watchdog = new SessionWatchdog(_time, Timeout);
