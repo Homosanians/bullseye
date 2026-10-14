@@ -24,15 +24,17 @@ function serverRoutes(): string[] {
 }
 
 /** Routes the API has for other clients and this app does not call. */
-const API_ONLY: readonly string[] = [];
+const API_ONLY: readonly string[] = [
+  // Rename a device, and give a device whose login cannot be opened its login again (Task 25).
+  'PATCH devices/{id}',
+  'PUT devices/{id}/login',
+];
 
 /**
  * Routes this app already calls and the server does not serve yet. Each server task removes
  * its routes from this list; the list is empty when Phase 1 is done, and Task 28 says so.
  */
 const NOT_YET_SERVED: readonly string[] = [
-  'GET devices',
-  'DELETE devices/{id}',
   'GET devices/{id}/coverage',
   'GET devices/{id}/segments',
   'GET discovery/cameras',
@@ -45,7 +47,6 @@ const NOT_YET_SERVED: readonly string[] = [
   'DELETE adoptions/{id}',
   'GET settings',
   'PATCH settings',
-  'GET health',
   ...MEDIA_ROUTES,
 ];
 
