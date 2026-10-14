@@ -1,8 +1,8 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Bullseye.Control.Host.Api;
-using Bullseye.Tests.Unit.Contracts;
 using Bullseye.Control.Host.Store;
+using Bullseye.Tests.Unit.Contracts;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
 using Wire = Bullseye.Contracts.Media;
