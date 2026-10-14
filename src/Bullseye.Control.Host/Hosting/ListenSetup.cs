@@ -97,6 +97,20 @@ public static class ListenSetup
         ArgumentNullException.ThrowIfNull(options);
         if (options.ProxyMode)
         {
+            // The middleware believes a connection without an address (it counts it as a server
+            // with no native address); no listed proxy can be such a connection, so its headers go.
+            app.Use((context, next) =>
+            {
+                if (context.Connection.RemoteIpAddress is null)
+                {
+                    IHeaderDictionary headers = context.Request.Headers;
+                    headers.Remove("X-Forwarded-For");
+                    headers.Remove("X-Forwarded-Proto");
+                    headers.Remove("X-Forwarded-Host");
+                }
+
+                return next(context);
+            });
             app.UseForwardedHeaders();
         }
 
@@ -131,6 +145,15 @@ public static class ListenSetup
                 if (!context.Request.Path.StartsWithSegments(options.BasePath, out PathString rest))
                 {
                     return Problems.Missing("The page").ExecuteAsync(context);
+                }
+
+                // The base path itself, without its slash: the web app's relative asset paths would
+                // resolve outside it, so the browser is sent to the slash first (relative: the host is vetted).
+                if (!rest.HasValue && (HttpMethods.IsGet(context.Request.Method) || HttpMethods.IsHead(context.Request.Method)))
+                {
+                    context.Response.StatusCode = StatusCodes.Status302Found;
+                    context.Response.Headers.Location = context.Request.PathBase.Add(options.BasePath).Value + "/" + context.Request.QueryString.Value;
+                    return Task.CompletedTask;
                 }
 
                 context.Request.PathBase = context.Request.PathBase.Add(options.BasePath);

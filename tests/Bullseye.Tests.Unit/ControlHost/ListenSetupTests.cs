@@ -2,6 +2,9 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Bullseye.Control.Host.Hosting;
+using Bullseye.Tests.Unit.Storage;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Logging;
 
 namespace Bullseye.Tests.Unit.ControlHost;
@@ -241,6 +244,25 @@ public class ListenSetupTests
         Assert.DoesNotContain(SetCookie.Of(plain), cookie => cookie.Has("secure"));
     }
 
+    /// <summary>
+    /// The forwarded-headers middleware believes a connection without an address. None comes from
+    /// Kestrel's TCP listeners, but the in-memory server has none, and its forwarded headers are dropped.
+    /// </summary>
+    [Fact]
+    public async Task Forwarded_headers_on_a_connection_without_an_address_are_ignored()
+    {
+        using var directory = new TempDirectory();
+        ControlOptions options = BehindProxy()(ControlHostFixture.OptionsFor(directory.Path, withAdmin: true)) with { Hostnames = ["cams.example"] };
+        await using WebApplication app = ControlApp.Build(options, builder => builder.WebHost.UseTestServer(), TextWriter.Null);
+        await app.StartAsync();
+        using HttpClient client = app.GetTestClient();
+
+        using HttpResponseMessage response = await client.SendAsync(Forwarded(SignIn(), "https", "cams.example"));
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Equal("urn:bullseye:problem:cross-origin", ProblemType(await response.Content.ReadAsStringAsync()));
+    }
+
     [Fact]
     public async Task A_listed_proxy_cannot_forward_a_host_that_is_not_the_boxs()
     {
@@ -301,6 +323,23 @@ public class ListenSetupTests
         Assert.Equal(HttpStatusCode.NotFound, outside.StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, beside.StatusCode);
         Assert.Equal(HttpStatusCode.OK, inside.StatusCode);
+    }
+
+    /// <summary>The web app's assets are relative: under <c>/bullseye</c> without the slash they would resolve outside the base path.</summary>
+    [Fact]
+    public async Task The_base_path_without_its_slash_is_redirected_to_it_with_the_query_kept()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync(options: options => BehindProxy()(options) with { BasePath = "/bullseye" });
+        HttpClient proxy = host.NewBrowser(Proxy);
+
+        using HttpResponseMessage bare = await proxy.GetAsync("bullseye");
+        using HttpResponseMessage withQuery = await proxy.GetAsync("bullseye?camera=front-gate");
+        using HttpResponseMessage slashed = await proxy.GetAsync("bullseye/api/v1/session");
+
+        Assert.Equal(HttpStatusCode.Found, bare.StatusCode);
+        Assert.Equal("/bullseye/", bare.Headers.Location!.OriginalString);
+        Assert.Equal("/bullseye/?camera=front-gate", withQuery.Headers.Location!.OriginalString);
+        Assert.Equal(HttpStatusCode.OK, slashed.StatusCode);
     }
 
     [Fact]
