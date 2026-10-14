@@ -127,6 +127,8 @@ export function caption(
         disabled={scope.pending}
         onReset={() => {
           scope.reset(path);
+          // The link goes with the reset; the field it reset takes the focus.
+          scope.requestFocus(path);
         }}
         resetText={resetText}
         resetLabel={`${resetText}: ${label}`}

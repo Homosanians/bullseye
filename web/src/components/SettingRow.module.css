@@ -35,6 +35,7 @@
  * sits on the label's centre line just as a 32 px field does.
  */
 .line {
+  width: 100%;
   display: flex;
   flex-direction: column;
   align-items: flex-start;

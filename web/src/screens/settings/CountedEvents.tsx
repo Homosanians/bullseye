@@ -90,6 +90,21 @@ export function CountedEvents({ scope, layer }: { scope: SettingsScope; layer: L
     scope.setDraft(PATH, { wire: write(next, nextModes), complete });
   }
 
+  // A refusal names an entry of the list as written: "events.counted[1]" (its kind) or
+  // "events.counted[1].source". Mark the source's chip input (or its checkbox) that wrote it.
+  const written = write(picked, modes);
+  const refusedAt = (source: string): 'checkbox' | 'kinds' | null => {
+    for (const entry of scope.errorEntries) {
+      const match = /^events\.counted\[(\d+)\](\.source)?/.exec(entry.path);
+      if (!match) continue;
+      const item = written[Number(match[1])];
+      if (typeof item !== 'object' || item.source !== source) continue;
+      return match[2] || modes[source] !== 'only' ? 'checkbox' : 'kinds';
+    }
+    return null;
+  };
+  const anyEntry = scope.errorEntries.some((entry) => /^events\.counted\[/.test(entry.path));
+
   const label = 'Events that count';
   return (
     <SettingRow
@@ -117,7 +132,8 @@ export function CountedEvents({ scope, layer }: { scope: SettingsScope; layer: L
                 <Checkbox
                   label={source.label}
                   checked={entry.on}
-                  invalid={ids.invalid}
+                  invalid={anyEntry ? refusedAt(source.value) === 'checkbox' : ids.invalid}
+                  describedBy={refusedAt(source.value) === 'checkbox' ? ids.describedBy : undefined}
                   onChange={(event) => {
                     change(
                       { ...picked, [source.value]: { ...entry, on: event.target.checked } },
@@ -146,6 +162,10 @@ export function CountedEvents({ scope, layer }: { scope: SettingsScope; layer: L
                         hideLabel
                         placeholder="Type a kind, such as person, and press Enter"
                         values={entry.kinds}
+                        invalid={refusedAt(source.value) === 'kinds'}
+                        describedBy={
+                          refusedAt(source.value) === 'kinds' ? ids.describedBy : undefined
+                        }
                         onChange={(kinds) => {
                           change({ ...picked, [source.value]: { ...entry, kinds } }, modes);
                         }}

@@ -63,6 +63,12 @@ type StorageTabId = 'storage' | 'retention';
 /** Every setting a row of the global pages edits. */
 const GLOBAL_PATHS = Object.values(SECTION_PATHS).flat();
 
+/** "The unsaved change … is lost." / "The 3 unsaved changes … are lost." */
+const lostText = (count: number, where: string) =>
+  count === 1
+    ? `The unsaved change ${where} is lost.`
+    : `The ${count} unsaved changes ${where} are lost.`;
+
 /** A change of address the person is asked about first. */
 interface Leaving {
   to: string;
@@ -252,7 +258,11 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
           ) : undefined
         }
       >
-        <div data-scope="global">
+        <div
+          data-scope="global"
+          // With a camera's panel docked, the bar and its notice leave the panel's width free too.
+          className={openCamera !== null && !phone ? styles.dockedRoom : undefined}
+        >
           {content()}
           {global.settings !== null && (
             <SaveBar
@@ -284,8 +294,8 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
           }}
         >
           {leaving.what === 'camera'
-            ? `The ${cameraDirty === 1 ? 'unsaved change' : `${cameraDirty} unsaved changes`} to this camera are lost.`
-            : `The ${globalDirty === 1 ? 'unsaved change' : `${globalDirty} unsaved changes`} on the settings pages are lost.`}
+            ? lostText(cameraDirty, 'to this camera')
+            : lostText(globalDirty, 'on the settings pages')}
         </ConfirmDialog>
       )}
       <ToastRegion className={styles.toast}>

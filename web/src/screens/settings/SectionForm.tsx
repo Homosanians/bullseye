@@ -19,7 +19,15 @@ export interface SettingPlace {
 function focusRow(row: Element) {
   const target =
     row.querySelector<HTMLElement>('[aria-invalid="true"]') ??
-    row.querySelector<HTMLElement>('input, select, textarea, button[role="switch"], button');
+    row.querySelector<HTMLElement>('[role="radiogroup"]') ??
+    row.querySelector<HTMLElement>(
+      'input:not(:disabled), select, textarea, button[role="switch"]',
+    ) ??
+    // The (i) of the label comes first in the row; any other button is the control's.
+    Array.from(row.querySelectorAll<HTMLElement>('button')).find(
+      (button) => !button.getAttribute('aria-label')?.startsWith('More about '),
+    ) ??
+    null;
   focusControl(target);
 }
 
@@ -169,6 +177,9 @@ export function SaveBar({
 }: SaveBarProps) {
   const bar = useRef<HTMLDivElement>(null);
   const alert = useRef<HTMLDivElement>(null);
+  // Save and Discard go away with the edits; the focus then goes to the first field they were
+  // about, or to the heading, not to the page's body.
+  const refocus = useRef<string | null>(null);
   const count = scope.changed().length;
   const dirty = count > 0;
   const idle = !dirty && scope.notice === null && Object.keys(scope.errors).length === 0 && !status;
@@ -181,13 +192,34 @@ export function SaveBar({
 
   // A notice that needs a decision moves the focus to its first button.
   useEffect(() => {
+    if (scope.notice !== null) refocus.current = null;
     if (scope.notice !== null && scope.focusNotice) alert.current?.querySelector('button')?.focus();
   }, [scope.notice, scope.focusNotice]);
+
+  // After Save or Discard, when the focus has fallen to the body.
+  useEffect(() => {
+    if (refocus.current === null || scope.pending) return;
+    const active = document.activeElement;
+    if (active && active !== document.body && document.contains(active)) return;
+    const path = refocus.current;
+    refocus.current = null;
+    const layer = root();
+    const row = layer ? inLayer(layer, `[data-setting-path="${CSS.escape(path)}"]`)[0] : undefined;
+    if (row) {
+      focusRow(row);
+      return;
+    }
+    const heading =
+      layer?.querySelector<HTMLElement>('h2[tabindex="-1"]') ??
+      document.querySelector<HTMLElement>('[data-settings-title]');
+    heading?.focus();
+  });
 
   // A refusal: the first refused control of the layer takes the focus, so its message is read
   // next; when none is in the page, the first link to one on another page.
   useEffect(() => {
     if (Object.keys(scope.errors).length === 0) return;
+    refocus.current = null;
     const layer = root();
     if (!layer) return;
     const refused = inLayer(layer, '[aria-invalid="true"]')[0];
@@ -232,10 +264,13 @@ export function SaveBar({
       {dirty && (
         <div className={styles.saveRow}>
           <span className={styles.count}>{changesText(count)}</span>
+          {/* aria-disabled, not disabled, while a save runs: a disabled button drops the focus. */}
           <Button
             variant="link"
-            disabled={scope.pending}
+            aria-disabled={scope.pending || undefined}
             onClick={() => {
+              if (scope.pending) return;
+              refocus.current = scope.changed()[0] ?? null;
               scope.discard();
             }}
           >
@@ -243,8 +278,11 @@ export function SaveBar({
           </Button>
           <Button
             variant="primary"
-            disabled={scope.pending || !scope.complete()}
+            disabled={!scope.pending && !scope.complete()}
+            aria-disabled={scope.pending || undefined}
             onClick={() => {
+              if (scope.pending) return;
+              refocus.current = scope.changed()[0] ?? null;
               scope.save();
             }}
           >

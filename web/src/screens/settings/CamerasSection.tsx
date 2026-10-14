@@ -82,6 +82,9 @@ const COLUMNS: readonly TableColumn<Device>[] = [
   },
 ];
 
+/** On a phone the table keeps the state, the name (the row's button) and the status. */
+const PHONE_COLUMNS = COLUMNS.filter((column) => ['dot', 'name', 'status'].includes(column.key));
+
 const PANEL_PATHS = [...RECORDING_PATHS, ...RETENTION_PATHS, 'analysis.face_recognition'] as const;
 
 type PanelTab = 'overview' | 'settings';
@@ -195,7 +198,8 @@ function CameraPanel({
       ) : (
         <StackedRows value>
           <p className={styles.summary}>
-            Rows without a note follow the global settings; {overrides} set for this camera.
+            Rows without a note follow the global settings; {overrides === 0 ? 'none' : overrides}{' '}
+            set for this camera.
           </p>
           <SectionForm scope={scope} name={`${device.name} settings`}>
             <div className={styles.panelForm}>
@@ -282,7 +286,7 @@ export function CamerasSection({
       <div ref={tableArea} className={`${styles.tableWrap} ${styles.below}`}>
         <Table
           label="Cameras"
-          columns={COLUMNS}
+          columns={phone ? PHONE_COLUMNS : COLUMNS}
           rows={devices ?? []}
           rowKey={(device) => device.id}
           empty={devices === null ? 'Loading cameras…' : 'No cameras yet.'}

@@ -1016,7 +1016,7 @@ test('in the camera panel an inherited row says nothing; an override says so and
   const { panel, form } = await openCamera(user, 'Gate');
 
   expect(
-    within(panel).getByText(/Rows without a note follow the global settings; 0 set/),
+    within(panel).getByText(/Rows without a note follow the global settings; none set/),
   ).toBeVisible();
   const days = within(form).getByRole('spinbutton', { name: DAYS });
   expect(days).toHaveAccessibleDescription(
@@ -1156,4 +1156,138 @@ test('the saved toast is announced in the status region and goes after four seco
   } finally {
     vi.useRealTimers();
   }
+});
+
+// ---------- Fix round 2 ----------
+
+test('after Save the focus goes to the first saved field, not to the body', async () => {
+  const user = userEvent.setup();
+  renderSettings();
+  const form = await retention();
+  const days = await type(user, form, DAYS, '14');
+
+  await save(user);
+  await screen.findByText('Settings saved');
+
+  await waitFor(() => {
+    expect(document.activeElement).not.toBe(document.body);
+  });
+  expect(days).toHaveFocus();
+});
+
+test('after Discard the focus goes to the first discarded field, and the notice goes too', async () => {
+  const user = userEvent.setup();
+  renderSettings((method, path) =>
+    method === 'PATCH' && path === 'settings'
+      ? refusal(
+          'retention.total_days',
+          'Shorter than the high quality days of this camera.',
+          'gate',
+        )
+      : undefined,
+  );
+  const days = await type(user, await retention(), DAYS, '3');
+  await save(user);
+  await within(alertRegion()).findByText(/Gate: Shorter/);
+
+  await user.click(screen.getByRole('button', { name: 'Discard' }));
+
+  expect(alertRegion()).toBeEmptyDOMElement();
+  await waitFor(() => {
+    expect(days).toHaveFocus();
+  });
+});
+
+test('after Reset the focus goes to the field it reset', async () => {
+  const user = userEvent.setup();
+  renderSettings();
+  const form = await retention();
+  const days = await type(user, form, DAYS, '14');
+  await save(user);
+  await screen.findByText('Settings saved');
+
+  await user.click(within(form).getByRole('button', { name: RESET_DAYS }));
+
+  await waitFor(() => {
+    expect(days).toHaveFocus();
+  });
+  expect(days).toHaveValue(30);
+});
+
+test('after a save in the camera panel the focus stays in the panel', async () => {
+  const user = userEvent.setup();
+  window.location.hash = '#/settings/cameras';
+  renderSettings();
+  const { panel, form } = await openCamera(user, 'Gate');
+  await type(user, form, DAYS, '7');
+
+  await user.click(within(panel).getByRole('button', { name: 'Save' }));
+  await within(form).findByText(/Set for this camera/);
+
+  await waitFor(() => {
+    expect(document.activeElement).not.toBe(document.body);
+  });
+  expect(panel).toContainElement(document.activeElement as HTMLElement);
+});
+
+test('the panel summary says none when nothing is set for the camera', async () => {
+  const user = userEvent.setup();
+  window.location.hash = '#/settings/cameras';
+  renderSettings();
+  const { panel } = await openCamera(user, 'Gate');
+  expect(
+    within(panel).getByText(
+      'Rows without a note follow the global settings; none set for this camera.',
+    ),
+  ).toBeInTheDocument();
+});
+
+test('a refused kind of a counted source is marked at its chip input, which takes the focus', async () => {
+  const user = userEvent.setup();
+  window.location.hash = '#/settings/recording';
+  renderSettings();
+  const form = await recording();
+  const events = within(form).getByRole('group', { name: 'Events that count' });
+  const kinds = within(events).getByRole('radiogroup', { name: 'Kinds of Server detections' });
+  await user.click(within(kinds).getByRole('radio', { name: 'Only these kinds' }));
+  const input = within(events).getByRole('textbox', {
+    name: 'Kinds counted for Server detections',
+  });
+  await user.type(input, 'Person{Enter}');
+
+  await save(user);
+
+  expect(await within(form).findByText('A kind is written in lower case.')).toBeInTheDocument();
+  expect(input).toHaveAttribute('aria-invalid', 'true');
+  expect(input).toHaveAccessibleDescription(
+    expect.stringContaining('A kind is written in lower case.'),
+  );
+  expect(input).toHaveFocus();
+  expect(within(events).getByRole('checkbox', { name: 'Server detections' })).not.toHaveAttribute(
+    'aria-invalid',
+  );
+  expect(alertRegion()).toBeEmptyDOMElement();
+});
+
+test('a refused source of a counted entry is marked at its checkbox', async () => {
+  const user = userEvent.setup();
+  window.location.hash = '#/settings/recording';
+  renderSettings((method, path) =>
+    method === 'PATCH' && path === 'settings'
+      ? refusal('events.counted[1].source', 'Not one of the event sources.')
+      : undefined,
+  );
+  const events = within(await recording()).getByRole('group', { name: 'Events that count' });
+  await user.click(within(events).getByRole('checkbox', { name: 'Server motion' }));
+
+  await save(user);
+
+  const detections = within(events).getByRole('checkbox', { name: 'Server detections' });
+  await waitFor(() => {
+    expect(detections).toHaveAttribute('aria-invalid', 'true');
+  });
+  expect(detections).toHaveFocus();
+  expect(within(events).getByRole('checkbox', { name: 'Server motion' })).not.toHaveAttribute(
+    'aria-invalid',
+  );
 });

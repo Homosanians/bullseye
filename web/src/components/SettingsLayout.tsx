@@ -89,7 +89,11 @@ export function SettingsLayout({
           <Icon icon={ChevronLeft} size="sm" />
           {backLabel}
         </a>
-        {title && <h2 className={styles.title}>{title}</h2>}
+        {title && (
+          <h2 className={styles.title} tabIndex={-1} data-settings-title="">
+            {title}
+          </h2>
+        )}
         {tabs && <div className={styles.tabs}>{tabs}</div>}
         {children}
       </div>

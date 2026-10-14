@@ -42,8 +42,10 @@ export interface SettingsScope {
   setDraft: (path: string, draft: Draft) => void;
   /** Drops the edits of these paths (all when omitted). */
   discard: (paths?: readonly string[]) => void;
-  /** The refusal at each field of this scope, by path. */
+  /** The refusal at each field of this scope, by the setting's path (a list's entries folded in). */
   errors: Readonly<Record<string, string>>;
+  /** The same refusals with the server's own paths: `events.counted[1]`, `events.counted[0].source`. */
+  errorEntries: readonly FieldError[];
   notice: Notice | null;
   /** True when the notice needs a decision, so its first button takes the focus. */
   focusNotice: boolean;
@@ -91,6 +93,9 @@ export interface ScopeOptions {
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
+/** The setting a refusal's path is about: `events.counted[1].kind` is `events.counted`'s. */
+export const settingOf = (path: string) => path.replace(/\[\d+\].*$/, '');
+
 /**
  * The state of one settings layer (the global one, or one camera's): what the server sent, the
  * edits, the refusals and the notice. One per layer for the whole screen, so every section saves
@@ -111,6 +116,7 @@ export function useSettingsScope({
   const [settings, setSettings] = useState<Settings | null>(null);
   const [draft, setDraftState] = useState<Record<string, Draft>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [errorEntries, setErrorEntries] = useState<FieldError[]>([]);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [focusNotice, setFocusNotice] = useState(false);
   const [pending, setPending] = useState(false);
@@ -178,6 +184,7 @@ export function useSettingsScope({
     };
     setPending(true);
     setErrors({});
+    setErrorEntries([]);
     setNotice(null);
     update(request).then(
       (answer) => {
@@ -207,14 +214,17 @@ export function useSettingsScope({
           setFocusNotice(true);
           setNotice({ kind: 'changed' });
         } else if (problem.type === PROBLEM_VALIDATION && problem.errors) {
-          // A field's own refusal: no camera, and a setting one of this layer's rows edits.
+          // A field's own refusal: no camera, and a setting one of this layer's rows edits. An
+          // entry of a list ("events.counted[1]", "events.counted[0].source") is its list's.
+          const setting = (entry: FieldError) => settingOf(entry.path);
           const isOwn = (entry: FieldError) =>
             (entry.cameraId ?? null) === null &&
-            ownPaths.includes(entry.path) &&
-            stored(entry.path) !== undefined;
+            ownPaths.includes(setting(entry)) &&
+            stored(setting(entry)) !== undefined;
           const own = problem.errors.filter(isOwn);
           const others = problem.errors.filter((entry) => !isOwn(entry));
-          setErrors(Object.fromEntries(own.map((entry) => [entry.path, entry.message])));
+          setErrors(Object.fromEntries(own.map((entry) => [setting(entry), entry.message])));
+          setErrorEntries(own);
           setFocusNotice(own.length === 0);
           setNotice(others.length > 0 ? { kind: 'refused', entries: others } : null);
         } else {
@@ -239,8 +249,12 @@ export function useSettingsScope({
         paths ? Object.fromEntries(Object.entries(was).filter(([p]) => !paths.includes(p))) : {},
       );
       setErrors({});
+      setErrorEntries([]);
+      // What was refused was the discarded edit; a decision about it is moot too.
+      setNotice(null);
     },
     errors,
+    errorEntries,
     notice,
     focusNotice,
     pending,

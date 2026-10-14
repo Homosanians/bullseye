@@ -174,3 +174,8 @@
     display: inline-flex;
   }
 }
+
+/* The title takes the focus after a save; it is not a control, so it draws no ring. */
+.title:focus {
+  outline: 0;
+}
