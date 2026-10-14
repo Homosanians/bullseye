@@ -597,7 +597,7 @@ function TestStep({
 
   return (
     <Modal title="Test streams" onClose={onClose}>
-      <Status className={styles.message}>{status}</Status>
+      <Status className={`${styles.message} ${styles.wizardStatus}`}>{status}</Status>
       {streams.some((stream) => stream.connected) && (
         // Task 33's LiveTile takes this place, given api.previewUrl(adoption.id, previewStream).
         <figure className={styles.wizardPreview}>

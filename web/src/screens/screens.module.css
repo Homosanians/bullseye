@@ -425,6 +425,16 @@
   color: var(--color-text-tertiary-small);
 }
 
+/* The picture's words wrap in the narrow modal; keyframes and bitrate stay whole. */
+.factTable td:nth-child(n + 3) {
+  white-space: nowrap;
+}
+
+/* Progress and result under the title: the darker grey, as this is small text. */
+.wizardStatus {
+  color: var(--color-text-tertiary-small);
+}
+
 .wizardNote {
   margin: var(--space-2) 0 0;
   color: var(--color-text-secondary);
