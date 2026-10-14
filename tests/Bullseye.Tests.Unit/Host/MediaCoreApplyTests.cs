@@ -272,7 +272,7 @@ public sealed class MediaCoreApplyTests : IDisposable
     public async Task While_one_camera_takes_its_time_to_stop_the_other_goes_on_being_written()
     {
         _cameras.Behave("gate", StandInBehaviour.Stuck);
-        await using MediaCore core = StartedCore(Camera("gate"), Camera("yard"));
+        await using MediaCore core = Started(NewCore(Config(1, Camera("gate"), Camera("yard")), options: Options(receiverStop: TimeSpan.FromSeconds(4))));
         StreamPipeline yard = Pipeline(core, "yard");
         await WrittenAsync(core);
         long before = yard.Recorder.Counters.FramesWritten;

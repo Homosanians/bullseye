@@ -17,7 +17,8 @@ namespace Bullseye.Media.Host;
 /// </para>
 /// <para>
 /// Threading: <see cref="BeginSession"/>, <see cref="Append"/> and <see cref="Complete"/> are called
-/// from one thread at a time (the receive thread); the queued work runs on the writing thread.
+/// from one thread at a time: the receive thread, or whoever changes or closes the stream, which
+/// <see cref="StreamPipeline"/> keeps apart with a lock. The queued work runs on the writing thread.
 /// The counters may be read from any thread.
 /// </para>
 /// </summary>

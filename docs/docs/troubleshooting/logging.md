@@ -116,7 +116,7 @@ Camera logins must not end up in a log. Three things work together.
 
 **Logins are not in the configuration.** The file names environment variables, and an address that carries a login is refused at start. So a password is not in the address the recorder logs. See [Credentials](../configuration/index.md#credentials).
 
-**The log shows only whether a login is used.** For each stream the recorder logs `login none` or `login from the environment`, never the user name or the password. Messages about a bad configuration never repeat an address.
+**The log shows only whether a login is used.** For each stream the recorder logs `login none` or `login given`, never the user name or the password. Messages about a bad configuration never repeat an address.
 
 **Addresses are redacted before they are logged.** This matters for addresses that come from elsewhere, such as from a camera's own reply:
 
