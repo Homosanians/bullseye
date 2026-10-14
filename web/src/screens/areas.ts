@@ -12,6 +12,7 @@ import type { ComponentType } from 'react';
 import { Devices } from './Devices';
 import { Live } from './Live';
 import { Placeholder } from './Placeholder';
+import { Settings as SettingsScreen } from './Settings';
 import { Timeline } from './Timeline';
 
 export interface ScreenProps {
@@ -42,7 +43,7 @@ export const AREAS: readonly Area[] = [
   { id: 'search', label: 'Search', icon: ScanSearch, group: 'main', screen: Placeholder },
   { id: 'rules', label: 'Rules', icon: Workflow, group: 'main', screen: Placeholder },
   { id: 'devices', label: 'Devices', icon: Cctv, group: 'main', screen: Devices },
-  { id: 'settings', label: 'Settings', icon: Settings, group: 'footer', screen: Placeholder },
+  { id: 'settings', label: 'Settings', icon: Settings, group: 'footer', screen: SettingsScreen },
   { id: 'logs', label: 'Logs', icon: ClipboardList, group: 'footer', screen: Placeholder },
 ];
 

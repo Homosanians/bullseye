@@ -1,0 +1,72 @@
+using System.Diagnostics;
+using System.Text;
+using Bullseye.Control.Host.Api;
+using Microsoft.AspNetCore.Diagnostics;
+
+namespace Bullseye.Control.Host.Hosting;
+
+/// <summary>
+/// What an exception no route caught comes to: a 500 problem of type <see cref="Problems.Internal"/>
+/// that says nothing about it, and one log line with the exception types, the route pattern (not
+/// the path), the trace id and the stack. The messages are left out, the inner ones too: an
+/// exception from an HTTP client, gRPC or a camera can quote a host, a port or what was sent, and
+/// nothing here can tell which do. The type and the stack are what a developer needs to find it.
+/// Because this handler answers, the exception handler middleware writes no line of its own.
+/// </summary>
+internal sealed class RequestFailureHandler(ILoggerFactory loggers) : IExceptionHandler
+{
+    private const int MaxDepth = 8;
+
+    private readonly ILogger _logger = loggers.CreateLogger(ControlLog.ApiCategory);
+
+    public async ValueTask<bool> TryHandleAsync(HttpContext httpContext, Exception exception, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(httpContext);
+        ArgumentNullException.ThrowIfNull(exception);
+        // The middleware clears the endpoint before it calls a handler; the feature keeps it.
+        Endpoint? endpoint = httpContext.Features.Get<IExceptionHandlerFeature>()?.Endpoint ?? httpContext.GetEndpoint();
+        string route = (endpoint as RouteEndpoint)?.RoutePattern.RawText ?? "(no route)";
+        string trace = Activity.Current?.TraceId.ToString() ?? httpContext.TraceIdentifier;
+        (string types, string stack) = Describe(exception);
+        ControlLog.RequestFailed(_logger, route, types, trace, stack);
+
+        if (httpContext.Response.HasStarted)
+        {
+            return true;
+        }
+
+        httpContext.Response.Clear();
+        await Problems.Of(StatusCodes.Status500InternalServerError, Problems.Internal, "Something failed on the server", $"Trace {trace}.")
+            .ExecuteAsync(httpContext)
+            .ConfigureAwait(false);
+        return true;
+    }
+
+    /// <summary>The type of every exception in the chain, outer first, and each one's stack without its message.</summary>
+    internal static (string Types, string Stack) Describe(Exception exception)
+    {
+        var types = new List<string>();
+        var stack = new StringBuilder();
+        var pending = new Queue<Exception>([exception]);
+        while (pending.Count > 0 && types.Count < MaxDepth)
+        {
+            Exception current = pending.Dequeue();
+            string name = current.GetType().FullName ?? current.GetType().Name;
+            types.Add(name);
+            stack.Append(name).Append(':').Append('\n').Append(current.StackTrace ?? "   (no stack)").Append('\n');
+            if (current is AggregateException aggregate)
+            {
+                foreach (Exception inner in aggregate.InnerExceptions)
+                {
+                    pending.Enqueue(inner);
+                }
+            }
+            else if (current.InnerException is { } inner)
+            {
+                pending.Enqueue(inner);
+            }
+        }
+
+        return (string.Join(" <- ", types), stack.ToString());
+    }
+}

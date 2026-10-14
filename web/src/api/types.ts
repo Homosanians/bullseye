@@ -22,6 +22,12 @@ export interface ListResponse<Item> {
 export interface FieldError {
   path: string;
   message: string;
+  /**
+   * Set when the refusal is about a camera's own settings, for example a global change that
+   * leaves a camera's resolved settings invalid. Null or absent: the global layer, or a field
+   * that belongs to no camera. A client keys its fields by `path` only where this is empty.
+   */
+  cameraId?: string | null;
 }
 
 /** Body of every non-2xx response. */
@@ -51,8 +57,22 @@ export const PROBLEM_SIGN_IN_REFUSED = 'urn:bullseye:problem:sign-in-refused';
 export const PROBLEM_TOO_MANY_ATTEMPTS = 'urn:bullseye:problem:too-many-attempts';
 /** 409: the first account exists already. */
 export const PROBLEM_SETUP_DONE = 'urn:bullseye:problem:setup-done';
+/**
+ * 403: the first account can be made only when the page was opened by the box's IP address,
+ * `localhost`, a local name or a name the operator listed. The title and detail say so.
+ */
+export const PROBLEM_SETUP_ADDRESS = 'urn:bullseye:problem:setup-address';
+/** 5xx: something failed on the server; the answer says nothing more. */
+export const PROBLEM_INTERNAL = 'urn:bullseye:problem:internal-error';
 /** 422: a field or setting was refused; `errors` says which and why. */
 export const PROBLEM_VALIDATION = 'urn:bullseye:problem:validation';
+/**
+ * 409: the stored settings have parts that cannot be read (damaged or edited by hand). A save
+ * would drop them, so it is refused unless the request says `discardUnreadable: true`.
+ */
+export const PROBLEM_SETTINGS_UNREADABLE = 'urn:bullseye:problem:settings-unreadable';
+/** 409: the settings changed since the `revision` the request was based on. Nothing was saved. */
+export const PROBLEM_SETTINGS_CHANGED = 'urn:bullseye:problem:settings-changed';
 /** 409: the camera is already a device. */
 export const PROBLEM_CAMERA_EXISTS = 'urn:bullseye:problem:camera-exists';
 /** 409: recording starts only after the stream test passed. */
@@ -306,11 +326,27 @@ export type SettingSource = (typeof SETTING_SOURCES)[number];
 
 export type SettingScalar = number | boolean | string;
 
+/**
+ * One entry of a list setting: a plain string (`alerts.disabled_rules`) or a record of members
+ * such as `{ source: 'onvif_profile_m', kind: 'person' }` (`events.counted`). A list replaces as
+ * a whole: to change one entry, send the entire list.
+ */
+export type SettingItem = string | Record<string, SettingScalar>;
+export type SettingData = SettingScalar | SettingItem[];
+
+/**
+ * One setting as the global layer sees it. Three states, which stay apart on the wire:
+ *
+ * - a value: `source` is `global` (set in this layer) or `default` (the built-in value);
+ * - unset here: `value` is null and `source` is `global`. Only an optional setting such as
+ *   `retention.event_days` has it, and it is a real choice ("no value"), not a missing one;
+ * - inheriting: the layer holds nothing for the setting, so `source` is `default` and `value`
+ *   is what is inherited, which is null for an optional setting that nothing sets.
+ */
 export interface SettingValue {
   /** The setting's path in the catalog, such as `retention.total_days`. */
   path: string;
-  /** Null when the setting has no value (an optional setting that is unset). */
-  value: SettingScalar | null;
+  value: SettingData | null;
   source: SettingSource;
   unit: string;
   description: string;
@@ -318,15 +354,43 @@ export interface SettingValue {
 
 export interface Settings {
   values: SettingValue[];
+  /**
+   * The layer's revision: it changes when a save changes the layer. Send it back as
+   * `UpdateSettingsRequest.revision` to refuse a save that would overwrite a newer one.
+   */
+  revision: number;
+  /**
+   * True when the stored layer has parts that cannot be read: the values above are then the
+   * lenient read (defaults where the damage is). A page shows it before any edit. Absent means false.
+   */
+  unreadable?: boolean;
 }
 
 /**
- * A value of null removes the setting from the global layer, so it is inherited again.
- * All or nothing: if any value is refused, none is saved. Fails with 422, `PROBLEM_VALIDATION`
- * and one `errors` entry per refused path.
+ * A change to the global layer. A path is in at most one of `values` and `inherit`; the three
+ * states of a setting are told apart by where it is:
+ *
+ * - a value in `values` sets it in this layer (a list replaces as a whole);
+ * - null in `values` means "unset here": the setting has no value in this layer and the layer
+ *   above is not asked. Only an optional setting accepts it; for any other it is a 422;
+ * - a path in `inherit` removes it from this layer, so it is inherited again.
+ *
+ * All or nothing: if anything is refused, none is saved. A save that changes nothing keeps the
+ * revision. Errors, none of which echoes a submitted value:
+ *
+ * - 422 `PROBLEM_VALIDATION`, one `errors` entry per refused path (with `cameraId` where a
+ *   camera's settings are the problem);
+ * - 409 `PROBLEM_SETTINGS_CHANGED` when `revision` is given and is not the layer's;
+ * - 409 `PROBLEM_SETTINGS_UNREADABLE` when the stored layer has unreadable parts and
+ *   `discardUnreadable` is not true.
  */
 export interface UpdateSettingsRequest {
-  values: Record<string, SettingScalar | null>;
+  values?: Record<string, SettingData | null>;
+  inherit?: string[];
+  /** The `Settings.revision` this change was made from; leave out to overwrite whatever is there. */
+  revision?: number;
+  /** True to let the save drop the parts of the stored layer that cannot be read. */
+  discardUnreadable?: boolean;
 }
 
 // ---------- Health ----------

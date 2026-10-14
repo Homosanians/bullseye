@@ -769,6 +769,8 @@ public class StreamRecorderEventsTests
 
         public Stream? OpenRead(SegmentId id) => inner.OpenRead(id);
 
+        public bool IsWriting(SegmentId id) => inner.IsWriting(id);
+
         public void Delete(SegmentId id) => inner.Delete(id);
 
         private sealed class Writer(ISegmentWriter writer, System.Collections.Concurrent.ConcurrentQueue<string> log) : ISegmentWriter

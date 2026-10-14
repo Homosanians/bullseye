@@ -133,5 +133,6 @@ How the login is sent to the camera, and what happens when the camera rejects it
 | 0 | Stopped in order: every stream ended and every open segment was completed. |
 | 1 | Stopped, but a stream or the writing thread did not finish in time. Footage may be missing at the end. |
 | 2 | Bad arguments or a configuration that cannot be used. Nothing was recorded. |
+| 3 | The segment index (`index.sqlite` under `volumeRoot`) cannot be used: another recorder has it open, it was written by another version, it is another program's database, or it cannot be made. The message says which. Nothing was recorded. |
 
 Stop the recorder with Ctrl+C or SIGTERM. It completes the open segments first, within about 8 seconds in all.

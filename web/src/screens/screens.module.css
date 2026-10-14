@@ -510,6 +510,162 @@
   }
 }
 
+/* ---------- Settings page (Task 35) ---------- */
+/* One builder card of the reference is 446 px wide; the settings card borrows that width. */
+.settingsCard {
+  max-width: 446px;
+}
+
+/* The last column is the reset button's; it stays when there is no button, so rows line up.
+   The source text and the button sit beside the input itself, not beside its error text. */
+.settingRow {
+  display: grid;
+  grid-template-columns: 1fr auto var(--size-control);
+  align-items: start;
+  gap: var(--space-2);
+}
+
+.settingSource {
+  align-self: start;
+  margin-top: calc(
+    var(--line-height-sm) + var(--space-1-5) + (var(--size-control) - var(--line-height-sm)) / 2
+  );
+  color: var(--color-text-tertiary-small);
+}
+
+.settingRow > button {
+  margin-top: calc(var(--line-height-sm) + var(--space-1-5));
+}
+
+/* On a phone the input takes the whole row and the source text and reset button sit under it. */
+@media (max-width: 480px) {
+  .settingRow {
+    grid-template-columns: 1fr auto;
+  }
+
+  .settingInput {
+    grid-column: 1 / -1;
+  }
+
+  .settingSource {
+    margin-top: 0;
+    align-self: center;
+  }
+
+  .settingRow > button {
+    margin-top: 0;
+  }
+}
+
+.settingFacts {
+  margin-top: var(--space-4);
+  padding-top: var(--space-3);
+  border-top: var(--border-width) solid var(--color-border);
+  color: var(--color-text-secondary);
+}
+
+.settingFacts p {
+  margin: 0 0 var(--space-1);
+}
+
+.settingFacts .settingWarning {
+  color: var(--color-text-warning);
+}
+
+.settingMessage {
+  min-height: var(--size-control);
+  color: var(--color-text-tertiary-small);
+}
+
+/* Not display: none when empty, which some screen readers do not watch for changes. */
+.settingNotice:not(:empty) {
+  padding: var(--space-3);
+  border: var(--border-width) solid var(--color-status-danger);
+  border-radius: var(--radius-control);
+  color: var(--color-text-danger);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+}
+
+.settingNotice p {
+  margin: 0;
+}
+
+.settingNoticeActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+.settingNoticeList {
+  margin: var(--space-1) 0 0;
+  padding-left: var(--space-4);
+}
+
+/* ---------- Adoption wizard: test step (Task 32) ---------- */
+.wizardTile {
+  margin: var(--space-3) 0 0;
+}
+
+.factTable {
+  width: 100%;
+  margin: var(--space-3) 0;
+  border-collapse: collapse;
+  font-size: var(--font-size-sm);
+}
+
+.factTable th,
+.factTable td {
+  height: var(--size-list-row);
+  padding: var(--space-1) var(--space-2) var(--space-1) 0;
+  border-bottom: var(--border-width) solid var(--color-border);
+  text-align: left;
+  font-weight: var(--font-weight-regular);
+  vertical-align: top;
+}
+
+.factTable th {
+  color: var(--color-text-tertiary-small);
+}
+
+/* One row of facts per stream, in two lines: the picture, then keyframes and bitrate. */
+.factLine {
+  display: block;
+}
+
+.factLine + .factLine {
+  color: var(--color-text-tertiary-small);
+}
+
+/* "Camera without ONVIF" is a way of its own, set apart from the address form above it. */
+.wizardAlternative {
+  margin-top: var(--space-4);
+  padding-top: var(--space-4);
+  border-top: var(--border-width) solid var(--color-border);
+}
+
+/* Under a field that was emptied: what the user has to do. */
+.wizardHint {
+  margin: 0;
+  color: var(--color-text-tertiary-small);
+}
+
+/* Progress and result under the title: the darker grey, as this is small text. */
+.wizardStatus {
+  color: var(--color-text-tertiary-small);
+}
+
+.wizardNote {
+  margin: var(--space-2) 0 0;
+  color: var(--color-text-secondary);
+}
+
+/* A live region with nothing to say takes no room. */
+.wizardNote:empty {
+  display: none;
+}
+
 /* ---------- Camera view and timeline (Task 34) ---------- */
 /*
  * The picture is as wide as the page allows up to 960 px, and low enough that the timeline

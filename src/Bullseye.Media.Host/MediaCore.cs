@@ -42,6 +42,9 @@ public sealed class MediaCore : IAsyncDisposable
     private readonly Histogram<double> _applyDuration;
     private readonly Counter<long> _streamRestarts;
     private readonly Counter<long> _camerasRefused;
+    private readonly IndexFeed? _feed;
+    private readonly IndexUpkeep? _upkeep;
+    private readonly Counter<long>? _reportsLeft;
 
     // Cancelled when the stop begins: an apply that is waiting for something gives the wait up.
     private readonly CancellationTokenSource _stopSignal = new();
@@ -50,6 +53,10 @@ public sealed class MediaCore : IAsyncDisposable
     // Guards everything below. Held for bookkeeping only: never across a wait, a log line or the making of a pipeline.
     private readonly Lock _gate = new();
     private readonly List<Running> _streams = [];
+
+    // Streams that have left the set (removed, restarted, retried, or given up on) whose recorder's last reports may not
+    // have reached the index yet. Each stays here until they have; the stop waits for whatever is still here.
+    private readonly List<Running> _draining = [];
     private CoreConfiguration _configuration;
 
     // For each camera that runs, the version of the configuration its settings were taken from.
@@ -147,6 +154,16 @@ public sealed class MediaCore : IAsyncDisposable
         Clock = new UnifiedClock(time);
         _writer = new VolumeWriter(volumeRoot, error => HostLog.WriterFault(_logger, error));
 
+        // Before the first pipeline is made: every pipeline is handed the meter and, with an index, a sink of its own.
+        // The scope tells this core's measurements from another's in the same process; a test has many.
+        _meter = new Meter(new MeterOptions(MeterName) { Scope = this });
+        if (_options.Index is { } index)
+        {
+            _upkeep = new IndexUpkeep(index, store, time, _logger, _meter);
+            _feed = new IndexFeed(index, _logger, _meter, _upkeep.AskForReconcile, _upkeep.AskForCheck, time);
+            _reportsLeft = _meter.CreateCounter<long>("bullseye.index.reports_left", unit: "{recorder}", description: "Recorders whose last reports had not reached the segment index when the stop stopped waiting for them.");
+        }
+
         // The first configuration is applied to a core that runs nothing, by the same rules as every later one.
         Plan plan = Plan.Make(configuration with { Cameras = [] }, [], configuration);
         foreach (CameraRefusal refusal in plan.Refused)
@@ -162,8 +179,6 @@ public sealed class MediaCore : IAsyncDisposable
             _streams.Add(Create(camera, stream, plan.Effective));
         }
 
-        // The scope tells this core's measurements from another's in the same process; a test has many.
-        _meter = new Meter(new MeterOptions(MeterName) { Scope = this });
         _applies = _meter.CreateCounter<long>("bullseye.core.applies", unit: "{configuration}", description: "Configurations handed to the media core, by what became of each: applied, superseded, older_version, unusable, failed or abandoned.");
         _applyDuration = _meter.CreateHistogram<double>("bullseye.core.apply.duration", unit: "s", description: "How long applying one configuration took.");
         _streamRestarts = _meter.CreateCounter<long>("bullseye.core.stream.restarts", unit: "{restart}", description: "Streams connected to again, by camera, stream and what changed.");
@@ -174,6 +189,23 @@ public sealed class MediaCore : IAsyncDisposable
         _camerasRefused.Add(plan.Refused.Count);
 
         HostLog.Starting(_logger, _streams.Count, plan.Effective.Cameras.Count, configuration.SegmentLength.TotalSeconds, volumeRoot);
+    }
+
+    /// <summary>The index of the volume every segment is reported to (<see cref="MediaCoreOptions.Index"/>); null when none is kept.</summary>
+    public SegmentIndex? Index => _options.Index;
+
+    /// <summary>
+    /// Segment events that feed <paramref name="index"/> the reports of ONE recorder, and never throw: a report the
+    /// index refuses or throws on costs a Warning line (once per cause) and nothing else, for the files, from which
+    /// the index is read back, are written all the same. They also make good a close or an open that the recorder
+    /// left out while the index was behind (see <see cref="StreamRecorder.ReportsLost"/>), which is why one recorder
+    /// has its own; the media core makes one for each of its pipelines. The events are delivered on a pool thread.
+    /// </summary>
+    public static SegmentEvents IndexEvents(SegmentIndex index, ILogger logger)
+    {
+        ArgumentNullException.ThrowIfNull(index);
+        ArgumentNullException.ThrowIfNull(logger);
+        return new IndexFeed(index, logger).NewSink().Events;
     }
 
     /// <summary>The process-wide clock every stream's timeline is anchored to.</summary>
@@ -263,6 +295,9 @@ public sealed class MediaCore : IAsyncDisposable
             {
                 Run(running);
             }
+
+            // Recording first; the check and the reconcile of the index run beside it and hold none of it up.
+            _upkeep?.Start();
         }
     }
 
@@ -456,17 +491,30 @@ public sealed class MediaCore : IAsyncDisposable
             failure = error;
         }
 
+        ApplyResult? applied;
+        lock (_gate)
+        {
+            applied = apply.Applied;
+        }
+
+        if (failure is not null && applied is { } tookEffect)
+        {
+            // Whatever came after the swap, the configuration runs, and that is the answer.
+            failure = null;
+            result = tookEffect;
+        }
+
         // The callers are answered first: nothing that is only said about the apply can keep the answer from them.
         bool abandoned = failure is OperationCanceledException && _stopToken.IsCancellationRequested;
-        for (int i = 0; i < apply.Waiters.Count; i++)
+        if (failure is null)
         {
-            if (failure is null)
+            Answer(apply, result);
+        }
+        else
+        {
+            foreach (TaskCompletionSource<ApplyResult> waiter in apply.Waiters)
             {
-                apply.Waiters[i].TrySetResult(i == superseded ? result : result with { Outcome = ApplyOutcome.Superseded });
-            }
-            else
-            {
-                apply.Waiters[i].TrySetException(abandoned ? NotRunning() : failure);
+                waiter.TrySetException(abandoned ? NotRunning() : failure);
             }
         }
 
@@ -490,6 +538,28 @@ public sealed class MediaCore : IAsyncDisposable
                 HostLog.ApplyFailed(_logger, failure, apply.Desired.Version);
             }
         });
+    }
+
+    /// <summary>
+    /// Answers everyone who waits for an apply that took effect: the caller who asked for it last with its result,
+    /// the callers of the ones it replaced with the same result marked superseded.
+    /// </summary>
+    private static void Answer(PendingApply apply, ApplyResult result)
+    {
+        int last = apply.Waiters.Count - 1;
+        for (int i = 0; i < apply.Waiters.Count; i++)
+        {
+            apply.Waiters[i].TrySetResult(i == last ? result : result with { Outcome = ApplyOutcome.Superseded });
+        }
+    }
+
+    /// <summary>Lets go of pipelines made for an apply or a retry that did not happen; they never ran.</summary>
+    private static void CloseUnused(List<Running> made)
+    {
+        foreach (Running running in made)
+        {
+            running.Pipeline.Close();
+        }
     }
 
     private void Count(string outcome, int configurations) => _applies.Add(configurations, new KeyValuePair<string, object?>("outcome", outcome));
@@ -530,11 +600,23 @@ public sealed class MediaCore : IAsyncDisposable
         bool posted = leaving.Count > 0;
         bool segmentLengthChanged = false;
         long begun;
+        Dictionary<string, long> versions;
         try
         {
             foreach ((CoreCamera camera, CoreStream stream) in plan.Starting)
             {
                 starting.Add(Create(camera, stream, plan.Effective));
+            }
+
+            // Worked out before anything is changed, so that nothing at the swap below can fail. Only this worker
+            // writes the versions, so they are the same when the swap comes.
+            var refusedIds = plan.Refused.Select(refusal => refusal.CameraId).ToHashSet(StringComparer.Ordinal);
+            lock (_gate)
+            {
+                versions = plan.Effective.Cameras.ToDictionary(
+                    camera => camera.Id,
+                    camera => refusedIds.Contains(camera.Id) ? _cameraVersions[camera.Id] : desired.Version,
+                    StringComparer.Ordinal);
             }
 
             foreach (CameraRefusal refusal in plan.Refused)
@@ -558,13 +640,28 @@ public sealed class MediaCore : IAsyncDisposable
             // Stopping streams here is held to the same budget as stopping them all: the receivers first, the writer with what is left.
             begun = _time.GetTimestamp();
             await EndReceiversAsync(leaving, Min(_options.ReceiverStopTimeout, _options.StopBudget), stopping).ConfigureAwait(false);
+        }
+        catch
+        {
+            // Not applied, whatever the reason. The pipelines made for it were never run; they are let go of here,
+            // so that nothing a pipeline takes when it is made outlives an apply that did not happen.
+            CloseUnused(starting);
+            throw;
+        }
 
-            lock (_gate)
+        // The swap. Nothing in it can fail, and it is not inside the catch above: a pipeline that it has put in the set runs,
+        // and nothing may close it as one of an apply that did not happen.
+        ApplyResult result;
+        bool stopBegan;
+        lock (_gate)
+        {
+            // A stop that began in the meantime has taken its list of streams and owns every one of them:
+            // nothing is added to the set behind its back, however late this apply gets here.
+            stopBegan = stopping.IsCancellationRequested;
+            if (!stopBegan)
             {
-                // A stop that began in the meantime has taken its list of streams and owns every one of them:
-                // nothing is added to the set behind its back, however late this apply gets here.
-                stopping.ThrowIfCancellationRequested();
                 _streams.RemoveAll(leaving.Contains);
+                _draining.AddRange(leaving);
                 foreach ((Running running, CoreCamera camera, CoreStream stream) in plan.Kept)
                 {
                     if (ChangeOnSession(running.Stream, stream) is { } change)
@@ -597,25 +694,28 @@ public sealed class MediaCore : IAsyncDisposable
                 }
 
                 SortStreams();
-                var refusedIds = plan.Refused.Select(refusal => refusal.CameraId).ToHashSet(StringComparer.Ordinal);
-                _cameraVersions = plan.Effective.Cameras.ToDictionary(
-                    camera => camera.Id,
-                    camera => refusedIds.Contains(camera.Id) ? _cameraVersions[camera.Id] : desired.Version,
-                    StringComparer.Ordinal);
+                _cameraVersions = versions;
                 _refused = plan.Refused;
                 _configuration = plan.Effective;
             }
-        }
-        catch
-        {
-            // Not applied, whatever the reason. The pipelines made for it were never run; they are let go of here,
-            // so that nothing a pipeline takes when it is made outlives an apply that did not happen.
-            foreach (Running made in starting)
-            {
-                made.Pipeline.Close();
-            }
 
-            throw;
+            result = new ApplyResult(plan.Starting.Count - plan.Restarted, plan.Leaving.Count - plan.Restarted, plan.Restarted)
+            {
+                Adjusted = adjusted.Count,
+                Refused = plan.Refused,
+                Version = desired.Version,
+            };
+            if (!stopBegan && _takenApply is { } taken && ReferenceEquals(taken.Desired, desired))
+            {
+                // It has taken effect: a stop that gives up on this worker from here on answers its callers with this.
+                taken.Applied = result;
+            }
+        }
+
+        if (stopBegan)
+        {
+            CloseUnused(starting);
+            throw new OperationCanceledException(stopping);
         }
 
         // From here on the configuration runs. What follows cannot fail the apply.
@@ -627,12 +727,6 @@ public sealed class MediaCore : IAsyncDisposable
             posted = true;
         }
 
-        var result = new ApplyResult(plan.Starting.Count - plan.Restarted, plan.Leaving.Count - plan.Restarted, plan.Restarted)
-        {
-            Adjusted = adjusted.Count,
-            Refused = plan.Refused,
-            Version = desired.Version,
-        };
         Quietly(() =>
         {
             foreach ((StreamPipeline pipeline, _, string change) in adjusted)
@@ -656,12 +750,67 @@ public sealed class MediaCore : IAsyncDisposable
             }
         });
 
-        if (posted)
+        // Once the writing thread has completed the segments of the streams that left, their recorders' last reports are
+        // on their way to the index: they are waited for with what is left of the budget, so that "applied" also means
+        // the index knows those segments closed. One that is not delivered in time stays for the stop to wait for.
+        if (posted && await WrittenAsync(desired.Version, Min(_options.WriterStopTimeout, Left(begun)), stopping).ConfigureAwait(false))
         {
-            await WrittenAsync(desired.Version, Min(_options.WriterStopTimeout, Left(begun)), stopping).ConfigureAwait(false);
+            await DrainAsync(Left(begun), stopping).ConfigureAwait(false);
         }
 
         return result;
+    }
+
+    /// <summary>
+    /// Waits, at most <paramref name="wait"/>, for the recorders of the streams that left to deliver their reports, and
+    /// finishes the sink of each that has. Call only once the writing thread has done everything queued before the call:
+    /// then nothing more is reported by those recorders. Never throws. Returns how many are still to be delivered.
+    /// </summary>
+    private async Task<int> DrainAsync(TimeSpan wait, CancellationToken stopping)
+    {
+        // An apply that gets here after the stop began leaves the drain to the stop: the stop has put every running stream
+        // in the set, and their segments are completed only when the writer has finished, which the stop waits for first.
+        if (stopping.IsCancellationRequested)
+        {
+            return 0;
+        }
+
+        List<Running> draining;
+        lock (_gate)
+        {
+            draining = [.. _draining];
+        }
+
+        if (draining.Count == 0)
+        {
+            return 0;
+        }
+
+        Task[] delivered = [.. draining.Select(running => running.Pipeline.Recorder.ReportsDelivered())];
+        try
+        {
+            await Task.WhenAll(delivered).WaitAsync(wait, _time, stopping).ConfigureAwait(false);
+        }
+        catch (Exception error) when (error is TimeoutException or OperationCanceledException)
+        {
+            // What was delivered is finished below; the rest waits for the next drain.
+        }
+
+        var done = new List<Running>();
+        for (int i = 0; i < draining.Count; i++)
+        {
+            if (delivered[i].IsCompleted)
+            {
+                done.Add(draining[i]);
+                draining[i].Sink?.Finish();
+            }
+        }
+
+        lock (_gate)
+        {
+            _draining.RemoveAll(done.Contains);
+            return _draining.Count;
+        }
     }
 
     /// <summary>Starts again the streams of one camera that have ended for good. Returns how many.</summary>
@@ -684,12 +833,22 @@ public sealed class MediaCore : IAsyncDisposable
             {
                 again.Add(Create(running.Camera, running.Stream, configuration));
             }
+        }
+        catch
+        {
+            CloseUnused(again);
+            throw;
+        }
 
-            lock (_gate)
+        bool stopBegan;
+        lock (_gate)
+        {
+            // As at the swap of an apply: a stop that has taken its list gets nothing added behind its back.
+            stopBegan = _stopToken.IsCancellationRequested;
+            if (!stopBegan)
             {
-                // As at the swap of an apply: a stop that has taken its list gets nothing added behind its back.
-                _stopToken.ThrowIfCancellationRequested();
                 _streams.RemoveAll(ended.Contains);
+                _draining.AddRange(ended);
                 foreach (Running added in again)
                 {
                     _streams.Add(added);
@@ -699,14 +858,11 @@ public sealed class MediaCore : IAsyncDisposable
                 SortStreams();
             }
         }
-        catch
-        {
-            foreach (Running made in again)
-            {
-                made.Pipeline.Close();
-            }
 
-            throw;
+        if (stopBegan)
+        {
+            CloseUnused(again);
+            throw new OperationCanceledException(_stopToken);
         }
 
         Quietly(() =>
@@ -766,19 +922,20 @@ public sealed class MediaCore : IAsyncDisposable
     /// <summary>
     /// Waits until the writing thread has done what was queued up to now, so that the segments of
     /// stopped streams are completed on disk when an apply returns. Bounded: a writer that hangs
-    /// on a dead disk is logged and not waited for, and a stop ends the wait.
+    /// on a dead disk is logged and not waited for, and a stop ends the wait. True when the writing thread got there.
     /// </summary>
-    private async Task WrittenAsync(long version, TimeSpan wait, CancellationToken stopping)
+    private async Task<bool> WrittenAsync(long version, TimeSpan wait, CancellationToken stopping)
     {
         var written = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         if (!_writer.Post(() => written.TrySetResult()))
         {
-            return;
+            return false;
         }
 
         try
         {
             await written.Task.WaitAsync(wait, _time, stopping).ConfigureAwait(false);
+            return true;
         }
         catch (TimeoutException)
         {
@@ -788,6 +945,8 @@ public sealed class MediaCore : IAsyncDisposable
         {
             // The core is stopping; the stop waits for the writing thread itself.
         }
+
+        return false;
     }
 
     /// <summary>
@@ -829,10 +988,27 @@ public sealed class MediaCore : IAsyncDisposable
         return stopping;
     }
 
-    /// <summary>Answers "not running" to everyone who waits for work that the stop keeps from being done. Answering twice is harmless.</summary>
+    /// <summary>
+    /// Answers everyone who waits for work that the stop keeps from being done: "not running", or, for an apply
+    /// that had taken effect when the stop gave up on the worker, its result. That one is counted and logged by
+    /// the worker if it comes back. Answering twice is harmless: the first answer stands.
+    /// </summary>
     private void Abandon(PendingApply? apply, List<(string CameraId, TaskCompletionSource<int> Done)> retries)
     {
+        ApplyResult? applied = null;
         if (apply is not null)
+        {
+            lock (_gate)
+            {
+                applied = apply.Applied;
+            }
+        }
+
+        if (apply is not null && applied is { } result)
+        {
+            Answer(apply, result);
+        }
+        else if (apply is not null)
         {
             foreach (TaskCompletionSource<ApplyResult> waiter in apply.Waiters)
             {
@@ -898,12 +1074,74 @@ public sealed class MediaCore : IAsyncDisposable
         {
             HostLog.WriterStuck(_logger, writerWait.TotalSeconds);
         }
-        else if (receiversEnded)
+
+        await CloseIndexAsync(all, writerFinished, begun).ConfigureAwait(false);
+        if (writerFinished && receiversEnded)
         {
             HostLog.Stopped(_logger);
         }
 
         return receiversEnded && writerFinished;
+    }
+
+    /// <summary>
+    /// The last part of the stop, with what is left of its budget: every report the recorders made reaches the index,
+    /// the index's own work ends, and the index is closed. A report that does not make it in time costs nothing but its
+    /// row, which the next start reads back from the file; so neither makes the stop unclean, and a stuck index (a
+    /// database another program holds) cannot hold the stop past its budget.
+    /// <para>
+    /// When the writing thread did not finish, the recorders have not completed their segments, and nothing is waited
+    /// for: a segment the index holds as open is then never written as a row, and the next start reads it from its
+    /// file, which is right, where closing it now with what was last reported would leave a row shorter than the file.
+    /// </para>
+    /// </summary>
+    private async Task CloseIndexAsync(List<Running> all, bool writerFinished, long begun)
+    {
+        if (_feed is not { } feed || _upkeep is not { } upkeep)
+        {
+            return;
+        }
+
+        int left;
+        TimeSpan reportsWait = Left(begun);
+        lock (_gate)
+        {
+            _draining.AddRange(all.Where(running => !_draining.Contains(running)));
+            left = _draining.Count;
+        }
+
+        if (writerFinished)
+        {
+            left = await DrainAsync(reportsWait, CancellationToken.None).ConfigureAwait(false);
+        }
+
+        // From here on a report that arrives is ignored: the index is about to be closed.
+        feed.Close();
+        if (left > 0)
+        {
+            Quietly(() =>
+            {
+                _reportsLeft?.Add(left);
+                HostLog.ReportsNotDelivered(_logger, left, reportsWait.TotalSeconds);
+            });
+        }
+
+        await upkeep.StopAsync(Left(begun)).ConfigureAwait(false);
+        TimeSpan closeWait = Left(begun);
+        try
+        {
+            await Task.Run(feed.Index.Dispose).WaitAsync(closeWait, _time).ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            Quietly(() => HostLog.IndexNotClosed(_logger, closeWait.TotalSeconds));
+        }
+#pragma warning disable CA1031 // Closing failed: there is nothing left to do with it, and the files are the truth.
+        catch (Exception error)
+#pragma warning restore CA1031
+        {
+            Quietly(() => HostLog.IndexCloseFailed(_logger, error));
+        }
     }
 
     /// <summary>What is left of the stop budget, never below zero.</summary>
@@ -963,7 +1201,7 @@ public sealed class MediaCore : IAsyncDisposable
 
     private static TimeSpan Min(TimeSpan first, TimeSpan second) => first < second ? first : second;
 
-    private StreamPipelineServices NewServices(CoreConfiguration configuration) => new()
+    private StreamPipelineServices NewServices(CoreConfiguration configuration, SegmentEvents? events) => new()
     {
         Store = _store,
         Writer = _writer,
@@ -974,10 +1212,17 @@ public sealed class MediaCore : IAsyncDisposable
         GopCacheBytes = configuration.GopCacheBytes,
         Sessions = _options.Sessions,
         Meter = _meter,
+        Events = events,
     };
 
-    private Running Create(CoreCamera camera, CoreStream stream, CoreConfiguration configuration) =>
-        new(new StreamPipeline(camera, stream, NewServices(configuration)), camera, stream);
+    private Running Create(CoreCamera camera, CoreStream stream, CoreConfiguration configuration)
+    {
+        // A sink of its own for every recorder: two recorders of one stream (a restart) never share one.
+        IndexSink? sink = _feed?.NewSink();
+        var pipeline = new StreamPipeline(camera, stream, NewServices(configuration, sink?.Events));
+        sink?.Attach(pipeline.Recorder.TakeReportsLost);
+        return new Running(pipeline, camera, stream) { Sink = sink };
+    }
 
     private static void Run(Running running)
     {
@@ -1017,12 +1262,21 @@ public sealed class MediaCore : IAsyncDisposable
     {
         await StopAsync().ConfigureAwait(false);
         _writer.Dispose();
+        _upkeep?.Dispose();
         _meter.Dispose();
         _stopSignal.Dispose();
     }
 
     /// <summary>A configuration that waits to be applied, and everyone who waits for it: the caller who asked for it last, and before it the callers of the ones it replaced.</summary>
-    private sealed record PendingApply(CoreConfiguration Desired, List<TaskCompletionSource<ApplyResult>> Waiters);
+    private sealed class PendingApply(CoreConfiguration desired, List<TaskCompletionSource<ApplyResult>> waiters)
+    {
+        public CoreConfiguration Desired { get; } = desired;
+
+        public List<TaskCompletionSource<ApplyResult>> Waiters { get; } = waiters;
+
+        /// <summary>Set under the core's lock at the swap: from then on the configuration runs, with this result. Read under the same lock.</summary>
+        public ApplyResult? Applied { get; set; }
+    }
 
     /// <summary>One stream as it runs: its pipeline, what it was made from, and how to stop it alone.</summary>
     private sealed class Running(StreamPipeline pipeline, CoreCamera camera, CoreStream stream) : IDisposable
@@ -1036,6 +1290,9 @@ public sealed class MediaCore : IAsyncDisposable
         public CoreCamera Camera { get; set; } = camera;
 
         public CoreStream Stream { get; set; } = stream;
+
+        /// <summary>Where its recorder's reports go; null without an index.</summary>
+        public IndexSink? Sink { get; init; }
 
         public CancellationToken Token => _cancel.Token;
 
@@ -1184,6 +1441,13 @@ public sealed class MediaCoreOptions
     /// The most that stopping, from the first cancellation to the writing thread's last wait, may take
     /// in all: the container runtime kills a process 10 s after it asks it to stop. Stopping the streams
     /// of one applied configuration is held to the same budget.
+    /// <para>
+    /// Two overruns, each bounded by one busy wait of the index's database (about a second, for a database another
+    /// program holds): the stop can end up to about a second past the budget, when a recorder whose close was lost has
+    /// its segment closed in the index after the bounded wait for its reports; and the process can end one or two
+    /// seconds past it, when the stop stopped waiting for the index to close and the container's own disposal of the
+    /// index then waits for that close to finish. The host's 9 s shutdown timeout and the runtime's 10 s still hold.
+    /// </para>
     /// </summary>
     public TimeSpan StopBudget { get; init; } = TimeSpan.FromSeconds(8);
 
@@ -1204,4 +1468,12 @@ public sealed class MediaCoreOptions
     /// socket. Null in the product: every stream then receives over RTSP.
     /// </summary>
     public Func<RtspStreamOptions, RtspStreamCallbacks, RtspSessionRunner>? Sessions { get; init; }
+
+    /// <summary>
+    /// The index of the volume. Every segment the core writes is reported to it, from a pool thread per recorder; at
+    /// the start the core checks it and reconciles it with the files beside the recording, and the stop waits for the
+    /// recorders' last reports and then closes it, all within <see cref="StopBudget"/>. The core owns it from the
+    /// moment it is handed over: read it after the stop by opening the file again. Null: no index is kept (some tests).
+    /// </summary>
+    public SegmentIndex? Index { get; init; }
 }

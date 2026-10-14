@@ -1,0 +1,68 @@
+using Microsoft.AspNetCore.Mvc;
+
+namespace Bullseye.Control.Host.Api;
+
+/// <summary>
+/// Every non-2xx answer of the API is an RFC 9457 problem with a type URI the web app branches
+/// on. 401 means one thing only: there is no session. A camera that refuses its login and a
+/// wrong password for this site are both 422, each with its own type.
+/// <para>
+/// No title, detail, hint or field message ever repeats a value the client sent: free-text
+/// fields hold what people paste, and people paste passwords.
+/// </para>
+/// </summary>
+public static class Problems
+{
+    public const string SessionRequired = "urn:bullseye:problem:session-required";
+    public const string Forbidden = "urn:bullseye:problem:forbidden";
+    public const string CrossOrigin = "urn:bullseye:problem:cross-origin";
+    public const string SignInRefused = "urn:bullseye:problem:sign-in-refused";
+    public const string TooManyAttempts = "urn:bullseye:problem:too-many-attempts";
+    public const string SetupDone = "urn:bullseye:problem:setup-done";
+    public const string Validation = "urn:bullseye:problem:validation";
+    public const string NotFound = "urn:bullseye:problem:not-found";
+    public const string CameraExists = "urn:bullseye:problem:camera-exists";
+    public const string CameraLoginRefused = "urn:bullseye:problem:camera-login-refused";
+    public const string CameraUnreachable = "urn:bullseye:problem:camera-unreachable";
+    public const string AdoptionNotTested = "urn:bullseye:problem:adoption-not-tested";
+    public const string MediaUnavailable = "urn:bullseye:problem:media-core-unavailable";
+    public const string SettingsChanged = "urn:bullseye:problem:settings-changed";
+    public const string SettingsUnreadable = "urn:bullseye:problem:settings-unreadable";
+
+    /// <summary>403: the first account can be made only through the box's address or a listed name (DNS rebinding).</summary>
+    public const string SetupAddress = "urn:bullseye:problem:setup-address";
+
+    /// <summary>5xx: something failed on the server. Nothing about it is in the answer; the log has the type and the stack.</summary>
+    public const string Internal = "urn:bullseye:problem:internal-error";
+
+    public static IResult Of(
+        int status,
+        string type,
+        string title,
+        string? detail = null,
+        IReadOnlyList<string>? hints = null,
+        IReadOnlyList<FieldError>? errors = null)
+    {
+        var problem = new ProblemDetails { Status = status, Type = type, Title = title, Detail = detail };
+        if (hints is not null)
+        {
+            problem.Extensions["hints"] = hints;
+        }
+
+        if (errors is not null)
+        {
+            problem.Extensions["errors"] = errors;
+        }
+
+        return Results.Problem(problem);
+    }
+
+    /// <summary>422 <see cref="Validation"/> with one entry per refused field.</summary>
+    public static IResult Invalid(params FieldError[] errors) =>
+        Of(StatusCodes.Status422UnprocessableEntity, Validation, "The request cannot be used as it is", errors: errors);
+
+    public static IResult Missing(string what) => Of(StatusCodes.Status404NotFound, NotFound, $"{what} was not found");
+
+    /// <summary>401 <see cref="SessionRequired"/>: the one meaning of 401.</summary>
+    public static IResult NoSession() => Of(StatusCodes.Status401Unauthorized, SessionRequired, "Sign in to go on");
+}

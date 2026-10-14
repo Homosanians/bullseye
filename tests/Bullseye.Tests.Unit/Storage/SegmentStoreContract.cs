@@ -43,6 +43,25 @@ public abstract class SegmentStoreContract
     }
 
     [Fact]
+    public void A_segment_is_being_written_from_its_begin_until_it_is_completed_or_given_up()
+    {
+        Assert.False(Store.IsWriting(Id()));
+        ISegmentWriter completed = Store.Begin(Id(), Header);
+        ISegmentWriter abandoned = Store.Begin(Id(camera: "yard"), Header);
+        Assert.True(Store.IsWriting(Id()));
+        Assert.True(Store.IsWriting(Id(camera: "yard")));
+
+        completed.Append(First);
+        completed.Complete();
+        abandoned.Dispose();
+
+        Assert.False(Store.IsWriting(Id()));
+        Assert.False(Store.IsWriting(Id(camera: "yard")));
+        completed.Dispose();
+        Assert.False(Store.IsWriting(Id(camera: "barn")));
+    }
+
+    [Fact]
     public void A_segment_exists_with_its_whole_header_as_soon_as_it_is_begun()
     {
         using ISegmentWriter writer = Store.Begin(Id(), Header);

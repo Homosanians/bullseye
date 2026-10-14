@@ -1,0 +1,281 @@
+using System.Diagnostics.Metrics;
+using System.Security.Cryptography;
+using System.Text.Json.Serialization;
+using Bullseye.Control.Host.Api;
+using Bullseye.Control.Host.Store;
+using Bullseye.Diagnostics;
+using Bullseye.Security;
+using Microsoft.AspNetCore.Http.Features;
+using Microsoft.AspNetCore.Mvc;
+
+namespace Bullseye.Control.Host.Hosting;
+
+/// <summary>
+/// The control plane's composition root: the one place that decides which implementation is
+/// behind what. A test builds the same application and swaps single services in
+/// <c>configure</c>; later tasks each add their registrations and one <c>Map…</c> call.
+/// <para>
+/// <see cref="Build"/> does the start-up work before it returns, so that nothing listens on a box
+/// that cannot run: it makes the data directory (owner only), opens the database (one process
+/// only), loads or makes the camera-credential key, builds the account store (which checks that
+/// the runtime normalises Unicode and hashes once), and makes the first admin from the
+/// environment. A failure in any of these is logged and thrown as <see cref="ControlStartException"/>.
+/// </para>
+/// <para>
+/// Every store is a singleton on the container's <see cref="TimeProvider"/> and on the process's
+/// one <see cref="Meter"/> (<see cref="MeterName"/>), both of which the container owns and disposes,
+/// as it disposes the database and the sign-in service.
+/// </para>
+/// </summary>
+public static class ControlApp
+{
+    /// <summary>The process's one meter: every component of the control plane adds its instruments to it.</summary>
+    public const string MeterName = "Bullseye.Control";
+
+    /// <summary>The camera-credential key, in the key directory.</summary>
+    public const string CameraKeyFileName = "control.key";
+
+    private const string FromEnvironment = $"from {FirstAdminFromEnvironment.UserVariable} and {FirstAdminFromEnvironment.PasswordVariable}";
+
+    /// <param name="options">What the process was started with.</param>
+    /// <param name="configure">Changes to the builder after the root's own registrations: the tests' seam.</param>
+    /// <param name="console">Where the console logger writes; standard output when null.</param>
+    /// <exception cref="ControlStartException">The host cannot start; the reason is logged too.</exception>
+    public static WebApplication Build(ControlOptions options, Action<WebApplicationBuilder>? configure = null, TextWriter? console = null)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+
+        // An empty builder: nothing is read from appsettings files or from the environment behind the options' back.
+        WebApplicationBuilder builder = WebApplication.CreateEmptyBuilder(new WebApplicationOptions
+        {
+            ApplicationName = typeof(ControlApp).Assembly.GetName().Name,
+        });
+        builder.WebHost.UseKestrelCore();
+        builder.Services.AddRoutingCore();
+
+        // The rule-based console logger of the media core, so both processes log the same way.
+        var rules = new LogRuleSource(new LogRuleSet(options.LogLevel, [new LogRule(LogLevel.Warning, CategoryPrefix: "Microsoft")]));
+        builder.Logging.SetMinimumLevel(LogLevel.Trace);
+        TextWriter output = console ?? Console.Out;
+        builder.Services.AddSingleton<ILoggerProvider>(services => new RuleConsoleLoggerProvider(rules, output, services.GetRequiredService<TimeProvider>()));
+
+        builder.Services.AddSingleton(options);
+        builder.Services.AddSingleton(TimeProvider.System);
+        builder.Services.AddSingleton(_ => new Meter(new MeterOptions(MeterName)));
+        builder.Services.AddSingleton(_ => ControlDatabase.Open(Path.Combine(options.DataDirectory, ControlDatabase.FileName)));
+        builder.Services.AddSingleton(_ => CameraKey(options));
+        builder.Services.AddSingleton(services => new CameraStore(
+            services.GetRequiredService<ControlDatabase>(),
+            services.GetRequiredService<SecretBox>(),
+            services.GetRequiredService<TimeProvider>()));
+        builder.Services.AddSingleton(services => new SettingsStore(
+            services.GetRequiredService<ControlDatabase>(),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<Meter>()));
+        builder.Services.AddSingleton(services => new AccountStore(
+            services.GetRequiredService<ControlDatabase>(),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<Meter>()));
+        builder.Services.AddSingleton(services => new SignInThrottle(services.GetRequiredService<TimeProvider>()));
+        builder.Services.AddSingleton(services => new SignInService(
+            services.GetRequiredService<AccountStore>(),
+            services.GetRequiredService<SignInThrottle>(),
+            services.GetRequiredService<Meter>()));
+        builder.Services.AddSingleton(services => new ApiMeasurements(services.GetRequiredService<Meter>()));
+
+        builder.Services.AddProblemDetails(problems => problems.CustomizeProblemDetails = context =>
+        {
+            // What the framework writes itself (a 500, an empty 404) gets a type of ours too.
+            ProblemDetails problem = context.ProblemDetails;
+            if (problem.Type?.StartsWith("urn:bullseye:problem:", StringComparison.Ordinal) != true)
+            {
+                problem.Type = problem.Status switch
+                {
+                    >= 500 => Problems.Internal,
+                    404 => Problems.NotFound,
+                    _ => problem.Type,
+                };
+            }
+        });
+        builder.Services.AddExceptionHandler<RequestFailureHandler>();
+        builder.Services.AddOpenApi("v1", openApi =>
+        {
+            openApi.AddDocumentTransformer((document, _, _) =>
+            {
+                // The same document whatever address it was asked at, so the checked-in copy is stable.
+                document.Info.Title = "Bullseye API";
+                document.Info.Version = "v1";
+                document.Servers = [];
+                return Task.CompletedTask;
+            });
+            openApi.AddOperationTransformer(async (operation, context, cancellation) =>
+            {
+                if (context.Description.ActionDescriptor.EndpointMetadata.OfType<JsonBody.BodyMetadata>().FirstOrDefault() is { } body)
+                {
+                    operation.RequestBody = new Microsoft.OpenApi.OpenApiRequestBody
+                    {
+                        Required = true,
+                        Content = new Dictionary<string, Microsoft.OpenApi.OpenApiMediaType>
+                        {
+                            ["application/json"] = new() { Schema = await context.GetOrCreateSchemaAsync(body.Type, null, cancellation).ConfigureAwait(false) },
+                        },
+                    };
+                }
+            });
+        });
+        builder.Services.ConfigureHttpJsonOptions(json =>
+        {
+            json.SerializerOptions.Converters.Add(new JsonStringEnumConverter(System.Text.Json.JsonNamingPolicy.CamelCase));
+            json.SerializerOptions.DefaultIgnoreCondition = JsonIgnoreCondition.Never;
+        });
+        configure?.Invoke(builder);
+
+        WebApplication app = builder.Build();
+        try
+        {
+            Prepare(app, options);
+        }
+        catch
+        {
+            // Let go of the database's lock and the rest before the failure goes on.
+            app.DisposeAsync().AsTask().GetAwaiter().GetResult();
+            throw;
+        }
+
+        app.UseExceptionHandler(new ExceptionHandlerOptions { SuppressDiagnosticsCallback = _ => true });
+        app.UseStatusCodePages();
+        app.Use((context, next) =>
+        {
+            IHeaderDictionary headers = context.Response.Headers;
+            headers.XContentTypeOptions = "nosniff";
+            headers.XFrameOptions = "DENY";
+            headers["Referrer-Policy"] = "same-origin";
+            if (context.Request.Path.StartsWithSegments("/api"))
+            {
+                headers.CacheControl = "no-store";
+            }
+
+            return next(context);
+        });
+        app.UseWebSockets();
+        app.UseSessions();
+        if (Directory.Exists(options.WebRoot))
+        {
+            var files = new Microsoft.Extensions.FileProviders.PhysicalFileProvider(Path.GetFullPath(options.WebRoot));
+            app.UseDefaultFiles(new DefaultFilesOptions { FileProvider = files });
+            app.UseStaticFiles(new StaticFileOptions { FileProvider = files });
+        }
+
+        app.UseRouting();
+        app.UseSessionGate();
+        if (options.ExposeOpenApi)
+        {
+            app.MapOpenApi("openapi/{documentName}.json");
+        }
+
+        RouteGroupBuilder api = app.MapApi();
+        SessionApi.Map(api);
+
+        // Whatever under api/ matches no route is a problem in JSON, never the web app's page;
+        // also a path with a dot in it, and a version that does not exist.
+        app.MapFallback("api/{**rest}", () => Problems.Missing("The API route"))
+            .WithMetadata(new Access.FallbackMetadata())
+            .ExcludeFromDescription();
+        return app;
+    }
+
+    /// <summary>The start-up work that must succeed before anything listens.</summary>
+    private static void Prepare(WebApplication app, ControlOptions options)
+    {
+        ILogger logger = app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory);
+        string mediaCore = options.MediaCoreAddress.GetLeftPart(UriPartial.Authority);
+        ControlLog.Starting(logger, options.DataDirectory, options.Keys, mediaCore);
+        try
+        {
+            CreateOwnerOnly(options.DataDirectory);
+            app.Services.GetRequiredService<ControlDatabase>();
+            app.Services.GetRequiredService<SecretBox>();
+            WarnWhenOpen(logger, options.Keys);
+            WarnWhenOpen(logger, Path.Combine(options.Keys, CameraKeyFileName));
+
+            // Built now, not at the first request: it hashes once and checks Unicode normalisation.
+            AccountStore accounts = app.Services.GetRequiredService<AccountStore>();
+            app.Services.GetRequiredService<SignInService>();
+            MakeFirstAdmin(logger, accounts, options);
+        }
+        catch (Exception error) when (error is InvalidDataException or IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            ControlLog.CannotStart(logger, error.Message);
+            throw new ControlStartException(error.Message, error);
+        }
+    }
+
+    /// <summary>The first account from the environment, when there is none yet. A later start with other values changes nothing.</summary>
+    private static void MakeFirstAdmin(ILogger logger, AccountStore accounts, ControlOptions options)
+    {
+        FirstAdminResult result = FirstAdminFromEnvironment.Apply(accounts, options.AdminUser, options.AdminPassword);
+        switch (result.Outcome)
+        {
+            case FirstAdminOutcome.Created:
+                ControlLog.FirstAdmin(logger, result.User!.Name, FromEnvironment);
+                break;
+            case FirstAdminOutcome.AccountExists:
+                ControlLog.AdminPasswordStillSet(logger, FirstAdminFromEnvironment.PasswordVariable);
+                break;
+            case FirstAdminOutcome.Refused:
+                // Going on would leave a box its operator believes claimed open to the first-run screen.
+                foreach (string problem in result.Problems)
+                {
+                    ControlLog.FirstAdminRefused(logger, problem);
+                }
+
+                throw new ControlStartException(result.Problems);
+            case FirstAdminOutcome.NotAsked:
+            default:
+                break;
+        }
+    }
+
+    private static SecretBox CameraKey(ControlOptions options)
+    {
+        byte[] key = KeyFile.LoadOrCreate(Path.Combine(options.Keys, CameraKeyFileName));
+        try
+        {
+            return new SecretBox(key, SecretPurposes.CameraCredential);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(key);
+        }
+    }
+
+    /// <summary>Makes the directory for its owner only (0700) when it is not there; one that is there is left as it is.</summary>
+    private static void CreateOwnerOnly(string directory)
+    {
+        if (Directory.Exists(directory))
+        {
+            return;
+        }
+
+        if (OperatingSystem.IsWindows())
+        {
+            Directory.CreateDirectory(directory);
+            return;
+        }
+
+        if (Path.GetDirectoryName(Path.GetFullPath(directory)) is { Length: > 0 } parent)
+        {
+            Directory.CreateDirectory(parent);
+        }
+
+        Directory.CreateDirectory(directory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+    }
+
+    private static void WarnWhenOpen(ILogger logger, string path)
+    {
+        if (Path.Exists(path) && KeyFile.IsOpenToOthers(path))
+        {
+            ControlLog.OpenToOthers(logger, path);
+        }
+    }
+}
