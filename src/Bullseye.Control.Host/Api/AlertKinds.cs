@@ -1,0 +1,74 @@
+namespace Bullseye.Control.Host.Api;
+
+/// <summary>
+/// The stable names an alert of <c>GET health</c> is known by: the control plane's own, and the
+/// media core's that this release knows (the media core's set grows: a kind not listed here is
+/// passed on as it came, and the web app shows its message under a generic label). The web app
+/// maps each to a short label; its list is <c>ALERT_KINDS</c> in <c>web/src/api/types.ts</c>, and a
+/// test keeps the two the same.
+/// </summary>
+public static class AlertKinds
+{
+    // ----- Raised by the control plane -----
+
+    /// <summary>Error: the media core does not answer. Recording may go on from its saved configuration.</summary>
+    public const string MediaCoreUnreachable = "media-core-unreachable";
+
+    /// <summary>Error, for a camera: its login cannot be opened (the key file is not the one it was sealed with); it has to be entered again.</summary>
+    public const string CameraNeedsLogin = "camera-needs-login";
+
+    /// <summary>Error, for a camera: the media core refused its settings, and runs older ones or none. The message has the media core's reason.</summary>
+    public const string CameraRefused = "camera-refused";
+
+    /// <summary>Error, for a camera: the media core runs the control plane's version and still has nothing of this camera.</summary>
+    public const string CameraNotRecorded = "camera-not-recorded";
+
+    /// <summary>Warning: a change is not sent, because sending it would stop the recording of a camera that needs its login.</summary>
+    public const string ConfigurationHeld = "configuration-held";
+
+    /// <summary>Error: the media core refused the whole configuration and goes on with what it runs. The message has its reason.</summary>
+    public const string ConfigurationRefused = "configuration-refused";
+
+    /// <summary>Warning: the media core ran a newer configuration than the database knew; the database's replaced it. Until the control plane restarts.</summary>
+    public const string DatabaseBehindMediaCore = "database-behind-media-core";
+
+    /// <summary>Warning: part of the stored settings cannot be read (made by hand or damaged); the rest is used.</summary>
+    public const string SettingsUnreadable = "settings-unreadable";
+
+    /// <summary>Warning, for a camera: part of its stored record cannot be read; it is shown without that part.</summary>
+    public const string CameraRecordDamaged = "camera-record-damaged";
+
+    /// <summary>Warning: the space limit holds fewer days of footage than the retention asks for (when the media core does not say so itself).</summary>
+    public const string RetentionTargetNotMet = "retention-target-not-met";
+
+    // ----- Raised by the media core (media_core.proto, Alert.kind) and passed on -----
+
+    public const string DiskTooSlow = "disk-too-slow";
+
+    public const string StorageFailing = "storage-failing";
+
+    public const string StreamStopped = "stream-stopped";
+
+    public const string FilesystemUnreadable = "filesystem-unreadable";
+
+    public const string IndexRebuilt = "index-rebuilt";
+
+    public const string RetentionPolicyInvalid = "retention-policy-invalid";
+
+    public const string RetentionLimitNotMet = "retention-limit-not-met";
+
+    public const string RetentionLockedExceedsLimit = "retention-locked-exceeds-limit";
+
+    public const string RetentionLimitUnreachable = "retention-limit-unreachable";
+
+    public const string RetentionDeleteFailed = "retention-delete-failed";
+
+    /// <summary>Every kind listed above, in the order above.</summary>
+    public static IReadOnlyList<string> All { get; } =
+    [
+        MediaCoreUnreachable, CameraNeedsLogin, CameraRefused, CameraNotRecorded, ConfigurationHeld, ConfigurationRefused,
+        DatabaseBehindMediaCore, SettingsUnreadable, CameraRecordDamaged, RetentionTargetNotMet,
+        DiskTooSlow, StorageFailing, StreamStopped, FilesystemUnreadable, IndexRebuilt, RetentionPolicyInvalid,
+        RetentionLimitNotMet, RetentionLockedExceedsLimit, RetentionLimitUnreachable, RetentionDeleteFailed,
+    ];
+}

@@ -1,0 +1,258 @@
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using Bullseye.Control.Host.Api;
+using Bullseye.Control.Host.Store;
+using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.DependencyInjection;
+using Wire = Bullseye.Contracts.Media;
+
+namespace Bullseye.Tests.Unit.ControlHost;
+
+public partial class HealthApiTests
+{
+    private static async Task<ControlHostFixture> SignedInAsync()
+    {
+        ControlHostFixture host = await ControlHostFixture.StartAsync();
+        await host.SignInAsync();
+        return host;
+    }
+
+    private static async Task<JsonElement> HealthAsync(ControlHostFixture host) =>
+        JsonDocument.Parse(await host.Client.GetStringAsync("api/v1/health")).RootElement;
+
+    private static IEnumerable<(string? Kind, string? Camera, string? Severity)> Alerts(JsonElement health) =>
+        health.GetProperty("alerts").EnumerateArray().Select(alert => (alert.GetProperty("kind").GetString(), alert.GetProperty("cameraId").GetString(), alert.GetProperty("severity").GetString()));
+
+    [Fact]
+    public async Task With_nothing_wrong_health_is_ok_and_shows_storage()
+    {
+        await using ControlHostFixture host = await SignedInAsync();
+        host.Media.Status.Storage = new Wire.StorageStatus { LimitBytes = 900, UsedBytes = 300, ReachDays = 45.04 };
+        await host.SyncAsync();
+
+        JsonElement health = await HealthAsync(host);
+
+        Assert.Equal("ok", health.GetProperty("status").GetString());
+        Assert.Empty(health.GetProperty("alerts").EnumerateArray());
+        Assert.Equal((45.0, JsonValueKind.Null), (health.GetProperty("storage").GetProperty("reachDays").GetDouble(), health.GetProperty("storage").GetProperty("filesystemBytes").ValueKind));
+    }
+
+    [Fact]
+    public async Task Health_carries_the_media_cores_alerts_and_storage_and_the_worst_severity_decides()
+    {
+        await using ControlHostFixture host = await SignedInAsync();
+        MediaLinkTests.AddCamera(host, "gate");
+        host.Media.Status.Storage = new Wire.StorageStatus { LimitBytes = 900, UsedBytes = 300, FilesystemBytes = 1000, ReachDays = 12.5 };
+        host.Media.Status.Alerts.Add(new Wire.Alert { Kind = "disk-too-slow", Severity = Wire.AlertSeverity.Warning, Message = "Footage was dropped.", CameraId = "gate", SinceUnixMs = 1_791_878_400_000 });
+        await host.SyncAsync();
+
+        JsonElement health = await HealthAsync(host);
+
+        Assert.Equal("warning", health.GetProperty("status").GetString());
+        JsonElement first = health.GetProperty("alerts")[0];
+        Assert.Equal(("disk-too-slow", "gate", "Footage was dropped."), (first.GetProperty("kind").GetString(), first.GetProperty("cameraId").GetString(), first.GetProperty("message").GetString()));
+        Assert.Equal(DateTimeOffset.FromUnixTimeMilliseconds(1_791_878_400_000), first.GetProperty("since").GetDateTimeOffset());
+        Assert.Equal("retention-target-not-met", health.GetProperty("alerts")[1].GetProperty("kind").GetString());
+        Assert.Equal((900, 300, 1000, 12.5, 30), (health.GetProperty("storage").GetProperty("limitBytes").GetInt64(), health.GetProperty("storage").GetProperty("usedBytes").GetInt64(), health.GetProperty("storage").GetProperty("filesystemBytes").GetInt64(), health.GetProperty("storage").GetProperty("reachDays").GetDouble(), health.GetProperty("storage").GetProperty("totalDays").GetInt32()));
+    }
+
+    [Fact]
+    public async Task The_retention_target_is_not_said_twice_when_the_media_core_says_it_itself()
+    {
+        await using ControlHostFixture host = await SignedInAsync();
+        host.Media.Status.Storage = new Wire.StorageStatus { LimitBytes = 900, UsedBytes = 300, ReachDays = 12.5 };
+        host.Media.Status.Alerts.Add(new Wire.Alert { Kind = AlertKinds.RetentionLimitNotMet, Severity = Wire.AlertSeverity.Warning, Message = "The limit holds 12 days." });
+        await host.SyncAsync();
+
+        Assert.Equal([AlertKinds.RetentionLimitNotMet], Alerts(await HealthAsync(host)).Select(alert => alert.Kind));
+    }
+
+    [Fact]
+    public async Task A_severity_or_a_kind_from_a_newer_media_core_is_shown_as_a_warning_by_its_message()
+    {
+        await using ControlHostFixture host = await SignedInAsync();
+        host.Media.Status.Alerts.Add(new Wire.Alert { Kind = "from-the-future", Severity = (Wire.AlertSeverity)7, Message = "Something new." });
+        await host.SyncAsync();
+
+        JsonElement health = await HealthAsync(host);
+
+        Assert.Equal(("from-the-future", null, "warning"), Assert.Single(Alerts(health)));
+        Assert.Equal(host.Time.GetUtcNow(), health.GetProperty("alerts")[0].GetProperty("since").GetDateTimeOffset());
+    }
+
+    [Fact]
+    public async Task An_alert_keeps_the_time_it_was_first_seen()
+    {
+        await using ControlHostFixture host = await SignedInAsync();
+        host.Media.Down = true;
+        await host.SyncAsync();
+        DateTimeOffset first = (await HealthAsync(host)).GetProperty("alerts")[0].GetProperty("since").GetDateTimeOffset();
+
+        host.Time.StepWallClock(TimeSpan.FromMinutes(3));
+        await host.SyncAsync();
+        JsonElement later = (await HealthAsync(host)).GetProperty("alerts")[0];
+
+        Assert.Equal(("media-core-unreachable", first), (later.GetProperty("kind").GetString(), later.GetProperty("since").GetDateTimeOffset()));
+    }
+
+    [Fact]
+    public async Task A_camera_that_needs_its_login_is_said_by_id_also_while_the_media_core_is_away()
+    {
+        await using ControlHostFixture host = await SignedInAsync();
+        MediaLinkTests.AddCamera(host, "gate");
+        MediaLinkTests.SpoilLogin(host, "gate");
+        host.Media.Down = true;
+        await host.SyncAsync();
+
+        Assert.Equal(
+            [(AlertKinds.MediaCoreUnreachable, null, "error"), (AlertKinds.CameraNeedsLogin, "gate", "error")],
+            Alerts(await HealthAsync(host)));
+    }
+
+    [Fact]
+    public async Task A_held_push_is_said_with_the_camera_that_holds_it()
+    {
+        await using ControlHostFixture host = await SignedInAsync();
+        MediaLinkTests.AddCamera(host, "gate");
+        await host.SyncAsync();
+        MediaLinkTests.SpoilLogin(host, "gate");
+        MediaLinkTests.AddCamera(host, "yard");
+        host.Link.Changed();
+        await host.SyncAsync();
+
+        Assert.Equal(
+            [(AlertKinds.CameraNeedsLogin, "gate", "error"), (AlertKinds.ConfigurationHeld, null, "warning")],
+            Alerts(await HealthAsync(host)));
+    }
+
+    [Fact]
+    public async Task A_camera_the_media_core_refused_is_said_with_its_reason_and_what_it_runs()
+    {
+        await using ControlHostFixture host = await SignedInAsync();
+        MediaLinkTests.AddCamera(host, "gate");
+        await host.SyncAsync();
+        host.Media.Refuse["gate"] = "Its stream address is not one the recorder can use.";
+        host.Services.GetRequiredService<CameraStore>().ReplaceSecret("gate", new CameraSecret("viewer", "x", new Uri("rtsp://192.0.2.10/other"), null));
+        host.Link.Changed();
+        await host.SyncAsync();
+
+        JsonElement alert = Assert.Single((await HealthAsync(host)).GetProperty("alerts").EnumerateArray());
+
+        Assert.Equal((AlertKinds.CameraRefused, "gate", "error"), (alert.GetProperty("kind").GetString(), alert.GetProperty("cameraId").GetString(), alert.GetProperty("severity").GetString()));
+        Assert.Equal("The recorder refused this camera's new settings and goes on with those of version 1: Its stream address is not one the recorder can use.", alert.GetProperty("message").GetString());
+    }
+
+    [Fact]
+    public async Task A_refusal_from_a_media_core_that_reports_no_cameras_is_taken_from_its_answer()
+    {
+        await using ControlHostFixture host = await SignedInAsync();
+        MediaLinkTests.AddCamera(host, "gate");
+        host.Media.Refuse["gate"] = "No.";
+        await host.SyncAsync();
+        host.Media.Status.Cameras.Clear();
+        await host.SyncAsync();
+
+        Assert.Equal([(AlertKinds.CameraRefused, "gate", "error")], Alerts(await HealthAsync(host)));
+    }
+
+    [Fact]
+    public async Task A_camera_the_media_core_has_nothing_of_once_it_runs_this_version_is_not_recorded()
+    {
+        await using ControlHostFixture host = await SignedInAsync();
+        MediaLinkTests.AddCamera(host, "gate");
+
+        // Not pushed yet: nothing to say.
+        Assert.Empty(Alerts(await HealthAsync(host)));
+
+        await host.SyncAsync();
+        host.Media.Status.Cameras.Clear();
+        await host.SyncAsync();
+
+        Assert.Equal([(AlertKinds.CameraNotRecorded, "gate", "error")], Alerts(await HealthAsync(host)));
+    }
+
+    [Fact]
+    public async Task A_configuration_refused_whole_is_said_with_the_reason()
+    {
+        await using ControlHostFixture host = await SignedInAsync();
+        MediaLinkTests.AddCamera(host, "gate");
+        host.Media.RefuseWhole = "The segment length must be 2 to 600 seconds.";
+        await host.SyncAsync();
+
+        JsonElement alert = Assert.Single((await HealthAsync(host)).GetProperty("alerts").EnumerateArray());
+
+        Assert.Equal(AlertKinds.ConfigurationRefused, alert.GetProperty("kind").GetString());
+        Assert.EndsWith("The segment length must be 2 to 600 seconds.", alert.GetProperty("message").GetString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_database_found_behind_the_media_core_is_said()
+    {
+        await using ControlHostFixture host = await SignedInAsync();
+        host.Media.Status.AppliedVersion = 9;
+        await host.SyncAsync();
+
+        Assert.Equal([(AlertKinds.DatabaseBehindMediaCore, null, "warning")], Alerts(await HealthAsync(host)));
+    }
+
+    [Fact]
+    public async Task Stored_settings_that_cannot_be_read_and_a_damaged_camera_record_are_said()
+    {
+        await using ControlHostFixture host = await SignedInAsync();
+        MediaLinkTests.AddCamera(host, "gate");
+        using (SqliteConnection connection = host.Services.GetRequiredService<ControlDatabase>().Connect())
+        using (SqliteCommand command = connection.CreateCommand())
+        {
+            command.CommandText = """
+                INSERT INTO settings (scope, json, updated_ms, revision) VALUES ('global', '{"no.such.setting": 1}', 0, 1);
+                UPDATE cameras SET created_ms = 'not a time' WHERE id = 'gate';
+                """;
+            command.ExecuteNonQuery();
+        }
+
+        await host.SyncAsync();
+
+        Assert.Equal(
+            [(AlertKinds.SettingsUnreadable, null, "warning"), (AlertKinds.CameraRecordDamaged, "gate", "warning")],
+            Alerts(await HealthAsync(host)));
+    }
+
+    [Fact]
+    public async Task No_health_answer_holds_an_address_or_a_login()
+    {
+        await using ControlHostFixture host = await SignedInAsync();
+        MediaLinkTests.AddCamera(host, "gate");
+        MediaLinkTests.AddCamera(host, "yard");
+        MediaLinkTests.SpoilLogin(host, "yard");
+        host.Media.Refuse["gate"] = "Refused.";
+        await host.SyncAsync();
+
+        string text = await host.Client.GetStringAsync("api/v1/health");
+
+        Assert.DoesNotContain("192.0.2.10", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("rtsp", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("viewer", text, StringComparison.Ordinal);
+    }
+
+    [GeneratedRegex(@"export const ALERT_KINDS = \[(?<list>[^\]]*)\]", RegexOptions.Singleline)]
+    private static partial Regex WebKinds();
+
+    [Fact]
+    public void The_server_and_the_web_app_know_the_same_alert_kinds()
+    {
+        DirectoryInfo? directory = new(AppContext.BaseDirectory);
+        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "Bullseye.slnx")))
+        {
+            directory = directory.Parent;
+        }
+
+        Assert.NotNull(directory);
+        string types = File.ReadAllText(Path.Combine(directory.FullName, "web", "src", "api", "types.ts"));
+        Match list = WebKinds().Match(types);
+        Assert.True(list.Success);
+        string[] web = [.. Regex.Matches(list.Groups["list"].Value, "'([a-z-]+)'").Select(match => match.Groups[1].Value)];
+
+        Assert.Equal(AlertKinds.All, web);
+        Assert.Equal(AlertKinds.All.Count, AlertKinds.All.Distinct().Count());
+    }
+}

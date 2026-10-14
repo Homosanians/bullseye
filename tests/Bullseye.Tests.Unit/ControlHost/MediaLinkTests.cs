@@ -1,0 +1,378 @@
+using System.Diagnostics.Metrics;
+using Bullseye.Control.Domain.Settings;
+using Bullseye.Control.Host.Media;
+using Bullseye.Control.Host.Store;
+using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.DependencyInjection;
+using Wire = Bullseye.Contracts.Media;
+
+namespace Bullseye.Tests.Unit.ControlHost;
+
+public class MediaLinkTests
+{
+    private const string MadeUpPassword = "p-5d2e-made-up-camera-password";
+
+    internal static long AddCamera(ControlHostFixture host, string id) => host.Services.GetRequiredService<CameraStore>().Add(
+        new CameraRecord(id, id, "CameraSim", "H264 Dual", "192.0.2.10", null, null, null, host.Time.GetUtcNow()),
+        new CameraSecret("viewer", MadeUpPassword, new Uri($"rtsp://192.0.2.10/{id}"), null));
+
+    /// <summary>Spoils a camera's sealed login, as a key file that is not the one it was sealed with would.</summary>
+    internal static void SpoilLogin(ControlHostFixture host, string id)
+    {
+        using SqliteConnection connection = host.Services.GetRequiredService<ControlDatabase>().Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = "UPDATE cameras SET secret = randomblob(64) WHERE id = $id;";
+        command.Parameters.AddWithValue("$id", id);
+        Assert.Equal(1, command.ExecuteNonQuery());
+    }
+
+    [Fact]
+    public async Task The_media_core_is_brought_to_the_control_planes_version_and_then_left_alone()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        MediaLink link = host.Services.GetRequiredService<MediaLink>();
+        AddCamera(host, "gate");
+
+        await link.SyncOnceAsync(CancellationToken.None);
+        await link.SyncOnceAsync(CancellationToken.None);
+
+        Assert.Equal(1, Assert.Single(host.Media.Applied).Version);
+        Assert.Equal("gate", Assert.Single(host.Media.Applied[0].Cameras).Id);
+        Assert.Equal(Wire.ContractRevision.Current, host.Media.Applied[0].ContractRevision);
+        Assert.True(link.Reachable);
+        Assert.Equal((1L, PushOutcome.Applied), (link.Snapshot.LastPush!.Version, link.Snapshot.LastPush.Outcome));
+    }
+
+    [Fact]
+    public async Task Nothing_is_pushed_while_nothing_was_ever_configured()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+
+        await host.SyncAsync();
+
+        Assert.Empty(host.Media.Applied);
+        Assert.True(host.Link.Reachable);
+    }
+
+    [Fact]
+    public async Task A_media_core_that_was_down_gets_the_newest_configuration_when_it_is_back()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        MediaLink link = host.Services.GetRequiredService<MediaLink>();
+        host.Media.Down = true;
+        AddCamera(host, "gate");
+        await link.SyncOnceAsync(CancellationToken.None);
+        Assert.False(link.Reachable);
+        AddCamera(host, "yard");
+
+        host.Media.Down = false;
+        await link.SyncOnceAsync(CancellationToken.None);
+
+        Assert.Equal(2, Assert.Single(host.Media.Applied).Version);
+        Assert.Equal(["gate", "yard"], host.Media.Applied[0].Cameras.Select(camera => camera.Id));
+    }
+
+    [Fact]
+    public async Task At_every_reconnect_the_configuration_is_pushed_again_whatever_the_versions_say()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        AddCamera(host, "gate");
+        await host.SyncAsync();
+
+        host.Media.Down = true;
+        await host.SyncAsync();
+        host.Media.Down = false;
+        await host.SyncAsync();
+        await host.SyncAsync();
+
+        Assert.Equal([1L, 1L], host.Media.Applied.Select(desired => desired.Version));
+    }
+
+    [Fact]
+    public async Task A_media_core_that_runs_a_newer_version_than_the_database_knows_is_told_the_databases()
+    {
+        // The database was restored from a backup; the media core still runs what it was last told.
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        host.Media.Status.AppliedVersion = 40;
+        AddCamera(host, "gate");
+
+        await host.Services.GetRequiredService<MediaLink>().SyncOnceAsync(CancellationToken.None);
+
+        Assert.Equal(41, Assert.Single(host.Media.Applied).Version);
+        Assert.Equal(41, host.Services.GetRequiredService<ControlDatabase>().ConfigVersion);
+        Assert.NotNull(host.Link.Snapshot.DatabaseBehindAt);
+        Assert.Contains(host.Logs.Lines, line => line.Message.Contains("newer than this database's 1", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_wiped_database_replaces_what_the_media_core_runs_with_its_empty_configuration()
+    {
+        // The decision: the database is the source of truth. Its configuration, empty or not, replaces the media core's.
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        host.Media.Status.AppliedVersion = 12;
+        host.Media.Status.Cameras.Add(new Wire.CameraState { CameraId = "gate", RunsVersion = 12 });
+
+        await host.SyncAsync();
+
+        Wire.DesiredConfiguration pushed = Assert.Single(host.Media.Applied);
+        Assert.Equal((13L, 0), (pushed.Version, pushed.Cameras.Count));
+    }
+
+    [Fact]
+    public async Task An_answer_that_a_newer_version_runs_is_met_with_a_version_past_it_once()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        AddCamera(host, "gate");
+        host.Media.NewerArrives = 60;
+
+        await host.SyncAsync();
+
+        Assert.Equal(61, Assert.Single(host.Media.Applied).Version);
+        Assert.Equal(61, host.Services.GetRequiredService<ControlDatabase>().ConfigVersion);
+        Assert.Equal(2, host.Media.ApplyCalls);
+    }
+
+    [Fact]
+    public async Task The_cameras_the_media_core_refuses_are_known_by_id_with_its_reason()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        AddCamera(host, "gate");
+        AddCamera(host, "yard");
+        host.Media.Refuse["yard"] = "The stream address is not one the recorder can use.";
+
+        await host.SyncAsync();
+
+        PushResult push = host.Link.Snapshot.LastPush!;
+        Assert.Equal(PushOutcome.Applied, push.Outcome);
+        Assert.Equal(new CameraRefusal("yard", "The stream address is not one the recorder can use."), Assert.Single(push.Refused));
+        Assert.Contains(host.Logs.Lines, line => line.Message.Contains("Camera yard was refused", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_configuration_refused_whole_leaves_the_media_core_reachable_and_says_why()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        AddCamera(host, "gate");
+        host.Media.RefuseWhole = "The segment length must be 2 to 600 seconds.";
+
+        await host.SyncAsync();
+
+        Assert.True(host.Link.Reachable);
+        Assert.Equal((PushOutcome.Refused, "The segment length must be 2 to 600 seconds."), (host.Link.Snapshot.LastPush!.Outcome, host.Link.Snapshot.LastPush.Reason));
+    }
+
+    [Fact]
+    public async Task A_change_is_pushed_on_the_links_own_task_and_changes_while_a_push_runs_make_one_more_with_the_newest()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        host.Media.HoldApply = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        AddCamera(host, "gate");
+        host.Link.Changed();
+        await host.Media.ApplyBegun.Task.WaitAsync(TimeSpan.FromSeconds(30));
+
+        // Three changes while the first push is held.
+        AddCamera(host, "yard");
+        host.Link.Changed();
+        AddCamera(host, "door");
+        host.Link.Changed();
+        AddCamera(host, "shed");
+        host.Link.Changed();
+        host.Media.HoldApply.SetResult();
+
+        Wire.DesiredConfiguration last = await host.Media.AppliedAsync(desired => desired.Version == 4);
+
+        Assert.Equal(["door", "gate", "shed", "yard"], last.Cameras.Select(camera => camera.Id));
+        Assert.Equal([1L, 4L], host.Media.Applied.Select(desired => desired.Version));
+        Assert.Equal(1, host.Media.MostInFlight);
+    }
+
+    [Fact]
+    public async Task The_api_is_never_held_up_by_a_media_core_that_does_not_answer()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        await host.SignInAsync();
+        AddCamera(host, "gate");
+        host.Media.HoldStatus = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var giveUp = new CancellationTokenSource();
+        Task stuck = host.Link.SyncOnceAsync(giveUp.Token);
+
+        using HttpResponseMessage devices = await host.Client.GetAsync("api/v1/devices");
+        using HttpResponseMessage health = await host.Client.GetAsync("api/v1/health");
+        using HttpResponseMessage deleted = await host.Client.DeleteAsync("api/v1/devices/gate");
+
+        Assert.Equal((System.Net.HttpStatusCode.OK, System.Net.HttpStatusCode.OK, System.Net.HttpStatusCode.NoContent), (devices.StatusCode, health.StatusCode, deleted.StatusCode));
+        Assert.False(stuck.IsCompleted);
+        await giveUp.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => stuck);
+    }
+
+    [Fact]
+    public async Task While_the_media_core_does_not_answer_it_is_asked_again_after_a_wait_that_doubles_up_to_a_bound()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        host.Media.Down = true;
+        var waits = new List<TimeSpan>();
+
+        // The link waits its interval after the first pass; each pass that finds the media core down waits longer.
+        Assert.Equal(MediaLink.Interval, await host.Time.NextDelayAsync());
+        host.Time.Advance(MediaLink.Interval);
+        for (int i = 0; i < 7; i++)
+        {
+            TimeSpan wait = await host.Time.NextDelayAsync();
+            waits.Add(wait);
+            host.Time.Advance(wait);
+        }
+
+        Assert.Equal([1, 2, 4, 8, 16, 30, 30], waits.Select(wait => (int)wait.TotalSeconds));
+        Assert.False(host.Link.Reachable);
+
+        host.Media.Down = false;
+        host.Time.Advance(await host.Time.NextDelayAsync());
+        Assert.Equal(MediaLink.Interval, await host.Time.NextDelayAsync());
+        Assert.True(host.Link.Reachable);
+    }
+
+    [Fact]
+    public async Task A_push_that_would_stop_recording_a_camera_whose_login_does_not_open_is_held_back_until_it_is_deleted()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        AddCamera(host, "gate");
+        AddCamera(host, "yard");
+        await host.SyncAsync();
+        SpoilLogin(host, "gate");
+
+        AddCamera(host, "door");
+        host.Link.Changed();
+        await host.SyncAsync();
+
+        Assert.Single(host.Media.Applied);
+        Assert.Equal((PushOutcome.Held, "gate"), (host.Link.Snapshot.LastPush!.Outcome, Assert.Single(host.Link.Snapshot.LastPush.Held)));
+        Assert.Contains("gate", host.Link.Snapshot.NeedsLogin);
+
+        host.Services.GetRequiredService<CameraStore>().Delete("gate");
+        host.Link.Changed();
+        await host.SyncAsync();
+
+        Assert.Equal(["door", "yard"], host.Media.Applied[^1].Cameras.Select(camera => camera.Id));
+    }
+
+    [Fact]
+    public async Task A_camera_whose_login_does_not_open_and_that_the_media_core_does_not_run_is_left_out_of_the_push()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        AddCamera(host, "gate");
+        AddCamera(host, "yard");
+        SpoilLogin(host, "gate");
+
+        await host.SyncAsync();
+
+        Assert.Equal(["yard"], Assert.Single(host.Media.Applied).Cameras.Select(camera => camera.Id));
+        Assert.Contains("gate", host.Link.Snapshot.NeedsLogin);
+    }
+
+    [Fact]
+    public async Task The_id_of_a_deleted_camera_is_released_once_the_media_core_holds_no_footage_under_it()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        CameraStore cameras = host.Services.GetRequiredService<CameraStore>();
+        AddCamera(host, "gate");
+        await host.SyncAsync();
+        cameras.Delete("gate");
+        host.Media.Status.Storage = new Wire.StorageStatus { LimitBytes = 900, UsedBytes = 300 };
+        var footage = new List<Wire.Segment> { new() { StartUnixMs = 1, DurationMs = 60_000, SizeBytes = 10 } };
+        host.Media.Segments = request => new Wire.SegmentsReply { Segments = { request.CameraId == "gate" && request.Role == Wire.StreamRole.Sub ? footage : [] } };
+
+        host.Time.Advance(MediaLink.RetiredCheckInterval);
+        await host.SyncAsync();
+        Assert.Contains(cameras.RetiredIds(), id => id.Id == "gate");
+
+        footage.Clear();
+        host.Time.Advance(MediaLink.RetiredCheckInterval);
+        await host.SyncAsync();
+        Assert.DoesNotContain(cameras.RetiredIds(), id => id.Id == "gate");
+        Assert.True(cameras.IsIdFree("gate"));
+    }
+
+    [Theory]
+    [InlineData("index-rebuilt")]
+    [InlineData("filesystem-unreadable")]
+    [InlineData("storage-failing")]
+    public async Task No_id_is_released_while_the_media_core_says_its_index_may_not_be_whole(string kind)
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        CameraStore cameras = host.Services.GetRequiredService<CameraStore>();
+        AddCamera(host, "gate");
+        await host.SyncAsync();
+        cameras.Delete("gate");
+        host.Media.Status.Storage = new Wire.StorageStatus { LimitBytes = 900, UsedBytes = 300 };
+        host.Media.Status.Alerts.Add(new Wire.Alert { Kind = kind, Severity = Wire.AlertSeverity.Warning, Message = "Something about the index." });
+
+        host.Time.Advance(MediaLink.RetiredCheckInterval);
+        await host.SyncAsync();
+
+        Assert.Contains(cameras.RetiredIds(), id => id.Id == "gate");
+    }
+
+    [Fact]
+    public async Task No_id_is_released_by_a_media_core_that_cannot_list_segments()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        CameraStore cameras = host.Services.GetRequiredService<CameraStore>();
+        AddCamera(host, "gate");
+        await host.SyncAsync();
+        cameras.Delete("gate");
+        host.Media.Status.Storage = new Wire.StorageStatus { LimitBytes = 900, UsedBytes = 300 };
+        host.Media.Segments = _ => throw new MediaUnavailableException("The media core did not answer (Unimplemented).");
+
+        host.Time.Advance(MediaLink.RetiredCheckInterval);
+        await host.SyncAsync();
+
+        Assert.Contains(cameras.RetiredIds(), id => id.Id == "gate");
+        Assert.True(host.Link.Reachable);
+    }
+
+    [Fact]
+    public async Task No_log_line_holds_a_camera_password_and_nothing_the_link_keeps_does()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        AddCamera(host, "gate");
+        host.Media.Refuse["gate"] = "Refused for the test.";
+        await host.SyncAsync();
+        host.Media.Down = true;
+        await host.SyncAsync();
+
+        Assert.DoesNotContain(MadeUpPassword, host.Logs.Text, StringComparison.Ordinal);
+        Assert.Contains(host.Logs.Lines, line => line.Message.Contains("Configuration version 1", StringComparison.Ordinal));
+        Assert.DoesNotContain(MadeUpPassword, host.Link.Snapshot.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task What_the_link_does_is_measured_and_no_tag_holds_an_address_or_a_login()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        using var readings = new MeterReadings(host.Services.GetRequiredService<Meter>());
+        AddCamera(host, "gate");
+        await host.SyncAsync();
+
+        readings.Collect();
+
+        Assert.Equal(1, readings.Sum("bullseye.control.media.pushes", "outcome", "applied"));
+        Assert.Equal(1, readings.Last("bullseye.control.media.reachable"));
+        Assert.Equal(1, readings.Last("bullseye.control.media.applied.version"));
+        Assert.DoesNotContain(readings.Tags, tag => $"{tag.Value}".Contains("192.0.2.10", StringComparison.Ordinal) || $"{tag.Value}".Contains(MadeUpPassword, StringComparison.Ordinal) || $"{tag.Value}".Contains("viewer", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_settings_layer_is_pushed_as_it_resolves()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        AddCamera(host, "gate");
+        SettingsSaveResult saved = host.Services.GetRequiredService<SettingsStore>().SaveCamera("gate", new SettingsLayer { RetentionTotalDays = 90 });
+        Assert.NotNull(saved.ConfigVersion);
+
+        host.Link.Changed();
+        Wire.DesiredConfiguration pushed = await host.Media.AppliedAsync(desired => desired.Version == saved.ConfigVersion);
+
+        Assert.Equal(90, pushed.Cameras[0].Retention.TotalDays);
+    }
+}

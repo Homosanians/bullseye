@@ -52,6 +52,18 @@ internal sealed class MeterReadings : IDisposable
         }
     }
 
+    /// <summary>Has every observable instrument report now.</summary>
+    public void Collect() => _listener.RecordObservableInstruments();
+
+    /// <summary>The last value an instrument reported, or null when it reported none.</summary>
+    public double? Last(string instrument)
+    {
+        lock (_measured)
+        {
+            return Matching(instrument, null, null).Select(entry => (double?)entry.Value).LastOrDefault();
+        }
+    }
+
     public void Dispose() => _listener.Dispose();
 
     private IEnumerable<(string Instrument, double Value, KeyValuePair<string, object?>[] Tags)> Matching(string instrument, string? tag, string? value) =>

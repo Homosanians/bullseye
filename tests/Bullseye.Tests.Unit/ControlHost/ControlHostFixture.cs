@@ -2,6 +2,7 @@ using System.Diagnostics.Metrics;
 using System.Net;
 using System.Net.Http.Json;
 using Bullseye.Control.Host.Hosting;
+using Bullseye.Control.Host.Media;
 using Bullseye.Control.Host.Store;
 using Bullseye.Tests.Unit.Media;
 using Bullseye.Tests.Unit.Storage;
@@ -76,6 +77,14 @@ internal sealed class ControlHostFixture : IAsyncDisposable
 
     public string DataDirectory => _directory.Path;
 
+    /// <summary>The media core the host talks to: a <see cref="FakeMediaCore"/> unless the test registered another.</summary>
+    public FakeMediaCore Media => (FakeMediaCore)Services.GetRequiredService<IMediaCore>();
+
+    public MediaLink Link => Services.GetRequiredService<MediaLink>();
+
+    /// <summary>One pass of the media link, so that what the API reads is what the media core says now.</summary>
+    public Task SyncAsync() => Link.SyncOnceAsync(CancellationToken.None);
+
     public static Task<ControlHostFixture> StartAsync(Action<IServiceCollection>? services = null, bool withAdmin = true) =>
         StartAsync(services, withAdmin, https: false);
 
@@ -95,6 +104,9 @@ internal sealed class ControlHostFixture : IAsyncDisposable
         {
             routes?.Invoke(app);
             await app.StartAsync();
+
+            // The link's first pass runs on its own task; a test begins once it is over, so it cannot race the test.
+            await app.Services.GetRequiredService<MediaLink>().FirstPass.WaitAsync(TimeSpan.FromSeconds(30));
         }
         catch
         {
@@ -143,6 +155,10 @@ internal sealed class ControlHostFixture : IAsyncDisposable
             SignInService.MaxConcurrentChecks,
             TimeSpan.Zero));
         builder.Services.AddSingleton<IStartupFilter, TestAddressFilter>();
+
+        // The fake media core, before the caller's services, so a test can swap in another.
+        builder.Services.RemoveAll<IMediaCore>();
+        builder.Services.AddSingleton<IMediaCore>(new FakeMediaCore());
         services?.Invoke(builder.Services);
     }
 
