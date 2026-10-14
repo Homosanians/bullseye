@@ -30,6 +30,9 @@ const API_ONLY: readonly string[] = [
   'PUT devices/{id}/login',
   // Confirm that this database's configuration replaces what the recorder runs (Task 25).
   'POST media/replace',
+  // One camera's settings with its overrides, read and changed (Task 27); the page has the global layer only.
+  'GET devices/{id}/settings',
+  'PATCH devices/{id}/settings',
 ];
 
 /**
@@ -47,8 +50,6 @@ const NOT_YET_SERVED: readonly string[] = [
   'POST adoptions/{id}/test',
   'POST adoptions/{id}/confirm',
   'DELETE adoptions/{id}',
-  'GET settings',
-  'PATCH settings',
   ...MEDIA_ROUTES,
 ];
 

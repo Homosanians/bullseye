@@ -135,4 +135,10 @@ internal static partial class ControlLog
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Camera {Camera} was given a new login by {User}")]
     public static partial void CameraLoginReplaced(ILogger logger, string camera, string user);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The global settings were changed by {User} to revision {Revision}: {Settings} (pushed to the media core: {Pushed})")]
+    public static partial void GlobalSettingsChanged(ILogger logger, string user, long revision, string settings, bool pushed);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The settings of camera {Camera} were changed by {User} to revision {Revision}: {Settings} (pushed to the media core: {Pushed})")]
+    public static partial void CameraSettingsChanged(ILogger logger, string camera, string user, long revision, string settings, bool pushed);
 }
