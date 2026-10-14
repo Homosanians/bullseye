@@ -1,0 +1,34 @@
+import { createContext } from 'react';
+import type { ConnectionSlots } from './liveGrid';
+import type { WebSocketLike } from './liveStream';
+
+/**
+ * How a tile opens its socket. Undefined means the browser's `WebSocket`, which is what a
+ * production build has. A build with the mocked API sets the mock's socket (src/video/mockLive.ts)
+ * in `main.tsx`, so that no tile reaches for a server that is not there.
+ */
+export const LiveSocketContext = createContext<((url: string) => WebSocketLike) | undefined>(
+  undefined,
+);
+
+/** A socket that stays connecting for ever, for a test or a page that wants tiles and no streams. */
+export function idleSocket(): WebSocketLike {
+  return {
+    binaryType: '',
+    onopen: null,
+    onmessage: null,
+    onclose: null,
+    onerror: null,
+    close: () => undefined,
+  };
+}
+
+/** What the live grid shares between its tiles. A tile outside a grid has none of it and just plays. */
+export interface LiveGridShared {
+  /** The places for simultaneous streams. */
+  slots: ConnectionSlots;
+  /** Resolves false when the session is gone; one request for all tiles. */
+  checkSession: () => Promise<boolean>;
+}
+
+export const LiveGridContext = createContext<LiveGridShared | null>(null);
