@@ -162,6 +162,21 @@ public class DeviceApiTests
         Assert.Equal("Front gate", host.Services.GetRequiredService<CameraStore>().Find("gate")!.Name);
     }
 
+    [Fact]
+    public async Task Every_change_is_followed_by_a_push_even_one_that_takes_no_version()
+    {
+        await using ControlHostFixture host = await HostWithGateAsync();
+        await host.SyncAsync();
+        host.Media.ExpectApply();
+
+        // A rename takes no version: the media core does not know names. The push follows all the same.
+        Assert.Equal(HttpStatusCode.OK, (await host.Client.PatchAsJsonAsync("api/v1/devices/gate", new { name = "Front gate" })).StatusCode);
+        await host.Media.ApplyBegun.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        await host.SyncAsync();
+
+        Assert.Equal([1L, 1L], host.Media.Applied.Select(desired => desired.Version));
+    }
+
     [Theory]
     [InlineData("{}", "name")]
     [InlineData("{\"name\":\"   \"}", "name")]
