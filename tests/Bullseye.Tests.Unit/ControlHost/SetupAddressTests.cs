@@ -11,8 +11,9 @@ namespace Bullseye.Tests.Unit.ControlHost;
 
 /// <summary>
 /// DNS rebinding: a page on a public name the attacker controls, rebound to the box's address,
-/// sends <c>Host</c> and <c>Origin</c> with its own name, both matching. The first-run setup is
-/// therefore taken only through names that cannot be such a name.
+/// sends <c>Host</c> and <c>Origin</c> with its own name, both matching. Every request, the
+/// first-run setup first among them, is therefore taken only through names that cannot be such a
+/// name (the Host allow-list, <see cref="HostAllowListTests"/>).
 /// </summary>
 public class SetupAddressTests
 {
@@ -33,12 +34,12 @@ public class SetupAddressTests
         string text = await refused.Content.ReadAsStringAsync();
         JsonElement body = JsonDocument.Parse(text).RootElement;
 
-        Assert.Equal(HttpStatusCode.Forbidden, refused.StatusCode);
-        Assert.Equal("urn:bullseye:problem:setup-address", body.GetProperty("type").GetString());
+        Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
+        Assert.Equal("urn:bullseye:problem:unknown-host", body.GetProperty("type").GetString());
         Assert.Contains("IP address", body.GetProperty("detail").GetString(), StringComparison.Ordinal);
         Assert.DoesNotContain("evil", text, StringComparison.Ordinal);
         Assert.DoesNotContain(host.Logs.Lines, line => line.Category.StartsWith("Bullseye", StringComparison.Ordinal) && line.ToString().Contains("evil", StringComparison.Ordinal));
-        Assert.Contains(host.Logs.Lines, line => line.Message.Contains("first-run setup", StringComparison.Ordinal));
+        Assert.Contains(host.Logs.Lines, line => line.Message.Contains("not the box's address", StringComparison.Ordinal));
         Assert.Empty(SetCookie.Of(refused));
         Assert.False(host.Services.GetRequiredService<AccountStore>().AnyUser());
 
@@ -53,7 +54,7 @@ public class SetupAddressTests
         using HttpRequestMessage request = SetupAt("evil.example", new { });
         request.Content = new StringContent("not json", Encoding.UTF8, "text/plain");
 
-        Assert.Equal(HttpStatusCode.Forbidden, (await host.Client.SendAsync(request)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await host.Client.SendAsync(request)).StatusCode);
     }
 
     [Theory]
@@ -85,8 +86,8 @@ public class SetupAddressTests
     [InlineData("nvr.home.arpa")]
     [InlineData("nvr.example.com")]
     [InlineData("NVR.Example.com.")]
-    public void These_names_may_set_up(string host) =>
-        Assert.True(HostNames.MaySetUp(new HostString(host), ["nvr.example.com"]));
+    public void These_names_are_taken(string host) =>
+        Assert.True(HostNames.IsAllowed(new HostString(host), ["nvr.example.com"]));
 
     [Theory]
     [InlineData("")]
@@ -104,8 +105,8 @@ public class SetupAddressTests
     [InlineData("a..local")]
     [InlineData("-nvr.local")]
     [InlineData("nvr_1.local")]
-    public void These_names_may_not(string host) =>
-        Assert.False(HostNames.MaySetUp(new HostString(host), ["nvr.example.com"]));
+    public void These_names_are_not(string host) =>
+        Assert.False(HostNames.IsAllowed(new HostString(host), ["nvr.example.com"]));
 
     [Fact]
     public void The_listed_names_are_read_from_the_environment()
@@ -115,6 +116,17 @@ public class SetupAddressTests
         Assert.Equal(["nvr.example.com", "nvr.lan"], options.Hostnames);
         Assert.Contains("nvr.example.com", options.ToString(), StringComparison.Ordinal);
         Assert.Empty(ControlOptions.FromEnvironment(_ => null).Hostnames);
+    }
+
+    [Fact]
+    public void A_listed_name_written_as_fully_qualified_is_the_same_name()
+    {
+        ControlOptions options = ControlOptions.FromEnvironment(name => name == HostNames.Variable ? "nvr.lan.,NVR.example.com" : null);
+
+        Assert.Equal(["nvr.lan", "nvr.example.com"], options.Hostnames);
+        Assert.True(HostNames.IsAllowed(new HostString("nvr.lan."), options.Hostnames));
+        Assert.False(HostNames.TryParseList("nvr.lan..", out _));
+        Assert.False(HostNames.TryParseList(".", out _));
     }
 
     [Theory]

@@ -1,0 +1,814 @@
+import { afterEach, beforeEach, expect, test, vi, type MockInstance } from 'vitest';
+import type { RecordedSegment } from '../api/types';
+import { FakeVideo, fakeSourceClass, pieceSpan, recordedFile } from './fakes';
+import {
+  AHEAD_SECONDS,
+  FETCH_ATTEMPTS,
+  FOLLOW_POLL_MS,
+  FOLLOW_POLLS,
+  KEEP_BEHIND_SECONDS,
+  MIN_BEHIND_SECONDS,
+  RecordedPlayer,
+  RecordingFetchError,
+  TICK_MS,
+  TRIM_SLACK_SECONDS,
+  fetchWhole,
+  type ByteStream,
+  type FetchBytesInit,
+  type PlaybackNote,
+  type PlaybackState,
+} from './recordedPlayer';
+
+const T0 = Date.parse('2026-10-13T08:00:00.000Z');
+const SECOND = 1000;
+
+const segment = (offsetSeconds: number, seconds = 60, open = false): RecordedSegment => ({
+  start: new Date(T0 + offsetSeconds * SECOND).toISOString(),
+  durationMs: seconds * SECOND,
+  sizeBytes: 1000,
+  open,
+});
+
+/**
+ * A recorded file of `seconds`, with a keyframe (a fragment) every `gop` seconds; from `from`
+ * on only, without its init segment, for the tail of a growing file. `pictureBytes` makes each
+ * fragment that much bigger.
+ */
+function file(seconds: number, gop = 2, from = 0, withInit = true, pictureBytes = 0): ArrayBuffer {
+  const starts: number[] = [];
+  for (let at = from; at < seconds - 1e-9; at += gop) starts.push(at);
+  return recordedFile(starts, { withInit, endSeconds: seconds, pictureBytes });
+}
+
+type Answer = ArrayBuffer | RecordingFetchError | Error | Promise<ArrayBuffer | ByteStream>;
+
+let revoke: MockInstance<typeof URL.revokeObjectURL>;
+let attach: MockInstance<typeof URL.createObjectURL>;
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.setSystemTime(T0 + 3_600_000);
+  attach = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:recording');
+  revoke = vi.spyOn(URL, 'revokeObjectURL').mockReturnValue(undefined);
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+function setup(
+  footage: RecordedSegment[],
+  options: {
+    answer?: (start: number, init: FetchBytesInit) => Answer;
+    supported?: (type: string) => boolean;
+    nextFootage?: (afterMs: number) => Promise<number | null>;
+    listing?: (fromMs: number, toMs: number) => Promise<RecordedSegment[]>;
+    limits?: { bufferBytes?: number; inHandBytes?: number };
+  } = {},
+) {
+  const video = new FakeVideo();
+  const { Source, made } = fakeSourceClass(options.supported);
+  const states: PlaybackState[] = [];
+  const details: (string | undefined)[] = [];
+  const notes: PlaybackNote[] = [];
+  const times: number[] = [];
+  const fetched: { start: number; from: number | undefined; signal: AbortSignal }[] = [];
+  const listed: [number, number][] = [];
+  const sessionLost = vi.fn();
+  const answer =
+    options.answer ??
+    ((start: number) => {
+      const item = footage.find((candidate) => Date.parse(candidate.start) === start);
+      return item ? file(item.durationMs / SECOND) : new RecordingFetchError(404);
+    });
+
+  const player = new RecordedPlayer({
+    video,
+    mediaSource: Source,
+    segments: (fromMs, toMs) => {
+      listed.push([fromMs, toMs]);
+      if (options.listing) return options.listing(fromMs, toMs);
+      return Promise.resolve(
+        footage.filter(
+          (item) =>
+            Date.parse(item.start) < toMs && Date.parse(item.start) + item.durationMs > fromMs,
+        ),
+      );
+    },
+    nextFootage: options.nextFootage,
+    url: (item) => String(Date.parse(item.start)),
+    fetchBytes: (url, init) => {
+      fetched.push({ start: Number(url), from: init.from, signal: init.signal });
+      const result = answer(Number(url), init);
+      if (result instanceof Error) return Promise.reject(result);
+      return Promise.resolve(result);
+    },
+    onState: (state, detail) => {
+      states.push(state);
+      details.push(detail);
+    },
+    onTime: (time) => times.push(time),
+    onNote: (note) => notes.push(note),
+    onSessionLost: sessionLost,
+    limits: options.limits,
+  });
+
+  const source = () => made.at(-1);
+  const buffer = () => source()?.buffer;
+
+  /** Lets every promise, open source and buffer operation run, until nothing moves. */
+  async function settle() {
+    for (let round = 0; round < 1000; round++) {
+      await vi.advanceTimersByTimeAsync(0);
+      let moved = false;
+      for (const each of made) {
+        // A source opens once it is attached to the video, as in a browser.
+        const attached = attach.mock.calls.some(([object]) => object === (each as unknown));
+        if (each.readyState === 'closed' && attached) {
+          each.open();
+          moved = true;
+        }
+        if (each.buffer.complete((bytes) => pieceSpan(bytes))) moved = true;
+      }
+      if (!moved) {
+        await vi.advanceTimersByTimeAsync(0);
+        if (!made.some((each) => each.buffer.updating)) return;
+      }
+    }
+  }
+
+  /** Playback moving on by `seconds` (in steps of a tick), with the player's ticks in between. */
+  async function playFor(seconds: number) {
+    for (let done = 0; done < seconds; done += TICK_MS / SECOND) {
+      if (!video.paused) video.playTo(video.currentTime + TICK_MS / SECOND);
+      await vi.advanceTimersByTimeAsync(TICK_MS);
+      await settle();
+    }
+  }
+
+  const ranges = () => buffer()?.ranges ?? [];
+  const wall = () => (player.timeMs === null ? null : player.timeMs - T0);
+
+  return {
+    player,
+    video,
+    made,
+    source,
+    buffer,
+    ranges,
+    states,
+    details,
+    notes,
+    times,
+    fetched,
+    listed,
+    sessionLost,
+    settle,
+    playFor,
+    wall,
+  };
+}
+
+const HOUR_OF_FOOTAGE = Array.from({ length: 60 }, (_, index) => segment(index * 60));
+
+test('a click inside the footage plays its file from that moment', async () => {
+  const box = setup(HOUR_OF_FOOTAGE);
+
+  void box.player.seek(T0 + 90 * SECOND);
+  await box.settle();
+
+  expect(box.states).toEqual(['loading', 'playing']);
+  expect(box.fetched.map((item) => item.start)).toEqual([T0 + 60 * SECOND]);
+  // The file that holds the moment is the origin of the player's timeline.
+  expect(box.buffer()?.timestampOffset).toBe(0);
+  expect(box.video.currentTime).toBe(30);
+  expect(box.video.paused).toBe(false);
+  expect(box.wall()).toBe(90 * SECOND);
+  expect(box.times.at(-1)).toBe(T0 + 90 * SECOND);
+  expect(box.source()?.mimes).toEqual(['video/mp4; codecs="avc1.64001F"']);
+});
+
+test('the next file is placed by its start and fetched before the playhead needs it, with no jump at the join', async () => {
+  const box = setup(HOUR_OF_FOOTAGE);
+  void box.player.seek(T0 + 90 * SECOND);
+  await box.settle();
+
+  await box.playFor(30 - AHEAD_SECONDS - 1);
+  expect(box.fetched).toHaveLength(1);
+  await box.playFor(2);
+  expect(box.fetched.map((item) => item.start - T0)).toEqual([60 * SECOND, 120 * SECOND]);
+  expect(box.buffer()?.timestampOffset).toBe(60);
+  // One stretch across the join, and only so far ahead: the file goes in piece by piece.
+  expect(box.ranges()).toHaveLength(1);
+  const [stretch] = box.ranges();
+  expect(stretch?.[1]).toBeGreaterThan(60);
+  expect((stretch?.[1] ?? 0) - box.video.currentTime).toBeLessThanOrEqual(AHEAD_SECONDS + 2);
+
+  // Across the join the playhead only ever moved by playing: the one seek is the first.
+  await box.playFor(20);
+  expect(box.video.seeks).toEqual([30]);
+  expect(box.wall()).toBeGreaterThan(120 * SECOND);
+  expect(box.notes).toEqual([]);
+  expect(box.states.at(-1)).toBe('playing');
+});
+
+test('a hole in the footage during playback is skipped to the next footage, and said', async () => {
+  const box = setup([segment(0), segment(60), segment(480), segment(540)]);
+  void box.player.seek(T0 + 100 * SECOND);
+  await box.settle();
+  await box.playFor(25);
+
+  // The second stretch is placed by the clock: seven minutes after the first began.
+  expect(box.ranges().some(([start]) => start === 420)).toBe(true);
+  expect(box.notes).toEqual([
+    { kind: 'skipped', fromMs: T0 + 120 * SECOND, toMs: T0 + 480 * SECOND },
+  ]);
+  expect(box.wall()).toBeGreaterThanOrEqual(480 * SECOND);
+  expect(box.video.seeks).toEqual([40, 420]);
+  expect(box.states.at(-1)).toBe('playing');
+});
+
+test('a hole longer than one listing is crossed by asking where the footage goes on', async () => {
+  const later = 3 * 3600;
+  const nextFootage = vi.fn((afterMs: number) =>
+    Promise.resolve(afterMs < T0 + later * SECOND ? T0 + later * SECOND : null),
+  );
+  const box = setup([segment(0), segment(later), segment(later + 60)], { nextFootage });
+  void box.player.seek(T0 + 50 * SECOND);
+  await box.settle();
+  await box.playFor(12);
+
+  expect(nextFootage).toHaveBeenCalledWith(T0 + 60 * SECOND);
+  expect(box.notes).toEqual([
+    { kind: 'skipped', fromMs: T0 + 60 * SECOND, toMs: T0 + later * SECOND },
+  ]);
+  expect(box.wall()).toBeGreaterThanOrEqual(later * SECOND);
+});
+
+test('a moment already in the buffer is reached by moving the playhead, without fetching', async () => {
+  const box = setup(HOUR_OF_FOOTAGE);
+  void box.player.seek(T0 + 70 * SECOND);
+  await box.settle();
+
+  await box.player.seek(T0 + 85 * SECOND);
+  await box.player.seek(T0 + 72 * SECOND);
+
+  expect(box.fetched).toHaveLength(1);
+  expect(box.made).toHaveLength(1);
+  expect(box.video.seeks).toEqual([10, 25, 12]);
+  expect(box.states).toEqual(['loading', 'playing', 'playing', 'playing']);
+});
+
+test('a seek while another still loads: the last one wins, and the earlier request is aborted', async () => {
+  let release: (bytes: ArrayBuffer) => void = () => undefined;
+  const slow = new Promise<ArrayBuffer>((resolve) => {
+    release = resolve;
+  });
+  const box = setup(HOUR_OF_FOOTAGE, {
+    answer: (start) => (start === T0 ? slow : file(60)),
+  });
+
+  void box.player.seek(T0 + 10 * SECOND);
+  await box.settle();
+  void box.player.seek(T0 + 1800 * SECOND);
+  await box.settle();
+  release(file(60));
+  await box.settle();
+
+  expect(box.fetched[0]?.signal.aborted).toBe(true);
+  expect(box.fetched[1]?.signal.aborted).toBe(false);
+  // The first media source was released; only the second has anything appended.
+  expect(box.made).toHaveLength(2);
+  expect(box.made[0]?.buffer.appended).toEqual([]);
+  expect(box.made[0]?.mimes).toEqual([]);
+  expect(box.wall()).toBe(1800 * SECOND);
+  expect(box.states.at(-1)).toBe('playing');
+});
+
+test('a file removed during playback is told once, as removed, and not again as a hole', async () => {
+  const box = setup(HOUR_OF_FOOTAGE, {
+    answer: (start) => (start === T0 + 60 * SECOND ? new RecordingFetchError(404) : file(60)),
+  });
+  void box.player.seek(T0 + 30 * SECOND);
+  await box.settle();
+  await box.playFor(40);
+
+  expect(box.notes).toEqual([
+    { kind: 'removed', fromMs: T0 + 60 * SECOND, toMs: T0 + 120 * SECOND },
+  ]);
+  expect(box.wall()).toBeGreaterThan(120 * SECOND);
+  expect(box.states.at(-1)).toBe('playing');
+});
+
+test('a stream of high bitrate stays under the buffer’s byte limit: files go in a piece at a time', async () => {
+  // About 3 MB a file, and a buffer that refuses more than 4 MB, as Chrome does at about 150 MB.
+  const big = () => file(60, 2, 0, true, 100_000);
+  const box = setup(HOUR_OF_FOOTAGE, { answer: big });
+  void box.player.seek(T0 + 30 * SECOND);
+  await vi.advanceTimersByTimeAsync(0);
+  const buffer = box.buffer();
+  if (!buffer) throw new Error('no buffer');
+  buffer.quotaBytes = 4_000_000;
+  expect(big().byteLength).toBeGreaterThan(3_000_000);
+  await box.settle();
+  await box.playFor(300);
+
+  expect(box.wall()).toBeGreaterThan(320 * SECOND);
+  expect(box.states).not.toContain('failed');
+  expect(buffer.quotaRefusals).toBe(0);
+  expect(buffer.peakBytes).toBeLessThan(4_000_000);
+  // Behind, what is kept and a removal's slack; ahead, the bound and one piece.
+  const [first] = box.ranges();
+  expect(box.video.currentTime - (first?.[0] ?? 0)).toBeLessThanOrEqual(
+    KEEP_BEHIND_SECONDS + TRIM_SLACK_SECONDS + 2,
+  );
+  expect((box.ranges().at(-1)?.[1] ?? 0) - box.video.currentTime).toBeLessThanOrEqual(
+    AHEAD_SECONDS + 2,
+  );
+});
+
+test('over its byte budget the player keeps less behind and waits to append, never past the buffer’s limit', async () => {
+  // Files of about 3 MB a minute; a budget of 1.5 MB, a buffer that refuses more than 2 MB.
+  const big = () => file(60, 2, 0, true, 100_000);
+  const box = setup(HOUR_OF_FOOTAGE, { answer: big, limits: { bufferBytes: 1_500_000 } });
+  void box.player.seek(T0 + 30 * SECOND);
+  await vi.advanceTimersByTimeAsync(0);
+  const buffer = box.buffer();
+  if (!buffer) throw new Error('no buffer');
+  buffer.quotaBytes = 2_000_000;
+  await box.settle();
+  await box.playFor(200);
+
+  expect(box.wall()).toBeGreaterThan(220 * SECOND);
+  expect(box.states).not.toContain('failed');
+  expect(buffer.quotaRefusals).toBe(0);
+  expect(buffer.peakBytes).toBeLessThanOrEqual(1_500_000 + 110_000);
+  const [first] = box.ranges();
+  // Less than KEEP_BEHIND_SECONDS is kept, but never less than MIN_BEHIND_SECONDS and a group.
+  expect(box.video.currentTime - (first?.[0] ?? 0)).toBeLessThan(KEEP_BEHIND_SECONDS);
+  expect(box.video.currentTime - (first?.[0] ?? 0)).toBeGreaterThanOrEqual(MIN_BEHIND_SECONDS - 2);
+});
+
+test('the network waits while enough is in hand: a long file is not read into memory whole', async () => {
+  const whole = new Uint8Array(file(60, 2, 0, true, 100_000));
+  let reads = 0;
+  const chunk = 50_000;
+  const stream: ByteStream = {
+    read: () => {
+      const at = reads * chunk;
+      reads += 1;
+      return Promise.resolve(at < whole.length ? whole.subarray(at, at + chunk) : null);
+    },
+  };
+  const box = setup(HOUR_OF_FOOTAGE, {
+    answer: () => Promise.resolve(stream),
+    limits: { inHandBytes: 500_000 },
+  });
+
+  void box.player.seek(T0 + 1 * SECOND);
+  await box.settle();
+  // AHEAD_SECONDS of pieces of 100 kB (ten), plus at most 500 kB in hand, plus a piece.
+  expect(reads * chunk).toBeLessThan(1_000_000 + 500_000 + 2 * 100_000);
+  expect(reads * chunk).toBeLessThan(whole.length * 0.6);
+  await box.playFor(30);
+  expect(reads * chunk).toBeGreaterThan(whole.length * 0.9);
+});
+
+test('the first picture comes with the first piece, before the rest of the file has arrived', async () => {
+  const pieces = new Uint8Array(file(60));
+  let sent = false;
+  let rest: (chunk: Uint8Array | null) => void = () => undefined;
+  const stream: ByteStream = {
+    read: () => {
+      if (!sent) {
+        sent = true;
+        // The init segment and the first two fragments, cut in the middle of the third.
+        return Promise.resolve(pieces.subarray(0, 700));
+      }
+      return new Promise((resolve) => {
+        rest = resolve;
+      });
+    },
+  };
+  const box = setup(HOUR_OF_FOOTAGE, { answer: () => Promise.resolve(stream) });
+
+  void box.player.seek(T0 + 1 * SECOND);
+  await box.settle();
+  expect(box.states).toEqual(['loading', 'playing']);
+  expect(box.wall()).toBe(1 * SECOND);
+  rest(null);
+});
+
+test('an earlier seek whose listing answers late does nothing, nor one whose next footage does', async () => {
+  let answerListing: (items: RecordedSegment[]) => void = () => undefined;
+  let calls = 0;
+  const box = setup(HOUR_OF_FOOTAGE, {
+    listing: (fromMs, toMs) => {
+      calls += 1;
+      if (calls === 1) {
+        return new Promise((resolve) => {
+          answerListing = resolve;
+        });
+      }
+      return Promise.resolve(
+        HOUR_OF_FOOTAGE.filter(
+          (item) => Date.parse(item.start) < toMs && Date.parse(item.start) + 60_000 > fromMs,
+        ),
+      );
+    },
+  });
+
+  void box.player.seek(T0 + 30 * SECOND);
+  void box.player.seek(T0 + 600 * SECOND);
+  await box.settle();
+  answerListing(HOUR_OF_FOOTAGE.slice(0, 2));
+  await box.settle();
+
+  expect(box.made).toHaveLength(1);
+  expect(box.fetched.map((item) => (item.start - T0) / SECOND)).toEqual([600]);
+  expect(box.wall()).toBe(600 * SECOND);
+});
+
+test('an earlier seek whose next footage answers late does nothing', async () => {
+  let answerNext: (at: number | null) => void = () => undefined;
+  const nextFootage = vi.fn(
+    () =>
+      new Promise<number | null>((resolve) => {
+        answerNext = resolve;
+      }),
+  );
+  const box = setup([segment(0), segment(7200)], { nextFootage });
+
+  void box.player.seek(T0 + 3000 * SECOND);
+  await box.settle();
+  expect(nextFootage).toHaveBeenCalledTimes(1);
+  void box.player.seek(T0 + 10 * SECOND);
+  await box.settle();
+  const listed = box.listed.length;
+  answerNext(T0 + 7200 * SECOND);
+  await box.settle();
+
+  expect(box.listed).toHaveLength(listed);
+  expect(box.fetched.map((item) => (item.start - T0) / SECOND)).toEqual([0]);
+  expect(box.wall()).toBe(10 * SECOND);
+});
+
+test('a file that retention removed after the list was read is a hole, not an error', async () => {
+  const box = setup(HOUR_OF_FOOTAGE, {
+    answer: (start) => (start === T0 + 60 * SECOND ? new RecordingFetchError(404) : file(60)),
+  });
+
+  void box.player.seek(T0 + 70 * SECOND);
+  await box.settle();
+
+  expect(box.notes).toEqual([
+    { kind: 'removed', fromMs: T0 + 60 * SECOND, toMs: T0 + 120 * SECOND },
+  ]);
+  expect(box.states).toEqual(['loading', 'playing']);
+  // Played from the next file that is there.
+  expect(box.wall()).toBe(120 * SECOND);
+});
+
+test('a lost session stops playback and tells the app', async () => {
+  const box = setup(HOUR_OF_FOOTAGE, { answer: () => new RecordingFetchError(401) });
+
+  void box.player.seek(T0 + 70 * SECOND);
+  await box.settle();
+
+  expect(box.sessionLost).toHaveBeenCalledTimes(1);
+  expect(box.states).toEqual(['loading', 'failed']);
+  expect(box.details.at(-1)).toMatch(/session has ended/);
+  expect(box.fetched).toHaveLength(1);
+});
+
+test('a failing fetch is tried again a bounded number of times with growing waits', async () => {
+  let failures = 2;
+  const box = setup(HOUR_OF_FOOTAGE, {
+    answer: () => (failures-- > 0 ? new RecordingFetchError(503) : file(60)),
+  });
+
+  void box.player.seek(T0 + 70 * SECOND);
+  await box.settle();
+  expect(box.fetched).toHaveLength(1);
+  await vi.advanceTimersByTimeAsync(999);
+  expect(box.fetched).toHaveLength(1);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(box.fetched).toHaveLength(2);
+  await vi.advanceTimersByTimeAsync(2000);
+  await box.settle();
+  expect(box.fetched).toHaveLength(3);
+  expect(box.states).toEqual(['loading', 'playing']);
+});
+
+test('a fetch that keeps failing ends in a failure that says why, after its attempts', async () => {
+  const box = setup(HOUR_OF_FOOTAGE, { answer: () => new TypeError('Failed to fetch') });
+
+  void box.player.seek(T0 + 70 * SECOND);
+  await box.settle();
+  await vi.advanceTimersByTimeAsync(10_000);
+  await box.settle();
+
+  expect(box.fetched).toHaveLength(FETCH_ATTEMPTS);
+  expect(box.states).toEqual(['loading', 'failed']);
+  expect(box.details.at(-1)).toBe('Failed to fetch');
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+test('a request the server refuses outright is not tried again', async () => {
+  const box = setup(HOUR_OF_FOOTAGE, { answer: () => new RecordingFetchError(400) });
+
+  void box.player.seek(T0 + 70 * SECOND);
+  await box.settle();
+  await vi.advanceTimersByTimeAsync(10_000);
+
+  expect(box.fetched).toHaveLength(1);
+  expect(box.states).toEqual(['loading', 'failed']);
+});
+
+test('in long playback the buffer stays short, and is only cut just before a keyframe', async () => {
+  // A camera with a keyframe every ten seconds.
+  const box = setup(HOUR_OF_FOOTAGE, { answer: () => file(60, 10) });
+  void box.player.seek(T0 + 5 * SECOND);
+  await box.settle();
+
+  let longest = 0;
+  for (let minute = 0; minute < 8; minute++) {
+    await box.playFor(60);
+    const [first] = box.ranges();
+    if (first) longest = Math.max(longest, first[1] - first[0]);
+  }
+
+  expect(box.wall()).toBeGreaterThan(8 * 60 * SECOND);
+  // Behind the playhead: what is kept and one removal's slack and a group; ahead: one file.
+  expect(longest).toBeLessThanOrEqual(
+    KEEP_BEHIND_SECONDS + TRIM_SLACK_SECONDS + 10 + 60 + AHEAD_SECONDS,
+  );
+  const removed = box.buffer()?.removed ?? [];
+  expect(removed.length).toBeGreaterThan(3);
+  for (const [, end] of removed) {
+    // Keyframes are every ten seconds from the origin: each removal ends a millisecond before one.
+    expect(Math.round((end + 0.001) * 1000) % 10_000).toBe(0);
+  }
+  expect(box.ranges()[0]?.[0]).toBeGreaterThan(
+    box.video.currentTime - KEEP_BEHIND_SECONDS - TRIM_SLACK_SECONDS - 10,
+  );
+});
+
+test('the segment being written is followed by its listing: the rest by range when it grew, then the next segment once it closed', async () => {
+  vi.setSystemTime(T0 + 75 * SECOND);
+  const head = file(12);
+  const tail = file(20, 2, 12, false);
+  const open = { ...segment(60, 12, true), sizeBytes: head.byteLength };
+  const footage = [segment(0), open];
+  const box = setup(footage, {
+    answer: (start, init) => {
+      if (start === T0) return file(60);
+      if (start === T0 + 80 * SECOND) return file(40);
+      return (init.from ?? 0) === 0 ? head : tail;
+    },
+  });
+
+  void box.player.seek(T0 + 50 * SECOND);
+  await box.settle();
+  await box.playFor(20);
+  // Caught up: the listing is asked again, the file is not (no request that would be a 416).
+  const listings = box.listed.length;
+  await box.playFor(3);
+  expect(box.listed.length).toBeGreaterThan(listings);
+  expect(box.fetched.filter((item) => item.start === T0 + 60 * SECOND)).toHaveLength(1);
+  expect(box.ranges().at(-1)?.[1]).toBe(72);
+  // At the end of what is there, it waits paused rather than stall at every fragment.
+  expect(box.video.paused).toBe(true);
+
+  // The segment grew: only what is new is asked for, by range.
+  Object.assign(open, { durationMs: 20 * SECOND, sizeBytes: head.byteLength + tail.byteLength });
+  await box.playFor(3);
+  expect(
+    box.fetched.filter((item) => item.start === T0 + 60 * SECOND).map((item) => item.from),
+  ).toEqual([undefined, head.byteLength]);
+  // Caught up, it waited paused; with a cushion buffered again it plays on.
+  expect(box.states).toContain('caughtUp');
+  expect(box.ranges().at(-1)?.[1]).toBe(80);
+  expect(box.video.paused).toBe(false);
+
+  // It closed and the next one began: the next one plays, across the join.
+  Object.assign(open, { open: false });
+  // For a moment the next segment has no whole fragment yet, so the listing does not name it.
+  await box.playFor(2);
+  expect(box.states).not.toContain('ended');
+  footage.push(segment(80, 40));
+  await box.playFor(20);
+  expect(box.fetched.map((item) => (item.start - T0) / SECOND)).toEqual([0, 60, 60, 80]);
+  expect(box.wall()).toBeGreaterThan(85 * SECOND);
+  expect(box.states).not.toContain('ended');
+  expect(box.ranges()).toHaveLength(1);
+});
+
+test('a segment being written that stops growing ends playback after its polls, with one request for the file', async () => {
+  vi.setSystemTime(T0 + 15 * SECOND);
+  const head = file(12);
+  const box = setup([{ ...segment(0, 12, true), sizeBytes: head.byteLength }], {
+    answer: () => head,
+  });
+
+  void box.player.seek(T0 + 2 * SECOND);
+  await box.settle();
+  await box.playFor(12 + (FOLLOW_POLL_MS / SECOND) * FOLLOW_POLLS + 2);
+
+  expect(box.states).toContain('caughtUp');
+  expect(box.states.at(-1)).toBe('ended');
+  expect(box.fetched).toHaveLength(1);
+});
+
+test('a click before the oldest footage plays from the oldest, and says so', async () => {
+  const box = setup([segment(300), segment(360)]);
+
+  void box.player.seek(T0);
+  await box.settle();
+
+  expect(box.notes).toEqual([{ kind: 'later', askedMs: T0, atMs: T0 + 300 * SECOND }]);
+  expect(box.wall()).toBe(300 * SECOND);
+});
+
+test('a click after the last footage plays nothing', async () => {
+  const box = setup([segment(0)]);
+
+  void box.player.seek(T0 + 600 * SECOND);
+  await box.settle();
+
+  expect(box.states).toEqual(['loading', 'nothing']);
+  expect(box.made).toHaveLength(0);
+});
+
+test('a codec this browser cannot play is named, and nothing is appended', async () => {
+  const box = setup(HOUR_OF_FOOTAGE, { supported: () => false });
+
+  void box.player.seek(T0 + 70 * SECOND);
+  await box.settle();
+
+  expect(box.states).toEqual(['loading', 'unsupported']);
+  expect(box.details.at(-1)).toBe('avc1.64001F');
+  expect(box.buffer()?.appended ?? []).toEqual([]);
+});
+
+test('pause holds the picture and play goes on from it', async () => {
+  const box = setup(HOUR_OF_FOOTAGE);
+  void box.player.seek(T0 + 70 * SECOND);
+  await box.settle();
+
+  box.player.pause();
+  await box.playFor(5);
+  expect(box.video.paused).toBe(true);
+  expect(box.wall()).toBe(70 * SECOND);
+  expect(box.states.at(-1)).toBe('paused');
+
+  box.player.resume();
+  await box.playFor(2);
+  expect(box.video.paused).toBe(false);
+  expect(box.states.at(-1)).toBe('playing');
+
+  // A seek while paused shows the moment and stays paused.
+  box.player.pause();
+  void box.player.seek(T0 + 600 * SECOND);
+  await box.settle();
+  expect(box.video.paused).toBe(true);
+  expect(box.wall()).toBe(600 * SECOND);
+  expect(box.states.at(-1)).toBe('paused');
+});
+
+test('a hold for a moment without footage is not a pause: the next seek plays', async () => {
+  const box = setup(HOUR_OF_FOOTAGE);
+  void box.player.seek(T0 + 70 * SECOND);
+  await box.settle();
+
+  box.player.hold();
+  const times = box.times.length;
+  await box.playFor(2);
+  expect(box.video.paused).toBe(true);
+  // While held the player does not move the screen's time back to its picture.
+  expect(box.times).toHaveLength(times);
+  expect(box.player.paused).toBe(false);
+
+  void box.player.seek(T0 + 80 * SECOND);
+  await box.settle();
+  expect(box.video.paused).toBe(false);
+  expect(box.states.at(-1)).toBe('playing');
+
+  box.player.hold();
+  void box.player.seek(T0 + 900 * SECOND);
+  await box.settle();
+  expect(box.video.paused).toBe(false);
+  expect(box.wall()).toBe(900 * SECOND);
+});
+
+test('after a failure a seek into what was buffered starts over, it does not pretend to play', async () => {
+  let fail = false;
+  const box = setup(HOUR_OF_FOOTAGE, {
+    answer: () => (fail ? new RecordingFetchError(400) : file(60)),
+  });
+  void box.player.seek(T0 + 70 * SECOND);
+  await box.settle();
+  fail = true;
+  await box.playFor(AHEAD_SECONDS + 25);
+  expect(box.states.at(-1)).toBe('failed');
+
+  fail = false;
+  void box.player.seek(T0 + 100 * SECOND);
+  await box.settle();
+  expect(box.made).toHaveLength(2);
+  expect(box.states.slice(-2)).toEqual(['loading', 'playing']);
+});
+
+test('stopping aborts the request in flight, releases the media source and leaves no timer', async () => {
+  const box = setup(HOUR_OF_FOOTAGE, {
+    answer: (start) =>
+      start === T0 + 120 * SECOND ? new Promise<ArrayBuffer>(() => undefined) : file(60),
+  });
+  void box.player.seek(T0 + 100 * SECOND);
+  await box.settle();
+  await box.playFor(5);
+  expect(box.fetched).toHaveLength(2);
+
+  box.player.stop();
+  box.player.stop();
+
+  expect(box.fetched[1]?.signal.aborted).toBe(true);
+  expect(revoke).toHaveBeenCalledTimes(1);
+  expect(box.video.src).toBe('');
+  expect(vi.getTimerCount()).toBe(0);
+  const said = box.states.length;
+  await box.playFor(5);
+  expect(box.states).toHaveLength(said);
+});
+
+test('a hidden tab lets go of everything, and plays on from the same moment when it is back', async () => {
+  const box = setup(HOUR_OF_FOOTAGE);
+  void box.player.seek(T0 + 100 * SECOND);
+  await box.settle();
+  await box.playFor(4);
+  const moment = box.wall();
+
+  box.player.suspend();
+  expect(revoke).toHaveBeenCalledTimes(1);
+  expect(vi.getTimerCount()).toBe(0);
+
+  box.player.wake();
+  await box.settle();
+  expect(box.made).toHaveLength(2);
+  expect(box.wall()).toBe(moment);
+  expect(box.states.at(-1)).toBe('playing');
+});
+
+test('the browser fetch asks for the rest of a growing file by range, and copes with a server that ignores it', async () => {
+  const whole = new Uint8Array([1, 2, 3, 4, 5]).buffer;
+  const fetchMock = vi.spyOn(globalThis, 'fetch');
+  const signal = new AbortController().signal;
+  /** Everything a stream gives, and in how many chunks. */
+  async function drain(stream: ByteStream) {
+    const bytes: number[] = [];
+    let chunks = 0;
+    for (let chunk = await stream.read(); chunk !== null; chunk = await stream.read()) {
+      bytes.push(...chunk);
+      chunks += 1;
+    }
+    return { bytes, chunks };
+  }
+  /** A response whose body comes in these chunks. */
+  const inChunks = (status: number, ...chunks: number[][]) =>
+    new Response(
+      new ReadableStream<Uint8Array>({
+        start(controller) {
+          for (const chunk of chunks) controller.enqueue(new Uint8Array(chunk));
+          controller.close();
+        },
+      }),
+      { status },
+    );
+
+  fetchMock.mockResolvedValueOnce(inChunks(200, [1, 2], [3, 4, 5]));
+  expect(await drain(await fetchWhole('a.mp4', { signal }))).toEqual({
+    bytes: [1, 2, 3, 4, 5],
+    chunks: 2,
+  });
+  expect(fetchMock.mock.calls[0]?.[1]?.headers).toEqual({ Accept: 'video/mp4' });
+
+  fetchMock.mockResolvedValueOnce(new Response(new Uint8Array([4, 5]), { status: 206 }));
+  expect((await drain(await fetchWhole('a.mp4', { signal, from: 3 }))).bytes).toEqual([4, 5]);
+  expect(fetchMock.mock.calls[1]?.[1]?.headers).toEqual({
+    Accept: 'video/mp4',
+    Range: 'bytes=3-',
+  });
+
+  // A server that ignores the range: what was had is skipped, across chunks.
+  fetchMock.mockResolvedValueOnce(inChunks(200, [1, 2], [3, 4], [5]));
+  expect((await drain(await fetchWhole('a.mp4', { signal, from: 3 }))).bytes).toEqual([4, 5]);
+  fetchMock.mockResolvedValueOnce(new Response(whole, { status: 200 }));
+  expect((await drain(await fetchWhole('a.mp4', { signal, from: 3 }))).bytes).toEqual([4, 5]);
+
+  fetchMock.mockResolvedValueOnce(new Response(null, { status: 416 }));
+  expect((await drain(await fetchWhole('a.mp4', { signal, from: 5 }))).bytes).toEqual([]);
+
+  fetchMock.mockResolvedValueOnce(new Response(null, { status: 404 }));
+  await expect(fetchWhole('a.mp4', { signal })).rejects.toMatchObject({ status: 404 });
+});

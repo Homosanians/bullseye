@@ -76,21 +76,33 @@ internal sealed class ControlHostFixture : IAsyncDisposable
 
     public string DataDirectory => _directory.Path;
 
-    public static Task<ControlHostFixture> StartAsync(Action<IServiceCollection>? services = null, bool withAdmin = true) =>
-        StartAsync(services, withAdmin, https: false);
+    public static Task<ControlHostFixture> StartAsync(Action<IServiceCollection>? services = null, bool withAdmin = true, Func<ControlOptions, ControlOptions>? options = null) =>
+        StartAsync(services, withAdmin, https: false, options: options);
 
     /// <param name="services">Changes to the services after the fixture's own.</param>
     /// <param name="withAdmin">Make the admin from the environment options at start.</param>
     /// <param name="https">Send every request as HTTPS, as a browser on the LAN does.</param>
     /// <param name="routes">Routes to add to the built application before it starts.</param>
-    public static async Task<ControlHostFixture> StartAsync(Action<IServiceCollection>? services, bool withAdmin, bool https, Action<WebApplication>? routes = null)
+    /// <param name="options">Changes to the options the fixture starts with (<see cref="OptionsFor"/>).</param>
+    public static async Task<ControlHostFixture> StartAsync(Action<IServiceCollection>? services, bool withAdmin, bool https, Action<WebApplication>? routes = null, Func<ControlOptions, ControlOptions>? options = null)
     {
         var directory = new TempDirectory();
         var time = new ManualTimeProvider(new DateTimeOffset(2026, 10, 13, 8, 0, 0, TimeSpan.Zero));
         var logs = new CapturedLogs();
         var baseAddress = new Uri(https ? "https://bullseye.test/" : "http://bullseye.test/");
-        ControlOptions options = OptionsFor(directory.Path, withAdmin);
-        WebApplication app = ControlApp.Build(options, builder => Configure(builder, time, logs, services));
+        ControlOptions started = OptionsFor(directory.Path, withAdmin);
+        started = options?.Invoke(started) ?? started;
+        WebApplication app;
+        try
+        {
+            app = ControlApp.Build(started, builder => Configure(builder, time, logs, services));
+        }
+        catch
+        {
+            directory.Dispose();
+            throw;
+        }
+
         try
         {
             routes?.Invoke(app);
@@ -118,13 +130,21 @@ internal sealed class ControlHostFixture : IAsyncDisposable
 
         // The test server's name: listed, as an operator would list the name the box is reached by.
         Hostnames = ["bullseye.test"],
+
+        // Nothing is bound and no certificate is made; tests that listen set it back (ListenSetupTests).
+        Listen = false,
     };
 
     /// <summary>What the fixture does to the composition root, for a test that builds the host itself.</summary>
-    public static void Configure(WebApplicationBuilder builder, ManualTimeProvider time, CapturedLogs logs, Action<IServiceCollection>? services = null)
+    /// <param name="testServer">False for a test that listens on a real socket (Kestrel).</param>
+    public static void Configure(WebApplicationBuilder builder, ManualTimeProvider time, CapturedLogs logs, Action<IServiceCollection>? services = null, bool testServer = true)
     {
         ArgumentNullException.ThrowIfNull(builder);
-        builder.WebHost.UseTestServer();
+        if (testServer)
+        {
+            builder.WebHost.UseTestServer();
+        }
+
         builder.Services.RemoveAll<TimeProvider>();
         builder.Services.AddSingleton<TimeProvider>(time);
         builder.Services.RemoveAll<ILoggerProvider>();

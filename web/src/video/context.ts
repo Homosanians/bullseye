@@ -1,6 +1,7 @@
 import { createContext } from 'react';
 import type { ConnectionSlots } from './liveGrid';
 import type { WebSocketLike } from './liveStream';
+import type { FetchBytes } from './recordedPlayer';
 
 /**
  * How a tile opens its socket. Undefined means the browser's `WebSocket`, which is what a
@@ -34,3 +35,10 @@ export interface LiveGridShared {
 }
 
 export const LiveGridContext = createContext<LiveGridShared | null>(null);
+
+/**
+ * How the player of recordings fetches a file. Undefined means the browser's `fetch`, which is
+ * what a production build has. A build with the mocked API sets one in `main.tsx` that says at
+ * once that the demo has no recordings, so that no request reaches a server that is not there.
+ */
+export const FetchBytesContext = createContext<FetchBytes | undefined>(undefined);

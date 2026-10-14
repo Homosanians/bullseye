@@ -39,4 +39,29 @@ public class RequestFailureTests
         Assert.Contains("api/v1/boom", line.Message, StringComparison.Ordinal);
         Assert.Contains("RequestFailureTests", line.Message, StringComparison.Ordinal);
     }
+
+    /// <summary>What Kestrel throws from a body read for a malformed, too slow or too long body, on a route that needs no session.</summary>
+    [Theory]
+    [InlineData(400, HttpStatusCode.BadRequest)]
+    [InlineData(408, HttpStatusCode.RequestTimeout)]
+    [InlineData(413, HttpStatusCode.RequestEntityTooLarge)]
+    [InlineData(431, HttpStatusCode.BadRequest)]
+    public async Task A_request_the_server_could_not_read_is_answered_with_its_status_and_logged_without_a_stack(int thrown, HttpStatusCode expected)
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync(null, withAdmin: true, https: false, app =>
+            app.MapApi().MapPost("read-body", IResult () => throw new BadHttpRequestException(Outer, thrown)).AllowWithoutSession());
+
+        using HttpResponseMessage answer = await host.Client.PostAsync("api/v1/read-body", new StringContent("{}", System.Text.Encoding.UTF8, "application/json"));
+        string text = await answer.Content.ReadAsStringAsync();
+
+        Assert.Equal(expected, answer.StatusCode);
+        Assert.Equal(Problems.Validation, JsonDocument.Parse(text).RootElement.GetProperty("type").GetString());
+        Assert.DoesNotContain(Outer, text + host.Logs.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain(host.Logs.Lines, line => line.Level >= LogLevel.Warning);
+        CapturedLogs.Line line = Assert.Single(host.Logs.Lines, line => line.Message.Contains("could not be read", StringComparison.Ordinal));
+        Assert.Equal(LogLevel.Information, line.Level);
+        Assert.Contains("api/v1/read-body", line.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(" at ", line.Message, StringComparison.Ordinal);
+        Assert.Null(line.Exception);
+    }
 }

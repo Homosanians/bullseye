@@ -388,6 +388,9 @@ export function createMockControlPlane(now: number = Date.now()): MockControlPla
     [now - 6 * HOUR_MS, now - 2 * HOUR_MS],
     [now - 110 * SEGMENT_MS - 20_000, now],
   ];
+  // The gap begins with forty seconds the disk was too slow to take, of the main stream; the
+  // rest of it the camera was away, which leaves a hole and no drop.
+  const dropped: [number, number][] = [[now - 2 * HOUR_MS, now - 2 * HOUR_MS + 40_000]];
 
   /**
    * Reads `from` and `to` of a query. Like the server, it reports one error, and the UI must not
@@ -452,7 +455,14 @@ export function createMockControlPlane(now: number = Date.now()): MockControlPla
         }));
       return ok(200, {
         streams: STREAM_ROLES.map((role) => ({ role, ranges })),
-        drops: [],
+        drops: dropped
+          .filter(([start, end]) => end > from && start < to)
+          .map(([start, end]) => ({
+            role: 'main' as const,
+            start: iso(start),
+            end: iso(end),
+            cause: 'writerBehind',
+          })),
       });
     },
 

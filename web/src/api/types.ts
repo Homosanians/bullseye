@@ -58,10 +58,17 @@ export const PROBLEM_TOO_MANY_ATTEMPTS = 'urn:bullseye:problem:too-many-attempts
 /** 409: the first account exists already. */
 export const PROBLEM_SETUP_DONE = 'urn:bullseye:problem:setup-done';
 /**
- * 403: the first account can be made only when the page was opened by the box's IP address,
- * `localhost`, a local name or a name the operator listed. The title and detail say so.
+ * 400: the box was reached by a name that is not its own: every request, the first-run setup
+ * included, must come by the box's IP address, `localhost`, a local name or a name the operator
+ * listed. The title and detail say so. The web app is not served by such a name either, so it
+ * meets this only if the name changes under an open page.
  */
-export const PROBLEM_SETUP_ADDRESS = 'urn:bullseye:problem:setup-address';
+export const PROBLEM_UNKNOWN_HOST = 'urn:bullseye:problem:unknown-host';
+/**
+ * 403: the box runs behind a reverse proxy and was opened directly, not through the proxy. The
+ * web app is not served that way either, so it meets this only from a script.
+ */
+export const PROBLEM_NOT_THROUGH_PROXY = 'urn:bullseye:problem:not-through-proxy';
 /** 5xx: something failed on the server; the answer says nothing more. */
 export const PROBLEM_INTERNAL = 'urn:bullseye:problem:internal-error';
 /** 422: a field or setting was refused; `errors` says which and why. */
@@ -277,9 +284,32 @@ export interface CoverageStream {
   ranges: TimeRange[];
 }
 
-/** Footage that was dropped because the disk was too slow. */
+/**
+ * Why the recorder did not store footage that reached it, as the media core's `DropCause`
+ * names it. The client accepts a cause it does not know (a newer server) and words it in general.
+ */
+export const DROP_CAUSES = [
+  /** A write to the store failed: the disk is full or failing. */
+  'storageFailure',
+  /** The write queue was full: the disk was too slow to take the footage. */
+  'writerBehind',
+  /** The MP4 writer refused a group of pictures (no parameter sets, a broken one, not a frame). */
+  'groupRefused',
+  /** A group of pictures grew past the largest the recorder keeps before a keyframe. */
+  'groupOversize',
+  /** A keyframe on its own whose length nothing tells. */
+  'loneKeyframe',
+] as const;
+export type DropCause = (typeof DROP_CAUSES)[number];
+
+/**
+ * Footage of one stream that reached the recorder and was not stored. A drop is also a hole in
+ * that stream's coverage. A stretch when the camera was away is a hole with no drop.
+ */
 export interface Drop extends TimeRange {
   role: StreamRole;
+  /** One of `DROP_CAUSES`, or a cause this build does not know yet. */
+  cause: string;
 }
 
 export interface Coverage {

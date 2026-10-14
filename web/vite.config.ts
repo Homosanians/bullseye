@@ -1,3 +1,7 @@
+// The tests read times in one zone wherever they run: the test workers start from this
+// environment. Tests about other zones (daylight saving) name their zone themselves.
+process.env.TZ = 'UTC';
+
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vitest/config';
 import { apiProxy } from './apiProxy';

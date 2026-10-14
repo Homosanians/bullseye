@@ -38,7 +38,6 @@ public static class SessionApi
             .TakesJson<CredentialsModel>()
             .Produces<SessionModel>()
             .ProducesProblem(StatusCodes.Status400BadRequest)
-            .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status413PayloadTooLarge)
             .ProducesProblem(StatusCodes.Status415UnsupportedMediaType)
@@ -72,21 +71,12 @@ public static class SessionApi
         .Produces(StatusCodes.Status204NoContent);
     }
 
-    private static async Task<IResult> SetUpAsync(HttpContext context, AccountStore accounts, ControlOptions options, ILoggerFactory loggers)
+    /// <remarks>
+    /// A page whose name was rebound to this box must not claim it: that is the Host allow-list's
+    /// work, which every request meets before any session or body work (<see cref="ListenSetup"/>).
+    /// </remarks>
+    private static async Task<IResult> SetUpAsync(HttpContext context, AccountStore accounts, ILoggerFactory loggers)
     {
-        // Before anything else, the body included: a page whose name was rebound to this box must not claim it.
-        if (!HostNames.MaySetUp(context.Request.Host, options.Hostnames))
-        {
-            ILogger refusedLogger = loggers.CreateLogger(ControlLog.ApiCategory);
-            IPAddress? from = ClientAddress.Of(context);
-            ControlLog.SetupAddressRefused(refusedLogger, from);
-            return Problems.Of(
-                StatusCodes.Status403Forbidden,
-                Problems.SetupAddress,
-                "The first account can only be made through the box's own address",
-                $"Open this page by the box's IP address to make the first account, or list the name you use in {HostNames.Variable}, or set {FirstAdminFromEnvironment.UserVariable} and {FirstAdminFromEnvironment.PasswordVariable}.");
-        }
-
         JsonBody.Read<CredentialsModel> body = await JsonBody.ReadAsync<CredentialsModel>(context, MaxCredentialsBytes).ConfigureAwait(false);
         if (body.Problem is not null)
         {

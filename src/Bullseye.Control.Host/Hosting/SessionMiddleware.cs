@@ -177,12 +177,17 @@ public static class SessionMiddleware
     /// <summary>An address as it may be logged; "unknown" when there is none.</summary>
     internal static string SourceText(IPAddress? address) => address?.ToString() ?? "unknown";
 
+    /// <summary>
+    /// <c>Secure</c> follows the scheme the browser used: HTTPS to the box, or behind a trusted
+    /// proxy the forwarded proto. The path is under the base path the proxy serves the box at
+    /// (<see cref="HttpRequest.PathBase"/>), or the browser would never send the cookie back.
+    /// </summary>
     private static CookieOptions Options(HttpContext context, string path, TimeSpan? maxAge) => new()
     {
         HttpOnly = true,
         SameSite = SameSiteMode.Strict,
         Secure = context.Request.IsHttps,
-        Path = path,
+        Path = context.Request.PathBase.HasValue ? context.Request.PathBase.Add(path == "/" ? PathString.Empty : new PathString(path)).Value : path,
         MaxAge = maxAge,
         IsEssential = true,
     };

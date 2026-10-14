@@ -3,13 +3,17 @@ using System.Net;
 namespace Bullseye.Control.Host.Hosting;
 
 /// <summary>
-/// The client's address, as the sign-in throttle counts it and the log names it.
+/// The client's address, as the sign-in throttle counts it and the log names it: the one place
+/// that reads it.
 /// <para>
-/// Today that is the connection's remote address. Task 29 (reverse proxy, decision D16) makes
-/// this the one place that reads the forwarded address: only in proxy mode, only when the
-/// connection comes from a listed proxy, never a header value that was not checked against that
-/// list. Kestrel always knows the remote address, so this is not null in production; null (the
-/// in-memory test server without an address) makes every such attempt one shared source.
+/// It is the connection's remote address after <see cref="ListenSetup"/> has run. In proxy mode
+/// that is the address in <c>X-Forwarded-For</c> when, and only when, the connection came from a
+/// listed proxy (the forwarded-headers middleware rewrites the remote address then and at no
+/// other time); otherwise, and always outside proxy mode, the socket's address. A header value is
+/// never read here. An IPv4 client of the dual-stack listener arrives as <c>::ffff:a.b.c.d</c> and
+/// is given as <c>a.b.c.d</c>. Kestrel always knows the remote address, so this is not null in
+/// production; null (the in-memory test server without an address) makes every such attempt one
+/// shared source.
 /// </para>
 /// </summary>
 public static class ClientAddress
@@ -17,6 +21,7 @@ public static class ClientAddress
     public static IPAddress? Of(HttpContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
-        return context.Connection.RemoteIpAddress;
+        IPAddress? address = context.Connection.RemoteIpAddress;
+        return address is { IsIPv4MappedToIPv6: true } ? address.MapToIPv4() : address;
     }
 }
