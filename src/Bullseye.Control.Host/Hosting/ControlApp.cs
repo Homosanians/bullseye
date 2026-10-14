@@ -1,10 +1,13 @@
 using System.Diagnostics.Metrics;
+using System.Net;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text.Json.Serialization;
+using Bullseye.Control.Host.Adoption;
 using Bullseye.Control.Host.Api;
 using Bullseye.Control.Host.Media;
 using Bullseye.Control.Host.Store;
+using Bullseye.Control.Onvif;
 using Bullseye.Diagnostics;
 using Bullseye.Security;
 using Microsoft.AspNetCore.Http.Features;
@@ -105,6 +108,28 @@ public static class ControlApp
             services.GetRequiredService<SettingsStore>(),
             services.GetRequiredService<ControlDatabase>(),
             services.GetRequiredService<TimeProvider>()));
+
+        // The adoption wizard: discovery, the ONVIF reader and the adoptions in progress. A test swaps
+        // CameraDiscovery and OnvifConnector in configure, so no test sends to the network.
+        builder.Services.AddSingleton<HostResolver>(_ => Dns.GetHostAddressesAsync);
+        builder.Services.AddSingleton<OnvifConnector>(services =>
+        {
+            HostResolver resolve = services.GetRequiredService<HostResolver>();
+            return _ => CameraNetwork.Handler(resolve);
+        });
+        builder.Services.AddSingleton(services => new WsDiscoveryClient(services.GetRequiredService<ILoggerFactory>().CreateLogger<WsDiscoveryClient>()));
+        builder.Services.AddSingleton<CameraDiscovery>(services => services.GetRequiredService<WsDiscoveryClient>().DiscoverAsync);
+        builder.Services.AddSingleton(services => new DiscoveryCache(services.GetRequiredService<TimeProvider>()));
+        builder.Services.AddSingleton(services => new OnvifCameraReader(
+            services.GetRequiredService<OnvifConnector>(),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILoggerFactory>()));
+        builder.Services.AddSingleton(services => new AdoptionService(
+            services.GetRequiredService<IMediaCore>(),
+            services.GetRequiredService<CameraStore>(),
+            services.GetRequiredService<MediaLink>(),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.AdoptionCategory)));
 
         builder.Services.AddProblemDetails(problems => problems.CustomizeProblemDetails = context =>
         {
@@ -215,6 +240,9 @@ public static class ControlApp
         DeviceApi.Map(api);
         HealthApi.Map(api);
         MediaApi.Map(api);
+        DiscoveryApi.Map(api);
+        AdoptionApi.Map(api);
+        SettingsApi.Map(api);
 
         // Whatever under api/ matches no route is a problem in JSON, never the web app's page;
         // also a path with a dot in it, and a version that does not exist.

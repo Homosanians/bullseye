@@ -135,4 +135,41 @@ internal static partial class ControlLog
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Camera {Camera} was given a new login by {User}")]
     public static partial void CameraLoginReplaced(ILogger logger, string camera, string user);
+
+    // The adoption wizard (Task 26). No line takes a name, an address, a user name or a body: names and
+    // addresses are free text people paste into, and an address may hold what works like a password.
+    public const string AdoptionCategory = "Bullseye.Control.Adoption";
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Adoption {Adoption} began, by {How}")]
+    public static partial void AdoptionBegun(ILogger logger, string adoption, string how);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Adoption {Adoption} was forgotten with its login: {Reason}")]
+    public static partial void AdoptionForgotten(ILogger logger, string adoption, string reason);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Adoption {Adoption} was tested: {Connected} of {Streams} stream(s) delivered a picture, passed {Passed}")]
+    public static partial void AdoptionTested(ILogger logger, string adoption, bool passed, int connected, int streams);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Camera {Camera} was adopted (adoption {Adoption}); recording starts")]
+    public static partial void CameraAdopted(ILogger logger, string camera, string adoption);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "The media core was not told to stop preview {Preview}; it ends by itself with its lifetime")]
+    public static partial void PreviewNotStopped(ILogger logger, string preview);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "A request from {Source} asked the wizard to reach an address that is not on a local network; it was refused")]
+    public static partial void CameraAddressRefused(ILogger logger, IPAddress? source);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Discovery found {Found} device(s); {Listed} listed, {Refused} not on a local network or not usable, {Adopted} already devices")]
+    public static partial void DiscoveryListed(ILogger logger, int found, int listed, int refused, int adopted);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "A camera login was refused by the camera (adoption not begun): {Failure}")]
+    public static partial void CameraLoginRefused(ILogger logger, Bullseye.Control.Onvif.OnvifFailure failure);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "A camera could not be read (adoption not begun): {Failure}")]
+    public static partial void CameraNotRead(ILogger logger, Bullseye.Control.Onvif.OnvifFailure failure);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The global settings were changed by {User} to revision {Revision}: {Settings} (pushed to the media core: {Pushed})")]
+    public static partial void GlobalSettingsChanged(ILogger logger, string user, long revision, string settings, bool pushed);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The settings of camera {Camera} were changed by {User} to revision {Revision}: {Settings} (pushed to the media core: {Pushed})")]
+    public static partial void CameraSettingsChanged(ILogger logger, string camera, string user, long revision, string settings, bool pushed);
 }

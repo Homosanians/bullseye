@@ -43,6 +43,18 @@ public static class Problems
     /// </summary>
     public const string NotThroughProxy = "urn:bullseye:problem:not-through-proxy";
 
+    /// <summary>
+    /// 422: the camera puts its login into the path of its stream addresses, where it cannot be cut
+    /// out, so it cannot be adopted over ONVIF. The page offers to enter the stream addresses by hand.
+    /// </summary>
+    public const string CameraLoginInAddress = "urn:bullseye:problem:camera-login-in-address";
+
+    /// <summary>
+    /// 409: the camera's id was a deleted camera's whose recordings are still kept, and another
+    /// confirmation took the next free id meanwhile, or a name given by hand makes that id.
+    /// </summary>
+    public const string CameraIdRetired = "urn:bullseye:problem:camera-id-retired";
+
     /// <summary>5xx: something failed on the server. Nothing about it is in the answer; the log has the type and the stack.</summary>
     public const string Internal = "urn:bullseye:problem:internal-error";
 

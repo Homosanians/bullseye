@@ -241,7 +241,7 @@ internal static class CoreRules
                 return $"The address of the {role} stream must be an rtsp:// or rtsps:// address.";
             }
 
-            if (!string.IsNullOrEmpty(address.UserInfo) || SecretRedactor.HoldsPasswordParameter(address.OriginalString))
+            if (SecretRedactor.HoldsLogin(address))
             {
                 return $"The address of the {role} stream holds a user name or password. The login is given apart from the address.";
             }
