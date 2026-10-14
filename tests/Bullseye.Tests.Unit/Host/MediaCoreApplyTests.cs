@@ -226,7 +226,9 @@ public sealed class MediaCoreApplyTests : IDisposable
     [Fact]
     public async Task Changing_one_camera_leaves_the_other_connected_with_its_segment_open_and_no_frame_lost()
     {
-        await using MediaCore core = StartedCore(Camera("gate"), Camera("yard"));
+        // Segments of an hour: however many frames the yard camera gets to send, none of them reaches a cut by length.
+        static CoreConfiguration Hour(CoreConfiguration configuration) => configuration with { SegmentLength = TimeSpan.FromHours(1) };
+        await using MediaCore core = Started(NewCore(Hour(Config(1, Camera("gate"), Camera("yard")))));
         StreamPipeline yard = Pipeline(core, "yard");
         StandInSession session = _cameras.Last("yard/main");
         using var enough = new CancellationTokenSource();
@@ -241,9 +243,9 @@ public sealed class MediaCoreApplyTests : IDisposable
         });
 
         long before = yard.FramesReceived;
-        ApplyResult address = await core.ApplyAsync(Config(2, Camera("gate", mainPath: "other"), Camera("yard")));
-        ApplyResult login = await core.ApplyAsync(Config(3, Camera("gate", mainPath: "other", password: Secret), Camera("yard")));
-        ApplyResult removal = await core.ApplyAsync(Config(4, Camera("yard")));
+        ApplyResult address = await core.ApplyAsync(Hour(Config(2, Camera("gate", mainPath: "other"), Camera("yard"))));
+        ApplyResult login = await core.ApplyAsync(Hour(Config(3, Camera("gate", mainPath: "other", password: Secret), Camera("yard"))));
+        ApplyResult removal = await core.ApplyAsync(Hour(Config(4, Camera("yard"))));
         Until(() => yard.FramesReceived > before + 20, "the yard camera stopped delivering");
         await enough.CancelAsync();
         await delivering;
@@ -457,11 +459,17 @@ public sealed class MediaCoreApplyTests : IDisposable
     public async Task A_removed_camera_whose_receiver_does_not_stop_is_given_up_on_and_its_segment_is_completed_all_the_same()
     {
         _cameras.Behave("yard", StandInBehaviour.Stuck);
-        await using MediaCore core = Started(NewCore(Config(1, Camera("gate"), Camera("yard")), options: Options(receiverStop: TimeSpan.FromMilliseconds(300))));
+        await using MediaCore core = Started(NewCore(
+            Config(1, Camera("gate"), Camera("yard")),
+            options: Options(receiverStop: TimeSpan.FromSeconds(30), budget: TimeSpan.FromMilliseconds(700))));
         StreamPipeline yard = Pipeline(core, "yard");
         StandInSession stuck = _cameras.Last("yard/main");
 
+        // Allowed 30 s for a receiver, and 0.7 s for a stop in all: the removal is held to the stop's budget.
+        var watch = System.Diagnostics.Stopwatch.StartNew();
         ApplyResult removed = await core.ApplyAsync(Config(2, Camera("gate")));
+        TimeSpan took = watch.Elapsed;
+        Assert.True(took < TimeSpan.FromSeconds(5), $"the removal took {took}");
         stuck.Deliver(groups: 2);
         await WrittenAsync(core);
 
@@ -744,9 +752,9 @@ public sealed class MediaCoreApplyTests : IDisposable
         _cameras.Behave("gate", StandInBehaviour.Stuck);
         MediaCore core = Started(NewCore(
             Config(1, Camera("gate"), Camera("yard")),
-            options: Options(receiverStop: TimeSpan.FromSeconds(30), budget: TimeSpan.FromSeconds(1))));
+            options: Options(receiverStop: TimeSpan.FromSeconds(3), budget: TimeSpan.FromSeconds(6))));
 
-        // The first apply waits, for up to 30 s, for the gate camera to stop; the second waits behind it.
+        // The first apply waits, for up to 3 s, for the gate camera to stop; the second waits behind it.
         Task<ApplyResult> applying = core.ApplyAsync(Config(2, Camera("yard")));
         Task<ApplyResult> behind = core.ApplyAsync(Config(3, Camera("yard"), Camera("barn")));
         Until(() => _cameras.Last("gate/main").ToldToStop, "the gate camera was never told to stop");
@@ -756,8 +764,12 @@ public sealed class MediaCoreApplyTests : IDisposable
         await core.DisposeAsync();
         TimeSpan took = watch.Elapsed;
 
-        Assert.True(took < TimeSpan.FromSeconds(5), $"the stop took {took}");
+        Assert.True(took < TimeSpan.FromSeconds(6), $"the stop took {took}, and its budget is 6 s");
         Assert.False(clean); // the gate camera's receiver never ended
+
+        // The apply gave its wait up at once, so the budget went to the stop: the yard camera and the writing thread had time to end.
+        LoggedLine error = Assert.Single(_log.At(LogLevel.Error));
+        Assert.Contains("gate/main did not stop", error.Message, StringComparison.Ordinal);
         await Assert.ThrowsAsync<InvalidOperationException>(() => applying);
         await Assert.ThrowsAsync<InvalidOperationException>(() => behind);
         Assert.Equal(1, core.Configuration.Version);

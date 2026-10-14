@@ -214,7 +214,8 @@ public sealed class MediaCore : IAsyncDisposable
     /// next begins; none is skipped. When the task completes, the configuration runs: the receivers of
     /// stopped streams have ended (or were given up on after <see cref="MediaCoreOptions.ReceiverStopTimeout"/>)
     /// and their segments are completed on disk (unless the writing thread did not get to it within
-    /// <see cref="MediaCoreOptions.WriterStopTimeout"/>, which is logged). A stream that was started may still be connecting:
+    /// <see cref="MediaCoreOptions.WriterStopTimeout"/>, which is logged); the two waits together never take
+    /// more than <see cref="MediaCoreOptions.StopBudget"/>. A stream that was started may still be connecting:
     /// a camera that cannot be reached is tried again and again, as at any other time, and does not fail the call.
     /// </para>
     /// </summary>
@@ -292,8 +293,10 @@ public sealed class MediaCore : IAsyncDisposable
         }
 
         // The only long wait, and no lock is held for it: the streams that stay go on as they are.
+        // Stopping streams here is held to the same budget as stopping them all: the receivers first, the writer with what is left.
+        long begun = _time.GetTimestamp();
         List<Running> leaving = [.. plan.Leaving.Select(pair => pair.Running)];
-        await EndReceiversAsync(leaving, _options.ReceiverStopTimeout, stopping).ConfigureAwait(false);
+        await EndReceiversAsync(leaving, Min(_options.ReceiverStopTimeout, _options.StopBudget), stopping).ConfigureAwait(false);
 
         bool posted = leaving.Count > 0;
         int adjusted = 0;
@@ -344,7 +347,7 @@ public sealed class MediaCore : IAsyncDisposable
 
         if (posted)
         {
-            await WrittenAsync(desired.Version, stopping).ConfigureAwait(false);
+            await WrittenAsync(desired.Version, Min(_options.WriterStopTimeout, Left(begun)), stopping).ConfigureAwait(false);
         }
 
         var result = new ApplyResult(plan.Starting.Count - plan.Restarted, plan.Leaving.Count - plan.Restarted, plan.Restarted)
@@ -373,7 +376,7 @@ public sealed class MediaCore : IAsyncDisposable
     /// stopped streams are completed on disk when an apply returns. Bounded: a writer that hangs
     /// on a dead disk is logged and not waited for, and a stop ends the wait.
     /// </summary>
-    private async Task WrittenAsync(long version, CancellationToken stopping)
+    private async Task WrittenAsync(long version, TimeSpan wait, CancellationToken stopping)
     {
         var written = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         if (!_writer.Post(() => written.TrySetResult()))
@@ -383,11 +386,11 @@ public sealed class MediaCore : IAsyncDisposable
 
         try
         {
-            await written.Task.WaitAsync(_options.WriterStopTimeout, _time, stopping).ConfigureAwait(false);
+            await written.Task.WaitAsync(wait, _time, stopping).ConfigureAwait(false);
         }
         catch (TimeoutException)
         {
-            HostLog.ApplyNotWritten(_logger, version, _options.WriterStopTimeout.TotalSeconds);
+            HostLog.ApplyNotWritten(_logger, version, wait.TotalSeconds);
         }
         catch (OperationCanceledException)
         {
