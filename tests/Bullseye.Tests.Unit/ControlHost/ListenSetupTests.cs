@@ -252,16 +252,19 @@ public class ListenSetupTests
         Assert.Equal("urn:bullseye:problem:unknown-host", ProblemType(await response.Content.ReadAsStringAsync()));
     }
 
-    /// <summary>One hop is believed: what the browser wrote into X-Forwarded-For before the proxy added its entry is not.</summary>
+    /// <summary>
+    /// One hop is believed: what the browser wrote into X-Forwarded-For before the proxy added its
+    /// entry is not, even when the browser is itself in a listed network (a whole LAN listed).
+    /// </summary>
     [Fact]
     public async Task An_address_the_browser_put_in_front_of_the_proxys_entry_is_not_believed()
     {
-        await using ControlHostFixture host = await ControlHostFixture.StartAsync(options: BehindProxy());
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync(options: BehindProxy("192.0.2.0/24"));
 
-        using HttpResponseMessage response = await host.NewBrowser(Proxy).SendAsync(Forwarded(SignIn(password: "wrong-password"), "https", "cams.example", client: "203.0.113.9, 198.51.100.7"));
+        using HttpResponseMessage response = await host.NewBrowser(Proxy).SendAsync(Forwarded(SignIn(password: "wrong-password"), "https", "cams.example", client: "203.0.113.9, 192.0.2.50"));
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
-        Assert.Contains(host.Logs.Lines, line => line.Message.Contains("from 198.51.100.7 was refused", StringComparison.Ordinal));
+        Assert.Contains(host.Logs.Lines, line => line.Message.Contains("from 192.0.2.50 was refused", StringComparison.Ordinal));
         Assert.DoesNotContain(host.Logs.Lines, line => line.Category.StartsWith("Bullseye", StringComparison.Ordinal) && line.Message.Contains("203.0.113.9", StringComparison.Ordinal));
     }
 
