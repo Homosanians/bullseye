@@ -358,6 +358,16 @@ internal static class SegmentIndexSql
         ORDER BY start_ms LIMIT $limit;
         """;
 
+    /// <summary>The first stream that has a row, in key order.</summary>
+    public const string FirstStream = "SELECT camera, stream FROM segments ORDER BY camera, stream LIMIT 1;";
+
+    /// <summary>The first stream after ($camera, $stream) that has a row: one search of the key, however many rows that stream has.</summary>
+    public const string NextStream = """
+        SELECT camera, stream FROM segments
+        WHERE (camera, stream) > ($camera, $stream)
+        ORDER BY camera, stream LIMIT 1;
+        """;
+
     public const string OldestFirstPage = """
         SELECT camera, stream, start_ms, duration_ticks, size_bytes FROM segments INDEXED BY segments_by_start
         ORDER BY start_ms, camera, stream LIMIT $limit;

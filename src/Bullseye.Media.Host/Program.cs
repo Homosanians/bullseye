@@ -62,6 +62,23 @@ builder.Services.AddSingleton(services => new MediaCore(
     Environment.GetEnvironmentVariable,
     workingSet: null,
     options: new MediaCoreOptions { Index = services.GetRequiredService<SegmentIndex>() }));
+
+// Retention: deletes what the planner plans, through the volume's writing thread, measured on the core's meter.
+builder.Services.AddSingleton(services =>
+{
+    MediaCore core = services.GetRequiredService<MediaCore>();
+    FileSegmentStore store = services.GetRequiredService<FileSegmentStore>();
+    return new RetentionExecutor(
+        services.GetRequiredService<SegmentIndex>(),
+        store,
+        core.Writer.Post,
+        () => core.Configuration,
+        () => VolumeFigures.Read(store.Root),
+        services.GetRequiredService<TimeProvider>(),
+        services.GetRequiredService<ILoggerFactory>().CreateLogger("Bullseye.Media.Retention"),
+        recordedBitsPerSecond: core.RecordedBitsPerSecond,
+        meter: core.Meter);
+});
 builder.Services.AddHostedService<MediaCoreService>();
 
 using IHost host = builder.Build();

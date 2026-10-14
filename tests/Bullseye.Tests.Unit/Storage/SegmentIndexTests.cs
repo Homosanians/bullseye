@@ -2,6 +2,7 @@ using System.Diagnostics;
 using Bullseye.Media.Domain;
 using Bullseye.Media.Storage;
 using Bullseye.Tests.Unit.Media;
+using Bullseye.Tests.Unit.Mp4;
 using Microsoft.Data.Sqlite;
 
 namespace Bullseye.Tests.Unit.Storage;
@@ -541,6 +542,41 @@ public sealed class SegmentIndexTests : IDisposable
         Assert.Equal([Id(0, stream: StreamRole.Main)], _index.ClosedBefore("gate", StreamRole.Main, T0.AddDays(1)).Select(segment => segment.Id));
         Assert.Empty(_index.ClosedBefore("gate", StreamRole.Sub, T0));
         Assert.Empty(_index.ClosedBefore("dock", StreamRole.Sub, T0.AddDays(1)));
+    }
+
+    [Fact]
+    public void The_streams_that_have_closed_rows_are_each_named_once_in_order_and_an_open_segment_names_none()
+    {
+        Assert.Empty(_index.ClosedStreams());
+        for (int minute = 0; minute < 3; minute++)
+        {
+            Record(Id(minute, camera: "yard"));
+            Record(Id(minute, camera: "gate", stream: StreamRole.Main));
+        }
+
+        Record(Id(0, camera: "gate"));
+        _index.Opened(Id(0, camera: "dock"), 1);
+
+        Assert.Equal(
+            [("gate", StreamRole.Main), ("gate", StreamRole.Sub), ("yard", StreamRole.Sub)],
+            _index.ClosedStreams());
+
+        _index.Removed([Id(0, camera: "gate")]);
+        Assert.Equal([("gate", StreamRole.Main), ("yard", StreamRole.Sub)], _index.ClosedStreams());
+    }
+
+    [Fact]
+    public void The_length_of_a_segment_is_read_from_its_file_and_is_null_when_the_file_is_gone()
+    {
+        var store = new InMemorySegmentStore();
+        SegmentId id = Id(0);
+        using (ISegmentWriter writer = store.Begin(id, Mp4Builder.Segment((0, 50), (180_000, 25))))
+        {
+            writer.Complete();
+        }
+
+        Assert.Equal(3L * 90_000, SegmentIndex.DurationInFile(store, id));
+        Assert.Null(SegmentIndex.DurationInFile(store, Id(1)));
     }
 
     [Fact]
