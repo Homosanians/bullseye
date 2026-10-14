@@ -153,6 +153,105 @@ public class MediaLinkTests
         Assert.Contains(host.Logs.Lines, line => line.Message.Contains("admin confirmed at", StringComparison.Ordinal) && line.Message.Contains("1 camera(s) it records will stop", StringComparison.Ordinal));
     }
 
+    /// <summary>A media core at version 2 that records "old", facing a database that does not list it.</summary>
+    private static async Task<ControlHostFixture> HeldAsync()
+    {
+        ControlHostFixture host = await ControlHostFixture.StartAsync();
+        await host.SignInAsync();
+        host.Media.Status.AppliedVersion = 2;
+        host.Media.Status.Cameras.Add(new Wire.CameraState { CameraId = "old", RunsVersion = 2 });
+        await host.SyncAsync();
+        Assert.NotNull(host.Link.Snapshot.ReplacementHeld);
+        return host;
+    }
+
+    private static async Task EditAsync(ControlHostFixture host, string camera)
+    {
+        AddCamera(host, camera);
+        host.Link.Changed();
+        await host.SyncAsync();
+    }
+
+    [Fact]
+    public async Task A_held_replacement_stays_held_through_edits_that_take_the_database_past_the_media_cores_version()
+    {
+        await using ControlHostFixture host = await HeldAsync();
+
+        // Each edit raises the database's version by one: 1, 2 (the media core's), 3, 4.
+        foreach (string camera in new[] { "new1", "new2", "new3", "new4" })
+        {
+            await EditAsync(host, camera);
+        }
+
+        Assert.Empty(host.Media.Applied);
+        Assert.Equal(4, host.Services.GetRequiredService<ControlDatabase>().ConfigVersion);
+        Assert.Equal((2L, "old"), (host.Link.Snapshot.ReplacementHeld!.Runs, Assert.Single(host.Link.Snapshot.ReplacementHeld.WouldStop)));
+
+        Assert.Equal(System.Net.HttpStatusCode.NoContent, (await host.Client.PostAsync("api/v1/media/replace", null)).StatusCode);
+        Wire.DesiredConfiguration pushed = await host.Media.AppliedAsync(_ => true);
+
+        Assert.Equal(["new1", "new2", "new3", "new4"], pushed.Cameras.Select(camera => camera.Id));
+        Assert.Null(host.Services.GetRequiredService<ControlDatabase>().ReplacementHold());
+    }
+
+    [Fact]
+    public async Task A_held_replacement_stays_held_across_a_restart_of_the_control_plane()
+    {
+        await using ControlHostFixture host = await HeldAsync();
+        await EditAsync(host, "new1");
+        await EditAsync(host, "new2");
+        await EditAsync(host, "new3");
+
+        // A new link on the same database: what a restarted control plane has, with nothing in memory.
+        using var meter = new Meter("restart-test");
+        using var restarted = new MediaLink(
+            host.Media,
+            host.Services.GetRequiredService<ControlDatabase>(),
+            host.Services.GetRequiredService<CameraStore>(),
+            host.Services.GetRequiredService<SettingsStore>(),
+            host.Time,
+            host.Services.GetRequiredService<Microsoft.Extensions.Logging.ILoggerFactory>(),
+            meter);
+        await restarted.SyncOnceAsync(CancellationToken.None);
+
+        Assert.Empty(host.Media.Applied);
+        Assert.Equal(["old"], restarted.Snapshot.ReplacementHeld!.WouldStop);
+    }
+
+    [Fact]
+    public async Task A_held_replacement_ends_by_itself_once_nothing_would_stop()
+    {
+        await using ControlHostFixture host = await HeldAsync();
+
+        // The admin adds the camera again: the push stops nothing any more.
+        await EditAsync(host, "old");
+
+        Wire.DesiredConfiguration pushed = Assert.Single(host.Media.Applied);
+        Assert.Equal((3L, "old"), (pushed.Version, Assert.Single(pushed.Cameras).Id));
+        Assert.Null(host.Link.Snapshot.ReplacementHeld);
+        Assert.Null(host.Services.GetRequiredService<ControlDatabase>().ReplacementHold());
+    }
+
+    [Fact]
+    public async Task A_confirmation_is_for_the_version_held_and_a_media_core_that_moved_on_is_held_anew()
+    {
+        await using ControlHostFixture host = await HeldAsync();
+        host.Media.HoldStatus = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        Assert.Equal(System.Net.HttpStatusCode.NoContent, (await host.Client.PostAsync("api/v1/media/replace", null)).StatusCode);
+
+        // Before the link's next pass, the media core runs another version, still with "old".
+        host.Media.Status.AppliedVersion = 5;
+        host.Media.Status.Cameras[0].RunsVersion = 5;
+        host.Media.HoldStatus.SetResult();
+        await host.SyncAsync();
+        await host.SyncAsync();
+
+        Assert.Empty(host.Media.Applied);
+        Assert.Equal(5, host.Link.Snapshot.ReplacementHeld!.Runs);
+        Assert.Equal(5, host.Services.GetRequiredService<ControlDatabase>().ReplacementHold()!.Runs);
+    }
+
     [Fact]
     public async Task A_confirmation_with_nothing_held_is_404_and_arms_nothing()
     {

@@ -65,9 +65,13 @@ public sealed class HealthReport(MediaLink link, CameraStore cameras, SettingsSt
             }
         }
 
+        HashSet<string> runsSomething = status is null ? [] : [.. status.Streams.Select(stream => stream.CameraId), .. status.Cameras.Where(camera => camera.HasRunsVersion).Select(camera => camera.CameraId)];
         foreach (string id in known.NeedsLogin.Where(ids.Contains).Order(StringComparer.Ordinal))
         {
-            alerts.Add((AlertKinds.CameraNeedsLogin, true, "This camera's login cannot be opened: the key file is not the one it was saved with. The recorder goes on with the login it last had; enter the login again.", id, null));
+            string message = runsSomething.Contains(id)
+                ? "This camera's login cannot be opened: the key file is not the one it was saved with. The recorder goes on with the login it last had; enter the login again."
+                : "This camera's login cannot be opened: the key file is not the one it was saved with. It is not recorded until its login is entered again.";
+            alerts.Add((AlertKinds.CameraNeedsLogin, true, message, id, null));
         }
 
         PushResult? push = known.LastPush;

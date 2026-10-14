@@ -215,6 +215,9 @@ public class DeviceApiTests
         Wire.DesiredConfiguration pushed = await host.Media.AppliedAsync(desired => desired.Cameras.Any(camera => camera.Id == "gate"));
         Assert.Equal(newPassword, pushed.Cameras[0].Password);
         Assert.Single(pushed.Cameras[0].Streams);
+
+        // The fake has the push before the link has its answer: a pass of the test's own waits for the link's to end.
+        await host.SyncAsync();
         Assert.DoesNotContain("gate", host.Link.Snapshot.NeedsLogin);
         Assert.DoesNotContain(newPassword, host.Logs.Text, StringComparison.Ordinal);
     }

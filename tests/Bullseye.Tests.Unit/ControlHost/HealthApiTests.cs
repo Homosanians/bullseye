@@ -156,6 +156,36 @@ public partial class HealthApiTests
     }
 
     [Fact]
+    public async Task A_camera_that_needs_its_login_and_never_ran_is_said_not_to_be_recorded()
+    {
+        await using ControlHostFixture host = await SignedInAsync();
+        MediaLinkTests.AddCamera(host, "gate");
+        MediaLinkTests.SpoilLogin(host, "gate");
+        await host.SyncAsync();
+
+        JsonElement alert = Assert.Single((await HealthAsync(host)).GetProperty("alerts").EnumerateArray());
+
+        Assert.Equal((AlertKinds.CameraNeedsLogin, "gate"), (alert.GetProperty("kind").GetString(), alert.GetProperty("cameraId").GetString()));
+        Assert.EndsWith("It is not recorded until its login is entered again.", alert.GetProperty("message").GetString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_camera_that_needs_its_login_and_runs_is_said_to_go_on_with_the_login_it_had()
+    {
+        await using ControlHostFixture host = await SignedInAsync();
+        MediaLinkTests.AddCamera(host, "gate");
+        await host.SyncAsync();
+        MediaLinkTests.SpoilLogin(host, "gate");
+        MediaLinkTests.AddCamera(host, "yard");
+        host.Link.Changed();
+        await host.SyncAsync();
+
+        JsonElement alert = Assert.Single((await HealthAsync(host)).GetProperty("alerts").EnumerateArray());
+
+        Assert.Contains("goes on with the login it last had", alert.GetProperty("message").GetString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task A_camera_the_media_core_refused_is_said_with_its_reason_and_what_it_runs()
     {
         await using ControlHostFixture host = await SignedInAsync();

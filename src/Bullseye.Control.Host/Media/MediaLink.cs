@@ -334,13 +334,18 @@ public sealed class MediaLink : BackgroundService
             if (!due || (wanted == 0 && runs == 0))
             {
                 // Nothing to push, or nothing was ever configured on either side.
-                Publish(Snapshot with { ReplacementHeld = runs > wanted ? Snapshot.ReplacementHeld : null });
                 return status;
             }
 
             if (wanted == _refusedVersion && runs <= wanted && !connected && !asked && attempt == 0)
             {
                 // Refused whole already, and nothing has changed since: asking again gets the same answer.
+                return status;
+            }
+
+            // Decided before any login is opened: while held, a pass opens none.
+            if (Held(status, runs, wanted))
+            {
                 return status;
             }
 
@@ -351,11 +356,6 @@ public sealed class MediaLink : BackgroundService
             _needsLoginRead = true;
             if (runs > wanted)
             {
-                if (HoldReplacement(status, runs, wanted, stored, needsLogin))
-                {
-                    return status;
-                }
-
                 long raised = _database.EnsureConfigVersionAtLeast(runs + 1);
                 _raisedPast = true;
                 if (Running(status).Count > 0)
@@ -439,59 +439,106 @@ public sealed class MediaLink : BackgroundService
     }
 
     /// <summary>
-    /// The database is behind the media core. Its configuration replaces what runs only when that stops
-    /// nothing, or when an admin has confirmed it for this very version. Held otherwise, without raising
-    /// the version, so a restart of the control plane decides the same again. A second time behind in
-    /// one life of this process means another control plane pushes to the same media core: held too.
+    /// Whether this push must wait for an admin. A hold is decided when the database is behind the media
+    /// core and its configuration would stop a camera the media core runs (or the database is behind a
+    /// second time in this process's life: another control plane pushes). It is then kept in the control
+    /// database, so neither the edits that raise the database's version past the media core's nor a
+    /// restart of the control plane end it. While it is kept, every push that would stop a camera the
+    /// media core runs and the database does not list is held, whatever the versions. It ends when an
+    /// admin confirms (<see cref="ConfirmReplacement"/>), or when nothing would stop any more (the cameras
+    /// were added again, or the media core runs them no longer); one held for another control plane ends
+    /// by a confirmation only. The version is never raised while held.
+    /// <para>
+    /// Only the camera list is read here, never a login: a pass that is held opens none.
+    /// </para>
     /// </summary>
     /// <returns>True when the push is held.</returns>
-    private bool HoldReplacement(Wire.StatusReply status, long runs, long wanted, IReadOnlyList<StoredCamera> stored, IReadOnlySet<string> needsLogin)
+    private bool Held(Wire.StatusReply status, long runs, long wanted)
     {
-        HashSet<string> listed = [.. stored.Select(camera => camera.Camera.Id)];
+        StoredReplacementHold? kept = _database.ReplacementHold();
+        if (kept is null && runs <= wanted)
+        {
+            Publish(Snapshot with { ReplacementHeld = null });
+            return false;
+        }
+
+        HashSet<string> listed = [.. _cameras.List().Select(camera => camera.Id)];
         string[] wouldStop = [.. Running(status).Where(id => !listed.Contains(id)).Order(StringComparer.Ordinal)];
+
+        // A confirmation is for the version the media core ran when it was given: one that moved on since disarms it.
+        long confirmed = Interlocked.Read(ref _confirmedRuns);
+        if (confirmed != 0 && confirmed != runs)
+        {
+            Interlocked.CompareExchange(ref _confirmedRuns, 0, confirmed);
+            confirmed = 0;
+        }
+
+        if (kept is not null)
+        {
+            if (kept.AnotherControlPlane || wouldStop.Length > 0)
+            {
+                if (!_needsLoginRead)
+                {
+                    // Once, so that health can say which cameras need their login while the push is held.
+                    Publish(Snapshot with { NeedsLogin = NeedsLogin(_cameras.ListWithSecrets()) });
+                    _needsLoginRead = true;
+                }
+
+                Publish(Snapshot with { ReplacementHeld = new ReplacementHold(kept.Runs, wanted, wouldStop, kept.AnotherControlPlane, DateTimeOffset.FromUnixTimeMilliseconds(kept.SinceUnixMs)) });
+                return true;
+            }
+
+            // Nothing would stop any more: the hold has nothing left to protect.
+            _database.ClearReplacementHold();
+            ControlLog.ReplacementReleased(_logger, kept.Runs);
+            if (runs <= wanted)
+            {
+                Publish(Snapshot with { ReplacementHeld = null });
+                return false;
+            }
+        }
+
         bool another = _raisedPast;
         if (wouldStop.Length == 0 && !another)
         {
+            Publish(Snapshot with { ReplacementHeld = null });
             return false;
         }
 
-        if (Interlocked.Read(ref _confirmedRuns) == runs)
+        if (confirmed == runs)
         {
             Interlocked.Exchange(ref _confirmedRuns, 0);
+            Publish(Snapshot with { ReplacementHeld = null });
             return false;
         }
 
-        ReplacementHold? before = Snapshot.ReplacementHeld;
-        if (before is null || before.Runs != runs)
-        {
-            ControlLog.ReplacementHeld(_logger, runs, wanted, wouldStop.Length, another);
-            _pushes.Add(1, new KeyValuePair<string, object?>("outcome", "held_for_confirmation"));
-        }
+        DateTimeOffset now = _time.GetUtcNow();
+        _database.SetReplacementHold(new StoredReplacementHold(runs, wouldStop, another, now.ToUnixTimeMilliseconds()));
 
-        Publish(Snapshot with
-        {
-            NeedsLogin = needsLogin,
-            ReplacementHeld = new ReplacementHold(runs, wanted, wouldStop, another, before is not null && before.Runs == runs ? before.Since : _time.GetUtcNow()),
-        });
+        // A new hold takes a new confirmation.
+        Interlocked.Exchange(ref _confirmedRuns, 0);
+        ControlLog.ReplacementHeld(_logger, runs, wanted, wouldStop.Length, another);
+        _pushes.Add(1, new KeyValuePair<string, object?>("outcome", "held_for_confirmation"));
+        Publish(Snapshot with { ReplacementHeld = new ReplacementHold(runs, wanted, wouldStop, another, now) });
         return true;
     }
 
     /// <summary>
-    /// An admin confirms that the database's configuration replaces what the media core runs, held by
-    /// <see cref="MediaLinkSnapshot.ReplacementHeld"/>. Good for the version that runs now only: a media
-    /// core that has moved on since is held again.
+    /// An admin confirms that the database's configuration replaces what the media core runs, as held in
+    /// the control database. The hold is forgotten, and the next pass pushes; should the media core run
+    /// another version by then and the push still stop cameras, that is held anew.
     /// </summary>
     /// <returns>The hold that was confirmed, or null when nothing was held.</returns>
     public ReplacementHold? ConfirmReplacement()
     {
-        if (Snapshot.ReplacementHeld is not { } hold)
+        if (_database.ReplacementHold() is not { } kept || !_database.ClearReplacementHold())
         {
             return null;
         }
 
-        Interlocked.Exchange(ref _confirmedRuns, hold.Runs);
+        Interlocked.Exchange(ref _confirmedRuns, kept.Runs);
         Changed();
-        return hold;
+        return new ReplacementHold(kept.Runs, _database.ConfigVersion, kept.WouldStop, kept.AnotherControlPlane, DateTimeOffset.FromUnixTimeMilliseconds(kept.SinceUnixMs));
     }
 
     private static PushOutcome OutcomeOf(Wire.ApplyReply reply, long sent) => reply.Outcome switch

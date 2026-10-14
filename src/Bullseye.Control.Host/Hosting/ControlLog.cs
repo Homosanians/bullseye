@@ -115,6 +115,9 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Error, Message = "The media core runs configuration version {Runs}, newer than this database's {Database}, and the database's configuration would stop {Cameras} camera(s) it records (another control plane pushing: {AnotherControlPlane}). Nothing is pushed until an admin confirms the replacement with POST api/v1/media/replace")]
     public static partial void ReplacementHeld(ILogger logger, long runs, long database, int cameras, bool anotherControlPlane);
 
+    [LoggerMessage(Level = LogLevel.Information, Message = "The replacement held since the media core ran version {Runs} is no longer held: the database's configuration stops no camera the media core runs")]
+    public static partial void ReplacementReleased(ILogger logger, long runs);
+
     [LoggerMessage(Level = LogLevel.Warning, Message = "{User} confirmed at {At} that this database's configuration replaces version {Runs} that the media core runs; {Cameras} camera(s) it records will stop")]
     public static partial void ReplacementConfirmed(ILogger logger, string user, DateTimeOffset at, long runs, int cameras);
 
