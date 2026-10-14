@@ -165,8 +165,23 @@ public static class SettingsApi
         return problems
             .Where(problem => problem.CameraId == cameraId
                 || !(cameraId is null && ownPaths.Contains(problem.Problem.Path) && !(problem.Problem.Sources ?? []).Any(source => source.Layer == SettingLayer.Camera)))
-            .Select(problem => new FieldError(problem.Problem.Path, problem.Problem.Message, problem.CameraId == cameraId ? null : problem.CameraId))
+            .Select(problem => Shortened(new FieldError(problem.Problem.Path, problem.Problem.Message, problem.CameraId == cameraId ? null : problem.CameraId)))
             .Distinct();
+    }
+
+    /// <summary>The longest path an error shows. An unknown key comes back as its path, and a key can be anything a user pasted.</summary>
+    public const int MaxShownPathLength = 64;
+
+    /// <summary>The error with a path longer than <see cref="MaxShownPathLength"/> cut short, there and in the message.</summary>
+    private static FieldError Shortened(FieldError error)
+    {
+        if (error.Path.Length <= MaxShownPathLength)
+        {
+            return error;
+        }
+
+        string shown = string.Concat(error.Path.AsSpan(0, MaxShownPathLength), "…");
+        return error with { Path = shown, Message = error.Message.Replace(error.Path, shown, StringComparison.Ordinal) };
     }
 
     private static void LogChange(HttpContext context, ILoggerFactory loggers, string? cameraId, SettingsSaveResult result)

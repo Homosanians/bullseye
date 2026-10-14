@@ -394,4 +394,27 @@ public class SettingsApiTests
         Assert.Equal((HttpStatusCode.Unauthorized, HttpStatusCode.Unauthorized, HttpStatusCode.Unauthorized), (read.StatusCode, camera.StatusCode, change.StatusCode));
         Assert.Equal(0, ConfigVersion(host));
     }
+
+    [Fact]
+    public async Task An_unknown_key_is_shown_cut_short_however_long_it_is()
+    {
+        await using ControlHostFixture host = await HostAsync();
+        string key = "zzz-" + Marker + new string('k', 300);
+
+        (HttpStatusCode status, JsonElement problem, string text) = await SetAsync(host.Client, "settings", new()
+        {
+            [key] = 1,
+            [SettingPaths.CountedEvents] = new object[] { new Dictionary<string, object> { ["source"] = "server_motion", [key] = "x" } },
+        });
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, status);
+        JsonElement[] errors = [.. problem.GetProperty("errors").EnumerateArray()];
+        Assert.Equal(2, errors.Length);
+        Assert.All(errors, error =>
+        {
+            Assert.True(error.GetProperty("path").GetString()!.Length <= Bullseye.Control.Host.Api.SettingsApi.MaxShownPathLength + 1);
+            Assert.EndsWith("…", error.GetProperty("path").GetString(), StringComparison.Ordinal);
+        });
+        Assert.DoesNotContain(new string('k', 100), text, StringComparison.Ordinal);
+    }
 }
