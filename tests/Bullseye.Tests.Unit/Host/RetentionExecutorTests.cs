@@ -565,6 +565,30 @@ public sealed class RetentionExecutorTests : IDisposable
     }
 
     [Fact]
+    public async Task A_row_of_no_length_is_not_taken_at_its_word_and_the_file_says_how_long_the_footage_is()
+    {
+        // As a reconcile writes for a file it could not read then: the size is right, the length is none.
+        SegmentId id = Id(30 + (1 / 24.0));
+        byte[] file = Mp4Builder.Concat(Mp4Builder.Moov(1, 90_000), Mp4Builder.Fragment(0, 1, sampleDuration: 2 * 3_600 * 90_000));
+        using (ISegmentWriter writer = _store.Inner.Begin(id, file))
+        {
+            writer.Complete();
+        }
+
+        Row(id, file.Length, TimeSpan.Zero);
+        RetentionExecutor executor = Executor();
+
+        RetentionReport first = await executor.RunOnceAsync(CancellationToken.None);
+        Assert.Equal((0, 1), (first.Deleted, first.DeleteFailures));
+        Assert.Equal([id], OnDisk);
+
+        _time.Advance(TimeSpan.FromHours(1.5));
+        RetentionReport second = await executor.RunOnceAsync(CancellationToken.None);
+        Assert.Equal(1, second.Deleted);
+        Assert.Empty(OnDisk);
+    }
+
+    [Fact]
     public async Task A_file_smaller_than_its_row_holds_less_than_the_row_says_and_goes_by_the_row()
     {
         // As after a power cut: the row was grown by a fragment that never reached the disk.

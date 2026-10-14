@@ -982,7 +982,9 @@ public sealed class RetentionExecutor : IDisposable
                 return true;
             }
 
-            if (length is not { } bytes || bytes == row.SizeBytes)
+            // A row of no length is what a reconcile writes for a file it could not read: its end is its start, which is
+            // too early by up to a whole segment, so the file is asked how long it really is.
+            if (length is not { } bytes || (bytes == row.SizeBytes && row.DurationTicks > 0))
             {
                 return true;
             }
