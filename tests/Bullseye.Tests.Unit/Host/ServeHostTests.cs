@@ -434,5 +434,12 @@ public sealed class ServeHostTests : IDisposable
         Assert.Equal(("gate", 4L), (gate.CameraId, gate.RunsVersion));
         Assert.Equal(5, app.Services.GetRequiredService<AppliedConfigurationFile>().Load()!.Version);
         await app.StopAsync();
+        await app.DisposeAsync();
+
+        // Started again from the saved file, with nobody connected: the camera says what it runs as it did before.
+        await using WebApplication again = await StartAsync();
+        Wire.CameraState restored = Assert.Single(again.Services.GetRequiredService<MediaControl>().Status().Cameras);
+        Assert.Equal(("gate", 4L, WireMapping.KeptReason), (restored.CameraId, restored.RunsVersion, restored.RefusedReason));
+        await again.StopAsync();
     }
 }

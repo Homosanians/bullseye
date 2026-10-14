@@ -182,6 +182,7 @@ public sealed class MediaCore : IAsyncDisposable
         _configuration = plan.Effective;
         _refused = plan.Refused;
         _cameraVersions = plan.Effective.Cameras.ToDictionary(camera => camera.Id, _ => configuration.Version, StringComparer.Ordinal);
+        RestoreCameras(_options.StartCameras);
 
         // Before the first pipeline too: every stream's write queue draws on it.
         (long budgetBytes, WriteQueuePriority priority) = BudgetFor(plan.Effective);
@@ -502,20 +503,76 @@ public sealed class MediaCore : IAsyncDisposable
         {
             lock (_gate)
             {
-                var cameras = new List<AppliedCamera>();
-                foreach (CoreCamera camera in _configuration.Cameras)
-                {
-                    string? reason = _refused.Concat(_kept).FirstOrDefault(refusal => string.Equals(refusal.CameraId, camera.Id, StringComparison.Ordinal))?.Reason;
-                    cameras.Add(new AppliedCamera(camera.Id, _cameraVersions[camera.Id], reason));
-                }
-
-                cameras.AddRange(_refused
-                    .Where(refusal => !_cameraVersions.ContainsKey(refusal.CameraId))
-                    .Select(refusal => new AppliedCamera(refusal.CameraId, null, refusal.Reason)));
-                cameras.Sort(static (a, b) => string.CompareOrdinal(a.CameraId, b.CameraId));
-                return cameras;
+                return CamerasLocked();
             }
         }
+    }
+
+    /// <summary>
+    /// The configuration that runs and what each of its cameras runs, read together under the core's lock: what the
+    /// saved configuration is to hold, so that a core started from it reports the same.
+    /// </summary>
+    public (CoreConfiguration Configuration, IReadOnlyList<AppliedCamera> Cameras) Snapshot()
+    {
+        lock (_gate)
+        {
+            return (_configuration, CamerasLocked());
+        }
+    }
+
+    /// <summary>
+    /// Takes over what a saved configuration said of its cameras (<see cref="MediaCoreOptions.StartCameras"/>): the version
+    /// each one's settings came from, and why one was kept or refused. Only for cameras that the start configuration has, and
+    /// refusals of cameras that run nothing. Called from the constructor.
+    /// </summary>
+    private void RestoreCameras(IReadOnlyList<AppliedCamera>? cameras)
+    {
+        if (cameras is null)
+        {
+            return;
+        }
+
+        var refused = new List<CameraRefusal>(_refused);
+        var kept = new List<CameraRefusal>();
+        foreach (AppliedCamera camera in cameras)
+        {
+            if (_cameraVersions.ContainsKey(camera.CameraId))
+            {
+                if (camera.RunsVersion is { } runs && runs <= _configuration.Version)
+                {
+                    _cameraVersions[camera.CameraId] = runs;
+                }
+
+                if (camera.RefusedReason is { } reason && !refused.Exists(refusal => refusal.CameraId == camera.CameraId))
+                {
+                    kept.Add(new CameraRefusal(camera.CameraId, reason));
+                }
+            }
+            else if (camera.RunsVersion is null && camera.RefusedReason is { } reason && !refused.Exists(refusal => refusal.CameraId == camera.CameraId))
+            {
+                refused.Add(new CameraRefusal(camera.CameraId, reason));
+            }
+        }
+
+        _refused = refused;
+        _kept = kept;
+    }
+
+    /// <summary>Called under the lock.</summary>
+    private List<AppliedCamera> CamerasLocked()
+    {
+        var cameras = new List<AppliedCamera>();
+        foreach (CoreCamera camera in _configuration.Cameras)
+        {
+            string? reason = _refused.Concat(_kept).FirstOrDefault(refusal => string.Equals(refusal.CameraId, camera.Id, StringComparison.Ordinal))?.Reason;
+            cameras.Add(new AppliedCamera(camera.Id, _cameraVersions[camera.Id], reason));
+        }
+
+        cameras.AddRange(_refused
+            .Where(refusal => !_cameraVersions.ContainsKey(refusal.CameraId))
+            .Select(refusal => new AppliedCamera(refusal.CameraId, null, refusal.Reason)));
+        cameras.Sort(static (a, b) => string.CompareOrdinal(a.CameraId, b.CameraId));
+        return cameras;
     }
 
     /// <summary>The streams that run now, by camera id and then main before sub. A removed stream is not in it; after the stop, the last set stays.</summary>
@@ -1829,4 +1886,10 @@ public sealed class MediaCoreOptions
     /// moment it is handed over: read it after the stop by opening the file again. Null: no index is kept (some tests).
     /// </summary>
     public SegmentIndex? Index { get; init; }
+
+    /// <summary>
+    /// What the saved configuration the core starts from said of each camera (<see cref="MediaCore.Snapshot"/> when it was
+    /// saved): the version each runs and why one was kept or refused. Null: every camera runs the start configuration's version.
+    /// </summary>
+    public IReadOnlyList<AppliedCamera>? StartCameras { get; init; }
 }

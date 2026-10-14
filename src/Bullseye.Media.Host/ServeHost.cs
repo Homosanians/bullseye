@@ -8,7 +8,7 @@ using Microsoft.AspNetCore.Server.Kestrel.Https;
 namespace Bullseye.Media.Host;
 
 /// <summary>The saved configuration as it was read at the start: null when there was none or it could not be used.</summary>
-internal sealed record SavedAtStart(CoreConfiguration? Configuration, bool Unreadable);
+internal sealed record SavedAtStart(CoreConfiguration? Configuration, bool Unreadable, IReadOnlyList<AppliedCamera> Cameras);
 
 /// <summary>The media core's key as it was found at the start: <paramref name="SetAside"/> is where one that could not be used went.</summary>
 internal sealed record MediaKey(byte[] Key, string? SetAside)
@@ -116,8 +116,8 @@ public static class ServeHost
         {
             // A key that was replaced opens nothing saved under the old one: what was saved is lost until the next push.
             MediaKey key = services.GetRequiredService<MediaKey>();
-            CoreConfiguration? saved = services.GetRequiredService<AppliedConfigurationFile>().Load(out bool unreadable);
-            return new SavedAtStart(saved, unreadable || key.SetAside is not null);
+            CoreConfiguration? saved = services.GetRequiredService<AppliedConfigurationFile>().Load(out bool unreadable, out IReadOnlyList<AppliedCamera> cameras);
+            return new SavedAtStart(saved, unreadable || key.SetAside is not null, cameras);
         });
         builder.Services.AddSingleton(services =>
         {
@@ -153,6 +153,7 @@ public static class ServeHost
                     WriterStopTimeout = template.WriterStopTimeout,
                     Sessions = template.Sessions,
                     Index = services.GetRequiredService<SegmentIndex>(),
+                    StartCameras = saved.Cameras,
                 });
         });
         builder.Services.AddSingleton(MediaComposition.Retention);

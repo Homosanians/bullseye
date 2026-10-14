@@ -405,10 +405,10 @@ public sealed class MediaControl
     {
         lock (_saveGate)
         {
-            CoreConfiguration running = _core.Configuration;
+            (CoreConfiguration running, IReadOnlyList<AppliedCamera> cameras) = _core.Snapshot();
             try
             {
-                _saved.Save(running);
+                _saved.Save(running, cameras);
                 Volatile.Write(ref _savedUnreadable, false);
                 Volatile.Write(ref _saveFailing, false);
                 Count(_saves, "saved");

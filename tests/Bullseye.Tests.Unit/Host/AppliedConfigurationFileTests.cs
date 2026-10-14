@@ -73,6 +73,50 @@ public sealed class AppliedConfigurationFileTests : IDisposable
     }
 
     [Fact]
+    public void What_runs_for_each_camera_is_saved_and_loaded_with_the_configuration()
+    {
+        AppliedConfigurationFile file = File();
+        AppliedCamera[] cameras = [new("gate", 9, "kept for a reason."), new("ghost", null, "refused for a reason."), new("yard", 12, null)];
+
+        file.Save(Sample(), cameras);
+        file.Load(out bool unreadable, out IReadOnlyList<AppliedCamera> loaded);
+
+        Assert.False(unreadable);
+        Assert.Equal(cameras, loaded);
+        file.Save(Sample());
+        file.Load(out _, out IReadOnlyList<AppliedCamera> none);
+        Assert.Empty(none);
+    }
+
+    [Fact]
+    public void A_file_of_another_format_loads_nothing()
+    {
+        // What a newer release would write: the same content under another format number.
+        var box = new SecretBox(Key, SecretPurposes.AppliedConfiguration);
+        File().Save(Sample());
+        string json = Encoding.UTF8.GetString(box.Open(System.IO.File.ReadAllBytes(FilePath), []));
+        Assert.Contains("\"Format\":1,", json, StringComparison.Ordinal);
+        System.IO.File.WriteAllBytes(FilePath, box.Seal(Encoding.UTF8.GetBytes(json.Replace("\"Format\":1,", "\"Format\":2,", StringComparison.Ordinal)), []));
+
+        Assert.Null(File().Load(out bool unreadable));
+        Assert.True(unreadable);
+    }
+
+    [Fact]
+    public void The_data_directory_and_the_file_are_the_owners_alone()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        File().Save(Sample());
+
+        Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute, System.IO.File.GetUnixFileMode(Path.GetDirectoryName(FilePath)!));
+        Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, System.IO.File.GetUnixFileMode(FilePath));
+    }
+
+    [Fact]
     public void No_file_loads_nothing_and_is_not_called_unreadable()
     {
         Assert.Null(File().Load(out bool unreadable));
