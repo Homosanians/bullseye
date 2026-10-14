@@ -425,9 +425,26 @@
   color: var(--color-text-tertiary-small);
 }
 
-/* The picture's words wrap in the narrow modal; keyframes and bitrate stay whole. */
-.factTable td:nth-child(n + 3) {
-  white-space: nowrap;
+/* One row of facts per stream, in two lines: the picture, then keyframes and bitrate. */
+.factLine {
+  display: block;
+}
+
+.factLine + .factLine {
+  color: var(--color-text-tertiary-small);
+}
+
+/* "Camera without ONVIF" is a way of its own, set apart from the address form above it. */
+.wizardAlternative {
+  margin-top: var(--space-4);
+  padding-top: var(--space-4);
+  border-top: var(--border-width) solid var(--color-border);
+}
+
+/* Under a field that was emptied: what the user has to do. */
+.wizardHint {
+  margin: 0;
+  color: var(--color-text-tertiary-small);
 }
 
 /* Progress and result under the title: the darker grey, as this is small text. */
@@ -438,4 +455,9 @@
 .wizardNote {
   margin: var(--space-2) 0 0;
   color: var(--color-text-secondary);
+}
+
+/* A live region with nothing to say takes no room. */
+.wizardNote:empty {
+  display: none;
 }

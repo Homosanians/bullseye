@@ -301,6 +301,13 @@ export function createMockControlPlane(now: number = Date.now()): MockControlPla
   const adoptions = new Map<string, Adoption>();
   /** The measured streams of each adoption whose current roles passed their test. */
   const tested = new Map<string, StreamTestResult[]>();
+  /**
+   * How a camera added by address behaves in its test, chosen by a documentation-range host in
+   * one of the typed addresses: 192.0.2.99 makes the sub stream (the main, for a camera with one
+   * stream) refuse its login, 192.0.2.98 gives a 6 s keyframe interval, 192.0.2.97 fails the
+   * test with every stream connected.
+   */
+  const quirks = new Map<string, 'refused' | 'slow' | 'nokeyframe'>();
   const globalSettings = new Map<string, SettingScalar>();
   let nextAdoption = 1;
   let signedIn = true;
@@ -511,6 +518,12 @@ export function createMockControlPlane(now: number = Date.now()): MockControlPla
         },
       };
       adoptions.set(adoption.id, adoption);
+      const quirk = [request.mainAddress, request.subAddress ?? ''].find((address) =>
+        /^rtsps?:\/\/192\.0\.2\.9[789]([:/]|$)/.test(address),
+      );
+      if (quirk?.includes('192.0.2.99')) quirks.set(adoption.id, 'refused');
+      if (quirk?.includes('192.0.2.98')) quirks.set(adoption.id, 'slow');
+      if (quirk?.includes('192.0.2.97')) quirks.set(adoption.id, 'nokeyframe');
       return ok(201, adoption);
     },
 
@@ -559,12 +572,31 @@ export function createMockControlPlane(now: number = Date.now()): MockControlPla
         measured('main', mainProfileToken),
         ...(subProfileToken === mainProfileToken ? [] : [measured('sub', subProfileToken)]),
       ];
-      tested.set(id, streams);
+      const quirk = quirks.get(id);
+      if (quirk === 'slow') for (const stream of streams) stream.gopSeconds = 6;
+      if (quirk === 'refused') {
+        const failing = streams[streams.length - 1];
+        if (failing) {
+          Object.assign(failing, {
+            connected: false,
+            codec: null,
+            width: null,
+            height: null,
+            frameRate: null,
+            gopSeconds: null,
+            bitrateKbps: null,
+            problem: 'The camera refused the login for this stream.',
+          });
+        }
+      }
+      const passed = quirk !== 'refused' && quirk !== 'nokeyframe';
+      if (passed) tested.set(id, streams);
+      else tested.delete(id);
       const kilobitsPerSecond = streams.reduce((sum, result) => sum + (result.bitrateKbps ?? 0), 0);
       return ok(200, {
         streams,
-        storageBytesPerDay: (kilobitsPerSecond * 1000 * 86_400) / 8,
-        passed: true,
+        storageBytesPerDay: passed ? (kilobitsPerSecond * 1000 * 86_400) / 8 : null,
+        passed,
       });
     },
 
@@ -600,12 +632,14 @@ export function createMockControlPlane(now: number = Date.now()): MockControlPla
       if (!manual) adopted.set(deviceId, camera.id);
       adoptions.delete(id);
       tested.delete(id);
+      quirks.delete(id);
       return ok(201, created);
     },
 
     'DELETE adoptions/{id}': (_request, id) => {
       if (!adoptions.delete(id)) return missing();
       tested.delete(id);
+      quirks.delete(id);
       return noContent;
     },
 
