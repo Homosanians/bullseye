@@ -72,6 +72,7 @@ public sealed class RecordingFeed
     private long _framesDroppedTooLarge;
     private long _framesDroppedWriterStopped;
     private long _dropsReported;
+    private long _dropsBegun;
     private long _droppingSinceTicks;
     private long _lastDropEndedTicks;
     private long _faults;
@@ -136,7 +137,8 @@ public sealed class RecordingFeed
                 DropsReported,
                 Interlocked.Read(ref _framesDroppedSlowDisk),
                 Interlocked.Read(ref _framesDroppedTooLarge),
-                Interlocked.Read(ref _framesDroppedWriterStopped));
+                Interlocked.Read(ref _framesDroppedWriterStopped),
+                Interlocked.Read(ref _dropsBegun));
         }
     }
 
@@ -217,6 +219,7 @@ public sealed class RecordingFeed
         _dropToldUpTo = unit.Time;
         _dropFrames = 0;
         _dropNeverFits = refusal == WriteQueueRefusal.NeverFits;
+        Interlocked.Increment(ref _dropsBegun);
         Interlocked.Exchange(ref _droppingSinceTicks, Math.Max(1, unit.Time.Ticks));
         CountDropped();
 

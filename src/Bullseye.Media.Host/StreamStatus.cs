@@ -37,6 +37,7 @@ public sealed record StreamStatus(
 /// <param name="FramesDroppedSlowDisk">Frames dropped because the queues were full (the disk is too slow).</param>
 /// <param name="FramesDroppedTooLarge">Frames dropped because the budget can never hold this stream's frame: a configuration problem, not the disk.</param>
 /// <param name="FramesDroppedWriterStopped">Frames offered after the writing thread had stopped taking work.</param>
+/// <param name="DropsBegun">How many drops have begun, the one in progress included; it only ever grows.</param>
 public readonly record struct SlowDiskState(
     bool Dropping,
     DateTimeOffset? DroppingSince,
@@ -44,7 +45,8 @@ public readonly record struct SlowDiskState(
     long Drops,
     long FramesDroppedSlowDisk,
     long FramesDroppedTooLarge,
-    long FramesDroppedWriterStopped);
+    long FramesDroppedWriterStopped,
+    long DropsBegun);
 
 /// <summary>
 /// The shared write-queue budget as the media core has it: <see cref="Usage"/> is the budget's own snapshot,

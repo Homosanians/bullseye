@@ -270,7 +270,7 @@ public class RecordingFeedBudgetTests
         Assert.Equal(3, feed.FramesDropped);
         Assert.Equal(0, feed.Recorder.Counters.FramesDropped);
         Assert.Equal(1, feed.DropsReported);
-        Assert.Equal(new SlowDiskState(false, null, StartUtc.AddSeconds(3), 1, 3, 0, 0), feed.SlowDisk);
+        Assert.Equal(new SlowDiskState(false, null, StartUtc.AddSeconds(3), 1, 3, 0, 0, 1), feed.SlowDisk);
 
         List<LoggedLine> lines = Lines("disk is too slow", atLeast: 2);
         Assert.Equal(2, lines.Count);
@@ -445,7 +445,7 @@ public class RecordingFeedBudgetTests
         feed.Append(Key(0));
         feed.Append(Key(S));
 
-        Assert.Equal(new SlowDiskState(true, StartUtc, null, 0, 0, 2, 0), feed.SlowDisk);
+        Assert.Equal(new SlowDiskState(true, StartUtc, null, 0, 0, 2, 0, 1), feed.SlowDisk);
         LoggedLine line = Assert.Single(Lines("can ever hold", atLeast: 1));
         Assert.Equal(LogLevel.Error, line.Level);
         Assert.Equal(WriteQueueBudget.SmallestBytesFor(KeyBytes), line.Properties["SmallestBytes"]);
@@ -517,9 +517,13 @@ public class RecordingFeedBudgetTests
         using var log = new GatedLogFactory(_log, holdAt: "too slow");
         var budget = new WriteQueueBudget(2L * KeyBytes, WriteQueuePriority.Equal);
         RecordingFeed feed = Feed(StreamRole.Main, budget, logger: log.CreateLogger("test"));
-        feed.Append(Key(0));
-        feed.Append(Key(S));
-        feed.Append(Key(2 * S)); // the drop begins, and its line is held for as long as the test lasts
+        // On a thread of its own, so that a feed which wrote the line itself would fail this test by timing out instead of hanging the run.
+        await Task.Run(() =>
+        {
+            feed.Append(Key(0));
+            feed.Append(Key(S));
+            feed.Append(Key(2 * S)); // the drop begins, and its line is held for as long as the test lasts
+        }).WaitAsync(Soon);
 
         await log.Held.WaitAsync(Soon);
         RunQueued();

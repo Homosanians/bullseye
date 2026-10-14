@@ -343,6 +343,7 @@ public sealed class MediaCore : IAsyncDisposable
             _retired[key] = before with
             {
                 Drops = before.Drops + state.Drops,
+                DropsBegun = before.DropsBegun + state.DropsBegun,
                 FramesDroppedSlowDisk = before.FramesDroppedSlowDisk + state.FramesDroppedSlowDisk,
                 FramesDroppedTooLarge = before.FramesDroppedTooLarge + state.FramesDroppedTooLarge,
                 FramesDroppedWriterStopped = before.FramesDroppedWriterStopped + state.FramesDroppedWriterStopped,
@@ -383,7 +384,7 @@ public sealed class MediaCore : IAsyncDisposable
             description: "1 while a stream drops its frames because the write queues are full (the disk is too slow), until a keyframe fits.");
         _meter.CreateObservableCounter(
             "bullseye.write_queue.drops",
-            () => SlowDiskByStream().Select(pair => new Measurement<long>(pair.Value.Drops + (pair.Value.Dropping ? 1 : 0), Tags(pair.Key.CameraId, pair.Key.Role))),
+            () => SlowDiskByStream().Select(pair => new Measurement<long>(pair.Value.DropsBegun, Tags(pair.Key.CameraId, pair.Key.Role))),
             unit: "{drop}",
             description: "Stretches of whole groups of pictures a stream dropped because the write queues were full, the one in progress included.");
         _meter.CreateObservableCounter(
@@ -416,6 +417,7 @@ public sealed class MediaCore : IAsyncDisposable
             totals[(pipeline.CameraId, pipeline.Role)] = state with
             {
                 Drops = before.Drops + state.Drops,
+                DropsBegun = before.DropsBegun + state.DropsBegun,
                 FramesDroppedSlowDisk = before.FramesDroppedSlowDisk + state.FramesDroppedSlowDisk,
                 FramesDroppedTooLarge = before.FramesDroppedTooLarge + state.FramesDroppedTooLarge,
                 FramesDroppedWriterStopped = before.FramesDroppedWriterStopped + state.FramesDroppedWriterStopped,
