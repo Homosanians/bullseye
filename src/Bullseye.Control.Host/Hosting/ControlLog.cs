@@ -85,6 +85,12 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Warning, Message = "The media core runs configuration version {Runs}, newer than this database's {Database}: the database was restored from a backup or made anew. Its cameras and settings are pushed as version {Version} and replace what the media core runs; footage on disk stays")]
     public static partial void DatabaseBehindMediaCore(ILogger logger, long runs, long database, long version);
 
+    [LoggerMessage(Level = LogLevel.Error, Message = "The media core runs configuration version {Runs}, newer than this database's {Database}, and the database's configuration would stop {Cameras} camera(s) it records (another control plane pushing: {AnotherControlPlane}). Nothing is pushed until an admin confirms the replacement with POST api/v1/media/replace")]
+    public static partial void ReplacementHeld(ILogger logger, long runs, long database, int cameras, bool anotherControlPlane);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "{User} confirmed at {At} that this database's configuration replaces version {Runs} that the media core runs; {Cameras} camera(s) it records will stop")]
+    public static partial void ReplacementConfirmed(ILogger logger, string user, DateTimeOffset at, long runs, int cameras);
+
     [LoggerMessage(Level = LogLevel.Error, Message = "A pass of the media link failed with {ExceptionTypes}; it is tried again. The messages are left out, they may name the media core's address. Stack: {Stack}")]
     public static partial void MediaLinkFailed(ILogger logger, string exceptionTypes, string stack);
 

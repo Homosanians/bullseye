@@ -26,7 +26,14 @@ public static class AlertKinds
     /// <summary>Error: the media core refused the whole configuration and goes on with what it runs. The message has its reason.</summary>
     public const string ConfigurationRefused = "configuration-refused";
 
-    /// <summary>Warning: the media core ran a newer configuration than the database knew; the database's replaced it. Until the control plane restarts.</summary>
+    /// <summary>
+    /// Error: the media core runs a newer configuration than the database knows, and the database's would
+    /// stop cameras it records, or another control plane pushes to it. Nothing is pushed until an admin
+    /// confirms with <c>POST api/v1/media/replace</c>.
+    /// </summary>
+    public const string ConfigurationReplacementHeld = "configuration-replacement-held";
+
+    /// <summary>Warning: the media core ran a newer configuration than the database knew; the database's replaced it, stopping nothing. Until the control plane restarts.</summary>
     public const string DatabaseBehindMediaCore = "database-behind-media-core";
 
     /// <summary>Warning: part of the stored settings cannot be read (made by hand or damaged); the rest is used.</summary>
@@ -63,7 +70,7 @@ public static class AlertKinds
     /// <summary>Every kind listed above, in the order above.</summary>
     public static IReadOnlyList<string> All { get; } =
     [
-        MediaCoreUnreachable, CameraNeedsLogin, CameraRefused, CameraNotRecorded, ConfigurationRefused,
+        MediaCoreUnreachable, CameraNeedsLogin, CameraRefused, CameraNotRecorded, ConfigurationRefused, ConfigurationReplacementHeld,
         DatabaseBehindMediaCore, SettingsUnreadable, CameraRecordDamaged, RetentionTargetNotMet,
         DiskTooSlow, StorageFailing, StreamStopped, FilesystemUnreadable, IndexRebuilt, RetentionPolicyInvalid,
         RetentionLimitNotMet, RetentionLockedExceedsLimit, RetentionLimitUnreachable, RetentionDeleteFailed,

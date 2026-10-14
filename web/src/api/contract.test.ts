@@ -28,6 +28,8 @@ const API_ONLY: readonly string[] = [
   // Rename a device, and give a device whose login cannot be opened its login again (Task 25).
   'PATCH devices/{id}',
   'PUT devices/{id}/login',
+  // Confirm that this database's configuration replaces what the recorder runs (Task 25).
+  'POST media/replace',
 ];
 
 /**

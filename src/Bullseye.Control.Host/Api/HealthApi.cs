@@ -90,6 +90,14 @@ public sealed class HealthReport(MediaLink link, CameraStore cameras, SettingsSt
             }
         }
 
+        if (known.ReplacementHeld is { } hold)
+        {
+            string why = hold.AnotherControlPlane
+                ? "Another control plane is pushing its configuration to this recorder."
+                : string.Create(CultureInfo.InvariantCulture, $"The recorder runs a newer configuration than this database knows (restored from a backup, or made anew), and this database's would stop recording {hold.WouldStop.Count} camera(s).");
+            alerts.Add((AlertKinds.ConfigurationReplacementHeld, true, why + " Nothing is changed on the recorder until an admin confirms the replacement (POST api/v1/media/replace).", null, hold.Since));
+        }
+
         if (known.DatabaseBehindAt is { } replaced)
         {
             alerts.Add((AlertKinds.DatabaseBehindMediaCore, false, "The recorder ran a newer configuration than this database knew (it was restored from a backup or made anew). The database's cameras and settings replaced it; cameras it does not list stopped recording, and their footage stays.", null, replaced));

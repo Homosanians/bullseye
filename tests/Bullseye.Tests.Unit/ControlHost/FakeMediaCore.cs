@@ -53,6 +53,12 @@ internal sealed class FakeMediaCore : IMediaCore
     /// <summary>Set: an apply that is applied answers with this outcome instead of applied (superseded, say).</summary>
     public Wire.ApplyOutcome? AnswerOutcome { get; set; }
 
+    /// <summary>Set: the next apply answers older version with this as what runs, though it is not above what was sent.</summary>
+    public long? OlderOnce { get; set; }
+
+    /// <summary>Set: every apply finds a version one above it applied meanwhile, as when a second control plane pushes.</summary>
+    public bool AlwaysNewer { get; set; }
+
     /// <summary>Set: an apply waits for it before it does anything.</summary>
     public TaskCompletionSource? HoldApply { get; set; }
 
@@ -148,6 +154,18 @@ internal sealed class FakeMediaCore : IMediaCore
             Wire.ApplyReply reply;
             lock (_gate)
             {
+                if (OlderOnce is { } waiting)
+                {
+                    // A newer version waits its turn in the media core: what runs is this one, older than what was sent.
+                    OlderOnce = null;
+                    return new Wire.ApplyReply { AppliedVersion = waiting, Outcome = Wire.ApplyOutcome.OlderVersion };
+                }
+
+                if (AlwaysNewer)
+                {
+                    NewerArrives = Math.Max(copy.Version, Status.AppliedVersion) + 1;
+                }
+
                 if (NewerArrives is { } newer)
                 {
                     NewerArrives = null;

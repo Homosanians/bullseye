@@ -377,7 +377,7 @@ export type HealthStatus = (typeof HEALTH_STATUSES)[number];
 
 /**
  * Every alert kind the server knows, in the server's order (`AlertKinds` in the control host; a
- * server test keeps the two lists the same). The first nine are the control plane's own, the rest
+ * server test keeps the two lists the same). The first ten are the control plane's own, the rest
  * the media core's. The media core's set grows: a kind not listed here is shown by its message.
  */
 export const ALERT_KINDS = [
@@ -386,6 +386,7 @@ export const ALERT_KINDS = [
   'camera-refused',
   'camera-not-recorded',
   'configuration-refused',
+  'configuration-replacement-held',
   'database-behind-media-core',
   'settings-unreadable',
   'camera-record-damaged',

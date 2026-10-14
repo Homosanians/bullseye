@@ -646,6 +646,49 @@
           }
         }
       }
+    },
+    "/api/v1/media/replace": {
+      "post": {
+        "tags": [
+          "Media"
+        ],
+        "operationId": "ConfirmMediaReplacement",
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "No Content"
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -974,6 +1017,9 @@
     },
     {
       "name": "Health"
+    },
+    {
+      "name": "Media"
     }
   ]
 }

@@ -350,6 +350,9 @@ message StatusReply {
   // version was refused for it, if it was. Absent: a media core older than this field, which
   // says nothing per camera.
   repeated CameraState cameras = 7;
+  // When this media core process started. Set once per process, so a reader tells a media core
+  // that was started again from one that went on running. Absent or 0: not said.
+  int64 started_unix_ms = 8;
 }
 
 // A stretch of time: from start, up to and not including end.

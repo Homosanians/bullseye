@@ -124,17 +124,82 @@ public class MediaLinkTests
     }
 
     [Fact]
-    public async Task A_wiped_database_replaces_what_the_media_core_runs_with_its_empty_configuration()
+    public async Task A_database_behind_whose_configuration_would_stop_recording_is_held_until_an_admin_confirms()
     {
-        // The decision: the database is the source of truth. Its configuration, empty or not, replaces the media core's.
+        // A wiped database, or one restored from a backup made before "gate" was added.
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        await host.SignInAsync();
+        host.Media.Status.AppliedVersion = 12;
+        host.Media.Status.Cameras.Add(new Wire.CameraState { CameraId = "gate", RunsVersion = 12 });
+        host.Media.Status.Cameras.Add(new Wire.CameraState { CameraId = "yard", RunsVersion = 12 });
+        AddCamera(host, "yard");
+
+        await host.SyncAsync();
+        host.Link.Changed();
+        await host.SyncAsync();
+
+        Assert.Empty(host.Media.Applied);
+        Assert.Equal(1, host.Services.GetRequiredService<ControlDatabase>().ConfigVersion);
+        ReplacementHold hold = host.Link.Snapshot.ReplacementHeld!;
+        Assert.Equal((12L, 1L, false), (hold.Runs, hold.Database, hold.AnotherControlPlane));
+        Assert.Equal(["gate"], hold.WouldStop);
+
+        using HttpResponseMessage confirmed = await host.Client.PostAsync("api/v1/media/replace", null);
+        Assert.Equal(System.Net.HttpStatusCode.NoContent, confirmed.StatusCode);
+        Wire.DesiredConfiguration pushed = await host.Media.AppliedAsync(_ => true);
+
+        Assert.Equal((13L, "yard"), (pushed.Version, Assert.Single(pushed.Cameras).Id));
+        Assert.Null(host.Link.Snapshot.ReplacementHeld);
+        Assert.Contains(host.Logs.Lines, line => line.Message.Contains("admin confirmed at", StringComparison.Ordinal) && line.Message.Contains("1 camera(s) it records will stop", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_confirmation_with_nothing_held_is_404_and_arms_nothing()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        await host.SignInAsync();
+
+        using HttpResponseMessage answer = await host.Client.PostAsync("api/v1/media/replace", null);
+
+        Assert.Equal(System.Net.HttpStatusCode.NotFound, answer.StatusCode);
+    }
+
+    [Fact]
+    public async Task A_held_replacement_is_decided_again_after_a_restart_since_the_version_was_not_raised()
+    {
         await using ControlHostFixture host = await ControlHostFixture.StartAsync();
         host.Media.Status.AppliedVersion = 12;
         host.Media.Status.Cameras.Add(new Wire.CameraState { CameraId = "gate", RunsVersion = 12 });
 
         await host.SyncAsync();
 
-        Wire.DesiredConfiguration pushed = Assert.Single(host.Media.Applied);
-        Assert.Equal((13L, 0), (pushed.Version, pushed.Cameras.Count));
+        // Nothing pushed, nothing raised: the database at 0 still, so a new control plane process holds the same.
+        Assert.Empty(host.Media.Applied);
+        Assert.Equal(0, host.Services.GetRequiredService<ControlDatabase>().ConfigVersion);
+        Assert.NotNull(host.Link.Snapshot.ReplacementHeld);
+    }
+
+    [Fact]
+    public async Task A_second_control_plane_pushing_to_the_same_media_core_is_not_fought_but_held()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        host.Media.Status.AppliedVersion = 40;
+        host.Media.Status.Cameras.Add(new Wire.CameraState { CameraId = "gate", RunsVersion = 40 });
+        AddCamera(host, "gate");
+        await host.SyncAsync();
+        Assert.Equal(41, Assert.Single(host.Media.Applied).Version);
+
+        // The other control plane pushes its own, newer version.
+        host.Media.Status.AppliedVersion = 50;
+        for (int pass = 0; pass < 4; pass++)
+        {
+            host.Link.Changed();
+            await host.SyncAsync();
+        }
+
+        Assert.Single(host.Media.Applied);
+        Assert.True(host.Link.Snapshot.ReplacementHeld!.AnotherControlPlane);
+        Assert.Empty(host.Link.Snapshot.ReplacementHeld.WouldStop);
     }
 
     [Fact]
@@ -148,6 +213,94 @@ public class MediaLinkTests
 
         Assert.Equal(61, Assert.Single(host.Media.Applied).Version);
         Assert.Equal(61, host.Services.GetRequiredService<ControlDatabase>().ConfigVersion);
+        Assert.Equal(2, host.Media.ApplyCalls);
+    }
+
+    [Fact]
+    public async Task An_answer_of_older_version_at_or_below_what_was_sent_raises_past_both()
+    {
+        // A newer version waits in the media core: what runs is older than what was sent.
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        AddCamera(host, "gate");
+        AddCamera(host, "yard");
+        host.Media.OlderOnce = 1;
+
+        await host.SyncAsync();
+
+        Assert.Equal(3, Assert.Single(host.Media.Applied).Version);
+    }
+
+    [Fact]
+    public async Task A_media_core_that_always_answers_a_newer_version_gets_exactly_two_applies_a_pass()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        AddCamera(host, "gate");
+        host.Media.AlwaysNewer = true;
+
+        await host.SyncAsync();
+
+        Assert.Equal(2, host.Media.ApplyCalls);
+        Assert.Equal(PushOutcome.OlderVersion, host.Link.Snapshot.LastPush!.Outcome);
+
+        // And then it is held as another control plane, not fought every pass.
+        host.Link.Changed();
+        await host.SyncAsync();
+        Assert.Equal(2, host.Media.ApplyCalls);
+        Assert.True(host.Link.Snapshot.ReplacementHeld!.AnotherControlPlane);
+    }
+
+    [Fact]
+    public async Task A_pass_asked_for_while_the_links_own_pass_holds_an_apply_waits_its_turn()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        host.Media.HoldApply = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        AddCamera(host, "gate");
+        host.Link.Changed();
+        await host.Media.ApplyBegun.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        AddCamera(host, "yard");
+
+        Task second = host.Link.SyncOnceAsync(CancellationToken.None);
+        Assert.False(second.IsCompleted);
+        Assert.Equal(1, host.Media.ApplyCalls);
+        host.Media.HoldApply.SetResult();
+        await second.WaitAsync(TimeSpan.FromSeconds(30));
+
+        Assert.Equal(1, host.Media.MostInFlight);
+        Assert.Equal([1L, 2L], host.Media.Applied.Select(desired => desired.Version));
+    }
+
+    [Fact]
+    public async Task A_media_core_started_again_between_two_passes_is_a_connect_and_gets_the_push_again()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        host.Media.Status.StartedUnixMs = 1_791_878_400_000;
+        AddCamera(host, "gate");
+        await host.SyncAsync();
+        await host.SyncAsync();
+        Assert.Single(host.Media.Applied);
+
+        // Started again by its supervisor within one interval, at the same version.
+        host.Media.Status.StartedUnixMs = 1_791_878_460_000;
+        await host.SyncAsync();
+
+        Assert.Equal([1L, 1L], host.Media.Applied.Select(desired => desired.Version));
+    }
+
+    [Fact]
+    public async Task A_configuration_refused_whole_is_not_sent_again_until_something_changes()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        AddCamera(host, "gate");
+        host.Media.RefuseWhole = "No.";
+
+        await host.SyncAsync();
+        await host.SyncAsync();
+        await host.SyncAsync();
+        Assert.Equal(1, host.Media.ApplyCalls);
+        Assert.Single(host.Logs.Lines, line => line.Message.Contains("was refused whole", StringComparison.Ordinal));
+
+        host.Link.Changed();
+        await host.SyncAsync();
         Assert.Equal(2, host.Media.ApplyCalls);
     }
 

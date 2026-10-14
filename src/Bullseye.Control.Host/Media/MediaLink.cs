@@ -42,16 +42,26 @@ public sealed record PushResult(long Version, PushOutcome Outcome, IReadOnlyList
 /// <param name="LastPush">The last push; null before the first.</param>
 /// <param name="NeedsLogin">The cameras whose login did not open when the link last read them.</param>
 /// <param name="DatabaseBehindAt">When the database was found behind the media core and its configuration replaced the media core's; null when it never was in this process's life.</param>
+/// <param name="ReplacementHeld">The database is behind the media core and its configuration would stop cameras (or another control plane pushes): nothing is pushed until an admin confirms. Null otherwise.</param>
 public sealed record MediaLinkSnapshot(
     bool Reachable,
     Wire.StatusReply? Status,
     DateTimeOffset? UnreachableSince,
     PushResult? LastPush,
     IReadOnlySet<string> NeedsLogin,
-    DateTimeOffset? DatabaseBehindAt)
+    DateTimeOffset? DatabaseBehindAt,
+    ReplacementHold? ReplacementHeld = null)
 {
     public static MediaLinkSnapshot Initial { get; } = new(false, null, null, null, FrozenSet<string>.Empty, null);
 }
+
+/// <summary>A replacement of what the media core runs, held until an admin confirms it.</summary>
+/// <param name="Runs">The version the media core runs.</param>
+/// <param name="Database">The database's version, lower.</param>
+/// <param name="WouldStop">The cameras the media core runs that the database does not list: they would stop recording.</param>
+/// <param name="AnotherControlPlane">The database was found behind once already in this process's life: another control plane pushes to this media core.</param>
+/// <param name="Since">When it was first held.</param>
+public sealed record ReplacementHold(long Runs, long Database, IReadOnlyList<string> WouldStop, bool AnotherControlPlane, DateTimeOffset Since);
 
 /// <summary>
 /// Keeps the media core at the control plane's configuration (decision D3). One pass asks for the
@@ -71,9 +81,11 @@ public sealed record MediaLinkSnapshot(
 /// lands in between is pushed again under its own number by the next pass. Version 0 means nothing
 /// was ever configured and is not pushed. A media core that runs a version higher than the
 /// database's means the database was restored from a backup or made anew: the database is the
-/// source of truth, so its version is raised past the media core's and its configuration is pushed
-/// and replaces what runs (cameras missing from it stop; their footage stays), with a warning in the
-/// log and in health. An answer of <see cref="PushOutcome.OlderVersion"/> is met the same way, once per pass.
+/// source of truth, but a replacement that would stop a camera the media core runs is held until an
+/// admin confirms it (<see cref="ConfirmReplacement"/>), and so is a second time behind in one process
+/// life (another control plane pushes to the same media core). A replacement that stops nothing raises
+/// the version past the media core's and pushes. An answer of <see cref="PushOutcome.OlderVersion"/>
+/// raises the version past it and pushes once more in the same pass.
 /// </para>
 /// <para>
 /// Logins. Camera passwords are opened only here, to build a push, and are in nothing the link keeps.
@@ -111,7 +123,13 @@ public sealed class MediaLink : BackgroundService
     private int _dirty;
     private MediaLinkSnapshot _snapshot = MediaLinkSnapshot.Initial;
 
+    // Set by a request, read by a pass: the media core's version an admin confirmed the replacement of, or 0.
+    private long _confirmedRuns;
+
     // Touched only inside a pass, under _syncing.
+    private bool _raisedPast;
+    private long _refusedVersion;
+    private long _started;
     private bool _everAnswered;
     private bool _needsLoginRead;
     private long? _lastRetiredCheck;
@@ -127,7 +145,7 @@ public sealed class MediaLink : BackgroundService
         _settings = settings ?? throw new ArgumentNullException(nameof(settings));
         _time = time ?? throw new ArgumentNullException(nameof(time));
         _logger = loggers.CreateLogger(ControlLog.MediaCategory);
-        _pushes = meter.CreateCounter<long>("bullseye.control.media.pushes", "{push}", "Configurations pushed to the media core, by outcome: applied, superseded, older_version, refused, unavailable.");
+        _pushes = meter.CreateCounter<long>("bullseye.control.media.pushes", "{push}", "Configurations pushed to the media core, by outcome: applied, superseded, older_version, refused, unavailable, held_for_confirmation.");
         _pushDuration = meter.CreateHistogram<double>("bullseye.control.media.push.duration", "s", "How long a push to the media core took, answer included.");
         _released = meter.CreateCounter<long>("bullseye.control.media.retired_ids.released", "{id}", "Ids of deleted cameras let go because no footage is left under them.");
         meter.CreateObservableGauge("bullseye.control.media.reachable", () => Snapshot.Reachable ? 1L : 0L, "{state}", "1 while the media core answers, 0 while it does not.");
@@ -271,7 +289,10 @@ public sealed class MediaLink : BackgroundService
             return;
         }
 
-        bool connected = !Snapshot.Reachable;
+        // A media core started again since the last answer is a connect too, however quickly it came back.
+        bool restarted = _started != 0 && status.StartedUnixMs != 0 && status.StartedUnixMs != _started;
+        bool connected = !Snapshot.Reachable || restarted;
+        _started = status.StartedUnixMs;
         bool asked = Interlocked.Exchange(ref _dirty, 0) == 1;
         try
         {
@@ -289,6 +310,7 @@ public sealed class MediaLink : BackgroundService
             return;
         }
 
+        _started = status.StartedUnixMs != 0 ? status.StartedUnixMs : _started;
         await ReleaseRetiredIdsAsync(status, cancellation).ConfigureAwait(false);
         Volatile.Write(ref _failures, 0);
         Publish(Snapshot with { Reachable = true, Status = status, UnreachableSince = null });
@@ -308,9 +330,34 @@ public sealed class MediaLink : BackgroundService
         for (int attempt = 0; attempt < 2; attempt++)
         {
             long wanted = _database.ConfigVersion;
+            bool due = connected || asked || attempt > 0 || runs != wanted;
+            if (!due || (wanted == 0 && runs == 0))
+            {
+                // Nothing to push, or nothing was ever configured on either side.
+                Publish(Snapshot with { ReplacementHeld = runs > wanted ? Snapshot.ReplacementHeld : null });
+                return status;
+            }
+
+            if (wanted == _refusedVersion && runs <= wanted && !connected && !asked && attempt == 0)
+            {
+                // Refused whole already, and nothing has changed since: asking again gets the same answer.
+                return status;
+            }
+
+            // The version first, then one snapshot of each store: a change in between gets its own push.
+            IReadOnlyList<StoredCamera> stored = _cameras.ListWithSecrets();
+            StoredSettings settings = _settings.Snapshot();
+            IReadOnlySet<string> needsLogin = NeedsLogin(stored);
+            _needsLoginRead = true;
             if (runs > wanted)
             {
+                if (HoldReplacement(status, runs, wanted, stored, needsLogin))
+                {
+                    return status;
+                }
+
                 long raised = _database.EnsureConfigVersionAtLeast(runs + 1);
+                _raisedPast = true;
                 if (Running(status).Count > 0)
                 {
                     // Said only when the push replaces something: a media core that runs no camera loses nothing.
@@ -321,17 +368,7 @@ public sealed class MediaLink : BackgroundService
                 wanted = raised;
             }
 
-            bool due = connected || asked || attempt > 0 || runs != wanted;
-            if (wanted == 0 || !due)
-            {
-                return status;
-            }
-
-            // The version first, then one snapshot of each store: a change in between gets its own push.
-            IReadOnlyList<StoredCamera> stored = _cameras.ListWithSecrets();
-            StoredSettings settings = _settings.Snapshot();
-            IReadOnlySet<string> needsLogin = NeedsLogin(stored);
-            _needsLoginRead = true;
+            Publish(Snapshot with { ReplacementHeld = null });
             Wire.DesiredConfiguration desired = DesiredConfigurationBuilder.Build(wanted, stored, settings);
             int cameras = desired.Cameras.Count;
             Wire.ContractLog.Configuration(_logger, desired);
@@ -343,7 +380,12 @@ public sealed class MediaLink : BackgroundService
             }
             catch (MediaRefusedException refused)
             {
-                ControlLog.ConfigurationRefused(_logger, wanted, refused.Message);
+                if (_refusedVersion != wanted)
+                {
+                    ControlLog.ConfigurationRefused(_logger, wanted, refused.Message);
+                }
+
+                _refusedVersion = wanted;
                 _pushes.Add(1, new KeyValuePair<string, object?>("outcome", "refused"));
                 Publish(Snapshot with { NeedsLogin = needsLogin, LastPush = new PushResult(wanted, PushOutcome.Refused, [], [.. desired.KeptCameras], refused.Message, _time.GetUtcNow()) });
                 return status;
@@ -359,6 +401,7 @@ public sealed class MediaLink : BackgroundService
                 desired.Cameras.Clear();
             }
 
+            _refusedVersion = 0;
             _pushDuration.Record(_time.GetElapsedTime(started).TotalSeconds);
             PushOutcome outcome = OutcomeOf(reply, wanted);
             _pushes.Add(1, new KeyValuePair<string, object?>("outcome", outcome switch
@@ -370,9 +413,12 @@ public sealed class MediaLink : BackgroundService
             if (outcome == PushOutcome.OlderVersion)
             {
                 ControlLog.ConfigurationOlder(_logger, wanted, reply.AppliedVersion);
-                runs = Math.Max(reply.AppliedVersion, wanted);
                 if (attempt == 0)
                 {
+                    // Past both what runs and what was sent: a newer version may be waiting in the media core.
+                    _database.EnsureConfigVersionAtLeast(Math.Max(reply.AppliedVersion, wanted) + 1);
+                    _raisedPast = true;
+                    runs = reply.AppliedVersion;
                     continue;
                 }
             }
@@ -390,6 +436,62 @@ public sealed class MediaLink : BackgroundService
         }
 
         return status;
+    }
+
+    /// <summary>
+    /// The database is behind the media core. Its configuration replaces what runs only when that stops
+    /// nothing, or when an admin has confirmed it for this very version. Held otherwise, without raising
+    /// the version, so a restart of the control plane decides the same again. A second time behind in
+    /// one life of this process means another control plane pushes to the same media core: held too.
+    /// </summary>
+    /// <returns>True when the push is held.</returns>
+    private bool HoldReplacement(Wire.StatusReply status, long runs, long wanted, IReadOnlyList<StoredCamera> stored, IReadOnlySet<string> needsLogin)
+    {
+        HashSet<string> listed = [.. stored.Select(camera => camera.Camera.Id)];
+        string[] wouldStop = [.. Running(status).Where(id => !listed.Contains(id)).Order(StringComparer.Ordinal)];
+        bool another = _raisedPast;
+        if (wouldStop.Length == 0 && !another)
+        {
+            return false;
+        }
+
+        if (Interlocked.Read(ref _confirmedRuns) == runs)
+        {
+            Interlocked.Exchange(ref _confirmedRuns, 0);
+            return false;
+        }
+
+        ReplacementHold? before = Snapshot.ReplacementHeld;
+        if (before is null || before.Runs != runs)
+        {
+            ControlLog.ReplacementHeld(_logger, runs, wanted, wouldStop.Length, another);
+            _pushes.Add(1, new KeyValuePair<string, object?>("outcome", "held_for_confirmation"));
+        }
+
+        Publish(Snapshot with
+        {
+            NeedsLogin = needsLogin,
+            ReplacementHeld = new ReplacementHold(runs, wanted, wouldStop, another, before is not null && before.Runs == runs ? before.Since : _time.GetUtcNow()),
+        });
+        return true;
+    }
+
+    /// <summary>
+    /// An admin confirms that the database's configuration replaces what the media core runs, held by
+    /// <see cref="MediaLinkSnapshot.ReplacementHeld"/>. Good for the version that runs now only: a media
+    /// core that has moved on since is held again.
+    /// </summary>
+    /// <returns>The hold that was confirmed, or null when nothing was held.</returns>
+    public ReplacementHold? ConfirmReplacement()
+    {
+        if (Snapshot.ReplacementHeld is not { } hold)
+        {
+            return null;
+        }
+
+        Interlocked.Exchange(ref _confirmedRuns, hold.Runs);
+        Changed();
+        return hold;
     }
 
     private static PushOutcome OutcomeOf(Wire.ApplyReply reply, long sent) => reply.Outcome switch

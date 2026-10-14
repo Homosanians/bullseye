@@ -215,14 +215,30 @@ public partial class HealthApiTests
     }
 
     [Fact]
-    public async Task A_database_found_behind_the_media_core_is_said()
+    public async Task A_database_found_behind_the_media_core_that_stops_nothing_is_said_as_a_warning()
+    {
+        await using ControlHostFixture host = await SignedInAsync();
+        MediaLinkTests.AddCamera(host, "gate");
+        host.Media.Status.AppliedVersion = 9;
+        host.Media.Status.Cameras.Add(new Wire.CameraState { CameraId = "gate", RunsVersion = 9 });
+        await host.SyncAsync();
+
+        Assert.Equal([(AlertKinds.DatabaseBehindMediaCore, null, "warning")], Alerts(await HealthAsync(host)));
+    }
+
+    [Fact]
+    public async Task A_replacement_that_would_stop_recording_is_said_as_an_error_with_the_way_out()
     {
         await using ControlHostFixture host = await SignedInAsync();
         host.Media.Status.AppliedVersion = 9;
         host.Media.Status.Cameras.Add(new Wire.CameraState { CameraId = "gate", RunsVersion = 9 });
         await host.SyncAsync();
 
-        Assert.Equal([(AlertKinds.DatabaseBehindMediaCore, null, "warning")], Alerts(await HealthAsync(host)));
+        JsonElement alert = Assert.Single((await HealthAsync(host)).GetProperty("alerts").EnumerateArray());
+
+        Assert.Equal((AlertKinds.ConfigurationReplacementHeld, "error"), (alert.GetProperty("kind").GetString(), alert.GetProperty("severity").GetString()));
+        Assert.Contains("would stop recording 1 camera(s)", alert.GetProperty("message").GetString(), StringComparison.Ordinal);
+        Assert.Contains("POST api/v1/media/replace", alert.GetProperty("message").GetString(), StringComparison.Ordinal);
     }
 
     [Fact]

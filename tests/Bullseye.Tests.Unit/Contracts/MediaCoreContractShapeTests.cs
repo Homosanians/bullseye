@@ -126,6 +126,7 @@ public partial class MediaCoreContractShapeTests
           5 working_set_bytes int64
           6 contract_revision int32
           7 cameras repeated CameraState
+          8 started_unix_ms int64
         message TimeRange
           1 start_unix_ms int64
           2 end_unix_ms int64
