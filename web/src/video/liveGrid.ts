@@ -14,37 +14,55 @@ export const MAX_LIVE_CONNECTIONS = 36;
 export const SHOW_DELAY_MS = 250;
 /** A tile off screen, or in a hidden tab, keeps its connection for this long in case it comes back. */
 export const HIDE_DELAY_MS = 2000;
+/** A camera the box has as offline is asked for its stream this often, not every second or two. */
+export const OFFLINE_RETRY_MS = 30_000;
 /** Tiles ask about the session at most this often between them. */
 export const SESSION_CHECK_INTERVAL_MS = 5000;
 
-/** Hands out a fixed number of places. Whoever asks while all are taken waits in line. */
+interface Asker {
+  onChange: (granted: boolean) => void;
+  order: number;
+  granted: boolean;
+}
+
+/**
+ * Hands out a fixed number of places, to the askers that come first in order. The order is
+ * the tile's place in the grid: tiles come into view in whatever sequence the browser reports
+ * them, and the ones left without a place must be the last ones of the grid, not scattered
+ * over it. Askers of the same order are served as they came.
+ */
 export class ConnectionSlots {
-  private readonly holders = new Set<(granted: boolean) => void>();
-  private readonly line: ((granted: boolean) => void)[] = [];
+  private askers: Asker[] = [];
 
   constructor(readonly max: number = MAX_LIVE_CONNECTIONS) {}
 
   /**
-   * Asks for a place. `onChange` is told at once whether there is one, and again when one
-   * comes free. Returns the function that gives the place, or the spot in the line, back.
+   * Asks for a place. `onChange` is told at once whether there is one, and again whenever that
+   * changes: a place comes free, or an asker earlier in order takes it. Returns the function
+   * that gives the place, or the spot in the line, back.
    */
-  request(onChange: (granted: boolean) => void): () => void {
-    if (this.holders.size < this.max) {
-      this.holders.add(onChange);
-      onChange(true);
-    } else {
-      this.line.push(onChange);
-      onChange(false);
-    }
+  request(onChange: (granted: boolean) => void, order = 0): () => void {
+    const asker: Asker = { onChange, order, granted: false };
+    // Kept sorted; a newcomer goes behind those of its own order.
+    const behind = this.askers.findIndex((other) => other.order > order);
+    this.askers.splice(behind < 0 ? this.askers.length : behind, 0, asker);
+    this.settle(asker);
     return () => {
-      const waiting = this.line.indexOf(onChange);
-      if (waiting >= 0) this.line.splice(waiting, 1);
-      if (!this.holders.delete(onChange)) return;
-      const next = this.line.shift();
-      if (!next) return;
-      this.holders.add(next);
-      next(true);
+      const index = this.askers.indexOf(asker);
+      if (index < 0) return;
+      this.askers.splice(index, 1);
+      this.settle(null);
     };
+  }
+
+  /** Tells every asker whose answer changed, those who lose a place first. `fresh` is told in any case. */
+  private settle(fresh: Asker | null): void {
+    const changed = this.askers.filter(
+      (asker, index) => asker === fresh || asker.granted !== index < this.max,
+    );
+    for (const asker of changed) asker.granted = this.askers.indexOf(asker) < this.max;
+    for (const asker of changed) if (!asker.granted) asker.onChange(false);
+    for (const asker of changed) if (asker.granted) asker.onChange(true);
   }
 }
 

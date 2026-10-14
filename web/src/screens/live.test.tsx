@@ -8,8 +8,14 @@ import { sessionLost } from '../api/sessionLost';
 import type { Device } from '../api/types';
 import { LiveGridContext, LiveSocketContext } from '../video/context';
 import { fakeSockets, fakeSourceClass, initSegment, keyframe } from '../video/fakes';
-import { ConnectionSlots, HIDE_DELAY_MS, MAX_LIVE_CONNECTIONS } from '../video/liveGrid';
-import { Live, columnsFor } from './Live';
+import {
+  ConnectionSlots,
+  HIDE_DELAY_MS,
+  MAX_LIVE_CONNECTIONS,
+  OFFLINE_RETRY_MS,
+} from '../video/liveGrid';
+import { STALL_MS } from '../video/liveStream';
+import { DEVICES_REFRESH_MS, Live, columnsFor } from './Live';
 import { LiveTile } from './LiveTile';
 
 const INIT = { type: 'init', codec: 'avc1.64001E', width: 640, height: 360 };
@@ -149,23 +155,134 @@ test('a camera the box has as offline says so, and still plays as soon as its st
   });
   expect(within(await tile('Workshop')).getByText('Offline')).toBeInTheDocument();
   expect(within(await tile('Workshop')).queryByText('Waiting for camera')).not.toBeInTheDocument();
+  expect(OFFLINE_RETRY_MS).toBe(30_000);
 
-  // The list of devices is read once; the camera coming back is seen on the socket.
-  const again = await waitFor(
-    async () => {
-      const socket = await socketOf('workshop');
-      expect(socket).not.toBe(workshop);
-      return socket;
-    },
-    { timeout: 3000 },
-  );
+  const yard = await socketOf('yard');
   act(() => {
-    again.open();
-    again.text(INIT);
-    again.binary(initSegment());
-    again.binary(keyframe());
+    yard.open();
+    yard.text(INIT);
+    yard.binary(initSegment());
+    yard.binary(keyframe());
   });
+  expect(within(await tile('Yard')).getByText('Live')).toBeInTheDocument();
+});
+
+test('an offline camera whose stream is there plays', async () => {
+  const { socketOf, tile } = renderLive();
+
+  const workshop = await socketOf('workshop');
+  act(() => {
+    workshop.open();
+    workshop.text(INIT);
+    workshop.binary(initSegment());
+    workshop.binary(keyframe());
+  });
+
   expect(within(await tile('Workshop')).getByText('Live')).toBeInTheDocument();
+});
+
+test('a stream that stops delivering says "No signal" on its tile, and "Live" again at the next frame', async () => {
+  const { socketOf, tile } = renderLive();
+  const gate = await socketOf('gate');
+  act(() => {
+    gate.open();
+    gate.text(INIT);
+    gate.binary(initSegment());
+    gate.binary(keyframe());
+  });
+  within(await tile('Gate'))
+    .getByRole('radio', { name: 'Sub' })
+    .focus();
+
+  expect(
+    await within(await tile('Gate')).findByText('No signal', {}, { timeout: STALL_MS + 1500 }),
+  ).toBeInTheDocument();
+  expect(await tile('Gate')).toHaveAttribute('data-state', 'stalled');
+  expect(gate.closed).toBe(false);
+  await waitFor(() => {
+    expect(screen.getByRole('status')).toHaveTextContent('Gate: No signal');
+  });
+
+  act(() => {
+    gate.binary(keyframe());
+  });
+  expect(within(await tile('Gate')).getByText('Live')).toBeInTheDocument();
+});
+
+test('the list of cameras is read again when the tab is shown again, and tiles that did not change keep playing', async () => {
+  const box = createMockControlPlane();
+  let extra: Device[] = [];
+  let reads = 0;
+  const { sockets, socketOf } = renderLive({
+    fetch: async (input, init) => {
+      const answer = await box.fetch(input, init);
+      if (!input.endsWith('/devices')) return answer;
+      reads += 1;
+      const list = (await answer.json()) as { items: Device[] };
+      return new Response(JSON.stringify({ items: [...extra, ...list.items] }), {
+        headers: { 'Content-Type': 'application/json' },
+      });
+    },
+  });
+  const gate = await socketOf('gate');
+  await waitFor(() => {
+    expect(sockets.opened).toHaveLength(10);
+  });
+  expect(reads).toBe(1);
+
+  // A camera was added elsewhere, and sorts before all the others.
+  extra = [camera('attic', 'Attic', [measured('sub', 'avc1.64001E')])];
+  act(() => {
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+
+  await socketOf('attic');
+  expect(reads).toBe(2);
+  expect(
+    within(screen.getByRole('list', { name: 'Cameras' })).getAllByRole('listitem'),
+  ).toHaveLength(11);
+  // The ten tiles that were there kept their sockets: one new socket, none closed.
+  expect(sockets.opened).toHaveLength(11);
+  expect(gate.closed).toBe(false);
+  expect(sockets.opened.filter((socket) => socket.closed)).toHaveLength(0);
+});
+
+test('the list of cameras is also read again every thirty seconds, and a failed reading changes nothing', async () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+  const box = createMockControlPlane();
+  let reads = 0;
+  let down = false;
+  const { sockets } = renderLive({
+    fetch: (input, init) => {
+      if (input.endsWith('/devices')) reads += 1;
+      return down && input.endsWith('/devices')
+        ? Promise.reject(new TypeError('Failed to fetch'))
+        : box.fetch(input, init);
+    },
+  });
+  await waitFor(() => {
+    expect(sockets.opened).toHaveLength(10);
+  });
+
+  act(() => {
+    vi.advanceTimersByTime(DEVICES_REFRESH_MS);
+  });
+  expect(DEVICES_REFRESH_MS).toBe(30_000);
+  expect(reads).toBe(2);
+
+  down = true;
+  act(() => {
+    vi.advanceTimersByTime(DEVICES_REFRESH_MS);
+  });
+  await waitFor(() => {
+    expect(reads).toBe(3);
+  });
+  vi.useRealTimers();
+  await new Promise((resolve) => setTimeout(resolve, 50));
+
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  expect(screen.getByRole('list', { name: 'Cameras' })).toBeInTheDocument();
+  expect(sockets.opened.filter((socket) => socket.closed)).toHaveLength(0);
 });
 
 test('a tile’s stream is switched from the keyboard, and only that tile reconnects', async () => {

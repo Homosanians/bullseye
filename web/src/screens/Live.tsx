@@ -10,6 +10,9 @@ import { describeError } from './errors';
 import { LiveTile } from './LiveTile';
 import styles from './screens.module.css';
 
+/** The list of cameras is read again this often while the tab shows, and whenever it is shown again. */
+export const DEVICES_REFRESH_MS = 30_000;
+
 /** As many columns as make a wall of the cameras: 1, 2, 3, 4 for up to 1, 4, 9, 16 of them; six at most. */
 export function columnsFor(count: number): number {
   return Math.max(1, Math.min(6, Math.ceil(Math.sqrt(count))));
@@ -46,6 +49,29 @@ export function Live() {
       current = false;
     };
   }, [api, attempt]);
+
+  // Cameras are added, renamed and go offline while this screen is open. A reading that fails
+  // changes nothing: the tiles play on, and a lost session is told by the client itself.
+  useEffect(() => {
+    let current = true;
+    const refresh = () => {
+      if (document.visibilityState === 'hidden') return;
+      api.listDevices().then(
+        (devices) => {
+          if (!current) return;
+          setLoad((last) => (last.status === 'ready' ? { status: 'ready', devices } : last));
+        },
+        () => undefined,
+      );
+    };
+    const timer = setInterval(refresh, DEVICES_REFRESH_MS);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      current = false;
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, [api]);
 
   const shared = useMemo<LiveGridShared>(
     () => ({
@@ -94,7 +120,7 @@ export function Live() {
             aria-label="Cameras"
             style={{ '--live-columns': columnsFor(devices.length) } as CSSProperties}
           >
-            {devices.map((device) => {
+            {devices.map((device, index) => {
               const roles = device.streams.map((stream) => stream.role);
               // A camera with one stream has only "main"; the tile plays what there is.
               const fallback = roles.includes('sub') ? 'sub' : 'main';
@@ -108,6 +134,7 @@ export function Live() {
                     stream={role}
                     codec={device.streams.find((stream) => stream.role === role)?.codec}
                     offline={device.status === 'offline'}
+                    order={index}
                     streams={roles}
                     onStreamChange={(next) => {
                       setChosen((previous) => ({ ...previous, [device.id]: next }));

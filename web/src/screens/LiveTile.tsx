@@ -5,7 +5,7 @@ import { SegmentedControl } from '../components/SegmentedControl';
 import { StatusDot, type StatusTone } from '../components/StatusDot';
 import { canPlay, codecName, mediaSourceClass } from '../video/codecs';
 import { LiveGridContext, LiveSocketContext } from '../video/context';
-import { Lingering, type ConnectionSlots } from '../video/liveGrid';
+import { Lingering, OFFLINE_RETRY_MS, type ConnectionSlots } from '../video/liveGrid';
 import { LivePlayer } from '../video/livePlayer';
 import type { LiveState } from '../video/liveStream';
 import styles from './screens.module.css';
@@ -20,9 +20,12 @@ export interface LiveTileProps {
   codec?: string | null;
   /**
    * True for a camera the box has as offline. The tile connects all the same, because the
-   * socket knows first when the camera is back; until a picture comes it says "Offline".
+   * socket knows first when the camera is back, but asks only every OFFLINE_RETRY_MS; until
+   * a picture comes it says "Offline".
    */
   offline?: boolean;
+  /** The tile's place in the grid. When there are more tiles than places, the first ones play. */
+  order?: number;
   /** The streams the camera has. With two, and `onStreamChange`, the tile has a switch. */
   streams?: readonly StreamRole[];
   onStreamChange?: (stream: StreamRole) => void;
@@ -58,6 +61,8 @@ function describe(
   switch (state) {
     case 'playing':
       return { label: 'Live', tone: 'success' };
+    case 'stalled':
+      return { label: 'No signal', tone: 'warning' };
     case 'reconnecting':
       return { label: 'Reconnecting…', tone: 'warning' };
     case 'waiting':
@@ -136,12 +141,22 @@ function useOnScreen(element: RefObject<Element | null>): boolean | null {
 }
 
 /** A place among the grid's simultaneous streams: null until asked, then whether the tile has one. */
-function usePlace(wanted: boolean, slots: ConnectionSlots | undefined): boolean | null {
+function usePlace(
+  wanted: boolean,
+  slots: ConnectionSlots | undefined,
+  order: number,
+): boolean | null {
   const [granted, setGranted] = useState<boolean | null>(null);
+  // The order as it is when the tile asks. A camera added before this one later on does not
+  // make a playing tile ask again.
+  const asked = useRef(order);
+  useEffect(() => {
+    asked.current = order;
+  }, [order]);
 
   useEffect(() => {
     if (!wanted || !slots) return;
-    const release = slots.request(setGranted);
+    const release = slots.request(setGranted, asked.current);
     return () => {
       release();
       setGranted(null);
@@ -164,6 +179,7 @@ export function LiveTile({
   url,
   codec = null,
   offline = false,
+  order = 0,
   streams,
   onStreamChange,
 }: LiveTileProps) {
@@ -189,7 +205,7 @@ export function LiveTile({
   }, [codec]);
   const ended = shown !== null && isFinal(shown.state);
   const onScreen = useOnScreen(figure);
-  const place = usePlace(onScreen === true && playable && !ended, grid?.slots);
+  const place = usePlace(onScreen === true && playable && !ended, grid?.slots, order);
   const plays = onScreen === true && place === true;
   const checkSession = grid?.checkSession;
 
@@ -203,6 +219,7 @@ export function LiveTile({
       codec,
       createSocket,
       checkSession,
+      waitForStreamMs: offline ? OFFLINE_RETRY_MS : undefined,
       onState: (state, detail) => {
         setLive({ address, state, detail });
       },
@@ -214,7 +231,7 @@ export function LiveTile({
       // What ended for good stays said; anything else starts over with the next player.
       setLive((last) => (last !== null && isFinal(last.state) ? last : null));
     };
-  }, [plays, address, codec, createSocket, checkSession]);
+  }, [plays, address, codec, offline, createSocket, checkSession]);
 
   let state: TileState = 'connecting';
   if (!playable) state = 'unsupported';

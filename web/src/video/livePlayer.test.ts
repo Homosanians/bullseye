@@ -146,7 +146,6 @@ test('a restarted stream reconnects at once, and the last picture stays until th
   const first = describes(0);
   first.socket.binary(keyframe());
   first.buffer.grow(0.04);
-  vi.advanceTimersByTime(STABLE_PLAY_MS);
 
   first.socket.serverCloses(4001);
   vi.advanceTimersByTime(0);
@@ -316,6 +315,20 @@ test('a session that ended takes the picture away', async () => {
   expect(revoke).toHaveBeenCalledExactlyOnceWith('blob:1');
   await vi.advanceTimersByTimeAsync(60_000);
   expect(opened).toHaveLength(2);
+});
+
+test('an offline camera is asked for every thirty seconds when its owner says so', () => {
+  const { player, opened, at, states } = tile({ waitForStreamMs: 30_000 });
+  player.start();
+
+  at(0).open();
+  at(0).serverCloses(4004);
+  vi.advanceTimersByTime(29_999);
+  expect(opened).toHaveLength(1);
+  vi.advanceTimersByTime(1);
+
+  expect(opened).toHaveLength(2);
+  expect(states.at(-1)?.[0]).toBe('waiting');
 });
 
 test('a player that was stopped can be started again', () => {

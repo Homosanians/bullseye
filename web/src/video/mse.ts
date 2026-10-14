@@ -17,6 +17,11 @@
  *   falls behind for good by the length of every pause of the camera.
  * - After a stall (`waiting`): with video ahead it jumps to the edge; with none it holds the
  *   picture until LIVE_EDGE_SECONDS are buffered again and then plays. It never seeks back.
+ *   A `waiting` before anything is buffered is the start, and is left alone.
+ * - Both distances grow with the camera's frame length: the edge is at least one and a half
+ *   frames, and the limit at least one frame more than the edge. At 5 frames a second and
+ *   above nothing changes; a camera of one frame a second sits 1 to 2 s behind instead of
+ *   stalling, holding and seeking at every frame.
  * - It keeps LIVE_KEEP_SECONDS behind the playhead and removes what is older, in steps of
  *   LIVE_TRIM_SLACK_SECONDS and only up to a keyframe it has seen (see fragment.ts for why).
  */
@@ -117,6 +122,10 @@ export class MsePlayer {
   private readonly keyframes: number[] = [];
   /** True while a live player waits, paused, for its cushion. */
   private holding = false;
+  /** Where the buffer ended when the append in flight began. */
+  private appendedAt: number | null = null;
+  /** By how much the last two appends made the buffer longer: the length of their frames. */
+  private growths: number[] = [];
   private resolveStart: (() => void) | null = null;
   private mime = '';
 
@@ -247,6 +256,11 @@ export class MsePlayer {
     if (this.reason !== null) return;
     const done = this.inFlight;
     this.inFlight = null;
+    if (this.options.live && done !== null && done !== 'room' && done.kind === 'append') {
+      const grown = (this.edge() ?? 0) - (this.appendedAt ?? 0);
+      // The init segment adds nothing, and is no frame.
+      if (grown > 0) this.growths = [...this.growths.slice(-1), grown];
+    }
     if (done !== null && done !== 'room' && done.kind === 'remove') done.done?.();
     if (this.options.live && this.steps.length === 0) this.followEdge();
     this.pump();
@@ -265,8 +279,11 @@ export class MsePlayer {
     // A seek stalls too, until its picture is decoded; that is not a stall of the stream.
     if (this.stopped || this.reason !== null || this.video.seeking) return;
     const edge = this.edge();
-    if (edge !== null && edge - LIVE_EDGE_SECONDS > this.video.currentTime + JUMP_MIN_SECONDS) {
-      this.video.currentTime = edge - LIVE_EDGE_SECONDS;
+    // Nothing is buffered yet: this is the start. A hold here would only delay the first picture.
+    if (edge === null) return;
+    const behind = this.edgeSeconds();
+    if (edge - behind > this.video.currentTime + JUMP_MIN_SECONDS) {
+      this.video.currentTime = edge - behind;
       return;
     }
     // Too little is buffered to play smoothly. Seeking back would show the same moment twice
@@ -280,6 +297,27 @@ export class MsePlayer {
       // Interrupted by a hold or by the player stopping, or refused by the browser. A refused
       // start leaves the first picture standing; the next play() after a hold tries again.
     });
+  }
+
+  /**
+   * The camera's frame length as the buffer shows it: the shorter of the last two frames, so
+   * that the one long frame after a pause of the camera is not taken for its pace. Zero until
+   * two frames are in.
+   */
+  private frameSeconds(): number {
+    return this.growths.length < 2 ? 0 : Math.min(...this.growths);
+  }
+
+  /** How far behind the newest frame to play: LIVE_EDGE_SECONDS, or one and a half frames if that is more. */
+  private edgeSeconds(): number {
+    return Math.max(LIVE_EDGE_SECONDS, 1.5 * this.frameSeconds());
+  }
+
+  /** With more than this buffered ahead, jump: the edge plus half a second, or plus a frame if that is more. */
+  private lagLimitSeconds(): number {
+    return (
+      this.edgeSeconds() + Math.max(LIVE_LAG_LIMIT_SECONDS - LIVE_EDGE_SECONDS, this.frameSeconds())
+    );
   }
 
   private edge(): number | null {
@@ -318,6 +356,7 @@ export class MsePlayer {
           const at = this.edge() ?? 0;
           buffer.appendBuffer(step.bytes);
           this.inFlight = step;
+          this.appendedAt = at;
           // A frame starts where the buffer ended: the stream has no holes (a hole ends the connection).
           if (this.options.live && startsWithKeyframe(step.bytes) === true) this.keyframes.push(at);
         }
@@ -362,10 +401,11 @@ export class MsePlayer {
 
     // The server starts every viewer at zero. Should it ever not, play from where the video starts.
     if (video.currentTime < start) video.currentTime = start;
-    if (!video.seeking && edge - video.currentTime > LIVE_LAG_LIMIT_SECONDS) {
-      video.currentTime = edge - LIVE_EDGE_SECONDS;
+    const behind = this.edgeSeconds();
+    if (!video.seeking && edge - video.currentTime > this.lagLimitSeconds()) {
+      video.currentTime = edge - behind;
     }
-    if (this.holding && edge - video.currentTime >= LIVE_EDGE_SECONDS) {
+    if (this.holding && edge - video.currentTime >= behind) {
       this.holding = false;
       this.play();
     }

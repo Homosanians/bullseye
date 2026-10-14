@@ -29,6 +29,8 @@ export interface LivePlayerOptions {
   createSocket?: (url: string) => WebSocketLike;
   /** See `LiveStreamOptions.checkSession`. */
   checkSession?: () => Promise<boolean>;
+  /** See `LiveStreamOptions.waitForStreamMs`. */
+  waitForStreamMs?: number;
   /** The state to show, when it changes. For `unsupported` the detail is the codec, if known. */
   onState: (state: LiveState, detail?: string) => void;
   /** Which of the two videos holds the picture to show. */
@@ -67,6 +69,7 @@ export class LivePlayer {
       url: this.options.url,
       createSocket: this.options.createSocket,
       checkSession: this.options.checkSession,
+      waitForStreamMs: this.options.waitForStreamMs,
       onInit: (init) => this.begin(init, mediaSource),
       onData: (bytes) => {
         (this.next ?? this.current)?.player.append(bytes);

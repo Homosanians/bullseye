@@ -3,7 +3,10 @@ import { fakeSockets } from './fakes';
 import {
   LiveStream,
   MEDIA_TIMEOUT_MS,
+  RESTART_GRACE_MS,
+  RESTART_RETRY_MS,
   STABLE_PLAY_MS,
+  STALL_MS,
   reconnectDelay,
   type LiveState,
   type LiveStreamOptions,
@@ -60,7 +63,9 @@ test('the wait before connecting again depends on why the socket closed', () => 
   // Nothing to show yet, or the server is going away: never sooner than a second.
   expect(reconnectDelay(0, 4004)).toBe(1000);
   expect(reconnectDelay(2, 4004)).toBe(2000);
-  expect(reconnectDelay(9, 4004)).toBe(5000);
+  // Never more than two: a camera that comes back should show soon.
+  expect(reconnectDelay(9, 4004)).toBe(2000);
+  expect(reconnectDelay(9, 1001)).toBe(5000);
   expect(reconnectDelay(0, 1001)).toBe(1000);
 });
 
@@ -193,7 +198,6 @@ test('a stream the server restarted reconnects at once and goes on saying it pla
   const { live, states, plays, opened } = stream();
   live.start();
   const first = plays(0);
-  vi.advanceTimersByTime(STABLE_PLAY_MS);
 
   first.serverCloses(4001);
   vi.advanceTimersByTime(0);
@@ -241,16 +245,130 @@ test('no stream yet waits at least a second and says it waits for the camera, un
   expect(states.map(([state]) => state)).toEqual(['connecting', 'waiting', 'playing']);
 });
 
-test('a camera that goes away while it plays turns the tile to waiting', () => {
-  const { live, states, plays, at } = stream();
+test('a restarted stream that has no keyframe yet is asked again quietly, and stays live', () => {
+  const { live, states, plays, opened, at } = stream();
   live.start();
   plays(0).serverCloses(4001);
   vi.advanceTimersByTime(0);
 
-  at(1).open();
-  at(1).serverCloses(4004);
+  // The real hub answers "no stream yet" within milliseconds, until the camera's next keyframe.
+  for (let attempt = 1; attempt <= 6; attempt++) {
+    at(attempt).open();
+    at(attempt).serverCloses(4004);
+    vi.advanceTimersByTime(RESTART_RETRY_MS - 1);
+    expect(opened).toHaveLength(attempt + 1);
+    vi.advanceTimersByTime(1);
+    expect(opened).toHaveLength(attempt + 2);
+  }
+  plays(7);
+  expect(states.map(([state]) => state)).toEqual(['connecting', 'playing']);
+
+  // Those were not failures: the next real one waits as a second in a row, not as an eighth.
+  at(7).serverCloses(1006);
+  vi.advanceTimersByTime(1000);
+  expect(opened).toHaveLength(9);
+});
+
+test('a camera that stays away after a restart turns the tile to waiting after three seconds', () => {
+  const { live, states, plays, opened, at } = stream();
+  live.start();
+  plays(0).serverCloses(4001);
+  vi.advanceTimersByTime(0);
+
+  const start = Date.now();
+  let asked = 1;
+  while (Date.now() - start < RESTART_GRACE_MS) {
+    at(asked).open();
+    at(asked).serverCloses(4004);
+    expect(states.at(-1)?.[0]).toBe('playing');
+    vi.advanceTimersByTime(RESTART_RETRY_MS);
+    asked += 1;
+  }
+  expect(RESTART_GRACE_MS).toBe(3000);
+  at(asked).open();
+  at(asked).serverCloses(4004);
 
   expect(states.map(([state]) => state)).toEqual(['connecting', 'playing', 'waiting']);
+  // From here on it is "no stream yet" as always: a second, then two.
+  vi.advanceTimersByTime(999);
+  expect(opened).toHaveLength(asked + 1);
+  vi.advanceTimersByTime(1);
+  expect(opened).toHaveLength(asked + 2);
+});
+
+test('a camera known to be offline is asked for as seldom as its owner says', () => {
+  const { live, states, opened, at } = stream({ waitForStreamMs: 30_000 });
+  live.start();
+
+  at(0).open();
+  at(0).serverCloses(4004);
+  vi.advanceTimersByTime(29_999);
+  expect(opened).toHaveLength(1);
+  vi.advanceTimersByTime(1);
+  expect(opened).toHaveLength(2);
+  at(1).serverCloses(4004);
+  vi.advanceTimersByTime(30_000);
+
+  expect(opened).toHaveLength(3);
+  expect(states.at(-1)?.[0]).toBe('waiting');
+});
+
+test('a playing stream without a frame for three seconds says so, keeps its socket, and is live again at the next frame', () => {
+  const { live, states, plays, opened } = stream();
+  live.start();
+  const socket = plays(0);
+  // Twenty-five frames a second for two seconds.
+  for (let frame = 0; frame < 50; frame++) {
+    vi.advanceTimersByTime(40);
+    socket.binary([frame]);
+  }
+
+  vi.advanceTimersByTime(STALL_MS - 1);
+  expect(states.at(-1)?.[0]).toBe('playing');
+  vi.advanceTimersByTime(1);
+  expect(states.at(-1)?.[0]).toBe('stalled');
+  expect(socket.closed).toBe(false);
+  expect(opened).toHaveLength(1);
+
+  socket.binary([1]);
+  expect(states.map(([state]) => state)).toEqual(['connecting', 'playing', 'stalled', 'playing']);
+
+  // And it is watched again.
+  vi.advanceTimersByTime(STALL_MS);
+  expect(states.at(-1)?.[0]).toBe('stalled');
+});
+
+test('a slow camera is stalled only after three of its own frame intervals', () => {
+  const { live, states, plays } = stream();
+  live.start();
+  const socket = plays(0);
+  // One frame in two seconds.
+  for (let frame = 0; frame < 3; frame++) {
+    vi.advanceTimersByTime(2000);
+    socket.binary([frame]);
+  }
+  expect(states.at(-1)?.[0]).toBe('playing');
+
+  vi.advanceTimersByTime(5999);
+  expect(states.at(-1)?.[0]).toBe('playing');
+  vi.advanceTimersByTime(1);
+  expect(states.at(-1)?.[0]).toBe('stalled');
+});
+
+test('a stream that restarts while it is stalled is not live: the tile says it reconnects', () => {
+  const { live, states, plays } = stream();
+  live.start();
+  const socket = plays(0);
+  vi.advanceTimersByTime(STALL_MS);
+
+  socket.serverCloses(4001);
+
+  expect(states.map(([state]) => state)).toEqual([
+    'connecting',
+    'playing',
+    'stalled',
+    'reconnecting',
+  ]);
 });
 
 test('a server that is going away is given a second', () => {
@@ -351,7 +469,8 @@ test('a playing stream that falls silent stops saying it plays', () => {
     vi.advanceTimersByTime(16_000);
     socket.binary([frame]);
   }
-  expect(states.map(([state]) => state)).toEqual(['connecting', 'playing']);
+  // Before its second frame the camera's pace is not known: it reads as stalled once, then never again.
+  expect(states.map(([state]) => state)).toEqual(['connecting', 'playing', 'stalled', 'playing']);
   expect(opened).toHaveLength(1);
   // The server ends a stream itself when a frame comes more than 30 s after the one before.
   expect(MEDIA_TIMEOUT_MS).toBeGreaterThan(30_000);

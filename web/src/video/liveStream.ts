@@ -11,10 +11,13 @@
  *
  *   4001  the stream restarted (the camera reconnected, or changed its settings): connect again
  *         at once and go on saying "playing", so the last picture stays; a second 4001 before
- *         anything played waits like any other failure
+ *         anything played waits like any other failure. The restarted stream has no keyframe
+ *         for a moment and answers 4004: for RESTART_GRACE_MS after the 4001 that is expected,
+ *         changes nothing that is shown, and is asked again every RESTART_RETRY_MS
  *   4002  this viewer was too slow: connect again after the usual wait
  *   4004  no such stream, no keyframe yet, the recorder does not answer, or every viewer place
- *         is taken: wait at least a second, and say "waiting"
+ *         is taken: wait one second, then two (never more: a camera coming back should show
+ *         soon), and say "waiting"
  *   1001  the server is going away: wait at least a second
  *   else  (1006: the connection broke or was refused) the usual wait
  *
@@ -24,7 +27,9 @@
  * refuses these bytes" into loops without a pause.
  *
  * A connection that delivers nothing for MEDIA_TIMEOUT_MS is closed and made again: a laptop
- * that slept or a network that went away does not always close a socket.
+ * that slept or a network that went away does not always close a socket. Long before that,
+ * after three seconds or three frame intervals without a frame, the stream says "stalled":
+ * the socket is kept, but a still picture is no longer called live. The next frame clears it.
  */
 
 export interface LiveInit {
@@ -34,14 +39,22 @@ export interface LiveInit {
 }
 
 /**
- * `connecting`: the first attempt. `playing`: pictures arrive. `reconnecting`: the connection
+ * `connecting`: the first attempt. `playing`: pictures arrive. `stalled`: the connection is
+ * there and no picture has come for a while. `reconnecting`: the connection
  * ended and is being made again. `waiting`: the server has no stream of this camera now.
  * `failed`: the browser could not play what arrived (detail says why); it is tried again.
  * `unsupported`: this device cannot decode the codec (detail names it); final.
  * `signedOut`: the session ended; final.
  */
 export type LiveState =
-  'connecting' | 'playing' | 'reconnecting' | 'waiting' | 'failed' | 'unsupported' | 'signedOut';
+  | 'connecting'
+  | 'playing'
+  | 'stalled'
+  | 'reconnecting'
+  | 'waiting'
+  | 'failed'
+  | 'unsupported'
+  | 'signedOut';
 
 /** What of WebSocket this uses, so a test or the mocked API can stand in for it. */
 export interface WebSocketLike {
@@ -61,6 +74,13 @@ export const CLOSE_NO_STREAM = 4004;
 const FIRST_DELAY_MS = 500;
 const MAX_DELAY_MS = 5000;
 const MIN_WAIT_FOR_STREAM_MS = 1000;
+const MAX_WAIT_FOR_STREAM_MS = 2000;
+/** For this long after a restart (4001) "no stream yet" is expected and shows nothing. */
+export const RESTART_GRACE_MS = 3000;
+/** How often the restarted stream is asked for during that time. */
+export const RESTART_RETRY_MS = 250;
+/** A playing stream without a frame for this long, or for three frame intervals if that is longer, is stalled. */
+export const STALL_MS = 3000;
 /** How long one connection must have played before the count of failures starts over. */
 export const STABLE_PLAY_MS = 5000;
 /**
@@ -75,9 +95,10 @@ export const MEDIA_TIMEOUT_MS = 35_000;
 export function reconnectDelay(attempt: number, closeCode: number | null): number {
   const backoff = Math.min(MAX_DELAY_MS, FIRST_DELAY_MS * 2 ** Math.min(attempt, 10));
   if (closeCode === CLOSE_RESTARTED) return attempt === 0 ? 0 : backoff;
-  if (closeCode === CLOSE_NO_STREAM || closeCode === CLOSE_GOING_AWAY) {
-    return Math.max(MIN_WAIT_FOR_STREAM_MS, backoff);
+  if (closeCode === CLOSE_NO_STREAM) {
+    return Math.min(MAX_WAIT_FOR_STREAM_MS, Math.max(MIN_WAIT_FOR_STREAM_MS, backoff));
   }
+  if (closeCode === CLOSE_GOING_AWAY) return Math.max(MIN_WAIT_FOR_STREAM_MS, backoff);
   return backoff;
 }
 
@@ -123,6 +144,11 @@ export interface LiveStreamOptions {
    * lost session looks like any broken connection. Resolve false when the session is gone.
    */
   checkSession?: () => Promise<boolean>;
+  /**
+   * How long to wait after "no stream yet" (4004), instead of one or two seconds: for a camera
+   * that is known to be offline and need not be asked for that often.
+   */
+  waitForStreamMs?: number;
 }
 
 export class LiveStream {
@@ -130,7 +156,20 @@ export class LiveStream {
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private stableTimer: ReturnType<typeof setTimeout> | null = null;
   private silenceTimer: ReturnType<typeof setTimeout> | null = null;
+  private stallTimer: ReturnType<typeof setTimeout> | null = null;
   private lastMediaAt = 0;
+  /** The times between the last three fragments, in milliseconds. */
+  private intervals: number[] = [];
+
+  /**
+   * The camera's pace: the shorter of the last two intervals, so that one long gap (a pause,
+   * a stall that ended) is not taken for it. Zero while it is not known.
+   */
+  private get frameInterval(): number {
+    return this.intervals.length === 0 ? 0 : Math.min(...this.intervals);
+  }
+  /** When a 4001 was answered by connecting again at once, until a picture came or the grace ran out. */
+  private restartedAt: number | null = null;
   /** Failures in a row. */
   private attempt = 0;
   private stopped = true;
@@ -143,6 +182,7 @@ export class LiveStream {
     this.stopped = false;
     this.attempt = 0;
     this.shown = null;
+    this.restartedAt = null;
     this.connect();
   }
 
@@ -205,13 +245,26 @@ export class LiveStream {
       }
       if (!(event.data instanceof ArrayBuffer)) return;
       binaryMessages += 1;
-      this.lastMediaAt = Date.now();
+      const now = Date.now();
+      // The first two fragments of a connection say nothing about the camera's pace.
+      if (binaryMessages > 2) {
+        this.intervals = [...this.intervals.slice(-1), now - this.lastMediaAt];
+      }
+      this.lastMediaAt = now;
       this.options.onData(event.data);
       // `onData` may have failed the stream or stopped it.
-      if (this.socket !== socket || binaryMessages !== 2) return;
+      if (this.socket !== socket || binaryMessages < 2) return;
       // The first binary message is the init segment; the second is the first picture.
-      this.show('playing');
-      this.watchStability(socket);
+      if (binaryMessages === 2) {
+        this.restartedAt = null;
+        this.intervals = [];
+        this.show('playing');
+        this.watchStability(socket);
+        this.watchStall(socket);
+      } else if (this.shown?.[0] === 'stalled') {
+        this.show('playing');
+        this.watchStall(socket);
+      }
     };
     socket.onclose = (event) => {
       const refused = !opened;
@@ -246,6 +299,24 @@ export class LiveStream {
     );
   }
 
+  /** Says "stalled" when a playing stream has had no frame for too long. One timer, not one per frame. */
+  private watchStall(socket: WebSocketLike): void {
+    if (this.stallTimer !== null) clearTimeout(this.stallTimer);
+    const limit = Math.max(STALL_MS, 3 * this.frameInterval);
+    this.stallTimer = setTimeout(
+      () => {
+        this.stallTimer = null;
+        if (this.stopped || this.socket !== socket || this.shown?.[0] !== 'playing') return;
+        if (Date.now() - this.lastMediaAt >= Math.max(STALL_MS, 3 * this.frameInterval)) {
+          this.show('stalled');
+        } else {
+          this.watchStall(socket);
+        }
+      },
+      Math.max(0, this.lastMediaAt + limit - Date.now()),
+    );
+  }
+
   private retry(
     socket: WebSocketLike,
     code: number | null,
@@ -253,12 +324,30 @@ export class LiveStream {
   ): void {
     if (this.stopped || this.socket !== socket) return;
     this.drop();
-    const delay = reconnectDelay(this.attempt, code);
+    if (
+      code === CLOSE_NO_STREAM &&
+      this.restartedAt !== null &&
+      Date.now() - this.restartedAt < RESTART_GRACE_MS
+    ) {
+      // The stream that just restarted has no keyframe yet. Nothing to say, nothing to count.
+      this.reconnectAfter(RESTART_RETRY_MS);
+      return;
+    }
+    this.restartedAt = null;
+    const delay =
+      code === CLOSE_NO_STREAM && this.options.waitForStreamMs !== undefined
+        ? this.options.waitForStreamMs
+        : reconnectDelay(this.attempt, code);
     // The stream restarted under a player that plays: the next picture follows the last one.
     const quiet = code === CLOSE_RESTARTED && this.attempt === 0 && this.shown?.[0] === 'playing';
+    if (quiet) this.restartedAt = Date.now();
     this.attempt += 1;
     if (report) this.show(...report);
     else if (!quiet) this.show(code === CLOSE_NO_STREAM ? 'waiting' : 'reconnecting');
+    this.reconnectAfter(delay);
+  }
+
+  private reconnectAfter(delay: number): void {
     this.reconnectTimer = setTimeout(() => {
       this.reconnectTimer = null;
       if (!this.stopped) this.connect();
@@ -282,8 +371,10 @@ export class LiveStream {
   private drop(): void {
     if (this.stableTimer !== null) clearTimeout(this.stableTimer);
     if (this.silenceTimer !== null) clearTimeout(this.silenceTimer);
+    if (this.stallTimer !== null) clearTimeout(this.stallTimer);
     this.stableTimer = null;
     this.silenceTimer = null;
+    this.stallTimer = null;
     const socket = this.socket;
     this.socket = null;
     if (socket) {

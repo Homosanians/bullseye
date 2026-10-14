@@ -56,6 +56,36 @@ test('giving a place back twice, or leaving the line, frees nothing that is not 
   expect(seen).toEqual(['a:true', 'b:false', 'c:false', 'c:true', 'd:true', 'e:false']);
 });
 
+test('with forty tiles the four without a place are the last four, in whatever order they asked', () => {
+  const slots = new ConnectionSlots();
+  const has = new Map<number, boolean>();
+  // Tiles come into view as the browser reports them, which is not the order of the grid.
+  const asking = Array.from({ length: 40 }, (_, index) => (index * 17) % 40);
+  expect(new Set(asking).size).toBe(40);
+
+  for (const order of asking) slots.request((granted) => has.set(order, granted), order);
+
+  const without = [...has].filter(([, granted]) => !granted).map(([order]) => order);
+  expect(without.sort((a, b) => a - b)).toEqual([36, 37, 38, 39]);
+});
+
+test('a place given back goes to the first tile in order that waits, and a tile that left is not asked', () => {
+  const slots = new ConnectionSlots(2);
+  const seen: string[] = [];
+  const ask = (order: number) => slots.request((has) => seen.push(`${order}:${has}`), order);
+  const leave2 = ask(2);
+  ask(3);
+  ask(1);
+  // The tile that is earlier in the grid takes the place of the last one that had one.
+  expect(seen).toEqual(['2:true', '3:true', '3:false', '1:true']);
+
+  ask(0);
+  expect(seen.slice(4)).toEqual(['2:false', '0:true']);
+  leave2();
+  ask(5);
+  expect(seen.slice(6)).toEqual(['5:false']);
+});
+
 // ---------- On screen ----------
 
 test('a tile that comes into view connects after a short wait, and one scrolled past never does', () => {
