@@ -59,6 +59,13 @@ public interface ISegmentStore
     Stream? OpenRead(SegmentId id);
 
     /// <summary>
+    /// True while the segment has a live writer in this store: begun, and not yet completed or disposed. A reader
+    /// that finds such a segment sees only what was appended so far, so whoever records what a segment holds
+    /// (the index's reconcile) leaves it to the segment's own recorder. False for a segment that is not there.
+    /// </summary>
+    bool IsWriting(SegmentId id);
+
+    /// <summary>
     /// Removes a segment. Afterwards it is not there; removing one that is not there does nothing.
     /// A segment that has a live writer in this store (begun, not yet completed or disposed) is not removed.
     /// </summary>

@@ -615,6 +615,14 @@ internal sealed class SharedStore : ISegmentStore
         }
     }
 
+    public bool IsWriting(SegmentId id)
+    {
+        lock (_gate)
+        {
+            return _inner.IsWriting(id);
+        }
+    }
+
     public void Delete(SegmentId id)
     {
         lock (_gate)

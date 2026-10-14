@@ -494,6 +494,8 @@ internal sealed class IndexUpkeep : IDisposable
             return inner.OpenRead(id);
         }
 
+        public bool IsWriting(SegmentId id) => inner.IsWriting(id);
+
         public void Delete(SegmentId id) => throw new InvalidOperationException("The reconcile only lists and reads.");
     }
 }

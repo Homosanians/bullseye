@@ -303,6 +303,8 @@ public sealed class FileSegmentStore : ISegmentStore
     /// directory for a link. The volume is the recorder's own; the check is not a defence against that.
     /// </para>
     /// </summary>
+    public bool IsWriting(SegmentId id) => _open.ContainsKey(SegmentPath.For(id));
+
     public void Delete(SegmentId id)
     {
         string name = SegmentPath.For(id);
