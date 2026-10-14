@@ -1,7 +1,9 @@
 using System.Net;
 using System.Security.Cryptography.X509Certificates;
+using Bullseye.Control.Domain.Settings;
 using Bullseye.Control.Host.Hosting;
 using Bullseye.Control.Host.Media;
+using Bullseye.Control.Host.Store;
 using Bullseye.Media.Domain;
 using Bullseye.Media.Host;
 using Bullseye.Media.Storage;
@@ -325,6 +327,47 @@ public sealed class ServeHostTests : IDisposable
         index.AddMissing(new InMemorySegmentStore());
         Wire.SegmentsReply listed = await media.ListSegmentsAsync(new Wire.SegmentsRequest { CameraId = "gone", Role = Wire.StreamRole.Main, FromUnixMs = 0, ToUnixMs = 1_000 }, CancellationToken.None);
         Assert.Empty(listed.Segments);
+        await app.StopAsync();
+    }
+
+    [Fact]
+    public async Task What_the_control_planes_builder_sends_is_applied_whole_with_nothing_refused()
+    {
+        // The pushes the control plane makes, not hand-written ones: every setting a user may save must pass the core.
+        var created = new DateTimeOffset(2026, 10, 13, 8, 0, 0, TimeSpan.Zero);
+        CameraRecord[] cameras = [new("gate", "Gate", "CameraSim", "H264 Dual", "192.0.2.10", null, "main", "sub", created), new("yard", "Yard", "CameraSim", "H264 Dual", "192.0.2.11", null, "main", null, created)];
+        CameraSecret Secret(string id) => new(MadeUpUser, MadeUpPassword, new Uri($"rtsp://192.0.2.10/{id}/main"), id == "gate" ? new Uri("rtsp://192.0.2.10/gate/sub") : null);
+        var global = new SettingsLayer
+        {
+            SegmentLength = TimeSpan.FromSeconds(2),
+            SpaceLimitPercent = 1,
+            SpaceLimitBytes = 1,
+            WriteQueueBudgetBytes = SettingLimits.MinWriteQueueBudgetBytes,
+            SlowDiskPriority = SlowDiskPriority.ProtectHighQuality,
+            RetentionTotalDays = 1,
+        };
+        var layers = new Dictionary<string, SettingsLayer>
+        {
+            ["gate"] = new() { RetentionTiered = true, RetentionHighQualityDays = 1, RetentionEventDays = 400, MainSilenceTimeout = SettingLimits.MaxSilenceTimeout, SubSilenceTimeout = SettingLimits.MinSilenceTimeout },
+            ["yard"] = new() { Mode = RecordingMode.Never },
+        };
+        await using WebApplication app = await StartAsync();
+        using GrpcMediaCore media = Client(app);
+
+        Wire.ApplyReply first = await media.ApplyAsync(DesiredConfigurationBuilder.Build(1, cameras, Secret, global, layers), CancellationToken.None);
+        Assert.True(SpinWait.SpinUntil(() => _cameras.Total == 3, Soon));
+
+        // The yard camera's login no longer opens: the next push keeps it as it runs.
+        Wire.DesiredConfiguration second = DesiredConfigurationBuilder.Build(2, cameras, id => id == "yard" ? throw new SecretBoxException("made up") : Secret(id), global with { SegmentLength = TimeSpan.FromMinutes(10) }, layers);
+        Wire.ApplyReply reply = await media.ApplyAsync(second, CancellationToken.None);
+
+        Assert.Equal((Wire.ApplyOutcome.Applied, 3, 0), (first.Outcome, first.StreamsStarted, first.Refused.Count));
+        Assert.Equal(["yard"], second.KeptCameras);
+        Assert.Equal((Wire.ApplyOutcome.Applied, 0, 0, 0, 0), (reply.Outcome, reply.StreamsStarted, reply.StreamsStopped, reply.StreamsRestarted, reply.Refused.Count));
+        Assert.Equal(3, _cameras.Total);
+        MediaCore core = app.Services.GetRequiredService<MediaCore>();
+        Assert.Equal((2L, TimeSpan.FromMinutes(10)), (core.Configuration.Version, core.Configuration.SegmentLength));
+        Assert.Equal([("gate", (long?)2), ("yard", 1)], core.Cameras.Select(camera => (camera.CameraId, camera.RunsVersion)));
         await app.StopAsync();
     }
 
