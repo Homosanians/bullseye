@@ -27,7 +27,7 @@ public class LiveSessionTests
         return hub;
     }
 
-    private static Task Run(LiveViewer viewer, LiveSubscription subscription, TimeSpan? sendTimeout = null, CancellationToken cancellation = default) =>
+    private static Task<LiveSessionOutcome> Run(LiveViewer viewer, LiveSubscription subscription, TimeSpan? sendTimeout = null, CancellationToken cancellation = default) =>
         LiveSession.RunAsync(viewer.Server, subscription, cancellation, sendTimeout).WaitAsync(LiveViewer.Patience, CancellationToken.None);
 
     [Fact]
