@@ -13,8 +13,6 @@ namespace Bullseye.Tests.Unit.Delivery;
 /// </summary>
 public class LiveSessionTests
 {
-    private const string Description = "{\"type\":\"init\",\"codec\":\"avc1.64001F\",\"width\":640,\"height\":360}";
-
     private static LiveHub Started(params AccessUnit[] units)
     {
         var hub = new LiveHub(1024 * 1024);
@@ -50,7 +48,7 @@ public class LiveSessionTests
         IReadOnlyList<ReceivedMessage> messages = viewer.Messages;
         Assert.Equal(7, messages.Count);
         Assert.True(messages[0].IsText);
-        Assert.Equal(Description, messages[0].Text);
+        Assert.Equal(LiveFragmenterTests.Description(1000 * S), messages[0].Text);
         Assert.Equal(["ftyp", "moov"], Mp4Box.Parse(messages[1].Payload).Select(box => box.Type));
         Assert.All(viewer.Fragments, fragment => Assert.Equal(["moof", "mdat"], Mp4Box.Parse(fragment.Payload).Select(box => box.Type)));
         Assert.Equal(
@@ -308,7 +306,7 @@ public class LiveSessionTests
         await viewer.ClosedAsync();
         await session;
 
-        Assert.Equal(Description, viewer.Messages[0].Text);
+        Assert.Equal(LiveFragmenterTests.Description(S), viewer.Messages[0].Text);
         Assert.Equal([Fragment(0, F, 1), Fragment(F, F, 1)], viewer.Scan().Fragments);
     }
 

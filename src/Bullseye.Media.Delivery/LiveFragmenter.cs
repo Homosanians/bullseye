@@ -15,7 +15,10 @@ public readonly record struct LiveMessage(bool IsText, ReadOnlyMemory<byte> Payl
 /// with a length that was guessed: a browser treats a fragment that ends before the next begins
 /// as a hole in the video, and stalls at it. So the newest frame is always held back, and the
 /// last frame before the stream ends or breaks is never sent.
-/// The viewer's timeline starts at zero at its first frame.
+/// The viewer's timeline starts at zero at its first frame. The description says where that is
+/// on the server's clock (<c>startMs</c>, Unix milliseconds of the unified timeline), so that a
+/// browser holding two streams of one camera, each joined at its own keyframe, can tell which
+/// frames of the two are the same moment: a frame at <c>tfdt</c> t is at <c>startMs + t</c>.
 /// <para>
 /// A frame this cannot write throws <see cref="ArgumentException"/>,
 /// <see cref="InvalidDataException"/> or <see cref="CodecConfigurationChangedException"/>: a
@@ -28,6 +31,8 @@ public readonly record struct LiveMessage(bool IsText, ReadOnlyMemory<byte> Payl
 /// </summary>
 public sealed class LiveFragmenter
 {
+    private const decimal TicksPerMillisecond = MediaTime.ClockRate / 1000m;
+
     private readonly VideoCodec _codec;
     private readonly CodecConfiguration? _configuration;
     private FragmentedMp4Writer? _writer;
@@ -66,9 +71,12 @@ public sealed class LiveFragmenter
 
             CodecConfiguration configuration = _configuration ?? CodecConfiguration.FromAnnexB(_codec, unit.Data);
             var writer = new FragmentedMp4Writer(configuration, LiveHub.MaxFrameStep);
+            // Unix milliseconds to a thousandth (a 90 kHz tick is 1/90 ms): exact as a decimal,
+            // and well inside what a JavaScript number holds exactly.
+            decimal startMs = unit.Time.Ticks / TicksPerMillisecond;
             string description = string.Create(
                 CultureInfo.InvariantCulture,
-                $"{{\"type\":\"init\",\"codec\":\"{configuration.CodecString}\",\"width\":{configuration.Width},\"height\":{configuration.Height}}}");
+                $"{{\"type\":\"init\",\"codec\":\"{configuration.CodecString}\",\"width\":{configuration.Width},\"height\":{configuration.Height},\"startMs\":{startMs:0.###}}}");
             _writer = writer;
             _held = unit;
             return [new LiveMessage(true, Encoding.UTF8.GetBytes(description)), new LiveMessage(false, writer.CreateInitSegment())];
