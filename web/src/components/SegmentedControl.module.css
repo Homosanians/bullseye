@@ -21,7 +21,7 @@
 }
 
 .outline .selected {
-  color: var(--color-accent);
+  color: var(--color-text-accent);
 }
 
 /* Track variant: a grey track; the selected item is a white pill. */
@@ -42,8 +42,8 @@
 }
 
 .track .selected {
-  background: var(--color-surface-page);
-  color: var(--color-accent);
+  background: var(--color-surface-pill);
+  color: var(--color-text-accent);
   /* Estimate: the pill's shadow is one or two pixels in the references. */
   box-shadow: var(--shadow-pill);
 }
@@ -78,4 +78,14 @@
 
 .track.fill .item {
   padding: 0;
+}
+
+/* A refused choice: the danger outline (the row's message says why). */
+.invalid {
+  box-shadow: inset 0 0 0 var(--border-width) var(--color-status-danger);
+}
+
+.disabled {
+  color: var(--color-text-placeholder);
+  cursor: default;
 }

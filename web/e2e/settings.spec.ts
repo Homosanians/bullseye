@@ -1,39 +1,55 @@
 import { expect, test } from './fixtures';
+import type { Page } from '@playwright/test';
 
-const DAYS = 'Keep recordings for (days)';
+const DAYS = 'Total days';
+const RESET_DAYS = 'Reset to default (30 days): Total days';
 
-test('the total age is changed and saved', async ({ page }) => {
-  await page.goto('./#/settings');
-  const form = page.getByRole('form', { name: 'Recording storage' });
+/** The settings content scrolls inside `main`: it must not scroll sideways. */
+async function expectNoSidewaysScroll(page: Page) {
+  const { scrollWidth, clientWidth } = await page.evaluate(() => {
+    const main = document.querySelector('main');
+    return { scrollWidth: main?.scrollWidth ?? 0, clientWidth: main?.clientWidth ?? 0 };
+  });
+  expect(scrollWidth, 'main scrolls sideways').toBeLessThanOrEqual(clientWidth);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+    page.viewportSize()?.width ?? 0,
+  );
+}
+
+test('the total age is changed and saved from the save bar', async ({ page }) => {
+  await page.goto('./#/settings/storage/retention');
+  const form = page.getByRole('form', { name: 'Retention' });
+  await expect(page.getByRole('button', { name: 'Save' })).toHaveCount(0);
 
   await form.getByRole('spinbutton', { name: DAYS }).fill('14');
-  await form.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByText('1 unsaved change')).toBeVisible();
+  await page.getByRole('button', { name: 'Save' }).click();
 
   await expect(page.getByText('Settings saved')).toBeVisible();
-  await expect(form.getByText('Set for this box')).toBeVisible();
+  await expect(form.getByRole('button', { name: RESET_DAYS })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Save' })).toHaveCount(0);
   await page.reload();
   // The mock keeps its state for one page load only; after a reload the default is back.
   await expect(
-    page.getByRole('form', { name: 'Recording storage' }).getByRole('spinbutton', { name: DAYS }),
+    page.getByRole('form', { name: 'Retention' }).getByRole('spinbutton', { name: DAYS }),
   ).toHaveValue('30');
 });
 
 test('a refused value is read out at its field and the field has the focus', async ({ page }) => {
-  await page.goto('./#/settings');
-  const form = page.getByRole('form', { name: 'Recording storage' });
+  await page.goto('./#/settings/storage/retention');
+  const form = page.getByRole('form', { name: 'Retention' });
 
   await form.getByRole('spinbutton', { name: DAYS }).fill('0');
-  await form.getByRole('button', { name: 'Save' }).click();
+  await page.getByRole('button', { name: 'Save' }).click();
 
-  await expect(form.getByRole('spinbutton', { name: DAYS })).toBeFocused();
-  await expect(form.getByRole('spinbutton', { name: DAYS })).toHaveAccessibleDescription(
-    'retention.total_days must be at least 1.',
-  );
+  const field = form.getByRole('spinbutton', { name: DAYS });
+  await expect(field).toBeFocused();
+  await expect(field).toHaveAccessibleDescription(/Must be between 1 and 100000 days\./);
 });
 
 test('the page is used by keyboard alone, and a reset returns the default', async ({ page }) => {
-  await page.goto('./#/settings');
-  const form = page.getByRole('form', { name: 'Recording storage' });
+  await page.goto('./#/settings/storage/retention');
+  const form = page.getByRole('form', { name: 'Retention' });
 
   await form.getByRole('spinbutton', { name: DAYS }).focus();
   await page.keyboard.press('ControlOrMeta+a');
@@ -41,10 +57,185 @@ test('the page is used by keyboard alone, and a reset returns the default', asyn
   await page.keyboard.press('Enter');
   await expect(page.getByText('Settings saved')).toBeVisible();
 
-  const reset = form.getByRole('button', { name: `Reset “${DAYS}” to the default` });
+  const reset = form.getByRole('button', { name: RESET_DAYS });
   await reset.focus();
   await page.keyboard.press('Enter');
-
   await expect(form.getByRole('spinbutton', { name: DAYS })).toHaveValue('30');
-  await expect(form.getByText('Built-in default')).toHaveCount(2);
+  await page.getByRole('button', { name: 'Save' }).focus();
+  await page.keyboard.press('Enter');
+
+  await expect(form.getByRole('button', { name: RESET_DAYS })).toHaveCount(0);
+});
+
+test('on Recording the rows keep a 48 px rhythm, controls sit on their labels, and the bar is in view', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('./#/settings/recording');
+  const form = page.getByRole('form', { name: 'Recording' });
+  await expect(form.getByRole('spinbutton', { name: 'Pre-roll' })).toBeVisible();
+
+  const rows = await form
+    .locator('[data-setting-path]')
+    .evaluateAll((elements) =>
+      elements
+        .filter((element) => element.getAttribute('data-setting-path') !== 'events.counted')
+        .map((element) => element.getBoundingClientRect().height),
+    );
+  expect(rows.length).toBeGreaterThan(4);
+  for (const height of rows) expect(height).toBeLessThanOrEqual(48);
+
+  // A 20 px checkbox is centred on its label's line.
+  const audio = await form.getByRole('checkbox', { name: 'Record audio' }).boundingBox();
+  const label = await form.getByText('Audio', { exact: true }).boundingBox();
+  expect(audio && label).toBeTruthy();
+  if (audio && label) {
+    expect(Math.abs(audio.y + audio.height / 2 - (label.y + label.height / 2))).toBeLessThanOrEqual(
+      2,
+    );
+  }
+
+  await form.getByRole('spinbutton', { name: 'Pre-roll' }).fill('8');
+  const save = await page.getByRole('button', { name: 'Save' }).boundingBox();
+  expect(save && save.y + save.height <= 900).toBe(true);
+});
+
+test('the menu is reached by keyboard and an info tip opens on focus and can be hovered', async ({
+  page,
+}) => {
+  await page.goto('./#/settings/general');
+  const menu = page.getByRole('navigation', { name: 'Settings' });
+  await menu.getByRole('link', { name: 'Recording' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/#\/settings\/recording$/);
+
+  const form = page.getByRole('form', { name: 'Recording' });
+  const button = form.getByRole('button', { name: 'More about Pre-roll' });
+  const tip = page.getByRole('tooltip', { name: /Kept before an event starts/ });
+  await button.focus();
+  await expect(tip).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(tip).toBeHidden();
+
+  // The pointer moves from the (i) onto the tip: the tip stays.
+  await button.blur();
+  await button.hover();
+  await expect(tip).toBeVisible();
+  const box = await tip.boundingBox();
+  if (box) await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 5 });
+  await page.waitForTimeout(400);
+  await expect(tip).toBeVisible();
+});
+
+test('leaving the settings with unsaved changes asks first', async ({ page }) => {
+  await page.goto('./#/settings/storage/retention');
+  await page
+    .getByRole('form', { name: 'Retention' })
+    .getByRole('spinbutton', { name: DAYS })
+    .fill('21');
+
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Live' }).click();
+
+  const dialog = page.getByRole('dialog', { name: 'Discard unsaved changes?' });
+  await expect(dialog).toBeVisible();
+  await expect(page).toHaveURL(/#\/settings\/storage\/retention$/);
+  await dialog.getByRole('button', { name: 'Discard changes' }).click();
+  await expect(page).toHaveURL(/#\/live$/);
+});
+
+test('a camera gets its own total age in the docked panel, beside the table, and the focus returns to its row', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('./#/settings/cameras');
+  const table = page.getByRole('table', { name: 'Cameras' });
+  const row = table.getByRole('button', { name: 'Yard' });
+  await row.click();
+
+  const panel = page.getByRole('complementary', { name: 'Yard' });
+  await expect(panel).toBeVisible();
+  // Docked: the table is beside the panel, not under it, and stays usable.
+  const tableBox = await table.boundingBox();
+  const panelBox = await panel.boundingBox();
+  expect(tableBox && panelBox && tableBox.x + tableBox.width <= panelBox.x).toBe(true);
+  expect(await table.evaluate((element) => element.closest('[inert]') === null)).toBe(true);
+
+  await panel.getByRole('tab', { name: 'Settings' }).click();
+  const form = panel.getByRole('form', { name: 'Yard settings' });
+  await expect(form.getByRole('spinbutton', { name: DAYS })).toHaveAccessibleDescription(
+    /Follows the global setting: 30 days\./,
+  );
+  await form.getByRole('spinbutton', { name: DAYS }).fill('9');
+  await panel.getByRole('button', { name: 'Save' }).click();
+  await expect(form.getByText(/Set for this camera/)).toBeVisible();
+  const status = panel.getByRole('status');
+  await expect(status).toHaveText(/^Saved for this camera at /);
+
+  await form.getByRole('spinbutton', { name: DAYS }).focus();
+  await page.keyboard.press('Escape');
+  await expect(panel).toBeHidden();
+  await expect(row).toBeFocused();
+  await expect(page).toHaveURL(/#\/settings\/cameras$/);
+});
+
+test('at phone width the menu is a page of its own, the rows stack, and nothing scrolls sideways', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto('./#/settings');
+  const menu = page.getByRole('navigation', { name: 'Settings' });
+  await expect(menu).toBeVisible();
+  await expect(page.getByRole('form', { name: 'General' })).toBeHidden();
+
+  await menu.getByRole('link', { name: 'Storage & Retention' }).click();
+  await page.getByRole('tab', { name: 'Retention' }).click();
+  await expect(menu).toBeHidden();
+  const days = page.getByRole('spinbutton', { name: DAYS });
+  const label = page.getByText(DAYS, { exact: true });
+  const fieldBox = await days.boundingBox();
+  const labelBox = await label.boundingBox();
+  expect(fieldBox && labelBox && fieldBox.y > labelBox.y + labelBox.height - 1).toBe(true);
+  await expectNoSidewaysScroll(page);
+
+  await page.goto('./#/settings/general');
+  await expect(page.getByRole('form', { name: 'General' })).toBeVisible();
+  await expectNoSidewaysScroll(page);
+
+  await page.getByRole('link', { name: 'All settings' }).click();
+  await expect(menu).toBeVisible();
+});
+
+test('at phone width a camera is opened from the table, in a panel over the page', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto('./#/settings/cameras');
+  const table = page.getByRole('table', { name: 'Cameras' });
+  const name = table.getByRole('button', { name: 'Yard' });
+  const box = await name.boundingBox();
+  expect(box && box.width >= 40).toBe(true);
+  await name.click();
+
+  const panel = page.getByRole('dialog', { name: 'Yard' });
+  await expect(panel).toBeVisible();
+  await expect(page).toHaveURL(/#\/settings\/cameras\/yard$/);
+  await page.keyboard.press('Escape');
+  await expect(panel).toBeHidden();
+});
+
+test('the theme switch in the top bar turns the page dark, and the choice is remembered', async ({
+  page,
+}) => {
+  await page.goto('./#/settings/general');
+  const background = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+  const light = await background();
+
+  await page.getByRole('button', { name: 'Dark theme' }).click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  expect(await background()).not.toBe(light);
+  await page.reload();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await expect(
+    page.getByRole('radiogroup', { name: 'Theme' }).getByRole('radio', { name: 'Dark' }),
+  ).toBeChecked();
 });

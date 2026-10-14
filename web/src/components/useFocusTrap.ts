@@ -1,0 +1,107 @@
+import { useEffect, useRef, type RefObject } from 'react';
+
+export const FOCUSABLE =
+  'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
+
+/** The elements Tab stops at: focusable and not taken out of the order with tabindex -1. */
+function stops(element: HTMLElement): HTMLElement[] {
+  return Array.from(element.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
+    (target) => target.getAttribute('tabindex') !== '-1',
+  );
+}
+
+/** The open layers, innermost last: only the innermost one answers Escape and Tab. */
+const open: object[] = [];
+
+export interface FocusTrapOptions {
+  /** Called on Escape. */
+  onEscape: () => void;
+  /**
+   * Where the focus goes when the trap starts. `content` (default): the first focusable element
+   * that is not marked `data-trap-skip` (a close button); `container`: the container itself.
+   */
+  initialFocus?: 'content' | 'container';
+}
+
+/**
+ * Makes a portalled layer (a dialog, a side panel) modal while it is mounted: everything else
+ * in `<body>` is `inert` and the page does not scroll; the focus moves in, Tab stays inside,
+ * Escape calls `onEscape`, and the focus returns to where it was when the layer goes.
+ *
+ * `layer` is the element that is a direct child of `<body>` (the portal's root); `container`
+ * is the element inside it that holds the focusable content.
+ */
+export function useFocusTrap(
+  layer: RefObject<HTMLElement | null>,
+  container: RefObject<HTMLElement | null>,
+  { onEscape, initialFocus = 'content' }: FocusTrapOptions,
+) {
+  const escape = useRef(onEscape);
+  const startOn = useRef(initialFocus);
+
+  useEffect(() => {
+    escape.current = onEscape;
+  });
+
+  useEffect(() => {
+    const previous = document.activeElement;
+    const element = container.current;
+    if (!element) return;
+    const self = {};
+    open.push(self);
+
+    // `inert` takes the page behind out of the Tab order, the pointer's reach and the
+    // accessibility tree; the Tab handling below stays for browsers without `inert`.
+    const behind = Array.from(document.body.children).filter(
+      (sibling) => sibling !== layer.current && !sibling.hasAttribute('inert'),
+    );
+    for (const sibling of behind) sibling.setAttribute('inert', '');
+    const overflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+
+    const targets = stops(element);
+    const first = targets.find(
+      (target) =>
+        !target.hasAttribute('data-trap-skip') && !target.hasAttribute('data-modal-close'),
+    );
+    (startOn.current === 'container' ? element : (first ?? element)).focus();
+
+    function onKeyDown(event: KeyboardEvent) {
+      if (!element || open[open.length - 1] !== self) return;
+      if (event.key === 'Escape') {
+        event.stopPropagation();
+        escape.current();
+        return;
+      }
+      if (event.key !== 'Tab') return;
+
+      const focusable = stops(element);
+      const firstStop = focusable[0];
+      const lastStop = focusable[focusable.length - 1];
+      if (!firstStop || !lastStop) {
+        event.preventDefault();
+        return;
+      }
+      const active = document.activeElement;
+      if (event.shiftKey && (active === firstStop || !element.contains(active))) {
+        event.preventDefault();
+        lastStop.focus();
+      } else if (!event.shiftKey && (active === lastStop || !element.contains(active))) {
+        event.preventDefault();
+        firstStop.focus();
+      }
+    }
+
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('keydown', onKeyDown);
+      open.splice(open.indexOf(self), 1);
+      for (const sibling of behind) sibling.removeAttribute('inert');
+      document.body.style.overflow = overflow;
+      // After `inert` is gone: an inert element cannot take the focus.
+      if (previous instanceof HTMLElement) previous.focus();
+    };
+    // The trap starts once, when the layer mounts.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+}

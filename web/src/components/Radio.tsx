@@ -22,6 +22,10 @@ export interface RadioGroupProps<Value extends string> {
   value: Value;
   onChange: (value: Value) => void;
   name?: string;
+  /** Marks the group as refused (a setting row's error). */
+  invalid?: boolean;
+  /** Ids of the texts that describe the group: a row's note and error. */
+  describedBy?: string;
 }
 
 /** A row of radio options, 16 px apart. Arrow keys move the choice, as in any radio group. */
@@ -31,11 +35,19 @@ export function RadioGroup<Value extends string>({
   value,
   onChange,
   name,
+  invalid = false,
+  describedBy,
 }: RadioGroupProps<Value>) {
   const generatedName = useId();
 
   return (
-    <div role="radiogroup" aria-label={label} className={styles.optionRow}>
+    <div
+      role="radiogroup"
+      aria-label={label}
+      aria-invalid={invalid ? true : undefined}
+      aria-describedby={describedBy}
+      className={styles.optionRow}
+    >
       {options.map((option) => (
         <Radio
           key={option.value}

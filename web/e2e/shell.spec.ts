@@ -65,6 +65,8 @@ test('the rail works from the keyboard, and the browser history follows', async 
   await page.keyboard.press('Tab');
   await expect(page.getByRole('button', { name: /System health/ })).toBeFocused();
   await page.keyboard.press('Tab');
+  await expect(page.getByRole('button', { name: 'Dark theme' })).toBeFocused();
+  await page.keyboard.press('Tab');
   await expect(page.getByRole('button', { name: 'Signed in as Admin' })).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(page.getByRole('link', { name: 'Live' })).toBeFocused();

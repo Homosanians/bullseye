@@ -79,7 +79,12 @@
   <symbol id="i-webhook" viewBox="0 0 24 24"><path d="M18 16.98h-5.99c-1.1 0-1.95.94-2.48 1.9A4 4 0 0 1 2 17c.01-.7.2-1.4.57-2"/><path d="m6 17 3.13-5.78c.53-.97.1-2.18-.5-3.1a4 4 0 1 1 6.89-4.06"/><path d="m12 6 3.13 5.73C15.66 12.7 16.9 13 18 13a4 4 0 0 1 0 8"/></symbol>
   <symbol id="i-wind" viewBox="0 0 24 24"><path d="M12.8 19.6A2 2 0 1 0 14 16H2"/><path d="M17.5 8a2.5 2.5 0 1 1 2 4H2"/><path d="M9.8 4.4A2 2 0 1 1 11 8H2"/></symbol>
   <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></symbol>
+  <symbol id="i-hard-drive" viewBox="0 0 24 24"><line x1="22" x2="2" y1="12" y2="12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/><line x1="6" x2="6.01" y1="16" y2="16"/><line x1="10" x2="10.01" y1="16" y2="16"/></symbol>
 </svg>
+
+<!-- Theme switch for the specimen (Task 42): both themes come from tokens.css. -->
+<button type="button" class="btn btn--secondary" style="position:fixed;top:8px;right:8px;z-index:200"
+  onclick="var r=document.documentElement;r.setAttribute('data-theme', r.getAttribute('data-theme')==='dark'?'light':'dark')">Light / dark</button>
 
 <!-- (a) App shell: icon rail and top bar ............................................................. -->
 <section class="view" id="view-a">
@@ -520,6 +525,97 @@
     </div>
   </div>
   <span class="view__name">h. further components</span>
+</section>
+
+<!-- (i) Settings area (Task 42): menu, capsule tabs, rows with (i), usage bar, table, side panel ............ -->
+<section class="view" id="view-i" style="height:900px">
+  <div class="shell">
+    <header class="topbar"><div class="topbar__site"><svg class="icon" aria-hidden="true"><use href="#i-globe"/></svg>Home</div></header>
+    <nav class="rail" aria-label="Main"></nav>
+    <main style="overflow:auto">
+      <div class="settings">
+        <nav class="settings__menu" aria-label="Settings">
+          <ul class="settings__group">
+            <li><a class="settings__item" href="#view-i"><svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg>General</a></li>
+            <li><a class="settings__item" href="#view-i"><svg class="icon" aria-hidden="true"><use href="#i-video"/></svg>Recording</a></li>
+            <li><a class="settings__item" href="#view-i" aria-current="page"><svg class="icon" aria-hidden="true"><use href="#i-hard-drive"/></svg>Storage &amp; Retention</a></li>
+            <li><a class="settings__item" href="#view-i"><svg class="icon" aria-hidden="true"><use href="#i-cctv"/></svg>Cameras</a></li>
+          </ul>
+          <ul class="settings__group">
+            <li><a class="settings__item" href="#view-i"><svg class="icon" aria-hidden="true"><use href="#i-bell"/></svg>Notifications</a></li>
+            <li><a class="settings__item" href="#view-i"><svg class="icon" aria-hidden="true"><use href="#i-users"/></svg>Users &amp; Access</a></li>
+            <li><a class="settings__item" href="#view-i"><svg class="icon" aria-hidden="true"><use href="#i-monitor-cog"/></svg>System</a></li>
+          </ul>
+          <div class="settings__foot"><span>Bullseye web app</span><a href="#view-i">System health</a></div>
+        </nav>
+        <div class="settings__content">
+          <h2 class="settings__title">Storage &amp; Retention</h2>
+          <div class="capsule-tabs" role="tablist" aria-label="Storage &amp; Retention">
+            <button class="capsule-tabs__tab" role="tab" aria-selected="true">Storage</button><button class="capsule-tabs__tab" role="tab" aria-selected="false">Retention</button>
+          </div>
+          <div class="setting-group" style="margin-top:var(--space-4)">
+            <p class="text-bold status-word--success" style="margin:var(--space-4) 0 var(--space-3)">Storage is within its limit</p>
+            <div class="usage">
+              <div class="usage__bar" tabindex="0" aria-label="Recordings volume: Recordings 1.2 TB, Free under the limit 2.4 TB, Kept free 400 GB, Space limit 3.6 TB">
+                <span class="usage__seg" style="--seg:var(--color-usage-recordings);width:30%"></span><span class="usage__seg" style="--seg:var(--color-usage-free);width:60%"></span><span class="usage__seg usage__seg--hatched" style="--seg:var(--color-usage-beyond);width:10%"></span>
+                <span class="usage__marker" style="left:90%"></span>
+              </div>
+              <div class="usage__popover"><div class="text-bold text-primary">Recordings volume</div>Recordings 1.2 TB · Free 2.4 TB · Kept free 400 GB</div>
+              <ul class="usage__legend"><li><span class="usage__dot" style="--seg:var(--color-usage-recordings)"></span>Recordings: 1.2 TB</li><li><span class="usage__dot" style="--seg:var(--color-usage-free)"></span>Free under the limit: 2.4 TB</li><li><span class="usage__dot" style="--seg:var(--color-usage-beyond)"></span>Kept free by the limit: 400 GB</li><li>Space limit: 3.6 TB</li></ul>
+            </div>
+            <p style="margin:var(--space-3) 0">The space limit holds about 41 days of footage.</p>
+          </div>
+          <div class="setting-group">
+            <h3 class="setting-group__title">Space<button class="link">Restore defaults</button></h3>
+            <div class="setting-row">
+              <div class="setting-row__label">Space limit<span class="info-tip"><button class="info-tip__button" aria-label="More about Space limit"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-info"/></svg></button><span class="info-tip__tip" role="tooltip">Recordings never use more than this.</span></span></div>
+              <div class="setting-row__control">
+                <div style="display:flex;gap:var(--space-3);align-items:center"><div class="segmented-track"><span class="segmented-track__item segmented-track__item--selected">Share of the disk</span><span class="segmented-track__item">Fixed size</span></div>
+                <div class="number"><input value="90" aria-label="Space limit (% of the disk)"><span class="number__unit">%</span><span class="number__steppers"><button tabindex="-1" aria-label="Increase"><svg class="icon icon--xs" aria-hidden="true"><use href="#i-chevron-up"/></svg></button><button tabindex="-1" aria-label="Decrease"><svg class="icon icon--xs" aria-hidden="true"><use href="#i-chevron-down"/></svg></button></span></div></div>
+                <div class="setting-row__note">Default</div>
+              </div>
+            </div>
+            <div class="setting-row">
+              <div class="setting-row__label">High quality for fewer days</div>
+              <div class="setting-row__control"><button class="switch" role="switch" aria-checked="true" aria-label="High quality for fewer days"></button><div class="setting-row__note">Set here <button class="link text-sm">Reset</button></div></div>
+            </div>
+            <div class="setting-row">
+              <div class="setting-row__label">Last backup</div>
+              <div class="setting-row__control"><div class="action-links"><span class="text-sm" style="color:var(--color-text-tertiary-small)">Oct 9 at 8:54 AM</span><button class="link">Back up now</button><button class="link link--danger">Restore</button></div></div>
+            </div>
+            <h3 class="setting-subheading">Advanced</h3>
+            <div class="setting-row">
+              <div class="setting-row__label">When the disk is too slow</div>
+              <div class="setting-row__control"><div style="display:flex;gap:var(--space-4)"><label class="radio"><input type="radio" name="slow" checked>Protect low quality</label><label class="radio"><input type="radio" name="slow">Protect high quality</label><label class="radio"><input type="radio" name="slow">Equal</label></div></div>
+            </div>
+          </div>
+          <div class="callout callout--warning" style="margin-top:var(--space-4)"><svg class="icon" aria-hidden="true"><use href="#i-info"/></svg><div>That is fewer than the 60 days asked for. <button class="link">Open storage</button></div></div>
+          <div class="collapsible collapsible--card" style="margin-top:var(--space-4)"><button class="collapsible__toggle" aria-expanded="false"><span>Advanced</span><svg class="icon icon--sm" aria-hidden="true"><use href="#i-chevron-down"/></svg></button></div>
+          <div style="margin-top:var(--space-4)"><table class="table">
+            <thead><tr><th style="width:24px"></th><th style="width:56px">Type</th><th>Name</th><th>Status</th><th>Severity</th><th>Last event</th></tr></thead>
+            <tbody>
+              <tr class="is-selected"><td class="col-dot"><span class="dot"></span></td><td class="col-type"><svg class="icon" aria-hidden="true"><use href="#i-cctv"/></svg></td><td>Gate</td><td class="status-word--success">Online</td><td><span class="severity severity--1"><span class="on"></span><span></span><span></span><span></span></span></td><td>12 minutes ago</td></tr>
+              <tr><td class="col-dot"><span class="dot dot--warning"></span></td><td class="col-type"><svg class="icon" aria-hidden="true"><use href="#i-cctv"/></svg></td><td>Cellar</td><td class="status-word--warning">Connecting</td><td><span class="severity severity--3"><span class="on"></span><span class="on"></span><span class="on"></span><span></span></span></td><td>1 hour ago</td></tr>
+              <tr><td class="col-dot"><span class="dot dot--danger"></span></td><td class="col-type"><svg class="icon" aria-hidden="true"><use href="#i-cctv"/></svg></td><td>Workshop</td><td class="status-word--danger">Offline</td><td><span class="severity severity--4"><span class="on"></span><span class="on"></span><span class="on"></span><span class="on"></span></span></td><td>Oct 12, 2026</td></tr>
+            </tbody>
+          </table>
+          <div class="action-links" style="margin-top:var(--space-3)"><button class="link">Create new</button><button class="link">Manage</button></div></div>
+        </div>
+      </div>
+    </main>
+  </div>
+  <aside class="side-panel" style="position:absolute;top:var(--size-topbar);right:0;bottom:0" role="dialog" aria-label="Gate">
+    <div class="side-panel__head">Gate<button class="side-panel__close" aria-label="Close"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button></div>
+    <div class="side-panel__tabs"><div class="panel-tabs" role="tablist" aria-label="Gate views"><button class="panel-tabs__tab" role="tab" aria-selected="false" aria-label="Overview"><svg class="icon" aria-hidden="true"><use href="#i-info"/></svg></button><button class="panel-tabs__tab" role="tab" aria-selected="true" aria-label="Settings"><svg class="icon" aria-hidden="true"><use href="#i-sliders-horizontal"/></svg></button></div></div>
+    <div class="side-panel__body">
+      <dl class="kv"><div><dt>Status</dt><dd class="status-word--success">Online</dd></div><div><dt>Model</dt><dd>Bullet 4K</dd></div><div><dt>Address</dt><dd>192.0.2.21</dd></div></dl>
+      <div class="setting-group" style="margin-top:var(--space-3)">
+        <div class="setting-row" style="grid-template-columns:1fr"><div class="setting-row__label">Total days</div><div class="setting-row__control"><div class="number"><input value="30" aria-label="Total days"><span class="number__unit">days</span><span class="number__steppers"><button tabindex="-1" aria-label="Increase"><svg class="icon icon--xs" aria-hidden="true"><use href="#i-chevron-up"/></svg></button><button tabindex="-1" aria-label="Decrease"><svg class="icon icon--xs" aria-hidden="true"><use href="#i-chevron-down"/></svg></button></span></div><div class="setting-row__note">Inherits: 30 days</div></div></div>
+      </div>
+      <ul class="check-tree" style="margin-top:var(--space-3)"><li><label class="check"><input type="checkbox" checked>Playback</label><ul><li><label class="check"><input type="checkbox" checked>Download clips</label></li><li><label class="check"><input type="checkbox">Delete footage</label></li></ul></li></ul>
+    </div>
+  </aside>
+  <span class="view__name">i. settings area (Task 42)</span>
 </section>
 </body>
 </html>

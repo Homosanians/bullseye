@@ -1,7 +1,7 @@
 import { cx } from './cx';
 import styles from './StatusDot.module.css';
 
-export type StatusTone = 'success' | 'warning' | 'danger';
+export type StatusTone = 'success' | 'warning' | 'danger' | 'neutral';
 
 export interface StatusDotProps {
   tone?: StatusTone;

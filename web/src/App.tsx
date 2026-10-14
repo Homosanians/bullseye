@@ -1,7 +1,10 @@
 import { Suspense, lazy, useEffect, useRef, useSyncExternalStore } from 'react';
+// Registers the leave guard's address listener before the shell subscribes to the address.
+import './navigation';
 import styles from './App.module.css';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { IconRail, type RailItem } from './components/IconRail';
+import { ThemeToggle } from './components/ThemeToggle';
 import { TopBar } from './components/TopBar';
 import type { Session } from './api/types';
 import { AREAS, DEFAULT_AREA_ID, areaHref, type Area } from './screens/areas';
@@ -89,6 +92,7 @@ export function App({
       </a>
       <TopBar siteName="Home" className={styles.topbar}>
         <HealthIndicator />
+        <ThemeToggle />
         <UserMenu userName={session.userName ?? ''} onSignOut={onSignOut} />
       </TopBar>
       <IconRail items={MAIN_ITEMS} footerItems={FOOTER_ITEMS} activeId={area?.id ?? null} />
@@ -98,7 +102,7 @@ export function App({
         <ErrorBoundary key={area?.id ?? 'gallery'}>
           {Gallery && showGallery && (
             <Suspense fallback={null}>
-              <Gallery />
+              <Gallery path={path} />
             </Suspense>
           )}
           {area && Screen && <Screen area={area} path={path} />}

@@ -7,6 +7,7 @@
  * or a route without a handler, does not compile.
  */
 import type { Fetch } from './client';
+import { createMockSettings, type MockSettingsAnswer } from './mockSettings';
 import {
   PROBLEM_ADOPTION_NOT_TESTED,
   PROBLEM_CAMERA_EXISTS,
@@ -31,7 +32,6 @@ import {
   type RecordedSegment,
   type RouteKey,
   type Session,
-  type SettingData,
   type Settings,
   type StreamProfile,
   type StreamRole,
@@ -45,80 +45,6 @@ export const MOCK_ONVIF_PASSWORD = 'sim-camera-1';
 /** The mock's only account. Test values, not real credentials. */
 export const MOCK_ADMIN_USERNAME = 'admin';
 export const MOCK_ADMIN_PASSWORD = 'sim-admin-1';
-
-interface MockSetting {
-  path: string;
-  fallback: SettingData | null;
-  /** True for a setting that may be unset (null) as a value of its own. */
-  optional?: boolean;
-  unit: string;
-  description: string;
-  /** Returns what is wrong with a value. The text never repeats the value. */
-  check: (value: SettingData) => FieldError[];
-}
-
-const atLeast = (path: string, min: number) => (value: SettingData) =>
-  typeof value === 'number' && Number.isInteger(value) && value >= min
-    ? []
-    : [{ path, message: `${path} must be at least ${min}.` }];
-
-const COUNTED_SOURCES = ['onvif_profile_t', 'onvif_profile_m', 'server_motion', 'server_analytics'];
-
-/** `events.counted` is a list of `{ source, kind? }`; each source must be one of the four. */
-function checkCounted(value: SettingData): FieldError[] {
-  const path = 'events.counted';
-  if (!Array.isArray(value)) return [{ path, message: `${path} must be a list.` }];
-  return value.flatMap((item, index) =>
-    typeof item === 'object' && COUNTED_SOURCES.includes(String(item.source))
-      ? []
-      : [
-          {
-            path: `${path}[${index}].source`,
-            message: `${path}[${index}].source is not a source.`,
-          },
-        ],
-  );
-}
-
-const SETTINGS: MockSetting[] = [
-  {
-    path: 'retention.total_days',
-    fallback: 30,
-    unit: 'days',
-    description: 'How long anything recorded is kept.',
-    check: atLeast('retention.total_days', 1),
-  },
-  {
-    path: 'retention.event_days',
-    fallback: null,
-    optional: true,
-    unit: 'days',
-    description: 'How long footage of events is kept; unset keeps it as long as everything else.',
-    check: atLeast('retention.event_days', 1),
-  },
-  {
-    path: 'storage.space_limit_percent',
-    fallback: 90,
-    unit: 'percent',
-    description: 'Space limit as a share of the recordings volume; 1 to 100.',
-    check: (value) =>
-      typeof value === 'number' && value >= 1 && value <= 100
-        ? []
-        : [
-            {
-              path: 'storage.space_limit_percent',
-              message: 'storage.space_limit_percent must be between 1 and 100.',
-            },
-          ],
-  },
-  {
-    path: 'events.counted',
-    fallback: [{ source: 'onvif_profile_m' }, { source: 'server_analytics' }],
-    unit: '',
-    description: 'Which events protect footage from deletion; the list is replaced as a whole.',
-    check: checkCounted,
-  },
-];
 
 /** What the server can send in Phase 1: every device is a camera, with no link quality or event. */
 function seedDevices(): Device[] {
@@ -335,8 +261,11 @@ export interface MockControlPlane {
   openAdoptions(): string[];
   /** Ends the session, as an expired cookie does, for tests. */
   signOut(): void;
-  /** Makes the stored settings hold something unreadable, until a save discards it, for tests. */
-  corruptSettings(): void;
+  /**
+   * Makes the stored settings hold something unreadable, until a save discards it, for tests:
+   * the global layer, or one camera's.
+   */
+  corruptSettings(cameraId?: string): void;
 }
 
 /** Each call returns a fresh, independent box. */
@@ -352,10 +281,8 @@ export function createMockControlPlane(now: number = Date.now()): MockControlPla
    * test with every stream connected.
    */
   const quirks = new Map<string, 'refused' | 'slow' | 'nokeyframe'>();
-  /** The global layer. A path that is absent inherits; a null is "unset here". */
-  const globalSettings = new Map<string, SettingData | null>();
-  let settingsRevision = 1;
-  let settingsUnreadable = false;
+  /** The global layer and one per camera. A path that is absent inherits; a null is "unset here". */
+  const settingsStore = createMockSettings((id) => devices.some((device) => device.id === id));
   let nextAdoption = 1;
   let signedIn = true;
 
@@ -369,17 +296,33 @@ export function createMockControlPlane(now: number = Date.now()): MockControlPla
   const session = (): Session =>
     signedIn ? { state: 'signedIn', userName: 'Admin' } : { state: 'signedOut', userName: null };
 
-  const settings = (): Settings => ({
-    values: SETTINGS.map(({ path, fallback, unit, description }) => ({
-      path,
-      value: globalSettings.has(path) ? (globalSettings.get(path) ?? null) : fallback,
-      source: globalSettings.has(path) ? 'global' : 'default',
-      unit,
-      description,
-    })),
-    revision: settingsRevision,
-    unreadable: settingsUnreadable,
-  });
+  /** A settings answer of the store as the API's answer. */
+  const settingsAnswer = (result: MockSettingsAnswer): Answer<Settings> => {
+    if (result.status === 200 && result.body) return ok(200, result.body);
+    if (result.problem === 'not-found') return deviceMissing();
+    if (result.problem === 'changed') {
+      return problem(409, 'The settings were changed by someone else', {
+        type: PROBLEM_SETTINGS_CHANGED,
+      });
+    }
+    if (result.problem === 'unreadable') {
+      return problem(409, 'Some stored settings cannot be read', {
+        type: PROBLEM_SETTINGS_UNREADABLE,
+      });
+    }
+    return invalid('A setting cannot be saved', result.errors ?? []);
+  };
+
+  /** The space limit as the settings make it: bytes when set, else a share of the volume. */
+  const FILESYSTEM_BYTES = 4e12;
+  const limitBytes = () => {
+    const bytes = settingsStore.globalValue('storage.space_limit_bytes');
+    const share = Number(settingsStore.globalValue('storage.space_limit_percent') ?? 90);
+    return Math.min(
+      FILESYSTEM_BYTES,
+      typeof bytes === 'number' ? bytes : (FILESYSTEM_BYTES * share) / 100,
+    );
+  };
 
   // Footage for the last six hours, with a gap of almost ten minutes two hours ago. The last
   // segment is still being written: it started twenty seconds ago.
@@ -440,6 +383,7 @@ export function createMockControlPlane(now: number = Date.now()): MockControlPla
       if (index < 0) return deviceMissing();
       devices.splice(index, 1);
       adopted.delete(id);
+      settingsStore.forget(id);
       return noContent;
     },
 
@@ -702,63 +646,26 @@ export function createMockControlPlane(now: number = Date.now()): MockControlPla
       return noContent;
     },
 
-    'GET settings': () => ok(200, settings()),
+    'GET settings': () => ok(200, settingsStore.getGlobal()),
 
-    'PATCH settings': (request) => {
-      const values = Object.entries(request.values ?? {});
-      const inherit = request.inherit ?? [];
-      if (request.revision !== undefined && request.revision !== settingsRevision) {
-        return problem(409, 'The settings were changed by someone else', {
-          type: PROBLEM_SETTINGS_CHANGED,
-        });
-      }
-      if (settingsUnreadable && request.discardUnreadable !== true) {
-        return problem(409, 'Some stored settings cannot be read', {
-          type: PROBLEM_SETTINGS_UNREADABLE,
-        });
-      }
-      // No message here repeats a submitted value: free text may hold something pasted by mistake.
-      const errors: FieldError[] = [
-        ...values.flatMap(([path, value]) => {
-          const known = SETTINGS.find((candidate) => candidate.path === path);
-          if (!known) return [{ path, message: `${path} is not a setting.` }];
-          if (inherit.includes(path)) {
-            return [
-              { path, message: `${path} cannot be set and returned to the default at once.` },
-            ];
-          }
-          if (value === null) {
-            return known.optional
-              ? []
-              : [{ path, message: `${path} cannot be unset; return it to the default instead.` }];
-          }
-          return known.check(value);
-        }),
-        ...inherit
-          .filter((path) => !SETTINGS.some((candidate) => candidate.path === path))
-          .map((path) => ({ path, message: `${path} is not a setting.` })),
-      ];
-      if (errors.length > 0) return invalid('A setting cannot be saved', errors);
+    'PATCH settings': (request) => settingsAnswer(settingsStore.updateGlobal(request)),
 
-      const before = JSON.stringify([...globalSettings]);
-      for (const [path, value] of values) globalSettings.set(path, value);
-      for (const path of inherit) globalSettings.delete(path);
-      if (settingsUnreadable || JSON.stringify([...globalSettings]) !== before)
-        settingsRevision += 1;
-      settingsUnreadable = false;
-      return ok(200, settings());
-    },
+    'GET devices/{id}/settings': (_request, id) => settingsAnswer(settingsStore.getCamera(id)),
+
+    'PATCH devices/{id}/settings': (request, id) =>
+      settingsAnswer(settingsStore.updateCamera(id, request)),
 
     'GET health': () =>
       ok(200, {
         status: 'ok',
         alerts: [],
         storage: {
-          limitBytes: 3.6e12,
+          limitBytes: limitBytes(),
           usedBytes: 1.2e12,
-          filesystemBytes: 3.9e12,
-          reachDays: 41,
-          totalDays: Number(globalSettings.get('retention.total_days') ?? 30),
+          filesystemBytes: FILESYSTEM_BYTES,
+          // The cameras' measured bitrates fill 1.2 TB in 13.7 days.
+          reachDays: Math.round((limitBytes() / 1.2e12) * 13.7),
+          totalDays: Number(settingsStore.globalValue('retention.total_days') ?? 30),
         },
       }),
   };
@@ -797,8 +704,8 @@ export function createMockControlPlane(now: number = Date.now()): MockControlPla
     signOut: () => {
       signedIn = false;
     },
-    corruptSettings: () => {
-      settingsUnreadable = true;
+    corruptSettings: (cameraId) => {
+      settingsStore.corrupt(cameraId);
     },
     fetch: (input, init) => {
       const target = /(?:^|\/)api\/v1\/(.*)$/.exec(input)?.[1] ?? '';

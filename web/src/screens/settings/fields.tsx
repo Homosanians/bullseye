@@ -1,0 +1,378 @@
+import type { ReactNode } from 'react';
+import type { SettingData } from '../../api/types';
+import { Checkbox } from '../../components/Checkbox';
+import { NumberField } from '../../components/NumberField';
+import { RadioGroup } from '../../components/Radio';
+import { SegmentedControl } from '../../components/SegmentedControl';
+import { SettingRow, SettingSource } from '../../components/SettingRow';
+import { Switch } from '../../components/Switch';
+import styles from './settings.module.css';
+import type { SettingsScope } from './useSettingsScope';
+
+/** Which layer a form edits: the words for where a value comes from differ. */
+export type Layer = 'global' | 'camera';
+
+export interface FieldProps {
+  scope: SettingsScope;
+  layer: Layer;
+  path: string;
+  label: string;
+  /** The (i) text; defaults to the server's description of the setting. */
+  info?: ReactNode;
+  badge?: ReactNode;
+  /** More rows that belong to this one, shown under it (a choice that reveals rows). */
+  children?: ReactNode;
+}
+
+/** A choice's value as text: a string as it is, anything else as nothing. */
+export const choiceText = (value: SettingData | null) =>
+  typeof value === 'string' ? value : typeof value === 'number' ? String(value) : '';
+
+/** The value a field shows: the edit if there is one, else what the server sent. */
+export function current(scope: SettingsScope, path: string): SettingData | null {
+  const edit = scope.draft[path];
+  return edit !== undefined ? edit.wire : (scope.stored(path)?.value ?? null);
+}
+
+const plural = (value: number, unit: string) => `${value} ${unit}${value === 1 ? '' : 's'}`;
+
+/** How a value reads in a caption: "30 days", "Always". */
+export function describeValue(value: SettingData | null, unit: string): string {
+  if (value === null) return 'not set';
+  if (typeof value === 'boolean') return value ? 'on' : 'off';
+  if (typeof value === 'number') {
+    if (unit === 'days') return plural(value, 'day');
+    if (unit === 'seconds') return `${value} s`;
+    if (unit === 'percent') return `${value} %`;
+    return String(value);
+  }
+  if (typeof value === 'string') return CHOICE_WORDS[value] ?? value;
+  return `${value.length} ${value.length === 1 ? 'entry' : 'entries'}`;
+}
+
+const CHOICE_WORDS: Record<string, string> = {
+  always: 'Always',
+  events_only: 'Events only',
+  never: 'Never',
+  both: 'Both streams',
+  main: 'Main only',
+  sub: 'Sub only',
+  protect_low_quality: 'Protect low quality',
+  protect_high_quality: 'Protect high quality',
+  equal: 'Equal',
+  indefinite: 'Indefinitely',
+  none: 'No preset',
+};
+
+export interface Caption {
+  /** Visible under the control: a reset link, and on a camera "Set for this camera". */
+  note: ReactNode;
+  /** Read out with the control, not shown. */
+  description?: string;
+  /** The value is this camera's own: the row gets the accent mark. */
+  marked: boolean;
+}
+
+/**
+ * Where a value comes from, said only where it helps: nothing visible for a default or an
+ * inherited value (it is read out with the control instead), and for a value set in this layer
+ * the link that returns it ("Reset to default (30 days)"; on a camera "Set for this camera ·
+ * Inherit (30 days)").
+ */
+export function caption(
+  scope: SettingsScope,
+  layer: Layer,
+  path: string,
+  label: string,
+  format?: (value: SettingData | null) => string,
+): Caption {
+  const stored = scope.stored(path);
+  if (!stored) return { note: null, marked: false };
+  const words = format ?? ((value: SettingData | null) => describeValue(value, stored.unit));
+  const edit = scope.draft[path];
+  if (edit?.inherit) {
+    return {
+      note: null,
+      description:
+        layer === 'global'
+          ? 'Returns to the default when saved.'
+          : 'Follows the global setting again when saved.',
+      marked: false,
+    };
+  }
+  const own = edit !== undefined || stored.source === layer;
+  if (!own) {
+    return {
+      note: null,
+      description:
+        layer === 'global'
+          ? 'Default value.'
+          : `Follows the global setting: ${words(stored.value)}.`,
+      marked: false,
+    };
+  }
+  const inherited = scope.inherited(path);
+  const resetText =
+    layer === 'global'
+      ? inherited === undefined
+        ? 'Reset to default'
+        : `Reset to default (${words(inherited)})`
+      : inherited === undefined
+        ? 'Inherit'
+        : `Inherit (${words(inherited)})`;
+  return {
+    note: (
+      <SettingSource
+        text={layer === 'camera' ? 'Set for this camera' : undefined}
+        disabled={scope.pending}
+        onReset={() => {
+          scope.reset(path);
+          // The link goes with the reset; the field it reset takes the focus.
+          scope.requestFocus(path);
+        }}
+        resetText={resetText}
+        resetLabel={`${resetText}: ${label}`}
+      />
+    ),
+    description: layer === 'global' ? 'Set here.' : undefined,
+    marked: layer === 'camera',
+  };
+}
+
+export const parseNumber = (text: string) =>
+  text.trim() !== '' && Number.isFinite(Number(text)) ? Number(text) : null;
+
+/** A number setting: days, seconds, a percent. */
+export function NumberSetting({
+  scope,
+  layer,
+  path,
+  label,
+  info,
+  badge,
+  unit,
+  min,
+  max,
+  step = 1,
+  children,
+}: FieldProps & { unit: string; min?: number; max?: number; step?: number | 'any' }) {
+  const stored = scope.stored(path);
+  if (!stored) return null;
+  const edit = scope.draft[path];
+  const text = edit?.text ?? (typeof stored.value === 'number' ? String(stored.value) : '');
+  return (
+    <>
+      <SettingRow
+        label={label}
+        info={info ?? stored.description}
+        badge={badge}
+        path={path}
+        error={scope.errors[path]}
+        {...caption(scope, layer, path, label)}
+      >
+        {(ids) => (
+          <NumberField
+            id={ids.controlId}
+            label={label}
+            externalLabel
+            unit={unit}
+            min={min}
+            max={max}
+            step={step}
+            value={text}
+            invalid={ids.invalid}
+            describedBy={ids.describedBy}
+            onChange={(next) => {
+              const value = parseNumber(next);
+              scope.setDraft(path, { text: next, wire: value, complete: value !== null });
+            }}
+          />
+        )}
+      </SettingRow>
+      {children}
+    </>
+  );
+}
+
+export interface Choice {
+  value: string;
+  label: string;
+  disabled?: boolean;
+}
+
+/** One of a few: a segmented capsule (default) or a row of radios. */
+export function ChoiceSetting({
+  scope,
+  layer,
+  path,
+  label,
+  info,
+  badge,
+  choices,
+  look = 'segmented',
+  after,
+  children,
+}: FieldProps & {
+  choices: readonly Choice[];
+  look?: 'segmented' | 'radios';
+  /** Beside the control: an (i) about a disabled choice. */
+  after?: ReactNode;
+}) {
+  const stored = scope.stored(path);
+  if (!stored) return null;
+  const value = choiceText(current(scope, path));
+  const set = (next: string) => {
+    scope.setDraft(path, { wire: next, complete: true });
+  };
+  return (
+    <>
+      <SettingRow
+        label={label}
+        labelFor="group"
+        info={info ?? stored.description}
+        badge={badge}
+        path={path}
+        error={scope.errors[path]}
+        {...caption(scope, layer, path, label)}
+      >
+        {(ids) => {
+          const control =
+            look === 'segmented' ? (
+              <SegmentedControl
+                label={label}
+                variant="track"
+                options={choices}
+                value={value}
+                onChange={set}
+                invalid={ids.invalid}
+                describedBy={ids.describedBy}
+              />
+            ) : (
+              <RadioGroup
+                label={label}
+                options={choices}
+                value={value}
+                onChange={set}
+                invalid={ids.invalid}
+                describedBy={ids.describedBy}
+              />
+            );
+          return after ? (
+            <div className={styles.inline}>
+              {control}
+              {after}
+            </div>
+          ) : (
+            control
+          );
+        }}
+      </SettingRow>
+      {children}
+    </>
+  );
+}
+
+/** An on/off setting: a pill switch (default) or a checkbox. */
+export function OnOffSetting({
+  scope,
+  layer,
+  path,
+  label,
+  info,
+  badge,
+  look = 'switch',
+  checkboxLabel,
+  children,
+}: FieldProps & {
+  look?: 'switch' | 'checkbox';
+  /** A word beside the checkbox; without it the checkbox is named by the row's label. */
+  checkboxLabel?: string;
+}) {
+  const stored = scope.stored(path);
+  if (!stored) return null;
+  const on = current(scope, path) === true;
+  const set = (next: boolean) => {
+    scope.setDraft(path, { wire: next, complete: true });
+  };
+  return (
+    <>
+      <SettingRow
+        label={label}
+        labelFor={look === 'checkbox' && !checkboxLabel ? 'field' : 'group'}
+        info={info ?? stored.description}
+        badge={badge}
+        path={path}
+        error={scope.errors[path]}
+        {...caption(scope, layer, path, label)}
+      >
+        {(ids) =>
+          look === 'switch' ? (
+            <Switch
+              label={label}
+              hideLabel
+              checked={on}
+              invalid={ids.invalid}
+              describedBy={ids.describedBy}
+              onChange={set}
+            />
+          ) : (
+            <Checkbox
+              id={checkboxLabel ? undefined : ids.controlId}
+              label={checkboxLabel ?? ''}
+              checked={on}
+              invalid={ids.invalid}
+              describedBy={ids.describedBy}
+              onChange={(event) => {
+                set(event.target.checked);
+              }}
+            />
+          )
+        }
+      </SettingRow>
+      {on && children}
+    </>
+  );
+}
+
+/**
+ * A number revealed by a choice ("Its own number of days" → the days): a row of its own under
+ * the choice, with the setting's refusal when the number is what was refused.
+ */
+export function RevealedNumber({
+  scope,
+  path,
+  label,
+  unit,
+  min,
+  max,
+  text,
+  onText,
+}: {
+  scope: SettingsScope;
+  path: string;
+  label: string;
+  unit: string;
+  min?: number;
+  max?: number;
+  text: string;
+  onText: (text: string) => void;
+}) {
+  return (
+    <SettingRow label={label} path={path} error={scope.errors[path]}>
+      {(ids) => (
+        <NumberField
+          id={ids.controlId}
+          label={label}
+          externalLabel
+          unit={unit}
+          min={min}
+          max={max}
+          value={text}
+          invalid={ids.invalid}
+          describedBy={ids.describedBy}
+          onChange={onText}
+        />
+      )}
+    </SettingRow>
+  );
+}
