@@ -198,6 +198,8 @@ export class RecordedPlayer {
   private runs = 0;
   private run: Run | null = null;
   private userPaused = false;
+  /** Held by `hold`: paused, but not by the viewer. */
+  private held = false;
   private suspended: { timeMs: number } | null = null;
 
   constructor(private readonly options: RecordedPlayerOptions) {}
@@ -210,8 +212,10 @@ export class RecordedPlayer {
   /** Plays from `timeMs`: at once when it is buffered, otherwise after fetching its file. */
   async seek(timeMs: number): Promise<void> {
     this.suspended = null;
+    this.held = false;
     const run = this.run;
-    if (run && this.mse && !this.mse.failed && this.inBuffer(run, timeMs)) {
+    // Only a run that is still going: after a failure its timer is gone, and a new run starts.
+    if (run && run.timer !== null && this.mse && !this.mse.failed && this.inBuffer(run, timeMs)) {
       this.options.video.currentTime = (timeMs - run.originMs) / 1000;
       run.ended = false;
       run.polls = 0;
@@ -230,8 +234,19 @@ export class RecordedPlayer {
     if (this.run) this.say(this.run, 'paused');
   }
 
+  /**
+   * Stops the picture where it is without it being the viewer's pause: for a moment picked
+   * where there is no footage. The next seek plays again (unless the viewer had paused).
+   */
+  hold(): void {
+    if (!this.run) return;
+    this.held = true;
+    this.options.video.pause();
+  }
+
   resume(): void {
     this.userPaused = false;
+    this.held = false;
     if (this.suspended) {
       void this.seek(this.suspended.timeMs);
       return;
@@ -544,6 +559,8 @@ export class RecordedPlayer {
       this.fail(run, mse.failed);
       return;
     }
+    // Held where there is no footage: the screen shows the moment picked, not this picture's.
+    if (this.held) return;
     const video = this.options.video;
     const ranges = mse.buffered;
     let at = video.currentTime;

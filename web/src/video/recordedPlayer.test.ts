@@ -465,6 +465,49 @@ test('pause holds the picture and play goes on from it', async () => {
   expect(box.states.at(-1)).toBe('paused');
 });
 
+test('a hold for a moment without footage is not a pause: the next seek plays', async () => {
+  const box = setup(HOUR_OF_FOOTAGE);
+  void box.player.seek(T0 + 70 * SECOND);
+  await box.settle();
+
+  box.player.hold();
+  const times = box.times.length;
+  await box.playFor(2);
+  expect(box.video.paused).toBe(true);
+  // While held the player does not move the screen's time back to its picture.
+  expect(box.times).toHaveLength(times);
+  expect(box.player.paused).toBe(false);
+
+  void box.player.seek(T0 + 80 * SECOND);
+  await box.settle();
+  expect(box.video.paused).toBe(false);
+  expect(box.states.at(-1)).toBe('playing');
+
+  box.player.hold();
+  void box.player.seek(T0 + 900 * SECOND);
+  await box.settle();
+  expect(box.video.paused).toBe(false);
+  expect(box.wall()).toBe(900 * SECOND);
+});
+
+test('after a failure a seek into what was buffered starts over, it does not pretend to play', async () => {
+  let fail = false;
+  const box = setup(HOUR_OF_FOOTAGE, {
+    answer: () => (fail ? new RecordingFetchError(400) : file(60)),
+  });
+  void box.player.seek(T0 + 70 * SECOND);
+  await box.settle();
+  fail = true;
+  await box.playFor(AHEAD_SECONDS + 25);
+  expect(box.states.at(-1)).toBe('failed');
+
+  fail = false;
+  void box.player.seek(T0 + 100 * SECOND);
+  await box.settle();
+  expect(box.made).toHaveLength(2);
+  expect(box.states.slice(-2)).toEqual(['loading', 'playing']);
+});
+
 test('stopping aborts the request in flight, releases the media source and leaves no timer', async () => {
   const box = setup(HOUR_OF_FOOTAGE, {
     answer: (start) =>

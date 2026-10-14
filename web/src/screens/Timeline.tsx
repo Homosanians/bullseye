@@ -117,6 +117,8 @@ export function Timeline({ path }: ScreenProps) {
   const [message, setMessage] = useState<Message | null>(null);
   const [cursor, setCursor] = useState<number | undefined>(undefined);
   const [paused, setPaused] = useState(false);
+  /** The moment last picked: what the slider tells a screen reader, which the playing cursor does not change. */
+  const [picked, setPicked] = useState<number | undefined>(undefined);
   // Now, as the page draws it: the future on the bar, the last day one can pick.
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -148,6 +150,18 @@ export function Timeline({ path }: ScreenProps) {
     devices?.find((candidate) => candidate.id === wanted) ??
     (wanted === '' ? devices?.[0] : undefined);
   const deviceId = device?.id;
+  // Another camera: what was playing or said was about the one before. The same screen stays
+  // mounted when only the address changes, so its state is set back here.
+  const [shownDevice, setShownDevice] = useState(deviceId);
+  if (shownDevice !== deviceId) {
+    setShownDevice(deviceId);
+    setMode('live');
+    setPlayback({ state: 'idle' });
+    setMessage(null);
+    setCursor(undefined);
+    setPicked(undefined);
+    setPaused(false);
+  }
   const streams = device?.streams;
   const roles = useMemo(() => streams?.map((stream) => stream.role) ?? [], [streams]);
   // A camera with one stream has only "main": it is both qualities.
@@ -187,13 +201,20 @@ export function Timeline({ path }: ScreenProps) {
 
   // One player per camera and quality, made when something is played.
   const player = useRef<{ role: StreamRole; player: RecordedPlayer } | null>(null);
+  // Every pick, play and return to live counts here: an answer that comes back for an earlier
+  // one is dropped, so the last thing the viewer did wins.
+  const picks = useRef(0);
   const [playerRole, setPlayerRole] = useState<StreamRole | null>(null);
   const stopPlayer = useCallback(() => {
     player.current?.player.stop();
     player.current = null;
     setPlayerRole(null);
   }, []);
-  useEffect(() => stopPlayer, [deviceId, stopPlayer]);
+  useEffect(() => {
+    // An answer still on its way for the camera before is not for this one.
+    picks.current += 1;
+    return stopPlayer;
+  }, [deviceId, stopPlayer]);
 
   // Words for what the player says beside its state.
   const noteText = useCallback(
@@ -268,9 +289,11 @@ export function Timeline({ path }: ScreenProps) {
     (timeMs: number, role: StreamRole, note?: string) => {
       const element = video.current;
       if (!element) return;
+      picks.current += 1;
       setMode('recording');
       setMessage(note ? { text: note } : null);
       setCursor(timeMs);
+      setPicked(timeMs);
       void playerFor(role, element).seek(timeMs);
     },
     [playerFor],
@@ -278,6 +301,8 @@ export function Timeline({ path }: ScreenProps) {
 
   const goLive = useCallback(
     (text?: string) => {
+      picks.current += 1;
+      setPicked(undefined);
       stopPlayer();
       setMode('live');
       setPlayback({ state: 'idle' });
@@ -312,6 +337,7 @@ export function Timeline({ path }: ScreenProps) {
   const explainGap = useCallback(
     async (timeMs: number, role: StreamRole) => {
       if (deviceId === undefined) return;
+      const pickNumber = picks.current;
       const now = Date.now();
       let answer: Coverage;
       try {
@@ -320,9 +346,13 @@ export function Timeline({ path }: ScreenProps) {
           to: new Date(now).toISOString(),
         });
       } catch (error) {
-        setMessage({ text: describeError(error).title, replaces: true });
+        if (pickNumber === picks.current) {
+          setMessage({ text: describeError(error).title, replaces: true });
+        }
         return;
       }
+      // The viewer did something else meanwhile.
+      if (pickNumber !== picks.current) return;
       const wide = spansOf(answer);
       const here = around(wide[role], timeMs);
       const there = around(wide[OTHER[role]], timeMs);
@@ -407,8 +437,10 @@ export function Timeline({ path }: ScreenProps) {
         return;
       }
       // Nothing here: hold the picture, and say what is missing and why.
-      player.current?.player.pause();
+      picks.current += 1;
+      player.current?.player.hold();
       setCursor(timeMs);
+      setPicked(timeMs);
       setMessage({ text: `Looking for footage near ${clock.clock(timeMs)}…`, replaces: true });
       void explainGap(timeMs, role);
     },
@@ -667,6 +699,7 @@ export function Timeline({ path }: ScreenProps) {
         }
         drops={drops.filter((drop) => drop.role === preferred)}
         cursorMs={cursor}
+        valueMs={picked}
         nowMs={now}
         timeZone={clock.timeZone}
         describe={describeMoment}

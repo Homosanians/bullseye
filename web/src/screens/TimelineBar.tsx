@@ -32,8 +32,14 @@ export interface TimelineBarProps {
   otherCoverage?: TimeRange[];
   /** Footage that reached the recorder and was not stored, with why. */
   drops?: Drop[];
-  /** The moment being played, or the last one picked. */
+  /** The moment being played, or the last one picked: where the cursor is drawn and the keys step from. */
   cursorMs?: number;
+  /**
+   * The value told to a screen reader, when it is not the cursor: the moment last picked. A
+   * playing cursor moves four times a second, and a focused slider whose value text changes
+   * that often is read out without end.
+   */
+  valueMs?: number;
   /** Now: what lies after it is the future and is shown as such. */
   nowMs?: number;
   /** The zone times are told in; the browser's own by default. */
@@ -122,6 +128,7 @@ export function TimelineBar({
   otherCoverage = [],
   drops = [],
   cursorMs,
+  valueMs,
   nowMs,
   timeZone,
   describe,
@@ -133,6 +140,7 @@ export function TimelineBar({
   const [width, setWidth] = useState(DEFAULT_WIDTH);
   const clock = useMemo(() => new ZoneClock(timeZone), [timeZone]);
   const value = Math.min(toMs, Math.max(fromMs, cursorMs ?? toMs));
+  const told = Math.min(toMs, Math.max(fromMs, valueMs ?? value));
   const pointers = useRef(new Map<number, number>());
   const gesture = useRef<{ startX: number; lastX: number; moved: boolean; pinch: number | null }>({
     startX: 0,
@@ -282,7 +290,7 @@ export function TimelineBar({
     onPick(next);
   }
 
-  const said = describe?.(value);
+  const said = describe?.(told);
   return (
     <div
       ref={bar}
@@ -291,8 +299,8 @@ export function TimelineBar({
       aria-label={label}
       aria-valuemin={fromMs}
       aria-valuemax={toMs}
-      aria-valuenow={value}
-      aria-valuetext={said ? `${clock.full(value)}, ${said}` : clock.full(value)}
+      aria-valuenow={told}
+      aria-valuetext={said ? `${clock.full(told)}, ${said}` : clock.full(told)}
       className={styles.timelineBar}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}

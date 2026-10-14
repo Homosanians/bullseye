@@ -304,14 +304,21 @@ beforeEach(() => {
   vi.setSystemTime(NOW);
 });
 
-/** The position on the bar of the default view (the last day) for a time. */
-const xOf = (timeMs: number) => ((timeMs - (NOW - DAY)) / DAY) * WIDTH;
+/**
+ * The position of a time on the bar, from the view the bar says it shows. (The screen's clock
+ * runs with these tests' timers, which advance with real time: the view is read, not assumed.)
+ */
+function xOf(bar: HTMLElement, timeMs: number) {
+  const fromMs = Number(bar.getAttribute('aria-valuemin'));
+  const toMs = Number(bar.getAttribute('aria-valuemax'));
+  return ((timeMs - fromMs) / (toMs - fromMs)) * WIDTH;
+}
 
 async function clickAt(timeMs: number) {
   const bar = await screen.findByRole('slider', { name: /Recordings of/ });
   await screen.findAllByTestId('coverage');
-  fireEvent.pointerDown(bar, { pointerId: 1, clientX: xOf(timeMs) });
-  fireEvent.pointerUp(bar, { pointerId: 1, clientX: xOf(timeMs) });
+  fireEvent.pointerDown(bar, { pointerId: 1, clientX: xOf(bar, timeMs) });
+  fireEvent.pointerUp(bar, { pointerId: 1, clientX: xOf(bar, timeMs) });
   return bar;
 }
 
@@ -442,15 +449,17 @@ test('the keyboard moves the playhead, the view follows it, and its time is told
   await screen.findByText(/No footage is kept/);
 
   bar.focus();
+  const start = Number(bar.getAttribute('aria-valuemin'));
   await userEvent.keyboard('{Home}');
+  expect(Number(bar.getAttribute('aria-valuenow'))).toBe(start);
   expect(bar).toHaveAttribute(
     'aria-valuetext',
-    expect.stringMatching(/^Mon, Oct 12, 2026, 12:00:00 PM UTC, not recorded/),
+    expect.stringMatching(/^Mon, Oct 12, 2026, 12:00:\d\d PM UTC, not recorded$/),
   );
   await userEvent.keyboard('{ArrowLeft}');
-  // Out of the view, which moves to show it: the bar now ends half a day later.
-  expect(Number(bar.getAttribute('aria-valuenow'))).toBe(NOW - DAY - 10_000);
-  expect(Number(bar.getAttribute('aria-valuemax'))).toBe(NOW - DAY - 10_000 + DAY / 2);
+  // Out of the view, which moves to show it, centred on the playhead.
+  expect(Number(bar.getAttribute('aria-valuenow'))).toBe(start - 10_000);
+  expect(Number(bar.getAttribute('aria-valuemax'))).toBe(start - 10_000 + DAY / 2);
 
   await userEvent.click(screen.getByRole('button', { name: 'Zoom in' }));
   expect(
@@ -516,6 +525,90 @@ test('a hidden tab lets go of the recording after a moment, and leaving the scre
 
   view.unmount();
   expect(stop).toHaveBeenCalled();
+});
+
+test('a click in a gap holds the picture without pausing it, so the offer plays', async () => {
+  vi.stubGlobal('MediaSource', fakeSourceClass().Source);
+  measureBars();
+  const hold = vi.spyOn(RecordedPlayer.prototype, 'hold');
+  const pause = vi.spyOn(RecordedPlayer.prototype, 'pause');
+  const seek = vi.spyOn(RecordedPlayer.prototype, 'seek');
+  render(
+    app(<Timeline area={TIMELINE} path="gate" />, () => new Promise<ArrayBuffer>(() => undefined)),
+  );
+
+  await clickAt(NOW - 3 * HOUR);
+  await screen.findByText('Loading the recording…');
+  await clickAt(NOW - 2 * HOUR + 5 * 60_000);
+  await screen.findByText(/^No footage at 10:05:00 AM\./);
+  expect(hold).toHaveBeenCalledTimes(1);
+  expect(pause).not.toHaveBeenCalled();
+
+  await userEvent.click(screen.getByRole('button', { name: 'Play from 10:09:40 AM' }));
+  expect(seek).toHaveBeenLastCalledWith(NOW - 2 * HOUR + 9 * 60_000 + 40_000);
+  const player = seek.mock.contexts.at(-1) as RecordedPlayer;
+  expect(player.paused).toBe(false);
+  expect(await screen.findByText('Loading the recording…')).toBe(playback());
+});
+
+test('the last pick wins: a gap still being looked up does not overwrite a later click on footage', async () => {
+  vi.stubGlobal('MediaSource', fakeSourceClass().Source);
+  measureBars();
+  render(
+    app(<Timeline area={TIMELINE} path="gate" />, () =>
+      Promise.reject(new RecordingsUnavailable('The demo has no recordings to play.')),
+    ),
+  );
+
+  const bar = await clickAt(NOW - 2 * HOUR + 5 * 60_000);
+  // At once, before the gap's answer is in.
+  fireEvent.pointerDown(bar, { pointerId: 2, clientX: xOf(bar, NOW - 3 * HOUR) });
+  fireEvent.pointerUp(bar, { pointerId: 2, clientX: xOf(bar, NOW - 3 * HOUR) });
+
+  expect(await screen.findByText('The demo has no recordings to play.')).toBe(playback());
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(500);
+  });
+  expect(playback()).toHaveTextContent('The demo has no recordings to play.');
+  expect(screen.queryByRole('button', { name: /^Play from/ })).toBeNull();
+});
+
+test('another camera starts at its live picture, not in the recording of the one before', async () => {
+  vi.stubGlobal('MediaSource', fakeSourceClass().Source);
+  measureBars();
+  const stop = vi.spyOn(RecordedPlayer.prototype, 'stop');
+  const fetchBytes = () => new Promise<ArrayBuffer>(() => undefined);
+  const view = render(app(<Timeline area={TIMELINE} path="gate" />, fetchBytes));
+  await clickAt(NOW - 3 * HOUR);
+  await screen.findByText('Loading the recording…');
+
+  view.rerender(app(<Timeline area={TIMELINE} path="yard" />, fetchBytes));
+
+  expect(await screen.findByRole('figure', { name: 'Yard' })).toBeInTheDocument();
+  expect(playback()).toHaveTextContent('Click the timeline to play a recording.');
+  expect(stop).toHaveBeenCalled();
+  expect(screen.queryByRole('button', { name: 'Go live' })).toBeNull();
+});
+
+test('while a recording plays the slider tells the moment picked, not every step of the playhead', () => {
+  render(
+    <TimelineBar
+      label="Recordings"
+      fromMs={NOW - HOUR}
+      toMs={NOW}
+      coverage={[]}
+      cursorMs={NOW - 10 * 60_000}
+      valueMs={NOW - 20 * 60_000}
+      timeZone="UTC"
+      onPick={() => undefined}
+    />,
+  );
+
+  const bar = screen.getByRole('slider');
+  expect(bar).toHaveAttribute('aria-valuenow', String(NOW - 20 * 60_000));
+  expect(bar).toHaveAttribute('aria-valuetext', 'Tue, Oct 13, 2026, 11:40:00 AM UTC');
+  // The cursor is drawn where the picture is.
+  expect(parseFloat(screen.getByTestId('cursor').style.left)).toBeCloseTo((50 / 60) * 100);
 });
 
 test('the name of a tile in the live grid opens the camera view', async () => {
