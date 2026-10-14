@@ -16,7 +16,7 @@ import styles from './screens.module.css';
  * its main stream out of sight. Not at once: moving the pointer across a wall, or tabbing
  * through it, must not open a main stream per tile it passes.
  */
-export const HOVER_PREPARE_MS = 150;
+export const HOVER_PREPARE_MS = 300;
 
 export interface LiveTileProps {
   deviceId: string;
@@ -382,8 +382,15 @@ export function LiveTile({
       : null;
   const intent = useRef({ pressed: false, focused: false, hovered: false });
   const hoverTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const letGo = useRef(() => {
+    playerRef.current?.cancelPrepared();
+  });
   const prepare = () => {
-    if (mainAddress !== null) playerRef.current?.prepare(mainAddress, codecOf('main'));
+    const player = playerRef.current;
+    if (mainAddress === null || !player) return;
+    // One prepared main stream per grid: the tile prepared before lets its own go.
+    grid?.prepared?.take(letGo.current);
+    player.prepare(mainAddress, codecOf('main'));
   };
   const prepareSoon = () => {
     if (hoverTimer.current !== null) return;
@@ -395,7 +402,9 @@ export function LiveTile({
   };
   const settle = () => {
     const { pressed, focused, hovered } = intent.current;
-    if (!pressed && !focused && !hovered) playerRef.current?.cancelPrepared();
+    if (pressed || focused || hovered) return;
+    playerRef.current?.cancelPrepared();
+    grid?.prepared?.release(letGo.current);
   };
   useEffect(
     () => () => {

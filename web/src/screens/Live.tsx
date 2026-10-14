@@ -5,7 +5,7 @@ import type { Device, StreamRole } from '../api/types';
 import { Button } from '../components/Button';
 import { Status } from '../components/Status';
 import { LiveGridContext, type LiveGridShared } from '../video/context';
-import { ConnectionSlots, sharedSessionCheck } from '../video/liveGrid';
+import { ConnectionSlots, PreparedOne, sharedSessionCheck } from '../video/liveGrid';
 import type { ScreenProps } from './areas';
 import { describeError } from './errors';
 import { LiveTile } from './LiveTile';
@@ -124,6 +124,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
         return signedIn;
       }),
       announce: setAnnouncement,
+      prepared: new PreparedOne(),
     }),
     [api],
   );

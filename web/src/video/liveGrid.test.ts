@@ -4,10 +4,28 @@ import {
   HIDE_DELAY_MS,
   Lingering,
   MAX_LIVE_CONNECTIONS,
+  PreparedOne,
   SESSION_CHECK_INTERVAL_MS,
   SHOW_DELAY_MS,
   sharedSessionCheck,
 } from './liveGrid';
+
+test('a grid holds one prepared main stream: the tile that takes the place makes the one before let go', () => {
+  const prepared = new PreparedOne();
+  const gate = vi.fn();
+  const yard = vi.fn();
+
+  prepared.take(gate);
+  prepared.take(gate);
+  expect(gate).not.toHaveBeenCalled();
+  prepared.take(yard);
+  expect(gate).toHaveBeenCalledOnce();
+
+  // Yard let its own go: the next tile has nobody to tell.
+  prepared.release(yard);
+  prepared.take(gate);
+  expect(yard).not.toHaveBeenCalled();
+});
 
 beforeEach(() => {
   vi.useFakeTimers();

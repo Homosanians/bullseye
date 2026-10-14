@@ -70,6 +70,28 @@ export class ConnectionSlots {
  * Turns "is on screen" into "should be connected", late both ways: a tile connects after
  * SHOW_DELAY_MS on screen and lets go after HIDE_DELAY_MS off it.
  */
+/**
+ * The one tile of a grid whose main stream is opened out of sight. A tile that starts preparing
+ * takes the place, and the tile that had it lets its prepared stream go: a pointer swept slowly
+ * across a wall opens one main stream at a time, never one per tile.
+ */
+export class PreparedOne {
+  private letGo: (() => void) | null = null;
+
+  /** `letGo` is how this tile lets its prepared stream go; the tile before is told to. */
+  take(letGo: () => void): void {
+    if (this.letGo === letGo) return;
+    const before = this.letGo;
+    this.letGo = letGo;
+    before?.();
+  }
+
+  /** This tile let its prepared stream go by itself. */
+  release(letGo: () => void): void {
+    if (this.letGo === letGo) this.letGo = null;
+  }
+}
+
 export class Lingering {
   private active = false;
   private wanted = false;
