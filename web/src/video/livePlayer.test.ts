@@ -7,7 +7,13 @@ import {
   initSegment,
   keyframe,
 } from './fakes';
-import { LivePlayer, PREPARE_IDLE_MS, SWITCH_START_MS, type LivePlayerOptions } from './livePlayer';
+import {
+  LivePlayer,
+  PREPARE_IDLE_MS,
+  RETIRE_MS,
+  SWITCH_START_MS,
+  type LivePlayerOptions,
+} from './livePlayer';
 import { STABLE_PLAY_MS, type LiveState } from './liveStream';
 
 const INIT = { type: 'init', codec: 'avc1.64001F', width: 640, height: 360 };
@@ -164,6 +170,9 @@ test('a restarted stream reconnects at once, and the last picture stays until th
   videos[1].emit('loadeddata');
 
   expect(fronts).toEqual([0, 1]);
+  // The old picture is let go a moment later, once the other element is in front.
+  expect(videos[0].src).toBe('blob:1');
+  vi.advanceTimersByTime(RETIRE_MS);
   expect(videos[0].src).toBe('');
   expect(revoke).toHaveBeenCalledExactlyOnceWith('blob:1');
   expect(names()).toEqual(['connecting', 'playing']);
@@ -192,6 +201,7 @@ test('a connection that ends before its first picture gives its place to the nex
   third.buffer.grow(0.04);
   videos[1].emit('loadeddata');
   expect(fronts).toEqual([0, 1]);
+  vi.advanceTimersByTime(RETIRE_MS);
   expect(videos[0].src).toBe('');
 });
 
@@ -426,8 +436,10 @@ test('a switch to main keeps the sub picture on screen, playing, until main is l
   expect(fronts).toEqual([0, 1]);
   expect(videos[1].plays).toBe(1);
   expect(showing).toEqual([SUB, MAIN]);
-  // The sub stream is let go: its socket and its media source.
+  // The sub stream is let go: its socket at once, its media source once main is in front.
   expect(sub.socket.closed).toBe(true);
+  expect(videos[0].src).toBe('blob:1');
+  vi.advanceTimersByTime(RETIRE_MS);
   expect(videos[0].src).toBe('');
   expect(revoke).toHaveBeenCalledExactlyOnceWith('blob:1');
   expect(states.map(([state]) => state)).toEqual(['connecting', 'playing', 'playing']);

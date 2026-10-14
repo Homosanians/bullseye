@@ -33,6 +33,12 @@ export const SWITCH_START_MS = 3000;
 export const SWITCH_LIMIT_MS = 10_000;
 /** A stream prepared and never asked for is let go after this long. */
 export const PREPARE_IDLE_MS = 15_000;
+/**
+ * The picture that was in front is released this long after the change of places, not at
+ * once: the change is a re-render of the tile, and an element emptied before the other one is
+ * in front shows a blank frame (measured in Chrome 155: one frame at every change).
+ */
+export const RETIRE_MS = 250;
 
 /** Why a switch to another stream gave up. */
 export type SwitchFailure = 'unsupported' | 'unavailable' | 'unreachable' | 'failed' | 'timeout';
@@ -98,6 +104,8 @@ export class LivePlayer {
   /** The player behind `current`: a reconnect of the shown stream, or the incoming stream. */
   private next: Attached | null = null;
   private timers: ReturnType<typeof setTimeout>[] = [];
+  /** The player that was in front, until RETIRE_MS after the change of places. */
+  private retired: { player: MsePlayer; timer: ReturnType<typeof setTimeout> } | null = null;
   /** Where the playhead was when a stream last asked whether the picture moves, by line. */
   private marks = new WeakMap<Line, number>();
 
@@ -296,6 +304,8 @@ export class LivePlayer {
 
     const index = this.current ? (this.current.index === 0 ? 1 : 0) : 0;
     const video = this.options.videos[index];
+    // The element behind may still hold the picture before the last change of places.
+    this.stopRetired();
     const player = new MsePlayer(video, Source, {
       live: true,
       steered: this.current !== null,
@@ -363,7 +373,7 @@ export class LivePlayer {
     this.next = null;
     attached.player.steer(false);
     this.options.onFront(attached.index);
-    old?.player.stop();
+    if (old) this.retire(old.player);
     if (attached.line === this.incoming) {
       this.clearTimers();
       this.shown?.stream.stop();
@@ -415,6 +425,23 @@ export class LivePlayer {
     }
   }
 
+  private retire(player: MsePlayer): void {
+    this.stopRetired();
+    this.retired = {
+      player,
+      timer: setTimeout(() => {
+        this.stopRetired();
+      }, RETIRE_MS),
+    };
+  }
+
+  private stopRetired(): void {
+    if (this.retired === null) return;
+    clearTimeout(this.retired.timer);
+    this.retired.player.stop();
+    this.retired = null;
+  }
+
   private dropNext(): void {
     const next = this.next;
     if (next === null) return;
@@ -430,6 +457,7 @@ export class LivePlayer {
   }
 
   private release(): void {
+    this.stopRetired();
     this.dropNext();
     this.current?.player.stop();
     this.current = null;
