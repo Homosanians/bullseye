@@ -1,0 +1,92 @@
+/*
+ * The one thing the live player reads out of the MP4 it is handed: whether a fragment starts
+ * with a keyframe. It needs that to forget old video safely. A source buffer removes whole
+ * groups of pictures: a removal that ends between two keyframes is extended to the next one,
+ * which on a camera with long groups can be the picture being shown. So the player only ever
+ * removes up to a keyframe it has seen.
+ *
+ * The media core sends one `moof` and one `mdat` per message with one sample each, and writes
+ * the sample's flags in the `trun` (src/Bullseye.Media.Mp4/FragmentBox.cs). The two other
+ * places the format allows are read as well. Anything else is "unknown", never an error.
+ */
+
+const MOOF = 0x6d6f6f66;
+const TRAF = 0x74726166;
+const TFHD = 0x74666864;
+const TRUN = 0x7472756e;
+
+/** sample_is_non_sync_sample, in a sample's flags. */
+const NON_SYNC = 0x00010000;
+
+const TFHD_BASE_DATA_OFFSET = 0x000001;
+const TFHD_SAMPLE_DESCRIPTION = 0x000002;
+const TFHD_DEFAULT_DURATION = 0x000008;
+const TFHD_DEFAULT_SIZE = 0x000010;
+const TFHD_DEFAULT_FLAGS = 0x000020;
+
+const TRUN_DATA_OFFSET = 0x000001;
+const TRUN_FIRST_SAMPLE_FLAGS = 0x000004;
+const TRUN_SAMPLE_DURATION = 0x000100;
+const TRUN_SAMPLE_SIZE = 0x000200;
+const TRUN_SAMPLE_FLAGS = 0x000400;
+
+interface Span {
+  /** First byte of the box's content, after its header. */
+  start: number;
+  end: number;
+}
+
+/** The first box of a type between two offsets, or null. Boxes with a 64-bit size are not looked into. */
+function find(view: DataView, from: number, to: number, type: number): Span | null {
+  let at = from;
+  while (at + 8 <= to) {
+    const size = view.getUint32(at);
+    if (size < 8 || at + size > to) return null;
+    if (view.getUint32(at + 4) === type) return { start: at + 8, end: at + size };
+    at += size;
+  }
+  return null;
+}
+
+function firstSampleFlags(view: DataView): number | null {
+  const moof = find(view, 0, view.byteLength, MOOF);
+  const traf = moof && find(view, moof.start, moof.end, TRAF);
+  const trun = traf && find(view, traf.start, traf.end, TRUN);
+  if (!traf || !trun) return null;
+
+  const flags = view.getUint32(trun.start) & 0xffffff;
+  if (view.getUint32(trun.start + 4) === 0) return null;
+  let at = trun.start + 8;
+  if (flags & TRUN_DATA_OFFSET) at += 4;
+  if (flags & TRUN_FIRST_SAMPLE_FLAGS) return at + 4 <= trun.end ? view.getUint32(at) : null;
+  if (flags & TRUN_SAMPLE_FLAGS) {
+    if (flags & TRUN_SAMPLE_DURATION) at += 4;
+    if (flags & TRUN_SAMPLE_SIZE) at += 4;
+    return at + 4 <= trun.end ? view.getUint32(at) : null;
+  }
+
+  const tfhd = find(view, traf.start, traf.end, TFHD);
+  if (!tfhd) return null;
+  const defaults = view.getUint32(tfhd.start) & 0xffffff;
+  if (!(defaults & TFHD_DEFAULT_FLAGS)) return null;
+  at = tfhd.start + 8;
+  if (defaults & TFHD_BASE_DATA_OFFSET) at += 8;
+  if (defaults & TFHD_SAMPLE_DESCRIPTION) at += 4;
+  if (defaults & TFHD_DEFAULT_DURATION) at += 4;
+  if (defaults & TFHD_DEFAULT_SIZE) at += 4;
+  return at + 4 <= tfhd.end ? view.getUint32(at) : null;
+}
+
+/**
+ * True when the message is a fragment whose first sample is a keyframe, false when it is one
+ * whose first sample is not, null when it is no fragment (the init segment) or does not say.
+ */
+export function startsWithKeyframe(bytes: ArrayBuffer): boolean | null {
+  try {
+    const flags = firstSampleFlags(new DataView(bytes));
+    return flags === null ? null : (flags & NON_SYNC) === 0;
+  } catch {
+    // A box that says it is longer than the message: read past the end.
+    return null;
+  }
+}

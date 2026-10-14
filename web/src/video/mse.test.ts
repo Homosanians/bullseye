@@ -1,0 +1,463 @@
+import { afterEach, beforeEach, expect, test, vi, type MockInstance } from 'vitest';
+import { FakeVideo, deltaFrame, fakeSourceClass, initSegment, keyframe } from './fakes';
+import {
+  LIVE_EDGE_SECONDS,
+  LIVE_KEEP_SECONDS,
+  LIVE_LAG_LIMIT_SECONDS,
+  LIVE_MAX_BUFFER_SECONDS,
+  MsePlayer,
+  type MediaSourceClass,
+} from './mse';
+
+const H264 = 'video/mp4; codecs="avc1.64001F"';
+const bytes = (length: number) => new ArrayBuffer(length);
+
+// The browser's own classes must fit the interfaces the player is written against.
+const REAL_CLASSES_FIT: [
+  typeof MediaSource extends MediaSourceClass ? true : never,
+  HTMLVideoElement extends ConstructorParameters<typeof MsePlayer>[0] ? true : never,
+] = [true, true];
+
+let revoke: MockInstance<typeof URL.revokeObjectURL>;
+let create: MockInstance<typeof URL.createObjectURL>;
+
+beforeEach(() => {
+  create = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:player');
+  revoke = vi.spyOn(URL, 'revokeObjectURL').mockReturnValue(undefined);
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+function player(live = true) {
+  const video = new FakeVideo();
+  const { Source, made } = fakeSourceClass();
+  const failures: string[] = [];
+  const mse = new MsePlayer(video, Source, {
+    live,
+    onFailed: (reason) => failures.push(reason),
+  });
+  const source = () => {
+    const first = made[0];
+    if (!first) throw new Error('the player made no media source');
+    return first;
+  };
+  return { video, mse, source, buffer: () => source().buffer, failures };
+}
+
+/** A player whose source is open and ready for appends. */
+async function opened(live = true) {
+  const made = player(live);
+  const started = made.mse.start(H264);
+  made.source().open();
+  await started;
+  return made;
+}
+
+test('the browser’s own classes fit what the player asks of them', () => {
+  expect(REAL_CLASSES_FIT).toEqual([true, true]);
+});
+
+test('every player has a media source of its own, attached to the video by an object address', () => {
+  const { mse, video, source } = player();
+  void mse.start(H264);
+
+  expect(create).toHaveBeenCalledWith(source());
+  expect(video.src).toBe('blob:player');
+  source().open();
+  expect(source().mimes).toEqual([H264]);
+});
+
+test('appends wait for the source to open and then go in one at a time, in order', async () => {
+  const { mse, source, buffer } = player();
+  const started = mse.start(H264);
+  mse.append(bytes(10));
+  mse.append(bytes(20));
+  expect(mse.queuedBytes).toBe(30);
+
+  source().open();
+  await started;
+  expect(buffer().appended).toEqual([10]);
+  buffer().finish([0, 1]);
+  expect(buffer().appended).toEqual([10, 20]);
+  buffer().finish([0, 2]);
+
+  expect(mse.queuedBytes).toBe(0);
+  expect(mse.failed).toBeNull();
+});
+
+test('a burst of fifty messages is appended in order, never two at once', async () => {
+  const { mse, buffer, failures } = await opened();
+
+  // The backlog of the server's GOP cache: everything arrives before the first append is done.
+  for (let length = 1; length <= 50; length++) mse.append(bytes(length));
+  expect(buffer().appended).toEqual([1]);
+  for (let done = 1; done <= 50; done++) buffer().grow(0.04);
+
+  expect(buffer().appended).toEqual(Array.from({ length: 50 }, (_, index) => index + 1));
+  expect(buffer().overlapping).toBe(0);
+  expect(failures).toEqual([]);
+  expect(mse.queuedBytes).toBe(0);
+});
+
+test('a live player starts to play by itself', async () => {
+  const { video } = await opened();
+
+  expect(video.plays).toBe(1);
+});
+
+// ---------- The live edge ----------
+
+test('a live player further behind than the limit jumps to the edge, once the burst is in', async () => {
+  const { mse, video, buffer } = await opened();
+
+  for (let index = 0; index < 40; index++) mse.append(bytes(1));
+  for (let index = 0; index < 39; index++) buffer().grow(0.04);
+  // 1.56 s are buffered ahead, and more is queued: no seek for every message of a burst.
+  expect(video.seeks).toEqual([]);
+  buffer().grow(0.04);
+
+  expect(video.seeks).toHaveLength(1);
+  expect(video.currentTime).toBeCloseTo(1.6 - LIVE_EDGE_SECONDS, 6);
+});
+
+test('a live player within the limit is left alone', async () => {
+  const { mse, video, buffer } = await opened();
+
+  mse.append(bytes(1));
+  buffer().finish([0, LIVE_LAG_LIMIT_SECONDS]);
+
+  expect(video.seeks).toEqual([]);
+});
+
+test('the limit is the edge plus half a second', () => {
+  expect(LIVE_LAG_LIMIT_SECONDS).toBe(LIVE_EDGE_SECONDS + 0.5);
+  // Never at the very edge: with no cushion a player stalls on every frame.
+  expect(LIVE_EDGE_SECONDS).toBeGreaterThanOrEqual(0.3);
+});
+
+test('a camera that paused does not leave the player behind for good', async () => {
+  const { mse, video, buffer } = await opened();
+  mse.append(bytes(1));
+  buffer().finish([0, 20]);
+  video.seeks.length = 0;
+  video.playTo(20);
+
+  // The frame after a three-second pause is three seconds long.
+  mse.append(bytes(1));
+  buffer().finish([0, 23]);
+
+  expect(video.seeks).toEqual([23 - LIVE_EDGE_SECONDS]);
+});
+
+test('a stall with video ahead jumps to the edge', async () => {
+  const { mse, video, buffer } = await opened();
+  mse.append(bytes(1));
+  buffer().finish([0, 10]);
+  video.seeks.length = 0;
+  video.playTo(9.2);
+
+  video.emit('waiting');
+
+  expect(video.seeks).toEqual([10 - LIVE_EDGE_SECONDS]);
+  expect(video.paused).toBe(false);
+});
+
+test('a stall while the player is seeking is the seek itself and changes nothing', async () => {
+  const { mse, video, buffer } = await opened();
+  mse.append(bytes(1));
+  buffer().finish([0, 10]);
+  video.seeks.length = 0;
+  video.playTo(9.2);
+  video.seeking = true;
+
+  video.emit('waiting');
+
+  expect(video.seeks).toEqual([]);
+  expect(video.paused).toBe(false);
+});
+
+test('a stall at the very edge never seeks back: the player holds until the cushion is there again', async () => {
+  const { mse, video, buffer } = await opened();
+  mse.append(bytes(1));
+  buffer().finish([0, 10]);
+  video.seeks.length = 0;
+  video.playTo(10);
+
+  video.emit('waiting');
+  expect(video.seeks).toEqual([]);
+  expect(video.paused).toBe(true);
+
+  // One frame arrives: playing it at once would be playing with no cushion.
+  mse.append(bytes(1));
+  buffer().finish([0, 10.04]);
+  expect(video.paused).toBe(true);
+
+  mse.append(bytes(1));
+  buffer().finish([0, 10 + LIVE_EDGE_SECONDS]);
+  expect(video.paused).toBe(false);
+  expect(video.seeks).toEqual([]);
+});
+
+test('a first stall with nothing buffered yet holds the same way', async () => {
+  const { mse, video, buffer } = await opened();
+
+  video.emit('waiting');
+  expect(video.paused).toBe(true);
+  mse.append(bytes(1));
+  buffer().finish([0, 0.9]);
+
+  expect(video.paused).toBe(false);
+  expect(video.seeks).toEqual([]);
+});
+
+test('a stream that does not start at zero is played from where it starts', async () => {
+  const { mse, video, buffer } = await opened();
+
+  mse.append(bytes(1));
+  buffer().finish([500, 500.2]);
+
+  expect(video.seeks).toEqual([500]);
+});
+
+// ---------- Forgetting the past ----------
+
+/**
+ * Appends frames of one second each, with the playhead where a live player has it when the
+ * frame lands. The third argument says which seconds start with a keyframe.
+ */
+function appendSeconds(
+  made: Awaited<ReturnType<typeof opened>>,
+  count: number,
+  isKey: (second: number) => boolean,
+) {
+  const { mse, video, buffer } = made;
+  for (let index = 0; index < count; index++) {
+    const [start, edge] = buffer().ranges[0] ?? [0, 0];
+    const before = buffer().appended.length;
+    mse.append(isKey(edge) ? keyframe() : deltaFrame());
+    if (buffer().appended.length === before) {
+      // The player asked for a removal first; a real buffer then starts where the removal ended.
+      buffer().finish([buffer().removed.at(-1)?.[1] ?? start, edge]);
+    }
+    video.playTo(edge + 1 - LIVE_EDGE_SECONDS);
+    buffer().grow(1);
+  }
+}
+
+test('a live player forgets what is more than ten seconds behind, up to a keyframe it has seen', async () => {
+  const made = await opened();
+  const { buffer } = made;
+  made.mse.append(initSegment());
+  buffer().finish([]);
+
+  // A keyframe every two seconds.
+  appendSeconds(made, 15, (second) => second % 2 === 0);
+  expect(buffer().removed).toEqual([]);
+  appendSeconds(made, 1, (second) => second % 2 === 0);
+
+  // Playing at 15.5 with ten seconds kept: 5.5, and the newest keyframe at or before it is at 4.
+  expect(LIVE_KEEP_SECONDS).toBe(10);
+  expect(buffer().removed).toHaveLength(1);
+  const [start, end] = buffer().removed[0] ?? [NaN, NaN];
+  expect(start).toBe(0);
+  expect(end).toBeLessThan(4);
+  expect(end).toBeGreaterThan(3.99);
+});
+
+test('a tile left open for a long time keeps a short buffer', async () => {
+  const made = await opened();
+  const { buffer, failures } = made;
+
+  appendSeconds(made, 600, (second) => second % 2 === 0);
+
+  const [start, end] = buffer().ranges[0] ?? [NaN, NaN];
+  expect(end - start).toBeLessThan(20);
+  expect(failures).toEqual([]);
+});
+
+test('nothing is removed between keyframes: a camera with long groups keeps the group being shown', async () => {
+  const made = await opened();
+  const { buffer, failures } = made;
+
+  // One keyframe at the start and no other for a minute.
+  appendSeconds(made, 60, (second) => second === 0);
+
+  expect(buffer().removed).toEqual([]);
+  expect(failures).toEqual([]);
+});
+
+test('a buffer that cannot be trimmed is given up at two minutes, so its owner starts a fresh one', async () => {
+  const made = await opened();
+  const { buffer, failures, mse } = made;
+
+  appendSeconds(made, LIVE_MAX_BUFFER_SECONDS + 1, (second) => second === 0);
+
+  expect(buffer().removed).toEqual([]);
+  expect(failures).toHaveLength(1);
+  expect(mse.failed).toMatch(/too long/);
+});
+
+test('a player of recordings neither jumps, holds nor trims by itself', async () => {
+  const { mse, video, buffer } = await opened(false);
+
+  mse.append(keyframe());
+  buffer().finish([0, 40]);
+  mse.append(keyframe());
+  buffer().finish([0, 80]);
+  video.emit('waiting');
+
+  expect(video.seeks).toEqual([]);
+  expect(video.plays).toBe(0);
+  expect(video.paused).toBe(true);
+  expect(buffer().removed).toEqual([]);
+});
+
+// ---------- The queue's other steps (recordings, Task 34) ----------
+
+test('the offset and a change of type take their turn in the queue', async () => {
+  const { mse, buffer } = await opened(false);
+
+  mse.append(bytes(1));
+  mse.setTimestampOffset(60);
+  mse.changeType('video/mp4; codecs="hvc1.1.6.L93.90"');
+  mse.append(bytes(2));
+  expect(buffer().timestampOffset).toBe(0);
+
+  buffer().finish([0, 60]);
+
+  expect(buffer().timestampOffset).toBe(60);
+  expect(buffer().types).toEqual(['video/mp4; codecs="hvc1.1.6.L93.90"']);
+  expect(buffer().appended).toEqual([1, 2]);
+});
+
+test('a full buffer makes room behind the playhead and tries the same bytes again', async () => {
+  const { mse, video, buffer } = await opened(false);
+  mse.append(bytes(1));
+  buffer().finish([0, 120]);
+  video.playTo(100);
+
+  buffer().failNext = true;
+  mse.append(bytes(7));
+  expect(buffer().removed).toEqual([[0, 95]]);
+  expect(mse.queuedBytes).toBe(7);
+  buffer().finish([95, 120]);
+  expect(buffer().appended).toEqual([1, 7]);
+  buffer().finish([95, 125]);
+
+  expect(mse.queuedBytes).toBe(0);
+  expect(mse.failed).toBeNull();
+});
+
+test('a buffer that is full again right after room was made fails the player', async () => {
+  const { mse, video, buffer, failures } = await opened(false);
+  mse.append(bytes(1));
+  buffer().finish([0, 120]);
+  video.playTo(100);
+
+  buffer().failNext = true;
+  mse.append(bytes(7));
+  buffer().failNext = true;
+  buffer().finish([95, 120]);
+
+  expect(failures).toHaveLength(1);
+});
+
+test('a live player whose buffer is full fails, so its owner starts a fresh one', async () => {
+  const { mse, buffer, failures } = await opened();
+
+  buffer().failNext = true;
+  mse.append(bytes(7));
+
+  expect(buffer().removed).toEqual([]);
+  expect(failures).toHaveLength(1);
+});
+
+test('a live queue that outgrows its cap fails the player with a reason', async () => {
+  const { mse, failures } = await opened();
+
+  mse.append(bytes(1));
+  for (let index = 0; index < 40; index++) mse.append(bytes(1024 * 1024));
+
+  expect(mse.failed).toMatch(/behind/);
+  expect(failures).toHaveLength(1);
+  expect(mse.queuedBytes).toBe(0);
+});
+
+test('clearing empties the buffer and what is queued, after the append in flight', async () => {
+  const { mse, buffer } = await opened(false);
+  mse.append(bytes(1));
+  buffer().finish([0, 60]);
+  mse.append(bytes(5));
+  mse.append(bytes(6));
+
+  let done = false;
+  const cleared = mse.clear().then(() => {
+    done = true;
+  });
+  buffer().finish([0, 120]);
+  expect(buffer().removed).toEqual([[0, Infinity]]);
+  expect(done).toBe(false);
+  buffer().finish([]);
+  await cleared;
+
+  expect(buffer().appended).toEqual([1, 5]);
+  expect(mse.queuedBytes).toBe(0);
+});
+
+// ---------- Failing and stopping ----------
+
+test('a video the browser cannot decode fails the player once, whichever way it says so', async () => {
+  const first = await opened();
+  first.buffer().dispatchEvent(new Event('error'));
+  first.video.emit('error');
+  first.mse.append(bytes(1));
+
+  expect(first.failures).toHaveLength(1);
+  expect(first.mse.failed).not.toBeNull();
+  expect(first.buffer().appended).toEqual([]);
+
+  const second = await opened(false);
+  second.video.emit('error');
+  expect(second.failures).toHaveLength(1);
+});
+
+test('stopping in the middle of an append releases the video, the media source and its address', async () => {
+  const { mse, video, buffer, source } = await opened();
+  mse.append(bytes(3));
+  mse.append(bytes(4));
+  expect(buffer().updating).toBe(true);
+
+  mse.stop();
+
+  expect(buffer().aborted).toBe(1);
+  expect(video.src).toBe('');
+  expect(video.loads).toBe(1);
+  expect(revoke).toHaveBeenCalledExactlyOnceWith('blob:player');
+
+  // Nothing of the player listens any more: a late event does nothing.
+  source().readyState = 'closed';
+  buffer().finish([0, 1]);
+  video.emit('waiting');
+  video.emit('error');
+  mse.append(bytes(5));
+  expect(buffer().appended).toEqual([3]);
+  expect(video.paused).toBe(false);
+  expect(mse.failed).toBeNull();
+
+  mse.stop();
+  expect(revoke).toHaveBeenCalledTimes(1);
+});
+
+test('a player stopped before its source opened never makes a source buffer', () => {
+  const { mse, source, video } = player();
+  void mse.start(H264);
+
+  mse.stop();
+  source().open();
+
+  expect(source().mimes).toEqual([]);
+  expect(video.src).toBe('');
+  expect(revoke).toHaveBeenCalledExactlyOnceWith('blob:player');
+});
