@@ -548,4 +548,61 @@ public class SettingsApiTests
         Wire.DesiredConfiguration pushed = await host.Media.AppliedAsync(desired => desired.Version == version);
         Assert.Equal((true, 10, false), (pushed.Cameras.Single(camera => camera.Id == "gate").Retention.Tiered, pushed.Cameras.Single(camera => camera.Id == "gate").Retention.HighQualityDays, pushed.Cameras.Single(camera => camera.Id == "yard").Retention.Tiered));
     }
+
+    // The rules of isSettings, isFieldError and toProblem in web/src/api/shapes.ts, applied to real answers.
+    private static bool IsScalar(JsonElement value) => value.ValueKind is JsonValueKind.Number or JsonValueKind.String or JsonValueKind.True or JsonValueKind.False;
+
+    private static bool IsSettingData(JsonElement value) =>
+        value.ValueKind == JsonValueKind.Null
+        || IsScalar(value)
+        || (value.ValueKind == JsonValueKind.Array && value.EnumerateArray().All(item =>
+            item.ValueKind == JsonValueKind.String || (item.ValueKind == JsonValueKind.Object && item.EnumerateObject().All(member => IsScalar(member.Value)))));
+
+    private static bool Is(JsonElement parent, string name, JsonValueKind kind) => parent.TryGetProperty(name, out JsonElement value) && value.ValueKind == kind;
+
+    private static void AssertWebSettings(JsonElement settings)
+    {
+        Assert.True(Is(settings, "revision", JsonValueKind.Number));
+        Assert.True(!settings.TryGetProperty("unreadable", out JsonElement unreadable) || unreadable.ValueKind is JsonValueKind.True or JsonValueKind.False);
+        Assert.True(Is(settings, "values", JsonValueKind.Array));
+        Assert.All(settings.GetProperty("values").EnumerateArray(), entry =>
+        {
+            Assert.True(Is(entry, "path", JsonValueKind.String) && Is(entry, "unit", JsonValueKind.String) && Is(entry, "description", JsonValueKind.String), entry.ToString());
+            Assert.True(entry.TryGetProperty("value", out JsonElement value) && IsSettingData(value), entry.ToString());
+            Assert.Contains(entry.GetProperty("source").GetString(), (string[])["default", "global", "camera"]);
+        });
+    }
+
+    private static void AssertWebProblem(JsonElement problem)
+    {
+        Assert.True(Is(problem, "type", JsonValueKind.String) && Is(problem, "title", JsonValueKind.String) && Is(problem, "status", JsonValueKind.Number));
+        if (problem.TryGetProperty("errors", out JsonElement errors))
+        {
+            Assert.Equal(JsonValueKind.Array, errors.ValueKind);
+            Assert.All(errors.EnumerateArray(), error =>
+            {
+                Assert.True(Is(error, "path", JsonValueKind.String) && Is(error, "message", JsonValueKind.String));
+                Assert.True(!error.TryGetProperty("cameraId", out JsonElement camera) || camera.ValueKind is JsonValueKind.Null or JsonValueKind.String);
+            });
+        }
+    }
+
+    [Fact]
+    public async Task Real_answers_pass_the_web_apps_shape_guards()
+    {
+        await using ControlHostFixture host = await HostAsync(withCamera: true);
+        await SetAsync(host.Client, "settings", new() { [SettingPaths.RetentionEventDays] = null, [SettingPaths.CountedEvents] = new object[] { new { source = "onvif_profile_m", kind = "person" } } });
+        await SetAsync(host.Client, "devices/gate/settings", new() { [SettingPaths.RetentionTiered] = true, [SettingPaths.RetentionHighQualityDays] = 20 });
+
+        AssertWebSettings(await GetAsync(host.Client, "settings"));
+        AssertWebSettings(await GetAsync(host.Client, "devices/gate/settings"));
+        (HttpStatusCode invalid, JsonElement problem, _) = await SetAsync(host.Client, "settings", new() { [SettingPaths.RetentionTotalDays] = 10, [SettingPaths.SpaceLimitPercent] = 0 });
+        (HttpStatusCode stale, JsonElement staleProblem, _) = await PatchAsync(host.Client, "settings", new { values = new Dictionary<string, object?>(), revision = 99 });
+
+        Assert.Equal((HttpStatusCode.UnprocessableEntity, HttpStatusCode.Conflict), (invalid, stale));
+        AssertWebProblem(problem);
+        AssertWebProblem(staleProblem);
+        Assert.Contains(problem.GetProperty("errors").EnumerateArray(), error => error.GetProperty("cameraId").ValueKind == JsonValueKind.String);
+        Assert.Contains(problem.GetProperty("errors").EnumerateArray(), error => error.GetProperty("cameraId").ValueKind == JsonValueKind.Null);
+    }
 }
