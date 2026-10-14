@@ -11,7 +11,7 @@ namespace Bullseye.Media.Host;
 /// before the index was opened (<see cref="OpenIndex"/>), and the core reconciles the index with the files itself,
 /// beside the recording.
 /// </summary>
-internal sealed class MediaCoreService(MediaCore core, TimeProvider time) : BackgroundService
+internal sealed class MediaCoreService(MediaCore core, TimeProvider time, RetentionExecutor? retention = null, ILogger<MediaCoreService>? logger = null) : BackgroundService
 {
     private static readonly TimeSpan StatusInterval = TimeSpan.FromSeconds(60);
 
@@ -50,6 +50,9 @@ internal sealed class MediaCoreService(MediaCore core, TimeProvider time) : Back
     {
         core.Start();
         core.LogStatus();
+
+        // Retention beside the recording, on a pool thread of its own: a pass at once, then one a minute.
+        Task retaining = retention is { } executor ? Task.Run(() => executor.RunAsync(stoppingToken), CancellationToken.None) : Task.CompletedTask;
         try
         {
             using var timer = new PeriodicTimer(StatusInterval, time);
@@ -64,8 +67,31 @@ internal sealed class MediaCoreService(MediaCore core, TimeProvider time) : Back
         }
         finally
         {
+            // Retention ends first, within its own bound: it deletes through the writing thread and reads the index, which the core's stop ends.
+            await StopRetentionAsync(retaining).ConfigureAwait(false);
             await core.StopAsync().ConfigureAwait(false);
             core.LogStatus();
+        }
+    }
+
+    /// <summary>
+    /// Waits for the retention loop, told to stop by the same token, for at most its stop timeout. A pass that is still
+    /// in a removal held by the database is left to finish on its own: no file is deleted after the stop, and rows it
+    /// leaves without files are removed at the next pass.
+    /// </summary>
+    private async Task StopRetentionAsync(Task retaining)
+    {
+        TimeSpan timeout = new RetentionExecutorOptions().StopTimeout;
+        try
+        {
+            await retaining.WaitAsync(timeout, time).ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            if (logger is not null)
+            {
+                HostLog.RetentionNotStopped(logger, timeout.TotalSeconds);
+            }
         }
     }
 

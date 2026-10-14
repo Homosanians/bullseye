@@ -6,11 +6,7 @@ title: Recording and storage
 
 The recorder writes each stream as a series of segment files. A segment is a standard fragmented MP4 file. A player that supports the codec can open it, and so can ffmpeg. There is no private container format and no database you need in order to read your footage.
 
-:::warning Nothing is deleted
-
-The recorder has no retention yet. It writes until the disk is full and never removes a file. Remove old files yourself until retention ships. The recorder does not read finished segments back, so removing them does not disturb it. Leave the newest file of each stream alone: it is still being written.
-
-:::
+Old footage is removed by retention, described under [How old footage is removed](#how-old-footage-is-removed).
 
 ## Where files go
 
@@ -101,6 +97,19 @@ A full disk, a read-only volume and every other write error are handled the same
 - The segment the error happened on is given up. Its frames that were not stored yet are dropped and counted.
 - An error is logged with the camera, the stream and the kind of failure. While the failures go on, the line is repeated at most once a minute of stream time, with the number of failures left out in between.
 - The stream stays connected. At each following keyframe the recorder tries to begin a new segment, so recording resumes by itself when the disk works again.
+
+## How old footage is removed
+
+Once a minute, and once at start, retention removes footage that has aged out and, when the space limit is reached, the oldest footage until what is kept fits.
+
+- **By age.** A segment goes once its end is older than the camera's total age (`retention.total_days`, 30 days unless set). With the high/low quality feature on, the main stream goes after `retention.high_quality_days`. A camera that was removed keeps the global ages until its footage is gone.
+- **By space.** The limit is `storage.space_limit_bytes`, or `storage.space_limit_percent` of the recordings volume (90 % unless set), and never more than the volume can hold: the footage there now, plus its free space, less a reserve of 1 GiB or 1 % of the volume, whichever is larger. The reserve is the room kept for the index and anything else on the volume. Retention also keeps free twice what the cameras write in a minute, plus the segments being written, so that the limit holds until the next pass. Oldest footage goes first across all cameras; with the high/low quality feature on, both ages shrink by the same fraction.
+- **What is never removed:** a segment that is still being written, and anything at all while a retention setting makes no sense (an error names the setting). Until the index has read in every file on the volume after a start, nothing is removed for space; footage past its age still goes.
+- **A file that cannot be removed** (a link in its path, a file another program holds) is logged as an error, keeps its place in the index and is tried again ten minutes later. The next oldest footage goes in its place, so the limit still holds.
+- **A file you deleted yourself** stays listed in the index until retention comes to it; then its entry is dropped. The player answers "not found" for it meanwhile.
+- **When the volume's size cannot be read** (some network shares), retention says so in the log and uses the configured byte limit alone, or the percent of the size the volume last had. With only a percent and a size never read, footage is removed by age only.
+
+If something other than Bullseye fills the volume completely, the index may not open: the recorder then exits with code 3 and the message names the full disk, and retention cannot run without the index. Free some space on the volume (for example by moving the oldest day directories of a camera elsewhere) and start the recorder again; the index notices the missing files at its next pass. The reserve exists so that Bullseye itself never fills the volume to that point.
 
 ## Other limits
 

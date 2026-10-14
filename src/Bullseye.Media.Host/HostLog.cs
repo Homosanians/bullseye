@@ -1,5 +1,6 @@
 using Bullseye.Media.Domain;
 using Bullseye.Media.Ingest.Rtsp;
+using Bullseye.Media.Retention;
 using Microsoft.Extensions.Logging;
 
 namespace Bullseye.Media.Host;
@@ -162,4 +163,55 @@ internal static partial class HostLog
 
     [LoggerMessage(Level = LogLevel.Information, Message = "{Camera}/{Stream}: none of the first {Tries} keyframes of the session carried parameter sets that tell its codec and picture size, so they are not known for this session. Recording and live view do not depend on them")]
     public static partial void PictureUnknown(ILogger logger, string camera, string stream, int tries);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Retention: {Deleted} segment(s) deleted ({DeletedBytes} bytes), {Failures} could not be, {Alerts} alert(s); footage kept under {LimitBytes} bytes, {UsedBytes} in use")]
+    public static partial void RetentionPass(ILogger logger, int deleted, long deletedBytes, int failures, int alerts, long? limitBytes, long usedBytes);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Retention deleted {Count} segment(s) of {Camera}/{Stream} ({Bytes} bytes, {FootageClass} footage from {From:O} to {To:O}) for space ({Reason}): what is kept did not fit the limit")]
+    public static partial void RetentionDeletedForSpace(ILogger logger, string camera, string stream, DeletionReason reason, FootageClass footageClass, int count, long bytes, DateTimeOffset from, DateTimeOffset to);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Retention deleted {Count} segment(s) of {Camera}/{Stream} ({Bytes} bytes, {FootageClass} footage from {From:O} to {To:O}) past their days ({Reason})")]
+    public static partial void RetentionDeletedExpired(ILogger logger, string camera, string stream, DeletionReason reason, FootageClass footageClass, int count, long bytes, DateTimeOffset from, DateTimeOffset to);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "The segment {Segment} of {Camera}/{Stream} could not be deleted ({Cause}). It stays in the index and is tried again later; the next segment in order goes in its place")]
+    public static partial void RetentionDeleteFailed(ILogger logger, Exception error, string camera, string stream, string segment, string cause);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "{Count} more segment(s) could not be deleted in this retention pass and were not logged one by one")]
+    public static partial void RetentionFailuresNotLogged(ILogger logger, int count);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The segment {Segment} of {Camera}/{Stream} disagrees with its row in the index ({RowBytes} bytes in the row, {FileBytes} in the file), and its file holds footage younger than its days: it is kept and looked at again later")]
+    public static partial void RetentionRowDisagrees(ILogger logger, string camera, string stream, string segment, long rowBytes, long fileBytes);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The files of {Count} segment(s) were deleted but the index could not take the removal of their rows; nothing more is deleted in this pass, and the next one removes the rows")]
+    public static partial void RetentionRowsNotRemoved(ILogger logger, Exception error, int count);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Retention could not forget the drops older than the oldest footage; it tries again at the next pass")]
+    public static partial void RetentionDropsNotForgotten(ILogger logger, Exception error);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "The retention setting {Field} makes no sense, so nothing is deleted, by age or for space, until it is corrected")]
+    public static partial void RetentionPolicyInvalid(ILogger logger, string field);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The size and free space of the recordings volume cannot be read; the configured space limit is used alone (a percent of the volume, of the size it last had)")]
+    public static partial void RetentionVolumeUnreadable(ILogger logger);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The size and free space of the recordings volume can be read again")]
+    public static partial void RetentionVolumeReadable(ILogger logger);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The streams write more before the next retention pass than half the space limit of {LimitBytes} bytes: the margin kept free for it is held at {MarginBytes} bytes, and the limit can be passed between two passes")]
+    public static partial void RetentionMarginCapped(ILogger logger, long marginBytes, long limitBytes);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The recordings volume is so full that deleting all footage would not leave the reserve free ({CapacityBytes} bytes short or left): retention does not delete for the volume's sake, only for the configured limit. Something else is filling the volume")]
+    public static partial void RetentionReserveUnreachable(ILogger logger, long capacityBytes);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The segment index does not yet account for everything on the volume, so retention deletes nothing for space until it does; footage past its days still goes")]
+    public static partial void RetentionSpaceSkipped(ILogger logger);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The last footage of {Camera}, which is no longer configured, has been deleted: the camera has nothing left on the volume")]
+    public static partial void RetentionLastFootageGone(ILogger logger, string camera);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "A retention pass failed unexpectedly; the next one runs as scheduled")]
+    public static partial void RetentionFailed(ILogger logger, Exception error);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The retention pass did not end within {Seconds} s of the stop; the media core stops all the same, and whatever the pass left half done is put right at the next start")]
+    public static partial void RetentionNotStopped(ILogger logger, double seconds);
 }
