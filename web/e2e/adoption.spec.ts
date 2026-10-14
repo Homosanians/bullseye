@@ -45,7 +45,9 @@ test('adopts a camera through the modal, after a wrong password', async ({ page 
     'The camera expects a different authentication mode',
   ]);
   await expect(login.getByLabel('Username')).toHaveValue(MOCK_ONVIF_USERNAME);
-  await expect(proceed).toBeEnabled();
+  // The password is not kept: the field is empty and the user types it again.
+  await expect(login.getByLabel('Password', { exact: true })).toHaveValue('');
+  await expect(proceed).toBeDisabled();
   await expect(table.locator('tbody tr')).toHaveCount(10);
 
   // The right password, submitted with Enter.
@@ -66,18 +68,25 @@ test('adopts a camera through the modal, after a wrong password', async ({ page 
   await roles.getByLabel('Sub stream').selectOption({ label: 'Third stream (1280×720)' });
   await roles.getByRole('button', { name: 'Continue' }).click();
 
-  // Test: a placeholder that shows what was assigned.
+  // Test: both streams are measured, with the storage they will take.
   const testStep = page.getByRole('dialog', { name: 'Test streams' });
-  await expect(testStep.getByRole('listitem')).toHaveText([
-    /Main.*Main stream \(3840×2160\)/,
-    /Sub.*Third stream \(1280×720\)/,
-  ]);
-  await expect(testStep).toContainText('The stream test is not built yet');
+  const measured = testStep.getByRole('table', { name: 'Measured streams' });
+  await expect(measured.getByRole('row')).toHaveCount(3);
+  await expect(measured.getByRole('row').nth(1)).toHaveText(
+    /Main.*H\.265, 3840×2160, 20 fps.*Keyframe every 2 s.*6\.0 Mbit\/s/,
+  );
+  await expect(measured.getByRole('row').nth(2)).toHaveText(
+    /Sub.*H\.264, 1280×720, 20 fps.*Keyframe every 2 s.*0\.5 Mbit\/s/,
+  );
+  await expect(testStep).toContainText('About 70 GB a day for both streams, 2.1 TB for 30 days.');
+  await expect(testStep.getByRole('figure')).toBeVisible();
+  await expect(testStep.getByRole('button', { name: 'Start recording' })).toBeEnabled();
 
-  // Back keeps the choice.
+  // Back keeps the choice, and the test runs again when the step is opened again.
   await testStep.getByRole('button', { name: 'Back' }).click();
   await expect(roles.getByLabel('Sub stream')).toHaveValue('profile_3');
   await roles.getByRole('button', { name: 'Continue' }).click();
+  await expect(measured.getByRole('row')).toHaveCount(3);
 
   await testStep.getByRole('button', { name: 'Start recording' }).click();
 
@@ -178,9 +187,9 @@ test('Tab stays inside the modal, and the page behind it is out of reach', async
   await page.keyboard.press('Tab');
   await expect(dialog.getByRole('button', { name: 'Close' })).toBeFocused();
 
-  // Close, three cameras, the address field and Cancel: six stops come back around.
-  // (Find is disabled while the address is empty.)
-  for (let stop = 0; stop < 6; stop++) await page.keyboard.press('Tab');
+  // Close, three cameras, the address field, "Camera without ONVIF" and Cancel: seven stops come
+  // back around. (Find is disabled while the address is empty.)
+  for (let stop = 0; stop < 7; stop++) await page.keyboard.press('Tab');
   await expect(dialog.getByRole('button', { name: 'Close' })).toBeFocused();
 
   // The page behind is inert and does not scroll.
@@ -258,4 +267,44 @@ test('the camera credential fields do not invite the browser to fill or save a s
     await expect(field).toHaveAttribute('autocorrect', 'off');
   }
   await expect(password).toHaveAttribute('autocomplete', 'new-password');
+});
+
+test('a camera without ONVIF is added by its stream address and tested before it records', async ({
+  page,
+}) => {
+  const table = await openDevices(page);
+  await page.getByRole('button', { name: 'Add camera' }).click();
+  await page
+    .getByRole('dialog', { name: 'Add camera' })
+    .getByRole('button', { name: 'Camera without ONVIF' })
+    .click();
+
+  const manual = page.getByRole('dialog', { name: 'Add by stream address' });
+  const address = manual.getByLabel('Main stream address');
+  await manual.getByLabel('Name', { exact: true }).fill('Old cam');
+  await address.fill('rtsp://viewer:pw@192.0.2.80/main');
+  await manual.getByRole('button', { name: 'Continue' }).click();
+  await expect(manual).toContainText('without a login in it');
+  await expect(address).toBeFocused();
+  await expect(address).toHaveAttribute('aria-invalid', 'true');
+
+  await address.fill('rtsp://192.0.2.80/main');
+  await manual.getByLabel('Camera password (optional)').fill('made-up-password');
+  await manual.getByRole('button', { name: 'Continue' }).click();
+
+  // One stream: no roles to assign, straight to the test.
+  const testStep = page.getByRole('dialog', { name: 'Test streams' });
+  const measured = testStep.getByRole('table', { name: 'Measured streams' });
+  await expect(measured.getByRole('row')).toHaveCount(2);
+  await expect(testStep).toContainText('a day for the stream');
+  await expect(testStep).not.toContainText('made-up-password');
+  await testStep.getByRole('button', { name: 'Start recording' }).click();
+
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(
+    table
+      .getByRole('row', { name: /Old cam/ })
+      .getByRole('cell')
+      .nth(5),
+  ).toHaveText('192.0.2.80');
 });

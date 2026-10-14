@@ -386,3 +386,46 @@
 .healthFact {
   color: var(--color-text-tertiary-small);
 }
+
+/* ---------- Adoption wizard: test step (Task 32) ---------- */
+.wizardPreview {
+  margin: var(--space-3) 0 0;
+}
+
+/* 16:9 box for the live preview; Task 33's tile replaces the grey stand-in. */
+.wizardPreviewPicture {
+  aspect-ratio: 16 / 9;
+  border-radius: var(--radius-control);
+  background: var(--color-border);
+}
+
+.wizardPreviewCaption {
+  margin-top: var(--space-1);
+  color: var(--color-text-tertiary-small);
+}
+
+.factTable {
+  width: 100%;
+  margin: var(--space-3) 0;
+  border-collapse: collapse;
+  font-size: var(--font-size-sm);
+}
+
+.factTable th,
+.factTable td {
+  height: var(--size-list-row);
+  padding: var(--space-1) var(--space-2) var(--space-1) 0;
+  border-bottom: var(--border-width) solid var(--color-border);
+  text-align: left;
+  font-weight: var(--font-weight-regular);
+  vertical-align: top;
+}
+
+.factTable th {
+  color: var(--color-text-tertiary-small);
+}
+
+.wizardNote {
+  margin: var(--space-2) 0 0;
+  color: var(--color-text-secondary);
+}
