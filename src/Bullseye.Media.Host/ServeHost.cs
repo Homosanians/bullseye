@@ -40,6 +40,51 @@ internal sealed record MediaKey(byte[] Key, string? SetAside)
     }
 }
 
+/// <summary>The key media tickets are checked with, as found at the start: <paramref name="SetAside"/> is where one that could not be used went.</summary>
+internal sealed record TicketKey(byte[] Key, string? SetAside)
+{
+    /// <summary>
+    /// The key in <paramref name="path"/>, made when there is none; the control plane reads the same file to sign. A file that
+    /// is not a key is moved aside to <c>media-ticket.key.unusable-&lt;ms&gt;</c> and a new key is made, all under the key
+    /// file's own lock, so that two processes that find it damaged at once replace it once: a ticket lives a minute, so a new
+    /// key loses nothing but the tickets signed with the old one. A key directory that cannot be written is thrown as it is.
+    /// </summary>
+    public static TicketKey LoadOrReplace(string path, TimeProvider time)
+    {
+        try
+        {
+            return new TicketKey(KeyFile.LoadOrCreate(path), null);
+        }
+        catch (InvalidDataException)
+        {
+            string stamp = time.GetUtcNow().ToUnixTimeMilliseconds().ToString(System.Globalization.CultureInfo.InvariantCulture);
+            string? aside = null;
+            KeyFile.ReplaceWhenStale(
+                path,
+                current =>
+                {
+                    if (current.Length == KeyLength)
+                    {
+                        return false;
+                    }
+
+                    aside = $"{path}.unusable-{stamp}";
+                    for (int again = 2; File.Exists(aside); again++)
+                    {
+                        aside = $"{path}.unusable-{stamp}-{again.ToString(System.Globalization.CultureInfo.InvariantCulture)}";
+                    }
+
+                    File.WriteAllBytes(aside, current);
+                    return true;
+                },
+                () => System.Security.Cryptography.RandomNumberGenerator.GetBytes(KeyLength));
+            return new TicketKey(KeyFile.LoadOrCreate(path), aside);
+        }
+    }
+
+    private const int KeyLength = 32;
+}
+
 /// <summary>
 /// The composition root of serve mode: the media core as the control plane's partner (decision D2). It listens on one TLS
 /// endpoint on the loopback, HTTP/1.1 and HTTP/2 (the live WebSocket of Task 24 is HTTP/1.1), where it presents the
@@ -59,6 +104,9 @@ public static class ServeHost
 
     /// <summary>The media core's own key, in the key directory: it seals the saved configuration.</summary>
     public const string KeyFileName = "media.key";
+
+    /// <summary>The key media tickets are signed with, in the key directory: the control plane signs, the media core checks.</summary>
+    public const string TicketKeyFileName = "media-ticket.key";
 
     /// <param name="options">What the process was started with.</param>
     /// <param name="configure">Changes to the builder after the root's own registrations: the tests' seam.</param>
@@ -154,8 +202,23 @@ public static class ServeHost
                     Sessions = template.Sessions,
                     Index = services.GetRequiredService<SegmentIndex>(),
                     StartCameras = saved.Cameras,
+                    LiveMemoryBytes = template.LiveMemoryBytes,
+
+                    // The control plane's wizard checked each address; a name may resolve elsewhere since, so every connect is judged again.
+                    MayConnectTo = template.MayConnectTo ?? CameraAddresses.MayReach,
                 });
         });
+        builder.Services.AddSingleton(services =>
+        {
+            TicketKey key = TicketKey.LoadOrReplace(Path.Combine(options.Keys, TicketKeyFileName), services.GetRequiredService<TimeProvider>());
+            if (key.SetAside is { } aside)
+            {
+                HostLog.TicketKeySetAside(services.GetRequiredService<ILoggerFactory>().CreateLogger("Bullseye.Media.Host"), Path.Combine(options.Keys, TicketKeyFileName), aside);
+            }
+
+            return new MediaTicketSigner(key.Key, services.GetRequiredService<TimeProvider>());
+        });
+        builder.Services.AddSingleton(services => new VideoMetrics(services.GetRequiredService<MediaCore>().Meter));
         builder.Services.AddSingleton(MediaComposition.Retention);
         builder.Services.AddSingleton(services => new PreviewStreams(
             services.GetRequiredService<MediaCore>().Services,
@@ -179,6 +242,13 @@ public static class ServeHost
 
         WebApplication app = builder.Build();
         app.MapGrpcService<MediaControlService>();
+
+        // The client certificate gates every request on the listener, WebSockets included; the ticket gates each video request.
+        app.UseWebSockets();
+        MediaEndpoints.Map(app);
+
+        // Read now, so a key directory that cannot be written stops the start (exit 2) instead of the first viewer.
+        _ = app.Services.GetRequiredService<MediaTicketSigner>();
         WarnOfOpenSecrets(app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("Bullseye.Media.Host"), options);
         return app;
     }
@@ -186,7 +256,7 @@ public static class ServeHost
     /// <summary>On Unix, a key directory or a key file that others may read is said at every start (Windows has no mode to look at).</summary>
     private static void WarnOfOpenSecrets(ILogger logger, ServeOptions options)
     {
-        foreach (string path in (string[])[options.Keys, Path.Combine(options.Keys, IdentityFileName), Path.Combine(options.Keys, KeyFileName)])
+        foreach (string path in (string[])[options.Keys, Path.Combine(options.Keys, IdentityFileName), Path.Combine(options.Keys, KeyFileName), Path.Combine(options.Keys, TicketKeyFileName)])
         {
             if ((File.Exists(path) || Directory.Exists(path)) && KeyFile.IsOpenToOthers(path))
             {

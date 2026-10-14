@@ -244,4 +244,19 @@ internal static partial class HostLog
 
     [LoggerMessage(Level = LogLevel.Error, Message = "The media core's key {Path} is not a key and was moved to {SetAside}; a new one was made. What was saved under the old one cannot be read: nothing is recorded until the control plane sends its configuration")]
     public static partial void MediaKeySetAside(ILogger logger, string path, string setAside);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "The media ticket key {Path} is not a key and was moved to {SetAside}; a new one was made. The control plane must read the new key: video it asks for with tickets signed by the old one is refused until it does")]
+    public static partial void TicketKeySetAside(ILogger logger, string path, string setAside);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "A live viewer of {Kind} {Camera} {Stream} was not started: {Reason}")]
+    public static partial void LiveNotStarted(ILogger logger, string kind, string camera, string stream, string reason);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "A live viewer of {Kind} {Camera} {Stream} ended with close code {Code}; the viewer left first: {ViewerGone}")]
+    public static partial void LiveEnded(ILogger logger, string kind, string camera, string stream, int code, bool viewerGone);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "A live viewer of {Kind} {Camera} {Stream} ended with close code {Code} because its session failed")]
+    public static partial void LiveFailed(ILogger logger, Exception error, string kind, string camera, string stream, int code);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Segment {Start} of {Camera} {Stream} could not be served: the recordings location or the index did not answer; the player asks again")]
+    public static partial void SegmentUnavailable(ILogger logger, Exception error, string camera, string stream, long start);
 }
