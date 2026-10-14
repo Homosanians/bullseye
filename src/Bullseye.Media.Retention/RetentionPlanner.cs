@@ -77,7 +77,7 @@ namespace Bullseye.Media.Retention;
 public static class RetentionPlanner
 {
     /// <summary>The largest accepted number of days in a policy.</summary>
-    public const double MaxDays = 100_000;
+    public const double MaxDays = RetentionLimits.MaxDays;
 
     /// <summary>The most <see cref="RetentionAlertKind.SnapshotRowInvalid"/> alerts one plan lists.</summary>
     public const int MaxRowAlerts = 100;

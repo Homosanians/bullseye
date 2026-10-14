@@ -166,4 +166,10 @@ internal static partial class ControlLog
 
     [LoggerMessage(Level = LogLevel.Information, Message = "A camera could not be read (adoption not begun): {Failure}")]
     public static partial void CameraNotRead(ILogger logger, Bullseye.Control.Onvif.OnvifFailure failure);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The global settings were changed by {User} to revision {Revision}: {Settings} (pushed to the media core: {Pushed})")]
+    public static partial void GlobalSettingsChanged(ILogger logger, string user, long revision, string settings, bool pushed);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The settings of camera {Camera} were changed by {User} to revision {Revision}: {Settings} (pushed to the media core: {Pushed})")]
+    public static partial void CameraSettingsChanged(ILogger logger, string camera, string user, long revision, string settings, bool pushed);
 }

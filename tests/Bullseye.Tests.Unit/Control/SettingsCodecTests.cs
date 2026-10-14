@@ -434,4 +434,12 @@ public class SettingsCodecTests
             OptionalPaths.Order(),
             SettingsCodec.Paths.Where(path => SetProperties(SettingsCodec.FromJson($"{{\"{path}\":null}}")).Length == 1).Order());
     }
+
+    [Fact]
+    public void Exactly_the_optional_settings_have_a_no_value_state()
+    {
+        Assert.Equal(OptionalPaths.Order(), SettingsCodec.Paths.Where(SettingsCodec.HasNoValueState).Order());
+        Assert.False(SettingsCodec.HasNoValueState("no.such.setting"));
+        Assert.False(SettingsCodec.HasNoValueState(null!));
+    }
 }
