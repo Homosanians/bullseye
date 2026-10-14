@@ -41,14 +41,27 @@ public class AccessTests
     }
 
     [Fact]
-    public async Task A_route_without_a_stated_action_still_needs_a_session()
+    public async Task A_route_without_a_stated_action_still_needs_a_session_whatever_kind_of_endpoint_it_is()
     {
-        // A route a later task might add and forget to state an action for.
-        await using ControlHostFixture host = await ControlHostFixture.StartAsync(null, withAdmin: true, https: false, app => app.MapApi().MapGet("forgotten", () => "ok"));
+        // Routes a later task might add and forget to state an action for: a handler, and a plain
+        // request delegate (which endpoint filters never see).
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync(null, withAdmin: true, https: false, app =>
+        {
+            RouteGroupBuilder api = app.MapApi();
+            api.MapGet("forgotten", () => "ok");
+            api.Map("raw", (RequestDelegate)(context => context.Response.WriteAsync("ok")));
+        });
 
-        Assert.Equal(HttpStatusCode.Unauthorized, (await host.Client.GetAsync("api/v1/forgotten")).StatusCode);
+        foreach (string path in new[] { "api/v1/forgotten", "api/v1/raw" })
+        {
+            Assert.Equal(HttpStatusCode.Unauthorized, (await host.Client.GetAsync(path)).StatusCode);
+        }
+
         await host.SignInAsync();
-        Assert.Equal(HttpStatusCode.OK, (await host.Client.GetAsync("api/v1/forgotten")).StatusCode);
+        foreach (string path in new[] { "api/v1/forgotten", "api/v1/raw" })
+        {
+            Assert.Equal(HttpStatusCode.OK, (await host.Client.GetAsync(path)).StatusCode);
+        }
     }
 
     [Fact]

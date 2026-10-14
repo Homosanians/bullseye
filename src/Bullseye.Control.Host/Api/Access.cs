@@ -17,23 +17,31 @@ namespace Bullseye.Control.Host.Api;
 /// </summary>
 public static class Access
 {
-    /// <summary>The <c>api/v1</c> group. Every route in it needs a session unless it is marked open.</summary>
+    /// <summary>The <c>api/v1</c> group. Every endpoint in it needs a session unless it is marked open (<see cref="UseSessionGate"/>).</summary>
     public static RouteGroupBuilder MapApi(this IEndpointRouteBuilder app)
     {
-        RouteGroupBuilder api = app.MapGroup("api/v1");
-        api.AddEndpointFilter(async (context, next) =>
-        {
-            HttpContext http = context.HttpContext;
-            if (http.GetEndpoint()?.Metadata.GetMetadata<OpenRouteMetadata>() is null && http.Principal() is null)
-            {
-                http.RequestServices.GetRequiredService<ApiMeasurements>().Refused("session_required");
-                return Problems.NoSession();
-            }
-
-            return await next(context).ConfigureAwait(false);
-        });
-        return api;
+        ArgumentNullException.ThrowIfNull(app);
+        return app.MapGroup("api/v1").WithMetadata(new ApiMetadata());
     }
+
+    /// <summary>
+    /// Answers 401 for an endpoint of <see cref="MapApi"/> that is not open when nobody is signed
+    /// in. A middleware after routing, not an endpoint filter: filters run only for route-handler
+    /// delegates, and an endpoint mapped with a plain <c>RequestDelegate</c> (a WebSocket relay,
+    /// say) would skip them.
+    /// </summary>
+    public static IApplicationBuilder UseSessionGate(this IApplicationBuilder app) => app.Use(async (context, next) =>
+    {
+        EndpointMetadataCollection? metadata = context.GetEndpoint()?.Metadata;
+        if (metadata?.GetMetadata<ApiMetadata>() is not null && metadata.GetMetadata<OpenRouteMetadata>() is null && context.Principal() is null)
+        {
+            context.RequestServices.GetRequiredService<ApiMeasurements>().Refused("session_required");
+            await Problems.NoSession().ExecuteAsync(context).ConfigureAwait(false);
+            return;
+        }
+
+        await next(context).ConfigureAwait(false);
+    });
 
     /// <summary>Marks one of the three routes that answer without a session.</summary>
     public static RouteHandlerBuilder AllowWithoutSession(this RouteHandlerBuilder route) =>
@@ -68,6 +76,9 @@ public static class Access
 
     /// <summary>The access action a route states.</summary>
     public sealed record ActionMetadata(AccessAction Action);
+
+    /// <summary>An endpoint of the <c>api/v1</c> group.</summary>
+    public sealed class ApiMetadata;
 
     /// <summary>A route that answers without a session.</summary>
     public sealed class OpenRouteMetadata;

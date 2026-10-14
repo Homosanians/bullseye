@@ -152,6 +152,7 @@ public static class ControlApp
         }
 
         app.UseRouting();
+        app.UseSessionGate();
         if (options.ExposeOpenApi)
         {
             app.MapOpenApi("openapi/{documentName}.json");
