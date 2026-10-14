@@ -86,7 +86,8 @@ export const PROBLEM_CAMERA_EXISTS = 'urn:bullseye:problem:camera-exists';
 export const PROBLEM_ADOPTION_NOT_TESTED = 'urn:bullseye:problem:adoption-not-tested';
 /**
  * 422 on `POST adoptions`: the camera puts its login into its stream addresses, where it cannot be
- * cut out. Offer to add the camera by its stream addresses (`POST adoptions/manual`) instead.
+ * cut out. Such a camera cannot be recorded in this version, by hand either: `POST adoptions/manual`
+ * refuses an address that holds a login too. The title and detail say so.
  */
 export const PROBLEM_CAMERA_LOGIN_IN_ADDRESS = 'urn:bullseye:problem:camera-login-in-address';
 /**

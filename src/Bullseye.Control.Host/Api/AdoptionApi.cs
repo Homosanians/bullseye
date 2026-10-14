@@ -30,6 +30,11 @@ public static class AdoptionApi
         "The camera expects a different authentication mode",
     ];
 
+    /// <summary>The detail of <see cref="Problems.CameraLoginInAddress"/>: there is no way round it in this version.</summary>
+    public const string LoginInAddressDetail = "This version of Bullseye cannot record a camera that needs its login in the stream address. Look in the camera's settings for a stream that takes the login apart from the address.";
+
+    private const string LoginRule = "This address holds a login. The camera's user name and password go in the login fields below, not in the address.";
+
     private const string AddressRule = "Must be an rtsp:// or rtsps:// address with a host and without a user name or password in it; give those in the fields below.";
 
     public static void Map(RouteGroupBuilder api)
@@ -148,7 +153,7 @@ public static class AdoptionApi
         catch (OnvifException error) when (error.Failure == OnvifFailure.StreamAddressHoldsLogin)
         {
             ControlLog.CameraNotRead(logger, error.Failure);
-            return Problems.Of(StatusCodes.Status422UnprocessableEntity, Problems.CameraLoginInAddress, "The camera puts its login in the stream address", "Enter the stream address by hand.");
+            return Problems.Of(StatusCodes.Status422UnprocessableEntity, Problems.CameraLoginInAddress, "The camera puts its login in the stream address", LoginInAddressDetail);
         }
         catch (OnvifException error) when (CameraNetwork.IsRefusal(error))
         {
@@ -425,6 +430,13 @@ public static class AdoptionApi
             && address.UserInfo.Length == 0
             && Uri.CheckHostName(address.Host) != UriHostNameType.Unknown)
         {
+            // The media core refuses an address that holds a login (CoreConfiguration), by this same rule.
+            if (Bullseye.Diagnostics.SecretRedactor.HoldsLogin(address))
+            {
+                errors.Add(new FieldError(field, LoginRule));
+                return null;
+            }
+
             return address;
         }
 

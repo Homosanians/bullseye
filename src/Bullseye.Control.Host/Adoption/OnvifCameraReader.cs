@@ -75,7 +75,15 @@ public sealed class OnvifCameraReader(OnvifConnector connect, TimeProvider time,
         {
             try
             {
-                addresses[profile.Token] = await StepAsync(token => client.GetStreamUriAsync(media, profile.Token, token), whole.Token, cancellation).ConfigureAwait(false);
+                Uri address = await StepAsync(token => client.GetStreamUriAsync(media, profile.Token, token), whole.Token, cancellation).ConfigureAwait(false);
+
+                // Cleaned, it holds no login; if it still did, the media core would refuse to record it.
+                if (Bullseye.Diagnostics.SecretRedactor.HoldsLogin(address))
+                {
+                    throw new OnvifException("The camera puts its login in the stream address.") { Failure = OnvifFailure.StreamAddressHoldsLogin };
+                }
+
+                addresses[profile.Token] = address;
                 usable.Add(profile);
             }
             catch (OnvifException error) when (!error.IsLoginRefused && error.Failure is not (OnvifFailure.Unreachable or OnvifFailure.StreamAddressHoldsLogin))

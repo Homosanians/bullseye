@@ -313,7 +313,8 @@ public class AdoptionApiTests
         seen.Add(probed);
         seen.Add((await SendAsync(host.Client, HttpMethod.Post, "adoptions", new { cameraId = camera.GetProperty("id").GetString(), username = "viewer", password = "a-wrong-password" })).Text);
         seen.Add((await SendAsync(host.Client, HttpMethod.Post, "adoptions/manual", new { name = "Old cam", mainAddress = "rtsp://user:typed-secret@192.0.2.80/main", subAddress = "rtsp://192.0.2.80/sub?password=typed-secret", username = "", password = "" })).Text);
-        string manual = (await SendAsync(host.Client, HttpMethod.Post, "adoptions/manual", new { name = "Older cam", mainAddress = "rtsp://192.0.2.81/main?password=typed-secret", subAddress = (string?)null, username = "someone", password = "another-typed-secret" })).Text;
+        seen.Add((await SendAsync(host.Client, HttpMethod.Post, "adoptions/manual", new { name = "Old cam", mainAddress = "rtsp://192.0.2.80/live;password=typed-secret/main", subAddress = (string?)null, username = "", password = "" })).Text);
+        string manual = (await SendAsync(host.Client, HttpMethod.Post, "adoptions/manual", new { name = "Older cam", mainAddress = "rtsp://192.0.2.81/main?channel=1", subAddress = (string?)null, username = "someone", password = "another-typed-secret" })).Text;
         seen.Add(manual);
         seen.Add((await SendAsync(host.Client, HttpMethod.Post, $"adoptions/{JsonDocument.Parse(manual).RootElement.GetProperty("id").GetString()}/test")).Text);
 
@@ -482,7 +483,8 @@ public class AdoptionApiTests
         (HttpStatusCode status, JsonElement problem, string text) = await SendAsync(host.Client, HttpMethod.Post, "adoptions", new { cameraId = camera.GetProperty("id").GetString(), username = "viewer", password = Password });
 
         Assert.Equal((HttpStatusCode.UnprocessableEntity, "urn:bullseye:problem:camera-login-in-address"), (status, problem.GetProperty("type").GetString()));
-        Assert.Equal("Enter the stream address by hand.", problem.GetProperty("detail").GetString());
+        Assert.Equal(Bullseye.Control.Host.Api.AdoptionApi.LoginInAddressDetail, problem.GetProperty("detail").GetString());
+        Assert.DoesNotContain("by hand", problem.GetProperty("detail").GetString()!, StringComparison.Ordinal);
         Assert.DoesNotContain(Password, text, StringComparison.Ordinal);
         Assert.Equal(0, Adoptions(host).Open);
     }
@@ -534,7 +536,7 @@ public class AdoptionApiTests
     public async Task A_camera_by_hand_with_two_streams_and_a_login_records_both_under_its_name()
     {
         await using ControlHostFixture host = await HostAsync();
-        (HttpStatusCode status, JsonElement adoption, _) = await SendAsync(host.Client, HttpMethod.Post, "adoptions/manual", new { name = " Old cam ", mainAddress = "rtsp://192.0.2.80/main?password=kept-sealed", subAddress = "rtsp://192.0.2.80/sub", username = "someone", password = "made-up" });
+        (HttpStatusCode status, JsonElement adoption, _) = await SendAsync(host.Client, HttpMethod.Post, "adoptions/manual", new { name = " Old cam ", mainAddress = "rtsp://192.0.2.80/main?channel=1&subtype=0", subAddress = "rtsp://192.0.2.80/sub", username = "someone", password = "made-up" });
         Assert.Equal(HttpStatusCode.Created, status);
         string id = IdOf(adoption);
         Assert.Equal(("manual-main", "manual-sub"), (adoption.GetProperty("roles").GetProperty("mainProfileToken").GetString(), adoption.GetProperty("roles").GetProperty("subProfileToken").GetString()));
@@ -545,12 +547,39 @@ public class AdoptionApiTests
         Assert.Equal((HttpStatusCode.Created, "old-cam", "Old cam", "Added by address"), (status, device.GetProperty("id").GetString(), device.GetProperty("name").GetString(), device.GetProperty("model").GetString()));
         CameraStore store = host.Services.GetRequiredService<CameraStore>();
         CameraSecret secret = store.Secret("old-cam");
-        Assert.Equal(("someone", "made-up", "rtsp://192.0.2.80/main?password=kept-sealed", "rtsp://192.0.2.80/sub"), (secret.UserName, secret.Password, secret.MainAddress.OriginalString, secret.SubAddress!.OriginalString));
+        Assert.Equal(("someone", "made-up", "rtsp://192.0.2.80/main?channel=1&subtype=0", "rtsp://192.0.2.80/sub"), (secret.UserName, secret.Password, secret.MainAddress.OriginalString, secret.SubAddress!.OriginalString));
         Assert.Equal((null, null, null), (store.Find("old-cam")!.DeviceService, store.Find("old-cam")!.MainProfile, store.Find("old-cam")!.SubProfile));
 
         // The same camera by hand a second time is refused.
-        (status, JsonElement problem, _) = await SendAsync(host.Client, HttpMethod.Post, "adoptions/manual", new { name = "Again", mainAddress = "rtsp://192.0.2.80/main?password=kept-sealed", subAddress = (string?)null, username = "", password = "" });
+        (status, JsonElement problem, _) = await SendAsync(host.Client, HttpMethod.Post, "adoptions/manual", new { name = "Again", mainAddress = "rtsp://192.0.2.80/main?channel=1&subtype=0", subAddress = (string?)null, username = "", password = "" });
         Assert.Equal((HttpStatusCode.Conflict, "urn:bullseye:problem:camera-exists"), (status, problem.GetProperty("type").GetString()));
+    }
+
+    [Theory]
+    [InlineData("rtsp://192.0.2.80/main?password=made-up-secret", false)]
+    [InlineData("rtsp://192.0.2.80/main?user=admin&pwd=made-up-secret", false)]
+    [InlineData("rtsp://192.0.2.80/live;password=made-up-secret/main", false)]
+    [InlineData("rtsp://192.0.2.80/user=admin&password=made-up-secret&channel=1.sdp", false)]
+    [InlineData("rtsp://192.0.2.80/main#password=made-up-secret", false)]
+    [InlineData("rtsp://192.0.2.80/main?channel=1&subtype=0", true)]
+    [InlineData("rtsp://192.0.2.80/Streaming/Channels/101", true)]
+    [InlineData("rtsps://192.0.2.80:322/main?user=admin", true)]
+    public async Task The_wizard_takes_a_stream_address_by_hand_exactly_when_the_recorder_would_record_it(string address, bool recordable)
+    {
+        await using ControlHostFixture host = await HostAsync();
+        var camera = new Bullseye.Media.Host.CoreCamera("gate", "viewer", "made-up", [new Bullseye.Media.Host.CoreStream(Bullseye.Media.Domain.StreamRole.Main, new Uri(address), TimeSpan.FromSeconds(20), true)], Bullseye.Media.Host.CoreConfiguration.DefaultRetention);
+        bool recorded = Bullseye.Media.Host.CoreRules.ProblemOf(camera) is null;
+        Assert.Equal(recordable, recorded);
+
+        (HttpStatusCode status, JsonElement body, string text) = await SendAsync(host.Client, HttpMethod.Post, "adoptions/manual", new { name = "Old cam", mainAddress = address, subAddress = (string?)null, username = "viewer", password = "made-up" });
+
+        Assert.Equal(recorded ? HttpStatusCode.Created : HttpStatusCode.UnprocessableEntity, status);
+        if (!recorded)
+        {
+            Assert.Equal("mainAddress", body.GetProperty("errors")[0].GetProperty("path").GetString());
+            Assert.Contains("login fields", body.GetProperty("errors")[0].GetProperty("message").GetString(), StringComparison.Ordinal);
+            Assert.DoesNotContain("made-up-secret", text, StringComparison.Ordinal);
+        }
     }
 
     [Theory]

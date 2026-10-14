@@ -249,7 +249,7 @@ public sealed record HostConfiguration(
             {
                 problems.Add($"{stream}: the address must be an rtsp:// or rtsps:// address.");
             }
-            else if (!string.IsNullOrEmpty(address.UserInfo) || SecretRedactor.HoldsPasswordParameter(model.Address))
+            else if (SecretRedactor.HoldsLogin(address))
             {
                 // Before the host, or as a parameter of the path, query or fragment (/user=admin&password=x&channel=1.sdp).
                 // The address as written is checked, so that nothing the Uri class normalizes can hide a name.
