@@ -4,6 +4,7 @@ using Bullseye.Media.Domain;
 using Bullseye.Media.Host;
 using Bullseye.Media.Mp4;
 using Bullseye.Media.Recording;
+using Bullseye.Media.Storage;
 using Bullseye.Tools.GapCheck;
 using Xunit.Abstractions;
 
@@ -373,6 +374,37 @@ public class RecorderTests(ITestOutputHelper results)
             Assert.True(received >= 125, $"{stream.Name}: only {received} frames received before the stop\n{what}");
             Assert.True(received == inFiles, $"{stream.Name}: {received} frames received, {inFiles} in the files\n{what}");
         }
+    }
+
+    [SimulatorUnixFact]
+    public async Task The_process_leaves_an_index_beside_the_recordings_that_knows_every_closed_segment()
+    {
+        await using HostProcess host = HostProcess.Start(SimulatedStream.Three, segmentSeconds: 2);
+        await host.UntilRecordingAsync(SimulatedStream.Three);
+        await host.UntilSegmentsAsync(SimulatedStream.Three, 3); // files are counted, seconds are not
+        host.Terminate();
+        Assert.True(await host.ExitsWithinAsync(TimeSpan.FromSeconds(15)), host.Log);
+        Assert.Equal(0, host.ExitCode);
+
+        // Opened without reading anything back from the files: every row is one the recorders reported.
+        string indexFile = Path.Combine(host.Root, SegmentIndex.FileName);
+        Assert.True(File.Exists(indexFile), host.Log);
+        var store = new FileSegmentStore(host.Root);
+        using SegmentIndex index = SegmentIndex.OpenOrRebuild(indexFile, store, TimeProvider.System, out IndexRecovery recovery, fill: false);
+        Assert.False(recovery.Rebuilt, host.Log);
+        SegmentEntry[] files = [.. store.List()];
+        IReadOnlyList<IndexedSegment> rows = index.AllClosed();
+        Assert.Equal(files.Select(file => SegmentPath.For(file.Id)).Order(), rows.Select(row => SegmentPath.For(row.Id)).Order());
+        foreach (SegmentEntry file in files)
+        {
+            IndexedSegment row = rows.Single(segment => segment.Id == file.Id);
+            Assert.Equal(file.SizeBytes, row.SizeBytes);
+            Assert.NotNull(index.Keyframes(file.Id));
+        }
+
+        // And a reconcile finds nothing the index lacks.
+        Assert.Equal(0, index.AddMissing(store).Added);
+        Assert.DoesNotContain("segment index could not", host.Log, StringComparison.Ordinal);
     }
 
     /// <summary>How many frames a segment file holds.</summary>
