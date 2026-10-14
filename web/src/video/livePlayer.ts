@@ -1,24 +1,47 @@
 /*
  * One live picture: a reconnecting stream (liveStream.ts) played through a media source
- * (mse.ts). This is everything a tile does that is not drawing, in plain TypeScript against
+ * (mse.ts), and the hand-over (handOver.ts) whenever another connection takes over the
+ * picture. This is everything a tile does that is not drawing, in plain TypeScript against
  * small interfaces, so it is tested with stand-ins for the socket, the media source and the
  * video element (livePlayer.test.ts).
  *
  * Every connection gets a new media source, because its MP4 timeline starts at zero again.
  * A new media source means a video element that shows nothing until its first frame is
  * decoded. So a tile has two stacked video elements: the next connection is prepared in the
- * one behind, and the two change places when its first picture is there (`onFront`). The last
- * picture of the connection before stays until then; nothing flashes when a camera restarts.
+ * one behind, and the two change places (`onFront`) when the hand-over says so. Two kinds of
+ * next connection use the element behind:
+ *
+ * - a reconnect of the stream on screen (a camera restart, a viewer that was too slow);
+ * - another stream of the same camera (`switchTo`, `prepare`): main for a tile that was on
+ *   sub, or the other way. The stream on screen keeps playing until the other one is lined
+ *   up with it; if the other one cannot be played, or is not there in time, the picture stays
+ *   on the stream it was on and `onSwitchFailed` says why.
+ *
+ * When both connections say where their time zero is on the server's clock, the hand-over
+ * lines the next picture up with the one on screen and changes places without a blank frame
+ * and without a step back. A server that does not say it gets what Task 33 did: the two change
+ * places when the next element has its first picture (`loadeddata`).
  */
 import { canPlay, mimeType } from './codecs';
+import { HandOver, type FramedVideo } from './handOver';
 import { LiveStream, type LiveInit, type LiveState, type WebSocketLike } from './liveStream';
-import { MsePlayer, type MediaSourceClass, type VideoLike } from './mse';
+import { MsePlayer, type MediaSourceClass } from './mse';
+
+/** How long a switch to another stream may take to have a decoded picture. */
+export const SWITCH_START_MS = 3000;
+/** How long a switch may take in all, lining up included (a group of pictures of 15 s decodes slowly). */
+export const SWITCH_LIMIT_MS = 10_000;
+/** A stream prepared and never asked for is let go after this long. */
+export const PREPARE_IDLE_MS = 15_000;
+
+/** Why a switch to another stream gave up. */
+export type SwitchFailure = 'unsupported' | 'unavailable' | 'unreachable' | 'failed' | 'timeout';
 
 export interface LivePlayerOptions {
-  /** The WebSocket address of the stream. */
+  /** The WebSocket address of the stream to start with. */
   url: string;
   /** The tile's two video elements. Both muted, or a browser will not let them start. */
-  videos: readonly [VideoLike, VideoLike];
+  videos: readonly [FramedVideo, FramedVideo];
   /** `MediaSource` or its like; null where the browser has none. */
   mediaSource: MediaSourceClass | null;
   /**
@@ -33,28 +56,57 @@ export interface LivePlayerOptions {
   waitForStreamMs?: number;
   /** See `LiveStreamOptions.frameIntervalMs`. */
   frameIntervalMs?: number;
-  /** The state to show, when it changes. For `unsupported` the detail is the codec, if known. */
+  /** The state of the stream whose picture is shown, when it changes. For `unsupported` the detail is the codec, if known. */
   onState: (state: LiveState, detail?: string) => void;
   /** Which of the two videos holds the picture to show. */
   onFront: (index: 0 | 1) => void;
+  /** The address whose picture is shown, when it changes. */
+  onShowing?: (url: string) => void;
+  /** A switch to `url` gave up; the picture stays where it was. For `unsupported` the detail is the codec. */
+  onSwitchFailed?: (url: string, reason: SwitchFailure, detail?: string) => void;
+}
+
+/** One stream: its address and its connection, which reconnects by itself. */
+interface Line {
+  url: string;
+  stream: LiveStream;
+  /** The last state it said. */
+  state: [LiveState, string | undefined] | null;
 }
 
 interface Attached {
   player: MsePlayer;
   index: 0 | 1;
+  line: Line;
+  startMs: number | null;
+  handOver: HandOver | null;
+  /** Removes a `loadeddata` listener of the hand-over without times. */
+  forget: (() => void) | null;
+  loaded: boolean;
 }
 
 export class LivePlayer {
-  private stream: LiveStream | null = null;
+  /** The stream whose picture shows (or will, as the first one). */
+  private shown: Line | null = null;
+  /** A stream being switched to, or prepared. */
+  private incoming: Line | null = null;
+  private committed = false;
+  /** True when the shown stream was stopped because a switch needed the element behind. */
+  private shownHalted = false;
   /** The player whose picture shows. */
   private current: Attached | null = null;
-  /** The player of a newer connection, behind `current` until its first picture is decoded. */
+  /** The player behind `current`: a reconnect of the shown stream, or the incoming stream. */
   private next: Attached | null = null;
-  private forget: (() => void) | null = null;
-  /** Where the playhead was when the stream last asked whether the picture moves. */
-  private mark = 0;
+  private timers: ReturnType<typeof setTimeout>[] = [];
+  /** Where the playhead was when a stream last asked whether the picture moves, by line. */
+  private marks = new WeakMap<Line, number>();
 
   constructor(private readonly options: LivePlayerOptions) {}
+
+  /** The address whose picture shows, or that is starting. */
+  get showing(): string | null {
+    return this.shown?.url ?? null;
+  }
 
   start(): void {
     this.stop();
@@ -67,88 +119,314 @@ export class LivePlayer {
       onState('unsupported', codec);
       return;
     }
-    this.stream = new LiveStream({
-      url: this.options.url,
-      createSocket: this.options.createSocket,
-      checkSession: this.options.checkSession,
-      waitForStreamMs: this.options.waitForStreamMs,
-      frameIntervalMs: this.options.frameIntervalMs,
-      onInit: (init) => this.begin(init, mediaSource),
-      onData: (bytes) => {
-        (this.next ?? this.current)?.player.append(bytes);
-      },
-      isPlaying: () => this.moved(),
-      onState: (state, detail) => {
-        // Final states: nothing will play here until the tile is started again.
-        if (state === 'unsupported' || state === 'signedOut') this.release();
-        onState(state, detail);
-      },
-    });
-    this.stream.start();
+    this.shown = this.line(this.options.url);
+    this.options.onShowing?.(this.options.url);
+    this.shown.stream.start();
   }
 
-  /** Closes the socket and releases both video elements and every media source. */
+  /** Closes every socket and releases both video elements and every media source. */
   stop(): void {
-    this.stream?.stop();
-    this.stream = null;
+    // Nothing comes back: a stream stopped for a switch stays stopped.
+    this.shownHalted = false;
+    this.dropIncoming();
+    this.shown?.stream.stop();
+    this.shown = null;
+    this.shownHalted = false;
     this.release();
   }
 
-  /** A connection described its stream: give it a player of its own. */
-  private begin(init: LiveInit, Source: MediaSourceClass): boolean {
-    if (!canPlay(init.codec, Source)) return false;
-    // A connection that ended before its first picture: its player never showed anything.
+  /**
+   * Shows another stream of the camera, with a hand-over: the picture on screen stays until
+   * the other one is lined up with it. `codec`, where known, spares a socket for a stream
+   * this device cannot play. The address on screen cancels a switch that has not happened.
+   */
+  switchTo(url: string, codec: string | null = null): void {
+    if (this.shown === null || this.current === null) {
+      // Nothing on screen to keep: start over on the other stream.
+      this.options.url = url;
+      this.options.codec = codec;
+      this.start();
+      return;
+    }
+    if (url === this.shown.url) {
+      this.dropIncoming();
+      return;
+    }
+    if (this.incoming?.url === url) {
+      if (!this.committed) this.commit();
+      return;
+    }
+    this.begin(url, codec, true);
+  }
+
+  /**
+   * Opens another stream out of sight, so that a switch to it soon after is quick. It is let
+   * go by `cancelPrepared`, by a switch elsewhere, or after PREPARE_IDLE_MS.
+   */
+  prepare(url: string, codec: string | null = null): void {
+    if (this.shown === null || this.current === null || this.committed) return;
+    if (url === this.shown.url || this.incoming?.url === url) return;
+    this.begin(url, codec, false);
+  }
+
+  /** Lets go of a stream that was prepared and not switched to. */
+  cancelPrepared(): void {
+    if (this.incoming !== null && !this.committed) this.dropIncoming();
+  }
+
+  private line(url: string): Line {
+    const line: Line = {
+      url,
+      state: null,
+      stream: new LiveStream({
+        url,
+        createSocket: this.options.createSocket,
+        checkSession: this.options.checkSession,
+        waitForStreamMs: this.options.waitForStreamMs,
+        frameIntervalMs: this.options.frameIntervalMs,
+        onInit: (init) => this.described(line, init),
+        onData: (bytes) => {
+          const fed = this.fed(line);
+          fed?.player.append(bytes);
+          fed?.handOver?.poke();
+        },
+        isPlaying: () => this.moved(line),
+        onState: (state, detail) => {
+          line.state = [state, detail];
+          this.stated(line, state, detail);
+        },
+      }),
+    };
+    return line;
+  }
+
+  private begin(url: string, codec: string | null, committed: boolean): void {
+    this.dropIncoming();
+    const Source = this.options.mediaSource;
+    if (Source === null) return;
+    if (codec !== null && !canPlay(codec, Source)) {
+      if (committed) this.options.onSwitchFailed?.(url, 'unsupported', codec);
+      return;
+    }
+    // A reconnect of the stream on screen that has no picture yet gives up its element, and
+    // the stream on screen stops: its last picture stays until the other one takes over.
+    if (this.next !== null && this.next.line === this.shown) {
+      this.dropNext();
+      this.haltShown();
+    }
+    this.incoming = this.line(url);
+    this.committed = false;
+    if (committed) this.commit();
+    else {
+      this.timers.push(
+        setTimeout(() => {
+          this.cancelPrepared();
+        }, PREPARE_IDLE_MS),
+      );
+    }
+    this.incoming.stream.start();
+  }
+
+  private commit(): void {
+    const line = this.incoming;
+    if (line === null) return;
+    this.committed = true;
+    this.clearTimers();
+    this.timers.push(
+      setTimeout(() => {
+        if (this.incoming === line && !(this.next?.line === line && this.next.loaded)) {
+          this.giveUp(line, 'timeout');
+        }
+      }, SWITCH_START_MS),
+      setTimeout(() => {
+        if (this.incoming === line) this.giveUp(line, 'timeout');
+      }, SWITCH_LIMIT_MS),
+    );
+    const next = this.next?.line === line ? this.next : null;
+    if (next?.handOver) next.handOver.commit();
+    else if (next?.loaded) this.swap(next);
+  }
+
+  private stated(line: Line, state: LiveState, detail: string | undefined): void {
+    if (line === this.incoming) {
+      // Before its picture is shown, a stream that cannot be had is given up on.
+      const reason: SwitchFailure | null =
+        state === 'unsupported'
+          ? 'unsupported'
+          : state === 'waiting'
+            ? 'unavailable'
+            : state === 'reconnecting' || state === 'signedOut'
+              ? 'unreachable'
+              : state === 'failed'
+                ? 'failed'
+                : null;
+      if (reason !== null) this.giveUp(line, reason, detail);
+      return;
+    }
+    if (line !== this.shown) return;
+    // Final states: nothing will play here until the tile is started again.
+    if (state === 'unsupported' || state === 'signedOut') {
+      this.dropIncoming();
+      this.release();
+    }
+    this.options.onState(state, detail);
+  }
+
+  /** A switch failed: let the other stream go, and keep (or bring back) the one on screen. */
+  private giveUp(line: Line, reason: SwitchFailure, detail?: string): void {
+    if (line !== this.incoming) return;
+    const told = this.committed;
+    this.dropIncoming();
+    if (told) this.options.onSwitchFailed?.(line.url, reason, detail);
+  }
+
+  /** A connection described its stream: give it a player of its own, behind the picture. */
+  private described(line: Line, init: LiveInit): boolean {
+    const Source = this.options.mediaSource;
+    if (Source === null || !canPlay(init.codec, Source)) return false;
+    if (line === this.shown && this.incoming !== null) {
+      // The stream on screen reconnected while another one is coming: the element behind is
+      // the other one's. The picture on screen stays as it is until the other one takes over.
+      this.haltShown();
+      return true;
+    }
+    if (line !== this.shown && line !== this.incoming) return false;
+    // A connection that ended before its picture was shown: its player never showed anything.
     this.dropNext();
 
     const index = this.current ? (this.current.index === 0 ? 1 : 0) : 0;
     const video = this.options.videos[index];
-    const stream = this.stream;
     const player = new MsePlayer(video, Source, {
       live: true,
+      steered: this.current !== null,
       onFailed: (reason) => {
         // Only the player being fed can fail the stream; an old picture left standing cannot.
-        if ((this.next ?? this.current)?.player === player) stream?.fail(reason);
+        if (this.fed(line)?.player === player) line.stream.fail(reason);
       },
     });
-    const attached: Attached = { player, index };
-    this.mark = 0;
+    const attached: Attached = {
+      player,
+      index,
+      line,
+      startMs: init.startMs,
+      handOver: null,
+      forget: null,
+      loaded: false,
+    };
+    this.marks.set(line, 0);
     void player.start(mimeType(init.codec));
 
-    if (this.current === null) {
+    const current = this.current;
+    if (current === null) {
       this.current = attached;
       this.options.onFront(index);
       return true;
     }
     this.next = attached;
-    const onPicture = () => {
-      this.forget?.();
-      if (this.next !== attached) return;
-      this.current?.player.stop();
-      this.current = attached;
-      this.next = null;
-      this.options.onFront(index);
+    const onLoaded = () => {
+      attached.loaded = true;
+      if (attached.handOver === null && (line === this.shown || this.committed))
+        this.swap(attached);
     };
-    video.addEventListener('loadeddata', onPicture);
-    this.forget = () => {
-      video.removeEventListener('loadeddata', onPicture);
-      this.forget = null;
+    video.addEventListener('loadeddata', onLoaded);
+    attached.forget = () => {
+      video.removeEventListener('loadeddata', onLoaded);
+      attached.forget = null;
     };
+    if (current.startMs !== null && init.startMs !== null) {
+      attached.handOver = new HandOver({
+        front: {
+          video: this.options.videos[current.index],
+          player: current.player,
+          startMs: current.startMs,
+        },
+        next: { video, player, startMs: init.startMs },
+        committed: line === this.shown || this.committed,
+        // A reconnect: the connection before it is over. A switch: the stream on screen plays on.
+        frontFed: line !== this.shown && !this.shownHalted,
+        onReady: () => {
+          this.swap(attached);
+        },
+      });
+    }
     return true;
   }
 
-  private moved(): boolean {
-    const fed = this.next ?? this.current;
+  /** The next picture takes the place of the one on screen. */
+  private swap(attached: Attached): void {
+    if (this.next !== attached) return;
+    attached.forget?.();
+    attached.handOver?.cancel();
+    attached.handOver = null;
+    const old = this.current;
+    this.current = attached;
+    this.next = null;
+    attached.player.steer(false);
+    this.options.onFront(attached.index);
+    old?.player.stop();
+    if (attached.line === this.incoming) {
+      this.clearTimers();
+      this.shown?.stream.stop();
+      this.shown = attached.line;
+      this.incoming = null;
+      this.committed = false;
+      this.shownHalted = false;
+      this.options.onShowing?.(attached.line.url);
+      const said = attached.line.state;
+      if (said) this.options.onState(said[0], said[1]);
+    }
+  }
+
+  /** The stream on screen stops; its last picture stays until the incoming one takes over. */
+  private haltShown(): void {
+    if (this.shown === null || this.shownHalted) return;
+    this.shownHalted = true;
+    this.shown.stream.stop();
+    if (this.next !== null && this.next.line === this.incoming) this.next.handOver?.frontStopped();
+  }
+
+  private fed(line: Line): Attached | null {
+    if (this.next?.line === line) return this.next;
+    if (this.current?.line === line) return this.current;
+    return null;
+  }
+
+  private moved(line: Line): boolean {
+    const fed = this.fed(line);
     if (!fed || fed.player.failed !== null) return false;
     const at = this.options.videos[fed.index].currentTime;
-    const moved = at > this.mark;
-    this.mark = at;
+    const moved = at > (this.marks.get(line) ?? 0);
+    this.marks.set(line, at);
     return moved;
   }
 
+  private dropIncoming(): void {
+    const line = this.incoming;
+    if (line === null) return;
+    this.clearTimers();
+    this.incoming = null;
+    this.committed = false;
+    line.stream.stop();
+    if (this.next?.line === line) this.dropNext();
+    if (this.shownHalted && this.shown !== null) {
+      // The stream on screen was stopped for the other one: it comes back, behind its last picture.
+      this.shownHalted = false;
+      this.shown.stream.start();
+    }
+  }
+
   private dropNext(): void {
-    this.forget?.();
-    this.next?.player.stop();
+    const next = this.next;
+    if (next === null) return;
+    next.forget?.();
+    next.handOver?.cancel();
+    next.player.stop();
     this.next = null;
+  }
+
+  private clearTimers(): void {
+    for (const timer of this.timers) clearTimeout(timer);
+    this.timers = [];
   }
 
   private release(): void {

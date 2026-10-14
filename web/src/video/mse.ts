@@ -191,6 +191,11 @@ export class MsePlayer {
     if (this.steps.length === 0 && this.inFlight === null) this.followEdge();
   }
 
+  /** For a live player: the length of the stream's frames as the buffer shows them, in seconds; 0 until known. */
+  get frameLength(): number {
+    return this.frameSeconds();
+  }
+
   /** For a live player: where the newest keyframe at or before `seconds` starts, or null. */
   keyframeBefore(seconds: number): number | null {
     const index = this.keyframes.findLastIndex((time) => time <= seconds + 1e-6);

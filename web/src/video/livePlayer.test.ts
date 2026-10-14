@@ -7,7 +7,7 @@ import {
   initSegment,
   keyframe,
 } from './fakes';
-import { LivePlayer, type LivePlayerOptions } from './livePlayer';
+import { LivePlayer, PREPARE_IDLE_MS, SWITCH_START_MS, type LivePlayerOptions } from './livePlayer';
 import { STABLE_PLAY_MS, type LiveState } from './liveStream';
 
 const INIT = { type: 'init', codec: 'avc1.64001F', width: 640, height: 360 };
@@ -343,4 +343,266 @@ test('a player that was stopped can be started again', () => {
   expect(opened).toHaveLength(2);
   expect(names()).toEqual(['connecting', 'playing', 'connecting', 'playing']);
   expect(fronts).toEqual([0, 0]);
+});
+
+// ---------- Another stream of the camera: the hand-over ----------
+
+const SUB = 'ws://box/api/v1/devices/gate/live/sub';
+const MAIN = 'ws://box/api/v1/devices/gate/live/main';
+
+/** A tile on the sub stream, ten seconds of it buffered, showing 9.48 s and then 9.52 s. */
+function onSub(overrides: Partial<LivePlayerOptions> = {}) {
+  const showing: string[] = [];
+  const failures: [string, string, string | undefined][] = [];
+  const made = tile({
+    url: SUB,
+    onShowing: (url) => showing.push(url),
+    onSwitchFailed: (url, reason, detail) => failures.push([url, reason, detail]),
+    ...overrides,
+  });
+  made.player.start();
+  const sub = describesAt(made, 0, 1_000_000);
+  feed(sub, 250, 50);
+  made.videos[0].present(9.48);
+  made.videos[0].present(9.52);
+  return { ...made, sub, showing, failures };
+}
+
+/** The server's side of connection `index`, saying its time zero is at `startMs` on its clock. */
+function describesAt(
+  made: Pick<ReturnType<typeof tile>, 'at' | 'sources'>,
+  index: number,
+  startMs: number,
+) {
+  const socket = made.at(index);
+  socket.open();
+  socket.text({ ...INIT, startMs });
+  socket.binary(initSegment());
+  const source = made.sources.at(-1);
+  if (!source) throw new Error('no media source was made');
+  source.open();
+  source.buffer.finish([]);
+  return { socket, source, buffer: source.buffer };
+}
+
+/** `count` frames of 40 ms, a keyframe every `keyEvery`, each appended as a real buffer would. */
+function feed(
+  connection: ReturnType<typeof describesAt>,
+  count: number,
+  keyEvery: number,
+  first = 0,
+) {
+  for (let index = first; index < first + count; index++) {
+    connection.socket.binary(index % keyEvery === 0 ? keyframe() : deltaFrame());
+    connection.buffer.grow(0.04);
+  }
+}
+
+test('a switch to main keeps the sub picture on screen, playing, until main is lined up with it', () => {
+  const made = onSub();
+  const { player, videos, fronts, at, opened, sub, showing, states } = made;
+
+  player.switchTo(MAIN);
+  expect(opened).toHaveLength(2);
+  expect(at(1).url).toBe(MAIN);
+  // Main joined at its keyframe 1.52 s before the moment on screen; its cached group arrives.
+  const main = describesAt(made, 1, 1_008_000);
+  feed(main, 50, 50);
+  expect(videos[1].src).toBe('blob:2');
+  // Out of sight, paused, sent a little ahead of the sub picture: never shown yet.
+  expect(videos[1].plays).toBe(0);
+  expect(videos[1].seeks).toHaveLength(1);
+  expect(1_008_000 + (videos[1].seeks[0] ?? NaN) * 1000).toBeGreaterThan(1_009_520);
+  expect(fronts).toEqual([0]);
+
+  // The sub stream plays on meanwhile.
+  feed(sub, 5, 50, 250);
+  videos[1].seeked(1.6);
+  expect(fronts).toEqual([0]);
+  expect(sub.socket.closed).toBe(false);
+
+  // The sub picture reaches the frame before main's: the two change places, main plays on.
+  videos[0].present(9.56);
+  expect(fronts).toEqual([0, 1]);
+  expect(videos[1].plays).toBe(1);
+  expect(showing).toEqual([SUB, MAIN]);
+  // The sub stream is let go: its socket and its media source.
+  expect(sub.socket.closed).toBe(true);
+  expect(videos[0].src).toBe('');
+  expect(revoke).toHaveBeenCalledExactlyOnceWith('blob:1');
+  expect(states.map(([state]) => state)).toEqual(['connecting', 'playing', 'playing']);
+});
+
+test('main that this device cannot play leaves the sub picture as it is, and says why', () => {
+  const failures: [string, string, string | undefined][] = [];
+  const only264 = (type: string) => type.includes('avc1');
+  const made = tile(
+    { url: SUB, onSwitchFailed: (url, reason, detail) => failures.push([url, reason, detail]) },
+    only264,
+  );
+  made.player.start();
+  feed(describesAt(made, 0, 1_000_000), 50, 50);
+
+  // Known from the device list: no socket is opened at all.
+  made.player.switchTo(MAIN, 'hvc1.1.6.L150.90');
+  expect(made.opened).toHaveLength(1);
+  // Learnt from the stream: the socket is closed at the description.
+  made.player.switchTo(MAIN);
+  made.at(1).open();
+  made.at(1).text({ ...INIT, codec: 'hvc1.1.6.L150.90', startMs: 1_000_000 });
+
+  expect(made.at(1).closed).toBe(true);
+  expect(failures).toEqual([
+    [MAIN, 'unsupported', 'hvc1.1.6.L150.90'],
+    [MAIN, 'unsupported', 'hvc1.1.6.L150.90'],
+  ]);
+  expect(made.fronts).toEqual([0]);
+  expect(made.videos[0].src).toBe('blob:1');
+  expect(made.at(0).closed).toBe(false);
+});
+
+test('main that the server does not have, or that is not there in time, leaves the sub picture as it is', () => {
+  const { player, at, opened, failures, fronts, videos, sub } = onSub();
+
+  player.switchTo(MAIN);
+  at(1).open();
+  at(1).serverCloses(4004);
+  expect(failures).toEqual([[MAIN, 'unavailable', undefined]]);
+  vi.advanceTimersByTime(10_000);
+  expect(opened).toHaveLength(2);
+
+  // A main that connects and never brings a picture.
+  player.switchTo(MAIN);
+  at(2).open();
+  vi.advanceTimersByTime(SWITCH_START_MS);
+  expect(failures.at(-1)).toEqual([MAIN, 'timeout', undefined]);
+  expect(at(2).closed).toBe(true);
+  expect(fronts).toEqual([0]);
+  expect(videos[0].src).toBe('blob:1');
+  expect(sub.socket.closed).toBe(false);
+});
+
+test('a prepared main that is not asked for is let go, without a word', () => {
+  const { player, at, opened, failures, fronts, sources, videos } = onSub();
+
+  player.prepare(MAIN);
+  feed(describesAt({ at, sources }, 1, 1_008_000), 50, 50);
+  // Prepared only: nothing is lined up.
+  expect(videos[1].seeks).toEqual([]);
+  player.cancelPrepared();
+
+  expect(at(1).closed).toBe(true);
+  expect(revoke).toHaveBeenCalledExactlyOnceWith('blob:2');
+  expect(failures).toEqual([]);
+  expect(fronts).toEqual([0]);
+  expect(opened).toHaveLength(2);
+  // One left too long is let go by itself.
+  player.prepare(MAIN);
+  vi.advanceTimersByTime(PREPARE_IDLE_MS);
+  expect(at(2).closed).toBe(true);
+  expect(failures).toEqual([]);
+});
+
+test('a prepared main is lined up at once when asked for, on the same socket', () => {
+  const { player, at, opened, fronts, sources, videos } = onSub();
+  player.prepare(MAIN);
+  feed(describesAt({ at, sources }, 1, 1_008_000), 50, 50);
+
+  player.switchTo(MAIN);
+  expect(opened).toHaveLength(2);
+  expect(videos[1].seeks).toHaveLength(1);
+  videos[1].seeked(1.6);
+  videos[0].present(9.56);
+  expect(fronts).toEqual([0, 1]);
+});
+
+test('back to sub is the same hand-over the other way', () => {
+  const { player, at, fronts, sources, videos, showing } = onSub();
+  player.switchTo(MAIN);
+  feed(describesAt({ at, sources }, 1, 1_008_000), 50, 50);
+  videos[1].seeked(1.6);
+  videos[0].present(9.56);
+  expect(fronts).toEqual([0, 1]);
+  videos[1].present(1.64);
+
+  player.switchTo(SUB);
+  expect(at(2).url).toBe(SUB);
+  // Sub's newest keyframe was at 1 008 000 too; its group arrives into the element behind.
+  feed(describesAt({ at, sources }, 2, 1_008_000), 50, 50);
+  const sentTo = videos[0].seeks.at(-1) ?? NaN;
+  expect(sentTo).toBeGreaterThan(1.64);
+  videos[0].seeked(1.72);
+  expect(fronts).toEqual([0, 1]);
+  videos[1].present(1.68);
+  expect(fronts).toEqual([0, 1, 0]);
+  expect(showing).toEqual([SUB, MAIN, SUB]);
+});
+
+test('a switch asked for during a reconnect of the sub stream takes the element behind, and the sub picture stays', () => {
+  const { player, at, opened, fronts, sources, videos, failures } = onSub();
+  // The sub stream restarts; its new connection describes itself into the element behind.
+  at(0).serverCloses(4001);
+  vi.advanceTimersByTime(0);
+  describesAt({ at, sources }, 1, 1_011_000);
+  expect(videos[1].src).toBe('blob:2');
+
+  player.switchTo(MAIN);
+  // The sub reconnect is let go; the old sub picture stays in front.
+  expect(at(1).closed).toBe(true);
+  expect(revoke).toHaveBeenCalledWith('blob:2');
+  expect(videos[0].src).toBe('blob:1');
+  expect(at(2).url).toBe(MAIN);
+  feed(describesAt({ at, sources }, 2, 1_009_000), 50, 50);
+  videos[1].seeked(1.6);
+  // The front is fed no longer and its buffer ends at 1 010 000: main is shown once decoded.
+  vi.advanceTimersByTime(40);
+  expect(fronts).toEqual([0, 1]);
+  expect(failures).toEqual([]);
+  expect(opened).toHaveLength(3);
+});
+
+test('a switch that fails after the sub stream was stopped for it brings the sub stream back', () => {
+  const { player, at, opened, sources, videos, failures } = onSub();
+  at(0).serverCloses(4001);
+  vi.advanceTimersByTime(0);
+  describesAt({ at, sources }, 1, 1_011_000);
+  player.switchTo(MAIN);
+  at(2).open();
+  at(2).serverCloses(4004);
+
+  expect(failures).toEqual([[MAIN, 'unavailable', undefined]]);
+  expect(opened).toHaveLength(4);
+  expect(at(3).url).toBe(SUB);
+  expect(videos[0].src).toBe('blob:1');
+});
+
+test('a tile unmounted in the middle of a hand-over leaves nothing behind', () => {
+  const { player, at, sources, videos } = onSub();
+  player.switchTo(MAIN);
+  feed(describesAt({ at, sources }, 1, 1_008_000), 50, 50);
+
+  player.stop();
+
+  expect(at(0).closed).toBe(true);
+  expect(at(1).closed).toBe(true);
+  expect(revoke.mock.calls.map(([url]) => url).sort()).toEqual(['blob:1', 'blob:2']);
+  expect(videos.map((video) => video.src)).toEqual(['', '']);
+  expect(vi.getTimerCount()).toBe(0);
+  expect(videos[0].frameCallbacksWaiting).toBe(0);
+  expect(videos[1].frameCallbacksWaiting).toBe(0);
+});
+
+test('a reconnect of the stream on screen is lined up too, when both connections say their time', () => {
+  const { at, sources, videos, fronts } = onSub();
+  // Too slow: the new connection starts at the newest keyframe, older than the picture on screen.
+  at(0).serverCloses(4002);
+  vi.advanceTimersByTime(500);
+  feed(describesAt({ at, sources }, 1, 1_008_000), 75, 50);
+
+  // Never the older frames: it is sent ahead of 9.52 s and shown when the old picture is there.
+  expect(1_008_000 + (videos[1].seeks[0] ?? NaN) * 1000).toBeGreaterThan(1_009_520);
+  videos[1].seeked(1.6);
+  expect(fronts).toEqual([0]);
+  videos[0].present(9.56);
+  expect(fronts).toEqual([0, 1]);
 });

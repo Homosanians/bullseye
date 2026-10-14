@@ -1,0 +1,350 @@
+/*
+ * The hand-over from the picture on screen to the picture of another connection: another
+ * stream of the same camera (sub to main and back), or a new connection to the same stream.
+ * Two stacked video elements; the one in front plays, the next one is filled out of sight.
+ *
+ * Each connection's MP4 timeline starts at zero at its own first frame, a keyframe that may be
+ * a whole group of pictures old. The description says where that zero is on the server's clock
+ * (`startMs`), so both pictures are compared in milliseconds of that clock ("unified" here).
+ *
+ * The rules, measured in Chrome 155 (Task 41):
+ *
+ * - The next video is steered: it does not play by itself. When its buffer reaches past the
+ *   moment on screen, it is moved a little ahead of the front's frame (the lead), paused, so
+ *   that Chrome decodes from the keyframe before it and shows nothing of that (the element is
+ *   behind the front one). A seek costs about 15 ms plus 35 ms per second from the keyframe
+ *   at 1080p (70 ms two seconds into a group of pictures, 440 ms thirteen seconds in), so the
+ *   lead is one and a half times what the seek is expected to cost.
+ * - The decoded frame is where the next picture is parked. The two change places when the
+ *   front shows the frame just before it: the next picture is then the frame after the one on
+ *   screen, never an older one (no backward jump), and the next element has a picture (no
+ *   blank). It plays from there.
+ * - If the front got past the parked frame while it was decoded, the next one is moved again
+ *   with twice the lead.
+ * - If the front would pass the moment while the next is still decoding, the front is held on
+ *   its frame (paused, never moved back) until the next is parked.
+ * - If the front's connection is over (a reconnect) and its buffer ends before the parked
+ *   frame, or the front shows nothing new (a stall), the next picture is shown as soon as it
+ *   is parked: a step forward, which is never a backward jump.
+ *
+ * Every frame callback of the browser (`requestVideoFrameCallback`) moves this along; a timer
+ * does too, for a browser without them and for a front that presents nothing.
+ */
+import type { MsePlayer, VideoLike } from './mse';
+
+/** A video element as the hand-over uses it: Chrome's, or a test's stand-in. */
+export interface FramedVideo extends VideoLike {
+  readonly paused: boolean;
+  readonly readyState: number;
+  requestVideoFrameCallback?(
+    callback: (now: number, metadata: { mediaTime: number }) => void,
+  ): number;
+  cancelVideoFrameCallback?(handle: number): void;
+}
+
+/** One of the two pictures: its element, its player and where its time zero is. */
+export interface HandOverSide {
+  video: FramedVideo;
+  player: MsePlayer;
+  /** The server-clock moment of the connection's time zero, in Unix milliseconds. */
+  startMs: number;
+}
+
+/** How often the hand-over looks again when no frame callback comes. */
+export const HAND_OVER_TICK_MS = 40;
+/** The frame length assumed until the front has shown two frames. */
+const DEFAULT_FRAME_MS = 40;
+/** Rounding between two clocks counted in milliseconds and in seconds. */
+const EPSILON_MS = 1;
+/** What a seek costs, at least, and per second of video it has to decode from the keyframe. */
+const SEEK_BASE_MS = 15;
+const SEEK_MS_PER_SECOND = 35;
+/** The lead is this many times what the seek is expected to cost, and never less than two frames. */
+const LEAD_FACTOR = 1.5;
+const MIN_LEAD_FRAMES = 2;
+/** A front that presented no new frame for three frames, and at least this long, shows nothing new. */
+const FROZEN_MS = 300;
+/** How long the next one may take to have the lead buffered once it has passed the front. */
+const LEAD_WAIT_MS = 400;
+/** A seek that said `seeked` and presented nothing for this long is taken as parked where the playhead is. */
+const SEEKED_GRACE_MS = 250;
+
+export interface HandOverOptions {
+  front: HandOverSide;
+  next: HandOverSide;
+  /** False: only fill the next picture; line it up and change places once `commit` is called. */
+  committed: boolean;
+  /**
+   * Whether the front's connection still brings frames. A front that is not fed any more
+   * (the connection before a reconnect) shows nothing past its buffer.
+   */
+  frontFed: boolean;
+  /** The two change places now. Called once; the hand-over is over then. */
+  onReady: () => void;
+}
+
+type Phase = 'idle' | 'seeking' | 'parked' | 'done';
+
+export class HandOver {
+  private phase: Phase = 'idle';
+  private committed: boolean;
+  private frontFed: boolean;
+  /** Unified milliseconds: where the next one was sent, and where it was decoded. */
+  private target = 0;
+  private parkedAt = 0;
+  private seekStartedAt = 0;
+  private seekedAt: number | null = null;
+  /** The longest seek seen so far, in milliseconds. */
+  private seekMs = 0;
+  private attempts = 0;
+  private held = false;
+  /** The front's newest presented frame, unified, and when it came. */
+  private frontShown: number | null = null;
+  private frontShownAt = 0;
+  private frontSteps: number[] = [];
+  /** True while `frontShown` is the playhead at the start, not a presented frame. */
+  private seeded = false;
+  private nextShown: number | null = null;
+  /** When the next one first had something later than the front. */
+  private pastFrontSince: number | null = null;
+  private timer: ReturnType<typeof setInterval> | null = null;
+  private frontHandle: number | null = null;
+  private nextHandle: number | null = null;
+
+  constructor(private readonly options: HandOverOptions) {
+    this.committed = options.committed;
+    this.frontFed = options.frontFed;
+    const { front, next } = options;
+    this.watchFront();
+    this.watchNext();
+    next.video.addEventListener('seeked', this.onSeeked);
+    this.timer = setInterval(this.evaluate, HAND_OVER_TICK_MS);
+    // Until the front presents its next frame, its playhead is the best there is.
+    this.frontShown = this.unified(front, front.video.currentTime);
+    this.frontShownAt = Date.now();
+    this.seeded = true;
+    this.evaluate();
+  }
+
+  /** Whether the hand-over is over: the two changed places, or it was cancelled. */
+  get done(): boolean {
+    return this.phase === 'done';
+  }
+
+  /** Line the next picture up and change places as soon as it is there. */
+  commit(): void {
+    if (this.phase === 'done' || this.committed) return;
+    this.committed = true;
+    this.evaluate();
+  }
+
+  /** The front's connection ended: its buffer will not grow any more. */
+  frontStopped(): void {
+    this.frontFed = false;
+    this.evaluate();
+  }
+
+  /** Something new is buffered in the next player: look again. */
+  poke(): void {
+    this.evaluate();
+  }
+
+  /** Stops, without changing places. A front that was held plays on. */
+  cancel(): void {
+    if (this.phase === 'done') return;
+    this.finish();
+    if (this.held) this.options.front.player.steer(false);
+    this.held = false;
+  }
+
+  private finish(): void {
+    this.phase = 'done';
+    if (this.timer !== null) clearInterval(this.timer);
+    this.timer = null;
+    const { front, next } = this.options;
+    if (this.frontHandle !== null) front.video.cancelVideoFrameCallback?.(this.frontHandle);
+    if (this.nextHandle !== null) next.video.cancelVideoFrameCallback?.(this.nextHandle);
+    this.frontHandle = null;
+    this.nextHandle = null;
+    next.video.removeEventListener('seeked', this.onSeeked);
+  }
+
+  private unified(side: HandOverSide, seconds: number): number {
+    return side.startMs + seconds * 1000;
+  }
+
+  private watchFront(): void {
+    const video = this.options.front.video;
+    if (!video.requestVideoFrameCallback) return;
+    this.frontHandle = video.requestVideoFrameCallback((_, metadata) => {
+      this.frontHandle = null;
+      if (this.phase === 'done') return;
+      this.noteFront(this.unified(this.options.front, metadata.mediaTime));
+      this.watchFront();
+      this.evaluate();
+    });
+  }
+
+  private watchNext(): void {
+    const video = this.options.next.video;
+    if (!video.requestVideoFrameCallback) return;
+    this.nextHandle = video.requestVideoFrameCallback((_, metadata) => {
+      this.nextHandle = null;
+      if (this.phase === 'done') return;
+      this.nextShown = this.unified(this.options.next, metadata.mediaTime);
+      if (this.phase === 'seeking' && this.seekedAt !== null) this.park(this.nextShown);
+      this.watchNext();
+      this.evaluate();
+    });
+  }
+
+  private readonly onSeeked = (): void => {
+    if (this.phase !== 'seeking') return;
+    this.seekedAt = Date.now();
+    const { next } = this.options;
+    // A frame presented on the way, close to where it was sent, is the decoded one.
+    if (!next.video.requestVideoFrameCallback) {
+      this.park(this.unified(next, next.video.currentTime));
+    } else if (
+      this.nextShown !== null &&
+      Math.abs(this.nextShown - this.target) <= this.frameMs() + EPSILON_MS
+    ) {
+      this.park(this.nextShown);
+    }
+    this.evaluate();
+  };
+
+  private noteFront(shown: number): void {
+    // The playhead at the start may lie inside a frame: no frame length is measured from it.
+    if (this.seeded) {
+      this.seeded = false;
+      if (shown !== this.frontShown) this.frontShownAt = Date.now();
+      this.frontShown = shown;
+      return;
+    }
+    if (this.frontShown !== null && shown > this.frontShown) {
+      this.frontSteps = [...this.frontSteps.slice(-1), shown - this.frontShown];
+    }
+    if (this.frontShown === null || shown !== this.frontShown) this.frontShownAt = Date.now();
+    this.frontShown = shown;
+  }
+
+  /** The front's frame length, from its last two frames. */
+  private frameMs(): number {
+    return this.frontSteps.length === 0 ? DEFAULT_FRAME_MS : Math.min(...this.frontSteps);
+  }
+
+  /** The moment on screen, unified. */
+  private frontNow(): number {
+    const { front } = this.options;
+    if (!front.video.requestVideoFrameCallback) {
+      this.noteFront(this.unified(front, front.video.currentTime));
+    }
+    return this.frontShown ?? this.unified(front, front.video.currentTime);
+  }
+
+  private frontAdvancing(): boolean {
+    return Date.now() - this.frontShownAt < Math.max(FROZEN_MS, 3 * this.frameMs());
+  }
+
+  /** Where the front's buffer ends, unified; the front can show nothing later than that. */
+  private frontEnd(): number {
+    const { front } = this.options;
+    const ranges = front.player.buffered;
+    if (!ranges || ranges.length === 0) return this.frontNow();
+    return this.unified(front, ranges.end(ranges.length - 1));
+  }
+
+  private park(at: number): void {
+    this.phase = 'parked';
+    this.parkedAt = at;
+    this.seekMs = Math.max(this.seekMs, Date.now() - this.seekStartedAt);
+  }
+
+  /** What a seek to `at` (unified) in the next player is expected to cost, in milliseconds. */
+  private seekCost(at: number): number {
+    const { next } = this.options;
+    const seconds = (at - next.startMs) / 1000;
+    const keyframe = next.player.keyframeBefore(seconds);
+    const fromKeyframe = keyframe === null ? 0 : Math.max(0, seconds - keyframe);
+    return Math.max(this.seekMs, SEEK_BASE_MS + SEEK_MS_PER_SECOND * fromKeyframe);
+  }
+
+  private readonly evaluate = (): void => {
+    if (this.phase === 'done' || !this.committed) return;
+    const { front, next } = this.options;
+    const ranges = next.player.buffered;
+    if (!ranges || ranges.length === 0) return;
+    const nextStart = this.unified(next, ranges.start(0));
+    const nextEnd = this.unified(next, ranges.end(ranges.length - 1));
+    const frame = next.player.frameLength > 0 ? next.player.frameLength * 1000 : this.frameMs();
+    const shown = this.frontNow();
+
+    if (this.phase === 'idle') {
+      const lead = Math.max(
+        MIN_LEAD_FRAMES * this.frameMs(),
+        LEAD_FACTOR * this.seekCost(shown) * 2 ** this.attempts,
+      );
+      let target = Math.max(shown + lead, nextStart);
+      const latest = nextEnd - frame;
+      if (target > latest) {
+        // Not yet buffered that far. While the next one has nothing later than the front, wait.
+        if (latest <= shown + EPSILON_MS) return;
+        // The cached group arrives in a burst: give it a moment to reach the lead. A front that
+        // plays closer to the newest frame than the lead never lets it, so then go as far as
+        // there is (the front is held if it gets there first).
+        this.pastFrontSince ??= Date.now();
+        if (Date.now() - this.pastFrontSince < LEAD_WAIT_MS) return;
+        target = latest;
+      }
+      this.target = target;
+      this.seekStartedAt = Date.now();
+      this.seekedAt = null;
+      this.phase = 'seeking';
+      next.video.currentTime = (target - next.startMs) / 1000;
+      return;
+    }
+
+    if (this.phase === 'seeking') {
+      if (
+        this.seekedAt !== null &&
+        Date.now() - this.seekedAt >= SEEKED_GRACE_MS &&
+        next.video.readyState >= 2
+      ) {
+        this.park(this.unified(next, next.video.currentTime));
+      } else {
+        // The front would pass the moment before the next picture is decoded: hold it there.
+        if (
+          !this.held &&
+          this.frontAdvancing() &&
+          shown + this.frameMs() >= this.target - EPSILON_MS
+        ) {
+          this.held = true;
+          front.player.steer(true);
+          front.video.pause();
+        }
+        return;
+      }
+    }
+
+    // Parked.
+    const parked = this.parkedAt;
+    if (parked < shown - EPSILON_MS) {
+      // The front got there first. Again, further ahead.
+      this.attempts += 1;
+      this.phase = 'idle';
+      this.evaluate();
+      return;
+    }
+    const nextFrameOfFront = shown + this.frameMs();
+    if (
+      this.held ||
+      nextFrameOfFront >= parked - EPSILON_MS ||
+      !this.frontAdvancing() ||
+      (!this.frontFed && this.frontEnd() < parked - EPSILON_MS)
+    ) {
+      this.finish();
+      this.options.onReady();
+    }
+  };
+}

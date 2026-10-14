@@ -1,0 +1,282 @@
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { FakeVideo, deltaFrame, fakeSourceClass, keyframe, type FakeBuffer } from './fakes';
+import { HandOver, type FramedVideo } from './handOver';
+import { MsePlayer } from './mse';
+
+const H264 = 'video/mp4; codecs="avc1.64001F"';
+const FRAME = 0.04;
+
+// The browser's element must fit what the hand-over asks of it.
+const REAL_VIDEO_FITS: HTMLVideoElement extends FramedVideo ? true : never = true;
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:x');
+  vi.spyOn(URL, 'revokeObjectURL').mockReturnValue(undefined);
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+interface Side {
+  video: FakeVideo;
+  player: MsePlayer;
+  buffer: FakeBuffer;
+  startMs: number;
+  /** Appends frames until the buffer reaches `seconds`; a keyframe wherever `isKey` says. */
+  fill: (seconds: number, isKey?: (at: number) => boolean) => void;
+}
+
+/** A live player on a stand-in video, its source open; `steered` for the one being handed over to. */
+async function side(startMs: number, steered: boolean): Promise<Side> {
+  const video = new FakeVideo();
+  const { Source, made } = fakeSourceClass();
+  const player = new MsePlayer(video, Source, { live: true, steered });
+  const started = player.start(H264);
+  const source = made[0];
+  if (!source) throw new Error('no media source');
+  source.open();
+  await started;
+  const buffer = source.buffer;
+  const fill = (seconds: number, isKey: (at: number) => boolean = (at) => at === 0) => {
+    for (;;) {
+      const edge = buffer.ranges[0]?.[1] ?? 0;
+      if (edge >= seconds - 1e-9) return;
+      player.append(isKey(Math.round(edge / FRAME) * FRAME) ? keyframe() : deltaFrame());
+      buffer.grow(FRAME);
+    }
+  };
+  return { video, player, buffer, startMs, fill };
+}
+
+/**
+ * The sub picture on screen since its keyframe at 1 000 000 ms, ten seconds buffered, showing
+ * 9.48 s and 9.52 s; main joined at its keyframe at 1 008 000 ms with two seconds buffered.
+ */
+async function switching(options: { committed?: boolean; frontFed?: boolean } = {}) {
+  const front = await side(1_000_000, false);
+  front.fill(10);
+  front.video.present(9.48);
+  front.video.present(9.52);
+  const next = await side(1_008_000, true);
+  next.fill(2);
+  const ready = vi.fn();
+  const handOver = new HandOver({
+    front,
+    next,
+    committed: options.committed ?? true,
+    frontFed: options.frontFed ?? true,
+    onReady: ready,
+  });
+  return { front, next, ready, handOver };
+}
+
+const unified = (side: Side, seconds: number) => side.startMs + seconds * 1000;
+
+test('the browser’s element fits what the hand-over asks of it', () => {
+  expect(REAL_VIDEO_FITS).toBe(true);
+});
+
+test('the hidden picture is decoded ahead of the one on screen and shown only when the front reaches it', async () => {
+  const { front, next, ready } = await switching();
+
+  // Sent a little ahead of 1 009 520 ms, where the sub picture is: never behind it.
+  expect(next.video.seeks).toHaveLength(1);
+  const sentTo = unified(next, next.video.seeks[0] ?? NaN);
+  expect(sentTo).toBeGreaterThan(unified(front, 9.52) + 2 * 40 - 1);
+  expect(sentTo).toBeLessThan(unified(front, 9.52) + 400);
+  expect(next.video.plays).toBe(0);
+
+  // Chrome decodes from the keyframe and presents the frame that holds that moment: 1.6 s.
+  next.video.seeked(1.6);
+  expect(ready).not.toHaveBeenCalled();
+
+  // The front shows 9.56: the frame after it is the parked one.
+  front.video.present(9.56);
+  expect(ready).toHaveBeenCalledOnce();
+  // At the change, the next picture is not older than the one on screen.
+  expect(unified(next, next.video.presented.at(-1) ?? NaN)).toBeGreaterThanOrEqual(
+    unified(front, front.video.presented.at(-1) ?? NaN),
+  );
+});
+
+test('nothing is shown while the front has not reached the parked frame, however many ticks pass', async () => {
+  const { front, next, ready } = await switching();
+  next.video.seeked(1.6);
+
+  for (const at of [9.52, 9.52, 9.52]) {
+    front.video.present(at);
+    vi.advanceTimersByTime(40);
+  }
+  expect(ready).not.toHaveBeenCalled();
+
+  front.video.present(9.56);
+  expect(ready).toHaveBeenCalledOnce();
+});
+
+test('a front that would pass the moment before the next picture is decoded is held on its frame, never moved back', async () => {
+  const { front, next, ready } = await switching();
+  const seeksOfFront = front.video.seeks.length;
+
+  // The decode takes a while; the front plays on to the frame just before the moment.
+  front.video.present(9.56);
+  front.video.present(9.6);
+  expect(front.video.paused).toBe(true);
+  expect(front.player.isSteered).toBe(true);
+  expect(front.video.seeks).toHaveLength(seeksOfFront);
+  expect(ready).not.toHaveBeenCalled();
+
+  next.video.seeked(1.6);
+  expect(ready).toHaveBeenCalledOnce();
+});
+
+test('a front that got past the parked frame while it was decoded is lined up again, further ahead', async () => {
+  const { front, next, ready, handOver } = await switching();
+  next.fill(3);
+  handOver.poke();
+  const first = next.video.seeks[0] ?? NaN;
+
+  // The front's own player jumped forward towards its edge in the meantime.
+  front.video.present(9.9);
+  next.video.seeked(1.6);
+
+  expect(ready).not.toHaveBeenCalled();
+  expect(next.video.seeks).toHaveLength(2);
+  const again = next.video.seeks[1] ?? NaN;
+  expect(unified(next, again)).toBeGreaterThan(unified(front, 9.9));
+  expect(again - 1.9).toBeGreaterThan(first - 1.52);
+});
+
+test('a next stream that starts after the moment on screen is parked at its start and shown when the front gets there', async () => {
+  const front = await side(1_000_000, false);
+  front.fill(10);
+  front.video.present(9.48);
+  front.video.present(9.52);
+  // Main's keyframe came after the moment the sub picture shows.
+  const next = await side(1_009_800, true);
+  next.fill(0.2);
+  const ready = vi.fn();
+  new HandOver({ front, next, committed: true, frontFed: true, onReady: ready });
+
+  expect(next.video.seeks).toEqual([0]);
+  next.video.seeked(0);
+  for (const at of [9.56, 9.6, 9.64, 9.68, 9.72]) front.video.present(at);
+  expect(ready).not.toHaveBeenCalled();
+  front.video.present(9.76);
+  expect(ready).toHaveBeenCalledOnce();
+});
+
+test('the next picture waits while it has nothing later than the one on screen, and goes ahead when it has', async () => {
+  const front = await side(1_000_000, false);
+  front.fill(10);
+  front.video.present(9.48);
+  front.video.present(9.52);
+  const next = await side(1_008_000, true);
+  next.fill(1.4);
+  const ready = vi.fn();
+  const handOver = new HandOver({ front, next, committed: true, frontFed: true, onReady: ready });
+
+  expect(next.video.seeks).toEqual([]);
+  next.fill(2);
+  handOver.poke();
+  expect(next.video.seeks).toHaveLength(1);
+});
+
+test('after a reconnect, a new connection that begins past the old buffer is shown as soon as it is decoded', async () => {
+  const front = await side(1_000_000, false);
+  front.fill(10);
+  front.video.present(9.48);
+  front.video.present(9.52);
+  // The camera restarted: the new session's frames begin two seconds after the old buffer ends.
+  const next = await side(1_012_000, true);
+  next.fill(0.12);
+  const ready = vi.fn();
+  new HandOver({ front, next, committed: true, frontFed: false, onReady: ready });
+
+  next.video.seeked(0);
+
+  expect(ready).toHaveBeenCalledOnce();
+});
+
+test('a front that shows nothing new does not hold the hand-over up', async () => {
+  const { front, next, ready } = await switching();
+  next.video.seeked(1.6);
+  expect(ready).not.toHaveBeenCalled();
+
+  vi.advanceTimersByTime(400);
+
+  expect(ready).toHaveBeenCalledOnce();
+  expect(front.video.presented.at(-1)).toBe(9.52);
+});
+
+test('a hand-over that is only prepared fills the next picture and lines it up only once committed', async () => {
+  const { next, ready, handOver } = await switching({ committed: false });
+  vi.advanceTimersByTime(2000);
+  expect(next.video.seeks).toEqual([]);
+
+  handOver.commit();
+  expect(next.video.seeks).toHaveLength(1);
+  next.video.seeked(1.6);
+  vi.advanceTimersByTime(400);
+  expect(ready).toHaveBeenCalledOnce();
+});
+
+test('a cancelled hand-over lets a held front play on and leaves no timer or frame callback', async () => {
+  const { front, next, ready, handOver } = await switching();
+  front.video.present(9.56);
+  front.video.present(9.6);
+  expect(front.video.paused).toBe(true);
+
+  handOver.cancel();
+
+  expect(front.player.isSteered).toBe(false);
+  expect(front.video.paused).toBe(false);
+  expect(vi.getTimerCount()).toBe(0);
+  expect(front.video.frameCallbacksWaiting).toBe(0);
+  expect(next.video.frameCallbacksWaiting).toBe(0);
+  next.video.seeked(1.6);
+  front.video.present(9.64);
+  expect(ready).not.toHaveBeenCalled();
+});
+
+test('a burst that has only just passed the front is given a moment to reach the lead, then taken as far as it goes', async () => {
+  const front = await side(1_000_000, false);
+  front.fill(10);
+  front.video.present(9.48);
+  front.video.present(9.52);
+  const next = await side(1_008_000, true);
+  // One frame past the front, and no more for now.
+  next.fill(1.6);
+  const ready = vi.fn();
+  new HandOver({ front, next, committed: true, frontFed: true, onReady: ready });
+
+  expect(next.video.seeks).toEqual([]);
+  vi.advanceTimersByTime(400);
+  expect(next.video.seeks).toHaveLength(1);
+  expect(next.video.seeks[0]).toBeCloseTo(1.56, 6);
+});
+
+test('in a browser without frame callbacks the playheads stand in for them', async () => {
+  const front = await side(1_000_000, false);
+  front.fill(10);
+  const next = await side(1_008_000, true);
+  next.fill(2);
+  const noCallbacks = (video: FakeVideo) =>
+    Object.assign(video, { requestVideoFrameCallback: undefined }) as unknown as FakeVideo;
+  noCallbacks(front.video);
+  noCallbacks(next.video);
+  front.video.playTo(9.52);
+  const ready = vi.fn();
+  new HandOver({ front, next, committed: true, frontFed: true, onReady: ready });
+
+  const sentTo = next.video.seeks[0] ?? NaN;
+  expect(unified(next, sentTo)).toBeGreaterThan(unified(front, 9.52));
+  next.video.seeking = false;
+  next.video.emit('seeked');
+  // The front's playhead reaches the frame just before it (the front's zero is 8 s earlier).
+  front.video.playTo(sentTo + 8 - FRAME);
+  vi.advanceTimersByTime(40);
+  expect(ready).toHaveBeenCalledOnce();
+});
