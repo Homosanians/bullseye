@@ -27,6 +27,12 @@
   --color-text-secondary: #50545a;        /* table cells, labels, tile captions */
   --color-text-tertiary: #808388;         /* field labels, helper text, counts, idle icons */
   --color-text-placeholder: #bdbdc0;      /* placeholder, disabled text */
+  /* Text variants. The colours above stay for dots, icons, fills and borders. Small text in the
+     tertiary grey or a status colour uses these; each passes 4.5:1 on white and on the bar grey. */
+  --color-text-tertiary-small: #686b70;
+  --color-text-success: #2a7a3f;
+  --color-text-warning: #946000;
+  --color-text-danger: #c42b2d;
   --color-text-on-accent: #ffffff;
   --color-text-on-inverse: #ffffff;
 
