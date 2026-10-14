@@ -26,9 +26,10 @@ export interface SignInProps {
 }
 
 function waitWords(seconds: number | undefined): string {
-  if (seconds === undefined) return 'Try again in a while.';
-  if (seconds < 120) return `Try again in ${seconds} ${seconds === 1 ? 'second' : 'seconds'}.`;
-  return `Try again in ${Math.ceil(seconds / 60)} minutes.`;
+  if (seconds === undefined || seconds <= 0) return 'Try again later.';
+  if (seconds < 120)
+    return `Try again in about ${seconds} ${seconds === 1 ? 'second' : 'seconds'}.`;
+  return `Try again in about ${Math.ceil(seconds / 60)} minutes.`;
 }
 
 /** What to tell the user about a refused sign-in or setup. Nothing in it comes from the input. */
@@ -67,12 +68,20 @@ export function SignIn({ firstRun, notice, onSignedIn, onSetupDone }: SignInProp
   const [failure, setFailure] = useState<string | null>(null);
   const [mismatch, setMismatch] = useState(false);
   const [filled, setFilled] = useState(false);
+  const [touched, setTouched] = useState(false);
+  // After a 429 the button stays off for the wait the server named.
+  const [locked, setLocked] = useState(false);
+  const unlock = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   useEffect(() => {
     username.current?.focus();
+    return () => {
+      clearTimeout(unlock.current);
+    };
   }, []);
 
   function check() {
+    setTouched(true);
     const typed = password.current?.value ?? '';
     const again = repeat.current?.value ?? '';
     setMismatch(firstRun && again !== '' && again !== typed);
@@ -87,7 +96,7 @@ export function SignIn({ firstRun, notice, onSignedIn, onSetupDone }: SignInProp
     event.preventDefault();
     const name = username.current?.value.trim() ?? '';
     const typed = password.current?.value ?? '';
-    if (pending || name === '' || typed === '' || (firstRun && !filled)) return;
+    if (pending || locked || name === '' || typed === '' || (firstRun && !filled)) return;
     if (password.current) password.current.value = '';
     if (repeat.current) repeat.current.value = '';
     setFilled(false);
@@ -102,8 +111,29 @@ export function SignIn({ firstRun, notice, onSignedIn, onSetupDone }: SignInProp
       }
       setPending(false);
       setFailure(describeFailure(error));
+      if (
+        error instanceof ApiError &&
+        error.problem.type === PROBLEM_TOO_MANY_ATTEMPTS &&
+        error.retryAfterSeconds !== undefined &&
+        error.retryAfterSeconds > 0
+      ) {
+        setLocked(true);
+        clearTimeout(unlock.current);
+        unlock.current = setTimeout(() => {
+          setLocked(false);
+        }, error.retryAfterSeconds * 1000);
+      }
     });
   }
+
+  const hint =
+    firstRun && touched && !pending
+      ? mismatch
+        ? 'Create account is unavailable. The two passwords differ.'
+        : filled
+          ? null
+          : 'Create account is unavailable. Fill in the user name and both password fields.'
+      : null;
 
   return (
     <div className={styles.gate}>
@@ -155,11 +185,16 @@ export function SignIn({ firstRun, notice, onSignedIn, onSetupDone }: SignInProp
           <Button
             variant="primary"
             type="submit"
-            disabled={pending || (firstRun && (!filled || mismatch))}
+            disabled={pending || locked || (firstRun && (!filled || mismatch))}
           >
             {firstRun ? 'Create account' : 'Sign in'}
           </Button>
         </fieldset>
+        {firstRun && (
+          <div data-testid="create-hint">
+            <Status className="sr-only">{hint}</Status>
+          </div>
+        )}
         <ErrorAlert className={styles.signInAlert}>{failure}</ErrorAlert>
       </form>
     </div>

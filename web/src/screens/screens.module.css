@@ -378,6 +378,11 @@
   padding-left: var(--space-4);
 }
 
+.healthDetail {
+  display: block;
+  color: var(--color-text-tertiary-small);
+}
+
 .healthFact {
   color: var(--color-text-tertiary-small);
 }

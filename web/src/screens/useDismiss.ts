@@ -1,7 +1,7 @@
 import { useEffect, type RefObject } from 'react';
 
 /**
- * While `open`, Escape and a press outside `root` call `close`. The argument says whether the
+ * While `open`, Escape, a press outside and the focus moving outside `root` call `close`. The argument says whether the
  * key did it, so the caller can give the focus back to the control that opened the popup.
  */
 export function useDismiss(
@@ -17,10 +17,16 @@ export function useDismiss(
     const onPointer = (event: PointerEvent) => {
       if (event.target instanceof Node && !root.current?.contains(event.target)) close(false);
     };
+    // The focus moved to something outside, such as by Tab: the popup is left behind.
+    const onFocus = (event: FocusEvent) => {
+      if (event.target instanceof Node && !root.current?.contains(event.target)) close(false);
+    };
     document.addEventListener('keydown', onKey);
+    document.addEventListener('focusin', onFocus);
     document.addEventListener('pointerdown', onPointer);
     return () => {
       document.removeEventListener('keydown', onKey);
+      document.removeEventListener('focusin', onFocus);
       document.removeEventListener('pointerdown', onPointer);
     };
   }, [open, root, close]);

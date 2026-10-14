@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useSyncExternalStore } from 'react';
+import { Suspense, lazy, useEffect, useRef, useSyncExternalStore } from 'react';
 import styles from './App.module.css';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { IconRail, type RailItem } from './components/IconRail';
@@ -68,6 +68,7 @@ export function App({
       AREAS.find((candidate) => candidate.id === DEFAULT_AREA_ID));
   const title = showGallery ? 'Components' : (area?.label ?? '');
   const Screen = area?.screen;
+  const main = useRef<HTMLElement>(null);
 
   useEffect(() => {
     document.title = `${title} · Bullseye`;
@@ -75,12 +76,23 @@ export function App({
 
   return (
     <div className={styles.shell}>
+      {/* The address is the router, so the link must not navigate: it only moves the focus. */}
+      <a
+        href="#main"
+        className={styles.skipLink}
+        onClick={(event) => {
+          event.preventDefault();
+          main.current?.focus();
+        }}
+      >
+        Skip to content
+      </a>
       <TopBar siteName="Home" className={styles.topbar}>
         <HealthIndicator />
         <UserMenu userName={session.userName ?? ''} onSignOut={onSignOut} />
       </TopBar>
       <IconRail items={MAIN_ITEMS} footerItems={FOOTER_ITEMS} activeId={area?.id ?? null} />
-      <main className={styles.main}>
+      <main ref={main} tabIndex={-1} className={styles.main}>
         <h1 className="sr-only">{title}</h1>
         {/* A screen that throws must not take the shell with it; another area starts clean. */}
         <ErrorBoundary key={area?.id ?? 'gallery'}>

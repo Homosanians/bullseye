@@ -1,6 +1,10 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { afterEach, expect, test, vi } from 'vitest';
+import { App } from '../App';
+import { HEALTH_LABELS, healthLabel } from './healthLabels';
 import { createApiClient, type Fetch } from '../api/client';
 import { ApiContext } from '../api/context';
 import {
@@ -214,7 +218,7 @@ test('too many attempts says how long to wait, and the wait is never echoed from
   await user.click(within(form).getByRole('button', { name: 'Sign in' }));
 
   const alert = await filledAlert(within(form));
-  expect(alert).toHaveTextContent('Too many attempts. Try again in 90 seconds.');
+  expect(alert).toHaveTextContent('Too many attempts. Try again in about 90 seconds.');
   expect(alert).toHaveFocus();
 });
 
@@ -232,9 +236,7 @@ test('too many attempts without a wait still says to wait', async () => {
   await user.type(within(form).getByLabelText('Password'), 'whatever');
   await user.click(within(form).getByRole('button', { name: 'Sign in' }));
 
-  expect(await filledAlert(within(form))).toHaveTextContent(
-    'Too many attempts. Try again in a while.',
-  );
+  expect(await filledAlert(within(form))).toHaveTextContent('Too many attempts. Try again later.');
 });
 
 test('a sign-in that gets no answer, or one that cannot be read, says which', async () => {
@@ -479,8 +481,11 @@ test('one problem shows an amber dot and its reason in words', async () => {
     storage: null,
   });
 
-  const button = await screen.findByRole('button', { name: 'System health: Only 12 days fit.' });
-  expect(button).toHaveTextContent('Only 12 days fit.');
+  const button = await screen.findByRole('button', {
+    name: 'System health: Not enough space for the days asked',
+  });
+  expect(button).toHaveTextContent('Not enough space for the days asked');
+  expect(button).not.toHaveTextContent('Only 12 days fit.');
   expect(button.querySelector('[data-tone="warning"]')).not.toBeNull();
 });
 
@@ -497,7 +502,7 @@ test('several problems are counted on the button and listed, by camera name, whe
         since: '2026-10-13T08:00:00.000Z',
       },
       {
-        kind: 'disk-too-slow',
+        kind: 'a-kind-from-a-newer-server',
         severity: 'warning',
         message: 'Footage was dropped.',
         cameraId: 'yard',
@@ -531,11 +536,11 @@ test('several problems are counted on the button and listed, by camera name, whe
     expect(
       within(panel)
         .getAllByRole('listitem')
-        .map((item) => item.textContent),
+        .map((item) => [...item.children].map((part) => part.textContent)),
     ).toEqual([
-      'Gate: The main stream stopped.',
-      'Yard: Footage was dropped.',
-      'The recorder does not answer.',
+      ['Gate: A camera is not recorded', 'The main stream stopped.'],
+      ['Yard: Needs attention', 'Footage was dropped.'],
+      ['Recorder not answering', 'The recorder does not answer.'],
     ]);
   });
   expect(within(panel).getByText('450 GB of 900 GB used')).toBeInTheDocument();
@@ -618,4 +623,216 @@ test('the user menu signs out, by keyboard, and closes on Escape', async () => {
   await user.keyboard('{Enter}');
   await user.keyboard('{Enter}');
   expect(signedOut).toBe(1);
+});
+
+// ---------- Fix round 1 ----------
+
+const HOSTILE = '<b>x</b><img src=x onerror="alert(1)">';
+
+test('every alert kind the contract names has a short label, and an unknown one a generic label', () => {
+  const types = readFileSync(resolve(import.meta.dirname, '../api/types.ts'), 'utf8');
+  const comment = /export interface HealthAlert \{\s*\/\*\* ([^\n]*)\*\//.exec(types)?.[1] ?? '';
+  const kinds = [...comment.matchAll(/`([a-z-]+)`/g)].map((match) => match[1] ?? '');
+
+  expect(kinds).toEqual([
+    'retention-target-not-met',
+    'media-core-unreachable',
+    'camera-not-recorded',
+  ]);
+  for (const kind of kinds) expect(HEALTH_LABELS).toHaveProperty([kind]);
+  expect(healthLabel('media-core-unreachable')).toBe('Recorder not answering');
+  expect(healthLabel('from-the-future')).toBe('Needs attention');
+});
+
+test('a health message with markup in it is shown as text', async () => {
+  const user = userEvent.setup();
+  renderHealth({
+    status: 'warning',
+    alerts: [
+      {
+        kind: 'camera-not-recorded',
+        severity: 'warning',
+        message: HOSTILE,
+        cameraId: null,
+        since: '2026-10-13T08:00:00.000Z',
+      },
+    ],
+    storage: null,
+  });
+
+  await user.click(await screen.findByRole('button', { name: /System health/ }));
+
+  const panel = screen.getByRole('region', { name: 'System health' });
+  expect(within(panel).getByText(HOSTILE)).toBeInTheDocument();
+  expect(document.querySelector('b, img')).toBeNull();
+});
+
+test('a validation message with markup in it is shown as text', async () => {
+  const user = userEvent.setup();
+  const box = createMockControlPlane();
+  const { fetch } = intercept(box, (method, path, count) => {
+    if (path === 'session' && method === 'GET' && count === 1) {
+      return Response.json({ state: 'setup', userName: null });
+    }
+    if (path === 'setup') {
+      return problem(422, {
+        type: PROBLEM_VALIDATION,
+        title: 'Refused',
+        errors: [{ path: 'password', message: HOSTILE }],
+      });
+    }
+    return undefined;
+  });
+  renderGate(box, fetch);
+  const form = await screen.findByRole('form', { name: 'Create the admin account' });
+  await user.type(within(form).getByLabelText('Username'), 'owner');
+  await user.type(within(form).getByLabelText('Password'), 'abc');
+  await user.type(within(form).getByLabelText('Repeat the password'), 'abc');
+  await user.click(within(form).getByRole('button', { name: 'Create account' }));
+
+  expect(await filledAlert(within(form))).toHaveTextContent(HOSTILE);
+  expect(document.querySelector('b, img')).toBeNull();
+});
+
+async function refuseWith429(headers: Record<string, string>) {
+  const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+  const box = createMockControlPlane();
+  const { fetch } = intercept(box, (method, path) =>
+    method === 'POST' && path === 'session'
+      ? problem(429, { type: PROBLEM_TOO_MANY_ATTEMPTS }, headers)
+      : undefined,
+  );
+  const form = await signInForm(box, fetch);
+  await user.type(within(form).getByLabelText('Username'), 'admin');
+  await user.type(within(form).getByLabelText('Password'), 'whatever');
+  await user.click(within(form).getByRole('button', { name: 'Sign in' }));
+  await filledAlert(within(form));
+  return form;
+}
+
+test('after a 429 the button stays off for the wait and then comes back', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    const form = await refuseWith429({ 'Retry-After': '30' });
+    const button = within(form).getByRole('button', { name: 'Sign in' });
+
+    expect(button).toBeDisabled();
+    await vi.advanceTimersByTimeAsync(29_000);
+    expect(button).toBeDisabled();
+    await vi.advanceTimersByTimeAsync(1_500);
+    await waitFor(() => {
+      expect(button).toBeEnabled();
+    });
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test('a 429 without a wait does not keep the button off', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    const form = await refuseWith429({});
+    expect(within(form).getByRole('button', { name: 'Sign in' })).toBeEnabled();
+    expect(form).toHaveTextContent('Try again later.');
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test('the wait timer is cleared when the form goes away', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    await refuseWith429({ 'Retry-After': '600' });
+    const before = vi.getTimerCount();
+    cleanup();
+    expect(vi.getTimerCount()).toBeLessThan(before);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test('the first tab stop of the shell is a skip link that moves the focus to the content', async () => {
+  const user = userEvent.setup();
+  render(
+    <ApiContext value={createApiClient({ fetch: createMockControlPlane().fetch })}>
+      <App />
+    </ApiContext>,
+  );
+
+  await user.tab();
+  expect(screen.getByRole('link', { name: 'Skip to content' })).toHaveFocus();
+  await user.keyboard('{Enter}');
+
+  expect(screen.getByRole('main')).toHaveFocus();
+  expect(window.location.hash).not.toContain('main');
+});
+
+test('the account menu closes when the focus leaves it', async () => {
+  const user = userEvent.setup();
+  render(
+    <>
+      <UserMenu userName="Admin" onSignOut={() => undefined} />
+      <button type="button">After</button>
+    </>,
+  );
+
+  await user.click(screen.getByRole('button', { name: 'Signed in as Admin' }));
+  expect(screen.getByRole('menu')).toBeInTheDocument();
+  await user.tab();
+
+  expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'After' })).toHaveFocus();
+});
+
+test('the health details close when the focus leaves them', async () => {
+  const user = userEvent.setup();
+  const client = {
+    ...createApiClient({ fetch: createMockControlPlane().fetch }),
+    getHealth: () => Promise.resolve<Health>({ status: 'ok', alerts: [], storage: null }),
+  };
+  render(
+    <ApiContext value={client}>
+      <HealthIndicator />
+      <button type="button">After</button>
+    </ApiContext>,
+  );
+
+  await user.click(await screen.findByRole('button', { name: /System health/ }));
+  expect(screen.getByRole('region', { name: 'System health' })).toBeInTheDocument();
+  await user.tab();
+
+  expect(screen.queryByRole('region', { name: 'System health' })).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'After' })).toHaveFocus();
+});
+
+test('the reason the Create button is off is announced', async () => {
+  const user = userEvent.setup();
+  const box = createMockControlPlane();
+  const { fetch } = intercept(box, (method, path, count) =>
+    path === 'session' && method === 'GET' && count === 1
+      ? Response.json({ state: 'setup', userName: null })
+      : undefined,
+  );
+  renderGate(box, fetch);
+  const form = await screen.findByRole('form', { name: 'Create the admin account' });
+  const hint = () => within(within(form).getByTestId('create-hint')).getByRole('status');
+
+  await user.type(within(form).getByLabelText('Username'), 'owner');
+  await waitFor(() => {
+    expect(hint()).toHaveTextContent(
+      'Create account is unavailable. Fill in the user name and both password fields.',
+    );
+  });
+
+  await user.type(within(form).getByLabelText('Password'), 'abc');
+  await user.type(within(form).getByLabelText('Repeat the password'), 'abd');
+  await waitFor(() => {
+    expect(hint()).toHaveTextContent('The two passwords differ.');
+  });
+
+  await user.clear(within(form).getByLabelText('Repeat the password'));
+  await user.type(within(form).getByLabelText('Repeat the password'), 'abc');
+  await waitFor(() => {
+    expect(hint()).toBeEmptyDOMElement();
+  });
 });

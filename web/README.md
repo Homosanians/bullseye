@@ -8,16 +8,16 @@ The app asks who is signed in before it shows anything: a new box gets the first
 
 Node 24. All commands run in `web/`.
 
-| Command               | What it does                                                                                                                                                   |
-| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `npm ci`              | Install the pinned dependencies (CI adds `--ignore-scripts`; nothing here needs an install script)                                                             |
-| `npm run dev`         | Dev server with the mocked API and the component gallery (to use a running box, remove `VITE_API_MOCK` and add a Vite proxy for `/api`; neither is set up yet) |
-| `npm run lint`        | ESLint, then the Prettier check (`npm run format` fixes formatting)                                                                                            |
-| `npm test`            | Unit and component tests (Vitest, Testing Library)                                                                                                             |
-| `npm run build`       | Type-check and build the production bundle into `dist/`, without the mock and the gallery                                                                      |
-| `npm run build:check` | Fail if `dist/` contains the mock or the gallery                                                                                                               |
-| `npm run e2e:build`   | Type-check and build the bundle with the mocked API and the gallery                                                                                            |
-| `npm run e2e`         | Playwright against that build, served by `vite preview` on port 4173                                                                                           |
+| Command               | What it does                                                                                       |
+| --------------------- | -------------------------------------------------------------------------------------------------- |
+| `npm ci`              | Install the pinned dependencies (CI adds `--ignore-scripts`; nothing here needs an install script) |
+| `npm run dev`         | Dev server with the mocked API and the component gallery (see "Against a running box")             |
+| `npm run lint`        | ESLint, then the Prettier check (`npm run format` fixes formatting)                                |
+| `npm test`            | Unit and component tests (Vitest, Testing Library)                                                 |
+| `npm run build`       | Type-check and build the production bundle into `dist/`, without the mock and the gallery          |
+| `npm run build:check` | Fail if `dist/` contains the mock or the gallery                                                   |
+| `npm run e2e:build`   | Type-check and build the bundle with the mocked API and the gallery                                |
+| `npm run e2e`         | Playwright against that build, served by `vite preview` on port 4173                               |
 
 Playwright drives the Chrome installed on the machine. Set `PW_BUNDLED_BROWSER=1` to use Playwright's own Chromium instead (CI does; install it with `npx playwright install chromium`). After a failure the report is in `playwright-report/`.
 
@@ -60,3 +60,7 @@ Routes are hash routes, and asset and API paths are relative, so the build works
 5. `e2e/dimensions.spec.ts` measures the built app in the browser (rail, top bar, table rows, controls, card and modal) and compares it with the token values.
 
 States the design system could only estimate (hover, pressed, focus, error, shadows) keep its estimates and are marked "Estimate" in the CSS.
+
+## Against a running box
+
+The dev server can pass `/api` (and its WebSockets) to a control plane on this machine: set `BULLSEYE_API_PROXY` to its address, for example `BULLSEYE_API_PROXY=http://127.0.0.1:8080`, and turn the mock off by running Vite with `VITE_API_MOCK=` empty in a `.env.development.local`. Only a local address is accepted. The proxy is a dev-server setting: it is off by default, is not part of `npm run build`, and the browser still talks to the dev server's own origin only.

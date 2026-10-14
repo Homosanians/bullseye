@@ -3,6 +3,7 @@ import { useApi } from '../api/context';
 import type { Health } from '../api/types';
 import { StatusDot, type StatusTone } from '../components/StatusDot';
 import styles from './screens.module.css';
+import { healthLabel } from './healthLabels';
 import { useDismiss } from './useDismiss';
 
 const TONE: Record<Health['status'], StatusTone> = {
@@ -13,12 +14,12 @@ const TONE: Record<Health['status'], StatusTone> = {
 
 const gigabytes = (bytes: number) => `${Math.round(bytes / 1e9)} GB`;
 
-/** The words beside the dot: none when all is well, the reason for one problem, a count for more. */
+/** The words beside the dot: none when all is well, its short label for one problem, a count for more. */
 function shortReason(health: Health | null): string {
   if (health === null) return 'unknown';
   const [first, ...more] = health.alerts;
   if (first === undefined) return 'all good';
-  return more.length === 0 ? first.message : `${health.alerts.length} problems`;
+  return more.length === 0 ? healthLabel(first.kind) : `${health.alerts.length} problems`;
 }
 
 /**
@@ -113,7 +114,12 @@ export function HealthIndicator({ pollMs = 15_000 }: { pollMs?: number }) {
                 const camera = alert.cameraId === null ? undefined : names.get(alert.cameraId);
                 return (
                   <li key={`${alert.kind}/${alert.cameraId ?? ''}/${alert.message}`}>
-                    {camera === undefined ? alert.message : `${camera}: ${alert.message}`}
+                    <span>
+                      {camera === undefined
+                        ? healthLabel(alert.kind)
+                        : `${camera}: ${healthLabel(alert.kind)}`}
+                    </span>
+                    <span className={styles.healthDetail}>{alert.message}</span>
                   </li>
                 );
               })}

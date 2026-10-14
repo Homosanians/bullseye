@@ -33,7 +33,9 @@ test('the rail works from the keyboard, and the browser history follows', async 
   await page.goto('./');
   await expect(page.getByRole('table', { name: 'Devices' })).toBeVisible();
 
-  // The top bar comes first in the page: the health indicator, then the account menu.
+  // The skip link comes first, then the top bar: the health indicator and the account menu.
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('link', { name: 'Skip to content' })).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(page.getByRole('button', { name: /System health/ })).toBeFocused();
   await page.keyboard.press('Tab');
