@@ -24,18 +24,63 @@
   color: var(--color-text-tertiary-small);
 }
 
-/* Save and Discard under the rows, aligned with the control column on a wide screen. */
+/*
+ * The save bar: sticky at the bottom of the content column, on the raised surface with a top
+ * border; its row starts where the controls start (card padding, label column and gap).
+ * Idle (nothing unsaved, nothing to say): no box at all, but its live regions stay in the page.
+ */
 .saveBar {
+  position: sticky;
+  bottom: 0;
+  z-index: 20;
   display: flex;
-  align-items: center;
+  flex-direction: column;
   gap: var(--space-2);
-  margin-top: var(--space-2);
-  padding-left: calc(var(--size-settings-label) + var(--space-6));
+  margin-top: var(--space-4);
+  padding: var(--space-3) var(--space-5) var(--space-3)
+    calc(var(--space-5) + var(--border-width) + var(--size-settings-label) + var(--space-6));
+  border-top: var(--border-width) solid var(--color-border);
+  background: var(--color-surface-raised);
+}
+
+.saveBar[data-idle] {
+  padding: 0;
+  border: 0;
+  margin: 0;
+  background: none;
+}
+
+.saveBarPanel {
+  position: static;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+.saveRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+}
+
+.saveBarPanel .saveRow {
+  justify-content: flex-end;
+}
+
+.count {
+  color: var(--color-text-secondary);
+}
+
+.saveBarPanel .count {
+  margin-right: auto;
 }
 
 @media (max-width: 640px) {
-  .saveBar {
-    padding-left: 0;
+  .saveBar:not(.saveBarPanel) {
+    padding-left: var(--space-4);
+    padding-right: var(--space-4);
   }
 }
 
@@ -179,10 +224,29 @@
   text-decoration: underline;
 }
 
-/* The panel's own save result, at the left of its footer. */
+/* The panel's own save result, above its save row. */
 .panelStatus {
-  margin: 0 auto 0 0;
+  margin: 0;
   font-size: var(--font-size-sm);
   line-height: var(--line-height-sm);
   color: var(--color-text-success);
+}
+
+/* The summary line at the top of a camera's settings. */
+.summary {
+  margin: 0 0 var(--space-3);
+  color: var(--color-text-tertiary-small);
+}
+
+/* The plain value of a setting that cannot be changed here. */
+.fixedValue {
+  color: var(--color-text-secondary);
+}
+
+/* With the panel docked, the camera table leaves the panel's width free. */
+.dockedRoom {
+  max-width: calc(
+    100vw - var(--size-rail) - var(--size-settings-menu) - var(--size-side-panel) - 2 *
+      var(--space-6)
+  );
 }

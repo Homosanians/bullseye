@@ -1,52 +1,67 @@
 import { useEffect, useRef, type ReactNode, type SubmitEvent } from 'react';
 import { Button } from '../../components/Button';
 import { Callout } from '../../components/Callout';
+import { cx } from '../../components/cx';
 import { Status } from '../../components/Status';
 import styles from './settings.module.css';
-import type { Notice, SettingsScope } from './useSettingsScope';
+import type { SettingsScope } from './useSettingsScope';
 
-/**
- * The alert region is in the page from the start and its content comes later, so that a screen
- * reader announces it. A notice that needs a decision moves the keyboard focus to its first
- * button: the region itself is announced, not focused.
- */
-function NoticeRegion({
-  notice,
-  focus,
-  children,
-}: {
-  notice: Notice | null;
-  focus: boolean;
-  children: ReactNode;
-}) {
-  const region = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (notice !== null && focus) region.current?.querySelector('button')?.focus();
-  }, [notice, focus]);
-  return (
-    <div ref={region} role="alert" className={styles.notice}>
-      {children}
-    </div>
+/** Where a setting's row is: for a refusal listed in the save bar as a link to it. */
+export interface SettingPlace {
+  /** The row's label. */
+  label: string;
+  /** The section (and tab) it is in, as read: "Retention". */
+  where: string;
+  href: string;
+}
+
+/** The control of a row to focus: its refused control, else the first one; a radio group's checked radio. */
+function focusRow(row: Element) {
+  const target =
+    row.querySelector<HTMLElement>('[aria-invalid="true"]') ??
+    row.querySelector<HTMLElement>('input, select, textarea, button[role="switch"], button');
+  focusControl(target);
+}
+
+function focusControl(target: HTMLElement | null) {
+  if (!target) return;
+  if (target.getAttribute('role') === 'radiogroup') {
+    (
+      target.querySelector<HTMLElement>('input:checked:not(:disabled)') ??
+      target.querySelector<HTMLElement>('input:not(:disabled)')
+    )?.focus();
+    return;
+  }
+  target.focus();
+}
+
+/** The elements of one layer under its root: a camera panel inside the page is another layer. */
+function inLayer(root: Element, selector: string): HTMLElement[] {
+  return Array.from(root.querySelectorAll<HTMLElement>(selector)).filter(
+    (element) => element.closest('[data-scope]') === root,
   );
 }
 
 function NoticeText({
   scope,
   names,
+  places,
+  isHere,
   onKeep,
 }: {
   scope: SettingsScope;
   names: ReadonlyMap<string, string>;
+  places: Readonly<Record<string, SettingPlace>>;
+  isHere: (path: string) => boolean;
   onKeep: () => void;
 }) {
   const { notice } = scope;
-  switch (notice?.kind) {
-    case undefined:
-      return null;
-    case 'failure':
-      return <p>{notice.text}</p>;
-    case 'unreadable':
-      return (
+  // Refusals of this layer's settings whose rows are on another page: links that go there.
+  const elsewhere = Object.entries(scope.errors).filter(([path]) => !isHere(path) && places[path]);
+  return (
+    <>
+      {notice?.kind === 'failure' && <p>{notice.text}</p>}
+      {notice?.kind === 'unreadable' && (
         <>
           <p>
             Some stored settings cannot be read. Saving now removes them for good; nothing has been
@@ -66,20 +81,21 @@ function NoticeText({
             </Button>
           </div>
         </>
-      );
-    case 'changed':
-      return (
+      )}
+      {notice?.kind === 'changed' && (
         <>
-          <p>The settings were changed by someone else. Your changes were not saved.</p>
+          <p>
+            The settings were changed by someone else. Your changes were not saved. Loading the
+            current settings throws away every unsaved change on these pages.
+          </p>
           <div className={styles.noticeActions}>
             <Button variant="primary" onClick={scope.reload}>
               Load the current settings
             </Button>
           </div>
         </>
-      );
-    case 'refused':
-      return (
+      )}
+      {notice?.kind === 'refused' && (
         <>
           <p>These settings were refused.</p>
           <ul className={styles.noticeList}>
@@ -91,32 +107,168 @@ function NoticeText({
             ))}
           </ul>
         </>
-      );
-  }
+      )}
+      {elsewhere.length > 0 && (
+        <>
+          <p>Refused on another page:</p>
+          <ul className={styles.noticeList}>
+            {elsewhere.map(([path, message]) => {
+              const place = places[path];
+              if (!place) return null;
+              return (
+                <li key={path}>
+                  <a
+                    href={place.href}
+                    className={styles.link}
+                    onClick={() => {
+                      scope.requestFocus(path);
+                    }}
+                  >
+                    {place.label}, in {place.where}
+                  </a>
+                  : {message}
+                </li>
+              );
+            })}
+          </ul>
+        </>
+      )}
+    </>
+  );
 }
 
-export interface SectionFormProps {
+export interface SaveBarProps {
   scope: SettingsScope;
-  /** Names the form. */
-  name: string;
-  /** The settings this form edits; Save sends the edited ones among them. */
-  paths: readonly string[];
   /** Camera names, for refusals that name a camera. */
   names: ReadonlyMap<string, string>;
-  children: ReactNode;
-  /** Where the Save row goes: under the rows (default) or nowhere (a side panel's footer holds it). */
-  actions?: 'inline' | 'none';
+  /** Where each setting's row is, for refusals of rows that are not in the page now. */
+  places?: Readonly<Record<string, SettingPlace>>;
+  /** Whether a setting's row is on the page now. */
+  isHere?: (path: string) => boolean;
+  /** `page`: sticky at the bottom of the content column. `panel`: a side panel's footer. */
+  variant?: 'page' | 'panel';
+  /** A polite status line: the panel's "Saved for this camera at …". */
+  status?: string | null;
+}
+
+const changesText = (count: number) => `${count} unsaved ${count === 1 ? 'change' : 'changes'}`;
+
+/**
+ * The bar of a settings layer: shown only while something is unsaved, "N unsaved changes",
+ * Discard and Save (every edited setting of the layer, with the revision). Its alert region
+ * and status line are always in the page, so what they say is announced; refusals of rows on
+ * another page are listed as links that go there and focus the field.
+ */
+export function SaveBar({
+  scope,
+  names,
+  places = {},
+  isHere = () => true,
+  variant = 'page',
+  status,
+}: SaveBarProps) {
+  const bar = useRef<HTMLDivElement>(null);
+  const alert = useRef<HTMLDivElement>(null);
+  const count = scope.changed().length;
+  const dirty = count > 0;
+  const idle = !dirty && scope.notice === null && Object.keys(scope.errors).length === 0 && !status;
+
+  const root = () => bar.current?.closest('[data-scope]') ?? null;
+  const focusFirstField = () => {
+    const layer = root();
+    if (layer) focusControl(inLayer(layer, 'input, button[role="switch"], select')[0] ?? null);
+  };
+
+  // A notice that needs a decision moves the focus to its first button.
+  useEffect(() => {
+    if (scope.notice !== null && scope.focusNotice) alert.current?.querySelector('button')?.focus();
+  }, [scope.notice, scope.focusNotice]);
+
+  // A refusal: the first refused control of the layer takes the focus, so its message is read
+  // next; when none is in the page, the first link to one on another page.
+  useEffect(() => {
+    if (Object.keys(scope.errors).length === 0) return;
+    const layer = root();
+    if (!layer) return;
+    const refused = inLayer(layer, '[aria-invalid="true"]')[0];
+    if (refused) focusControl(refused);
+    else alert.current?.querySelector<HTMLElement>('a')?.focus();
+  }, [scope.errors]);
+
+  // A row asked for by a link takes the focus once it is in the page.
+  useEffect(() => {
+    if (!scope.focusRequest) return;
+    const layer = root();
+    const row = layer
+      ? inLayer(layer, `[data-setting-path="${CSS.escape(scope.focusRequest)}"]`)[0]
+      : undefined;
+    if (row) {
+      focusRow(row);
+      scope.requestFocus(null);
+    }
+  });
+
+  // After "Load the current settings" the focus goes back to the first field.
+  useEffect(() => {
+    if (scope.settings !== null && scope.takeFocusAfterLoad()) focusFirstField();
+  });
+
+  return (
+    <div
+      ref={bar}
+      className={cx(styles.saveBar, variant === 'panel' && styles.saveBarPanel)}
+      data-idle={idle ? '' : undefined}
+    >
+      <div ref={alert} role="alert" className={styles.notice}>
+        <NoticeText
+          scope={scope}
+          names={names}
+          places={places}
+          isHere={isHere}
+          onKeep={focusFirstField}
+        />
+      </div>
+      {status !== undefined && <Status className={styles.panelStatus}>{status}</Status>}
+      {dirty && (
+        <div className={styles.saveRow}>
+          <span className={styles.count}>{changesText(count)}</span>
+          <Button
+            variant="link"
+            disabled={scope.pending}
+            onClick={() => {
+              scope.discard();
+            }}
+          >
+            Discard
+          </Button>
+          <Button
+            variant="primary"
+            disabled={scope.pending || !scope.complete()}
+            onClick={() => {
+              scope.save();
+            }}
+          >
+            Save
+          </Button>
+        </div>
+      )}
+    </div>
+  );
 }
 
 /** Loading, failure and Try again for a scope that has no settings yet. */
 export function ScopeLoading({ scope }: { scope: SettingsScope }) {
   const failed = scope.notice?.kind === 'failure';
+  const alert = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (failed) alert.current?.parentElement?.querySelector('button')?.focus();
+  }, [failed]);
   return (
     <div className={styles.loading}>
       <Status>{failed ? null : 'Loading settings…'}</Status>
-      <NoticeRegion notice={scope.notice} focus={failed}>
+      <div ref={alert} role="alert" className={styles.notice}>
         {failed && scope.notice?.kind === 'failure' ? <p>{scope.notice.text}</p> : null}
-      </NoticeRegion>
+      </div>
       {failed && (
         <div>
           <Button variant="primary" onClick={scope.reload}>
@@ -128,79 +280,25 @@ export function ScopeLoading({ scope }: { scope: SettingsScope }) {
   );
 }
 
-/** The Save and Discard buttons of a form, for a place outside it (a side panel's footer). */
-export function SaveButtons({
-  scope,
-  paths,
-  form,
-}: {
+export interface SectionFormProps {
   scope: SettingsScope;
-  paths: readonly string[];
-  /** The form's id, when the buttons are outside it. */
-  form?: string;
-}) {
-  const edited = scope.changed(paths).length > 0;
-  return (
-    <>
-      {edited && (
-        <Button
-          variant="text"
-          disabled={scope.pending}
-          onClick={() => {
-            scope.discard(paths);
-          }}
-        >
-          Discard changes
-        </Button>
-      )}
-      <Button
-        variant="primary"
-        type="submit"
-        form={form}
-        disabled={scope.pending || !edited || !scope.complete(paths)}
-      >
-        Save
-      </Button>
-    </>
-  );
+  /** Names the form. */
+  name: string;
+  children: ReactNode;
 }
 
 /**
- * One section's form: its rows, the alert region, and Save (which sends only what changed in
- * this section, with the layer's revision). A refused field takes the focus.
+ * One section's rows, as a named form. Enter in a field saves the layer, as the bar's Save does.
+ * The layer's notice and Save are in its `SaveBar`.
  */
-export function SectionForm({
-  scope,
-  name,
-  paths,
-  names,
-  children,
-  actions = 'inline',
-  id,
-}: SectionFormProps & { id?: string }) {
-  const form = useRef<HTMLFormElement>(null);
-  const focusFirstField = () =>
-    form.current?.querySelector<HTMLElement>('input, button[role="switch"], select')?.focus();
-
-  // A refused field takes the focus, so that its message is the next thing read.
-  useEffect(() => {
-    if (Object.keys(scope.errors).length > 0) {
-      form.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
-    }
-  }, [scope.errors]);
-
-  // After "Load the current settings" the focus goes back to the first field.
-  useEffect(() => {
-    if (scope.settings !== null && scope.takeFocusAfterLoad()) focusFirstField();
-  });
-
+export function SectionForm({ scope, name, children }: SectionFormProps) {
   function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
-    scope.save(paths);
+    scope.save();
   }
 
   return (
-    <form ref={form} id={id} aria-label={name} className={styles.form} noValidate onSubmit={submit}>
+    <form aria-label={name} className={styles.form} noValidate onSubmit={submit}>
       {scope.settings?.unreadable === true && (
         <Callout tone="warning">
           Some stored settings cannot be read, so a value below may be a default instead of what was
@@ -208,14 +306,6 @@ export function SectionForm({
         </Callout>
       )}
       {children}
-      <NoticeRegion notice={scope.notice} focus={scope.focusNotice}>
-        <NoticeText scope={scope} names={names} onKeep={focusFirstField} />
-      </NoticeRegion>
-      {actions === 'inline' && (
-        <div className={styles.saveBar}>
-          <SaveButtons scope={scope} paths={paths} />
-        </div>
-      )}
     </form>
   );
 }

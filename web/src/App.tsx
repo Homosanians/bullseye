@@ -1,4 +1,6 @@
 import { Suspense, lazy, useEffect, useRef, useSyncExternalStore } from 'react';
+// Registers the leave guard's address listener before the shell subscribes to the address.
+import './navigation';
 import styles from './App.module.css';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { IconRail, type RailItem } from './components/IconRail';

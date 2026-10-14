@@ -10,18 +10,24 @@ import {
 } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import { useApi } from '../api/context';
+import { settingDefault } from '../api/settingDefaults';
+import { ConfirmDialog } from '../components/ConfirmDialog';
+import { PHONE_QUERY, useMediaQuery } from '../components/useMediaQuery';
+import { navigate, setNavigationGuard, type NavigationGuard } from '../navigation';
 import type { Device, Health } from '../api/types';
 import { SettingsLayout, SettingsMenu } from '../components/SettingsLayout';
 import { Tabs } from '../components/Tabs';
 import { Toast, ToastRegion, ToastRow } from '../components/Toast';
 import { areaHref, type ScreenProps } from './areas';
-import { CamerasSection } from './settings/CamerasSection';
-import { ScopeLoading } from './settings/SectionForm';
+import { CamerasSection, cameraHref } from './settings/CamerasSection';
+import { SaveBar, ScopeLoading } from './settings/SectionForm';
 import {
   GeneralSection,
   LaterSection,
   RecordingSection,
   RetentionTab,
+  SECTION_PATHS,
+  SETTING_PLACES,
   StorageTab,
   SystemSection,
 } from './settings/sections';
@@ -54,6 +60,16 @@ const sectionHref = (id: string) => `${areaHref('settings')}/${id}`;
 
 type StorageTabId = 'storage' | 'retention';
 
+/** Every setting a row of the global pages edits. */
+const GLOBAL_PATHS = Object.values(SECTION_PATHS).flat();
+
+/** A change of address the person is asked about first. */
+interface Leaving {
+  to: string;
+  /** `camera`: the open camera panel's edits are lost; `global`: the settings pages' edits. */
+  what: 'camera' | 'global';
+}
+
 /**
  * The settings area: a menu of sections and the current section's rows, driven by the settings
  * API. One state per settings layer for the whole area (the global layer here, a camera's in
@@ -69,6 +85,9 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
   const [health, setHealth] = useState<Health | null>(null);
   const [devices, setDevices] = useState<Device[] | null>(null);
   const [toastCount, setToastCount] = useState(0);
+  const [cameraDirty, setCameraDirty] = useState(0);
+  const [leaving, setLeaving] = useState<Leaving | null>(null);
+  const phone = useMediaQuery(PHONE_QUERY);
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -119,22 +138,59 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
     load: () => api.getSettings(),
     update: (request) => api.updateSettings(request),
     onSaved,
+    ownPaths: GLOBAL_PATHS,
+    inheritedValue: settingDefault,
   });
+  const globalDirty = global.changed().length;
+
+  // Leaving with unsaved changes asks first: the settings area with the global pages' edits, or
+  // the open camera with its panel's edits (choosing another camera, another section).
+  const openCamera =
+    sectionId === 'cameras' && sub !== '' ? cameraHref(decodeURIComponent(sub)) : null;
+  const guard = useRef<NavigationGuard>({ allow: () => true, dirty: () => false });
+  useEffect(() => {
+    guard.current = {
+      allow: (to) => {
+        if (cameraDirty > 0 && openCamera !== null && to !== openCamera) {
+          setLeaving({ to, what: 'camera' });
+          return false;
+        }
+        if (globalDirty > 0 && !to.startsWith(areaHref('settings'))) {
+          setLeaving({ to, what: 'global' });
+          return false;
+        }
+        return true;
+      },
+      dirty: () => cameraDirty > 0 || globalDirty > 0,
+    };
+  });
+  useEffect(() => {
+    setNavigationGuard({
+      allow: (to) => guard.current.allow(to),
+      dirty: () => guard.current.dirty(),
+    });
+    return () => {
+      setNavigationGuard(null);
+    };
+  }, []);
 
   const names = new Map((devices ?? []).map((device) => [device.id, device.name]));
   const storageTab: StorageTabId = sub === 'retention' ? 'retention' : 'storage';
   const needsGlobal = !['cameras', 'notifications', 'users'].includes(section?.id ?? '');
+  const shownPaths =
+    SECTION_PATHS[section?.id === 'storage' ? storageTab : (section?.id ?? '')] ?? [];
+  const cameraName = names.get(decodeURIComponent(sub)) ?? 'this camera';
 
   function content() {
     if (needsGlobal && global.settings === null) return <ScopeLoading scope={global} />;
     switch (section?.id) {
       case 'recording':
-        return <RecordingSection scope={global} names={names} />;
+        return <RecordingSection scope={global} />;
       case 'storage':
         return storageTab === 'retention' ? (
-          <RetentionTab scope={global} names={names} idBase={tabsId} />
+          <RetentionTab scope={global} idBase={tabsId} />
         ) : (
-          <StorageTab scope={global} names={names} health={health} idBase={tabsId} />
+          <StorageTab scope={global} health={health} idBase={tabsId} />
         );
       case 'cameras':
         return (
@@ -142,7 +198,9 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
             devices={devices}
             openId={sub === '' ? null : decodeURIComponent(sub)}
             names={names}
+            global={global}
             onSaved={loadHealth}
+            onDirty={setCameraDirty}
           />
         );
       case 'notifications':
@@ -152,7 +210,7 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
       case 'system':
         return <SystemSection scope={global} names={names} health={health} />;
       default:
-        return <GeneralSection scope={global} names={names} />;
+        return <GeneralSection scope={global} />;
     }
   }
 
@@ -168,7 +226,7 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
             groups={GROUPS.map((group) =>
               group.map((item) => ({ ...item, href: sectionHref(item.id) })),
             )}
-            activeId={section?.id ?? null}
+            activeId={phone && sectionId === '' ? null : (section?.id ?? null)}
             footer={
               <>
                 <span>Bullseye web app</span>
@@ -194,8 +252,42 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
           ) : undefined
         }
       >
-        {content()}
+        <div data-scope="global">
+          {content()}
+          {global.settings !== null && (
+            <SaveBar
+              scope={global}
+              names={names}
+              places={SETTING_PLACES}
+              isHere={(path) => shownPaths.includes(path)}
+            />
+          )}
+        </div>
       </SettingsLayout>
+      {leaving && (
+        <ConfirmDialog
+          title={
+            leaving.what === 'camera'
+              ? `Discard changes to ${cameraName}?`
+              : 'Discard unsaved changes?'
+          }
+          confirmLabel="Discard changes"
+          destructive
+          onCancel={() => {
+            setLeaving(null);
+          }}
+          onConfirm={() => {
+            const { to, what } = leaving;
+            setLeaving(null);
+            if (what === 'global') global.discard();
+            navigate(to, { force: true });
+          }}
+        >
+          {leaving.what === 'camera'
+            ? `The ${cameraDirty === 1 ? 'unsaved change' : `${cameraDirty} unsaved changes`} to this camera are lost.`
+            : `The ${globalDirty === 1 ? 'unsaved change' : `${globalDirty} unsaved changes`} on the settings pages are lost.`}
+        </ConfirmDialog>
+      )}
       <ToastRegion className={styles.toast}>
         {toastCount > 0 && (
           <Toast

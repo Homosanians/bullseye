@@ -30,7 +30,7 @@ export type Notice =
   /** The save was refused because the stored layer has parts that cannot be read. */
   | { kind: 'unreadable'; retry: Pick<UpdateSettingsRequest, 'values' | 'inherit'> }
   | { kind: 'changed' }
-  /** Refusals that belong to no field of this form: another camera's, or a setting not shown. */
+  /** Refusals that belong to no field of this layer: another camera's, or a setting not shown. */
   | { kind: 'refused'; entries: FieldError[] };
 
 export interface SettingsScope {
@@ -50,14 +50,22 @@ export interface SettingsScope {
   pending: boolean;
   /** Counts the saves that succeeded; a toast shows when it moves. */
   savedCount: number;
-  /** The paths among these whose draft differs from what is stored. */
-  changed: (paths: readonly string[]) => string[];
-  /** Whether every edited field among these holds a usable value. */
-  complete: (paths: readonly string[]) => boolean;
-  /** Saves the edited fields among these paths. */
-  save: (paths: readonly string[]) => void;
-  /** Returns a setting to inheriting (the layer holds nothing for it). */
+  /** The paths (all edited ones when omitted) whose draft differs from what is stored. */
+  changed: (paths?: readonly string[]) => string[];
+  /** Whether every edited field (among these) holds a usable value. */
+  complete: (paths?: readonly string[]) => boolean;
+  /** Saves every edited setting of the layer (or those among these paths), with the revision. */
+  save: (paths?: readonly string[]) => void;
+  /**
+   * Returns a setting to inheriting, as an edit saved with the rest: the field shows the value
+   * it will inherit (the default, or the global value on a camera) until Save.
+   */
   reset: (path: string) => void;
+  /** What the setting inherits when it is not set in this layer; undefined when not known. */
+  inherited: (path: string) => SettingData | null | undefined;
+  /** A setting to take the focus once its row is in the page (a link from the save bar). */
+  focusRequest: string | null;
+  requestFocus: (path: string | null) => void;
   /** Sends the refused change again, letting the save drop the unreadable parts. */
   discardUnreadable: () => void;
   /** Closes the notice without doing anything. */
@@ -75,6 +83,10 @@ export interface ScopeOptions {
   update: (request: UpdateSettingsRequest) => Promise<Settings>;
   /** Called after each successful save (to read health again). */
   onSaved?: () => void;
+  /** The settings this layer's rows edit: a refusal of one of them is shown at its row. */
+  ownPaths: readonly string[];
+  /** What a setting inherits when it leaves this layer (built-in default, global value). */
+  inheritedValue: (path: string) => SettingData | null | undefined;
 }
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
@@ -87,7 +99,14 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
  * explicit choice; a refusal of a field of this layer is shown at the field (and takes the focus);
  * the rest are listed, with the camera's name.
  */
-export function useSettingsScope({ layer, load, update, onSaved }: ScopeOptions): SettingsScope {
+export function useSettingsScope({
+  layer,
+  load,
+  update,
+  onSaved,
+  ownPaths,
+  inheritedValue,
+}: ScopeOptions): SettingsScope {
   const ownLayer = (value: SettingValue) => value.source === layer;
   const [settings, setSettings] = useState<Settings | null>(null);
   const [draft, setDraftState] = useState<Record<string, Draft>>({});
@@ -97,6 +116,7 @@ export function useSettingsScope({ layer, load, update, onSaved }: ScopeOptions)
   const [pending, setPending] = useState(false);
   const [savedCount, setSavedCount] = useState(0);
   const [attempt, setAttempt] = useState(0);
+  const [focusRequest, setFocusRequest] = useState<string | null>(null);
   const focusAfterLoad = useRef(false);
   const saved = useRef(onSaved);
   useEffect(() => {
@@ -136,7 +156,7 @@ export function useSettingsScope({ layer, load, update, onSaved }: ScopeOptions)
     [settings],
   );
 
-  const changed = (paths: readonly string[]) =>
+  const changed = (paths: readonly string[] = Object.keys(draft)) =>
     paths.filter((path) => {
       const edit = draft[path];
       if (edit === undefined) return false;
@@ -146,7 +166,7 @@ export function useSettingsScope({ layer, load, update, onSaved }: ScopeOptions)
       return !same(edit.wire, was?.value ?? null);
     });
 
-  const complete = (paths: readonly string[]) =>
+  const complete = (paths: readonly string[] = Object.keys(draft)) =>
     paths.every((path) => draft[path]?.complete ?? true);
 
   function send(change: Pick<UpdateSettingsRequest, 'values' | 'inherit'>, discard = false) {
@@ -187,9 +207,11 @@ export function useSettingsScope({ layer, load, update, onSaved }: ScopeOptions)
           setFocusNotice(true);
           setNotice({ kind: 'changed' });
         } else if (problem.type === PROBLEM_VALIDATION && problem.errors) {
-          // A field's own refusal: no camera, and a setting this layer lists.
+          // A field's own refusal: no camera, and a setting one of this layer's rows edits.
           const isOwn = (entry: FieldError) =>
-            (entry.cameraId ?? null) === null && stored(entry.path) !== undefined;
+            (entry.cameraId ?? null) === null &&
+            ownPaths.includes(entry.path) &&
+            stored(entry.path) !== undefined;
           const own = problem.errors.filter(isOwn);
           const others = problem.errors.filter((entry) => !isOwn(entry));
           setErrors(Object.fromEntries(own.map((entry) => [entry.path, entry.message])));
@@ -227,6 +249,7 @@ export function useSettingsScope({ layer, load, update, onSaved }: ScopeOptions)
     complete,
     save: (paths) => {
       const edited = changed(paths);
+      setFocusRequest(null);
       if (pending || edited.length === 0 || !complete(paths)) return;
       const inherit = edited.filter((path) => draft[path]?.inherit === true);
       const values = edited.filter((path) => draft[path]?.inherit !== true);
@@ -238,8 +261,22 @@ export function useSettingsScope({ layer, load, update, onSaved }: ScopeOptions)
       });
     },
     reset: (path) => {
-      send({ inherit: [path] });
+      const value = inheritedValue(path);
+      const wire = value === undefined ? (stored(path)?.value ?? null) : value;
+      setDraftState((was) => ({
+        ...was,
+        [path]: {
+          wire,
+          complete: true,
+          inherit: true,
+          ...(typeof wire === 'number' ? { text: String(wire) } : {}),
+        },
+      }));
+      setErrors((was) => Object.fromEntries(Object.entries(was).filter(([key]) => key !== path)));
     },
+    inherited: inheritedValue,
+    focusRequest,
+    requestFocus: setFocusRequest,
     discardUnreadable: () => {
       if (notice?.kind === 'unreadable') send(notice.retry, true);
     },

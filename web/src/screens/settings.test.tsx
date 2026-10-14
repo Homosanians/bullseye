@@ -18,6 +18,13 @@ const problem = (status: number, body: object) =>
 const json = (body: unknown) =>
   new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json' } });
 
+const refusal = (path: string, message: string, cameraId: string | null = null) =>
+  problem(422, {
+    type: PROBLEM_VALIDATION,
+    title: 'A setting cannot be saved',
+    errors: [{ path, message, cameraId }],
+  });
+
 function subscribe(onChange: () => void) {
   window.addEventListener('hashchange', onChange);
   return () => {
@@ -66,26 +73,29 @@ const go = (hash: string) => {
   });
 };
 
+const patches = (calls: string[]) => calls.filter((call) => call.startsWith('PATCH'));
+
 const retention = () => screen.findByRole('form', { name: 'Retention' });
 const storage = () => screen.findByRole('form', { name: 'Storage' });
 const recording = () => screen.findByRole('form', { name: 'Recording' });
+const general = () => screen.findByRole('form', { name: 'General' });
 const DAYS = 'Total days';
 const PERCENT = 'Space limit (% of the disk)';
+const RESET_DAYS = 'Reset to default (30 days): Total days';
 
-async function type(
-  user: ReturnType<typeof userEvent.setup>,
-  form: HTMLElement,
-  label: string,
-  text: string,
-) {
+type User = ReturnType<typeof userEvent.setup>;
+
+async function type(user: User, form: HTMLElement, label: string, text: string) {
   const field = within(form).getByRole('spinbutton', { name: label });
   await user.clear(field);
   if (text !== '') await user.type(field, text);
   return field;
 }
 
-const save = (user: ReturnType<typeof userEvent.setup>, form: HTMLElement) =>
-  user.click(within(form).getByRole('button', { name: 'Save' }));
+/** The page's save bar Save (shown only while something is unsaved). */
+const saveButton = () => screen.getByRole('button', { name: 'Save' });
+const save = (user: User) => user.click(saveButton());
+const alertRegion = () => screen.getByRole('alert');
 
 // ---------- Menu and layout ----------
 
@@ -114,12 +124,31 @@ test('the menu lists the sections in two groups and marks the current one', asyn
   await retention();
 });
 
-test('the bare settings address shows General, marked in the menu (the phone shows the menu page)', async () => {
+test('the bare settings address shows General, marked in the menu on a wide screen', async () => {
   window.location.hash = '#/settings';
   renderSettings();
   const menu = screen.getByRole('navigation', { name: 'Settings' });
   expect(within(menu).getByRole('link', { current: 'page' })).toHaveTextContent('General');
-  expect(await screen.findByRole('form', { name: 'General' })).toBeInTheDocument();
+  expect(await general()).toBeInTheDocument();
+});
+
+test('on a phone the bare settings address is the menu page, where nothing is current', async () => {
+  window.location.hash = '#/settings';
+  const original = window.matchMedia;
+  window.matchMedia = ((query: string) => ({
+    matches: query === '(max-width: 767px)',
+    media: query,
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+  })) as unknown as typeof window.matchMedia;
+  try {
+    renderSettings();
+    const menu = screen.getByRole('navigation', { name: 'Settings' });
+    expect(within(menu).queryByRole('link', { current: 'page' })).not.toBeInTheDocument();
+    await general();
+  } finally {
+    window.matchMedia = original;
+  }
 });
 
 test('a section without a server part says so instead of a broken page', async () => {
@@ -149,41 +178,98 @@ test('the storage tabs are a tab list that moves between the two forms', async (
   expect(await retention()).toBeInTheDocument();
 });
 
-// ---------- Ported from Task 35: values, sources, saving ----------
+// ---------- Captions: where a value comes from ----------
 
-test('the numbers are shown with where they come from and what the box really has', async () => {
+test('a default shows no caption; it is read out with the control', async () => {
+  renderSettings();
+  const form = await retention();
+  const days = within(form).getByRole('spinbutton', { name: DAYS });
+
+  expect(days).toHaveValue(30);
+  expect(days).toHaveAccessibleDescription(expect.stringContaining('Default value.'));
+  expect(within(form).queryByText('Default')).not.toBeInTheDocument();
+  expect(within(form).queryByRole('button', { name: /^Reset to default/ })).toBeNull();
+  // Nothing is unsaved, so there is no save bar.
+  expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
+});
+
+test('a value set here shows only the link back to the default, with the default in it', async () => {
+  const user = userEvent.setup();
+  renderSettings();
+  const form = await retention();
+  const days = await type(user, form, DAYS, '14');
+  await save(user);
+  await screen.findByText('Settings saved');
+
+  const reset = within(form).getByRole('button', { name: RESET_DAYS });
+  expect(reset).toHaveTextContent('Reset to default (30 days)');
+  expect(days).toHaveAccessibleDescription(expect.stringContaining('Set here.'));
+  expect(within(form).queryByText('Set here')).not.toBeInTheDocument();
+});
+
+// ---------- Ported from Task 35: values, saving, refusals ----------
+
+test('the numbers are shown with what the box really has', async () => {
   window.location.hash = '#/settings/storage';
   renderSettings();
 
   const form = await storage();
   expect(within(form).getByRole('spinbutton', { name: PERCENT })).toHaveValue(90);
-  expect(within(form).getAllByText('Default').length).toBeGreaterThan(0);
   expect(
     await screen.findByText(/1\.2 TB of 3\.6 TB used \(the space limit\)/),
   ).toBeInTheDocument();
   expect(screen.getByText('The space limit holds about 41 days of footage.')).toBeInTheDocument();
   expect(screen.getByText('Storage is within its limit')).toBeInTheDocument();
   expect(screen.queryByText(/fewer than/)).not.toBeInTheDocument();
-  expect(within(form).getByRole('button', { name: 'Save' })).toBeDisabled();
   go('#/settings/storage/retention');
   expect(within(await retention()).getByRole('spinbutton', { name: DAYS })).toHaveValue(30);
 });
 
-test('a change is saved, only what changed is sent with its revision, and the source becomes this layer', async () => {
+test('the save bar shows while something is unsaved; Save sends only what changed, with the revision', async () => {
   const user = userEvent.setup();
   const { calls } = renderSettings();
   const form = await retention();
   await type(user, form, DAYS, '14');
 
-  await save(user, form);
+  expect(screen.getByText('1 unsaved change')).toBeInTheDocument();
+  await save(user);
 
-  expect(await within(screen.getByRole('status', { name: '' })).findByText('Settings saved'));
+  expect(await screen.findByText('Settings saved')).toBeInTheDocument();
   expect(calls).toContain(
     'PATCH api/v1/settings {"values":{"retention.total_days":14},"revision":1}',
   );
-  expect(within(form).getByText('Set here')).toBeInTheDocument();
-  expect(within(form).getByRole('button', { name: 'Save' })).toBeDisabled();
+  expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
   expect(calls.filter((call) => call === 'GET api/v1/health')).toHaveLength(2);
+});
+
+test('edits in several sections are one save: the bar counts them all and sends them together', async () => {
+  const user = userEvent.setup();
+  const { calls } = renderSettings();
+  await type(user, await retention(), DAYS, '21');
+  go('#/settings/recording');
+  await type(user, await recording(), 'Pre-roll', '8');
+
+  expect(screen.getByText('2 unsaved changes')).toBeInTheDocument();
+  await save(user);
+
+  await screen.findByText('Settings saved');
+  expect(patches(calls)).toEqual([
+    'PATCH api/v1/settings {"values":{"retention.total_days":21,"events.pre_roll":8},"revision":1}',
+  ]);
+  go('#/settings/storage/retention');
+  expect(within(await retention()).getByRole('spinbutton', { name: DAYS })).toHaveValue(21);
+});
+
+test('Discard drops every unsaved change of the layer', async () => {
+  const user = userEvent.setup();
+  const { calls } = renderSettings();
+  const days = await type(user, await retention(), DAYS, '21');
+
+  await user.click(screen.getByRole('button', { name: 'Discard' }));
+
+  expect(days).toHaveValue(30);
+  expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
+  expect(patches(calls)).toEqual([]);
 });
 
 test('a total age the space cannot hold is warned about once saved', async () => {
@@ -191,7 +277,7 @@ test('a total age the space cannot hold is warned about once saved', async () =>
   renderSettings();
   const form = await retention();
   await type(user, form, DAYS, '60');
-  await save(user, form);
+  await save(user);
   await screen.findByText('Settings saved');
 
   go('#/settings/storage');
@@ -205,7 +291,7 @@ test('a value the server refuses is shown at its field, takes the focus, and not
   const form = await retention();
   const days = await type(user, form, DAYS, '0');
 
-  await save(user, form);
+  await save(user);
 
   const message = await within(form).findByText('Must be between 1 and 100000 days.');
   expect(days).toHaveAttribute('aria-invalid', 'true');
@@ -218,48 +304,74 @@ test('a refusal about a camera is listed with the camera, not at the field', asy
   const user = userEvent.setup();
   renderSettings((method, path) =>
     method === 'PATCH' && path === 'settings'
-      ? problem(422, {
-          type: PROBLEM_VALIDATION,
-          title: 'A setting cannot be saved',
-          errors: [
-            {
-              path: 'retention.total_days',
-              message: 'Shorter than the high quality days of this camera.',
-              cameraId: 'gate',
-            },
-          ],
-        })
+      ? refusal(
+          'retention.total_days',
+          'Shorter than the high quality days of this camera.',
+          'gate',
+        )
       : undefined,
   );
   const form = await retention();
   await type(user, form, DAYS, '3');
 
-  await save(user, form);
+  await save(user);
 
-  const alert = within(form).getByRole('alert');
   expect(
-    await within(alert).findByText(/Gate: Shorter than the high quality days/),
+    await within(alertRegion()).findByText(/Gate: Shorter than the high quality days/),
   ).toBeInTheDocument();
   expect(within(form).getByRole('spinbutton', { name: DAYS })).not.toHaveAttribute('aria-invalid');
 });
 
-test('resetting a setting returns it to inheriting and shows the default again', async () => {
+test('a refusal of a field on another page is a link that goes there and focuses the field', async () => {
+  const user = userEvent.setup();
+  renderSettings((method, path) =>
+    method === 'PATCH' && path === 'settings'
+      ? refusal('events.pre_roll', 'Must be between 0 and 600 seconds.')
+      : undefined,
+  );
+  go('#/settings/recording');
+  await type(user, await recording(), 'Pre-roll', '8');
+  go('#/settings/storage/retention');
+  await type(user, await retention(), DAYS, '21');
+
+  await save(user);
+
+  const link = await within(alertRegion()).findByRole('link', { name: 'Pre-roll, in Recording' });
+  expect(link).toHaveFocus();
+  expect(alertRegion()).toHaveTextContent('Must be between 0 and 600 seconds.');
+  await user.click(link);
+
+  const preRoll = within(await recording()).getByRole('spinbutton', { name: 'Pre-roll' });
+  await waitFor(() => {
+    expect(preRoll).toHaveFocus();
+  });
+  expect(preRoll).toHaveAttribute('aria-invalid', 'true');
+  expect(preRoll).toHaveValue(8);
+});
+
+test('a reset is an edit like any other: saved with the rest, then the default shows again', async () => {
   const user = userEvent.setup();
   const { calls } = renderSettings();
   const form = await retention();
   const days = await type(user, form, DAYS, '14');
-  await save(user, form);
+  await save(user);
   await screen.findByText('Settings saved');
 
-  await user.click(within(form).getByRole('button', { name: 'Reset “Total days” to the default' }));
+  await user.click(within(form).getByRole('button', { name: RESET_DAYS }));
+
+  // Nothing is sent yet; the field shows what the setting returns to.
+  expect(patches(calls)).toHaveLength(1);
+  expect(days).toHaveValue(30);
+  expect(screen.getByText('1 unsaved change')).toBeInTheDocument();
+  await save(user);
 
   expect(calls).toContain(
     'PATCH api/v1/settings {"inherit":["retention.total_days"],"revision":2}',
   );
   await waitFor(() => {
-    expect(days).toHaveValue(30);
+    expect(within(form).queryByRole('button', { name: RESET_DAYS })).toBeNull();
   });
-  expect(within(form).queryByText('Set here')).not.toBeInTheDocument();
+  expect(days).toHaveValue(30);
 });
 
 test('an empty field cannot be saved', async () => {
@@ -269,7 +381,7 @@ test('an empty field cannot be saved', async () => {
 
   await type(user, form, DAYS, '');
 
-  expect(within(form).getByRole('button', { name: 'Save' })).toBeDisabled();
+  expect(saveButton()).toBeDisabled();
 });
 
 test('stored settings that cannot be read are shown, and discarding them is its own choice', async () => {
@@ -280,16 +392,15 @@ test('stored settings that cannot be read are shown, and discarding them is its 
   const form = await retention();
   await type(user, form, DAYS, '14');
 
-  await save(user, form);
+  await save(user);
 
-  const alert = within(form).getByRole('alert');
-  await within(alert).findByText(/Some stored settings cannot be read/);
-  expect(alert).not.toHaveTextContent('14');
+  await within(alertRegion()).findByText(/Some stored settings cannot be read/);
+  expect(alertRegion()).not.toHaveTextContent('14');
   expect(screen.queryByText('Settings saved')).not.toBeInTheDocument();
-  expect(calls.filter((call) => call.startsWith('PATCH'))).toHaveLength(1);
+  expect(patches(calls)).toHaveLength(1);
 
   await user.click(
-    within(alert).getByRole('button', { name: 'Save and discard the unreadable parts' }),
+    within(alertRegion()).getByRole('button', { name: 'Save and discard the unreadable parts' }),
   );
 
   expect(await screen.findByText('Settings saved')).toBeInTheDocument();
@@ -308,14 +419,14 @@ test('the choice to discard can be declined: the edit stays and the focus goes t
   const { calls } = renderSettings(undefined, box);
   const form = await retention();
   const days = await type(user, form, DAYS, '14');
-  await save(user, form);
+  await save(user);
 
-  await user.click(await within(form).findByRole('button', { name: 'Keep them' }));
+  await user.click(await within(alertRegion()).findByRole('button', { name: 'Keep them' }));
 
   expect(screen.queryByRole('button', { name: 'Keep them' })).not.toBeInTheDocument();
   expect(days).toHaveValue(14);
   expect(days).toHaveFocus();
-  expect(calls.filter((call) => call.startsWith('PATCH'))).toHaveLength(1);
+  expect(patches(calls)).toHaveLength(1);
 });
 
 test('a save made from old settings is refused whole, and the current ones can be loaded', async () => {
@@ -328,18 +439,22 @@ test('a save made from old settings is refused whole, and the current ones can b
     values: { 'retention.total_days': 21 },
   });
 
-  await save(user, await retention());
+  await save(user);
 
-  const alert = within(await retention()).getByRole('alert');
-  await within(alert).findByText(/The settings were changed by someone else/);
+  await within(alertRegion()).findByText(/The settings were changed by someone else/);
+  expect(alertRegion()).toHaveTextContent(/throws away every unsaved change/);
   expect(screen.queryByText('Settings saved')).not.toBeInTheDocument();
 
-  await user.click(within(alert).getByRole('button', { name: 'Load the current settings' }));
+  await user.click(
+    within(alertRegion()).getByRole('button', { name: 'Load the current settings' }),
+  );
 
   const days = within(await retention()).getByRole('spinbutton', { name: DAYS });
   expect(days).toHaveValue(21);
-  expect(days).toHaveFocus();
-  expect(within(await retention()).getByRole('alert')).toBeEmptyDOMElement();
+  await waitFor(() => {
+    expect(days).toHaveFocus();
+  });
+  expect(alertRegion()).toBeEmptyDOMElement();
 });
 
 test('a warning is shown when the space limit holds fewer days than asked for', async () => {
@@ -391,7 +506,7 @@ test('a refusal is cleared from its field as soon as the field is edited', async
   renderSettings();
   const form = await retention();
   const days = await type(user, form, DAYS, '0');
-  await save(user, form);
+  await save(user);
   await within(form).findByText('Must be between 1 and 100000 days.');
 
   await user.type(days, '5');
@@ -403,20 +518,21 @@ test('a refusal is cleared from its field as soon as the field is edited', async
 test('resetting one setting keeps what was typed in another', async () => {
   const user = userEvent.setup();
   window.location.hash = '#/settings/recording';
-  renderSettings();
+  const { calls } = renderSettings();
   const form = await recording();
   await type(user, form, 'Pre-roll', '8');
-  await save(user, form);
+  await save(user);
   await screen.findByText('Settings saved');
   const post = await type(user, form, 'Post-roll', '20');
 
-  await user.click(within(form).getByRole('button', { name: 'Reset “Pre-roll” to the default' }));
+  await user.click(within(form).getByRole('button', { name: 'Reset to default (5 s): Pre-roll' }));
 
-  await waitFor(() => {
-    expect(within(form).getByRole('spinbutton', { name: 'Pre-roll' })).toHaveValue(5);
-  });
+  expect(within(form).getByRole('spinbutton', { name: 'Pre-roll' })).toHaveValue(5);
   expect(post).toHaveValue(20);
-  expect(within(form).getByRole('button', { name: 'Save' })).toBeEnabled();
+  await save(user);
+  expect(calls).toContain(
+    'PATCH api/v1/settings {"values":{"events.post_roll":20},"inherit":["events.pre_roll"],"revision":2}',
+  );
 });
 
 const withHealth = (reachDays: number, totalDays: number) => (method: string, path: string) =>
@@ -458,7 +574,7 @@ test('stored settings that cannot be read are warned about before any edit', asy
   expect(
     within(form).getByText(/Some stored settings cannot be read, so a value below/),
   ).toBeInTheDocument();
-  expect(within(form).getByRole('button', { name: 'Save' })).toBeDisabled();
+  expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
 });
 
 test('no warning about unreadable settings when all can be read', async () => {
@@ -481,7 +597,7 @@ test('when the numbers cannot be read again after a save, the old ones are not l
   const form = await storage();
   await type(user, form, PERCENT, '80');
 
-  await save(user, form);
+  await save(user);
   await screen.findByText('Settings saved');
 
   await waitFor(() => {
@@ -498,13 +614,99 @@ test('the notice is announced as an alert, and the focus goes to its first butto
   const form = await retention();
   await type(user, form, DAYS, '14');
 
-  await save(user, form);
+  await save(user);
 
   const button = await screen.findByRole('button', {
     name: 'Save and discard the unreadable parts',
   });
   expect(button).toHaveFocus();
-  expect(within(form).getByRole('alert')).not.toHaveAttribute('tabindex');
+  expect(alertRegion()).not.toHaveAttribute('tabindex');
+});
+
+// ---------- Refusals at every kind of control ----------
+
+test('a refused switch is marked, described by the message and focused', async () => {
+  const user = userEvent.setup();
+  renderSettings((method, path) =>
+    method === 'PATCH' && path === 'settings' ? refusal('retention.tiered', 'Not now.') : undefined,
+  );
+  const form = await retention();
+  const tiered = within(form).getByRole('switch', { name: 'High quality for fewer days' });
+  await user.click(tiered);
+  await save(user);
+
+  await within(form).findByText('Not now.');
+  expect(tiered).toHaveAttribute('aria-invalid', 'true');
+  expect(tiered).toHaveAccessibleDescription(expect.stringContaining('Not now.'));
+  expect(tiered).toHaveFocus();
+});
+
+test('a refused choice is marked, and its checked radio takes the focus', async () => {
+  const user = userEvent.setup();
+  window.location.hash = '#/settings/storage';
+  renderSettings((method, path) =>
+    method === 'PATCH' && path === 'settings'
+      ? refusal('storage.slow_disk_priority', 'Not allowed here.')
+      : undefined,
+  );
+  const form = await storage();
+  const group = within(form).getByRole('radiogroup', { name: 'When the disk is too slow' });
+  await user.click(within(group).getByRole('radio', { name: 'Equal' }));
+  await save(user);
+
+  await within(form).findByText('Not allowed here.');
+  expect(group).toHaveAttribute('aria-invalid', 'true');
+  expect(group).toHaveAccessibleDescription(expect.stringContaining('Not allowed here.'));
+  expect(within(group).getByRole('radio', { name: 'Equal' })).toHaveFocus();
+});
+
+test('a refused select and a refused checkbox are marked and the first takes the focus', async () => {
+  const user = userEvent.setup();
+  window.location.hash = '#/settings/general';
+  renderSettings((method, path) =>
+    method === 'PATCH' && path === 'settings'
+      ? problem(422, {
+          type: PROBLEM_VALIDATION,
+          title: 'x',
+          errors: [
+            { path: 'privacy.jurisdiction', message: 'No such preset.', cameraId: null },
+            { path: 'analysis.face_recognition', message: 'Not in this release.', cameraId: null },
+          ],
+        })
+      : undefined,
+  );
+  const form = await general();
+  const face = within(form).getByRole('checkbox', { name: 'Face recognition' });
+  await user.click(face);
+  await save(user);
+
+  await within(form).findByText('Not in this release.');
+  const select = within(form).getByRole('combobox', { name: 'Jurisdiction preset' });
+  expect(select).toHaveAttribute('aria-invalid', 'true');
+  expect(select).toHaveAccessibleDescription(expect.stringContaining('No such preset.'));
+  expect(select).toHaveFocus();
+  expect(face).toHaveAttribute('aria-invalid', 'true');
+  expect(face).toHaveAccessibleDescription(expect.stringContaining('Not in this release.'));
+});
+
+test('a refused setting in a closed Advanced section opens it', async () => {
+  const user = userEvent.setup();
+  renderSettings((method, path) =>
+    method === 'PATCH' && path === 'settings'
+      ? refusal('streams.main.silence_timeout', 'Too long.')
+      : undefined,
+  );
+  await type(user, await retention(), DAYS, '21');
+  await save(user);
+
+  await user.click(
+    await within(alertRegion()).findByRole('link', { name: 'Main stream silence, in Recording' }),
+  );
+
+  const field = await screen.findByRole('spinbutton', { name: 'Main stream silence' });
+  await waitFor(() => {
+    expect(field).toHaveFocus();
+  });
 });
 
 // ---------- Storage & Retention ----------
@@ -518,7 +720,7 @@ test('the high/low quality switch reveals the high-quality days, which the serve
   await user.click(within(form).getByRole('switch', { name: 'High quality for fewer days' }));
   const high = await type(user, form, 'High-quality days', '31');
   expect(high).toHaveAttribute('max', '30');
-  await save(user, form);
+  await save(user);
 
   expect(calls).toContain(
     'PATCH api/v1/settings {"values":{"retention.tiered":true,"retention.high_quality_days":31},"revision":1}',
@@ -535,17 +737,18 @@ test('event footage is the same as the total until it is given its own number', 
   const form = await retention();
   const pair = within(form).getByRole('radiogroup', { name: 'Event footage' });
   expect(within(pair).getByRole('radio', { name: 'Same as total days' })).toBeChecked();
+  expect(pair).toHaveAccessibleDescription(expect.stringContaining('Default value.'));
 
   await user.click(within(pair).getByRole('radio', { name: 'Its own number of days' }));
   await type(user, form, 'Event days', '90');
-  await save(user, form);
+  await save(user);
   expect(calls).toContain(
     'PATCH api/v1/settings {"values":{"retention.event_days":90},"revision":1}',
   );
   await screen.findByText('Settings saved');
 
   await user.click(within(pair).getByRole('radio', { name: 'Same as total days' }));
-  await save(user, form);
+  await save(user);
   expect(calls).toContain(
     'PATCH api/v1/settings {"values":{"retention.event_days":null},"revision":2}',
   );
@@ -561,7 +764,7 @@ test('a fixed space limit is sent in bytes, and going back to a share inherits t
   await user.click(within(form).getByRole('radio', { name: 'Fixed size' }));
   const size = await type(user, form, 'Space limit size', '2000');
   expect(size).toHaveAccessibleDescription(expect.stringContaining('GB'));
-  await save(user, form);
+  await save(user);
   expect(calls).toContain(
     'PATCH api/v1/settings {"values":{"storage.space_limit_bytes":2000000000000},"revision":1}',
   );
@@ -569,13 +772,13 @@ test('a fixed space limit is sent in bytes, and going back to a share inherits t
   expect(await screen.findByText(/1\.2 TB of 2 TB used/)).toBeInTheDocument();
 
   await user.click(within(form).getByRole('radio', { name: 'Share of the disk' }));
-  await save(user, form);
+  await save(user);
   expect(calls).toContain(
     'PATCH api/v1/settings {"inherit":["storage.space_limit_bytes"],"revision":2}',
   );
 });
 
-test('the slow-disk priority is one of three, with its source', async () => {
+test('the slow-disk priority is one of three', async () => {
   const user = userEvent.setup();
   window.location.hash = '#/settings/storage';
   const { calls } = renderSettings();
@@ -583,22 +786,23 @@ test('the slow-disk priority is one of three, with its source', async () => {
   const group = within(form).getByRole('radiogroup', { name: 'When the disk is too slow' });
 
   await user.click(within(group).getByRole('radio', { name: 'Equal' }));
-  await save(user, form);
+  await save(user);
 
   expect(calls).toContain(
     'PATCH api/v1/settings {"values":{"storage.slow_disk_priority":"equal"},"revision":1}',
   );
 });
 
-test('only the settings the server lists are shown', async () => {
-  window.location.hash = '#/settings/recording';
-  const box = createMockControlPlane();
-  renderSettings((method, path) => {
-    if (method !== 'GET' || path !== 'settings') return undefined;
-    return undefined;
-  }, box);
-  const full = await recording();
-  expect(within(full).getByRole('spinbutton', { name: 'Segment length' })).toBeInTheDocument();
+test('the write queue memory starts a fixed size at the stored value or the 64 MiB minimum', async () => {
+  const user = userEvent.setup();
+  window.location.hash = '#/settings/storage';
+  renderSettings();
+  const form = await storage();
+  await user.click(within(form).getByRole('button', { name: 'Advanced' }));
+
+  await user.click(within(form).getByRole('radio', { name: 'Fixed' }));
+
+  expect(within(form).getByRole('spinbutton', { name: 'Write queue memory size' })).toHaveValue(64);
 });
 
 test('a setting the server does not list has no row', async () => {
@@ -620,23 +824,31 @@ test('a setting the server does not list has no row', async () => {
 
 // ---------- Recording ----------
 
-test('the recording mode is a segmented choice; Events only reveals the hold window', async () => {
+test('Events only is offered but not choosable in this release, with a tip that says why', async () => {
+  window.location.hash = '#/settings/recording';
+  renderSettings();
+  const form = await recording();
+  const mode = within(form).getByRole('radiogroup', { name: 'Recording mode' });
+
+  expect(within(mode).getByRole('radio', { name: 'Always' })).toBeChecked();
+  expect(within(mode).getByRole('radio', { name: 'Events only' })).toBeDisabled();
+  expect(
+    within(form).getByRole('button', { name: 'More about Events only' }),
+  ).toHaveAccessibleDescription('Comes with event detection in a later version.');
+  expect(within(form).queryByRole('spinbutton', { name: 'Hold unprotected footage' })).toBeNull();
+});
+
+test('the recording mode is saved as chosen', async () => {
   const user = userEvent.setup();
   window.location.hash = '#/settings/recording';
   const { calls } = renderSettings();
-  const form = await recording();
-  const mode = within(form).getByRole('radiogroup', { name: 'Recording mode' });
-  expect(within(mode).getByRole('radio', { name: 'Always' })).toBeChecked();
-  expect(within(form).queryByRole('spinbutton', { name: 'Hold unprotected footage' })).toBeNull();
+  const mode = within(await recording()).getByRole('radiogroup', { name: 'Recording mode' });
 
-  await user.click(within(mode).getByRole('radio', { name: 'Events only' }));
-  expect(within(form).getByRole('spinbutton', { name: 'Hold unprotected footage' })).toHaveValue(
-    600,
-  );
-  await save(user, form);
+  await user.click(within(mode).getByRole('radio', { name: 'Never' }));
+  await save(user);
 
   expect(calls).toContain(
-    'PATCH api/v1/settings {"values":{"recording.mode":"events_only"},"revision":1}',
+    'PATCH api/v1/settings {"values":{"recording.mode":"never"},"revision":1}',
   );
 });
 
@@ -651,12 +863,12 @@ test('counted events: a source with only some kinds sends one entry per kind', a
 
   const kinds = within(events).getByRole('radiogroup', { name: 'Kinds of Server detections' });
   await user.click(within(kinds).getByRole('radio', { name: 'Only these kinds' }));
-  expect(within(form).getByRole('button', { name: 'Save' })).toBeDisabled();
+  expect(saveButton()).toBeDisabled();
   await user.type(
     within(events).getByRole('textbox', { name: 'Kinds counted for Server detections' }),
     'person{Enter}vehicle{Enter}',
   );
-  await save(user, form);
+  await save(user);
 
   expect(calls).toContain(
     'PATCH api/v1/settings {"values":{"events.counted":[{"source":"onvif_profile_m"},{"source":"server_analytics","kind":"person"},{"source":"server_analytics","kind":"vehicle"}]},"revision":1}',
@@ -674,11 +886,27 @@ test('General follows the long list: the theme is kept in this browser, Advanced
   await user.click(within(theme).getByRole('radio', { name: 'Dark' }));
   expect(document.documentElement).toHaveAttribute('data-theme', 'dark');
 
-  const form = await screen.findByRole('form', { name: 'General' });
+  const form = await general();
   expect(within(form).getByRole('heading', { name: 'Advanced' })).toBeInTheDocument();
   expect(within(form).getAllByText('Labs')).toHaveLength(2);
   expect(within(form).getByRole('combobox', { name: 'Jurisdiction preset' })).toHaveValue('none');
-  expect(within(form).getByRole('checkbox', { name: 'Recognize faces' })).not.toBeChecked();
+  // The row's label names the bare checkbox, and its (i) sits by the label.
+  expect(within(form).getByRole('checkbox', { name: 'Face recognition' })).not.toBeChecked();
+  expect(within(form).getByRole('button', { name: 'More about Face recognition' })).toBeVisible();
+});
+
+test('faces of unknown people go back to the stored number of days', async () => {
+  const user = userEvent.setup();
+  window.location.hash = '#/settings/general';
+  renderSettings();
+  const form = await general();
+  const group = within(form).getByRole('radiogroup', { name: 'Faces of unknown people' });
+
+  await user.click(within(group).getByRole('radio', { name: 'Indefinitely' }));
+  expect(within(form).queryByRole('spinbutton', { name: 'Days kept' })).toBeNull();
+  await user.click(within(group).getByRole('radio', { name: 'For a number of days' }));
+
+  expect(within(form).getByRole('spinbutton', { name: 'Days kept' })).toHaveValue(14);
 });
 
 // ---------- System ----------
@@ -704,31 +932,99 @@ test('System lists the alerts with their severity and says log rules are set at 
   );
 
   const table = await screen.findByRole('table', { name: 'Alerts' });
+  expect(within(table).getByRole('columnheader', { name: 'Alert' })).toBeInTheDocument();
   expect(await within(table).findByText('The disk is too slow for the main stream.')).toBeVisible();
   expect(within(table).getByRole('img', { name: 'Severity: Warning, 3 of 4' })).toBeInTheDocument();
   expect(within(table).getByText('5 minutes ago')).toBeInTheDocument();
   expect(await within(table).findByText('Gate')).toBeInTheDocument();
   expect(screen.getByText('Something needs attention')).toBeInTheDocument();
-  expect(screen.getByText('Set when Bullseye starts (BULLSEYE_LOG_LEVEL).')).toBeInTheDocument();
+  expect(screen.getByText('Set at start (BULLSEYE_LOG_LEVEL)')).toBeInTheDocument();
+});
+
+// ---------- Leaving with unsaved changes ----------
+
+test('leaving the settings with unsaved changes asks first; Cancel stays, Discard goes', async () => {
+  const user = userEvent.setup();
+  const { calls } = renderSettings();
+  const days = await type(user, await retention(), DAYS, '21');
+
+  go('#/live');
+
+  const dialog = await screen.findByRole('dialog', { name: 'Discard unsaved changes?' });
+  expect(window.location.hash).toBe('#/settings/storage/retention');
+  expect(within(dialog).getByRole('button', { name: 'Cancel' })).toHaveFocus();
+  await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+  expect(days).toHaveValue(21);
+
+  go('#/live');
+  await user.click(
+    within(await screen.findByRole('dialog')).getByRole('button', { name: 'Discard changes' }),
+  );
+  await waitFor(() => {
+    expect(window.location.hash).toBe('#/live');
+  });
+  expect(patches(calls)).toEqual([]);
+});
+
+test('moving between settings sections keeps the edits and does not ask', async () => {
+  const user = userEvent.setup();
+  renderSettings();
+  await type(user, await retention(), DAYS, '21');
+
+  go('#/settings/recording');
+  await recording();
+
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  expect(screen.getByText('1 unsaved change')).toBeInTheDocument();
 });
 
 // ---------- Cameras ----------
 
-test('a camera row opens its panel with what it inherits; an override is saved to the camera', async () => {
+async function openCamera(user: User, name: string) {
+  const table = await screen.findByRole('table', { name: 'Cameras' });
+  await user.click(await within(table).findByRole('button', { name }));
+  const panel = await screen.findByRole('complementary', { name });
+  await user.click(within(panel).getByRole('tab', { name: 'Settings' }));
+  const form = await within(panel).findByRole('form', { name: `${name} settings` });
+  return { panel, form };
+}
+
+test('a camera row opens a docked panel on its facts; the page stays usable', async () => {
   const user = userEvent.setup();
   window.location.hash = '#/settings/cameras';
-  const { calls } = renderSettings();
+  renderSettings();
   const table = await screen.findByRole('table', { name: 'Cameras' });
-  const gate = await within(table).findByRole('button', { name: 'Gate' });
   expect(within(table).getAllByText('Online').length).toBeGreaterThan(0);
   expect(within(table).getByText('Offline')).toBeInTheDocument();
 
-  await user.click(gate);
+  await user.click(await within(table).findByRole('button', { name: 'Gate' }));
 
   expect(window.location.hash).toBe('#/settings/cameras/gate');
-  const panel = await screen.findByRole('dialog', { name: 'Gate' });
-  const form = await within(panel).findByRole('form', { name: 'Gate settings' });
-  expect(within(form).getByText('Inherits: 30 days')).toBeInTheDocument();
+  const panel = await screen.findByRole('complementary', { name: 'Gate' });
+  expect(within(panel).getByRole('heading', { name: 'Gate' })).toHaveFocus();
+  expect(within(panel).getByRole('tab', { name: 'Overview' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  expect(within(panel).getByText('Bullet 4K')).toBeInTheDocument();
+  expect(table.closest('[inert]')).toBeNull();
+});
+
+test('in the camera panel an inherited row says nothing; an override says so and links back', async () => {
+  const user = userEvent.setup();
+  window.location.hash = '#/settings/cameras';
+  const { calls } = renderSettings();
+  const { panel, form } = await openCamera(user, 'Gate');
+
+  expect(
+    within(panel).getByText(/Rows without a note follow the global settings; 0 set/),
+  ).toBeVisible();
+  const days = within(form).getByRole('spinbutton', { name: DAYS });
+  expect(days).toHaveAccessibleDescription(
+    expect.stringContaining('Follows the global setting: 30 days.'),
+  );
+  expect(within(form).queryByText(/Inherits/)).not.toBeInTheDocument();
+  expect(within(form).queryByText('Set for this camera')).not.toBeInTheDocument();
   expect(within(form).queryByRole('spinbutton', { name: 'Segment length' })).toBeNull();
 
   await type(user, form, DAYS, '7');
@@ -737,53 +1033,95 @@ test('a camera row opens its panel with what it inherits; an override is saved t
   expect(calls).toContain(
     'PATCH api/v1/devices/gate/settings {"values":{"retention.total_days":7},"revision":1}',
   );
-  expect(await within(form).findByText('Set for this camera')).toBeInTheDocument();
-  // The panel announces the save in a status region of its own; the page behind is inert.
+  expect(await within(form).findByText(/Set for this camera/)).toBeInTheDocument();
   expect(await within(panel).findByRole('status')).toHaveTextContent(/^Saved for this camera at /);
-  expect(screen.queryByText('Settings saved')).not.toBeInTheDocument();
+  expect(within(panel).getByText(/1 set for this camera/)).toBeInTheDocument();
 
-  await user.click(within(form).getByRole('button', { name: 'Reset “Total days” to inherit' }));
+  await user.click(within(form).getByRole('button', { name: 'Inherit (30 days): Total days' }));
+  expect(days).toHaveValue(30);
+  await user.click(within(panel).getByRole('button', { name: 'Save' }));
   expect(calls).toContain(
     'PATCH api/v1/devices/gate/settings {"inherit":["retention.total_days"],"revision":2}',
   );
-  expect(await within(form).findByText('Inherits: 30 days')).toBeInTheDocument();
+  await waitFor(() => {
+    expect(within(form).queryByText(/Set for this camera/)).not.toBeInTheDocument();
+  });
 });
 
 test('the camera panel closes on Escape and gives the focus back to its row', async () => {
   const user = userEvent.setup();
   window.location.hash = '#/settings/cameras';
   renderSettings();
-  const gate = await within(await screen.findByRole('table', { name: 'Cameras' })).findByRole(
-    'button',
-    { name: 'Gate' },
-  );
+  const table = await screen.findByRole('table', { name: 'Cameras' });
+  const gate = await within(table).findByRole('button', { name: 'Gate' });
   await user.click(gate);
-  const panel = await screen.findByRole('dialog', { name: 'Gate' });
-  expect(within(panel).getByRole('tab', { name: 'Settings' })).toHaveFocus();
-  await user.click(within(panel).getByRole('tab', { name: 'Overview' }));
-  expect(within(panel).getByText('Bullet 4K')).toBeInTheDocument();
+  await screen.findByRole('complementary', { name: 'Gate' });
 
   await user.keyboard('{Escape}');
 
   await waitFor(() => {
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.queryByRole('complementary', { name: 'Gate' })).not.toBeInTheDocument();
   });
   expect(window.location.hash).toBe('#/settings/cameras');
-  expect(gate).toHaveFocus();
+  await waitFor(() => {
+    expect(gate).toHaveFocus();
+  });
 });
 
-test('event days on a camera: "same as total" is unset for the camera, reset is inherit', async () => {
+test('another row swaps the panel; with unsaved edits it asks first', async () => {
+  const user = userEvent.setup();
+  window.location.hash = '#/settings/cameras';
+  renderSettings();
+  const { form } = await openCamera(user, 'Gate');
+  await type(user, form, DAYS, '7');
+  const table = screen.getByRole('table', { name: 'Cameras' });
+
+  await user.click(within(table).getByRole('button', { name: 'Yard' }));
+
+  const dialog = await screen.findByRole('dialog', { name: 'Discard changes to Gate?' });
+  expect(window.location.hash).toBe('#/settings/cameras/gate');
+  await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+  expect(within(form).getByRole('spinbutton', { name: DAYS })).toHaveValue(7);
+
+  await user.click(within(table).getByRole('button', { name: 'Yard' }));
+  await user.click(
+    within(await screen.findByRole('dialog')).getByRole('button', { name: 'Discard changes' }),
+  );
+  expect(await screen.findByRole('complementary', { name: 'Yard' })).toBeInTheDocument();
+  expect(window.location.hash).toBe('#/settings/cameras/yard');
+});
+
+test('closing the panel with unsaved edits asks first', async () => {
+  const user = userEvent.setup();
+  window.location.hash = '#/settings/cameras';
+  renderSettings();
+  const { panel, form } = await openCamera(user, 'Gate');
+  await type(user, form, DAYS, '7');
+
+  await user.click(within(panel).getByRole('button', { name: 'Close' }));
+
+  const dialog = await screen.findByRole('dialog', { name: 'Discard changes to Gate?' });
+  await user.click(within(dialog).getByRole('button', { name: 'Discard changes' }));
+  await waitFor(() => {
+    expect(screen.queryByRole('complementary', { name: 'Gate' })).not.toBeInTheDocument();
+  });
+  // One question only: the page did not ask again.
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+});
+
+test('event days on a camera: "same as total" is unset for the camera, Inherit is inherit', async () => {
   const user = userEvent.setup();
   const box = createMockControlPlane();
   await createApiClient({ fetch: box.fetch }).updateSettings({
     values: { 'retention.event_days': 60 },
   });
-  window.location.hash = '#/settings/cameras/gate';
+  window.location.hash = '#/settings/cameras';
   const { calls } = renderSettings(undefined, box);
-  const panel = await screen.findByRole('dialog', { name: 'Gate' });
-  const form = await within(panel).findByRole('form', { name: 'Gate settings' });
-  expect(within(form).getByText('Inherits: 60 days')).toBeInTheDocument();
+  const { panel, form } = await openCamera(user, 'Gate');
   const pair = within(form).getByRole('radiogroup', { name: 'Event footage' });
+  expect(pair).toHaveAccessibleDescription(
+    expect.stringContaining('Follows the global setting: 60 days.'),
+  );
 
   await user.click(within(pair).getByRole('radio', { name: 'Same as total days' }));
   await user.click(within(panel).getByRole('button', { name: 'Save' }));
@@ -791,8 +1129,9 @@ test('event days on a camera: "same as total" is unset for the camera, reset is 
     'PATCH api/v1/devices/gate/settings {"values":{"retention.event_days":null},"revision":1}',
   );
   await user.click(
-    await within(form).findByRole('button', { name: 'Reset “Event footage” to inherit' }),
+    await within(form).findByRole('button', { name: 'Inherit (60 days): Event footage' }),
   );
+  await user.click(within(panel).getByRole('button', { name: 'Save' }));
   expect(calls).toContain(
     'PATCH api/v1/devices/gate/settings {"inherit":["retention.event_days"],"revision":2}',
   );
@@ -807,7 +1146,7 @@ test('the saved toast is announced in the status region and goes after four seco
     renderSettings();
     const form = await retention();
     await type(user, form, DAYS, '14');
-    await save(user, form);
+    await save(user);
 
     const region = (await screen.findByText('Settings saved')).closest('[role="status"]');
     expect(region).toHaveAttribute('data-toasts');

@@ -3,10 +3,10 @@ import { useState } from 'react';
 import type { Health } from '../../api/types';
 import { Badge } from '../../components/Badge';
 import { Callout } from '../../components/Callout';
-import { Checkbox } from '../../components/Checkbox';
 import { Collapsible } from '../../components/Collapsible';
 import { InfoTip } from '../../components/InfoTip';
 import { NumberField } from '../../components/NumberField';
+import { areaHref } from '../areas';
 import { RadioGroup } from '../../components/Radio';
 import { SegmentedControl } from '../../components/SegmentedControl';
 import { Select } from '../../components/Select';
@@ -19,23 +19,29 @@ import { FlaskConical } from 'lucide-react';
 import { applyThemeChoice, useTheme, type ThemeChoice } from '../../theme';
 import { formatLastEvent } from '../format';
 import { CountedEvents } from './CountedEvents';
+import { settingDefault } from '../../api/settingDefaults';
 import {
+  caption,
   ChoiceSetting,
   choiceText,
   current,
   NumberSetting,
   OnOffSetting,
-  Source,
+  parseNumber,
+  RevealedNumber,
   type Layer,
 } from './fields';
-import { SectionForm } from './SectionForm';
+import { SectionForm, type SettingPlace } from './SectionForm';
 import styles from './settings.module.css';
 import type { SettingsScope } from './useSettingsScope';
 
 export interface SectionProps {
   scope: SettingsScope;
-  names: ReadonlyMap<string, string>;
 }
+
+/** Whether any of these settings is refused: its collapsed section then opens. */
+const refused = (scope: SettingsScope, paths: readonly string[]) =>
+  paths.some((path) => scope.errors[path] !== undefined);
 
 /** Writes bytes as a person reads them: "1.2 TB", "640 GB". */
 export function formatBytes(bytes: number): string {
@@ -43,9 +49,10 @@ export function formatBytes(bytes: number): string {
   return `${Math.round(bytes / 1e9).toString()} GB`;
 }
 
+/** Events only needs event detection, which comes later (decision D24): offered, not choosable. */
 const RECORDING_MODES = [
   { value: 'always', label: 'Always' },
-  { value: 'events_only', label: 'Events only' },
+  { value: 'events_only', label: 'Events only', disabled: true },
   { value: 'never', label: 'Never' },
 ];
 
@@ -79,8 +86,11 @@ export function RecordingRows({ scope, layer }: { scope: SettingsScope; layer: L
         layer={layer}
         path="recording.mode"
         label="Recording mode"
-        info="Always records everything. Events only keeps footage around counted events; the rest waits for the hold window, then goes. Never records nothing."
+        info="Always records everything. Never records nothing. Events only, which keeps footage around counted events, comes with event detection."
         choices={RECORDING_MODES}
+        after={
+          <InfoTip about="Events only">Comes with event detection in a later version.</InfoTip>
+        }
       >
         {current(scope, 'recording.mode') === 'events_only' && (
           <NumberSetting
@@ -132,9 +142,11 @@ export function RecordingRows({ scope, layer }: { scope: SettingsScope; layer: L
   );
 }
 
-export function RecordingSection({ scope, names }: SectionProps) {
+const ADVANCED_RECORDING = ['streams.main.silence_timeout', 'streams.sub.silence_timeout'];
+
+export function RecordingSection({ scope }: SectionProps) {
   return (
-    <SectionForm scope={scope} name="Recording" paths={RECORDING_PATHS} names={names}>
+    <SectionForm scope={scope} name="Recording">
       <SettingGroup>
         <RecordingRows scope={scope} layer="global" />
         <NumberSetting
@@ -151,7 +163,7 @@ export function RecordingSection({ scope, names }: SectionProps) {
       <SettingGroup title="Events">
         <CountedEvents scope={scope} layer="global" />
       </SettingGroup>
-      <Collapsible title="Advanced" variant="card">
+      <Collapsible title="Advanced" variant="card" forceOpen={refused(scope, ADVANCED_RECORDING)}>
         <NumberSetting
           scope={scope}
           layer="global"
@@ -200,7 +212,9 @@ export function RetentionRows({ scope, layer }: { scope: SettingsScope; layer: L
   const eventDays = current(scope, 'retention.event_days');
   const eventStored = scope.stored('retention.event_days');
   const eventEdit = scope.draft['retention.event_days'];
-  const ownDays = eventEdit ? eventEdit.text !== undefined : eventDays !== null;
+  // An inherit (reset) shows what it returns to; an edit decides by its kind; else what is stored.
+  const ownDays =
+    eventEdit && !eventEdit.inherit ? eventEdit.text !== undefined : eventDays !== null;
   return (
     <>
       <NumberSetting
@@ -231,27 +245,18 @@ export function RetentionRows({ scope, layer }: { scope: SettingsScope; layer: L
         />
       </OnOffSetting>
       {eventStored && (
-        <SettingRow
-          label="Event footage"
-          labelFor="group"
-          info="Footage around counted events can be kept longer (or shorter) than everything else. It stays in high quality."
-          note={
-            <>
-              {scope.errors['retention.event_days'] && (
-                <span className={styles.error}>{scope.errors['retention.event_days']}</span>
-              )}
-              <Source
-                scope={scope}
-                layer={layer}
-                path="retention.event_days"
-                label="Event footage"
-                format={(value) => (typeof value === 'number' ? `${value} days` : 'same as total')}
-              />
-            </>
-          }
-        >
-          {(ids) => (
-            <>
+        <>
+          <SettingRow
+            label="Event footage"
+            labelFor="group"
+            info="Footage around counted events can be kept longer (or shorter) than everything else. It stays in high quality."
+            path="retention.event_days"
+            error={ownDays ? undefined : scope.errors['retention.event_days']}
+            {...caption(scope, layer, 'retention.event_days', 'Event footage', (value) =>
+              typeof value === 'number' ? `${value} days` : 'same as total',
+            )}
+          >
+            {(ids) => (
               <RadioGroup
                 label="Event footage"
                 options={[
@@ -259,6 +264,8 @@ export function RetentionRows({ scope, layer }: { scope: SettingsScope; layer: L
                   { value: 'own', label: 'Its own number of days' },
                 ]}
                 value={ownDays ? 'own' : 'same'}
+                invalid={ids.invalid}
+                describedBy={ids.describedBy}
                 onChange={(next) => {
                   if (next === 'same') {
                     scope.setDraft('retention.event_days', { wire: null, complete: true });
@@ -272,31 +279,30 @@ export function RetentionRows({ scope, layer }: { scope: SettingsScope; layer: L
                   }
                 }}
               />
-              {ownDays && (
-                <NumberField
-                  label="Event days"
-                  unit="days"
-                  min={1}
-                  value={
-                    scope.draft['retention.event_days']?.text ??
-                    (typeof eventDays === 'number' ? String(eventDays) : '')
-                  }
-                  error={scope.errors['retention.event_days']}
-                  describedBy={ids.noteId}
-                  onChange={(text) => {
-                    const value =
-                      text.trim() !== '' && Number.isFinite(Number(text)) ? Number(text) : null;
-                    scope.setDraft('retention.event_days', {
-                      text,
-                      wire: value,
-                      complete: value !== null,
-                    });
-                  }}
-                />
-              )}
-            </>
+            )}
+          </SettingRow>
+          {ownDays && (
+            <RevealedNumber
+              scope={scope}
+              path="retention.event_days"
+              label="Event days"
+              unit="days"
+              min={1}
+              text={
+                scope.draft['retention.event_days']?.text ??
+                (typeof eventDays === 'number' ? String(eventDays) : '')
+              }
+              onText={(text) => {
+                const value = parseNumber(text);
+                scope.setDraft('retention.event_days', {
+                  text,
+                  wire: value,
+                  complete: value !== null,
+                });
+              }}
+            />
           )}
-        </SettingRow>
+        </>
       )}
     </>
   );
@@ -384,25 +390,20 @@ function SpaceLimit({ scope, health }: { scope: SettingsScope; health: Health | 
     bytes !== undefined && (bytesEdit ? bytesEdit.inherit !== true : bytes.value !== null);
   const bytesPath = 'storage.space_limit_bytes';
   const sizeText =
-    scope.draft[bytesPath]?.text ??
+    (bytesEdit?.inherit ? undefined : bytesEdit?.text) ??
     (typeof bytes?.value === 'number' ? String(Math.round(bytes.value / 1e9)) : '');
   return (
     <SettingRow
       label="Space limit"
       labelFor="group"
       info="Recordings never use more than this. The real limit is the smaller of this and what the disk has; when it fills, the oldest footage goes first."
-      note={
-        fixed ? (
-          <Source scope={scope} layer="global" path={bytesPath} label="Space limit size" />
-        ) : (
-          <Source
-            scope={scope}
-            layer="global"
-            path="storage.space_limit_percent"
-            label="Space limit"
-          />
-        )
-      }
+      path={fixed ? bytesPath : 'storage.space_limit_percent'}
+      error={scope.errors[fixed ? bytesPath : 'storage.space_limit_percent']}
+      {...(fixed
+        ? caption(scope, 'global', bytesPath, 'Space limit size', (value) =>
+            typeof value === 'number' ? formatBytes(value) : 'a share of the disk',
+          )
+        : caption(scope, 'global', 'storage.space_limit_percent', 'Space limit'))}
     >
       {(ids) => (
         <div className={styles.inline}>
@@ -415,6 +416,7 @@ function SpaceLimit({ scope, health }: { scope: SettingsScope; health: Health | 
                 { value: 'size', label: 'Fixed size' },
               ]}
               value={fixed ? 'size' : 'share'}
+              describedBy={ids.describedBy}
               onChange={(next) => {
                 if (next === 'share') {
                   scope.setDraft(bytesPath, { wire: null, complete: true, inherit: true });
@@ -433,8 +435,8 @@ function SpaceLimit({ scope, health }: { scope: SettingsScope; health: Health | 
               unit="GB"
               min={1}
               value={sizeText}
-              error={scope.errors[bytesPath]}
-              describedBy={ids.noteId}
+              invalid={ids.invalid}
+              describedBy={ids.describedBy}
               onChange={(text) => {
                 const value =
                   text.trim() !== '' && Number(text) > 0 ? Math.round(Number(text) * 1e9) : null;
@@ -453,8 +455,8 @@ function SpaceLimit({ scope, health }: { scope: SettingsScope; health: Health | 
                 scope.draft['storage.space_limit_percent']?.text ??
                 (typeof percent.value === 'number' ? String(percent.value) : '')
               }
-              error={scope.errors['storage.space_limit_percent']}
-              describedBy={ids.noteId}
+              invalid={ids.invalid}
+              describedBy={ids.describedBy}
               onChange={(text) => {
                 const value =
                   text.trim() !== '' && Number.isFinite(Number(text)) ? Number(text) : null;
@@ -472,6 +474,10 @@ function SpaceLimit({ scope, health }: { scope: SettingsScope; health: Health | 
   );
 }
 
+const MIB = 1024 * 1024;
+/** The smallest budget the server takes when one is set (`SettingLimits`): the start of "Fixed". */
+const MIN_WRITE_QUEUE_MIB = 64;
+
 function WriteQueueBudget({ scope }: { scope: SettingsScope }) {
   const path = 'storage.write_queue_budget_bytes';
   const stored = scope.stored(path);
@@ -479,43 +485,50 @@ function WriteQueueBudget({ scope }: { scope: SettingsScope }) {
   const value = current(scope, path);
   const edit = scope.draft[path];
   const fixed = edit ? edit.inherit !== true : value !== null;
-  const MIB = 1024 * 1024;
   return (
-    <SettingRow
-      label="Write queue memory"
-      labelFor="group"
-      info="Memory shared by the queues that hold footage while the disk catches up. Automatic is 1/16 of the memory, at least 64 MiB."
-      note={
-        <>
-          {scope.errors[path] && <span className={styles.error}>{scope.errors[path]}</span>}
-          <Source scope={scope} layer="global" path={path} label="Write queue memory" />
-        </>
-      }
-    >
-      <RadioGroup
+    <>
+      <SettingRow
         label="Write queue memory"
-        options={[
-          { value: 'auto', label: 'Automatic' },
-          { value: 'fixed', label: 'Fixed' },
-        ]}
-        value={fixed ? 'fixed' : 'auto'}
-        onChange={(next) => {
-          scope.setDraft(
-            path,
-            next === 'auto'
-              ? { wire: null, complete: true, inherit: true }
-              : { text: '256', wire: 256 * MIB, complete: true },
-          );
-        }}
-      />
+        labelFor="group"
+        info="Memory shared by the queues that hold footage while the disk catches up. Automatic is 1/16 of the memory, at least 64 MiB."
+        path={path}
+        error={fixed ? undefined : scope.errors[path]}
+        {...caption(scope, 'global', path, 'Write queue memory', (bytes) =>
+          typeof bytes === 'number' ? `${bytes / MIB} MiB` : 'automatic',
+        )}
+      >
+        {(ids) => (
+          <RadioGroup
+            label="Write queue memory"
+            options={[
+              { value: 'auto', label: 'Automatic' },
+              { value: 'fixed', label: 'Fixed' },
+            ]}
+            value={fixed ? 'fixed' : 'auto'}
+            invalid={ids.invalid}
+            describedBy={ids.describedBy}
+            onChange={(next) => {
+              const mib =
+                typeof stored.value === 'number' ? stored.value / MIB : MIN_WRITE_QUEUE_MIB;
+              scope.setDraft(
+                path,
+                next === 'auto'
+                  ? { wire: null, complete: true, inherit: true }
+                  : { text: String(mib), wire: mib * MIB, complete: true },
+              );
+            }}
+          />
+        )}
+      </SettingRow>
       {fixed && (
-        <NumberField
+        <RevealedNumber
+          scope={scope}
+          path={path}
           label="Write queue memory size"
-          hideLabel
           unit="MiB"
-          min={64}
-          value={scope.draft[path]?.text ?? (typeof value === 'number' ? String(value / MIB) : '')}
-          onChange={(text) => {
+          min={MIN_WRITE_QUEUE_MIB}
+          text={edit?.text ?? (typeof value === 'number' ? String(value / MIB) : '')}
+          onText={(text) => {
             const mib = text.trim() !== '' && Number.isInteger(Number(text)) ? Number(text) : null;
             scope.setDraft(path, {
               text,
@@ -525,13 +538,12 @@ function WriteQueueBudget({ scope }: { scope: SettingsScope }) {
           }}
         />
       )}
-    </SettingRow>
+    </>
   );
 }
 
 export function StorageTab({
   scope,
-  names,
   health,
   idBase,
 }: SectionProps & { health: Health | null; idBase: string }) {
@@ -540,7 +552,7 @@ export function StorageTab({
       <SettingGroup>
         <StorageFigures health={health} />
       </SettingGroup>
-      <SectionForm scope={scope} name="Storage" paths={STORAGE_PATHS} names={names}>
+      <SectionForm scope={scope} name="Storage">
         <SettingGroup title="Space">
           <SpaceLimit scope={scope} health={health} />
           <ChoiceSetting
@@ -568,7 +580,11 @@ export function StorageTab({
             step="any"
           />
         </SettingGroup>
-        <Collapsible title="Advanced" variant="card">
+        <Collapsible
+          title="Advanced"
+          variant="card"
+          forceOpen={refused(scope, ['storage.write_queue_budget_bytes'])}
+        >
           <WriteQueueBudget scope={scope} />
         </Collapsible>
       </SectionForm>
@@ -576,10 +592,10 @@ export function StorageTab({
   );
 }
 
-export function RetentionTab({ scope, names, idBase }: SectionProps & { idBase: string }) {
+export function RetentionTab({ scope, idBase }: SectionProps & { idBase: string }) {
   return (
     <TabPanel idBase={idBase} value="retention">
-      <SectionForm scope={scope} name="Retention" paths={RETENTION_PATHS} names={names}>
+      <SectionForm scope={scope} name="Retention">
         <SettingGroup
           title="How long footage is kept"
           description="Each camera can override these in Cameras."
@@ -604,50 +620,63 @@ function UnknownFaces({ scope, layer }: { scope: SettingsScope; layer: Layer }) 
   const stored = scope.stored(path);
   if (!stored) return null;
   const value = current(scope, path);
+  const edit = scope.draft[path];
+  const days = value !== 'indefinite';
+  // Back to a number of days: the stored number, else the built-in default.
+  const startDays = () => {
+    if (typeof stored.value === 'number') return stored.value;
+    const fallback = settingDefault(path);
+    return typeof fallback === 'number' ? fallback : 0;
+  };
   return (
-    <SettingRow
-      label="Faces of unknown people"
-      labelFor="group"
-      info="How long faces nobody has named are kept. 0 days discards them at once."
-      badge={<Badge icon={FlaskConical}>Labs</Badge>}
-      note={
-        <>
-          {scope.errors[path] && <span className={styles.error}>{scope.errors[path]}</span>}
-          <Source scope={scope} layer={layer} path={path} label="Faces of unknown people" />
-        </>
-      }
-    >
-      <RadioGroup
+    <>
+      <SettingRow
         label="Faces of unknown people"
-        options={[
-          { value: 'days', label: 'For a number of days' },
-          { value: 'indefinite', label: 'Indefinitely' },
-        ]}
-        value={value === 'indefinite' ? 'indefinite' : 'days'}
-        onChange={(next) => {
-          scope.setDraft(
-            path,
-            next === 'indefinite'
-              ? { wire: 'indefinite', complete: true }
-              : { text: '14', wire: 14, complete: true },
-          );
-        }}
-      />
-      {value !== 'indefinite' && (
-        <NumberField
+        labelFor="group"
+        info="How long faces nobody has named are kept. 0 days discards them at once."
+        badge={<Badge icon={FlaskConical}>Labs</Badge>}
+        path={path}
+        error={days ? undefined : scope.errors[path]}
+        {...caption(scope, layer, path, 'Faces of unknown people')}
+      >
+        {(ids) => (
+          <RadioGroup
+            label="Faces of unknown people"
+            options={[
+              { value: 'days', label: 'For a number of days' },
+              { value: 'indefinite', label: 'Indefinitely' },
+            ]}
+            value={days ? 'days' : 'indefinite'}
+            invalid={ids.invalid}
+            describedBy={ids.describedBy}
+            onChange={(next) => {
+              const start = startDays();
+              scope.setDraft(
+                path,
+                next === 'indefinite'
+                  ? { wire: 'indefinite', complete: true }
+                  : { text: String(start), wire: start, complete: true },
+              );
+            }}
+          />
+        )}
+      </SettingRow>
+      {days && (
+        <RevealedNumber
+          scope={scope}
+          path={path}
           label="Days kept"
-          hideLabel
           unit="days"
           min={0}
-          value={scope.draft[path]?.text ?? (typeof value === 'number' ? String(value) : '')}
-          error={scope.errors[path]}
-          onChange={(text) => {
-            const days = text.trim() !== '' && Number.isInteger(Number(text)) ? Number(text) : null;
-            scope.setDraft(path, { text, wire: days, complete: days !== null });
+          text={edit?.text ?? (typeof value === 'number' ? String(value) : '')}
+          onText={(text) => {
+            const count =
+              text.trim() !== '' && Number.isInteger(Number(text)) ? Number(text) : null;
+            scope.setDraft(path, { text, wire: count, complete: count !== null });
           }}
         />
       )}
-    </SettingRow>
+    </>
   );
 }
 
@@ -657,7 +686,7 @@ const THEMES: { value: ThemeChoice; label: string }[] = [
   { value: 'dark', label: 'Dark' },
 ];
 
-export function GeneralSection({ scope, names }: SectionProps) {
+export function GeneralSection({ scope }: SectionProps) {
   const { choice } = useTheme();
   const jurisdiction = scope.stored('privacy.jurisdiction');
   const preset = choiceText(current(scope, 'privacy.jurisdiction')) || 'none';
@@ -679,21 +708,16 @@ export function GeneralSection({ scope, names }: SectionProps) {
           />
         </SettingRow>
       </SettingGroup>
-      <SectionForm scope={scope} name="General" paths={GENERAL_PATHS} names={names}>
+      <SectionForm scope={scope} name="General">
         <SettingGroup variant="plain">
           {jurisdiction && (
             <SettingRow
               label="Jurisdiction preset"
               labelFor="group"
               info="A preset suggests starting values for privacy settings where you live. Presets are not checked by a lawyer yet; going beyond one asks you first."
-              note={
-                <Source
-                  scope={scope}
-                  layer="global"
-                  path="privacy.jurisdiction"
-                  label="Jurisdiction preset"
-                />
-              }
+              path="privacy.jurisdiction"
+              error={scope.errors['privacy.jurisdiction']}
+              {...caption(scope, 'global', 'privacy.jurisdiction', 'Jurisdiction preset')}
             >
               {(ids) => (
                 <Select
@@ -702,7 +726,8 @@ export function GeneralSection({ scope, names }: SectionProps) {
                   variant="filled"
                   leadingIcon={Search}
                   className={styles.select}
-                  aria-describedby={ids.noteId}
+                  invalid={ids.invalid}
+                  describedBy={ids.describedBy}
                   options={[
                     { value: 'none', label: 'No preset' },
                     ...(preset !== 'none' ? [{ value: preset, label: preset }] : []),
@@ -719,41 +744,20 @@ export function GeneralSection({ scope, names }: SectionProps) {
             </SettingRow>
           )}
           <SettingSubheading>Advanced</SettingSubheading>
-          {scope.stored('analysis.face_recognition') && (
-            <SettingRow
-              label="Face recognition"
-              labelFor="group"
-              badge={<Badge icon={FlaskConical}>Labs</Badge>}
-              note={
-                <Source
-                  scope={scope}
-                  layer="global"
-                  path="analysis.face_recognition"
-                  label="Face recognition"
-                />
-              }
-            >
-              {(ids) => (
-                <Checkbox
-                  label="Recognize faces"
-                  aria-describedby={ids.noteId}
-                  checked={current(scope, 'analysis.face_recognition') === true}
-                  after={
-                    <InfoTip about="Face recognition">
-                      <p>Off unless switched on. Each camera can switch it on or off for itself.</p>
-                      <p>Analysis arrives in a later version; the choice is kept until then.</p>
-                    </InfoTip>
-                  }
-                  onChange={(event) => {
-                    scope.setDraft('analysis.face_recognition', {
-                      wire: event.target.checked,
-                      complete: true,
-                    });
-                  }}
-                />
-              )}
-            </SettingRow>
-          )}
+          <OnOffSetting
+            scope={scope}
+            layer="global"
+            path="analysis.face_recognition"
+            label="Face recognition"
+            look="checkbox"
+            badge={<Badge icon={FlaskConical}>Labs</Badge>}
+            info={
+              <>
+                <p>Off unless switched on. Each camera can switch it on or off for itself.</p>
+                <p>Analysis arrives in a later version; the choice is kept until then.</p>
+              </>
+            }
+          />
           <UnknownFaces scope={scope} layer="global" />
         </SettingGroup>
       </SectionForm>
@@ -765,7 +769,11 @@ export function GeneralSection({ scope, names }: SectionProps) {
 
 const SEVERITY = { warning: 3, error: 4 } as const;
 
-export function SystemSection({ scope, health, names }: SectionProps & { health: Health | null }) {
+export function SystemSection({
+  scope,
+  health,
+  names,
+}: SectionProps & { health: Health | null; names: ReadonlyMap<string, string> }) {
   // The time the relative ages are counted from: when the section was opened.
   const [now] = useState(() => Date.now());
   const alerts = health?.alerts ?? [];
@@ -804,7 +812,7 @@ export function SystemSection({ scope, health, names }: SectionProps & { health:
                 width: 96,
                 render: (alert) => <Severity level={SEVERITY[alert.severity]} />,
               },
-              { key: 'message', header: 'What', render: (alert) => alert.message },
+              { key: 'message', header: 'Alert', render: (alert) => alert.message },
               {
                 key: 'camera',
                 header: 'Camera',
@@ -829,7 +837,7 @@ export function SystemSection({ scope, health, names }: SectionProps & { health:
             labelFor="group"
             info="Bullseye reads the log level when it starts, from BULLSEYE_LOG_LEVEL. Changing it here comes in a later version."
           >
-            <Callout>Set when Bullseye starts (BULLSEYE_LOG_LEVEL).</Callout>
+            <span className={styles.fixedValue}>Set at start (BULLSEYE_LOG_LEVEL)</span>
           </SettingRow>
         </SettingGroup>
       )}
@@ -843,3 +851,45 @@ export function LaterSection({ what }: { what: string }) {
     <Callout>{what} come in a later version of Bullseye. Nothing here can be set yet.</Callout>
   );
 }
+
+const RECORDING_WHERE = { where: 'Recording', href: `${areaHref('settings')}/recording` };
+const STORAGE_WHERE = { where: 'Storage', href: `${areaHref('settings')}/storage/storage` };
+const RETENTION_WHERE = { where: 'Retention', href: `${areaHref('settings')}/storage/retention` };
+const GENERAL_WHERE = { where: 'General', href: `${areaHref('settings')}/general` };
+
+/** Where each global setting's row is: a refusal of one not in the page links to it. */
+export const SETTING_PLACES: Readonly<Record<string, SettingPlace>> = {
+  'recording.mode': { label: 'Recording mode', ...RECORDING_WHERE },
+  'events.hold_window': { label: 'Hold unprotected footage', ...RECORDING_WHERE },
+  'recording.streams': { label: 'Streams recorded', ...RECORDING_WHERE },
+  'recording.audio': { label: 'Audio', ...RECORDING_WHERE },
+  'events.pre_roll': { label: 'Pre-roll', ...RECORDING_WHERE },
+  'events.post_roll': { label: 'Post-roll', ...RECORDING_WHERE },
+  'recording.segment_length': { label: 'Segment length', ...RECORDING_WHERE },
+  'events.counted': { label: 'Events that count', ...RECORDING_WHERE },
+  'streams.main.silence_timeout': { label: 'Main stream silence', ...RECORDING_WHERE },
+  'streams.sub.silence_timeout': { label: 'Sub stream silence', ...RECORDING_WHERE },
+  'retention.total_days': { label: 'Total days', ...RETENTION_WHERE },
+  'retention.tiered': { label: 'High quality for fewer days', ...RETENTION_WHERE },
+  'retention.high_quality_days': { label: 'High-quality days', ...RETENTION_WHERE },
+  'retention.event_days': { label: 'Event footage', ...RETENTION_WHERE },
+  'storage.space_limit_percent': { label: 'Space limit', ...STORAGE_WHERE },
+  'storage.space_limit_bytes': { label: 'Space limit', ...STORAGE_WHERE },
+  'storage.slow_disk_priority': { label: 'When the disk is too slow', ...STORAGE_WHERE },
+  'storage.locked_share_warning_percent': {
+    label: 'Warn about locked clips at',
+    ...STORAGE_WHERE,
+  },
+  'storage.write_queue_budget_bytes': { label: 'Write queue memory', ...STORAGE_WHERE },
+  'privacy.jurisdiction': { label: 'Jurisdiction preset', ...GENERAL_WHERE },
+  'analysis.face_recognition': { label: 'Face recognition', ...GENERAL_WHERE },
+  'analysis.unknown_face_days': { label: 'Faces of unknown people', ...GENERAL_WHERE },
+};
+
+/** The settings of the global layer's rows, by the section that shows them. */
+export const SECTION_PATHS: Readonly<Record<string, readonly string[]>> = {
+  general: GENERAL_PATHS,
+  recording: RECORDING_PATHS,
+  storage: STORAGE_PATHS,
+  retention: RETENTION_PATHS,
+};

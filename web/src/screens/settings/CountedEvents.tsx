@@ -4,7 +4,7 @@ import { Checkbox } from '../../components/Checkbox';
 import { ChipInput } from '../../components/ChipInput';
 import { RadioGroup } from '../../components/Radio';
 import { SettingRow } from '../../components/SettingRow';
-import { current, Source, type Layer } from './fields';
+import { caption, current, type Layer } from './fields';
 import styles from './settings.module.css';
 import type { SettingsScope } from './useSettingsScope';
 
@@ -65,13 +65,15 @@ export function CountedEvents({ scope, layer }: { scope: SettingsScope; layer: L
   const stored = scope.stored(PATH);
   const [picked, setPicked] = useState(() => read(current(scope, PATH)));
   const [modes, setModes] = useState(() => modesOf(picked));
-  // When the edit goes (saved, discarded, reset), the boxes show what is stored again.
-  const hasDraft = scope.draft[PATH] !== undefined;
-  const [hadDraft, setHadDraft] = useState(hasDraft);
-  if (hadDraft !== hasDraft) {
-    setHadDraft(hasDraft);
-    if (!hasDraft) {
-      const fresh = read(stored?.value ?? null);
+  // When the edit goes (saved, discarded) the boxes show what is stored again; after a reset,
+  // what the setting returns to.
+  const edit = scope.draft[PATH];
+  const state = edit === undefined ? 'stored' : edit.inherit ? 'inherit' : 'edit';
+  const [wasState, setWasState] = useState(state);
+  if (wasState !== state) {
+    setWasState(state);
+    if (state !== 'edit') {
+      const fresh = read(state === 'inherit' ? (edit?.wire ?? null) : (stored?.value ?? null));
       setPicked(fresh);
       setModes(modesOf(fresh));
     }
@@ -94,23 +96,19 @@ export function CountedEvents({ scope, layer }: { scope: SettingsScope; layer: L
       label={label}
       labelFor="group"
       info="Counted events keep their footage for the event days and can alert. Plain motion still shows on the timeline when it does not count."
-      note={
-        <>
-          {scope.errors[PATH] && <span className={styles.error}>{scope.errors[PATH]}</span>}
-          <Source
-            scope={scope}
-            layer={layer}
-            path={PATH}
-            label={label}
-            format={(value) =>
-              Array.isArray(value) ? `${value.length} source${value.length === 1 ? '' : 's'}` : ''
-            }
-          />
-        </>
-      }
+      path={PATH}
+      error={scope.errors[PATH]}
+      {...caption(scope, layer, PATH, label, (value) =>
+        Array.isArray(value) ? `${value.length} source${value.length === 1 ? '' : 's'}` : '',
+      )}
     >
       {(ids) => (
-        <div role="group" aria-labelledby={ids.labelId} className={styles.sources}>
+        <div
+          role="group"
+          aria-labelledby={ids.labelId}
+          aria-describedby={ids.describedBy}
+          className={styles.sources}
+        >
           {SOURCES.map((source) => {
             const entry = picked[source.value] ?? { on: false, kinds: [] };
             const mode = modes[source.value] ?? 'every';
@@ -119,6 +117,7 @@ export function CountedEvents({ scope, layer }: { scope: SettingsScope; layer: L
                 <Checkbox
                   label={source.label}
                   checked={entry.on}
+                  invalid={ids.invalid}
                   onChange={(event) => {
                     change(
                       { ...picked, [source.value]: { ...entry, on: event.target.checked } },
