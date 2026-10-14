@@ -25,15 +25,14 @@ function stream(overrides: Partial<LiveStreamOptions> = {}) {
   });
   /** A connection as the server makes it: the description, the init segment and one frame. */
   const plays = (index: number) => {
-    const socket = sockets.opened[index];
-    if (!socket) throw new Error(`socket ${index} was never opened`);
+    const socket = sockets.at(index);
     socket.open();
     socket.text(INIT);
     socket.binary([0]);
     socket.binary([1]);
     return socket;
   };
-  return { live, states, data, sockets, opened: sockets.opened, plays };
+  return { live, states, data, sockets, opened: sockets.opened, at: sockets.at, plays };
 }
 
 beforeEach(() => {
@@ -66,9 +65,9 @@ test('the wait before connecting again depends on why the socket closed', () => 
 });
 
 test('the description comes first, then every binary message is media', () => {
-  const { live, states, data, opened } = stream();
+  const { live, states, data, at } = stream();
   live.start();
-  const socket = opened[0]!;
+  const socket = at(0);
 
   expect(socket.url).toBe('ws://box/api/v1/devices/gate/live/sub');
   expect(socket.binaryType).toBe('arraybuffer');
@@ -102,9 +101,9 @@ test('the description is handed over at the start of every connection', () => {
 });
 
 test('a codec the browser cannot play ends the stream with the codec named and no reconnect', () => {
-  const { live, states, opened } = stream({ onInit: () => false });
+  const { live, states, opened, at } = stream({ onInit: () => false });
   live.start();
-  const socket = opened[0]!;
+  const socket = at(0);
 
   socket.open();
   socket.text(INIT);
@@ -116,18 +115,18 @@ test('a codec the browser cannot play ends the stream with the codec named and n
 });
 
 test('a closed socket is reopened with a growing wait', () => {
-  const { live, states, opened } = stream();
+  const { live, states, opened, at } = stream();
   live.start();
 
-  opened[0]!.open();
-  opened[0]!.serverCloses(1006);
+  at(0).open();
+  at(0).serverCloses(1006);
   expect(states.at(-1)?.[0]).toBe('reconnecting');
   vi.advanceTimersByTime(499);
   expect(opened).toHaveLength(1);
   vi.advanceTimersByTime(1);
   expect(opened).toHaveLength(2);
 
-  opened[1]!.serverCloses(1006);
+  at(1).serverCloses(1006);
   vi.advanceTimersByTime(999);
   expect(opened).toHaveLength(2);
   vi.advanceTimersByTime(1);
@@ -222,19 +221,19 @@ test('a stream that restarts again before it played is news, and waits', () => {
 });
 
 test('no stream yet waits at least a second and says it waits for the camera, until a picture comes', () => {
-  const { live, states, plays, opened } = stream();
+  const { live, states, plays, opened, at } = stream();
   live.start();
 
-  opened[0]!.open();
-  opened[0]!.serverCloses(4004);
+  at(0).open();
+  at(0).serverCloses(4004);
   expect(states.at(-1)).toEqual(['waiting', undefined]);
   vi.advanceTimersByTime(999);
   expect(opened).toHaveLength(1);
   vi.advanceTimersByTime(1);
   expect(opened).toHaveLength(2);
 
-  opened[1]!.open();
-  opened[1]!.serverCloses(4004);
+  at(1).open();
+  at(1).serverCloses(4004);
   vi.advanceTimersByTime(1000);
   expect(opened).toHaveLength(3);
   plays(2);
@@ -243,13 +242,13 @@ test('no stream yet waits at least a second and says it waits for the camera, un
 });
 
 test('a camera that goes away while it plays turns the tile to waiting', () => {
-  const { live, states, plays, opened } = stream();
+  const { live, states, plays, at } = stream();
   live.start();
   plays(0).serverCloses(4001);
   vi.advanceTimersByTime(0);
 
-  opened[1]!.open();
-  opened[1]!.serverCloses(4004);
+  at(1).open();
+  at(1).serverCloses(4004);
 
   expect(states.map(([state]) => state)).toEqual(['connecting', 'playing', 'waiting']);
 });
@@ -267,9 +266,9 @@ test('a server that is going away is given a second', () => {
 });
 
 test('stopping closes the socket and nothing connects again', () => {
-  const { live, data, states, opened } = stream();
+  const { live, data, states, opened, at } = stream();
   live.start();
-  const socket = opened[0]!;
+  const socket = at(0);
 
   live.stop();
   socket.open();
@@ -287,9 +286,9 @@ test('stopping closes the socket and nothing connects again', () => {
 });
 
 test('stopping while waiting to reconnect cancels the reconnect', () => {
-  const { live, opened } = stream();
+  const { live, opened, at } = stream();
   live.start();
-  opened[0]!.serverCloses(1006);
+  at(0).serverCloses(1006);
 
   live.stop();
   vi.advanceTimersByTime(60_000);
@@ -309,14 +308,14 @@ test('a message that is not the description where one is due closes the socket a
       socket.onmessage?.({ data: 'not json' });
     },
   ]) {
-    const { live, states, opened } = stream();
+    const { live, states, opened, at } = stream();
     live.start();
-    opened[0]!.open();
+    at(0).open();
 
-    first(opened[0]!);
+    first(at(0));
 
     expect(states.at(-1)?.[0]).toBe('reconnecting');
-    expect(opened[0]!.closed).toBe(true);
+    expect(at(0).closed).toBe(true);
     vi.advanceTimersByTime(499);
     expect(opened).toHaveLength(1);
     vi.advanceTimersByTime(1);
@@ -326,16 +325,16 @@ test('a message that is not the description where one is due closes the socket a
 });
 
 test('a connection that says nothing for ten seconds is given up and made again', () => {
-  const { live, states, opened } = stream();
+  const { live, states, opened, at } = stream();
   live.start();
-  opened[0]!.open();
-  opened[0]!.text(INIT);
+  at(0).open();
+  at(0).text(INIT);
 
   vi.advanceTimersByTime(MEDIA_TIMEOUT_MS - 1);
-  expect(opened[0]!.closed).toBe(false);
+  expect(at(0).closed).toBe(false);
   vi.advanceTimersByTime(1);
 
-  expect(opened[0]!.closed).toBe(true);
+  expect(at(0).closed).toBe(true);
   expect(states.at(-1)?.[0]).toBe('reconnecting');
   vi.advanceTimersByTime(500);
   expect(opened).toHaveLength(2);
@@ -395,11 +394,11 @@ test('a player that gave up is told to the user, and the stream is fetched again
 
 test('a connection refused before it opened asks whether the session is still there', async () => {
   const checkSession = vi.fn(() => Promise.resolve(false));
-  const { live, states, opened } = stream({ checkSession });
+  const { live, states, opened, at } = stream({ checkSession });
   live.start();
 
   // A refused upgrade carries no body: all the browser says is "closed".
-  opened[0]!.serverCloses(1006);
+  at(0).serverCloses(1006);
   await vi.advanceTimersByTimeAsync(0);
 
   expect(checkSession).toHaveBeenCalledTimes(1);
@@ -411,12 +410,12 @@ test('a connection refused before it opened asks whether the session is still th
 test('with the session still there, or the question unanswered, it goes on trying', async () => {
   const answers = [() => Promise.resolve(true), () => Promise.reject<boolean>(new Error('down'))];
   const checkSession = vi.fn(() => (answers.shift() ?? (() => Promise.resolve(true)))());
-  const { live, states, opened } = stream({ checkSession });
+  const { live, states, opened, at } = stream({ checkSession });
   live.start();
 
-  opened[0]!.serverCloses(1006);
+  at(0).serverCloses(1006);
   await vi.advanceTimersByTimeAsync(500);
-  opened[1]!.serverCloses(1006);
+  at(1).serverCloses(1006);
   await vi.advanceTimersByTimeAsync(1000);
 
   expect(checkSession).toHaveBeenCalledTimes(2);
@@ -426,10 +425,10 @@ test('with the session still there, or the question unanswered, it goes on tryin
 
 test('a close the server explained, or one after the socket opened, is not about the session', () => {
   const checkSession = vi.fn(() => Promise.resolve(false));
-  const { live, plays, opened } = stream({ checkSession });
+  const { live, plays, at } = stream({ checkSession });
   live.start();
 
-  opened[0]!.serverCloses(4004);
+  at(0).serverCloses(4004);
   vi.advanceTimersByTime(1000);
   plays(1).serverCloses(1006);
 
@@ -437,15 +436,15 @@ test('a close the server explained, or one after the socket opened, is not about
 });
 
 test('a stream started again after a stop begins from the beginning', () => {
-  const { live, states, opened } = stream();
+  const { live, states, opened, at } = stream();
   live.start();
-  opened[0]!.serverCloses(1006);
+  at(0).serverCloses(1006);
   vi.advanceTimersByTime(500);
-  opened[1]!.serverCloses(1006);
+  at(1).serverCloses(1006);
   live.stop();
 
   live.start();
-  opened[2]!.serverCloses(1006);
+  at(2).serverCloses(1006);
   vi.advanceTimersByTime(500);
 
   expect(opened).toHaveLength(4);

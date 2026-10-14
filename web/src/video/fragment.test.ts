@@ -14,7 +14,7 @@ function box(type: string, ...parts: number[][]): number[] {
     (size >>> 16) & 255,
     (size >>> 8) & 255,
     size & 255,
-    ...[...type].map((letter) => letter.charCodeAt(0)),
+    ...Array.from(type, (letter) => letter.charCodeAt(0)),
     ...body,
   ];
 }

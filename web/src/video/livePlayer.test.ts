@@ -1,5 +1,12 @@
 import { afterEach, beforeEach, expect, test, vi, type MockInstance } from 'vitest';
-import { FakeVideo, deltaFrame, fakeSockets, fakeSourceClass, initSegment, keyframe } from './fakes';
+import {
+  FakeVideo,
+  deltaFrame,
+  fakeSockets,
+  fakeSourceClass,
+  initSegment,
+  keyframe,
+} from './fakes';
 import { LivePlayer, type LivePlayerOptions } from './livePlayer';
 import { STABLE_PLAY_MS, type LiveState } from './liveStream';
 
@@ -20,7 +27,10 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function tile(overrides: Partial<LivePlayerOptions> = {}, supported = (_: string) => true) {
+function tile(
+  overrides: Partial<LivePlayerOptions> = {},
+  supported: (type: string) => boolean = () => true,
+) {
   const videos = [new FakeVideo(), new FakeVideo()] as const;
   const sockets = fakeSockets();
   const sources = fakeSourceClass(supported);
@@ -37,8 +47,7 @@ function tile(overrides: Partial<LivePlayerOptions> = {}, supported = (_: string
   });
   /** The server's side of connection `index`: the description and the init segment, source open. */
   const describes = (index: number) => {
-    const socket = sockets.opened[index];
-    if (!socket) throw new Error(`socket ${index} was never opened`);
+    const socket = sockets.at(index);
     socket.open();
     socket.text(INIT);
     socket.binary(initSegment());
@@ -53,6 +62,7 @@ function tile(overrides: Partial<LivePlayerOptions> = {}, supported = (_: string
     videos,
     sockets,
     opened: sockets.opened,
+    at: sockets.at,
     sources: sources.made,
     states,
     fronts,
@@ -84,9 +94,9 @@ test('a browser without a media source opens no socket either', () => {
 
 test('a codec learnt only from the stream is checked before anything is played', () => {
   const only264 = (type: string) => type.includes('avc1');
-  const { player, opened, sources, states } = tile({ codec: null }, only264);
+  const { player, opened, at, sources, states } = tile({ codec: null }, only264);
   player.start();
-  const socket = opened[0]!;
+  const socket = at(0);
 
   socket.open();
   socket.text({ ...INIT, codec: 'hvc1.1.6.L93.90' });
@@ -99,13 +109,14 @@ test('a codec learnt only from the stream is checked before anything is played',
 });
 
 test('the server’s burst goes through the queue into a media source of the stream’s codec', () => {
-  const { player, opened, sources, fronts, names, videos } = tile();
+  const { player, at, sources, fronts, names, videos } = tile();
   player.start();
-  const socket = opened[0]!;
+  const socket = at(0);
   socket.open();
   socket.text(INIT);
   expect(sources).toHaveLength(1);
-  const source = sources[0]!;
+  const source = sources[0];
+  if (!source) throw new Error('no media source was made');
 
   // The whole backlog arrives before the media source has even opened.
   socket.binary(initSegment());
@@ -286,7 +297,7 @@ test('the waits start over only when the picture really moved for five seconds',
 });
 
 test('a session that ended takes the picture away', async () => {
-  const { player, opened, videos, states, describes } = tile({
+  const { player, opened, at, videos, states, describes } = tile({
     checkSession: () => Promise.resolve(false),
   });
   player.start();
@@ -297,7 +308,7 @@ test('a session that ended takes the picture away', async () => {
   await vi.advanceTimersByTimeAsync(500);
 
   // The upgrade is refused: the cookie is no longer good.
-  opened[1]!.serverCloses(1006);
+  at(1).serverCloses(1006);
   await vi.advanceTimersByTimeAsync(0);
 
   expect(states.at(-1)).toEqual(['signedOut', undefined]);

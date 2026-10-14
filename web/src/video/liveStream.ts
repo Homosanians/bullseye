@@ -41,13 +41,7 @@ export interface LiveInit {
  * `signedOut`: the session ended; final.
  */
 export type LiveState =
-  | 'connecting'
-  | 'playing'
-  | 'reconnecting'
-  | 'waiting'
-  | 'failed'
-  | 'unsupported'
-  | 'signedOut';
+  'connecting' | 'playing' | 'reconnecting' | 'waiting' | 'failed' | 'unsupported' | 'signedOut';
 
 /** What of WebSocket this uses, so a test or the mocked API can stand in for it. */
 export interface WebSocketLike {

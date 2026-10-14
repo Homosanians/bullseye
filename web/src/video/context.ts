@@ -29,6 +29,8 @@ export interface LiveGridShared {
   slots: ConnectionSlots;
   /** Resolves false when the session is gone; one request for all tiles. */
   checkSession: () => Promise<boolean>;
+  /** Says a tile's new state to a screen reader. Tiles call it only while they hold the focus. */
+  announce: (text: string) => void;
 }
 
 export const LiveGridContext = createContext<LiveGridShared | null>(null);

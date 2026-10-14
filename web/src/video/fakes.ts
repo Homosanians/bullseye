@@ -194,9 +194,10 @@ export function fakeSockets() {
       opened.push(socket);
       return socket;
     },
-    last: () => {
-      const socket = opened.at(-1);
-      if (!socket) throw new Error('no socket was opened');
+    /** The socket of the connection with this number, counted from zero; -1 is the newest. */
+    at: (index: number) => {
+      const socket = opened.at(index);
+      if (!socket) throw new Error(`socket ${index} was never opened`);
       return socket;
     },
   };
@@ -204,7 +205,7 @@ export function fakeSockets() {
 
 function box(type: string, ...parts: number[][]): number[] {
   const body = parts.flat();
-  return [...u32(body.length + 8), ...[...type].map((letter) => letter.charCodeAt(0)), ...body];
+  return [...u32(body.length + 8), ...Array.from(type, (letter) => letter.charCodeAt(0)), ...body];
 }
 
 function u32(value: number): number[] {

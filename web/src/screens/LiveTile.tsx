@@ -1,0 +1,249 @@
+import { useContext, useEffect, useId, useRef, useState, type RefObject } from 'react';
+import { useApi } from '../api/context';
+import type { StreamRole } from '../api/types';
+import { SegmentedControl } from '../components/SegmentedControl';
+import { StatusDot, type StatusTone } from '../components/StatusDot';
+import { codecName, mediaSourceClass } from '../video/codecs';
+import { LiveGridContext, LiveSocketContext } from '../video/context';
+import { Lingering, type ConnectionSlots } from '../video/liveGrid';
+import { LivePlayer } from '../video/livePlayer';
+import type { LiveState } from '../video/liveStream';
+import styles from './screens.module.css';
+
+export interface LiveTileProps {
+  deviceId: string;
+  name: string;
+  stream: StreamRole;
+  /** Another socket address than the device's live stream: an adoption's preview. */
+  url?: string;
+  /** The stream's codec where the device list knows it: one this device cannot play opens no socket. */
+  codec?: string | null;
+  /** The streams the camera has. With two, and `onStreamChange`, the tile has a switch. */
+  streams?: readonly StreamRole[];
+  onStreamChange?: (stream: StreamRole) => void;
+}
+
+/** What a tile can be doing: the stream's states, or not playing because of where the tile is. */
+export type TileState = LiveState | 'paused' | 'limit';
+
+interface Words {
+  /** The state in a word or three, always shown beside the camera's name. */
+  label: string;
+  /** What the user needs to know beyond that, in the middle of the tile. */
+  explanation?: string;
+  tone: StatusTone;
+}
+
+const STREAM_LABEL: Record<StreamRole, string> = { sub: 'Sub', main: 'Main' };
+
+function describe(state: TileState, detail: string | undefined, places: number): Words {
+  switch (state) {
+    case 'playing':
+      return { label: 'Live', tone: 'success' };
+    case 'reconnecting':
+      return { label: 'Reconnecting…', tone: 'warning' };
+    case 'waiting':
+      return { label: 'Waiting for camera', tone: 'warning' };
+    case 'failed':
+      return {
+        label: 'Cannot play',
+        explanation: 'The browser could not play this video. Trying again.',
+        tone: 'danger',
+      };
+    case 'unsupported':
+      return {
+        label: 'Cannot play',
+        explanation:
+          detail === undefined
+            ? 'This browser cannot play live video.'
+            : `This device cannot play this camera's video (${codecName(detail)}).`,
+        tone: 'danger',
+      };
+    case 'signedOut':
+      return {
+        label: 'Signed out',
+        explanation: 'Sign in again to see this camera.',
+        tone: 'danger',
+      };
+    case 'paused':
+      return { label: 'Paused', tone: 'warning' };
+    case 'limit':
+      return {
+        label: 'Not playing',
+        explanation: `${places} cameras play at once on this page. This one starts when another leaves the screen.`,
+        tone: 'warning',
+      };
+    case 'connecting':
+      return { label: 'Connecting…', tone: 'warning' };
+  }
+}
+
+/**
+ * Whether the element is on screen in a tab that is showing: null until that is known, then
+ * true after a short wait on screen and false after a longer one off it (see `Lingering`).
+ */
+function useOnScreen(element: RefObject<Element | null>): boolean | null {
+  const [onScreen, setOnScreen] = useState<boolean | null>(null);
+
+  useEffect(() => {
+    const node = element.current;
+    if (!node) return;
+    const lingering = new Lingering(setOnScreen);
+    // Where the browser cannot say what is in view, everything counts as in view.
+    let inView = typeof IntersectionObserver === 'undefined';
+    const update = () => {
+      const wanted = inView && document.visibilityState !== 'hidden';
+      lingering.set(wanted);
+      // A tile that starts out of view is paused at once; there is nothing to linger for.
+      if (!wanted) setOnScreen((known) => known ?? false);
+    };
+    const observer =
+      typeof IntersectionObserver === 'undefined'
+        ? null
+        : new IntersectionObserver((entries) => {
+            inView = entries.at(-1)?.isIntersecting ?? false;
+            update();
+          });
+    observer?.observe(node);
+    if (!observer) update();
+    document.addEventListener('visibilitychange', update);
+    return () => {
+      observer?.disconnect();
+      document.removeEventListener('visibilitychange', update);
+      lingering.dispose();
+    };
+  }, [element]);
+
+  return onScreen;
+}
+
+/** A place among the grid's simultaneous streams: null until asked, then whether the tile has one. */
+function usePlace(wanted: boolean, slots: ConnectionSlots | undefined): boolean | null {
+  const [granted, setGranted] = useState<boolean | null>(null);
+
+  useEffect(() => {
+    if (!wanted || !slots) return;
+    const release = slots.request(setGranted);
+    return () => {
+      release();
+      setGranted(null);
+    };
+  }, [wanted, slots]);
+
+  if (!slots) return wanted;
+  return wanted ? granted : null;
+}
+
+/**
+ * One live picture: a stream over a WebSocket, played through Media Source Extensions. All of
+ * that is `LivePlayer`; the tile decides when it runs (on screen, and within the grid's limit)
+ * and says in words what it is doing.
+ */
+export function LiveTile({
+  deviceId,
+  name,
+  stream,
+  url,
+  codec = null,
+  streams,
+  onStreamChange,
+}: LiveTileProps) {
+  const api = useApi();
+  const createSocket = useContext(LiveSocketContext);
+  const grid = useContext(LiveGridContext);
+  const figure = useRef<HTMLElement>(null);
+  const first = useRef<HTMLVideoElement>(null);
+  const second = useRef<HTMLVideoElement>(null);
+  const captionId = useId();
+  const address = url ?? api.liveUrl(deviceId, stream);
+
+  const onScreen = useOnScreen(figure);
+  const place = usePlace(onScreen === true, grid?.slots);
+  const plays = onScreen === true && place === true;
+  const checkSession = grid?.checkSession;
+
+  const [live, setLive] = useState<{ address: string; state: LiveState; detail?: string } | null>(
+    null,
+  );
+  const [front, setFront] = useState<0 | 1>(0);
+
+  useEffect(() => {
+    const videos = [first.current, second.current] as const;
+    if (!plays || !videos[0] || !videos[1]) return;
+    const player = new LivePlayer({
+      url: address,
+      videos: [videos[0], videos[1]],
+      mediaSource: mediaSourceClass(),
+      codec,
+      createSocket,
+      checkSession,
+      onState: (state, detail) => {
+        setLive({ address, state, detail });
+      },
+      onFront: setFront,
+    });
+    player.start();
+    return () => {
+      player.stop();
+      setLive(null);
+    };
+  }, [plays, address, codec, createSocket, checkSession]);
+
+  let state: TileState = 'connecting';
+  if (onScreen === false) state = 'paused';
+  else if (place === false) state = 'limit';
+  else if (live?.address === address) state = live.state;
+  const { label, explanation, tone } = describe(
+    state,
+    live?.address === address ? live.detail : undefined,
+    grid?.slots.max ?? 0,
+  );
+
+  // One polite region for the whole grid says what changed, and only for the tile in use.
+  const announce = grid?.announce;
+  useEffect(() => {
+    if (announce && figure.current?.contains(document.activeElement)) announce(`${name}: ${label}`);
+  }, [announce, name, label]);
+
+  const roles = streams && onStreamChange && streams.length > 1 ? streams : null;
+  const videoProps = (index: 0 | 1) => ({
+    className: styles.tileVideo,
+    'data-front': index === front ? '' : undefined,
+    'aria-label': index === front ? `Live view of ${name}` : undefined,
+    'aria-hidden': index === front ? undefined : true,
+  });
+
+  return (
+    <figure ref={figure} className={styles.tile} data-state={state} aria-labelledby={captionId}>
+      {/*
+        Two videos, one in front: the next connection gets its first picture ready in the one
+        behind (see livePlayer.ts). Muted and inline, so that browsers let them start by
+        themselves; there is no audio in this version.
+      */}
+      <video ref={first} {...videoProps(0)} muted playsInline disableRemotePlayback />
+      <video ref={second} {...videoProps(1)} muted playsInline disableRemotePlayback />
+      <figcaption className={styles.tileCaption}>
+        <span id={captionId} className={styles.tileName}>
+          {name}
+        </span>
+        <span className={styles.tileState}>
+          <StatusDot tone={tone} />
+          <span>{label}</span>
+        </span>
+      </figcaption>
+      {explanation !== undefined && <p className={styles.tileMessage}>{explanation}</p>}
+      {roles && onStreamChange && (
+        <SegmentedControl
+          label={`Stream of ${name}`}
+          variant="track"
+          className={styles.tileSwitch}
+          options={(['sub', 'main'] as const)
+            .filter((role) => roles.includes(role))
+            .map((role) => ({ value: role, label: STREAM_LABEL[role] }))}
+          value={stream}
+          onChange={onStreamChange}
+        />
+      )}
+    </figure>
+  );
+}

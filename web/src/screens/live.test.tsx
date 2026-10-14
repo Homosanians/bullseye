@@ -1,0 +1,413 @@
+import { act, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, expect, test, vi, type MockInstance } from 'vitest';
+import { createApiClient, type Fetch } from '../api/client';
+import { ApiContext } from '../api/context';
+import { createMockControlPlane } from '../api/mock';
+import { sessionLost } from '../api/sessionLost';
+import type { Device } from '../api/types';
+import { LiveGridContext, LiveSocketContext } from '../video/context';
+import { fakeSockets, fakeSourceClass, initSegment, keyframe } from '../video/fakes';
+import { ConnectionSlots, HIDE_DELAY_MS, MAX_LIVE_CONNECTIONS } from '../video/liveGrid';
+import { Live, columnsFor } from './Live';
+import { LiveTile } from './LiveTile';
+
+const INIT = { type: 'init', codec: 'avc1.64001E', width: 640, height: 360 };
+const ONLY_H264 = (type: string) => type.includes('avc1');
+
+let revoke: MockInstance<typeof URL.revokeObjectURL>;
+
+beforeEach(() => {
+  revoke = vi.spyOn(URL, 'revokeObjectURL').mockReturnValue(undefined);
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+/** The Live screen on the mocked box, with stand-ins for the socket and the media source. */
+function renderLive(
+  options: { fetch?: Fetch; supported?: ((type: string) => boolean) | null } = {},
+) {
+  const sockets = fakeSockets();
+  const sources = options.supported === null ? null : fakeSourceClass(options.supported);
+  if (sources) vi.stubGlobal('MediaSource', sources.Source);
+  const view = render(
+    <ApiContext value={createApiClient({ fetch: options.fetch ?? createMockControlPlane().fetch })}>
+      <LiveSocketContext value={sockets.create}>
+        <Live />
+      </LiveSocketContext>
+    </ApiContext>,
+  );
+  const socketOf = async (device: string, stream = 'sub') => {
+    const url = `ws://localhost:3000/api/v1/devices/${device}/live/${stream}`;
+    return waitFor(() => {
+      const socket = sockets.opened.findLast((candidate) => candidate.url === url);
+      if (!socket) throw new Error(`no socket to ${url}`);
+      return socket;
+    });
+  };
+  const tile = async (name: string) => {
+    const grid = await screen.findByRole('list', { name: 'Cameras' });
+    return within(grid).getByRole('figure', { name });
+  };
+  return { ...view, sockets, sources, socketOf, tile };
+}
+
+function devicesOnly(devices: Device[]): Fetch {
+  return (input) =>
+    Promise.resolve(
+      input.endsWith('/devices')
+        ? new Response(JSON.stringify({ items: devices }), {
+            headers: { 'Content-Type': 'application/json' },
+          })
+        : new Response(null, { status: 404 }),
+    );
+}
+
+function camera(id: string, name: string, streams: Device['streams']): Device {
+  return {
+    id,
+    kind: 'camera',
+    name,
+    status: 'online',
+    model: 'Bullet 4K',
+    address: '192.0.2.21',
+    linkQuality: null,
+    lastEventAt: null,
+    recordingMode: 'always',
+    streams,
+  };
+}
+
+const measured = (role: 'main' | 'sub', codec: string | null): Device['streams'][number] => ({
+  role,
+  state: 'receiving',
+  codec,
+  width: 640,
+  height: 360,
+  frameRate: 15,
+  gopSeconds: 2,
+  bitrateKbps: 500,
+});
+
+test('the grid has a tile for every camera, named, each playing the sub stream', async () => {
+  const { sockets, tile } = renderLive();
+
+  const grid = await screen.findByRole('list', { name: 'Cameras' });
+  expect(within(grid).getAllByRole('listitem')).toHaveLength(10);
+  const gate = await tile('Gate');
+  expect(within(gate).getByText('Connecting…')).toBeInTheDocument();
+  expect(within(gate).getByLabelText('Live view of Gate')).toBeInstanceOf(HTMLVideoElement);
+
+  await waitFor(() => {
+    expect(sockets.opened).toHaveLength(10);
+  });
+  expect(sockets.opened.map((socket) => socket.url)).toContain(
+    'ws://localhost:3000/api/v1/devices/gate/live/sub',
+  );
+  expect(sockets.opened.every((socket) => socket.url.endsWith('/live/sub'))).toBe(true);
+});
+
+test('each tile says in words what its stream is doing', async () => {
+  const { socketOf, tile } = renderLive();
+
+  const gate = await socketOf('gate');
+  act(() => {
+    gate.open();
+    gate.text(INIT);
+    gate.binary(initSegment());
+    gate.binary(keyframe());
+  });
+  const yard = await socketOf('yard');
+  act(() => {
+    yard.open();
+    yard.serverCloses(4004);
+  });
+  const hall = await socketOf('hall');
+  act(() => {
+    hall.open();
+    hall.serverCloses(1006);
+  });
+
+  expect(within(await tile('Gate')).getByText('Live')).toBeInTheDocument();
+  expect(await tile('Gate')).toHaveAttribute('data-state', 'playing');
+  expect(within(await tile('Yard')).getByText('Waiting for camera')).toBeInTheDocument();
+  expect(within(await tile('Hall')).getByText('Reconnecting…')).toBeInTheDocument();
+  expect(within(await tile('Porch')).getByText('Connecting…')).toBeInTheDocument();
+});
+
+test('a tile’s stream is switched from the keyboard, and only that tile reconnects', async () => {
+  const user = userEvent.setup();
+  const { sockets, socketOf, tile } = renderLive();
+  const sub = await socketOf('gate');
+  await waitFor(() => {
+    expect(sockets.opened).toHaveLength(10);
+  });
+
+  const choice = within(await tile('Gate')).getByRole('radiogroup', { name: 'Stream of Gate' });
+  expect(within(choice).getByRole('radio', { name: 'Sub' })).toBeChecked();
+  within(choice).getByRole('radio', { name: 'Sub' }).focus();
+  await user.keyboard('{ArrowRight}');
+
+  expect(within(choice).getByRole('radio', { name: 'Main' })).toBeChecked();
+  const main = await socketOf('gate', 'main');
+  expect(sub.closed).toBe(true);
+  expect(main.closed).toBe(false);
+  expect(sockets.opened).toHaveLength(11);
+  expect(within(await tile('Yard')).getByRole('radio', { name: 'Sub' })).toBeChecked();
+});
+
+test('a camera with one stream plays it and has no switch', async () => {
+  const { socketOf, tile } = renderLive({
+    fetch: devicesOnly([camera('shed', 'Shed', [measured('main', 'avc1.64001F')])]),
+  });
+
+  await socketOf('shed', 'main');
+
+  expect(within(await tile('Shed')).queryByRole('radiogroup')).not.toBeInTheDocument();
+});
+
+test('a codec this device cannot play is named, and no socket is opened for it', async () => {
+  const user = userEvent.setup();
+  const { sockets, socketOf, tile } = renderLive({ supported: ONLY_H264 });
+  await socketOf('gate');
+  await waitFor(() => {
+    expect(sockets.opened).toHaveLength(10);
+  });
+
+  // The mocked cameras' main streams are H.265.
+  await user.click(within(await tile('Gate')).getByRole('radio', { name: 'Main' }));
+
+  const gate = await tile('Gate');
+  expect(
+    await within(gate).findByText("This device cannot play this camera's video (H.265)."),
+  ).toBeInTheDocument();
+  expect(within(gate).getByText('Cannot play')).toBeInTheDocument();
+  expect(gate).toHaveAttribute('data-state', 'unsupported');
+  expect(sockets.opened).toHaveLength(10);
+  expect(sockets.opened.every((socket) => socket.url.endsWith('/live/sub'))).toBe(true);
+});
+
+test('a codec learnt from the stream itself is checked too', async () => {
+  const { socketOf, tile, sources } = renderLive({
+    supported: ONLY_H264,
+    fetch: devicesOnly([camera('new', 'New', [measured('main', null), measured('sub', null)])]),
+  });
+
+  const socket = await socketOf('new');
+  act(() => {
+    socket.open();
+    socket.text({ ...INIT, codec: 'hvc1.1.6.L93.90' });
+  });
+
+  expect(
+    within(await tile('New')).getByText("This device cannot play this camera's video (H.265)."),
+  ).toBeInTheDocument();
+  expect(socket.closed).toBe(true);
+  expect(sources?.made).toHaveLength(0);
+});
+
+test('a browser without a media source says so on every tile and opens no socket', async () => {
+  const { sockets, tile } = renderLive({ supported: null });
+
+  const gate = await tile('Gate');
+  expect(await within(gate).findByText('This browser cannot play live video.')).toBeInTheDocument();
+  expect(sockets.opened).toHaveLength(0);
+});
+
+test('a box without cameras points to Devices, and a list that cannot be loaded can be asked for again', async () => {
+  const user = userEvent.setup();
+  const empty = renderLive({ fetch: devicesOnly([]) });
+  expect(await screen.findByText(/No camera is added yet/)).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'Add one under Devices' })).toHaveAttribute(
+    'href',
+    '#/devices',
+  );
+  empty.unmount();
+
+  let down = true;
+  const box = createMockControlPlane();
+  renderLive({
+    fetch: (input, init) =>
+      down ? Promise.reject(new TypeError('Failed to fetch')) : box.fetch(input, init),
+  });
+  const alert = await screen.findByRole('alert');
+  expect(alert).toHaveTextContent('The cameras could not be loaded');
+  expect(alert).toHaveTextContent('The server could not be reached');
+
+  down = false;
+  await user.click(within(alert).getByRole('button', { name: 'Try again' }));
+  expect(await screen.findByRole('list', { name: 'Cameras' })).toBeInTheDocument();
+});
+
+test('leaving the screen closes every socket and releases every media source', async () => {
+  const { sockets, socketOf, unmount } = renderLive();
+  const gate = await socketOf('gate');
+  act(() => {
+    gate.open();
+    gate.text(INIT);
+    gate.binary(initSegment());
+  });
+  await waitFor(() => {
+    expect(sockets.opened).toHaveLength(10);
+  });
+
+  unmount();
+
+  expect(sockets.opened.every((socket) => socket.closed)).toBe(true);
+  expect(revoke).toHaveBeenCalledTimes(1);
+});
+
+test('a hidden tab lets go of its streams after two seconds and takes them up again when shown', async () => {
+  const { sockets, socketOf, tile } = renderLive();
+  const first = await socketOf('gate');
+  await waitFor(() => {
+    expect(sockets.opened).toHaveLength(10);
+  });
+
+  const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+  act(() => {
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  expect(first.closed).toBe(false);
+  await waitFor(
+    () => {
+      expect(sockets.opened.every((socket) => socket.closed)).toBe(true);
+    },
+    { timeout: HIDE_DELAY_MS + 1500 },
+  );
+  expect(within(await tile('Gate')).getByText('Paused')).toBeInTheDocument();
+
+  visibility.mockReturnValue('visible');
+  act(() => {
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await waitFor(() => {
+    expect(sockets.opened).toHaveLength(20);
+  });
+  expect(within(await tile('Gate')).getByText('Connecting…')).toBeInTheDocument();
+});
+
+test('a session that ended shows on the tile and is told to the app', async () => {
+  const box = createMockControlPlane();
+  const lost = vi.fn();
+  const unsubscribe = sessionLost.subscribe(lost);
+  const { socketOf, tile } = renderLive({ fetch: box.fetch });
+  const gate = await socketOf('gate');
+  await screen.findByRole('list', { name: 'Cameras' });
+
+  // The cookie expired: the upgrade is refused, which is all a socket can say.
+  box.signOut();
+  act(() => {
+    gate.serverCloses(1006);
+  });
+
+  expect(await within(await tile('Gate')).findByText('Signed out')).toBeInTheDocument();
+  expect(lost).toHaveBeenCalledTimes(1);
+  unsubscribe();
+});
+
+test('the state of the tile that has the focus is announced when it changes', async () => {
+  const { socketOf, tile } = renderLive();
+  const gate = await socketOf('gate');
+  const yard = await socketOf('yard');
+  within(await tile('Gate'))
+    .getByRole('radio', { name: 'Sub' })
+    .focus();
+
+  act(() => {
+    yard.open();
+    yard.serverCloses(4004);
+    gate.open();
+    gate.serverCloses(4004);
+  });
+
+  // One polite region for the whole grid: ten tiles talking at once would be noise.
+  await waitFor(() => {
+    expect(screen.getByRole('status')).toHaveTextContent('Gate: Waiting for camera');
+  });
+});
+
+// ---------- One tile ----------
+
+function renderTiles(names: string[], slots?: ConnectionSlots) {
+  const sockets = fakeSockets();
+  vi.stubGlobal('MediaSource', fakeSourceClass().Source);
+  const box = createApiClient({ fetch: createMockControlPlane().fetch });
+  const shared = slots
+    ? { slots, checkSession: () => Promise.resolve(true), announce: () => undefined }
+    : null;
+  const tiles = (shown: string[]) => (
+    <ApiContext value={box}>
+      <LiveSocketContext value={sockets.create}>
+        <LiveGridContext value={shared}>
+          {shown.map((name) => (
+            <LiveTile key={name} deviceId={name.toLowerCase()} name={name} stream="sub" />
+          ))}
+        </LiveGridContext>
+      </LiveSocketContext>
+    </ApiContext>
+  );
+  const view = render(tiles(names));
+  return {
+    sockets,
+    show: (shown: string[]) => {
+      view.rerender(tiles(shown));
+    },
+  };
+}
+
+test('a tile beyond the limit says so and plays when a place comes free', async () => {
+  const { sockets, show } = renderTiles(['Gate', 'Yard', 'Hall'], new ConnectionSlots(2));
+
+  await waitFor(() => {
+    expect(sockets.opened).toHaveLength(2);
+  });
+  const hall = screen.getByRole('figure', { name: 'Hall' });
+  expect(within(hall).getByText('Not playing')).toBeInTheDocument();
+  expect(hall).toHaveTextContent('2 cameras play at once on this page');
+  expect(new ConnectionSlots().max).toBe(MAX_LIVE_CONNECTIONS);
+  expect(hall).toHaveAttribute('data-state', 'limit');
+
+  show(['Yard', 'Hall']);
+
+  await waitFor(() => {
+    expect(sockets.opened).toHaveLength(3);
+  });
+  expect(sockets.opened[0]?.closed).toBe(true);
+  expect(sockets.at(-1).url).toBe('ws://localhost:3000/api/v1/devices/hall/live/sub');
+  expect(within(hall).getByText('Connecting…')).toBeInTheDocument();
+});
+
+test('a tile outside a grid plays the address it is given, with no switch: an adoption’s preview', async () => {
+  const sockets = fakeSockets();
+  vi.stubGlobal('MediaSource', fakeSourceClass().Source);
+  const api = createApiClient({ fetch: createMockControlPlane().fetch });
+  render(
+    <ApiContext value={api}>
+      <LiveSocketContext value={sockets.create}>
+        <LiveTile
+          deviceId="adoption-1"
+          name="Barn"
+          stream="main"
+          url={api.previewUrl('adoption-1', 'main')}
+        />
+      </LiveSocketContext>
+    </ApiContext>,
+  );
+
+  await waitFor(() => {
+    expect(sockets.opened).toHaveLength(1);
+  });
+  expect(sockets.at(-1).url).toBe('ws://localhost:3000/api/v1/adoptions/adoption-1/preview/main');
+  expect(screen.queryByRole('radiogroup')).not.toBeInTheDocument();
+});
+
+test('the grid has as many columns as make a wall of the cameras, six at most', () => {
+  expect([1, 2, 4, 5, 9, 10, 16, 17, 36, 64].map(columnsFor)).toEqual([
+    1, 2, 2, 3, 3, 4, 4, 5, 6, 6,
+  ]);
+  expect(columnsFor(0)).toBe(1);
+});
