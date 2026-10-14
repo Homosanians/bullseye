@@ -1,4 +1,5 @@
 using System.Globalization;
+using Bullseye.Media.Domain;
 
 namespace Bullseye.Control.Domain.Settings;
 
@@ -17,7 +18,10 @@ public sealed record InstallationProblem(string? CameraId, SettingProblem Proble
 /// </summary>
 public static class SettingLimits
 {
-    public const int MinRetentionDays = 1;
+    public const int MinRetentionDays = RetentionLimits.MinDays;
+
+    /// <summary>The most days the retention planner takes; more would be an invalid policy there.</summary>
+    public const int MaxRetentionDays = RetentionLimits.MaxDays;
     public const double MinPercent = 1;
     public const double MaxPercent = 100;
 
@@ -90,15 +94,15 @@ public static class SettingsValidator
         check.Range(SettingPaths.HoldWindow, layer.HoldWindow, TimeSpan.Zero, SettingLimits.MaxHoldWindow);
 
         check.Level(SettingCatalog.RetentionTotalDays, layer.RetentionTotalDays is not null);
-        check.AtLeast(SettingPaths.RetentionTotalDays, layer.RetentionTotalDays, SettingLimits.MinRetentionDays, "day");
+        check.Days(SettingPaths.RetentionTotalDays, layer.RetentionTotalDays);
 
         check.Level(SettingCatalog.RetentionTiered, layer.RetentionTiered is not null);
 
         check.Level(SettingCatalog.RetentionHighQualityDays, layer.RetentionHighQualityDays is not null);
-        check.AtLeast(SettingPaths.RetentionHighQualityDays, layer.RetentionHighQualityDays, SettingLimits.MinRetentionDays, "day");
+        check.Days(SettingPaths.RetentionHighQualityDays, layer.RetentionHighQualityDays);
 
         check.Level(SettingCatalog.RetentionEventDays, layer.RetentionEventDays is not null);
-        check.AtLeast(SettingPaths.RetentionEventDays, layer.RetentionEventDays?.Value, SettingLimits.MinRetentionDays, "day");
+        check.Days(SettingPaths.RetentionEventDays, layer.RetentionEventDays?.Value);
 
         check.Level(SettingCatalog.SpaceLimitPercent, layer.SpaceLimitPercent is not null);
         check.Percent(SettingPaths.SpaceLimitPercent, layer.SpaceLimitPercent);
@@ -355,6 +359,16 @@ public static class SettingsValidator
             if (value is long given && given < min)
             {
                 Add(path, string.Create(CultureInfo.InvariantCulture, $"Must be at least {min} {unit}."));
+            }
+        }
+
+        public void Days(string path, int? value)
+        {
+            if (value is int given && (given < SettingLimits.MinRetentionDays || given > SettingLimits.MaxRetentionDays))
+            {
+                Add(path, string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"Must be between {SettingLimits.MinRetentionDays} and {SettingLimits.MaxRetentionDays} days."));
             }
         }
 

@@ -664,4 +664,25 @@ public class SettingsValidatorTests
             Assert.DoesNotContain("marker", problem.Problem.Message, StringComparison.OrdinalIgnoreCase);
         });
     }
+
+    [Theory]
+    [InlineData(SettingPaths.RetentionTotalDays)]
+    [InlineData(SettingPaths.RetentionHighQualityDays)]
+    [InlineData(SettingPaths.RetentionEventDays)]
+    public void Retention_days_reach_up_to_the_most_the_planner_takes_and_no_further(string path)
+    {
+        static SettingsLayer With(string path, int days) => path switch
+        {
+            SettingPaths.RetentionTotalDays => new SettingsLayer { RetentionTotalDays = days },
+            SettingPaths.RetentionHighQualityDays => new SettingsLayer { RetentionHighQualityDays = days },
+            _ => new SettingsLayer { RetentionEventDays = new OptionalValue<int>(days) },
+        };
+
+        Assert.Empty(SettingsValidator.Validate(With(path, 100_000), SettingLayer.Global));
+        SettingProblem problem = Assert.Single(SettingsValidator.Validate(With(path, 100_001), SettingLayer.Global));
+        Assert.Equal(path, problem.Path);
+        Assert.DoesNotContain("100001", problem.Message, StringComparison.Ordinal);
+        Assert.Single(SettingsValidator.Validate(With(path, 0), SettingLayer.Global));
+        Assert.Equal(Bullseye.Media.Retention.RetentionPlanner.MaxDays, SettingLimits.MaxRetentionDays);
+    }
 }

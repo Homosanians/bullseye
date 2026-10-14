@@ -146,6 +146,8 @@ public class SettingsApiTests
 
     [Theory]
     [InlineData("retention.total_days", 0)]
+    [InlineData("retention.total_days", 100_001)]
+    [InlineData("retention.event_days", 2147483647)]
     [InlineData("storage.space_limit_percent", 150)]
     [InlineData("retention.total_days", "many")]
     [InlineData("recording.mode", "events_only")]
