@@ -8,8 +8,9 @@ import { ApiContext } from '../api/context';
 import { createMockControlPlane } from '../api/mock';
 import { LiveSocketContext } from '../video/context';
 import { fakeSockets, fakeSourceClass, initSegment, keyframe } from '../video/fakes';
-import { HIDE_DELAY_MS } from '../video/liveGrid';
+import { HIDE_DELAY_MS, SHOW_DELAY_MS } from '../video/liveGrid';
 import { Live } from './Live';
+import { HOVER_PREPARE_MS } from './LiveTile';
 
 /*
  * The one-camera view: `#/live/<id>` over the grid, on the same tile, and the tile's own
@@ -27,6 +28,17 @@ function subscribe(onChange: () => void) {
   };
 }
 
+/**
+ * Moves the clock on by `ms` without waiting for it: the timers of a test that called
+ * `vi.useFakeTimers({ shouldAdvanceTime: true })` (which still run with the real clock too, so
+ * that Testing Library's waits keep working).
+ */
+async function later(ms: number) {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+  });
+}
+
 /** The live area as the shell gives it its path. */
 function LiveRoute() {
   const hash = useSyncExternalStore(subscribe, () => window.location.hash);
@@ -38,6 +50,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
   window.location.hash = '';
@@ -152,6 +165,7 @@ test('pressing a tile opens its main stream out of sight; one that is not opened
 });
 
 test('tabbing across the grid opens no main stream for the tiles it passes', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
   const { sockets, gatePlays } = renderRoute();
   await gatePlays();
 
@@ -164,7 +178,7 @@ test('tabbing across the grid opens no main stream for the tiles it passes', asy
   act(() => {
     screen.getByRole('button', { name: 'Show Yard large' }).blur();
   });
-  await new Promise((resolve) => setTimeout(resolve, 400));
+  await later(HOVER_PREPARE_MS + 100);
 
   expect(sockets.opened.filter((socket) => socket.url.endsWith('/live/main'))).toEqual([]);
 });
@@ -233,7 +247,8 @@ test('what the tile has to say in the first second of the view does not cut off 
 });
 
 test('the focus given back on the way out opens no main stream again', async () => {
-  const user = userEvent.setup();
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime.bind(vi) });
   const { sockets, gatePlays } = renderRoute();
   await gatePlays();
   await user.click(screen.getByRole('button', { name: 'Show Gate large' }));
@@ -246,7 +261,7 @@ test('the focus given back on the way out opens no main stream again', async () 
   const mains = () => sockets.opened.filter((socket) => socket.url.endsWith('/gate/live/main'));
 
   const before = mains().length;
-  await new Promise((resolve) => setTimeout(resolve, 400));
+  await later(HOVER_PREPARE_MS + 100);
 
   expect(mains()).toHaveLength(before);
   expect(mains().every((socket) => socket.closed)).toBe(true);
@@ -276,13 +291,14 @@ test('the way back is a button, and the browser’s Back', async () => {
 });
 
 test('the view can be linked to: a reload opens the camera on main, and the tiles under it do not connect', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
   window.location.hash = '#/live/gate';
   const { sockets, socketOf } = renderRoute();
 
   expect(await screen.findByRole('heading', { level: 2, name: 'Gate' })).toBeInTheDocument();
   await socketOf('gate', 'main');
   // Long enough for every tile on screen to have connected.
-  await new Promise((resolve) => setTimeout(resolve, 600));
+  await later(SHOW_DELAY_MS + 500);
   expect(sockets.opened.map((socket) => socket.url)).toEqual([`${LIVE}/gate/live/main`]);
 });
 
@@ -296,19 +312,16 @@ test('an address naming no camera says so, over the grid', async () => {
 });
 
 test('the tiles under the view let their streams go after a while, and take them up again on the way back', async () => {
-  const user = userEvent.setup();
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime.bind(vi) });
   const { sockets, socketOf, gatePlays } = renderRoute();
   await gatePlays();
   const yard = await socketOf('yard');
 
   await user.click(screen.getByRole('button', { name: 'Show Gate large' }));
   expect(yard.closed).toBe(false);
-  await waitFor(
-    () => {
-      expect(yard.closed).toBe(true);
-    },
-    { timeout: HIDE_DELAY_MS + 1500 },
-  );
+  await later(HIDE_DELAY_MS + 100);
+  expect(yard.closed).toBe(true);
 
   await user.keyboard('{Escape}');
   await waitFor(() => {
