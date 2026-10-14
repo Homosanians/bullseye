@@ -334,6 +334,35 @@ public sealed class MediaEndpointsTests : IAsyncLifetime, IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_running_preview_is_never_reached_by_a_cameras_route_when_no_camera_has_its_id()
+    {
+        var preview = new CoreCamera("porch", null, null, [new CoreStream(StreamRole.Sub, new Uri("rtsp://192.0.2.50/sub"), TimeSpan.FromSeconds(20), Recorded: true)], CoreConfiguration.DefaultRetention);
+        Task<IReadOnlyList<StreamPipeline>> starting = _previews.StartAsync("porch", preview, TimeSpan.FromSeconds(30), TimeSpan.FromMinutes(5), CancellationToken.None);
+        UntilSessions(2);
+        Send(Camera(1), Key(500 * S), Delta((500 * S) + F), Key(501 * S), Delta((501 * S) + F));
+        await starting.WaitAsync(Soon);
+
+        using WebSocket socket = await ConnectAsync("/live/porch/sub", Ticket(camera: "porch"));
+        (WebSocketMessageType type, _, WebSocketCloseStatus? close) = await ReceiveAsync(socket);
+
+        // The first thing it is sent is the close: no description, no picture of the preview.
+        Assert.Equal((WebSocketMessageType.Close, (WebSocketCloseStatus)4004), (type, close));
+        Assert.Equal(0, _previews.Find("porch", StreamRole.Sub)!.Hub.Viewers);
+    }
+
+    [Fact]
+    public async Task A_running_camera_is_never_reached_by_the_preview_route_when_no_preview_has_its_id()
+    {
+        Send(Key(0), Delta(F));
+
+        using WebSocket socket = await ConnectAsync("/preview/gate/sub", Ticket(use: MediaTicket.UsePreview));
+        (WebSocketMessageType type, _, WebSocketCloseStatus? close) = await ReceiveAsync(socket);
+
+        Assert.Equal((WebSocketMessageType.Close, (WebSocketCloseStatus)4004), (type, close));
+        Assert.Equal(0, _core.Streams.Single().Hub.Viewers);
+    }
+
+    [Fact]
     public async Task A_plain_request_to_a_live_route_is_400()
     {
         using HttpClient http = _app.GetTestClient();
