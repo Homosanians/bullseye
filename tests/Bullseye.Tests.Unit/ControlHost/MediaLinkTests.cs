@@ -267,6 +267,44 @@ public class MediaLinkTests
     }
 
     [Fact]
+    public async Task A_change_while_the_media_core_is_away_does_not_make_the_link_ask_again_without_a_wait()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        Assert.Equal(MediaLink.Interval, await host.Time.NextDelayAsync());
+        host.Media.Down = true;
+        AddCamera(host, "gate");
+
+        host.Link.Changed();
+
+        // The change cuts the interval short; the pass finds the media core away and the link waits the backoff.
+        Assert.Equal(TimeSpan.FromSeconds(1), await host.Time.NextDelayAsync());
+        host.Link.Changed();
+        Assert.Equal(2, host.Media.StatusCalls);
+        Assert.Empty(host.Media.Applied);
+    }
+
+    [Fact]
+    public async Task A_push_that_finds_the_media_core_gone_does_not_make_the_link_ask_again_without_a_wait()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        Assert.Equal(MediaLink.Interval, await host.Time.NextDelayAsync());
+        host.Media.DownAtApply = true;
+        AddCamera(host, "gate");
+
+        host.Link.Changed();
+
+        Assert.Equal(TimeSpan.FromSeconds(1), await host.Time.NextDelayAsync());
+        Assert.Equal(2, host.Media.StatusCalls);
+        Assert.Equal(1, host.Media.ApplyCalls);
+
+        // The change is not lost: it is pushed when the media core answers again.
+        host.Media.DownAtApply = false;
+        host.Media.Down = false;
+        host.Time.Advance(TimeSpan.FromSeconds(1));
+        Assert.Equal("gate", Assert.Single((await host.Media.AppliedAsync(_ => true)).Cameras).Id);
+    }
+
+    [Fact]
     public async Task A_push_that_would_stop_recording_a_camera_whose_login_does_not_open_is_held_back_until_it_is_deleted()
     {
         await using ControlHostFixture host = await ControlHostFixture.StartAsync();

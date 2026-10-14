@@ -47,6 +47,9 @@ internal sealed class FakeMediaCore : IMediaCore
     /// <summary>Set: the next apply finds that this newer version was applied meanwhile, and answers older version.</summary>
     public long? NewerArrives { get; set; }
 
+    /// <summary>Set: the media core goes away as an apply reaches it; the apply and everything after it find it down.</summary>
+    public bool DownAtApply { get; set; }
+
     /// <summary>Set: an apply that is applied answers with this outcome instead of applied (superseded, say).</summary>
     public Wire.ApplyOutcome? AnswerOutcome { get; set; }
 
@@ -106,13 +109,23 @@ internal sealed class FakeMediaCore : IMediaCore
     public async Task<Wire.ApplyReply> ApplyAsync(Wire.DesiredConfiguration desired, CancellationToken cancellation)
     {
         ArgumentNullException.ThrowIfNull(desired);
+        lock (_gate)
+        {
+            // Every apply that reaches the media core, answered or not.
+            ApplyCalls++;
+        }
+
+        if (DownAtApply)
+        {
+            Down = true;
+        }
+
         ThrowWhenDown();
 
         // The caller may clear what it sent once this returns; the fake keeps its own copy.
         Wire.DesiredConfiguration copy = desired.Clone();
         lock (_gate)
         {
-            ApplyCalls++;
             _inFlight++;
             MostInFlight = Math.Max(MostInFlight, _inFlight);
         }

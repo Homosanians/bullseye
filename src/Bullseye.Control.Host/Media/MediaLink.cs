@@ -218,6 +218,9 @@ public sealed class MediaLink : BackgroundService
 #pragma warning restore CA1031
         {
             ControlLog.MediaLinkFailed(_logger, ExceptionTypes(error), error.StackTrace ?? "-");
+
+            // Counted like a media core that does not answer, so a failure that repeats backs off too.
+            Interlocked.Increment(ref _failures);
             Publish(Snapshot with { Reachable = false, UnreachableSince = Snapshot.UnreachableSince ?? _time.GetUtcNow() });
         }
     }
@@ -229,15 +232,21 @@ public sealed class MediaLink : BackgroundService
         return wait < LongestBackoff ? wait : LongestBackoff;
     }
 
-    /// <summary>Waits for <paramref name="wait"/> or for <see cref="Changed"/>, whichever comes first; not at all when a change is waiting.</summary>
+    /// <summary>
+    /// While the media core answers: waits for <paramref name="wait"/> or for <see cref="Changed"/>,
+    /// whichever comes first, and not at all when a change is waiting. While it does not answer: waits
+    /// the whole <paramref name="wait"/> (the backoff) whatever changes, since a change is pushed at the
+    /// reconnect anyway and asking again at once would only spin against a media core that is away.
+    /// </summary>
     private async Task WaitAsync(TimeSpan wait, CancellationToken stoppingToken)
     {
         TaskCompletionSource signal = Volatile.Read(ref _wake);
-        if (Volatile.Read(ref _dirty) == 0)
+        bool reachable = Reachable;
+        if (!reachable || Volatile.Read(ref _dirty) == 0)
         {
             using var stop = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
             Task delay = Task.Delay(wait, _time, stop.Token);
-            await Task.WhenAny(signal.Task, delay).ConfigureAwait(false);
+            await (reachable ? Task.WhenAny(signal.Task, delay) : Task.WhenAny(delay)).ConfigureAwait(false);
             await stop.CancelAsync().ConfigureAwait(false);
             stoppingToken.ThrowIfCancellationRequested();
         }
