@@ -1,5 +1,7 @@
+using System.Diagnostics;
 using Bullseye.Media.Domain;
 using Bullseye.Media.Storage;
+using Bullseye.Tests.Unit.Media;
 using Microsoft.Data.Sqlite;
 
 namespace Bullseye.Tests.Unit.Storage;
@@ -34,6 +36,23 @@ public sealed class SegmentIndexTests : IDisposable
         _index.Opened(id, 100);
         _index.Grown(id, bytes, ticks, new KeyframeEntry(0, 100));
         _index.Closed(id);
+    }
+
+    private static readonly KeyframeEntry FirstKeyframe = new(0, 100);
+
+    /// <summary>Runs a statement on a connection of the test's own, as a foreign program would.</summary>
+    private static void Execute(SqliteConnection connection, string sql)
+    {
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = sql;
+        command.ExecuteNonQuery();
+    }
+
+    private static SqliteConnection Foreign(string path)
+    {
+        var connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString());
+        connection.Open();
+        return connection;
     }
 
     /// <summary>What the segments table itself adds up to, read past the index.</summary>
@@ -200,8 +219,7 @@ public sealed class SegmentIndexTests : IDisposable
         Record(Id(0));
         _index.Dispose();
 
-        // Not filled: this test keeps no files, and a fill would rightly drop a row that has none.
-        using SegmentIndex again = SegmentIndex.OpenOrRebuild(IndexPath, new InMemorySegmentStore(), TimeProvider.System, out IndexRecovery recovery, fill: false);
+        using SegmentIndex again = SegmentIndex.OpenOrRebuild(IndexPath, new InMemorySegmentStore(), TimeProvider.System, out IndexRecovery recovery);
 
         Assert.False(recovery.Rebuilt);
         Assert.Equal([Id(0)], again.AllClosed().Select(segment => segment.Id));
@@ -320,5 +338,215 @@ public sealed class SegmentIndexTests : IDisposable
         Assert.Throws<ObjectDisposedException>(() => _index.Totals());
         Assert.Throws<ObjectDisposedException>(() => _index.Removed([Id(0)]));
         File.Delete(IndexPath); // Nothing holds the file any more.
+    }
+
+    [Fact]
+    public void A_second_index_on_the_same_file_is_refused_at_once_and_the_first_goes_on()
+    {
+        var watch = Stopwatch.StartNew();
+
+        SegmentIndexException refused = Assert.Throws<SegmentIndexException>(() =>
+            SegmentIndex.OpenOrRebuild(IndexPath, new InMemorySegmentStore(), TimeProvider.System, out _));
+
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(5), $"The refusal took {watch.Elapsed.TotalSeconds:F1} s.");
+        Assert.Contains(IndexPath, refused.Message, StringComparison.Ordinal);
+        Assert.Contains("in use", refused.Message, StringComparison.Ordinal);
+        Record(Id(0));
+        Assert.Single(_index.AllClosed());
+
+        // Once the first is closed the file is free again.
+        _index.Dispose();
+        using SegmentIndex next = SegmentIndex.OpenOrRebuild(IndexPath, new InMemorySegmentStore(), TimeProvider.System, out _);
+        Assert.Single(next.AllClosed());
+    }
+
+    [Fact]
+    public void Closing_writes_the_row_and_its_keyframes_together_or_neither()
+    {
+        using (SqliteConnection foreign = Foreign(IndexPath))
+        {
+            Execute(foreign, "CREATE TRIGGER refuse_keyframes BEFORE INSERT ON keyframes BEGIN SELECT RAISE(ABORT, 'no keyframes today'); END;");
+        }
+
+        Record(Id(0));
+
+        // The keyframes were refused, so the segment's row, written first in the same transaction, is not there either.
+        Assert.Equal((0, 0), Counted());
+        Assert.Equal(1, _index.PendingWrites);
+        Assert.Contains("no keyframes today", _index.LastWriteFailure?.Message, StringComparison.Ordinal);
+        Assert.Equal(new IndexedSegment(Id(0), Minute, 1_000, Open: false), _index.Find(Id(0)));
+
+        using (SqliteConnection foreign = Foreign(IndexPath))
+        {
+            Execute(foreign, "DROP TRIGGER refuse_keyframes;");
+        }
+
+        _index.AddMissing(new InMemorySegmentStore());
+
+        Assert.Equal((1, 1_000), Counted());
+        Assert.Equal([FirstKeyframe], _index.Keyframes(Id(0)));
+        Assert.Equal(0, _index.PendingWrites);
+        Assert.Null(_index.LastWriteFailure);
+    }
+
+    [Fact]
+    public void A_closed_segment_whose_row_cannot_be_written_stays_found_and_does_not_hold_the_writing_thread_for_long()
+    {
+        var time = new ManualTimeProvider(T0);
+        string path = Path.Combine(_directory.Path, "busy", SegmentIndex.FileName);
+        using SegmentIndex index = SegmentIndex.OpenOrRebuild(path, new InMemorySegmentStore(), time, out _);
+        foreach (int minute in (int[])[0, 1])
+        {
+            index.Opened(Id(minute), 100);
+            index.Grown(Id(minute), 1_000, Minute, FirstKeyframe);
+        }
+
+        using (SqliteConnection foreign = Foreign(path))
+        {
+            // Another program has the database and is in the middle of a write.
+            Execute(foreign, "BEGIN IMMEDIATE;");
+            var watch = Stopwatch.StartNew();
+
+            index.Closed(Id(0));
+
+            Assert.True(watch.Elapsed < TimeSpan.FromSeconds(10), $"Closing waited {watch.Elapsed.TotalSeconds:F1} s for the lock.");
+            Assert.Equal(1, index.PendingWrites);
+            Assert.NotNull(index.LastWriteFailure);
+            Assert.Equal(new IndexedSegment(Id(0), Minute, 1_000, Open: false), index.Find(Id(0)));
+            Assert.Equal([Id(0), Id(1)], index.Segments("gate", StreamRole.Sub, T0, T0.AddHours(1)).Select(segment => segment.Id));
+            Assert.Equal([new TimeRange(T0, T0.AddMinutes(2))], index.Coverage("gate", StreamRole.Sub, T0, T0.AddHours(1), TimeSpan.FromSeconds(1)));
+            Assert.Equal(new IndexTotals(0, 0, 2_000), index.Totals());
+            Assert.Empty(index.AllClosed());
+
+            // Within the retry interval the next writer calls do not wait for the lock again.
+            watch.Restart();
+            index.Closed(Id(1));
+            index.Closed(Id(0));
+            Assert.True(watch.Elapsed < TimeSpan.FromMilliseconds(500), $"Calls inside the retry interval took {watch.Elapsed.TotalMilliseconds:F0} ms.");
+            Assert.Equal(2, index.PendingWrites);
+            Execute(foreign, "ROLLBACK;");
+        }
+
+        // The database is free, but the interval has not passed: nothing is tried yet.
+        index.Closed(Id(1));
+        Assert.Equal(2, index.PendingWrites);
+
+        time.Advance(SegmentIndex.RetryWritesEvery);
+        index.Closed(Id(7)); // Any writer call; this one closes nothing.
+
+        Assert.Equal(0, index.PendingWrites);
+        Assert.Null(index.LastWriteFailure);
+        Assert.Equal([Id(0), Id(1)], index.AllClosed().Select(segment => segment.Id));
+        Assert.Equal(new IndexTotals(2, 2_000, 0), index.Totals());
+        Assert.Equal([FirstKeyframe], index.Keyframes(Id(1)));
+    }
+
+    [Fact]
+    public void A_row_that_is_waiting_is_written_by_the_next_reconcile_without_waiting_for_the_interval()
+    {
+        _index.Opened(Id(0), 100);
+        using (SqliteConnection foreign = Foreign(IndexPath))
+        {
+            Execute(foreign, "BEGIN IMMEDIATE;");
+            _index.Closed(Id(0));
+            Assert.Equal(1, _index.PendingWrites);
+            Execute(foreign, "ROLLBACK;");
+        }
+
+        _index.AddMissing(new InMemorySegmentStore());
+
+        Assert.Equal(0, _index.PendingWrites);
+        Assert.Equal([Id(0)], _index.AllClosed().Select(segment => segment.Id));
+    }
+
+    [Fact]
+    public void A_waiting_segment_that_is_removed_is_not_written_afterwards()
+    {
+        _index.Opened(Id(0), 100);
+        using (SqliteConnection foreign = Foreign(IndexPath))
+        {
+            Execute(foreign, "BEGIN IMMEDIATE;");
+            _index.Closed(Id(0));
+            Execute(foreign, "ROLLBACK;");
+        }
+
+        _index.Forget(Id(0));
+        _index.AddMissing(new InMemorySegmentStore());
+
+        Assert.Equal(0, _index.PendingWrites);
+        Assert.Null(_index.Find(Id(0)));
+        Assert.Empty(_index.AllClosed());
+    }
+
+    [Fact]
+    public void Forgetting_one_segment_removes_its_row_and_no_other()
+    {
+        Record(Id(0));
+        Record(Id(1));
+
+        _index.Forget(Id(0));
+        _index.Forget(Id(0));
+
+        Assert.Equal([Id(1)], _index.AllClosed().Select(segment => segment.Id));
+        Assert.Equal(new IndexTotals(1, 1_000, 0), _index.Totals());
+    }
+
+    [Fact]
+    public void The_oldest_closed_segments_come_first_across_cameras_up_to_a_number_of_rows_or_bytes()
+    {
+        Record(Id(3));
+        Record(Id(1, camera: "yard"), bytes: 500);
+        Record(Id(2, stream: StreamRole.Main));
+        Record(Id(1, camera: "dock"), bytes: 700);
+        _index.Opened(Id(0), 100); // Older than all of them, and still being written.
+
+        SegmentId[] oldestFirst = [Id(1, camera: "dock"), Id(1, camera: "yard"), Id(2, stream: StreamRole.Main), Id(3)];
+
+        Assert.Equal(oldestFirst, _index.OldestClosed().Select(segment => segment.Id));
+        Assert.Equal(oldestFirst[..2], _index.OldestClosed(maxRows: 2).Select(segment => segment.Id));
+        // Bytes to free: just enough segments to reach them.
+        Assert.Equal(oldestFirst[..2], _index.OldestClosed(maxBytes: 1_200).Select(segment => segment.Id));
+        Assert.Equal(oldestFirst[..3], _index.OldestClosed(maxBytes: 1_201).Select(segment => segment.Id));
+        Assert.Equal(oldestFirst[..1], _index.OldestClosed(maxBytes: 1).Select(segment => segment.Id));
+        Assert.Empty(_index.OldestClosed(maxBytes: 0));
+        Assert.Empty(_index.OldestClosed(maxRows: 0));
+    }
+
+    [Fact]
+    public void The_closed_segments_of_one_stream_before_a_time_are_given_oldest_first()
+    {
+        for (int minute = 0; minute < 4; minute++)
+        {
+            Record(Id(minute));
+        }
+
+        Record(Id(0, stream: StreamRole.Main));
+        Record(Id(0, camera: "yard"));
+
+        Assert.Equal([Id(0), Id(1)], _index.ClosedBefore("gate", StreamRole.Sub, T0.AddMinutes(2)).Select(segment => segment.Id));
+        Assert.Equal([Id(0), Id(1), Id(2)], _index.ClosedBefore("gate", StreamRole.Sub, T0.AddMinutes(2).AddTicks(1)).Select(segment => segment.Id));
+        Assert.Equal([Id(0, stream: StreamRole.Main)], _index.ClosedBefore("gate", StreamRole.Main, T0.AddDays(1)).Select(segment => segment.Id));
+        Assert.Empty(_index.ClosedBefore("gate", StreamRole.Sub, T0));
+        Assert.Empty(_index.ClosedBefore("dock", StreamRole.Sub, T0.AddDays(1)));
+    }
+
+    [Fact]
+    public void A_drop_longer_than_a_day_is_found_from_any_part_of_it_and_read_back_as_one()
+    {
+        var days = new DropRange("gate", StreamRole.Main, T0, T0.AddDays(3.5));
+        var brief = new DropRange("gate", StreamRole.Sub, T0.AddDays(1), T0.AddDays(1).AddSeconds(4));
+        _index.Dropped(days);
+        _index.Dropped(brief);
+
+        Assert.Equal([days, brief], _index.Drops("gate", T0.AddDays(-1), T0.AddDays(10)));
+
+        // A read looks back one day and no further, so from the last hours it sees the last piece: enough to say "dropped here".
+        DropRange late = Assert.Single(_index.Drops("gate", T0.AddDays(3).AddHours(1), T0.AddDays(3).AddHours(2)));
+        Assert.Equal(days.End, late.End);
+        Assert.True(late.Start <= T0.AddDays(3).AddHours(1));
+        Assert.Empty(_index.Drops("gate", T0.AddDays(3.5), T0.AddDays(4)));
+
+        Assert.Equal(3, _index.ForgetDropsBefore(T0.AddDays(2).AddSeconds(1))); // Two whole days of the long drop, and the brief one.
+        Assert.Equal([days with { Start = T0.AddDays(2) }], _index.Drops("gate", T0.AddDays(-1), T0.AddDays(10)));
     }
 }

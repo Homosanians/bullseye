@@ -33,12 +33,28 @@ internal enum IndexFileState
 /// is one row that the triggers keep equal to the count and the byte sum of <c>segments</c>, inside the
 /// transaction of every change, so that the totals are never a walk over millions of rows.
 /// </para>
+/// <para>
+/// Two more orders are kept beside the primary keys, both part of version 1 because a file of an
+/// unknown version is refused and an index could not be added later without a migration:
+/// <c>segments_by_start</c> (oldest first across all cameras, which is the order retention frees space
+/// in) and <c>drops_by_end</c> (so that old drops are forgotten without walking the table).
+/// A drop is never longer than <see cref="SegmentIndex.MaxDropMs"/> in one row; a longer one is several rows.
+/// </para>
 /// </summary>
 public static class SegmentIndexSchema
 {
     public const int Version = 1;
 
     private const string VersionKey = "schema_version";
+
+    /// <summary>Added to the index's path: a file of this name says a check found the index damaged, and the next start replaces it.</summary>
+    internal const string DamagedSuffix = ".damaged";
+
+    /// <summary>Added to the index's path: the file an open index holds so that no second one opens the same file.</summary>
+    internal const string LockSuffix = ".lock";
+
+    /// <summary>How long the writing connection waits for a lock before it fails, in seconds.</summary>
+    internal const int WriterTimeoutSeconds = 1;
 
     // Result codes of SQLite: the file is not a database, or it is one and is malformed.
     private const int SqliteCorrupt = 11;
@@ -54,6 +70,7 @@ public static class SegmentIndexSchema
             size_bytes INTEGER NOT NULL CHECK (size_bytes >= 0),
             PRIMARY KEY (camera, stream, start_ms)
         ) WITHOUT ROWID;
+        CREATE INDEX segments_by_start ON segments (start_ms);
         CREATE TABLE keyframes (
             camera TEXT NOT NULL,
             stream INTEGER NOT NULL,
@@ -68,6 +85,7 @@ public static class SegmentIndexSchema
             end_ms INTEGER NOT NULL,
             PRIMARY KEY (camera, start_ms, stream)
         ) WITHOUT ROWID;
+        CREATE INDEX drops_by_end ON drops (end_ms);
         CREATE TABLE totals (
             id INTEGER PRIMARY KEY CHECK (id = 1),
             segments INTEGER NOT NULL,
@@ -88,13 +106,24 @@ public static class SegmentIndexSchema
     /// <summary>
     /// Looks at the file without changing it: the connection is read-only, so it neither switches the
     /// journal mode nor writes the log back into the database when it closes.
+    /// <para>
+    /// With <paramref name="verify"/> every page is read (<c>PRAGMA quick_check</c>), which finds damage
+    /// anywhere and takes as long as the file is large. Without it only the first pages are read: a file
+    /// that is not a database is still found, damage further in is not, and is left to
+    /// <see cref="SegmentIndex.Verify"/>, whose finding is the <see cref="DamagedSuffix"/> file this looks for.
+    /// </para>
     /// </summary>
     /// <exception cref="SegmentIndexException">The file is a sound database that this release must not touch.</exception>
-    internal static IndexFileState Inspect(string path)
+    internal static IndexFileState Inspect(string path, bool verify)
     {
         if (!File.Exists(path))
         {
             return IndexFileState.Missing;
+        }
+
+        if (File.Exists(path + DamagedSuffix))
+        {
+            return IndexFileState.Damaged;
         }
 
         bool hadLog = File.Exists(path + "-wal");
@@ -103,8 +132,8 @@ public static class SegmentIndexSchema
         {
             using SqliteConnection connection = Open(path, SqliteOpenMode.ReadOnly);
 
-            // Every page is read once: a file that is not a database fails here, and so does one whose pages were damaged.
-            if (Scalar(connection, "PRAGMA quick_check(1);") as string != "ok")
+            // Every page is read once: a file whose pages were damaged fails here. One that is not a database fails at the first read, checked or not.
+            if (verify && !IsSound(connection))
             {
                 return IndexFileState.Damaged;
             }
@@ -133,7 +162,7 @@ public static class SegmentIndexSchema
                 $"The segment index at {path} is of schema version {found}; this release reads and writes version {Version.ToString(CultureInfo.InvariantCulture)} only. " +
                 "It was left as it is. Run the release that wrote it, or move the file away, and the index is rebuilt from the recordings at the next start.");
         }
-        catch (SqliteException error) when (error.SqliteErrorCode is SqliteCorrupt or SqliteNotADatabase)
+        catch (SqliteException error) when (IsDamage(error))
         {
             return IndexFileState.Damaged;
         }
@@ -143,11 +172,29 @@ public static class SegmentIndexSchema
         }
     }
 
+    /// <summary>True when SQLite says the file is not a database, or is one and is malformed. Busy, no access and a failing disk are not damage.</summary>
+    internal static bool IsDamage(SqliteException error) => error.SqliteErrorCode is SqliteCorrupt or SqliteNotADatabase;
+
+    /// <summary>Reads every page of the database once and says whether they hold together.</summary>
+    internal static bool IsSound(SqliteConnection connection)
+    {
+        try
+        {
+            return Scalar(connection, "PRAGMA quick_check(1);") as string == "ok";
+        }
+        catch (SqliteException error) when (IsDamage(error))
+        {
+            return false;
+        }
+    }
+
     /// <summary>
     /// Reading a database that is in write-ahead-log mode makes an empty log and a shared-memory file
     /// beside it, and a read-only connection leaves them there. The two that this look made are taken
     /// away again, so that a file that is refused is left with nothing new beside it. A log that was
-    /// there before, or that has anything in it, is not touched.
+    /// there before, or that has anything in it, is not touched; and while there is a log the
+    /// shared-memory file stays too, because it belongs to it. So a refused index that came with a log
+    /// (it was not closed cleanly by the release that wrote it) may have a <c>-shm</c> beside it afterwards.
     /// </summary>
     private static void Tidy(string path, bool hadLog, bool hadMemory)
     {
@@ -176,16 +223,26 @@ public static class SegmentIndexSchema
     /// <para>
     /// <c>synchronous = NORMAL</c>: a commit is written to the log and not forced to the disk; the log is
     /// forced before it is copied into the database. A power failure therefore cannot damage the
-    /// database, but it can take back the last commits. That is the right trade here because no row is
-    /// the only record of anything: a lost row is a file without a row, a lost removal is a row without
-    /// a file, and <see cref="SegmentIndex.AddMissing"/> puts both right from the files at the next
-    /// start. <c>FULL</c> would force the disk on the volume's writing thread for every segment that
-    /// closes, about twice a second with 64 cameras, on the same disk that is recording.
+    /// database, but it can take back the last commits: everything committed since the log was last
+    /// copied into the database (a checkpoint, every 1000 pages of log, which is some minutes of
+    /// recording). What that loses: the rows of the segments closed in that time, which
+    /// <see cref="SegmentIndex.AddMissing"/> makes again from the files at the next start; removals of
+    /// rows, which leaves rows without files until retention next deletes them; and, for good, the
+    /// keyframe offsets of those segments and the drops recorded in that time, because neither is
+    /// written anywhere else. <c>FULL</c> would force the disk on the volume's writing thread for every
+    /// segment that closes, about twice a second with 64 cameras, on the same disk that is recording.
+    /// </para>
+    /// <para>
+    /// The connection waits one second for a lock and then fails (<c>DefaultTimeout</c>; the provider
+    /// counts in whole seconds, and one is its smallest wait that is not "for ever"). Nothing else should
+    /// hold the file, since an index holds a lock file for its lifetime; a wait means a foreign program
+    /// has the database open, and the thread that writes the recordings must not stand behind it for the
+    /// provider's default of thirty seconds.
     /// </para>
     /// </summary>
     internal static SqliteConnection OpenWriter(string path, bool create)
     {
-        SqliteConnection connection = Open(path, SqliteOpenMode.ReadWriteCreate);
+        SqliteConnection connection = Open(path, SqliteOpenMode.ReadWriteCreate, WriterTimeoutSeconds);
         try
         {
             if (!string.Equals(Scalar(connection, "PRAGMA journal_mode = WAL;") as string, "wal", StringComparison.OrdinalIgnoreCase))
@@ -226,9 +283,9 @@ public static class SegmentIndexSchema
     /// Not pooled: a pooled connection keeps the file open after it is disposed, which on Windows stands
     /// in the way of moving a damaged file aside, and the pool is the whole process's.
     /// </summary>
-    private static SqliteConnection Open(string path, SqliteOpenMode mode)
+    private static SqliteConnection Open(string path, SqliteOpenMode mode, int timeoutSeconds = 30)
     {
-        var connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, Mode = mode, Pooling = false }.ToString());
+        var connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, Mode = mode, Pooling = false, DefaultTimeout = timeoutSeconds }.ToString());
         try
         {
             connection.Open();
@@ -292,9 +349,28 @@ internal static class SegmentIndexSql
 
     public const string Keyframes = "SELECT entries FROM keyframes WHERE camera = $camera AND stream = $stream AND start_ms = $start;";
 
+    /// <summary>The rows of one stream that start in ($after, $before), in order of start, a page at a time.</summary>
+    public const string ClosedBefore = """
+        SELECT start_ms, duration_ticks, size_bytes FROM segments
+        WHERE camera = $camera AND stream = $stream AND start_ms > $after AND start_ms < $before
+        ORDER BY start_ms LIMIT $limit;
+        """;
+
+    public const string OldestFirstPage = """
+        SELECT camera, stream, start_ms, duration_ticks, size_bytes FROM segments INDEXED BY segments_by_start
+        ORDER BY start_ms, camera, stream LIMIT $limit;
+        """;
+
+    public const string OldestNextPage = """
+        SELECT camera, stream, start_ms, duration_ticks, size_bytes FROM segments INDEXED BY segments_by_start
+        WHERE (start_ms, camera, stream) > ($start, $camera, $stream)
+        ORDER BY start_ms, camera, stream LIMIT $limit;
+        """;
+
+    /// <summary>No drop row is longer than the bound, so none that starts before $low can reach into the range.</summary>
     public const string Drops = """
         SELECT stream, start_ms, end_ms FROM drops
-        WHERE camera = $camera AND start_ms < $to AND end_ms > $from
+        WHERE camera = $camera AND start_ms >= $low AND start_ms < $to AND end_ms > $from
         ORDER BY start_ms, stream;
         """;
 
@@ -328,5 +404,5 @@ internal static class SegmentIndexSql
         ON CONFLICT (camera, start_ms, stream) DO UPDATE SET end_ms = MAX(end_ms, excluded.end_ms);
         """;
 
-    public const string ForgetDrops = "DELETE FROM drops WHERE end_ms < $before;";
+    public const string ForgetDrops = "DELETE FROM drops INDEXED BY drops_by_end WHERE end_ms < $before;";
 }

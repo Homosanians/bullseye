@@ -34,8 +34,8 @@ public sealed class SegmentIndexRecoveryTests : IDisposable
         return id;
     }
 
-    private SegmentIndex Open(ISegmentStore store, out IndexRecovery recovery, bool fill = true) =>
-        SegmentIndex.OpenOrRebuild(IndexPath, store, TimeProvider.System, out recovery, fill);
+    private SegmentIndex Open(ISegmentStore store, out IndexRecovery recovery, bool fill = true, bool verify = true) =>
+        SegmentIndex.OpenOrRebuild(IndexPath, store, TimeProvider.System, out recovery, fill, verify);
 
     private string[] FilesBesideTheIndex() =>
         [.. Directory.GetFiles(_directory.Path).Select(Path.GetFileName).Order(StringComparer.Ordinal)!];
@@ -100,7 +100,7 @@ public sealed class SegmentIndexRecoveryTests : IDisposable
         Assert.Equal("the log of the file that cannot be used", File.ReadAllText(recovery.SetAside + "-wal"));
         // The shared-memory file is a cache that SQLite writes afresh when it looks at the database; it is moved, whatever it holds.
         Assert.True(File.Exists(recovery.SetAside + "-shm"));
-        Assert.Equal(6, Directory.GetFiles(_directory.Path).Length);
+        Assert.Equal(7, Directory.GetFiles(_directory.Path).Length); // The new index, its two log files and its lock; the old three.
         Assert.Single(index.AllClosed());
     }
 
@@ -142,7 +142,7 @@ public sealed class SegmentIndexRecoveryTests : IDisposable
 
         Assert.Equal(new IndexRecovery(Rebuilt: true, Added: 1, Removed: 0, SetAside: null), recovery);
         Assert.Equal([stored], index.AllClosed().Select(segment => segment.Id));
-        Assert.Equal([SegmentIndex.FileName, SegmentIndex.FileName + "-shm", SegmentIndex.FileName + "-wal"], FilesBesideTheIndex());
+        Assert.Equal([SegmentIndex.FileName, SegmentIndex.FileName + "-shm", SegmentIndex.FileName + "-wal", SegmentIndex.FileName + ".lock"], FilesBesideTheIndex());
     }
 
     [Theory]
@@ -238,7 +238,7 @@ public sealed class SegmentIndexRecoveryTests : IDisposable
     }
 
     [Fact]
-    public void A_row_whose_file_is_gone_is_dropped_at_the_next_start_and_nothing_else_is()
+    public void A_row_whose_file_is_gone_stays_until_whoever_looked_for_the_file_says_so()
     {
         SegmentId kept = Stored(0, (0, 25));
         SegmentId gone = Stored(1, (0, 25));
@@ -249,14 +249,20 @@ public sealed class SegmentIndexRecoveryTests : IDisposable
 
         using SegmentIndex index = Open(_store, out IndexRecovery recovery);
 
-        Assert.Equal(new IndexRecovery(Rebuilt: false, Added: 0, Removed: 1, SetAside: null), recovery);
+        // Not listed is not proof of gone: the reconcile leaves the row.
+        Assert.Equal(new IndexRecovery(Rebuilt: false, Added: 0, Removed: 0, SetAside: null), recovery);
+        Assert.Equal([kept, gone], index.AllClosed().Select(segment => segment.Id));
+
+        // Playback goes to open it, the store has no such segment, and that is proof.
+        Assert.Null(_store.OpenRead(gone));
+        index.Forget(gone);
+
         Assert.Equal([kept], index.AllClosed().Select(segment => segment.Id));
-        Assert.Null(index.Find(gone));
         Assert.Equal(1, index.Totals().Segments);
     }
 
     [Fact]
-    public void A_file_whose_row_was_lost_and_a_row_whose_file_was_lost_are_both_put_right_in_one_pass()
+    public void A_pass_adds_the_row_a_file_lacks_and_leaves_the_row_whose_file_it_did_not_see()
     {
         SegmentId stays = Stored(0, (0, 25));
         SegmentId fileOnly = Stored(1, (0, 25));
@@ -267,8 +273,8 @@ public sealed class SegmentIndexRecoveryTests : IDisposable
 
         IndexRecovery recovery = index.AddMissing(_store);
 
-        Assert.Equal(new IndexRecovery(Rebuilt: false, Added: 1, Removed: 1, SetAside: null), recovery);
-        Assert.Equal([stays, fileOnly], index.AllClosed().Select(segment => segment.Id));
+        Assert.Equal(new IndexRecovery(Rebuilt: false, Added: 1, Removed: 0, SetAside: null), recovery);
+        Assert.Equal([stays, fileOnly, rowOnly], index.AllClosed().Select(segment => segment.Id));
     }
 
     [Fact]
@@ -281,13 +287,15 @@ public sealed class SegmentIndexRecoveryTests : IDisposable
         using (SegmentIndex first = Open(store, out _))
         {
             store.Inner.Delete(gone);
-            Assert.Equal(1, first.AddMissing(store).Removed);
+            Assert.Equal(0, first.AddMissing(store).Removed);
+            Assert.True(first.Verify());
         }
 
         Open(store, out _).Dispose();
 
         Assert.All(store.Operations, operation => Assert.True(operation is "list" or "read", $"The index asked the store to '{operation}'."));
         Assert.Contains("list", store.Operations);
+        Assert.Contains("read", store.Operations);
         Assert.Single(store.Inner.Segments);
     }
 
@@ -334,25 +342,8 @@ public sealed class SegmentIndexRecoveryTests : IDisposable
 
         Assert.Equal(0, recovery.Removed);
         Assert.Same(failure, recovery.ListingFailure);
+        Assert.False(index.IsComplete);
         Assert.Equal([listed, unseen, gone], index.AllClosed().Select(segment => segment.Id));
-    }
-
-    [Fact]
-    public void A_row_is_kept_when_the_store_cannot_say_whether_its_file_is_there()
-    {
-        Stored(0, (0, 25));
-        SegmentId unreadable = Stored(1, (0, 25));
-        using SegmentIndex index = Open(_store, out _);
-        var store = new ScriptedStore(_store)
-        {
-            Listing = entries => entries.Take(1),
-            FailRead = id => id == unreadable,
-        };
-
-        IndexRecovery recovery = index.AddMissing(store);
-
-        Assert.Equal(0, recovery.Removed);
-        Assert.NotNull(index.Find(unreadable));
     }
 
     [Fact]
@@ -580,5 +571,113 @@ public sealed class SegmentIndexRecoveryTests : IDisposable
         }
 
         public void Delete(SegmentId id) => inner.Delete(id);
+    }
+
+    [Fact]
+    public void The_index_is_complete_only_after_a_reconcile_whose_listing_did_not_fail()
+    {
+        Stored(0, (0, 25));
+        var failing = new ScriptedStore(_store) { Listing = entries => entries.Concat(Throwing(new SegmentStoreException(SegmentStoreFailure.Io, "Listing failed."))) };
+
+        // A rebuild that has not been filled yet.
+        using (SegmentIndex index = Open(_store, out _, fill: false))
+        {
+            Assert.False(index.IsComplete);
+
+            index.AddMissing(_store);
+            Assert.True(index.IsComplete);
+
+            // A later pass could not look everywhere: files may have appeared where it could not.
+            index.AddMissing(failing);
+            Assert.False(index.IsComplete);
+
+            index.AddMissing(_store);
+            Assert.True(index.IsComplete);
+        }
+
+        // An index that was complete when it closed is not known to be complete when it opens: files may have been written since.
+        using (SegmentIndex again = Open(_store, out _, fill: false))
+        {
+            Assert.False(again.IsComplete);
+        }
+
+        using (SegmentIndex filled = Open(_store, out _))
+        {
+            Assert.True(filled.IsComplete);
+        }
+
+        using SegmentIndex partly = Open(failing, out IndexRecovery recovery);
+        Assert.NotNull(recovery.ListingFailure);
+        Assert.False(partly.IsComplete);
+    }
+
+    [Fact]
+    public void A_log_left_without_its_database_is_moved_aside_and_said_so()
+    {
+        SegmentId stored = Stored(0, (0, 25));
+        File.WriteAllText(IndexPath + "-wal", "the log of a database that is gone");
+
+        using SegmentIndex index = Open(_store, out IndexRecovery recovery);
+
+        Assert.True(recovery.Rebuilt);
+        Assert.NotNull(recovery.SetAside);
+        Assert.Equal("the log of a database that is gone", File.ReadAllText(recovery.SetAside + "-wal"));
+        Assert.Equal([stored], index.AllClosed().Select(segment => segment.Id));
+    }
+
+    [Fact]
+    public void An_index_opened_without_the_check_is_checked_later_and_replaced_at_the_next_start_not_under_the_recorder()
+    {
+        var known = new List<SegmentId>();
+        for (int i = 0; i < 2_000; i++)
+        {
+            known.Add(Stored(i, (0, 25)));
+        }
+
+        using (SegmentIndex sound = Open(_store, out _))
+        {
+            Assert.True(sound.Verify());
+        }
+
+        Assert.Equal([SegmentIndex.FileName], FilesBesideTheIndex());
+        // The first half, with the schema and the version, is whole; the damage is further in.
+        byte[] bytes = File.ReadAllBytes(IndexPath);
+        new Random(7).NextBytes(bytes.AsSpan(bytes.Length / 2));
+        File.WriteAllBytes(IndexPath, bytes);
+
+        // The start path does not read the whole file, so it does not see the damage and does not wait for it.
+        using (SegmentIndex damaged = Open(_store, out IndexRecovery opened, fill: false, verify: false))
+        {
+            Assert.Equal(new IndexRecovery(Rebuilt: false, Added: 0, Removed: 0, SetAside: null), opened);
+
+            Assert.False(damaged.Verify());
+
+            // Marked, and left in place: the recorder goes on with it.
+            Assert.True(File.Exists(IndexPath + ".damaged"));
+            Assert.Equal(bytes, TempDirectory.ReadShared(IndexPath));
+        }
+
+        using SegmentIndex index = Open(_store, out IndexRecovery recovery, verify: false);
+
+        Assert.True(recovery.Rebuilt);
+        Assert.Equal(2_000, recovery.Added);
+        Assert.Equal(bytes, File.ReadAllBytes(recovery.SetAside!));
+        Assert.True(File.Exists(recovery.SetAside + ".damaged"));
+        Assert.False(File.Exists(IndexPath + ".damaged"));
+        Assert.Equal(known, index.AllClosed().Select(segment => segment.Id));
+        Assert.True(index.Verify());
+    }
+
+    [Fact]
+    public void A_file_that_is_not_a_database_is_found_without_the_check_too()
+    {
+        Stored(0, (0, 25));
+        File.WriteAllText(IndexPath, "this is not a database, it is a text file that is longer than a page header");
+
+        using SegmentIndex index = Open(_store, out IndexRecovery recovery, verify: false);
+
+        Assert.True(recovery.Rebuilt);
+        Assert.NotNull(recovery.SetAside);
+        Assert.Single(index.AllClosed());
     }
 }
