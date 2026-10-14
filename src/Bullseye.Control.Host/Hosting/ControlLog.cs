@@ -52,8 +52,26 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Warning, Message = "A {Method} request to {Path} from {Source} was refused: it did not come from this site (origin {Origin}, fetch site {FetchSite})")]
     public static partial void CrossOrigin(ILogger logger, string method, PathString path, IPAddress? source, string origin, string fetchSite);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "A first-run setup from {Source} was refused: it came by a name that is not the box's address, localhost, a local name or one listed in BULLSEYE_HOSTNAMES")]
-    public static partial void SetupAddressRefused(ILogger logger, IPAddress? source);
+    [LoggerMessage(Level = LogLevel.Debug, Message = "A {Method} request from {Source} was refused: it came by a name that is not the box's address, localhost, a local name or one listed in BULLSEYE_HOSTNAMES")]
+    public static partial void UnknownHost(ILogger logger, string method, IPAddress? source);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Serving HTTPS on port {HttpsPort}, and on port {HttpPort} a redirect to HTTPS on port {PublicHttpsPort}")]
+    public static partial void ListeningDirect(ILogger logger, int httpsPort, int httpPort, int publicHttpsPort);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Serving plain HTTP on port {HttpPort} behind a reverse proxy; forwarded headers are believed from {TrustedProxies} only; base path {BasePath}")]
+    public static partial void ListeningBehindProxy(ILogger logger, int httpPort, string trustedProxies, string basePath);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Behind a reverse proxy with no name in BULLSEYE_HOSTNAMES: only requests by an IP address, localhost or a local name are taken. List the public name the proxy serves the box by")]
+    public static partial void ProxyWithoutHostnames(ILogger logger);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "HTTPS certificate {Thumbprint} ({Source}), valid until {NotAfter:O}")]
+    public static partial void Certificate(ILogger logger, string thumbprint, string source, DateTime notAfter);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The HTTPS certificate {Thumbprint} from BULLSEYE_TLS_CERT ends {NotAfter:O}: browsers refuse it after that. Replace the files and restart")]
+    public static partial void CertificateEndsSoon(ILogger logger, string thumbprint, DateTime notAfter);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "A request to {Route} from {Source} was cut short by the server: {Status} ({Reason})")]
+    public static partial void BadRequest(ILogger logger, string route, IPAddress? source, int status, string reason);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "A request to {Route} failed with {ExceptionTypes} (trace {TraceId}); the messages are left out, they may quote what was sent. Stack: {Stack}")]
     public static partial void RequestFailed(ILogger logger, string route, string exceptionTypes, string traceId, string stack);

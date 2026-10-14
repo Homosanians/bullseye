@@ -29,8 +29,12 @@ public static class Problems
     public const string SettingsChanged = "urn:bullseye:problem:settings-changed";
     public const string SettingsUnreadable = "urn:bullseye:problem:settings-unreadable";
 
-    /// <summary>403: the first account can be made only through the box's address or a listed name (DNS rebinding).</summary>
-    public const string SetupAddress = "urn:bullseye:problem:setup-address";
+    /// <summary>
+    /// 400: the request came by a name that is not the box's (DNS rebinding): not an IP address,
+    /// <c>localhost</c>, a local name or a name listed in <c>BULLSEYE_HOSTNAMES</c>. Every request
+    /// is checked, the first-run setup included. The answer does not repeat the name.
+    /// </summary>
+    public const string UnknownHost = "urn:bullseye:problem:unknown-host";
 
     /// <summary>5xx: something failed on the server. Nothing about it is in the answer; the log has the type and the stack.</summary>
     public const string Internal = "urn:bullseye:problem:internal-error";
