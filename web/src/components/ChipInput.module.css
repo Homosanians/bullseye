@@ -47,3 +47,7 @@
 .disabled {
   opacity: 0.6;
 }
+
+.invalid {
+  border-color: var(--color-status-danger);
+}

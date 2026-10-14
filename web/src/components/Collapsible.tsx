@@ -9,6 +9,8 @@ export interface CollapsibleProps {
   /** Text under the title, shown whether open or not (a collapsible card's summary). */
   description?: ReactNode;
   defaultOpen?: boolean;
+  /** Opens it (and keeps it open) while true: it holds a refused setting that must be seen. */
+  forceOpen?: boolean;
   /** `section` (default): a heading row with a chevron. `card`: the same in a rounded card. */
   variant?: 'section' | 'card';
   children: ReactNode;
@@ -23,11 +25,13 @@ export function Collapsible({
   title,
   description,
   defaultOpen = false,
+  forceOpen = false,
   variant = 'section',
   children,
   className,
 }: CollapsibleProps) {
-  const [open, setOpen] = useState(defaultOpen);
+  const [opened, setOpen] = useState(defaultOpen);
+  const open = opened || forceOpen;
   const contentId = useId();
 
   return (

@@ -6,14 +6,23 @@ import { Icon } from './Icon';
 import { InfoTip } from './InfoTip';
 import styles from './SettingRow.module.css';
 
-/** The ids a row hands its control, so the label and the notes under it belong to the control. */
+/** The ids a row hands its control, so the label, the note and the error belong to the control. */
 export interface SettingRowIds {
   /** Give it to the control as `id`: the row's label is a `<label for>` it. */
   controlId: string;
   /** For a control that is a group (radios, a segmented choice): `aria-labelledby`. */
   labelId: string;
-  /** The notes under the control (source, hint); add it to the control's `aria-describedby`. */
+  /** The note under the control (visible, or only read out). */
   noteId: string;
+  /** The row's error, when it has one. */
+  errorId: string;
+  /**
+   * Give it to the control as its description (`describedBy`): the ids of the note and of the
+   * error that are in the page, joined; undefined when there is neither.
+   */
+  describedBy: string | undefined;
+  /** True when the row has an error: give it to the control as `invalid`. */
+  invalid: boolean;
 }
 
 /** Makes every row inside stacked (a side panel's settings). */
@@ -30,8 +39,19 @@ export interface SettingRowProps {
    * `group`: the label is plain text; the control names itself with `labelId`.
    */
   labelFor?: 'field' | 'group';
-  /** Small text under the control: where the value comes from, a hint, a warning. */
+  /** Small visible text under the control: a reset link, a hint. Nothing when there is nothing to say. */
   note?: ReactNode;
+  /**
+   * Read out with the control but not shown: where the value comes from ("Default value",
+   * "Follows the global setting: 30 days"), so a screen reader user loses nothing the eye skips.
+   */
+  description?: string;
+  /** The server's refusal of this setting: shown under the control, which is marked invalid. */
+  error?: string;
+  /** A small accent mark before the label: the value is set in this layer (a camera's override). */
+  marked?: boolean;
+  /** The setting's path, so that a refusal elsewhere can find and focus this row. */
+  path?: string;
   /** The control, or a function given the ids to wire it with. */
   children: ReactNode | ((ids: SettingRowIds) => ReactNode);
   /** Always label over control, as in a narrow side panel (phone width stacks any row). */
@@ -40,7 +60,8 @@ export interface SettingRowProps {
 }
 
 /**
- * One setting: a label column of fixed width (with its (i) tip) and a control column. Rows stack
+ * One setting: a label column of fixed width (with its (i) tip) and a control column. The control
+ * sits in a 32 px line centred on the label's line; the note and the error go under it. Rows stack
  * the label over the control below 640 px. The row draws no card; a `SettingGroup` around rows
  * does, when the page wants one.
  */
@@ -50,21 +71,34 @@ export function SettingRow({
   badge,
   labelFor = 'field',
   note,
+  description,
+  error,
+  marked = false,
+  path,
   children,
   stacked = false,
   className,
 }: SettingRowProps) {
   const base = useId();
   const stack = useContext(StackedRows) || stacked;
+  const hasNote = (note !== undefined && note !== null && note !== false) || Boolean(description);
+  const noteId = `${base}-note`;
+  const errorId = `${base}-error`;
   const ids: SettingRowIds = {
     controlId: `${base}-control`,
     labelId: `${base}-label`,
-    noteId: `${base}-note`,
+    noteId,
+    errorId,
+    describedBy:
+      [error ? errorId : null, hasNote ? noteId : null].filter(Boolean).join(' ') || undefined,
+    invalid: Boolean(error),
   };
+  const visibleNote = note !== undefined && note !== null && note !== false;
 
   return (
-    <div className={cx(styles.row, stack && styles.stacked, className)}>
+    <div className={cx(styles.row, stack && styles.stacked, className)} data-setting-path={path}>
       <div className={styles.label}>
+        {marked && <span className={styles.mark} aria-hidden="true" />}
         {labelFor === 'field' ? (
           <label id={ids.labelId} htmlFor={ids.controlId}>
             {label}
@@ -84,10 +118,18 @@ export function SettingRow({
         {badge}
       </div>
       <div className={styles.control}>
-        {typeof children === 'function' ? children(ids) : children}
-        {note !== undefined && note !== null && (
-          <div id={ids.noteId} className={styles.note}>
-            {note}
+        <div className={styles.line}>
+          {typeof children === 'function' ? children(ids) : children}
+        </div>
+        {error && (
+          <p id={errorId} className={styles.error}>
+            {error}
+          </p>
+        )}
+        {hasNote && (
+          <div id={noteId} className={visibleNote ? styles.note : 'sr-only'}>
+            {description && <span className="sr-only">{description}</span>}
+            {visibleNote && note}
           </div>
         )}
       </div>
@@ -145,18 +187,18 @@ export function SettingSubheading({ children }: { children: ReactNode }) {
 }
 
 export interface SettingSourceProps {
-  /** "Default", "Set here", "Inherits: 30 days", "Set for this camera". */
-  text: string;
-  /** Shown when the value is set in this layer: the link that returns it to inheriting. */
+  /** Visible words before the reset link ("Set for this camera"); none at the global level. */
+  text?: string;
+  /** The link that returns the setting to inheriting. */
   onReset?: () => void;
-  /** Names the reset for assistive technology: "Reset Total days to the default". */
-  resetLabel?: string;
-  /** The visible word of the reset link. */
+  /** The visible words of the link: "Reset to default (30 days)", "Inherit (30 days)". */
   resetText?: string;
+  /** The link's name; it starts with the visible words: "Reset to default (30 days): Total days". */
+  resetLabel?: string;
   disabled?: boolean;
 }
 
-/** Where a value comes from, with a reset link when it is set in this layer. */
+/** The visible caption of a value set in this layer: an optional word and a reset link. */
 export function SettingSource({
   text,
   onReset,
@@ -166,7 +208,12 @@ export function SettingSource({
 }: SettingSourceProps) {
   return (
     <span className={styles.source}>
-      <span>{text}</span>
+      {text && (
+        <span>
+          {text}
+          {onReset && ' ·'}
+        </span>
+      )}
       {onReset && (
         <Button
           variant="link"

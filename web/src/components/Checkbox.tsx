@@ -11,12 +11,18 @@ export interface CheckboxProps extends Omit<InputHTMLAttributes<HTMLInputElement
   after?: ReactNode;
   /** The mixed state of a parent whose children are partly checked. */
   indeterminate?: boolean;
+  /** Marks the checkbox as refused (a setting row's error). */
+  invalid?: boolean;
+  /** Ids of the texts that describe the checkbox: a row's note and error. */
+  describedBy?: string;
 }
 
 export function Checkbox({
   label,
   after,
   indeterminate = false,
+  invalid = false,
+  describedBy,
   className,
   ...rest
 }: CheckboxProps) {
@@ -27,7 +33,13 @@ export function Checkbox({
 
   const box = (
     <label className={cx(styles.choice, styles.check, !after && className)}>
-      <input ref={input} type="checkbox" {...rest} />
+      <input
+        ref={input}
+        type="checkbox"
+        aria-invalid={invalid ? true : undefined}
+        aria-describedby={describedBy}
+        {...rest}
+      />
       <span>{label}</span>
     </label>
   );

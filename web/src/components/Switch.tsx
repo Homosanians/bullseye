@@ -11,6 +11,10 @@ export interface SwitchProps extends Omit<
   hideLabel?: boolean;
   checked: boolean;
   onChange: (checked: boolean) => void;
+  /** Marks the switch as refused (a setting row's error). */
+  invalid?: boolean;
+  /** Ids of the texts that describe the switch: a row's note and error. */
+  describedBy?: string;
 }
 
 /**
@@ -25,6 +29,8 @@ export function Switch({
   className,
   id,
   disabled,
+  invalid = false,
+  describedBy,
   ...rest
 }: SwitchProps) {
   const generated = useId();
@@ -39,8 +45,10 @@ export function Switch({
         id={switchId}
         aria-checked={checked}
         aria-labelledby={labelId}
+        aria-invalid={invalid ? true : undefined}
+        aria-describedby={describedBy}
         disabled={disabled}
-        className={cx(styles.switch, checked && styles.on)}
+        className={cx(styles.switch, checked && styles.on, invalid && styles.invalid)}
         onClick={() => {
           onChange(!checked);
         }}

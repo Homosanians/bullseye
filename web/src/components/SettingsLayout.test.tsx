@@ -54,14 +54,37 @@ test('the layout shows the title, the tabs and a back link to the menu for the p
   expect(screen.getByText('All settings').closest('a')).toHaveAttribute('href', '#/settings');
 });
 
-test('a setting row labels its control and describes it with its note', () => {
-  render(
-    <SettingRow label="Total days" info="How long it is kept." note="Default">
-      {(ids) => <input id={ids.controlId} aria-describedby={ids.noteId} />}
+test('a setting row labels its control and describes it with its note, its hidden description and its error', () => {
+  const { rerender } = render(
+    <SettingRow label="Total days" info="How long it is kept." description="Default value.">
+      {(ids) => <input id={ids.controlId} aria-describedby={ids.describedBy} />}
     </SettingRow>,
   );
   const input = screen.getByRole('textbox', { name: 'Total days' });
-  expect(input).toHaveAccessibleDescription('Default');
+  expect(input).toHaveAccessibleDescription('Default value.');
+  // A description only is read out, not shown.
+  expect(screen.getByText('Default value.').parentElement).toHaveClass('sr-only');
+
+  rerender(
+    <SettingRow
+      label="Total days"
+      info="How long it is kept."
+      description="Set here."
+      note={<button type="button">Reset to default (30 days)</button>}
+      error="Too small."
+      path="retention.total_days"
+    >
+      {(ids) => (
+        <input id={ids.controlId} aria-describedby={ids.describedBy} aria-invalid={ids.invalid} />
+      )}
+    </SettingRow>,
+  );
+  expect(input).toHaveAccessibleDescription('Too small. Set here. Reset to default (30 days)');
+  expect(input).toHaveAttribute('aria-invalid', 'true');
+  expect(input.closest('[data-setting-path]')).toHaveAttribute(
+    'data-setting-path',
+    'retention.total_days',
+  );
   expect(screen.getByRole('button', { name: 'More about Total days' })).toBeInTheDocument();
 });
 
@@ -88,9 +111,16 @@ test('a setting group is a region named by its heading; a sub-heading is a headi
 test('a source with a reset link calls back with its own name', async () => {
   const user = userEvent.setup();
   const onReset = vi.fn();
-  render(<SettingSource text="Set here" onReset={onReset} resetLabel="Reset Total days" />);
-  expect(screen.getByText('Set here')).toBeInTheDocument();
-  await user.click(screen.getByRole('button', { name: 'Reset Total days' }));
+  render(
+    <SettingSource
+      text="Set for this camera"
+      onReset={onReset}
+      resetText="Inherit (30 days)"
+      resetLabel="Inherit (30 days): Total days"
+    />,
+  );
+  expect(screen.getByText(/Set for this camera/)).toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'Inherit (30 days): Total days' }));
   expect(onReset).toHaveBeenCalledOnce();
 });
 
@@ -184,7 +214,7 @@ test('the usage bar is one stop named with the breakdown; the popover shows on h
   expect(screen.getByText('Space limit: 90 GB')).toBeInTheDocument();
 });
 
-test('the side panel traps the focus, closes on Escape, and gives the focus back', async () => {
+test('the modal side panel traps the focus, closes on Escape, and gives the focus back', async () => {
   const user = userEvent.setup();
   function Harness() {
     const [open, setOpen] = useState(false);
@@ -202,6 +232,7 @@ test('the side panel traps the focus, closes on Escape, and gives the focus back
         {open && (
           <SidePanel
             title="Gate"
+            mode="modal"
             onClose={() => {
               setOpen(false);
             }}
@@ -227,7 +258,8 @@ test('the side panel traps the focus, closes on Escape, and gives the focus back
   await user.click(opener);
 
   const dialog = screen.getByRole('dialog', { name: 'Gate' });
-  expect(within(dialog).getByRole('tab', { name: 'Overview' })).toHaveFocus();
+  expect(within(dialog).getByRole('heading', { name: 'Gate' })).toHaveFocus();
+  expect(opener.closest('[inert]')).not.toBeNull();
   expect(within(dialog).getByRole('term')).toHaveTextContent('Model');
   expect(within(dialog).getByRole('definition')).toHaveTextContent('Bullet 4K');
   expect(within(dialog).getByRole('tabpanel', { name: 'Overview' })).toBeInTheDocument();
@@ -244,11 +276,11 @@ test('the side panel traps the focus, closes on Escape, and gives the focus back
   expect(opener).toHaveFocus();
 });
 
-test('a press beside the side panel closes it', async () => {
+test('a press beside the modal side panel closes it', async () => {
   const user = userEvent.setup();
   const onClose = vi.fn();
   render(
-    <SidePanel title="Gate" onClose={onClose}>
+    <SidePanel title="Gate" mode="modal" onClose={onClose}>
       <p>Content</p>
     </SidePanel>,
   );
@@ -281,4 +313,51 @@ test('a confirm action asks first; Cancel has the focus and Escape closes only t
   await user.click(link);
   await user.click(screen.getByRole('button', { name: 'Remove' }));
   expect(onConfirm).toHaveBeenCalledOnce();
+});
+
+test('the docked side panel is a named region beside a usable page; Escape inside it closes it', async () => {
+  const user = userEvent.setup();
+  const onClose = vi.fn();
+  render(
+    <>
+      <button type="button">Row</button>
+      <SidePanel title="Gate" onClose={onClose}>
+        <button type="button">Inside</button>
+      </SidePanel>
+    </>,
+  );
+  const panel = screen.getByRole('complementary', { name: 'Gate' });
+  expect(within(panel).getByRole('heading', { name: 'Gate' })).toHaveFocus();
+  expect(screen.getByRole('button', { name: 'Row' }).closest('[inert]')).toBeNull();
+  expect(screen.queryByTestId('side-panel-layer')).not.toBeInTheDocument();
+
+  // Outside the panel, Escape is not the panel's.
+  screen.getByRole('button', { name: 'Row' }).focus();
+  await user.keyboard('{Escape}');
+  expect(onClose).not.toHaveBeenCalled();
+
+  await user.click(within(panel).getByRole('button', { name: 'Inside' }));
+  await user.keyboard('{Escape}');
+  expect(onClose).toHaveBeenCalledOnce();
+});
+
+test('a dirty side panel asks before closing; Cancel keeps it open', async () => {
+  const user = userEvent.setup();
+  const onClose = vi.fn();
+  render(
+    <SidePanel title="Gate" dirty onClose={onClose}>
+      <p>Edits</p>
+    </SidePanel>,
+  );
+
+  await user.click(screen.getByRole('button', { name: 'Close' }));
+  const dialog = screen.getByRole('dialog', { name: 'Discard changes to Gate?' });
+  expect(within(dialog).getByRole('button', { name: 'Cancel' })).toHaveFocus();
+  await user.keyboard('{Escape}');
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  expect(onClose).not.toHaveBeenCalled();
+
+  await user.click(screen.getByRole('button', { name: 'Close' }));
+  await user.click(screen.getByRole('button', { name: 'Discard changes' }));
+  expect(onClose).toHaveBeenCalledOnce();
 });

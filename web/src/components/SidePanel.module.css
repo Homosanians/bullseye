@@ -22,6 +22,26 @@
   outline: 0;
 }
 
+/* Modal: the page behind is inert, and a scrim says so. */
+.scrim {
+  background: var(--color-scrim);
+}
+
+/* Docked: fixed at the right under the top bar, beside the page, which stays usable. */
+.docked {
+  position: fixed;
+  top: var(--size-topbar);
+  right: 0;
+  bottom: 0;
+  z-index: 30;
+  height: auto;
+}
+
+/* The title takes the focus on open; a ring there reads as a box, the panel is the context. */
+.title:focus {
+  outline: 0;
+}
+
 /* 56 px head: the title centred over the panel, close 16 px from the right edge. */
 .head {
   position: relative;

@@ -1,6 +1,8 @@
 import { X } from 'lucide-react';
-import { useId, useRef, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
+import { ConfirmDialog } from './ConfirmDialog';
+import { cx } from './cx';
 import { Icon } from './Icon';
 import styles from './SidePanel.module.css';
 import { TabPanel, Tabs, type TabItem } from './Tabs';
@@ -8,97 +10,228 @@ import { useFocusTrap } from './useFocusTrap';
 
 export interface SidePanelProps<Tab extends string> {
   title: string;
-  /** Called on Escape, the close button, and a press on the page beside the panel. */
+  /**
+   * Called when the panel closes: the close button, Escape inside the panel, and (modal only) a
+   * press beside it. With `dirty`, only after the person agreed to discard.
+   */
   onClose: () => void;
+  /**
+   * `docked` (default): beside the page, which stays usable (choosing another row swaps the
+   * panel's content); a named complementary region. `modal`: over the page, which is inert
+   * behind a scrim (phones, create forms).
+   */
+  mode?: 'docked' | 'modal';
+  /** The panel holds unsaved edits: closing it asks first. */
+  dirty?: boolean;
   /** Icon tabs under the title (overview, settings, …). Without them the panel has one view. */
   tabs?: readonly TabItem<Tab>[];
   tab?: Tab;
   onTabChange?: (tab: Tab) => void;
-  /** At the bottom, outside the scrolling content: Cancel and Save. */
+  /** At the bottom, outside the scrolling content: the save bar, or Cancel and Save. */
   footer?: ReactNode;
+  /** Marks the content as one settings layer (`data-scope`), for its save bar. */
+  scope?: string;
   children: ReactNode;
 }
 
-/**
- * The panel that opens from the right over the page (400 px; the whole width on a phone): the
- * title centred, close at the right, optional icon tabs, scrolling content. It is a modal dialog:
- * the page behind is inert, the focus moves in and stays in, Escape closes it, and the focus
- * returns to where it was (the table row that opened it).
- */
-export function SidePanel<Tab extends string>({
+interface FrameProps {
+  title: string;
+  titleId: string;
+  idBase: string;
+  onCloseRequest: () => void;
+  tabs?: readonly TabItem<string>[];
+  tab?: string;
+  onTabChange?: (tab: string) => void;
+  footer?: ReactNode;
+  children: ReactNode;
+  titleRef: RefObject<HTMLHeadingElement | null>;
+}
+
+function Frame({
   title,
-  onClose,
+  titleId,
+  idBase,
+  onCloseRequest,
   tabs,
   tab,
   onTabChange,
   footer,
   children,
-}: SidePanelProps<Tab>) {
-  const titleId = useId();
-  const idBase = useId().replaceAll(':', '');
+  titleRef,
+}: FrameProps) {
+  return (
+    <>
+      <div className={styles.head}>
+        <h2 id={titleId} ref={titleRef} tabIndex={-1} className={styles.title}>
+          {title}
+        </h2>
+        <button
+          type="button"
+          className={styles.close}
+          aria-label="Close"
+          data-trap-skip=""
+          onClick={onCloseRequest}
+        >
+          <Icon icon={X} />
+        </button>
+      </div>
+      {tabs && tab !== undefined && onTabChange && (
+        <div className={styles.tabs}>
+          <Tabs
+            label={`${title} views`}
+            tabs={tabs}
+            value={tab}
+            onChange={onTabChange}
+            idBase={idBase}
+            variant="icons"
+          />
+        </div>
+      )}
+      {tabs && tab !== undefined ? (
+        <TabPanel idBase={idBase} value={tab} className={styles.content}>
+          {children}
+        </TabPanel>
+      ) : (
+        <div className={styles.content}>{children}</div>
+      )}
+      {footer && <div className={styles.footer}>{footer}</div>}
+    </>
+  );
+}
+
+/** The modal panel: a portal over a scrim, with the page inert and the focus trapped. */
+function ModalPanel(props: FrameProps & { scope?: string }) {
   const layer = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLDivElement>(null);
-  useFocusTrap(layer, panel, { onEscape: onClose });
-
-  const content =
-    tabs && tab !== undefined ? (
-      <TabPanel idBase={idBase} value={tab} className={styles.content}>
-        {children}
-      </TabPanel>
-    ) : (
-      <div className={styles.content}>{children}</div>
-    );
-
+  useFocusTrap(layer, panel, { onEscape: props.onCloseRequest, initialFocus: 'container' });
+  useEffect(() => {
+    props.titleRef.current?.focus();
+    // On open only.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   return createPortal(
     // A press beside the panel closes it; Escape and the close button do the same for the keyboard.
     // eslint-disable-next-line jsx-a11y/no-static-element-interactions
     <div
       ref={layer}
-      className={styles.layer}
+      className={cx(styles.layer, styles.scrim)}
       data-testid="side-panel-layer"
       onMouseDown={(event) => {
-        if (event.target === event.currentTarget) onClose();
+        if (event.target === event.currentTarget) props.onCloseRequest();
       }}
     >
       <div
         ref={panel}
         role="dialog"
         aria-modal="true"
-        aria-labelledby={titleId}
+        aria-labelledby={props.titleId}
         tabIndex={-1}
         className={styles.panel}
+        data-scope={props.scope}
       >
-        <div className={styles.head}>
-          <h2 id={titleId} className={styles.title}>
-            {title}
-          </h2>
-          <button
-            type="button"
-            className={styles.close}
-            aria-label="Close"
-            data-trap-skip=""
-            onClick={onClose}
-          >
-            <Icon icon={X} />
-          </button>
-        </div>
-        {tabs && tab !== undefined && onTabChange && (
-          <div className={styles.tabs}>
-            <Tabs
-              label={`${title} views`}
-              tabs={tabs}
-              value={tab}
-              onChange={onTabChange}
-              idBase={idBase}
-              variant="icons"
-            />
-          </div>
-        )}
-        {content}
-        {footer && <div className={styles.footer}>{footer}</div>}
+        <Frame {...props} />
       </div>
     </div>,
     document.body,
+  );
+}
+
+/** The docked panel: beside the page, which stays usable. */
+function DockedPanel(props: FrameProps & { scope?: string }) {
+  const panel = useRef<HTMLElement>(null);
+  useEffect(() => {
+    props.titleRef.current?.focus();
+    // On open only.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  return (
+    // Escape closes the panel from anywhere inside it; the close button does the same.
+    // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
+    <aside
+      ref={panel}
+      aria-labelledby={props.titleId}
+      className={cx(styles.panel, styles.docked)}
+      data-scope={props.scope}
+      onKeyDown={(event) => {
+        // Only an Escape inside the panel's own page part: a dialog or tip it opened is portalled
+        // elsewhere, and its Escape (which React bubbles through the portal) is its own.
+        if (
+          event.key === 'Escape' &&
+          !event.defaultPrevented &&
+          panel.current?.contains(event.target as Node)
+        ) {
+          event.preventDefault();
+          props.onCloseRequest();
+        }
+      }}
+    >
+      <Frame {...props} />
+    </aside>
+  );
+}
+
+/**
+ * The panel at the right (400 px; the whole width on a phone): the title centred, close at the
+ * right, optional icon tabs, scrolling content and a footer. On open the focus goes to the title.
+ * Docked by default; `modal` for phones and create forms. With `dirty`, closing asks
+ * "Discard changes to …?" first (Cancel has the focus).
+ */
+export function SidePanel<Tab extends string>({
+  title,
+  onClose,
+  mode = 'docked',
+  dirty = false,
+  tabs,
+  tab,
+  onTabChange,
+  footer,
+  scope,
+  children,
+}: SidePanelProps<Tab>) {
+  const titleId = useId();
+  const idBase = useId().replaceAll(':', '');
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  const [asking, setAsking] = useState(false);
+
+  const onCloseRequest = () => {
+    if (dirty) setAsking(true);
+    else onClose();
+  };
+
+  const frame: FrameProps & { scope?: string } = {
+    title,
+    titleId,
+    idBase,
+    onCloseRequest,
+    tabs,
+    tab,
+    onTabChange: onTabChange as ((tab: string) => void) | undefined,
+    footer,
+    children,
+    titleRef,
+    scope,
+  };
+
+  return (
+    <>
+      {mode === 'modal' ? <ModalPanel {...frame} /> : <DockedPanel {...frame} />}
+      {asking && (
+        <ConfirmDialog
+          title={`Discard changes to ${title}?`}
+          confirmLabel="Discard changes"
+          destructive
+          onCancel={() => {
+            setAsking(false);
+          }}
+          onConfirm={() => {
+            setAsking(false);
+            onClose();
+          }}
+        >
+          The unsaved changes in this panel are lost.
+        </ConfirmDialog>
+      )}
+    </>
   );
 }
 

@@ -12,6 +12,8 @@ export interface ChipInputProps {
   /** Extra descriptions (a row's note). */
   describedBy?: string;
   disabled?: boolean;
+  /** Marks the field as refused (a setting row's error). */
+  invalid?: boolean;
   className?: string;
 }
 
@@ -27,6 +29,7 @@ export function ChipInput({
   placeholder,
   describedBy,
   disabled = false,
+  invalid = false,
   className,
 }: ChipInputProps) {
   const inputId = useId();
@@ -53,7 +56,7 @@ export function ChipInput({
       <label htmlFor={inputId} className={hideLabel ? 'sr-only' : styles.label}>
         {label}
       </label>
-      <div className={cx(styles.field, disabled && styles.disabled)}>
+      <div className={cx(styles.field, disabled && styles.disabled, invalid && styles.invalid)}>
         {values.map((value) => (
           <Chip
             key={value}
@@ -73,6 +76,7 @@ export function ChipInput({
           disabled={disabled}
           placeholder={values.length === 0 ? placeholder : undefined}
           aria-describedby={describedBy}
+          aria-invalid={invalid ? true : undefined}
           onChange={(event) => {
             setText(event.target.value);
           }}

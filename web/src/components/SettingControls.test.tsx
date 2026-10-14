@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { expect, test, vi } from 'vitest';
@@ -8,8 +8,11 @@ import { Checkbox } from './Checkbox';
 import { CheckboxTree } from './CheckboxTree';
 import { ChipInput } from './ChipInput';
 import { Collapsible } from './Collapsible';
-import { InfoTip } from './InfoTip';
+import { InfoTip, TIP_CLOSE_DELAY_MS } from './InfoTip';
 import { NumberField } from './NumberField';
+import { RadioGroup } from './Radio';
+import { SegmentedControl } from './SegmentedControl';
+import { Select } from './Select';
 import { Severity } from './Severity';
 import { Slider } from './Slider';
 import { Switch } from './Switch';
@@ -51,7 +54,95 @@ test('an info tip is a button whose description is the tip, shown on focus and h
   await user.hover(button);
   expect(tip).toHaveAttribute('data-open');
   await user.unhover(button);
+  // It stays a moment, so the pointer can cross to it, then goes.
+  expect(tip).toHaveAttribute('data-open');
+  await waitFor(() => {
+    expect(tip).not.toHaveAttribute('data-open');
+  });
+});
+
+test('an open tip can be hovered: the pointer may move from the button onto the tip', async () => {
+  const user = userEvent.setup();
+  render(<InfoTip about="Days">A long text to read.</InfoTip>);
+  const button = screen.getByRole('button', { name: 'More about Days' });
+  const tip = screen.getByRole('tooltip', { hidden: true });
+
+  await user.hover(button);
+  await user.unhover(button);
+  await user.hover(tip);
+  await new Promise((resolve) => setTimeout(resolve, TIP_CLOSE_DELAY_MS + 50));
+  expect(tip).toHaveAttribute('data-open');
+  await user.unhover(tip);
+  await waitFor(() => {
+    expect(tip).not.toHaveAttribute('data-open');
+  });
+});
+
+test('a click or tap toggles the tip, and a press elsewhere closes it', async () => {
+  const user = userEvent.setup();
+  render(
+    <>
+      <InfoTip about="Days">Text.</InfoTip>
+      <button type="button">Elsewhere</button>
+    </>,
+  );
+  const button = screen.getByRole('button', { name: 'More about Days' });
+  const tip = screen.getByRole('tooltip', { hidden: true });
+
+  // A touch: no hover before the press.
+  await user.pointer({ keys: '[TouchA]', target: button });
+  expect(tip).toHaveAttribute('data-open');
+  await user.pointer({
+    keys: '[TouchA]',
+    target: screen.getByRole('button', { name: 'Elsewhere' }),
+  });
   expect(tip).not.toHaveAttribute('data-open');
+  await user.pointer({ keys: '[TouchA]', target: button });
+  expect(tip).toHaveAttribute('data-open');
+  await user.pointer({ keys: '[TouchA]', target: button });
+  expect(tip).not.toHaveAttribute('data-open');
+});
+
+test('every control kind takes a refusal: marked invalid and described by the error', () => {
+  render(
+    <>
+      <p id="why">Refused.</p>
+      <Switch label="S" checked={false} onChange={vi.fn()} invalid describedBy="why" />
+      <RadioGroup
+        label="R"
+        options={[{ value: 'a', label: 'A' }]}
+        value="a"
+        onChange={vi.fn()}
+        invalid
+        describedBy="why"
+      />
+      <SegmentedControl
+        label="G"
+        options={[{ value: 'a', label: 'A' }]}
+        value="a"
+        onChange={vi.fn()}
+        invalid
+        describedBy="why"
+      />
+      <Checkbox label="C" invalid describedBy="why" />
+      <Select label="L" options={[{ value: 'a', label: 'A' }]} invalid describedBy="why" />
+      <ChipInput label="K" values={[]} onChange={vi.fn()} invalid describedBy="why" />
+      <NumberField label="N" value="1" onChange={vi.fn()} invalid describedBy="why" />
+    </>,
+  );
+  const controls = [
+    screen.getByRole('switch', { name: 'S' }),
+    screen.getByRole('radiogroup', { name: 'R' }),
+    screen.getByRole('radiogroup', { name: 'G' }),
+    screen.getByRole('checkbox', { name: 'C' }),
+    screen.getByRole('combobox', { name: 'L' }),
+    screen.getByRole('textbox', { name: 'K' }),
+    screen.getByRole('spinbutton', { name: 'N' }),
+  ];
+  for (const control of controls) {
+    expect(control).toHaveAttribute('aria-invalid', 'true');
+    expect(control).toHaveAccessibleDescription(expect.stringContaining('Refused.'));
+  }
 });
 
 test('the Escape that closes a tip goes no further', () => {

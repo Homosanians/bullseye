@@ -18,6 +18,10 @@ export interface SelectProps extends SelectHTMLAttributes<HTMLSelectElement> {
   variant?: 'outline' | 'filled';
   /** A 16 px icon before the value, such as a magnifier on a long list of choices. */
   leadingIcon?: LucideIcon;
+  /** Marks the select as refused (a setting row's error). */
+  invalid?: boolean;
+  /** Ids of the texts that describe the select: a row's note and error. */
+  describedBy?: string;
 }
 
 /**
@@ -30,6 +34,8 @@ export function Select({
   options,
   variant = 'outline',
   leadingIcon,
+  invalid = false,
+  describedBy,
   className,
   id,
   ...rest
@@ -47,10 +53,16 @@ export function Select({
           styles.select,
           variant === 'filled' && styles.filled,
           leadingIcon && styles.withLeading,
+          invalid && fieldStyles.invalid,
         )}
       >
         {leadingIcon && <Icon icon={leadingIcon} size="sm" className={styles.leading} />}
-        <select id={selectId} {...rest}>
+        <select
+          id={selectId}
+          aria-invalid={invalid ? true : undefined}
+          aria-describedby={describedBy}
+          {...rest}
+        >
           {options.map((option) => (
             <option key={option.value} value={option.value}>
               {option.label}

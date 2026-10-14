@@ -1,5 +1,5 @@
 import { Info } from 'lucide-react';
-import { useId, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { cx } from './cx';
 import { Icon } from './Icon';
 import styles from './InfoTip.module.css';
@@ -16,11 +16,16 @@ export interface InfoTipProps {
   className?: string;
 }
 
+/** How long the tip stays after the pointer leaves, so it can cross to the tip (WCAG 1.4.13). */
+export const TIP_CLOSE_DELAY_MS = 200;
+
 /**
- * The (i) after a label. A real button, so it is reached by Tab; the tip opens while the button
- * is hovered or focused and closes on Escape or when both leave. The tip is the button's
- * description (`aria-describedby`), so a screen reader reads it when the button is reached, and
- * it stays in the page while closed, so the description is always there.
+ * The (i) after a label. A real button, so it is reached by Tab. The tip opens while the button
+ * or the tip itself is hovered, while the button has the focus, and after a click or tap (which
+ * toggles it: Safari does not focus a button on a click). It closes on Escape, on a second click,
+ * on a press elsewhere, and a moment after the pointer and the focus have left. The tip is the
+ * button's description (`aria-describedby`); it is in the page while closed (not displayed), so
+ * the description is always there and a closed tip takes no room.
  */
 export function InfoTip({
   about,
@@ -30,21 +35,53 @@ export function InfoTip({
   className,
 }: InfoTipProps) {
   const tipId = useId();
+  const wrap = useRef<HTMLSpanElement>(null);
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
+  const [pinned, setPinned] = useState(false);
   const [dismissed, setDismissed] = useState(false);
-  const open = (hovered || focused) && !dismissed;
+  const leaveTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  // Whether the tip was open when the press began, before the press's focus opened it.
+  const openAtPress = useRef(false);
+  const open = (hovered || focused || pinned) && !dismissed;
+
+  useEffect(
+    () => () => {
+      clearTimeout(leaveTimer.current);
+    },
+    [],
+  );
+
+  // A press elsewhere lets go of a tip opened by a click.
+  useEffect(() => {
+    if (!pinned) return;
+    function onPointerDown(event: PointerEvent) {
+      if (!wrap.current?.contains(event.target as Node)) setPinned(false);
+    }
+    document.addEventListener('pointerdown', onPointerDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+    };
+  }, [pinned]);
 
   return (
     // Pointer events only open and close the tip; the button inside is the control.
     <span
+      ref={wrap}
       className={cx(styles.wrap, align === 'start' && styles.wrapStart, className)}
-      onMouseEnter={() => {
+      onPointerEnter={(event) => {
+        // A touch has no hover: a tap toggles the tip instead.
+        if (event.pointerType === 'touch') return;
+        clearTimeout(leaveTimer.current);
+        if (!hovered && !focused && !pinned) setDismissed(false);
         setHovered(true);
-        if (!focused) setDismissed(false);
       }}
-      onMouseLeave={() => {
-        setHovered(false);
+      onPointerLeave={(event) => {
+        if (event.pointerType === 'touch') return;
+        clearTimeout(leaveTimer.current);
+        leaveTimer.current = setTimeout(() => {
+          setHovered(false);
+        }, TIP_CLOSE_DELAY_MS);
       }}
     >
       <button
@@ -52,17 +89,33 @@ export function InfoTip({
         className={styles.button}
         aria-label={`More about ${about}`}
         aria-describedby={tipId}
+        onPointerDown={() => {
+          openAtPress.current = open;
+        }}
+        onClick={(event) => {
+          // A click from the keyboard (Enter, Space) has no press before it.
+          const wasOpen = event.detail === 0 ? open : openAtPress.current;
+          if (wasOpen) {
+            setPinned(false);
+            setDismissed(true);
+          } else {
+            setPinned(true);
+            setDismissed(false);
+          }
+        }}
         onFocus={() => {
+          if (!hovered && !pinned) setDismissed(false);
           setFocused(true);
-          if (!hovered) setDismissed(false);
         }}
         onBlur={() => {
           setFocused(false);
+          setPinned(false);
         }}
         onKeyDown={(event) => {
           if (event.key === 'Escape' && open) {
             // Closes the tip only: a dialog or panel around it stays open.
             event.stopPropagation();
+            setPinned(false);
             setDismissed(true);
           }
         }}

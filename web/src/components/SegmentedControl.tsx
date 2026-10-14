@@ -20,6 +20,10 @@ export interface SegmentedControlProps<Value extends string> {
   variant?: 'outline' | 'track';
   /** Options share the container's width equally. */
   fill?: boolean;
+  /** Marks the group as refused (a setting row's error). */
+  invalid?: boolean;
+  /** Ids of the texts that describe the group: a row's note and error. */
+  describedBy?: string;
   className?: string;
 }
 
@@ -34,6 +38,8 @@ export function SegmentedControl<Value extends string>({
   onChange,
   variant = 'outline',
   fill = false,
+  invalid = false,
+  describedBy,
   className,
 }: SegmentedControlProps<Value>) {
   const name = useId();
@@ -42,12 +48,18 @@ export function SegmentedControl<Value extends string>({
     <div
       role="radiogroup"
       aria-label={label}
-      className={cx(styles[variant], fill && styles.fill, className)}
+      aria-invalid={invalid ? true : undefined}
+      aria-describedby={describedBy}
+      className={cx(styles[variant], fill && styles.fill, invalid && styles.invalid, className)}
     >
       {options.map((option) => (
         <label
           key={option.value}
-          className={cx(styles.item, option.value === value && styles.selected)}
+          className={cx(
+            styles.item,
+            option.value === value && styles.selected,
+            option.disabled && styles.disabled,
+          )}
         >
           <input
             type="radio"

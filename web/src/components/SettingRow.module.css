@@ -13,6 +13,7 @@
 }
 
 .label {
+  position: relative;
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -25,10 +26,38 @@
   display: flex;
   flex-direction: column;
   align-items: flex-start;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+/*
+ * The control's line: 32 px high, the control centred in it, so a 20 px radio row or checkbox
+ * sits on the label's centre line just as a 32 px field does.
+ */
+.line {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
   justify-content: center;
   gap: var(--space-2);
-  min-width: 0;
   min-height: var(--size-control);
+  max-width: 100%;
+}
+
+.error {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+  color: var(--color-text-danger);
+}
+
+/* A value set for this camera: a 6 px accent dot before the label. */
+.mark {
+  flex: none;
+  width: var(--size-dot);
+  height: var(--size-dot);
+  border-radius: var(--radius-round);
+  background: var(--color-accent);
 }
 
 /* Small text under the control: source, hint. The darker small-text grey. */
@@ -131,7 +160,7 @@
 }
 
 @media (max-width: 640px) {
-  .group {
+  .group:not(.plain) {
     padding: var(--space-1) var(--space-4);
   }
 }
