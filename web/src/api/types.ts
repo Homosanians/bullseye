@@ -431,6 +431,7 @@ export const ALERT_KINDS = [
   'retention-locked-exceeds-limit',
   'retention-limit-unreachable',
   'retention-delete-failed',
+  'saved-configuration-unreadable',
 ] as const;
 
 export interface HealthAlert {

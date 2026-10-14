@@ -63,6 +63,9 @@ public sealed class MediaCore : IAsyncDisposable
     private Dictionary<string, long> _cameraVersions = new(StringComparer.Ordinal);
     private IReadOnlyList<CameraRefusal> _refused = [];
 
+    // The cameras the last apply kept as they ran because it was asked to (CameraHold.Refused false), with the reason it was given.
+    private IReadOnlyList<CameraRefusal> _kept = [];
+
     // The budget and priority last logged, and what the feeds of streams that left the set dropped, for the measurements.
     private (long Bytes, WriteQueuePriority Priority) _budgetSaid;
     private readonly Dictionary<(string CameraId, StreamRole Role), SlowDiskState> _retired = [];
@@ -154,6 +157,7 @@ public sealed class MediaCore : IAsyncDisposable
         }
 
         _time = time;
+        StartedAt = time.GetUtcNow();
         _stopToken = _stopSignal.Token;
         Clock = new UnifiedClock(time);
         _writer = new VolumeWriter(volumeRoot, error => HostLog.WriterFault(_logger, error));
@@ -169,7 +173,7 @@ public sealed class MediaCore : IAsyncDisposable
         }
 
         // The first configuration is applied to a core that runs nothing, by the same rules as every later one.
-        Plan plan = Plan.Make(configuration with { Cameras = [] }, [], configuration);
+        Plan plan = Plan.Make(configuration with { Cameras = [] }, [], configuration, []);
         foreach (CameraRefusal refusal in plan.Refused)
         {
             HostLog.CameraRefused(_logger, refusal.CameraId, configuration.Version, refusal.Reason);
@@ -449,6 +453,16 @@ public sealed class MediaCore : IAsyncDisposable
         return new IndexFeed(index, logger).NewSink().Events;
     }
 
+    /// <summary>When this core was made: once per process, so a reader of the status can tell a core that was started again.</summary>
+    public DateTimeOffset StartedAt { get; }
+
+    /// <summary>
+    /// What a pipeline is made with, as the core makes its own (the store, the writing thread, the clock, the budget, the
+    /// segment length and GOP cache of the configuration that runs when it is asked), without the core's index sink: for
+    /// pipelines that are never recorded, such as the wizard's previews, so they receive and measure as the core's do.
+    /// </summary>
+    public Func<StreamPipelineServices> Services => () => NewServices(Configuration, events: null);
+
     /// <summary>The process-wide clock every stream's timeline is anchored to.</summary>
     public UnifiedClock Clock { get; }
 
@@ -488,7 +502,7 @@ public sealed class MediaCore : IAsyncDisposable
                 var cameras = new List<AppliedCamera>();
                 foreach (CoreCamera camera in _configuration.Cameras)
                 {
-                    string? reason = _refused.FirstOrDefault(refusal => string.Equals(refusal.CameraId, camera.Id, StringComparison.Ordinal))?.Reason;
+                    string? reason = _refused.Concat(_kept).FirstOrDefault(refusal => string.Equals(refusal.CameraId, camera.Id, StringComparison.Ordinal))?.Reason;
                     cameras.Add(new AppliedCamera(camera.Id, _cameraVersions[camera.Id], reason));
                 }
 
@@ -577,9 +591,21 @@ public sealed class MediaCore : IAsyncDisposable
     /// The core was not started, or was stopped before this configuration's turn came or while it was
     /// being applied. The configuration does not run; <see cref="Configuration"/> says what did last.
     /// </exception>
-    public Task<ApplyResult> ApplyAsync(CoreConfiguration desired)
+    public Task<ApplyResult> ApplyAsync(CoreConfiguration desired) => ApplyAsync(desired, []);
+
+    /// <summary>
+    /// As <see cref="ApplyAsync(CoreConfiguration)"/>, with cameras that this apply is not to change, each with its reason:
+    /// one the control plane asked to keep as it runs (<see cref="CameraHold.Refused"/> false: <c>kept_cameras</c>), and one
+    /// it sent and that could not be read (true). Each is worked out with the apply, under the core's lock, like a camera of
+    /// <paramref name="desired"/> that is refused: what runs for it stays as it is, with the version it was taken from, and
+    /// <see cref="Cameras"/> gives the reason; a kept camera that runs nothing stays absent. A hold for an id that
+    /// <paramref name="desired"/> also lists refuses that camera as listed twice. Only a refused hold is in
+    /// <see cref="ApplyResult.Refused"/>.
+    /// </summary>
+    public Task<ApplyResult> ApplyAsync(CoreConfiguration desired, IReadOnlyList<CameraHold> holds)
     {
         ArgumentNullException.ThrowIfNull(desired);
+        ArgumentNullException.ThrowIfNull(holds);
         if (CoreRules.ProblemOf(desired) is { } problem)
         {
             Count("unusable", 1);
@@ -606,7 +632,7 @@ public sealed class MediaCore : IAsyncDisposable
                 // The one that waited, if one did, is not applied: its callers are answered with this one's result.
                 List<TaskCompletionSource<ApplyResult>> waiters = _pendingApply?.Waiters ?? [];
                 waiters.Add(done);
-                _pendingApply = new PendingApply(desired, waiters);
+                _pendingApply = new PendingApply(desired, [.. holds], waiters);
                 Work();
             }
         }
@@ -726,7 +752,7 @@ public sealed class MediaCore : IAsyncDisposable
         Exception? failure = null;
         try
         {
-            result = await ApplyOneAsync(apply.Desired).ConfigureAwait(false);
+            result = await ApplyOneAsync(apply.Desired, apply.Holds).ConfigureAwait(false);
         }
 #pragma warning disable CA1031 // Whatever it is belongs to the callers of this apply; the worker goes on to the next piece of work.
         catch (Exception error)
@@ -825,7 +851,7 @@ public sealed class MediaCore : IAsyncDisposable
         }
     }
 
-    private async Task<ApplyResult> ApplyOneAsync(CoreConfiguration desired)
+    private async Task<ApplyResult> ApplyOneAsync(CoreConfiguration desired, IReadOnlyList<CameraHold> holds)
     {
         CancellationToken stopping = _stopToken;
         Plan plan;
@@ -833,7 +859,7 @@ public sealed class MediaCore : IAsyncDisposable
         lock (_gate)
         {
             stopping.ThrowIfCancellationRequested();
-            plan = Plan.Make(_configuration, _streams, desired);
+            plan = Plan.Make(_configuration, _streams, desired, holds);
             runningVersion = _configuration.Version;
         }
 
@@ -854,7 +880,7 @@ public sealed class MediaCore : IAsyncDisposable
 
             // Worked out before anything is changed, so that nothing at the swap below can fail. Only this worker
             // writes the versions, so they are the same when the swap comes.
-            var refusedIds = plan.Refused.Select(refusal => refusal.CameraId).ToHashSet(StringComparer.Ordinal);
+            var refusedIds = plan.Refused.Concat(plan.KeptAsItRuns).Select(refusal => refusal.CameraId).ToHashSet(StringComparer.Ordinal);
             lock (_gate)
             {
                 versions = plan.Effective.Cameras.ToDictionary(
@@ -866,6 +892,11 @@ public sealed class MediaCore : IAsyncDisposable
             foreach (CameraRefusal refusal in plan.Refused)
             {
                 HostLog.CameraRefused(_logger, refusal.CameraId, desired.Version, refusal.Reason);
+            }
+
+            foreach (CameraRefusal kept in plan.KeptAsItRuns)
+            {
+                HostLog.CameraKept(_logger, kept.CameraId, desired.Version, kept.Reason);
             }
 
             foreach ((Running running, string? change) in plan.Leaving)
@@ -946,6 +977,7 @@ public sealed class MediaCore : IAsyncDisposable
                 SortStreams();
                 _cameraVersions = versions;
                 _refused = plan.Refused;
+                _kept = plan.KeptAsItRuns;
                 _configuration = plan.Effective;
             }
 
@@ -1544,9 +1576,11 @@ public sealed class MediaCore : IAsyncDisposable
     }
 
     /// <summary>A configuration that waits to be applied, and everyone who waits for it: the caller who asked for it last, and before it the callers of the ones it replaced.</summary>
-    private sealed class PendingApply(CoreConfiguration desired, List<TaskCompletionSource<ApplyResult>> waiters)
+    private sealed class PendingApply(CoreConfiguration desired, IReadOnlyList<CameraHold> holds, List<TaskCompletionSource<ApplyResult>> waiters)
     {
         public CoreConfiguration Desired { get; } = desired;
+
+        public IReadOnlyList<CameraHold> Holds { get; } = holds;
 
         public List<TaskCompletionSource<ApplyResult>> Waiters { get; } = waiters;
 
@@ -1615,6 +1649,9 @@ public sealed class MediaCore : IAsyncDisposable
 
         public required List<CameraRefusal> Refused { get; init; }
 
+        /// <summary>The cameras kept as they run because the apply was asked to keep them, with the reason given; each runs something.</summary>
+        public required List<CameraRefusal> KeptAsItRuns { get; init; }
+
         /// <summary>Streams to stop: with the change that makes each start again, or null for one that is gone.</summary>
         public required List<(Running Running, string? Change)> Leaving { get; init; }
 
@@ -1629,13 +1666,27 @@ public sealed class MediaCore : IAsyncDisposable
         /// <param name="running">The configuration that runs.</param>
         /// <param name="current">The streams that run.</param>
         /// <param name="desired">The configuration asked for; its shared part has been checked.</param>
-        public static Plan Make(CoreConfiguration running, List<Running> current, CoreConfiguration desired)
+        /// <param name="holds">Cameras not to change (see <see cref="MediaCore.ApplyAsync(CoreConfiguration, IReadOnlyList{CameraHold})"/>).</param>
+        public static Plan Make(CoreConfiguration running, List<Running> current, CoreConfiguration desired, IReadOnlyList<CameraHold> holds)
         {
             var refused = new List<CameraRefusal>();
+            var keptAsItRuns = new List<CameraRefusal>();
             var cameras = new List<CoreCamera>();
+
+            // Each id once, the first hold for it standing.
+            var held = new List<CameraHold>();
+            var heldIds = new HashSet<string>(StringComparer.Ordinal);
+            foreach (CameraHold hold in holds)
+            {
+                if (heldIds.Add(hold.CameraId))
+                {
+                    held.Add(hold);
+                }
+            }
+
             foreach (IGrouping<string, CoreCamera> sameId in desired.Cameras.GroupBy(camera => camera.Id, StringComparer.Ordinal))
             {
-                string? problem = sameId.Count() > 1
+                string? problem = sameId.Count() > 1 || heldIds.Contains(sameId.Key)
                     ? "The camera id is used more than once in the configuration."
                     : CoreRules.ProblemOf(sameId.First());
                 if (problem is null)
@@ -1646,7 +1697,27 @@ public sealed class MediaCore : IAsyncDisposable
 
                 // Refused whole: what runs for this camera, if anything does, stays as it is.
                 refused.Add(new CameraRefusal(sameId.Key, problem));
-                if (running.Cameras.FirstOrDefault(camera => string.Equals(camera.Id, sameId.Key, StringComparison.Ordinal)) is { } asItRuns)
+                if (AsItRuns(running, sameId.Key) is { } asItRuns)
+                {
+                    cameras.Add(asItRuns);
+                }
+            }
+
+            // A hold whose id the configuration also lists was refused above, with the camera.
+            var listed = desired.Cameras.Select(camera => camera.Id).ToHashSet(StringComparer.Ordinal);
+            foreach (CameraHold hold in held.Where(hold => !listed.Contains(hold.CameraId)))
+            {
+                CoreCamera? asItRuns = AsItRuns(running, hold.CameraId);
+                if (hold.Refused)
+                {
+                    refused.Add(new CameraRefusal(hold.CameraId, hold.Reason));
+                }
+                else if (asItRuns is not null)
+                {
+                    keptAsItRuns.Add(new CameraRefusal(hold.CameraId, hold.Reason));
+                }
+
+                if (asItRuns is not null)
                 {
                     cameras.Add(asItRuns);
                 }
@@ -1681,8 +1752,11 @@ public sealed class MediaCore : IAsyncDisposable
 
             // What is left is new; in the order of the configuration's streams, so the log reads the same every time.
             starting.AddRange(StreamsOf(effective).Where(pair => wanted.ContainsKey((pair.Camera.Id, pair.Stream.Role))));
-            return new Plan { Effective = effective, Refused = refused, Leaving = leaving, Starting = starting, Kept = kept };
+            return new Plan { Effective = effective, Refused = refused, KeptAsItRuns = keptAsItRuns, Leaving = leaving, Starting = starting, Kept = kept };
         }
+
+        private static CoreCamera? AsItRuns(CoreConfiguration running, string id) =>
+            running.Cameras.FirstOrDefault(camera => string.Equals(camera.Id, id, StringComparison.Ordinal));
 
         private static IEnumerable<(CoreCamera Camera, CoreStream Stream)> StreamsOf(CoreConfiguration configuration) =>
             configuration.Cameras

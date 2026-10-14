@@ -1329,4 +1329,61 @@ public sealed class MediaCoreApplyTests : IDisposable
         await Assert.ThrowsAsync<InvalidOperationException>(() => core.ApplyAsync(Config(2, Camera("gate"), Camera("yard"))));
         Assert.Equal(1, core.Configuration.Version);
     }
+
+    [Fact]
+    public async Task A_kept_camera_keeps_its_session_its_settings_and_its_version_and_says_why()
+    {
+        await using MediaCore core = StartedCore(Camera("gate", password: Secret), Camera("yard"));
+        StreamPipeline gate = Pipeline(core, "gate");
+
+        // The control plane cannot describe the gate camera now: it sends nothing of it and asks for it to be kept.
+        ApplyResult result = await core.ApplyAsync(Config(2, Camera("yard", mainPath: "other")), [new CameraHold("gate", "kept for a reason.", Refused: false)]);
+        UntilSessions(3);
+
+        Assert.Empty(result.Refused);
+        Assert.Equal((2L, 0, 0, 1), (result.Version, result.Started, result.Stopped, result.Restarted));
+        Assert.Same(gate, Pipeline(core, "gate"));
+        Assert.False(_cameras.Last("gate/main").ToldToStop);
+        Assert.Equal(1, _cameras.Began("gate/main"));
+        CoreCamera kept = core.Configuration.Cameras.Single(camera => camera.Id == "gate");
+        Assert.Equal(("viewer", Secret), (kept.UserName, kept.Password));
+        Assert.Equal(2, core.Configuration.Version);
+        Assert.Equal([new AppliedCamera("gate", 1, "kept for a reason."), new AppliedCamera("yard", 2, null)], core.Cameras);
+    }
+
+    [Fact]
+    public async Task A_kept_camera_that_runs_nothing_stays_absent_and_one_also_listed_is_refused_as_two()
+    {
+        await using MediaCore core = StartedCore(Camera("gate"));
+
+        ApplyResult result = await core.ApplyAsync(
+            Config(2, Camera("gate", mainPath: "moved")),
+            [new CameraHold("gate", "kept.", Refused: false), new CameraHold("ghost", "kept.", Refused: false)]);
+        await IdleAsync(core);
+
+        // Listed and kept at once is one id for two cameras: refused, so the gate camera runs as it ran.
+        CameraRefusal refusal = Assert.Single(result.Refused);
+        Assert.Equal("gate", refusal.CameraId);
+        Assert.Contains("more than once", refusal.Reason, StringComparison.Ordinal);
+        Assert.Equal(1, _cameras.Began("gate/main"));
+        Assert.Equal(["gate"], core.Configuration.Cameras.Select(camera => camera.Id));
+        Assert.Equal("rtsp://192.0.2.1/gate/main", core.Configuration.Cameras[0].Streams[0].Address.OriginalString);
+        Assert.Equal(["gate"], core.Cameras.Select(camera => camera.CameraId));
+    }
+
+    [Fact]
+    public async Task A_camera_refused_before_it_could_be_read_runs_on_as_it_ran_and_is_reported()
+    {
+        await using MediaCore core = StartedCore(Camera("gate"));
+
+        ApplyResult result = await core.ApplyAsync(Config(2, Camera("yard")), [new CameraHold("gate", "unreadable.", Refused: true), new CameraHold("new", "unreadable too.", Refused: true)]);
+        UntilSessions(2);
+
+        Assert.Equal([new CameraRefusal("gate", "unreadable."), new CameraRefusal("new", "unreadable too.")], result.Refused);
+        Assert.Equal(1, _cameras.Began("gate/main"));
+        Assert.Equal(["gate/main", "yard/main"], Ids(core));
+        Assert.Equal(
+            [new AppliedCamera("gate", 1, "unreadable."), new AppliedCamera("new", null, "unreadable too."), new AppliedCamera("yard", 2, null)],
+            core.Cameras);
+    }
 }

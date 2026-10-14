@@ -214,4 +214,7 @@ internal static partial class HostLog
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The retention pass did not end within {Seconds} s of the stop; the media core stops all the same, and whatever the pass left half done is put right at the next start")]
     public static partial void RetentionNotStopped(ILogger logger, double seconds);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Camera {Camera} is kept as it runs by configuration version {Version}: {Reason}")]
+    public static partial void CameraKept(ILogger logger, string camera, long version, string reason);
 }

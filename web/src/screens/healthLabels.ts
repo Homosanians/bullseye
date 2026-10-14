@@ -24,6 +24,7 @@ export const HEALTH_LABELS: Readonly<Record<string, string>> = {
   'retention-locked-exceeds-limit': 'Locked footage fills the space',
   'retention-limit-unreachable': 'Space limit cannot be kept',
   'retention-delete-failed': 'Old footage cannot be deleted',
+  'saved-configuration-unreadable': 'Recorder lost its saved settings',
 };
 
 export const GENERIC_HEALTH_LABEL = 'Needs attention';

@@ -79,6 +79,11 @@ service MediaCoreControl {
 
   // Stops a preview before its lifetime is over. A preview that is not running is not an error.
   rpc StopPreview(StopPreviewRequest) returns (StopPreviewReply);
+
+  // Connects again to every stream of a configured camera that has stopped for good, as one does
+  // after the camera refused its login, without any change to the configuration. Nothing does
+  // this by itself: a refused login that is repeated can lock the camera's account.
+  rpc RetryCamera(RetryCameraRequest) returns (RetryCameraReply);
 }
 
 // Which of a camera's two streams.
@@ -290,7 +295,7 @@ message Alert {
   // A stable name in lowercase with hyphens, for example disk-too-slow, storage-failing,
   // stream-stopped, filesystem-unreadable, index-rebuilt, retention-policy-invalid,
   // retention-limit-not-met, retention-locked-exceeds-limit, retention-limit-unreachable,
-  // retention-delete-failed. The set grows: a reader shows a kind it does not know by its
+  // retention-delete-failed, saved-configuration-unreadable. The set grows: a reader shows a kind it does not know by its
   // message and never fails on it.
   string kind = 1;
   // How bad it is.
@@ -316,6 +321,14 @@ message StorageStatus {
   optional double reach_days = 4;
   // How many segments the index holds.
   int64 segments = 5;
+  // True: the index does not yet account for everything on the volume, so nothing was deleted to
+  // keep the limit, only footage past its days. Absent: false.
+  bool space_skipped = 6;
+  // True: the streams write so much between two retention passes that the margin kept free for it
+  // was held at half the limit, and the limit can be passed between passes. Absent: false.
+  bool margin_capped = 7;
+  // How many segments the last retention pass was to delete and could not. Absent: none.
+  int32 delete_failures = 8;
 }
 
 // What the media core runs for one camera of the configuration it applied last.
@@ -353,6 +366,13 @@ message StatusReply {
   // When this media core process started. Set once per process, so a reader tells a media core
   // that was started again from one that went on running. Absent or 0: not said.
   int64 started_unix_ms = 8;
+  // The cameras, configured or not, that still have footage on the volume, ordered by id; only
+  // when cameras_with_footage_known. A camera that is not listed then has none left.
+  repeated string cameras_with_footage = 9;
+  // True: cameras_with_footage is whole. False or absent: it cannot be known now (the index does
+  // not yet account for every file, or a retention pass has not run), and nothing may be
+  // concluded from the list.
+  bool cameras_with_footage_known = 10;
 }
 
 // A stretch of time: from start, up to and not including end.
@@ -485,3 +505,16 @@ message StopPreviewRequest {
 
 // Nothing to say: the preview is not running any more.
 message StopPreviewReply {}
+
+// Which camera to connect to again.
+message RetryCameraRequest {
+  // The camera's id. A camera that is not configured, or whose streams all run, is not an error:
+  // nothing is restarted.
+  string camera_id = 1;
+}
+
+// What a retry did.
+message RetryCameraReply {
+  // How many streams were connected to again.
+  int32 streams_restarted = 1;
+}

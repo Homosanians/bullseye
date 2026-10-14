@@ -67,11 +67,15 @@ public static class AlertKinds
 
     public const string RetentionDeleteFailed = "retention-delete-failed";
 
+    /// <summary>Error: the configuration the media core saved could not be read at its start, so it records nothing until the control plane's push.</summary>
+    public const string SavedConfigurationUnreadable = "saved-configuration-unreadable";
+
     /// <summary>The media core's kinds this release knows: the list in the comment of <c>Alert.kind</c> in <c>media_core.proto</c>.</summary>
     public static IReadOnlyList<string> MediaCore { get; } =
     [
         DiskTooSlow, StorageFailing, StreamStopped, FilesystemUnreadable, IndexRebuilt, RetentionPolicyInvalid,
         RetentionLimitNotMet, RetentionLockedExceedsLimit, RetentionLimitUnreachable, RetentionDeleteFailed,
+        SavedConfigurationUnreadable,
     ];
 
     /// <summary>Every kind listed above, in the order above.</summary>
@@ -81,5 +85,6 @@ public static class AlertKinds
         DatabaseBehindMediaCore, SettingsUnreadable, CameraRecordDamaged, RetentionTargetNotMet,
         DiskTooSlow, StorageFailing, StreamStopped, FilesystemUnreadable, IndexRebuilt, RetentionPolicyInvalid,
         RetentionLimitNotMet, RetentionLockedExceedsLimit, RetentionLimitUnreachable, RetentionDeleteFailed,
+        SavedConfigurationUnreadable,
     ];
 }

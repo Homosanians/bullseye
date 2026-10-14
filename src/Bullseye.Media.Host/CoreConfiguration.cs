@@ -74,6 +74,14 @@ public sealed record CoreConfiguration(
 public sealed record CameraRefusal(string CameraId, string Reason);
 
 /// <summary>
+/// A camera an apply is not to change (<see cref="MediaCore.ApplyAsync(CoreConfiguration, IReadOnlyList{CameraHold})"/>):
+/// what runs for it stays as it runs. <paramref name="Refused"/> false: the sender asked to keep it so (it cannot describe it
+/// now); true: the sender described it and the description could not be read, which refuses it. <paramref name="Reason"/>
+/// is a sentence that names no address and no login.
+/// </summary>
+public sealed record CameraHold(string CameraId, string Reason, bool Refused);
+
+/// <summary>
 /// One camera of the configuration last applied, as the media core has it. <paramref name="RunsVersion"/>
 /// is the version of the configuration its running settings were taken from, or null when nothing
 /// runs for it. <paramref name="RefusedReason"/> is null for a camera that runs what was asked; otherwise
