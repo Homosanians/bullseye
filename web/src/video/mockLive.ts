@@ -1,0 +1,105 @@
+/*
+ * The live socket of the in-memory box, used with src/api/mock.ts by `npm run dev` and by the
+ * e2e build. Like the mocked API it never touches the network, and it is not part of a
+ * production bundle (scripts/check-bundle.mjs looks for MOCK_LIVE_MARK).
+ *
+ * It has no picture. There is no encoded video in this repository, and bytes that are not
+ * video would only make a real media source fail. So it speaks the socket's control flow:
+ * it opens, describes a stream or not, and closes with the server's codes. That a browser
+ * shows the media core's real output was measured by the reviewers of Tasks 4 and 14 and is
+ * tested against the running stack in Task 37, not here.
+ *
+ * By default every stream closes with 4004, "no stream yet", so a tile says it waits for the
+ * camera. One camera, `gate`, describes its stream and then stays silent: its tile sets up a
+ * real media source and says it connects. A test can pass a script of its own.
+ */
+import { CLOSE_NO_STREAM, type LiveInit, type WebSocketLike } from './liveStream';
+
+export const MOCK_LIVE_MARK = 'sim-live-socket-1';
+
+export type MockLiveScript =
+  /** Opens, then closes with 4004. */
+  | { kind: 'no-stream' }
+  /** Opens and describes the stream; no media follows. */
+  | { kind: 'silent'; init: LiveInit }
+  /**
+   * Opens, describes the stream, then sends opaque bytes: 24 where the init segment would be
+   * and `frames` messages of 1, 2, 3… bytes. Only for a media source that is a stand-in too.
+   */
+  | { kind: 'frames'; init: LiveInit; frames: number; close?: number };
+
+const STREAMS: Record<string, LiveInit> = {
+  main: { codec: 'hvc1.1.6.L150.90', width: 3840, height: 2160 },
+  sub: { codec: 'avc1.64001E', width: 640, height: 360 },
+};
+
+/** The one mocked camera whose stream is described. */
+const DESCRIBED_DEVICE = 'gate';
+
+/** What the mocked box does with a socket to this address. */
+export function mockLiveScript(url: string): MockLiveScript {
+  const match = /\/devices\/([^/]+)\/live\/(main|sub)$/.exec(url);
+  const init = STREAMS[match?.[2] ?? ''];
+  if (!match || !init || decodeURIComponent(match[1] ?? '') !== DESCRIBED_DEVICE) {
+    return { kind: 'no-stream' };
+  }
+  return { kind: 'silent', init };
+}
+
+/** A socket that never touches the network. Everything it says arrives on a later task, as from a network. */
+export function createMockLiveSocket(
+  url: string,
+  script: MockLiveScript = mockLiveScript(url),
+): WebSocketLike & { readonly label: string } {
+  const timers = new Set<ReturnType<typeof setTimeout>>();
+  let closed = false;
+
+  const socket: WebSocketLike & { readonly label: string } = {
+    label: MOCK_LIVE_MARK,
+    binaryType: 'blob',
+    onopen: null,
+    onmessage: null,
+    onclose: null,
+    onerror: null,
+    close() {
+      closed = true;
+      for (const timer of timers) clearTimeout(timer);
+      timers.clear();
+    },
+  };
+
+  const steps: (() => void)[] = [() => socket.onopen?.()];
+  const say = (data: unknown) => steps.push(() => socket.onmessage?.({ data }));
+  const end = (code: number) =>
+    steps.push(() => {
+      closed = true;
+      socket.onclose?.({ code });
+    });
+
+  if (script.kind === 'no-stream') {
+    end(CLOSE_NO_STREAM);
+  } else {
+    say(JSON.stringify({ type: 'init', ...script.init }));
+    if (script.kind === 'frames') {
+      say(new ArrayBuffer(24));
+      for (let frame = 1; frame <= script.frames; frame++) say(new ArrayBuffer(frame));
+      if (script.close !== undefined) end(script.close);
+    }
+  }
+
+  // One step per task, in order, so the listeners are set before the first one runs.
+  const run = (index: number) => {
+    const step = steps[index];
+    if (!step) return;
+    const timer = setTimeout(() => {
+      timers.delete(timer);
+      if (closed) return;
+      step();
+      run(index + 1);
+    }, 0);
+    timers.add(timer);
+  };
+  run(0);
+
+  return socket;
+}

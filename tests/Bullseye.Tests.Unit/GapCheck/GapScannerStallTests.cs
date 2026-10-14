@@ -1,9 +1,12 @@
 using Bullseye.Media.Domain;
+using Bullseye.Tests.Unit.Delivery;
 using Bullseye.Tests.Unit.Mp4;
 using Bullseye.Tools.GapCheck;
 
 namespace Bullseye.Tests.Unit.GapCheck;
 
+// One test here reads how much memory the whole process holds, which other tests running beside it would change.
+[Collection(MeasuredAlone.Name)]
 public sealed class GapScannerStallTests : IDisposable
 {
     private const uint Fps25 = 3_600;

@@ -1,0 +1,463 @@
+/*
+ * Media Source Extensions with a queue in front. A source buffer takes one operation at a
+ * time and says when it is done; everything here (appends, an offset, a change of type, a
+ * removal) waits its turn. The same class plays live streams and recordings: `live` adds what
+ * only live needs, which is staying close behind the newest frame and forgetting the past.
+ *
+ * It is written against small interfaces, not against the browser's classes, so its rules are
+ * tested without a media stack (mse.test.ts). The browser's own MediaSource, SourceBuffer and
+ * <video> fit them.
+ *
+ * The live rules, in seconds of video:
+ *
+ * - The player aims at LIVE_EDGE_SECONDS behind the newest frame. A player right at the edge
+ *   has no cushion and stalls on every frame. It can start closer than that: it begins where
+ *   the server's backlog puts it (a picture at once matters more), and gets its cushion at the
+ *   first stall, by the hold below.
+ * - Whenever more than LIVE_LAG_LIMIT_SECONDS (the edge plus half a second) is buffered ahead,
+ *   it jumps to the edge. Without this a player sits wherever the first burst left it, and
+ *   falls behind for good by the length of every pause of the camera.
+ * - After a stall (`waiting`): with video ahead it jumps to the edge; with none it holds the
+ *   picture until LIVE_EDGE_SECONDS are buffered again and then plays. It never seeks back.
+ *   A `waiting` before anything is buffered is the start, and is left alone.
+ * - Both distances grow with the camera's frame length: the edge is at least one and a half
+ *   frames, and the limit at least one frame more than the edge. At 5 frames a second and
+ *   above nothing changes.
+ * - A slow camera is not played, it is stepped. A browser stalls when the playhead reaches
+ *   the last buffered frame, so a video cannot play towards a frame that comes a second
+ *   later without stalling at every one, or sitting seconds behind. With frames of
+ *   STEP_ENTER_SECONDS or longer the video is paused and, after every append, moved to the
+ *   middle of the newest frame: every frame is shown, one frame late (measured in Chrome
+ *   154: 1006 ms behind at 1 frame a second, 508 ms at 2, no stall, none dropped). It plays
+ *   again when the frames get shorter than STEP_LEAVE_SECONDS.
+ * - It keeps LIVE_KEEP_SECONDS behind the playhead and removes what is older, in steps of
+ *   LIVE_TRIM_SLACK_SECONDS and only up to a keyframe it has seen (see fragment.ts for why).
+ */
+import type { MediaSourceLike } from './codecs';
+import { startsWithKeyframe } from './fragment';
+
+/**
+ * How far behind the newest frame a live player sits. 0.3 s played a loopback stream in
+ * Chrome 154 for 20 s with no dropped frame and no stall (the Task 14 review's measurement);
+ * 0.2 s more is added here for a real network and for sub streams of few frames per second.
+ */
+export const LIVE_EDGE_SECONDS = 0.5;
+/** A live player with more than this buffered ahead jumps to the edge. */
+export const LIVE_LAG_LIMIT_SECONDS = LIVE_EDGE_SECONDS + 0.5;
+/** How much a live player keeps behind the playhead. */
+export const LIVE_KEEP_SECONDS = 10;
+/** A live player trims only when this much more than it keeps has gathered, not on every frame. */
+export const LIVE_TRIM_SLACK_SECONDS = 5;
+/**
+ * A live buffer longer than this could not be trimmed (no keyframe was seen where one was
+ * needed). The player fails, and its owner starts over with a new media source.
+ */
+export const LIVE_MAX_BUFFER_SECONDS = 120;
+/** A live queue larger than this means the tab cannot keep up; the player fails and its owner reconnects. */
+export const MAX_LIVE_QUEUE_BYTES = 32 * 1024 * 1024;
+/** A live stream whose last two frames are both this long or longer is stepped, not played. */
+export const STEP_ENTER_SECONDS = 0.4;
+/** A stepped stream plays again when a frame is shorter than this. Lower than the way in, so a pace at the border does not flap. */
+export const STEP_LEAVE_SECONDS = 0.3;
+/** How much a player of recordings keeps behind the playhead when the buffer is full. */
+const KEEP_BEHIND_SECONDS = 5;
+/** A removal ends this far before a keyframe, so that rounding can never take the keyframe with it. */
+const KEYFRAME_GUARD_SECONDS = 0.001;
+/** A stepped player already this close to where it should be is left there. */
+const STEP_MIN_SECONDS = 0.01;
+/** A jump forward of less than this is not worth a seek. */
+const JUMP_MIN_SECONDS = 0.05;
+
+export interface TimeRangesLike {
+  readonly length: number;
+  start(index: number): number;
+  end(index: number): number;
+}
+
+/** What of SourceBuffer the player uses. */
+export interface SourceBufferLike {
+  readonly updating: boolean;
+  readonly buffered: TimeRangesLike;
+  timestampOffset: number;
+  appendBuffer(bytes: ArrayBuffer): void;
+  remove(start: number, end: number): void;
+  changeType(mime: string): void;
+  abort(): void;
+  addEventListener(type: 'updateend' | 'error', listener: () => void): void;
+  removeEventListener(type: 'updateend' | 'error', listener: () => void): void;
+}
+
+/** What of a MediaSource object the player uses. */
+export interface MediaSourceInstance {
+  readonly readyState: string;
+  addSourceBuffer(mime: string): SourceBufferLike;
+  addEventListener(type: 'sourceopen', listener: () => void): void;
+  removeEventListener(type: 'sourceopen', listener: () => void): void;
+}
+
+/** The class itself: `MediaSource`, `ManagedMediaSource`, or a test's stand-in. */
+export type MediaSourceClass = MediaSourceLike & (new () => MediaSourceInstance);
+
+/** What of a <video> element the player uses. */
+export interface VideoLike {
+  currentTime: number;
+  readonly seeking: boolean;
+  src: string;
+  removeAttribute(name: string): void;
+  load(): void;
+  play(): Promise<void>;
+  pause(): void;
+  addEventListener(type: string, listener: () => void): void;
+  removeEventListener(type: string, listener: () => void): void;
+}
+
+type Step =
+  | { kind: 'append'; bytes: ArrayBuffer; retried: boolean }
+  | { kind: 'offset'; seconds: number }
+  | { kind: 'type'; mime: string }
+  | { kind: 'remove'; start: number; end: number; done?: () => void };
+
+export interface MsePlayerOptions {
+  live?: boolean;
+  /** Called once, when the player gives up. Its owner shows why and starts over. */
+  onFailed?: (reason: string) => void;
+}
+
+export class MsePlayer {
+  private readonly source: MediaSourceInstance;
+  private buffer: SourceBufferLike | null = null;
+  private readonly steps: Step[] = [];
+  /** The step the buffer is working on, or 'room' for a removal that makes room for the next append. */
+  private inFlight: Step | 'room' | null = null;
+  private url: string | null = null;
+  private stopped = false;
+  private reason: string | null = null;
+  /** Where the keyframes the live player has appended start, oldest first. */
+  private readonly keyframes: number[] = [];
+  /** True while a live player waits, paused, for its cushion. */
+  private holding = false;
+  /** True while a live player shows a slow stream frame by frame, paused. */
+  private stepping = false;
+  /** Where the buffer ended when the append in flight began. */
+  private appendedAt: number | null = null;
+  /** By how much the last two appends made the buffer longer: the length of their frames. */
+  private growths: number[] = [];
+  private resolveStart: (() => void) | null = null;
+  private mime = '';
+
+  constructor(
+    private readonly video: VideoLike,
+    Source: new () => MediaSourceInstance,
+    private readonly options: MsePlayerOptions = {},
+  ) {
+    // A new media source for every player: a connection's MP4 timeline starts over at zero.
+    this.source = new Source();
+  }
+
+  /** Why the player gave up, or null while it works. */
+  get failed(): string | null {
+    return this.reason;
+  }
+
+  /** The bytes handed to `append` that are not in the buffer yet. */
+  get queuedBytes(): number {
+    const waiting = this.inFlight !== null && this.inFlight !== 'room' ? [this.inFlight] : [];
+    return [...waiting, ...this.steps].reduce(
+      (sum, step) => sum + (step.kind === 'append' ? step.bytes.byteLength : 0),
+      0,
+    );
+  }
+
+  /**
+   * Attaches the source to the video element and makes the source buffer. Resolves when the
+   * source is open; appends made before that wait in the queue. A live player starts playing
+   * by itself (the element must be muted for a browser to allow that).
+   */
+  start(mime: string): Promise<void> {
+    return new Promise((resolve) => {
+      this.resolveStart = resolve;
+      this.mime = mime;
+      this.source.addEventListener('sourceopen', this.onSourceOpen);
+      this.video.addEventListener('error', this.onVideoError);
+      if (this.options.live) this.video.addEventListener('waiting', this.onWaiting);
+      // An object address takes a MediaSource; the interface here is the part of it the player uses.
+      this.url = URL.createObjectURL(this.source as unknown as MediaSource);
+      this.video.src = this.url;
+      if (this.options.live) this.play();
+    });
+  }
+
+  append(bytes: ArrayBuffer): void {
+    if (this.stopped || this.reason !== null) return;
+    this.steps.push({ kind: 'append', bytes, retried: false });
+    if (this.options.live && this.queuedBytes > MAX_LIVE_QUEUE_BYTES) {
+      this.fail('The video fell too far behind.');
+      return;
+    }
+    this.pump();
+  }
+
+  /** Where on the player's timeline the next appended file begins, in seconds. Not for live. */
+  setTimestampOffset(seconds: number): void {
+    if (this.stopped || this.reason !== null) return;
+    this.steps.push({ kind: 'offset', seconds });
+    this.pump();
+  }
+
+  changeType(mime: string): void {
+    if (this.stopped || this.reason !== null) return;
+    this.steps.push({ kind: 'type', mime });
+    this.pump();
+  }
+
+  /**
+   * Forgets everything buffered and queued, for a seek to somewhere else. An append already in
+   * the buffer's hands finishes first. Does not resolve on a player that stopped or failed.
+   */
+  clear(): Promise<void> {
+    this.steps.length = 0;
+    return new Promise((resolve) => {
+      if (this.stopped || this.reason !== null) return;
+      this.steps.push({ kind: 'remove', start: 0, end: Infinity, done: resolve });
+      this.pump();
+    });
+  }
+
+  /** Releases the video element, the media source and its object address. Safe to call twice. */
+  stop(): void {
+    if (this.stopped) return;
+    this.stopped = true;
+    this.steps.length = 0;
+    this.inFlight = null;
+    this.source.removeEventListener('sourceopen', this.onSourceOpen);
+    this.video.removeEventListener('error', this.onVideoError);
+    this.video.removeEventListener('waiting', this.onWaiting);
+    const buffer = this.buffer;
+    this.buffer = null;
+    if (buffer) {
+      buffer.removeEventListener('updateend', this.onUpdateEnd);
+      buffer.removeEventListener('error', this.onBufferError);
+      try {
+        // An append in flight would otherwise keep its bytes until the source is collected.
+        if (buffer.updating && this.source.readyState === 'open') buffer.abort();
+      } catch {
+        // The source closed under it: there is nothing left to abort.
+      }
+    }
+    if (this.url !== null) {
+      this.video.removeAttribute('src');
+      this.video.load();
+      URL.revokeObjectURL(this.url);
+      this.url = null;
+    }
+  }
+
+  private readonly onSourceOpen = (): void => {
+    this.source.removeEventListener('sourceopen', this.onSourceOpen);
+    if (this.stopped || this.buffer) return;
+    try {
+      this.buffer = this.source.addSourceBuffer(this.mime);
+    } catch (error) {
+      this.fail(error instanceof Error ? error.message : 'The browser refused the video.');
+      return;
+    }
+    this.buffer.addEventListener('updateend', this.onUpdateEnd);
+    this.buffer.addEventListener('error', this.onBufferError);
+    this.resolveStart?.();
+    this.resolveStart = null;
+    this.pump();
+  };
+
+  private readonly onUpdateEnd = (): void => {
+    if (this.reason !== null) return;
+    const done = this.inFlight;
+    this.inFlight = null;
+    if (this.options.live && done !== null && done !== 'room' && done.kind === 'append') {
+      const grown = (this.edge() ?? 0) - (this.appendedAt ?? 0);
+      // The init segment adds nothing, and is no frame.
+      if (grown > 0) this.growths = [...this.growths.slice(-1), grown];
+    }
+    if (done !== null && done !== 'room' && done.kind === 'remove') done.done?.();
+    if (this.options.live && this.steps.length === 0) this.followEdge();
+    this.pump();
+  };
+
+  private readonly onBufferError = (): void => {
+    this.fail('The browser could not decode the video.');
+  };
+
+  private readonly onVideoError = (): void => {
+    this.fail('The browser could not play the video.');
+  };
+
+  /** A live player stalled: it ran out of video, or stands in front of a hole. */
+  private readonly onWaiting = (): void => {
+    // A seek stalls too, until its picture is decoded; that is not a stall of the stream.
+    if (this.stopped || this.reason !== null || this.video.seeking) return;
+    const edge = this.edge();
+    // Nothing is buffered yet: this is the start. A hold here would only delay the first picture.
+    // A stepped stream is paused and does not stall; an event from before it was is not for it.
+    if (edge === null || this.stepping) return;
+    const behind = this.edgeSeconds();
+    if (edge - behind > this.video.currentTime + JUMP_MIN_SECONDS) {
+      this.video.currentTime = edge - behind;
+      return;
+    }
+    // Too little is buffered to play smoothly. Seeking back would show the same moment twice
+    // (and for ever, once the camera is gone), so the picture is held until the cushion is back.
+    this.holding = true;
+    this.video.pause();
+  };
+
+  private play(): void {
+    this.video.play().catch(() => {
+      // Interrupted by a hold or by the player stopping, or refused by the browser. A refused
+      // start leaves the first picture standing; the next play() after a hold tries again.
+    });
+  }
+
+  /**
+   * The camera's frame length as the buffer shows it: the shorter of the last two frames, so
+   * that the one long frame after a pause of the camera is not taken for its pace. Zero until
+   * two frames are in.
+   */
+  private frameSeconds(): number {
+    return this.growths.length < 2 ? 0 : Math.min(...this.growths);
+  }
+
+  /** How far behind the newest frame to play: LIVE_EDGE_SECONDS, or one and a half frames if that is more. */
+  private edgeSeconds(): number {
+    return Math.max(LIVE_EDGE_SECONDS, 1.5 * this.frameSeconds());
+  }
+
+  /** With more than this buffered ahead, jump: the edge plus half a second, or plus a frame if that is more. */
+  private lagLimitSeconds(): number {
+    return (
+      this.edgeSeconds() + Math.max(LIVE_LAG_LIMIT_SECONDS - LIVE_EDGE_SECONDS, this.frameSeconds())
+    );
+  }
+
+  private edge(): number | null {
+    const ranges = this.buffer?.buffered;
+    return ranges && ranges.length > 0 ? ranges.end(ranges.length - 1) : null;
+  }
+
+  private fail(reason: string): void {
+    if (this.stopped || this.reason !== null) return;
+    this.reason = reason;
+    this.steps.length = 0;
+    this.inFlight = null;
+    this.options.onFailed?.(reason);
+  }
+
+  private pump(): void {
+    const buffer = this.buffer;
+    while (
+      buffer &&
+      !buffer.updating &&
+      this.inFlight === null &&
+      !this.stopped &&
+      this.reason === null
+    ) {
+      const step = this.steps.shift();
+      if (!step) return;
+      try {
+        if (step.kind === 'offset') {
+          buffer.timestampOffset = step.seconds;
+        } else if (step.kind === 'type') {
+          buffer.changeType(step.mime);
+        } else if (step.kind === 'remove') {
+          buffer.remove(step.start, step.end);
+          this.inFlight = step;
+        } else {
+          const at = this.edge() ?? 0;
+          buffer.appendBuffer(step.bytes);
+          this.inFlight = step;
+          this.appendedAt = at;
+          // A frame starts where the buffer ended: the stream has no holes (a hole ends the connection).
+          if (this.options.live && startsWithKeyframe(step.bytes) === true) this.keyframes.push(at);
+        }
+      } catch (error) {
+        if (
+          step.kind === 'append' &&
+          !step.retried &&
+          !this.options.live &&
+          this.isFull(error) &&
+          this.makeRoom(buffer)
+        ) {
+          step.retried = true;
+          this.steps.unshift(step);
+          return;
+        }
+        // A live player does not make room: its buffer is short already, so something is wrong.
+        this.fail(error instanceof Error ? error.message : 'The browser refused the video.');
+      }
+    }
+  }
+
+  private isFull(error: unknown): boolean {
+    return error instanceof DOMException && error.name === 'QuotaExceededError';
+  }
+
+  /** Removes what lies well behind the playhead. False when there is nothing to remove. */
+  private makeRoom(buffer: SourceBufferLike): boolean {
+    const end = this.video.currentTime - KEEP_BEHIND_SECONDS;
+    if (buffer.buffered.length === 0 || end <= buffer.buffered.start(0)) return false;
+    buffer.remove(buffer.buffered.start(0), end);
+    this.inFlight = 'room';
+    return true;
+  }
+
+  /** Keeps a live player close behind the newest frame, and its buffer short. Runs when the queue is empty. */
+  private followEdge(): void {
+    const ranges = this.buffer?.buffered;
+    if (!ranges || ranges.length === 0) return;
+    const start = ranges.start(0);
+    const edge = ranges.end(ranges.length - 1);
+    const video = this.video;
+
+    // The server starts every viewer at zero. Should it ever not, play from where the video starts.
+    if (video.currentTime < start) video.currentTime = start;
+    const frame = this.frameSeconds();
+    if (frame >= (this.stepping ? STEP_LEAVE_SECONDS : STEP_ENTER_SECONDS)) {
+      if (!this.stepping) {
+        this.stepping = true;
+        this.holding = false;
+        video.pause();
+      }
+      // The middle of the newest frame: well inside it, whatever rounding does to its ends.
+      const target = edge - frame / 2;
+      if (!video.seeking && Math.abs(video.currentTime - target) > STEP_MIN_SECONDS) {
+        video.currentTime = target;
+      }
+    } else {
+      if (this.stepping) {
+        // Faster again: play, as soon as the cushion is there.
+        this.stepping = false;
+        this.holding = true;
+      }
+      const behind = this.edgeSeconds();
+      if (!video.seeking && edge - video.currentTime > this.lagLimitSeconds()) {
+        video.currentTime = edge - behind;
+      }
+      if (this.holding && edge - video.currentTime >= behind) {
+        this.holding = false;
+        this.play();
+      }
+    }
+
+    const keepFrom = video.currentTime - LIVE_KEEP_SECONDS;
+    if (keepFrom - start >= LIVE_TRIM_SLACK_SECONDS) {
+      const index = this.keyframes.findLastIndex((time) => time <= keepFrom);
+      const end = (this.keyframes[index] ?? start) - KEYFRAME_GUARD_SECONDS;
+      if (end > start) {
+        this.keyframes.splice(0, index);
+        this.steps.push({ kind: 'remove', start, end });
+        return;
+      }
+    }
+    if (edge - start > LIVE_MAX_BUFFER_SECONDS) {
+      this.fail('The video buffer grew too long.');
+    }
+  }
+}

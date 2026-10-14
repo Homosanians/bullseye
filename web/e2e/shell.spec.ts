@@ -13,14 +13,14 @@ const PLACEHOLDER_AREAS = new Set(
   ].map((match) => match[1]),
 );
 
-test('opens on Devices inside the shell', async ({ page }) => {
+test('opens on the live grid inside the shell', async ({ page }) => {
   await page.goto('./');
 
   await expect(page.getByRole('banner')).toContainText('Home');
   await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link')).toHaveCount(7);
-  await expect(page.getByRole('link', { name: 'Devices' })).toHaveAttribute('aria-current', 'page');
-  await expect(page.getByRole('table', { name: 'Devices' })).toBeVisible();
-  await expect(page).toHaveTitle('Devices · Bullseye');
+  await expect(page.getByRole('link', { name: 'Live' })).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByRole('list', { name: 'Cameras' })).toBeVisible();
+  await expect(page).toHaveTitle('Live · Bullseye');
 });
 
 test('the rail navigates between the areas', async ({ page }) => {
@@ -28,7 +28,7 @@ test('the rail navigates between the areas', async ({ page }) => {
   const rail = page.getByRole('navigation', { name: 'Main' });
 
   expect(PLACEHOLDER_AREAS.size).toBeGreaterThan(0);
-  for (const area of ['Live', 'Timeline', 'Search', 'Rules', 'Settings', 'Logs']) {
+  for (const area of ['Timeline', 'Search', 'Rules', 'Settings', 'Logs']) {
     await rail.getByRole('link', { name: area }).click();
 
     await expect(page).toHaveURL(new RegExp(`#/${area.toLowerCase()}$`));
@@ -44,11 +44,16 @@ test('the rail navigates between the areas', async ({ page }) => {
 
   await rail.getByRole('link', { name: 'Devices' }).click();
   await expect(page.getByRole('table', { name: 'Devices' })).toBeVisible();
+  await expect(page).toHaveTitle('Devices · Bullseye');
+
+  await rail.getByRole('link', { name: 'Live' }).click();
+  await expect(page.getByRole('list', { name: 'Cameras' })).toBeVisible();
+  await expect(rail.getByRole('link', { name: 'Live' })).toHaveAttribute('aria-current', 'page');
 });
 
 test('the rail works from the keyboard, and the browser history follows', async ({ page }) => {
   await page.goto('./');
-  await expect(page.getByRole('table', { name: 'Devices' })).toBeVisible();
+  await expect(page.getByRole('list', { name: 'Cameras' })).toBeVisible();
 
   // The skip link comes first, then the top bar: the health indicator and the account menu.
   await page.keyboard.press('Tab');
@@ -67,8 +72,8 @@ test('the rail works from the keyboard, and the browser history follows', async 
   await expect(page.getByRole('region', { name: 'Rules' })).toBeVisible();
 
   await page.goBack();
-  await expect(page.getByRole('table', { name: 'Devices' })).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Devices' })).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByRole('list', { name: 'Cameras' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Live' })).toHaveAttribute('aria-current', 'page');
 });
 
 test('the active rail icon takes the accent colour', async ({ page }) => {
@@ -86,8 +91,8 @@ test('the active rail icon takes the accent colour', async ({ page }) => {
   await expect(page.getByRole('link', { name: 'Devices' })).not.toHaveCSS('color', accent);
 });
 
-test('an unknown address falls back to Devices', async ({ page }) => {
+test('an unknown address falls back to the live grid', async ({ page }) => {
   await page.goto('./#/no-such-area');
 
-  await expect(page.getByRole('table', { name: 'Devices' })).toBeVisible();
+  await expect(page.getByRole('list', { name: 'Cameras' })).toBeVisible();
 });

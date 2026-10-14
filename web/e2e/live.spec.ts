@@ -1,0 +1,125 @@
+import { expect, test } from './fixtures';
+
+/*
+ * The live grid in a real browser, on the mocked box. The mock has no picture (see
+ * src/video/mockLive.ts): these tests are about the grid, the tiles' states and the browser's
+ * real MediaSource being set up without an error. That the media core's output plays is
+ * tested against the running stack, in e2e-full.
+ */
+
+test('the live grid is the landing page and shows a tile per camera, each saying its state', async ({
+  page,
+}) => {
+  await page.goto('./');
+
+  const grid = page.getByRole('list', { name: 'Cameras' });
+  await expect(grid.getByRole('listitem')).toHaveCount(10);
+
+  // The mocked box describes one camera's stream and has "no stream yet" for the others.
+  const gate = grid.getByRole('figure', { name: 'Gate' });
+  await expect(gate).toHaveAttribute('data-state', 'connecting');
+  await expect(gate).toContainText('Connecting…');
+  await expect(grid.getByRole('figure', { name: 'Yard' })).toContainText('Waiting for camera');
+  await expect(grid.locator('[data-state="waiting"]')).toHaveCount(9);
+  // The box has this camera as offline. Its tile asks for the stream all the same.
+  await expect(grid.getByRole('figure', { name: 'Workshop' })).toContainText('Offline');
+});
+
+test('the described stream gets a media source of its own in this browser', async ({ page }) => {
+  await page.goto('./');
+  const gate = page.getByRole('figure', { name: 'Gate' });
+
+  // An object address on the front video is the media source the player made for the stream.
+  await expect(gate.getByLabel('Live view of Gate')).toHaveAttribute('src', /^blob:/);
+  await expect(gate.locator('video')).toHaveCount(2);
+  // Muted, or the browser would not let it start by itself.
+  expect(
+    await gate
+      .locator('video')
+      .evaluateAll((videos: HTMLVideoElement[]) => videos.every((video) => video.muted)),
+  ).toBe(true);
+});
+
+test('four columns for ten cameras, tiles in 16:9, 8 px apart', async ({ page }) => {
+  await page.goto('./');
+  const tiles = page.getByRole('list', { name: 'Cameras' }).getByRole('figure');
+  await expect(tiles).toHaveCount(10);
+
+  const boxes = await tiles.evaluateAll((elements) =>
+    elements.map((element) => {
+      const { x, y, width, height } = element.getBoundingClientRect();
+      return { x, y, width, height };
+    }),
+  );
+  const [first, second, , , fifth] = boxes;
+  if (!first || !second || !fifth) throw new Error('fewer tiles than expected');
+
+  expect(new Set(boxes.map((box) => Math.round(box.x))).size).toBe(4);
+  expect(first.width / first.height).toBeCloseTo(16 / 9, 1);
+  expect(second.x - (first.x + first.width)).toBeCloseTo(8, 0);
+  expect(fifth.y - (first.y + first.height)).toBeCloseTo(8, 0);
+});
+
+test('a narrow screen gets fewer columns, and never a tile narrower than 200 px', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 520, height: 900 });
+  await page.goto('./');
+  const tiles = page.getByRole('list', { name: 'Cameras' }).getByRole('figure');
+  await expect(tiles).toHaveCount(10);
+
+  const widths = await tiles.evaluateAll((elements) =>
+    elements.map((element) => element.getBoundingClientRect().width),
+  );
+  const lefts = await tiles.evaluateAll((elements) =>
+    elements.map((element) => Math.round(element.getBoundingClientRect().x)),
+  );
+
+  expect(Math.min(...widths)).toBeGreaterThanOrEqual(200);
+  expect(new Set(lefts).size).toBe(2);
+});
+
+test('a tile’s stream is switched from the keyboard', async ({ page }) => {
+  await page.goto('./');
+  const yard = page.getByRole('figure', { name: 'Yard' });
+  const choice = yard.getByRole('radiogroup', { name: 'Stream of Yard' });
+  await expect(choice.getByRole('radio', { name: 'Sub' })).toBeChecked();
+
+  await choice.getByRole('radio', { name: 'Sub' }).focus();
+  // The switch is quiet until the tile is pointed at or has the focus.
+  await expect(choice).toHaveCSS('opacity', '1');
+  await page.keyboard.press('ArrowRight');
+
+  await expect(choice.getByRole('radio', { name: 'Main' })).toBeChecked();
+  await expect(choice.getByRole('radio', { name: 'Main' })).toBeFocused();
+  // Only this tile changed its stream.
+  await expect(
+    page.getByRole('figure', { name: 'Hall' }).getByRole('radio', { name: 'Sub' }),
+  ).toBeChecked();
+  // The state of the tile in use is said in the grid's one polite region.
+  await expect(page.getByRole('status').filter({ hasText: 'Yard:' })).toHaveCount(1);
+});
+
+test('tiles scrolled out of view let go of their streams, and take them up again when they return', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 520, height: 420 });
+  await page.goto('./');
+  const grid = page.getByRole('list', { name: 'Cameras' });
+  const gate = grid.getByRole('figure', { name: 'Gate' });
+  const orchard = grid.getByRole('figure', { name: 'Orchard' });
+
+  // The last camera starts below the fold: it has not connected at all.
+  await expect(gate).toHaveAttribute('data-state', 'connecting');
+  await expect(orchard).toHaveAttribute('data-state', 'paused');
+  await expect(orchard).toContainText('Paused');
+
+  await orchard.scrollIntoViewIfNeeded();
+  await expect(orchard).toHaveAttribute('data-state', 'waiting');
+  // Out of view for two seconds: the first tile's media source is released.
+  await expect(gate).toHaveAttribute('data-state', 'paused', { timeout: 5000 });
+  await expect(gate.locator('video[src]')).toHaveCount(0);
+
+  await gate.scrollIntoViewIfNeeded();
+  await expect(gate).toHaveAttribute('data-state', 'connecting');
+});

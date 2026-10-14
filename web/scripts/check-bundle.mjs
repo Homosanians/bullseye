@@ -1,5 +1,5 @@
 // Fails when the production bundle in dist/ contains development-only code:
-// the in-memory API mock or the component gallery. Run it after `npm run build`.
+// the in-memory API mock, its live socket or the component gallery. Run it after `npm run build`.
 import { readFileSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
@@ -10,6 +10,7 @@ const markers = [
   { text: 'sim-camera-1', source: 'src/api/mock.ts', what: 'the API mock' },
   { text: 'sim-admin-1', source: 'src/api/mock.ts', what: 'the API mock' },
   { text: 'found-barn', source: 'src/api/mock.ts', what: 'the API mock' },
+  { text: 'sim-live-socket-1', source: 'src/video/mockLive.ts', what: 'the mocked live socket' },
   { text: 'Match confidence', source: 'src/screens/Gallery.tsx', what: 'the component gallery' },
 ];
 
