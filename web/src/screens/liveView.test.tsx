@@ -1,0 +1,259 @@
+import { act, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { useSyncExternalStore } from 'react';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { parseRoute } from '../App';
+import { createApiClient } from '../api/client';
+import { ApiContext } from '../api/context';
+import { createMockControlPlane } from '../api/mock';
+import { LiveSocketContext } from '../video/context';
+import { fakeSockets, fakeSourceClass, initSegment, keyframe } from '../video/fakes';
+import { HIDE_DELAY_MS } from '../video/liveGrid';
+import { Live } from './Live';
+
+/*
+ * The one-camera view: `#/live/<id>` over the grid, on the same tile, and the tile's own
+ * switch of stream, which is the same hand-over. The hand-over's timing is in
+ * livePlayer.test.ts and handOver.test.ts; here it is the screen around it.
+ */
+
+const LIVE = 'ws://localhost:3000/api/v1/devices';
+const INIT = { type: 'init', codec: 'avc1.64001E', width: 640, height: 360, startMs: 1_000_000 };
+
+function subscribe(onChange: () => void) {
+  window.addEventListener('hashchange', onChange);
+  return () => {
+    window.removeEventListener('hashchange', onChange);
+  };
+}
+
+/** The live area as the shell gives it its path. */
+function LiveRoute() {
+  const hash = useSyncExternalStore(subscribe, () => window.location.hash);
+  return <Live path={parseRoute(hash).path} />;
+}
+
+beforeEach(() => {
+  window.location.hash = '#/live';
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  window.location.hash = '';
+});
+
+function renderRoute() {
+  const sockets = fakeSockets();
+  const sources = fakeSourceClass();
+  vi.stubGlobal('MediaSource', sources.Source);
+  const view = render(
+    <ApiContext value={createApiClient({ fetch: createMockControlPlane().fetch })}>
+      <LiveSocketContext value={sockets.create}>
+        <LiveRoute />
+      </LiveSocketContext>
+    </ApiContext>,
+  );
+  const socketOf = (device: string, stream = 'sub') =>
+    waitFor(() => {
+      const url = `${LIVE}/${device}/live/${stream}`;
+      const socket = sockets.opened.findLast((candidate) => candidate.url === url);
+      if (!socket) throw new Error(`no socket to ${url}`);
+      return socket;
+    });
+  /** Gate's sub stream describes itself and brings its first picture. */
+  const gatePlays = async () => {
+    const sub = await socketOf('gate');
+    act(() => {
+      sub.open();
+      sub.text(INIT);
+      sub.binary(initSegment());
+      const source = sources.made.at(-1);
+      source?.open();
+      source?.buffer.finish([]);
+      sub.binary(keyframe());
+      source?.buffer.grow(0.04);
+    });
+    await waitFor(() => {
+      expect(screen.getByRole('figure', { name: 'Gate' })).toHaveAttribute('data-state', 'playing');
+    });
+    return sub;
+  };
+  return { ...view, sockets, sources, socketOf, gatePlays };
+}
+
+test('a tile switched to main keeps its picture: the sub socket stays open while main comes', async () => {
+  const user = userEvent.setup();
+  const { socketOf, gatePlays } = renderRoute();
+  const sub = await gatePlays();
+  const gate = screen.getByRole('figure', { name: 'Gate' });
+  const picture = within(gate).getByLabelText('Live view of Gate');
+
+  await user.click(within(gate).getByRole('radio', { name: 'Main' }));
+
+  const main = await socketOf('gate', 'main');
+  expect(sub.closed).toBe(false);
+  expect(main.closed).toBe(false);
+  // The same element, still holding the sub picture.
+  expect(within(gate).getByLabelText('Live view of Gate')).toBe(picture);
+  expect(picture).toHaveAttribute('src', 'blob:test');
+  expect(gate).toHaveAttribute('data-showing', 'sub');
+  expect(gate).toHaveAttribute('data-state', 'playing');
+});
+
+test('main that the camera does not send leaves the sub picture up, and the tile says why beside the name', async () => {
+  const user = userEvent.setup();
+  const { socketOf, gatePlays } = renderRoute();
+  const sub = await gatePlays();
+  const gate = screen.getByRole('figure', { name: 'Gate' });
+
+  await user.click(within(gate).getByRole('radio', { name: 'Main' }));
+  const main = await socketOf('gate', 'main');
+  act(() => {
+    main.open();
+    main.serverCloses(4004);
+  });
+
+  expect(
+    await within(gate).findByText(
+      'Main stream: the camera does not send it now. Showing the sub stream.',
+    ),
+  ).toBeInTheDocument();
+  expect(gate).toHaveAttribute('data-state', 'playing');
+  expect(within(gate).getByText('Live')).toBeInTheDocument();
+  expect(sub.closed).toBe(false);
+  expect(main.closed).toBe(true);
+
+  // Back to sub: nothing to switch, and nothing more to explain.
+  await user.click(within(gate).getByRole('radio', { name: 'Sub' }));
+  expect(within(gate).queryByText(/Showing the sub stream/)).not.toBeInTheDocument();
+});
+
+test('pressing a tile opens its main stream out of sight; one that is not opened lets it go again', async () => {
+  const { sockets, socketOf, gatePlays } = renderRoute();
+  await gatePlays();
+  const opener = screen.getByRole('button', { name: 'Show Gate large' });
+  const before = sockets.opened.length;
+
+  // The keyboard reaches it: main starts at once.
+  act(() => {
+    opener.focus();
+  });
+  const main = await socketOf('gate', 'main');
+  expect(sockets.opened).toHaveLength(before + 1);
+  expect(screen.getByRole('figure', { name: 'Gate' })).toHaveAttribute('data-showing', 'sub');
+
+  // The focus moves on without opening it.
+  act(() => {
+    opener.blur();
+  });
+  expect(main.closed).toBe(true);
+  expect(window.location.hash).toBe('#/live');
+});
+
+test('a tile opens large on main, with its name as the heading, and Escape takes the focus back to it', async () => {
+  const user = userEvent.setup();
+  const { sockets, socketOf, gatePlays } = renderRoute();
+  const sub = await gatePlays();
+  await waitFor(() => {
+    expect(sockets.opened).toHaveLength(10);
+  });
+
+  await user.click(screen.getByRole('button', { name: 'Show Gate large' }));
+
+  expect(window.location.hash).toBe('#/live/gate');
+  const heading = await screen.findByRole('heading', { level: 2, name: 'Gate' });
+  expect(heading).toHaveFocus();
+  expect(screen.getByRole('status')).toHaveTextContent('Gate, shown large on the main stream.');
+  expect(screen.getByRole('button', { name: 'Back to all cameras' })).toBeInTheDocument();
+  // The main socket is the one the press opened: one more socket in all, and the sub picture stays.
+  const main = await socketOf('gate', 'main');
+  expect(sockets.opened).toHaveLength(11);
+  expect(sub.closed).toBe(false);
+  // The other tiles are under it: out of the keyboard's reach.
+  const yard = screen.getByRole('figure', { hidden: true, name: 'Yard' });
+  expect(yard.closest('li')).toHaveAttribute('inert');
+  // The opened tile has no switch: it is on main.
+  expect(
+    within(screen.getByRole('figure', { name: 'Gate' })).queryByRole('radiogroup'),
+  ).not.toBeInTheDocument();
+
+  await user.keyboard('{Escape}');
+
+  await waitFor(() => {
+    expect(screen.queryByRole('heading', { level: 2 })).not.toBeInTheDocument();
+  });
+  expect(window.location.hash).toBe('#/live');
+  expect(screen.getByRole('button', { name: 'Show Gate large' })).toHaveFocus();
+  expect(screen.getByRole('status')).toHaveTextContent('All cameras.');
+  // Back on the grid the tile is on sub again; main, never shown, is let go.
+  expect(main.closed).toBe(true);
+  expect(sub.closed).toBe(false);
+  expect(yard.closest('li')).not.toHaveAttribute('inert');
+});
+
+test('the way back is a button, and the browser’s Back', async () => {
+  const user = userEvent.setup();
+  const { gatePlays } = renderRoute();
+  await gatePlays();
+
+  await user.click(screen.getByRole('button', { name: 'Show Gate large' }));
+  await user.click(await screen.findByRole('button', { name: 'Back to all cameras' }));
+  await waitFor(() => {
+    expect(window.location.hash).toBe('#/live');
+  });
+  expect(screen.queryByRole('heading', { level: 2 })).not.toBeInTheDocument();
+
+  await user.click(screen.getByRole('button', { name: 'Show Gate large' }));
+  await screen.findByRole('heading', { level: 2, name: 'Gate' });
+  act(() => {
+    window.history.back();
+  });
+  await waitFor(() => {
+    expect(screen.queryByRole('heading', { level: 2 })).not.toBeInTheDocument();
+  });
+  expect(screen.getByRole('button', { name: 'Show Gate large' })).toHaveFocus();
+});
+
+test('the view can be linked to: a reload opens the camera on main, and the tiles under it do not connect', async () => {
+  window.location.hash = '#/live/gate';
+  const { sockets, socketOf } = renderRoute();
+
+  expect(await screen.findByRole('heading', { level: 2, name: 'Gate' })).toBeInTheDocument();
+  await socketOf('gate', 'main');
+  // Long enough for every tile on screen to have connected.
+  await new Promise((resolve) => setTimeout(resolve, 600));
+  expect(sockets.opened.map((socket) => socket.url)).toEqual([`${LIVE}/gate/live/main`]);
+});
+
+test('an address naming no camera says so, over the grid', async () => {
+  window.location.hash = '#/live/nowhere';
+  renderRoute();
+
+  expect(await screen.findByText(/There is no camera “nowhere” on this box/)).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'Show all cameras' })).toHaveAttribute('href', '#/live');
+  expect(screen.getByRole('list', { name: 'Cameras' })).toBeInTheDocument();
+});
+
+test('the tiles under the view let their streams go after a while, and take them up again on the way back', async () => {
+  const user = userEvent.setup();
+  const { sockets, socketOf, gatePlays } = renderRoute();
+  await gatePlays();
+  const yard = await socketOf('yard');
+
+  await user.click(screen.getByRole('button', { name: 'Show Gate large' }));
+  expect(yard.closed).toBe(false);
+  await waitFor(
+    () => {
+      expect(yard.closed).toBe(true);
+    },
+    { timeout: HIDE_DELAY_MS + 1500 },
+  );
+
+  await user.keyboard('{Escape}');
+  await waitFor(() => {
+    expect(sockets.opened.filter((socket) => socket.url === `${LIVE}/yard/live/sub`)).toHaveLength(
+      2,
+    );
+  });
+});

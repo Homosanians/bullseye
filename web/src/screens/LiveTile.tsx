@@ -1,14 +1,18 @@
 import { useContext, useEffect, useId, useMemo, useRef, useState, type RefObject } from 'react';
 import { useApi } from '../api/context';
 import type { StreamRole } from '../api/types';
+import { Button } from '../components/Button';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { StatusDot, type StatusTone } from '../components/StatusDot';
 import { canPlay, codecName, mediaSourceClass } from '../video/codecs';
 import { LiveGridContext, LiveSocketContext } from '../video/context';
 import { Lingering, OFFLINE_RETRY_MS, type ConnectionSlots } from '../video/liveGrid';
-import { LivePlayer } from '../video/livePlayer';
+import { LivePlayer, type SwitchFailure } from '../video/livePlayer';
 import type { LiveState } from '../video/liveStream';
 import styles from './screens.module.css';
+
+/** A pointer resting on a tile this long starts opening its main stream out of sight. */
+export const HOVER_PREPARE_MS = 150;
 
 export interface LiveTileProps {
   deviceId: string;
@@ -18,6 +22,8 @@ export interface LiveTileProps {
   url?: string;
   /** The stream's codec where the device list knows it: one this device cannot play opens no socket. */
   codec?: string | null;
+  /** Each stream's codec where the device list knows it, for a switch to the other stream. */
+  codecs?: Partial<Record<StreamRole, string | null>>;
   /**
    * True for a camera the box has as offline. The tile connects all the same, because the
    * socket knows first when the camera is back, but asks only every OFFLINE_RETRY_MS; until
@@ -36,6 +42,15 @@ export interface LiveTileProps {
   onStreamChange?: (stream: StreamRole) => void;
   /** Where the camera's name leads: its camera view with the timeline. */
   href?: string;
+  /**
+   * Opens the one-camera view. The tile then has a button over its picture; pressing it,
+   * focusing it or resting a pointer on it starts opening the main stream out of sight.
+   */
+  onOpen?: () => void;
+  /** The tile is the one-camera view: large, with a heading and a way back. */
+  stage?: { onClose: () => void };
+  /** Another camera is shown large over the grid: this tile lets its stream go after a while. */
+  suspended?: boolean;
 }
 
 /** What a tile can be doing: the stream's states, or not playing because of where the tile is. */
@@ -50,6 +65,7 @@ interface Words {
 }
 
 const STREAM_LABEL: Record<StreamRole, string> = { sub: 'Sub', main: 'Main' };
+const STREAM_NAME: Record<StreamRole, string> = { sub: 'Sub stream', main: 'Main stream' };
 
 /** The states that end a stream for good: nothing plays until the tile is given another stream. */
 function isFinal(state: LiveState): boolean {
@@ -108,12 +124,36 @@ function describe(
   }
 }
 
+/** Why the picture stays on the stream it is on, in a short line beside the name. */
+export function switchNote(
+  wanted: StreamRole,
+  showing: StreamRole,
+  reason: SwitchFailure,
+  detail?: string,
+): string {
+  const what = STREAM_NAME[wanted];
+  const because = {
+    unsupported:
+      detail === undefined
+        ? 'this device cannot play it'
+        : `this device cannot play it (${codecName(detail)})`,
+    unavailable: 'the camera does not send it now',
+    unreachable: 'it could not be reached',
+    failed: 'the browser could not play it',
+    timeout: 'it took too long to start',
+  }[reason];
+  return `${what}: ${because}. Showing the ${STREAM_NAME[showing].toLowerCase()}.`;
+}
+
 /**
  * Whether the element is on screen in a tab that is showing: null until that is known, then
  * true after a short wait on screen and false after a longer one off it (see `Lingering`).
+ * A suspended tile counts as off screen.
  */
-function useOnScreen(element: RefObject<Element | null>): boolean | null {
+function useOnScreen(element: RefObject<Element | null>, suspended: boolean): boolean | null {
   const [onScreen, setOnScreen] = useState<boolean | null>(null);
+  const update = useRef<() => void>(() => undefined);
+  const isSuspended = useRef(suspended);
 
   useEffect(() => {
     const node = element.current;
@@ -121,28 +161,35 @@ function useOnScreen(element: RefObject<Element | null>): boolean | null {
     const lingering = new Lingering(setOnScreen);
     // Where the browser cannot say what is in view, everything counts as in view.
     let inView = typeof IntersectionObserver === 'undefined';
-    const update = () => {
-      const wanted = inView && document.visibilityState !== 'hidden';
+    const check = () => {
+      const wanted = inView && document.visibilityState !== 'hidden' && !isSuspended.current;
       lingering.set(wanted);
       // A tile that starts out of view is paused at once; there is nothing to linger for.
       if (!wanted) setOnScreen((known) => known ?? false);
     };
+    update.current = check;
     const observer =
       typeof IntersectionObserver === 'undefined'
         ? null
         : new IntersectionObserver((entries) => {
             inView = entries.at(-1)?.isIntersecting ?? false;
-            update();
+            check();
           });
     observer?.observe(node);
-    if (!observer) update();
-    document.addEventListener('visibilitychange', update);
+    if (!observer) check();
+    document.addEventListener('visibilitychange', check);
     return () => {
       observer?.disconnect();
-      document.removeEventListener('visibilitychange', update);
+      document.removeEventListener('visibilitychange', check);
       lingering.dispose();
+      update.current = () => undefined;
     };
   }, [element]);
+
+  useEffect(() => {
+    isSuspended.current = suspended;
+    update.current();
+  }, [suspended]);
 
   return onScreen;
 }
@@ -174,10 +221,23 @@ function usePlace(
   return wanted ? granted : null;
 }
 
+interface Shown {
+  state: LiveState;
+  detail?: string;
+}
+
+interface Note {
+  /** The address the switch was to. */
+  url: string;
+  reason: SwitchFailure;
+  detail?: string;
+}
+
 /**
  * One live picture: a stream over a WebSocket, played through Media Source Extensions. All of
  * that is `LivePlayer`; the tile decides when it runs (on screen, and within the grid's limit)
- * and says in words what it is doing.
+ * and says in words what it is doing. A change of stream is a hand-over inside the same
+ * player and the same two video elements, so the picture never goes blank.
  */
 export function LiveTile({
   deviceId,
@@ -185,12 +245,16 @@ export function LiveTile({
   stream,
   url,
   codec = null,
+  codecs,
   offline = false,
   frameRate = null,
   order = 0,
   streams,
   onStreamChange,
   href,
+  onOpen,
+  stage,
+  suspended = false,
 }: LiveTileProps) {
   const api = useApi();
   const createSocket = useContext(LiveSocketContext);
@@ -198,22 +262,39 @@ export function LiveTile({
   const figure = useRef<HTMLElement>(null);
   const first = useRef<HTMLVideoElement>(null);
   const second = useRef<HTMLVideoElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const playerRef = useRef<LivePlayer | null>(null);
   const captionId = useId();
   const address = url ?? api.liveUrl(deviceId, stream);
+  const staged = stage !== undefined;
 
-  const [live, setLive] = useState<{ address: string; state: LiveState; detail?: string } | null>(
-    null,
-  );
+  const [shown, setShown] = useState<Shown | null>(null);
+  const [showing, setShowing] = useState<string | null>(null);
+  const [note, setNote] = useState<Note | null>(null);
   const [front, setFront] = useState<0 | 1>(0);
-  const shown = live?.address === address ? live : null;
+
+  const roleOf = (at: string | null): StreamRole | null =>
+    at === null || url !== undefined
+      ? null
+      : at === api.liveUrl(deviceId, 'main')
+        ? 'main'
+        : at === api.liveUrl(deviceId, 'sub')
+          ? 'sub'
+          : null;
 
   // A tile that cannot play, or whose stream ended for good, takes no place from one that can.
+  // A tile that shows a picture of another stream is told by its player when this one cannot
+  // play, and keeps the picture it has.
+  const onOther =
+    showing !== null &&
+    showing !== address &&
+    (shown?.state === 'playing' || shown?.state === 'stalled');
   const playable = useMemo(() => {
     const Source = mediaSourceClass();
-    return Source !== null && (codec === null || canPlay(codec, Source));
-  }, [codec]);
+    return Source !== null && (codec === null || canPlay(codec, Source) || onOther);
+  }, [codec, onOther]);
   const ended = shown !== null && isFinal(shown.state);
-  const onScreen = useOnScreen(figure);
+  const onScreen = useOnScreen(figure, suspended);
   const place = usePlace(onScreen === true && playable && !ended, grid?.slots, order);
   const plays = onScreen === true && place === true;
   const checkSession = grid?.checkSession;
@@ -221,16 +302,16 @@ export function LiveTile({
   // What the device list knows about the stream is read when a player starts. The list learns
   // it after the stream began (a camera just added), and that must not restart a playing tile:
   // the player checks the codec itself when the stream describes itself.
-  const known = useRef({ codec, frameRate });
+  const known = useRef({ codec, codecs, frameRate, address });
   useEffect(() => {
-    known.current = { codec, frameRate };
-  }, [codec, frameRate]);
+    known.current = { codec, codecs, frameRate, address };
+  }, [codec, codecs, frameRate, address]);
 
   useEffect(() => {
     const videos = [first.current, second.current] as const;
     if (!plays || !videos[0] || !videos[1]) return;
     const player = new LivePlayer({
-      url: address,
+      url: known.current.address,
       videos: [videos[0], videos[1]],
       mediaSource: mediaSourceClass(),
       codec: known.current.codec,
@@ -242,17 +323,70 @@ export function LiveTile({
           ? 1000 / known.current.frameRate
           : undefined,
       onState: (state, detail) => {
-        setLive({ address, state, detail });
+        setShown({ state, detail });
       },
       onFront: setFront,
+      onShowing: (at) => {
+        setShowing(at);
+        setNote(null);
+      },
+      onSwitchFailed: (at, reason, detail) => {
+        setNote({ url: at, reason, detail });
+      },
     });
+    playerRef.current = player;
     player.start();
     return () => {
       player.stop();
+      playerRef.current = null;
+      setShowing(null);
+      setNote(null);
       // What ended for good stays said; anything else starts over with the next player.
-      setLive((last) => (last !== null && isFinal(last.state) ? last : null));
+      setShown((last) => (last !== null && isFinal(last.state) ? last : null));
     };
-  }, [plays, address, offline, createSocket, checkSession]);
+  }, [plays, offline, createSocket, checkSession]);
+
+  // Another stream: a hand-over in the player that runs, not a new player.
+  const codecOf = (role: StreamRole | null) =>
+    role === null ? null : (known.current.codecs?.[role] ?? null);
+  useEffect(() => {
+    const player = playerRef.current;
+    if (!player) {
+      // A stream that ended for good says nothing about another one.
+      setShown((last) => (last !== null && isFinal(last.state) ? null : last));
+      return;
+    }
+    setNote((last) => (last !== null && last.url !== address ? null : last));
+    player.switchTo(address, url === undefined ? codecOf(stream) : null);
+    // `stream` and `url` are what `address` is made of.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [address]);
+
+  // Opening the main stream out of sight while the user is about to ask for it.
+  const mainAddress =
+    url === undefined && streams?.includes('main') && stream !== 'main'
+      ? api.liveUrl(deviceId, 'main')
+      : null;
+  const intent = useRef({ pressed: false, focused: false, hovered: false });
+  const hoverTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const prepare = () => {
+    if (mainAddress !== null) playerRef.current?.prepare(mainAddress, codecOf('main'));
+  };
+  const settle = () => {
+    const { pressed, focused, hovered } = intent.current;
+    if (!pressed && !focused && !hovered) playerRef.current?.cancelPrepared();
+  };
+  useEffect(
+    () => () => {
+      if (hoverTimer.current !== null) clearTimeout(hoverTimer.current);
+    },
+    [],
+  );
+
+  // The one-camera view: its heading takes the focus when it opens.
+  useEffect(() => {
+    if (staged) heading.current?.focus();
+  }, [staged]);
 
   let state: TileState = 'connecting';
   if (!playable) state = 'unsupported';
@@ -268,45 +402,119 @@ export function LiveTile({
     grid?.slots.max ?? 0,
     offline,
   );
+  const showingRole = roleOf(showing);
+  const noteText =
+    note !== null && note.url === address && showingRole !== null && showingRole !== stream
+      ? switchNote(stream, showingRole, note.reason, note.detail)
+      : null;
 
   // One polite region for the whole grid says what changed, and only for the tile in use.
   const announce = grid?.announce;
   useEffect(() => {
-    if (announce && figure.current?.contains(document.activeElement)) announce(`${name}: ${label}`);
-  }, [announce, name, label]);
+    if (announce && figure.current?.contains(document.activeElement)) {
+      announce(noteText === null ? `${name}: ${label}` : `${name}: ${label}. ${noteText}`);
+    }
+  }, [announce, name, label, noteText]);
 
-  const roles = streams && onStreamChange && streams.length > 1 ? streams : null;
+  const roles = !staged && streams && onStreamChange && streams.length > 1 ? streams : null;
   const videoProps = (index: 0 | 1) => ({
     className: styles.tileVideo,
     'data-front': index === front ? '' : undefined,
     'aria-label': index === front ? `Live view of ${name}` : undefined,
     'aria-hidden': index === front ? undefined : true,
   });
+  const nameText =
+    href === undefined ? (
+      name
+    ) : (
+      <a href={href} className={styles.tileLink} title={`Recordings of ${name}`}>
+        {name}
+      </a>
+    );
 
   return (
-    <figure ref={figure} className={styles.tile} data-state={state} aria-labelledby={captionId}>
+    <figure
+      ref={figure}
+      className={staged ? `${styles.tile} ${styles.tileStaged}` : styles.tile}
+      data-state={state}
+      data-showing={showingRole ?? undefined}
+      data-device={deviceId}
+      aria-labelledby={captionId}
+    >
       {/*
-        Two videos, one in front: the next connection gets its first picture ready in the one
-        behind (see livePlayer.ts). Muted and inline, so that browsers let them start by
-        themselves; there is no audio in this version.
+        Two videos, one in front: the next connection gets its picture ready in the one behind
+        (see livePlayer.ts). Muted and inline, so that browsers let them start by themselves;
+        there is no audio in this version.
       */}
       <video ref={first} {...videoProps(0)} muted playsInline disableRemotePlayback />
       <video ref={second} {...videoProps(1)} muted playsInline disableRemotePlayback />
-      <figcaption className={styles.tileCaption}>
-        <span id={captionId} className={styles.tileName}>
-          {href === undefined ? (
-            name
-          ) : (
-            <a href={href} className={styles.tileLink} title={`Recordings of ${name}`}>
-              {name}
-            </a>
-          )}
-        </span>
+      {onOpen && !staged && (
+        <button
+          type="button"
+          className={styles.tileOpen}
+          data-open=""
+          aria-label={`Show ${name} large`}
+          onClick={onOpen}
+          onPointerDown={() => {
+            intent.current.pressed = true;
+            prepare();
+          }}
+          onPointerUp={() => {
+            intent.current.pressed = false;
+          }}
+          onPointerCancel={() => {
+            intent.current.pressed = false;
+            settle();
+          }}
+          onPointerEnter={(event) => {
+            if (event.pointerType !== 'mouse') return;
+            intent.current.hovered = true;
+            if (hoverTimer.current !== null) clearTimeout(hoverTimer.current);
+            hoverTimer.current = setTimeout(() => {
+              hoverTimer.current = null;
+              if (intent.current.hovered) prepare();
+            }, HOVER_PREPARE_MS);
+          }}
+          onPointerLeave={() => {
+            intent.current.hovered = false;
+            intent.current.pressed = false;
+            if (hoverTimer.current !== null) clearTimeout(hoverTimer.current);
+            hoverTimer.current = null;
+            settle();
+          }}
+          onFocus={() => {
+            intent.current.focused = true;
+            prepare();
+          }}
+          onBlur={() => {
+            intent.current.focused = false;
+            settle();
+          }}
+        />
+      )}
+      <figcaption
+        className={staged ? `${styles.tileCaption} ${styles.stageCaption}` : styles.tileCaption}
+      >
+        {staged ? (
+          <h2 ref={heading} id={captionId} tabIndex={-1} className={styles.stageHeading}>
+            {nameText}
+          </h2>
+        ) : (
+          <span id={captionId} className={styles.tileName}>
+            {nameText}
+          </span>
+        )}
         <span className={styles.tileState}>
           <StatusDot tone={tone} />
           <span>{label}</span>
         </span>
+        {noteText !== null && <span className={styles.tileNote}>{noteText}</span>}
       </figcaption>
+      {stage && (
+        <Button className={styles.stageBack} onClick={stage.onClose}>
+          Back to all cameras
+        </Button>
+      )}
       {explanation !== undefined && <p className={styles.tileMessage}>{explanation}</p>}
       {roles && onStreamChange && (
         <SegmentedControl
