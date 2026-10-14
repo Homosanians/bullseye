@@ -1,0 +1,191 @@
+using System.Text.Json;
+using Bullseye.Control.Domain.Access;
+using Bullseye.Control.Domain.Settings;
+using Bullseye.Control.Host.Hosting;
+using Bullseye.Control.Host.Media;
+using Bullseye.Control.Host.Store;
+
+namespace Bullseye.Control.Host.Api;
+
+/// <summary>
+/// The layered settings: the global layer, and one layer of overrides per camera. A read shows every
+/// setting with the value in effect and the layer it comes from, and the layer's revision. A change is
+/// read, checked and written by <see cref="SettingsStore"/> in one transaction, in this order: a stale
+/// revision (409 <see cref="Problems.SettingsChanged"/>), a stored layer with unreadable parts (409
+/// <see cref="Problems.SettingsUnreadable"/>), then the change on its own and in the whole
+/// installation (422 <see cref="Problems.Validation"/>, a camera's id on an error about a camera the
+/// request did not change). A save that changes what the recorder is told of takes a configuration
+/// version and is pushed (<see cref="MediaLink.Changed"/>); one that does not is only stored.
+/// <para>
+/// No answer and no log line repeats a submitted value: free-text settings hold what people paste.
+/// Bodies are never logged.
+/// </para>
+/// </summary>
+public static class SettingsApi
+{
+    /// <summary>The largest body of a change: room for the list settings, nothing like a file.</summary>
+    public const int MaxBodyBytes = 64 * 1024;
+
+    public static void Map(RouteGroupBuilder api)
+    {
+        ArgumentNullException.ThrowIfNull(api);
+
+        api.MapGet("settings", (SettingsStore settings) => Results.Ok(Model(settings.Snapshot(), null)))
+        .WithName("GetSettings").WithTags("Settings")
+        .RequireAccess(AccessAction.ChangeSystemSettings)
+        .Produces<SettingsModel>();
+
+        api.MapPatch("settings", (HttpContext context, SettingsStore settings, CameraStore cameras, MediaLink link, ILoggerFactory loggers) =>
+            UpdateAsync(context, null, settings, cameras, link, loggers))
+        .WithName("UpdateSettings").WithTags("Settings")
+        .RequireAccess(AccessAction.ChangeSystemSettings)
+        .TakesJson<UpdateSettingsModel>()
+        .Produces<SettingsModel>()
+        .ProducesProblem(StatusCodes.Status400BadRequest)
+        .ProducesProblem(StatusCodes.Status409Conflict)
+        .ProducesProblem(StatusCodes.Status413PayloadTooLarge)
+        .ProducesProblem(StatusCodes.Status415UnsupportedMediaType)
+        .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        api.MapGet("devices/{id}/settings", (string id, SettingsStore settings, CameraStore cameras) =>
+            cameras.Find(id) is null ? Problems.Missing("The device") : Results.Ok(Model(settings.Snapshot(), id)))
+        .WithName("GetDeviceSettings").WithTags("Settings")
+        .RequireAccess(AccessAction.EditCamera)
+        .Produces<SettingsModel>()
+        .ProducesProblem(StatusCodes.Status404NotFound);
+
+        api.MapPatch("devices/{id}/settings", (string id, HttpContext context, SettingsStore settings, CameraStore cameras, MediaLink link, ILoggerFactory loggers) =>
+            UpdateAsync(context, id, settings, cameras, link, loggers))
+        .WithName("UpdateDeviceSettings").WithTags("Settings")
+        .RequireAccess(AccessAction.EditCamera)
+        .TakesJson<UpdateSettingsModel>()
+        .Produces<SettingsModel>()
+        .ProducesProblem(StatusCodes.Status400BadRequest)
+        .ProducesProblem(StatusCodes.Status404NotFound)
+        .ProducesProblem(StatusCodes.Status409Conflict)
+        .ProducesProblem(StatusCodes.Status413PayloadTooLarge)
+        .ProducesProblem(StatusCodes.Status415UnsupportedMediaType)
+        .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+    }
+
+    /// <summary>Every setting of the layer of <paramref name="cameraId"/> (null: the global layer) as it resolves, from one snapshot.</summary>
+    public static SettingsModel Model(StoredSettings stored, string? cameraId)
+    {
+        ArgumentNullException.ThrowIfNull(stored);
+        ResolvedSettings resolved = cameraId is null ? stored.ResolveGlobal() : stored.Resolve(cameraId);
+        return new SettingsModel(
+            [.. SettingCatalog.All.Select(info => new SettingValueModel(
+                info.Path,
+                SettingsCodec.ValueOf(resolved.Settings, info.Path),
+                SourceOf(resolved, info.Path),
+                info.Unit,
+                info.Description))],
+            stored.RevisionOf(cameraId),
+            stored.Unreadable.Any(problem => problem.CameraId == cameraId));
+    }
+
+    private static string SourceOf(ResolvedSettings resolved, string path) =>
+        (resolved.Sources.TryGetValue(path, out SettingSource source) ? source.Layer : SettingLayer.Default) switch
+        {
+            SettingLayer.Global => "global",
+            SettingLayer.Camera => "camera",
+            _ => "default",
+        };
+
+    private static async Task<IResult> UpdateAsync(HttpContext context, string? cameraId, SettingsStore settings, CameraStore cameras, MediaLink link, ILoggerFactory loggers)
+    {
+        JsonBody.Read<UpdateSettingsModel> body = await JsonBody.ReadAsync<UpdateSettingsModel>(context, MaxBodyBytes).ConfigureAwait(false);
+        if (body.Problem is not null)
+        {
+            return body.Problem;
+        }
+
+        if (cameraId is not null && cameras.Find(cameraId) is null)
+        {
+            return Problems.Missing("The device");
+        }
+
+        UpdateSettingsModel request = body.Value!;
+        Dictionary<string, JsonElement> values = request.Values ?? [];
+        bool discard = request.DiscardUnreadable == true;
+        SettingsSaveResult result = cameraId is null
+            ? settings.UpdateGlobal(values, request.Inherit, discard, request.Revision)
+            : settings.UpdateCamera(cameraId, values, request.Inherit, discard, request.Revision);
+
+        if (result.IsStale)
+        {
+            return Problems.Of(
+                StatusCodes.Status409Conflict,
+                Problems.SettingsChanged,
+                "The settings were changed meanwhile",
+                "Nothing was saved. Read the settings again and make the change on what they are now.");
+        }
+
+        if (result.IsUnreadable)
+        {
+            return Problems.Of(
+                StatusCodes.Status409Conflict,
+                Problems.SettingsUnreadable,
+                "Some stored settings cannot be read",
+                "Nothing was saved. Saving would drop the parts that cannot be read; send the change again with discardUnreadable to save it and drop them.",
+                errors: [.. result.Problems.Select(problem => new FieldError(problem.Problem.Path, "This part of the stored settings cannot be read."))]);
+        }
+
+        if (result.Problems.Count > 0)
+        {
+            // The camera was deleted between the look-up and the save.
+            if (cameraId is not null && cameras.Find(cameraId) is null)
+            {
+                return Problems.Missing("The device");
+            }
+
+            return Problems.Invalid([.. Errors(result.Problems, cameraId)]);
+        }
+
+        if (result.ConfigVersion is not null)
+        {
+            link.Changed();
+        }
+
+        LogChange(context, loggers, cameraId, result);
+        return Results.Ok(Model(settings.Snapshot(), cameraId));
+    }
+
+    /// <summary>
+    /// The refusals as field errors. A problem of the layer being saved has no camera id: it is about
+    /// the request's own fields. A problem the save causes for a camera it did not change has that
+    /// camera's id, unless it is the same contradiction the global layer already has on its own and the
+    /// camera only inherits it, which would say the same thing once per camera.
+    /// </summary>
+    private static IEnumerable<FieldError> Errors(IReadOnlyList<InstallationProblem> problems, string? cameraId)
+    {
+        HashSet<string> ownPaths = [.. problems.Where(problem => problem.CameraId == cameraId).Select(problem => problem.Problem.Path)];
+        return problems
+            .Where(problem => problem.CameraId == cameraId
+                || !(cameraId is null && ownPaths.Contains(problem.Problem.Path) && !(problem.Problem.Sources ?? []).Any(source => source.Layer == SettingLayer.Camera)))
+            .Select(problem => new FieldError(problem.Problem.Path, problem.Problem.Message, problem.CameraId == cameraId ? null : problem.CameraId))
+            .Distinct();
+    }
+
+    private static void LogChange(HttpContext context, ILoggerFactory loggers, string? cameraId, SettingsSaveResult result)
+    {
+        // A save that changed nothing in effect (the same values, or a value equal to the inherited one) is not worth a line.
+        if (result.Changes.Count == 0)
+        {
+            return;
+        }
+
+        ILogger logger = loggers.CreateLogger(ControlLog.ApiCategory);
+        string user = context.SignedInUser()?.Name ?? "-";
+        string changed = string.Join(", ", result.Changes.Select(change => change.Change.Path).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal));
+        bool pushed = result.ConfigVersion is not null;
+        if (cameraId is null)
+        {
+            ControlLog.GlobalSettingsChanged(logger, user, result.Revision, changed, pushed);
+        }
+        else
+        {
+            ControlLog.CameraSettingsChanged(logger, cameraId, user, result.Revision, changed, pushed);
+        }
+    }
+}

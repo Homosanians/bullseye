@@ -20,7 +20,12 @@ public sealed record CredentialsModel(string? Username, string? Password)
 }
 
 /// <summary>One refused field of a 422 <c>validation</c> problem. <paramref name="Message"/> is plain text and never repeats the value.</summary>
-public sealed record FieldError(string Path, string Message);
+/// <param name="CameraId">
+/// Set when the refusal is about a camera's own settings that the request did not change, such as a
+/// global change that leaves a camera's override invalid; null for the layer or fields the request
+/// itself is about.
+/// </param>
+public sealed record FieldError(string Path, string Message, string? CameraId = null);
 
 public sealed record ListModel<T>(IReadOnlyList<T> Items);
 
@@ -61,4 +66,36 @@ public sealed record DeviceLoginModel(string? Username, string? Password, string
 {
     /// <summary>Prints none of its members: they are a login and addresses that may hold one.</summary>
     public override string ToString() => nameof(DeviceLoginModel);
+}
+
+/// <summary>
+/// One setting as a layer sees it. <paramref name="Value"/> is the value in effect: a number, a
+/// boolean, a string, a list (of strings, or of records such as <c>{ "source": "onvif_profile_m" }</c>),
+/// or null for an optional setting with no value. <paramref name="Source"/> is the layer the value
+/// comes from: <c>default</c>, <c>global</c> or, on a camera's settings, <c>camera</c>. An optional
+/// setting the layer unsets is null with that layer as its source.
+/// </summary>
+public sealed record SettingValueModel(string Path, object? Value, string Source, string Unit, string Description);
+
+/// <summary>
+/// The settings of the global layer or of one camera. <paramref name="Revision"/> is the layer's
+/// revision (0 when nothing is stored), which changes only when a save changes the layer.
+/// <paramref name="Unreadable"/> is true when the stored layer has parts that cannot be read: the
+/// values are then what could be read, defaults where the damage is.
+/// </summary>
+public sealed record SettingsModel(IReadOnlyList<SettingValueModel> Values, long Revision, bool Unreadable);
+
+/// <summary>
+/// The body of <c>PATCH settings</c> and <c>PATCH devices/{id}/settings</c>. A setting in
+/// <paramref name="Values"/> is set in the layer (a list replaces the list as a whole); a JSON null
+/// there unsets an optional setting in the layer and is refused for any other; a path in
+/// <paramref name="Inherit"/> is taken out of the layer, so it is inherited again. A path in both is
+/// refused. <paramref name="Revision"/>, when given, must be the layer's revision; leave it out to
+/// overwrite. <paramref name="DiscardUnreadable"/> true lets the save drop the parts of the stored
+/// layer that cannot be read. All or nothing.
+/// </summary>
+public sealed record UpdateSettingsModel(Dictionary<string, System.Text.Json.JsonElement>? Values, IReadOnlyList<string>? Inherit, long? Revision, bool? DiscardUnreadable)
+{
+    /// <summary>Without the values: a free-text setting holds whatever a user pasted.</summary>
+    public override string ToString() => nameof(UpdateSettingsModel);
 }
