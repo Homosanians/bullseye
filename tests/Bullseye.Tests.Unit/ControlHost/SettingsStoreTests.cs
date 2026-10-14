@@ -18,17 +18,20 @@ public sealed class SettingsStoreTests : IDisposable
     private readonly ManualTimeProvider _time = new(Now);
     private readonly ControlDatabase _database;
     private readonly CameraStore _cameras;
+    private readonly Meter _meter;
     private readonly SettingsStore _store;
 
     public SettingsStoreTests()
     {
         _database = ControlDatabase.Open(Path.Combine(_directory.Path, ControlDatabase.FileName));
         _cameras = new CameraStore(_database, new SecretBox(Key, SecretPurposes.CameraCredential), _time);
-        _store = new SettingsStore(_database, _time);
+        _meter = new Meter("Bullseye.Control");
+        _store = new SettingsStore(_database, _time, _meter);
     }
 
     public void Dispose()
     {
+        _meter.Dispose();
         _database.Dispose();
         _directory.Dispose();
     }
@@ -236,7 +239,7 @@ public sealed class SettingsStoreTests : IDisposable
 
         Assert.Equal(version + 1, result.ConfigVersion);
         Assert.Empty(_store.Cameras());
-        Assert.Null(StoredJson("camera:gate"));
+        Assert.Equal("{}", StoredJson("camera:gate"));
         Assert.Equal(30, _store.Resolve("gate").Settings.RetentionTotalDays);
     }
 
@@ -408,5 +411,106 @@ public sealed class SettingsStoreTests : IDisposable
         Assert.Equal(["pushed", "unchanged", "stored", "refused"], counted.Select(entry => entry.Outcome));
         Assert.All(counted, entry => Assert.Equal(1, entry.Value));
         Assert.Equal("gate", counted[^1].Camera);
+    }
+
+    [Fact]
+    public void A_change_only_the_control_plane_cares_about_takes_no_version_but_is_stored_and_reported()
+    {
+        AddCamera("gate");
+        long version = _database.ConfigVersion;
+
+        SettingsSaveResult jurisdiction = _store.SaveGlobal(new SettingsLayer { Jurisdiction = "eu" });
+        SettingsSaveResult alerts = _store.SaveGlobal(new SettingsLayer { Jurisdiction = "eu", FaceRecognition = true, LogRules = [new LogRuleSetting(LogSeverity.Debug)] });
+
+        Assert.True(jurisdiction.IsSaved && alerts.IsSaved);
+        Assert.Null(jurisdiction.ConfigVersion);
+        Assert.Null(alerts.ConfigVersion);
+        Assert.Contains(jurisdiction.Changes, change => change.Change.Path == SettingPaths.Jurisdiction);
+        Assert.Equal(version, _database.ConfigVersion);
+        Assert.Equal("eu", _store.Global().Jurisdiction);
+    }
+
+    [Fact]
+    public void A_camera_value_equal_to_the_inherited_one_takes_no_version()
+    {
+        AddCamera("gate");
+        _store.SaveGlobal(new SettingsLayer { RetentionTotalDays = 14 });
+        long version = _database.ConfigVersion;
+
+        SettingsSaveResult result = _store.SaveCamera("gate", new SettingsLayer { RetentionTotalDays = 14 });
+
+        Assert.True(result.IsSaved);
+        Assert.Null(result.ConfigVersion);
+        Assert.Equal(version, _database.ConfigVersion);
+        Assert.Equal(14, _store.Camera("gate").RetentionTotalDays);
+    }
+
+    [Fact]
+    public void A_damaged_row_is_not_saved_over_unless_the_caller_says_to_discard_it()
+    {
+        AddCamera("gate");
+        Run("INSERT INTO settings (scope, json, updated_ms) VALUES ('camera:gate', '{\"retention.total_days\":14,\"retention.totl_days\":7}', 0);");
+
+        SettingsSaveResult refused = _store.UpdateCamera("gate", Changes("""{ "events.pre_roll": 3 }"""));
+        SettingsSaveResult refusedWhole = _store.SaveCamera("gate", new SettingsLayer { RetentionTotalDays = 14 });
+
+        Assert.False(refused.IsSaved);
+        Assert.False(refusedWhole.IsSaved);
+        Assert.Contains("retention.totl_days", Assert.Single(refused.Problems).Problem.Message, StringComparison.Ordinal);
+        Assert.Equal("gate", refused.Problems[0].CameraId);
+        Assert.Contains("retention.totl_days", StoredJson("camera:gate"), StringComparison.Ordinal);
+
+        SettingsSaveResult discarded = _store.SaveCamera("gate", new SettingsLayer { RetentionTotalDays = 14 }, discardUnreadable: true);
+
+        Assert.True(discarded.IsSaved);
+        Assert.Equal("""{"retention.total_days":14}""", StoredJson("camera:gate"));
+        Assert.Empty(_store.Snapshot().Unreadable);
+    }
+
+    [Fact]
+    public void A_damaged_global_row_blocks_only_saves_of_the_global_layer()
+    {
+        AddCamera("gate");
+        Run("INSERT INTO settings (scope, json, updated_ms) VALUES ('global', 'not json', 0);");
+
+        Assert.False(_store.SaveGlobal(new SettingsLayer { RetentionTotalDays = 5 }).IsSaved);
+        Assert.True(_store.SaveCamera("gate", new SettingsLayer { RetentionTotalDays = 5 }).IsSaved);
+        Assert.True(_store.UpdateGlobal(Changes("""{ "retention.total_days": 5 }"""), discardUnreadable: true).IsSaved);
+    }
+
+    [Fact]
+    public void A_whole_layer_save_made_on_an_old_revision_is_stale_and_changes_nothing()
+    {
+        AddCamera("gate");
+        Assert.Equal(0, _store.Snapshot().RevisionOf(null));
+        SettingsSaveResult first = _store.SaveGlobal(new SettingsLayer { RetentionTotalDays = 14 }, expectedRevision: 0);
+        SettingsSaveResult other = _store.UpdateGlobal(Changes("""{ "retention.total_days": 20 }"""));
+
+        SettingsSaveResult stale = _store.SaveGlobal(new SettingsLayer { RetentionTotalDays = 99 }, expectedRevision: first.Revision);
+        SettingsSaveResult current = _store.SaveGlobal(new SettingsLayer { RetentionTotalDays = 99 }, expectedRevision: other.Revision);
+
+        Assert.Equal((1L, 2L), (first.Revision, other.Revision));
+        Assert.True(stale.IsStale);
+        Assert.False(stale.IsSaved);
+        Assert.Empty(stale.Problems);
+        Assert.Equal(2, stale.Revision);
+        Assert.True(current.IsSaved);
+        Assert.Equal(3, current.Revision);
+        Assert.Equal(99, _store.Global().RetentionTotalDays);
+        Assert.Equal(3, _store.Snapshot().RevisionOf(null));
+    }
+
+    [Fact]
+    public void A_save_that_changes_nothing_keeps_the_revision_and_an_emptied_camera_layer_keeps_counting()
+    {
+        AddCamera("gate");
+        SettingsSaveResult one = _store.SaveCamera("gate", new SettingsLayer { RetentionTotalDays = 90 });
+        SettingsSaveResult same = _store.SaveCamera("gate", new SettingsLayer { RetentionTotalDays = 90 }, expectedRevision: 1);
+        SettingsSaveResult emptied = _store.SaveCamera("gate", SettingsLayer.Empty, expectedRevision: 1);
+        SettingsSaveResult stale = _store.SaveCamera("gate", new SettingsLayer { RetentionTotalDays = 5 }, expectedRevision: 1);
+
+        Assert.Equal((1L, 1L, 2L), (one.Revision, same.Revision, emptied.Revision));
+        Assert.True(stale.IsStale);
+        Assert.Empty(_store.Cameras());
     }
 }
