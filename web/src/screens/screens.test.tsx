@@ -93,6 +93,17 @@ test('a route is an area and the rest of the path, which belongs to the area', (
   expect(parseRoute('#timeline/2026-10-12')).toEqual({ areaId: 'timeline', path: '2026-10-12' });
 });
 
+test('a query after the area or its path stays with the path, never with the area', () => {
+  expect(parseRoute('#/devices?status=online')).toEqual({
+    areaId: 'devices',
+    path: '?status=online',
+  });
+  expect(parseRoute('#/devices/gate?view=grid&q=a/b')).toEqual({
+    areaId: 'devices',
+    path: 'gate?view=grid&q=a/b',
+  });
+});
+
 test('every area names its screen, so a new screen is one line in the list', () => {
   for (const area of AREAS) expect(area.screen, area.id).toBeTypeOf('function');
   expect(AREAS.find((area) => area.id === 'devices')?.screen).toBe(Devices);

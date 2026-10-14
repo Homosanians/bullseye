@@ -34,6 +34,23 @@ export function navigate(hash: string, { force = false }: { force?: boolean } = 
   window.location.hash = target;
 }
 
+/**
+ * Puts `hash` in the address without a new history entry and without a `hashchange`: a filter or
+ * a search typed into a page, which the page holds itself. The guard starts from it, so a refused
+ * change later puts this address back, not the one before it.
+ */
+export function replaceAddress(hash: string) {
+  const target = hash.startsWith('#') ? hash : `#${hash}`;
+  if (target !== window.location.hash) {
+    window.history.replaceState(
+      window.history.state,
+      '',
+      `${window.location.pathname}${window.location.search}${target}`,
+    );
+  }
+  lastAllowed = target;
+}
+
 function onHashChange(event: Event) {
   const to = window.location.hash;
   // The same address again: the address put back after a refusal, or a second event for one change.
