@@ -60,6 +60,10 @@ public sealed record InstallationChange(string? CameraId, SettingChange Change);
 /// <c>discardUnreadable</c>; <see cref="Problems"/> says which. Checked after the revision and before
 /// the change itself, so a refusal for damage carries no problem of the change.
 /// </param>
+/// <param name="Stored">
+/// Every layer as the save's own transaction left them, for an answer that shows what this save did
+/// and not a later one; null when the save was refused or stale.
+/// </param>
 public sealed record SettingsSaveResult(
     IReadOnlyList<InstallationProblem> Problems,
     long? ConfigVersion,
@@ -67,7 +71,8 @@ public sealed record SettingsSaveResult(
     SettingsLayer Layer,
     long Revision = 0,
     bool IsStale = false,
-    bool IsUnreadable = false)
+    bool IsUnreadable = false,
+    StoredSettings? Stored = null)
 {
     /// <summary>True when the layer is stored as asked (or was stored so already).</summary>
     public bool IsSaved => Problems.Count == 0 && !IsStale;
@@ -318,19 +323,20 @@ public sealed class SettingsStore
             string json = SettingsCodec.ToJson(next);
             if (json == SettingsCodec.ToJson(current) && damage.Count == 0)
             {
-                return (new SettingsSaveResult([], null, [], current, revision), "unchanged");
+                return (new SettingsSaveResult([], null, [], current, revision, Stored: before), "unchanged");
             }
 
             long newRevision = revision + 1;
             Write(connection, transaction, cameraId is null ? GlobalScope : CameraScopePrefix + cameraId, json, newRevision);
+            StoredSettings saved = Written(after, cameraId, newRevision);
             List<InstallationChange> changes = Compare(before, after, cameraId);
             if (!changes.Any(change => RecorderBoundSettings.IsBound(change.Change.Path)))
             {
-                return (new SettingsSaveResult([], null, changes, next, newRevision), "stored");
+                return (new SettingsSaveResult([], null, changes, next, newRevision, Stored: saved), "stored");
             }
 
             long version = _database.NextConfigVersion(connection, transaction);
-            return (new SettingsSaveResult([], version, changes, next, newRevision), "pushed");
+            return (new SettingsSaveResult([], version, changes, next, newRevision, Stored: saved), "pushed");
         });
 
         _saves.Add(
@@ -342,6 +348,17 @@ public sealed class SettingsStore
 
     private static (SettingsSaveResult, string) Refused(SettingsLayer current, long revision, IReadOnlyList<InstallationProblem> problems) =>
         (new SettingsSaveResult(problems, null, [], current, revision), "refused");
+
+    /// <summary>The installation as the transaction leaves it: the layer's new revision, and nothing unreadable left in the row just written.</summary>
+    private static StoredSettings Written(StoredSettings after, string? cameraId, long revision)
+    {
+        var revisions = new Dictionary<string, long>(after.Revisions, StringComparer.Ordinal) { [cameraId ?? string.Empty] = revision };
+        return after with
+        {
+            Unreadable = [.. after.Unreadable.Where(problem => problem.CameraId != cameraId)],
+            Revisions = revisions,
+        };
+    }
 
     private static StoredSettings With(StoredSettings stored, string? cameraId, SettingsLayer layer)
     {

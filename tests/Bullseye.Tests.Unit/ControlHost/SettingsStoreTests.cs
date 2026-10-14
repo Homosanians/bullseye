@@ -605,4 +605,22 @@ public sealed class SettingsStoreTests : IDisposable
             result.Problems.Select(problem => problem.Problem.Path).Order(StringComparer.Ordinal));
         Assert.Equal(SettingsLayer.Empty, _store.Global());
     }
+
+    [Fact]
+    public void A_save_hands_back_the_installation_as_its_own_transaction_left_it()
+    {
+        AddCamera("gate");
+        _store.UpdateGlobal(Changes("""{ "retention.total_days": 20 }"""));
+        Run("INSERT INTO settings (scope, json, updated_ms) VALUES ('camera:gate', '{\"retention.totl_days\":7}', 0);");
+
+        SettingsSaveResult saved = _store.UpdateCamera("gate", Changes("""{ "events.pre_roll": 3 }"""), discardUnreadable: true);
+        _store.UpdateGlobal(Changes("""{ "retention.total_days": 25 }"""));
+        SettingsSaveResult refused = _store.UpdateCamera("gate", Changes("""{ "retention.total_days": 0 }"""));
+
+        StoredSettings stored = Assert.IsType<StoredSettings>(saved.Stored);
+        Assert.Equal(saved.Revision, stored.RevisionOf("gate"));
+        Assert.Empty(stored.Unreadable);
+        Assert.Equal((20, 3d), (stored.Resolve("gate").Settings.RetentionTotalDays, stored.Resolve("gate").Settings.PreRoll.TotalSeconds));
+        Assert.Null(refused.Stored);
+    }
 }

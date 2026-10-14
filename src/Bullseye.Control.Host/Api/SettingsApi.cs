@@ -148,7 +148,9 @@ public static class SettingsApi
         }
 
         LogChange(context, loggers, cameraId, result);
-        return Results.Ok(Model(settings.Snapshot(), cameraId));
+
+        // What this save did, from its own transaction: a later save by someone else is not shown as this one.
+        return Results.Ok(Model(result.Stored ?? settings.Snapshot(), cameraId));
     }
 
     /// <summary>
