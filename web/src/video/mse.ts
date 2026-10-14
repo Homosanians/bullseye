@@ -121,6 +121,12 @@ export interface MsePlayerOptions {
   live?: boolean;
   /** Called once, when the player gives up. Its owner shows why and starts over. */
   onFailed?: (reason: string) => void;
+  /**
+   * For recordings: the latest keyframe at or before a time, or null. When the buffer is full a
+   * player of recordings makes room only up to such a keyframe (a removal that ends between two
+   * keyframes is extended to the next one, which may be the picture being shown).
+   */
+  keyframeAtOrBefore?: (seconds: number) => number | null;
 }
 
 export class MsePlayer {
@@ -454,7 +460,14 @@ export class MsePlayer {
 
   /** Removes what lies well behind the playhead. False when there is nothing to remove. */
   private makeRoom(buffer: SourceBufferLike): boolean {
-    const end = this.video.currentTime - KEEP_BEHIND_SECONDS;
+    const behind = this.video.currentTime - KEEP_BEHIND_SECONDS;
+    const keyframe = this.options.keyframeAtOrBefore;
+    let end = behind;
+    if (keyframe) {
+      const at = keyframe(behind);
+      if (at === null) return false;
+      end = at - KEYFRAME_GUARD_SECONDS;
+    }
     if (buffer.buffered.length === 0 || end <= buffer.buffered.start(0)) return false;
     buffer.remove(buffer.buffered.start(0), end);
     this.inFlight = 'room';

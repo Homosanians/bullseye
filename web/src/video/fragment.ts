@@ -154,3 +154,72 @@ export function startsWithKeyframe(bytes: ArrayBuffer): boolean | null {
     return null;
   }
 }
+
+const MDAT = 0x6d646174;
+
+/**
+ * Cuts a recorded file, as its bytes arrive, into the pieces a source buffer can take one at a
+ * time: the init segment (everything before the first `moof`), then each `moof` with the boxes
+ * up to and including its `mdat`. A recorded file's fragments each start with a keyframe, so
+ * the player can append a long file a piece at a time and keep the source buffer short whatever
+ * the bitrate. Bytes that do not complete a piece wait for the next push. The tail of a growing
+ * file, fetched by range, starts at a `moof` and has no init segment.
+ */
+export class FragmentSplitter {
+  private bytes = new Uint8Array(0);
+  private length = 0;
+  /** Where the piece being gathered starts, and where the next box to read starts. */
+  private pieceStart = 0;
+  private boxAt = 0;
+  private sawMoof = false;
+
+  push(chunk: Uint8Array): ArrayBuffer[] {
+    if (this.length + chunk.length > this.bytes.length) {
+      const grown = new Uint8Array(
+        Math.max(this.length + chunk.length, this.bytes.length * 2, 64 * 1024),
+      );
+      grown.set(this.bytes.subarray(0, this.length));
+      this.bytes = grown;
+    }
+    this.bytes.set(chunk, this.length);
+    this.length += chunk.length;
+
+    const pieces: ArrayBuffer[] = [];
+    const view = new DataView(this.bytes.buffer, 0, this.length);
+    while (this.boxAt + 8 <= this.length) {
+      let size = view.getUint32(this.boxAt);
+      const type = view.getUint32(this.boxAt + 4);
+      if (size === 1) {
+        if (this.boxAt + 16 > this.length) break;
+        size = Number(view.getBigUint64(this.boxAt + 8));
+      }
+      // A size of zero (to the end of the file) or below a header is not something a recorder writes.
+      if (size < 8) break;
+      if (type === MOOF && !this.sawMoof && this.boxAt > this.pieceStart) {
+        // The first moof ends the init segment.
+        pieces.push(this.cut(this.boxAt));
+      }
+      if (this.boxAt + size > this.length) break;
+      this.boxAt += size;
+      if (type === MOOF) this.sawMoof = true;
+      if (type === MDAT && this.sawMoof) pieces.push(this.cut(this.boxAt));
+    }
+    this.compact();
+    return pieces;
+  }
+
+  private cut(end: number): ArrayBuffer {
+    const piece = this.bytes.slice(this.pieceStart, end).buffer;
+    this.pieceStart = end;
+    return piece;
+  }
+
+  /** Drops what was handed out, so a long file is not held twice. */
+  private compact(): void {
+    if (this.pieceStart === 0) return;
+    this.bytes.copyWithin(0, this.pieceStart, this.length);
+    this.length -= this.pieceStart;
+    this.boxAt -= this.pieceStart;
+    this.pieceStart = 0;
+  }
+}

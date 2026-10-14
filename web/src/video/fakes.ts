@@ -41,10 +41,26 @@ export class FakeBuffer extends EventTarget implements SourceBufferLike {
       this.failNext = false;
       throw new DOMException('full', 'QuotaExceededError');
     }
+    // As Chrome does at about 150 MB: what is held and what comes must fit.
+    if (this.heldBytes + bytes.byteLength > this.quotaBytes) {
+      this.quotaRefusals += 1;
+      throw new DOMException('full', 'QuotaExceededError');
+    }
     this.updating = true;
     this.appended.push(bytes.byteLength);
     this.pending = { kind: 'append', bytes, offset: this.timestampOffset };
   }
+
+  /** The most bytes the buffer holds; an append past it throws QuotaExceededError. Only with `complete`. */
+  quotaBytes = Number.POSITIVE_INFINITY;
+  quotaRefusals = 0;
+  /** What `complete` appended and has not removed: its stretch and its bytes. */
+  held: { start: number; end: number; bytes: number }[] = [];
+  get heldBytes(): number {
+    return this.held.reduce((sum, item) => sum + item.bytes, 0);
+  }
+  /** The most bytes ever held at once. */
+  peakBytes = 0;
 
   /** The operation in flight, for `complete`. */
   pending:
@@ -66,7 +82,15 @@ export class FakeBuffer extends EventTarget implements SourceBufferLike {
     if (step.kind === 'append') {
       const span = spanOf(step.bytes);
       if (span) ranges.push([span[0] + step.offset, span[1] + step.offset]);
+      const [start, end] = span ? [span[0] + step.offset, span[1] + step.offset] : [-1, -1];
+      this.held.push({ start, end, bytes: step.bytes.byteLength });
+      this.peakBytes = Math.max(this.peakBytes, this.heldBytes);
     } else {
+      // A piece goes when the removal takes its start (a removal ends just before a keyframe,
+      // and a piece starts at one); the init segment (no stretch) stays.
+      this.held = this.held.filter(
+        (item) => item.start < 0 || item.start < step.start || item.start >= step.end,
+      );
       ranges = ranges.flatMap(([start, end]): [number, number][] => {
         if (step.end <= start || step.start >= end) return [[start, end]];
         return [
@@ -300,7 +324,15 @@ function fragment(sync: boolean): ArrayBuffer {
  */
 export function recordedFile(
   fragmentSeconds: number[],
-  options: { codec?: [number, number, number]; timescale?: number; withInit?: boolean } = {},
+  options: {
+    codec?: [number, number, number];
+    timescale?: number;
+    withInit?: boolean;
+    /** Where the last fragment ends. */
+    endSeconds?: number;
+    /** Bytes of picture in each fragment beyond the one there always is, to make a file big. */
+    pictureBytes?: number;
+  } = {},
 ): ArrayBuffer {
   const [profile, compatibility, level] = options.codec ?? [0x64, 0x00, 0x1f];
   const timescale = options.timescale ?? 90_000;
@@ -335,11 +367,14 @@ export function recordedFile(
   ];
   const fragments = fragmentSeconds.flatMap((seconds, index) => {
     const ticks = Math.round(seconds * timescale);
+    // The one sample lasts until the next fragment, or the end of the file.
+    const until = fragmentSeconds[index + 1] ?? options.endSeconds ?? seconds + 3600 / timescale;
+    const duration = Math.max(1, Math.round((until - seconds) * timescale));
     const trun = [
       ...u32(0x701),
       ...u32(1),
       ...u32(100),
-      ...u32(3600),
+      ...u32(duration),
       ...u32(5),
       ...u32(0x02000000),
     ];
@@ -354,10 +389,30 @@ export function recordedFile(
           box('trun', trun),
         ),
       ),
-      ...box('mdat', [0, 0, 0, 1, 0x65]),
+      ...box('mdat', [0, 0, 0, 1, 0x65], new Array<number>(options.pictureBytes ?? 0).fill(0)),
     ];
   });
   return new Uint8Array([...(options.withInit === false ? [] : init), ...fragments]).buffer;
+}
+
+/**
+ * The stretch a piece of a `recordedFile` covers, in seconds of its file: from its `tfdt` for
+ * the length of its one sample. Null for an init segment. For `FakeBuffer.complete`.
+ */
+export function pieceSpan(bytes: ArrayBuffer, timescale = 90_000): [number, number] | null {
+  const view = new DataView(bytes);
+  const name = (at: number) => String.fromCharCode(...new Uint8Array(bytes, at, 4));
+  let start: number | null = null;
+  let duration: number | null = null;
+  for (let at = 0; at + 8 <= bytes.byteLength; at++) {
+    if (name(at + 4) === 'tfdt' && start === null) {
+      start = Number(view.getBigUint64(at + 12)) / timescale;
+    }
+    if (name(at + 4) === 'trun' && duration === null)
+      duration = view.getUint32(at + 20) / timescale;
+    if (start !== null && duration !== null) return [start, start + duration];
+  }
+  return null;
 }
 
 export const keyframe = () => fragment(true);

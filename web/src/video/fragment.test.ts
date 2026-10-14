@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { recordedFile } from './fakes';
-import { fileTimescale, fragmentStarts, startsWithKeyframe } from './fragment';
+import { FragmentSplitter, fileTimescale, fragmentStarts, startsWithKeyframe } from './fragment';
 
 /*
  * Boxes as the media core writes them (src/Bullseye.Media.Mp4/FragmentBox.cs): one moof and one
@@ -92,6 +92,29 @@ test('what is not a fragment, or does not say, is unknown and never throws', () 
   expect(startsWithKeyframe(lyingSize)).toBeNull();
   expect(startsWithKeyframe(zeroSize)).toBeNull();
   expect(startsWithKeyframe(new ArrayBuffer(0))).toBeNull();
+});
+
+test('a recorded file is cut into its init segment and one piece per fragment, however its bytes arrive', () => {
+  const whole = new Uint8Array(recordedFile([0, 2, 4], { endSeconds: 6, pictureBytes: 10 }));
+
+  for (const size of [1, 7, 64, whole.length]) {
+    const splitter = new FragmentSplitter();
+    const pieces: ArrayBuffer[] = [];
+    for (let at = 0; at < whole.length; at += size) {
+      pieces.push(...splitter.push(whole.subarray(at, at + size)));
+    }
+    expect(pieces).toHaveLength(4);
+    expect(fileTimescale(pieces[0] ?? new ArrayBuffer(0))).toBe(90_000);
+    expect(pieces.slice(1).map((piece) => fragmentStarts(piece))).toEqual([[0], [2], [4]]);
+    // Nothing lost or doubled.
+    expect(pieces.reduce((sum, piece) => sum + piece.byteLength, 0)).toBe(whole.length);
+  }
+
+  // The tail of a growing file starts at a fragment and has no init segment.
+  const tail = new FragmentSplitter().push(
+    new Uint8Array(recordedFile([6, 8], { withInit: false, endSeconds: 10 })),
+  );
+  expect(tail.map((piece) => fragmentStarts(piece))).toEqual([[6], [8]]);
 });
 
 test('the fragments of a recorded file start where their tfdt says, in seconds of the file', () => {

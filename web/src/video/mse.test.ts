@@ -475,6 +475,38 @@ test('a full buffer makes room behind the playhead and tries the same bytes agai
   expect(mse.failed).toBeNull();
 });
 
+test('a player of recordings makes room only up to a keyframe, and not at all without one', async () => {
+  const video = new FakeVideo();
+  const { Source, made } = fakeSourceClass();
+  const keyframes = [0, 40, 80, 120];
+  const mse = new MsePlayer(video, Source, {
+    keyframeAtOrBefore: (seconds) => keyframes.filter((time) => time <= seconds).at(-1) ?? null,
+  });
+  const started = mse.start(H264);
+  made[0]?.open();
+  await started;
+  const buffer = made[0]?.buffer;
+  if (!buffer) throw new Error('no buffer');
+  mse.append(bytes(1));
+  buffer.finish([0, 130]);
+  video.playTo(100);
+
+  // The latest keyframe at or before 95 s is the one at 80 s.
+  buffer.failNext = true;
+  mse.append(bytes(7));
+  expect(buffer.removed).toEqual([[0, 79.999]]);
+  buffer.finish([80, 130]);
+  buffer.finish([80, 135]);
+  expect(mse.failed).toBeNull();
+
+  // No keyframe far enough behind: nothing is removed, and the player fails.
+  keyframes.length = 0;
+  buffer.failNext = true;
+  mse.append(bytes(7));
+  expect(buffer.removed).toHaveLength(1);
+  expect(mse.failed).not.toBeNull();
+});
+
 test('a buffer that is full again right after room was made fails the player', async () => {
   const { mse, video, buffer, failures } = await opened(false);
   mse.append(bytes(1));
