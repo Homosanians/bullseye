@@ -249,6 +249,101 @@ public sealed class MediaControlTests : IAsyncDisposable
         Assert.Throws<ArgumentException>(() => _control.Segments(new Wire.SegmentsRequest { CameraId = "gate", FromUnixMs = 0, ToUnixMs = 1 }));
     }
 
+    /// <summary>A closed segment of "yard" written straight into the index: starting <paramref name="startSeconds"/> after the harness's start.</summary>
+    private void Indexed(StreamRole role, double startSeconds, double seconds, long bytes = 1_000)
+    {
+        var id = new SegmentId("yard", role, StartUtc.AddSeconds(startSeconds));
+        _index.Opened(id, 100);
+        _index.Grown(id, bytes, (long)(seconds * S), new KeyframeEntry(0, 100));
+        _index.Closed(id);
+    }
+
+    private Wire.CoverageReply CoverageOf(double fromSeconds, double toSeconds) => _control.Coverage(new Wire.CoverageRequest
+    {
+        CameraId = "yard",
+        FromUnixMs = StartUtc.AddSeconds(fromSeconds).ToUnixTimeMilliseconds(),
+        ToUnixMs = StartUtc.AddSeconds(toSeconds).ToUnixTimeMilliseconds(),
+    });
+
+    private static (double Start, double End)[] Seconds(IEnumerable<Wire.TimeRange> ranges) =>
+        [.. ranges.Select(range => ((range.StartUnixMs - StartUtc.ToUnixTimeMilliseconds()) / 1000.0, (range.EndUnixMs - StartUtc.ToUnixTimeMilliseconds()) / 1000.0))];
+
+    [Fact]
+    public void A_drop_is_a_hole_in_its_streams_coverage_also_inside_one_segment_and_where_neighbours_would_be_joined()
+    {
+        Indexed(StreamRole.Main, 0, 60);
+        Indexed(StreamRole.Main, 60.5, 59.5);
+        Indexed(StreamRole.Sub, 0, 120);
+        _index.Dropped(new DropRange("yard", StreamRole.Main, StartUtc.AddSeconds(20), StartUtc.AddSeconds(30), DropCause.WriterBehind));
+        _index.Dropped(new DropRange("yard", StreamRole.Main, StartUtc.AddSeconds(60), StartUtc.AddSeconds(60.5), DropCause.StorageFailure));
+
+        Wire.CoverageReply coverage = CoverageOf(0, 120);
+
+        Assert.Equal([(0, 20), (30, 60), (60.5, 120)], Seconds(coverage.Streams[0].Ranges));
+        Assert.Equal([(0, 120)], Seconds(coverage.Streams[1].Ranges));
+        Assert.Equal([Wire.DropCause.WriterBehind, Wire.DropCause.StorageFailure], coverage.Drops.Select(drop => drop.Cause));
+        Assert.All(coverage.Drops, drop => Assert.Equal(Wire.StreamRole.Main, drop.Role));
+    }
+
+    [Fact]
+    public void Coverage_and_drops_are_clipped_to_the_range_asked_oldest_first_and_a_camera_away_is_a_hole_without_a_drop()
+    {
+        Indexed(StreamRole.Main, 0, 60);
+        Indexed(StreamRole.Main, 300, 60);
+        _index.Dropped(new DropRange("yard", StreamRole.Main, StartUtc.AddSeconds(50), StartUtc.AddSeconds(70), DropCause.WriterBehind));
+
+        Wire.CoverageReply coverage = CoverageOf(10, 330);
+
+        Assert.Equal([(10, 50), (300, 330)], Seconds(coverage.Streams[0].Ranges));
+        Assert.Equal([(50, 70)], Seconds(coverage.Drops.Select(drop => drop.Range)));
+        Assert.Equal([(55, 60)], Seconds(CoverageOf(55, 60).Drops.Select(drop => drop.Range)));
+    }
+
+    [Fact]
+    public void Coverage_is_answered_for_four_hundred_days()
+    {
+        Indexed(StreamRole.Main, 0, 60);
+        Indexed(StreamRole.Main, 399 * 86_400.0, 60);
+
+        Wire.CoverageReply coverage = CoverageOf(-86_400, 400 * 86_400.0);
+
+        Assert.Equal([(0, 60), (399 * 86_400.0, (399 * 86_400.0) + 60)], Seconds(coverage.Streams[0].Ranges));
+    }
+
+    [Fact]
+    public void Holes_are_cut_out_of_ranges_and_what_they_cover_whole_is_gone()
+    {
+        DateTimeOffset At(double seconds) => StartUtc.AddSeconds(seconds);
+        TimeRange[] ranges = [new(At(0), At(10)), new(At(20), At(30)), new(At(40), At(50))];
+
+        IReadOnlyList<TimeRange> left = MediaControl.Without(ranges, [new TimeRange(At(5), At(25)), new TimeRange(At(40), At(50)), new TimeRange(At(27), At(28))]);
+
+        Assert.Equal([new(At(0), At(5)), new(At(25), At(27)), new(At(28), At(30))], left);
+        Assert.Same(ranges, MediaControl.Without(ranges, []));
+    }
+
+    [Fact]
+    public async Task The_segment_being_written_is_listed_open_with_the_size_the_index_has_and_turns_closed_when_its_stream_ends()
+    {
+        Start();
+        await _control.ApplyAsync(Desired(4, Camera("gate")));
+        long from = StartUtc.ToUnixTimeMilliseconds();
+        var asked = new Wire.SegmentsRequest { CameraId = "gate", Role = Wire.StreamRole.Main, FromUnixMs = from, ToUnixMs = from + 60_000 };
+        Assert.True(SpinWait.SpinUntil(() => _control.Segments(asked).Segments.Count >= 2, Soon));
+        Wire.Segment open = _control.Segments(asked).Segments[^1];
+        Assert.True(open.Open);
+        Assert.Equal(_index.Find(new SegmentId("gate", StreamRole.Main, DateTimeOffset.FromUnixTimeMilliseconds(open.StartUnixMs)))!.SizeBytes, open.SizeBytes);
+
+        // The camera is removed: its stream's session ends, and the recorder completes its segment.
+        await _control.ApplyAsync(Desired(5));
+        Assert.True(SpinWait.SpinUntil(() => !_control.Segments(asked).Segments[^1].Open, Soon), "the segment never closed");
+
+        Wire.Segment closed = _control.Segments(asked).Segments[^1];
+        Assert.Equal(open.StartUnixMs, closed.StartUnixMs);
+        Assert.False(closed.Open);
+        Assert.True(closed.SizeBytes >= open.SizeBytes);
+    }
+
     [Fact]
     public void Segments_are_not_answered_at_all_while_the_index_does_not_account_for_everything_on_the_volume()
     {
