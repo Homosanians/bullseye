@@ -19,7 +19,9 @@
  *
  * When both connections say where their time zero is on the server's clock, the hand-over
  * lines the next picture up with the one on screen and changes places without a blank frame
- * and without a step back. A server that does not say it gets what Task 33 did: the two change
+ * and without a step back. Each stream's timeline is anchored apart on the server, so where
+ * both connections also know the camera's clock (and the two agree within
+ * CLOCK_AGREEMENT_MS, which a camera that keeps one clock does), they are lined up on that. A server that does not say it gets what Task 33 did: the two change
  * places when the next element has its first picture (`loadeddata`).
  */
 import { canPlay, mimeType } from './codecs';
@@ -31,6 +33,12 @@ import { MsePlayer, type MediaSourceClass } from './mse';
 export const SWITCH_START_MS = 3000;
 /** How long a switch may take in all, lining up included (a group of pictures of 15 s decodes slowly). */
 export const SWITCH_LIMIT_MS = 10_000;
+/**
+ * Two streams whose offsets from the camera's clock differ by more than this are not taken to
+ * share one clock (a camera that sends no time, or a wrong one, in its sender reports): they
+ * are lined up on the server's clock instead.
+ */
+export const CLOCK_AGREEMENT_MS = 1000;
 /** A stream prepared and never asked for is let go after this long. */
 export const PREPARE_IDLE_MS = 15_000;
 /**
@@ -85,6 +93,8 @@ interface Attached {
   index: 0 | 1;
   line: Line;
   startMs: number | null;
+  /** How far the camera's clock is from `startMs`'s, for this connection; null while unknown. */
+  cameraOffsetMs: number | null;
   handOver: HandOver | null;
   /** Removes a `loadeddata` listener of the hand-over without times. */
   forget: (() => void) | null;
@@ -197,6 +207,10 @@ export class LivePlayer {
           const fed = this.fed(line);
           fed?.player.append(bytes);
           fed?.handOver?.poke();
+        },
+        onClock: (cameraOffsetMs) => {
+          const fed = this.fed(line);
+          if (fed) fed.cameraOffsetMs = cameraOffsetMs;
         },
         isPlaying: () => this.moved(line),
         onState: (state, detail) => {
@@ -319,6 +333,7 @@ export class LivePlayer {
       index,
       line,
       startMs: init.startMs,
+      cameraOffsetMs: init.cameraOffsetMs,
       handOver: null,
       forget: null,
       loaded: false,
@@ -344,13 +359,20 @@ export class LivePlayer {
       attached.forget = null;
     };
     if (current.startMs !== null && init.startMs !== null) {
+      // On the camera's clock where both know it and agree; on the server's otherwise.
+      const offsets =
+        current.cameraOffsetMs !== null &&
+        init.cameraOffsetMs !== null &&
+        Math.abs(current.cameraOffsetMs - init.cameraOffsetMs) <= CLOCK_AGREEMENT_MS
+          ? [current.cameraOffsetMs, init.cameraOffsetMs]
+          : [0, 0];
       attached.handOver = new HandOver({
         front: {
           video: this.options.videos[current.index],
           player: current.player,
-          startMs: current.startMs,
+          startMs: current.startMs + (offsets[0] ?? 0),
         },
-        next: { video, player, startMs: init.startMs },
+        next: { video, player, startMs: init.startMs + (offsets[1] ?? 0) },
         committed: line === this.shown || this.committed,
         // A reconnect: the connection before it is over. A switch: the stream on screen plays on.
         frontFed: line !== this.shown && !this.shownHalted,

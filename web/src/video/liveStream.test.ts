@@ -105,6 +105,31 @@ test('the description is handed over at the start of every connection', () => {
   expect(inits).toEqual(['avc1.64001F 640x360', 'avc1.64001F 640x360']);
 });
 
+test('the camera’s clock is handed over from the description and from the messages between fragments', () => {
+  const offsets: (number | null)[] = [];
+  const { live, at, data } = stream({
+    onInit: (init) => {
+      offsets.push(init.cameraOffsetMs);
+      return true;
+    },
+    onClock: (offset) => offsets.push(offset),
+  });
+  live.start();
+  const socket = at(0);
+  socket.open();
+  socket.text({ ...INIT, startMs: 1_000_000, cameraOffsetMs: -12.5 });
+  socket.binary([0]);
+  socket.binary([1]);
+  socket.text({ type: 'clock', cameraOffsetMs: -11 });
+  socket.text({ type: 'something else', cameraOffsetMs: 3 });
+  socket.onmessage?.({ data: 'not even JSON' });
+  socket.binary([2]);
+
+  expect(offsets).toEqual([-12.5, -11]);
+  // Text between fragments is no fragment.
+  expect(data).toEqual([1, 1, 1]);
+});
+
 test('where the stream’s time zero is on the server’s clock is handed over, when the server says it', () => {
   const starts: (number | null)[] = [];
   const { live, at } = stream({

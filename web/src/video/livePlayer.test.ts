@@ -9,6 +9,7 @@ import {
 } from './fakes';
 import {
   LivePlayer,
+  CLOCK_AGREEMENT_MS,
   PREPARE_IDLE_MS,
   RETIRE_MS,
   SWITCH_START_MS,
@@ -361,7 +362,7 @@ const SUB = 'ws://box/api/v1/devices/gate/live/sub';
 const MAIN = 'ws://box/api/v1/devices/gate/live/main';
 
 /** A tile on the sub stream, ten seconds of it buffered, showing 9.48 s and then 9.52 s. */
-function onSub(overrides: Partial<LivePlayerOptions> = {}) {
+function onSub(overrides: Partial<LivePlayerOptions> = {}, cameraOffsetMs?: number) {
   const showing: string[] = [];
   const failures: [string, string, string | undefined][] = [];
   const made = tile({
@@ -371,7 +372,7 @@ function onSub(overrides: Partial<LivePlayerOptions> = {}) {
     ...overrides,
   });
   made.player.start();
-  const sub = describesAt(made, 0, 1_000_000);
+  const sub = describesAt(made, 0, 1_000_000, cameraOffsetMs);
   feed(sub, 250, 50);
   made.videos[0].present(9.48);
   made.videos[0].present(9.52);
@@ -383,10 +384,11 @@ function describesAt(
   made: Pick<ReturnType<typeof tile>, 'at' | 'sources'>,
   index: number,
   startMs: number,
+  cameraOffsetMs?: number,
 ) {
   const socket = made.at(index);
   socket.open();
-  socket.text({ ...INIT, startMs });
+  socket.text({ ...INIT, startMs, cameraOffsetMs });
   socket.binary(initSegment());
   const source = made.sources.at(-1);
   if (!source) throw new Error('no media source was made');
@@ -616,5 +618,45 @@ test('a reconnect of the stream on screen is lined up too, when both connections
   videos[1].seeked(1.6);
   expect(fronts).toEqual([0]);
   videos[0].present(9.56);
+  expect(fronts).toEqual([0, 1]);
+});
+
+test('two streams whose timelines were anchored apart are lined up on the camera’s clock', () => {
+  // Main's timeline was anchored 60 ms late: its frame at the camera's 1 009 600 is at 1 009 660.
+  const { player, at, sources, videos, fronts } = onSub({}, 0);
+  player.switchTo(MAIN);
+  feed(describesAt({ at, sources }, 1, 1_008_060, -60), 50, 50);
+  videos[1].seeked(1.6);
+
+  // On the camera's clock the frame after the sub picture at 9.56 s is main's at 1.6 s.
+  videos[0].present(9.56);
+
+  expect(fronts).toEqual([0, 1]);
+});
+
+test('a later word of the camera’s clock between fragments is the one used', () => {
+  const { player, at, sources, videos, fronts, sub } = onSub({}, 500);
+  // The sub connection learns that the camera's clock is 0 ms from its timeline after all.
+  sub.socket.text({ type: 'clock', cameraOffsetMs: 0 });
+  player.switchTo(MAIN);
+  feed(describesAt({ at, sources }, 1, 1_008_060, -60), 50, 50);
+  videos[1].seeked(1.6);
+
+  videos[0].present(9.56);
+
+  expect(fronts).toEqual([0, 1]);
+});
+
+test('streams whose camera clocks disagree by more than a second are lined up on the server’s clock', () => {
+  const { player, at, sources, videos, fronts } = onSub({}, 0);
+  player.switchTo(MAIN);
+  // A camera whose sender reports say nothing sensible: 5 s apart for one camera.
+  feed(describesAt({ at, sources }, 1, 1_008_060, CLOCK_AGREEMENT_MS + 4000), 50, 50);
+  videos[1].seeked(1.6);
+
+  // By the server's clock main's parked frame is at 1 009 660: the front at 9.56 is not there yet.
+  videos[0].present(9.56);
+  expect(fronts).toEqual([0]);
+  videos[0].present(9.62);
   expect(fronts).toEqual([0, 1]);
 });
