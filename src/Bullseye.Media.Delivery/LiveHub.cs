@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Threading.Channels;
 using Bullseye.Media.Domain;
 using Bullseye.Media.Mp4;
@@ -118,19 +119,44 @@ public sealed class LiveSubscription : IDisposable
 /// viewer that joins gets the cached group and then every later frame with none lost and none
 /// twice: caching and fanning out happen under one lock, and so does subscribing.
 /// <para>
-/// Recording comes first. <see cref="BeginSession"/> and <see cref="Publish"/> are called from the
-/// stream's receive thread, one at a time, and never wait for a viewer, never run a viewer's code
-/// and never throw for what a frame holds: each viewer has a queue with a cap in bytes, and a
-/// viewer over its cap is ended. A frame costs the receive thread the lock, an append to the
-/// cache and, per viewer, a counter and a queue append of a reference; nothing is copied. A
-/// keyframe costs a look at the parameter sets in front of its first slice besides, before the lock is taken.
+/// Recording comes first. A hub has one receive thread: <see cref="BeginSession"/>,
+/// <see cref="Publish"/> and <see cref="EndSession"/> are called from the stream's receive thread
+/// and from nowhere else, one at a time. None of them ever waits: not for a viewer, not for the
+/// hub's lock, not for a thread that holds the lock and is not running. None of them runs a
+/// viewer's code, and none throws for what a frame holds or for what goes wrong in the hub.
 /// </para>
 /// <para>
-/// The lock is also taken by a viewer that joins (for a copy of the references of the cached
-/// group), by one that leaves (for a search among at most <c>maxViewers</c>) and by the
-/// counters; none of them does anything else under it. Viewers give way: one that is about to
-/// take the lock waits while the receive thread wants it, so the receive thread waits only for
-/// those that were at the lock already, which is microseconds.
+/// How: what the receive thread brings (a frame, a session's beginning or end) goes into a queue,
+/// and then the receive thread tries the lock without waiting. If it gets the lock it empties the
+/// queue itself, which is the usual case and costs a frame an append to the cache and, per
+/// viewer, a counter and a queue append of a reference; nothing is copied. If it does not, it
+/// returns, and whoever holds the lock empties the queue. The invariants:
+/// <list type="bullet">
+/// <item>One producer: only the receive thread adds to the queue, so what is in it is in the order
+/// it happened. Only a thread that holds the lock takes from it, so it is applied in that order.</item>
+/// <item>Who drains: every thread that takes the lock empties the queue when it has the lock and
+/// again before it lets go of it, so everything the hub's state shows a viewer is in step with
+/// the frames it is then given: none lost, none twice.</item>
+/// <item>Nothing is stranded: a thread that let go of the lock looks at the queue once more and, if
+/// there is something in it, tries the lock again. The receive thread adds first and tries the
+/// lock second, so if its try fails, somebody held the lock after the add, and that holder's look
+/// after letting go comes after the add too. Whenever the queue holds something and the lock is
+/// free, some thread is on its way to look.</item>
+/// <item>The queue is bounded: at most <see cref="MaxPendingFrames"/> frames and
+/// <c>maxViewerBytes</c> bytes wait in it. When a frame finds it full (a holder stuck for long),
+/// the frame is dropped for live view and a mark takes its place, at which every viewer is ended
+/// as <see cref="LiveEnd.Restarted"/> and the cache emptied, as at any break. The recording, which
+/// is given the same frame by the pipeline and not by the hub, knows nothing of it.</item>
+/// </list>
+/// A keyframe costs the receive thread a look at the parameter sets in front of its first slice
+/// besides, before the frame goes into the queue.
+/// </para>
+/// <para>
+/// The lock is taken by a viewer that joins (for a copy of the references of the cached group),
+/// by one that leaves (for a search among at most <c>maxViewers</c>), by <see cref="Close"/> and
+/// by the readers of <see cref="Viewers"/> and <see cref="Cache"/>. Each of them may find itself
+/// handing frames on that came while it held the lock. How long a viewer holds the lock, or how
+/// long the system keeps it from running while it does, delays live view and nothing else.
 /// </para>
 /// <para>
 /// Memory: a hub holds the cache (<c>gopCacheBytes</c>) and, for all its viewers together, the
@@ -139,6 +165,7 @@ public sealed class LiveSubscription : IDisposable
 /// A subscription that was ended but not yet disposed may hold as much again by itself; there are
 /// never more than <c>maxViewers</c> subscriptions that are not disposed, which makes
 /// <c>maxViewers × (gopCacheBytes + maxViewerBytes)</c> the most a hub's viewers can ever hold.
+/// The queue in front of the lock holds <c>maxViewerBytes</c> at most besides.
 /// </para>
 /// </summary>
 public sealed class LiveHub
@@ -155,6 +182,9 @@ public sealed class LiveHub
     /// </summary>
     public static readonly TimeSpan MaxFrameStep = TimeSpan.FromSeconds(30);
 
+    /// <summary>How many frames may wait for the hub's lock before live view is broken off instead.</summary>
+    public const int MaxPendingFrames = 256;
+
     private const int NoCodec = -1;
     private static readonly long MaxStepTicks = (long)(MaxFrameStep.TotalSeconds * MediaTime.ClockRate);
 
@@ -168,8 +198,17 @@ public sealed class LiveHub
     private MediaTime? _last;
     private int _codec = NoCodec;
 
-    // Not zero while the receive thread wants the lock or holds it. See GiveWayToTheReceiveThread.
-    private int _receiving;
+    // What the receive thread brought and nobody has applied yet. Added to by the receive thread
+    // only, taken from under the lock only.
+    private readonly ConcurrentQueue<Pending> _pending = new();
+    private int _pendingFrames;
+    private long _pendingBytes;
+
+    // The receive thread's own: the codec of the session it last began, and whether the frame
+    // before this one was dropped because the queue was full.
+    private int _receivedCodec = NoCodec;
+    private bool _dropping;
+    private long _pendingOverflows;
     private int _open;
     private bool _closed;
     private long _slowViewersEnded;
@@ -196,9 +235,14 @@ public sealed class LiveHub
     {
         get
         {
-            lock (_gate)
+            Enter();
+            try
             {
                 return _cache;
+            }
+            finally
+            {
+                Exit();
             }
         }
     }
@@ -218,9 +262,14 @@ public sealed class LiveHub
     {
         get
         {
-            lock (_gate)
+            Enter();
+            try
             {
                 return _viewers.Count;
+            }
+            finally
+            {
+                Exit();
             }
         }
     }
@@ -233,9 +282,17 @@ public sealed class LiveHub
 
     /// <summary>
     /// How many times, inside a session, the frames stopped joining up: a time that did not follow
-    /// the one before, or a keyframe with other parameter sets. Each ended every viewer.
+    /// the one before, a keyframe with other parameter sets, or frames dropped because the queue
+    /// in front of the lock was full. Each ended every viewer.
     /// </summary>
     public long Breaks => Interlocked.Read(ref _breaks);
+
+    /// <summary>
+    /// How many times frames were dropped for live view because <see cref="MaxPendingFrames"/> frames
+    /// or <c>maxViewerBytes</c> bytes were already waiting for the hub's lock: a thread held it for
+    /// long. Each is one of the <see cref="Breaks"/>.
+    /// </summary>
+    public long PendingOverflows => Interlocked.Read(ref _pendingOverflows);
 
     /// <summary>
     /// How many frames failed in the hub in a way nobody foresaw: a keyframe whose sets could not
@@ -247,24 +304,13 @@ public sealed class LiveHub
     /// <summary>
     /// A new ingest session: every viewer is ended as <see cref="LiveEnd.Restarted"/>, the cache
     /// starts empty and so does the configuration, which the session's first keyframe brings.
+    /// Called from the receive thread; does not wait.
     /// </summary>
     public void BeginSession(VideoCodec codec)
     {
-        Volatile.Write(ref _receiving, 1);
-        try
-        {
-            lock (_gate)
-            {
-                Volatile.Write(ref _codec, (int)codec);
-                StartOver();
-                _configuration = null;
-                _last = null;
-            }
-        }
-        finally
-        {
-            Volatile.Write(ref _receiving, 0);
-        }
+        _receivedCodec = (int)codec;
+        _dropping = false;
+        Post(new Pending(Step.Begin, null, null, false, codec));
     }
 
     /// <summary>
@@ -272,43 +318,23 @@ public sealed class LiveHub
     /// ended as <see cref="LiveEnd.Restarted"/> and there is nothing to subscribe to until a new
     /// session brings a keyframe. Without this call the viewers of a camera that went away would
     /// wait on a picture that no longer moves, and a new one would be given the last cached
-    /// group as if it were live. Called from the receive thread, like <see cref="BeginSession"/>.
+    /// group as if it were live. Called from the receive thread; does not wait.
     /// </summary>
-    public void EndSession()
-    {
-        Volatile.Write(ref _receiving, 1);
-        try
-        {
-            lock (_gate)
-            {
-                StartOver();
-                _configuration = null;
-                _last = null;
-            }
-        }
-        finally
-        {
-            Volatile.Write(ref _receiving, 0);
-        }
-    }
+    public void EndSession() => Post(new Pending(Step.End, null, null, false, default));
 
     /// <summary>
     /// Takes one frame of the current session: into the cache and to every viewer. Frames before
-    /// the first session and after <see cref="Close"/> are ignored.
+    /// the first session and after <see cref="Close"/> are ignored. Called from the receive
+    /// thread; does not wait and does not throw.
     /// </summary>
     public void Publish(AccessUnit unit)
     {
         ArgumentNullException.ThrowIfNull(unit);
-        try
-        {
-            Fan(unit);
-        }
-#pragma warning disable CA1031 // The caller is the receive thread, where an exception ends the stream and its recording. Live view never costs a recording.
-        catch (Exception)
-#pragma warning restore CA1031
-        {
-            Interlocked.Increment(ref _faults);
-        }
+
+        // Nothing here throws: reading a keyframe's sets and applying what is queued each catch
+        // what goes wrong in them and count it in Faults. On the receive thread an exception would
+        // end the stream and its recording, and live view never costs a recording.
+        Receive(unit);
     }
 
     /// <summary>
@@ -318,8 +344,8 @@ public sealed class LiveHub
     /// </summary>
     public LiveSubscription? Subscribe()
     {
-        GiveWayToTheReceiveThread();
-        lock (_gate)
+        Enter();
+        try
         {
             if (_closed || _configuration is not { } configuration)
             {
@@ -343,15 +369,24 @@ public sealed class LiveHub
             _open++;
             return subscription;
         }
+        finally
+        {
+            Exit();
+        }
     }
 
     /// <summary>The stream is gone for good. Every viewer is ended as <see cref="LiveEnd.Closed"/>.</summary>
     public void Close()
     {
-        lock (_gate)
+        Enter();
+        try
         {
             _closed = true;
             EndAll(LiveEnd.Closed);
+        }
+        finally
+        {
+            Exit();
         }
     }
 
@@ -361,8 +396,8 @@ public sealed class LiveHub
     /// </summary>
     internal void Remove(LiveSubscription subscription)
     {
-        GiveWayToTheReceiveThread();
-        lock (_gate)
+        Enter();
+        try
         {
             if (subscription.Disposed)
             {
@@ -374,17 +409,50 @@ public sealed class LiveHub
             _viewers.Remove(subscription);
             subscription.Finish(LiveEnd.Closed);
         }
+        finally
+        {
+            Exit();
+        }
     }
 
-    private void Fan(AccessUnit unit)
+    /// <summary>
+    /// Takes the hub's lock, waiting for it, and applies what the receive thread brought
+    /// meanwhile. For every thread but the receive thread. Paired with <see cref="Exit"/>.
+    /// </summary>
+    internal void Enter()
     {
-        int codec = Volatile.Read(ref _codec);
+        _gate.Enter();
+        Drain();
+    }
+
+    /// <summary>
+    /// Applies what the receive thread brought while the lock was held, lets go of the lock, and
+    /// looks once more: what came between the last look and the letting go is this thread's to
+    /// hand on, unless another thread has the lock by now and with it the same duty.
+    /// </summary>
+    internal void Exit()
+    {
+        try
+        {
+            Drain();
+        }
+        finally
+        {
+            _gate.Exit();
+        }
+
+        DrainIfFree();
+    }
+
+    /// <summary>The receive thread's part of a frame: read a keyframe's sets, queue, and try the lock.</summary>
+    private void Receive(AccessUnit unit)
+    {
+        int codec = _receivedCodec;
         if (codec == NoCodec)
         {
             return;
         }
 
-        // Read before the lock is taken: a viewer that joins or leaves meanwhile is not held up by it.
         CodecConfiguration? carried = null;
         bool unreadable = false;
         if (unit.IsKeyframe)
@@ -402,7 +470,7 @@ public sealed class LiveHub
                 // Sets nothing can be made of. No viewer can start here, nor go on.
                 unreadable = true;
             }
-#pragma warning disable CA1031 // As in Publish: whatever a keyframe holds, the receive thread goes on.
+#pragma warning disable CA1031 // This is the receive thread, where an exception ends the stream and its recording: whatever a keyframe holds, it goes on.
             catch (Exception)
 #pragma warning restore CA1031
             {
@@ -411,63 +479,134 @@ public sealed class LiveHub
             }
         }
 
-        Volatile.Write(ref _receiving, 1);
-        try
+        int waiting = Volatile.Read(ref _pendingFrames);
+        if (waiting >= MaxPendingFrames || (waiting > 0 && Interlocked.Read(ref _pendingBytes) + unit.Data.Length > _maxViewerBytes))
         {
-            lock (_gate)
+            // Whoever holds the lock has held it for long. The frame is not kept and not waited
+            // with; the mark tells whoever drains that frames are missing from here on.
+            if (!_dropping)
             {
-                if (_closed)
-                {
-                    return;
-                }
-
-                bool joins = _last is not { } last || (unit.Time > last && unit.Time.Ticks - last.Ticks <= MaxStepTicks);
-                _last = unit.Time;
-                if (unit.IsKeyframe)
-                {
-                    CodecConfiguration? configuration = unreadable ? null : carried ?? _configuration;
-                    joins &= Equals(configuration, _configuration) || _configuration is null;
-                    _configuration = configuration;
-                }
-
-                if (!joins)
-                {
-                    // What a viewer holds and what comes now cannot go into one timeline with one init
-                    // segment. Its writer would refuse the frame; ending it here says so at once, and
-                    // the emptied cache keeps a new viewer from starting on the far side of the break.
-                    _breaks++;
-                    StartOver();
-                }
-
-                _cache.Append(unit);
-                for (int i = _viewers.Count - 1; i >= 0; i--)
-                {
-                    if (!_viewers[i].Offer(unit, _maxViewerBytes))
-                    {
-                        _viewers.RemoveAt(i);
-                        _slowViewersEnded++;
-                    }
-                }
+                _dropping = true;
+                Post(new Pending(Step.Overflow, null, null, false, default));
             }
+            else
+            {
+                DrainIfFree();
+            }
+
+            return;
         }
-        finally
+
+        _dropping = false;
+        Interlocked.Increment(ref _pendingFrames);
+        Interlocked.Add(ref _pendingBytes, unit.Data.Length);
+        Post(new Pending(Step.Frame, unit, carried, unreadable, default));
+    }
+
+    private void Post(Pending pending)
+    {
+        _pending.Enqueue(pending);
+        DrainIfFree();
+    }
+
+    /// <summary>Empties the queue if the lock is to be had without waiting, for as long as that is so and there is something in it.</summary>
+    private void DrainIfFree()
+    {
+        while (!_pending.IsEmpty && _gate.TryEnter())
         {
-            Volatile.Write(ref _receiving, 0);
+            try
+            {
+                Drain();
+            }
+            finally
+            {
+                _gate.Exit();
+            }
         }
     }
 
-    /// <summary>
-    /// Viewers wait here while the receive thread wants the lock, so that it only ever waits for
-    /// those of them that were at the lock already, however many keep joining and leaving. A lock
-    /// by itself is not fair: threads that take it over and over can keep another one out for long
-    /// (measured: half a second, with four threads doing nothing else).
-    /// </summary>
-    private void GiveWayToTheReceiveThread()
+    /// <summary>Applies everything in the queue, in order. Under the lock. Does not throw.</summary>
+    private void Drain()
     {
-        var wait = default(SpinWait);
-        while (Volatile.Read(ref _receiving) != 0)
+        while (_pending.TryDequeue(out Pending pending))
         {
-            wait.SpinOnce();
+            try
+            {
+                Apply(pending);
+            }
+#pragma warning disable CA1031 // The thread that drains is the receive thread or a viewer's; neither is to fail for a frame the hub could not fan out.
+            catch (Exception)
+#pragma warning restore CA1031
+            {
+                Interlocked.Increment(ref _faults);
+            }
+        }
+    }
+
+    private void Apply(Pending pending)
+    {
+        switch (pending.Step)
+        {
+            case Step.Begin:
+                Volatile.Write(ref _codec, (int)pending.Codec);
+                StartOver();
+                _configuration = null;
+                _last = null;
+                break;
+            case Step.End:
+                StartOver();
+                _configuration = null;
+                _last = null;
+                break;
+            case Step.Overflow:
+                // Frames are missing from here on: what follows does not join up with what a viewer has.
+                _pendingOverflows++;
+                _breaks++;
+                StartOver();
+                _last = null;
+                break;
+            default:
+                AccessUnit unit = pending.Unit!;
+                Interlocked.Decrement(ref _pendingFrames);
+                Interlocked.Add(ref _pendingBytes, -unit.Data.Length);
+                Fan(unit, pending.Carried, pending.Unreadable);
+                break;
+        }
+    }
+
+    private void Fan(AccessUnit unit, CodecConfiguration? carried, bool unreadable)
+    {
+        if (_closed)
+        {
+            return;
+        }
+
+        bool joins = _last is not { } last || (unit.Time > last && unit.Time.Ticks - last.Ticks <= MaxStepTicks);
+        _last = unit.Time;
+        if (unit.IsKeyframe)
+        {
+            CodecConfiguration? configuration = unreadable ? null : carried ?? _configuration;
+            joins &= Equals(configuration, _configuration) || _configuration is null;
+            _configuration = configuration;
+        }
+
+        if (!joins)
+        {
+            // What a viewer holds and what comes now cannot go into one timeline with one init
+            // segment. Its writer would refuse the frame; ending it here says so at once, and
+            // the emptied cache keeps a new viewer from starting on the far side of the break.
+            _breaks++;
+            StartOver();
+        }
+
+        _cache.Append(unit);
+        for (int i = _viewers.Count - 1; i >= 0; i--)
+        {
+            if (!_viewers[i].Offer(unit, _maxViewerBytes))
+            {
+                _viewers.RemoveAt(i);
+                _slowViewersEnded++;
+            }
         }
     }
 
@@ -519,4 +658,15 @@ public sealed class LiveHub
 
         _viewers.Clear();
     }
+
+    private enum Step
+    {
+        Frame,
+        Begin,
+        End,
+        Overflow,
+    }
+
+    /// <summary>One thing the receive thread brought: a frame with what its front said about parameter sets, or a mark.</summary>
+    private readonly record struct Pending(Step Step, AccessUnit? Unit, CodecConfiguration? Carried, bool Unreadable, VideoCodec Codec);
 }
