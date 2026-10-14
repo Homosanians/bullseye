@@ -1,6 +1,7 @@
 using Bullseye.Diagnostics;
 using Bullseye.Media.Domain;
 using Bullseye.Media.Ingest.Rtsp;
+using Bullseye.Media.Mp4;
 using Bullseye.Media.Recording;
 using Bullseye.Media.Storage;
 using Microsoft.Extensions.Logging;
@@ -32,6 +33,9 @@ public sealed class StreamPipelineServices
     public required TimeSpan SegmentLength { get; init; }
 
     public required long GopCacheBytes { get; init; }
+
+    /// <summary>The memory every stream's write queue shares (<c>storage.write_queue_budget_bytes</c>).</summary>
+    public required WriteQueueBudget Budget { get; init; }
 
     /// <summary>Stands in for the RTSP session in tests; null in the product.</summary>
     public Func<RtspStreamOptions, RtspStreamCallbacks, RtspSessionRunner>? Sessions { get; init; }
@@ -65,9 +69,6 @@ public sealed class StreamPipelineServices
 /// </summary>
 public sealed class StreamPipeline
 {
-    /// <summary>How many frame bytes may wait for the writing thread, per stream, before frames are dropped.</summary>
-    public const long MaxQueuedBytes = 16 * 1024 * 1024;
-
     private readonly RtspStreamOptions _options;
     private readonly UnifiedClock _clock;
     private readonly TimeProvider _time;
@@ -83,6 +84,12 @@ public sealed class StreamPipeline
     private bool _waitingForKeyframe;
     private VideoCodec? _sessionCodec;
     private bool _closed;
+
+    // The session's codec and the picture its first keyframe showed; written on the receive thread, read anywhere, under this lock.
+    private readonly Lock _pictureGate = new();
+    private VideoCodec _codec;
+    private (string Codec, int Width, int Height)? _picture;
+    private string? _stoppedReason;
 
     private long _silenceTicks;
     private long _framesReceived;
@@ -123,7 +130,7 @@ public sealed class StreamPipeline
             new StreamRecorderOptions { SegmentLength = services.SegmentLength },
             services.Loggers.CreateLogger("Bullseye.Media.Recording"),
             services.Events);
-        Feed = new RecordingFeed(Recorder, services.Writer.Post, MaxQueuedBytes, _logger);
+        Feed = new RecordingFeed(Recorder, services.Writer.Post, services.Budget, _logger);
         string address = SecretRedactor.RedactAddress(stream.Address);
         string login = camera.UserName is null ? "none" : "given";
         if (stream.Recorded)
@@ -148,6 +155,24 @@ public sealed class StreamPipeline
     public StreamRecorder Recorder { get; }
 
     public RecordingFeed Feed { get; }
+
+    /// <summary>Frame rate, GOP and bitrate as measured from the frames of the session that runs; reset at every new session.</summary>
+    public StreamMeter Meter { get; } = new();
+
+    /// <summary>Why the stream stopped for good; null while it runs or when it was stopped on purpose.</summary>
+    public string? StoppedReason => Volatile.Read(ref _stoppedReason);
+
+    /// <summary>The codec string and picture size of the session's first keyframe that carries them; null until one was seen.</summary>
+    public (string Codec, int Width, int Height)? Picture
+    {
+        get
+        {
+            lock (_pictureGate)
+            {
+                return _picture;
+            }
+        }
+    }
 
     /// <summary>False for a stream that is received for live view only: its frames reach the cache and never the recorder.</summary>
     public bool Recorded
@@ -226,6 +251,15 @@ public sealed class StreamPipeline
                     Interlocked.Increment(ref _sessions);
                     Volatile.Write(ref _state, (int)StreamState.Receiving);
                     _sessionCodec = tracks.Video;
+
+                    // A new session may bring another codec, picture and pace: what was measured of the last one is forgotten.
+                    lock (_pictureGate)
+                    {
+                        _codec = tracks.Video;
+                        _picture = null;
+                    }
+
+                    Meter.Reset();
                     _waitingForKeyframe = false;
                     if (_recorded)
                     {
@@ -243,7 +277,16 @@ public sealed class StreamPipeline
                     }
 
                     Interlocked.Increment(ref _framesReceived);
+
+                    // Live view and what is measured come first and do not depend on recording: a frame the write
+                    // queue drops still reaches the cache, and a stream that is not recorded is still measured.
                     Cache.Append(unit);
+                    Meter.Add(unit);
+                    if (unit.IsKeyframe)
+                    {
+                        LearnPicture(unit);
+                    }
+
                     if (!_recorded)
                     {
                         return;
@@ -292,6 +335,7 @@ public sealed class StreamPipeline
             end = await receiver.RunAsync(cancellation).ConfigureAwait(false);
             if (end.Reason != RtspEndReason.Canceled)
             {
+                Volatile.Write(ref _stoppedReason, $"{end.Reason}: {end.Detail}");
                 HostLog.StreamStopped(_logger, CameraId, StreamName, end.Reason, end.Detail);
             }
         }
@@ -299,12 +343,44 @@ public sealed class StreamPipeline
         catch (Exception error)
 #pragma warning restore CA1031
         {
+            Volatile.Write(ref _stoppedReason, "Unusable: " + error.GetType().Name);
             HostLog.StreamCrashed(_logger, error, CameraId, StreamName);
             end = new RtspSessionEnd(RtspEndReason.Unusable, 0, error.GetType().Name);
         }
 
         Close();
         return end;
+    }
+
+    /// <summary>
+    /// Reads the codec string and the picture size from a keyframe, until one has given them. Called on the receive
+    /// thread: a keyframe without its parameter sets says nothing, and must not end the stream by throwing.
+    /// </summary>
+    private void LearnPicture(AccessUnit unit)
+    {
+        VideoCodec codec;
+        lock (_pictureGate)
+        {
+            if (_picture is not null)
+            {
+                return;
+            }
+
+            codec = _codec;
+        }
+
+        try
+        {
+            CodecConfiguration configuration = CodecConfiguration.FromAnnexB(codec, unit.Data);
+            lock (_pictureGate)
+            {
+                _picture = (configuration.CodecString, configuration.Width, configuration.Height);
+            }
+        }
+        catch (Exception error) when (error is ArgumentException or InvalidDataException or NotSupportedException)
+        {
+            // A keyframe without its parameter sets, or with ones that cannot be read: the next one may tell.
+        }
     }
 
     /// <summary>

@@ -166,6 +166,16 @@ internal static class CoreRules
             return "The GOP cache must hold at least one byte.";
         }
 
+        if (configuration.WriteQueueBudgetBytes is <= 0)
+        {
+            return "The write-queue budget, when it is set, must be above zero.";
+        }
+
+        if (configuration.SlowDiskPriority is not (WriteQueuePriority.ProtectLowQuality or WriteQueuePriority.ProtectHighQuality or WriteQueuePriority.Equal))
+        {
+            return "The slow-disk priority is not one there is.";
+        }
+
         if (configuration.Cameras is null || configuration.Cameras.Contains(null!))
         {
             return "The list of cameras is missing or holds an empty entry.";

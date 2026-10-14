@@ -63,6 +63,10 @@ public sealed class MediaCore : IAsyncDisposable
     private Dictionary<string, long> _cameraVersions = new(StringComparer.Ordinal);
     private IReadOnlyList<CameraRefusal> _refused = [];
 
+    // The budget and priority last logged, and what the feeds of streams that left the set dropped, for the measurements.
+    private (long Bytes, WriteQueuePriority Priority) _budgetSaid;
+    private readonly Dictionary<(string CameraId, StreamRole Role), SlowDiskState> _retired = [];
+
     // What the worker has still to do: at most one configuration, the newest asked for, and the retries.
     private PendingApply? _pendingApply;
     private List<(string CameraId, TaskCompletionSource<int> Done)> _pendingRetries = [];
@@ -174,6 +178,12 @@ public sealed class MediaCore : IAsyncDisposable
         _configuration = plan.Effective;
         _refused = plan.Refused;
         _cameraVersions = plan.Effective.Cameras.ToDictionary(camera => camera.Id, _ => configuration.Version, StringComparer.Ordinal);
+
+        // Before the first pipeline too: every stream's write queue draws on it.
+        (long budgetBytes, WriteQueuePriority priority) = BudgetFor(plan.Effective);
+        Budget = new WriteQueueBudget(budgetBytes, priority);
+        _budgetSaid = (budgetBytes, priority);
+        WarnOfASmallBudget(plan.Effective);
         foreach ((CoreCamera camera, CoreStream stream) in plan.Starting)
         {
             _streams.Add(Create(camera, stream, plan.Effective));
@@ -187,9 +197,238 @@ public sealed class MediaCore : IAsyncDisposable
         _meter.CreateObservableGauge("bullseye.core.applied.version", () => Configuration.Version, description: "The version of the configuration that runs.");
         _meter.CreateObservableGauge("bullseye.core.applies.pending", PendingApplies, unit: "{configuration}", description: "Configurations that wait to be applied: none or one, for only the newest is kept.");
         _camerasRefused.Add(plan.Refused.Count);
+        MeasureWriteQueues();
 
         HostLog.Starting(_logger, _streams.Count, plan.Effective.Cameras.Count, configuration.SegmentLength.TotalSeconds, volumeRoot);
+        HostLog.WriteQueueBudget(_logger, budgetBytes, plan.Effective.SlowDiskPriority, priority);
     }
+
+    /// <summary>
+    /// The memory every stream's write queue shares (<c>storage.write_queue_budget_bytes</c>). Its <see cref="WriteQueueBudget.Priority"/>
+    /// is the one in effect, which is <see cref="WriteQueuePriority.Equal"/> while no recorded stream of the class the setting protects
+    /// exists (<see cref="WriteQueueBudget.PriorityFor"/>); the setting itself is <see cref="WriteQueue"/>'s <c>Configured</c>.
+    /// Follows every configuration applied.
+    /// </summary>
+    public WriteQueueBudget Budget { get; }
+
+    /// <summary>The largest frame a stream delivers (the RTSP driver's limit, <see cref="RtspStreamOptions.MaxFrameBytes"/>); a budget whose share for the class that gives way cannot hold one is a configuration problem.</summary>
+    internal const long LargestFrameBytes = 8 * 1024 * 1024;
+
+    /// <summary>
+    /// The budget a configuration asks for: the setting, or 1/16 of the memory this process may use (a container's limit counts),
+    /// at least 64 MiB; and the priority in effect for the streams it records.
+    /// </summary>
+    private static (long Bytes, WriteQueuePriority Priority) BudgetFor(CoreConfiguration configuration)
+    {
+        long bytes = configuration.WriteQueueBudgetBytes is > 0 and long set
+            ? set
+            : WriteQueueBudget.DefaultBytes(GC.GetGCMemoryInfo().TotalAvailableMemoryBytes);
+        bool mainRecorded = configuration.Cameras.Any(camera => camera.Streams.Any(stream => stream.Role == StreamRole.Main && stream.Recorded));
+        bool subRecorded = configuration.Cameras.Any(camera => camera.Streams.Any(stream => stream.Role == StreamRole.Sub && stream.Recorded));
+        return (bytes, WriteQueueBudget.PriorityFor(configuration.SlowDiskPriority, mainRecorded, subRecorded));
+    }
+
+    /// <summary>A budget set so small that the stream which gives way could not queue its largest frame is taken as set, and said once per configuration.</summary>
+    private void WarnOfASmallBudget(CoreConfiguration configuration)
+    {
+        long smallest = WriteQueueBudget.SmallestBytesFor(LargestFrameBytes);
+        if (configuration.WriteQueueBudgetBytes is { } set && set < smallest)
+        {
+            Quietly(() => HostLog.WriteQueueBudgetSmall(_logger, set, smallest));
+        }
+    }
+
+    /// <summary>
+    /// Gives the budget what the configuration that now runs asks for. Called after the core lock, never inside it, and
+    /// never throws: what it is handed was checked (<see cref="CoreRules"/>), and whatever a log sink throws stays here.
+    /// Frames already queued stay counted: a budget made smaller refuses until the queues have drained below it.
+    /// </summary>
+    private void Rebudget(CoreConfiguration configuration, (long Bytes, WriteQueuePriority Priority) wanted)
+    {
+        try
+        {
+            Budget.Reconfigure(wanted.Bytes, wanted.Priority);
+        }
+#pragma warning disable CA1031 // The configuration was checked; a budget that cannot be given its setting keeps the one it has.
+        catch (Exception)
+#pragma warning restore CA1031
+        {
+            return;
+        }
+
+        bool changed;
+        lock (_gate)
+        {
+            changed = _budgetSaid != wanted;
+            _budgetSaid = wanted;
+        }
+
+        if (changed)
+        {
+            Quietly(() => HostLog.WriteQueueBudget(_logger, wanted.Bytes, configuration.SlowDiskPriority, wanted.Priority));
+            WarnOfASmallBudget(configuration);
+        }
+    }
+
+    /// <summary>The write-queue budget and what the streams' feeds hold of it, read now.</summary>
+    public WriteQueueStatus WriteQueue()
+    {
+        WriteQueuePriority configured;
+        List<RecordingFeed> feeds;
+        lock (_gate)
+        {
+            configured = _configuration.SlowDiskPriority;
+            feeds = [.. _streams.Concat(_draining).Select(running => running.Pipeline.Feed).Distinct()];
+        }
+
+        return new WriteQueueStatus(Budget.Snapshot(), configured, feeds.Sum(feed => feed.QueuedBytes), feeds.Count(feed => feed.SlowDisk.Dropping));
+    }
+
+    /// <summary>What every stream is doing right now, in the order of <see cref="Streams"/>.</summary>
+    public IReadOnlyList<StreamStatus> Status() =>
+    [
+        .. Streams.Select(stream =>
+        {
+            (string Codec, int Width, int Height)? picture = stream.Picture;
+            RecorderCounters counters = stream.Recorder.Counters;
+            return new StreamStatus(
+                stream.CameraId,
+                stream.Role,
+                stream.State,
+                picture?.Codec,
+                picture?.Width ?? 0,
+                picture?.Height ?? 0,
+                stream.Meter.Read(),
+                stream.Reconnects,
+                counters.FramesDropped + stream.Feed.FramesDropped,
+                counters.StorageFailures,
+                stream.StoppedReason)
+            {
+                SlowDisk = stream.Feed.SlowDisk,
+            };
+        }),
+    ];
+
+    /// <summary>
+    /// The measured bitrate of everything that is recorded now, added up: a day of footage costs this times 10,800 bytes.
+    /// A stream that is not receiving, or whose newest frame is older than its silence timeout by the core's clock, adds
+    /// nothing: its last measurement is not what it records now.
+    /// </summary>
+    public double RecordedBitsPerSecond()
+    {
+        long now = Clock.Now.Ticks;
+        double sum = 0;
+        foreach (StreamPipeline stream in Streams)
+        {
+            StreamMeasurement measured = stream.Meter.Read();
+            long staleTicks = (long)(stream.SilenceTimeout.TotalSeconds * MediaTime.ClockRate);
+            if (stream.Recorded && stream.State == StreamState.Receiving && measured.LastFrame is { } last && now - last.Ticks <= staleTicks)
+            {
+                sum += measured.BitsPerSecond ?? 0;
+            }
+        }
+
+        return sum;
+    }
+
+    /// <summary>Called under the lock as streams leave the set: what their feeds dropped stays in the measurements.</summary>
+    private void Retire(IEnumerable<Running> leaving)
+    {
+        foreach (Running running in leaving)
+        {
+            StreamPipeline pipeline = running.Pipeline;
+            SlowDiskState state = pipeline.Feed.SlowDisk;
+            (string, StreamRole) key = (pipeline.CameraId, pipeline.Role);
+            SlowDiskState before = _retired.GetValueOrDefault(key);
+            _retired[key] = before with
+            {
+                Drops = before.Drops + state.Drops,
+                FramesDroppedSlowDisk = before.FramesDroppedSlowDisk + state.FramesDroppedSlowDisk,
+                FramesDroppedTooLarge = before.FramesDroppedTooLarge + state.FramesDroppedTooLarge,
+                FramesDroppedWriterStopped = before.FramesDroppedWriterStopped + state.FramesDroppedWriterStopped,
+            };
+        }
+    }
+
+    /// <summary>
+    /// The write queues on the core's meter, all observed when read: nothing is measured on a receive thread. Counters of
+    /// a stream that has left the set are kept, so a restarted stream's counts go on from where they were.
+    /// </summary>
+    private void MeasureWriteQueues()
+    {
+        _meter.CreateObservableGauge("bullseye.write_queue.budget", () => Budget.Snapshot().TotalBytes, unit: "By", description: "The memory every stream's write queue shares.");
+        _meter.CreateObservableGauge(
+            "bullseye.write_queue.used",
+            () =>
+            {
+                WriteQueueUsage usage = Budget.Snapshot();
+                return new[]
+                {
+                    new Measurement<long>(usage.MainBytes, new KeyValuePair<string, object?>("stream", "main")),
+                    new Measurement<long>(usage.SubBytes, new KeyValuePair<string, object?>("stream", "sub")),
+                };
+            },
+            unit: "By",
+            description: "Bytes of frames queued for the writing thread, by class of stream.");
+        _meter.CreateObservableCounter("bullseye.write_queue.double_releases", () => Budget.Snapshot().DoubleReleases, unit: "{release}", description: "Frames whose bytes were given back to the budget a second time; anything but zero is a bug.");
+        _meter.CreateObservableGauge(
+            "bullseye.write_queue.queued",
+            () => Streams.Select(stream => new Measurement<long>(stream.Feed.QueuedBytes, Tags(stream.CameraId, stream.Role))),
+            unit: "By",
+            description: "Bytes of frames each stream has queued for the writing thread.");
+        _meter.CreateObservableGauge(
+            "bullseye.write_queue.dropping",
+            () => Streams.Select(stream => new Measurement<int>(stream.Feed.SlowDisk.Dropping ? 1 : 0, Tags(stream.CameraId, stream.Role))),
+            unit: "{stream}",
+            description: "1 while a stream drops its frames because the write queues are full (the disk is too slow), until a keyframe fits.");
+        _meter.CreateObservableCounter(
+            "bullseye.write_queue.drops",
+            () => SlowDiskByStream().Select(pair => new Measurement<long>(pair.Value.Drops + (pair.Value.Dropping ? 1 : 0), Tags(pair.Key.CameraId, pair.Key.Role))),
+            unit: "{drop}",
+            description: "Stretches of whole groups of pictures a stream dropped because the write queues were full, the one in progress included.");
+        _meter.CreateObservableCounter(
+            "bullseye.write_queue.frames_dropped",
+            () => SlowDiskByStream().SelectMany(pair => new[]
+            {
+                new Measurement<long>(pair.Value.FramesDroppedSlowDisk, Tags(pair.Key.CameraId, pair.Key.Role, "disk_too_slow")),
+                new Measurement<long>(pair.Value.FramesDroppedTooLarge, Tags(pair.Key.CameraId, pair.Key.Role, "budget_too_small")),
+                new Measurement<long>(pair.Value.FramesDroppedWriterStopped, Tags(pair.Key.CameraId, pair.Key.Role, "writer_stopped")),
+            }),
+            unit: "{frame}",
+            description: "Frames a stream dropped before they reached its recorder, by cause: disk_too_slow (the write queues were full), budget_too_small (a frame larger than the budget can hold), writer_stopped.");
+    }
+
+    /// <summary>What every stream's feed has dropped, those that left the set included, by camera and stream.</summary>
+    private Dictionary<(string CameraId, StreamRole Role), SlowDiskState> SlowDiskByStream()
+    {
+        List<StreamPipeline> running;
+        Dictionary<(string CameraId, StreamRole Role), SlowDiskState> totals;
+        lock (_gate)
+        {
+            running = [.. _streams.Select(stream => stream.Pipeline)];
+            totals = new Dictionary<(string CameraId, StreamRole Role), SlowDiskState>(_retired);
+        }
+
+        foreach (StreamPipeline pipeline in running)
+        {
+            SlowDiskState state = pipeline.Feed.SlowDisk;
+            SlowDiskState before = totals.GetValueOrDefault((pipeline.CameraId, pipeline.Role));
+            totals[(pipeline.CameraId, pipeline.Role)] = state with
+            {
+                Drops = before.Drops + state.Drops,
+                FramesDroppedSlowDisk = before.FramesDroppedSlowDisk + state.FramesDroppedSlowDisk,
+                FramesDroppedTooLarge = before.FramesDroppedTooLarge + state.FramesDroppedTooLarge,
+                FramesDroppedWriterStopped = before.FramesDroppedWriterStopped + state.FramesDroppedWriterStopped,
+            };
+        }
+
+        return totals;
+    }
+
+    /// <summary>The camera id is the control plane's own, checked against the rule for ids; nothing a camera said is a tag.</summary>
+    private static KeyValuePair<string, object?>[] Tags(string cameraId, StreamRole role, string? cause = null) => cause is null
+        ? [new("camera", cameraId), new("stream", role == StreamRole.Main ? "main" : "sub")]
+        : [new("camera", cameraId), new("stream", role == StreamRole.Main ? "main" : "sub"), new("cause", cause)];
 
     /// <summary>The index of the volume every segment is reported to (<see cref="MediaCoreOptions.Index"/>); null when none is kept.</summary>
     public SegmentIndex? Index => _options.Index;
@@ -653,6 +892,7 @@ public sealed class MediaCore : IAsyncDisposable
         // and nothing may close it as one of an apply that did not happen.
         ApplyResult result;
         bool stopBegan;
+        (long Bytes, WriteQueuePriority Priority) budget = default;
         lock (_gate)
         {
             // A stop that began in the meantime has taken its list of streams and owns every one of them:
@@ -662,6 +902,11 @@ public sealed class MediaCore : IAsyncDisposable
             {
                 _streams.RemoveAll(leaving.Contains);
                 _draining.AddRange(leaving);
+                Retire(leaving);
+
+                // Worked out with the swap, from what runs once it is done; a stream's Recorded can change without a
+                // new session, so the priority in effect is worked out again at every apply. Given to the budget after the lock.
+                budget = BudgetFor(plan.Effective);
                 foreach ((Running running, CoreCamera camera, CoreStream stream) in plan.Kept)
                 {
                     if (ChangeOnSession(running.Stream, stream) is { } change)
@@ -719,6 +964,10 @@ public sealed class MediaCore : IAsyncDisposable
         }
 
         // From here on the configuration runs. What follows cannot fail the apply.
+        // The budget first, before anything waits for a writer that may be the slow part: a smaller budget, or a priority that
+        // now protects a sub stream recorded from now on, holds from the next frame. Rebudget never throws.
+        Rebudget(plan.Effective, budget);
+
         // Outside the core lock: a pipeline's own lock may be held by its receive thread while that writes a log line.
         // Only this worker adjusts, and adjusting a pipeline that has closed meanwhile does nothing.
         foreach ((StreamPipeline pipeline, CoreStream stream, _) in adjusted)
@@ -841,6 +1090,7 @@ public sealed class MediaCore : IAsyncDisposable
         }
 
         bool stopBegan;
+        (long Bytes, WriteQueuePriority Priority) budget = default;
         lock (_gate)
         {
             // As at the swap of an apply: a stop that has taken its list gets nothing added behind its back.
@@ -849,6 +1099,8 @@ public sealed class MediaCore : IAsyncDisposable
             {
                 _streams.RemoveAll(ended.Contains);
                 _draining.AddRange(ended);
+                Retire(ended);
+                budget = BudgetFor(configuration);
                 foreach (Running added in again)
                 {
                     _streams.Add(added);
@@ -865,6 +1117,7 @@ public sealed class MediaCore : IAsyncDisposable
             throw new OperationCanceledException(_stopToken);
         }
 
+        Rebudget(configuration, budget);
         Quietly(() =>
         {
             foreach (Running running in again)
@@ -1210,6 +1463,7 @@ public sealed class MediaCore : IAsyncDisposable
         Loggers = _loggers,
         SegmentLength = configuration.SegmentLength,
         GopCacheBytes = configuration.GopCacheBytes,
+        Budget = Budget,
         Sessions = _options.Sessions,
         Meter = _meter,
         Events = events,
@@ -1255,6 +1509,23 @@ public sealed class MediaCore : IAsyncDisposable
                 counters.StorageFailures,
                 stream.Reconnects,
                 workingSetMegabytes);
+        }
+
+        // The budget beside what the feeds say they queued: once idle the two agree, and a difference that stays is a leak.
+        WriteQueueStatus queues = WriteQueue();
+        HostLog.WriteQueueStatus(
+            _logger,
+            queues.Usage.UsedBytes,
+            queues.Usage.TotalBytes,
+            queues.Usage.MainBytes,
+            queues.Usage.SubBytes,
+            queues.QueuedBytes,
+            queues.StreamsDropping,
+            queues.Configured,
+            queues.Usage.Priority);
+        if (queues.Usage.DoubleReleases != 0)
+        {
+            HostLog.WriteQueueDoubleReleases(_logger, queues.Usage.DoubleReleases);
         }
     }
 

@@ -1,5 +1,6 @@
 using Bullseye.Media.Domain;
 using Bullseye.Media.Recording;
+using Bullseye.Media.Storage;
 using Microsoft.Extensions.Logging;
 
 namespace Bullseye.Media.Host;
@@ -10,87 +11,173 @@ namespace Bullseye.Media.Host;
 /// throws ends the stream for good), so nothing here touches the store or the recorder on the
 /// calling thread: each call queues a piece of work and returns.
 /// <para>
-/// The frames waiting to be written are capped in bytes. When the writer falls behind and the cap
-/// is reached, frames are dropped and counted up to the next keyframe that fits, and the recorder
-/// is told the stream broke there, so it starts a new segment and the hole shows in the gap
-/// checker. A group of pictures is never thinned out: one missing frame would spoil the rest of it.
+/// Receiving never waits for the disk. A frame is queued only when it gets its bytes from the
+/// <see cref="WriteQueueBudget"/> every stream's queue shares, and gives them back once it is written.
+/// When the writer falls behind and the budget refuses a frame, a drop begins: that frame and every
+/// one after it is dropped and counted, up to the next keyframe the budget takes, where the stream is
+/// recorded again in a new segment. A group of pictures is never thinned out: one missing frame would
+/// spoil the rest of it. The head of the group before the first refused frame was queued and is
+/// written: it starts at its keyframe, so it plays, and ends the segment before the drop.
+/// </para>
+/// <para>
+/// Every drop is handed to the recorder as a stretch of <see cref="DropCause.WriterBehind"/>, which it reports
+/// with its segments (<see cref="SegmentEvents.Dropped"/>), so the index and the timeline know it as "disk too slow".
+/// The recorder is told when the drop begins, once a minute of stream time while it lasts, and when it ends;
+/// a drop ends at the keyframe that fits, at a new session and when the stream stops or stops being recorded,
+/// so camera-away time is never counted as dropped. The drop is logged at Warning when it begins and, with the
+/// frames it cost, when it ends; at most one drop per stream per minute of stream time is logged, and the
+/// next line says how many were not. Lines are written from the thread pool, never from the receive thread.
+/// A frame larger than the budget could ever hold (<see cref="WriteQueueRefusal.NeverFits"/>) is not a
+/// slow disk: that drop is logged as a configuration problem instead.
 /// </para>
 /// <para>
 /// Threading: <see cref="BeginSession"/>, <see cref="Append"/> and <see cref="Complete"/> are called
 /// from one thread at a time: the receive thread, or whoever changes or closes the stream, which
-/// <see cref="StreamPipeline"/> keeps apart with a lock. The queued work runs on the writing thread.
-/// The counters may be read from any thread.
+/// <see cref="StreamPipeline"/> keeps apart with a lock. They take the budget's short lock and queue
+/// work; they never wait, log or write. The queued work runs on the writing thread.
+/// The counters and <see cref="SlowDisk"/> may be read from any thread.
 /// </para>
 /// </summary>
 public sealed class RecordingFeed
 {
+    /// <summary>How much stream time passes between two notes to the recorder of a drop that lasts, and between two drops of one stream that are logged.</summary>
+    public static readonly TimeSpan TellInterval = TimeSpan.FromMinutes(1);
+
+    private static readonly long TellTicks = (long)(TellInterval.TotalSeconds * MediaTime.ClockRate);
+
     private readonly Func<Action, bool> _post;
-    private readonly long _maxQueuedBytes;
+    private readonly WriteQueueBudget _budget;
     private readonly ILogger _logger;
     private readonly string _camera;
+    private readonly StreamRole _role;
     private readonly string _stream;
+
+    // The drop in progress, if any. Touched only by the one thread that calls in at a time.
     private bool _dropping;
+    private MediaTime _dropFrom;
+    private MediaTime _dropLast;
+    private MediaTime _dropToldUpTo;
+    private long _dropFrames;
+    private bool _dropNeverFits;
+    private bool _dropLogged;
+
+    // Which drops are logged: one per TellInterval of stream time, and how many were not since the last that was.
+    private MediaTime? _lastLogged;
+    private long _unloggedDrops;
+    private long _unloggedFrames;
+
     private long _queuedBytes;
     private long _framesDropped;
+    private long _framesDroppedSlowDisk;
+    private long _framesDroppedTooLarge;
+    private long _framesDroppedWriterStopped;
+    private long _dropsReported;
+    private long _droppingSinceTicks;
+    private long _lastDropEndedTicks;
     private long _faults;
 
+    /// <param name="recorder">The stream's recorder. Only the queued work touches it.</param>
+    /// <param name="post">Queues work for the writing thread; false when that thread takes no more.</param>
+    /// <param name="budget">The memory every stream's queue shares. A frame is queued only when it gets its bytes from here.</param>
+    /// <param name="logger">Lines about this stream.</param>
+    public RecordingFeed(StreamRecorder recorder, Func<Action, bool> post, WriteQueueBudget budget, ILogger logger)
+    {
+        ArgumentNullException.ThrowIfNull(recorder);
+        ArgumentNullException.ThrowIfNull(post);
+        ArgumentNullException.ThrowIfNull(budget);
+        ArgumentNullException.ThrowIfNull(logger);
+        Recorder = recorder;
+        _post = post;
+        _budget = budget;
+        _logger = logger;
+        _camera = recorder.CameraId;
+        _role = recorder.Stream;
+        _stream = recorder.Stream == StreamRole.Main ? "main" : "sub";
+    }
+
+    /// <summary>A feed with a budget of its own, as before the budget was shared. For tests of one stream.</summary>
     /// <param name="recorder">The stream's recorder. Only the queued work touches it.</param>
     /// <param name="post">Queues work for the writing thread; false when that thread takes no more.</param>
     /// <param name="maxQueuedBytes">The most frame bytes that may wait for the writing thread.</param>
     /// <param name="logger">Lines about this stream.</param>
     public RecordingFeed(StreamRecorder recorder, Func<Action, bool> post, long maxQueuedBytes, ILogger logger)
+        : this(recorder, post, new WriteQueueBudget(maxQueuedBytes > 0 ? maxQueuedBytes : throw new ArgumentOutOfRangeException(nameof(maxQueuedBytes)), WriteQueuePriority.Equal), logger)
     {
-        ArgumentNullException.ThrowIfNull(recorder);
-        ArgumentNullException.ThrowIfNull(post);
-        ArgumentNullException.ThrowIfNull(logger);
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxQueuedBytes);
-        Recorder = recorder;
-        _post = post;
-        _maxQueuedBytes = maxQueuedBytes;
-        _logger = logger;
-        _camera = recorder.CameraId;
-        _stream = recorder.Stream == StreamRole.Main ? "main" : "sub";
     }
 
     public StreamRecorder Recorder { get; }
 
-    /// <summary>Bytes of frames queued and not written yet.</summary>
+    /// <summary>Bytes of frames queued and not written yet. They are this stream's part of the budget's used bytes.</summary>
     public long QueuedBytes => Interlocked.Read(ref _queuedBytes);
 
-    /// <summary>Frames that never got into the recorder: the writer was behind or had stopped, or the recorder threw while taking one.</summary>
+    /// <summary>
+    /// Frames that never got into the recorder, whatever the reason: the budget refused them (<see cref="SlowDisk"/>
+    /// says how many), the writer had stopped, or the recorder threw while taking one.
+    /// </summary>
     public long FramesDropped => Interlocked.Read(ref _framesDropped);
+
+    /// <summary>How many drops have ended and were handed to the recorder to report.</summary>
+    public long DropsReported => Interlocked.Read(ref _dropsReported);
 
     /// <summary>How many times the recorder threw something that was not a storage failure.</summary>
     public long Faults => Interlocked.Read(ref _faults);
 
-    /// <summary>A new ingest session begins: the recorder ends its segment and waits for the session's keyframe.</summary>
-    public void BeginSession(VideoCodec codec) => _post(() => Guarded(() => Recorder.BeginSession(codec), framesInHand: 0));
+    /// <summary>What the budget cost this stream: whether it is dropping now, since when, and how much it dropped.</summary>
+    public SlowDiskState SlowDisk
+    {
+        get
+        {
+            long since = Interlocked.Read(ref _droppingSinceTicks);
+            long ended = Interlocked.Read(ref _lastDropEndedTicks);
+            return new SlowDiskState(
+                since != 0,
+                since != 0 ? new MediaTime(since).ToUtc() : null,
+                ended != 0 ? new MediaTime(ended).ToUtc() : null,
+                DropsReported,
+                Interlocked.Read(ref _framesDroppedSlowDisk),
+                Interlocked.Read(ref _framesDroppedTooLarge),
+                Interlocked.Read(ref _framesDroppedWriterStopped));
+        }
+    }
+
+    /// <summary>A new ingest session begins: a drop in progress ends, the recorder ends its segment and waits for the session's keyframe.</summary>
+    public void BeginSession(VideoCodec codec)
+    {
+        EndDrop(resumedAt: null);
+        _post(() => Guarded(() => Recorder.BeginSession(codec), framesInHand: 0));
+    }
 
     public void Append(AccessUnit unit)
     {
         ArgumentNullException.ThrowIfNull(unit);
         int bytes = unit.Data.Length;
-        bool fits = Interlocked.Read(ref _queuedBytes) + bytes <= _maxQueuedBytes;
-        if (_dropping)
-        {
-            if (!unit.IsKeyframe || !fits)
-            {
-                Interlocked.Increment(ref _framesDropped);
-                return;
-            }
 
-            // Frames are missing before this keyframe: the recorder must not join it to what it has.
-            // The session itself goes on, so the recorder keeps its parameter sets and its pace.
-            _dropping = false;
-            _post(() => Guarded(Recorder.FramesLost, framesInHand: 0));
-        }
-        else if (!fits)
+        // During a drop only a keyframe may end it; anything else is dropped without asking the budget.
+        if (_dropping && !unit.IsKeyframe)
         {
-            _dropping = true;
-            Interlocked.Increment(ref _framesDropped);
-            HostLog.WriterBehind(_logger, _camera, _stream, _maxQueuedBytes);
+            Dropped(unit);
             return;
         }
+
+        // A frame of no bytes holds no memory and asks for none.
+        WriteQueueReservation? reservation = null;
+        if (bytes > 0 && !_budget.TryReserve(_role, bytes, out reservation, out WriteQueueRefusal refusal))
+        {
+            if (_dropping)
+            {
+                Dropped(unit);
+            }
+            else
+            {
+                BeginDrop(unit, refusal);
+            }
+
+            return;
+        }
+
+        // Frames are missing before this keyframe: the recorder must not join it to what it has.
+        // The session itself goes on, so the recorder keeps its parameter sets and its pace.
+        EndDrop(resumedAt: unit.Time);
 
         Interlocked.Add(ref _queuedBytes, bytes);
         bool queued = _post(() =>
@@ -102,18 +189,165 @@ public sealed class RecordingFeed
             finally
             {
                 Interlocked.Add(ref _queuedBytes, -bytes);
+                reservation?.Release();
             }
         });
 
         if (!queued)
         {
             Interlocked.Add(ref _queuedBytes, -bytes);
+            reservation?.Release();
             Interlocked.Increment(ref _framesDropped);
+            Interlocked.Increment(ref _framesDroppedWriterStopped);
         }
     }
 
-    /// <summary>The stream stops, for good or until the camera is back: the recorder writes what it holds and completes its segment.</summary>
-    public void Complete() => _post(() => Guarded(Recorder.Complete, framesInHand: 0));
+    /// <summary>The stream stops, for good, until the camera is back, or until it is recorded again: a drop in progress ends, and the recorder writes what it holds and completes its segment.</summary>
+    public void Complete()
+    {
+        EndDrop(resumedAt: null);
+        _post(() => Guarded(Recorder.Complete, framesInHand: 0));
+    }
+
+    private void BeginDrop(AccessUnit unit, WriteQueueRefusal refusal)
+    {
+        _dropping = true;
+        _dropFrom = unit.Time;
+        _dropLast = unit.Time;
+        _dropToldUpTo = unit.Time;
+        _dropFrames = 0;
+        _dropNeverFits = refusal == WriteQueueRefusal.NeverFits;
+        Interlocked.Exchange(ref _droppingSinceTicks, Math.Max(1, unit.Time.Ticks));
+        CountDropped();
+
+        // The recorder ends its segment with what it was given before this frame, at once, not when the drop ends.
+        TellRecorder();
+
+        _dropLogged = _lastLogged is not { } logged || unit.Time.Ticks < logged.Ticks || unit.Time.Ticks - logged.Ticks >= TellTicks;
+        if (!_dropLogged)
+        {
+            return;
+        }
+
+        _lastLogged = unit.Time;
+        long unloggedDrops = _unloggedDrops;
+        long unloggedFrames = _unloggedFrames;
+        _unloggedDrops = 0;
+        _unloggedFrames = 0;
+        string camera = _camera;
+        string stream = _stream;
+        DateTimeOffset from = unit.Time.ToUtc();
+        WriteQueueUsage usage = _budget.Snapshot();
+        if (_dropNeverFits)
+        {
+            long frameBytes = unit.Data.Length;
+            long smallest = WriteQueueBudget.SmallestBytesFor(frameBytes);
+            Say(logger => HostLog.BudgetTooSmall(logger, camera, stream, frameBytes, usage.TotalBytes, smallest));
+        }
+        else
+        {
+            Say(logger => HostLog.DiskTooSlow(logger, camera, stream, from, usage.UsedBytes, usage.TotalBytes, unloggedDrops, unloggedFrames));
+        }
+    }
+
+    private void Dropped(AccessUnit unit)
+    {
+        _dropLast = unit.Time;
+        CountDropped();
+        if (unit.Time.Ticks - _dropToldUpTo.Ticks >= TellTicks)
+        {
+            // A long drop is told while it lasts, so that it is not all lost with the process.
+            TellRecorder();
+        }
+    }
+
+    private void CountDropped()
+    {
+        _dropFrames++;
+        Interlocked.Increment(ref _framesDropped);
+        if (_dropNeverFits)
+        {
+            Interlocked.Increment(ref _framesDroppedTooLarge);
+        }
+        else
+        {
+            Interlocked.Increment(ref _framesDroppedSlowDisk);
+        }
+    }
+
+    /// <summary>Has the recorder know the drop up to its last frame so far.</summary>
+    private void TellRecorder()
+    {
+        MediaTime from = _dropFrom;
+        MediaTime last = _dropLast;
+        _dropToldUpTo = last;
+        _post(() => Guarded(() => Recorder.FramesLost(from, last, DropCause.WriterBehind), framesInHand: 0));
+    }
+
+    /// <param name="resumedAt">The keyframe that fits; null when the drop ends because the session or the recording does.</param>
+    private void EndDrop(MediaTime? resumedAt)
+    {
+        if (!_dropping)
+        {
+            return;
+        }
+
+        _dropping = false;
+        if (_dropLast.Ticks > _dropToldUpTo.Ticks)
+        {
+            TellRecorder();
+        }
+
+        MediaTime end = resumedAt ?? _dropLast;
+        Interlocked.Exchange(ref _lastDropEndedTicks, Math.Max(1, end.Ticks));
+        Interlocked.Exchange(ref _droppingSinceTicks, 0);
+        Interlocked.Increment(ref _dropsReported);
+        if (!_dropLogged)
+        {
+            _unloggedDrops++;
+            _unloggedFrames += _dropFrames;
+            return;
+        }
+
+        string camera = _camera;
+        string stream = _stream;
+        long frames = _dropFrames;
+        DateTimeOffset from = _dropFrom.ToUtc();
+        DateTimeOffset to = end.ToUtc();
+        bool resumed = resumedAt is not null;
+        if (_dropNeverFits)
+        {
+            Say(logger => HostLog.TooLargeDropEnded(logger, camera, stream, frames, from, to));
+        }
+        else if (resumed)
+        {
+            Say(logger => HostLog.DiskTooSlowEnded(logger, camera, stream, frames, from, to));
+        }
+        else
+        {
+            Say(logger => HostLog.DiskTooSlowEndedWithSession(logger, camera, stream, frames, from, to));
+        }
+    }
+
+    /// <summary>
+    /// Writes a line from the thread pool: a log provider may write to a console or a file and wait for it, and the
+    /// receive thread must not, nor the writing thread, which is what is slow. A sink that throws costs the line only.
+    /// </summary>
+    private void Say(Action<ILogger> line) => ThreadPool.UnsafeQueueUserWorkItem(
+        static state =>
+        {
+            try
+            {
+                state.Line(state.Logger);
+            }
+#pragma warning disable CA1031 // There is nobody to tell that telling failed.
+            catch (Exception)
+#pragma warning restore CA1031
+            {
+            }
+        },
+        (Line: line, Logger: _logger),
+        preferLocal: false);
 
     /// <param name="work">What to do with the recorder.</param>
     /// <param name="framesInHand">How many frames the work is handing to the recorder; they are counted as dropped when it throws.</param>
