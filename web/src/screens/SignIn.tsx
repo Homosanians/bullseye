@@ -1,0 +1,167 @@
+import { useEffect, useId, useRef, useState, type SubmitEvent } from 'react';
+import { ApiError } from '../api/client';
+import { useApi } from '../api/context';
+import {
+  PROBLEM_SETUP_DONE,
+  PROBLEM_SIGN_IN_REFUSED,
+  PROBLEM_TOO_MANY_ATTEMPTS,
+  PROBLEM_VALIDATION,
+  type Session,
+} from '../api/types';
+import { Button } from '../components/Button';
+import { Status } from '../components/Status';
+import { TextInput } from '../components/TextInput';
+import { describeError } from './errors';
+import { ErrorAlert } from './ErrorAlert';
+import styles from './screens.module.css';
+
+export interface SignInProps {
+  /** A box without an account: the form makes the first one, an admin. */
+  firstRun: boolean;
+  /** Something to tell the user before they type, such as that the session ended. */
+  notice: string | null;
+  onSignedIn: (session: Session) => void;
+  /** The server says the first account exists already: ask who is signed in again. */
+  onSetupDone: () => void;
+}
+
+function waitWords(seconds: number | undefined): string {
+  if (seconds === undefined) return 'Try again in a while.';
+  if (seconds < 120) return `Try again in ${seconds} ${seconds === 1 ? 'second' : 'seconds'}.`;
+  return `Try again in ${Math.ceil(seconds / 60)} minutes.`;
+}
+
+/** What to tell the user about a refused sign-in or setup. Nothing in it comes from the input. */
+function describeFailure(error: unknown): string {
+  if (error instanceof ApiError) {
+    switch (error.problem.type) {
+      case PROBLEM_SIGN_IN_REFUSED:
+        return 'The user name or password is wrong.';
+      case PROBLEM_TOO_MANY_ATTEMPTS:
+        return `Too many attempts. ${waitWords(error.retryAfterSeconds)}`;
+      case PROBLEM_VALIDATION:
+        return [
+          error.problem.title,
+          ...(error.problem.errors ?? []).map((item) => item.message),
+        ].join(' ');
+    }
+  }
+  const message = describeError(error);
+  return [message.title, message.detail].filter(Boolean).join('. ');
+}
+
+/**
+ * The sign-in form, and on a new box the form that makes the first account.
+ *
+ * The password fields are uncontrolled: the typed password lives only in the field, is read once
+ * when the form is sent, and the field is emptied at that moment. It is in no component state.
+ */
+export function SignIn({ firstRun, notice, onSignedIn, onSetupDone }: SignInProps) {
+  const api = useApi();
+  const titleId = useId();
+  const mismatchId = useId();
+  const username = useRef<HTMLInputElement>(null);
+  const password = useRef<HTMLInputElement>(null);
+  const repeat = useRef<HTMLInputElement>(null);
+  const [pending, setPending] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
+  const [mismatch, setMismatch] = useState(false);
+  const [filled, setFilled] = useState(false);
+
+  useEffect(() => {
+    username.current?.focus();
+  }, []);
+
+  function check() {
+    const typed = password.current?.value ?? '';
+    const again = repeat.current?.value ?? '';
+    setMismatch(firstRun && again !== '' && again !== typed);
+    setFilled(
+      (username.current?.value.trim() ?? '') !== '' &&
+        typed !== '' &&
+        (!firstRun || again === typed),
+    );
+  }
+
+  function submit(event: SubmitEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const name = username.current?.value.trim() ?? '';
+    const typed = password.current?.value ?? '';
+    if (pending || name === '' || typed === '' || (firstRun && !filled)) return;
+    if (password.current) password.current.value = '';
+    if (repeat.current) repeat.current.value = '';
+    setFilled(false);
+    setMismatch(false);
+    setPending(true);
+    setFailure(null);
+    const request = { username: name, password: typed };
+    (firstRun ? api.setUp(request) : api.signIn(request)).then(onSignedIn, (error: unknown) => {
+      if (firstRun && error instanceof ApiError && error.problem.type === PROBLEM_SETUP_DONE) {
+        onSetupDone();
+        return;
+      }
+      setPending(false);
+      setFailure(describeFailure(error));
+    });
+  }
+
+  return (
+    <div className={styles.gate}>
+      <form className={styles.signIn} aria-labelledby={titleId} onSubmit={submit} onInput={check}>
+        <h1 id={titleId} className={styles.signInTitle}>
+          {firstRun ? 'Create the admin account' : 'Sign in'}
+        </h1>
+        {firstRun && (
+          <p className={styles.signInHelp}>
+            This box has no account yet. The one you make now can do everything on it.
+          </p>
+        )}
+        <Status className={styles.signInNotice}>{notice}</Status>
+        <fieldset className={styles.signInFields} disabled={pending}>
+          <TextInput
+            ref={username}
+            label="Username"
+            name="username"
+            autoComplete="username"
+            autoCapitalize="none"
+            spellCheck={false}
+            required
+          />
+          <TextInput
+            ref={password}
+            label="Password"
+            name="password"
+            type="password"
+            autoComplete={firstRun ? 'new-password' : 'current-password'}
+            required
+          />
+          {firstRun && (
+            <TextInput
+              ref={repeat}
+              label="Repeat the password"
+              name="repeat"
+              type="password"
+              autoComplete="new-password"
+              invalid={mismatch}
+              aria-describedby={mismatch ? mismatchId : undefined}
+              required
+            />
+          )}
+          {mismatch && (
+            <p id={mismatchId} className={styles.signInMismatch}>
+              The two passwords differ.
+            </p>
+          )}
+          <Button
+            variant="primary"
+            type="submit"
+            disabled={pending || (firstRun && (!filled || mismatch))}
+          >
+            {firstRun ? 'Create account' : 'Sign in'}
+          </Button>
+        </fieldset>
+        <ErrorAlert className={styles.signInAlert}>{failure}</ErrorAlert>
+      </form>
+    </div>
+  );
+}

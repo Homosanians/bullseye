@@ -208,3 +208,176 @@
 .stretch {
   align-self: stretch;
 }
+
+/* ---------- Session gate and sign-in ---------- */
+.gate {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-4);
+  min-height: 100vh;
+  padding: var(--space-4);
+  background: var(--color-surface-bar);
+}
+
+.gateMessage {
+  padding: var(--space-6);
+  color: var(--color-text-tertiary-small);
+}
+
+.signIn {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  width: var(--size-modal);
+  max-width: 100%;
+  padding: var(--space-4);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-page);
+}
+
+.signInTitle {
+  margin: 0;
+  font-size: var(--font-size-page-title);
+  font-weight: var(--font-weight-bold);
+}
+
+.signInHelp,
+.signInNotice {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-tertiary-small);
+}
+
+.signInNotice:empty {
+  display: none;
+}
+
+/* A fieldset only to disable its fields together while the request is on its way. */
+.signInFields {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.signInMismatch {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-danger);
+}
+
+.signInAlert {
+  font-size: var(--font-size-sm);
+  color: var(--color-text-danger);
+}
+
+.signInAlert:empty {
+  display: none;
+}
+
+/* ---------- Top bar: health indicator and user menu ---------- */
+.health,
+.userMenu {
+  position: relative;
+}
+
+.healthButton {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: var(--size-control);
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-text-secondary);
+  font: inherit;
+  font-size: var(--font-size-sm);
+  cursor: pointer;
+}
+
+.healthButton:hover {
+  background: var(--color-surface-hover);
+}
+
+.healthReason {
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.healthReason[data-tone='warning'] {
+  color: var(--color-text-warning);
+}
+
+.healthReason[data-tone='danger'] {
+  color: var(--color-text-danger);
+}
+
+/* The 24 px round avatar of the top bar, as a button. */
+.avatarButton {
+  display: block;
+  width: var(--space-6);
+  height: var(--space-6);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-round);
+  background: var(--color-border-control);
+  cursor: pointer;
+}
+
+/* Shared by the health details and the account menu. 360 px is the reference toast's width. */
+.popup {
+  position: absolute;
+  top: calc(100% + var(--space-1));
+  right: 0;
+  z-index: 40;
+  min-width: 160px;
+  width: max-content;
+  max-width: min(360px, 90vw);
+  padding: var(--space-3);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-page);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+}
+
+.popup p {
+  margin: 0;
+}
+
+.menuItem {
+  display: block;
+  width: 100%;
+  height: var(--size-control);
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.menuItem:hover,
+.menuItem:focus-visible {
+  background: var(--color-surface-bar);
+}
+
+.healthList {
+  margin: 0 0 var(--space-2);
+  padding-left: var(--space-4);
+}
+
+.healthFact {
+  color: var(--color-text-tertiary-small);
+}

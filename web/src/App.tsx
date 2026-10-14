@@ -3,7 +3,10 @@ import styles from './App.module.css';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { IconRail, type RailItem } from './components/IconRail';
 import { TopBar } from './components/TopBar';
+import type { Session } from './api/types';
 import { AREAS, DEFAULT_AREA_ID, areaHref, type Area } from './screens/areas';
+import { HealthIndicator } from './screens/HealthIndicator';
+import { UserMenu } from './screens/UserMenu';
 
 /*
  * The component gallery is a development page. Only a build made with VITE_GALLERY=1
@@ -48,7 +51,13 @@ const MAIN_ITEMS = toRailItems('main');
 const FOOTER_ITEMS = toRailItems('footer');
 
 /** The app shell: top bar, icon rail and the current area's screen. */
-export function App() {
+export function App({
+  session = { state: 'signedIn', userName: 'Admin' },
+  onSignOut = () => undefined,
+}: {
+  session?: Session;
+  onSignOut?: () => void;
+}) {
   const hash = useSyncExternalStore(subscribeToHash, () => window.location.hash);
   const { areaId, path } = parseRoute(hash);
   // The gallery has a route but no rail entry.
@@ -66,7 +75,10 @@ export function App() {
 
   return (
     <div className={styles.shell}>
-      <TopBar siteName="Home" userName="Admin" className={styles.topbar} />
+      <TopBar siteName="Home" className={styles.topbar}>
+        <HealthIndicator />
+        <UserMenu userName={session.userName ?? ''} onSignOut={onSignOut} />
+      </TopBar>
       <IconRail items={MAIN_ITEMS} footerItems={FOOTER_ITEMS} activeId={area?.id ?? null} />
       <main className={styles.main}>
         <h1 className="sr-only">{title}</h1>
