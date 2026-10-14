@@ -1,4 +1,4 @@
-import { ChevronDown } from 'lucide-react';
+import { ChevronDown, type LucideIcon } from 'lucide-react';
 import { useId, type SelectHTMLAttributes } from 'react';
 import { cx } from './cx';
 import { Icon } from './Icon';
@@ -16,6 +16,8 @@ export interface SelectProps extends SelectHTMLAttributes<HTMLSelectElement> {
   options: readonly SelectOption[];
   /** White with a border (default) or filled grey. */
   variant?: 'outline' | 'filled';
+  /** A 16 px icon before the value, such as a magnifier on a long list of choices. */
+  leadingIcon?: LucideIcon;
 }
 
 /**
@@ -27,6 +29,7 @@ export function Select({
   hideLabel = false,
   options,
   variant = 'outline',
+  leadingIcon,
   className,
   id,
   ...rest
@@ -39,7 +42,14 @@ export function Select({
       <label htmlFor={selectId} className={hideLabel ? 'sr-only' : fieldStyles.label}>
         {label}
       </label>
-      <div className={cx(styles.select, variant === 'filled' && styles.filled)}>
+      <div
+        className={cx(
+          styles.select,
+          variant === 'filled' && styles.filled,
+          leadingIcon && styles.withLeading,
+        )}
+      >
+        {leadingIcon && <Icon icon={leadingIcon} size="sm" className={styles.leading} />}
         <select id={selectId} {...rest}>
           {options.map((option) => (
             <option key={option.value} value={option.value}>

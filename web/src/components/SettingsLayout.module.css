@@ -1,0 +1,176 @@
+.layout {
+  display: grid;
+  grid-template-columns: var(--size-settings-menu) minmax(0, 1fr);
+  min-height: 100%;
+}
+
+.menuColumn {
+  border-right: var(--border-width) solid var(--color-border);
+  background: var(--color-surface-menu);
+}
+
+/* ---------- Menu ---------- */
+
+.menu {
+  position: sticky;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  padding: var(--space-4) var(--space-3);
+}
+
+.group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-0-5);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* Groups: a 1 px divider with 12 px above and below. */
+.group + .group {
+  margin-top: var(--space-3);
+  padding-top: var(--space-3);
+  border-top: var(--border-width) solid var(--color-border);
+}
+
+/* 40 px items, 12 px side padding, a 20 px icon 12 px before the label, the card radius. */
+.item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  height: var(--size-menu-item);
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-card);
+  color: var(--color-text-primary);
+  text-decoration: none;
+}
+
+.item svg {
+  color: var(--color-text-tertiary);
+}
+
+.item:hover {
+  background: var(--color-surface-hover);
+}
+
+.item[aria-current='page'] {
+  background: var(--color-surface-bar);
+  color: var(--color-text-accent);
+}
+
+.item[aria-current='page'] svg {
+  color: var(--color-accent);
+}
+
+.item:focus-visible {
+  outline-offset: -2px;
+}
+
+.itemLabel {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The chevron says "opens a page"; it is shown on the phone's menu page only. */
+.itemChevron {
+  display: none;
+}
+
+/* Version and links: 12 px small text, 16 px under the last group's divider. */
+.footer {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin-top: var(--space-3);
+  padding: var(--space-3) var(--space-3) 0;
+  border-top: var(--border-width) solid var(--color-border);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+  color: var(--color-text-tertiary-small);
+}
+
+.footer a {
+  color: var(--color-text-accent);
+  text-decoration: none;
+}
+
+.footer a:hover {
+  text-decoration: underline;
+}
+
+/* ---------- Content ---------- */
+
+.content {
+  min-width: 0;
+  max-width: calc(var(--size-settings-content) + 2 * var(--space-6));
+  padding: var(--space-4) var(--space-6) var(--space-6);
+}
+
+.title {
+  margin: var(--space-1) 0 var(--space-4);
+  font-size: var(--font-size-lg);
+  font-weight: var(--font-weight-bold);
+  line-height: var(--line-height-lg);
+  color: var(--color-text-primary);
+}
+
+.tabs {
+  margin-bottom: var(--space-4);
+}
+
+/* The back link exists for the phone's content page only. */
+.back {
+  display: none;
+  align-items: center;
+  gap: var(--space-1);
+  margin-bottom: var(--space-2);
+  color: var(--color-text-accent);
+  text-decoration: none;
+}
+
+/* ---------- Phone width: the menu is a page of its own ---------- */
+@media (max-width: 767px) {
+  .layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .menuColumn {
+    border-right: 0;
+  }
+
+  .phoneMenu .content,
+  .phoneContent .menuColumn {
+    display: none;
+  }
+
+  .menu {
+    position: static;
+    padding: var(--space-3) var(--space-4);
+  }
+
+  .item {
+    height: var(--size-setting-row);
+  }
+
+  .item[aria-current='page'] {
+    background: none;
+    color: var(--color-text-primary);
+  }
+
+  .itemChevron {
+    display: block;
+  }
+
+  .content {
+    padding: var(--space-3) var(--space-4) var(--space-6);
+  }
+
+  .back {
+    display: inline-flex;
+  }
+}

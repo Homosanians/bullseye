@@ -2,7 +2,12 @@ import type { ButtonHTMLAttributes } from 'react';
 import { cx } from './cx';
 import styles from './Button.module.css';
 
-export type ButtonVariant = 'primary' | 'secondary' | 'text';
+/**
+ * `primary`, `secondary` and `text` are boxed 32 px buttons. `link` and `linkDanger` are
+ * text-link actions in a row ("Back up now", "Remove"); `destructive` confirms a destructive action.
+ */
+export type ButtonVariant =
+  'primary' | 'secondary' | 'text' | 'link' | 'linkDanger' | 'destructive';
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: ButtonVariant;

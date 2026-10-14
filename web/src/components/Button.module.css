@@ -38,8 +38,43 @@
   color: var(--color-text-on-accent);
 }
 
+/* Tightened (Task 42): the near-white fill could not be seen on white or on the dark page. */
 .secondary {
-  background: var(--color-surface-hover);
+  background: var(--color-surface-bar);
+  color: var(--color-text-primary);
+}
+
+.secondary:hover:not(:disabled) {
+  background: var(--color-surface-chip);
+}
+
+/* A text-link action: accent text, no box, so it sits in a row like a word. */
+.link,
+.linkDanger {
+  height: auto;
+  padding: 0;
+  color: var(--color-text-accent);
+  text-align: left;
+  white-space: normal;
+}
+
+.linkDanger {
+  color: var(--color-text-danger);
+}
+
+.link:hover:not(:disabled),
+.linkDanger:hover:not(:disabled) {
+  text-decoration: underline;
+}
+
+/* The confirm button of a destructive action: the danger fill, white text. */
+.destructive {
+  background: var(--color-danger-fill);
+  color: var(--color-text-on-accent);
+}
+
+.destructive:hover:not(:disabled) {
+  filter: brightness(0.92);
 }
 
 .text {
@@ -48,7 +83,9 @@
 
 /* Only the disabled primary button was measured; these use the token named for disabled text. */
 .secondary:disabled,
-.text:disabled {
+.text:disabled,
+.link:disabled,
+.linkDanger:disabled {
   color: var(--color-text-placeholder);
 }
 

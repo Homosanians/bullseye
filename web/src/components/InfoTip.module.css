@@ -1,0 +1,69 @@
+.wrap {
+  position: relative;
+  display: inline-flex;
+  vertical-align: middle;
+}
+
+/* A 16 px (i) in the accent colour, as in the reference rows; 20 px box for the pointer. */
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--size-icon);
+  height: var(--size-icon);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-round);
+  background: none;
+  color: var(--color-accent);
+  cursor: help;
+}
+
+/*
+ * The tip: up to 280 px, raised surface, 12 px padding, paragraphs 8 px apart. Hidden with
+ * `visibility`, not `display`, so it keeps its size and stays the button's description.
+ */
+.tip {
+  position: absolute;
+  z-index: 50;
+  bottom: calc(100% + var(--space-2));
+  left: 50%;
+  width: max-content;
+  max-width: var(--size-tooltip);
+  padding: var(--space-3);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-surface-raised);
+  box-shadow: var(--shadow-popover);
+  color: var(--color-text-primary);
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-regular);
+  line-height: var(--line-height-md);
+  text-align: left;
+  white-space: normal;
+  transform: translateX(-50%);
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 100ms ease;
+}
+
+.tip[data-open] {
+  visibility: visible;
+  opacity: 1;
+}
+
+.bottom {
+  top: calc(100% + var(--space-2));
+  bottom: auto;
+}
+
+.tip :global(p) + :global(p) {
+  margin-top: var(--space-2);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tip {
+    transition: none;
+  }
+}

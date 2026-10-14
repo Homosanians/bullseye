@@ -59,3 +59,18 @@
   align-items: center;
   gap: var(--space-4);
 }
+
+/* The mixed state: a short accent bar. */
+.check input:indeterminate {
+  border-color: var(--color-accent);
+  background: var(--color-accent)
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23fff' stroke-width='1.5' stroke-linecap='round'%3E%3Cpath d='M4.5 8h7'/%3E%3C/svg%3E")
+    center / 100% no-repeat;
+}
+
+/* A checkbox followed by an info tip or a badge. */
+.withAfter {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
+}

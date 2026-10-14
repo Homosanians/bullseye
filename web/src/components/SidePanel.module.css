@@ -1,0 +1,112 @@
+/* The layer covers the page under the top bar; it is transparent, so the table stays in view. */
+.layer {
+  position: fixed;
+  inset: var(--size-topbar) 0 0 0;
+  z-index: 90;
+  display: flex;
+  justify-content: flex-end;
+}
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  width: var(--size-side-panel);
+  max-width: 100%;
+  height: 100%;
+  border-left: var(--border-width) solid var(--color-border);
+  background: var(--color-surface-page);
+  box-shadow: var(--shadow-panel);
+}
+
+.panel:focus-visible {
+  outline: 0;
+}
+
+/* 56 px head: the title centred over the panel, close 16 px from the right edge. */
+.head {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  height: 56px;
+  padding: 0 calc(var(--space-4) + var(--size-icon) + var(--space-2));
+}
+
+.title {
+  margin: 0;
+  overflow: hidden;
+  font-size: var(--font-size-lg);
+  font-weight: var(--font-weight-bold);
+  line-height: var(--line-height-lg);
+  color: var(--color-text-primary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.close {
+  position: absolute;
+  top: 50%;
+  right: var(--space-4);
+  display: flex;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--color-text-tertiary);
+  cursor: pointer;
+  transform: translateY(-50%);
+}
+
+.close:hover {
+  color: var(--color-text-primary);
+}
+
+.tabs {
+  flex: none;
+  padding: 0 var(--space-4) var(--space-2);
+}
+
+.content {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--space-2) var(--space-4) var(--space-4);
+}
+
+.footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  flex: none;
+  padding: var(--space-3) var(--space-4);
+  border-top: var(--border-width) solid var(--color-border);
+}
+
+/* ---------- Key-value list ---------- */
+
+.kv {
+  margin: 0;
+}
+
+.kvRow {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-4);
+  min-height: var(--size-row);
+  padding: var(--space-1-5) 0;
+}
+
+.kvRow dt {
+  flex: none;
+  color: var(--color-text-tertiary-small);
+}
+
+.kvRow dd {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+  text-align: right;
+  color: var(--color-text-primary);
+}

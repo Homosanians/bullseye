@@ -1,0 +1,31 @@
+/* Four 6 x 3 px segments, 2 px apart: 30 px wide, centred on the text line. */
+.severity {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-0-5);
+  height: var(--line-height-md);
+  vertical-align: middle;
+}
+
+.segment {
+  width: var(--size-severity-segment);
+  height: 3px;
+  border-radius: 1px;
+  background: var(--color-border-control);
+}
+
+.level1 .filled {
+  background: var(--color-status-success);
+}
+
+.level2 .filled {
+  background: var(--color-accent);
+}
+
+.level3 .filled {
+  background: var(--color-status-warning);
+}
+
+.level4 .filled {
+  background: var(--color-status-danger);
+}
