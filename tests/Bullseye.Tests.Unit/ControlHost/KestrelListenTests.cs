@@ -1,0 +1,182 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Net.Security;
+using System.Net.Sockets;
+using System.Security.Cryptography.X509Certificates;
+using Bullseye.Control.Host.Hosting;
+using Bullseye.Tests.Unit.Media;
+using Bullseye.Tests.Unit.Storage;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting.Server;
+using Microsoft.AspNetCore.Hosting.Server.Features;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+
+namespace Bullseye.Tests.Unit.ControlHost;
+
+/// <summary>
+/// The control host on a real Kestrel, bound to loopback on ports the system picks: what the
+/// in-memory server cannot show (the TLS handshake, the plain-HTTP redirect, a port that is
+/// taken). Clients accept the box's certificate by its thumbprint; nothing is installed anywhere.
+/// </summary>
+public sealed class KestrelListenTests : IDisposable
+{
+    private readonly TempDirectory _directory = new();
+    private readonly ManualTimeProvider _time = new(new DateTimeOffset(2026, 10, 13, 8, 0, 0, TimeSpan.Zero));
+    private readonly CapturedLogs _logs = new();
+
+    public void Dispose() => _directory.Dispose();
+
+    private ControlOptions Options(int httpPort = 0) => ControlHostFixture.OptionsFor(_directory.Path, withAdmin: true) with
+    {
+        Listen = true,
+        BindAddress = IPAddress.Loopback,
+        HttpPort = httpPort,
+        HttpsPort = 0,
+        PublicHttpsPort = 9443,
+    };
+
+    private WebApplication Build(ControlOptions options) =>
+        ControlApp.Build(options, builder => ControlHostFixture.Configure(builder, _time, _logs, testServer: false));
+
+    private static (Uri Https, Uri Http) Addresses(WebApplication app)
+    {
+        ICollection<string> bound = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses;
+        return (new Uri(bound.Single(address => address.StartsWith("https://", StringComparison.Ordinal))), new Uri(bound.Single(address => address.StartsWith("http://", StringComparison.Ordinal))));
+    }
+
+    private static HttpClient Trusting(X509Certificate2 expected, out List<string> seen)
+    {
+        List<string> thumbprints = [];
+        seen = thumbprints;
+        var handler = new SocketsHttpHandler
+        {
+            AllowAutoRedirect = false,
+            UseCookies = false,
+            SslOptions = new SslClientAuthenticationOptions
+            {
+                RemoteCertificateValidationCallback = (_, certificate, _, _) =>
+                {
+                    thumbprints.Add(certificate?.GetCertHashString() ?? "none");
+                    return certificate is not null && certificate.GetCertHashString() == expected.Thumbprint;
+                },
+            },
+        };
+        return new HttpClient(handler);
+    }
+
+    [Fact]
+    public async Task Https_is_served_with_the_boxs_certificate_and_a_sign_in_gets_a_secure_cookie()
+    {
+        await using WebApplication app = Build(Options());
+        await ListenSetup.StartAsync(app);
+        (Uri https, _) = Addresses(app);
+        X509Certificate2 served = app.Services.GetRequiredService<ServingCertificate>().Certificate;
+        using HttpClient client = Trusting(served, out List<string> seen);
+
+        string session = await client.GetStringAsync(new Uri(https, "api/v1/session"));
+        using var signIn = new HttpRequestMessage(HttpMethod.Post, new Uri(https, "api/v1/session"))
+        {
+            Content = JsonContent.Create(new { username = ControlHostFixture.AdminUser, password = ControlHostFixture.AdminPassword }),
+        };
+        signIn.Headers.Add("Origin", https.GetLeftPart(UriPartial.Authority));
+        using HttpResponseMessage signedIn = await client.SendAsync(signIn);
+
+        Assert.Contains("signedOut", session, StringComparison.Ordinal);
+        Assert.Equal(HttpStatusCode.OK, signedIn.StatusCode);
+        Assert.True(SetCookie.Named(signedIn, SessionMiddleware.CookieName)!.Has("secure"));
+        Assert.All(seen, thumbprint => Assert.Equal(served.Thumbprint, thumbprint));
+        Assert.NotEmpty(seen);
+        Assert.False(signedIn.Headers.Contains("Server"));
+        Assert.False(signedIn.Headers.Contains("Strict-Transport-Security"));
+        Assert.Contains(_logs.Lines, line => line.Message.Contains(served.Thumbprint, StringComparison.Ordinal));
+        Assert.True(File.Exists(Path.Combine(_directory.Path, "keys", TlsSetup.FileName)));
+    }
+
+    [Fact]
+    public async Task Plain_http_only_redirects_to_https_on_the_public_port_and_never_sets_a_cookie()
+    {
+        await using WebApplication app = Build(Options());
+        await ListenSetup.StartAsync(app);
+        (_, Uri http) = Addresses(app);
+        using HttpClient client = Trusting(app.Services.GetRequiredService<ServingCertificate>().Certificate, out _);
+
+        using HttpResponseMessage page = await client.GetAsync(new Uri(http, "live/front-gate?at=2026-10-13T08%3A00%3A00Z"));
+        using var signIn = new HttpRequestMessage(HttpMethod.Post, new Uri(http, "api/v1/session"))
+        {
+            Content = JsonContent.Create(new { username = ControlHostFixture.AdminUser, password = ControlHostFixture.AdminPassword }),
+        };
+        signIn.Headers.Add("Origin", http.GetLeftPart(UriPartial.Authority));
+        using HttpResponseMessage posted = await client.SendAsync(signIn);
+        using var ipv6 = new HttpRequestMessage(HttpMethod.Get, new Uri(http, "api/v1/session"));
+        ipv6.Headers.Host = "[2001:db8::10]:8080";
+        using HttpResponseMessage byIpv6 = await client.SendAsync(ipv6);
+
+        Assert.Equal(HttpStatusCode.Found, page.StatusCode);
+        Assert.Equal(new Uri("https://127.0.0.1:9443/live/front-gate?at=2026-10-13T08%3A00%3A00Z"), page.Headers.Location);
+        Assert.Equal(HttpStatusCode.TemporaryRedirect, posted.StatusCode);
+        Assert.Equal(new Uri("https://127.0.0.1:9443/api/v1/session"), posted.Headers.Location);
+        Assert.Empty(SetCookie.Of(posted));
+        Assert.DoesNotContain(_logs.Lines, line => line.Message.Contains("signed in", StringComparison.Ordinal));
+        Assert.Equal("https://[2001:db8::10]:9443/api/v1/session", byIpv6.Headers.Location!.OriginalString);
+    }
+
+    /// <summary>The allow-list comes first: a redirect never names a host that was not vetted.</summary>
+    [Fact]
+    public async Task Plain_http_by_a_name_that_is_not_the_boxs_is_refused_and_not_redirected()
+    {
+        await using WebApplication app = Build(Options());
+        await ListenSetup.StartAsync(app);
+        (_, Uri http) = Addresses(app);
+        using HttpClient client = Trusting(app.Services.GetRequiredService<ServingCertificate>().Certificate, out _);
+
+        using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(http, "/"));
+        request.Headers.Host = "rebound.example";
+        using HttpResponseMessage response = await client.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Null(response.Headers.Location);
+    }
+
+    [Fact]
+    public async Task Behind_a_proxy_only_plain_http_is_served_and_no_certificate_is_made()
+    {
+        ControlOptions options = Options() with { ProxyMode = true, TrustedProxies = ["127.0.0.1"], Hostnames = ["cams.example"] };
+        await using WebApplication app = Build(options);
+        await ListenSetup.StartAsync(app);
+        string bound = Assert.Single(app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses);
+        using var client = new HttpClient(new SocketsHttpHandler { UseCookies = false, AllowAutoRedirect = false });
+
+        using var signIn = new HttpRequestMessage(HttpMethod.Post, new Uri(new Uri(bound), "api/v1/session"))
+        {
+            Content = JsonContent.Create(new { username = ControlHostFixture.AdminUser, password = ControlHostFixture.AdminPassword }),
+        };
+        signIn.Headers.Add("X-Forwarded-Proto", "https");
+        signIn.Headers.Add("X-Forwarded-Host", "cams.example");
+        signIn.Headers.Add("X-Forwarded-For", "198.51.100.7");
+        signIn.Headers.Add("Origin", "https://cams.example");
+        using HttpResponseMessage signedIn = await client.SendAsync(signIn);
+
+        Assert.StartsWith("http://", bound, StringComparison.Ordinal);
+        Assert.Equal(HttpStatusCode.OK, signedIn.StatusCode);
+        Assert.True(SetCookie.Named(signedIn, SessionMiddleware.CookieName)!.Has("secure"));
+        Assert.Null(app.Services.GetService<ServingCertificate>());
+        Assert.False(File.Exists(Path.Combine(_directory.Path, "keys", TlsSetup.FileName)));
+        Assert.Contains(_logs.Lines, line => line.Message.Contains("signed in from 198.51.100.7", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_port_that_is_taken_stops_the_start_with_a_plain_message()
+    {
+        using var taken = new TcpListener(IPAddress.Loopback, 0);
+        taken.Start();
+        int port = ((IPEndPoint)taken.LocalEndpoint).Port;
+        await using WebApplication app = Build(Options(httpPort: port));
+
+        ControlStartException refused = await Assert.ThrowsAsync<ControlStartException>(() => ListenSetup.StartAsync(app));
+
+        Assert.Contains(port.ToString(System.Globalization.CultureInfo.InvariantCulture), refused.Message, StringComparison.Ordinal);
+        Assert.Contains("BULLSEYE_HTTP_PORT", refused.Message, StringComparison.Ordinal);
+        Assert.Contains(_logs.Lines, line => line.Level == LogLevel.Critical && line.Message.Contains("cannot listen", StringComparison.Ordinal));
+    }
+}

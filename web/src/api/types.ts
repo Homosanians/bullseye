@@ -58,10 +58,17 @@ export const PROBLEM_TOO_MANY_ATTEMPTS = 'urn:bullseye:problem:too-many-attempts
 /** 409: the first account exists already. */
 export const PROBLEM_SETUP_DONE = 'urn:bullseye:problem:setup-done';
 /**
- * 403: the first account can be made only when the page was opened by the box's IP address,
- * `localhost`, a local name or a name the operator listed. The title and detail say so.
+ * 400: the box was reached by a name that is not its own: every request, the first-run setup
+ * included, must come by the box's IP address, `localhost`, a local name or a name the operator
+ * listed. The title and detail say so. The web app is not served by such a name either, so it
+ * meets this only if the name changes under an open page.
  */
-export const PROBLEM_SETUP_ADDRESS = 'urn:bullseye:problem:setup-address';
+export const PROBLEM_UNKNOWN_HOST = 'urn:bullseye:problem:unknown-host';
+/**
+ * 403: the box runs behind a reverse proxy and was opened directly, not through the proxy. The
+ * web app is not served that way either, so it meets this only from a script.
+ */
+export const PROBLEM_NOT_THROUGH_PROXY = 'urn:bullseye:problem:not-through-proxy';
 /** 5xx: something failed on the server; the answer says nothing more. */
 export const PROBLEM_INTERNAL = 'urn:bullseye:problem:internal-error';
 /** 422: a field or setting was refused; `errors` says which and why. */

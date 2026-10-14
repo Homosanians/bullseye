@@ -12,6 +12,8 @@ namespace Bullseye.Control.Host.Hosting;
 /// exception from an HTTP client, gRPC or a camera can quote a host, a port or what was sent, and
 /// nothing here can tell which do. The type and the stack are what a developer needs to find it.
 /// Because this handler answers, the exception handler middleware writes no line of its own.
+/// A <see cref="BadHttpRequestException"/> is the client's doing, not a failure, and is answered
+/// with its own status instead (<see cref="RefuseAsync"/>).
 /// </summary>
 internal sealed class RequestFailureHandler(ILoggerFactory loggers) : IExceptionHandler
 {
@@ -26,6 +28,11 @@ internal sealed class RequestFailureHandler(ILoggerFactory loggers) : IException
         // The middleware clears the endpoint before it calls a handler; the feature keeps it.
         Endpoint? endpoint = httpContext.Features.Get<IExceptionHandlerFeature>()?.Endpoint ?? httpContext.GetEndpoint();
         string route = (endpoint as RouteEndpoint)?.RoutePattern.RawText ?? "(no route)";
+        if (exception is BadHttpRequestException refused)
+        {
+            return await RefuseAsync(httpContext, route, refused).ConfigureAwait(false);
+        }
+
         string trace = Activity.Current?.TraceId.ToString() ?? httpContext.TraceIdentifier;
         (string types, string stack) = Describe(exception);
         ControlLog.RequestFailed(_logger, route, types, trace, stack);
@@ -39,6 +46,32 @@ internal sealed class RequestFailureHandler(ILoggerFactory loggers) : IException
         await Problems.Of(StatusCodes.Status500InternalServerError, Problems.Internal, "Something failed on the server", $"Trace {trace}.")
             .ExecuteAsync(httpContext)
             .ConfigureAwait(false);
+        return true;
+    }
+
+    /// <summary>
+    /// The server refused what the client sent (a malformed or over-long body, one that came too
+    /// slowly): the client's fault, not ours. Its own status (400, 408 or 413; anything else
+    /// becomes 400) as a <see cref="Problems.Validation"/> problem, and one Information line with
+    /// the status and the route, without the message or a stack.
+    /// </summary>
+    private async Task<bool> RefuseAsync(HttpContext context, string route, BadHttpRequestException refused)
+    {
+        (int status, string reason, string title) = refused.StatusCode switch
+        {
+            StatusCodes.Status408RequestTimeout => (StatusCodes.Status408RequestTimeout, "body_too_slow", "The request body came too slowly"),
+            StatusCodes.Status413PayloadTooLarge => (StatusCodes.Status413PayloadTooLarge, "body_too_large", "The request body is too large"),
+            _ => (StatusCodes.Status400BadRequest, "request_malformed", "The request could not be read"),
+        };
+        System.Net.IPAddress? source = ClientAddress.Of(context);
+        ControlLog.BadRequest(_logger, route, source, status, reason);
+        if (context.Response.HasStarted)
+        {
+            return true;
+        }
+
+        context.Response.Clear();
+        await Problems.Of(status, Problems.Validation, title).ExecuteAsync(context).ConfigureAwait(false);
         return true;
     }
 
