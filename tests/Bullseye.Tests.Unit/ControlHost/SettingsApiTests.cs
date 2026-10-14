@@ -72,7 +72,7 @@ public class SettingsApiTests
 
         JsonElement settings = await GetAsync(host.Client, "settings");
 
-        Assert.Equal(SettingCatalog.All.Select(info => info.Path), settings.GetProperty("values").EnumerateArray().Select(value => value.GetProperty("path").GetString()));
+        Assert.Equal(SettingCatalog.All.Where(info => info.AllowedAt(SettingLayer.Global)).Select(info => info.Path), settings.GetProperty("values").EnumerateArray().Select(value => value.GetProperty("path").GetString()));
         JsonElement days = Value(settings, SettingPaths.RetentionTotalDays);
         Assert.Equal((30, "default", "days"), (days.GetProperty("value").GetInt32(), days.GetProperty("source").GetString(), days.GetProperty("unit").GetString()));
         Assert.False(string.IsNullOrEmpty(days.GetProperty("description").GetString()));
@@ -445,5 +445,20 @@ public class SettingsApiTests
         Assert.Equal(SettingPaths.LogRules, Assert.Single(problem.GetProperty("errors").EnumerateArray()).GetProperty("path").GetString());
         Assert.Equal(HttpStatusCode.OK, inherit);
         Assert.Equal(0, ConfigVersion(host));
+    }
+
+    [Fact]
+    public async Task Each_scope_lists_only_the_settings_it_can_set()
+    {
+        await using ControlHostFixture host = await HostAsync(withCamera: true);
+
+        string?[] global = [.. (await GetAsync(host.Client, "settings")).GetProperty("values").EnumerateArray().Select(value => value.GetProperty("path").GetString())];
+        string?[] camera = [.. (await GetAsync(host.Client, "devices/gate/settings")).GetProperty("values").EnumerateArray().Select(value => value.GetProperty("path").GetString())];
+
+        Assert.DoesNotContain(SettingPaths.DisabledAlertRules, global);
+        Assert.Contains(SettingPaths.SpaceLimitPercent, global);
+        Assert.Equal(SettingCatalog.All.Where(info => info.Levels.HasFlag(SettingLevels.Camera)).Select(info => info.Path), camera);
+        Assert.DoesNotContain(SettingPaths.SpaceLimitPercent, camera);
+        Assert.Contains(SettingPaths.RetentionTotalDays, camera);
     }
 }

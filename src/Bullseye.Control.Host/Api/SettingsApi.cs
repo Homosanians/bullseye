@@ -79,13 +79,16 @@ public static class SettingsApi
     private static JsonSerializerOptions StrictOptions(HttpContext context) =>
         Strict.GetValue(JsonBody.AppOptions(context), shared => new JsonSerializerOptions(shared) { AllowDuplicateProperties = false });
 
-    /// <summary>Every setting of the layer of <paramref name="cameraId"/> (null: the global layer) as it resolves, from one snapshot.</summary>
+    /// <summary>Every setting the layer of <paramref name="cameraId"/> (null: the global layer) can set, as it resolves, from one snapshot.</summary>
     public static SettingsModel Model(StoredSettings stored, string? cameraId)
     {
         ArgumentNullException.ThrowIfNull(stored);
         ResolvedSettings resolved = cameraId is null ? stored.ResolveGlobal() : stored.Resolve(cameraId);
+
+        // Only what this layer can set: a mode's settings in neither, the global-only ones not on a camera.
+        SettingLayer level = cameraId is null ? SettingLayer.Global : SettingLayer.Camera;
         return new SettingsModel(
-            [.. SettingCatalog.All.Select(info => new SettingValueModel(
+            [.. SettingCatalog.All.Where(info => info.AllowedAt(level)).Select(info => new SettingValueModel(
                 info.Path,
                 SettingsCodec.ValueOf(resolved.Settings, info.Path),
                 SourceOf(resolved, info.Path),
