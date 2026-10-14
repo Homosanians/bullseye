@@ -210,8 +210,9 @@ public sealed class MediaCoreTests : IDisposable
 
         // The obedient receiver ends on its own once told; only then does the receivers' share run out. Moving the clock
         // first would, on a busy machine, give up on it too: two "did not stop" lines.
-        StreamPipeline gate = core.Streams.Single(stream => stream.CameraId == "gate");
-        Assert.True(SpinWait.SpinUntil(() => gate.State == StreamState.Stopped, Soon), "the obedient receiver never ended");
+        // Waited for by the very task the stop judges, not by the state its pipeline sets a little before that task completes.
+        Task gate = core.RunOf("gate", StreamRole.Main)!;
+        await gate.WaitAsync(Soon);
         time.Advance(TimeSpan.FromMilliseconds(600));
         bool clean = await stopping.WaitAsync(Soon);
         await core.DisposeAsync().AsTask().WaitAsync(Soon);

@@ -1641,6 +1641,15 @@ public sealed class MediaCore : IAsyncDisposable
         return new Running(pipeline, camera, stream) { Sink = sink };
     }
 
+    /// <summary>The run of a stream that is in the set: what the stop looks at to tell a receiver that ended from one it gives up on. For tests.</summary>
+    internal Task? RunOf(string cameraId, StreamRole role)
+    {
+        lock (_gate)
+        {
+            return _streams.FirstOrDefault(running => running.Pipeline.CameraId == cameraId && running.Pipeline.Role == role)?.Task;
+        }
+    }
+
     private static void Run(Running running)
     {
         StreamPipeline pipeline = running.Pipeline;
