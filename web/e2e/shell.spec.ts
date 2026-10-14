@@ -14,7 +14,7 @@ test('the rail navigates between the areas', async ({ page }) => {
   await page.goto('./');
   const rail = page.getByRole('navigation', { name: 'Main' });
 
-  for (const area of ['Timeline', 'Search', 'Rules', 'Settings', 'Logs']) {
+  for (const area of ['Search', 'Rules', 'Settings', 'Logs']) {
     await rail.getByRole('link', { name: area }).click();
 
     await expect(page).toHaveURL(new RegExp(`#/${area.toLowerCase()}$`));
@@ -24,6 +24,10 @@ test('the rail navigates between the areas', async ({ page }) => {
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(area);
     await expect(page).toHaveTitle(`${area} · Bullseye`);
   }
+
+  await rail.getByRole('link', { name: 'Timeline' }).click();
+  await expect(page.getByRole('slider', { name: /^Recordings of / })).toBeVisible();
+  await expect(page).toHaveTitle('Timeline · Bullseye');
 
   await rail.getByRole('link', { name: 'Devices' }).click();
   await expect(page.getByRole('table', { name: 'Devices' })).toBeVisible();
