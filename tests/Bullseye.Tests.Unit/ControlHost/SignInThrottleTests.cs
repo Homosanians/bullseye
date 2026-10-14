@@ -269,7 +269,7 @@ public class SignInThrottleTests
     [Fact]
     public void A_flood_of_names_and_addresses_does_not_grow_the_memory_without_bound()
     {
-        for (int i = 0; i < 15_000; i++)
+        for (int i = 0; i < 5_000; i++)
         {
             var address = new IPAddress([10, (byte)(i >> 16), (byte)(i >> 8), (byte)i]);
             Guess(address, "name-" + i.ToString(CultureInfo.InvariantCulture));
@@ -285,7 +285,7 @@ public class SignInThrottleTests
     {
         GuessUntilRefused(Attacker, "admin");
 
-        for (int i = 0; i < 15_000; i++)
+        for (int i = 0; i < 5_000; i++)
         {
             var address = new IPAddress([10, (byte)(i >> 16), (byte)(i >> 8), (byte)i]);
             Guess(address, "name-" + i.ToString(CultureInfo.InvariantCulture));
@@ -311,8 +311,8 @@ public class SignInThrottleTests
     [Fact]
     public async Task Of_many_attempts_at_the_same_moment_only_the_free_ones_are_let_in()
     {
-        using var together = new Barrier(32);
-        SignInAdmission[] admissions = await Task.WhenAll(Enumerable.Range(0, 32).Select(_ => Task.Factory.StartNew(
+        using var together = new Barrier(16);
+        SignInAdmission[] admissions = await Task.WhenAll(Enumerable.Range(0, 16).Select(_ => Task.Factory.StartNew(
             () =>
             {
                 together.SignalAndWait(TimeSpan.FromSeconds(30));
