@@ -34,8 +34,10 @@ public sealed class SignInServiceTests : IDisposable
         _database = ControlDatabase.Open(Path.Combine(_directory.Path, ControlDatabase.FileName));
         _accounts = new AccountStore(_database, _time, _meter, Cheap);
 
-        // A short wait for a check: were one ever not given back, the tests would fail, not hang.
-        _signIn = new SignInService(_accounts, new SignInThrottle(_time), _meter, SignInService.MaxConcurrentChecks, ShortWait);
+        // No wait for a check at all: a test here makes one attempt at a time, so a check is always
+        // free; and were one ever not given back, the tests fail at once. (Even a few milliseconds
+        // of wait add up to minutes over the fourteen thousand attempts of the guesser tests.)
+        _signIn = new SignInService(_accounts, new SignInThrottle(_time), _meter, SignInService.MaxConcurrentChecks, TimeSpan.Zero);
         _admin = _accounts.CreateFirstAdmin("Admin", Password)!;
     }
 
