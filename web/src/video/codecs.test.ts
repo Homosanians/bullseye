@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from 'vitest';
-import { canPlay, codecName, mediaSourceClass, mimeType } from './codecs';
+import { canPlay, codecName, codecWords, mediaSourceClass, mimeType } from './codecs';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -14,6 +14,21 @@ test('codecs are named as people know them', () => {
   expect(codecName('avc3.64001F')).toBe('H.264');
   expect(codecName('hvc1.1.6.L93.90')).toBe('H.265');
   expect(codecName('hev1.1.6.L93.90')).toBe('H.265');
+  expect(codecName('av01.0.04M.08')).toBe('av01.0.04M.08');
+});
+
+test('a camera’s codec in words is never the raw text, and the prefix is read before the digits', () => {
+  expect(codecWords('hvc1.1.6.L150.90')).toBe('H.265');
+  expect(codecWords('hev1.1.6.L93.90')).toBe('H.265');
+  expect(codecWords('avc1.64001F')).toBe('H.264');
+  // The digits 265 are in the string; the prefix says what it is.
+  expect(codecWords('avc1.64002650')).toBe('H.264');
+  expect(codecWords('H.265')).toBe('H.265');
+  expect(codecWords('HEVC')).toBe('H.265');
+  expect(codecWords('H.264')).toBe('H.264');
+  expect(codecWords('av01.0.04M.08')).toBe('Other codec');
+  expect(codecWords('mjpeg-x')).toBe('Other codec');
+  // What the live tiles show does not change.
   expect(codecName('av01.0.04M.08')).toBe('av01.0.04M.08');
 });
 

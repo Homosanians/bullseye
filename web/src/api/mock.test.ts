@@ -495,3 +495,36 @@ test('a deleted device is gone from the list', async () => {
   expect((await client.listDevices()).map((device) => device.id)).not.toContain('gate');
   expect((await problemOf(client.deleteDevice('gate'))).type).toBe(PROBLEM_NOT_FOUND);
 });
+
+test('a camera added at a documentation-range address fails its test in the way the address says', async () => {
+  const { client } = box();
+  const add = (sub: string) =>
+    client.startManualAdoption({
+      name: 'Old cam',
+      mainAddress: 'rtsp://192.0.2.80/main',
+      subAddress: sub,
+      username: '',
+      password: '',
+    });
+
+  const refused = await add('rtsp://192.0.2.99/sub');
+  const refusedTest = await client.testAdoption(refused.id);
+  expect(refusedTest.passed).toBe(false);
+  expect(refusedTest.storageBytesPerDay).toBeNull();
+  expect(refusedTest.streams.map((stream) => stream.connected)).toEqual([true, false]);
+  expect(refusedTest.streams[1]?.problem).toBe('The camera refused the login for this stream.');
+  expect((await problemOf(client.confirmAdoption(refused.id))).type).toBe(
+    PROBLEM_ADOPTION_NOT_TESTED,
+  );
+
+  const slow = await client.testAdoption((await add('rtsp://192.0.2.98/sub')).id);
+  expect(slow.passed).toBe(true);
+  expect(slow.streams.map((stream) => stream.gopSeconds)).toEqual([6, 6]);
+
+  const silent = await client.testAdoption((await add('rtsp://192.0.2.97/sub')).id);
+  expect(silent.passed).toBe(false);
+  expect(silent.streams.every((stream) => stream.connected && stream.problem === null)).toBe(true);
+
+  const ordinary = await client.testAdoption((await add('rtsp://192.0.2.81/sub')).id);
+  expect(ordinary.passed).toBe(true);
+});
