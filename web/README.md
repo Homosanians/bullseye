@@ -2,7 +2,7 @@
 
 The first slice of the web UI: the app shell, the Devices table and the camera adoption modal. Vite, React and strict TypeScript; plain CSS modules on the design tokens; no component library and no CSS framework.
 
-No control plane exists yet. In development and in the e2e build the API is answered in memory by `src/api/mock.ts`; the app makes no network request outside its own origin, and the font is bundled, so it renders the same on a box without internet access.
+The app asks who is signed in before it shows anything: a new box gets the first-run screen that makes the admin account, a box with an account gets the sign-in screen, and a lost session (any 401 `session-required`) returns to it, keeping the address. The top bar holds the health indicator (a quiet dot, amber with the reason when something needs attention, details on a click) and the account menu with Sign out. A production build talks to the control plane on its own origin with a session cookie that the page never reads. In development and in the e2e build the API is answered in memory by `src/api/mock.ts` so the app can be worked on without a box; the app makes no network request outside its own origin, and the font is bundled, so it renders the same on a box without internet access.
 
 ## Run, test, build
 
@@ -11,7 +11,7 @@ Node 24. All commands run in `web/`.
 | Command               | What it does                                                                                       |
 | --------------------- | -------------------------------------------------------------------------------------------------- |
 | `npm ci`              | Install the pinned dependencies (CI adds `--ignore-scripts`; nothing here needs an install script) |
-| `npm run dev`         | Dev server with the mocked API and the component gallery                                           |
+| `npm run dev`         | Dev server with the mocked API and the component gallery (see "Against a running box")             |
 | `npm run lint`        | ESLint, then the Prettier check (`npm run format` fixes formatting)                                |
 | `npm test`            | Unit and component tests (Vitest, Testing Library)                                                 |
 | `npm run build`       | Type-check and build the production bundle into `dist/`, without the mock and the gallery          |
@@ -60,3 +60,7 @@ Routes are hash routes, and asset and API paths are relative, so the build works
 5. `e2e/dimensions.spec.ts` measures the built app in the browser (rail, top bar, table rows, controls, card and modal) and compares it with the token values.
 
 States the design system could only estimate (hover, pressed, focus, error, shadows) keep its estimates and are marked "Estimate" in the CSS.
+
+## Against a running box
+
+The dev server can pass `/api` (and its WebSockets) to a control plane on this machine: set `BULLSEYE_API_PROXY` to its address, for example `BULLSEYE_API_PROXY=http://127.0.0.1:8080`, and turn the mock off by running Vite with `VITE_API_MOCK=` empty in a `.env.development.local`. Only a local address is accepted. The proxy is a dev-server setting: it is off by default, is not part of `npm run build`, and the browser still talks to the dev server's own origin only.

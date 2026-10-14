@@ -1,0 +1,585 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using Bullseye.Control.Domain.Access;
+using Bullseye.Security;
+using Microsoft.Data.Sqlite;
+
+namespace Bullseye.Control.Host.Store;
+
+/// <summary>
+/// A camera as the control plane knows it, without anything secret; every member is stored in
+/// clear and may be shown. <paramref name="Id"/> is fixed for life and is a directory name on the
+/// recordings volume: renaming a camera changes <paramref name="Name"/> only.
+/// <paramref name="Host"/> is the address the camera is reached on, shown in the Devices table.
+/// A camera added by its stream addresses has no device service and no profiles.
+/// <para>
+/// <paramref name="Host"/> is a host name or an address and nothing more: no port, no login, no
+/// path. A port belongs to the device service address and to the stream addresses.
+/// <paramref name="DeviceService"/> is an http or https address with a host and without a login,
+/// a query or a fragment, so that nothing secret can ride in on a column that is shown.
+/// </para>
+/// </summary>
+public sealed record CameraRecord(
+    string Id,
+    string Name,
+    string Manufacturer,
+    string Model,
+    string Host,
+    Uri? DeviceService,
+    string? MainProfile,
+    string? SubProfile,
+    DateTimeOffset CreatedUtc)
+{
+    /// <summary>
+    /// Null for a camera read whole. Otherwise what in its stored row could not be read, without
+    /// the content: such a camera is still listed, with the device service left out or the creation
+    /// time at the start of 1970, so that one damaged row does not take the list with it.
+    /// </summary>
+    public string? Problem { get; init; }
+}
+
+/// <summary>The id of a deleted camera whose footage may still be on disk, and when the camera was deleted.</summary>
+public sealed record RetiredCameraId(string Id, DateTimeOffset RetiredUtc);
+
+/// <summary>
+/// Everything about a camera that is kept sealed: its login and its stream addresses. The
+/// addresses are in here because some cameras put parameters that work like a password into
+/// them. A login itself is never part of an address: it is the user name and the password.
+/// Not a record on purpose: a record prints every member.
+/// </summary>
+/// <exception cref="ArgumentException">
+/// An address is not an rtsp or rtsps address with a host, or holds a login. The message never quotes the address.
+/// </exception>
+public sealed class CameraSecret(string userName, string password, Uri mainAddress, Uri? subAddress)
+{
+    /// <summary>Empty for a camera that asks for no login.</summary>
+    public string UserName { get; } = userName ?? throw new ArgumentNullException(nameof(userName));
+
+    public string Password { get; } = password ?? throw new ArgumentNullException(nameof(password));
+
+    public Uri MainAddress { get; } = StreamAddress(mainAddress ?? throw new ArgumentNullException(nameof(mainAddress)), nameof(mainAddress));
+
+    /// <summary>Null for a camera with one stream.</summary>
+    public Uri? SubAddress { get; } = subAddress is null ? null : StreamAddress(subAddress, nameof(subAddress));
+
+    public override string ToString() => nameof(CameraSecret);
+
+    private static Uri StreamAddress(Uri address, string parameter)
+    {
+        if (!address.IsAbsoluteUri || address.Scheme is not ("rtsp" or "rtsps") || string.IsNullOrEmpty(address.Host))
+        {
+            throw new ArgumentException("A stream address must be an rtsp or rtsps address with a host.", parameter);
+        }
+
+        if (address.UserInfo.Length > 0)
+        {
+            throw new ArgumentException("A stream address must not hold a login; the login is the user name and the password.", parameter);
+        }
+
+        return address;
+    }
+}
+
+/// <summary>
+/// A camera with its secret, or without it when the sealed value did not open: the key file is
+/// not the one it was sealed with, or the row was changed. Such a camera is still a camera; it
+/// has to be given its login again (<see cref="CameraStore.ReplaceSecret"/>).
+/// </summary>
+public sealed class StoredCamera(CameraRecord camera, CameraSecret? secret)
+{
+    public CameraRecord Camera { get; } = camera ?? throw new ArgumentNullException(nameof(camera));
+
+    /// <summary>Null when <see cref="NeedsLogin"/>.</summary>
+    public CameraSecret? Secret { get; } = secret;
+
+    public bool NeedsLogin => Secret is null;
+
+    public override string ToString() => NeedsLogin ? $"{Camera.Id} (needs its login again)" : Camera.Id;
+}
+
+public sealed class CameraExistsException(string id) : Exception($"A camera with the id '{id}' exists already.")
+{
+    public string Id { get; } = id;
+}
+
+/// <summary>
+/// The id was a camera's that has been deleted. Its footage is kept under that id until retention
+/// removes it, so a new camera must not take the id and with it the footage.
+/// </summary>
+public sealed class CameraIdRetiredException(string id)
+    : Exception($"The id '{id}' was the id of a camera that was deleted and whose footage may still be kept. It is free again when that footage is gone.")
+{
+    public string Id { get; } = id;
+}
+
+/// <summary>
+/// The cameras table. The secret column holds <see cref="CameraSecret"/> as JSON, sealed with the
+/// camera's id as associated data, so a row's secret opens for that row only; every seal has a
+/// nonce of its own. Nothing of a secret is in any other column, in a statement's text or in an
+/// exception this class throws. Every value reaches SQLite as a parameter.
+/// <para>
+/// Adding, deleting and replacing a secret take the next configuration version in the same
+/// transaction as the change. Renaming does not: the media core does not know a camera's name.
+/// </para>
+/// <para>
+/// An id is used once. Deleting a camera keeps its footage (it ages out under retention), filed
+/// under the id, so the id is retired in the same transaction and stays refused for new cameras
+/// until <see cref="ReleaseRetiredId"/> lets it go, which is for whoever learns that the last
+/// footage of that camera is gone.
+/// </para>
+/// <para>
+/// May be used from several threads at once; see <see cref="ControlDatabase"/> for how.
+/// <paramref name="time"/> gives the time an id is retired at; the system clock when left out.
+/// </para>
+/// </summary>
+public sealed class CameraStore(ControlDatabase database, SecretBox box, TimeProvider? time = null)
+{
+    /// <summary>The longest name a camera can have, in characters.</summary>
+    public const int MaxNameLength = 200;
+
+    /// <summary>The first and the last millisecond a <see cref="DateTimeOffset"/> can hold, counted from 1970.</summary>
+    private const long EarliestMilliseconds = -62_135_596_800_000;
+    private const long LatestMilliseconds = 253_402_300_799_999;
+
+    private const string Columns = "id, name, manufacturer, model, host, device_service, main_profile, sub_profile, created_ms";
+
+    /// <summary>SQLITE_CONSTRAINT_PRIMARYKEY: the one broken rule that means "this id is taken".</summary>
+    private const int PrimaryKeyViolation = 1555;
+
+    /// <summary>The scope a camera's settings layer is stored under; it goes when the camera goes.</summary>
+    private const string SettingsScopePrefix = SettingsStore.CameraScopePrefix;
+
+    private readonly TimeProvider _time = time ?? TimeProvider.System;
+
+    /// <summary>Every camera, by id, without its secret. A secret that does not open is no obstacle.</summary>
+    public IReadOnlyList<CameraRecord> List()
+    {
+        var cameras = new List<CameraRecord>();
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = $"SELECT {Columns} FROM cameras ORDER BY id;";
+        using SqliteDataReader reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            cameras.Add(Read(reader));
+        }
+
+        return cameras;
+    }
+
+    /// <summary>
+    /// Every camera, by id, each with its secret. A camera whose secret does not open is in the
+    /// list all the same, marked <see cref="StoredCamera.NeedsLogin"/>; this never throws for it.
+    /// </summary>
+    public IReadOnlyList<StoredCamera> ListWithSecrets()
+    {
+        var cameras = new List<StoredCamera>();
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = $"SELECT {Columns}, secret FROM cameras ORDER BY id;";
+        using SqliteDataReader reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            CameraRecord camera = Read(reader);
+            cameras.Add(new StoredCamera(camera, TryOpen(camera.Id, reader.GetValue(9) as byte[])));
+        }
+
+        return cameras;
+    }
+
+    /// <summary>
+    /// True when a new camera can have this id: it can be an id at all, and it is neither a camera's
+    /// nor retired. An answer for the moment it is asked; <see cref="Add"/> decides.
+    /// </summary>
+    public bool IsIdFree(string id)
+    {
+        if (!CameraIds.IsCanonical(id))
+        {
+            return false;
+        }
+
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = "SELECT EXISTS (SELECT 1 FROM cameras WHERE id = $id) OR EXISTS (SELECT 1 FROM retired_camera_ids WHERE id = $id);";
+        command.Parameters.AddWithValue("$id", id);
+        return command.ExecuteScalar() is 0L;
+    }
+
+    /// <summary>Every id no new camera can have: the cameras' and the retired ones, read in one look.</summary>
+    public IReadOnlyCollection<string> TakenIds()
+    {
+        var taken = new HashSet<string>(StringComparer.Ordinal);
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = "SELECT id FROM cameras UNION SELECT id FROM retired_camera_ids;";
+        using SqliteDataReader reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            taken.Add(reader.GetString(0));
+        }
+
+        return taken;
+    }
+
+    /// <summary>The ids of deleted cameras that have not been released, by id.</summary>
+    public IReadOnlyList<RetiredCameraId> RetiredIds()
+    {
+        var retired = new List<RetiredCameraId>();
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = "SELECT id, retired_ms FROM retired_camera_ids ORDER BY id;";
+        using SqliteDataReader reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            retired.Add(new RetiredCameraId(reader.GetString(0), Time(reader.GetValue(1)) ?? DateTimeOffset.UnixEpoch));
+        }
+
+        return retired;
+    }
+
+    /// <summary>
+    /// Lets a retired id go, so that a new camera may take it. To be called when no footage is left
+    /// under the id; nothing here can check that. Not a change of configuration.
+    /// </summary>
+    /// <returns>False when the id was not retired.</returns>
+    public bool ReleaseRetiredId(string id)
+    {
+        ArgumentNullException.ThrowIfNull(id);
+        return database.Write((connection, transaction) =>
+        {
+            using SqliteCommand command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = "DELETE FROM retired_camera_ids WHERE id = $id;";
+            command.Parameters.AddWithValue("$id", id);
+            return command.ExecuteNonQuery() > 0;
+        });
+    }
+
+    public CameraRecord? Find(string id)
+    {
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = $"SELECT {Columns} FROM cameras WHERE id = $id;";
+        command.Parameters.AddWithValue("$id", id);
+        using SqliteDataReader reader = command.ExecuteReader();
+        return reader.Read() ? Read(reader) : null;
+    }
+
+    /// <summary>True when a camera reached on this host is already stored. Host names compare without regard to case.</summary>
+    public bool HasHost(string host)
+    {
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = "SELECT 1 FROM cameras WHERE host = $host;";
+        command.Parameters.AddWithValue("$host", host);
+        return command.ExecuteScalar() is not null;
+    }
+
+    /// <returns>The new configuration version.</returns>
+    /// <exception cref="CameraExistsException">The id is a camera's.</exception>
+    /// <exception cref="CameraIdRetiredException">The id was a deleted camera's and has not been released.</exception>
+    /// <exception cref="ArgumentException">
+    /// The id cannot be a directory name (<see cref="CameraIds.IsCanonical"/>); the name is empty or
+    /// longer than <see cref="MaxNameLength"/>; the host is not a bare host name or address; or the
+    /// device service address is not what <see cref="CameraRecord"/> says it must be. The message
+    /// repeats the id at most, never a host or an address.
+    /// </exception>
+    public long Add(CameraRecord camera, CameraSecret secret)
+    {
+        ArgumentNullException.ThrowIfNull(camera);
+        ArgumentNullException.ThrowIfNull(secret);
+        if (!CameraIds.IsCanonical(camera.Id))
+        {
+            throw new ArgumentException($"'{camera.Id}' cannot be a camera id.", nameof(camera));
+        }
+
+        RequireName(camera.Name, nameof(camera));
+        if (camera.Manufacturer is null || camera.Model is null)
+        {
+            throw new ArgumentException("A camera has a manufacturer and a model; either may be empty.", nameof(camera));
+        }
+
+        // These two columns are stored in clear and shown, so nothing but a host and an address may be in them.
+        if (camera.Host is null || Uri.CheckHostName(camera.Host) == UriHostNameType.Unknown)
+        {
+            throw new ArgumentException("The host must be a host name or an address and nothing more: no port, no login, no path.", nameof(camera));
+        }
+
+        if (camera.DeviceService is { } service && !IsDeviceService(service))
+        {
+            throw new ArgumentException("The device service address must be an http or https address with a host, without a login, a query or a fragment.", nameof(camera));
+        }
+
+        byte[] sealedSecret = Seal(camera.Id, secret);
+        return database.Write((connection, transaction) =>
+        {
+            using (SqliteCommand retired = connection.CreateCommand())
+            {
+                retired.Transaction = transaction;
+                retired.CommandText = "SELECT 1 FROM retired_camera_ids WHERE id = $id;";
+                retired.Parameters.AddWithValue("$id", camera.Id);
+                if (retired.ExecuteScalar() is not null)
+                {
+                    throw new CameraIdRetiredException(camera.Id);
+                }
+            }
+
+            using SqliteCommand command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = $"""
+                INSERT INTO cameras ({Columns}, secret)
+                VALUES ($id, $name, $manufacturer, $model, $host, $device, $main, $sub, $created, $secret);
+                """;
+            command.Parameters.AddWithValue("$id", camera.Id);
+            command.Parameters.AddWithValue("$name", camera.Name);
+            command.Parameters.AddWithValue("$manufacturer", camera.Manufacturer);
+            command.Parameters.AddWithValue("$model", camera.Model);
+            command.Parameters.AddWithValue("$host", camera.Host);
+            command.Parameters.AddWithValue("$device", (object?)camera.DeviceService?.OriginalString ?? DBNull.Value);
+            command.Parameters.AddWithValue("$main", (object?)camera.MainProfile ?? DBNull.Value);
+            command.Parameters.AddWithValue("$sub", (object?)camera.SubProfile ?? DBNull.Value);
+            command.Parameters.AddWithValue("$created", camera.CreatedUtc.ToUnixTimeMilliseconds());
+            command.Parameters.AddWithValue("$secret", sealedSecret);
+            try
+            {
+                command.ExecuteNonQuery();
+            }
+            catch (SqliteException error) when (error.SqliteExtendedErrorCode == PrimaryKeyViolation)
+            {
+                throw new CameraExistsException(camera.Id);
+            }
+
+            return database.NextConfigVersion(connection, transaction);
+        });
+    }
+
+    /// <exception cref="KeyNotFoundException">There is no such camera.</exception>
+    /// <exception cref="SecretBoxException">
+    /// The secret does not open: the camera needs its login again. Where one camera's trouble must
+    /// not stop the others, use <see cref="ListWithSecrets"/>.
+    /// </exception>
+    public CameraSecret Secret(string id)
+    {
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = "SELECT secret FROM cameras WHERE id = $id;";
+        command.Parameters.AddWithValue("$id", id);
+        object stored = command.ExecuteScalar() ?? throw new KeyNotFoundException($"There is no camera '{id}'.");
+        return TryOpen(id, stored as byte[]) ?? throw new SecretBoxException();
+    }
+
+    /// <summary>Gives a camera a new login and new stream addresses: what a camera that needs its login again is given.</summary>
+    /// <returns>The new configuration version, or null when there is no such camera.</returns>
+    public long? ReplaceSecret(string id, CameraSecret secret)
+    {
+        ArgumentNullException.ThrowIfNull(id);
+        ArgumentNullException.ThrowIfNull(secret);
+        byte[] sealedSecret = Seal(id, secret);
+        return database.Write<long?>((connection, transaction) =>
+        {
+            using SqliteCommand command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = "UPDATE cameras SET secret = $secret WHERE id = $id;";
+            command.Parameters.AddWithValue("$id", id);
+            command.Parameters.AddWithValue("$secret", sealedSecret);
+            return command.ExecuteNonQuery() == 0 ? null : database.NextConfigVersion(connection, transaction);
+        });
+    }
+
+    /// <summary>
+    /// Changes the name a camera is shown under. Its id stays, and with it the directory its footage
+    /// is in and the secret sealed to it.
+    /// </summary>
+    /// <returns>False when there is no such camera.</returns>
+    /// <exception cref="ArgumentException">The name is empty, only white space, or longer than <see cref="MaxNameLength"/>.</exception>
+    public bool Rename(string id, string name)
+    {
+        ArgumentNullException.ThrowIfNull(id);
+        RequireName(name, nameof(name));
+        return database.Write((connection, transaction) =>
+        {
+            using SqliteCommand command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = "UPDATE cameras SET name = $name WHERE id = $id;";
+            command.Parameters.AddWithValue("$id", id);
+            command.Parameters.AddWithValue("$name", name);
+            return command.ExecuteNonQuery() > 0;
+        });
+    }
+
+    /// <summary>
+    /// Forgets the camera, its secret and its settings layer, and retires its id, all in one
+    /// transaction. Its footage is not this store's and stays where it is, under the id.
+    /// </summary>
+    /// <returns>The new configuration version, or null when there was no such camera.</returns>
+    public long? Delete(string id)
+    {
+        ArgumentNullException.ThrowIfNull(id);
+        return database.Write<long?>((connection, transaction) =>
+        {
+            using (SqliteCommand command = connection.CreateCommand())
+            {
+                command.Transaction = transaction;
+                command.CommandText = "DELETE FROM cameras WHERE id = $id;";
+                command.Parameters.AddWithValue("$id", id);
+                if (command.ExecuteNonQuery() == 0)
+                {
+                    return null;
+                }
+            }
+
+            using (SqliteCommand settings = connection.CreateCommand())
+            {
+                settings.Transaction = transaction;
+                settings.CommandText = "DELETE FROM settings WHERE scope = $scope;";
+                settings.Parameters.AddWithValue("$scope", SettingsScopePrefix + id);
+                settings.ExecuteNonQuery();
+            }
+
+            using (SqliteCommand retire = connection.CreateCommand())
+            {
+                retire.Transaction = transaction;
+                retire.CommandText = "INSERT INTO retired_camera_ids (id, retired_ms) VALUES ($id, $retired) ON CONFLICT (id) DO UPDATE SET retired_ms = excluded.retired_ms;";
+                retire.Parameters.AddWithValue("$id", id);
+                retire.Parameters.AddWithValue("$retired", _time.GetUtcNow().ToUnixTimeMilliseconds());
+                retire.ExecuteNonQuery();
+            }
+
+            return database.NextConfigVersion(connection, transaction);
+        });
+    }
+
+    /// <summary>
+    /// A row as a camera. The two columns that have a form, the device service address and the
+    /// creation time, are read without trust: one that does not have its form is left out and named
+    /// in <see cref="CameraRecord.Problem"/>, never thrown and never repeated.
+    /// </summary>
+    private static CameraRecord Read(SqliteDataReader reader)
+    {
+        var problems = new List<string>();
+        Uri? service = null;
+        if (!reader.IsDBNull(5))
+        {
+            if (reader.GetValue(5) is string text && Uri.TryCreate(text, UriKind.Absolute, out Uri? address) && IsDeviceService(address))
+            {
+                service = address;
+            }
+            else
+            {
+                problems.Add("The stored device service address is not an http or https address without a login; it is left out.");
+            }
+        }
+
+        DateTimeOffset? created = Time(reader.GetValue(8));
+        if (created is null)
+        {
+            problems.Add("The stored creation time is not a time; the start of 1970 stands in for it.");
+        }
+
+        return new CameraRecord(
+            reader.GetString(0),
+            reader.GetString(1),
+            reader.GetString(2),
+            reader.GetString(3),
+            reader.GetString(4),
+            service,
+            reader.IsDBNull(6) ? null : reader.GetString(6),
+            reader.IsDBNull(7) ? null : reader.GetString(7),
+            created ?? DateTimeOffset.UnixEpoch)
+        {
+            Problem = problems.Count == 0 ? null : string.Join(' ', problems),
+        };
+    }
+
+    /// <summary>Null when the stored value is not a count of milliseconds a time can hold.</summary>
+    private static DateTimeOffset? Time(object stored) =>
+        stored is long milliseconds and >= EarliestMilliseconds and <= LatestMilliseconds
+            ? DateTimeOffset.FromUnixTimeMilliseconds(milliseconds)
+            : null;
+
+    private static bool IsDeviceService(Uri address) =>
+        address.IsAbsoluteUri
+        && address.Scheme is "http" or "https"
+        && address.Host.Length > 0
+        && address.UserInfo.Length == 0
+        && address.Query.Length == 0
+        && address.Fragment.Length == 0;
+
+    private static void RequireName(string? name, string parameter)
+    {
+        if (string.IsNullOrWhiteSpace(name) || name.Length > MaxNameLength)
+        {
+            throw new ArgumentException($"A camera's name is not empty and at most {MaxNameLength} characters long.", parameter);
+        }
+    }
+
+    private byte[] Seal(string id, CameraSecret secret)
+    {
+        byte[] plain = JsonSerializer.SerializeToUtf8Bytes(new SecretModel
+        {
+            User = secret.UserName,
+            Password = secret.Password,
+            Main = secret.MainAddress.OriginalString,
+            Sub = secret.SubAddress?.OriginalString,
+        });
+        try
+        {
+            return box.Seal(plain, Encoding.UTF8.GetBytes(id));
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(plain);
+        }
+    }
+
+    /// <summary>
+    /// Null when the sealed value does not open for this id, or opens and is not a secret. Why is
+    /// dropped on purpose: no cause is passed on, so nothing of the content can travel in one.
+    /// </summary>
+    private CameraSecret? TryOpen(string id, byte[]? sealedSecret)
+    {
+        if (sealedSecret is null)
+        {
+            return null;
+        }
+
+        byte[] plain;
+        try
+        {
+            plain = box.Open(sealedSecret, Encoding.UTF8.GetBytes(id));
+        }
+        catch (SecretBoxException)
+        {
+            return null;
+        }
+
+        try
+        {
+            SecretModel? model = JsonSerializer.Deserialize<SecretModel>(plain);
+            return model is null
+                ? null
+                : new CameraSecret(model.User!, model.Password!, new Uri(model.Main!), model.Sub is null ? null : new Uri(model.Sub));
+        }
+        catch (Exception error) when (error is JsonException or UriFormatException or ArgumentException)
+        {
+            return null;
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(plain);
+        }
+    }
+
+    /// <summary>What is sealed. A class and not a record, so that it has no member-printing <c>ToString</c>.</summary>
+    private sealed class SecretModel
+    {
+        public string? User { get; init; }
+
+        public string? Password { get; init; }
+
+        public string? Main { get; init; }
+
+        public string? Sub { get; init; }
+    }
+}

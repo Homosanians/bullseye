@@ -125,11 +125,12 @@ public sealed class FileSegmentStore : ISegmentStore
                     // No buffer in this process: each Write is one call to the operating system.
                     file = new FileStream(partial, FileMode.CreateNew, FileAccess.Write, FileShare.Read | FileShare.Delete, bufferSize: 0);
                 }
-                catch (Exception error) when (error is DirectoryNotFoundException or UnauthorizedAccessException && attempt < DirectoryRaceRetries)
+                catch (Exception error) when (error is DirectoryNotFoundException or FileNotFoundException or UnauthorizedAccessException && attempt < DirectoryRaceRetries)
                 {
                     // Delete removes an hour directory, then its day, the moment the last file goes, which can fall
                     // between making the directories and creating the file in them. Make them again. On Windows a
-                    // directory that is being removed answers with "access denied", not "not found"; a real
+                    // directory that is being removed answers with "access denied", not "not found", and elsewhere
+                    // creating a file in a directory that has just gone can be reported as the file not found; a real
                     // refusal comes back every time and is thrown on the last attempt.
                     BackOff(attempt);
                 }
