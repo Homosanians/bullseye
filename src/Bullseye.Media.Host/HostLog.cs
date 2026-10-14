@@ -16,6 +16,9 @@ internal static partial class HostLog
     [LoggerMessage(Level = LogLevel.Information, Message = "Recording {Camera}/{Stream} from {Address}, login {Login}")]
     public static partial void StreamConfigured(ILogger logger, string camera, string stream, string address, string login);
 
+    [LoggerMessage(Level = LogLevel.Information, Message = "Receiving {Camera}/{Stream} from {Address} for live view only, login {Login}")]
+    public static partial void StreamConfiguredForLiveOnly(ILogger logger, string camera, string stream, string address, string login);
+
     [LoggerMessage(Level = LogLevel.Error, Message = "Camera {Camera} has no login: {Problem} Its streams are tried without one")]
     public static partial void LoginUnavailable(ILogger logger, string camera, string problem);
 
@@ -33,10 +36,10 @@ internal static partial class HostLog
         long reconnects,
         long workingSetMegabytes);
 
-    [LoggerMessage(Level = LogLevel.Error, Message = "{Camera}/{Stream} stopped for good and is not recorded until the media core is restarted: {Reason}. {Detail}")]
+    [LoggerMessage(Level = LogLevel.Error, Message = "{Camera}/{Stream} stopped for good and is not recorded until its address or login is changed or the media core is restarted: {Reason}. {Detail}")]
     public static partial void StreamStopped(ILogger logger, string camera, string stream, RtspEndReason reason, string detail);
 
-    [LoggerMessage(Level = LogLevel.Error, Message = "Receiving {Camera}/{Stream} failed unexpectedly; the stream is not recorded until the media core is restarted")]
+    [LoggerMessage(Level = LogLevel.Error, Message = "Receiving {Camera}/{Stream} failed unexpectedly; the stream is not recorded until its address or login is changed or the media core is restarted")]
     public static partial void StreamCrashed(ILogger logger, Exception error, string camera, string stream);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The writer is behind for {Camera}/{Stream}: more than {MaxQueuedBytes} bytes wait to be written. Frames are dropped until a keyframe fits, and a new segment starts there")]
@@ -62,4 +65,25 @@ internal static partial class HostLog
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Media core stopped: every stream ended and every open segment was completed")]
     public static partial void Stopped(ILogger logger);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Configuration version {Version} applied: {Started} stream(s) started, {Stopped} stopped, {Restarted} restarted, {Adjusted} changed without a new session, {Refused} camera(s) refused; the others were not touched")]
+    public static partial void Applied(ILogger logger, long version, int started, int stopped, int restarted, int adjusted, int refused);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Camera {Camera} of configuration version {Version} is refused: {Reason} What ran for it before runs on unchanged")]
+    public static partial void CameraRefused(ILogger logger, string camera, long version, string reason);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "{Camera}/{Stream} is connected to again: its {Change} changed")]
+    public static partial void StreamRestarting(ILogger logger, string camera, string stream, string change);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "{Camera}/{Stream} is no longer configured: it is stopped and its segment completed")]
+    public static partial void StreamRemoved(ILogger logger, string camera, string stream);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "{Camera}/{Stream} keeps its session: {Change}")]
+    public static partial void StreamAdjusted(ILogger logger, string camera, string stream, string change);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The writing thread did not get to the changes of configuration version {Version} within {Seconds} s; the segments of its stopped streams are completed when it does")]
+    public static partial void ApplyNotWritten(ILogger logger, long version, double seconds);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Configuration version {Version} was not applied: the media core is stopping")]
+    public static partial void ApplyAbandoned(ILogger logger, long version);
 }
