@@ -289,6 +289,24 @@ public sealed class RetentionExecutorTests : IDisposable
     }
 
     [Fact]
+    public async Task A_segment_that_failed_and_whose_row_went_some_other_way_is_forgotten_once_its_wait_is_over()
+    {
+        SegmentId stuck = Recorded(40);
+        _store.FailWhen = operation => operation == "delete";
+        RetentionExecutor executor = Executor();
+        await executor.RunOnceAsync(CancellationToken.None);
+        Assert.Equal(1, executor.FailedWaiting);
+
+        // The row goes without retention: nothing will ask about the id again.
+        _index.Removed([stuck]);
+        _store.FailWhen = static _ => false;
+        _time.Advance(new RetentionExecutorOptions().RetryFailedAfter);
+        await executor.RunOnceAsync(CancellationToken.None);
+
+        Assert.Equal(0, executor.FailedWaiting);
+    }
+
+    [Fact]
     public async Task Under_space_pressure_a_file_that_cannot_be_deleted_is_passed_over_and_the_next_oldest_goes_in_its_place()
     {
         _configuration = _configuration with { SpaceLimitBytes = 25 * U };

@@ -215,6 +215,12 @@ public sealed class RetentionExecutor : IDisposable
 
     public RetentionReport? LastReport => Volatile.Read(ref _last);
 
+    /// <summary>The options this executor runs on, the stop timeout among them.</summary>
+    public RetentionExecutorOptions Options => _options;
+
+    /// <summary>How many segments wait after a failed delete before they are asked about again. For tests.</summary>
+    internal int FailedWaiting => _failedAt.Count;
+
     /// <summary>Lets go of the gate that keeps passes apart. Call it once no pass runs.</summary>
     public void Dispose() => _gate.Dispose();
 
@@ -545,6 +551,12 @@ public sealed class RetentionExecutor : IDisposable
                 {
                     HostLog.RetentionSpaceSkipped(owner._logger);
                 }
+            }
+
+            // A segment whose wait is over and that no round asked about again has lost its row some other way: forget it.
+            foreach (SegmentId id in owner._failedAt.Where(entry => now - entry.Value >= owner._options.RetryFailedAfter || now < entry.Value).Select(entry => entry.Key).ToList())
+            {
+                owner._failedAt.Remove(id);
             }
 
             owner._passes.Add(1, new KeyValuePair<string, object?>("outcome", "done"));
