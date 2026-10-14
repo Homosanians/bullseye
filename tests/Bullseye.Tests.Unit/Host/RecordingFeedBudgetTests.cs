@@ -651,4 +651,81 @@ public class RecordingFeedBudgetTests
         Assert.Equal(1, feed.DropsReported);
         Assert.Equal(98, feed.Recorder.Counters.FramesWritten);
     }
+
+    /// <summary>Frames of <paramref name="role"/> hold all of <paramref name="budget"/> but <paramref name="freeBytes"/>.</summary>
+    private static WriteQueueReservation Occupy(WriteQueueBudget budget, StreamRole role, long freeBytes)
+    {
+        long bytes = budget.TotalBytes - budget.UsedBytes - freeBytes;
+        Assert.True(budget.TryReserve(role, bytes, out WriteQueueReservation? held));
+        return held;
+    }
+
+    [Fact]
+    public void A_drop_ends_only_once_there_is_room_for_the_keyframe_and_a_group_as_large_as_the_last_even_when_the_stream_holds_little()
+    {
+        // Equal: main may hold all of the budget, so its own low water is met at once; the sub streams hold the room.
+        long group = KeyBytes + (24L * DeltaBytes);
+        var budget = new WriteQueueBudget(8 * (KeyBytes + group), WriteQueuePriority.Equal);
+        RecordingFeed main = Feed(StreamRole.Main, budget);
+        SecondWritten(main, 0);
+
+        // The sub streams fill the budget: main's next keyframe is refused and a drop begins.
+        WriteQueueReservation sub = Occupy(budget, StreamRole.Sub, freeBytes: KeyBytes - 1);
+        Second(main, 1);
+        Assert.True(main.SlowDisk.Dropping);
+        Assert.Equal(0, budget.Snapshot().MainBytes);
+
+        // Room for the keyframe but not for a group after it: the drop goes on.
+        sub.Release();
+        sub = Occupy(budget, StreamRole.Sub, freeBytes: KeyBytes + group - 1);
+        Second(main, 2);
+        Assert.True(main.SlowDisk.Dropping);
+        Assert.Equal(50, main.FramesDropped);
+
+        // Room for both: the next keyframe ends it.
+        sub.Release();
+        sub = Occupy(budget, StreamRole.Sub, freeBytes: KeyBytes + group);
+        main.Append(Key(3 * S));
+        Assert.False(main.SlowDisk.Dropping);
+        Assert.Equal(1, main.DropsReported);
+
+        RunQueued();
+        sub.Release();
+        Assert.Equal(0, budget.UsedBytes);
+    }
+
+    [Fact]
+    public void The_size_of_the_last_group_is_measured_anew_in_each_session()
+    {
+        long group = KeyBytes + (24L * DeltaBytes);
+        var budget = new WriteQueueBudget(16 * (KeyBytes + group), WriteQueuePriority.Equal);
+        RecordingFeed main = Feed(StreamRole.Main, budget);
+
+        // A long group the old session never finished: a keyframe and six groups' worth of delta frames.
+        main.Append(Key(0));
+        RunQueued();
+        for (int i = 1; i < 6 * 25; i++)
+        {
+            main.Append(Delta(i * F));
+            RunQueued();
+        }
+
+        // The camera comes back. Its first frame is a delta frame, and the disk has no room for it.
+        main.BeginSession(VideoCodec.H264);
+        RunQueued();
+        WriteQueueReservation sub = Occupy(budget, StreamRole.Sub, freeBytes: DeltaBytes - 1);
+        main.Append(Delta(60 * S));
+        Assert.True(main.SlowDisk.Dropping);
+
+        // Room for the keyframe and for a group of this session's own size, though not for the old session's long one:
+        // the session's first keyframe ends the drop.
+        sub.Release();
+        sub = Occupy(budget, StreamRole.Sub, freeBytes: KeyBytes + group);
+        main.Append(Key((60 * S) + F));
+        Assert.False(main.SlowDisk.Dropping);
+
+        RunQueued();
+        sub.Release();
+        Assert.Equal(0, budget.UsedBytes);
+    }
 }
