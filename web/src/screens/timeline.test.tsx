@@ -142,7 +142,7 @@ test('the day the clocks go back is drawn with its 25 hours, and a click on the 
     (tick) => tick.textContent !== '',
   );
   // Every two hours by the wall clock: 2 AM comes three hours after midnight that day.
-  expect(ticks.slice(0, 3).map((tick) => tick.textContent)).toEqual(['12 AM', '2 AM', '4 AM']);
+  expect(ticks.slice(0, 3).map((tick) => tick.textContent)).toEqual(['Nov 1', '2 AM', '4 AM']);
   expect(parseFloat(ticks[1]?.style.left ?? '')).toBeCloseTo((3 / 25) * 100);
 
   // Half past the second one o'clock: 2.5 hours after midnight, of 25.
@@ -186,7 +186,7 @@ test('on a wide bar every hour of a 25-hour day has its tick, the one o’clock 
     .map((tick) => tick.textContent)
     .filter((text) => text !== '');
   expect(labels).toHaveLength(26);
-  expect(labels.slice(0, 4)).toEqual(['12 AM', '1 AM', '1 AM', '2 AM']);
+  expect(labels.slice(0, 4)).toEqual(['Nov 1', '1 AM', '1 AM', '2 AM']);
 });
 
 test('a drag pans, two fingers and the wheel zoom, a tap picks, and + and − zoom from the keyboard', async () => {

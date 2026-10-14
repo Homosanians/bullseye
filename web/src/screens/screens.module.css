@@ -511,9 +511,14 @@
 }
 
 /* ---------- Camera view and timeline (Task 34) ---------- */
-/* The picture is as wide as the page allows up to 960 px, a layout width of this view, not a token. */
+/*
+ * The picture is as wide as the page allows up to 960 px, and low enough that the timeline
+ * stays on screen under it: 16:9 of the height left by the bars and the timeline (about 300 px).
+ * Layout sizes of this view, not tokens.
+ */
 .cameraView {
-  max-width: 960px;
+  max-width: min(960px, calc((100vh - 300px) * 16 / 9));
+  min-width: min(100%, 320px);
 }
 
 .tileLink {

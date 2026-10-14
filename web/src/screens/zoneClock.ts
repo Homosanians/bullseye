@@ -82,7 +82,15 @@ export class ZoneClock {
       day: 'numeric',
     });
     this.zoneFormat = new Intl.DateTimeFormat('en-US', { ...zone, timeZoneName: 'short' });
+    this.tickDayFormat = new Intl.DateTimeFormat('en-US', {
+      ...zone,
+      month: 'short',
+      day: 'numeric',
+    });
   }
+
+  /** `Oct 13`: short enough for a tick. */
+  private readonly tickDayFormat: Intl.DateTimeFormat;
 
   parts(ms: number): Parts {
     const values: Record<string, number> = {};
@@ -183,11 +191,11 @@ export class ZoneClock {
     );
   }
 
-  /** A tick's label: the day at midnight on a view of days, `9 AM` on the hour, `9:30 AM` between. */
+  /** A tick's label: the date at midnight (`Oct 13`), `9 AM` on the hour, `9:30 AM` between. */
   tickLabel(ms: number, stepMinutes: number): string {
     const p = this.parts(ms);
-    if (stepMinutes >= 1440 || (p.hour === 0 && p.minute === 0 && stepMinutes >= 360)) {
-      return this.dayFormat.format(ms);
+    if (stepMinutes >= 1440 || (p.hour === 0 && p.minute === 0 && stepMinutes >= 60)) {
+      return this.tickDayFormat.format(ms);
     }
     return p.minute === 0 ? this.hourFormat.format(ms) : this.minuteFormat.format(ms);
   }

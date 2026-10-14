@@ -23,7 +23,7 @@ test('the day the clocks go forward is 23 hours, and its hours skip 2 AM', () =>
   expect(day.toMs - day.fromMs).toBe(23 * HOUR);
   const labels = york.ticks(day.fromMs, day.toMs - 1, 60).map((tick) => york.tickLabel(tick, 60));
   expect(labels).toHaveLength(23);
-  expect(labels.slice(0, 4)).toEqual(['12 AM', '1 AM', '3 AM', '4 AM']);
+  expect(labels.slice(0, 4)).toEqual(['Mar 8', '1 AM', '3 AM', '4 AM']);
 });
 
 test('the day the clocks go back is 25 hours, with 1 AM twice, told apart by the zone', () => {
@@ -33,7 +33,7 @@ test('the day the clocks go back is 25 hours, with 1 AM twice, told apart by the
   expect(day.toMs - day.fromMs).toBe(25 * HOUR);
   const ticks = york.ticks(day.fromMs, day.toMs - 1, 60);
   expect(ticks.map((tick) => york.tickLabel(tick, 60)).slice(0, 4)).toEqual([
-    '12 AM',
+    'Nov 1',
     '1 AM',
     '1 AM',
     '2 AM',
@@ -73,11 +73,7 @@ test('finer ticks fall on their minutes, and coarse ones on the day', () => {
     Date.parse('2026-10-15T00:00:00Z'),
     1440,
   );
-  expect(week.map((tick) => york.tickLabel(tick, 1440))).toEqual([
-    'Mon, Oct 12',
-    'Tue, Oct 13',
-    'Wed, Oct 14',
-  ]);
+  expect(week.map((tick) => york.tickLabel(tick, 1440))).toEqual(['Oct 12', 'Oct 13', 'Oct 14']);
 });
 
 test('a date from a date field is that local day, and the field shows the day of a moment', () => {

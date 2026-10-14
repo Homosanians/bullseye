@@ -258,7 +258,8 @@ export function LiveTile({
   if (!playable) state = 'unsupported';
   else if (shown !== null && ended) state = shown.state;
   else if (onScreen === false) state = 'paused';
-  else if (place === false) state = 'limit';
+  // Only a grid has a limit; a tile on its own waits only for its short delay on screen.
+  else if (place === false && grid !== null) state = 'limit';
   else if (shown !== null) state = shown.state;
   const { label, explanation, tone } = describe(
     state,

@@ -46,6 +46,9 @@ interface Message {
 
 const OTHER: Record<StreamRole, StreamRole> = { sub: 'main', main: 'sub' };
 
+/** The states in which there is a picture to pause or play. */
+const PAUSABLE = new Set<PlaybackState>(['playing', 'paused', 'caughtUp', 'loading', 'ended']);
+
 function playbackText(state: PlaybackState, detail: string | undefined, mode: Mode): string {
   if (mode === 'live') return 'Click the timeline to play a recording.';
   switch (state) {
@@ -490,7 +493,7 @@ export function Timeline({ path }: ScreenProps) {
               value={quality}
               onChange={(next) => {
                 setQuality(next);
-                const at = player.current?.player.timeMs ?? null;
+                const at = cursor ?? null;
                 if (recording && at !== null) {
                   if (around(spans[next], at).inside) play(at, next);
                   else
@@ -534,7 +537,7 @@ export function Timeline({ path }: ScreenProps) {
         )}
       </div>
       <div className={styles.timelineControls}>
-        {recording && (
+        {recording && PAUSABLE.has(playback.state) && (
           <Button
             onClick={() => {
               const current = player.current?.player;
@@ -628,7 +631,7 @@ export function Timeline({ path }: ScreenProps) {
           <span>Day</span>
           <input
             type="date"
-            value={clock.dateValue((view.fromMs + view.toMs) / 2)}
+            value={clock.dateValue(Math.min(view.toMs - 1, now))}
             max={clock.dateValue(now)}
             onChange={(event) => {
               const day = clock.dayOfDateValue(event.target.value);
@@ -679,7 +682,7 @@ export function Timeline({ path }: ScreenProps) {
           {QUALITY_WORDS[OTHER[preferred]]} quality
         </span>
         <span>
-          <span aria-hidden="true" className={styles.legendDrop} /> Lost (hover for why)
+          <span aria-hidden="true" className={styles.legendDrop} /> Lost (pick it to see why)
         </span>
         <span>
           <span aria-hidden="true" className={styles.legendNone} /> Not recorded
