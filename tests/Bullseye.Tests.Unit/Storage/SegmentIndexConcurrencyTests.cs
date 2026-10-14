@@ -31,6 +31,121 @@ public sealed class SegmentIndexConcurrencyTests : IDisposable
     private static long Size(int recorder, int segment, int fragment) => 100 + (recorder * 1_000_000L) + (segment * 1_000L) + ((fragment + 1) * 10L);
 
     [Fact]
+    public async Task Recorders_writing_their_files_beside_repeated_reconciles_and_retention_on_other_threads_leave_rows_as_files_and_reports_say()
+    {
+        // The scans now see the recorders' own files, being written and just closed; retention deletes old files and
+        // their rows, forgets one, and prunes drops, all from threads of their own.
+        var store = new Bullseye.Tests.Unit.Host.SharedStore();
+        var old = Enumerable.Range(0, OnDisk).Select(i => new SegmentId("old", StreamRole.Main, T0.AddDays(-1).AddSeconds(i * 10))).ToArray();
+        foreach (SegmentId id in old)
+        {
+            store.Write(id);
+        }
+
+        using var index = SegmentIndex.OpenOrRebuild(Path.Combine(_directory.Path, SegmentIndex.FileName), store, TimeProvider.System, out _, fill: false, verify: false);
+        (string Camera, StreamRole Stream)[] recorders = Recorders();
+        using var go = new Barrier(recorders.Length + 2);
+        using var stop = new CancellationTokenSource();
+        var removed = new System.Collections.Concurrent.ConcurrentBag<SegmentId>();
+        int scans = 0;
+
+        Task[] recording = [.. recorders.Select((recorder, number) => Task.Factory.StartNew(
+            () =>
+            {
+                byte[] header = new byte[100 + number];
+                byte[] fragment = new byte[10];
+                go.SignalAndWait(Soon);
+                for (int segment = 0; segment < Segments; segment++)
+                {
+                    SegmentId id = Id(recorder.Camera, recorder.Stream, segment);
+                    using (ISegmentWriter writer = store.Begin(id, header))
+                    {
+                        index.Opened(id, header.Length);
+                        for (int f = 0; f < Fragments; f++)
+                        {
+                            writer.Append(fragment);
+                            index.Grown(id, header.Length + ((f + 1) * 10L), (f + 1) * Second, new KeyframeEntry((uint)(f * Second), (uint)(header.Length + (f * 10))));
+                        }
+
+                        writer.Complete();
+                    }
+
+                    index.Closed(id);
+                }
+            },
+            CancellationToken.None,
+            TaskCreationOptions.LongRunning,
+            TaskScheduler.Default))];
+
+        Task scanning = Task.Factory.StartNew(
+            () =>
+            {
+                go.SignalAndWait(Soon);
+                while (!stop.IsCancellationRequested)
+                {
+                    index.AddMissing(store);
+                    Interlocked.Increment(ref scans);
+                }
+            },
+            CancellationToken.None,
+            TaskCreationOptions.LongRunning,
+            TaskScheduler.Default);
+
+        Task retention = Task.Factory.StartNew(
+            () =>
+            {
+                go.SignalAndWait(Soon);
+                while (!stop.IsCancellationRequested)
+                {
+                    SegmentId[] expired = [.. index.ClosedBefore("old", StreamRole.Main, T0).Take(20).Select(segment => segment.Id)];
+                    foreach (SegmentId id in expired)
+                    {
+                        store.Delete(id);
+                        removed.Add(id);
+                    }
+
+                    if (expired.Length > 1)
+                    {
+                        index.Removed(expired[..^1]);
+                        index.Forget(expired[^1]);
+                    }
+                    else if (expired.Length == 1)
+                    {
+                        index.Forget(expired[0]);
+                    }
+
+                    index.ForgetDropsBefore(T0.AddDays(-30));
+                }
+            },
+            CancellationToken.None,
+            TaskCreationOptions.LongRunning,
+            TaskScheduler.Default);
+
+        await Task.WhenAll(recording).WaitAsync(Soon);
+        await stop.CancelAsync();
+        await Task.WhenAll(scanning, retention).WaitAsync(Soon);
+        IndexRecovery last = index.AddMissing(store);
+
+        // Every recorded segment has the row its reports gave it, never a short one a scan made from a file being written.
+        for (int number = 0; number < recorders.Length; number++)
+        {
+            for (int segment = 0; segment < Segments; segment++)
+            {
+                SegmentId id = Id(recorders[number].Camera, recorders[number].Stream, segment);
+                Assert.Equal(new IndexedSegment(id, Fragments * Second, 100 + number + (Fragments * 10L), Open: false), index.Find(id));
+                Assert.Equal(Fragments, index.Keyframes(id)!.Count);
+            }
+        }
+
+        // What retention deleted stays gone; every other file has its row; nothing was left to add.
+        Assert.All(removed, id => Assert.Null(index.Find(id)));
+        Assert.Equal((recorders.Length * Segments) + OnDisk - removed.Distinct().Count(), index.AllClosed().Count);
+        Assert.Equal(0, last.Added);
+        Assert.True(Volatile.Read(ref scans) > 0);
+        Assert.Equal(0, index.Totals().OpenBytes);
+    }
+
+    [Fact]
     public async Task Recorders_reporting_all_at_once_beside_a_reconcile_and_the_readers_leave_every_row_as_it_was_reported()
     {
         // Files the index has no row for, of a camera nobody records now, for the reconcile to find while the recorders report.
