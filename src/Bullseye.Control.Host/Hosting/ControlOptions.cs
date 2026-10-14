@@ -33,6 +33,14 @@ public sealed record ControlOptions
     /// <summary><c>BULLSEYE_OPENAPI=1</c>: serve the OpenAPI document at <c>/openapi/v1.json</c>. Off by default; <c>0</c> is off too.</summary>
     public bool ExposeOpenApi { get; init; }
 
+    /// <summary>
+    /// <c>BULLSEYE_HOSTNAMES</c>: the DNS names the box is reached by, comma-separated, beside its
+    /// IP addresses and the local names <see cref="HostNames"/> always accepts. Stored lower case.
+    /// The first account can be made on the first-run screen only through one of these
+    /// (<see cref="HostNames.MaySetUp"/>); Task 29 uses the same list for every request.
+    /// </summary>
+    public IReadOnlyList<string> Hostnames { get; init; } = [];
+
     /// <summary>The key directory in use.</summary>
     public string Keys => KeyDirectory ?? Path.Combine(DataDirectory, "keys");
 
@@ -84,6 +92,19 @@ public sealed record ControlOptions
                 break;
         }
 
+        IReadOnlyList<string> hostnames = [];
+        if (Value(HostNames.Variable) is { } names)
+        {
+            if (HostNames.TryParseList(names, out IReadOnlyList<string> parsed))
+            {
+                hostnames = parsed;
+            }
+            else
+            {
+                problems.Add($"{HostNames.Variable} must be DNS names separated by commas, such as nvr.example.com,nvr.lan: no addresses, ports, schemes or empty entries.");
+            }
+        }
+
         if (problems.Count > 0)
         {
             throw new ControlStartException(problems);
@@ -99,13 +120,14 @@ public sealed record ControlOptions
             AdminPassword = Value(FirstAdminFromEnvironment.PasswordVariable),
             LogLevel = level,
             ExposeOpenApi = openApi,
+            Hostnames = hostnames,
         };
     }
 
     /// <summary>Without the password, so options that end up in a log show nothing worth having.</summary>
     public override string ToString() => string.Create(
         CultureInfo.InvariantCulture,
-        $"ControlOptions {{ DataDirectory = {DataDirectory}, Keys = {Keys}, WebRoot = {WebRoot}, MediaCoreAddress = {MediaCoreAddress}, AdminUser = {AdminUser}, LogLevel = {LogLevel}, ExposeOpenApi = {ExposeOpenApi} }}");
+        $"ControlOptions {{ DataDirectory = {DataDirectory}, Keys = {Keys}, WebRoot = {WebRoot}, MediaCoreAddress = {MediaCoreAddress}, AdminUser = {AdminUser}, LogLevel = {LogLevel}, ExposeOpenApi = {ExposeOpenApi}, Hostnames = [{string.Join(", ", Hostnames)}] }}");
 }
 
 /// <summary>

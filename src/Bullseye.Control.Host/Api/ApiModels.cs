@@ -13,7 +13,7 @@ public sealed record SessionModel(string State, string? UserName)
 }
 
 /// <summary>The body of <c>POST session</c> and <c>POST setup</c>. Either member may be missing from the JSON, which reads as null.</summary>
-public sealed record CredentialsModel(string Username, string Password)
+public sealed record CredentialsModel(string? Username, string? Password)
 {
     /// <summary>Without the password, nor the name: a record prints every member, and people type passwords into the name field.</summary>
     public override string ToString() => nameof(CredentialsModel);

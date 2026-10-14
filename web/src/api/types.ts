@@ -57,6 +57,13 @@ export const PROBLEM_SIGN_IN_REFUSED = 'urn:bullseye:problem:sign-in-refused';
 export const PROBLEM_TOO_MANY_ATTEMPTS = 'urn:bullseye:problem:too-many-attempts';
 /** 409: the first account exists already. */
 export const PROBLEM_SETUP_DONE = 'urn:bullseye:problem:setup-done';
+/**
+ * 403: the first account can be made only when the page was opened by the box's IP address,
+ * `localhost`, a local name or a name the operator listed. The title and detail say so.
+ */
+export const PROBLEM_SETUP_ADDRESS = 'urn:bullseye:problem:setup-address';
+/** 5xx: something failed on the server; the answer says nothing more. */
+export const PROBLEM_INTERNAL = 'urn:bullseye:problem:internal-error';
 /** 422: a field or setting was refused; `errors` says which and why. */
 export const PROBLEM_VALIDATION = 'urn:bullseye:problem:validation';
 /**

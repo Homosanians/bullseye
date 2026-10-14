@@ -115,6 +115,9 @@ internal sealed class ControlHostFixture : IAsyncDisposable
         AdminUser = withAdmin ? AdminUser : null,
         AdminPassword = withAdmin ? AdminPassword : null,
         ExposeOpenApi = true,
+
+        // The test server's name: listed, as an operator would list the name the box is reached by.
+        Hostnames = ["bullseye.test"],
     };
 
     /// <summary>What the fixture does to the composition root, for a test that builds the host itself.</summary>
@@ -182,7 +185,21 @@ internal sealed class ControlHostFixture : IAsyncDisposable
         _directory.Dispose();
     }
 
-    /// <summary>Hands the client address to the request in a header only the tests send.</summary>
+    /// <summary>Marks a request to go out as written: no <c>Origin</c> is added, as from a script or an old browser.</summary>
+    public static HttpRequestMessage Bare(HttpRequestMessage request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        request.Options.Set(BareKey, true);
+        return request;
+    }
+
+    private static readonly HttpRequestOptionsKey<bool> BareKey = new("bullseye.test.bare");
+
+    /// <summary>
+    /// Hands the client address to the request in a header only the tests send, and does what a
+    /// browser does: a request that changes something carries the page's <c>Origin</c>, unless
+    /// the test set <c>Origin</c> or <c>Sec-Fetch-Site</c> itself or marked it <see cref="Bare"/>.
+    /// </summary>
     private sealed class FromAddress(IPAddress? address) : DelegatingHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
@@ -191,6 +208,13 @@ internal sealed class ControlHostFixture : IAsyncDisposable
             {
                 request.Headers.Remove(AddressHeader);
                 request.Headers.Add(AddressHeader, address.ToString());
+            }
+
+            bool changes = request.Method != HttpMethod.Get && request.Method != HttpMethod.Head && request.Method != HttpMethod.Options;
+            bool bare = request.Options.TryGetValue(BareKey, out bool marked) && marked;
+            if (changes && !bare && !request.Headers.Contains("Origin") && !request.Headers.Contains("Sec-Fetch-Site"))
+            {
+                request.Headers.Add("Origin", request.RequestUri!.GetLeftPart(UriPartial.Authority));
             }
 
             return base.SendAsync(request, cancellationToken);

@@ -52,6 +52,12 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Warning, Message = "A {Method} request to {Path} from {Source} was refused: it did not come from this site (origin {Origin}, fetch site {FetchSite})")]
     public static partial void CrossOrigin(ILogger logger, string method, PathString path, IPAddress? source, string origin, string fetchSite);
 
+    [LoggerMessage(Level = LogLevel.Warning, Message = "A first-run setup from {Source} was refused: it came by a name that is not the box's address, localhost, a local name or one listed in BULLSEYE_HOSTNAMES")]
+    public static partial void SetupAddressRefused(ILogger logger, IPAddress? source);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "A request to {Route} failed with {ExceptionTypes} (trace {TraceId}); the messages are left out, they may quote what was sent. Stack: {Stack}")]
+    public static partial void RequestFailed(ILogger logger, string route, string exceptionTypes, string traceId, string stack);
+
     [LoggerMessage(Level = LogLevel.Information, Message = "A request body to {Path} from {Source} was refused: {Reason}")]
     public static partial void BodyRefused(ILogger logger, PathString path, IPAddress? source, string reason);
 }

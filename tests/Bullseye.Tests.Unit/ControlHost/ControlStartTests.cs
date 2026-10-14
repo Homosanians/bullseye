@@ -85,6 +85,24 @@ public class ControlStartTests
     }
 
     [Fact]
+    public void A_key_file_of_the_wrong_length_stops_the_start_and_is_left_as_it_is()
+    {
+        using var directory = new TempDirectory();
+        ControlOptions options = ControlHostFixture.OptionsFor(directory.Path, withAdmin: false);
+        string key = Path.Combine(options.Keys, ControlApp.CameraKeyFileName);
+        Directory.CreateDirectory(options.Keys);
+        File.WriteAllBytes(key, [1, 2, 3, 4, 5]);
+        var logs = new CapturedLogs();
+
+        ControlStartException refused = Assert.Throws<ControlStartException>(() => Build(options, logs));
+
+        Assert.Contains(key, refused.Message, StringComparison.Ordinal);
+        Assert.Contains("5 bytes", refused.Message, StringComparison.Ordinal);
+        Assert.Contains(logs.Lines, line => line.Level == LogLevel.Critical);
+        Assert.Equal([1, 2, 3, 4, 5], File.ReadAllBytes(key));
+    }
+
+    [Fact]
     public async Task The_data_and_key_directories_are_made_and_the_key_is_kept_outside_the_database()
     {
         using var directory = new TempDirectory();

@@ -6,7 +6,7 @@ namespace Bullseye.Control.Host.Api;
 /// <summary>
 /// Where the access decision is applied to the API.
 /// <list type="bullet">
-/// <item>Every route of <see cref="MapApi"/> needs a session, unless it is marked with
+/// <item>Every request under <c>/api</c> needs a session (<see cref="UseSessionGate"/>), unless its route is marked with
 /// <see cref="AllowWithoutSession"/>; only <c>GET session</c>, <c>POST session</c> and
 /// <c>POST setup</c> are. A route that forgets to say what it does still needs a session.</item>
 /// <item>Every other route says what it does with <see cref="RequireAccess"/>; the filter asks
@@ -17,23 +17,25 @@ namespace Bullseye.Control.Host.Api;
 /// </summary>
 public static class Access
 {
-    /// <summary>The <c>api/v1</c> group. Every endpoint in it needs a session unless it is marked open (<see cref="UseSessionGate"/>).</summary>
+    /// <summary>The <c>api/v1</c> group.</summary>
     public static RouteGroupBuilder MapApi(this IEndpointRouteBuilder app)
     {
         ArgumentNullException.ThrowIfNull(app);
-        return app.MapGroup("api/v1").WithMetadata(new ApiMetadata());
+        return app.MapGroup("api/v1");
     }
 
     /// <summary>
-    /// Answers 401 for an endpoint of <see cref="MapApi"/> that is not open when nobody is signed
-    /// in. A middleware after routing, not an endpoint filter: filters run only for route-handler
-    /// delegates, and an endpoint mapped with a plain <c>RequestDelegate</c> (a WebSocket relay,
-    /// say) would skip them.
+    /// Answers 401 for every request under <c>/api</c> when nobody is signed in, unless the
+    /// endpoint it was routed to is marked open (<see cref="AllowWithoutSession"/>) or is the
+    /// catch-all for unknown routes. It goes by the request's path, not by how a route was mapped,
+    /// so a route mapped on the app, with a leading slash, in a group of its own or as a plain
+    /// <c>RequestDelegate</c> (which endpoint filters never see) needs a session all the same.
     /// </summary>
     public static IApplicationBuilder UseSessionGate(this IApplicationBuilder app) => app.Use(async (context, next) =>
     {
         EndpointMetadataCollection? metadata = context.GetEndpoint()?.Metadata;
-        if (metadata?.GetMetadata<ApiMetadata>() is not null && metadata.GetMetadata<OpenRouteMetadata>() is null && context.Principal() is null)
+        bool open = metadata?.GetMetadata<OpenRouteMetadata>() is not null || metadata?.GetMetadata<FallbackMetadata>() is not null;
+        if (context.Request.Path.StartsWithSegments("/api") && !open && context.Principal() is null)
         {
             context.RequestServices.GetRequiredService<ApiMeasurements>().Refused("session_required");
             await Problems.NoSession().ExecuteAsync(context).ConfigureAwait(false);
@@ -42,7 +44,6 @@ public static class Access
 
         await next(context).ConfigureAwait(false);
     });
-
     /// <summary>Marks one of the three routes that answer without a session.</summary>
     public static RouteHandlerBuilder AllowWithoutSession(this RouteHandlerBuilder route) =>
         route.WithMetadata(new OpenRouteMetadata());
@@ -76,9 +77,6 @@ public static class Access
 
     /// <summary>The access action a route states.</summary>
     public sealed record ActionMetadata(AccessAction Action);
-
-    /// <summary>An endpoint of the <c>api/v1</c> group.</summary>
-    public sealed class ApiMetadata;
 
     /// <summary>A route that answers without a session.</summary>
     public sealed class OpenRouteMetadata;

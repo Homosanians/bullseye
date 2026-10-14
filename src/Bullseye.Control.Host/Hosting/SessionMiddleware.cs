@@ -24,9 +24,9 @@ namespace Bullseye.Control.Host.Hosting;
 /// are SameSite=Strict, and a request that changes something (any method but GET, HEAD and
 /// OPTIONS) or opens a WebSocket must carry no <c>Origin</c> header or the site's own, and no
 /// <c>Sec-Fetch-Site</c> header or one that says <c>same-origin</c> (or <c>none</c>, a request the
-/// user made). Browsers send <c>Origin</c> on every such request, so a request without it is not
-/// from a page and carries no cookie the browser chose to send. No custom header is asked for:
-/// the web app sends none, and SameSite with the origin check covers the same ground.
+/// user made). Browsers send <c>Origin</c> on every such request; one that brings the session
+/// cookie and neither header is refused too (<see cref="SaysWhereItCameFrom"/>). No custom
+/// header is asked for: the web app sends none, and SameSite with these checks covers the same ground.
 /// </para>
 /// </summary>
 public static class SessionMiddleware
@@ -85,11 +85,24 @@ public static class SessionMiddleware
             && from.Port == port;
     }
 
+    /// <summary>
+    /// True when the request carries <c>Origin</c> or <c>Sec-Fetch-Site</c>. Every current browser
+    /// sends one of them on a request that changes something; a change that brings the session
+    /// cookie and neither header comes from a browser too old to tell, and is refused rather than
+    /// left to SameSite alone. A client without a cookie (a script, a test) is not asked.
+    /// </summary>
+    public static bool SaysWhereItCameFrom(HttpRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return request.Headers.Origin.ToString().Length > 0 || request.Headers["Sec-Fetch-Site"].ToString().Length > 0;
+    }
+
     public static IApplicationBuilder UseSessions(this IApplicationBuilder app) => app.Use(async (context, next) =>
     {
         HttpRequest request = context.Request;
         bool changes = !(HttpMethods.IsGet(request.Method) || HttpMethods.IsHead(request.Method) || HttpMethods.IsOptions(request.Method));
-        if ((changes || context.WebSockets.IsWebSocketRequest) && !IsSameOrigin(request))
+        bool guarded = changes || context.WebSockets.IsWebSocketRequest;
+        if (guarded && (!IsSameOrigin(request) || (SessionToken(context) is not null && !SaysWhereItCameFrom(request))))
         {
             string origin = request.Headers.Origin.ToString();
             ControlLog.CrossOrigin(

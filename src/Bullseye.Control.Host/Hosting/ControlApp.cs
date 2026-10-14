@@ -6,6 +6,7 @@ using Bullseye.Control.Host.Store;
 using Bullseye.Diagnostics;
 using Bullseye.Security;
 using Microsoft.AspNetCore.Http.Features;
+using Microsoft.AspNetCore.Mvc;
 
 namespace Bullseye.Control.Host.Hosting;
 
@@ -82,7 +83,21 @@ public static class ControlApp
             services.GetRequiredService<Meter>()));
         builder.Services.AddSingleton(services => new ApiMeasurements(services.GetRequiredService<Meter>()));
 
-        builder.Services.AddProblemDetails();
+        builder.Services.AddProblemDetails(problems => problems.CustomizeProblemDetails = context =>
+        {
+            // What the framework writes itself (a 500, an empty 404) gets a type of ours too.
+            ProblemDetails problem = context.ProblemDetails;
+            if (problem.Type?.StartsWith("urn:bullseye:problem:", StringComparison.Ordinal) != true)
+            {
+                problem.Type = problem.Status switch
+                {
+                    >= 500 => Problems.Internal,
+                    404 => Problems.NotFound,
+                    _ => problem.Type,
+                };
+            }
+        });
+        builder.Services.AddExceptionHandler<RequestFailureHandler>();
         builder.Services.AddOpenApi("v1", openApi =>
         {
             openApi.AddDocumentTransformer((document, _, _) =>
@@ -127,7 +142,7 @@ public static class ControlApp
             throw;
         }
 
-        app.UseExceptionHandler();
+        app.UseExceptionHandler(new ExceptionHandlerOptions { SuppressDiagnosticsCallback = _ => true });
         app.UseStatusCodePages();
         app.Use((context, next) =>
         {

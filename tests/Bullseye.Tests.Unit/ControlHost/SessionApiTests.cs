@@ -346,21 +346,25 @@ public class SessionApiTests
         Assert.Equal("signedIn", await StateOf(host.Client));
     }
 
-    [Fact]
-    public async Task A_change_from_another_site_that_hides_its_origin_is_refused_by_fetch_metadata()
+    [Theory]
+    [InlineData("cross-site")]
+    [InlineData("same-site")]
+    public async Task A_change_from_another_site_that_hides_its_origin_is_refused_by_fetch_metadata(string fetchSite)
     {
         await using ControlHostFixture host = await ControlHostFixture.StartAsync();
         await host.SignInAsync();
 
+        // same-site is another port of the box or a sibling name (a camera's or the router's page):
+        // SameSite=Strict cookies go along there, so only this check stands in the way.
         using var request = new HttpRequestMessage(HttpMethod.Delete, "api/v1/session");
-        request.Headers.Add("Sec-Fetch-Site", "cross-site");
+        request.Headers.Add("Sec-Fetch-Site", fetchSite);
 
         Assert.Equal(HttpStatusCode.Forbidden, (await host.Client.SendAsync(request)).StatusCode);
         Assert.Equal("signedIn", await StateOf(host.Client));
     }
 
     [Fact]
-    public async Task A_change_from_the_site_itself_or_without_an_origin_goes_through()
+    public async Task A_change_from_the_site_itself_goes_through()
     {
         await using ControlHostFixture host = await ControlHostFixture.StartAsync();
         await host.SignInAsync();
@@ -371,7 +375,57 @@ public class SessionApiTests
         Assert.Equal(HttpStatusCode.NoContent, (await host.Client.SendAsync(own)).StatusCode);
 
         await host.SignInAsync();
-        Assert.Equal(HttpStatusCode.NoContent, (await host.Client.DeleteAsync("api/v1/session")).StatusCode);
+        using var fetchMetadataOnly = ControlHostFixture.Bare(new HttpRequestMessage(HttpMethod.Delete, "api/v1/session"));
+        fetchMetadataOnly.Headers.Add("Sec-Fetch-Site", "same-origin");
+        Assert.Equal(HttpStatusCode.NoContent, (await host.Client.SendAsync(fetchMetadataOnly)).StatusCode);
+    }
+
+    [Fact]
+    public async Task A_change_that_brings_the_session_cookie_but_says_nothing_of_where_it_came_from_is_refused()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        await host.SignInAsync();
+
+        using HttpResponseMessage refused = await host.Client.SendAsync(ControlHostFixture.Bare(new HttpRequestMessage(HttpMethod.Delete, "api/v1/session")));
+        (HttpStatusCode status, JsonElement body) = await ReadAsync(refused);
+
+        Assert.Equal(HttpStatusCode.Forbidden, status);
+        Assert.Equal("urn:bullseye:problem:cross-origin", body.GetProperty("type").GetString());
+        Assert.Equal("signedIn", await StateOf(host.Client));
+    }
+
+    [Fact]
+    public async Task A_client_without_a_cookie_may_sign_in_without_saying_where_it_came_from()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+
+        using var request = ControlHostFixture.Bare(new HttpRequestMessage(HttpMethod.Post, "api/v1/session")
+        {
+            Content = JsonContent.Create(new { username = ControlHostFixture.AdminUser, password = ControlHostFixture.AdminPassword }),
+        });
+
+        Assert.Equal(HttpStatusCode.OK, (await host.Client.SendAsync(request)).StatusCode);
+    }
+
+    [Theory]
+    [InlineData("api/v1/session")]
+    [InlineData("api/v1/setup")]
+    public async Task An_empty_object_is_refused_as_credentials(string path)
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync(withAdmin: path.EndsWith("session", StringComparison.Ordinal));
+
+        using HttpResponseMessage answer = await host.Client.PostAsync(path, new StringContent("{}", Encoding.UTF8, "application/json"));
+        (HttpStatusCode status, JsonElement body) = await ReadAsync(answer);
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, status);
+        if (path.EndsWith("setup", StringComparison.Ordinal))
+        {
+            Assert.Equal(["username", "password"], body.GetProperty("errors").EnumerateArray().Select(error => error.GetProperty("path").GetString()));
+        }
+        else
+        {
+            Assert.Equal("urn:bullseye:problem:sign-in-refused", body.GetProperty("type").GetString());
+        }
     }
 
     [Theory]

@@ -15,20 +15,19 @@ public class AccessTests
     /// <summary>The routes that answer without a session. Nothing is added here without a reason in the report.</summary>
     private static readonly string[] Open = ["GET api/v1/session", "POST api/v1/session", "POST api/v1/setup"];
 
+    private static string PathOf(RouteEndpoint endpoint) => (endpoint.RoutePattern.RawText ?? string.Empty).TrimStart('/');
+
     private static string KeyOf(RouteEndpoint endpoint) =>
-        $"{string.Join(",", endpoint.Metadata.GetMetadata<HttpMethodMetadata>()?.HttpMethods ?? ["*"])} {endpoint.RoutePattern.RawText}";
+        $"{string.Join(",", endpoint.Metadata.GetMetadata<HttpMethodMetadata>()?.HttpMethods ?? ["*"])} {PathOf(endpoint)}";
+
+    private static bool IsApi(RouteEndpoint endpoint) => PathOf(endpoint) == "api" || PathOf(endpoint).StartsWith("api/", StringComparison.OrdinalIgnoreCase);
 
     [Fact]
     public async Task Every_api_route_states_its_access_action_or_is_one_of_the_three_open_ones()
     {
         await using ControlHostFixture host = await ControlHostFixture.StartAsync();
-        RouteEndpoint[] routes =
-        [
-            .. host.Services.GetRequiredService<EndpointDataSource>().Endpoints
-                .OfType<RouteEndpoint>()
-                .Where(endpoint => endpoint.RoutePattern.RawText?.StartsWith("api/v1/", StringComparison.Ordinal) == true)
-                .Where(endpoint => endpoint.Metadata.GetMetadata<Access.FallbackMetadata>() is null),
-        ];
+        RouteEndpoint[] all = [.. host.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>()];
+        RouteEndpoint[] routes = [.. all.Where(IsApi).Where(endpoint => endpoint.Metadata.GetMetadata<Access.FallbackMetadata>() is null)];
 
         Assert.NotEmpty(routes);
         foreach (RouteEndpoint route in routes)
@@ -38,8 +37,11 @@ public class AccessTests
             Assert.True(open != states, $"{KeyOf(route)} must either state an access action or be open, and not both");
             Assert.Equal(open, Open.Contains(KeyOf(route)));
         }
-    }
 
+        // Outside api/ there is the OpenAPI document and nothing else; the fallback is under api/.
+        Assert.Equal(["GET openapi/{documentName}.json"], all.Where(endpoint => !IsApi(endpoint)).Select(KeyOf));
+        Assert.Single(all, endpoint => endpoint.Metadata.GetMetadata<Access.FallbackMetadata>() is not null && IsApi(endpoint));
+    }
     [Fact]
     public async Task A_route_without_a_stated_action_still_needs_a_session_whatever_kind_of_endpoint_it_is()
     {
@@ -50,15 +52,20 @@ public class AccessTests
             RouteGroupBuilder api = app.MapApi();
             api.MapGet("forgotten", () => "ok");
             api.Map("raw", (RequestDelegate)(context => context.Response.WriteAsync("ok")));
+
+            // Mapped beside the group: on the app with a leading slash, and in a group of its own.
+            app.MapGet("/api/v1/beside", () => "ok");
+            app.MapGroup("/api/v1").MapGet("own-group", () => "ok");
         });
 
-        foreach (string path in new[] { "api/v1/forgotten", "api/v1/raw" })
+        string[] paths = ["api/v1/forgotten", "api/v1/raw", "api/v1/beside", "api/v1/own-group", "API/V1/beside"];
+        foreach (string path in paths)
         {
             Assert.Equal(HttpStatusCode.Unauthorized, (await host.Client.GetAsync(path)).StatusCode);
         }
 
         await host.SignInAsync();
-        foreach (string path in new[] { "api/v1/forgotten", "api/v1/raw" })
+        foreach (string path in paths)
         {
             Assert.Equal(HttpStatusCode.OK, (await host.Client.GetAsync(path)).StatusCode);
         }
