@@ -2,8 +2,11 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
+using Bullseye.Control.Domain.Access;
 using Bullseye.Control.Domain.Settings;
+using Bullseye.Control.Host.Api;
 using Bullseye.Control.Host.Store;
+using Microsoft.AspNetCore.Routing;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
 using Wire = Bullseye.Contracts.Media;
@@ -460,5 +463,89 @@ public class SettingsApiTests
         Assert.Equal(SettingCatalog.All.Where(info => info.Levels.HasFlag(SettingLevels.Camera)).Select(info => info.Path), camera);
         Assert.DoesNotContain(SettingPaths.SpaceLimitPercent, camera);
         Assert.Contains(SettingPaths.RetentionTotalDays, camera);
+    }
+
+    [Theory]
+    [InlineData("Viewer", HttpStatusCode.Forbidden, HttpStatusCode.Forbidden)]
+    [InlineData("Editor", HttpStatusCode.Forbidden, HttpStatusCode.OK)]
+    [InlineData("Admin", HttpStatusCode.OK, HttpStatusCode.OK)]
+    public async Task The_global_settings_are_an_admins_and_a_cameras_are_an_editors(string role, HttpStatusCode global, HttpStatusCode camera)
+    {
+        await using ControlHostFixture host = await HostAsync(withCamera: true);
+        Run(host, $"UPDATE users SET role = '{role}';");
+
+        using HttpResponseMessage readGlobal = await host.Client.GetAsync("api/v1/settings");
+        (HttpStatusCode changeGlobal, _, _) = await SetAsync(host.Client, "settings", new() { [SettingPaths.RetentionTotalDays] = 9 });
+        using HttpResponseMessage readCamera = await host.Client.GetAsync("api/v1/devices/gate/settings");
+        (HttpStatusCode changeCamera, _, _) = await SetAsync(host.Client, "devices/gate/settings", new() { [SettingPaths.RetentionTotalDays] = 9 });
+
+        Assert.Equal((global, global, camera, camera), (readGlobal.StatusCode, changeGlobal, readCamera.StatusCode, changeCamera));
+    }
+
+    [Fact]
+    public async Task The_camera_routes_ask_about_the_camera_in_the_path_so_an_editor_outside_its_scope_is_denied()
+    {
+        await using ControlHostFixture host = await HostAsync(withCamera: true);
+        RouteEndpoint[] routes = [.. host.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>().Where(endpoint => endpoint.RoutePattern.RawText?.EndsWith("settings", StringComparison.Ordinal) == true)];
+        var outside = new Principal(new User("u2", Role.Editor, CameraScope.All, CameraScope.AllExcept("gate")));
+        var inside = new Principal(new User("u3", Role.Editor, CameraScope.All, CameraScope.All));
+
+        Assert.Equal(4, routes.Length);
+        foreach (RouteEndpoint route in routes)
+        {
+            AccessAction action = route.Metadata.GetMetadata<Access.ActionMetadata>()!.Action;
+            bool camera = route.RoutePattern.RawText!.Contains("{id}", StringComparison.Ordinal);
+            Assert.Equal(camera ? AccessAction.EditCamera : AccessAction.ChangeSystemSettings, action);
+            Assert.False(AccessControl.Decide(outside, action, camera ? "gate" : null).Allowed);
+            Assert.Equal(camera, AccessControl.Decide(inside, action, camera ? "gate" : null).Allowed);
+        }
+    }
+
+    [Fact]
+    public async Task A_camera_layer_can_be_damaged_stale_or_discarded_on_its_own()
+    {
+        await using ControlHostFixture host = await HostAsync(withCamera: true);
+        Run(host, "INSERT INTO settings (scope, json, updated_ms) VALUES ('camera:gate', '{\"retention.total_days\":14,\"retention.totl_days\":7}', 0);");
+
+        JsonElement global = await GetAsync(host.Client, "settings");
+        JsonElement read = await GetAsync(host.Client, "devices/gate/settings");
+        (HttpStatusCode refused, JsonElement problem, _) = await SetAsync(host.Client, "devices/gate/settings", new() { [SettingPaths.PreRoll] = 3 });
+        (HttpStatusCode stale, JsonElement staleProblem, _) = await PatchAsync(host.Client, "devices/gate/settings", new { values = new Dictionary<string, object?> { [SettingPaths.PreRoll] = 3 }, revision = 7 });
+        (HttpStatusCode globalSaved, _, _) = await SetAsync(host.Client, "settings", new() { [SettingPaths.PreRoll] = 4 });
+        (HttpStatusCode saved, JsonElement settings, _) = await PatchAsync(host.Client, "devices/gate/settings", new { values = new Dictionary<string, object?> { [SettingPaths.PreRoll] = 3 }, discardUnreadable = true, revision = read.GetProperty("revision").GetInt64() });
+
+        Assert.False(global.GetProperty("unreadable").GetBoolean());
+        Assert.True(read.GetProperty("unreadable").GetBoolean());
+        Assert.Equal((HttpStatusCode.Conflict, "urn:bullseye:problem:settings-unreadable"), (refused, problem.GetProperty("type").GetString()));
+        Assert.Equal((HttpStatusCode.Conflict, "urn:bullseye:problem:settings-changed"), (stale, staleProblem.GetProperty("type").GetString()));
+        Assert.Equal(HttpStatusCode.OK, globalSaved);
+        Assert.Equal(HttpStatusCode.OK, saved);
+        Assert.False(settings.GetProperty("unreadable").GetBoolean());
+        Assert.Equal((3d, "camera"), (Of(settings, SettingPaths.PreRoll).Value.GetDouble(), Of(settings, SettingPaths.PreRoll).Source));
+        Assert.Equal((14, "camera"), (Of(settings, SettingPaths.RetentionTotalDays).Value.GetInt32(), Of(settings, SettingPaths.RetentionTotalDays).Source));
+        Assert.Equal(read.GetProperty("revision").GetInt64() + 1, settings.GetProperty("revision").GetInt64());
+    }
+
+    [Fact]
+    public async Task A_camera_save_that_breaks_nothing_else_leaves_the_global_layer_and_other_cameras_alone()
+    {
+        await using ControlHostFixture host = await HostAsync(withCamera: true);
+        host.Services.GetRequiredService<CameraStore>().Add(
+            new CameraRecord("yard", "Yard", "CameraSim", "H264 Dual", "192.0.2.11", null, null, null, host.Time.GetUtcNow()),
+            new CameraSecret(string.Empty, string.Empty, new Uri("rtsp://192.0.2.11/main"), new Uri("rtsp://192.0.2.11/sub")));
+        await SetAsync(host.Client, "settings", new() { [SettingPaths.RetentionTotalDays] = 20 });
+        long globalRevision = (await GetAsync(host.Client, "settings")).GetProperty("revision").GetInt64();
+
+        (HttpStatusCode status, JsonElement gate, _) = await SetAsync(host.Client, "devices/gate/settings", new() { [SettingPaths.RetentionTiered] = true, [SettingPaths.RetentionHighQualityDays] = 10 });
+        JsonElement yard = await GetAsync(host.Client, "devices/yard/settings");
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Equal((true, "camera"), (Of(gate, SettingPaths.RetentionTiered).Value.GetBoolean(), Of(gate, SettingPaths.RetentionTiered).Source));
+        Assert.Equal((20, "global"), (Of(gate, SettingPaths.RetentionTotalDays).Value.GetInt32(), Of(gate, SettingPaths.RetentionTotalDays).Source));
+        Assert.Equal((false, "default", 0L), (Of(yard, SettingPaths.RetentionTiered).Value.GetBoolean(), Of(yard, SettingPaths.RetentionTiered).Source, yard.GetProperty("revision").GetInt64()));
+        Assert.Equal(globalRevision, (await GetAsync(host.Client, "settings")).GetProperty("revision").GetInt64());
+        long version = ConfigVersion(host);
+        Wire.DesiredConfiguration pushed = await host.Media.AppliedAsync(desired => desired.Version == version);
+        Assert.Equal((true, 10, false), (pushed.Cameras.Single(camera => camera.Id == "gate").Retention.Tiered, pushed.Cameras.Single(camera => camera.Id == "gate").Retention.HighQualityDays, pushed.Cameras.Single(camera => camera.Id == "yard").Retention.Tiered));
     }
 }
