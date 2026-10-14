@@ -269,11 +269,14 @@ function LoginStep({
   const api = useApi();
   const alertId = useId();
   const [username, setUsername] = useState('');
-  const [password, setPassword] = useState('');
+  // The password lives in the input only: it is read once, when the form is sent, and the
+  // field is emptied then. State holds whether there is one, which is all the button needs.
+  const passwordField = useRef<HTMLInputElement>(null);
+  const [hasPassword, setHasPassword] = useState(false);
   const [revealed, setRevealed] = useState(false);
   const [pending, setPending] = useState(false);
   const [failure, setFailure] = useState<ErrorMessage | null>(null);
-  const complete = username.trim() !== '' && password !== '';
+  const complete = username.trim() !== '' && hasPassword;
   // Only this problem type says the credential is wrong. A status proves nothing:
   // a 401 here would be the user's own session, not the camera's answer.
   const refused = failure?.type === PROBLEM_CAMERA_LOGIN_REFUSED;
@@ -281,6 +284,9 @@ function LoginStep({
   function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!complete || pending) return;
+    const password = passwordField.current?.value ?? '';
+    if (passwordField.current) passwordField.current.value = '';
+    setHasPassword(false);
     setPending(true);
     setFailure(null);
     api
@@ -322,6 +328,7 @@ function LoginStep({
             }}
           />
           <TextInput
+            ref={passwordField}
             label="Password"
             name="onvif-password"
             type={revealed ? 'text' : 'password'}
@@ -329,9 +336,8 @@ function LoginStep({
             {...MACHINE_TEXT}
             invalid={refused}
             aria-describedby={refused ? alertId : undefined}
-            value={password}
             onChange={(event) => {
-              setPassword(event.target.value);
+              setHasPassword(event.target.value !== '');
             }}
             trailing={
               <button
