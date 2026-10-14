@@ -16,20 +16,31 @@ internal sealed class MediaCoreService(MediaCore core, TimeProvider time) : Back
     private static readonly TimeSpan StatusInterval = TimeSpan.FromSeconds(60);
 
     /// <summary>
-    /// The start of the volume, in its order: what a crash or a power failure left half-named is put right, so the
-    /// index never looks at a partial file; then the index is opened. It is neither checked page by page nor filled
-    /// here: the core does both beside the recording, which never waits for a scan.
+    /// The start of the volume, in its order. The index is opened first, which takes its lock file: a second process
+    /// on the same volume is refused here, before it has touched anything, and in particular before it could rename or
+    /// remove a partial file that the first process is writing. Opening it lists no segment (it is neither checked nor
+    /// filled here: the core does both beside the recording, which never waits for a scan). Then what a crash or a
+    /// power failure left half-named is put right, before anything records and before the core's reconcile lists the volume.
     /// </summary>
     /// <exception cref="SegmentIndexException">The index file is of another version, another program's, or in use: the process must not start.</exception>
     /// <exception cref="Microsoft.Data.Sqlite.SqliteException">The index file could not be opened or made.</exception>
     internal static SegmentIndex OpenIndex(FileSegmentStore store, ILogger logger, TimeProvider time)
     {
-        RecoverVolume(store, logger);
         string path = Path.Combine(store.Root, SegmentIndex.FileName);
         SegmentIndex index = SegmentIndex.OpenOrRebuild(path, store, time, out IndexRecovery recovery, fill: false, verify: false);
         if (recovery.SetAside is { } setAside)
         {
             HostLog.IndexSetAside(logger, path, setAside);
+        }
+
+        try
+        {
+            RecoverVolume(store, logger);
+        }
+        catch
+        {
+            index.Dispose();
+            throw;
         }
 
         return index;
