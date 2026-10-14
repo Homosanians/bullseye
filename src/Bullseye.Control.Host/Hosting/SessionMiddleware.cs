@@ -1,0 +1,176 @@
+using System.Net;
+using Bullseye.Control.Domain.Access;
+using Bullseye.Control.Host.Api;
+using Bullseye.Control.Host.Store;
+
+namespace Bullseye.Control.Host.Hosting;
+
+/// <summary>
+/// Finds who is asking, and refuses changes that another site asks for.
+/// <para>
+/// Two cookies. The session cookie (<see cref="CookieName"/>) is the session: <c>Path=/</c>, at
+/// most <see cref="AccountStore.SessionLifetime"/>. The known-browser cookie
+/// (<see cref="BrowserCookieName"/>) gives no access at all; it only lets the sign-in throttle
+/// tell a browser that has signed in before from a guesser on the same address, so it goes to the
+/// sign-in route only (<see cref="BrowserCookiePath"/>) and lives
+/// <see cref="AccountStore.KnownBrowserLifetime"/>. Both are HttpOnly, SameSite=Strict, Secure
+/// when the request came over HTTPS, and have no Domain. The server sets the known-browser
+/// cookie at every sign-in and setup and never deletes it; it deletes the session cookie at
+/// sign-out and whenever the cookie names no live session.
+/// </para>
+/// <para>
+/// Cross-site requests. The session is a cookie the browser sends by itself, so a page on any
+/// site could make the browser send a request with it. Two things stand against that: the cookies
+/// are SameSite=Strict, and a request that changes something (any method but GET, HEAD and
+/// OPTIONS) or opens a WebSocket must carry no <c>Origin</c> header or the site's own, and no
+/// <c>Sec-Fetch-Site</c> header or one that says <c>same-origin</c> (or <c>none</c>, a request the
+/// user made). Browsers send <c>Origin</c> on every such request, so a request without it is not
+/// from a page and carries no cookie the browser chose to send. No custom header is asked for:
+/// the web app sends none, and SameSite with the origin check covers the same ground.
+/// </para>
+/// </summary>
+public static class SessionMiddleware
+{
+    public const string CookieName = "bullseye_session";
+    public const string BrowserCookieName = "bullseye_browser";
+    public const string BrowserCookiePath = "/api/v1/session";
+
+    private const int MaxLoggedOrigin = 100;
+
+    private static readonly object UserKey = new();
+    private static readonly object CookieWrittenKey = new();
+
+    public static UserRecord? SignedInUser(this HttpContext context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        return context.Items[UserKey] as UserRecord;
+    }
+
+    /// <summary>
+    /// The signed-in user as access control sees them. Phase 1 has no scopes: the one user is an
+    /// admin, for whom scopes do not count. Phase 5 reads the user's stored scopes here.
+    /// </summary>
+    public static Principal? Principal(this HttpContext context) =>
+        context.SignedInUser() is { } user ? new Principal(new User(user.Id, user.Role, CameraScope.All, CameraScope.All)) : null;
+
+    /// <summary>
+    /// True when the request is not from another site: its <c>Origin</c> is absent or the
+    /// scheme, host and port the request was sent to, and its <c>Sec-Fetch-Site</c> is absent,
+    /// <c>same-origin</c> or <c>none</c>. <c>Origin: null</c> (a sandboxed frame, a redirect
+    /// across sites) is another site.
+    /// </summary>
+    public static bool IsSameOrigin(HttpRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        string fetchSite = request.Headers["Sec-Fetch-Site"].ToString();
+        if (fetchSite.Length > 0 && fetchSite is not ("same-origin" or "none"))
+        {
+            return false;
+        }
+
+        string origin = request.Headers.Origin.ToString();
+        if (origin.Length == 0)
+        {
+            return true;
+        }
+
+        if (!Uri.TryCreate(origin, UriKind.Absolute, out Uri? from) || from.AbsolutePath != "/" || from.Query.Length > 0)
+        {
+            return false;
+        }
+
+        int port = request.Host.Port ?? (request.IsHttps ? 443 : 80);
+        return string.Equals(from.Scheme, request.Scheme, StringComparison.OrdinalIgnoreCase)
+            && string.Equals(from.Host, request.Host.Host, StringComparison.OrdinalIgnoreCase)
+            && from.Port == port;
+    }
+
+    public static IApplicationBuilder UseSessions(this IApplicationBuilder app) => app.Use(async (context, next) =>
+    {
+        HttpRequest request = context.Request;
+        bool changes = !(HttpMethods.IsGet(request.Method) || HttpMethods.IsHead(request.Method) || HttpMethods.IsOptions(request.Method));
+        if ((changes || context.WebSockets.IsWebSocketRequest) && !IsSameOrigin(request))
+        {
+            string origin = request.Headers.Origin.ToString();
+            ControlLog.CrossOrigin(
+                context.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.ApiCategory),
+                request.Method,
+                request.Path,
+                ClientAddress.Of(context),
+                origin.Length > MaxLoggedOrigin ? origin[..MaxLoggedOrigin] : origin,
+                request.Headers["Sec-Fetch-Site"].ToString());
+            context.RequestServices.GetRequiredService<ApiMeasurements>().Refused("cross_origin");
+            await Problems.Of(StatusCodes.Status403Forbidden, Problems.CrossOrigin, "This request did not come from this site").ExecuteAsync(context).ConfigureAwait(false);
+            return;
+        }
+
+        if (SessionToken(context) is { } token)
+        {
+            if (context.RequestServices.GetRequiredService<AccountStore>().FindSession(token) is { } user)
+            {
+                context.Items[UserKey] = user;
+            }
+            else
+            {
+                // The cookie names no live session: drop it, unless the route sets a new one.
+                context.Response.OnStarting(() =>
+                {
+                    if (!context.Items.ContainsKey(CookieWrittenKey))
+                    {
+                        DeleteSessionCookie(context);
+                    }
+
+                    return Task.CompletedTask;
+                });
+            }
+        }
+
+        await next(context).ConfigureAwait(false);
+    });
+
+    /// <summary>The session cookie's value as the request carried it, or null.</summary>
+    public static string? SessionToken(HttpContext context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        return context.Request.Cookies.TryGetValue(CookieName, out string? token) && token.Length > 0 ? token : null;
+    }
+
+    /// <summary>The known-browser cookie's value as the request carried it, or null. Only the session route receives it.</summary>
+    public static string? BrowserToken(HttpContext context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        return context.Request.Cookies.TryGetValue(BrowserCookieName, out string? token) && token.Length > 0 ? token : null;
+    }
+
+    /// <summary>Sets both cookies: the session, and the known browser (which renews its life even when the token is the one that came).</summary>
+    public static void SetCookies(HttpContext context, string sessionToken, string browserToken)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentException.ThrowIfNullOrEmpty(sessionToken);
+        ArgumentException.ThrowIfNullOrEmpty(browserToken);
+        context.Items[CookieWrittenKey] = true;
+        context.Response.Cookies.Append(CookieName, sessionToken, Options(context, "/", AccountStore.SessionLifetime));
+        context.Response.Cookies.Append(BrowserCookieName, browserToken, Options(context, BrowserCookiePath, AccountStore.KnownBrowserLifetime));
+    }
+
+    /// <summary>Tells the browser to drop the session cookie. The known-browser cookie is never deleted by the server.</summary>
+    public static void DeleteSessionCookie(HttpContext context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        context.Items[CookieWrittenKey] = true;
+        context.Response.Cookies.Delete(CookieName, Options(context, "/", null));
+    }
+
+    /// <summary>An address as it may be logged; "unknown" when there is none.</summary>
+    internal static string SourceText(IPAddress? address) => address?.ToString() ?? "unknown";
+
+    private static CookieOptions Options(HttpContext context, string path, TimeSpan? maxAge) => new()
+    {
+        HttpOnly = true,
+        SameSite = SameSiteMode.Strict,
+        Secure = context.Request.IsHttps,
+        Path = path,
+        MaxAge = maxAge,
+        IsEssential = true,
+    };
+}

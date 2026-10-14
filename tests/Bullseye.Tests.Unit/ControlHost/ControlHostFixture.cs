@@ -1,0 +1,218 @@
+using System.Diagnostics.Metrics;
+using System.Net;
+using System.Net.Http.Json;
+using Bullseye.Control.Host.Hosting;
+using Bullseye.Control.Host.Store;
+using Bullseye.Tests.Unit.Media;
+using Bullseye.Tests.Unit.Storage;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc.Testing.Handlers;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
+
+namespace Bullseye.Tests.Unit.ControlHost;
+
+/// <summary>
+/// The whole control host in memory: its real composition root over a database in a temporary
+/// directory, a clock the test moves, and whatever services a test swaps in. No socket is opened.
+/// <para>
+/// Three things differ from production, each so that no test waits on the wall clock or spends
+/// seconds of processor: passwords are hashed at <see cref="CheapIterations"/>, a sign-in that finds
+/// every password check busy is turned away at once instead of after half a second, and every log
+/// line goes to <see cref="Logs"/> instead of the console. <see cref="ProductionRootTests"/> boots
+/// the root without these changes.
+/// </para>
+/// <para>
+/// A browser is an <see cref="HttpClient"/> with a cookie jar of its own and a client address of
+/// its own (TestServer has no socket, so the address is handed over in a test-only header that a
+/// startup filter of this fixture turns into the connection's remote address).
+/// </para>
+/// </summary>
+internal sealed class ControlHostFixture : IAsyncDisposable
+{
+    public const string AdminUser = "admin";
+    public const string AdminPassword = "sim-admin-password";
+    public const int CheapIterations = 1_000;
+
+    /// <summary>The address of <see cref="Client"/>.</summary>
+    public static readonly IPAddress DefaultAddress = IPAddress.Parse("192.0.2.10");
+
+    private const string AddressHeader = "X-Test-Remote-Address";
+
+    private readonly TempDirectory _directory;
+    private readonly WebApplication _app;
+    private readonly List<HttpClient> _browsers = [];
+
+    private ControlHostFixture(WebApplication app, ManualTimeProvider time, TempDirectory directory, CapturedLogs logs, Uri baseAddress)
+    {
+        _app = app;
+        _directory = directory;
+        Time = time;
+        Logs = logs;
+        BaseAddress = baseAddress;
+        Client = NewBrowser(DefaultAddress, out CookieContainer cookies);
+        Cookies = cookies;
+    }
+
+    /// <summary>A browser at <see cref="DefaultAddress"/>, with a cookie jar.</summary>
+    public HttpClient Client { get; }
+
+    /// <summary>The cookie jar of <see cref="Client"/>.</summary>
+    public CookieContainer Cookies { get; }
+
+    public Uri BaseAddress { get; }
+
+    public IServiceProvider Services => _app.Services;
+
+    public ManualTimeProvider Time { get; }
+
+    public CapturedLogs Logs { get; }
+
+    public TestServer Server => _app.GetTestServer();
+
+    public string DataDirectory => _directory.Path;
+
+    public static Task<ControlHostFixture> StartAsync(Action<IServiceCollection>? services = null, bool withAdmin = true) =>
+        StartAsync(services, withAdmin, https: false);
+
+    /// <param name="services">Changes to the services after the fixture's own.</param>
+    /// <param name="withAdmin">Make the admin from the environment options at start.</param>
+    /// <param name="https">Send every request as HTTPS, as a browser on the LAN does.</param>
+    /// <param name="routes">Routes to add to the built application before it starts.</param>
+    public static async Task<ControlHostFixture> StartAsync(Action<IServiceCollection>? services, bool withAdmin, bool https, Action<WebApplication>? routes = null)
+    {
+        var directory = new TempDirectory();
+        var time = new ManualTimeProvider(new DateTimeOffset(2026, 10, 13, 8, 0, 0, TimeSpan.Zero));
+        var logs = new CapturedLogs();
+        var baseAddress = new Uri(https ? "https://bullseye.test/" : "http://bullseye.test/");
+        ControlOptions options = OptionsFor(directory.Path, withAdmin);
+        WebApplication app = ControlApp.Build(options, builder => Configure(builder, time, logs, services));
+        try
+        {
+            routes?.Invoke(app);
+            await app.StartAsync();
+        }
+        catch
+        {
+            await app.DisposeAsync();
+            directory.Dispose();
+            throw;
+        }
+
+        return new ControlHostFixture(app, time, directory, logs, baseAddress);
+    }
+
+    /// <summary>The options the fixture starts with, for a test that builds the host itself.</summary>
+    public static ControlOptions OptionsFor(string directory, bool withAdmin) => new()
+    {
+        DataDirectory = directory,
+        KeyDirectory = Path.Combine(directory, "keys"),
+        WebRoot = Path.Combine(directory, "no-web"),
+        AdminUser = withAdmin ? AdminUser : null,
+        AdminPassword = withAdmin ? AdminPassword : null,
+        ExposeOpenApi = true,
+    };
+
+    /// <summary>What the fixture does to the composition root, for a test that builds the host itself.</summary>
+    public static void Configure(WebApplicationBuilder builder, ManualTimeProvider time, CapturedLogs logs, Action<IServiceCollection>? services = null)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        builder.WebHost.UseTestServer();
+        builder.Services.RemoveAll<TimeProvider>();
+        builder.Services.AddSingleton<TimeProvider>(time);
+        builder.Services.RemoveAll<ILoggerProvider>();
+        builder.Services.AddSingleton<ILoggerProvider>(logs);
+        builder.Services.RemoveAll<AccountStore>();
+        builder.Services.AddSingleton(provider => new AccountStore(
+            provider.GetRequiredService<ControlDatabase>(),
+            provider.GetRequiredService<TimeProvider>(),
+            provider.GetRequiredService<Meter>(),
+            CheapIterations));
+        builder.Services.RemoveAll<SignInService>();
+        builder.Services.AddSingleton(provider => new SignInService(
+            provider.GetRequiredService<AccountStore>(),
+            provider.GetRequiredService<SignInThrottle>(),
+            provider.GetRequiredService<Meter>(),
+            SignInService.MaxConcurrentChecks,
+            TimeSpan.Zero));
+        builder.Services.AddSingleton<IStartupFilter, TestAddressFilter>();
+        services?.Invoke(builder.Services);
+    }
+
+    /// <summary>A browser of its own: an empty cookie jar, and the given client address (null: <see cref="DefaultAddress"/>).</summary>
+    public HttpClient NewBrowser(IPAddress? address = null) => NewBrowser(address ?? DefaultAddress, out _);
+
+    public HttpClient NewBrowser(IPAddress? address, out CookieContainer cookies)
+    {
+        cookies = new CookieContainer();
+        var client = new HttpClient(new FromAddress(address) { InnerHandler = new CookieContainerHandler(cookies) { InnerHandler = Server.CreateHandler() } })
+        {
+            BaseAddress = BaseAddress,
+        };
+        _browsers.Add(client);
+        return client;
+    }
+
+    /// <summary>Signs <see cref="Client"/> in as the admin; its cookie jar keeps the cookies.</summary>
+    public async Task SignInAsync()
+    {
+        using HttpResponseMessage response = await Client.PostAsJsonAsync("api/v1/session", new { username = AdminUser, password = AdminPassword });
+        response.EnsureSuccessStatusCode();
+    }
+
+    /// <summary>The value of a cookie in a jar as it would be sent to <paramref name="path"/>, or null.</summary>
+    public string? CookieValue(CookieContainer jar, string name, string path = "api/v1/session")
+    {
+        ArgumentNullException.ThrowIfNull(jar);
+        return jar.GetCookies(new Uri(BaseAddress, path)).FirstOrDefault(cookie => cookie.Name == name)?.Value;
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        foreach (HttpClient browser in _browsers)
+        {
+            browser.Dispose();
+        }
+
+        await _app.DisposeAsync();
+        _directory.Dispose();
+    }
+
+    /// <summary>Hands the client address to the request in a header only the tests send.</summary>
+    private sealed class FromAddress(IPAddress? address) : DelegatingHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            if (address is not null)
+            {
+                request.Headers.Remove(AddressHeader);
+                request.Headers.Add(AddressHeader, address.ToString());
+            }
+
+            return base.SendAsync(request, cancellationToken);
+        }
+    }
+
+    /// <summary>Puts the test's client address on the connection, in front of the whole pipeline.</summary>
+    private sealed class TestAddressFilter : IStartupFilter
+    {
+        public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
+        {
+            app.Use(async (context, following) =>
+            {
+                if (context.Request.Headers.TryGetValue(AddressHeader, out Microsoft.Extensions.Primitives.StringValues value))
+                {
+                    context.Connection.RemoteIpAddress = IPAddress.Parse(value.ToString());
+                    context.Request.Headers.Remove(AddressHeader);
+                }
+
+                await following(context);
+            });
+            next(app);
+        };
+    }
+}

@@ -1,0 +1,127 @@
+using Bullseye.Control.Host.Hosting;
+using Bullseye.Control.Host.Store;
+using Bullseye.Tests.Unit.Media;
+using Bullseye.Tests.Unit.Storage;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+
+namespace Bullseye.Tests.Unit.ControlHost;
+
+/// <summary>What the composition root does before it listens: the first admin, the database, the keys.</summary>
+public class ControlStartTests
+{
+    private static readonly DateTimeOffset Start = new(2026, 10, 13, 8, 0, 0, TimeSpan.Zero);
+
+    private static WebApplication Build(ControlOptions options, CapturedLogs logs) =>
+        ControlApp.Build(options, builder => ControlHostFixture.Configure(builder, new ManualTimeProvider(Start), logs));
+
+    [Theory]
+    [InlineData("admin", "short-pw")]
+    [InlineData("", "a-long-enough-password")]
+    [InlineData("bad\u0007name", "a-long-enough-password")]
+    public void A_first_admin_password_that_cannot_be_used_stops_the_start_and_is_not_logged(string user, string password)
+    {
+        using var directory = new TempDirectory();
+        var logs = new CapturedLogs();
+        ControlOptions options = ControlHostFixture.OptionsFor(directory.Path, withAdmin: true) with { AdminUser = user, AdminPassword = password };
+
+        ControlStartException refused = Assert.Throws<ControlStartException>(() => Build(options, logs));
+
+        Assert.NotEmpty(refused.Problems);
+        Assert.Contains("BULLSEYE_ADMIN_", refused.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(password, logs.Text + refused.Message, StringComparison.Ordinal);
+        Assert.Contains(logs.Lines, line => line.Level >= LogLevel.Error);
+
+        // The database was let go: the next start can open it, and no account was made.
+        using ControlDatabase database = ControlDatabase.Open(Path.Combine(directory.Path, ControlDatabase.FileName));
+        using var meter = new System.Diagnostics.Metrics.Meter("test");
+        Assert.False(new AccountStore(database, TimeProvider.System, meter, ControlHostFixture.CheapIterations).AnyUser());
+    }
+
+    [Fact]
+    public async Task A_start_with_the_password_still_set_after_the_account_exists_warns_and_changes_nothing()
+    {
+        using var directory = new TempDirectory();
+        ControlOptions options = ControlHostFixture.OptionsFor(directory.Path, withAdmin: true);
+        var first = new CapturedLogs();
+        await (await Started(options, first)).DisposeAsync();
+        Assert.Contains(first.Lines, line => line.Message.Contains("first admin", StringComparison.OrdinalIgnoreCase));
+
+        var second = new CapturedLogs();
+        await using WebApplication again = await Started(options with { AdminPassword = "another-long-password" }, second);
+
+        Assert.Single(second.Lines, line => line.Level == LogLevel.Warning && line.Message.Contains(FirstAdminFromEnvironment.PasswordVariable, StringComparison.Ordinal));
+        Assert.DoesNotContain("another-long-password", second.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain(ControlHostFixture.AdminPassword, first.Text + second.Text, StringComparison.Ordinal);
+        Assert.NotNull(again.Services.GetRequiredService<AccountStore>().Verify(ControlHostFixture.AdminUser, ControlHostFixture.AdminPassword));
+    }
+
+    [Fact]
+    public async Task A_second_host_on_the_same_data_directory_is_refused_with_a_clear_message()
+    {
+        using var directory = new TempDirectory();
+        ControlOptions options = ControlHostFixture.OptionsFor(directory.Path, withAdmin: true);
+        await using WebApplication running = await Started(options, new CapturedLogs());
+        var logs = new CapturedLogs();
+
+        ControlStartException refused = Assert.Throws<ControlStartException>(() => Build(options, logs));
+
+        Assert.Contains("already open", refused.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(logs.Lines, line => line.Level == LogLevel.Critical);
+    }
+
+    [Fact]
+    public void A_database_written_by_something_else_is_refused_and_left_as_it_is()
+    {
+        using var directory = new TempDirectory();
+        string file = Path.Combine(directory.Path, ControlDatabase.FileName);
+        File.WriteAllText(file, "this is not a database at all, and it is long enough to be looked at");
+
+        ControlStartException refused = Assert.Throws<ControlStartException>(() => Build(ControlHostFixture.OptionsFor(directory.Path, withAdmin: false), new CapturedLogs()));
+
+        Assert.Contains(file, refused.Message, StringComparison.Ordinal);
+        Assert.Equal("this is not a database at all, and it is long enough to be looked at", File.ReadAllText(file));
+    }
+
+    [Fact]
+    public async Task The_data_and_key_directories_are_made_and_the_key_is_kept_outside_the_database()
+    {
+        using var directory = new TempDirectory();
+        string data = Path.Combine(directory.Path, "data");
+        ControlOptions options = ControlHostFixture.OptionsFor(data, withAdmin: false) with { KeyDirectory = Path.Combine(directory.Path, "keys") };
+
+        await using WebApplication app = await Started(options, new CapturedLogs());
+
+        Assert.True(File.Exists(Path.Combine(data, ControlDatabase.FileName)));
+        Assert.Equal(32, new FileInfo(Path.Combine(directory.Path, "keys", ControlApp.CameraKeyFileName)).Length);
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute, File.GetUnixFileMode(data));
+        }
+    }
+
+    [Fact]
+    public async Task Every_store_shares_the_one_meter_and_the_one_clock_of_the_host()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        System.Diagnostics.Metrics.Meter meter = host.Services.GetRequiredService<System.Diagnostics.Metrics.Meter>();
+        using var measured = new MeterReadings(meter);
+
+        await host.SignInAsync();
+
+        Assert.Equal(ControlApp.MeterName, meter.Name);
+        Assert.Equal(1, measured.Sum("bullseye.control.sign_in.attempts", "outcome", "signed_in"));
+        Assert.Equal(1, measured.Sum("bullseye.control.sessions.opened"));
+        Assert.Same(host.Time, host.Services.GetRequiredService<TimeProvider>());
+        Assert.Same(host.Services.GetRequiredService<CameraStore>(), host.Services.GetRequiredService<CameraStore>());
+        Assert.NotNull(host.Services.GetRequiredService<SettingsStore>().Snapshot());
+    }
+
+    private static async Task<WebApplication> Started(ControlOptions options, CapturedLogs logs)
+    {
+        WebApplication app = Build(options, logs);
+        await app.StartAsync();
+        return app;
+    }
+}
