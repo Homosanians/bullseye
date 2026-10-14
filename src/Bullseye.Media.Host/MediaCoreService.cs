@@ -83,7 +83,7 @@ internal sealed class MediaCoreService(MediaCore core, TimeProvider time, Retent
     /// </summary>
     private async Task StopRetentionAsync(Task retaining)
     {
-        TimeSpan timeout = new RetentionExecutorOptions().StopTimeout;
+        TimeSpan timeout = retention?.Options.StopTimeout ?? TimeSpan.Zero;
         try
         {
             await retaining.WaitAsync(timeout, time).ConfigureAwait(false);
