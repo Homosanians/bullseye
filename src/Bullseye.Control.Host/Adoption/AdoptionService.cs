@@ -518,6 +518,7 @@ public sealed class AdoptionService(IMediaCore media, CameraStore cameras, Media
         }
         finally
         {
+            bool ended;
             lock (adoption.Gate)
             {
                 if (adoption.Run == run)
@@ -526,6 +527,14 @@ public sealed class AdoptionService(IMediaCore media, CameraStore cameras, Media
                 }
 
                 run.Dispose();
+                ended = adoption.Ended;
+            }
+
+            // The adoption may have been forgotten while the preview was being started, after its
+            // stop went out: stop it again, so no preview keeps the login and the camera busy.
+            if (ended)
+            {
+                _ = StopPreviewAsync(adoption.PreviewId);
             }
         }
     }
@@ -535,7 +544,8 @@ public sealed class AdoptionService(IMediaCore media, CameraStore cameras, Media
         Wire.PreviewRequest request;
         lock (adoption.Gate)
         {
-            run.Token.ThrowIfCancellationRequested();
+            // Ending is decided under the gate and the token is cancelled after it, so both are asked.
+            ThrowWhenOver(adoption, run);
             TimeSpan left = adoption.Created + Lifetime - time.GetUtcNow();
             request = new Wire.PreviewRequest
             {
@@ -581,6 +591,8 @@ public sealed class AdoptionService(IMediaCore media, CameraStore cameras, Media
         StreamTestOutcome outcome = Outcome(run.Roles, reply, refused);
         lock (adoption.Gate)
         {
+            // An answer for roles that changed, or for an adoption that ended, is nobody's answer.
+            ThrowWhenOver(adoption, run);
             if (adoption.Run == run)
             {
                 adoption.Run = null;
@@ -594,6 +606,17 @@ public sealed class AdoptionService(IMediaCore media, CameraStore cameras, Media
         int connected = outcome.Streams.Count(stream => stream.Connected);
         ControlLog.AdoptionTested(logger, adoption.Id, outcome.Passed, connected, outcome.Streams.Count);
         return outcome;
+    }
+
+    /// <summary>Under the adoption's gate: the run is cancelled if the adoption ended or the run was told to end.</summary>
+    private static void ThrowWhenOver(PendingAdoption adoption, TestRun run)
+    {
+        if (adoption.Ended || run.End != TestEnd.None)
+        {
+            throw new OperationCanceledException("The stream test was given up.");
+        }
+
+        run.Token.ThrowIfCancellationRequested();
     }
 
     /// <summary>One entry per stream asked for, main first, whatever the reply holds or lacks.</summary>

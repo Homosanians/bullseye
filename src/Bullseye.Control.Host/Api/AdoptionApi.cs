@@ -252,7 +252,9 @@ public static class AdoptionApi
         }
 
         PendingAdoption adoption = adoptions.Begin(null, name, string.Empty, "Added by address", main.Host, request.Username ?? string.Empty, request.Password ?? string.Empty, profiles);
-        return Results.Created($"adoptions/{adoption.Id}", Model(adoption));
+
+        // Relative to adoptions/manual, so it resolves to adoptions/{id} under any base path.
+        return Results.Created(adoption.Id, Model(adoption));
     }
 
     private static async Task<IResult> AssignRolesAsync(string id, HttpContext context, AdoptionService adoptions)
@@ -350,7 +352,8 @@ public static class AdoptionApi
 
         CameraRecord camera = outcome.Camera!;
         MediaLinkSnapshot known = link.Snapshot;
-        return Results.Created($"devices/{camera.Id}", DeviceApi.Model(camera, known.Reachable ? known.Status : null, settings.Snapshot().Resolve(camera.Id).Settings));
+        // Relative to adoptions/{id}/confirm, so it resolves to devices/{id} under any base path.
+        return Results.Created($"../../devices/{camera.Id}", DeviceApi.Model(camera, known.Reachable ? known.Status : null, settings.Snapshot().Resolve(camera.Id).Settings));
     }
 
     private static AdoptionModel Model(PendingAdoption adoption)

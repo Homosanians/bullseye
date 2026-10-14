@@ -316,6 +316,15 @@ internal sealed class FakeMediaCore : IMediaCore
     /// <summary>Every preview id the media core was told to stop, oldest first.</summary>
     public List<string> StoppedPreviews { get; } = [];
 
+    /// <summary>How often the preview was told to stop; safe while stops still arrive.</summary>
+    public int TimesStopped(string previewId)
+    {
+        lock (_gate)
+        {
+            return StoppedPreviews.Count(stopped => stopped == previewId);
+        }
+    }
+
     public Task<WebSocket> OpenLiveAsync(string camera, string stream, string ticket, CancellationToken cancellation) => Task.FromResult(Up(() =>
     {
         LastTicket = ticket;

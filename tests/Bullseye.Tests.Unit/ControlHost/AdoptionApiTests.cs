@@ -143,8 +143,11 @@ public class AdoptionApiTests
         Assert.True(sent.WaitSeconds < AdoptionService.TestLimit.TotalSeconds);
         Assert.Equal(["rtsp://192.0.2.61:8554/cam1/main", "rtsp://192.0.2.61:8554/cam1/sub"], sent.Streams.Select(stream => stream.Address));
 
-        (status, JsonElement device, _) = await SendAsync(host.Client, HttpMethod.Post, $"adoptions/{id}/confirm");
-        Assert.Equal(HttpStatusCode.Created, status);
+        using var confirm = new HttpRequestMessage(HttpMethod.Post, $"api/v1/adoptions/{id}/confirm");
+        using HttpResponseMessage confirmed = await host.Client.SendAsync(confirm);
+        Assert.Equal(HttpStatusCode.Created, confirmed.StatusCode);
+        Assert.Equal(new Uri(host.Client.BaseAddress!, "api/v1/devices/camerasim-h264-dual"), new Uri(new Uri(host.Client.BaseAddress!, $"api/v1/adoptions/{id}/confirm"), confirmed.Headers.Location!));
+        JsonElement device = JsonDocument.Parse(await confirmed.Content.ReadAsStringAsync()).RootElement.Clone();
         Assert.Equal(("camerasim-h264-dual", "CameraSim H264 Dual", "192.0.2.61"), (device.GetProperty("id").GetString(), device.GetProperty("name").GetString(), device.GetProperty("address").GetString()));
         CameraStore store = host.Services.GetRequiredService<CameraStore>();
         CameraSecret secret = store.Secret("camerasim-h264-dual");
@@ -441,8 +444,11 @@ public class AdoptionApiTests
         Assert.Equal((HttpStatusCode.UnprocessableEntity, "mainAddress"), (status, problem.GetProperty("errors")[0].GetProperty("path").GetString()));
         Assert.DoesNotContain("secret", text, StringComparison.Ordinal);
 
-        (status, JsonElement adoption, _) = await SendAsync(host.Client, HttpMethod.Post, "adoptions/manual", new { name = "Old cam", mainAddress = "rtsp://192.0.2.80/dead", subAddress = (string?)null, username = "", password = "" });
-        Assert.Equal(HttpStatusCode.Created, status);
+        using var manual = new HttpRequestMessage(HttpMethod.Post, "api/v1/adoptions/manual") { Content = JsonContent.Create(new { name = "Old cam", mainAddress = "rtsp://192.0.2.80/dead", subAddress = (string?)null, username = "", password = "" }) };
+        using HttpResponseMessage created = await host.Client.SendAsync(manual);
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        JsonElement adoption = JsonDocument.Parse(await created.Content.ReadAsStringAsync()).RootElement.Clone();
+        Assert.Equal(new Uri(host.Client.BaseAddress!, $"api/v1/adoptions/{IdOf(adoption)}"), new Uri(new Uri(host.Client.BaseAddress!, "api/v1/adoptions/manual"), created.Headers.Location!));
         Assert.Equal(JsonValueKind.Null, adoption.GetProperty("profiles")[0].GetProperty("codec").ValueKind);
         Assert.Equal(("manual", "Old cam", "192.0.2.80"), (adoption.GetProperty("camera").GetProperty("id").GetString(), adoption.GetProperty("camera").GetProperty("name").GetString(), adoption.GetProperty("camera").GetProperty("address").GetString()));
         Assert.Equal(("manual-main", "manual-main"), (adoption.GetProperty("roles").GetProperty("mainProfileToken").GetString(), adoption.GetProperty("roles").GetProperty("subProfileToken").GetString()));
@@ -623,6 +629,53 @@ public class AdoptionApiTests
         var confirmed = await SendAsync(host.Client, HttpMethod.Post, $"adoptions/{id}/confirm");
         Assert.True(confirmed.Status == HttpStatusCode.Created, confirmed.Text);
     }
+
+    [Fact]
+    public async Task An_answer_that_comes_after_the_roles_changed_is_not_given_and_the_new_roles_are_tested()
+    {
+        await using ControlHostFixture host = await HostAsync();
+        string id = IdOf(await LoggedInAsync(host));
+        Func<Wire.PreviewRequest, Wire.PreviewReply> measure = host.Media.Preview;
+        int calls = 0;
+        host.Media.Preview = request =>
+        {
+            // The roles change while the media core measures: after the run decided to ask it, before it answered.
+            if (Interlocked.Increment(ref calls) == 1)
+            {
+                Assert.True(Adoptions(host).AssignRoles(Adoptions(host).Find(id)!, "sub", "sub"));
+            }
+
+            return measure(request);
+        };
+
+        (HttpStatusCode status, JsonElement test, _) = await SendAsync(host.Client, HttpMethod.Post, $"adoptions/{id}/test");
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Equal(1, test.GetProperty("streams").GetArrayLength());
+        Assert.Equal(2, host.Media.PreviewCalls);
+        Assert.Equal(HttpStatusCode.Created, (await SendAsync(host.Client, HttpMethod.Post, $"adoptions/{id}/confirm")).Status);
+    }
+
+    [Fact]
+    public async Task An_adoption_forgotten_while_its_preview_starts_answers_404_and_its_preview_is_stopped_after_the_start()
+    {
+        await using ControlHostFixture host = await HostAsync();
+        string id = IdOf(await LoggedInAsync(host));
+        Func<Wire.PreviewRequest, Wire.PreviewReply> measure = host.Media.Preview;
+        host.Media.Preview = request =>
+        {
+            Assert.True(Adoptions(host).Forget(id, "a test forgot it"));
+            return measure(request);
+        };
+
+        (HttpStatusCode status, _, _) = await SendAsync(host.Client, HttpMethod.Post, $"adoptions/{id}/test");
+
+        Assert.Equal(HttpStatusCode.NotFound, status);
+        await WaitUntilAsync(() => StoppedCount(host, "p" + id) == 2);
+        Assert.Empty(host.Media.Previews);
+    }
+
+    private static int StoppedCount(ControlHostFixture host, string preview) => host.Media.TimesStopped(preview);
 
     [Fact]
     public async Task A_test_is_cancelled_when_the_adoption_is_cancelled_and_answers_404()
