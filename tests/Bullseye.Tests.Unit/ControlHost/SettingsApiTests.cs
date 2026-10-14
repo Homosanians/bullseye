@@ -356,9 +356,13 @@ public class SettingsApiTests
         using HttpResponseMessage large = await host.Client.PatchAsync("api/v1/settings", new StringContent(big, Encoding.UTF8, "application/json"));
         using HttpResponseMessage broken = await host.Client.PatchAsync("api/v1/settings", new StringContent("""{"values":[1,2]}""", Encoding.UTF8, "application/json"));
 
+        // The settings without "values" around them: refused, not taken for an empty change.
+        using HttpResponseMessage unwrapped = await host.Client.PatchAsync("api/v1/settings", new StringContent("""{"retention.total_days":5}""", Encoding.UTF8, "application/json"));
+
         Assert.Equal(HttpStatusCode.UnsupportedMediaType, text.StatusCode);
         Assert.Equal(HttpStatusCode.RequestEntityTooLarge, large.StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, broken.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, unwrapped.StatusCode);
     }
 
     [Fact]

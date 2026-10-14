@@ -766,7 +766,8 @@
                       "boolean"
                     ]
                   }
-                }
+                },
+                "additionalProperties": false
               }
             }
           },
@@ -972,7 +973,8 @@
                       "boolean"
                     ]
                   }
-                }
+                },
+                "additionalProperties": false
               }
             }
           },
