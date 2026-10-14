@@ -47,7 +47,7 @@ public sealed class RtspStreamSessionTests : IDisposable
         }
     }
 
-    private RtspStreamSession NewSession(RtspStreamCallbacks? callbacks = null, TimeSpan? silenceTimeout = null)
+    private RtspStreamSession NewSession(RtspStreamCallbacks? callbacks = null, TimeSpan? silenceTimeout = null, Func<TimeSpan>? liveSilenceTimeout = null)
     {
         var provider = new RuleConsoleLoggerProvider(new LogRuleSource(new LogRuleSet(LogLevel.Trace)), _logWriter, TimeProvider.System);
         var options = new RtspStreamOptions
@@ -56,6 +56,7 @@ public sealed class RtspStreamSessionTests : IDisposable
             Role = StreamRole.Main,
             Address = new Uri("rtsp://camera.test/stream"),
             SilenceTimeout = silenceTimeout ?? RtspStreamOptions.DefaultSilenceTimeout,
+            LiveSilenceTimeout = liveSilenceTimeout,
         };
         callbacks ??= new RtspStreamCallbacks { Video = Collect };
         return new RtspStreamSession(
@@ -217,6 +218,23 @@ public sealed class RtspStreamSessionTests : IDisposable
         Assert.Equal(RtspEndReason.Timeout, end.Reason);
         Assert.Equal(2, end.VideoFrames);
         Assert.DoesNotContain("no keyframe", Log, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_silence_timeout_lowered_while_the_stream_plays_ends_the_session_that_is_already_silent_for_that_long()
+    {
+        TimeSpan current = TimeSpan.FromMinutes(10);
+        using RtspStreamSession session = NewSession(liveSilenceTimeout: () => current);
+        Task<RtspSessionEnd> running = session.RunAsync(_cancel.Token);
+        await PlayTwoFramesAsync();
+        await Task.Delay(TimeSpan.FromMilliseconds(600));
+        Assert.False(running.IsCompleted);
+
+        current = TimeSpan.FromMilliseconds(300);
+        RtspSessionEnd end = await running.WaitAsync(Guard);
+
+        Assert.Equal(RtspEndReason.Timeout, end.Reason);
+        Assert.Equal(2, end.VideoFrames);
     }
 
     [Fact]
