@@ -1,0 +1,744 @@
+using System.Buffers;
+using System.Globalization;
+using System.Text;
+using System.Text.Json;
+
+namespace Bullseye.Control.Domain.Settings;
+
+/// <summary>
+/// Settings as JSON keyed by setting path, which is how the API, the database and the export carry
+/// them, to and from <see cref="SettingsLayer"/>. One table row per setting says how to read it,
+/// write it and show its effective value; the table has a row for every setting of
+/// <see cref="SettingCatalog"/> (a test fails when one is missing).
+/// <para>
+/// A layer is a flat object: <c>{ "retention.total_days": 14, "storage.space_limit_bytes": null }</c>.
+/// A setting the layer leaves out is inherited. A setting with a value is written as that value.
+/// Three settings can also have no value at all (<c>retention.event_days</c>,
+/// <c>storage.space_limit_bytes</c>, <c>storage.write_queue_budget_bytes</c>); a layer that says so
+/// writes <c>null</c>, which is different from leaving the key out: "unset here" is a statement that
+/// returns a camera to "no value" when the global layer gives a number.
+/// </para>
+/// <para>
+/// Durations are numbers of seconds, enumerations are lower-case names with underscores, a list is
+/// an array, and a counted event or a log rule is an object. Numbers are read and written with the
+/// invariant culture. The keys are written in the catalog's order and nothing is indented, so the
+/// same layer is always the same text.
+/// </para>
+/// <para>
+/// This checks kinds only (a number where a number belongs). Ranges and the rules between settings
+/// are <see cref="SettingsValidator"/>'s, which the caller runs on the result. Nothing in the
+/// layer's JSON is ever dropped without a word: a key that is not a setting, a value of the wrong
+/// kind and a key that appears twice are each a <see cref="SettingProblem"/> with the path.
+/// Settings hold no secrets, and nothing here treats them as if they did.
+/// </para>
+/// </summary>
+public static class SettingsCodec
+{
+    private const double LargestSeconds = 1e11;
+
+    private static readonly Binding[] Bindings =
+    [
+        new Plain<RecordingMode>(SettingPaths.Mode, layer => layer.Mode, (layer, value) => layer with { Mode = value }, Kinds.Mode, settings => settings.Mode),
+        new Plain<RecordedStreams>(SettingPaths.Streams, layer => layer.Streams, (layer, value) => layer with { Streams = value }, Kinds.Streams, settings => settings.Streams),
+        new Plain<bool>(SettingPaths.Audio, layer => layer.Audio, (layer, value) => layer with { Audio = value }, Kinds.Boolean, settings => settings.Audio),
+        new Plain<TimeSpan>(SettingPaths.SegmentLength, layer => layer.SegmentLength, (layer, value) => layer with { SegmentLength = value }, Kinds.Seconds, settings => settings.SegmentLength),
+        new Plain<TimeSpan>(SettingPaths.PreRoll, layer => layer.PreRoll, (layer, value) => layer with { PreRoll = value }, Kinds.Seconds, settings => settings.PreRoll),
+        new Plain<TimeSpan>(SettingPaths.PostRoll, layer => layer.PostRoll, (layer, value) => layer with { PostRoll = value }, Kinds.Seconds, settings => settings.PostRoll),
+        new Reference<IReadOnlyList<CountedEvent>>(SettingPaths.CountedEvents, layer => layer.CountedEvents, (layer, value) => layer with { CountedEvents = value }, Kinds.CountedEvents, settings => settings.CountedEvents),
+        new Plain<TimeSpan>(SettingPaths.HoldWindow, layer => layer.HoldWindow, (layer, value) => layer with { HoldWindow = value }, Kinds.Seconds, settings => settings.HoldWindow),
+        new Plain<int>(SettingPaths.RetentionTotalDays, layer => layer.RetentionTotalDays, (layer, value) => layer with { RetentionTotalDays = value }, Kinds.Int, settings => settings.RetentionTotalDays),
+        new Plain<bool>(SettingPaths.RetentionTiered, layer => layer.RetentionTiered, (layer, value) => layer with { RetentionTiered = value }, Kinds.Boolean, settings => settings.RetentionTiered),
+        new Plain<int>(SettingPaths.RetentionHighQualityDays, layer => layer.RetentionHighQualityDays, (layer, value) => layer with { RetentionHighQualityDays = value }, Kinds.Int, settings => settings.RetentionHighQualityDays),
+        new Optional<int>(SettingPaths.RetentionEventDays, layer => layer.RetentionEventDays, (layer, value) => layer with { RetentionEventDays = value }, Kinds.Int, settings => settings.RetentionEventDays),
+        new Plain<double>(SettingPaths.SpaceLimitPercent, layer => layer.SpaceLimitPercent, (layer, value) => layer with { SpaceLimitPercent = value }, Kinds.Number, settings => settings.SpaceLimitPercent),
+        new Optional<long>(SettingPaths.SpaceLimitBytes, layer => layer.SpaceLimitBytes, (layer, value) => layer with { SpaceLimitBytes = value }, Kinds.Long, settings => settings.SpaceLimitBytes),
+        new Optional<long>(SettingPaths.WriteQueueBudgetBytes, layer => layer.WriteQueueBudgetBytes, (layer, value) => layer with { WriteQueueBudgetBytes = value }, Kinds.Long, settings => settings.WriteQueueBudgetBytes),
+        new Plain<SlowDiskPriority>(SettingPaths.SlowDiskPriority, layer => layer.SlowDiskPriority, (layer, value) => layer with { SlowDiskPriority = value }, Kinds.SlowDisk, settings => settings.SlowDiskPriority),
+        new Plain<double>(SettingPaths.LockedShareWarningPercent, layer => layer.LockedShareWarningPercent, (layer, value) => layer with { LockedShareWarningPercent = value }, Kinds.Number, settings => settings.LockedShareWarningPercent),
+        new Plain<TimeSpan>(SettingPaths.MainSilenceTimeout, layer => layer.MainSilenceTimeout, (layer, value) => layer with { MainSilenceTimeout = value }, Kinds.Seconds, settings => settings.MainSilenceTimeout),
+        new Plain<TimeSpan>(SettingPaths.SubSilenceTimeout, layer => layer.SubSilenceTimeout, (layer, value) => layer with { SubSilenceTimeout = value }, Kinds.Seconds, settings => settings.SubSilenceTimeout),
+        new Reference<IReadOnlyList<LogRuleSetting>>(SettingPaths.LogRules, layer => layer.LogRules, (layer, value) => layer with { LogRules = value }, Kinds.LogRules, settings => settings.LogRules),
+        new Reference<IReadOnlyList<string>>(SettingPaths.DisabledAlertRules, layer => layer.DisabledAlertRules, (layer, value) => layer with { DisabledAlertRules = value }, Kinds.RuleIds, settings => settings.DisabledAlertRules),
+        new Reference<string>(SettingPaths.Jurisdiction, layer => layer.Jurisdiction, (layer, value) => layer with { Jurisdiction = value }, Kinds.Text, settings => settings.Jurisdiction),
+        new Plain<bool>(SettingPaths.FaceRecognition, layer => layer.FaceRecognition, (layer, value) => layer with { FaceRecognition = value }, Kinds.Boolean, settings => settings.FaceRecognition),
+        new Plain<UnknownFaceRetention>(SettingPaths.UnknownFaceDays, layer => layer.UnknownFaceRetention, (layer, value) => layer with { UnknownFaceRetention = value }, Kinds.UnknownFaces, settings => settings.UnknownFaceRetention),
+    ];
+
+    private static readonly Dictionary<string, Binding> ByPath = Bindings.ToDictionary(binding => binding.Path, StringComparer.Ordinal);
+
+    /// <summary>Every setting that can be read and written as JSON, in the catalog's order, which is the order the keys are written in.</summary>
+    public static IReadOnlyList<string> Paths { get; } = [.. Bindings.Select(binding => binding.Path)];
+
+    /// <summary>
+    /// The layer with <paramref name="changes"/> applied, as a PATCH does: a key that is not in
+    /// <paramref name="changes"/> is not touched; a value sets the setting; a JSON <c>null</c> says
+    /// "no value here", which for an ordinary setting is the same as inheriting it and for one of the
+    /// three optional settings is "unset here" (see <see cref="Inherit"/> for going back to inherit).
+    /// When any change is a problem, every problem is added to <paramref name="problems"/> and the
+    /// layer is returned as it was, the same instance.
+    /// </summary>
+    public static SettingsLayer Apply(SettingsLayer layer, IReadOnlyDictionary<string, JsonElement> changes, ICollection<SettingProblem> problems)
+    {
+        ArgumentNullException.ThrowIfNull(layer);
+        ArgumentNullException.ThrowIfNull(changes);
+        ArgumentNullException.ThrowIfNull(problems);
+        SettingsLayer changed = layer;
+        bool failed = false;
+        foreach ((string path, JsonElement value) in changes.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+        {
+            if (MergeOne(changed, path, value, problems) is { } merged)
+            {
+                changed = merged;
+            }
+            else
+            {
+                failed = true;
+            }
+        }
+
+        return failed ? layer : changed;
+    }
+
+    /// <summary>The layer without the setting, so that the setting is inherited again: the third state of an optional setting.</summary>
+    /// <exception cref="ArgumentException">The path is not one of <see cref="Paths"/>.</exception>
+    public static SettingsLayer Inherit(SettingsLayer layer, string path)
+    {
+        ArgumentNullException.ThrowIfNull(layer);
+        return Find(path).Clear(layer);
+    }
+
+    /// <summary>
+    /// A layer as JSON: the keys in the catalog's order, only the settings the layer says something
+    /// about, nothing indented. The same layer is always the same text.
+    /// </summary>
+    /// <exception cref="ArgumentException">The layer holds a value no setting can have (an enumeration out of range, an empty entry in a list). The validator reports those before a layer is saved.</exception>
+    public static string ToJson(SettingsLayer layer)
+    {
+        ArgumentNullException.ThrowIfNull(layer);
+        var buffer = new ArrayBufferWriter<byte>();
+        using (var writer = new Utf8JsonWriter(buffer))
+        {
+            writer.WriteStartObject();
+            foreach (Binding binding in Bindings)
+            {
+                binding.Write(layer, writer);
+            }
+
+            writer.WriteEndObject();
+        }
+
+        return Encoding.UTF8.GetString(buffer.WrittenSpan);
+    }
+
+    /// <summary>
+    /// Reads a whole layer. What can be read is in the result; what cannot (text that is not a JSON
+    /// object, a key that is not a setting, a key twice, a value of the wrong kind) is added to
+    /// <paramref name="problems"/> with its path, and the empty path for the document itself. Nothing throws.
+    /// </summary>
+    public static SettingsLayer Parse(string? json, ICollection<SettingProblem> problems)
+    {
+        ArgumentNullException.ThrowIfNull(problems);
+        if (string.IsNullOrWhiteSpace(json))
+        {
+            problems.Add(new SettingProblem(string.Empty, "The settings must be a JSON object; there is no text."));
+            return SettingsLayer.Empty;
+        }
+
+        try
+        {
+            using JsonDocument document = JsonDocument.Parse(json);
+            if (document.RootElement.ValueKind != JsonValueKind.Object)
+            {
+                problems.Add(new SettingProblem(string.Empty, "The settings must be a JSON object."));
+                return SettingsLayer.Empty;
+            }
+
+            SettingsLayer layer = SettingsLayer.Empty;
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            foreach (JsonProperty property in document.RootElement.EnumerateObject())
+            {
+                if (!seen.Add(property.Name))
+                {
+                    problems.Add(new SettingProblem(property.Name, $"{property.Name} appears twice."));
+                }
+                else
+                {
+                    layer = MergeOne(layer, property.Name, property.Value, problems) ?? layer;
+                }
+            }
+
+            return layer;
+        }
+        catch (Exception error) when (error is JsonException or ArgumentException)
+        {
+            problems.Add(new SettingProblem(string.Empty, "The settings are not valid JSON."));
+            return SettingsLayer.Empty;
+        }
+    }
+
+    /// <summary>
+    /// What <see cref="ToJson"/> wrote, with whatever cannot be read left out and nothing thrown. For a
+    /// caller that has no use for the reasons; <see cref="Parse"/> gives them.
+    /// </summary>
+    public static SettingsLayer FromJson(string? json) => Parse(json, new List<SettingProblem>());
+
+    /// <summary>
+    /// The effective value of a setting as the API shows it, in the shape the layer writes it in: a
+    /// long, a double (durations are seconds), a bool, a string, a list of those and of dictionaries,
+    /// or null when the setting has no value.
+    /// </summary>
+    /// <exception cref="ArgumentException">The path is not one of <see cref="Paths"/>.</exception>
+    public static object? ValueOf(EffectiveSettings settings, string path)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        return Find(path).Effective(settings);
+    }
+
+    private static Binding Find(string path) =>
+        path is not null && ByPath.TryGetValue(path, out Binding? binding)
+            ? binding
+            : throw new ArgumentException($"{path} is not a setting the codec knows.", nameof(path));
+
+    /// <summary>The layer with one setting merged in, or null when the key or its value is a problem (already added).</summary>
+    private static SettingsLayer? MergeOne(SettingsLayer layer, string path, JsonElement value, ICollection<SettingProblem> problems)
+    {
+        if (!ByPath.TryGetValue(path, out Binding? binding))
+        {
+            problems.Add(new SettingProblem(path, $"{path} is not a setting."));
+            return null;
+        }
+
+        return value.ValueKind == JsonValueKind.Null ? binding.ReadNull(layer) : binding.Read(layer, value, problems);
+    }
+
+    private static bool Wrong(string path, string kind, ICollection<SettingProblem> problems)
+    {
+        problems.Add(new SettingProblem(path, $"{path} must be {kind}."));
+        return false;
+    }
+
+    private static string Indexed(string path, int index) => string.Create(CultureInfo.InvariantCulture, $"{path}[{index}]");
+
+    private delegate bool Reader<T>(JsonElement element, string path, ICollection<SettingProblem> problems, out T value);
+
+    /// <param name="Read">Reads a value; adds a problem and returns false when the JSON is not one.</param>
+    /// <param name="Write">Writes the value.</param>
+    /// <param name="Show">The value as the API shows it.</param>
+    private sealed record Codec<T>(Reader<T> Read, Action<Utf8JsonWriter, T> Write, Func<T, object?> Show);
+
+    private static class Kinds
+    {
+        public static readonly Codec<int> Int = new(
+            (JsonElement element, string path, ICollection<SettingProblem> problems, out int value) =>
+            {
+                value = 0;
+                return element.ValueKind == JsonValueKind.Number && element.TryGetInt32(out value) || Wrong(path, "a whole number", problems);
+            },
+            (writer, value) => writer.WriteNumberValue(value),
+            value => (long)value);
+
+        public static readonly Codec<long> Long = new(
+            (JsonElement element, string path, ICollection<SettingProblem> problems, out long value) =>
+            {
+                value = 0;
+                return element.ValueKind == JsonValueKind.Number && element.TryGetInt64(out value) || Wrong(path, "a whole number", problems);
+            },
+            (writer, value) => writer.WriteNumberValue(value),
+            value => value);
+
+        public static readonly Codec<double> Number = new(
+            (JsonElement element, string path, ICollection<SettingProblem> problems, out double value) =>
+            {
+                value = 0;
+                return element.ValueKind == JsonValueKind.Number && element.TryGetDouble(out value) && double.IsFinite(value) || Wrong(path, "a number", problems);
+            },
+            (writer, value) => writer.WriteNumberValue(value),
+            value => value);
+
+        public static readonly Codec<bool> Boolean = new(
+            (JsonElement element, string path, ICollection<SettingProblem> problems, out bool value) =>
+            {
+                value = element.ValueKind == JsonValueKind.True;
+                return element.ValueKind is JsonValueKind.True or JsonValueKind.False || Wrong(path, "true or false", problems);
+            },
+            (writer, value) => writer.WriteBooleanValue(value),
+            value => value);
+
+        public static readonly Codec<TimeSpan> Seconds = new(
+            (JsonElement element, string path, ICollection<SettingProblem> problems, out TimeSpan value) =>
+            {
+                value = TimeSpan.Zero;
+                if (element.ValueKind == JsonValueKind.Number && element.TryGetDouble(out double seconds) && double.IsFinite(seconds) && Math.Abs(seconds) <= LargestSeconds)
+                {
+                    value = TimeSpan.FromSeconds(seconds);
+                    return true;
+                }
+
+                return Wrong(path, "a number of seconds", problems);
+            },
+            (writer, value) => writer.WriteNumberValue(value.TotalSeconds),
+            value => value.TotalSeconds);
+
+        public static readonly Codec<string> Text = new(
+            (JsonElement element, string path, ICollection<SettingProblem> problems, out string value) =>
+            {
+                value = element.ValueKind == JsonValueKind.String ? element.GetString()! : string.Empty;
+                return element.ValueKind == JsonValueKind.String || Wrong(path, "text", problems);
+            },
+            (writer, value) => writer.WriteStringValue(value),
+            value => value);
+
+        public static readonly Codec<RecordingMode> Mode = Names(
+            ("always", RecordingMode.Always),
+            ("events_only", RecordingMode.EventsOnly),
+            ("never", RecordingMode.Never));
+
+        public static readonly Codec<RecordedStreams> Streams = Names(
+            ("main", RecordedStreams.Main),
+            ("sub", RecordedStreams.Sub),
+            ("both", RecordedStreams.Both));
+
+        public static readonly Codec<SlowDiskPriority> SlowDisk = Names(
+            ("protect_low_quality", SlowDiskPriority.ProtectLowQuality),
+            ("protect_high_quality", SlowDiskPriority.ProtectHighQuality),
+            ("equal", SlowDiskPriority.Equal));
+
+        public static readonly Codec<EventSource> EventSources = Names(
+            ("onvif_profile_t", EventSource.OnvifProfileT),
+            ("onvif_profile_m", EventSource.OnvifProfileM),
+            ("server_motion", EventSource.ServerMotion),
+            ("server_analytics", EventSource.ServerAnalytics));
+
+        public static readonly Codec<LogSeverity> LogSeverities = Names(
+            ("trace", LogSeverity.Trace),
+            ("debug", LogSeverity.Debug),
+            ("information", LogSeverity.Information),
+            ("warning", LogSeverity.Warning),
+            ("error", LogSeverity.Error),
+            ("critical", LogSeverity.Critical),
+            ("none", LogSeverity.None));
+
+        /// <summary>A number of days, or the word "indefinite".</summary>
+        public static readonly Codec<UnknownFaceRetention> UnknownFaces = new(
+            (JsonElement element, string path, ICollection<SettingProblem> problems, out UnknownFaceRetention value) =>
+            {
+                value = default;
+                if (element.ValueKind == JsonValueKind.Number && element.TryGetInt32(out int days))
+                {
+                    value = UnknownFaceRetention.OfDays(days);
+                    return true;
+                }
+
+                if (element.ValueKind == JsonValueKind.String && element.GetString() == "indefinite")
+                {
+                    value = UnknownFaceRetention.Indefinite;
+                    return true;
+                }
+
+                return Wrong(path, "a whole number of days or \"indefinite\"", problems);
+            },
+            (writer, value) =>
+            {
+                if (value.IsIndefinite)
+                {
+                    writer.WriteStringValue("indefinite");
+                }
+                else
+                {
+                    writer.WriteNumberValue(value.Days);
+                }
+            },
+            value => value.IsIndefinite ? "indefinite" : (long)value.Days);
+
+        public static readonly Codec<IReadOnlyList<string>> RuleIds = List(Text);
+
+        public static readonly Codec<IReadOnlyList<CountedEvent>> CountedEvents = List(new Codec<CountedEvent>(
+            ReadCountedEvent,
+            (writer, value) =>
+            {
+                ArgumentNullException.ThrowIfNull(value);
+                writer.WriteStartObject();
+                writer.WritePropertyName("source");
+                EventSources.Write(writer, value.Source);
+                if (value.Kind is not null)
+                {
+                    writer.WriteString("kind", value.Kind);
+                }
+
+                writer.WriteEndObject();
+            },
+            value =>
+            {
+                var shown = new Dictionary<string, object?> { ["source"] = EventSources.Show(value.Source) };
+                if (value.Kind is not null)
+                {
+                    shown["kind"] = value.Kind;
+                }
+
+                return shown;
+            }));
+
+        public static readonly Codec<IReadOnlyList<LogRuleSetting>> LogRules = List(new Codec<LogRuleSetting>(
+            ReadLogRule,
+            (writer, value) =>
+            {
+                ArgumentNullException.ThrowIfNull(value);
+                writer.WriteStartObject();
+                writer.WritePropertyName("level");
+                LogSeverities.Write(writer, value.MinimumLevel);
+                WriteIfSet(writer, "category_prefix", value.CategoryPrefix);
+                WriteIfSet(writer, "attribute_name", value.AttributeName);
+                WriteIfSet(writer, "attribute_value", value.AttributeValue);
+                writer.WriteEndObject();
+            },
+            value =>
+            {
+                var shown = new Dictionary<string, object?> { ["level"] = LogSeverities.Show(value.MinimumLevel) };
+                AddIfSet(shown, "category_prefix", value.CategoryPrefix);
+                AddIfSet(shown, "attribute_name", value.AttributeName);
+                AddIfSet(shown, "attribute_value", value.AttributeValue);
+                return shown;
+            }));
+
+        private static Codec<T> Names<T>(params (string Name, T Value)[] names)
+            where T : struct, Enum
+        {
+            string kind = "one of " + string.Join(", ", names.Select(pair => pair.Name));
+            string NameOf(T value) => Array.Find(names, pair => EqualityComparer<T>.Default.Equals(pair.Value, value)).Name
+                ?? throw new ArgumentException($"{value} is not a value this setting can have.");
+            return new Codec<T>(
+                (JsonElement element, string path, ICollection<SettingProblem> problems, out T value) =>
+                {
+                    value = default;
+                    if (element.ValueKind == JsonValueKind.String && Array.FindIndex(names, pair => pair.Name == element.GetString()) is >= 0 and int index)
+                    {
+                        value = names[index].Value;
+                        return true;
+                    }
+
+                    return Wrong(path, kind, problems);
+                },
+                (writer, value) => writer.WriteStringValue(NameOf(value)),
+                NameOf);
+        }
+
+        /// <summary>An array of values. Every entry that is a problem is reported, with its index.</summary>
+        private static Codec<IReadOnlyList<T>> List<T>(Codec<T> entry) => new(
+            (JsonElement element, string path, ICollection<SettingProblem> problems, out IReadOnlyList<T> value) =>
+            {
+                value = [];
+                if (element.ValueKind != JsonValueKind.Array)
+                {
+                    return Wrong(path, "a list", problems);
+                }
+
+                var entries = new List<T>();
+                bool ok = true;
+                int index = 0;
+                foreach (JsonElement item in element.EnumerateArray())
+                {
+                    if (entry.Read(item, Indexed(path, index), problems, out T read))
+                    {
+                        entries.Add(read);
+                    }
+                    else
+                    {
+                        ok = false;
+                    }
+
+                    index++;
+                }
+
+                value = entries;
+                return ok;
+            },
+            (writer, value) =>
+            {
+                writer.WriteStartArray();
+                foreach (T item in value)
+                {
+                    entry.Write(writer, item);
+                }
+
+                writer.WriteEndArray();
+            },
+            value => value.Select(entry.Show).ToList());
+
+        private static bool ReadCountedEvent(JsonElement element, string path, ICollection<SettingProblem> problems, out CountedEvent value)
+        {
+            value = null!;
+            if (element.ValueKind != JsonValueKind.Object)
+            {
+                return Wrong(path, "an object with a source and, optionally, a kind", problems);
+            }
+
+            EventSource? source = null;
+            string? kind = null;
+            bool ok = Members(element, path, problems, member =>
+            {
+                string at = $"{path}.{member.Name}";
+                switch (member.Name)
+                {
+                    case "source":
+                        if (!EventSources.Read(member.Value, at, problems, out EventSource read))
+                        {
+                            return false;
+                        }
+
+                        source = read;
+                        return true;
+                    case "kind":
+                        if (member.Value.ValueKind == JsonValueKind.Null)
+                        {
+                            return true;
+                        }
+
+                        if (!Text.Read(member.Value, at, problems, out string text))
+                        {
+                            return false;
+                        }
+
+                        kind = text;
+                        return true;
+                    default:
+                        return false;
+                }
+            });
+            if (source is null && ok)
+            {
+                problems.Add(new SettingProblem($"{path}.source", $"{path}.source is required."));
+                ok = false;
+            }
+
+            if (ok)
+            {
+                value = new CountedEvent(source!.Value, kind);
+            }
+
+            return ok;
+        }
+
+        private static bool ReadLogRule(JsonElement element, string path, ICollection<SettingProblem> problems, out LogRuleSetting value)
+        {
+            value = null!;
+            if (element.ValueKind != JsonValueKind.Object)
+            {
+                return Wrong(path, "an object with a level", problems);
+            }
+
+            LogSeverity? level = null;
+            string? categoryPrefix = null;
+            string? attributeName = null;
+            string? attributeValue = null;
+            bool ok = Members(element, path, problems, member =>
+            {
+                string at = $"{path}.{member.Name}";
+                if (member.Name == "level")
+                {
+                    if (!LogSeverities.Read(member.Value, at, problems, out LogSeverity read))
+                    {
+                        return false;
+                    }
+
+                    level = read;
+                    return true;
+                }
+
+                if (member.Name is not ("category_prefix" or "attribute_name" or "attribute_value"))
+                {
+                    return false;
+                }
+
+                string? text = null;
+                if (member.Value.ValueKind != JsonValueKind.Null && !Text.Read(member.Value, at, problems, out text))
+                {
+                    return false;
+                }
+
+                switch (member.Name)
+                {
+                    case "category_prefix":
+                        categoryPrefix = text;
+                        break;
+                    case "attribute_name":
+                        attributeName = text;
+                        break;
+                    default:
+                        attributeValue = text;
+                        break;
+                }
+
+                return true;
+            });
+            if (level is null && ok)
+            {
+                problems.Add(new SettingProblem($"{path}.level", $"{path}.level is required."));
+                ok = false;
+            }
+
+            if (ok)
+            {
+                value = new LogRuleSetting(level!.Value, categoryPrefix, attributeName, attributeValue);
+            }
+
+            return ok;
+        }
+
+        /// <summary>
+        /// Visits the members of an object once each. A member the visitor returns false for without
+        /// having added a problem is a member the object does not have.
+        /// </summary>
+        private static bool Members(JsonElement element, string path, ICollection<SettingProblem> problems, Func<JsonProperty, bool> visit)
+        {
+            bool ok = true;
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            foreach (JsonProperty member in element.EnumerateObject())
+            {
+                string at = $"{path}.{member.Name}";
+                if (!seen.Add(member.Name))
+                {
+                    problems.Add(new SettingProblem(at, $"{at} appears twice."));
+                    ok = false;
+                    continue;
+                }
+
+                int before = problems.Count;
+                if (!visit(member))
+                {
+                    if (problems.Count == before)
+                    {
+                        problems.Add(new SettingProblem(at, $"{at} is not a member of {path}."));
+                    }
+
+                    ok = false;
+                }
+            }
+
+            return ok;
+        }
+
+        private static void WriteIfSet(Utf8JsonWriter writer, string name, string? value)
+        {
+            if (value is not null)
+            {
+                writer.WriteString(name, value);
+            }
+        }
+
+        private static void AddIfSet(Dictionary<string, object?> shown, string name, string? value)
+        {
+            if (value is not null)
+            {
+                shown[name] = value;
+            }
+        }
+    }
+
+    /// <summary>One setting: how to read it into a layer, write it from a layer and show its effective value.</summary>
+    private abstract class Binding(string path)
+    {
+        public string Path { get; } = path;
+
+        /// <summary>The layer with the setting read from <paramref name="element"/> (never null JSON), or null with the problems added.</summary>
+        public abstract SettingsLayer? Read(SettingsLayer layer, JsonElement element, ICollection<SettingProblem> problems);
+
+        /// <summary>The layer after a JSON null: the setting is inherited, or, for an optional one, unset here.</summary>
+        public abstract SettingsLayer ReadNull(SettingsLayer layer);
+
+        public abstract SettingsLayer Clear(SettingsLayer layer);
+
+        public abstract void Write(SettingsLayer layer, Utf8JsonWriter writer);
+
+        public abstract object? Effective(EffectiveSettings settings);
+    }
+
+    private sealed class Plain<T>(
+        string path,
+        Func<SettingsLayer, T?> get,
+        Func<SettingsLayer, T?, SettingsLayer> set,
+        Codec<T> codec,
+        Func<EffectiveSettings, T> effective) : Binding(path)
+        where T : struct
+    {
+        public override SettingsLayer? Read(SettingsLayer layer, JsonElement element, ICollection<SettingProblem> problems) =>
+            codec.Read(element, Path, problems, out T value) ? set(layer, value) : null;
+
+        public override SettingsLayer ReadNull(SettingsLayer layer) => Clear(layer);
+
+        public override SettingsLayer Clear(SettingsLayer layer) => set(layer, null);
+
+        public override void Write(SettingsLayer layer, Utf8JsonWriter writer)
+        {
+            if (get(layer) is T value)
+            {
+                writer.WritePropertyName(Path);
+                codec.Write(writer, value);
+            }
+        }
+
+        public override object? Effective(EffectiveSettings settings) => codec.Show(effective(settings));
+    }
+
+    private sealed class Optional<T>(
+        string path,
+        Func<SettingsLayer, OptionalValue<T>?> get,
+        Func<SettingsLayer, OptionalValue<T>?, SettingsLayer> set,
+        Codec<T> codec,
+        Func<EffectiveSettings, T?> effective) : Binding(path)
+        where T : struct
+    {
+        public override SettingsLayer? Read(SettingsLayer layer, JsonElement element, ICollection<SettingProblem> problems) =>
+            codec.Read(element, Path, problems, out T value) ? set(layer, new OptionalValue<T>(value)) : null;
+
+        public override SettingsLayer ReadNull(SettingsLayer layer) => set(layer, OptionalValue.Unset<T>());
+
+        public override SettingsLayer Clear(SettingsLayer layer) => set(layer, null);
+
+        public override void Write(SettingsLayer layer, Utf8JsonWriter writer)
+        {
+            if (get(layer) is not OptionalValue<T> state)
+            {
+                return;
+            }
+
+            writer.WritePropertyName(Path);
+            if (state.Value is T value)
+            {
+                codec.Write(writer, value);
+            }
+            else
+            {
+                writer.WriteNullValue();
+            }
+        }
+
+        public override object? Effective(EffectiveSettings settings) => effective(settings) is T value ? codec.Show(value) : null;
+    }
+
+    private sealed class Reference<T>(
+        string path,
+        Func<SettingsLayer, T?> get,
+        Func<SettingsLayer, T?, SettingsLayer> set,
+        Codec<T> codec,
+        Func<EffectiveSettings, T?> effective) : Binding(path)
+        where T : class
+    {
+        public override SettingsLayer? Read(SettingsLayer layer, JsonElement element, ICollection<SettingProblem> problems) =>
+            codec.Read(element, Path, problems, out T value) ? set(layer, value) : null;
+
+        public override SettingsLayer ReadNull(SettingsLayer layer) => Clear(layer);
+
+        public override SettingsLayer Clear(SettingsLayer layer) => set(layer, null);
+
+        public override void Write(SettingsLayer layer, Utf8JsonWriter writer)
+        {
+            if (get(layer) is { } value)
+            {
+                writer.WritePropertyName(Path);
+                codec.Write(writer, value);
+            }
+        }
+
+        public override object? Effective(EffectiveSettings settings) => effective(settings) is { } value ? codec.Show(value) : null;
+    }
+}
