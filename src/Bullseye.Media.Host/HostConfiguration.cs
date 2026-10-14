@@ -141,6 +141,36 @@ public sealed record HostConfiguration(
             : new HostConfiguration(file.VolumeRoot!, TimeSpan.FromSeconds(segmentSeconds), gopCacheBytes, rules, cameras);
     }
 
+    /// <summary>
+    /// This file as the configuration the core runs on: version 1, the built-in retention and
+    /// space limit, every stream recorded, and each camera's login read from the environment.
+    /// A camera whose login cannot be read is tried without one and named in <paramref name="loginProblems"/>.
+    /// </summary>
+    public CoreConfiguration ToCore(Func<string, string?> environment, out IReadOnlyList<(string CameraId, string Problem)> loginProblems)
+    {
+        ArgumentNullException.ThrowIfNull(environment);
+        var problems = new List<(string, string)>();
+        var cameras = new List<CoreCamera>();
+        foreach (CameraConfiguration camera in Cameras)
+        {
+            CameraLogin login = CameraLogin.Read(camera.CredentialsEnvironment, environment);
+            if (login.Problem is not null)
+            {
+                problems.Add((camera.Id, login.Problem));
+            }
+
+            cameras.Add(new CoreCamera(
+                camera.Id,
+                login.UserName,
+                login.Password,
+                [.. camera.Streams.Select(stream => new CoreStream(stream.Role, stream.Address, stream.SilenceTimeout ?? Ingest.Rtsp.RtspStreamOptions.DefaultSilenceTimeout, Recorded: true))],
+                CoreConfiguration.DefaultRetention));
+        }
+
+        loginProblems = problems;
+        return CoreConfiguration.Empty with { Version = 1, SegmentLength = SegmentLength, GopCacheBytes = GopCacheBytes, Cameras = cameras };
+    }
+
     private static List<CameraConfiguration> ReadCameras(List<CameraModel?>? models, List<string> problems)
     {
         var cameras = new List<CameraConfiguration>();

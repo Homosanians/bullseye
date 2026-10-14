@@ -139,7 +139,15 @@ internal sealed partial class RtspStreamSession
             case RtspRequestPlay:
                 // From here on the watchdog listens for video only, with the stream's own timeout.
                 _isPlaying = true;
-                _watchdog?.Restart(_options.SilenceTimeout);
+                if (_options.LiveSilenceTimeout is { } live)
+                {
+                    _watchdog?.Restart(live);
+                }
+                else
+                {
+                    _watchdog?.Restart(_options.SilenceTimeout);
+                }
+
                 _playing.TrySetResult();
                 break;
             default:

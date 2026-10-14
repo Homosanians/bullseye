@@ -16,6 +16,7 @@ public sealed class SessionWatchdog
     private readonly TimeProvider _time;
     private long _timeoutTicks;
     private long _lastPacket;
+    private Func<TimeSpan>? _liveTimeout;
 
     public SessionWatchdog(TimeProvider time, TimeSpan timeout)
     {
@@ -39,7 +40,29 @@ public sealed class SessionWatchdog
     public void Restart(TimeSpan timeout)
     {
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(timeout, TimeSpan.Zero);
+        Volatile.Write(ref _liveTimeout, null);
         Interlocked.Exchange(ref _timeoutTicks, timeout.Ticks);
+        PacketReceived();
+    }
+
+    /// <summary>
+    /// As <see cref="Restart(TimeSpan)"/>, with a timeout that may change while the session goes on:
+    /// <paramref name="timeout"/> is asked at every check, so a new value counts within a quarter of a
+    /// second, against the silence there already is, and without the session being connected again.
+    /// It is called on the watchdog's thread and must return at once. An answer that is not above
+    /// zero is ignored, the first one too: the last usable timeout stays in force, which before the
+    /// first usable answer is the one the watchdog had. Nothing is thrown for such an answer: a session
+    /// must not end over a setting. Safe from any thread.
+    /// </summary>
+    public void Restart(Func<TimeSpan> timeout)
+    {
+        ArgumentNullException.ThrowIfNull(timeout);
+        if (timeout() is { } first && first > TimeSpan.Zero)
+        {
+            Interlocked.Exchange(ref _timeoutTicks, first.Ticks);
+        }
+
+        Volatile.Write(ref _liveTimeout, timeout);
         PacketReceived();
     }
 
@@ -56,6 +79,11 @@ public sealed class SessionWatchdog
             if (!isConnected())
             {
                 return RtspEndReason.ClosedByCamera;
+            }
+
+            if (Volatile.Read(ref _liveTimeout) is { } live && live() is { } now && now > TimeSpan.Zero)
+            {
+                Interlocked.Exchange(ref _timeoutTicks, now.Ticks);
             }
 
             TimeSpan left = TimeSpan.FromTicks(Interlocked.Read(ref _timeoutTicks)) - Silence;
