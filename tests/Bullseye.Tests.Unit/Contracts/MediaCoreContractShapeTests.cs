@@ -34,6 +34,11 @@ public partial class MediaCoreContractShapeTests
           1 SLOW_DISK_PRIORITY_PROTECT_LOW_QUALITY
           2 SLOW_DISK_PRIORITY_PROTECT_HIGH_QUALITY
           3 SLOW_DISK_PRIORITY_EQUAL
+        enum ApplyOutcome
+          0 APPLY_OUTCOME_UNSPECIFIED
+          1 APPLY_OUTCOME_APPLIED
+          2 APPLY_OUTCOME_SUPERSEDED
+          3 APPLY_OUTCOME_OLDER_VERSION
         enum StreamStatusState
           0 STREAM_STATUS_STATE_UNSPECIFIED
           1 STREAM_STATUS_STATE_CONNECTING
@@ -70,11 +75,16 @@ public partial class MediaCoreContractShapeTests
           7 global_retention RetentionSettings
           8 cameras repeated CameraSettings
           9 contract_revision int32
+        message CameraRefusal
+          1 camera_id string
+          2 reason string
         message ApplyReply
           1 applied_version int64
           2 streams_started int32
           3 streams_stopped int32
           4 streams_restarted int32
+          5 outcome ApplyOutcome
+          6 refused repeated CameraRefusal
         message StatusRequest
         message StreamStatus
           1 camera_id string
@@ -103,6 +113,10 @@ public partial class MediaCoreContractShapeTests
           3 filesystem_bytes optional int64
           4 reach_days optional double
           5 segments int64
+        message CameraState
+          1 camera_id string
+          2 runs_version optional int64
+          3 refused_reason string
         message StatusReply
           1 applied_version int64
           2 streams repeated StreamStatus
@@ -110,6 +124,7 @@ public partial class MediaCoreContractShapeTests
           4 alerts repeated Alert
           5 working_set_bytes int64
           6 contract_revision int32
+          7 cameras repeated CameraState
         message TimeRange
           1 start_unix_ms int64
           2 end_unix_ms int64
@@ -204,7 +219,7 @@ public partial class MediaCoreContractShapeTests
         // seconds from milliseconds. Counts and ids are listed here by name, once, as what they are.
         string[] counts =
         [
-            "version", "applied_version", "streams_started", "streams_stopped", "streams_restarted", "contract_revision",
+            "version", "applied_version", "runs_version", "streams_started", "streams_stopped", "streams_restarted", "contract_revision",
             "reconnects", "frames_dropped", "storage_failures", "segments", "width", "height",
         ];
         string[] units = ["_unix_ms", "_ms", "_seconds", "_days", "_bytes", "_percent", "_per_second"];

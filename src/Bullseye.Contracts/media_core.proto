@@ -176,9 +176,33 @@ message DesiredConfiguration {
   int32 contract_revision = 9;
 }
 
+// What became of a configuration that was sent.
+enum ApplyOutcome {
+  // Not said: a media core older than this field. The reader compares applied_version with the
+  // version it sent: the same is applied, a higher one is older_version.
+  APPLY_OUTCOME_UNSPECIFIED = 0;
+  // This configuration was applied and runs; the cameras it refused are listed in `refused`.
+  APPLY_OUTCOME_APPLIED = 1;
+  // A newer configuration that came while this one waited its turn was applied instead; the
+  // counts, the version and the refusals of the reply are that one's.
+  APPLY_OUTCOME_SUPERSEDED = 2;
+  // Not applied: the media core runs, applies or waits for a newer version. applied_version is
+  // the version that runs, and the counts are zero.
+  APPLY_OUTCOME_OLDER_VERSION = 3;
+}
+
+// One camera of a configuration that the media core would not run as it was asked to.
+message CameraRefusal {
+  // The camera's id as it was sent.
+  string camera_id = 1;
+  // Why, in words for a person that hold no address and no login. Absent: no reason was given.
+  string reason = 2;
+}
+
 // What applying a configuration did.
 message ApplyReply {
-  // The version that runs now: the one that was sent.
+  // The version that runs now: the one that was sent. With outcome APPLY_OUTCOME_OLDER_VERSION,
+  // the newer one that runs instead.
   int64 applied_version = 1;
   // How many streams were started because their camera is new.
   int32 streams_started = 2;
@@ -187,6 +211,11 @@ message ApplyReply {
   // How many streams were stopped and started again because their address, login or role
   // changed.
   int32 streams_restarted = 4;
+  // What became of the configuration. Absent: see APPLY_OUTCOME_UNSPECIFIED.
+  ApplyOutcome outcome = 5;
+  // The cameras of the configuration that were refused, each with its reason; the others were
+  // applied. A refused camera that ran before keeps running as it was. Absent: none was refused.
+  repeated CameraRefusal refused = 6;
 }
 
 // Nothing is asked for: the status is always whole.
@@ -283,6 +312,19 @@ message StorageStatus {
   int64 segments = 5;
 }
 
+// What the media core runs for one camera of the configuration it applied last.
+message CameraState {
+  // The camera's id.
+  string camera_id = 1;
+  // The configuration version the camera's running settings came from: lower than the applied
+  // version when the newer settings were refused. Absent: the camera runs nothing, because its
+  // settings were refused before it ever ran.
+  optional int64 runs_version = 2;
+  // Why the settings of the applied version were refused for this camera, in words for a person
+  // that hold no address and no login. Empty: it runs what it was last asked to.
+  string refused_reason = 3;
+}
+
 // Everything the media core reports about itself.
 message StatusReply {
   // The version of the configuration that runs. 0 until one was applied or loaded from disk.
@@ -298,6 +340,10 @@ message StatusReply {
   // The revision of this contract the media core was built with. Absent or 0: revision 1.
   // The control plane relies on nothing newer than this.
   int32 contract_revision = 6;
+  // Every camera of the applied configuration, with the version it runs and why the applied
+  // version was refused for it, if it was. Absent: a media core older than this field, which
+  // says nothing per camera.
+  repeated CameraState cameras = 7;
 }
 
 // A stretch of time: from start, up to and not including end.
