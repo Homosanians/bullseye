@@ -30,6 +30,8 @@ recordings/gate/main/2026-10-12/13/20261012T130509250Z.mp4
 - **The file name is the time of the segment's first frame,** to the millisecond.
 - **The path says everything about the segment:** which camera, which stream and when it starts. Nothing else is needed to find footage.
 
+Beside the camera directories, `index.sqlite` (with `index.sqlite-wal`, `index.sqlite-shm` and `index.sqlite.lock` while the recorder runs) lists every segment with its length, size and keyframes, for playback and retention. It is a copy of what the files say: the recorder fills it as segments close, and at every start it reads in any file it lacks, beside the recording, which never waits for it. Deleting it costs nothing but that reading at the next start. An index that cannot be read is moved aside, never deleted, and made again from the files. One recordings location has one index: a second recorder on the same `volumeRoot` refuses to start (exit code 3).
+
 ## What is in a file
 
 - **Video only.** The camera's H.264 or H.265 video, exactly as the camera encoded it. Audio is not recorded yet.

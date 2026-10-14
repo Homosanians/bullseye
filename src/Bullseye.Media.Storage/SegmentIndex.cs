@@ -78,11 +78,15 @@ public readonly record struct IndexTotals(long Segments, long ClosedBytes, long 
 /// list once <see cref="IsComplete"/> is true. The index never deletes, writes or renames a segment.
 /// </para>
 /// <para>
-/// Threading: the writer side (Opened, Grown, Closed, Removed, Forget, Dropped, ForgetDropsBefore) is
-/// called from one thread at a time, the volume's writing thread. <see cref="AddMissing"/> and
-/// <see cref="Verify"/> may run on any other thread meanwhile. There is one connection that writes, and
-/// every use of it takes one lock, so the file has one writer; a scan holds that lock for one batch of
-/// rows at a time. The readers may be called from any thread at any time and never wait for a write:
+/// Threading: every member may be called from any thread, at the same time as any other; the one rule is
+/// that the calls for one segment (<see cref="Opened"/>, <see cref="Grown"/>, <see cref="Closed"/>) come in
+/// that order, one at a time, as one recorder makes them. The recorders of a volume report from pool
+/// threads, each in its own order and all at once, and retention, playback and the reconcile call in beside
+/// them. The segments in memory are guarded by one lock, held for a dictionary step; the database has one
+/// connection that writes, and every use of it (closing a row, a removal, a drop, a scan's batch) takes a
+/// second lock, so the file has one writer and a scan holds that lock for one batch of rows at a time. A
+/// writer call can wait about a second for the database (<see cref="Closed"/>, <see cref="Dropped"/>) when a
+/// foreign program holds it. The readers may be called from any thread at any time and never wait for a write:
 /// each borrows a read-only connection of its own, and the file is in write-ahead-log mode. A lock file
 /// beside the index keeps a second index, in this or another process, from opening the same file.
 /// </para>
@@ -742,6 +746,11 @@ public sealed class SegmentIndex : IDisposable
     /// that does not show a file is no proof that the file is gone. <see cref="IndexRecovery.Removed"/> is always 0.
     /// <list type="bullet">
     /// <item>Segments that are open in the index are skipped; a row that exists is never changed.</item>
+    /// <item>Segments the store still has a live writer for (<see cref="ISegmentStore.IsWriting"/>) are skipped too, at
+    /// the listing and again before their row is written: their file has its final name from the moment it is begun,
+    /// before the recorder's report of it arrives, and a row made from it then would be short, and stay short, since a
+    /// row that exists is never changed. Their recorder reports them, or, after a crash, the next start reads the whole
+    /// file. They do not make the index incomplete.</item>
     /// <item>A file that cannot be read gets a row of no length, so retention still removes it by age.</item>
     /// <item>If the listing fails part way, the rows for what it did list are still written, the failure
     /// is in <see cref="IndexRecovery.ListingFailure"/>, <see cref="IsComplete"/> is false afterwards, and
@@ -777,7 +786,7 @@ public sealed class SegmentIndex : IDisposable
                 foreach (SegmentEntry entry in store.List())
                 {
                     SegmentId id = Key(entry.Id);
-                    if (IsOpen(id))
+                    if (IsOpen(id) || store.IsWriting(id))
                     {
                         continue;
                     }
@@ -794,7 +803,7 @@ public sealed class SegmentIndex : IDisposable
                         pending.Add(new IndexedSegment(id, durationTicks, Math.Max(0, entry.SizeBytes), Open: false));
                         if (pending.Count == ScanBatch)
                         {
-                            added += InsertMissing(pending);
+                            added += InsertMissing(pending, store);
                             pending.Clear();
                         }
                     }
@@ -810,7 +819,7 @@ public sealed class SegmentIndex : IDisposable
                 ReturnReader(connection);
             }
 
-            added += InsertMissing(pending);
+            added += InsertMissing(pending, store);
             _complete = failure is null;
             return new IndexRecovery(Rebuilt: false, added, Removed: 0, SetAside: null) { ListingFailure = failure };
         }
@@ -950,7 +959,7 @@ public sealed class SegmentIndex : IDisposable
     }
 
     /// <summary>Writes the rows of a batch that are still missing, in one transaction. Returns how many were written.</summary>
-    private int InsertMissing(List<IndexedSegment> batch)
+    private int InsertMissing(List<IndexedSegment> batch, ISegmentStore store)
     {
         if (batch.Count == 0)
         {
@@ -967,7 +976,7 @@ public sealed class SegmentIndex : IDisposable
         foreach (IndexedSegment segment in batch)
         {
             // Removed since its file was read (and the removal holds this lock, so it is before or after, not between), or opened since.
-            if (_removedDuringScan!.Contains(segment.Id) || IsOpen(segment.Id))
+            if (_removedDuringScan!.Contains(segment.Id) || IsOpen(segment.Id) || store.IsWriting(segment.Id))
             {
                 continue;
             }
