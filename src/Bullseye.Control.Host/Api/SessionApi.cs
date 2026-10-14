@@ -56,7 +56,7 @@ public static class SessionApi
 
         // Sign-out is checked with AddCamera only because the Phase 1 action list has no "any
         // signed-in user" action and the one user is an admin. When Phase 5 adds viewers, sign-out
-        // states no action and relies on the group's session check alone (Access.MapApi).
+        // states no action and relies on the session gate alone (Access.UseSessionGate).
         session.MapDelete("session", (HttpContext context, AccountStore accounts, ILoggerFactory loggers) =>
         {
             accounts.CloseSession(SessionMiddleware.SessionToken(context));
