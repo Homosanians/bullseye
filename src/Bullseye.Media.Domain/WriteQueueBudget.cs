@@ -183,6 +183,21 @@ public sealed class WriteQueueBudget
     };
 
     /// <summary>
+    /// What the class of <paramref name="role"/> may hold in all under <paramref name="usage"/>: three quarters of the
+    /// budget, rounded down, for the class that gives way; the whole budget otherwise. The rule <see cref="TryReserve(StreamRole, long, out WriteQueueReservation?, out WriteQueueRefusal)"/> applies.
+    /// </summary>
+    public static long ShareFor(WriteQueueUsage usage, StreamRole role)
+    {
+        bool givesWay = usage.Priority switch
+        {
+            WriteQueuePriority.ProtectLowQuality => role == StreamRole.Main,
+            WriteQueuePriority.ProtectHighQuality => role == StreamRole.Sub,
+            _ => false,
+        };
+        return givesWay ? GivingWayShare(usage.TotalBytes) : usage.TotalBytes;
+    }
+
+    /// <summary>
     /// Takes <paramref name="bytes"/> out of the budget for a frame of a stream, or refuses and takes nothing.
     /// It never waits: a frame larger than the whole budget is refused every time.
     /// </summary>

@@ -270,7 +270,7 @@ public class RecordingFeedBudgetTests
         Assert.Equal(3, feed.FramesDropped);
         Assert.Equal(0, feed.Recorder.Counters.FramesDropped);
         Assert.Equal(1, feed.DropsReported);
-        Assert.Equal(new SlowDiskState(false, null, StartUtc.AddSeconds(3), 1, 3, 0, 0, 1), feed.SlowDisk);
+        Assert.Equal(new SlowDiskState(false, null, StartUtc.AddSeconds(3), 1, 3, 0, 0, 1, StartUtc.AddSeconds(2)), feed.SlowDisk);
 
         List<LoggedLine> lines = Lines("disk is too slow", atLeast: 2);
         Assert.Equal(2, lines.Count);
@@ -325,6 +325,120 @@ public class RecordingFeedBudgetTests
         }
 
         Assert.Equal(0, budget.UsedBytes);
+    }
+
+    /// <summary>
+    /// A disk steadily too slow: it writes one queued piece of work for every two frames that arrive, for 120 groups of
+    /// 25 frames. Returns the segments as a reader finds them: how many frames each fragment holds.
+    /// </summary>
+    private async Task<List<int[]>> SteadyOverload(RecordingFeed feed)
+    {
+        int arrived = 0;
+        for (int second = 0; second < 120; second++)
+        {
+            for (int i = 0; i < 25; i++)
+            {
+                feed.Append(i == 0 ? Key(second * S) : Delta((second * S) + (i * F)));
+                if (++arrived % 2 == 0 && _queued.TryDequeue(out Action? work))
+                {
+                    work();
+                }
+            }
+        }
+
+        feed.Complete();
+        RunQueued();
+        Assert.True(await Delivered(feed));
+        return
+        [
+            .. _store.Segments.Select(segment =>
+            {
+                using MemoryStream stream = segment.Open();
+                return FragmentReader.Read(stream).Fragments.Select(fragment => fragment.SampleCount).ToArray();
+            }),
+        ];
+    }
+
+    [Fact]
+    public async Task On_a_disk_steadily_too_slow_whole_runs_of_groups_are_written_and_whole_runs_dropped_not_one_of_each_per_group()
+    {
+        // Room for eight groups; the disk keeps up with half of what arrives.
+        var budget = new WriteQueueBudget(8L * (KeyBytes + (24L * DeltaBytes)), WriteQueuePriority.Equal);
+        RecordingFeed feed = Feed(StreamRole.Main, budget);
+
+        List<int[]> segments = await SteadyOverload(feed);
+
+        // Before the fix every group was a drop and a segment of its own: 118 of each in 120 groups.
+        Assert.True(segments.Count <= 12, $"{segments.Count} segments in 120 groups");
+        Assert.True(Drops().Count <= 12, $"{Drops().Count} drops in 120 groups");
+        Assert.InRange(feed.FramesDropped, 1000, 2000);
+
+        // A drop resumes at a keyframe and what follows is whole groups: only a segment's last fragment, the head of the
+        // group in which the next drop began, may be short.
+        Assert.All(segments, fragments =>
+        {
+            Assert.True(fragments.Length >= 4, $"a segment of {fragments.Length} fragment(s)");
+            Assert.All(fragments[..^1], samples => Assert.Equal(25, samples));
+        });
+        Assert.All(Drops(), drop => Assert.Equal(0, (drop.End - StartUtc).Ticks % TimeSpan.TicksPerSecond));
+    }
+
+    [Fact]
+    public async Task On_a_disk_steadily_too_slow_with_room_for_about_one_group_every_group_written_is_whole()
+    {
+        // The reviewer's case: room for a keyframe and 30 delta frames, a group being a keyframe and 24.
+        var budget = new WriteQueueBudget(KeyBytes + (30L * DeltaBytes), WriteQueuePriority.Equal);
+        RecordingFeed feed = Feed(StreamRole.Main, budget);
+
+        List<int[]> segments = await SteadyOverload(feed);
+
+        // Room for one group cannot carry more than one at a time; but no group is resumed and then cut short.
+        Assert.True(segments.Count <= 60, $"{segments.Count} segments in 120 groups");
+        Assert.All(segments, fragments => Assert.All(fragments[..^1], samples => Assert.Equal(25, samples)));
+        Assert.All(segments, fragments => Assert.Equal(25, fragments[0]));
+    }
+
+    [Fact]
+    public void Drops_less_than_five_minutes_apart_are_one_episode_of_a_slow_disk_and_a_later_one_begins_another()
+    {
+        var budget = new WriteQueueBudget(1L * KeyBytes, WriteQueuePriority.Equal);
+        RecordingFeed feed = Feed(StreamRole.Main, budget);
+        void DropAt(int second)
+        {
+            feed.Append(Key(second * S));
+            feed.Append(Key((second + 1) * S)); // refused: a drop
+            RunQueued();
+            feed.Append(Key((second + 2) * S)); // fits: the drop ends
+            RunQueued();
+        }
+
+        DropAt(0);
+        DropAt(60);
+        DropAt(240);
+        Assert.Equal(StartUtc.AddSeconds(1), feed.SlowDisk.SlowSince);
+        Assert.Equal(StartUtc.AddSeconds(242), feed.SlowDisk.LastDropEnded);
+
+        // Five minutes without a drop end the episode; the next drop begins a new one.
+        DropAt(542);
+        Assert.Equal(StartUtc.AddSeconds(543), feed.SlowDisk.SlowSince);
+        Assert.Equal(4, feed.SlowDisk.DropsBegun);
+    }
+
+    [Fact]
+    public void A_keyframe_that_can_never_fit_during_a_drop_for_a_slow_disk_is_counted_and_said_as_a_configuration_problem()
+    {
+        var budget = new WriteQueueBudget(2L * KeyBytes, WriteQueuePriority.Equal);
+        RecordingFeed feed = Feed(StreamRole.Main, budget);
+        feed.Append(Key(0));
+        feed.Append(Key(S));
+        feed.Append(Key(2 * S)); // the disk is too slow: a drop begins
+        RunQueued();
+        feed.Append(new AccessUnit(At(3 * S), true, new byte[(2 * KeyBytes) + 1])); // larger than the budget can ever hold
+        feed.Append(Delta((3 * S) + F));
+
+        Assert.Equal((1L, 2L), (feed.SlowDisk.FramesDroppedSlowDisk, feed.SlowDisk.FramesDroppedTooLarge));
+        LoggedLine line = Assert.Single(Lines("can ever hold", atLeast: 1));
+        Assert.Equal(LogLevel.Error, line.Level);
     }
 
     [Fact]
@@ -445,7 +559,7 @@ public class RecordingFeedBudgetTests
         feed.Append(Key(0));
         feed.Append(Key(S));
 
-        Assert.Equal(new SlowDiskState(true, StartUtc, null, 0, 0, 2, 0, 1), feed.SlowDisk);
+        Assert.Equal(new SlowDiskState(true, StartUtc, null, 0, 0, 2, 0, 1, StartUtc), feed.SlowDisk);
         LoggedLine line = Assert.Single(Lines("can ever hold", atLeast: 1));
         Assert.Equal(LogLevel.Error, line.Level);
         Assert.Equal(WriteQueueBudget.SmallestBytesFor(KeyBytes), line.Properties["SmallestBytes"]);

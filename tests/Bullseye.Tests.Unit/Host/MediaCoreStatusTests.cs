@@ -78,7 +78,7 @@ public class MediaCoreStatusTests
         Assert.Equal(25, status.Measured.FramesPerSecond!.Value, precision: 3);
         Assert.Equal(2, status.Measured.GopSeconds!.Value, precision: 3);
         Assert.Null(status.StoppedReason);
-        Assert.Equal(new SlowDiskState(false, null, null, 0, 0, 0, 0, 0), status.SlowDisk);
+        Assert.Equal(new SlowDiskState(false, null, null, 0, 0, 0, 0, 0, null), status.SlowDisk);
         Assert.True(core.RecordedBitsPerSecond() > 0);
 
         // Once the newest frame is older than the stream's silence timeout, what was measured is not what it records now.

@@ -167,14 +167,23 @@ public sealed class MediaCoreBudgetTests : IDisposable
         Task<ApplyResult> applying = core.ApplyAsync(Config(2, 8 * GroupBytes, WriteQueuePriority.ProtectLowQuality, Camera("gate", subRecorded: false)));
         Until(() => core.Budget.Priority == WriteQueuePriority.Equal, "the priority did not follow the configuration");
 
-        // With nothing to protect, main may use the whole budget: its next keyframe fits, and the drop ends there.
-        _cameras.Last("gate/main").Deliver(groups: 2);
-        Assert.False(main.Feed.SlowDisk.Dropping);
-        Assert.Equal(1, main.Feed.DropsReported);
-        Assert.Equal(8 * GroupBytes, core.Budget.UsedBytes);
-
+        // With nothing to protect, main may use the whole budget.
+        Assert.Equal(8 * GroupBytes, WriteQueueBudget.ShareFor(core.Budget.Snapshot(), StreamRole.Main));
         ReleaseWriter();
         Assert.Equal(1, (await applying.WaitAsync(Soon)).Adjusted);
+        Until(() => core.Budget.UsedBytes == 0, "the queued frames did not give their bytes back");
+
+        // Once the queues have drained, main resumes at a keyframe; on the next stall it fills all eight groups, not six.
+        _cameras.Last("gate/main").Deliver(groups: 1);
+        Assert.False(main.Feed.SlowDisk.Dropping);
+        Assert.Equal(1, main.Feed.DropsReported);
+        Until(() => core.Budget.UsedBytes == 0, "the queued frames did not give their bytes back");
+        _writerHeld.Reset();
+        _writerReleased.Reset();
+        HoldWriter(core);
+        _cameras.Last("gate/main").Deliver(groups: 9);
+        Assert.Equal(8 * GroupBytes, core.Budget.Snapshot().MainBytes);
+        ReleaseWriter();
         Until(() => core.Budget.UsedBytes == 0, "the queued frames did not give their bytes back");
         Assert.True(await core.StopAsync().WaitAsync(Soon));
         await core.DisposeAsync();

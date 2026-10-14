@@ -45,6 +45,11 @@ public sealed class RecordingFeed
 
     private static readonly long TellTicks = (long)(TellInterval.TotalSeconds * MediaTime.ClockRate);
 
+    /// <summary>How much stream time without a drop ends an episode of a slow disk (<see cref="SlowDiskState.SlowSince"/>).</summary>
+    public static readonly TimeSpan SlowEpisodeGap = TimeSpan.FromMinutes(5);
+
+    private static readonly long SlowEpisodeGapTicks = (long)(SlowEpisodeGap.TotalSeconds * MediaTime.ClockRate);
+
     private readonly Func<Action, bool> _post;
     private readonly WriteQueueBudget _budget;
     private readonly ILogger _logger;
@@ -60,6 +65,11 @@ public sealed class RecordingFeed
     private long _dropFrames;
     private bool _dropNeverFits;
     private bool _dropLogged;
+    private bool _dropTooSmallSaid;
+
+    // The stream's groups of pictures, measured as they arrive: the one in progress and the last whole one.
+    private long _groupBytes;
+    private long _lastGroupBytes;
 
     // Which drops are logged: one per TellInterval of stream time, and how many were not since the last that was.
     private MediaTime? _lastLogged;
@@ -75,6 +85,7 @@ public sealed class RecordingFeed
     private long _dropsBegun;
     private long _droppingSinceTicks;
     private long _lastDropEndedTicks;
+    private long _slowSinceTicks;
     private long _faults;
 
     /// <param name="recorder">The stream's recorder. Only the queued work touches it.</param>
@@ -138,7 +149,8 @@ public sealed class RecordingFeed
                 Interlocked.Read(ref _framesDroppedSlowDisk),
                 Interlocked.Read(ref _framesDroppedTooLarge),
                 Interlocked.Read(ref _framesDroppedWriterStopped),
-                Interlocked.Read(ref _dropsBegun));
+                Interlocked.Read(ref _dropsBegun),
+                Interlocked.Read(ref _slowSinceTicks) is not 0 and long slow ? new MediaTime(slow).ToUtc() : null);
         }
     }
 
@@ -154,10 +166,28 @@ public sealed class RecordingFeed
         ArgumentNullException.ThrowIfNull(unit);
         int bytes = unit.Data.Length;
 
+        // The size of the stream's last whole group of pictures, keyframe to keyframe, dropped frames included.
+        if (unit.IsKeyframe)
+        {
+            _lastGroupBytes = _groupBytes;
+            _groupBytes = 0;
+        }
+
+        _groupBytes += bytes;
+
         // During a drop only a keyframe may end it; anything else is dropped without asking the budget.
         if (_dropping && !unit.IsKeyframe)
         {
             Dropped(unit);
+            return;
+        }
+
+        // A keyframe ends a drop only when the queues have drained well: see MayResume. Otherwise a disk that is
+        // steadily too slow would let one keyframe in, run out of room in the middle of its group, and begin a new
+        // drop, a segment and a drop row for every group.
+        if (_dropping && !MayResume(bytes, out bool neverFits))
+        {
+            Dropped(unit, neverFits);
             return;
         }
 
@@ -167,7 +197,7 @@ public sealed class RecordingFeed
         {
             if (_dropping)
             {
-                Dropped(unit);
+                Dropped(unit, refusal == WriteQueueRefusal.NeverFits);
             }
             else
             {
@@ -211,8 +241,28 @@ public sealed class RecordingFeed
         _post(() => Guarded(Recorder.Complete, framesInHand: 0));
     }
 
+    /// <summary>The configuration problem, once per drop: this frame can never fit in the budget.</summary>
+    private void SayTooSmall(AccessUnit unit)
+    {
+        _dropTooSmallSaid = true;
+        string camera = _camera;
+        string stream = _stream;
+        long frameBytes = unit.Data.Length;
+        long totalBytes = _budget.TotalBytes;
+        long smallest = WriteQueueBudget.SmallestBytesFor(frameBytes);
+        Say(logger => HostLog.BudgetTooSmall(logger, camera, stream, frameBytes, totalBytes, smallest));
+    }
+
     private void BeginDrop(AccessUnit unit, WriteQueueRefusal refusal)
     {
+        // A drop that begins after SlowEpisodeGap without one begins an episode of a slow disk.
+        long ended = Interlocked.Read(ref _lastDropEndedTicks);
+        if (Interlocked.Read(ref _slowSinceTicks) == 0 || unit.Time.Ticks < ended || unit.Time.Ticks - ended >= SlowEpisodeGapTicks)
+        {
+            Interlocked.Exchange(ref _slowSinceTicks, Math.Max(1, unit.Time.Ticks));
+        }
+
+        _dropTooSmallSaid = false;
         _dropping = true;
         _dropFrom = unit.Time;
         _dropLast = unit.Time;
@@ -243,9 +293,7 @@ public sealed class RecordingFeed
         WriteQueueUsage usage = _budget.Snapshot();
         if (_dropNeverFits)
         {
-            long frameBytes = unit.Data.Length;
-            long smallest = WriteQueueBudget.SmallestBytesFor(frameBytes);
-            Say(logger => HostLog.BudgetTooSmall(logger, camera, stream, frameBytes, usage.TotalBytes, smallest));
+            SayTooSmall(unit);
         }
         else
         {
@@ -253,8 +301,43 @@ public sealed class RecordingFeed
         }
     }
 
-    private void Dropped(AccessUnit unit)
+    /// <summary>
+    /// Whether a keyframe of <paramref name="bytes"/> may end the drop: the stream's class holds no more than half of
+    /// what it may hold, and there is room for the keyframe and a group as large as the stream's last one (or for half
+    /// its share, when a group is larger than that). Then several whole groups are written before the room can run out
+    /// again, and a disk that is steadily too slow costs a drop every few groups, of whole groups, instead of one per group.
+    /// </summary>
+    /// <param name="bytes">The keyframe's size.</param>
+    /// <param name="neverFits">The keyframe is larger than the class may ever hold.</param>
+    private bool MayResume(long bytes, out bool neverFits)
     {
+        WriteQueueUsage usage = _budget.Snapshot();
+        long share = WriteQueueBudget.ShareFor(usage, _role);
+        long held = _role == StreamRole.Main ? usage.MainBytes : usage.SubBytes;
+        neverFits = bytes > share;
+        if (neverFits)
+        {
+            return false;
+        }
+
+        long room = Math.Min(usage.TotalBytes - usage.UsedBytes, share - held);
+        long wanted = Math.Max(bytes, Math.Min(bytes + _lastGroupBytes, share / 2));
+        return held <= share / 2 && room >= wanted;
+    }
+
+    /// <param name="unit">A frame of the drop in progress.</param>
+    /// <param name="neverFits">For a keyframe the budget refused: whether it can never fit. Decides, per keyframe, which count the drop's frames go to from here.</param>
+    private void Dropped(AccessUnit unit, bool? neverFits = null)
+    {
+        if (neverFits is { } tooLarge && tooLarge != _dropNeverFits)
+        {
+            _dropNeverFits = tooLarge;
+            if (tooLarge && !_dropTooSmallSaid)
+            {
+                SayTooSmall(unit);
+            }
+        }
+
         _dropLast = unit.Time;
         CountDropped();
         if (unit.Time.Ticks - _dropToldUpTo.Ticks >= TellTicks)
