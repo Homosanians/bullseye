@@ -61,7 +61,13 @@ namespace Bullseye.Media.Recording;
 /// Audio is not recorded: the MP4 writer has no audio track yet, so the recorder is given video only.
 /// </para>
 /// <para>
-/// Threading: every method is called from one thread at a time. <see cref="Counters"/> may be read from any thread.
+/// Reports: with a <see cref="SegmentEvents"/> the recorder says what it did to the store (segment opened, grown,
+/// closed; footage dropped), after the store step it speaks of is done. Delivery is behind the recording, on a
+/// pool thread, and a receiver that throws or blocks cannot change a byte of what is recorded: see <see cref="SegmentEvents"/>.
+/// </para>
+/// <para>
+/// Threading: every method is called from one thread at a time. <see cref="Counters"/> may be read from any thread,
+/// and <see cref="SegmentLength"/> may be set from any thread.
 /// </para>
 /// </summary>
 public sealed class StreamRecorder
@@ -71,6 +77,7 @@ public sealed class StreamRecorder
     private readonly string _streamName;
     private readonly TimeSpan _maxSampleDuration;
     private long _segmentTicks;
+    private readonly SegmentReporter? _report;
     private readonly long _maxSampleTicks;
     private readonly long _jumpToleranceTicks;
     private readonly long _jumpFactor;
@@ -85,6 +92,9 @@ public sealed class StreamRecorder
     private ISegmentWriter? _segment;
     private MediaTime? _segmentStart;
     private DateTimeOffset _segmentStartUtc;
+    private SegmentId _segmentId;
+    private MediaTime _segmentOrigin;
+    private long _segmentBytes;
     private int _fragmentsInSegment;
     private bool _awaitingKeyframe = true;
 
@@ -106,7 +116,13 @@ public sealed class StreamRecorder
     private long _storageFailures;
     private long _bytesWritten;
 
-    public StreamRecorder(string cameraId, StreamRole stream, ISegmentStore store, StreamRecorderOptions options, ILogger logger)
+    // A stretch of frames that reached the recorder and were lost to it, not reported yet: its first frame and its last so far.
+    private MediaTime? _dropFrom;
+    private MediaTime _dropLast;
+    private DropCause _dropCause;
+    private long _dropToldUpTo;
+
+    public StreamRecorder(string cameraId, StreamRole stream, ISegmentStore store, StreamRecorderOptions options, ILogger logger, SegmentEvents? events = null)
     {
         ArgumentNullException.ThrowIfNull(store);
         ArgumentNullException.ThrowIfNull(options);
@@ -135,6 +151,7 @@ public sealed class StreamRecorder
         _jumpFactor = options.JumpFactor;
         _maxGopBytes = options.MaxGopBytes;
         _logIntervalTicks = Ticks(options.FailureLogInterval);
+        _report = events is null ? null : new SegmentReporter(events, logger, cameraId, stream);
     }
 
     public string CameraId { get; }
@@ -142,18 +159,41 @@ public sealed class StreamRecorder
     public StreamRole Stream { get; }
 
     /// <summary>
-    /// A new segment starts at the first keyframe at or after this long into the current one. It
-    /// may be changed while recording, from the thread that calls the recorder; the change applies at the next keyframe.
+    /// A new segment starts at the first keyframe at or after this long into the current one. It may be
+    /// changed while recording, from any thread; the change applies from the next keyframe on.
     /// </summary>
     public TimeSpan SegmentLength
     {
-        get => TimeSpan.FromTicks(_segmentTicks >= long.MaxValue / 1000 ? long.MaxValue : _segmentTicks * 1000 / 9);
+        get
+        {
+            long ticks = Volatile.Read(ref _segmentTicks);
+            return TimeSpan.FromTicks(ticks >= long.MaxValue / 1000 ? long.MaxValue : ticks * 1000 / 9);
+        }
+
         set
         {
             ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(value, TimeSpan.Zero);
-            _segmentTicks = Ticks(value);
+            Volatile.Write(ref _segmentTicks, Ticks(value));
         }
     }
+
+    /// <summary>
+    /// A task that completes when every report made so far has been handed to the <see cref="SegmentEvents"/>
+    /// (or threw there). Completed at once when there are no events. Reporting runs behind the recording, so
+    /// a host that stops waits for this, with its own time limit, before it closes the index. Never needed
+    /// for the recording itself.
+    /// </summary>
+    public Task ReportsDelivered() => _report?.Delivered() ?? Task.CompletedTask;
+
+    /// <summary>
+    /// True once a report other than a growth was left out because the receiver stayed too far behind: what it
+    /// knows of the segments cannot be trusted until it is reconciled with the files. Stays true until
+    /// <see cref="TakeReportsLost"/>. Always false without events.
+    /// </summary>
+    public bool ReportsLost => _report?.ReportsLost ?? false;
+
+    /// <summary>Says whether <see cref="ReportsLost"/> was true, and clears it; the host reconciles when this returns true.</summary>
+    public bool TakeReportsLost() => _report?.TakeReportsLost() ?? false;
 
     public RecorderCounters Counters => new(
         Volatile.Read(ref _segmentsCompleted),
@@ -224,7 +264,7 @@ public sealed class StreamRecorder
         {
             // The group of pictures before this keyframe is whole now; its last frame lasts until here.
             WritePending(unit.Time);
-            if (_segmentStart is { } start && unit.Time.Ticks - start.Ticks >= _segmentTicks)
+            if (_segmentStart is { } start && unit.Time.Ticks - start.Ticks >= Volatile.Read(ref _segmentTicks))
             {
                 CompleteSegment();
             }
@@ -235,12 +275,19 @@ public sealed class StreamRecorder
         else if (_awaitingKeyframe)
         {
             Interlocked.Increment(ref _framesDropped);
+            if (_dropFrom is not null)
+            {
+                // Still the stretch that a storage failure or a refused group began.
+                _dropLast = unit.Time;
+                TellOpenDrop();
+            }
+
             return;
         }
 
         if (_pendingBytes + unit.Data.Length > _maxGopBytes)
         {
-            DropPending(extraFrames: 1, $"the group of pictures passed {_maxGopBytes} bytes without a keyframe");
+            DropPending(unit.Time, $"the group of pictures passed {_maxGopBytes} bytes without a keyframe");
             return;
         }
 
@@ -264,6 +311,8 @@ public sealed class StreamRecorder
             _awaitingKeyframe = true;
         }
     }
+
+    private const long OpenDropTellTicks = 60L * MediaTime.ClockRate;
 
     private static long Ticks(TimeSpan span) => span.Ticks >= long.MaxValue / 9 ? long.MaxValue : span.Ticks * 9 / 1000;
 
@@ -313,8 +362,16 @@ public sealed class StreamRecorder
     /// <summary>Ends the segment at a break: the frames in hand are written without reaching across it.</summary>
     private void EndSegment()
     {
-        WritePending(next: null);
-        CompleteSegment();
+        try
+        {
+            WritePending(next: null);
+            CompleteSegment();
+        }
+        finally
+        {
+            // Nothing was stored after the lost frames: the stretch ends where the last of them did.
+            FlushDrop(storedAt: null);
+        }
     }
 
     /// <summary>Writes the frames in hand as one fragment. When this returns or throws, none are in hand and each is counted as written or dropped.</summary>
@@ -339,7 +396,7 @@ public sealed class StreamRecorder
                 if (_pace <= 0)
                 {
                     accounted = true;
-                    Drop(units.Count);
+                    Drop(units, DropReason.NoLength);
                     AbandonSegment();
                     return;
                 }
@@ -362,7 +419,7 @@ public sealed class StreamRecorder
             {
                 // What the writer will not take: a keyframe without parameter sets, a broken SPS, a frame that is no frame.
                 accounted = true;
-                Drop(units.Count);
+                Drop(units, DropReason.WriterRefused);
                 if (_groupDroppedLog.Passes(_lastTime, _logIntervalTicks, out long suppressed))
                 {
                     RecorderLog.GroupDropped(_logger, CameraId, _streamName, units.Count, refused.Message, suppressed);
@@ -382,7 +439,7 @@ public sealed class StreamRecorder
             catch (SegmentStoreException error)
             {
                 accounted = true;
-                Drop(units.Count);
+                Drop(units, DropReason.StoreFailed);
                 StorageFailed(error);
             }
         }
@@ -392,7 +449,7 @@ public sealed class StreamRecorder
             {
                 // Something that is neither a refused frame nor a storage failure is on its way out: a bug.
                 // The frames are gone all the same, and the next keyframe starts over.
-                Drop(units.Count);
+                Drop(units, DropReason.Unexpected);
                 AbandonSegment();
             }
         }
@@ -451,16 +508,37 @@ public sealed class StreamRecorder
         {
             ReadOnlyMemory<byte> header = _writer!.CreateInitSegment();
             _segmentStartUtc = _segmentStart!.Value.ToUtc();
-            _segment = _store.Begin(new SegmentId(CameraId, Stream, _segmentStartUtc), header);
+            _segmentId = FileName(new SegmentId(CameraId, Stream, _segmentStartUtc));
+            _segment = _store.Begin(_segmentId, header);
+
+            // Begin returned: the header is in the file and the file has its name. Only now is the segment real.
+            _segmentOrigin = units[0].Time;
+            _segmentBytes = header.Length;
             bytes += header.Length;
+            _report?.Opened(_segmentId, header.Length);
         }
 
+        long offset = _segmentBytes;
         _segment.Append(fragment);
+
+        // Append returned: the fragment is the store's.
+        _segmentBytes += fragment.Length;
         _fragmentsInSegment++;
         Interlocked.Increment(ref _fragmentsWritten);
         Interlocked.Add(ref _framesWritten, units.Count);
         Interlocked.Add(ref _bytesWritten, bytes);
+        _report?.Grown(_segmentId, new SegmentGrowth(
+            _segmentBytes,
+            _writer!.End!.Value.Ticks - _segmentOrigin.Ticks,
+            offset,
+            units[0].Time.Ticks - _segmentOrigin.Ticks,
+            _fragmentsInSegment - 1));
+        FlushDrop(storedAt: units[0].Time);
     }
+
+    /// <summary>The id as the store names the file: to the millisecond.</summary>
+    private static SegmentId FileName(SegmentId id) =>
+        id with { StartUtc = DateTimeOffset.FromUnixTimeMilliseconds(id.StartUtc.ToUnixTimeMilliseconds()) };
 
     private void CompleteSegment()
     {
@@ -475,9 +553,11 @@ public sealed class StreamRecorder
             return;
         }
 
+        bool completed = false;
         try
         {
             segment.Complete();
+            completed = true;
             Interlocked.Increment(ref _segmentsCompleted);
             RecorderLog.SegmentCompleted(_logger, CameraId, _streamName, _segmentStartUtc, fragments);
         }
@@ -488,6 +568,7 @@ public sealed class StreamRecorder
         finally
         {
             segment.Dispose();
+            _report?.Closed(_segmentId, completed);
         }
     }
 
@@ -500,7 +581,11 @@ public sealed class StreamRecorder
         _segmentStart = null;
         _fragmentsInSegment = 0;
         _awaitingKeyframe = true;
-        segment?.Dispose();
+        if (segment is not null)
+        {
+            segment.Dispose();
+            _report?.Closed(_segmentId, false);
+        }
     }
 
     private void StorageFailed(SegmentStoreException error)
@@ -515,12 +600,13 @@ public sealed class StreamRecorder
         }
     }
 
-    private void DropPending(int extraFrames, string reason)
+    private void DropPending(MediaTime frameInHand, string reason)
     {
-        int frames = _pending.Count + extraFrames;
+        int frames = _pending.Count + 1;
+        MediaTime first = _pending.Count > 0 ? _pending[0].Time : frameInHand;
         _pending = [];
         _pendingBytes = 0;
-        Drop(frames);
+        Drop(frames, first, frameInHand, DropCause.GroupOversize);
         if (_groupDroppedLog.Passes(_lastTime, _logIntervalTicks, out long suppressed))
         {
             RecorderLog.GroupDropped(_logger, CameraId, _streamName, frames, reason, suppressed);
@@ -530,7 +616,94 @@ public sealed class StreamRecorder
         _awaitingKeyframe = true;
     }
 
-    private void Drop(int frames) => Interlocked.Add(ref _framesDropped, frames);
+    /// <summary>Why the recorder lost frames it had, in its own terms.</summary>
+    private enum DropReason
+    {
+        /// <summary>A keyframe on its own at the start of a segment, and no pace to say how long it lasts.</summary>
+        NoLength,
+
+        /// <summary>The MP4 writer refused the group.</summary>
+        WriterRefused,
+
+        /// <summary>The store threw a <see cref="SegmentStoreException"/>.</summary>
+        StoreFailed,
+
+        /// <summary>The store threw something else: a bug of the store's; the frames are lost all the same.</summary>
+        Unexpected,
+    }
+
+    /// <summary>The one place where the recorder's reasons become the causes the index stores.</summary>
+    private static DropCause CauseOf(DropReason reason) => reason switch
+    {
+        DropReason.NoLength => DropCause.LoneKeyframe,
+        DropReason.WriterRefused => DropCause.GroupRefused,
+        DropReason.StoreFailed => DropCause.StorageFailure,
+        DropReason.Unexpected => DropCause.StorageFailure,
+        _ => throw new ArgumentOutOfRangeException(nameof(reason), reason, null),
+    };
+
+    private void Drop(List<AccessUnit> units, DropReason reason) => Drop(units.Count, units[0].Time, units[^1].Time, CauseOf(reason));
+
+    /// <summary>Counts frames the recorder received and lost, and adds them to the stretch of lost footage in progress.</summary>
+    private void Drop(int frames, MediaTime first, MediaTime last, DropCause cause)
+    {
+        Interlocked.Add(ref _framesDropped, frames);
+        if (_dropFrom is not null && cause != _dropCause)
+        {
+            // Another cause starts another drop, from where this one's frames begin.
+            FlushDrop(storedAt: first);
+        }
+
+        if (_dropFrom is null)
+        {
+            _dropFrom = first;
+            _dropCause = cause;
+            _dropToldUpTo = first.Ticks;
+        }
+
+        _dropLast = last;
+        TellOpenDrop();
+    }
+
+    /// <summary>Tells of a stretch that is still going on once a minute of stream time, so that it is not all lost with the process.</summary>
+    private void TellOpenDrop()
+    {
+        if (_dropFrom is { } from && _report is not null && _dropLast.Ticks - _dropToldUpTo >= OpenDropTellTicks)
+        {
+            _dropToldUpTo = _dropLast.Ticks;
+            Tell(from, _dropLast.Ticks + _pace);
+        }
+    }
+
+    private void Tell(MediaTime from, long end)
+    {
+        if (_report is null)
+        {
+            return;
+        }
+
+        // A lone keyframe with no pace to measure it by has no length: it is told as the shortest stretch there is.
+        DateTimeOffset start = FileName(new SegmentId(CameraId, Stream, from.ToUtc())).StartUtc;
+        DateTimeOffset stop = FileName(new SegmentId(CameraId, Stream, new MediaTime(end).ToUtc())).StartUtc;
+        _report.Dropped(new DropRange(CameraId, Stream, start, stop > start ? stop : start.AddMilliseconds(1), _dropCause));
+    }
+
+    /// <summary>
+    /// Reports the stretch of lost frames, when there is one. It ends where the next stored footage
+    /// begins (<paramref name="storedAt"/>) or, when nothing was stored after it, one frame after its last
+    /// lost frame. Those are the bounds of the gap in the files: the footage before it ends exactly where
+    /// the first lost frame was due (the writer lets a fragment last until the next one's first frame).
+    /// </summary>
+    private void FlushDrop(MediaTime? storedAt)
+    {
+        if (_dropFrom is not { } from)
+        {
+            return;
+        }
+
+        _dropFrom = null;
+        Tell(from, storedAt?.Ticks ?? _dropLast.Ticks + _pace);
+    }
 
     /// <summary>Lets one line through per interval of stream time and counts the ones it held back.</summary>
     private struct LogLimit

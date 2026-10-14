@@ -20,4 +20,7 @@ internal static partial class RecorderLog
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Storing a segment of {Camera}/{Stream} failed ({Failure}); its frames are dropped until the next keyframe, which starts a new segment. {Suppressed} failure(s) since the last such line were not logged")]
     public static partial void StorageFailed(ILogger logger, Exception error, string camera, string stream, SegmentStoreFailure failure, long suppressed);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The receiver of the segment reports of {Camera}/{Stream} threw; that report is lost, recording is not affected ({Failures} failure(s) so far, one line per thousand)")]
+    public static partial void ReportFailed(ILogger logger, Exception error, string camera, string stream, long failures);
 }
