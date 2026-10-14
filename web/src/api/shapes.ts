@@ -166,7 +166,12 @@ export function isCoverage(value: unknown): value is Coverage {
     ) &&
     Array.isArray(value.drops) &&
     value.drops.every(
-      (drop) => isRecord(drop) && isTimeRange(drop) && isOneOf(STREAM_ROLES, drop.role),
+      (drop) =>
+        isRecord(drop) &&
+        isTimeRange(drop) &&
+        isOneOf(STREAM_ROLES, drop.role) &&
+        // Any text: a cause this build does not know is worded in general, not refused.
+        isString(drop.cause),
     )
   );
 }

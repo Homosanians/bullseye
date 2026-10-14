@@ -277,6 +277,9 @@ public sealed class FileSegmentStore : ISegmentStore
         }
     }
 
+    /// <inheritdoc />
+    public bool IsWriting(SegmentId id) => _open.ContainsKey(SegmentPath.For(id));
+
     /// <summary>
     /// Removes the file at the segment's path and nothing else. The path is built from the id alone
     /// (<see cref="SegmentPath.For"/> refuses an id that is not a camera, stream and time), and each

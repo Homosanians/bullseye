@@ -281,6 +281,35 @@ test('coverage has a gap, and the segments of a range lie inside it', async () =
   expect(starts).toEqual([...starts].sort((a, b) => a - b));
 });
 
+test('the gap begins with footage the disk was too slow to take, and the drop lies in the gap', async () => {
+  const { client } = box();
+  const from = new Date(NOW - 3 * HOUR).toISOString();
+  const to = new Date(NOW).toISOString();
+
+  const coverage = await client.getCoverage('gate', { from, to });
+  expect(coverage.drops).toEqual([
+    {
+      role: 'main',
+      start: new Date(NOW - 2 * HOUR).toISOString(),
+      end: new Date(NOW - 2 * HOUR + 40_000).toISOString(),
+      cause: 'writerBehind',
+    },
+  ]);
+  const main = coverage.streams.find((stream) => stream.role === 'main')?.ranges ?? [];
+  const [drop] = coverage.drops;
+  expect(main.some((range) => Date.parse(range.end) > Date.parse(drop?.start ?? ''))).toBe(true);
+  expect(
+    main.every(
+      (range) =>
+        Date.parse(range.end) <= Date.parse(drop?.start ?? '') ||
+        Date.parse(range.start) >= Date.parse(drop?.end ?? ''),
+    ),
+  ).toBe(true);
+  // Outside the range asked for, there is none.
+  const later = await client.getCoverage('gate', { from: new Date(NOW - HOUR).toISOString(), to });
+  expect(later.drops).toEqual([]);
+});
+
 test('coverage and segments of a device that does not exist are 404', async () => {
   const { client } = box();
   const range = { from: new Date(NOW - HOUR).toISOString(), to: new Date(NOW).toISOString() };

@@ -1,5 +1,6 @@
 using System.Diagnostics.Metrics;
 using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Text.Json.Serialization;
 using Bullseye.Control.Host.Api;
 using Bullseye.Control.Host.Media;
@@ -150,6 +151,7 @@ public static class ControlApp
             json.SerializerOptions.Converters.Add(new JsonStringEnumConverter(System.Text.Json.JsonNamingPolicy.CamelCase));
             json.SerializerOptions.DefaultIgnoreCondition = JsonIgnoreCondition.Never;
         });
+        ListenSetup.Configure(builder, options);
         configure?.Invoke(builder);
 
         WebApplication app = builder.Build();
@@ -166,19 +168,32 @@ public static class ControlApp
 
         app.UseExceptionHandler(new ExceptionHandlerOptions { SuppressDiagnosticsCallback = _ => true });
         app.UseStatusCodePages();
+
+        // First, so that the answers ListenSetup writes itself carry them too. The base path is not
+        // stripped yet here, so an API path under it is looked for below it.
         app.Use((context, next) =>
         {
             IHeaderDictionary headers = context.Response.Headers;
             headers.XContentTypeOptions = "nosniff";
             headers.XFrameOptions = "DENY";
             headers["Referrer-Policy"] = "same-origin";
-            if (context.Request.Path.StartsWithSegments("/api"))
+            PathString path = context.Request.Path;
+            if (options.BasePath.Length > 0 && path.StartsWithSegments(options.BasePath, StringComparison.Ordinal, out PathString below))
+            {
+                path = below;
+            }
+
+            if (path.StartsWithSegments("/api"))
             {
                 headers.CacheControl = "no-store";
             }
 
             return next(context);
         });
+
+        // Forwarded headers, the Host allow-list, the base path and the redirect to HTTPS: before
+        // anything below reads the scheme, the host, the path or the client's address.
+        ListenSetup.Use(app, options);
         app.UseWebSockets();
         app.UseSessions();
         if (Directory.Exists(options.WebRoot))
@@ -231,12 +246,54 @@ public static class ControlApp
             AccountStore accounts = app.Services.GetRequiredService<AccountStore>();
             app.Services.GetRequiredService<SignInService>();
             MakeFirstAdmin(logger, accounts, options);
+            DescribeListeners(logger, app, options);
         }
         catch (Exception error) when (error is InvalidDataException or IOException or UnauthorizedAccessException or InvalidOperationException or CryptographicException)
         {
             ControlLog.CannotStart(logger, error.Message);
             throw new ControlStartException(error.Message, error);
         }
+    }
+
+    /// <summary>Loads the HTTPS certificate now, so that a bad one stops the start, and says where the host listens.</summary>
+    private static void DescribeListeners(ILogger logger, WebApplication app, ControlOptions options)
+    {
+        if (options.ProxyMode && options.Hostnames.Count == 0)
+        {
+            ControlLog.ProxyWithoutHostnames(logger);
+        }
+
+        foreach (string proxy in options.TrustedProxies)
+        {
+            if (ListenSetup.IsWide(proxy))
+            {
+                ControlLog.WideTrustedNetwork(logger, proxy);
+            }
+        }
+
+        if (!options.Listen)
+        {
+            return;
+        }
+
+        if (options.ProxyMode)
+        {
+            string proxies = string.Join(", ", options.TrustedProxies);
+            ControlLog.ListeningBehindProxy(logger, options.HttpPort, proxies, options.BasePath.Length > 0 ? options.BasePath : "(none)");
+            return;
+        }
+
+        ServingCertificate serving = app.Services.GetRequiredService<ServingCertificate>();
+        X509Certificate2 certificate = serving.Certificate;
+        string thumbprint = certificate.Thumbprint;
+        DateTime notAfter = certificate.NotAfter.ToUniversalTime();
+        ControlLog.Certificate(logger, thumbprint, serving.Supplied ? "from BULLSEYE_TLS_CERT" : $"made by the box, {TlsSetup.FileName} in the key directory", notAfter);
+        if (serving.Supplied && TlsSetup.NeedsRenewal(certificate, app.Services.GetRequiredService<TimeProvider>().GetUtcNow()))
+        {
+            ControlLog.CertificateEndsSoon(logger, thumbprint, notAfter);
+        }
+
+        ControlLog.ListeningDirect(logger, options.HttpsPort, options.HttpPort, options.PublicHttpsPort);
     }
 
     /// <summary>The first account from the environment, when there is none yet. A later start with other values changes nothing.</summary>

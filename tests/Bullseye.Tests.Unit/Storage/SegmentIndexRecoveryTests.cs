@@ -55,6 +55,38 @@ public sealed class SegmentIndexRecoveryTests : IDisposable
     }
 
     [Fact]
+    public void A_file_still_being_written_gets_no_row_from_a_reconcile_and_its_row_after_a_crash_is_the_whole_file()
+    {
+        byte[] header = Mp4Builder.Segment();
+        byte[] whole = Mp4Builder.Segment((0, 25));
+        Assert.Equal(header, whole.AsSpan(0, header.Length).ToArray());
+        SegmentId id = Id(0);
+
+        // The recorder has begun the file (it has its final name) and its report of it has not arrived yet.
+        ISegmentWriter writer = _store.Begin(id, header);
+        using (SegmentIndex first = Open(_store, out _, fill: false))
+        {
+            IndexRecovery scan = first.AddMissing(_store);
+            Assert.Null(first.Find(id));
+            Assert.Equal(0, scan.Added);
+            Assert.True(first.IsComplete);
+
+            // The report arrives, a fragment is written and reported, and the process ends before the segment closes.
+            first.Opened(id, header.Length);
+            writer.Append(whole.AsMemory(header.Length));
+            first.Grown(id, whole.Length, 90_000, new KeyframeEntry(0, (uint)header.Length));
+        }
+
+        writer.Dispose();
+
+        // The next start reads the whole file.
+        using SegmentIndex next = Open(_store, out _, fill: false);
+        next.AddMissing(_store);
+        IndexedSegment row = next.Find(id)!;
+        Assert.Equal((false, (long)whole.Length, 90_000L), (row.Open, row.SizeBytes, row.DurationTicks));
+    }
+
+    [Fact]
     public void Rebuilding_finds_every_segment_on_the_volume()
     {
         SegmentId first = Stored(0, (0, 25), (90_000, 25));   // two seconds
@@ -396,13 +428,13 @@ public sealed class SegmentIndexRecoveryTests : IDisposable
     }
 
     [Fact]
-    public void A_row_made_for_a_file_the_recorder_is_only_now_reporting_gives_way_to_the_open_segment()
+    public void A_file_the_recorder_is_only_now_reporting_gets_no_row_from_the_scan_and_its_row_comes_from_the_recorder()
     {
         // The store has the file from the moment it is begun; the recorder reports it a moment later.
         SegmentId id = Id(0);
         using ISegmentWriter writer = _store.Begin(id, Mp4Builder.Moov(1, 90_000));
         using SegmentIndex index = Open(_store, out IndexRecovery recovery);
-        Assert.Equal(1, recovery.Added);
+        Assert.Equal(0, recovery.Added); // it has a live writer: a row made from it now would be short for good
 
         index.Opened(id, 100);
         index.Grown(id, 300, 90_000, new KeyframeEntry(0, 100));
@@ -569,6 +601,8 @@ public sealed class SegmentIndexRecoveryTests : IDisposable
             AfterRead(id);
             return stream;
         }
+
+        public bool IsWriting(SegmentId id) => inner.IsWriting(id);
 
         public void Delete(SegmentId id) => inner.Delete(id);
     }

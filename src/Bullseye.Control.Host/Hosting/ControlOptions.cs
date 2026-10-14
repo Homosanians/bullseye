@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Net;
 
 namespace Bullseye.Control.Host.Hosting;
 
@@ -43,10 +44,48 @@ public sealed record ControlOptions
     /// <summary>
     /// <c>BULLSEYE_HOSTNAMES</c>: the DNS names the box is reached by, comma-separated, beside its
     /// IP addresses and the local names <see cref="HostNames"/> always accepts. Stored lower case.
-    /// The first account can be made on the first-run screen only through one of these
-    /// (<see cref="HostNames.MaySetUp"/>); Task 29 uses the same list for every request.
+    /// Every request, the first-run setup included, is taken only through one of these or one of
+    /// those (<see cref="HostNames.IsAllowed"/>); behind a proxy, the name is the forwarded one.
     /// </summary>
     public IReadOnlyList<string> Hostnames { get; init; } = [];
+
+    /// <summary><c>BULLSEYE_HTTPS_PORT</c>: where HTTPS is served when the box is reached directly. Default 8443.</summary>
+    public int HttpsPort { get; init; } = 8443;
+
+    /// <summary><c>BULLSEYE_HTTP_PORT</c>: plain HTTP. Directly reached it only redirects to HTTPS; behind a proxy it is the one port served. Default 8080.</summary>
+    public int HttpPort { get; init; } = 8080;
+
+    /// <summary><c>BULLSEYE_PUBLIC_HTTPS_PORT</c>: the HTTPS port the redirect names, which behind Docker's port mapping is not the one listened on. Default 443.</summary>
+    public int PublicHttpsPort { get; init; } = 443;
+
+    /// <summary><c>BULLSEYE_TLS_CERT</c>: a PEM certificate of the user's own (with its chain after it, if any). Without it a self-signed one is made in the key directory.</summary>
+    public string? TlsCertificateFile { get; init; }
+
+    /// <summary><c>BULLSEYE_TLS_KEY</c>: the PEM private key of <see cref="TlsCertificateFile"/>. Unset: the key is read from the certificate file.</summary>
+    public string? TlsKeyFile { get; init; }
+
+    /// <summary>
+    /// <c>BULLSEYE_CERT_ADDRESSES</c>: IP addresses, comma-separated, put in the self-made
+    /// certificate beside the machine's own: in a container, the host's LAN address, which the
+    /// container cannot see. A certificate made without one of these (or without a name in
+    /// <see cref="Hostnames"/>) is made again at the next start.
+    /// </summary>
+    public IReadOnlyList<IPAddress> CertificateAddresses { get; init; } = [];
+
+    /// <summary><c>BULLSEYE_PROXY=1</c>: behind a reverse proxy that ends TLS. Plain HTTP on <see cref="HttpPort"/> only, and forwarded headers believed from <see cref="TrustedProxies"/>. Off by default; <c>0</c> is off too.</summary>
+    public bool ProxyMode { get; init; }
+
+    /// <summary><c>BULLSEYE_TRUSTED_PROXIES</c>: the proxies' addresses or CIDR networks, comma-separated. Required in proxy mode, refused without it.</summary>
+    public IReadOnlyList<string> TrustedProxies { get; init; } = [];
+
+    /// <summary><c>BULLSEYE_BASE_PATH</c>: the path the proxy serves the box under (<c>/bullseye</c>), passed through unstripped; empty for none. Proxy mode only.</summary>
+    public string BasePath { get; init; } = string.Empty;
+
+    /// <summary>Whether Kestrel listens on the ports above. Not a variable: false in tests, where nothing is bound.</summary>
+    public bool Listen { get; init; } = true;
+
+    /// <summary>The address the listeners bind; null (production) binds every address. A test binds loopback only.</summary>
+    internal IPAddress? BindAddress { get; init; }
 
     /// <summary>The key directory in use.</summary>
     public string Keys => KeyDirectory ?? Path.Combine(DataDirectory, "keys");
@@ -112,6 +151,108 @@ public sealed record ControlOptions
             }
         }
 
+        int Port(string name, int fallback)
+        {
+            if (Value(name) is not { } text)
+            {
+                return fallback;
+            }
+
+            if (text.Length <= 5 && text.All(char.IsAsciiDigit) && int.Parse(text, CultureInfo.InvariantCulture) is > 0 and < 65536 and int port)
+            {
+                return port;
+            }
+
+            problems.Add($"{name} must be a port number from 1 to 65535.");
+            return fallback;
+        }
+
+        int httpsPort = Port("BULLSEYE_HTTPS_PORT", defaults.HttpsPort);
+        int httpPort = Port("BULLSEYE_HTTP_PORT", defaults.HttpPort);
+        int publicHttpsPort = Port("BULLSEYE_PUBLIC_HTTPS_PORT", defaults.PublicHttpsPort);
+
+        bool proxy = false;
+        switch (Value("BULLSEYE_PROXY"))
+        {
+            case null or "0":
+                break;
+            case "1":
+                proxy = true;
+                break;
+            default:
+                problems.Add("BULLSEYE_PROXY must be 1 or 0.");
+                break;
+        }
+
+        string[] proxies = Value("BULLSEYE_TRUSTED_PROXIES") is { } proxyList ? proxyList.Split(',', StringSplitOptions.TrimEntries) : [];
+        if (proxies.Any(entry => !ListenSetup.TryParseProxy(entry, out _)))
+        {
+            problems.Add("BULLSEYE_TRUSTED_PROXIES must be IP addresses or CIDR networks separated by commas, such as 192.0.2.1,198.51.100.0/24, each network written with its host bits zero and a prefix of at least 1.");
+        }
+
+        if (proxy && proxies.Length == 0)
+        {
+            problems.Add("BULLSEYE_PROXY=1 needs BULLSEYE_TRUSTED_PROXIES: the addresses the proxy connects from. Without them no forwarded header is believed and every sign-in through the proxy is refused.");
+        }
+        else if (!proxy && proxies.Length > 0)
+        {
+            problems.Add("BULLSEYE_TRUSTED_PROXIES is set but BULLSEYE_PROXY is not 1: set BULLSEYE_PROXY=1 to run behind the proxy, or remove BULLSEYE_TRUSTED_PROXIES.");
+        }
+
+        string basePath = string.Empty;
+        if (Value("BULLSEYE_BASE_PATH") is { } pathText)
+        {
+            if (!ListenSetup.TryParseBasePath(pathText, out basePath))
+            {
+                problems.Add("BULLSEYE_BASE_PATH must be a path such as /bullseye: segments of letters, digits, '-', '_', '.' and '~', none of them '.' or '..'.");
+            }
+            else if (!proxy && basePath.Length > 0)
+            {
+                problems.Add("BULLSEYE_BASE_PATH is for running behind a reverse proxy: set BULLSEYE_PROXY=1 too, or remove it.");
+            }
+        }
+
+        string? certificate = Value("BULLSEYE_TLS_CERT");
+        string? key = Value("BULLSEYE_TLS_KEY");
+        if (key is not null && certificate is null)
+        {
+            problems.Add("BULLSEYE_TLS_KEY is set without BULLSEYE_TLS_CERT: set both, or neither for a certificate made by the box.");
+        }
+
+        IReadOnlyList<IPAddress> certificateAddresses = [];
+        if (Value("BULLSEYE_CERT_ADDRESSES") is { } addressList)
+        {
+            var parsed = new List<IPAddress>();
+            foreach (string entry in addressList.Split(',', StringSplitOptions.TrimEntries))
+            {
+                if (ListenSetup.TryParseProxy(entry, out System.Net.IPNetwork single) && !entry.Contains('/', StringComparison.Ordinal))
+                {
+                    parsed.Add(single.BaseAddress);
+                }
+                else
+                {
+                    problems.Add("BULLSEYE_CERT_ADDRESSES must be IP addresses separated by commas, such as 192.0.2.5,2001:db8::5: no names, ports, networks or empty entries.");
+                    break;
+                }
+            }
+
+            certificateAddresses = [.. parsed.Distinct()];
+            if (proxy || certificate is not null)
+            {
+                problems.Add("BULLSEYE_CERT_ADDRESSES is for the certificate the box makes itself: it does nothing with BULLSEYE_TLS_CERT or behind a reverse proxy (BULLSEYE_PROXY=1). Remove it.");
+            }
+        }
+
+        if (proxy && certificate is not null)
+        {
+            problems.Add("BULLSEYE_TLS_CERT is not used behind a reverse proxy (BULLSEYE_PROXY=1), which ends TLS itself: remove one or the other.");
+        }
+
+        if (!proxy && httpPort == httpsPort)
+        {
+            problems.Add("BULLSEYE_HTTP_PORT and BULLSEYE_HTTPS_PORT must be two different ports.");
+        }
+
         if (problems.Count > 0)
         {
             throw new ControlStartException(problems);
@@ -119,6 +260,15 @@ public sealed record ControlOptions
 
         return defaults with
         {
+            HttpsPort = httpsPort,
+            HttpPort = httpPort,
+            PublicHttpsPort = publicHttpsPort,
+            TlsCertificateFile = certificate,
+            TlsKeyFile = key,
+            CertificateAddresses = certificateAddresses,
+            ProxyMode = proxy,
+            TrustedProxies = proxies,
+            BasePath = basePath,
             DataDirectory = Value("BULLSEYE_DATA") ?? defaults.DataDirectory,
             KeyDirectory = Value("BULLSEYE_KEY_DIR"),
             WebRoot = Value("BULLSEYE_WEB_ROOT") ?? defaults.WebRoot,
@@ -150,7 +300,7 @@ public sealed record ControlOptions
     /// <summary>Without the password, so options that end up in a log show nothing worth having.</summary>
     public override string ToString() => string.Create(
         CultureInfo.InvariantCulture,
-        $"ControlOptions {{ DataDirectory = {DataDirectory}, Keys = {Keys}, WebRoot = {WebRoot}, MediaCoreAddress = {MediaCoreAddress}, AdminUser = {AdminUser}, LogLevel = {LogLevel}, ExposeOpenApi = {ExposeOpenApi}, Hostnames = [{string.Join(", ", Hostnames)}] }}");
+        $"ControlOptions {{ DataDirectory = {DataDirectory}, Keys = {Keys}, WebRoot = {WebRoot}, MediaCoreAddress = {MediaCoreAddress}, AdminUser = {AdminUser}, LogLevel = {LogLevel}, ExposeOpenApi = {ExposeOpenApi}, Hostnames = [{string.Join(", ", Hostnames)}], HttpsPort = {HttpsPort}, HttpPort = {HttpPort}, PublicHttpsPort = {PublicHttpsPort}, TlsCertificateFile = {TlsCertificateFile}, TlsKeyFile = {TlsKeyFile}, CertificateAddresses = [{string.Join(", ", CertificateAddresses)}], ProxyMode = {ProxyMode}, TrustedProxies = [{string.Join(", ", TrustedProxies)}], BasePath = {BasePath} }}");
 }
 
 /// <summary>

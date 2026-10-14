@@ -444,6 +444,84 @@ public sealed class KeyFileTests : IDisposable
         Assert.True(KeyFile.IsOpenToOthers(path));
     }
 
+    [Fact]
+    public void A_file_that_is_stale_when_looked_at_under_the_lock_is_replaced_and_a_fresh_one_is_not()
+    {
+        string path = Path.Combine(_directory.Path, "renewed", "tls.pfx");
+        KeyFile.CreateOnce(path, () => [1]);
+        byte[]? seen = null;
+
+        bool replaced = KeyFile.ReplaceWhenStale(path, current => (seen = [.. current])[0] == 1, () => [2, 2]);
+        bool again = KeyFile.ReplaceWhenStale(path, current => current[0] == 1, () => throw new InvalidOperationException("The maker must not be called."));
+
+        Assert.True(replaced);
+        Assert.False(again);
+        Assert.Equal([1], seen);
+        Assert.Equal([2, 2], File.ReadAllBytes(path));
+        Assert.Equal([path, path + ".lock"], Directory.GetFiles(Path.GetDirectoryName(path)!).Order(StringComparer.Ordinal));
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Equal(OwnerOnlyFile, File.GetUnixFileMode(path));
+        }
+    }
+
+    [Fact]
+    public void A_file_that_is_not_there_is_made_by_the_replacing_call()
+    {
+        string path = Path.Combine(_directory.Path, "absent.pfx");
+
+        Assert.True(KeyFile.ReplaceWhenStale(path, _ => throw new InvalidOperationException("Nothing to look at."), () => [3]));
+        Assert.Equal([3], File.ReadAllBytes(path));
+    }
+
+    [Fact]
+    public async Task Of_many_renewers_at_once_one_replaces_the_file_and_the_others_find_it_fresh()
+    {
+        string path = Path.Combine(_directory.Path, "raced-renewal", "tls.pfx");
+        KeyFile.CreateOnce(path, () => [0]);
+        int made = 0;
+
+        await Starters.AtOnceAsync(16, i => KeyFile.ReplaceWhenStale(path, current => current[0] == 0, () =>
+        {
+            Interlocked.Increment(ref made);
+            return [(byte)(i + 1)];
+        }));
+
+        Assert.Equal(1, made);
+        Assert.NotEqual(0, File.ReadAllBytes(path)[0]);
+    }
+
+    [Fact]
+    public void While_another_holds_the_lock_nothing_is_replaced_and_the_error_names_the_lock()
+    {
+        string path = Path.Combine(_directory.Path, "held.pfx");
+        File.WriteAllBytes(path, [1]);
+
+        using (HoldLock(path))
+        {
+            IOException refused = Assert.Throws<IOException>(() => KeyFile.ReplaceWhenStale(path, _ => true, () => [2], lockAttempts: 3));
+
+            Assert.Contains("held.pfx.lock", refused.Message, StringComparison.Ordinal);
+        }
+
+        Assert.Equal([1], File.ReadAllBytes(path));
+    }
+
+    [Fact]
+    public void What_the_replacing_maker_gave_and_what_was_read_are_wiped()
+    {
+        string path = Path.Combine(_directory.Path, "wiped.pfx");
+        File.WriteAllBytes(path, [5, 5]);
+        byte[] given = [9, 9];
+        byte[]? read = null;
+
+        KeyFile.ReplaceWhenStale(path, current => (read = current) is not null, () => given);
+
+        Assert.Equal(new byte[2], given);
+        Assert.Equal(new byte[2], read);
+        Assert.Equal([9, 9], File.ReadAllBytes(path));
+    }
+
     /// <summary>Holds the lock beside <paramref name="path"/> the way another starter would.</summary>
     private static FileStream HoldLock(string path) =>
         new(path + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);

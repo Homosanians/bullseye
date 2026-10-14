@@ -332,6 +332,24 @@ test('coverage with a time that is not a time is not what the API promises', asy
   await expect(client.getCoverage('gate', RANGE)).rejects.toBeInstanceOf(MalformedResponseError);
 });
 
+test('a drop says why, and a cause this build does not know is still a drop', async () => {
+  const drop = { role: 'main', start: '2026-10-13T08:00:00Z', end: '2026-10-13T08:00:04Z' };
+  const known = { streams: [], drops: [{ ...drop, cause: 'writerBehind' }] };
+  const unknown = { streams: [], drops: [{ ...drop, cause: 'cosmicRay' }] };
+  const without = { streams: [], drops: [drop] };
+
+  expect(
+    (await createApiClient({ fetch: serving(200, known).fetch }).getCoverage('gate', RANGE)).drops,
+  ).toEqual(known.drops);
+  expect(
+    (await createApiClient({ fetch: serving(200, unknown).fetch }).getCoverage('gate', RANGE))
+      .drops,
+  ).toEqual(unknown.drops);
+  await expect(
+    createApiClient({ fetch: serving(200, without).fetch }).getCoverage('gate', RANGE),
+  ).rejects.toBeInstanceOf(MalformedResponseError);
+});
+
 test('settings with an unknown source are not what the API promises', async () => {
   const entry = { path: 'a', value: 1, source: 'cloud', unit: '', description: '' };
   const client = createApiClient({ fetch: serving(200, { values: [entry], revision: 1 }).fetch });

@@ -41,6 +41,12 @@ public sealed class StreamPipelineServices
     /// pipeline measures. Null when nothing is measured, as in a test that makes a pipeline by hand.
     /// </summary>
     public System.Diagnostics.Metrics.Meter? Meter { get; init; }
+
+    /// <summary>
+    /// Where the pipeline's recorder reports its segments; null when nothing keeps an index. The media core
+    /// makes one for each pipeline (a sink belongs to one recorder), so services that carry it are not shared.
+    /// </summary>
+    public SegmentEvents? Events { get; init; }
 }
 
 /// <summary>
@@ -115,7 +121,8 @@ public sealed class StreamPipeline
             stream.Role,
             services.Store,
             new StreamRecorderOptions { SegmentLength = services.SegmentLength },
-            services.Loggers.CreateLogger("Bullseye.Media.Recording"));
+            services.Loggers.CreateLogger("Bullseye.Media.Recording"),
+            services.Events);
         Feed = new RecordingFeed(Recorder, services.Writer.Post, MaxQueuedBytes, _logger);
         string address = SecretRedactor.RedactAddress(stream.Address);
         string login = camera.UserName is null ? "none" : "given";

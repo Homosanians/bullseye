@@ -138,6 +138,7 @@ export function Live() {
                     offline={device.status === 'offline'}
                     order={index}
                     streams={roles}
+                    href={`#/timeline/${encodeURIComponent(device.id)}`}
                     onStreamChange={(next) => {
                       setChosen((previous) => ({ ...previous, [device.id]: next }));
                     }}

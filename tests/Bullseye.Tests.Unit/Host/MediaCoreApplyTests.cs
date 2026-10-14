@@ -1239,6 +1239,31 @@ public sealed class MediaCoreApplyTests : IDisposable
     }
 
     [Fact]
+    public async Task An_apply_that_took_effect_is_answered_as_applied_when_the_stop_gives_up_on_the_worker_after_the_swap()
+    {
+        // Held after the swap, at the line that says so, and before its caller is answered; the stop gives the worker
+        // 300 ms and goes on without it. The worker is held until the test lets go, so those 300 ms can only run out.
+        using var loggers = new GatedLogFactory(_log, holdAt: "keeps its session");
+        MediaCore core = Started(NewCore(Config(1, Camera("gate")), options: Options(receiverStop: TimeSpan.FromMilliseconds(300), budget: Minutes), loggers: loggers));
+
+        Task<ApplyResult> applying = core.ApplyAsync(Config(2, Camera("gate", mainSilence: TimeSpan.FromSeconds(45))));
+        await loggers.Held.WaitAsync(Soon);
+        await core.StopAsync().WaitAsync(Soon);
+
+        // What runs is version 2, and that is what its caller is told: not "not applied".
+        ApplyResult result = await applying.WaitAsync(Soon);
+        Assert.Equal((ApplyOutcome.Applied, 2L, 1), (result.Outcome, result.Version, result.Adjusted));
+        Assert.Equal(2, core.Configuration.Version);
+        Assert.DoesNotContain(_log.At(LogLevel.Warning), line => line.Message.Contains("version 2 was not applied", StringComparison.Ordinal));
+
+        // Let go, the worker says it was applied, once, and never that it was not.
+        loggers.LetGo();
+        Until(() => _log.Lines.Any(line => line.Message.Contains("Configuration version 2 applied", StringComparison.Ordinal)), "the worker never came back");
+        Assert.DoesNotContain(_log.At(LogLevel.Warning), line => line.Message.Contains("version 2 was not applied", StringComparison.Ordinal));
+        await core.DisposeAsync();
+    }
+
+    [Fact]
     public async Task A_retry_the_worker_has_taken_when_the_stop_begins_starts_nothing_and_says_so()
     {
         _cameras.Behave("dead", StandInBehaviour.RejectsLogin);
