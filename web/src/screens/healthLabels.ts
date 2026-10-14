@@ -1,12 +1,29 @@
 /*
  * The server's alert messages are whole sentences; the top bar has room for a few words. This is
- * the one place that maps an alert's stable `kind` (see `HealthAlert` in api/types.ts) to them.
+ * the one place that maps an alert's stable `kind` (`ALERT_KINDS` in api/types.ts) to them.
  * A kind from a newer server falls back to the generic label; the panel still shows its message.
  */
 export const HEALTH_LABELS: Readonly<Record<string, string>> = {
   'media-core-unreachable': 'Recorder not answering',
-  'retention-target-not-met': 'Not enough space for the days asked',
+  'camera-needs-login': 'A camera needs its login',
+  'camera-refused': 'A camera was refused',
   'camera-not-recorded': 'A camera is not recorded',
+  'configuration-refused': 'Changes were refused',
+  'configuration-replacement-held': 'Recorder waits for a confirmation',
+  'database-behind-media-core': 'Configuration was restored',
+  'settings-unreadable': 'Some settings cannot be read',
+  'camera-record-damaged': 'A camera record is damaged',
+  'retention-target-not-met': 'Not enough space for the days asked',
+  'disk-too-slow': 'Disk too slow',
+  'storage-failing': 'Storage is failing',
+  'stream-stopped': 'A stream has stopped',
+  'filesystem-unreadable': 'Recordings cannot be read',
+  'index-rebuilt': 'Recordings index rebuilt',
+  'retention-policy-invalid': 'Retention cannot be applied',
+  'retention-limit-not-met': 'Not enough space for the days asked',
+  'retention-locked-exceeds-limit': 'Locked footage fills the space',
+  'retention-limit-unreachable': 'Space limit cannot be kept',
+  'retention-delete-failed': 'Old footage cannot be deleted',
 };
 
 export const GENERIC_HEALTH_LABEL = 'Needs attention';

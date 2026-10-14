@@ -74,9 +74,27 @@ public class OpenApiDocumentTests
         JsonNode document = JsonNode.Parse(await host.Client.GetStringAsync("openapi/v1.json"))!;
         JsonObject paths = document["paths"]!.AsObject();
 
-        Assert.Equal(["/api/v1/session", "/api/v1/setup"], paths.Select(path => path.Key).Order(StringComparer.Ordinal));
+        // Every later task adds paths; these two are the session's.
+        Assert.Contains("/api/v1/session", paths.Select(path => path.Key));
+        Assert.Contains("/api/v1/setup", paths.Select(path => path.Key));
         Assert.Equal(["delete", "get", "post"], paths["/api/v1/session"]!.AsObject().Select(operation => operation.Key).Order(StringComparer.Ordinal));
         Assert.NotNull(paths["/api/v1/session"]!["post"]!["requestBody"]);
         Assert.NotNull(paths["/api/v1/setup"]!["post"]!["requestBody"]);
+    }
+
+    [Fact]
+    public async Task The_document_lists_the_device_and_health_routes_and_the_bodies_of_the_two_that_take_one()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+
+        JsonNode document = JsonNode.Parse(await host.Client.GetStringAsync("openapi/v1.json"))!;
+        JsonObject paths = document["paths"]!.AsObject();
+
+        Assert.Equal(["get"], paths["/api/v1/devices"]!.AsObject().Select(operation => operation.Key));
+        Assert.Equal(["delete", "patch"], paths["/api/v1/devices/{id}"]!.AsObject().Select(operation => operation.Key).Order(StringComparer.Ordinal));
+        Assert.Equal(["put"], paths["/api/v1/devices/{id}/login"]!.AsObject().Select(operation => operation.Key));
+        Assert.Equal(["get"], paths["/api/v1/health"]!.AsObject().Select(operation => operation.Key));
+        Assert.NotNull(paths["/api/v1/devices/{id}"]!["patch"]!["requestBody"]);
+        Assert.NotNull(paths["/api/v1/devices/{id}/login"]!["put"]!["requestBody"]);
     }
 }

@@ -405,8 +405,36 @@ export interface UpdateSettingsRequest {
 export const HEALTH_STATUSES = ['ok', 'warning', 'error'] as const;
 export type HealthStatus = (typeof HEALTH_STATUSES)[number];
 
+/**
+ * Every alert kind the server knows, in the server's order (`AlertKinds` in the control host; a
+ * server test keeps the two lists the same). The first ten are the control plane's own, the rest
+ * the media core's. The media core's set grows: a kind not listed here is shown by its message.
+ */
+export const ALERT_KINDS = [
+  'media-core-unreachable',
+  'camera-needs-login',
+  'camera-refused',
+  'camera-not-recorded',
+  'configuration-refused',
+  'configuration-replacement-held',
+  'database-behind-media-core',
+  'settings-unreadable',
+  'camera-record-damaged',
+  'retention-target-not-met',
+  'disk-too-slow',
+  'storage-failing',
+  'stream-stopped',
+  'filesystem-unreadable',
+  'index-rebuilt',
+  'retention-policy-invalid',
+  'retention-limit-not-met',
+  'retention-locked-exceeds-limit',
+  'retention-limit-unreachable',
+  'retention-delete-failed',
+] as const;
+
 export interface HealthAlert {
-  /** A stable name such as `retention-target-not-met`, `media-core-unreachable`, `camera-not-recorded`. */
+  /** A stable name from `ALERT_KINDS`, or a newer one this build does not know. */
   kind: string;
   severity: 'warning' | 'error';
   message: string;

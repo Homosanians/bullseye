@@ -1,11 +1,13 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
   <ItemGroup>
+    <ProjectReference Include="..\Bullseye.Contracts\Bullseye.Contracts.csproj" />
     <ProjectReference Include="..\Bullseye.Control.Domain\Bullseye.Control.Domain.csproj" />
     <ProjectReference Include="..\Bullseye.Control.Onvif\Bullseye.Control.Onvif.csproj" />
     <ProjectReference Include="..\Bullseye.Diagnostics\Bullseye.Diagnostics.csproj" />
     <ProjectReference Include="..\Bullseye.Security\Bullseye.Security.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <PackageReference Include="Grpc.Net.Client" />
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
     <PackageReference Include="Microsoft.Data.Sqlite" />
   </ItemGroup>

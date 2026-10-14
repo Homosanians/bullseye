@@ -1,0 +1,189 @@
+using System.Globalization;
+using Bullseye.Control.Domain.Access;
+using Bullseye.Control.Domain.Settings;
+using Bullseye.Control.Host.Media;
+using Bullseye.Control.Host.Store;
+using Wire = Bullseye.Contracts.Media;
+
+namespace Bullseye.Control.Host.Api;
+
+/// <summary>
+/// What the top bar's health indicator shows: what is wrong right now, and how full the recordings
+/// location is. Needs a session like every route but the session's own: it names cameras by id and
+/// passes on the media core's messages. The container's health check is a route of its own (Task 30).
+/// </summary>
+public static class HealthApi
+{
+    public static void Map(RouteGroupBuilder api)
+    {
+        ArgumentNullException.ThrowIfNull(api);
+        api.MapGet("health", (HealthReport report) => report.Now())
+            .WithName("GetHealth").WithTags("Health")
+
+            // AddCamera for the same reason sign-out uses it (Task 18): the action list has no "any signed-in user".
+            .RequireAccess(AccessAction.AddCamera)
+            .Produces<HealthModel>();
+    }
+}
+
+/// <summary>
+/// Puts health together from what the media link knows (never waiting for the media core), the
+/// stored cameras and the stored settings. Every alert has a kind from <see cref="AlertKinds"/> or
+/// one the media core sent, a message in plain words that holds no address and no login, and the
+/// camera's id or null. An alert's <c>since</c> is when the media core says it began, or else when
+/// this report first saw it; an alert that goes away and comes back starts again.
+/// </summary>
+public sealed class HealthReport(MediaLink link, CameraStore cameras, SettingsStore settings, ControlDatabase database, TimeProvider time)
+{
+    private readonly Lock _gate = new();
+    private Dictionary<(string Kind, string? Camera), DateTimeOffset> _seen = [];
+
+    public HealthModel Now()
+    {
+        MediaLinkSnapshot known = link.Snapshot;
+        DateTimeOffset now = time.GetUtcNow();
+        var alerts = new List<(string Kind, bool Error, string Message, string? Camera, DateTimeOffset? Since)>();
+        Wire.StatusReply? status = known.Reachable ? known.Status : null;
+        StoredSettings stored = settings.Snapshot();
+        IReadOnlyList<CameraRecord> all = cameras.List();
+        HashSet<string> ids = [.. all.Select(camera => camera.Id)];
+
+        if (status is null)
+        {
+            alerts.Add((AlertKinds.MediaCoreUnreachable, true, "The recorder process does not answer. Recording may still be running; live view, playback and changes are not available.", null, known.UnreachableSince));
+        }
+        else
+        {
+            foreach (Wire.Alert alert in status.Alerts.Where(alert => alert.Kind.Length > 0))
+            {
+                string message = alert.Message.Length > 0 ? alert.Message : "The recorder reports a problem.";
+                DateTimeOffset? since = alert.SinceUnixMs > 0 ? DateTimeOffset.FromUnixTimeMilliseconds(alert.SinceUnixMs) : null;
+
+                // A camera is named only by the id of a device that exists: the web app looks the name up by it.
+                // Another id (a deleted camera's footage, say) is left out; the message still says what is wrong.
+                alerts.Add((alert.Kind, alert.Severity == Wire.AlertSeverity.Error, message, ids.Contains(alert.CameraId) ? alert.CameraId : null, since));
+            }
+        }
+
+        HashSet<string> runsSomething = status is null ? [] : [.. status.Streams.Select(stream => stream.CameraId), .. status.Cameras.Where(camera => camera.HasRunsVersion).Select(camera => camera.CameraId)];
+        foreach (string id in known.NeedsLogin.Where(ids.Contains).Order(StringComparer.Ordinal))
+        {
+            string message = runsSomething.Contains(id)
+                ? "This camera's login cannot be opened: the key file is not the one it was saved with. The recorder goes on with the login it last had; enter the login again."
+                : "This camera's login cannot be opened: the key file is not the one it was saved with. It is not recorded until its login is entered again.";
+            alerts.Add((AlertKinds.CameraNeedsLogin, true, message, id, null));
+        }
+
+        PushResult? push = known.LastPush;
+
+        if (push is { Outcome: PushOutcome.Refused })
+        {
+            alerts.Add((AlertKinds.ConfigurationRefused, true, $"The recorder refused the configuration and goes on with what it ran: {push.Reason}", null, push.At));
+        }
+
+        if (status is not null)
+        {
+            AddCameraAlerts(alerts, status, push, known, ids);
+            if (status.Storage is { HasReachDays: true } figures && !status.Alerts.Any(alert => alert.Kind == AlertKinds.RetentionLimitNotMet))
+            {
+                int totalDays = stored.ResolveGlobal().Settings.RetentionTotalDays;
+                if (figures.ReachDays < totalDays)
+                {
+                    alerts.Add((AlertKinds.RetentionTargetNotMet, false, string.Create(CultureInfo.InvariantCulture, $"The space limit holds about {Math.Floor(figures.ReachDays):0} days of footage; {totalDays} are asked for."), null, null));
+                }
+            }
+        }
+
+        if (known.ReplacementHeld is { } hold)
+        {
+            string why = hold.AnotherControlPlane
+                ? "Another control plane is pushing its configuration to this recorder."
+                : string.Create(CultureInfo.InvariantCulture, $"The recorder runs a newer configuration than this database knows (restored from a backup, or made anew), and this database's would stop recording {hold.WouldStop.Count} camera(s).");
+            alerts.Add((AlertKinds.ConfigurationReplacementHeld, true, why + " Nothing is changed on the recorder until an admin confirms the replacement (POST api/v1/media/replace).", null, hold.Since));
+        }
+
+        if (known.DatabaseBehindAt is { } replaced)
+        {
+            alerts.Add((AlertKinds.DatabaseBehindMediaCore, false, "The recorder ran a newer configuration than this database knew (it was restored from a backup or made anew). The database's cameras and settings replaced it; cameras it does not list stopped recording, and their footage stays.", null, replaced));
+        }
+
+        foreach (string? scope in stored.Unreadable.Select(problem => problem.CameraId).Distinct())
+        {
+            alerts.Add((AlertKinds.SettingsUnreadable, false, "Part of the stored settings cannot be read and is not used. Saving those settings again replaces it.", scope, null));
+        }
+
+        foreach (CameraRecord damaged in all.Where(camera => camera.Problem is not null))
+        {
+            alerts.Add((AlertKinds.CameraRecordDamaged, false, "Part of this camera's stored record cannot be read and is shown without it.", damaged.Id, null));
+        }
+
+        List<HealthAlertModel> models = Stamp(alerts, now);
+        string worst = models.Exists(alert => alert.Severity == "error") ? "error" : models.Count > 0 ? "warning" : "ok";
+        StorageHealthModel? storage = status?.Storage is { } space
+            ? new StorageHealthModel(
+                space.LimitBytes,
+                space.UsedBytes,
+                space.HasFilesystemBytes ? space.FilesystemBytes : null,
+                space.HasReachDays ? Math.Round(space.ReachDays, 1) : null,
+                stored.ResolveGlobal().Settings.RetentionTotalDays)
+            : null;
+        return new HealthModel(worst, models, storage);
+    }
+
+    /// <summary>Cameras that do not run what they were asked to: refused by the media core, or not there at all.</summary>
+    private void AddCameraAlerts(List<(string, bool, string, string?, DateTimeOffset?)> alerts, Wire.StatusReply status, PushResult? push, MediaLinkSnapshot known, HashSet<string> ids)
+    {
+        var refused = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (Wire.CameraState camera in status.Cameras.Where(camera => camera.RefusedReason.Length > 0))
+        {
+            refused[camera.CameraId] = camera.HasRunsVersion
+                ? string.Create(CultureInfo.InvariantCulture, $"The recorder refused this camera's new settings and goes on with those of version {camera.RunsVersion}: {camera.RefusedReason}")
+                : $"The recorder refused this camera's settings and does not run it: {camera.RefusedReason}";
+        }
+
+        // A media core older than the per-camera states says it only in its answer to the push.
+        if (status.Cameras.Count == 0 && push is { Outcome: PushOutcome.Applied or PushOutcome.Superseded })
+        {
+            foreach (CameraRefusal refusal in push.Refused)
+            {
+                refused.TryAdd(refusal.CameraId, $"The recorder refused this camera's settings: {refusal.Reason}");
+            }
+        }
+
+        // A camera kept as it runs is reported with a reason too; its own alert (needs its login) says it.
+        foreach ((string id, string message) in refused.Where(entry => ids.Contains(entry.Key) && !known.NeedsLogin.Contains(entry.Key)).OrderBy(entry => entry.Key, StringComparer.Ordinal))
+        {
+            alerts.Add((AlertKinds.CameraRefused, true, message, id, null));
+        }
+
+        // Only once the media core runs this database's version: before that, a new camera is simply not pushed yet.
+        if (status.AppliedVersion != database.ConfigVersion || push is { Outcome: PushOutcome.Refused })
+        {
+            return;
+        }
+
+        HashSet<string> present = [.. status.Cameras.Select(camera => camera.CameraId), .. status.Streams.Select(stream => stream.CameraId)];
+        foreach (string id in ids.Where(id => !present.Contains(id) && !refused.ContainsKey(id) && !known.NeedsLogin.Contains(id)).Order(StringComparer.Ordinal))
+        {
+            alerts.Add((AlertKinds.CameraNotRecorded, true, "The recorder runs the current configuration and has nothing of this camera.", id, null));
+        }
+    }
+
+    private List<HealthAlertModel> Stamp(List<(string Kind, bool Error, string Message, string? Camera, DateTimeOffset? Since)> alerts, DateTimeOffset now)
+    {
+        lock (_gate)
+        {
+            var seen = new Dictionary<(string, string?), DateTimeOffset>();
+            var models = new List<HealthAlertModel>(alerts.Count);
+            foreach ((string kind, bool error, string message, string? camera, DateTimeOffset? since) in alerts)
+            {
+                DateTimeOffset first = since ?? (_seen.TryGetValue((kind, camera), out DateTimeOffset earlier) ? earlier : now);
+                seen.TryAdd((kind, camera), first);
+                models.Add(new HealthAlertModel(kind, error ? "error" : "warning", message, camera, first));
+            }
+
+            _seen = seen;
+            return models;
+        }
+    }
+}

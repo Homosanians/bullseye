@@ -87,4 +87,52 @@ internal static partial class ControlLog
 
     [LoggerMessage(Level = LogLevel.Information, Message = "A request body to {Path} from {Source} was refused: {Reason}")]
     public static partial void BodyRefused(ILogger logger, PathString path, IPAddress? source, string reason);
+
+    /// <summary>The category of the media link's lines.</summary>
+    public const string MediaCategory = "Bullseye.Control.Media";
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The media core answers: it runs configuration version {Version}, contract revision {Revision}")]
+    public static partial void MediaCoreReachable(ILogger logger, long version, int revision);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The media core does not answer: {Reason} It records from its saved configuration; live view, playback and changes wait")]
+    public static partial void MediaCoreUnreachable(ILogger logger, string reason);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Configuration version {Version} with {Cameras} camera(s) pushed to the media core ({Outcome}): {Started} started, {Stopped} stopped, {Restarted} restarted, {Refused} camera(s) refused")]
+    public static partial void ConfigurationPushed(ILogger logger, long version, int cameras, string outcome, int started, int stopped, int restarted, int refused);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Configuration version {Version} was not applied: the media core runs version {Runs}, which is newer")]
+    public static partial void ConfigurationOlder(ILogger logger, long version, long runs);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Camera {Camera} was refused by the media core in configuration version {Version}: {Reason}")]
+    public static partial void CameraRefused(ILogger logger, string camera, long version, string reason);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Configuration version {Version} was refused whole by the media core, which goes on with what it runs: {Reason}")]
+    public static partial void ConfigurationRefused(ILogger logger, long version, string reason);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The media core runs configuration version {Runs}, newer than this database's {Database}: the database was restored from a backup or made anew. Its cameras and settings are pushed as version {Version} and replace what the media core runs; footage on disk stays")]
+    public static partial void DatabaseBehindMediaCore(ILogger logger, long runs, long database, long version);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "The media core runs configuration version {Runs}, newer than this database's {Database}, and the database's configuration would stop {Cameras} camera(s) it records (another control plane pushing: {AnotherControlPlane}). Nothing is pushed until an admin confirms the replacement with POST api/v1/media/replace")]
+    public static partial void ReplacementHeld(ILogger logger, long runs, long database, int cameras, bool anotherControlPlane);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The replacement held since the media core ran version {Runs} is no longer held: the database's configuration stops no camera the media core runs")]
+    public static partial void ReplacementReleased(ILogger logger, long runs);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "{User} confirmed at {At} that this database's configuration replaces version {Runs} that the media core runs; {Cameras} camera(s) it records will stop")]
+    public static partial void ReplacementConfirmed(ILogger logger, string user, DateTimeOffset at, long runs, int cameras);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "A pass of the media link failed with {ExceptionTypes}; it is tried again. The messages are left out, they may name the media core's address. Stack: {Stack}")]
+    public static partial void MediaLinkFailed(ILogger logger, string exceptionTypes, string stack);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The id {Camera} of a deleted camera is free again: the media core holds no footage under it")]
+    public static partial void RetiredIdReleased(ILogger logger, string camera);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Camera {Camera} was deleted by {User}; its footage stays until retention removes it")]
+    public static partial void CameraDeleted(ILogger logger, string camera, string user);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Camera {Camera} was renamed by {User}")]
+    public static partial void CameraRenamed(ILogger logger, string camera, string user);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Camera {Camera} was given a new login by {User}")]
+    public static partial void CameraLoginReplaced(ILogger logger, string camera, string user);
 }

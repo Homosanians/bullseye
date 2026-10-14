@@ -1,0 +1,128 @@
+using Bullseye.Control.Domain.Settings;
+using Bullseye.Control.Host.Media;
+using Bullseye.Control.Host.Store;
+using Wire = Bullseye.Contracts.Media;
+
+namespace Bullseye.Tests.Unit.ControlHost;
+
+public class DesiredConfigurationBuilderTests
+{
+    private static readonly DateTimeOffset Created = new(2026, 10, 13, 8, 0, 0, TimeSpan.Zero);
+
+    private static CameraRecord Camera(string id) => new(id, id, "CameraSim", "H264 Dual", "192.0.2.10", null, "main", "sub", Created);
+
+    private static CameraSecret Two(string id) => new("viewer", "sim-password", new Uri($"rtsp://192.0.2.10/{id}/main"), new Uri($"rtsp://192.0.2.10/{id}/sub"));
+
+    private static Wire.DesiredConfiguration Build(SettingsLayer? global = null, Dictionary<string, SettingsLayer>? layers = null, Func<string, CameraSecret>? secret = null, params string[] cameras) =>
+        DesiredConfigurationBuilder.Build(5, [.. cameras.Select(Camera)], secret ?? Two, global ?? SettingsLayer.Empty, layers ?? []);
+
+    [Fact]
+    public void With_no_settings_the_built_in_defaults_are_sent()
+    {
+        Wire.DesiredConfiguration desired = Build(cameras: "gate");
+
+        Assert.Equal((5L, 60, 90d, Wire.SlowDiskPriority.ProtectLowQuality), (desired.Version, desired.SegmentSeconds, desired.SpaceLimitPercent, desired.SlowDiskPriority));
+        Assert.Equal(Wire.ContractRevision.Current, desired.ContractRevision);
+        Assert.False(desired.HasSpaceLimitBytes);
+        Assert.False(desired.HasWriteQueueBudgetBytes);
+        Assert.Equal((30, false), (desired.GlobalRetention.TotalDays, desired.GlobalRetention.Tiered));
+        Wire.CameraSettings gate = Assert.Single(desired.Cameras);
+        Assert.Equal(("gate", "viewer", "sim-password"), (gate.Id, gate.UserName, gate.Password));
+        Assert.Equal(
+            [(Wire.StreamRole.Main, "rtsp://192.0.2.10/gate/main", 20, true), (Wire.StreamRole.Sub, "rtsp://192.0.2.10/gate/sub", 20, true)],
+            gate.Streams.Select(stream => (stream.Role, stream.Address, stream.SilenceSeconds, stream.Recorded)));
+        Assert.All(gate.Streams, stream => Assert.True(stream.HasSilenceSeconds));
+        Assert.False(gate.Retention.HasEventDays);
+        Assert.False(gate.Retention.HasHighQualityDays);
+    }
+
+    [Fact]
+    public void A_cameras_layer_beats_the_global_one_for_that_camera_only()
+    {
+        var global = new SettingsLayer { RetentionTotalDays = 14, SpaceLimitBytes = 500, SlowDiskPriority = SlowDiskPriority.Equal, SegmentLength = TimeSpan.FromSeconds(30) };
+        var layers = new Dictionary<string, SettingsLayer> { ["gate"] = new() { RetentionTotalDays = 90, RetentionTiered = true, RetentionHighQualityDays = 7, MainSilenceTimeout = TimeSpan.FromSeconds(45) } };
+
+        Wire.DesiredConfiguration desired = Build(global, layers, cameras: ["gate", "yard"]);
+
+        Assert.Equal((30, 500L, Wire.SlowDiskPriority.Equal, 14), (desired.SegmentSeconds, desired.SpaceLimitBytes, desired.SlowDiskPriority, desired.GlobalRetention.TotalDays));
+        Assert.Equal((90, true, 7), (desired.Cameras[0].Retention.TotalDays, desired.Cameras[0].Retention.Tiered, desired.Cameras[0].Retention.HighQualityDays));
+        Assert.Equal(45, desired.Cameras[0].Streams[0].SilenceSeconds);
+        Assert.Equal(20, desired.Cameras[0].Streams[1].SilenceSeconds);
+        Assert.Equal((14, false), (desired.Cameras[1].Retention.TotalDays, desired.Cameras[1].Retention.Tiered));
+        Assert.Equal(20, desired.Cameras[1].Streams[0].SilenceSeconds);
+    }
+
+    [Fact]
+    public void A_camera_that_is_set_never_to_record_is_still_received_for_live_view()
+    {
+        var layers = new Dictionary<string, SettingsLayer> { ["gate"] = new() { Mode = RecordingMode.Never } };
+
+        Wire.DesiredConfiguration desired = Build(layers: layers, cameras: "gate");
+
+        Assert.Equal(2, desired.Cameras[0].Streams.Count);
+        Assert.All(desired.Cameras[0].Streams, stream => Assert.False(stream.Recorded));
+    }
+
+    [Fact]
+    public void Only_the_streams_that_are_set_to_be_recorded_are_recorded()
+    {
+        var layers = new Dictionary<string, SettingsLayer> { ["gate"] = new() { Streams = RecordedStreams.Sub } };
+
+        Wire.DesiredConfiguration desired = Build(layers: layers, cameras: "gate");
+
+        Assert.Equal([false, true], desired.Cameras[0].Streams.Select(stream => stream.Recorded));
+    }
+
+    [Fact]
+    public void Write_queue_budget_event_days_and_priority_are_sent_when_they_are_set()
+    {
+        var global = new SettingsLayer { WriteQueueBudgetBytes = 128L << 20, RetentionEventDays = 60, SlowDiskPriority = SlowDiskPriority.ProtectHighQuality };
+
+        Wire.DesiredConfiguration desired = Build(global, cameras: "gate");
+
+        Assert.Equal((128L << 20, 60, Wire.SlowDiskPriority.ProtectHighQuality), (desired.WriteQueueBudgetBytes, desired.GlobalRetention.EventDays, desired.SlowDiskPriority));
+        Assert.Equal(60, desired.Cameras[0].Retention.EventDays);
+    }
+
+    [Fact]
+    public void A_camera_with_one_stream_sends_one_and_a_camera_whose_secret_does_not_open_is_kept_as_it_runs()
+    {
+        CameraSecret One(string id) => id == "broken"
+            ? throw new Bullseye.Security.SecretBoxException()
+            : new CameraSecret(string.Empty, string.Empty, new Uri("rtsp://192.0.2.10/only"), null);
+
+        Wire.DesiredConfiguration desired = Build(secret: One, cameras: ["broken", "gate"]);
+
+        Wire.CameraSettings gate = Assert.Single(desired.Cameras);
+        Assert.Equal((Wire.StreamRole.Main, string.Empty), (Assert.Single(gate.Streams).Role, gate.UserName));
+        Assert.Equal(["broken"], desired.KeptCameras);
+    }
+
+    [Fact]
+    public void From_the_stores_one_snapshot_the_cameras_that_need_their_login_are_kept_as_they_run()
+    {
+        IReadOnlyList<StoredCamera> cameras =
+        [
+            new StoredCamera(Camera("gate"), Two("gate")),
+            new StoredCamera(Camera("yard"), null),
+        ];
+        var settings = new StoredSettings(
+            new SettingsLayer { RetentionTotalDays = 10 },
+            new Dictionary<string, SettingsLayer> { ["gate"] = new() { RetentionTotalDays = 20 } },
+            [],
+            new Dictionary<string, long>());
+
+        Wire.DesiredConfiguration desired = DesiredConfigurationBuilder.Build(9, cameras, settings);
+
+        Assert.Equal(9, desired.Version);
+        Assert.Equal(10, desired.GlobalRetention.TotalDays);
+        Assert.Equal(("gate", 20), (Assert.Single(desired.Cameras).Id, desired.Cameras[0].Retention.TotalDays));
+        Assert.Equal(["yard"], desired.KeptCameras);
+    }
+
+    [Fact]
+    public void Version_zero_is_never_built_since_the_media_core_refuses_it()
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() => DesiredConfigurationBuilder.Build(0, [], Two, SettingsLayer.Empty, new Dictionary<string, SettingsLayer>()));
+    }
+}

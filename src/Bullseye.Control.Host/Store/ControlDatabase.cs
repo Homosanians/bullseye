@@ -59,6 +59,7 @@ public sealed class ControlDatabase : IDisposable
 
     private const string SchemaVersionKey = "schema_version";
     private const string ConfigVersionKey = "config_version";
+    private const string ReplacementHoldKey = "replacement_hold";
     private const int SqliteCorrupt = 11;
     private const int SqliteNotADatabase = 26;
     private const UnixFileMode OwnerOnly = UnixFileMode.UserRead | UnixFileMode.UserWrite;
@@ -292,6 +293,59 @@ public sealed class ControlDatabase : IDisposable
     }
 
     /// <summary>
+    /// The replacement of what the media core runs that waits for an admin's confirmation, or null.
+    /// Kept in the <c>meta</c> table (no schema change), so a restart of the control plane holds it
+    /// still. A value that cannot be read is taken for a hold of everything: holding is the safe side.
+    /// </summary>
+    public StoredReplacementHold? ReplacementHold()
+    {
+        using SqliteConnection connection = Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = "SELECT value FROM meta WHERE key = $key;";
+        command.Parameters.AddWithValue("$key", ReplacementHoldKey);
+        if (command.ExecuteScalar() is not string text)
+        {
+            return null;
+        }
+
+        try
+        {
+            return System.Text.Json.JsonSerializer.Deserialize<StoredReplacementHold>(text) ?? new StoredReplacementHold(long.MaxValue, [], true, 0);
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return new StoredReplacementHold(long.MaxValue, [], true, 0);
+        }
+    }
+
+    /// <summary>Records a held replacement, replacing one that was there.</summary>
+    public void SetReplacementHold(StoredReplacementHold hold)
+    {
+        ArgumentNullException.ThrowIfNull(hold);
+        string text = System.Text.Json.JsonSerializer.Serialize(hold);
+        Write((connection, transaction) =>
+        {
+            using SqliteCommand command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = "INSERT INTO meta (key, value) VALUES ($key, $value) ON CONFLICT (key) DO UPDATE SET value = excluded.value;";
+            command.Parameters.AddWithValue("$key", ReplacementHoldKey);
+            command.Parameters.AddWithValue("$value", text);
+            return command.ExecuteNonQuery();
+        });
+    }
+
+    /// <summary>Forgets a held replacement.</summary>
+    /// <returns>False when none was held.</returns>
+    public bool ClearReplacementHold() => Write((connection, transaction) =>
+    {
+        using SqliteCommand command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "DELETE FROM meta WHERE key = $key;";
+        command.Parameters.AddWithValue("$key", ReplacementHoldKey);
+        return command.ExecuteNonQuery() > 0;
+    });
+
+    /// <summary>
     /// Closes this database's idle connections and lets go of its lock. Other databases in the
     /// process are not touched. A connection still out is closed when its holder disposes it.
     /// </summary>
@@ -502,3 +556,12 @@ public sealed class ControlDatabase : IDisposable
         command.ExecuteNonQuery();
     }
 }
+
+/// <summary>
+/// A replacement of what the media core runs, held until an admin confirms it.
+/// </summary>
+/// <param name="Runs">The media core's version when it was first held.</param>
+/// <param name="WouldStop">The cameras it runs that the database did not list then.</param>
+/// <param name="AnotherControlPlane">Held because another control plane pushes to the same media core.</param>
+/// <param name="SinceUnixMs">When it was first held.</param>
+public sealed record StoredReplacementHold(long Runs, IReadOnlyList<string> WouldStop, bool AnotherControlPlane, long SinceUnixMs);

@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text.Json.Serialization;
 using Bullseye.Control.Host.Api;
+using Bullseye.Control.Host.Media;
 using Bullseye.Control.Host.Store;
 using Bullseye.Diagnostics;
 using Bullseye.Security;
@@ -83,6 +84,27 @@ public static class ControlApp
             services.GetRequiredService<SignInThrottle>(),
             services.GetRequiredService<Meter>()));
         builder.Services.AddSingleton(services => new ApiMeasurements(services.GetRequiredService<Meter>()));
+
+        // The media core: the gRPC client (a test swaps in its fake in configure), and the link that keeps it at this configuration.
+        builder.Services.AddSingleton<IMediaCore>(services => new GrpcMediaCore(
+            services.GetRequiredService<ControlOptions>(),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILoggerFactory>()));
+        builder.Services.AddSingleton(services => new MediaLink(
+            services.GetRequiredService<IMediaCore>(),
+            services.GetRequiredService<ControlDatabase>(),
+            services.GetRequiredService<CameraStore>(),
+            services.GetRequiredService<SettingsStore>(),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILoggerFactory>(),
+            services.GetRequiredService<Meter>()));
+        builder.Services.AddHostedService(services => services.GetRequiredService<MediaLink>());
+        builder.Services.AddSingleton(services => new HealthReport(
+            services.GetRequiredService<MediaLink>(),
+            services.GetRequiredService<CameraStore>(),
+            services.GetRequiredService<SettingsStore>(),
+            services.GetRequiredService<ControlDatabase>(),
+            services.GetRequiredService<TimeProvider>()));
 
         builder.Services.AddProblemDetails(problems => problems.CustomizeProblemDetails = context =>
         {
@@ -190,6 +212,9 @@ public static class ControlApp
 
         RouteGroupBuilder api = app.MapApi();
         SessionApi.Map(api);
+        DeviceApi.Map(api);
+        HealthApi.Map(api);
+        MediaApi.Map(api);
 
         // Whatever under api/ matches no route is a problem in JSON, never the web app's page;
         // also a path with a dot in it, and a version that does not exist.
@@ -213,13 +238,17 @@ public static class ControlApp
             WarnWhenOpen(logger, options.Keys);
             WarnWhenOpen(logger, Path.Combine(options.Keys, CameraKeyFileName));
 
+            // Loads or makes the shared identity now, so a key directory it cannot be kept in stops the start.
+            app.Services.GetRequiredService<IMediaCore>();
+            WarnWhenOpen(logger, Path.Combine(options.Keys, GrpcMediaCore.IdentityFileName));
+
             // Built now, not at the first request: it hashes once and checks Unicode normalisation.
             AccountStore accounts = app.Services.GetRequiredService<AccountStore>();
             app.Services.GetRequiredService<SignInService>();
             MakeFirstAdmin(logger, accounts, options);
             DescribeListeners(logger, app, options);
         }
-        catch (Exception error) when (error is InvalidDataException or IOException or UnauthorizedAccessException or InvalidOperationException)
+        catch (Exception error) when (error is InvalidDataException or IOException or UnauthorizedAccessException or InvalidOperationException or CryptographicException)
         {
             ControlLog.CannotStart(logger, error.Message);
             throw new ControlStartException(error.Message, error);
