@@ -12,6 +12,7 @@ import {
 import { App, parseRoute } from '../App';
 import { AREAS } from './areas';
 import { Devices } from './Devices';
+import { Live } from './Live';
 import { formatLastEvent } from './format';
 
 const NOW = Date.parse('2026-10-12T12:00:00Z');
@@ -71,7 +72,7 @@ async function logIn(user: UserEvent, password = MOCK_ONVIF_PASSWORD) {
 }
 
 beforeEach(() => {
-  window.location.hash = '';
+  window.location.hash = '#/devices';
 });
 
 test('formats the last event relative to now, then as a date', () => {
@@ -97,7 +98,18 @@ test('every area names its screen, so a new screen is one line in the list', () 
   expect(AREAS.find((area) => area.id === 'devices')?.screen).toBe(Devices);
 });
 
-test('the shell opens on Devices and lists the cameras', async () => {
+test('the shell opens on the live grid', async () => {
+  window.location.hash = '';
+  renderApp();
+
+  expect(screen.getByRole('link', { name: 'Live' })).toHaveAttribute('aria-current', 'page');
+  expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Live');
+  const grid = await screen.findByRole('list', { name: 'Cameras' });
+  expect(within(grid).getAllByRole('listitem')).toHaveLength(10);
+  expect(AREAS.find((area) => area.id === 'live')?.screen).toBe(Live);
+});
+
+test('Devices lists the cameras', async () => {
   renderApp();
 
   expect(screen.getByRole('link', { name: 'Devices' })).toHaveAttribute('aria-current', 'page');
@@ -106,7 +118,9 @@ test('the shell opens on Devices and lists the cameras', async () => {
   const table = await screen.findByRole('table', { name: 'Devices' });
   expect(within(table).getAllByRole('row')).toHaveLength(11);
   expect(within(table).getByRole('button', { name: 'Gate' })).toBeInTheDocument();
-  expect(screen.queryByText('Loading devices…')).not.toBeInTheDocument();
+  await waitFor(() => {
+    expect(screen.queryByText('Loading devices…')).not.toBeInTheDocument();
+  });
 });
 
 test('an area without a screen shows a placeholder', async () => {
@@ -122,7 +136,8 @@ test('the component gallery is not part of a build that does not ask for it', as
   window.location.hash = '#/gallery';
   renderApp();
 
-  expect(await screen.findByRole('table', { name: 'Devices' })).toBeInTheDocument();
+  // The address of the gallery is an unknown one in such a build, and shows the default area.
+  expect(await screen.findByRole('list', { name: 'Cameras' })).toBeInTheDocument();
   expect(screen.queryByRole('region', { name: 'Buttons' })).not.toBeInTheDocument();
 });
 

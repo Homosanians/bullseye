@@ -8,6 +8,7 @@ import {
   type Adoption,
   type Device,
   type DiscoveredCamera,
+  type StreamRole,
   type StreamTest,
   type StreamTestResult,
 } from '../api/types';
@@ -18,8 +19,10 @@ import { Select } from '../components/Select';
 import { Status } from '../components/Status';
 import { TextInput } from '../components/TextInput';
 import inputStyles from '../components/TextInput.module.css';
+import { codecWords } from '../video/codecs';
 import { describeError, type ErrorMessage } from './errors';
 import { formatProfile, formatResolution } from './format';
+import { LiveTile } from './LiveTile';
 import styles from './screens.module.css';
 
 /**
@@ -573,22 +576,9 @@ function estimate(perDay: number, days: number, whose: string): string {
   return `${day} a day for ${whose}, ${total} for ${days} ${days === 1 ? 'day' : 'days'}.`;
 }
 
-/**
- * The codec in words. The server sends the codec string of the stream (`hvc1.1.6.L150.90`); a
- * camera's own wording (`H.265`) passes through the same test. What is neither is not shown raw:
- * the text came from a camera. The prefixes are checked before the free text.
- */
-function codecName(codec: string): string {
-  if (/^(hvc1|hev1)\b/i.test(codec)) return 'H.265';
-  if (/^(avc1|avc3)\b/i.test(codec)) return 'H.264';
-  if (/265|hevc/i.test(codec)) return 'H.265';
-  if (/264/.test(codec)) return 'H.264';
-  return 'Other codec';
-}
-
 function facts(stream: StreamTestResult): string {
   const picture = [
-    stream.codec === null ? null : codecName(stream.codec),
+    stream.codec === null ? null : codecWords(stream.codec),
     stream.width === null || stream.height === null ? null : `${stream.width}×${stream.height}`,
     stream.frameRate === null ? null : `${Math.round(stream.frameRate)} fps`,
   ].filter((part) => part !== null);
@@ -628,6 +618,8 @@ function TestStep({
   const [failure, setFailure] = useState<ErrorMessage | null>(null);
   const [round, setRound] = useState(0);
   const [days, setDays] = useState(DEFAULT_DAYS);
+  // The stream the user picked for the preview; null until then.
+  const [chosen, setChosen] = useState<StreamRole | null>(null);
   // The test in flight, by round: the effect that React runs twice in development, and a
   // second look at the same round, share one request instead of probing the camera twice.
   const running = useRef<{ round: number; answer: Promise<StreamTest> } | null>(null);
@@ -714,9 +706,12 @@ function TestStep({
   const unexplained = result !== null && !result.passed && broken.length === 0;
   const perDay = result?.storageBytesPerDay ?? null;
   const whose = streams.length > 1 ? 'both streams' : 'the stream';
-  const previewStream = streams.some((stream) => stream.role === 'sub' && stream.connected)
-    ? 'sub'
-    : 'main';
+  // The streams that delivered a picture can be previewed: the sub stream by default (owner
+  // a project decision), the main stream when the user picks it.
+  const previewable = streams.filter((stream) => stream.connected).map((stream) => stream.role);
+  let previewStream: StreamRole = 'main';
+  if (chosen !== null && previewable.includes(chosen)) previewStream = chosen;
+  else if (previewable.includes('sub')) previewStream = 'sub';
 
   let status: string | null = null;
   if (testing) {
@@ -732,14 +727,20 @@ function TestStep({
   return (
     <Modal title="Test streams" onClose={onClose} initialFocus="dialog">
       <Status className={`${styles.message} ${styles.wizardStatus}`}>{status}</Status>
-      {result?.passed === true && streams.some((stream) => stream.connected) && (
-        // Task 33's LiveTile takes this place, given api.previewUrl(adoption.id, previewStream).
-        <figure className={styles.wizardPreview}>
-          <div className={styles.wizardPreviewPicture} aria-hidden="true" />
-          <figcaption className={`${styles.wizardPreviewCaption} ${styles.textSm}`}>
-            Preview ({previewStream} stream)
-          </figcaption>
-        </figure>
+      {result?.passed === true && previewable.length > 0 && (
+        // The tile plays the adoption's preview socket and says in its own words what it is
+        // doing, also when this browser cannot play the camera's codec: that never stops the
+        // wizard, and Start recording stays as the test left it.
+        <div className={styles.wizardTile}>
+          <LiveTile
+            deviceId={adoption.id}
+            name={adoption.camera.name}
+            stream={previewStream}
+            url={api.previewUrl(adoption.id, previewStream)}
+            streams={previewable}
+            onStreamChange={setChosen}
+          />
+        </div>
       )}
       {result && (
         <table className={styles.factTable} aria-label="Measured streams">

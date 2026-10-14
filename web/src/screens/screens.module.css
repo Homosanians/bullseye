@@ -387,21 +387,132 @@
   color: var(--color-text-tertiary-small);
 }
 
-/* ---------- Adoption wizard: test step (Task 32) ---------- */
-.wizardPreview {
-  margin: var(--space-3) 0 0;
+/* ---------- Live grid ---------- */
+/*
+ * The thumbnail grid of the reference: 8 px between tiles. `--live-columns` is the number of
+ * columns that makes a wall of the cameras; a narrow screen gets fewer, because a tile is
+ * never narrower than 200 px (a layout width, not a token). The half pixel keeps rounding
+ * from pushing the last column of a row to the next one.
+ */
+.liveGrid {
+  display: grid;
+  grid-template-columns: repeat(
+    auto-fill,
+    minmax(
+      max(200px, (100% - (var(--live-columns) - 1) * var(--space-2)) / var(--live-columns) - 0.5px),
+      1fr
+    )
+  );
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
-/* 16:9 box for the live preview; Task 33's tile replaces the grey stand-in. */
-.wizardPreviewPicture {
+/*
+ * The thumbnail card of the reference, 16:9: the shape of most sub streams. A stream of
+ * another shape is letterboxed, never cropped.
+ */
+.tile {
+  position: relative;
   aspect-ratio: 16 / 9;
+  margin: 0;
+  overflow: hidden;
   border-radius: var(--radius-control);
-  background: var(--color-border);
+  background: var(--color-surface-inverse);
+  color: var(--color-text-on-inverse);
 }
 
-.wizardPreviewCaption {
-  margin-top: var(--space-1);
-  color: var(--color-text-tertiary-small);
+.tileVideo {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+/* The video that holds the picture; the other one is behind it, getting the next picture ready. */
+.tileVideo[data-front] {
+  z-index: 1;
+}
+
+/* Estimate: a picture that is not live is dimmed, so that a frozen frame is not taken for the present. */
+.tile:not([data-state='playing']) .tileVideo {
+  opacity: 0.35;
+}
+
+/* The thumbnail's overlay label: 4 px inset, radius 4, padding 4, two 12 px lines, the name bold. */
+.tileCaption {
+  position: absolute;
+  z-index: 2;
+  top: var(--space-1);
+  left: var(--space-1);
+  display: flex;
+  flex-direction: column;
+  max-width: calc(100% - 2 * var(--space-1));
+  padding: var(--space-1);
+  border-radius: var(--radius-control);
+  background: var(--color-thumb-overlay);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+}
+
+.tileName {
+  overflow: hidden;
+  font-weight: var(--font-weight-bold);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tileState {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.tileMessage {
+  position: absolute;
+  z-index: 2;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  /* Clear of the label above and of the switch below. */
+  padding: calc(var(--size-control) + var(--space-3)) var(--space-4);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+  text-align: center;
+  pointer-events: none;
+}
+
+/*
+ * The stream switch sits where the thumbnail has its corner badge. Quiet until the tile is
+ * pointed at or holds the keyboard focus; always there where nothing can hover.
+ */
+.tileSwitch {
+  position: absolute;
+  z-index: 3;
+  right: var(--space-1);
+  bottom: var(--space-1);
+  opacity: 0;
+}
+
+.tile:hover .tileSwitch,
+.tile:focus-within .tileSwitch {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .tileSwitch {
+    opacity: 1;
+  }
+}
+
+/* ---------- Adoption wizard: test step (Task 32) ---------- */
+.wizardTile {
+  margin: var(--space-3) 0 0;
 }
 
 .factTable {

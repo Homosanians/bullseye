@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import type { ComponentType } from 'react';
 import { Devices } from './Devices';
+import { Live } from './Live';
 import { Placeholder } from './Placeholder';
 
 export interface ScreenProps {
@@ -35,7 +36,7 @@ export interface Area {
  * all come from this list. Building an area means replacing its `Placeholder`.
  */
 export const AREAS: readonly Area[] = [
-  { id: 'live', label: 'Live', icon: LayoutGrid, group: 'main', screen: Placeholder },
+  { id: 'live', label: 'Live', icon: LayoutGrid, group: 'main', screen: Live },
   { id: 'timeline', label: 'Timeline', icon: History, group: 'main', screen: Placeholder },
   { id: 'search', label: 'Search', icon: ScanSearch, group: 'main', screen: Placeholder },
   { id: 'rules', label: 'Rules', icon: Workflow, group: 'main', screen: Placeholder },
@@ -44,8 +45,8 @@ export const AREAS: readonly Area[] = [
   { id: 'logs', label: 'Logs', icon: ClipboardList, group: 'footer', screen: Placeholder },
 ];
 
-/** Devices is the landing area until the live grid exists. */
-export const DEFAULT_AREA_ID = 'devices';
+/** The live grid is the landing area. */
+export const DEFAULT_AREA_ID = 'live';
 
 /** Hash routes need no server rewrite rule and work under any base path. */
 export function areaHref(id: string): string {

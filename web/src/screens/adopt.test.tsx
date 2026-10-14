@@ -1,11 +1,13 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { StrictMode } from 'react';
-import { expect, test, vi } from 'vitest';
+import { afterEach, expect, test, vi } from 'vitest';
 import { createApiClient, type ApiClient, type Fetch } from '../api/client';
 import { ApiContext } from '../api/context';
 import { MOCK_ONVIF_PASSWORD, MOCK_ONVIF_USERNAME, createMockControlPlane } from '../api/mock';
 import type { Health, StreamTest, StreamTestResult } from '../api/types';
+import { LiveSocketContext } from '../video/context';
+import { fakeSockets, fakeSourceClass } from '../video/fakes';
 import { AdoptModal } from './AdoptModal';
 
 interface Call {
@@ -20,9 +22,16 @@ interface RenderOptions {
   override?: Partial<ApiClient>;
   wrap?: (fetch: Fetch) => Fetch;
   strict?: boolean;
+  /** Stand-ins for the socket and the media source, so that the preview tile plays. */
+  live?: ReturnType<typeof fakeSockets>;
 }
 
-function renderModal({ override = {}, wrap, strict = false }: RenderOptions = {}) {
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+function renderModal({ override = {}, wrap, strict = false, live }: RenderOptions = {}) {
+  if (live) vi.stubGlobal('MediaSource', fakeSourceClass().Source);
   const box = createMockControlPlane();
   const calls: Call[] = [];
   const recording: Fetch = (input, init) => {
@@ -39,12 +48,14 @@ function renderModal({ override = {}, wrap, strict = false }: RenderOptions = {}
   const view = render(<div />);
   const modal = (
     <ApiContext value={client}>
-      <AdoptModal
-        onClose={() => {
-          view.unmount();
-        }}
-        onAdopted={onAdopted}
-      />
+      <LiveSocketContext value={live?.create}>
+        <AdoptModal
+          onClose={() => {
+            view.unmount();
+          }}
+          onAdopted={onAdopted}
+        />
+      </LiveSocketContext>
     </ApiContext>
   );
   view.rerender(strict ? <StrictMode>{modal}</StrictMode> : modal);
@@ -181,20 +192,145 @@ test('the test step measures both streams, estimates the storage and then lets r
     within(step).getByText('About 70 GB a day for both streams, 2.1 TB for 30 days.'),
   ).toBeInTheDocument();
   expect(statusOf(step)).toHaveTextContent('Both streams work.');
-  // The sub stream is what the preview shows by default.
-  expect(within(step).getByRole('figure')).toHaveTextContent('Preview (sub stream)');
+  expect(within(step).getByRole('figure', { name: 'Barn' })).toBeInTheDocument();
 
   await user.click(within(step).getByRole('button', { name: 'Start recording' }));
   expect(onAdopted).toHaveBeenCalledWith(expect.objectContaining({ id: 'barn' }));
 });
 
+// ---------- The preview ----------
+
+const previewSocket = (live: ReturnType<typeof fakeSockets>, stream: string) =>
+  waitFor(() => {
+    const socket = live.opened.findLast((candidate) =>
+      candidate.url.endsWith(`/adoptions/adoption-1/preview/${stream}`),
+    );
+    if (!socket) throw new Error(`no preview socket for ${stream}`);
+    return socket;
+  });
+
+test('the preview plays the sub stream of the adoption by default, and the main stream when picked', async () => {
+  const user = userEvent.setup();
+  const live = fakeSockets();
+  renderModal({ live });
+
+  const step = await toTestStep(user);
+  const sub = await previewSocket(live, 'sub');
+  expect(live.opened.some((socket) => socket.url.endsWith('/preview/main'))).toBe(false);
+
+  await user.click(within(step).getByRole('radio', { name: 'Main' }));
+
+  const main = await previewSocket(live, 'main');
+  expect(main).not.toBe(sub);
+  await waitFor(() => {
+    expect(sub.closed).toBe(true);
+  });
+});
+
 test('the preview of a one-stream camera is its main stream', async () => {
   const user = userEvent.setup();
-  renderModal({ override: { testAdoption: () => Promise.resolve(answer([connected('main')])) } });
+  const live = fakeSockets();
+  renderModal({
+    live,
+    override: { testAdoption: () => Promise.resolve(answer([connected('main')])) },
+  });
 
   const step = await toTestStep(user);
 
-  expect(await within(step).findByRole('figure')).toHaveTextContent('Preview (main stream)');
+  await previewSocket(live, 'main');
+  expect(live.opened.some((socket) => socket.url.endsWith('/preview/sub'))).toBe(false);
+  // One stream: nothing to switch between.
+  expect(within(step).queryByRole('radio')).not.toBeInTheDocument();
+});
+
+test('a browser that cannot play the camera does not stop the wizard', async () => {
+  const user = userEvent.setup();
+  const live = fakeSockets();
+  const { onAdopted } = renderModal({ live });
+  // No media source at all in this browser.
+  vi.stubGlobal('MediaSource', undefined);
+
+  const step = await toTestStep(user);
+
+  const tile = await within(step).findByRole('figure', { name: 'Barn' });
+  expect(tile).toHaveTextContent('Cannot play');
+  expect(live.opened).toHaveLength(0);
+  expect(within(step).queryByRole('alert')).not.toBeInTheDocument();
+  await user.click(within(step).getByRole('button', { name: 'Start recording' }));
+  expect(onAdopted).toHaveBeenCalled();
+});
+
+test('the preview socket is closed when the test runs again, on Back, on every way out and on unmount', async () => {
+  const user = userEvent.setup();
+  const live = fakeSockets();
+  const { unmount } = renderModal({ live });
+  const step = await toTestStep(user);
+  const first = await previewSocket(live, 'sub');
+
+  // Test again: the tile goes while the test runs.
+  await user.click(within(step).getByRole('button', { name: 'Test again' }));
+  await waitFor(() => {
+    expect(first.closed).toBe(true);
+  });
+  const second = await waitFor(() => {
+    const socket = live.opened.findLast((candidate) => candidate.url.endsWith('/preview/sub'));
+    if (!socket || socket === first) throw new Error('no new socket');
+    return socket;
+  });
+  expect(second.closed).toBe(false);
+
+  // Back to the roles.
+  await user.click(within(step).getByRole('button', { name: 'Back' }));
+  await waitFor(() => {
+    expect(second.closed).toBe(true);
+  });
+  await user.click(
+    within(await screen.findByRole('dialog', { name: 'Assign streams' })).getByRole('button', {
+      name: 'Continue',
+    }),
+  );
+  const third = await waitFor(() => {
+    const socket = live.opened.findLast((candidate) => candidate.url.endsWith('/preview/sub'));
+    if (!socket || socket === second) throw new Error('no new socket');
+    return socket;
+  });
+
+  // The screen goes away.
+  unmount();
+  expect(third.closed).toBe(true);
+});
+
+test.each([
+  ['Escape', (user: User) => user.keyboard('{Escape}')],
+  ['the close button', (user: User) => user.click(screen.getByRole('button', { name: 'Close' }))],
+])('the preview socket is closed when the wizard is closed with %s', async (_name, leave) => {
+  const user = userEvent.setup();
+  const live = fakeSockets();
+  renderModal({ live });
+  await toTestStep(user);
+  const socket = await previewSocket(live, 'sub');
+
+  await leave(user);
+
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  expect(socket.closed).toBe(true);
+});
+
+test('a preview is not started for a test that failed', async () => {
+  const user = userEvent.setup();
+  const live = fakeSockets();
+  renderModal({
+    live,
+    override: {
+      testAdoption: () => Promise.resolve(answer([connected('main'), refusedSub], false, null)),
+    },
+  });
+
+  const step = await toTestStep(user);
+  await within(step).findByRole('alert');
+
+  expect(live.opened).toHaveLength(0);
+  expect(within(step).queryByRole('figure')).not.toBeInTheDocument();
 });
 
 test('a stream that does not connect is named with the reason, recording cannot start and there is no preview', async () => {
