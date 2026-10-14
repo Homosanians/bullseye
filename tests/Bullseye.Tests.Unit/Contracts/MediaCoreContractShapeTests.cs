@@ -25,6 +25,7 @@ public partial class MediaCoreContractShapeTests
           rpc ListSegments(SegmentsRequest) returns (SegmentsReply)
           rpc StartPreview(PreviewRequest) returns (PreviewReply)
           rpc StopPreview(StopPreviewRequest) returns (StopPreviewReply)
+          rpc RetryCamera(RetryCameraRequest) returns (RetryCameraReply)
         enum StreamRole
           0 STREAM_ROLE_UNSPECIFIED
           1 STREAM_ROLE_MAIN
@@ -49,6 +50,13 @@ public partial class MediaCoreContractShapeTests
           0 ALERT_SEVERITY_UNSPECIFIED
           1 ALERT_SEVERITY_WARNING
           2 ALERT_SEVERITY_ERROR
+        enum DropCause
+          0 DROP_CAUSE_UNSPECIFIED
+          1 DROP_CAUSE_STORAGE_FAILURE
+          2 DROP_CAUSE_WRITER_BEHIND
+          3 DROP_CAUSE_GROUP_REFUSED
+          4 DROP_CAUSE_GROUP_OVERSIZE
+          5 DROP_CAUSE_LONE_KEYFRAME
         message RetentionSettings
           1 total_days int32
           2 tiered bool
@@ -114,6 +122,9 @@ public partial class MediaCoreContractShapeTests
           3 filesystem_bytes optional int64
           4 reach_days optional double
           5 segments int64
+          6 space_skipped bool
+          7 margin_capped bool
+          8 delete_failures int32
         message CameraState
           1 camera_id string
           2 runs_version optional int64
@@ -127,6 +138,8 @@ public partial class MediaCoreContractShapeTests
           6 contract_revision int32
           7 cameras repeated CameraState
           8 started_unix_ms int64
+          9 cameras_with_footage repeated string
+          10 cameras_with_footage_known bool
         message TimeRange
           1 start_unix_ms int64
           2 end_unix_ms int64
@@ -140,6 +153,7 @@ public partial class MediaCoreContractShapeTests
         message DroppedRange
           1 role StreamRole
           2 range TimeRange
+          3 cause DropCause
         message CoverageReply
           1 streams repeated StreamCoverage
           2 drops repeated DroppedRange
@@ -177,6 +191,10 @@ public partial class MediaCoreContractShapeTests
         message StopPreviewRequest
           1 preview_id string
         message StopPreviewReply
+        message RetryCameraRequest
+          1 camera_id string
+        message RetryCameraReply
+          1 streams_restarted int32
         """;
 
     [Fact]
@@ -222,7 +240,7 @@ public partial class MediaCoreContractShapeTests
         string[] counts =
         [
             "version", "applied_version", "runs_version", "streams_started", "streams_stopped", "streams_restarted", "contract_revision",
-            "reconnects", "frames_dropped", "storage_failures", "segments", "width", "height",
+            "reconnects", "frames_dropped", "storage_failures", "segments", "width", "height", "delete_failures",
         ];
         string[] units = ["_unix_ms", "_ms", "_seconds", "_days", "_bytes", "_percent", "_per_second"];
 

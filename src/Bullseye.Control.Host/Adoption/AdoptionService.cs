@@ -602,7 +602,7 @@ public sealed class AdoptionService(IMediaCore media, CameraStore cameras, Media
         {
             throw new MediaUnavailableException("The media core did not finish the stream test in time.");
         }
-        catch (MediaRefusedException)
+        catch (MediaRefusedException error) when (!error.LimitReached)
         {
             // Never the core's own reason: whatever it says, the answer stays independent of it.
             refused = RefusedText;

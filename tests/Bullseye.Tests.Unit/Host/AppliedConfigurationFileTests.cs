@@ -1,0 +1,181 @@
+using System.Text;
+using Bullseye.Media.Domain;
+using Bullseye.Media.Host;
+using Bullseye.Security;
+using Bullseye.Tests.Unit.Storage;
+
+namespace Bullseye.Tests.Unit.Host;
+
+public sealed class AppliedConfigurationFileTests : IDisposable
+{
+    private const string Password = "a-password-nobody-else-uses";
+
+    private static readonly byte[] Key = [.. Enumerable.Range(1, 32).Select(i => (byte)i)];
+    private readonly TempDirectory _directory = new();
+
+    private string FilePath => Path.Combine(_directory.Path, "data", AppliedConfigurationFile.FileName);
+
+    public void Dispose() => _directory.Dispose();
+
+    private AppliedConfigurationFile File(byte[]? key = null, string purpose = SecretPurposes.AppliedConfiguration) =>
+        new(FilePath, new SecretBox(key ?? Key, purpose));
+
+    internal static CoreConfiguration Sample() => CoreConfiguration.Empty with
+    {
+        Version = 12,
+        SegmentLength = TimeSpan.FromSeconds(30),
+        WriteQueueBudgetBytes = 200_000_000,
+        SlowDiskPriority = WriteQueuePriority.Equal,
+        SpaceLimitPercent = 80,
+        SpaceLimitBytes = 5_000_000_000,
+        GlobalRetention = CoreConfiguration.DefaultRetention with { TotalDays = 14 },
+        Cameras =
+        [
+            new CoreCamera(
+                "gate",
+                "viewer",
+                Password,
+                [
+                    new CoreStream(StreamRole.Main, new Uri("rtsp://192.0.2.10:554/main?channel=1"), TimeSpan.FromSeconds(40), Recorded: true),
+                    new CoreStream(StreamRole.Sub, new Uri("rtsp://192.0.2.10:554/sub"), TimeSpan.FromMilliseconds(20_500), Recorded: false),
+                ],
+                CoreConfiguration.DefaultRetention with { TotalDays = 30, Tiered = true, HighQualityDays = 7, EventDays = 90 }),
+            new CoreCamera("yard", null, null, [new CoreStream(StreamRole.Main, new Uri("rtsps://192.0.2.11/live"), TimeSpan.FromSeconds(20), Recorded: true)], CoreConfiguration.DefaultRetention),
+        ],
+    };
+
+    [Fact]
+    public void What_was_saved_is_loaded_again_whole_and_the_file_shows_no_password_and_no_address()
+    {
+        AppliedConfigurationFile file = File();
+        CoreConfiguration saved = Sample();
+
+        file.Save(saved);
+        CoreConfiguration loaded = file.Load(out bool unreadable)!;
+
+        Assert.False(unreadable);
+        Assert.Equal(saved with { Cameras = [] }, loaded with { Cameras = [] });
+        Assert.Equal(saved.Cameras.Count, loaded.Cameras.Count);
+        for (int i = 0; i < saved.Cameras.Count; i++)
+        {
+            CoreCamera before = saved.Cameras[i];
+            CoreCamera after = loaded.Cameras[i];
+            Assert.Equal((before.Id, before.UserName, before.Password), (after.Id, after.UserName, after.Password));
+            Assert.Equal(before.Streams, after.Streams);
+            Assert.Equal(before.Retention, after.Retention);
+        }
+
+        string onDisk = Encoding.Latin1.GetString(System.IO.File.ReadAllBytes(FilePath));
+        Assert.DoesNotContain(Password, onDisk, StringComparison.Ordinal);
+        Assert.DoesNotContain("rtsp", onDisk, StringComparison.Ordinal);
+        Assert.DoesNotContain("192.0.2", onDisk, StringComparison.Ordinal);
+        Assert.DoesNotContain("viewer", onDisk, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void What_runs_for_each_camera_is_saved_and_loaded_with_the_configuration()
+    {
+        AppliedConfigurationFile file = File();
+        AppliedCamera[] cameras = [new("gate", 9, "kept for a reason."), new("ghost", null, "refused for a reason."), new("yard", 12, null)];
+
+        file.Save(Sample(), cameras);
+        file.Load(out bool unreadable, out IReadOnlyList<AppliedCamera> loaded);
+
+        Assert.False(unreadable);
+        Assert.Equal(cameras, loaded);
+        file.Save(Sample());
+        file.Load(out _, out IReadOnlyList<AppliedCamera> none);
+        Assert.Empty(none);
+    }
+
+    [Fact]
+    public void A_file_of_another_format_loads_nothing()
+    {
+        // What a newer release would write: the same content under another format number.
+        var box = new SecretBox(Key, SecretPurposes.AppliedConfiguration);
+        File().Save(Sample());
+        string json = Encoding.UTF8.GetString(box.Open(System.IO.File.ReadAllBytes(FilePath), []));
+        Assert.Contains("\"Format\":1,", json, StringComparison.Ordinal);
+        System.IO.File.WriteAllBytes(FilePath, box.Seal(Encoding.UTF8.GetBytes(json.Replace("\"Format\":1,", "\"Format\":2,", StringComparison.Ordinal)), []));
+
+        Assert.Null(File().Load(out bool unreadable));
+        Assert.True(unreadable);
+    }
+
+    [Fact]
+    public void The_data_directory_and_the_file_are_the_owners_alone()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        File().Save(Sample());
+
+        Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute, System.IO.File.GetUnixFileMode(Path.GetDirectoryName(FilePath)!));
+        Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, System.IO.File.GetUnixFileMode(FilePath));
+    }
+
+    [Fact]
+    public void No_file_loads_nothing_and_is_not_called_unreadable()
+    {
+        Assert.Null(File().Load(out bool unreadable));
+        Assert.False(unreadable);
+    }
+
+    [Fact]
+    public void Another_key_another_purpose_a_damaged_file_and_a_cut_one_load_nothing_say_so_and_never_throw()
+    {
+        File().Save(Sample());
+        byte[] whole = System.IO.File.ReadAllBytes(FilePath);
+
+        Assert.Null(File(key: new byte[32]).Load(out bool otherKey));
+        Assert.Null(File(purpose: SecretPurposes.CameraCredential).Load(out bool otherPurpose));
+        System.IO.File.WriteAllBytes(FilePath, whole[..(whole.Length / 2)]);
+        Assert.Null(File().Load(out bool cut));
+        whole[^5] ^= 0x40;
+        System.IO.File.WriteAllBytes(FilePath, whole);
+        Assert.Null(File().Load(out bool flipped));
+        System.IO.File.WriteAllBytes(FilePath, [1, 2, 3]);
+        Assert.Null(File().Load(out bool tiny));
+
+        Assert.Equal([true, true, true, true, true], [otherKey, otherPurpose, cut, flipped, tiny]);
+    }
+
+    [Fact]
+    public void A_file_that_opens_and_holds_a_configuration_the_core_would_refuse_whole_loads_nothing()
+    {
+        // Sealed by this key, so only a bug could have written it: the core must still start, not throw on every start.
+        File().Save(Sample() with { SegmentLength = TimeSpan.Zero });
+
+        Assert.Null(File().Load(out bool unreadable));
+        Assert.True(unreadable);
+    }
+
+    [Fact]
+    public void Saving_replaces_the_file_whole_and_leaves_nothing_beside_it()
+    {
+        AppliedConfigurationFile file = File();
+        file.Save(Sample());
+
+        file.Save(Sample() with { Version = 13 });
+
+        Assert.Equal(13, file.Load()!.Version);
+        Assert.Equal([FilePath], Directory.GetFiles(Path.GetDirectoryName(FilePath)!));
+    }
+
+    [Fact]
+    public void A_save_cut_short_before_its_move_leaves_the_old_file_to_load()
+    {
+        AppliedConfigurationFile file = File();
+        file.Save(Sample());
+
+        // What a kill between the write and the move leaves: a half-written new file beside the old one.
+        System.IO.File.WriteAllBytes(FilePath + ".new", [9, 9, 9]);
+
+        Assert.Equal(12, file.Load()!.Version);
+        file.Save(Sample() with { Version = 14 });
+        Assert.Equal(14, file.Load()!.Version);
+        Assert.Equal([FilePath], Directory.GetFiles(Path.GetDirectoryName(FilePath)!));
+    }
+}

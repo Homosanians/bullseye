@@ -1,5 +1,6 @@
 using System.Collections.Frozen;
 using System.Diagnostics.Metrics;
+using Bullseye.Control.Host.Api;
 using Bullseye.Control.Host.Hosting;
 using Bullseye.Control.Host.Store;
 using Wire = Bullseye.Contracts.Media;
@@ -106,7 +107,7 @@ public sealed class MediaLink : BackgroundService
     public static readonly TimeSpan RetiredCheckInterval = TimeSpan.FromMinutes(10);
 
     /// <summary>Alerts of the media core under which a segment listing is not to be trusted to be whole.</summary>
-    private static readonly FrozenSet<string> IndexInDoubt = FrozenSet.Create(StringComparer.Ordinal, "index-rebuilt", "filesystem-unreadable", "storage-failing");
+    private static readonly FrozenSet<string> IndexInDoubt = FrozenSet.Create(StringComparer.Ordinal, AlertKinds.IndexRebuilt, AlertKinds.FilesystemUnreadable, AlertKinds.StorageFailing, AlertKinds.IndexRowInvalid, AlertKinds.IndexIncomplete);
 
     private readonly IMediaCore _media;
     private readonly ControlDatabase _database;

@@ -94,6 +94,10 @@ public sealed class StreamPipeline
     private (string Codec, int Width, int Height)? _picture;
     private string? _stoppedReason;
 
+    // Keyframes of the session that runs, counted up to two; the receive thread's alone.
+    private int _sessionKeyframes;
+    private readonly TaskCompletionSource _measured = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
     private long _silenceTicks;
     private long _framesReceived;
     private long _sessions;
@@ -161,6 +165,12 @@ public sealed class StreamPipeline
 
     /// <summary>Frame rate, GOP and bitrate as measured from the frames of the session that runs; reset at every new session.</summary>
     public StreamMeter Meter { get; } = new();
+
+    /// <summary>
+    /// Completes once a session has delivered its second keyframe, so its GOP is measured and its picture known if it
+    /// can be, or once the stream has ended. Never fails. What the wizard's preview waits for.
+    /// </summary>
+    public Task Measured => _measured.Task;
 
     /// <summary>Why the stream stopped for good; null while it runs or when it was stopped on purpose.</summary>
     public string? StoppedReason => Volatile.Read(ref _stoppedReason);
@@ -264,6 +274,7 @@ public sealed class StreamPipeline
                     }
 
                     Meter.Reset();
+                    _sessionKeyframes = 0;
                     _waitingForKeyframe = false;
                     if (_recorded)
                     {
@@ -289,6 +300,10 @@ public sealed class StreamPipeline
                     if (unit.IsKeyframe)
                     {
                         LearnPicture(unit);
+                        if (_sessionKeyframes < 2 && ++_sessionKeyframes == 2)
+                        {
+                            _measured.TrySetResult();
+                        }
                     }
 
                     if (!_recorded)
@@ -432,6 +447,7 @@ public sealed class StreamPipeline
             }
 
             _closed = true;
+            _measured.TrySetResult();
             Volatile.Write(ref _state, (int)StreamState.Stopped);
             _sessionCodec = null;
             Feed.Complete();

@@ -33,6 +33,12 @@ public sealed class MediaUnavailableException : Exception
 /// </summary>
 public sealed class MediaRefusedException : Exception
 {
+    /// <summary>
+    /// True when the media core refused because it runs as much of something as it may (gRPC RESOURCE_EXHAUSTED: as many
+    /// previews as it allows). The request was right; it may be asked again once something else has ended.
+    /// </summary>
+    public bool LimitReached { get; init; }
+
     public MediaRefusedException()
         : base("The media core refused the request.")
     {
