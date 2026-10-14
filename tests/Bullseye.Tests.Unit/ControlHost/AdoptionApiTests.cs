@@ -3,6 +3,8 @@ using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
 using Bullseye.Control.Host.Adoption;
+using Bullseye.Control.Host.Api;
+using Bullseye.Control.Host.Media;
 using Bullseye.Control.Host.Store;
 using Bullseye.Control.Onvif;
 using Bullseye.Tests.Unit.CameraSim;
@@ -366,6 +368,24 @@ public class AdoptionApiTests
         Assert.True(preview.Ended.IsCancellationRequested);
         Assert.Null(Adoptions(host).Preview(id));
         Assert.Null(Adoptions(host).PreviewOf(id));
+    }
+
+    [Fact]
+    public async Task A_recorder_that_previews_as_many_cameras_as_it_may_makes_the_test_a_409_and_a_later_test_runs()
+    {
+        await using ControlHostFixture host = await HostAsync();
+        string id = IdOf(await LoggedInAsync(host));
+        Func<Wire.PreviewRequest, Wire.PreviewReply> measure = host.Media.Preview;
+        host.Media.Preview = _ => throw new MediaRefusedException("Too many cameras are being previewed; close another wizard and try again.") { LimitReached = true };
+
+        (HttpStatusCode status, JsonElement problem, _) = await SendAsync(host.Client, HttpMethod.Post, $"adoptions/{id}/test");
+
+        Assert.Equal(HttpStatusCode.Conflict, status);
+        Assert.Equal(Problems.PreviewsBusy, problem.GetProperty("type").GetString());
+        host.Media.Preview = measure;
+        (HttpStatusCode again, JsonElement test, _) = await SendAsync(host.Client, HttpMethod.Post, $"adoptions/{id}/test");
+        Assert.Equal(HttpStatusCode.OK, again);
+        Assert.True(test.GetProperty("passed").GetBoolean());
     }
 
     [Fact]

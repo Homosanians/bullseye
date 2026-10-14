@@ -311,6 +311,25 @@ public sealed class ServeHostTests : IDisposable
     }
 
     [Fact]
+    public async Task A_preview_past_the_limit_reaches_the_control_plane_as_a_refusal_that_says_the_limit_was_reached()
+    {
+        await using WebApplication app = await StartAsync();
+        using GrpcMediaCore media = Client(app);
+        Wire.PreviewRequest Preview(string id) => new() { PreviewId = id, WaitSeconds = 5, LifetimeSeconds = 600, Streams = { new Wire.StreamSettings { Role = Wire.StreamRole.Main, Address = $"rtsp://192.0.2.10/{id}" } } };
+        for (int i = 0; i < PreviewStreams.MaxPreviews; i++)
+        {
+            await media.StartPreviewAsync(Preview($"p{i}"), CancellationToken.None);
+        }
+
+        MediaRefusedException refused = await Assert.ThrowsAsync<MediaRefusedException>(() => media.StartPreviewAsync(Preview("p9"), CancellationToken.None));
+
+        Assert.True(refused.LimitReached);
+        Assert.Equal(PreviewStreams.LimitMessage, refused.Message);
+        Assert.Equal(PreviewStreams.MaxPreviews, app.Services.GetRequiredService<PreviewStreams>().Count);
+        await app.StopAsync();
+    }
+
+    [Fact]
     public async Task A_media_key_that_is_not_a_key_is_moved_aside_and_the_core_starts_empty_instead_of_failing_every_start()
     {
         Directory.CreateDirectory(Options.Keys);

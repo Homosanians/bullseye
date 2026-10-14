@@ -463,6 +463,54 @@ public sealed class MediaControlTests : IAsyncDisposable
         Assert.Equal(1, _previews.Count);
     }
 
+    private static Wire.PreviewRequest Preview(string id, string path = "ok") => new()
+    {
+        PreviewId = id,
+        WaitSeconds = 5,
+        LifetimeSeconds = 600,
+        Streams = { new Wire.StreamSettings { Role = Wire.StreamRole.Main, Address = $"rtsp://192.0.2.1/{id}/{path}" } },
+    };
+
+    [Fact]
+    public async Task A_fifth_preview_is_refused_and_starts_nothing_while_one_that_runs_may_be_started_again()
+    {
+        Start();
+        for (int i = 0; i < PreviewStreams.MaxPreviews; i++)
+        {
+            await _control.StartPreviewAsync(Preview($"p{i}"), CancellationToken.None).WaitAsync(Soon);
+        }
+
+        UntilSessions(PreviewStreams.MaxPreviews);
+        int sessions = Volatile.Read(ref _sessions);
+
+        PreviewLimitException refused = await Assert.ThrowsAsync<PreviewLimitException>(() => _control.StartPreviewAsync(Preview("p9"), CancellationToken.None));
+
+        Assert.Equal(PreviewStreams.LimitMessage, refused.Message);
+        Assert.Equal(PreviewStreams.MaxPreviews, _previews.Count);
+        Assert.Null(_previews.Find("p9", StreamRole.Main));
+        Assert.Equal(sessions, Volatile.Read(ref _sessions));
+        Assert.All(Enumerable.Range(0, PreviewStreams.MaxPreviews), i => Assert.NotNull(_previews.Find($"p{i}", StreamRole.Main)));
+
+        // Starting a running id again replaces it in its own place.
+        await _control.StartPreviewAsync(Preview("p0"), CancellationToken.None).WaitAsync(Soon);
+        Assert.Equal(PreviewStreams.MaxPreviews, _previews.Count);
+    }
+
+    [Fact]
+    public async Task A_preview_whose_caller_gives_up_before_the_answer_is_stopped()
+    {
+        Start();
+        using var cancel = new CancellationTokenSource();
+        Task<Wire.PreviewReply> answer = _control.StartPreviewAsync(Preview("gone", "silent"), cancel.Token);
+        Assert.True(SpinWait.SpinUntil(() => _previews.Find("gone", StreamRole.Main) is not null, Soon));
+
+        await cancel.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => answer.WaitAsync(Soon));
+        Assert.Null(_previews.Find("gone", StreamRole.Main));
+        Assert.Equal(0, _previews.Count);
+    }
+
     [Theory]
     [InlineData("../escape", "rtsp://192.0.2.1/ok")]
     [InlineData("p1", "rtsp://viewer:" + Password + "@192.0.2.1/ok")]

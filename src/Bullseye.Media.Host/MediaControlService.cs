@@ -6,8 +6,8 @@ namespace Bullseye.Media.Host;
 
 /// <summary>
 /// The gRPC face of <see cref="MediaControl"/>, as the contract's ERRORS rule has it: a request that cannot be used is
-/// INVALID_ARGUMENT with the reason in plain words (which never holds an address or a login), and one that cannot be
-/// answered now is UNAVAILABLE, which the caller asks again after. Anything else is left to gRPC, which with detailed
+/// INVALID_ARGUMENT with the reason in plain words (which never holds an address or a login), one that cannot be
+/// answered now is UNAVAILABLE, which the caller asks again after, and a preview past the limit is RESOURCE_EXHAUSTED. Anything else is left to gRPC, which with detailed
 /// errors off says nothing of it.
 /// </summary>
 public sealed class MediaControlService(MediaControl control) : Wire.MediaCoreControl.MediaCoreControlBase
@@ -43,6 +43,10 @@ public sealed class MediaControlService(MediaControl control) : Wire.MediaCoreCo
         catch (ArgumentException error)
         {
             throw new RpcException(new Status(StatusCode.InvalidArgument, error.Message));
+        }
+        catch (PreviewLimitException error)
+        {
+            throw new RpcException(new Status(StatusCode.ResourceExhausted, error.Message));
         }
         catch (MediaCoreNotReadyException error)
         {

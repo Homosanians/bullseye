@@ -257,6 +257,11 @@ public sealed class GrpcMediaCore : IMediaCore, IDisposable
             string reason = error.Status.Detail is { Length: > 0 } detail ? detail[..Math.Min(detail.Length, MaxReasonLength)] : "The media core refused the request.";
             throw new MediaRefusedException(reason, error);
         }
+        catch (RpcException error) when (error.StatusCode == StatusCode.ResourceExhausted)
+        {
+            string reason = error.Status.Detail is { Length: > 0 } detail ? detail[..Math.Min(detail.Length, MaxReasonLength)] : "The media core runs as much as it may.";
+            throw new MediaRefusedException(reason, error) { LimitReached = true };
+        }
         catch (RpcException error)
         {
             // Unavailable, DeadlineExceeded, Internal and Unknown by the contract; Unimplemented from an
