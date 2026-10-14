@@ -1,0 +1,796 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text;
+using System.Text.Json;
+using Bullseye.Control.Host.Adoption;
+using Bullseye.Control.Host.Store;
+using Bullseye.Control.Onvif;
+using Bullseye.Tests.Unit.CameraSim;
+using Bullseye.Tools.CameraSim.Onvif;
+using Microsoft.Extensions.DependencyInjection;
+using Wire = Bullseye.Contracts.Media;
+
+namespace Bullseye.Tests.Unit.ControlHost;
+
+/// <summary>
+/// The wizard through the API, against simulated cameras: 192.0.2.61 is cam1, 192.0.2.62 the
+/// single-stream camera, 192.0.2.63 the no-name camera with a JPEG profile, 192.0.2.64 one that
+/// puts its login in the path of its stream address, 192.0.2.65 one that never answers; anything
+/// else is unreachable. A stream address with "dead" in it does not connect in the media core.
+/// </summary>
+public class AdoptionApiTests
+{
+    private const string Password = "sim-password";
+
+    /// <summary>A camera that writes its login into the path of its stream addresses.</summary>
+    private static readonly SimulatedCamera LoginInPath = SimulatedCamera.Cam1 with
+    {
+        Profiles = [new SimulatedProfile("main", "Main stream", "H264", 1280, 720, 25, "live;password=sim-password/main")],
+    };
+
+    internal sealed class Cameras
+    {
+        public int Connections;
+
+        public TaskCompletionSource SilentAsked { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public List<DiscoveredDevice> Discovered { get; } = [];
+    }
+
+    internal static async Task<(ControlHostFixture Host, Cameras Cameras)> HostWithCamerasAsync(bool signIn = true)
+    {
+        var cameras = new Cameras();
+        ControlHostFixture? host = null;
+        host = await ControlHostFixture.StartAsync(services =>
+        {
+            services.AddSingleton<CameraDiscovery>(_ => (_, _) => Task.FromResult<IReadOnlyList<DiscoveredDevice>>([.. cameras.Discovered]));
+            services.AddSingleton<OnvifConnector>(_ => deviceService =>
+            {
+                Interlocked.Increment(ref cameras.Connections);
+                return deviceService.Host switch
+                {
+                    "192.0.2.61" => new SimulatedCameraHandler(new OnvifResponder(SimulatedCamera.Cam1, host!.Time)),
+                    "192.0.2.62" => new SimulatedCameraHandler(new OnvifResponder(SimulatedCamera.Secure, host!.Time)),
+                    "192.0.2.63" => new SimulatedCameraHandler(new OnvifResponder(SimulatedCamera.NoName, host!.Time)),
+                    "192.0.2.64" => new SimulatedCameraHandler(new OnvifResponder(LoginInPath, host!.Time)),
+                    "192.0.2.65" => new SilentHandler(cameras.SilentAsked),
+                    _ => new SimulatedCameraHandler(new OnvifResponder(SimulatedCamera.Cam1, host!.Time)) { Unreachable = true },
+                };
+            });
+        });
+        if (signIn)
+        {
+            await host.SignInAsync();
+        }
+
+        host.Media.Preview = request => new Wire.PreviewReply
+        {
+            Streams =
+            {
+                request.Streams.Select(stream => new Wire.PreviewStream
+                {
+                    Role = stream.Role,
+                    Connected = !stream.Address.Contains("dead", StringComparison.Ordinal),
+                    Codec = stream.Address.Contains("dead", StringComparison.Ordinal) ? string.Empty : "avc1.64001F",
+                    Width = 1280,
+                    Height = 720,
+                    FramesPerSecond = 25,
+                    GopSeconds = 1,
+                    BitsPerSecond = stream.Role == Wire.StreamRole.Main ? 2_000_000 : 300_000,
+                    Problem = stream.Address.Contains("dead", StringComparison.Ordinal) ? "The stream could not be opened." : string.Empty,
+                }),
+            },
+        };
+        return (host, cameras);
+    }
+
+    private static async Task<ControlHostFixture> HostAsync() => (await HostWithCamerasAsync()).Host;
+
+    internal static async Task<(HttpStatusCode Status, JsonElement Body, string Text)> SendAsync(HttpClient client, HttpMethod method, string path, object? body = null, CancellationToken cancellation = default)
+    {
+        using var request = new HttpRequestMessage(method, "api/v1/" + path) { Content = body is null ? null : JsonContent.Create(body) };
+        using HttpResponseMessage response = await client.SendAsync(request, cancellation);
+        string text = await response.Content.ReadAsStringAsync(cancellation);
+        return (response.StatusCode, text.Length == 0 ? default : JsonDocument.Parse(text).RootElement.Clone(), text);
+    }
+
+    private static async Task<JsonElement> LoggedInAsync(ControlHostFixture host, string address = "192.0.2.61")
+    {
+        (HttpStatusCode probed, JsonElement camera, _) = await SendAsync(host.Client, HttpMethod.Post, "discovery/probe", new { address });
+        Assert.Equal(HttpStatusCode.OK, probed);
+        (HttpStatusCode status, JsonElement adoption, _) = await SendAsync(host.Client, HttpMethod.Post, "adoptions", new { cameraId = camera.GetProperty("id").GetString(), username = "viewer", password = Password });
+        Assert.Equal(HttpStatusCode.Created, status);
+        return adoption;
+    }
+
+    private static string IdOf(JsonElement adoption) => adoption.GetProperty("id").GetString()!;
+
+    private static AdoptionService Adoptions(ControlHostFixture host) => host.Services.GetRequiredService<AdoptionService>();
+
+    [Fact]
+    public async Task A_camera_is_found_by_address_logged_in_to_tested_and_becomes_a_recording_device()
+    {
+        await using ControlHostFixture host = await HostAsync();
+
+        (HttpStatusCode status, JsonElement camera, _) = await SendAsync(host.Client, HttpMethod.Post, "discovery/probe", new { address = "192.0.2.61" });
+        Assert.Equal(HttpStatusCode.OK, status);
+
+        // A camera says who it is only after the login; until then it is known by its address.
+        Assert.Equal(("192.0.2.61", "ONVIF camera", "192.0.2.61"), (camera.GetProperty("name").GetString(), camera.GetProperty("model").GetString(), camera.GetProperty("address").GetString()));
+
+        JsonElement adoption = await LoggedInAsync(host);
+        string id = IdOf(adoption);
+        Assert.Equal(["main", "sub"], adoption.GetProperty("profiles").EnumerateArray().Select(profile => profile.GetProperty("token").GetString()));
+        Assert.Equal(("H264", 1280, 25), (adoption.GetProperty("profiles")[0].GetProperty("codec").GetString(), adoption.GetProperty("profiles")[0].GetProperty("width").GetInt32(), adoption.GetProperty("profiles")[0].GetProperty("frameRate").GetInt32()));
+        Assert.Equal(("main", "sub"), (adoption.GetProperty("roles").GetProperty("mainProfileToken").GetString(), adoption.GetProperty("roles").GetProperty("subProfileToken").GetString()));
+        Assert.Equal(("CameraSim H264 Dual", "CameraSim H264 Dual"), (adoption.GetProperty("camera").GetProperty("name").GetString(), adoption.GetProperty("camera").GetProperty("model").GetString()));
+
+        (status, JsonElement refused, _) = await SendAsync(host.Client, HttpMethod.Post, $"adoptions/{id}/confirm");
+        Assert.Equal((HttpStatusCode.Conflict, "urn:bullseye:problem:adoption-not-tested"), (status, refused.GetProperty("type").GetString()));
+
+        (status, JsonElement test, _) = await SendAsync(host.Client, HttpMethod.Post, $"adoptions/{id}/test");
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.True(test.GetProperty("passed").GetBoolean());
+        Assert.Equal(("main", true, "avc1.64001F", 2000d), (test.GetProperty("streams")[0].GetProperty("role").GetString(), test.GetProperty("streams")[0].GetProperty("connected").GetBoolean(), test.GetProperty("streams")[0].GetProperty("codec").GetString(), test.GetProperty("streams")[0].GetProperty("bitrateKbps").GetDouble()));
+        Assert.Equal("sub", test.GetProperty("streams")[1].GetProperty("role").GetString());
+        Assert.Equal(JsonValueKind.Null, test.GetProperty("streams")[0].GetProperty("problem").ValueKind);
+        Assert.Equal((2_000_000 + 300_000) / 8 * 86_400L, test.GetProperty("storageBytesPerDay").GetInt64());
+        Assert.Single(host.Media.Previews);
+
+        // The preview lives as long as the adoption, with the camera's login, and the cleaned addresses.
+        Wire.PreviewRequest sent = host.Media.PreviewRequests[^1];
+        Assert.Equal(("viewer", Password, (int)AdoptionService.Lifetime.TotalSeconds), (sent.UserName, sent.Password, sent.LifetimeSeconds));
+        Assert.True(sent.WaitSeconds < AdoptionService.TestLimit.TotalSeconds);
+        Assert.Equal(["rtsp://192.0.2.61:8554/cam1/main", "rtsp://192.0.2.61:8554/cam1/sub"], sent.Streams.Select(stream => stream.Address));
+
+        (status, JsonElement device, _) = await SendAsync(host.Client, HttpMethod.Post, $"adoptions/{id}/confirm");
+        Assert.Equal(HttpStatusCode.Created, status);
+        Assert.Equal(("camerasim-h264-dual", "CameraSim H264 Dual", "192.0.2.61"), (device.GetProperty("id").GetString(), device.GetProperty("name").GetString(), device.GetProperty("address").GetString()));
+        CameraStore store = host.Services.GetRequiredService<CameraStore>();
+        CameraSecret secret = store.Secret("camerasim-h264-dual");
+        Assert.Equal(("viewer", Password, new Uri("rtsp://192.0.2.61:8554/cam1/main"), new Uri("rtsp://192.0.2.61:8554/cam1/sub")), (secret.UserName, secret.Password, secret.MainAddress, secret.SubAddress));
+        CameraRecord record = store.Find("camerasim-h264-dual")!;
+        Assert.Equal((new Uri("http://192.0.2.61/onvif/device_service"), "main", "sub"), (record.DeviceService, record.MainProfile, record.SubProfile));
+        Assert.Empty(host.Media.Previews);
+        Assert.Equal(0, Adoptions(host).Open);
+        Wire.DesiredConfiguration pushed = await host.Media.AppliedAsync(desired => desired.Cameras.Any(camera => camera.Id == "camerasim-h264-dual"));
+        Assert.Equal(2, pushed.Cameras.Single().Streams.Count);
+    }
+
+    [Fact]
+    public async Task A_refused_camera_login_is_a_422_with_its_own_type_and_the_usual_causes()
+    {
+        await using ControlHostFixture host = await HostAsync();
+        (_, JsonElement camera, _) = await SendAsync(host.Client, HttpMethod.Post, "discovery/probe", new { address = "192.0.2.61" });
+
+        (HttpStatusCode status, JsonElement problem, string text) = await SendAsync(host.Client, HttpMethod.Post, "adoptions", new { cameraId = camera.GetProperty("id").GetString(), username = "viewer", password = "a-wrong-password" });
+
+        Assert.Equal((HttpStatusCode.UnprocessableEntity, "urn:bullseye:problem:camera-login-refused"), (status, problem.GetProperty("type").GetString()));
+        Assert.Equal(3, problem.GetProperty("hints").GetArrayLength());
+        Assert.DoesNotContain("a-wrong-password", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("401", text, StringComparison.Ordinal);
+        Assert.Equal(0, Adoptions(host).Open);
+    }
+
+    [Fact]
+    public async Task An_address_nothing_answers_at_is_a_422_camera_unreachable_and_garbage_is_a_validation_problem()
+    {
+        await using ControlHostFixture host = await HostAsync();
+
+        (HttpStatusCode status, JsonElement problem, string text) = await SendAsync(host.Client, HttpMethod.Post, "discovery/probe", new { address = "192.0.2.99" });
+        Assert.Equal((HttpStatusCode.UnprocessableEntity, "urn:bullseye:problem:camera-unreachable"), (status, problem.GetProperty("type").GetString()));
+        Assert.DoesNotContain("192.0.2.99", text, StringComparison.Ordinal);
+
+        foreach (string address in (string[])["", "has space", "http://user:pass@192.0.2.61/", "192.0.2.61/onvif?x=1", "user@192.0.2.61", new string('a', 300)])
+        {
+            (status, problem, text) = await SendAsync(host.Client, HttpMethod.Post, "discovery/probe", new { address });
+            Assert.Equal((HttpStatusCode.UnprocessableEntity, "urn:bullseye:problem:validation", "address"), (status, problem.GetProperty("type").GetString(), problem.GetProperty("errors")[0].GetProperty("path").GetString()));
+            Assert.DoesNotContain("pass@", text, StringComparison.Ordinal);
+        }
+
+        (status, problem, _) = await SendAsync(host.Client, HttpMethod.Post, "discovery/probe", new { });
+        Assert.Equal((HttpStatusCode.UnprocessableEntity, "address"), (status, problem.GetProperty("errors")[0].GetProperty("path").GetString()));
+    }
+
+    [Theory]
+    [InlineData("127.0.0.1")]
+    [InlineData("127.0.0.1:8080")]
+    [InlineData("localhost")]
+    [InlineData("LOCALHOST.")]
+    [InlineData("cam.localhost")]
+    [InlineData("169.254.169.254")]
+    [InlineData("[::1]")]
+    [InlineData("[::ffff:127.0.0.1]")]
+    [InlineData("[fe80::1]")]
+    [InlineData("0.0.0.0")]
+    [InlineData("224.0.0.1")]
+    [InlineData("255.255.255.255")]
+    [InlineData("100.64.0.1")]
+    [InlineData("8.8.8.8")]
+    public async Task An_address_that_is_not_a_camera_on_the_local_network_is_refused_before_anything_is_sent(string address)
+    {
+        (ControlHostFixture host, Cameras cameras) = await HostWithCamerasAsync();
+        await using ControlHostFixture owned = host;
+
+        (HttpStatusCode status, JsonElement problem, string text) = await SendAsync(host.Client, HttpMethod.Post, "discovery/probe", new { address });
+
+        Assert.Equal((HttpStatusCode.UnprocessableEntity, "urn:bullseye:problem:validation", "address"), (status, problem.GetProperty("type").GetString(), problem.GetProperty("errors")[0].GetProperty("path").GetString()));
+        Assert.DoesNotContain(address.Trim('[', ']'), text, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(0, cameras.Connections);
+    }
+
+    [Theory]
+    [InlineData("rtsp://127.0.0.1/main", null, "mainAddress")]
+    [InlineData("rtsp://localhost:8554/main", null, "mainAddress")]
+    [InlineData("rtsp://169.254.169.254/latest", null, "mainAddress")]
+    [InlineData("rtsp://192.0.2.80/main", "rtsp://[::1]/sub", "subAddress")]
+    public async Task A_stream_address_by_hand_off_the_local_network_is_refused(string main, string? sub, string path)
+    {
+        await using ControlHostFixture host = await HostAsync();
+
+        (HttpStatusCode status, JsonElement problem, _) = await SendAsync(host.Client, HttpMethod.Post, "adoptions/manual", new { name = "Old cam", mainAddress = main, subAddress = sub, username = "", password = "" });
+
+        Assert.Equal((HttpStatusCode.UnprocessableEntity, path), (status, problem.GetProperty("errors")[0].GetProperty("path").GetString()));
+        Assert.Equal(0, Adoptions(host).Open);
+    }
+
+    [Fact]
+    public async Task No_answer_and_no_log_line_of_the_wizard_holds_the_camera_password_or_a_stream_address()
+    {
+        await using ControlHostFixture host = await HostAsync();
+        var seen = new List<string>();
+        (_, JsonElement camera, string probed) = await SendAsync(host.Client, HttpMethod.Post, "discovery/probe", new { address = "192.0.2.61" });
+        seen.Add(probed);
+        seen.Add((await SendAsync(host.Client, HttpMethod.Post, "adoptions", new { cameraId = camera.GetProperty("id").GetString(), username = "viewer", password = "a-wrong-password" })).Text);
+        seen.Add((await SendAsync(host.Client, HttpMethod.Post, "adoptions/manual", new { name = "Old cam", mainAddress = "rtsp://user:typed-secret@192.0.2.80/main", subAddress = "rtsp://192.0.2.80/sub?password=typed-secret", username = "", password = "" })).Text);
+        string manual = (await SendAsync(host.Client, HttpMethod.Post, "adoptions/manual", new { name = "Older cam", mainAddress = "rtsp://192.0.2.81/main?password=typed-secret", subAddress = (string?)null, username = "someone", password = "another-typed-secret" })).Text;
+        seen.Add(manual);
+        seen.Add((await SendAsync(host.Client, HttpMethod.Post, $"adoptions/{JsonDocument.Parse(manual).RootElement.GetProperty("id").GetString()}/test")).Text);
+
+        JsonElement adoption = await LoggedInAsync(host);
+        string id = IdOf(adoption);
+        seen.Add(adoption.GetRawText());
+        seen.Add((await SendAsync(host.Client, HttpMethod.Put, $"adoptions/{id}/roles", new { mainProfileToken = "main", subProfileToken = "sub" })).Text);
+        seen.Add((await SendAsync(host.Client, HttpMethod.Post, $"adoptions/{id}/test")).Text);
+        seen.Add((await SendAsync(host.Client, HttpMethod.Post, $"adoptions/{id}/confirm")).Text);
+        seen.Add((await SendAsync(host.Client, HttpMethod.Get, "devices")).Text);
+        seen.Add(host.Logs.Text);
+
+        Assert.All(seen, text =>
+        {
+            Assert.DoesNotContain(Password, text, StringComparison.Ordinal);
+            Assert.DoesNotContain("a-wrong-password", text, StringComparison.Ordinal);
+            Assert.DoesNotContain("typed-secret", text, StringComparison.Ordinal);
+            Assert.DoesNotContain("rtsp://192.", text, StringComparison.Ordinal);
+            Assert.DoesNotContain("Old cam", text, StringComparison.Ordinal);
+        });
+
+        // Not silent either: the wizard's own lines are there, by adoption id.
+        Assert.Contains(host.Logs.Lines, line => line.Message.Contains($"Adoption {id} began", StringComparison.Ordinal));
+        Assert.Contains(host.Logs.Lines, line => line.Message.Contains("Camera camerasim-h264-dual was adopted", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task An_adoption_nobody_confirms_is_forgotten_after_fifteen_minutes()
+    {
+        await using ControlHostFixture host = await HostAsync();
+        string id = IdOf(await LoggedInAsync(host));
+        await SendAsync(host.Client, HttpMethod.Post, $"adoptions/{id}/test");
+        Assert.Single(host.Media.Previews);
+        AdoptionPreview preview = Adoptions(host).Preview(id)!.Value;
+
+        host.Time.Advance(AdoptionService.Lifetime - TimeSpan.FromSeconds(1));
+        Assert.Equal(1, Adoptions(host).Open);
+        host.Time.Advance(TimeSpan.FromSeconds(2));
+
+        (HttpStatusCode status, JsonElement problem, _) = await SendAsync(host.Client, HttpMethod.Post, $"adoptions/{id}/confirm");
+        Assert.Equal((HttpStatusCode.NotFound, "urn:bullseye:problem:not-found"), (status, problem.GetProperty("type").GetString()));
+        Assert.Equal(0, Adoptions(host).Open);
+        Assert.Empty(host.Media.Previews);
+        Assert.True(preview.Ended.IsCancellationRequested);
+        Assert.Null(Adoptions(host).Preview(id));
+        Assert.Null(Adoptions(host).PreviewOf(id));
+    }
+
+    [Fact]
+    public async Task Cancelling_forgets_the_adoption_at_once_ends_its_preview_and_a_second_cancel_is_404()
+    {
+        await using ControlHostFixture host = await HostAsync();
+        string id = IdOf(await LoggedInAsync(host));
+        await SendAsync(host.Client, HttpMethod.Post, $"adoptions/{id}/test");
+        AdoptionPreview preview = Adoptions(host).Preview(id)!.Value;
+        Assert.Equal("p" + id, Adoptions(host).PreviewOf(id));
+
+        Assert.Equal(HttpStatusCode.NoContent, (await SendAsync(host.Client, HttpMethod.Delete, $"adoptions/{id}")).Status);
+        Assert.Equal(HttpStatusCode.NotFound, (await SendAsync(host.Client, HttpMethod.Delete, $"adoptions/{id}")).Status);
+        Assert.Equal(0, Adoptions(host).Open);
+        Assert.True(preview.Ended.IsCancellationRequested);
+        Assert.Contains("p" + id, host.Media.StoppedPreviews);
+        Assert.Empty(host.Media.Previews);
+        Assert.Equal(HttpStatusCode.NotFound, (await SendAsync(host.Client, HttpMethod.Post, $"adoptions/{id}/test")).Status);
+        Assert.Equal(HttpStatusCode.NotFound, (await SendAsync(host.Client, HttpMethod.Put, $"adoptions/{id}/roles", new { mainProfileToken = "main", subProfileToken = "sub" })).Status);
+    }
+
+    [Fact]
+    public async Task A_camera_that_is_already_adopted_is_refused_and_no_longer_discovered()
+    {
+        (ControlHostFixture host, Cameras cameras) = await HostWithCamerasAsync();
+        await using ControlHostFixture owned = host;
+        cameras.Discovered.Add(new DiscoveredDevice(new Uri("http://192.0.2.61/onvif/device_service"), "Sim cam1", "H264 Dual"));
+        cameras.Discovered.Add(new DiscoveredDevice(new Uri("http://192.0.2.61:8582/onvif/device_service"), "Sim cam2", "H265 Dual"));
+        string id = IdOf(await LoggedInAsync(host));
+        await SendAsync(host.Client, HttpMethod.Post, $"adoptions/{id}/test");
+        await SendAsync(host.Client, HttpMethod.Post, $"adoptions/{id}/confirm");
+
+        (HttpStatusCode status, JsonElement problem, _) = await SendAsync(host.Client, HttpMethod.Post, "discovery/probe", new { address = "192.0.2.61" });
+        Assert.Equal((HttpStatusCode.Conflict, "urn:bullseye:problem:camera-exists"), (status, problem.GetProperty("type").GetString()));
+
+        // Judged by host and port: a second camera behind the same address on another port is another camera.
+        (_, JsonElement found, _) = await SendAsync(host.Client, HttpMethod.Get, "discovery/cameras");
+        Assert.Equal(["Sim cam2"], found.GetProperty("items").EnumerateArray().Select(camera => camera.GetProperty("name").GetString()));
+        Assert.Equal(HttpStatusCode.OK, (await SendAsync(host.Client, HttpMethod.Post, "discovery/probe", new { address = "192.0.2.61:8582" })).Status);
+    }
+
+    [Fact]
+    public async Task Discovery_lists_only_cameras_on_the_local_network_that_can_be_stored_and_their_ids_adopt_them()
+    {
+        (ControlHostFixture host, Cameras cameras) = await HostWithCamerasAsync();
+        await using ControlHostFixture owned = host;
+        cameras.Discovered.Add(new DiscoveredDevice(new Uri("http://192.0.2.61/onvif/device_service"), "Sim\u0007 cam1‮", "H264 Dual"));
+        cameras.Discovered.Add(new DiscoveredDevice(new Uri("http://169.254.169.254/latest/meta-data"), "Metadata", null));
+        cameras.Discovered.Add(new DiscoveredDevice(new Uri("http://127.0.0.1:8080/onvif/device_service"), "Loopback", null));
+        cameras.Discovered.Add(new DiscoveredDevice(new Uri("http://someone:secret@192.0.2.62/onvif/device_service"), "With a login", null));
+        cameras.Discovered.Add(new DiscoveredDevice(new Uri("http://192.0.2.62/onvif/device_service?token=1"), "With a query", null));
+        cameras.Discovered.Add(new DiscoveredDevice(new Uri("rtsp://192.0.2.62/onvif/device_service"), "Not http", null));
+
+        (HttpStatusCode status, JsonElement found, string text) = await SendAsync(host.Client, HttpMethod.Get, "discovery/cameras");
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        JsonElement only = Assert.Single(found.GetProperty("items").EnumerateArray());
+        Assert.Equal(("Sim cam1", "H264 Dual", "192.0.2.61"), (only.GetProperty("name").GetString(), only.GetProperty("model").GetString(), only.GetProperty("address").GetString()));
+        Assert.DoesNotContain("secret", text, StringComparison.Ordinal);
+        Assert.Equal(0, cameras.Connections);
+
+        // The discovered name is the camera's name; the id from discovery adopts it.
+        (status, JsonElement adoption, _) = await SendAsync(host.Client, HttpMethod.Post, "adoptions", new { cameraId = only.GetProperty("id").GetString(), username = "viewer", password = Password });
+        Assert.Equal(HttpStatusCode.Created, status);
+        Assert.Equal("Sim cam1", adoption.GetProperty("camera").GetProperty("name").GetString());
+
+        // An id that was never handed out names nothing.
+        Assert.Equal(HttpStatusCode.NotFound, (await SendAsync(host.Client, HttpMethod.Post, "adoptions", new { cameraId = "found-0000000000000000", username = "viewer", password = Password })).Status);
+    }
+
+    [Fact]
+    public async Task A_found_camera_can_be_adopted_by_its_id_for_half_an_hour()
+    {
+        await using ControlHostFixture host = await HostAsync();
+        (_, JsonElement camera, _) = await SendAsync(host.Client, HttpMethod.Post, "discovery/probe", new { address = "192.0.2.61" });
+        host.Time.Advance(DiscoveryCache.Kept + TimeSpan.FromSeconds(1));
+
+        (HttpStatusCode status, _, _) = await SendAsync(host.Client, HttpMethod.Post, "adoptions", new { cameraId = camera.GetProperty("id").GetString(), username = "viewer", password = Password });
+
+        Assert.Equal(HttpStatusCode.NotFound, status);
+    }
+
+    [Fact]
+    public async Task A_camera_with_one_stream_uses_it_as_main_and_sub_and_is_stored_with_one_address()
+    {
+        await using ControlHostFixture host = await HostAsync();
+        JsonElement adoption = await LoggedInAsync(host, "192.0.2.62");
+        string id = IdOf(adoption);
+        Assert.Equal(("main", "main"), (adoption.GetProperty("roles").GetProperty("mainProfileToken").GetString(), adoption.GetProperty("roles").GetProperty("subProfileToken").GetString()));
+
+        (_, JsonElement test, _) = await SendAsync(host.Client, HttpMethod.Post, $"adoptions/{id}/test");
+        (HttpStatusCode confirmed, _, _) = await SendAsync(host.Client, HttpMethod.Post, $"adoptions/{id}/confirm");
+
+        Assert.Equal(HttpStatusCode.Created, confirmed);
+        Assert.Equal(1, test.GetProperty("streams").GetArrayLength());
+        Assert.Equal(2_000_000 / 8 * 86_400L, test.GetProperty("storageBytesPerDay").GetInt64());
+        Assert.Single(host.Media.PreviewRequests[^1].Streams);
+        CameraStore store = host.Services.GetRequiredService<CameraStore>();
+        Assert.Null(store.Secret("camerasim-h264-single").SubAddress);
+        Assert.Equal(("main", null), (store.Find("camerasim-h264-single")!.MainProfile, store.Find("camerasim-h264-single")!.SubProfile));
+    }
+
+    [Fact]
+    public async Task A_snapshot_profile_is_not_offered_and_does_not_become_the_sub_stream()
+    {
+        await using ControlHostFixture host = await HostAsync();
+
+        JsonElement adoption = await LoggedInAsync(host, "192.0.2.63");
+
+        Assert.Equal(["mainStream", "subStream"], adoption.GetProperty("profiles").EnumerateArray().Select(profile => profile.GetProperty("token").GetString()));
+        Assert.Equal(("mainStream", "subStream"), (adoption.GetProperty("roles").GetProperty("mainProfileToken").GetString(), adoption.GetProperty("roles").GetProperty("subProfileToken").GetString()));
+    }
+
+    [Fact]
+    public async Task A_camera_that_puts_its_login_in_the_stream_address_path_is_its_own_problem()
+    {
+        await using ControlHostFixture host = await HostAsync();
+        (_, JsonElement camera, _) = await SendAsync(host.Client, HttpMethod.Post, "discovery/probe", new { address = "192.0.2.64" });
+
+        (HttpStatusCode status, JsonElement problem, string text) = await SendAsync(host.Client, HttpMethod.Post, "adoptions", new { cameraId = camera.GetProperty("id").GetString(), username = "viewer", password = Password });
+
+        Assert.Equal((HttpStatusCode.UnprocessableEntity, "urn:bullseye:problem:camera-login-in-address"), (status, problem.GetProperty("type").GetString()));
+        Assert.Equal("Enter the stream address by hand.", problem.GetProperty("detail").GetString());
+        Assert.DoesNotContain(Password, text, StringComparison.Ordinal);
+        Assert.Equal(0, Adoptions(host).Open);
+    }
+
+    [Fact]
+    public async Task A_camera_that_does_not_answer_is_given_up_on_by_the_injected_clock()
+    {
+        (ControlHostFixture host, Cameras cameras) = await HostWithCamerasAsync();
+        await using ControlHostFixture owned = host;
+
+        Task<(HttpStatusCode Status, JsonElement Body, string Text)> probe = SendAsync(host.Client, HttpMethod.Post, "discovery/probe", new { address = "192.0.2.65" });
+        await cameras.SilentAsked.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        Assert.False(probe.IsCompleted);
+        host.Time.Advance(OnvifCameraReader.CallLimit);
+
+        (HttpStatusCode status, JsonElement problem, _) = await probe.WaitAsync(TimeSpan.FromSeconds(30));
+        Assert.Equal((HttpStatusCode.UnprocessableEntity, "urn:bullseye:problem:camera-unreachable"), (status, problem.GetProperty("type").GetString()));
+    }
+
+    [Fact]
+    public async Task A_camera_without_onvif_is_added_by_its_stream_addresses_and_a_failed_test_keeps_it_from_recording()
+    {
+        await using ControlHostFixture host = await HostAsync();
+
+        (HttpStatusCode status, JsonElement problem, string text) = await SendAsync(host.Client, HttpMethod.Post, "adoptions/manual", new { name = "Old cam", mainAddress = "rtsp://user:secret@192.0.2.80/main", subAddress = (string?)null, username = "", password = "" });
+        Assert.Equal((HttpStatusCode.UnprocessableEntity, "mainAddress"), (status, problem.GetProperty("errors")[0].GetProperty("path").GetString()));
+        Assert.DoesNotContain("secret", text, StringComparison.Ordinal);
+
+        (status, JsonElement adoption, _) = await SendAsync(host.Client, HttpMethod.Post, "adoptions/manual", new { name = "Old cam", mainAddress = "rtsp://192.0.2.80/dead", subAddress = (string?)null, username = "", password = "" });
+        Assert.Equal(HttpStatusCode.Created, status);
+        Assert.Equal(JsonValueKind.Null, adoption.GetProperty("profiles")[0].GetProperty("codec").ValueKind);
+        Assert.Equal(("manual", "Old cam", "192.0.2.80"), (adoption.GetProperty("camera").GetProperty("id").GetString(), adoption.GetProperty("camera").GetProperty("name").GetString(), adoption.GetProperty("camera").GetProperty("address").GetString()));
+        Assert.Equal(("manual-main", "manual-main"), (adoption.GetProperty("roles").GetProperty("mainProfileToken").GetString(), adoption.GetProperty("roles").GetProperty("subProfileToken").GetString()));
+        string id = IdOf(adoption);
+
+        (status, JsonElement test, _) = await SendAsync(host.Client, HttpMethod.Post, $"adoptions/{id}/test");
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.False(test.GetProperty("passed").GetBoolean());
+        Assert.False(test.GetProperty("streams")[0].GetProperty("connected").GetBoolean());
+        Assert.Equal("The stream could not be opened.", test.GetProperty("streams")[0].GetProperty("problem").GetString());
+        Assert.Equal(JsonValueKind.Null, test.GetProperty("storageBytesPerDay").ValueKind);
+        Assert.Equal(HttpStatusCode.Conflict, (await SendAsync(host.Client, HttpMethod.Post, $"adoptions/{id}/confirm")).Status);
+    }
+
+    [Fact]
+    public async Task A_camera_by_hand_with_two_streams_and_a_login_records_both_under_its_name()
+    {
+        await using ControlHostFixture host = await HostAsync();
+        (HttpStatusCode status, JsonElement adoption, _) = await SendAsync(host.Client, HttpMethod.Post, "adoptions/manual", new { name = " Old cam ", mainAddress = "rtsp://192.0.2.80/main?password=kept-sealed", subAddress = "rtsp://192.0.2.80/sub", username = "someone", password = "made-up" });
+        Assert.Equal(HttpStatusCode.Created, status);
+        string id = IdOf(adoption);
+        Assert.Equal(("manual-main", "manual-sub"), (adoption.GetProperty("roles").GetProperty("mainProfileToken").GetString(), adoption.GetProperty("roles").GetProperty("subProfileToken").GetString()));
+
+        Assert.True((await SendAsync(host.Client, HttpMethod.Post, $"adoptions/{id}/test")).Body.GetProperty("passed").GetBoolean());
+        (status, JsonElement device, _) = await SendAsync(host.Client, HttpMethod.Post, $"adoptions/{id}/confirm");
+
+        Assert.Equal((HttpStatusCode.Created, "old-cam", "Old cam", "Added by address"), (status, device.GetProperty("id").GetString(), device.GetProperty("name").GetString(), device.GetProperty("model").GetString()));
+        CameraStore store = host.Services.GetRequiredService<CameraStore>();
+        CameraSecret secret = store.Secret("old-cam");
+        Assert.Equal(("someone", "made-up", "rtsp://192.0.2.80/main?password=kept-sealed", "rtsp://192.0.2.80/sub"), (secret.UserName, secret.Password, secret.MainAddress.OriginalString, secret.SubAddress!.OriginalString));
+        Assert.Equal((null, null, null), (store.Find("old-cam")!.DeviceService, store.Find("old-cam")!.MainProfile, store.Find("old-cam")!.SubProfile));
+
+        // The same camera by hand a second time is refused.
+        (status, JsonElement problem, _) = await SendAsync(host.Client, HttpMethod.Post, "adoptions/manual", new { name = "Again", mainAddress = "rtsp://192.0.2.80/main?password=kept-sealed", subAddress = (string?)null, username = "", password = "" });
+        Assert.Equal((HttpStatusCode.Conflict, "urn:bullseye:problem:camera-exists"), (status, problem.GetProperty("type").GetString()));
+    }
+
+    [Theory]
+    [InlineData("", "name")]
+    [InlineData("   ", "name")]
+    [InlineData("A name far longer than sixty-four characters, which the page does not allow either", "name")]
+    [InlineData("Line\nbreak", "name")]
+    public async Task A_name_by_hand_that_cannot_be_one_is_refused_at_its_field(string name, string path)
+    {
+        await using ControlHostFixture host = await HostAsync();
+
+        (HttpStatusCode status, JsonElement problem, _) = await SendAsync(host.Client, HttpMethod.Post, "adoptions/manual", new { name, mainAddress = "rtsp://192.0.2.80/main", subAddress = (string?)null, username = "", password = "" });
+
+        Assert.Equal((HttpStatusCode.UnprocessableEntity, path), (status, problem.GetProperty("errors")[0].GetProperty("path").GetString()));
+    }
+
+    [Fact]
+    public async Task The_fields_by_hand_are_refused_each_at_its_own_path_and_a_password_needs_a_user_name()
+    {
+        await using ControlHostFixture host = await HostAsync();
+
+        (HttpStatusCode status, JsonElement problem, _) = await SendAsync(host.Client, HttpMethod.Post, "adoptions/manual", new { name = "", mainAddress = "http://192.0.2.80/main", subAddress = "rtsp://", username = "", password = "" });
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, status);
+        Assert.Equal(["name", "mainAddress", "subAddress"], problem.GetProperty("errors").EnumerateArray().Select(error => error.GetProperty("path").GetString()));
+
+        (status, problem, _) = await SendAsync(host.Client, HttpMethod.Post, "adoptions/manual", new { name = "Old cam", mainAddress = "rtsp://192.0.2.80/main", subAddress = (string?)null, username = "", password = "made-up" });
+        Assert.Equal((HttpStatusCode.UnprocessableEntity, "username"), (status, problem.GetProperty("errors")[0].GetProperty("path").GetString()));
+    }
+
+    [Fact]
+    public async Task A_name_by_hand_whose_id_was_a_deleted_cameras_is_refused_at_its_field()
+    {
+        await using ControlHostFixture host = await HostAsync();
+        MediaLinkTests.AddCamera(host, "old-cam");
+        host.Services.GetRequiredService<CameraStore>().Delete("old-cam");
+
+        (HttpStatusCode status, JsonElement problem, _) = await SendAsync(host.Client, HttpMethod.Post, "adoptions/manual", new { name = "Old cam", mainAddress = "rtsp://192.0.2.80/main", subAddress = (string?)null, username = "", password = "" });
+
+        Assert.Equal((HttpStatusCode.UnprocessableEntity, "name"), (status, problem.GetProperty("errors")[0].GetProperty("path").GetString()));
+        Assert.Contains("deleted camera", problem.GetProperty("errors")[0].GetProperty("message").GetString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task An_onvif_camera_whose_id_is_taken_or_retired_gets_the_next_free_one()
+    {
+        await using ControlHostFixture host = await HostAsync();
+        CameraStore store = host.Services.GetRequiredService<CameraStore>();
+        MediaLinkTests.AddCamera(host, "camerasim-h264-dual");
+        MediaLinkTests.AddCamera(host, "camerasim-h264-dual-2");
+        store.Delete("camerasim-h264-dual-2");
+        string id = IdOf(await LoggedInAsync(host));
+        await SendAsync(host.Client, HttpMethod.Post, $"adoptions/{id}/test");
+
+        (HttpStatusCode status, JsonElement device, _) = await SendAsync(host.Client, HttpMethod.Post, $"adoptions/{id}/confirm");
+
+        Assert.Equal((HttpStatusCode.Created, "camerasim-h264-dual-3"), (status, device.GetProperty("id").GetString()));
+    }
+
+    [Fact]
+    public async Task Two_confirmations_at_once_make_one_camera()
+    {
+        await using ControlHostFixture host = await HostAsync();
+        string id = IdOf(await LoggedInAsync(host));
+        await SendAsync(host.Client, HttpMethod.Post, $"adoptions/{id}/test");
+
+        (HttpStatusCode Status, JsonElement Body, string Text)[] answers = await Task.WhenAll(
+            SendAsync(host.Client, HttpMethod.Post, $"adoptions/{id}/confirm"),
+            SendAsync(host.Client, HttpMethod.Post, $"adoptions/{id}/confirm"));
+
+        Assert.Equal([HttpStatusCode.Created, HttpStatusCode.NotFound], answers.Select(answer => answer.Status).Order());
+        Assert.Single(host.Services.GetRequiredService<CameraStore>().List());
+    }
+
+    [Fact]
+    public async Task Other_roles_void_the_test_the_same_roles_keep_it_and_an_unknown_token_is_refused()
+    {
+        await using ControlHostFixture host = await HostAsync();
+        string id = IdOf(await LoggedInAsync(host));
+        await SendAsync(host.Client, HttpMethod.Post, $"adoptions/{id}/test");
+
+        (HttpStatusCode status, JsonElement problem, _) = await SendAsync(host.Client, HttpMethod.Put, $"adoptions/{id}/roles", new { mainProfileToken = "main", subProfileToken = "nothing" });
+        Assert.Equal((HttpStatusCode.UnprocessableEntity, "mainProfileToken"), (status, problem.GetProperty("errors")[0].GetProperty("path").GetString()));
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await SendAsync(host.Client, HttpMethod.Put, $"adoptions/{id}/roles", new { })).Status);
+
+        (status, JsonElement same, _) = await SendAsync(host.Client, HttpMethod.Put, $"adoptions/{id}/roles", new { mainProfileToken = "main", subProfileToken = "sub" });
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Equal("sub", same.GetProperty("roles").GetProperty("subProfileToken").GetString());
+
+        (status, JsonElement other, _) = await SendAsync(host.Client, HttpMethod.Put, $"adoptions/{id}/roles", new { mainProfileToken = "main", subProfileToken = "main" });
+        Assert.Equal(("main", "main"), (other.GetProperty("roles").GetProperty("mainProfileToken").GetString(), other.GetProperty("roles").GetProperty("subProfileToken").GetString()));
+        Assert.Equal(HttpStatusCode.Conflict, (await SendAsync(host.Client, HttpMethod.Post, $"adoptions/{id}/confirm")).Status);
+
+        await SendAsync(host.Client, HttpMethod.Post, $"adoptions/{id}/test");
+        Assert.Single(host.Media.PreviewRequests[^1].Streams);
+        (status, _, _) = await SendAsync(host.Client, HttpMethod.Post, $"adoptions/{id}/confirm");
+        Assert.Equal(HttpStatusCode.Created, status);
+        Assert.Null(host.Services.GetRequiredService<CameraStore>().Secret("camerasim-h264-dual").SubAddress);
+    }
+
+    [Fact]
+    public async Task Two_tests_at_once_are_one_run_against_the_camera_and_both_get_its_answer()
+    {
+        await using ControlHostFixture host = await HostAsync();
+        string id = IdOf(await LoggedInAsync(host));
+        host.Media.HoldPreview = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        Task<(HttpStatusCode Status, JsonElement Body, string Text)> first = SendAsync(host.Client, HttpMethod.Post, $"adoptions/{id}/test");
+        await host.Media.PreviewBegun.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        Task<(HttpStatusCode Status, JsonElement Body, string Text)> second = SendAsync(host.Client, HttpMethod.Post, $"adoptions/{id}/test");
+        await WaitUntilAsync(() => Waiters(host, id) == 2);
+        host.Media.HoldPreview.SetResult();
+
+        (HttpStatusCode Status, JsonElement Body, string Text)[] answers = await Task.WhenAll(first, second).WaitAsync(TimeSpan.FromSeconds(30));
+        Assert.All(answers, answer => Assert.True(answer.Body.GetProperty("passed").GetBoolean()));
+        Assert.Equal(1, host.Media.PreviewCalls);
+
+        // A test asked for after a run finished is a new run.
+        host.Media.HoldPreview = null;
+        await SendAsync(host.Client, HttpMethod.Post, $"adoptions/{id}/test");
+        Assert.Equal(2, host.Media.PreviewCalls);
+    }
+
+    [Fact]
+    public async Task A_test_that_runs_when_the_roles_change_is_given_up_for_a_run_of_the_new_roles()
+    {
+        await using ControlHostFixture host = await HostAsync();
+        string id = IdOf(await LoggedInAsync(host));
+        host.Media.HoldPreview = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task<(HttpStatusCode Status, JsonElement Body, string Text)> test = SendAsync(host.Client, HttpMethod.Post, $"adoptions/{id}/test");
+        await host.Media.PreviewBegun.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        host.Media.ExpectPreview();
+
+        await SendAsync(host.Client, HttpMethod.Put, $"adoptions/{id}/roles", new { mainProfileToken = "sub", subProfileToken = "sub" });
+        await host.Media.PreviewBegun.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        host.Media.HoldPreview.SetResult();
+
+        (HttpStatusCode status, JsonElement body, _) = await test.WaitAsync(TimeSpan.FromSeconds(30));
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Equal(1, body.GetProperty("streams").GetArrayLength());
+        Assert.Equal((2, 1), (host.Media.PreviewCalls, host.Media.PreviewsCancelled));
+        Assert.Equal(["rtsp://192.0.2.61:8554/cam1/sub"], host.Media.PreviewRequests[^1].Streams.Select(stream => stream.Address));
+        Assert.True(body.GetProperty("passed").GetBoolean(), body.GetRawText());
+        var confirmed = await SendAsync(host.Client, HttpMethod.Post, $"adoptions/{id}/confirm");
+        Assert.True(confirmed.Status == HttpStatusCode.Created, confirmed.Text);
+    }
+
+    [Fact]
+    public async Task A_test_is_cancelled_when_the_adoption_is_cancelled_and_answers_404()
+    {
+        await using ControlHostFixture host = await HostAsync();
+        string id = IdOf(await LoggedInAsync(host));
+        host.Media.HoldPreview = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task<(HttpStatusCode Status, JsonElement Body, string Text)> test = SendAsync(host.Client, HttpMethod.Post, $"adoptions/{id}/test");
+        await host.Media.PreviewBegun.Task.WaitAsync(TimeSpan.FromSeconds(30));
+
+        Assert.Equal(HttpStatusCode.NoContent, (await SendAsync(host.Client, HttpMethod.Delete, $"adoptions/{id}")).Status);
+
+        Assert.Equal(HttpStatusCode.NotFound, (await test.WaitAsync(TimeSpan.FromSeconds(30))).Status);
+        await WaitUntilAsync(() => host.Media.PreviewsCancelled == 1);
+        Assert.Contains("p" + id, host.Media.StoppedPreviews);
+    }
+
+    [Fact]
+    public async Task A_test_whose_client_goes_away_is_cancelled_and_the_next_one_runs_anew()
+    {
+        await using ControlHostFixture host = await HostAsync();
+        string id = IdOf(await LoggedInAsync(host));
+        host.Media.HoldPreview = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var leave = new CancellationTokenSource();
+        Task<(HttpStatusCode Status, JsonElement Body, string Text)> test = SendAsync(host.Client, HttpMethod.Post, $"adoptions/{id}/test", cancellation: leave.Token);
+        await host.Media.PreviewBegun.Task.WaitAsync(TimeSpan.FromSeconds(30));
+
+        await leave.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => test.WaitAsync(TimeSpan.FromSeconds(30)));
+        await WaitUntilAsync(() => host.Media.PreviewsCancelled == 1);
+        host.Media.HoldPreview = null;
+        Assert.True((await SendAsync(host.Client, HttpMethod.Post, $"adoptions/{id}/test")).Body.GetProperty("passed").GetBoolean());
+        Assert.Equal(2, host.Media.PreviewCalls);
+        Assert.Equal(1, Adoptions(host).Open);
+    }
+
+    [Fact]
+    public async Task A_test_the_media_core_does_not_finish_in_time_is_a_503()
+    {
+        await using ControlHostFixture host = await HostAsync();
+        string id = IdOf(await LoggedInAsync(host));
+        host.Media.HoldPreview = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task<(HttpStatusCode Status, JsonElement Body, string Text)> test = SendAsync(host.Client, HttpMethod.Post, $"adoptions/{id}/test");
+        await host.Media.PreviewBegun.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        host.Time.Advance(AdoptionService.TestLimit - TimeSpan.FromSeconds(1));
+        Assert.False(test.IsCompleted);
+
+        host.Time.Advance(TimeSpan.FromSeconds(1));
+
+        (HttpStatusCode status, JsonElement problem, _) = await test.WaitAsync(TimeSpan.FromSeconds(30));
+        Assert.Equal((HttpStatusCode.ServiceUnavailable, "urn:bullseye:problem:media-core-unavailable"), (status, problem.GetProperty("type").GetString()));
+        Assert.Equal(HttpStatusCode.Conflict, (await SendAsync(host.Client, HttpMethod.Post, $"adoptions/{id}/confirm")).Status);
+    }
+
+    [Fact]
+    public async Task While_the_media_core_is_down_the_test_says_so_with_a_503()
+    {
+        await using ControlHostFixture host = await HostAsync();
+        string id = IdOf(await LoggedInAsync(host));
+        host.Media.Down = true;
+
+        (HttpStatusCode status, JsonElement problem, _) = await SendAsync(host.Client, HttpMethod.Post, $"adoptions/{id}/test");
+
+        Assert.Equal((HttpStatusCode.ServiceUnavailable, "urn:bullseye:problem:media-core-unavailable"), (status, problem.GetProperty("type").GetString()));
+    }
+
+    [Fact]
+    public async Task A_stream_the_reply_does_not_mention_or_that_brought_no_picture_did_not_connect()
+    {
+        await using ControlHostFixture host = await HostAsync();
+        string id = IdOf(await LoggedInAsync(host));
+        host.Media.Preview = _ => new Wire.PreviewReply
+        {
+            Streams =
+            {
+                new Wire.PreviewStream { Role = Wire.StreamRole.Unspecified, Connected = true, Codec = "avc1.64001F" },
+                new Wire.PreviewStream { Role = Wire.StreamRole.Main, Connected = true, Codec = string.Empty, Problem = "No keyframe\u0007 arrived." },
+            },
+        };
+
+        (_, JsonElement test, _) = await SendAsync(host.Client, HttpMethod.Post, $"adoptions/{id}/test");
+
+        Assert.False(test.GetProperty("passed").GetBoolean());
+        Assert.Equal(["main", "sub"], test.GetProperty("streams").EnumerateArray().Select(stream => stream.GetProperty("role").GetString()));
+        Assert.All(test.GetProperty("streams").EnumerateArray(), stream => Assert.False(stream.GetProperty("connected").GetBoolean()));
+        Assert.Equal("No keyframe arrived.", test.GetProperty("streams")[0].GetProperty("problem").GetString());
+        Assert.Equal("The recorder did not report on this stream.", test.GetProperty("streams")[1].GetProperty("problem").GetString());
+        Assert.Equal(JsonValueKind.Null, test.GetProperty("storageBytesPerDay").ValueKind);
+    }
+
+    [Fact]
+    public async Task A_stream_whose_bitrate_was_not_measured_leaves_the_estimate_unknown()
+    {
+        await using ControlHostFixture host = await HostAsync();
+        string id = IdOf(await LoggedInAsync(host));
+        host.Media.Preview = request => new Wire.PreviewReply
+        {
+            Streams = { request.Streams.Select(stream => stream.Role == Wire.StreamRole.Main ? new Wire.PreviewStream { Role = stream.Role, Connected = true, Codec = "hvc1.1.6.L150.90", BitsPerSecond = 4_000_000 } : new Wire.PreviewStream { Role = stream.Role, Connected = true, Codec = "avc1.64001E" }) },
+        };
+
+        (_, JsonElement test, _) = await SendAsync(host.Client, HttpMethod.Post, $"adoptions/{id}/test");
+
+        Assert.True(test.GetProperty("passed").GetBoolean());
+        Assert.Equal(("hvc1.1.6.L150.90", JsonValueKind.Null), (test.GetProperty("streams")[0].GetProperty("codec").GetString(), test.GetProperty("streams")[1].GetProperty("bitrateKbps").ValueKind));
+        Assert.Equal(JsonValueKind.Null, test.GetProperty("storageBytesPerDay").ValueKind);
+        Assert.Equal(JsonValueKind.Null, test.GetProperty("streams")[1].GetProperty("width").ValueKind);
+    }
+
+    [Fact]
+    public async Task The_wizard_needs_a_session_and_takes_json_only()
+    {
+        (ControlHostFixture host, Cameras cameras) = await HostWithCamerasAsync(signIn: false);
+        await using ControlHostFixture owned = host;
+
+        Assert.Equal(HttpStatusCode.Unauthorized, (await SendAsync(host.Client, HttpMethod.Post, "discovery/probe", new { address = "192.0.2.61" })).Status);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await SendAsync(host.Client, HttpMethod.Get, "discovery/cameras")).Status);
+        Assert.Equal(0, cameras.Connections);
+
+        await host.SignInAsync();
+        using var form = new HttpRequestMessage(HttpMethod.Post, "api/v1/adoptions/manual") { Content = new StringContent("name=x", Encoding.UTF8, "application/x-www-form-urlencoded") };
+        using HttpResponseMessage response = await host.Client.SendAsync(form);
+        Assert.Equal(HttpStatusCode.UnsupportedMediaType, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Abandoned_adoptions_beyond_the_limit_push_out_the_oldest()
+    {
+        await using ControlHostFixture host = await HostAsync();
+        var ids = new List<string>();
+        for (int index = 0; index < AdoptionService.MaxOpen + 1; index++)
+        {
+            (_, JsonElement adoption, _) = await SendAsync(host.Client, HttpMethod.Post, "adoptions/manual", new { name = $"Cam {index}", mainAddress = $"rtsp://192.0.2.80/{index}", subAddress = (string?)null, username = "", password = "" });
+            ids.Add(IdOf(adoption));
+            host.Time.Advance(TimeSpan.FromMilliseconds(10));
+        }
+
+        Assert.Equal(AdoptionService.MaxOpen, Adoptions(host).Open);
+        Assert.Null(Adoptions(host).Find(ids[0]));
+        Assert.NotNull(Adoptions(host).Find(ids[^1]));
+    }
+
+    private static int Waiters(ControlHostFixture host, string id)
+    {
+        PendingAdoption adoption = Adoptions(host).Find(id)!;
+        lock (adoption.Gate)
+        {
+            return adoption.Run?.Waiters ?? 0;
+        }
+    }
+
+    private static async Task WaitUntilAsync(Func<bool> condition)
+    {
+        using var bound = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        while (!condition())
+        {
+            await Task.Delay(10, bound.Token);
+        }
+    }
+
+    /// <summary>A camera that takes the request and never answers it, until the caller gives up.</summary>
+    private sealed class SilentHandler(TaskCompletionSource asked) : HttpMessageHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            asked.TrySetResult();
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+            throw new InvalidOperationException("Not reached.");
+        }
+    }
+}

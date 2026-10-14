@@ -239,13 +239,82 @@ internal sealed class FakeMediaCore : IMediaCore
 
     public Task<Wire.SegmentsReply> ListSegmentsAsync(Wire.SegmentsRequest request, CancellationToken cancellation) => Task.FromResult(Up(() => Segments(request)));
 
-    public Task<Wire.PreviewReply> StartPreviewAsync(Wire.PreviewRequest request, CancellationToken cancellation) => Task.FromResult(Up(() =>
+    public async Task<Wire.PreviewReply> StartPreviewAsync(Wire.PreviewRequest request, CancellationToken cancellation)
     {
-        Previews.Add(request.PreviewId);
-        return Preview(request);
-    }));
+        ArgumentNullException.ThrowIfNull(request);
+        TaskCompletionSource begun;
+        lock (_gate)
+        {
+            PreviewCalls++;
+            PreviewRequests.Add(request.Clone());
+            begun = PreviewBegun;
+        }
 
-    public Task StopPreviewAsync(string previewId, CancellationToken cancellation) => Task.FromResult(Up(() => Previews.Remove(previewId)));
+        ThrowWhenDown();
+        begun.TrySetResult();
+        if (HoldPreview is { } hold)
+        {
+            try
+            {
+                await hold.Task.WaitAsync(cancellation);
+            }
+            catch (OperationCanceledException)
+            {
+                lock (_gate)
+                {
+                    PreviewsCancelled++;
+                }
+
+                throw;
+            }
+        }
+
+        ThrowWhenDown();
+        lock (_gate)
+        {
+            Previews.Add(request.PreviewId);
+            return Preview(request);
+        }
+    }
+
+    public Task StopPreviewAsync(string previewId, CancellationToken cancellation)
+    {
+        ThrowWhenDown();
+        lock (_gate)
+        {
+            Previews.Remove(previewId);
+            StoppedPreviews.Add(previewId);
+        }
+
+        return Task.CompletedTask;
+    }
+
+    /// <summary>Set: a preview waits for it, or for the caller to give up.</summary>
+    public TaskCompletionSource? HoldPreview { get; set; }
+
+    /// <summary>Completes when a preview has begun (and waits at <see cref="HoldPreview"/>, if set).</summary>
+    public TaskCompletionSource PreviewBegun { get; private set; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    /// <summary>A new <see cref="PreviewBegun"/>, to wait for the next preview.</summary>
+    public void ExpectPreview()
+    {
+        lock (_gate)
+        {
+            PreviewBegun = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        }
+    }
+
+    /// <summary>Every preview asked for, answered or not.</summary>
+    public int PreviewCalls { get; private set; }
+
+    /// <summary>Previews whose caller gave up while they waited at <see cref="HoldPreview"/>.</summary>
+    public int PreviewsCancelled { get; private set; }
+
+    /// <summary>Copies of every preview request, oldest first. They hold the login the test gave.</summary>
+    public List<Wire.PreviewRequest> PreviewRequests { get; } = [];
+
+    /// <summary>Every preview id the media core was told to stop, oldest first.</summary>
+    public List<string> StoppedPreviews { get; } = [];
 
     public Task<WebSocket> OpenLiveAsync(string camera, string stream, string ticket, CancellationToken cancellation) => Task.FromResult(Up(() =>
     {

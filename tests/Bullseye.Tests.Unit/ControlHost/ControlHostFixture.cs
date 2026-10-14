@@ -1,11 +1,15 @@
 using System.Diagnostics.Metrics;
 using System.Net;
 using System.Net.Http.Json;
+using Bullseye.Control.Host.Adoption;
 using Bullseye.Control.Host.Hosting;
 using Bullseye.Control.Host.Media;
 using Bullseye.Control.Host.Store;
+using Bullseye.Control.Onvif;
+using Bullseye.Tests.Unit.CameraSim;
 using Bullseye.Tests.Unit.Media;
 using Bullseye.Tests.Unit.Storage;
+using Bullseye.Tools.CameraSim.Onvif;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
@@ -179,6 +183,13 @@ internal sealed class ControlHostFixture : IAsyncDisposable
         // The fake media core, before the caller's services, so a test can swap in another.
         builder.Services.RemoveAll<IMediaCore>();
         builder.Services.AddSingleton<IMediaCore>(new FakeMediaCore());
+
+        // The wizard reaches no network in a test: discovery finds nothing and every camera is
+        // unreachable, unless the test registers its own simulated cameras (Task 26).
+        builder.Services.RemoveAll<CameraDiscovery>();
+        builder.Services.AddSingleton<CameraDiscovery>(_ => (_, _) => Task.FromResult<IReadOnlyList<DiscoveredDevice>>([]));
+        builder.Services.RemoveAll<OnvifConnector>();
+        builder.Services.AddSingleton<OnvifConnector>(_ => _ => new SimulatedCameraHandler(new OnvifResponder(SimulatedCamera.Cam1, TimeProvider.System)) { Unreachable = true });
         services?.Invoke(builder.Services);
     }
 

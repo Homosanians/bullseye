@@ -84,6 +84,16 @@ export const PROBLEM_SETTINGS_CHANGED = 'urn:bullseye:problem:settings-changed';
 export const PROBLEM_CAMERA_EXISTS = 'urn:bullseye:problem:camera-exists';
 /** 409: recording starts only after the stream test passed. */
 export const PROBLEM_ADOPTION_NOT_TESTED = 'urn:bullseye:problem:adoption-not-tested';
+/**
+ * 422 on `POST adoptions`: the camera puts its login into its stream addresses, where it cannot be
+ * cut out. Offer to add the camera by its stream addresses (`POST adoptions/manual`) instead.
+ */
+export const PROBLEM_CAMERA_LOGIN_IN_ADDRESS = 'urn:bullseye:problem:camera-login-in-address';
+/**
+ * 409 on `POST adoptions/{id}/confirm`: the id the camera would get was a deleted camera's whose
+ * recordings are still kept. The title and detail say what to do.
+ */
+export const PROBLEM_CAMERA_ID_RETIRED = 'urn:bullseye:problem:camera-id-retired';
 /** 503: the control plane is up and the media core does not answer. Recording may still run. */
 export const PROBLEM_MEDIA_UNAVAILABLE = 'urn:bullseye:problem:media-core-unavailable';
 /** 404: the device, adoption or recording asked for does not exist. */
