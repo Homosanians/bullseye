@@ -7,6 +7,7 @@ import {
   FOLLOW_POLL_MS,
   FOLLOW_POLLS,
   KEEP_BEHIND_SECONDS,
+  MIN_BEHIND_SECONDS,
   RecordedPlayer,
   RecordingFetchError,
   TICK_MS,
@@ -63,6 +64,7 @@ function setup(
     supported?: (type: string) => boolean;
     nextFootage?: (afterMs: number) => Promise<number | null>;
     listing?: (fromMs: number, toMs: number) => Promise<RecordedSegment[]>;
+    limits?: { bufferBytes?: number; inHandBytes?: number };
   } = {},
 ) {
   const video = new FakeVideo();
@@ -109,6 +111,7 @@ function setup(
     onTime: (time) => times.push(time),
     onNote: (note) => notes.push(note),
     onSessionLost: sessionLost,
+    limits: options.limits,
   });
 
   const source = () => made.at(-1);
@@ -325,6 +328,53 @@ test('a stream of high bitrate stays under the buffer’s byte limit: files go i
   );
 });
 
+test('over its byte budget the player keeps less behind and waits to append, never past the buffer’s limit', async () => {
+  // Files of about 3 MB a minute; a budget of 1.5 MB, a buffer that refuses more than 2 MB.
+  const big = () => file(60, 2, 0, true, 100_000);
+  const box = setup(HOUR_OF_FOOTAGE, { answer: big, limits: { bufferBytes: 1_500_000 } });
+  void box.player.seek(T0 + 30 * SECOND);
+  await vi.advanceTimersByTimeAsync(0);
+  const buffer = box.buffer();
+  if (!buffer) throw new Error('no buffer');
+  buffer.quotaBytes = 2_000_000;
+  await box.settle();
+  await box.playFor(200);
+
+  expect(box.wall()).toBeGreaterThan(220 * SECOND);
+  expect(box.states).not.toContain('failed');
+  expect(buffer.quotaRefusals).toBe(0);
+  expect(buffer.peakBytes).toBeLessThanOrEqual(1_500_000 + 110_000);
+  const [first] = box.ranges();
+  // Less than KEEP_BEHIND_SECONDS is kept, but never less than MIN_BEHIND_SECONDS and a group.
+  expect(box.video.currentTime - (first?.[0] ?? 0)).toBeLessThan(KEEP_BEHIND_SECONDS);
+  expect(box.video.currentTime - (first?.[0] ?? 0)).toBeGreaterThanOrEqual(MIN_BEHIND_SECONDS - 2);
+});
+
+test('the network waits while enough is in hand: a long file is not read into memory whole', async () => {
+  const whole = new Uint8Array(file(60, 2, 0, true, 100_000));
+  let reads = 0;
+  const chunk = 50_000;
+  const stream: ByteStream = {
+    read: () => {
+      const at = reads * chunk;
+      reads += 1;
+      return Promise.resolve(at < whole.length ? whole.subarray(at, at + chunk) : null);
+    },
+  };
+  const box = setup(HOUR_OF_FOOTAGE, {
+    answer: () => Promise.resolve(stream),
+    limits: { inHandBytes: 500_000 },
+  });
+
+  void box.player.seek(T0 + 1 * SECOND);
+  await box.settle();
+  // AHEAD_SECONDS of pieces of 100 kB (ten), plus at most 500 kB in hand, plus a piece.
+  expect(reads * chunk).toBeLessThan(1_000_000 + 500_000 + 2 * 100_000);
+  expect(reads * chunk).toBeLessThan(whole.length * 0.6);
+  await box.playFor(30);
+  expect(reads * chunk).toBeGreaterThan(whole.length * 0.9);
+});
+
 test('the first picture comes with the first piece, before the rest of the file has arrived', async () => {
   const pieces = new Uint8Array(file(60));
   let sent = false;
@@ -528,6 +578,8 @@ test('the segment being written is followed by its listing: the rest by range wh
   expect(box.listed.length).toBeGreaterThan(listings);
   expect(box.fetched.filter((item) => item.start === T0 + 60 * SECOND)).toHaveLength(1);
   expect(box.ranges().at(-1)?.[1]).toBe(72);
+  // At the end of what is there, it waits paused rather than stall at every fragment.
+  expect(box.video.paused).toBe(true);
 
   // The segment grew: only what is new is asked for, by range.
   Object.assign(open, { durationMs: 20 * SECOND, sizeBytes: head.byteLength + tail.byteLength });
@@ -535,12 +587,16 @@ test('the segment being written is followed by its listing: the rest by range wh
   expect(
     box.fetched.filter((item) => item.start === T0 + 60 * SECOND).map((item) => item.from),
   ).toEqual([undefined, head.byteLength]);
-  // The newest piece of the segment being written waits for the next one: the playhead stays a
-  // group of pictures behind the newest footage instead of stalling at every fragment.
-  expect(box.ranges().at(-1)?.[1]).toBe(78);
+  // Caught up, it waited paused; with a cushion buffered again it plays on.
+  expect(box.states).toContain('caughtUp');
+  expect(box.ranges().at(-1)?.[1]).toBe(80);
+  expect(box.video.paused).toBe(false);
 
   // It closed and the next one began: the next one plays, across the join.
   Object.assign(open, { open: false });
+  // For a moment the next segment has no whole fragment yet, so the listing does not name it.
+  await box.playFor(2);
+  expect(box.states).not.toContain('ended');
   footage.push(segment(80, 40));
   await box.playFor(20);
   expect(box.fetched.map((item) => (item.start - T0) / SECOND)).toEqual([0, 60, 60, 80]);

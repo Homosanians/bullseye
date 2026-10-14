@@ -33,9 +33,10 @@
  *   every FOLLOW_POLL_MS. It asks for the rest of the file (by range) only when the listing
  *   says the file grew, and moves on to the next segment once the listing says the file is
  *   closed. After FOLLOW_POLLS listings with nothing new it calls it the end.
- * - While following the segment being written, its newest piece is held back until the next
- *   one comes, as long as there is something else to play: the playhead stays a group of
- *   pictures behind the newest footage instead of stalling at every fragment.
+ * - At the end of what is buffered with more to come (the segment being written, or a slow
+ *   network), the video waits, paused, until CUSHION_SECONDS (or one and a half groups of
+ *   pictures) are buffered, then plays: following the newest footage it stays that far behind
+ *   instead of stalling at every new fragment.
  */
 import type { RecordedSegment } from '../api/types';
 import { canPlay, mediaSourceClass, mimeType } from './codecs';
@@ -127,6 +128,8 @@ export interface RecordedPlayerOptions {
   onNote?: (note: PlaybackNote) => void;
   /** The server answered 401: the session ended. */
   onSessionLost?: () => void;
+  /** Other byte limits than BUFFER_BUDGET_BYTES and MAX_IN_HAND_BYTES, for tests. */
+  limits?: { bufferBytes?: number; inHandBytes?: number };
 }
 
 /** How much footage is listed at a time, from the moment asked for on. */
@@ -147,6 +150,25 @@ export const FOLLOW_POLLS = 30;
 const KEYFRAME_GUARD_SECONDS = 0.001;
 /** The playhead this close to the end of what is buffered is at the end. */
 const AT_END_SECONDS = 0.3;
+/**
+ * Caught at the end of what is buffered, the player waits for this much (or one and a half
+ * groups of pictures, if more) before it plays on. Following the segment being written, that is
+ * what keeps it from stalling at every new fragment.
+ */
+export const CUSHION_SECONDS = 3;
+/**
+ * The most bytes the player puts into its source buffer: well under the about 150 MB Chrome
+ * takes in one. Over it, it keeps less behind the playhead and waits to append.
+ */
+export const BUFFER_BUDGET_BYTES = 96 * 1024 * 1024;
+/** Trimming for the budget starts this much below it, so that an append need not wait. */
+const BUDGET_SLACK = 1 / 6;
+/** Kept behind the playhead however tight the budget. */
+export const MIN_BEHIND_SECONDS = 5;
+/** Appended past the budget all the same when less than this is buffered ahead. */
+const MIN_AHEAD_SECONDS = 2;
+/** Pieces read and not yet appended, at most: beyond this the network waits. */
+export const MAX_IN_HAND_BYTES = 16 * 1024 * 1024;
 
 /** The browser's fetch, as a stream, with a range for the rest of a growing file. */
 export async function fetchWhole(url: string, init: FetchBytesInit): Promise<ByteStream> {
@@ -278,7 +300,18 @@ interface Run {
   offsetFor: number | null;
   /** Resolves the seek's promise once playback started or ended. */
   settle: () => void;
+  /** Paused at the end of what is buffered until a cushion has gathered (see `cushionSeconds`). */
+  cushion: boolean;
+  /** The length of the last piece: one group of pictures. */
+  pieceSeconds: number;
+  /** The pieces in the source buffer: where each starts and its bytes. */
+  inBuffer: { startS: number; bytes: number }[];
+  /** A read that waits for the pieces in hand to go into the buffer. */
+  drained: (() => void)[];
 }
+
+const bytesOf = (items: readonly { bytes: number }[]) =>
+  items.reduce((sum, item) => sum + item.bytes, 0);
 
 export class RecordedPlayer {
   private mse: MsePlayer | null = null;
@@ -291,6 +324,10 @@ export class RecordedPlayer {
   private suspended: { timeMs: number } | null = null;
 
   constructor(private readonly options: RecordedPlayerOptions) {}
+
+  private budget(): number {
+    return this.options.limits?.bufferBytes ?? BUFFER_BUDGET_BYTES;
+  }
 
   /** The wall-clock time on screen, or null when nothing plays. */
   get timeMs(): number | null {
@@ -340,6 +377,7 @@ export class RecordedPlayer {
       return;
     }
     if (!this.run) return;
+    this.run.cushion = false;
     this.play();
     this.tick(this.run);
   }
@@ -377,6 +415,7 @@ export class RecordedPlayer {
       run.abort.abort();
       if (run.timer !== null) clearInterval(run.timer);
       run.queue.length = 0;
+      this.release(run);
       run.settle();
     }
     this.run = null;
@@ -470,6 +509,10 @@ export class RecordedPlayer {
         removed: [],
         offsetFor: null,
         settle,
+        cushion: false,
+        pieceSeconds: 0,
+        inBuffer: [],
+        drained: [],
       };
       this.run = run;
       this.mse = new MsePlayer(this.options.video, Source, {
@@ -500,9 +543,17 @@ export class RecordedPlayer {
     run.timer = null;
     run.abort.abort();
     run.queue.length = 0;
+    this.release(run);
     run.said = 'failed';
     this.options.onState('failed', detail);
     run.settle();
+  }
+
+  /** Lets a read that waits for room go on (to find its run over, or to read more). */
+  private release(run: Run): void {
+    const waiting = run.drained;
+    run.drained = [];
+    for (const resolve of waiting) resolve();
   }
 
   private readonly onWaiting = (): void => {
@@ -569,9 +620,9 @@ export class RecordedPlayer {
           run.idleUntil = Date.now() + FOLLOW_POLL_MS;
           if (run.polls >= FOLLOW_POLLS) this.finish(run);
         } else {
-          const last = run.placed.at(-1);
-          // A segment that closed a moment ago: the next may still come.
-          if (last !== undefined && last.endMs > Date.now() - 60_000 && run.polls < FOLLOW_POLLS) {
+          // Footage that ended a moment ago (a segment that just closed): the next may still
+          // come, and the listing that would name it may be empty for a while yet.
+          if (run.fetchedThroughMs > Date.now() - 60_000 && run.polls < FOLLOW_POLLS) {
             run.polls += 1;
             run.idleUntil = Date.now() + FOLLOW_POLL_MS;
           } else {
@@ -699,6 +750,19 @@ export class RecordedPlayer {
         }
         this.pump(run);
       }
+      // Read no further ahead than the buffer will take soon: a long file of a high bitrate
+      // would otherwise sit in memory whole. The network waits meanwhile.
+      // (Two pieces at least: the player can tell where the first one ends only from the next.)
+      while (
+        run.queue.length > 1 &&
+        bytesOf(run.queue.map((piece) => ({ bytes: piece.bytes.byteLength }))) >
+          (this.options.limits?.inHandBytes ?? MAX_IN_HAND_BYTES)
+      ) {
+        await new Promise<void>((resolve) => {
+          run.drained.push(resolve);
+        });
+        current();
+      }
     }
     file.bytes += read;
     if (item.segment.open) {
@@ -729,6 +793,7 @@ export class RecordedPlayer {
         if (!piece || piece.init || !next || next.init || next.startS === null) break;
         if (next.startS > run.targetS) break;
         run.queue.shift();
+        this.release(run);
       }
     }
 
@@ -745,13 +810,13 @@ export class RecordedPlayer {
     if (!piece.init && run.targetS === null && end !== null) {
       const ahead = end - video.currentTime;
       if (ahead >= AHEAD_SECONDS) return;
-      // The newest piece of the segment being written waits for the next one, while there is
-      // something else to play: a group of pictures of cushion against a stall at every one.
-      const newest = run.queue.length === 1 && piece.item.segment.open;
-      if (newest && ahead > AT_END_SECONDS) return;
+      // Over the byte budget with something left to play: wait for the trim behind to make room.
+      const held = bytesOf(run.inBuffer);
+      if (held + piece.bytes.byteLength > this.budget() && ahead > MIN_AHEAD_SECONDS) return;
     }
 
     run.queue.shift();
+    this.release(run);
     run.appending = true;
     if (piece.init) {
       const codec = codecOfInit(piece.bytes);
@@ -770,6 +835,9 @@ export class RecordedPlayer {
     }
     mse.append(piece.bytes);
     if (piece.startS !== null) {
+      run.inBuffer.push({ startS: piece.startS, bytes: piece.bytes.byteLength });
+      const last = run.keyframes.at(-1);
+      if (last !== undefined && piece.startS > last) run.pieceSeconds = piece.startS - last;
       run.keyframes.push(piece.startS);
       run.keyframes.sort((a, b) => a - b);
     }
@@ -835,18 +903,36 @@ export class RecordedPlayer {
       at = to;
     }
     // Forget what lies well behind, up to a keyframe.
-    const keepFrom = at - KEEP_BEHIND_SECONDS;
+    // Over the byte budget (a stream of high bitrate), keep less behind: as little as
+    // MIN_BEHIND_SECONDS, until what is held fits again.
     const first = ranges.start(0);
+    const overBudget = bytesOf(run.inBuffer) > this.budget() * (1 - BUDGET_SLACK);
+    const keepFrom = overBudget ? at - MIN_BEHIND_SECONDS : at - KEEP_BEHIND_SECONDS;
     const cut = run.keyframes.filter((time) => time <= keepFrom).at(-1);
-    if (cut !== undefined && cut - KEYFRAME_GUARD_SECONDS - first >= TRIM_SLACK_SECONDS) {
+    const slack = overBudget ? 0 : TRIM_SLACK_SECONDS;
+    if (cut !== undefined && cut - KEYFRAME_GUARD_SECONDS - first >= slack && cut > first) {
       run.keyframes = run.keyframes.filter((time) => time >= cut);
+      run.inBuffer = run.inBuffer.filter((piece) => piece.startS >= cut);
       void mse.remove(first, cut - KEYFRAME_GUARD_SECONDS);
     }
 
     const bufferedEnd = ranges.end(ranges.length - 1);
     const atEnd = at >= bufferedEnd - AT_END_SECONDS;
     const inHand = run.queue.length > 0 || run.appending || run.loading;
+    // At the end of what is buffered with more to come (the segment being written, or a slow
+    // network): wait, paused, until a cushion has gathered, then play. Playing on at once would
+    // stall again at every group of pictures.
+    const cushion = Math.max(CUSHION_SECONDS, 1.5 * run.pieceSeconds);
+    if (!run.cushion && atEnd && !run.ended && !this.userPaused) {
+      run.cushion = true;
+      video.pause();
+    } else if (run.cushion && (bufferedEnd - at >= cushion || run.ended)) {
+      run.cushion = false;
+      if (!this.userPaused) this.play();
+    }
     if (this.userPaused) this.say(run, 'paused');
+    else if (run.cushion && run.polls > 0) this.say(run, 'caughtUp');
+    else if (run.cushion) this.say(run, 'loading');
     else if (atEnd && run.ended && !inHand) this.say(run, 'ended');
     else if (atEnd && run.polls > 0) this.say(run, 'caughtUp');
     else if (atEnd && inHand) this.say(run, 'loading');
