@@ -210,6 +210,28 @@ test('a tile opens large on main, with its name as the heading, and Escape takes
   expect(yard.closest('li')).not.toHaveAttribute('inert');
 });
 
+test('what the tile has to say in the first second of the view does not cut off the line that it opened', async () => {
+  const user = userEvent.setup();
+  const { socketOf, gatePlays } = renderRoute();
+  await gatePlays();
+  await user.click(screen.getByRole('button', { name: 'Show Gate large' }));
+  await screen.findByRole('heading', { level: 2, name: 'Gate' });
+
+  // Main is refused at once: the tile now says so beside the name, and not over the region.
+  const main = await socketOf('gate', 'main');
+  act(() => {
+    main.open();
+    main.serverCloses(4004);
+  });
+
+  expect(
+    await screen.findByText(
+      'Main stream: the camera does not send it now. Showing the sub stream.',
+    ),
+  ).toBeInTheDocument();
+  expect(screen.getByRole('status')).toHaveTextContent('Gate, shown large on the main stream.');
+});
+
 test('the focus given back on the way out opens no main stream again', async () => {
   const user = userEvent.setup();
   const { sockets, gatePlays } = renderRoute();

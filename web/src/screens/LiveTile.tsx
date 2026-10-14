@@ -17,6 +17,11 @@ import styles from './screens.module.css';
  * through it, must not open a main stream per tile it passes.
  */
 export const HOVER_PREPARE_MS = 300;
+/**
+ * For this long after the one-camera view opens, the tile does not say its own state: the view
+ * says it has opened, and a second line at once would cut that one off for a screen reader.
+ */
+export const STAGE_QUIET_MS = 1000;
 
 export interface LiveTileProps {
   deviceId: string;
@@ -267,6 +272,8 @@ export function LiveTile({
   const first = useRef<HTMLVideoElement>(null);
   const second = useRef<HTMLVideoElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
+  /** Until when the tile does not announce its state (STAGE_QUIET_MS). */
+  const quietUntil = useRef(0);
   const playerRef = useRef<LivePlayer | null>(null);
   const captionId = useId();
   const address = url ?? api.liveUrl(deviceId, stream);
@@ -418,6 +425,7 @@ export function LiveTile({
   // pointer or the focus: what it knew of them is forgotten, so the way back asks for nothing.
   useEffect(() => {
     if (!staged) return;
+    quietUntil.current = Date.now() + STAGE_QUIET_MS;
     heading.current?.focus();
     intent.current = { pressed: false, focused: false, hovered: false };
     if (hoverTimer.current !== null) clearTimeout(hoverTimer.current);
@@ -447,6 +455,7 @@ export function LiveTile({
   // One polite region for the whole grid says what changed, and only for the tile in use.
   const announce = grid?.announce;
   useEffect(() => {
+    if (Date.now() < quietUntil.current) return;
     if (announce && figure.current?.contains(document.activeElement)) {
       announce(noteText === null ? `${name}: ${label}` : `${name}: ${label}. ${noteText}`);
     }
