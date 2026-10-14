@@ -57,6 +57,14 @@ public sealed record ControlOptions
     /// <summary><c>BULLSEYE_TLS_KEY</c>: the PEM private key of <see cref="TlsCertificateFile"/>. Unset: the key is read from the certificate file.</summary>
     public string? TlsKeyFile { get; init; }
 
+    /// <summary>
+    /// <c>BULLSEYE_CERT_ADDRESSES</c>: IP addresses, comma-separated, put in the self-made
+    /// certificate beside the machine's own: in a container, the host's LAN address, which the
+    /// container cannot see. A certificate made without one of these (or without a name in
+    /// <see cref="Hostnames"/>) is made again at the next start.
+    /// </summary>
+    public IReadOnlyList<IPAddress> CertificateAddresses { get; init; } = [];
+
     /// <summary><c>BULLSEYE_PROXY=1</c>: behind a reverse proxy that ends TLS. Plain HTTP on <see cref="HttpPort"/> only, and forwarded headers believed from <see cref="TrustedProxies"/>. Off by default; <c>0</c> is off too.</summary>
     public bool ProxyMode { get; init; }
 
@@ -172,7 +180,7 @@ public sealed record ControlOptions
         string[] proxies = Value("BULLSEYE_TRUSTED_PROXIES") is { } proxyList ? proxyList.Split(',', StringSplitOptions.TrimEntries) : [];
         if (proxies.Any(entry => !ListenSetup.TryParseProxy(entry, out _)))
         {
-            problems.Add("BULLSEYE_TRUSTED_PROXIES must be IP addresses or CIDR networks separated by commas, such as 192.0.2.1,198.51.100.0/24, each network written with its host bits zero.");
+            problems.Add("BULLSEYE_TRUSTED_PROXIES must be IP addresses or CIDR networks separated by commas, such as 192.0.2.1,198.51.100.0/24, each network written with its host bits zero and a prefix of at least 1.");
         }
 
         if (proxy && proxies.Length == 0)
@@ -204,6 +212,30 @@ public sealed record ControlOptions
             problems.Add("BULLSEYE_TLS_KEY is set without BULLSEYE_TLS_CERT: set both, or neither for a certificate made by the box.");
         }
 
+        IReadOnlyList<IPAddress> certificateAddresses = [];
+        if (Value("BULLSEYE_CERT_ADDRESSES") is { } addressList)
+        {
+            var parsed = new List<IPAddress>();
+            foreach (string entry in addressList.Split(',', StringSplitOptions.TrimEntries))
+            {
+                if (ListenSetup.TryParseProxy(entry, out System.Net.IPNetwork single) && !entry.Contains('/', StringComparison.Ordinal))
+                {
+                    parsed.Add(single.BaseAddress);
+                }
+                else
+                {
+                    problems.Add("BULLSEYE_CERT_ADDRESSES must be IP addresses separated by commas, such as 192.0.2.5,2001:db8::5: no names, ports, networks or empty entries.");
+                    break;
+                }
+            }
+
+            certificateAddresses = [.. parsed.Distinct()];
+            if (proxy || certificate is not null)
+            {
+                problems.Add("BULLSEYE_CERT_ADDRESSES is for the certificate the box makes itself: it does nothing with BULLSEYE_TLS_CERT or behind a reverse proxy (BULLSEYE_PROXY=1). Remove it.");
+            }
+        }
+
         if (proxy && certificate is not null)
         {
             problems.Add("BULLSEYE_TLS_CERT is not used behind a reverse proxy (BULLSEYE_PROXY=1), which ends TLS itself: remove one or the other.");
@@ -226,6 +258,7 @@ public sealed record ControlOptions
             PublicHttpsPort = publicHttpsPort,
             TlsCertificateFile = certificate,
             TlsKeyFile = key,
+            CertificateAddresses = certificateAddresses,
             ProxyMode = proxy,
             TrustedProxies = proxies,
             BasePath = basePath,
@@ -244,7 +277,7 @@ public sealed record ControlOptions
     /// <summary>Without the password, so options that end up in a log show nothing worth having.</summary>
     public override string ToString() => string.Create(
         CultureInfo.InvariantCulture,
-        $"ControlOptions {{ DataDirectory = {DataDirectory}, Keys = {Keys}, WebRoot = {WebRoot}, MediaCoreAddress = {MediaCoreAddress}, AdminUser = {AdminUser}, LogLevel = {LogLevel}, ExposeOpenApi = {ExposeOpenApi}, Hostnames = [{string.Join(", ", Hostnames)}], HttpsPort = {HttpsPort}, HttpPort = {HttpPort}, PublicHttpsPort = {PublicHttpsPort}, TlsCertificateFile = {TlsCertificateFile}, TlsKeyFile = {TlsKeyFile}, ProxyMode = {ProxyMode}, TrustedProxies = [{string.Join(", ", TrustedProxies)}], BasePath = {BasePath} }}");
+        $"ControlOptions {{ DataDirectory = {DataDirectory}, Keys = {Keys}, WebRoot = {WebRoot}, MediaCoreAddress = {MediaCoreAddress}, AdminUser = {AdminUser}, LogLevel = {LogLevel}, ExposeOpenApi = {ExposeOpenApi}, Hostnames = [{string.Join(", ", Hostnames)}], HttpsPort = {HttpsPort}, HttpPort = {HttpPort}, PublicHttpsPort = {PublicHttpsPort}, TlsCertificateFile = {TlsCertificateFile}, TlsKeyFile = {TlsKeyFile}, CertificateAddresses = [{string.Join(", ", CertificateAddresses)}], ProxyMode = {ProxyMode}, TrustedProxies = [{string.Join(", ", TrustedProxies)}], BasePath = {BasePath} }}");
 }
 
 /// <summary>

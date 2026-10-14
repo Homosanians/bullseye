@@ -55,6 +55,15 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Debug, Message = "A {Method} request from {Source} was refused: it came by a name that is not the box's address, localhost, a local name or one listed in BULLSEYE_HOSTNAMES")]
     public static partial void UnknownHost(ILogger logger, string method, IPAddress? source);
 
+    [LoggerMessage(Level = LogLevel.Debug, Message = "A {Method} request from {Source} was refused: behind a reverse proxy, only the listed proxies and the box itself are served")]
+    public static partial void NotThroughProxy(ILogger logger, string method, IPAddress? source);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "A listed proxy sends X-Forwarded-Proto or X-Forwarded-Host but no X-Forwarded-For: every browser behind it counts as the proxy's address to the sign-in throttle. Have the proxy set X-Forwarded-For. Said once")]
+    public static partial void ProxySendsNoForwardedFor(ILogger logger);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "BULLSEYE_TRUSTED_PROXIES lists the wide network {Network}: everyone in it may claim any client address. List the proxy's own address or a small network")]
+    public static partial void WideTrustedNetwork(ILogger logger, string network);
+
     [LoggerMessage(Level = LogLevel.Information, Message = "Serving HTTPS on port {HttpsPort}, and on port {HttpPort} a redirect to HTTPS on port {PublicHttpsPort}")]
     public static partial void ListeningDirect(ILogger logger, int httpsPort, int httpPort, int publicHttpsPort);
 

@@ -111,6 +111,35 @@ public sealed class TlsSetupTests : IDisposable
     }
 
     [Fact]
+    public void A_name_listed_after_the_certificate_was_made_makes_it_again_and_the_machines_own_names_do_not()
+    {
+        using X509Certificate2 first = Load();
+        using X509Certificate2 sameListed = TlsSetup.LoadOrCreate(Options, _time, ["another-container-name"], [IPAddress.Parse("198.51.100.99")]);
+        using X509Certificate2 listed = Load(Options with { Hostnames = ["nvr.example.com"] });
+        using X509Certificate2 again = Load(Options with { Hostnames = ["NVR.example.com"] });
+
+        Assert.Equal(first.Thumbprint, sameListed.Thumbprint);
+        Assert.NotEqual(first.Thumbprint, listed.Thumbprint);
+        Assert.Contains("nvr.example.com", Names(listed));
+        Assert.Contains("nvr.lan", Names(listed));
+        Assert.Equal(listed.Thumbprint, again.Thumbprint);
+    }
+
+    [Fact]
+    public void An_address_listed_for_the_certificate_is_put_in_it_and_a_missing_one_makes_it_again()
+    {
+        using X509Certificate2 first = Load();
+        using X509Certificate2 withAddress = Load(Options with { CertificateAddresses = [IPAddress.Parse("198.51.100.5"), IPAddress.Parse("2001:db8::5")] });
+        using X509Certificate2 again = Load(Options with { CertificateAddresses = [IPAddress.Parse("198.51.100.5")] });
+
+        Assert.NotEqual(first.Thumbprint, withAddress.Thumbprint);
+        Assert.Contains("198.51.100.5", Names(withAddress));
+        Assert.Contains("2001:db8::5", Names(withAddress));
+        Assert.Equal(withAddress.Thumbprint, again.Thumbprint);
+        Assert.Equal([MadeFile, MadeFile + ".lock"], Directory.GetFiles(Options.Keys).Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
     public void A_made_certificate_file_that_cannot_be_read_stops_the_start_and_is_left_as_it_is()
     {
         Directory.CreateDirectory(Options.Keys);

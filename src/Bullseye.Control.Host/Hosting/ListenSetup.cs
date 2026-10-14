@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Sockets;
+using System.Runtime.CompilerServices;
 using Bullseye.Control.Host.Api;
 using Microsoft.AspNetCore.Http.Extensions;
 using Microsoft.AspNetCore.HttpOverrides;
@@ -23,6 +24,10 @@ namespace Bullseye.Control.Host.Hosting;
 /// check and <see cref="ClientAddress"/> all see the browser's scheme, host and address.
 /// Under a <see cref="ControlOptions.BasePath"/> only paths below it are served.</item>
 /// </list>
+/// In proxy mode the plain port serves the listed proxies and loopback (the box's own health
+/// check) only; any other connection gets 403 <see cref="Problems.NotThroughProxy"/>, judged on
+/// the socket's address before a forwarded header is applied, so no page with a password field is
+/// ever served off the proxy over plain HTTP.
 /// Then, in both modes and on every request, the Host allow-list (<see cref="HostNames.IsAllowed"/>),
 /// before the redirect (so a redirect never names a host that was not vetted) and before any
 /// session, body or file work.
@@ -95,6 +100,8 @@ public static class ListenSetup
     {
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(options);
+        ILogger logger = app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.ApiCategory);
+        ApiMeasurements measurements = app.Services.GetRequiredService<ApiMeasurements>();
         if (options.ProxyMode)
         {
             // The middleware believes a connection without an address (it counts it as a server
@@ -111,11 +118,42 @@ public static class ListenSetup
 
                 return next(context);
             });
+
+            // Behind a proxy the plain port is for the proxy (and the box's own health check) only:
+            // anyone else on the LAN would be served the sign-in page over plain HTTP. Judged on the
+            // socket's address, before any forwarded header is applied.
+            System.Net.IPNetwork[] proxies = [.. options.TrustedProxies.Select(proxy => TryParseProxy(proxy, out System.Net.IPNetwork network) ? network : throw new ControlStartException("BULLSEYE_TRUSTED_PROXIES must be IP addresses or CIDR networks separated by commas."))];
+            var warnedNoForwardedFor = new StrongBox<int>();
+            app.Use(async (context, next) =>
+            {
+                IPAddress? socket = ClientAddress.Of(context);
+                if (socket is null || IPAddress.IsLoopback(socket) || proxies.Any(network => network.Contains(socket)))
+                {
+                    if (socket is not null && !IPAddress.IsLoopback(socket) && !context.Request.Headers.ContainsKey("X-Forwarded-For")
+                        && (context.Request.Headers.ContainsKey("X-Forwarded-Proto") || context.Request.Headers.ContainsKey("X-Forwarded-Host"))
+                        && Interlocked.Exchange(ref warnedNoForwardedFor.Value, 1) == 0)
+                    {
+                        ControlLog.ProxySendsNoForwardedFor(logger);
+                    }
+
+                    await next(context).ConfigureAwait(false);
+                    return;
+                }
+
+                ControlLog.NotThroughProxy(logger, context.Request.Method, socket);
+                measurements.Refused("not_through_proxy");
+                NoStore(context);
+                await Problems.Of(
+                    StatusCodes.Status403Forbidden,
+                    Problems.NotThroughProxy,
+                    "Open Bullseye through its proxy",
+                    "This box is set up behind a reverse proxy: open it through the proxy, at its public address.")
+                    .ExecuteAsync(context)
+                    .ConfigureAwait(false);
+            });
             app.UseForwardedHeaders();
         }
 
-        ILogger logger = app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.ApiCategory);
-        ApiMeasurements measurements = app.Services.GetRequiredService<ApiMeasurements>();
         app.Use(async (context, next) =>
         {
             if (HostNames.IsAllowed(context.Request.Host, options.Hostnames))
@@ -128,6 +166,7 @@ public static class ListenSetup
             IPAddress? source = ClientAddress.Of(context);
             ControlLog.UnknownHost(logger, context.Request.Method, source);
             measurements.Refused("unknown_host");
+            NoStore(context);
             await Problems.Of(
                 StatusCodes.Status400BadRequest,
                 Problems.UnknownHost,
@@ -142,8 +181,10 @@ public static class ListenSetup
             // Only requests under the base path are this application's; the proxy passes it through unstripped.
             app.Use((context, next) =>
             {
-                if (!context.Request.Path.StartsWithSegments(options.BasePath, out PathString rest))
+                // Matched in its own case: the cookies are set at that path, and cookie paths are case-sensitive.
+                if (!context.Request.Path.StartsWithSegments(options.BasePath, StringComparison.Ordinal, out PathString rest))
                 {
+                    NoStore(context);
                     return Problems.Missing("The page").ExecuteAsync(context);
                 }
 
@@ -151,6 +192,7 @@ public static class ListenSetup
                 // resolve outside it, so the browser is sent to the slash first (relative: the host is vetted).
                 if (!rest.HasValue && (HttpMethods.IsGet(context.Request.Method) || HttpMethods.IsHead(context.Request.Method)))
                 {
+                    NoStore(context);
                     context.Response.StatusCode = StatusCodes.Status302Found;
                     context.Response.Headers.Location = context.Request.PathBase.Add(options.BasePath).Value + "/" + context.Request.QueryString.Value;
                     return Task.CompletedTask;
@@ -174,6 +216,7 @@ public static class ListenSetup
                     return next(context);
                 }
 
+                NoStore(context);
                 HostString target = options.PublicHttpsPort == 443 ? new HostString(request.Host.Host) : new HostString(request.Host.Host, options.PublicHttpsPort);
                 context.Response.StatusCode = HttpMethods.IsGet(request.Method) || HttpMethods.IsHead(request.Method)
                     ? StatusCodes.Status302Found
@@ -183,6 +226,9 @@ public static class ListenSetup
             });
         }
     }
+
+    /// <summary>An answer written here, before the routes, is never kept by a cache.</summary>
+    private static void NoStore(HttpContext context) => context.Response.Headers.CacheControl = "no-store";
 
     /// <summary>
     /// Starts the host. A listener that cannot bind (the port is taken, or below 1024 for a user
@@ -245,7 +291,8 @@ public static class ListenSetup
         }
 
         int full = parsed.AddressFamily == AddressFamily.InterNetwork ? 32 : 128;
-        if (bits is > 128 || bits > full)
+        // A prefix of 0 is everyone: anyone could then claim any client address.
+        if (bits is 0 or > 128 || bits > full)
         {
             return false;
         }
@@ -254,6 +301,14 @@ public static class ListenSetup
         network = new System.Net.IPNetwork(parsed, bits ?? full);
         return IsBaseOf(parsed, bits ?? full);
     }
+
+    /// <summary>
+    /// True for an entry of <c>BULLSEYE_TRUSTED_PROXIES</c> wider than an IPv4 /16 or an IPv6 /48:
+    /// allowed, but warned of at start, since everyone in it may claim any client address.
+    /// </summary>
+    internal static bool IsWide(string proxy) =>
+        TryParseProxy(proxy, out System.Net.IPNetwork network)
+        && network.PrefixLength < (network.BaseAddress.AddressFamily == AddressFamily.InterNetwork ? 16 : 48);
 
     /// <summary>
     /// <c>BULLSEYE_BASE_PATH</c>, with or without its slashes: <c>bullseye/</c> gives <c>/bullseye</c>,

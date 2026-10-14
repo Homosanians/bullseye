@@ -13,7 +13,9 @@ namespace Bullseye.Control.Host.Hosting;
 /// A browser warns about a self-signed certificate until the user trusts it, and a replaced one
 /// has to be trusted again; the install page says how.
 /// <para>
-/// The certificate is read once, at start. Files the user replaces, and a self-made certificate
+/// The certificate is read once, at start. A self-made one is also made again at a start when it
+/// lacks a name now in <see cref="ControlOptions.Hostnames"/> or an address in
+/// <see cref="ControlOptions.CertificateAddresses"/> (the browser then has to trust it again). Files the user replaces, and a self-made certificate
 /// that runs out while the box keeps running, take a restart: the box logs the end date at every
 /// start, and warns when the user's certificate is near it.
 /// </para>
@@ -61,19 +63,23 @@ public static class TlsSetup
 
         string path = Path.GetFullPath(Path.Combine(options.Keys, FileName));
         DateTimeOffset now = time.GetUtcNow();
-        string[] names = [.. hostNames];
-        IPAddress[] literals = [.. addresses];
+        // What the operator asked for must be in the certificate; the machine's own name and
+        // addresses (in a container, new at every re-creation) are added but never make it stale.
+        string[] required = [.. options.Hostnames];
+        IPAddress[] requiredAddresses = [.. options.CertificateAddresses];
+        string[] names = [.. hostNames, .. required];
+        IPAddress[] literals = [.. addresses, .. requiredAddresses];
         try
         {
             KeyFile.CreateOnce(path, () => Create(now, names, literals));
             X509Certificate2 existing = X509CertificateLoader.LoadPkcs12FromFile(path, password: null);
-            if (!NeedsRenewal(existing, now))
+            if (!NeedsRenewal(existing, now) && Covers(existing, required, requiredAddresses))
             {
                 return existing;
             }
 
             existing.Dispose();
-            KeyFile.ReplaceWhenStale(path, current => IsStale(current, now), () => Create(now, names, literals));
+            KeyFile.ReplaceWhenStale(path, current => IsStale(current, now, required, requiredAddresses), () => Create(now, names, literals));
             return X509CertificateLoader.LoadPkcs12FromFile(path, password: null);
         }
         catch (CryptographicException error)
@@ -160,11 +166,30 @@ public static class TlsSetup
             : $"The certificate named by BULLSEYE_TLS_CERT ({certificateFile}) and BULLSEYE_TLS_KEY ({keyFile}) cannot be used: both must be readable PEM files, the certificate first in the one and its private key in the other.",
         cause);
 
-    private static bool IsStale(byte[] store, DateTimeOffset now)
+    private static bool IsStale(byte[] store, DateTimeOffset now, IReadOnlyCollection<string> names, IReadOnlyCollection<IPAddress> addresses)
     {
-        // Only the dates are looked at; an ephemeral key leaves nothing behind in a key store.
+        // Only the dates and names are looked at; an ephemeral key leaves nothing behind in a key store.
         using X509Certificate2 current = X509CertificateLoader.LoadPkcs12(store, password: null, X509KeyStorageFlags.EphemeralKeySet);
-        return NeedsRenewal(current, now);
+        return NeedsRenewal(current, now) || !Covers(current, names, addresses);
+    }
+
+    /// <summary>True when the certificate names every one of <paramref name="names"/> and <paramref name="addresses"/>.</summary>
+    private static bool Covers(X509Certificate2 certificate, IReadOnlyCollection<string> names, IReadOnlyCollection<IPAddress> addresses)
+    {
+        if (names.Count == 0 && addresses.Count == 0)
+        {
+            return true;
+        }
+
+        X509SubjectAlternativeNameExtension? san = certificate.Extensions.OfType<X509SubjectAlternativeNameExtension>().FirstOrDefault();
+        if (san is null)
+        {
+            return false;
+        }
+
+        var dns = new HashSet<string>(san.EnumerateDnsNames(), StringComparer.OrdinalIgnoreCase);
+        var ips = new HashSet<IPAddress>(san.EnumerateIPAddresses());
+        return names.All(dns.Contains) && addresses.All(ips.Contains);
     }
 
     /// <summary>A new certificate as the bytes of a PKCS#12 store. They hold the private key; <see cref="KeyFile"/> wipes them.</summary>

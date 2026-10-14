@@ -5,6 +5,7 @@ using Bullseye.Control.Host.Hosting;
 using Bullseye.Tests.Unit.Storage;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
 namespace Bullseye.Tests.Unit.ControlHost;
@@ -121,6 +122,8 @@ public class ListenSetupTests
     [InlineData("198.51.100.0/")]
     [InlineData("fe80::1%eth0")]
     [InlineData("proxy.lan")]
+    [InlineData("0.0.0.0/0")]
+    [InlineData("::/0")]
     [InlineData("*")]
     public void Proxy_mode_without_a_usable_list_of_proxies_stops_the_start(string proxies)
     {
@@ -224,14 +227,61 @@ public class ListenSetupTests
         Assert.Equal(HttpStatusCode.OK, fromMapped.StatusCode);
     }
 
+
+    /// <summary>
+    /// Behind a proxy, the plain port serves the listed proxies and the box itself only: a LAN
+    /// browser that comes straight to it is refused, forwarded headers or not, before any page or
+    /// sign-in, so no password is typed into a page over plain HTTP.
+    /// </summary>
     [Fact]
-    public async Task Forwarded_headers_from_an_address_that_is_not_a_listed_proxy_are_ignored()
+    public async Task A_connection_from_an_address_that_is_not_a_listed_proxy_is_refused()
     {
         await using ControlHostFixture host = await ControlHostFixture.StartAsync(options: BehindProxy());
 
-        // The default client is 192.0.2.10, not the listed proxy: it claims to be a browser on https at cams.example.
-        using HttpResponseMessage spoofed = await host.Client.SendAsync(Forwarded(SignIn(password: "wrong-password"), "https", "cams.example"));
-        using HttpResponseMessage plain = await host.Client.SendAsync(Forwarded(SignIn(password: "wrong-password"), "https", "bullseye.test", origin: "http://bullseye.test"));
+        // The default client is 192.0.2.10, not the listed proxy.
+        using HttpResponseMessage spoofed = await host.Client.SendAsync(Forwarded(SignIn(), "https", "cams.example"));
+        using HttpResponseMessage page = await host.Client.GetAsync("");
+        using HttpResponseMessage session = await host.Client.GetAsync("api/v1/session");
+        string text = await spoofed.Content.ReadAsStringAsync();
+
+        Assert.Equal(HttpStatusCode.Forbidden, spoofed.StatusCode);
+        Assert.Equal("urn:bullseye:problem:not-through-proxy", ProblemType(text));
+        Assert.Contains("proxy", JsonDocument.Parse(text).RootElement.GetProperty("detail").GetString(), StringComparison.Ordinal);
+        Assert.DoesNotContain("cams.example", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("192.0.2.10", text, StringComparison.Ordinal);
+        Assert.Equal(HttpStatusCode.Forbidden, page.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, session.StatusCode);
+        Assert.Empty(SetCookie.Of(spoofed));
+        Assert.DoesNotContain(host.Logs.Lines, line => line.Message.Contains("signed in", StringComparison.Ordinal) || line.Message.Contains("was refused: wrong user name", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Each_connection_refused_off_the_proxy_is_counted()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync(options: BehindProxy());
+        using var measured = new MeterReadings(host.Services.GetRequiredService<System.Diagnostics.Metrics.Meter>());
+
+        await host.NewBrowser(IPAddress.Parse("198.51.100.20")).GetAsync("api/v1/session");
+        await host.NewBrowser(IPAddress.Parse("2001:db8::20")).GetAsync("");
+
+        Assert.Equal(2, measured.Sum("bullseye.control.api.refusals", "reason", "not_through_proxy"));
+    }
+
+    /// <summary>The box's own health check comes over loopback: it is served, and whatever forwarded headers it carries are ignored.</summary>
+    [Theory]
+    [InlineData("127.0.0.1")]
+    [InlineData("::1")]
+    [InlineData("::ffff:127.0.0.1")]
+    public async Task Loopback_is_served_behind_a_proxy_and_its_forwarded_headers_are_ignored(string loopback)
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync(options: BehindProxy());
+        HttpClient local = host.NewBrowser(IPAddress.Parse(loopback));
+
+        using HttpResponseMessage session = await local.GetAsync("api/v1/session");
+        using HttpResponseMessage spoofed = await local.SendAsync(Forwarded(SignIn(password: "wrong-password"), "https", "cams.example"));
+        using HttpResponseMessage plain = await local.SendAsync(Forwarded(SignIn(password: "wrong-password"), "https", "bullseye.test", origin: "http://bullseye.test"));
+
+        Assert.Equal(HttpStatusCode.OK, session.StatusCode);
 
         // The claimed origin is not this site's as far as the box can tell: the request is refused as cross-origin.
         Assert.Equal(HttpStatusCode.Forbidden, spoofed.StatusCode);
@@ -239,9 +289,28 @@ public class ListenSetupTests
 
         // Sent as what it is, the attempt counts against the connection's own address, not the claimed one.
         Assert.Equal(HttpStatusCode.UnprocessableEntity, plain.StatusCode);
-        Assert.Contains(host.Logs.Lines, line => line.Message.Contains("from 192.0.2.10 was refused", StringComparison.Ordinal));
         Assert.DoesNotContain(host.Logs.Lines, line => line.Category.StartsWith("Bullseye", StringComparison.Ordinal) && line.Message.Contains("198.51.100.7", StringComparison.Ordinal));
         Assert.DoesNotContain(SetCookie.Of(plain), cookie => cookie.Has("secure"));
+    }
+
+    [Fact]
+    public async Task A_listed_proxy_that_sends_no_forwarded_for_is_warned_of_once()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync(options: BehindProxy());
+        HttpClient proxy = host.NewBrowser(Proxy);
+
+        for (int request = 0; request < 3; request++)
+        {
+            using var noFor = new HttpRequestMessage(HttpMethod.Get, "api/v1/session");
+            noFor.Headers.Add("X-Forwarded-Proto", "https");
+            noFor.Headers.Add("X-Forwarded-Host", "cams.example");
+            using HttpResponseMessage answered = await proxy.SendAsync(noFor);
+            Assert.Equal(HttpStatusCode.OK, answered.StatusCode);
+        }
+
+        using HttpResponseMessage complete = await proxy.SendAsync(Forwarded(SignIn(), "https", "cams.example"));
+
+        Assert.Single(host.Logs.Lines, line => line.Level == LogLevel.Warning && line.Message.Contains("no X-Forwarded-For", StringComparison.Ordinal));
     }
 
     /// <summary>
@@ -340,6 +409,50 @@ public class ListenSetupTests
         Assert.Equal("/bullseye/", bare.Headers.Location!.OriginalString);
         Assert.Equal("/bullseye/?camera=front-gate", withQuery.Headers.Location!.OriginalString);
         Assert.Equal(HttpStatusCode.OK, slashed.StatusCode);
+        Assert.True(slashed.Headers.CacheControl?.NoStore);
+        Assert.True(bare.Headers.CacheControl?.NoStore);
+    }
+
+    [Fact]
+    public async Task A_trusted_network_wider_than_a_slash_16_is_warned_of_at_start()
+    {
+        await using ControlHostFixture wide = await ControlHostFixture.StartAsync(options: BehindProxy("10.0.0.0/8", "2001:db8::/32", "192.0.2.1"));
+        await using ControlHostFixture narrow = await ControlHostFixture.StartAsync(options: BehindProxy("172.16.0.0/16", "2001:db8::/48"));
+
+        string[] warned = [.. wide.Logs.Lines.Where(line => line.Level == LogLevel.Warning && line.Message.Contains("wide network", StringComparison.Ordinal)).Select(line => line.Message)];
+        Assert.Equal(2, warned.Length);
+        Assert.Contains(warned, line => line.Contains("10.0.0.0/8", StringComparison.Ordinal));
+        Assert.Contains(warned, line => line.Contains("2001:db8::/32", StringComparison.Ordinal));
+        Assert.DoesNotContain(narrow.Logs.Lines, line => line.Message.Contains("wide network", StringComparison.Ordinal));
+    }
+
+    /// <summary>The cookies are set at the base path as configured, and cookie paths are case-sensitive: another case is not the base path.</summary>
+    [Fact]
+    public async Task The_base_path_is_matched_in_its_own_case()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync(options: options => BehindProxy()(options) with { BasePath = "/bullseye" });
+        HttpClient proxy = host.NewBrowser(Proxy);
+
+        Assert.Equal(HttpStatusCode.NotFound, (await proxy.GetAsync("BULLSEYE/api/v1/session")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await proxy.GetAsync("Bullseye")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await proxy.GetAsync("bullseye/api/v1/session")).StatusCode);
+    }
+
+    [Fact]
+    public void Addresses_for_the_made_certificate_are_read_and_anything_else_stops_the_start()
+    {
+        ControlOptions options = From(("BULLSEYE_CERT_ADDRESSES", "192.0.2.5, 2001:db8::5,192.0.2.5"));
+
+        Assert.Equal([IPAddress.Parse("192.0.2.5"), IPAddress.Parse("2001:db8::5")], options.CertificateAddresses);
+        Assert.Contains("192.0.2.5", options.ToString(), StringComparison.Ordinal);
+        foreach (string bad in new[] { "nvr.lan", "192.0.2.5:8443", "192.0.2.0/24", "192.0.2.5,", "127.1", "fe80::1%eth0" })
+        {
+            ControlStartException refused = Assert.Throws<ControlStartException>(() => From(("BULLSEYE_CERT_ADDRESSES", bad)));
+            Assert.Contains("BULLSEYE_CERT_ADDRESSES", refused.Message, StringComparison.Ordinal);
+        }
+
+        Assert.Throws<ControlStartException>(() => From(("BULLSEYE_CERT_ADDRESSES", "192.0.2.5"), ("BULLSEYE_TLS_CERT", "/certs/fullchain.pem")));
+        Assert.Throws<ControlStartException>(() => From(("BULLSEYE_CERT_ADDRESSES", "192.0.2.5"), ("BULLSEYE_PROXY", "1"), ("BULLSEYE_TRUSTED_PROXIES", "192.0.2.1")));
     }
 
     [Fact]

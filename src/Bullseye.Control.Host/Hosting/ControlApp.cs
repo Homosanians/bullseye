@@ -147,22 +147,31 @@ public static class ControlApp
         app.UseExceptionHandler(new ExceptionHandlerOptions { SuppressDiagnosticsCallback = _ => true });
         app.UseStatusCodePages();
 
-        // Forwarded headers, the Host allow-list, the base path and the redirect to HTTPS: before
-        // anything below reads the scheme, the host, the path or the client's address.
-        ListenSetup.Use(app, options);
+        // First, so that the answers ListenSetup writes itself carry them too. The base path is not
+        // stripped yet here, so an API path under it is looked for below it.
         app.Use((context, next) =>
         {
             IHeaderDictionary headers = context.Response.Headers;
             headers.XContentTypeOptions = "nosniff";
             headers.XFrameOptions = "DENY";
             headers["Referrer-Policy"] = "same-origin";
-            if (context.Request.Path.StartsWithSegments("/api"))
+            PathString path = context.Request.Path;
+            if (options.BasePath.Length > 0 && path.StartsWithSegments(options.BasePath, StringComparison.Ordinal, out PathString below))
+            {
+                path = below;
+            }
+
+            if (path.StartsWithSegments("/api"))
             {
                 headers.CacheControl = "no-store";
             }
 
             return next(context);
         });
+
+        // Forwarded headers, the Host allow-list, the base path and the redirect to HTTPS: before
+        // anything below reads the scheme, the host, the path or the client's address.
+        ListenSetup.Use(app, options);
         app.UseWebSockets();
         app.UseSessions();
         if (Directory.Exists(options.WebRoot))
@@ -223,6 +232,14 @@ public static class ControlApp
         if (options.ProxyMode && options.Hostnames.Count == 0)
         {
             ControlLog.ProxyWithoutHostnames(logger);
+        }
+
+        foreach (string proxy in options.TrustedProxies)
+        {
+            if (ListenSetup.IsWide(proxy))
+            {
+                ControlLog.WideTrustedNetwork(logger, proxy);
+            }
         }
 
         if (!options.Listen)

@@ -58,6 +58,22 @@ public class HostAllowListTests
         Assert.Contains("signedIn", await host.Client.GetStringAsync("api/v1/session"), StringComparison.Ordinal);
     }
 
+    /// <summary>The refusal is written before the routes run: it carries the site's security headers all the same.</summary>
+    [Theory]
+    [InlineData("api/v1/session")]
+    [InlineData("")]
+    public async Task The_refusal_carries_the_security_headers_and_is_not_cached(string path)
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+
+        using HttpResponseMessage response = await host.Client.SendAsync(At(HttpMethod.Get, "rebound.example", path));
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal("nosniff", Assert.Single(response.Headers.GetValues("X-Content-Type-Options")));
+        Assert.Equal("DENY", Assert.Single(response.Headers.GetValues("X-Frame-Options")));
+        Assert.True(response.Headers.CacheControl?.NoStore);
+    }
+
     [Fact]
     public async Task The_name_is_looked_at_before_the_body()
     {

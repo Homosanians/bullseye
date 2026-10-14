@@ -36,6 +36,13 @@ public static class Problems
     /// </summary>
     public const string UnknownHost = "urn:bullseye:problem:unknown-host";
 
+    /// <summary>
+    /// 403: behind a reverse proxy, the request came straight to the box's plain port from an
+    /// address that is neither a listed proxy nor the box itself. Nothing is served off the proxy,
+    /// so no password is typed into a page over plain HTTP.
+    /// </summary>
+    public const string NotThroughProxy = "urn:bullseye:problem:not-through-proxy";
+
     /// <summary>5xx: something failed on the server. Nothing about it is in the answer; the log has the type and the stack.</summary>
     public const string Internal = "urn:bullseye:problem:internal-error";
 
