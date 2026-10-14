@@ -20,7 +20,10 @@ test('the rail navigates between the areas', async ({ page }) => {
     await expect(page).toHaveURL(new RegExp(`#/${area.toLowerCase()}$`));
     await expect(rail.getByRole('link', { name: area })).toHaveAttribute('aria-current', 'page');
     await expect(rail.locator('[aria-current="page"]')).toHaveCount(1);
-    await expect(page.getByRole('region', { name: area })).toContainText('not built yet');
+    // The areas that have a screen of their own no longer say so.
+    if (area !== 'Settings') {
+      await expect(page.getByRole('region', { name: area })).toContainText('not built yet');
+    }
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(area);
     await expect(page).toHaveTitle(`${area} · Bullseye`);
   }
