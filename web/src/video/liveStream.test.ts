@@ -324,7 +324,7 @@ test('a message that is not the description where one is due closes the socket a
   }
 });
 
-test('a connection that says nothing for ten seconds is given up and made again', () => {
+test('a connection that says nothing for longer than the server lets a stream be silent is given up and made again', () => {
   const { live, states, opened, at } = stream();
   live.start();
   at(0).open();
@@ -345,13 +345,16 @@ test('a playing stream that falls silent stops saying it plays', () => {
   live.start();
   const socket = plays(0);
 
-  // A slow camera is not silence: the ten seconds count from the last frame.
-  for (let second = 0; second < 30; second += 3) {
-    vi.advanceTimersByTime(3000);
-    socket.binary([second]);
+  // A camera of one frame in sixteen seconds is the slowest the recorder supports, and is
+  // not silence: the time counts from the last frame.
+  for (let frame = 0; frame < 20; frame++) {
+    vi.advanceTimersByTime(16_000);
+    socket.binary([frame]);
   }
-  expect(states.at(-1)?.[0]).toBe('playing');
+  expect(states.map(([state]) => state)).toEqual(['connecting', 'playing']);
   expect(opened).toHaveLength(1);
+  // The server ends a stream itself when a frame comes more than 30 s after the one before.
+  expect(MEDIA_TIMEOUT_MS).toBeGreaterThan(30_000);
 
   // The laptop slept, or the network went without a word.
   vi.advanceTimersByTime(MEDIA_TIMEOUT_MS);

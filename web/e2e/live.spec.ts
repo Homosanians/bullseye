@@ -21,6 +21,8 @@ test('the live grid is the landing page and shows a tile per camera, each saying
   await expect(gate).toContainText('Connecting…');
   await expect(grid.getByRole('figure', { name: 'Yard' })).toContainText('Waiting for camera');
   await expect(grid.locator('[data-state="waiting"]')).toHaveCount(9);
+  // The box has this camera as offline. Its tile asks for the stream all the same.
+  await expect(grid.getByRole('figure', { name: 'Workshop' })).toContainText('Offline');
 });
 
 test('the described stream gets a media source of its own in this browser', async ({ page }) => {

@@ -63,8 +63,13 @@ const MAX_DELAY_MS = 5000;
 const MIN_WAIT_FOR_STREAM_MS = 1000;
 /** How long one connection must have played before the count of failures starts over. */
 export const STABLE_PLAY_MS = 5000;
-/** A connection without a media message for this long is given up. */
-export const MEDIA_TIMEOUT_MS = 10_000;
+/**
+ * A connection without a media message for this long is given up. It must be longer than any
+ * silence the server allows: a frame is sent when the next one arrives, the recorder supports
+ * cameras of one frame in 16 s, and the server itself ends a stream (4001) when a frame comes
+ * more than 30 s after the one before. So 30 s, and 5 s for the way here.
+ */
+export const MEDIA_TIMEOUT_MS = 35_000;
 
 /** How long to wait before connecting again, after `attempt` failures in a row. See the top of the file. */
 export function reconnectDelay(attempt: number, closeCode: number | null): number {

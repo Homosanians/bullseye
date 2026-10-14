@@ -107,6 +107,7 @@ export function Live() {
                     name={device.name}
                     stream={role}
                     codec={device.streams.find((stream) => stream.role === role)?.codec}
+                    offline={device.status === 'offline'}
                     streams={roles}
                     onStreamChange={(next) => {
                       setChosen((previous) => ({ ...previous, [device.id]: next }));

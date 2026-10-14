@@ -138,6 +138,36 @@ test('each tile says in words what its stream is doing', async () => {
   expect(within(await tile('Porch')).getByText('Connecting…')).toBeInTheDocument();
 });
 
+test('a camera the box has as offline says so, and still plays as soon as its stream is there', async () => {
+  const { socketOf, tile } = renderLive();
+
+  const workshop = await socketOf('workshop');
+  expect(within(await tile('Workshop')).getByText('Offline')).toBeInTheDocument();
+  act(() => {
+    workshop.open();
+    workshop.serverCloses(4004);
+  });
+  expect(within(await tile('Workshop')).getByText('Offline')).toBeInTheDocument();
+  expect(within(await tile('Workshop')).queryByText('Waiting for camera')).not.toBeInTheDocument();
+
+  // The list of devices is read once; the camera coming back is seen on the socket.
+  const again = await waitFor(
+    async () => {
+      const socket = await socketOf('workshop');
+      expect(socket).not.toBe(workshop);
+      return socket;
+    },
+    { timeout: 3000 },
+  );
+  act(() => {
+    again.open();
+    again.text(INIT);
+    again.binary(initSegment());
+    again.binary(keyframe());
+  });
+  expect(within(await tile('Workshop')).getByText('Live')).toBeInTheDocument();
+});
+
 test('a tile’s stream is switched from the keyboard, and only that tile reconnects', async () => {
   const user = userEvent.setup();
   const { sockets, socketOf, tile } = renderLive();
@@ -332,9 +362,14 @@ test('the state of the tile that has the focus is announced when it changes', as
 
 // ---------- One tile ----------
 
-function renderTiles(names: string[], slots?: ConnectionSlots) {
+function renderTiles(
+  names: string[],
+  slots?: ConnectionSlots,
+  codecs: Record<string, string> = {},
+  supported: ((type: string) => boolean) | null = () => true,
+) {
   const sockets = fakeSockets();
-  vi.stubGlobal('MediaSource', fakeSourceClass().Source);
+  if (supported) vi.stubGlobal('MediaSource', fakeSourceClass(supported).Source);
   const box = createApiClient({ fetch: createMockControlPlane().fetch });
   const shared = slots
     ? { slots, checkSession: () => Promise.resolve(true), announce: () => undefined }
@@ -344,7 +379,13 @@ function renderTiles(names: string[], slots?: ConnectionSlots) {
       <LiveSocketContext value={sockets.create}>
         <LiveGridContext value={shared}>
           {shown.map((name) => (
-            <LiveTile key={name} deviceId={name.toLowerCase()} name={name} stream="sub" />
+            <LiveTile
+              key={name}
+              deviceId={name.toLowerCase()}
+              name={name}
+              stream="sub"
+              codec={codecs[name]}
+            />
           ))}
         </LiveGridContext>
       </LiveSocketContext>
@@ -379,6 +420,52 @@ test('a tile beyond the limit says so and plays when a place comes free', async 
   expect(sockets.opened[0]?.closed).toBe(true);
   expect(sockets.at(-1).url).toBe('ws://localhost:3000/api/v1/devices/hall/live/sub');
   expect(within(hall).getByText('Connecting…')).toBeInTheDocument();
+});
+
+test('a tile that cannot play takes no place from one that can', async () => {
+  const { sockets } = renderTiles(
+    ['Gate', 'Yard'],
+    new ConnectionSlots(1),
+    { Gate: 'hvc1.1.6.L150.90', Yard: 'avc1.64001E' },
+    ONLY_H264,
+  );
+
+  await waitFor(() => {
+    expect(sockets.opened).toHaveLength(1);
+  });
+  expect(sockets.at(0).url).toBe('ws://localhost:3000/api/v1/devices/yard/live/sub');
+  expect(screen.getByRole('figure', { name: 'Gate' })).toHaveAttribute('data-state', 'unsupported');
+  expect(screen.getByRole('figure', { name: 'Yard' })).toHaveAttribute('data-state', 'connecting');
+});
+
+test('a tile that learnt from its stream that it cannot play gives its place back', async () => {
+  const { sockets } = renderTiles(['Gate', 'Yard'], new ConnectionSlots(1), {}, ONLY_H264);
+  await waitFor(() => {
+    expect(sockets.opened).toHaveLength(1);
+  });
+  expect(screen.getByRole('figure', { name: 'Yard' })).toHaveAttribute('data-state', 'limit');
+
+  act(() => {
+    sockets.at(0).open();
+    sockets.at(0).text({ ...INIT, codec: 'hvc1.1.6.L93.90' });
+  });
+
+  await waitFor(() => {
+    expect(sockets.opened).toHaveLength(2);
+  });
+  expect(sockets.at(1).url).toBe('ws://localhost:3000/api/v1/devices/yard/live/sub');
+  expect(screen.getByRole('figure', { name: 'Gate' })).toHaveAttribute('data-state', 'unsupported');
+  expect(screen.getByRole('figure', { name: 'Gate' })).toHaveTextContent('(H.265)');
+});
+
+test('without a media source no tile waits for a place: each says the browser cannot play', () => {
+  renderTiles(['Gate', 'Yard'], new ConnectionSlots(1), {}, null);
+
+  for (const name of ['Gate', 'Yard']) {
+    expect(screen.getByRole('figure', { name })).toHaveTextContent(
+      'This browser cannot play live video.',
+    );
+  }
 });
 
 test('a tile outside a grid plays the address it is given, with no switch: an adoption’s preview', async () => {

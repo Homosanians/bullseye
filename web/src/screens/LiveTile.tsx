@@ -1,9 +1,9 @@
-import { useContext, useEffect, useId, useRef, useState, type RefObject } from 'react';
+import { useContext, useEffect, useId, useMemo, useRef, useState, type RefObject } from 'react';
 import { useApi } from '../api/context';
 import type { StreamRole } from '../api/types';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { StatusDot, type StatusTone } from '../components/StatusDot';
-import { codecName, mediaSourceClass } from '../video/codecs';
+import { canPlay, codecName, mediaSourceClass } from '../video/codecs';
 import { LiveGridContext, LiveSocketContext } from '../video/context';
 import { Lingering, type ConnectionSlots } from '../video/liveGrid';
 import { LivePlayer } from '../video/livePlayer';
@@ -18,6 +18,11 @@ export interface LiveTileProps {
   url?: string;
   /** The stream's codec where the device list knows it: one this device cannot play opens no socket. */
   codec?: string | null;
+  /**
+   * True for a camera the box has as offline. The tile connects all the same, because the
+   * socket knows first when the camera is back; until a picture comes it says "Offline".
+   */
+  offline?: boolean;
   /** The streams the camera has. With two, and `onStreamChange`, the tile has a switch. */
   streams?: readonly StreamRole[];
   onStreamChange?: (stream: StreamRole) => void;
@@ -36,7 +41,20 @@ interface Words {
 
 const STREAM_LABEL: Record<StreamRole, string> = { sub: 'Sub', main: 'Main' };
 
-function describe(state: TileState, detail: string | undefined, places: number): Words {
+/** The states that end a stream for good: nothing plays until the tile is given another stream. */
+function isFinal(state: LiveState): boolean {
+  return state === 'unsupported' || state === 'signedOut';
+}
+
+function describe(
+  state: TileState,
+  detail: string | undefined,
+  places: number,
+  offline: boolean,
+): Words {
+  if (offline && (state === 'connecting' || state === 'waiting' || state === 'reconnecting')) {
+    return { label: 'Offline', tone: 'danger' };
+  }
   switch (state) {
     case 'playing':
       return { label: 'Live', tone: 'success' };
@@ -145,6 +163,7 @@ export function LiveTile({
   stream,
   url,
   codec = null,
+  offline = false,
   streams,
   onStreamChange,
 }: LiveTileProps) {
@@ -157,15 +176,22 @@ export function LiveTile({
   const captionId = useId();
   const address = url ?? api.liveUrl(deviceId, stream);
 
-  const onScreen = useOnScreen(figure);
-  const place = usePlace(onScreen === true, grid?.slots);
-  const plays = onScreen === true && place === true;
-  const checkSession = grid?.checkSession;
-
   const [live, setLive] = useState<{ address: string; state: LiveState; detail?: string } | null>(
     null,
   );
   const [front, setFront] = useState<0 | 1>(0);
+  const shown = live?.address === address ? live : null;
+
+  // A tile that cannot play, or whose stream ended for good, takes no place from one that can.
+  const playable = useMemo(() => {
+    const Source = mediaSourceClass();
+    return Source !== null && (codec === null || canPlay(codec, Source));
+  }, [codec]);
+  const ended = shown !== null && isFinal(shown.state);
+  const onScreen = useOnScreen(figure);
+  const place = usePlace(onScreen === true && playable && !ended, grid?.slots);
+  const plays = onScreen === true && place === true;
+  const checkSession = grid?.checkSession;
 
   useEffect(() => {
     const videos = [first.current, second.current] as const;
@@ -185,18 +211,23 @@ export function LiveTile({
     player.start();
     return () => {
       player.stop();
-      setLive(null);
+      // What ended for good stays said; anything else starts over with the next player.
+      setLive((last) => (last !== null && isFinal(last.state) ? last : null));
     };
   }, [plays, address, codec, createSocket, checkSession]);
 
   let state: TileState = 'connecting';
-  if (onScreen === false) state = 'paused';
+  if (!playable) state = 'unsupported';
+  else if (shown !== null && ended) state = shown.state;
+  else if (onScreen === false) state = 'paused';
   else if (place === false) state = 'limit';
-  else if (live?.address === address) state = live.state;
+  else if (shown !== null) state = shown.state;
   const { label, explanation, tone } = describe(
     state,
-    live?.address === address ? live.detail : undefined,
+    // Without a media source there is no codec to name: no browser on this device plays any.
+    playable ? shown?.detail : mediaSourceClass() === null ? undefined : (codec ?? undefined),
     grid?.slots.max ?? 0,
+    offline,
   );
 
   // One polite region for the whole grid says what changed, and only for the tile in use.
