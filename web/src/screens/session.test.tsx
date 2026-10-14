@@ -1,10 +1,8 @@
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { afterEach, expect, test, vi } from 'vitest';
 import { App } from '../App';
-import { HEALTH_LABELS, healthLabel } from './healthLabels';
+import { GENERIC_HEALTH_LABEL, HEALTH_LABELS, healthLabel } from './healthLabels';
 import { createApiClient, type Fetch } from '../api/client';
 import { ApiContext } from '../api/context';
 import {
@@ -15,6 +13,7 @@ import {
 } from '../api/mock';
 import { sessionLost } from '../api/sessionLost';
 import {
+  ALERT_KINDS,
   PROBLEM_SESSION_REQUIRED,
   PROBLEM_SETUP_DONE,
   PROBLEM_TOO_MANY_ATTEMPTS,
@@ -630,16 +629,8 @@ test('the user menu signs out, by keyboard, and closes on Escape', async () => {
 const HOSTILE = '<b>x</b><img src=x onerror="alert(1)">';
 
 test('every alert kind the contract names has a short label, and an unknown one a generic label', () => {
-  const types = readFileSync(resolve(import.meta.dirname, '../api/types.ts'), 'utf8');
-  const comment = /export interface HealthAlert \{\s*\/\*\* ([^\n]*)\*\//.exec(types)?.[1] ?? '';
-  const kinds = [...comment.matchAll(/`([a-z-]+)`/g)].map((match) => match[1] ?? '');
-
-  expect(kinds).toEqual([
-    'retention-target-not-met',
-    'media-core-unreachable',
-    'camera-not-recorded',
-  ]);
-  for (const kind of kinds) expect(HEALTH_LABELS).toHaveProperty([kind]);
+  expect(Object.keys(HEALTH_LABELS).toSorted()).toEqual([...ALERT_KINDS].toSorted());
+  for (const kind of ALERT_KINDS) expect(healthLabel(kind)).not.toBe(GENERIC_HEALTH_LABEL);
   expect(healthLabel('media-core-unreachable')).toBe('Recorder not answering');
   expect(healthLabel('from-the-future')).toBe('Needs attention');
 });

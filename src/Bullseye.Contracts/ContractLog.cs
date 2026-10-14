@@ -9,7 +9,7 @@ namespace Bullseye.Contracts.Media;
 /// what it sent or received calls these. Nothing here reads a user name, a password or an address.
 /// </summary>
 /// <remarks>
-/// Nothing calls this yet: the two ends of the contract do not exist. It is here for them.
+/// The control plane calls <see cref="Configuration"/> before every push (<c>MediaLink</c>); the media core is to call both.
 /// The media core calls <see cref="Configuration"/> where it is handed a configuration to apply
 /// and <see cref="Preview"/> where a preview is asked for (<c>MediaControl</c> in
 /// <c>Bullseye.Media.Host</c>, Task 23 of the Phase 1 plan); the control plane calls
@@ -40,7 +40,7 @@ public static partial class ContractLog
         }
 
         int revision = ContractRevision.Of(desired);
-        Configuration(logger, desired.Version, revision, desired.Cameras.Count, streams, logins, desired.SegmentSeconds);
+        Configuration(logger, desired.Version, revision, desired.Cameras.Count, streams, logins, desired.KeptCameras.Count, desired.SegmentSeconds);
     }
 
     /// <summary>Says which preview this is and how much is asked of it.</summary>
@@ -56,8 +56,8 @@ public static partial class ContractLog
         Preview(logger, request.PreviewId, request.Streams.Count, request.UserName.Length > 0, request.WaitSeconds, request.LifetimeSeconds);
     }
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Configuration version {Version} (contract revision {Revision}): {Cameras} camera(s), {Streams} stream(s), {Logins} camera(s) with a login, segments of {SegmentSeconds} s")]
-    private static partial void Configuration(ILogger logger, long version, int revision, int cameras, int streams, int logins, int segmentSeconds);
+    [LoggerMessage(Level = LogLevel.Information, Message = "Configuration version {Version} (contract revision {Revision}): {Cameras} camera(s), {Streams} stream(s), {Logins} camera(s) with a login, {Kept} camera(s) kept as they run, segments of {SegmentSeconds} s")]
+    private static partial void Configuration(ILogger logger, long version, int revision, int cameras, int streams, int logins, int kept, int segmentSeconds);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Preview {Preview}: {Streams} stream(s), with a login: {HasLogin}, waits {WaitSeconds} s, lives {LifetimeSeconds} s")]
     private static partial void Preview(ILogger logger, string preview, int streams, bool hasLogin, int waitSeconds, int lifetimeSeconds);
