@@ -1,4 +1,6 @@
+using Bullseye.Media.Domain;
 using Bullseye.Media.Ingest.Rtsp;
+using Bullseye.Media.Retention;
 using Microsoft.Extensions.Logging;
 
 namespace Bullseye.Media.Host;
@@ -41,9 +43,6 @@ internal static partial class HostLog
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Receiving {Camera}/{Stream} failed unexpectedly; the stream is not recorded until its address or login is changed or the media core is restarted")]
     public static partial void StreamCrashed(ILogger logger, Exception error, string camera, string stream);
-
-    [LoggerMessage(Level = LogLevel.Warning, Message = "The writer is behind for {Camera}/{Stream}: more than {MaxQueuedBytes} bytes wait to be written. Frames are dropped until a keyframe fits, and a new segment starts there")]
-    public static partial void WriterBehind(ILogger logger, string camera, string stream, long maxQueuedBytes);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Recording {Camera}/{Stream} failed unexpectedly ({Faults} time(s) so far); the segment is given up and the next keyframe starts a new one")]
     public static partial void RecorderFault(ILogger logger, Exception error, string camera, string stream, long faults);
@@ -134,4 +133,85 @@ internal static partial class HostLog
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The segment index at {Path} could not be used and was moved to {SetAside}. A new one is made from the files beside the recording")]
     public static partial void IndexSetAside(ILogger logger, string path, string setAside);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The disk is too slow for {Camera}/{Stream}: from {From:O} its frames are dropped until a keyframe fits, because the write queues hold {UsedBytes} of their {TotalBytes} bytes. The timeline marks the stretch as \"disk too slow\". {UnloggedDrops} shorter drop(s) of {UnloggedFrames} frame(s) of this stream were not logged since the last such line")]
+    public static partial void DiskTooSlow(ILogger logger, string camera, string stream, DateTimeOffset from, long usedBytes, long totalBytes, long unloggedDrops, long unloggedFrames);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The disk is too slow for {Camera}/{Stream}: {Frames} frame(s) from {From:O} to {To:O} were dropped. It is recorded again in a new segment from the keyframe at {To:O}")]
+    public static partial void DiskTooSlowEnded(ILogger logger, string camera, string stream, long frames, DateTimeOffset from, DateTimeOffset to);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The disk is too slow for {Camera}/{Stream}: {Frames} frame(s) from {From:O} to {To:O} were dropped, until its session or its recording ended")]
+    public static partial void DiskTooSlowEndedWithSession(ILogger logger, string camera, string stream, long frames, DateTimeOffset from, DateTimeOffset to);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "A frame of {Camera}/{Stream} of {FrameBytes} bytes is larger than the write-queue budget of {TotalBytes} bytes can ever hold for it, so its frames are dropped up to a keyframe that fits. This is the configuration, not the disk: set storage.write_queue_budget_bytes to at least {SmallestBytes}")]
+    public static partial void BudgetTooSmall(ILogger logger, string camera, string stream, long frameBytes, long totalBytes, long smallestBytes);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "{Camera}/{Stream}: {Frames} frame(s) from {From:O} to {To:O} were dropped because the write-queue budget is too small for its frames")]
+    public static partial void TooLargeDropEnded(ILogger logger, string camera, string stream, long frames, DateTimeOffset from, DateTimeOffset to);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The write queues of every stream share {TotalBytes} bytes; on a slow disk, by the setting {Configured}, {Effective} is in effect for the streams recorded")]
+    public static partial void WriteQueueBudget(ILogger logger, long totalBytes, WriteQueuePriority configured, WriteQueuePriority effective);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The write-queue budget is set to {TotalBytes} bytes, too little for the largest frame a stream may send to fit where it gives way; it is used as set, and such a frame is dropped. At least {SmallestBytes} bytes are needed")]
+    public static partial void WriteQueueBudgetSmall(ILogger logger, long totalBytes, long smallestBytes);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Write queues: {UsedBytes} of {TotalBytes} bytes used ({MainBytes} by main streams, {SubBytes} by sub streams); the streams' feeds hold {QueuedBytes}; {Dropping} stream(s) dropping; slow-disk priority {Configured}, in effect {Effective}")]
+    public static partial void WriteQueueStatus(ILogger logger, long usedBytes, long totalBytes, long mainBytes, long subBytes, long queuedBytes, int dropping, WriteQueuePriority configured, WriteQueuePriority effective);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Bytes of {Releases} queued frame(s) were given back to the write-queue budget twice: a bug. The budget's count is not harmed")]
+    public static partial void WriteQueueDoubleReleases(ILogger logger, long releases);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "{Camera}/{Stream}: none of the first {Tries} keyframes of the session carried parameter sets that tell its codec and picture size, so they are not known for this session. Recording and live view do not depend on them")]
+    public static partial void PictureUnknown(ILogger logger, string camera, string stream, int tries);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Retention: {Deleted} segment(s) deleted ({DeletedBytes} bytes), {Failures} could not be, {Alerts} alert(s); footage kept under {LimitBytes} bytes, {UsedBytes} in use")]
+    public static partial void RetentionPass(ILogger logger, int deleted, long deletedBytes, int failures, int alerts, long? limitBytes, long usedBytes);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Retention deleted {Count} segment(s) of {Camera}/{Stream} ({Bytes} bytes, {FootageClass} footage from {From:O} to {To:O}) for space ({Reason}): what is kept did not fit the limit")]
+    public static partial void RetentionDeletedForSpace(ILogger logger, string camera, string stream, DeletionReason reason, FootageClass footageClass, int count, long bytes, DateTimeOffset from, DateTimeOffset to);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Retention deleted {Count} segment(s) of {Camera}/{Stream} ({Bytes} bytes, {FootageClass} footage from {From:O} to {To:O}) past their days ({Reason})")]
+    public static partial void RetentionDeletedExpired(ILogger logger, string camera, string stream, DeletionReason reason, FootageClass footageClass, int count, long bytes, DateTimeOffset from, DateTimeOffset to);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "The segment {Segment} of {Camera}/{Stream} could not be deleted ({Cause}). It stays in the index and is tried again later; the next segment in order goes in its place")]
+    public static partial void RetentionDeleteFailed(ILogger logger, Exception error, string camera, string stream, string segment, string cause);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "{Count} more segment(s) could not be deleted in this retention pass and were not logged one by one")]
+    public static partial void RetentionFailuresNotLogged(ILogger logger, int count);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The segment {Segment} of {Camera}/{Stream} disagrees with its row in the index ({RowBytes} bytes in the row, {FileBytes} in the file), and its file holds footage younger than its days: it is kept and looked at again later")]
+    public static partial void RetentionRowDisagrees(ILogger logger, string camera, string stream, string segment, long rowBytes, long fileBytes);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The files of {Count} segment(s) were deleted but the index could not take the removal of their rows; nothing more is deleted in this pass, and the next one removes the rows")]
+    public static partial void RetentionRowsNotRemoved(ILogger logger, Exception error, int count);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Retention could not forget the drops older than the oldest footage; it tries again at the next pass")]
+    public static partial void RetentionDropsNotForgotten(ILogger logger, Exception error);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "The retention setting {Field} makes no sense, so nothing is deleted, by age or for space, until it is corrected")]
+    public static partial void RetentionPolicyInvalid(ILogger logger, string field);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The size and free space of the recordings volume cannot be read; the configured space limit is used alone (a percent of the volume, of the size it last had)")]
+    public static partial void RetentionVolumeUnreadable(ILogger logger);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The size and free space of the recordings volume can be read again")]
+    public static partial void RetentionVolumeReadable(ILogger logger);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The streams write more before the next retention pass than half the space limit of {LimitBytes} bytes: the margin kept free for it is held at {MarginBytes} bytes, and the limit can be passed between two passes")]
+    public static partial void RetentionMarginCapped(ILogger logger, long marginBytes, long limitBytes);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The recordings volume is so full that deleting all footage would not leave the reserve free ({CapacityBytes} bytes short or left): retention does not delete for the volume's sake, only for the configured limit. Something else is filling the volume")]
+    public static partial void RetentionReserveUnreachable(ILogger logger, long capacityBytes);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The segment index does not yet account for everything on the volume, so retention deletes nothing for space until it does; footage past its days still goes")]
+    public static partial void RetentionSpaceSkipped(ILogger logger);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The last footage of {Camera}, which is no longer configured, has been deleted: the camera has nothing left on the volume")]
+    public static partial void RetentionLastFootageGone(ILogger logger, string camera);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "A retention pass failed unexpectedly; the next one runs as scheduled")]
+    public static partial void RetentionFailed(ILogger logger, Exception error);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The retention pass did not end within {Seconds} s of the stop; the media core stops all the same, and whatever the pass left half done is put right at the next start")]
+    public static partial void RetentionNotStopped(ILogger logger, double seconds);
 }

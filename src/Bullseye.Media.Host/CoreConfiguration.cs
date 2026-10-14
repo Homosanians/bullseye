@@ -166,6 +166,16 @@ internal static class CoreRules
             return "The GOP cache must hold at least one byte.";
         }
 
+        if (configuration.WriteQueueBudgetBytes is <= 0)
+        {
+            return "The write-queue budget, when it is set, must be above zero.";
+        }
+
+        if (configuration.SlowDiskPriority is not (WriteQueuePriority.ProtectLowQuality or WriteQueuePriority.ProtectHighQuality or WriteQueuePriority.Equal))
+        {
+            return "The slow-disk priority is not one there is.";
+        }
+
         if (configuration.Cameras is null || configuration.Cameras.Contains(null!))
         {
             return "The list of cameras is missing or holds an empty entry.";
@@ -223,7 +233,7 @@ internal static class CoreRules
                 return $"The address of the {role} stream must be an rtsp:// or rtsps:// address.";
             }
 
-            if (!string.IsNullOrEmpty(address.UserInfo) || SecretRedactor.HoldsPasswordParameter(address.OriginalString))
+            if (SecretRedactor.HoldsLogin(address))
             {
                 return $"The address of the {role} stream holds a user name or password. The login is given apart from the address.";
             }

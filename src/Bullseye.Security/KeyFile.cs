@@ -90,12 +90,63 @@ public static class KeyFile
 
         string directory = Path.GetDirectoryName(full)!;
         CreateOwnerOnlyDirectory(directory);
-        using FileStream? held = TakeLockUnlessMade(full, lockAttempts);
+        using FileStream? held = TakeLock(full, lockAttempts, stopWhenMade: true);
         if (held is null || File.Exists(full))
         {
             return false;
         }
 
+        // Under the lock nothing else of ours makes this file, so "without replacing" guards only against a stranger.
+        WriteInPlace(full, directory, create, overwrite: false);
+        return true;
+    }
+
+    /// <summary>
+    /// Replaces the file at <paramref name="path"/> with what <paramref name="create"/> gives when,
+    /// read under the lock, <paramref name="isStale"/> says it must go (a certificate near its end):
+    /// the same lock as <see cref="CreateOnce(string, Func{byte[]})"/>, so of several processes that
+    /// find the file stale at once one replaces it and the others, looking again under the lock,
+    /// find the new one fresh. A file that is not there is made. The new file is written under
+    /// another name, flushed and moved over the old one, so a reader sees the old file or the new
+    /// one and never a part. What was read and what was given are wiped afterwards.
+    /// </summary>
+    /// <returns>True when this call wrote the file.</returns>
+    /// <exception cref="IOException">The lock stayed taken for half a minute, or could not be opened.</exception>
+    public static bool ReplaceWhenStale(string path, Func<byte[], bool> isStale, Func<byte[]> create) =>
+        ReplaceWhenStale(path, isStale, create, LockAttempts);
+
+    internal static bool ReplaceWhenStale(string path, Func<byte[], bool> isStale, Func<byte[]> create, int lockAttempts)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(path);
+        ArgumentNullException.ThrowIfNull(isStale);
+        ArgumentNullException.ThrowIfNull(create);
+        string full = Path.GetFullPath(path);
+        string directory = Path.GetDirectoryName(full)!;
+        CreateOwnerOnlyDirectory(directory);
+        using FileStream held = TakeLock(full, lockAttempts, stopWhenMade: false)!;
+        if (File.Exists(full))
+        {
+            byte[] current = File.ReadAllBytes(full);
+            try
+            {
+                if (!isStale(current))
+                {
+                    return false;
+                }
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(current);
+            }
+        }
+
+        WriteInPlace(full, directory, create, overwrite: true);
+        return true;
+    }
+
+    /// <summary>Writes what <paramref name="create"/> gives under another name, flushes it and moves it to <paramref name="full"/>. Called with the lock held.</summary>
+    private static void WriteInPlace(string full, string directory, Func<byte[]> create, bool overwrite)
+    {
         RemoveLeftovers(directory, Path.GetFileName(full));
         byte[] content = create();
         string temporary = full + "." + Guid.NewGuid().ToString("N") + ".tmp";
@@ -107,9 +158,7 @@ public static class KeyFile
                 stream.Flush(flushToDisk: true);
             }
 
-            // Under the lock nothing else of ours makes this file, so "without replacing" guards only against a stranger.
-            File.Move(temporary, full, overwrite: false);
-            return true;
+            File.Move(temporary, full, overwrite);
         }
         finally
         {
@@ -159,9 +208,9 @@ public static class KeyFile
 
     /// <summary>
     /// Opens the lock file so that no one else can, trying again while someone else has it.
-    /// Null when the file the lock is for has appeared meanwhile: then there is nothing left to do under it.
+    /// Null, when <paramref name="stopWhenMade"/>, once the file the lock is for has appeared meanwhile: then there is nothing left to do under it.
     /// </summary>
-    private static FileStream? TakeLockUnlessMade(string full, int attempts)
+    private static FileStream? TakeLock(string full, int attempts, bool stopWhenMade)
     {
         string lockPath = full + ".lock";
         for (int attempt = 1; ; attempt++)
@@ -182,7 +231,7 @@ public static class KeyFile
                     throw new IOException(CannotOpen(lockPath, held), held);
                 }
 
-                if (File.Exists(full))
+                if (stopWhenMade && File.Exists(full))
                 {
                     return null;
                 }

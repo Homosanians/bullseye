@@ -6,11 +6,7 @@ title: Recording and storage
 
 The recorder writes each stream as a series of segment files. A segment is a standard fragmented MP4 file. A player that supports the codec can open it, and so can ffmpeg. There is no private container format and no database you need in order to read your footage.
 
-:::warning Nothing is deleted
-
-The recorder has no retention yet. It writes until the disk is full and never removes a file. Remove old files yourself until retention ships. The recorder does not read finished segments back, so removing them does not disturb it. Leave the newest file of each stream alone: it is still being written.
-
-:::
+Old footage is removed by retention, described under [How old footage is removed](#how-old-footage-is-removed).
 
 ## Where files go
 
@@ -84,13 +80,15 @@ The recorder never writes over a partial file. The gap checker reads `*.mp4` fil
 
 Receiving video never waits for the disk. One thread writes to the volume, and each stream hands its frames to that thread through a queue.
 
-- Each stream may have up to 16 MiB of video waiting to be written. This figure is fixed today.
-- When a stream's queue is full, its frames are dropped until a keyframe fits in the queue again. The recorder never thins out a group of pictures, because one missing frame would spoil the rest of it.
-- A new file starts at that keyframe, so the hole is a clean gap between two files.
-- A warning is logged that names the camera and the stream: "The writer is behind". The dropped frames are counted in the stream's status line.
-- All streams of a volume share the one writing thread, so a disk that is too slow backs up every stream, and each one drops frames when its own queue is full.
-
-A shared memory budget for all streams, with a setting for which stream gives way first, is planned: see [Planned settings](../configuration/planned-settings.md#when-the-disk-is-too-slow).
+- All the queues share one memory budget: `storage.write_queue_budget_bytes`, or 1/16 of the memory the recorder may use (a container's limit counts), at least 64 MiB. The recorder logs the figure when it starts and whenever it changes. A recorder run from a JSON file always uses the default.
+- When the budget runs out, the stream that gives way first is the one `storage.slow_disk_priority` names: by default the main streams, so the sub stream's record stays whole. The streams that give way may use three quarters of the budget; the quarter left is only for the protected streams. When no recorded stream of the protected kind exists, for example a camera with only a main stream, nothing is kept back. See [Planned settings](../configuration/planned-settings.md#when-the-disk-is-too-slow).
+- A stream that finds no room drops its frames until a keyframe fits again. The recorder never thins out a group of pictures, because one missing frame would spoil the rest of it. The frames of the group that came before the first dropped frame are written; they start at their keyframe, so they play.
+- The file ends where the drop begins, and a new file starts at the keyframe that fits, so the hole is a clean gap between two files.
+- The stretch is stored in the segment index with the cause "disk too slow", for the timeline and the health indicator. A stretch that lasts is stored once a minute while it lasts.
+- A warning that names the camera and the stream is logged when the drop begins ("The disk is too slow for gate/main: from ... its frames are dropped"), and another, with the number of frames, when it ends. At most one drop per stream per minute is logged; the next line says how many were left out.
+- Live view is not affected: every frame still reaches the live picture, the dropped ones too.
+- The dropped frames are counted in the stream's status line. Once a minute a line "Write queues: ..." gives the budget, what is used, and how many streams are dropping.
+- A frame larger than the budget could ever hold is dropped too, and logged as an error that names the budget to set. That is the configuration, not the disk.
 
 ## When the disk fails or fills up
 
@@ -99,6 +97,19 @@ A full disk, a read-only volume and every other write error are handled the same
 - The segment the error happened on is given up. Its frames that were not stored yet are dropped and counted.
 - An error is logged with the camera, the stream and the kind of failure. While the failures go on, the line is repeated at most once a minute of stream time, with the number of failures left out in between.
 - The stream stays connected. At each following keyframe the recorder tries to begin a new segment, so recording resumes by itself when the disk works again.
+
+## How old footage is removed
+
+Once a minute, and once at start, retention removes footage that has aged out and, when the space limit is reached, the oldest footage until what is kept fits.
+
+- **By age.** A segment goes once its end is older than the camera's total age (`retention.total_days`, 30 days unless set). With the high/low quality feature on, the main stream goes after `retention.high_quality_days`. A camera that was removed keeps the global ages until its footage is gone.
+- **By space.** The limit is `storage.space_limit_bytes`, or `storage.space_limit_percent` of the recordings volume (90 % unless set), and never more than the volume can hold: the footage there now, plus its free space, less a reserve of 1 GiB or 1 % of the volume, whichever is larger. The reserve is the room kept for the index and anything else on the volume. Retention also keeps free twice what the cameras write in a minute, plus the segments being written, so that the limit holds until the next pass. Oldest footage goes first across all cameras; with the high/low quality feature on, both ages shrink by the same fraction.
+- **What is never removed:** a segment that is still being written, and anything at all while a retention setting makes no sense (an error names the setting). Until the index has read in every file on the volume after a start, nothing is removed for space; footage past its age still goes.
+- **A file that cannot be removed** (a link in its path, a file another program holds) is logged as an error, keeps its place in the index and is tried again ten minutes later. The next oldest footage goes in its place, so the limit still holds.
+- **A file you deleted yourself** stays listed in the index until retention comes to it; then its entry is dropped. The player answers "not found" for it meanwhile.
+- **When the volume's size cannot be read** (some network shares), retention says so in the log and uses the configured byte limit alone, or the percent of the size the volume last had. With only a percent and a size never read, footage is removed by age only.
+
+If something other than Bullseye fills the volume completely, the index may not open: the recorder then exits with code 3 and the message names the full disk, and retention cannot run without the index. Free some space on the volume (for example by moving the oldest day directories of a camera elsewhere) and start the recorder again; the index notices the missing files at its next pass. The reserve exists so that Bullseye itself never fills the volume to that point.
 
 ## Other limits
 

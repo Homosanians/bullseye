@@ -11,7 +11,7 @@ namespace Bullseye.Media.Host;
 /// before the index was opened (<see cref="OpenIndex"/>), and the core reconciles the index with the files itself,
 /// beside the recording.
 /// </summary>
-internal sealed class MediaCoreService(MediaCore core, TimeProvider time) : BackgroundService
+internal sealed class MediaCoreService(MediaCore core, TimeProvider time, RetentionExecutor? retention = null, ILogger<MediaCoreService>? logger = null) : BackgroundService
 {
     private static readonly TimeSpan StatusInterval = TimeSpan.FromSeconds(60);
 
@@ -50,6 +50,9 @@ internal sealed class MediaCoreService(MediaCore core, TimeProvider time) : Back
     {
         core.Start();
         core.LogStatus();
+
+        // Retention beside the recording, on a pool thread of its own: a pass at once, then one a minute.
+        Task retaining = retention is { } executor ? Task.Run(() => executor.RunAsync(stoppingToken), CancellationToken.None) : Task.CompletedTask;
         try
         {
             using var timer = new PeriodicTimer(StatusInterval, time);
@@ -64,8 +67,33 @@ internal sealed class MediaCoreService(MediaCore core, TimeProvider time) : Back
         }
         finally
         {
-            await core.StopAsync().ConfigureAwait(false);
+            // The core's stop begins at once, so retention adds nothing to its budget. Retention was told to stop by the same
+            // token: a batch still queued on the writing thread deletes nothing now, and a pass that meets the index closed ends quietly.
+            Task stopping = core.StopAsync();
+            await StopRetentionAsync(retaining).ConfigureAwait(false);
+            await stopping.ConfigureAwait(false);
             core.LogStatus();
+        }
+    }
+
+    /// <summary>
+    /// Waits for the retention loop, told to stop by the same token, for at most its stop timeout, while the core stops
+    /// beside it. A pass that is still in a removal held by the database is left to finish on its own: no file is deleted
+    /// after the stop, and rows it leaves without files are removed at the next pass.
+    /// </summary>
+    private async Task StopRetentionAsync(Task retaining)
+    {
+        TimeSpan timeout = retention?.Options.StopTimeout ?? TimeSpan.Zero;
+        try
+        {
+            await retaining.WaitAsync(timeout, time).ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            if (logger is not null)
+            {
+                HostLog.RetentionNotStopped(logger, timeout.TotalSeconds);
+            }
         }
     }
 

@@ -20,6 +20,139 @@ public sealed record CredentialsModel(string? Username, string? Password)
 }
 
 /// <summary>One refused field of a 422 <c>validation</c> problem. <paramref name="Message"/> is plain text and never repeats the value.</summary>
-public sealed record FieldError(string Path, string Message);
+/// <param name="CameraId">
+/// Set when the refusal is about a camera's own settings that the request did not change, such as a
+/// global change that leaves a camera's override invalid; null for the layer or fields the request
+/// itself is about.
+/// </param>
+public sealed record FieldError(string Path, string Message, string? CameraId = null);
 
 public sealed record ListModel<T>(IReadOnlyList<T> Items);
+
+/// <summary>
+/// One stream of a device as the media core measures it; a fact is null until it was measured.
+/// <paramref name="Role"/> is <c>main</c> or <c>sub</c>; <paramref name="State"/> is <c>connecting</c>,
+/// <c>receiving</c>, <c>reconnecting</c> or <c>stopped</c>.
+/// </summary>
+public sealed record DeviceStreamModel(string Role, string State, string? Codec, int? Width, int? Height, double? FrameRate, double? GopSeconds, double? BitrateKbps);
+
+/// <summary>
+/// One row of the Devices table: what is stored about a camera, joined with what the media core
+/// measures. <paramref name="Status"/> is <c>online</c>, <c>offline</c> or <c>connecting</c>; why a
+/// camera is offline (its login, a refusal, the media core away) is said by an alert of
+/// <c>GET health</c> with its <c>cameraId</c>. <paramref name="Kind"/> is <c>camera</c>.
+/// <paramref name="LinkQuality"/> and <paramref name="LastEventAt"/> are always null in Phase 1; they
+/// are in the contract so the table's columns exist (decision D23).
+/// </summary>
+public sealed record DeviceModel(string Id, string Kind, string Name, string Status, string Model, string Address, string? LinkQuality, DateTimeOffset? LastEventAt, string RecordingMode, IReadOnlyList<DeviceStreamModel> Streams);
+
+/// <summary>One thing that is wrong. <paramref name="Kind"/> is one of <see cref="AlertKinds"/>, or a newer one; <paramref name="Severity"/> is <c>warning</c> or <c>error</c>.</summary>
+public sealed record HealthAlertModel(string Kind, string Severity, string Message, string? CameraId, DateTimeOffset Since);
+
+public sealed record StorageHealthModel(long LimitBytes, long UsedBytes, long? FilesystemBytes, double? ReachDays, int TotalDays);
+
+/// <summary><paramref name="Status"/> is <c>ok</c>, <c>warning</c> or <c>error</c>: the worst of the alerts. <paramref name="Storage"/> is null while the media core cannot be asked.</summary>
+public sealed record HealthModel(string Status, IReadOnlyList<HealthAlertModel> Alerts, StorageHealthModel? Storage);
+
+/// <summary>The body of <c>PATCH devices/{id}</c>: the name the camera is shown under. Its id stays.</summary>
+public sealed record RenameDeviceModel(string? Name);
+
+/// <summary>
+/// The body of <c>PUT devices/{id}/login</c>: a camera's login and stream addresses, given again, as
+/// a camera whose login cannot be opened any more needs. <paramref name="SubAddress"/> is null for a
+/// camera with one stream.
+/// </summary>
+public sealed record DeviceLoginModel(string? Username, string? Password, string? MainAddress, string? SubAddress)
+{
+    /// <summary>Prints none of its members: they are a login and addresses that may hold one.</summary>
+    public override string ToString() => nameof(DeviceLoginModel);
+}
+
+// The adoption wizard (Task 26). No answer holds a login or a stream address; no request prints its members.
+
+/// <summary>A camera that is not adopted yet. <paramref name="Address"/> is the host it is reached on, without a port.</summary>
+public sealed record DiscoveredCameraModel(string Id, string Name, string Model, string Address);
+
+/// <summary>The body of <c>POST discovery/probe</c>: an IP address or a host name, with a port when the camera's ONVIF service is not on 80.</summary>
+public sealed record ProbeRequest(string? Address)
+{
+    public override string ToString() => nameof(ProbeRequest);
+}
+
+/// <summary>The body of <c>POST adoptions</c>: a camera found by discovery or a probe, and its ONVIF login.</summary>
+public sealed record StartAdoptionRequest(string? CameraId, string? Username, string? Password)
+{
+    /// <summary>Prints none of its members: people type passwords into the name field.</summary>
+    public override string ToString() => nameof(StartAdoptionRequest);
+}
+
+/// <summary>
+/// The body of <c>POST adoptions/manual</c>: a camera without usable ONVIF, by its stream addresses.
+/// <paramref name="SubAddress"/> null: one stream, main and sub at once.
+/// </summary>
+public sealed record ManualAdoptionRequest(string? Name, string? MainAddress, string? SubAddress, string? Username, string? Password)
+{
+    /// <summary>Prints none of its members: they are a login and addresses that may hold one.</summary>
+    public override string ToString() => nameof(ManualAdoptionRequest);
+}
+
+/// <summary>One media profile the camera offers. <paramref name="Codec"/> is as the camera names it, for display.</summary>
+public sealed record StreamProfileModel(string Token, string Name, string? Codec, int? Width, int? Height, int? FrameRate);
+
+/// <summary>Which profile is recorded as main and which as sub; equal tokens for a camera with one stream.</summary>
+public sealed record StreamRolesModel(string MainProfileToken, string SubProfileToken);
+
+/// <summary>The body of <c>PUT adoptions/{id}/roles</c>.</summary>
+public sealed record AssignRolesModel(string? MainProfileToken, string? SubProfileToken);
+
+/// <summary>An adoption in progress. The credential stays on the server, for at most fifteen minutes.</summary>
+public sealed record AdoptionModel(string Id, DiscoveredCameraModel Camera, IReadOnlyList<StreamProfileModel> Profiles, StreamRolesModel Roles);
+
+/// <summary>
+/// What one assigned stream showed in the test. <paramref name="Codec"/> is the RFC 6381 string the
+/// media core measured (<c>avc1.64001F</c>, <c>hvc1.1.6.L150.90</c>), null when no picture arrived;
+/// the other facts are null when not measured. <paramref name="Problem"/> says in words why the
+/// stream did not connect, null when it did.
+/// </summary>
+public sealed record StreamTestResultModel(string Role, bool Connected, string? Codec, int? Width, int? Height, double? FrameRate, double? GopSeconds, double? BitrateKbps, string? Problem);
+
+/// <summary>
+/// The test's answer: one entry per assigned stream, main first. <paramref name="StorageBytesPerDay"/>
+/// is decimal bytes for a day of every stream at its measured bitrate, null unless every stream was
+/// measured. <paramref name="Passed"/>: every assigned stream delivered a picture.
+/// </summary>
+public sealed record StreamTestModel(IReadOnlyList<StreamTestResultModel> Streams, long? StorageBytesPerDay, bool Passed);
+
+/// <summary>
+/// One setting as a layer sees it. <paramref name="Value"/> is the value in effect: a number, a
+/// boolean, a string, a list (of strings, or of records such as <c>{ "source": "onvif_profile_m" }</c>),
+/// or null for an optional setting with no value. <paramref name="Source"/> is the layer the value
+/// comes from: <c>default</c>, <c>global</c> or, on a camera's settings, <c>camera</c>. An optional
+/// setting the layer unsets is null with that layer as its source.
+/// </summary>
+public sealed record SettingValueModel(string Path, object? Value, string Source, string Unit, string Description);
+
+/// <summary>
+/// The settings of the global layer or of one camera. <paramref name="Revision"/> is the layer's
+/// revision (0 when nothing is stored), which changes only when a save changes the layer.
+/// <paramref name="Unreadable"/> is true when the stored layer has parts that cannot be read: the
+/// values are then what could be read, defaults where the damage is.
+/// </summary>
+public sealed record SettingsModel(IReadOnlyList<SettingValueModel> Values, long Revision, bool Unreadable);
+
+/// <summary>
+/// The body of <c>PATCH settings</c> and <c>PATCH devices/{id}/settings</c>. A setting in
+/// <paramref name="Values"/> is set in the layer (a list replaces the list as a whole); a JSON null
+/// there unsets an optional setting in the layer and is refused for any other; a path in
+/// <paramref name="Inherit"/> is taken out of the layer, so it is inherited again. A path in both is
+/// refused. <paramref name="Revision"/>, when given, must be the layer's revision; leave it out to
+/// overwrite. <paramref name="DiscardUnreadable"/> true lets the save drop the parts of the stored
+/// layer that cannot be read. All or nothing. A member other than these four is refused, so a
+/// body that forgot to put the settings in <c>values</c> is not taken for an empty change.
+/// </summary>
+[System.Text.Json.Serialization.JsonUnmappedMemberHandling(System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow)]
+public sealed record UpdateSettingsModel(Dictionary<string, System.Text.Json.JsonElement>? Values, IReadOnlyList<string>? Inherit, long? Revision, bool? DiscardUnreadable)
+{
+    /// <summary>Without the values: a free-text setting holds whatever a user pasted.</summary>
+    public override string ToString() => nameof(UpdateSettingsModel);
+}

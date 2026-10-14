@@ -11,6 +11,9 @@ public class RecorderBoundSettingsTests
         "DesiredConfiguration.version",
         "DesiredConfiguration.contract_revision",
         "DesiredConfiguration.cameras",
+
+        // The cameras whose login cannot be opened: from the camera store, not from a setting.
+        "DesiredConfiguration.kept_cameras",
         "DesiredConfiguration.global_retention",
         "CameraSettings.id",
         "CameraSettings.user_name",

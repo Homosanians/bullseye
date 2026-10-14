@@ -137,6 +137,17 @@ public static partial class SecretRedactor
     /// <summary>True when the text carries a parameter that is named like a secret, in a path, a query, a fragment or anywhere else.</summary>
     public static bool HoldsPasswordParameter(string? text) => !string.IsNullOrEmpty(text) && Find(text).Secrets.Count > 0;
 
+    /// <summary>
+    /// True when a stream address carries a login: user info before the host, or a parameter named
+    /// like a secret anywhere in the address as written. The one rule for "the login is given apart
+    /// from the address": the media core refuses such an address, so the adoption wizard refuses it too.
+    /// </summary>
+    public static bool HoldsLogin(Uri address)
+    {
+        ArgumentNullException.ThrowIfNull(address);
+        return !string.IsNullOrEmpty(address.UserInfo) || HoldsPasswordParameter(address.OriginalString);
+    }
+
     // The user info is everything between "://" and the last '@' before the first '/', '?', '#' or whitespace.
     [GeneratedRegex(@"(?<=://)[^/?#\s]*@", RegexOptions.CultureInvariant, RegexTimeoutMilliseconds)]
     private static partial Regex UserInfo();

@@ -58,10 +58,17 @@ export const PROBLEM_TOO_MANY_ATTEMPTS = 'urn:bullseye:problem:too-many-attempts
 /** 409: the first account exists already. */
 export const PROBLEM_SETUP_DONE = 'urn:bullseye:problem:setup-done';
 /**
- * 403: the first account can be made only when the page was opened by the box's IP address,
- * `localhost`, a local name or a name the operator listed. The title and detail say so.
+ * 400: the box was reached by a name that is not its own: every request, the first-run setup
+ * included, must come by the box's IP address, `localhost`, a local name or a name the operator
+ * listed. The title and detail say so. The web app is not served by such a name either, so it
+ * meets this only if the name changes under an open page.
  */
-export const PROBLEM_SETUP_ADDRESS = 'urn:bullseye:problem:setup-address';
+export const PROBLEM_UNKNOWN_HOST = 'urn:bullseye:problem:unknown-host';
+/**
+ * 403: the box runs behind a reverse proxy and was opened directly, not through the proxy. The
+ * web app is not served that way either, so it meets this only from a script.
+ */
+export const PROBLEM_NOT_THROUGH_PROXY = 'urn:bullseye:problem:not-through-proxy';
 /** 5xx: something failed on the server; the answer says nothing more. */
 export const PROBLEM_INTERNAL = 'urn:bullseye:problem:internal-error';
 /** 422: a field or setting was refused; `errors` says which and why. */
@@ -77,6 +84,17 @@ export const PROBLEM_SETTINGS_CHANGED = 'urn:bullseye:problem:settings-changed';
 export const PROBLEM_CAMERA_EXISTS = 'urn:bullseye:problem:camera-exists';
 /** 409: recording starts only after the stream test passed. */
 export const PROBLEM_ADOPTION_NOT_TESTED = 'urn:bullseye:problem:adoption-not-tested';
+/**
+ * 422 on `POST adoptions`: the camera puts its login into its stream addresses, where it cannot be
+ * cut out. Such a camera cannot be recorded in this version, by hand either: `POST adoptions/manual`
+ * refuses an address that holds a login too. The title and detail say so.
+ */
+export const PROBLEM_CAMERA_LOGIN_IN_ADDRESS = 'urn:bullseye:problem:camera-login-in-address';
+/**
+ * 409 on `POST adoptions/{id}/confirm`: the id the camera would get was a deleted camera's whose
+ * recordings are still kept. The title and detail say what to do.
+ */
+export const PROBLEM_CAMERA_ID_RETIRED = 'urn:bullseye:problem:camera-id-retired';
 /** 503: the control plane is up and the media core does not answer. Recording may still run. */
 export const PROBLEM_MEDIA_UNAVAILABLE = 'urn:bullseye:problem:media-core-unavailable';
 /** 404: the device, adoption or recording asked for does not exist. */
@@ -398,8 +416,36 @@ export interface UpdateSettingsRequest {
 export const HEALTH_STATUSES = ['ok', 'warning', 'error'] as const;
 export type HealthStatus = (typeof HEALTH_STATUSES)[number];
 
+/**
+ * Every alert kind the server knows, in the server's order (`AlertKinds` in the control host; a
+ * server test keeps the two lists the same). The first ten are the control plane's own, the rest
+ * the media core's. The media core's set grows: a kind not listed here is shown by its message.
+ */
+export const ALERT_KINDS = [
+  'media-core-unreachable',
+  'camera-needs-login',
+  'camera-refused',
+  'camera-not-recorded',
+  'configuration-refused',
+  'configuration-replacement-held',
+  'database-behind-media-core',
+  'settings-unreadable',
+  'camera-record-damaged',
+  'retention-target-not-met',
+  'disk-too-slow',
+  'storage-failing',
+  'stream-stopped',
+  'filesystem-unreadable',
+  'index-rebuilt',
+  'retention-policy-invalid',
+  'retention-limit-not-met',
+  'retention-locked-exceeds-limit',
+  'retention-limit-unreachable',
+  'retention-delete-failed',
+] as const;
+
 export interface HealthAlert {
-  /** A stable name such as `retention-target-not-met`, `media-core-unreachable`, `camera-not-recorded`. */
+  /** A stable name from `ALERT_KINDS`, or a newer one this build does not know. */
   kind: string;
   severity: 'warning' | 'error';
   message: string;

@@ -1,0 +1,60 @@
+using Bullseye.Media.Domain;
+
+namespace Bullseye.Media.Host;
+
+/// <summary>
+/// What one stream is doing right now. <paramref name="Codec"/> is the MediaSource codec string
+/// (<c>avc1.64001F</c>), null with zero width and height until a keyframe was seen.
+/// <paramref name="StoppedReason"/> is set when the stream stopped for good, as after a refused login.
+/// <paramref name="FramesDropped"/> counts every frame received and not recorded, whatever the reason;
+/// <see cref="SlowDisk"/> says how many of them a slow disk cost and whether it does now.
+/// </summary>
+public sealed record StreamStatus(
+    string CameraId,
+    StreamRole Role,
+    StreamState State,
+    string? Codec,
+    int Width,
+    int Height,
+    StreamMeasurement Measured,
+    long Reconnects,
+    long FramesDropped,
+    long StorageFailures,
+    string? StoppedReason)
+{
+    /// <summary>What the shared write-queue budget cost this stream (the "disk too slow" of the timeline and the health indicator).</summary>
+    public SlowDiskState SlowDisk { get; init; }
+}
+
+/// <summary>
+/// What the shared write-queue budget cost one stream since its pipeline was made. Times are of the
+/// stream's timeline, in UTC.
+/// </summary>
+/// <param name="Dropping">A drop is in progress: frames are dropped now, until a keyframe fits.</param>
+/// <param name="DroppingSince">When the drop in progress began; null when there is none.</param>
+/// <param name="LastDropEnded">When the last drop that ended did: at the keyframe that fit, or at the stream's last dropped frame when its session or recording ended first. Null when none has.</param>
+/// <param name="Drops">How many drops have ended.</param>
+/// <param name="FramesDroppedSlowDisk">Frames dropped because the queues were full (the disk is too slow).</param>
+/// <param name="FramesDroppedTooLarge">Frames dropped because the budget can never hold this stream's frame: a configuration problem, not the disk.</param>
+/// <param name="FramesDroppedWriterStopped">Frames offered after the writing thread had stopped taking work.</param>
+/// <param name="DropsBegun">How many drops have begun, the one in progress included; it only ever grows.</param>
+/// <param name="SlowSince">When the newest episode of a slow disk began: its first drop, an episode being drops less than <see cref="RecordingFeed.SlowEpisodeGap"/> (5 minutes of stream time) apart. Null before any drop. It stays when the episode is over: whether it still is is for the reader to judge, by <paramref name="Dropping"/> and <paramref name="LastDropEnded"/>.</param>
+public readonly record struct SlowDiskState(
+    bool Dropping,
+    DateTimeOffset? DroppingSince,
+    DateTimeOffset? LastDropEnded,
+    long Drops,
+    long FramesDroppedSlowDisk,
+    long FramesDroppedTooLarge,
+    long FramesDroppedWriterStopped,
+    long DropsBegun,
+    DateTimeOffset? SlowSince);
+
+/// <summary>
+/// The shared write-queue budget as the media core has it: <see cref="Usage"/> is the budget's own snapshot,
+/// whose priority is the one in effect (<see cref="WriteQueueBudget.PriorityFor"/>); <paramref name="Configured"/>
+/// is the setting. <paramref name="QueuedBytes"/> adds up what every stream's feed says it has queued, the running
+/// streams' and those still draining: once the queues are idle it equals <c>Usage.UsedBytes</c>, and a difference
+/// that stays is a leak. <c>Usage.DoubleReleases</c> other than zero is a bug.
+/// </summary>
+public sealed record WriteQueueStatus(WriteQueueUsage Usage, WriteQueuePriority Configured, long QueuedBytes, int StreamsDropping);

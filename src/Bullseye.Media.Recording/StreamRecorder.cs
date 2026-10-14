@@ -243,6 +243,46 @@ public sealed class StreamRecorder
         }
     }
 
+    /// <summary>
+    /// Tells the recorder that the frames of the session from <paramref name="first"/> to <paramref name="last"/>
+    /// were dropped on their way here for <paramref name="cause"/> (the host's write queue had no room for them):
+    /// as <see cref="FramesLost()"/>, and the stretch is reported as dropped (<see cref="SegmentEvents.Dropped"/>),
+    /// from <paramref name="first"/> to where the next stored footage begins, or one frame past its last frame when
+    /// a break or <see cref="Complete"/> comes first. Told again with the same cause while the recorder still waits
+    /// for its keyframe, it is the same stretch, now reaching to the later <paramref name="last"/>: the host may say
+    /// so while the drop lasts, so that a long one is told once a minute of stream time. The frames are not counted
+    /// in <see cref="Counters"/>: whoever dropped them counts them.
+    /// </summary>
+    public void FramesLost(MediaTime first, MediaTime last, DropCause cause)
+    {
+        bool sameStretch = _dropFrom is not null && _dropCause == cause && _awaitingKeyframe && _pending.Count == 0 && _segment is null;
+        if (!sameStretch)
+        {
+            FramesLost();
+        }
+
+        if (_codec is null)
+        {
+            // Before any session nothing was lost of one.
+            return;
+        }
+
+        if (_dropFrom is null)
+        {
+            _dropFrom = first;
+            _dropCause = cause;
+            _dropToldUpTo = first.Ticks;
+            _dropLast = first;
+        }
+
+        if (last.Ticks > _dropLast.Ticks)
+        {
+            _dropLast = last;
+        }
+
+        TellOpenDrop();
+    }
+
     /// <summary>Takes the next video frame of the session, in the order received.</summary>
     /// <exception cref="InvalidOperationException">No session was begun.</exception>
     public void Append(AccessUnit unit)

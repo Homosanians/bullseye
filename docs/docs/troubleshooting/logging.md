@@ -142,7 +142,8 @@ The redactor guesses where a secret's value ends, and it cannot know every name 
 | `Session ended: ClosedByCamera` | Warning | The camera closed the connection or said goodbye, or a request could not be sent because the connection was gone. The recorder reconnects. | If it repeats, look at the camera and the network between it and the recorder. |
 | `Session ended: Unusable` | Warning | The camera's answer could not be used: for example no H.264 or H.265 track, or an `rtsps://` address. | Check the address and the stream's codec. |
 | `The session ended with no keyframe` | Warning | The stream connected and never sent a keyframe in time. | Raise `silenceSeconds`, or shorten the keyframe interval on the camera. |
-| `The writer is behind` | Warning | The disk is too slow for this stream. Frames are dropped until a keyframe fits. | See [When the disk is slow](../recording/index.md#when-the-disk-is-slow). |
+| `The disk is too slow for` | Warning | The write queues are full and this stream gives way: its frames are dropped until a keyframe fits. One line when the drop begins, one with the number of frames when it ends; at most one drop per stream per minute is logged. | See [When the disk is slow](../recording/index.md#when-the-disk-is-slow). |
+| `is larger than the write-queue budget` | Error | The write-queue budget is set too small for this stream's frames. | Raise `storage.write_queue_budget_bytes` to at least the figure in the line. |
 | `Storing a segment ... failed` | Error | A write failed: disk full, read-only volume or another error. | Check the disk. Recording resumes by itself. |
 | `The recording of ... breaks here` | Warning | A break in the stream's time. The file ends and a new one starts at the next keyframe. | Occasional breaks are normal. Frequent ones point at the camera or the network. |
 | `Recovered the volume` | Information | Partial files from a crash were renamed or removed at start. | Nothing. |

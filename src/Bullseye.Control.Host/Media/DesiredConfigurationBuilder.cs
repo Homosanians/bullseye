@@ -1,0 +1,135 @@
+using Bullseye.Control.Domain.Settings;
+using Bullseye.Control.Host.Store;
+using Bullseye.Media.Domain;
+using Bullseye.Security;
+using Wire = Bullseye.Contracts.Media;
+
+namespace Bullseye.Control.Host.Media;
+
+/// <summary>
+/// The whole configuration the media core should run, from what the control plane stores: every
+/// camera with its login and stream addresses, and its settings with every layer applied
+/// (built-in defaults, global, the camera's overrides). A pure function, so every combination is
+/// tested without a media core.
+/// <para>
+/// A camera whose login cannot be opened (<see cref="StoredCamera.NeedsLogin"/>) cannot be described,
+/// so it is listed in <c>kept_cameras</c> instead of <c>cameras</c>: the media core keeps it running
+/// exactly as it runs, with the login it last had, and stops nothing for it.
+/// </para>
+/// <para>
+/// The result holds camera passwords. It is handed to the media core and to nothing else: never to
+/// a logger, an exception message or a string (see the header of <c>media_core.proto</c>).
+/// </para>
+/// </summary>
+public static class DesiredConfigurationBuilder
+{
+    /// <summary>The configuration from one snapshot of each store: <see cref="CameraStore.ListWithSecrets"/> and <see cref="SettingsStore.Snapshot"/>.</summary>
+    /// <param name="version">The configuration version, from 1: the media core refuses 0.</param>
+    /// <param name="cameras">Every camera, in the order to send them.</param>
+    /// <param name="settings">The stored setting layers.</param>
+    public static Wire.DesiredConfiguration Build(long version, IReadOnlyList<StoredCamera> cameras, StoredSettings settings)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(version, 1);
+        ArgumentNullException.ThrowIfNull(cameras);
+        ArgumentNullException.ThrowIfNull(settings);
+        EffectiveSettings shared = settings.ResolveGlobal().Settings;
+        var desired = new Wire.DesiredConfiguration
+        {
+            Version = version,
+            ContractRevision = Wire.ContractRevision.Current,
+            SegmentSeconds = (int)Math.Round(shared.SegmentLength.TotalSeconds),
+            SlowDiskPriority = shared.SlowDiskPriority switch
+            {
+                SlowDiskPriority.ProtectHighQuality => Wire.SlowDiskPriority.ProtectHighQuality,
+                SlowDiskPriority.Equal => Wire.SlowDiskPriority.Equal,
+                _ => Wire.SlowDiskPriority.ProtectLowQuality,
+            },
+            SpaceLimitPercent = shared.SpaceLimitPercent,
+            GlobalRetention = Retention(shared),
+        };
+        if (shared.SpaceLimitBytes is { } limit)
+        {
+            desired.SpaceLimitBytes = limit;
+        }
+
+        if (shared.WriteQueueBudgetBytes is { } budget)
+        {
+            desired.WriteQueueBudgetBytes = budget;
+        }
+
+        foreach (StoredCamera stored in cameras)
+        {
+            if (stored.Secret is not { } login)
+            {
+                desired.KeptCameras.Add(stored.Camera.Id);
+                continue;
+            }
+
+            EffectiveSettings own = settings.Resolve(stored.Camera.Id).Settings;
+            bool records = own.Mode != RecordingMode.Never;
+            var camera = new Wire.CameraSettings { Id = stored.Camera.Id, UserName = login.UserName, Password = login.Password, Retention = Retention(own) };
+            camera.Streams.Add(Stream(Wire.StreamRole.Main, login.MainAddress, own.MainSilenceTimeout, records && own.Streams.Includes(StreamRole.Main)));
+            if (login.SubAddress is { } sub)
+            {
+                camera.Streams.Add(Stream(Wire.StreamRole.Sub, sub, own.SubSilenceTimeout, records && own.Streams.Includes(StreamRole.Sub)));
+            }
+
+            desired.Cameras.Add(camera);
+        }
+
+        return desired;
+    }
+
+    /// <summary>
+    /// The same from cameras and a way to open each one's secret; a secret that does not open
+    /// (<see cref="SecretBoxException"/>) or is not there (<see cref="KeyNotFoundException"/>) is kept as it runs.
+    /// </summary>
+    public static Wire.DesiredConfiguration Build(
+        long version,
+        IReadOnlyList<CameraRecord> cameras,
+        Func<string, CameraSecret> secret,
+        SettingsLayer global,
+        IReadOnlyDictionary<string, SettingsLayer> cameraLayers)
+    {
+        ArgumentNullException.ThrowIfNull(cameras);
+        ArgumentNullException.ThrowIfNull(secret);
+        ArgumentNullException.ThrowIfNull(global);
+        ArgumentNullException.ThrowIfNull(cameraLayers);
+        var stored = new List<StoredCamera>(cameras.Count);
+        foreach (CameraRecord camera in cameras)
+        {
+            CameraSecret? login;
+            try
+            {
+                login = secret(camera.Id);
+            }
+            catch (Exception error) when (error is SecretBoxException or KeyNotFoundException)
+            {
+                login = null;
+            }
+
+            stored.Add(new StoredCamera(camera, login));
+        }
+
+        return Build(version, stored, new StoredSettings(global, cameraLayers, [], new Dictionary<string, long>()));
+    }
+
+    private static Wire.StreamSettings Stream(Wire.StreamRole role, Uri address, TimeSpan silence, bool recorded) =>
+        new() { Role = role, Address = address.OriginalString, SilenceSeconds = (int)Math.Round(silence.TotalSeconds), Recorded = recorded };
+
+    private static Wire.RetentionSettings Retention(EffectiveSettings settings)
+    {
+        var retention = new Wire.RetentionSettings { TotalDays = settings.RetentionTotalDays, Tiered = settings.RetentionTiered };
+        if (settings.RetentionTiered)
+        {
+            retention.HighQualityDays = settings.RetentionHighQualityDays;
+        }
+
+        if (settings.RetentionEventDays is { } days)
+        {
+            retention.EventDays = days;
+        }
+
+        return retention;
+    }
+}

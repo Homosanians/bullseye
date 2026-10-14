@@ -1,8 +1,13 @@
 using System.Diagnostics.Metrics;
+using System.Net;
 using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Text.Json.Serialization;
+using Bullseye.Control.Host.Adoption;
 using Bullseye.Control.Host.Api;
+using Bullseye.Control.Host.Media;
 using Bullseye.Control.Host.Store;
+using Bullseye.Control.Onvif;
 using Bullseye.Diagnostics;
 using Bullseye.Security;
 using Microsoft.AspNetCore.Http.Features;
@@ -83,6 +88,49 @@ public static class ControlApp
             services.GetRequiredService<Meter>()));
         builder.Services.AddSingleton(services => new ApiMeasurements(services.GetRequiredService<Meter>()));
 
+        // The media core: the gRPC client (a test swaps in its fake in configure), and the link that keeps it at this configuration.
+        builder.Services.AddSingleton<IMediaCore>(services => new GrpcMediaCore(
+            services.GetRequiredService<ControlOptions>(),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILoggerFactory>()));
+        builder.Services.AddSingleton(services => new MediaLink(
+            services.GetRequiredService<IMediaCore>(),
+            services.GetRequiredService<ControlDatabase>(),
+            services.GetRequiredService<CameraStore>(),
+            services.GetRequiredService<SettingsStore>(),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILoggerFactory>(),
+            services.GetRequiredService<Meter>()));
+        builder.Services.AddHostedService(services => services.GetRequiredService<MediaLink>());
+        builder.Services.AddSingleton(services => new HealthReport(
+            services.GetRequiredService<MediaLink>(),
+            services.GetRequiredService<CameraStore>(),
+            services.GetRequiredService<SettingsStore>(),
+            services.GetRequiredService<ControlDatabase>(),
+            services.GetRequiredService<TimeProvider>()));
+
+        // The adoption wizard: discovery, the ONVIF reader and the adoptions in progress. A test swaps
+        // CameraDiscovery and OnvifConnector in configure, so no test sends to the network.
+        builder.Services.AddSingleton<HostResolver>(_ => Dns.GetHostAddressesAsync);
+        builder.Services.AddSingleton<OnvifConnector>(services =>
+        {
+            HostResolver resolve = services.GetRequiredService<HostResolver>();
+            return _ => CameraNetwork.Handler(resolve);
+        });
+        builder.Services.AddSingleton(services => new WsDiscoveryClient(services.GetRequiredService<ILoggerFactory>().CreateLogger<WsDiscoveryClient>()));
+        builder.Services.AddSingleton<CameraDiscovery>(services => services.GetRequiredService<WsDiscoveryClient>().DiscoverAsync);
+        builder.Services.AddSingleton(services => new DiscoveryCache(services.GetRequiredService<TimeProvider>()));
+        builder.Services.AddSingleton(services => new OnvifCameraReader(
+            services.GetRequiredService<OnvifConnector>(),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILoggerFactory>()));
+        builder.Services.AddSingleton(services => new AdoptionService(
+            services.GetRequiredService<IMediaCore>(),
+            services.GetRequiredService<CameraStore>(),
+            services.GetRequiredService<MediaLink>(),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.AdoptionCategory)));
+
         builder.Services.AddProblemDetails(problems => problems.CustomizeProblemDetails = context =>
         {
             // What the framework writes itself (a 500, an empty 404) gets a type of ours too.
@@ -128,6 +176,7 @@ public static class ControlApp
             json.SerializerOptions.Converters.Add(new JsonStringEnumConverter(System.Text.Json.JsonNamingPolicy.CamelCase));
             json.SerializerOptions.DefaultIgnoreCondition = JsonIgnoreCondition.Never;
         });
+        ListenSetup.Configure(builder, options);
         configure?.Invoke(builder);
 
         WebApplication app = builder.Build();
@@ -144,19 +193,32 @@ public static class ControlApp
 
         app.UseExceptionHandler(new ExceptionHandlerOptions { SuppressDiagnosticsCallback = _ => true });
         app.UseStatusCodePages();
+
+        // First, so that the answers ListenSetup writes itself carry them too. The base path is not
+        // stripped yet here, so an API path under it is looked for below it.
         app.Use((context, next) =>
         {
             IHeaderDictionary headers = context.Response.Headers;
             headers.XContentTypeOptions = "nosniff";
             headers.XFrameOptions = "DENY";
             headers["Referrer-Policy"] = "same-origin";
-            if (context.Request.Path.StartsWithSegments("/api"))
+            PathString path = context.Request.Path;
+            if (options.BasePath.Length > 0 && path.StartsWithSegments(options.BasePath, StringComparison.Ordinal, out PathString below))
+            {
+                path = below;
+            }
+
+            if (path.StartsWithSegments("/api"))
             {
                 headers.CacheControl = "no-store";
             }
 
             return next(context);
         });
+
+        // Forwarded headers, the Host allow-list, the base path and the redirect to HTTPS: before
+        // anything below reads the scheme, the host, the path or the client's address.
+        ListenSetup.Use(app, options);
         app.UseWebSockets();
         app.UseSessions();
         if (Directory.Exists(options.WebRoot))
@@ -175,6 +237,12 @@ public static class ControlApp
 
         RouteGroupBuilder api = app.MapApi();
         SessionApi.Map(api);
+        DeviceApi.Map(api);
+        HealthApi.Map(api);
+        MediaApi.Map(api);
+        DiscoveryApi.Map(api);
+        AdoptionApi.Map(api);
+        SettingsApi.Map(api);
 
         // Whatever under api/ matches no route is a problem in JSON, never the web app's page;
         // also a path with a dot in it, and a version that does not exist.
@@ -198,16 +266,62 @@ public static class ControlApp
             WarnWhenOpen(logger, options.Keys);
             WarnWhenOpen(logger, Path.Combine(options.Keys, CameraKeyFileName));
 
+            // Loads or makes the shared identity now, so a key directory it cannot be kept in stops the start.
+            app.Services.GetRequiredService<IMediaCore>();
+            WarnWhenOpen(logger, Path.Combine(options.Keys, GrpcMediaCore.IdentityFileName));
+
             // Built now, not at the first request: it hashes once and checks Unicode normalisation.
             AccountStore accounts = app.Services.GetRequiredService<AccountStore>();
             app.Services.GetRequiredService<SignInService>();
             MakeFirstAdmin(logger, accounts, options);
+            DescribeListeners(logger, app, options);
         }
-        catch (Exception error) when (error is InvalidDataException or IOException or UnauthorizedAccessException or InvalidOperationException)
+        catch (Exception error) when (error is InvalidDataException or IOException or UnauthorizedAccessException or InvalidOperationException or CryptographicException)
         {
             ControlLog.CannotStart(logger, error.Message);
             throw new ControlStartException(error.Message, error);
         }
+    }
+
+    /// <summary>Loads the HTTPS certificate now, so that a bad one stops the start, and says where the host listens.</summary>
+    private static void DescribeListeners(ILogger logger, WebApplication app, ControlOptions options)
+    {
+        if (options.ProxyMode && options.Hostnames.Count == 0)
+        {
+            ControlLog.ProxyWithoutHostnames(logger);
+        }
+
+        foreach (string proxy in options.TrustedProxies)
+        {
+            if (ListenSetup.IsWide(proxy))
+            {
+                ControlLog.WideTrustedNetwork(logger, proxy);
+            }
+        }
+
+        if (!options.Listen)
+        {
+            return;
+        }
+
+        if (options.ProxyMode)
+        {
+            string proxies = string.Join(", ", options.TrustedProxies);
+            ControlLog.ListeningBehindProxy(logger, options.HttpPort, proxies, options.BasePath.Length > 0 ? options.BasePath : "(none)");
+            return;
+        }
+
+        ServingCertificate serving = app.Services.GetRequiredService<ServingCertificate>();
+        X509Certificate2 certificate = serving.Certificate;
+        string thumbprint = certificate.Thumbprint;
+        DateTime notAfter = certificate.NotAfter.ToUniversalTime();
+        ControlLog.Certificate(logger, thumbprint, serving.Supplied ? "from BULLSEYE_TLS_CERT" : $"made by the box, {TlsSetup.FileName} in the key directory", notAfter);
+        if (serving.Supplied && TlsSetup.NeedsRenewal(certificate, app.Services.GetRequiredService<TimeProvider>().GetUtcNow()))
+        {
+            ControlLog.CertificateEndsSoon(logger, thumbprint, notAfter);
+        }
+
+        ControlLog.ListeningDirect(logger, options.HttpsPort, options.HttpPort, options.PublicHttpsPort);
     }
 
     /// <summary>The first account from the environment, when there is none yet. A later start with other values changes nothing.</summary>
