@@ -130,6 +130,17 @@ test('a front that would pass the moment before the next picture is decoded is h
   expect(ready).toHaveBeenCalledOnce();
 });
 
+test('a front whose frame callbacks stop is judged by its playhead: it is held in time', async () => {
+  const { front, ready } = await switching();
+
+  // No callback, and the playhead a frame and a half on: 9.56 is on screen.
+  front.video.playTo(9.575);
+  vi.advanceTimersByTime(40);
+
+  expect(front.video.paused).toBe(true);
+  expect(ready).not.toHaveBeenCalled();
+});
+
 test('a held front that the parked frame is further on from plays again, and they change places when it gets there', async () => {
   const { front, next, ready, handOver } = await switching();
   next.fill(3);

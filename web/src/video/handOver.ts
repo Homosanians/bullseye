@@ -276,7 +276,13 @@ export class HandOver {
     if (!front.video.requestVideoFrameCallback) {
       this.noteFront(this.unified(front, front.video.currentTime));
     }
-    return this.frontShown ?? this.unified(front, front.video.currentTime);
+    const playhead = this.unified(front, front.video.currentTime);
+    const shown = this.frontShown ?? playhead;
+    // Frame callbacks stop now and then (100 ms and more on a busy page) while the picture plays
+    // on: whole frames the playhead is past the last callback are frames on screen.
+    const df = this.frameMs();
+    if (playhead - shown >= df) return shown + Math.floor((playhead - shown) / df) * df;
+    return shown;
   }
 
   private frontAdvancing(): boolean {
