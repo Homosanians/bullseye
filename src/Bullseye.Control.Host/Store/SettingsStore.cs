@@ -224,7 +224,6 @@ public sealed class SettingsStore
         ICollection<SettingProblem> problems)
     {
         // Problems are never about the value: a value may be anything a user pasted.
-        int before = problems.Count;
         foreach ((string path, JsonElement value) in changes.OrderBy(pair => pair.Key, StringComparer.Ordinal))
         {
             if (value.ValueKind == JsonValueKind.Null && SettingsCodec.Paths.Contains(path, StringComparer.Ordinal) && !SettingsCodec.HasNoValueState(path))
@@ -245,14 +244,16 @@ public sealed class SettingsStore
             }
         }
 
-        if (problems.Count > before)
-        {
-            return current;
-        }
-
+        // Every refused path is reported, so the change is applied too, though it is refused already.
         SettingsLayer layer = SettingsCodec.Apply(current, changes, problems);
-        foreach (string path in inherit ?? [])
+        foreach (string? path in inherit ?? [])
         {
+            if (path is null || changes.ContainsKey(path))
+            {
+                // Reported above.
+                continue;
+            }
+
             if (SettingsCodec.Paths.Contains(path, StringComparer.Ordinal))
             {
                 layer = SettingsCodec.Inherit(layer, path);

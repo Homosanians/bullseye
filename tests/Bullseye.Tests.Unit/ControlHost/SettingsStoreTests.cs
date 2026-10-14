@@ -592,4 +592,17 @@ public sealed class SettingsStoreTests : IDisposable
         Assert.Equal("inherit", Assert.Single(empty.Problems).Problem.Path);
         Assert.Equal(SettingsLayer.Empty, _store.Global());
     }
+
+    [Fact]
+    public void Every_refused_path_of_an_update_is_reported_at_once()
+    {
+        SettingsSaveResult result = _store.UpdateGlobal(
+            Changes("""{ "retention.total_days": null, "retention.totl_days": 7, "recording.audio": "yes", "events.pre_roll": 3 }"""),
+            [SettingPaths.PreRoll, "no.such.setting", null!]);
+
+        Assert.Equal(
+            [SettingPaths.PreRoll, "inherit", "no.such.setting", SettingPaths.Audio, SettingPaths.RetentionTotalDays, "retention.totl_days"],
+            result.Problems.Select(problem => problem.Problem.Path).Order(StringComparer.Ordinal));
+        Assert.Equal(SettingsLayer.Empty, _store.Global());
+    }
 }
