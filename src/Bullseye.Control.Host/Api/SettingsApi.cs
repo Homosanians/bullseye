@@ -68,6 +68,17 @@ public static class SettingsApi
         .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
     }
 
+    // The app's options with a key twice refused, made once per app.
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<JsonSerializerOptions, JsonSerializerOptions> Strict = [];
+
+    /// <summary>
+    /// The app's JSON options, refusing a key that appears twice in any object of the body, the
+    /// <c>values</c> and the entries of a list setting included (a 400): the serializer would otherwise
+    /// keep the last one without a word.
+    /// </summary>
+    private static JsonSerializerOptions StrictOptions(HttpContext context) =>
+        Strict.GetValue(JsonBody.AppOptions(context), shared => new JsonSerializerOptions(shared) { AllowDuplicateProperties = false });
+
     /// <summary>Every setting of the layer of <paramref name="cameraId"/> (null: the global layer) as it resolves, from one snapshot.</summary>
     public static SettingsModel Model(StoredSettings stored, string? cameraId)
     {
@@ -94,7 +105,7 @@ public static class SettingsApi
 
     private static async Task<IResult> UpdateAsync(HttpContext context, string? cameraId, SettingsStore settings, CameraStore cameras, MediaLink link, ILoggerFactory loggers)
     {
-        JsonBody.Read<UpdateSettingsModel> body = await JsonBody.ReadAsync<UpdateSettingsModel>(context, MaxBodyBytes).ConfigureAwait(false);
+        JsonBody.Read<UpdateSettingsModel> body = await JsonBody.ReadAsync<UpdateSettingsModel>(context, MaxBodyBytes, StrictOptions(context)).ConfigureAwait(false);
         if (body.Problem is not null)
         {
             return body.Problem;

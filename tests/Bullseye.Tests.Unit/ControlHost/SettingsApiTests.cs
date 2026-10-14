@@ -417,4 +417,18 @@ public class SettingsApiTests
         });
         Assert.DoesNotContain(new string('k', 100), text, StringComparison.Ordinal);
     }
+
+    [Theory]
+    [InlineData("""{"values":{"retention.total_days":5,"retention.total_days":7}}""")]
+    [InlineData("""{"values":{"events.counted":[{"source":"server_motion","source":"onvif_profile_m"}]}}""")]
+    [InlineData("""{"values":{"retention.total_days":5},"values":{"retention.total_days":7}}""")]
+    public async Task A_key_that_appears_twice_anywhere_in_the_body_is_a_400_and_nothing_is_saved(string body)
+    {
+        await using ControlHostFixture host = await HostAsync();
+
+        using HttpResponseMessage response = await host.Client.PatchAsync("api/v1/settings", new StringContent(body, Encoding.UTF8, "application/json"));
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal(0, (await GetAsync(host.Client, "settings")).GetProperty("revision").GetInt64());
+    }
 }

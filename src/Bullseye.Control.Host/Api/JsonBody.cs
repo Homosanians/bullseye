@@ -36,7 +36,10 @@ public static class JsonBody
     public readonly record struct Read<T>(T? Value, IResult? Problem)
         where T : class;
 
-    public static async Task<Read<T>> ReadAsync<T>(HttpContext context, int maxBytes)
+    /// <param name="context">The request.</param>
+    /// <param name="maxBytes">The route's limit.</param>
+    /// <param name="options">The route's own JSON options, made from the app's (<see cref="AppOptions"/>); the app's when null.</param>
+    public static async Task<Read<T>> ReadAsync<T>(HttpContext context, int maxBytes, JsonSerializerOptions? options = null)
         where T : class
     {
         ArgumentNullException.ThrowIfNull(context);
@@ -71,7 +74,7 @@ public static class JsonBody
                 return Refuse<T>(context, "body_too_large", StatusCodes.Status413PayloadTooLarge, "The request body is too large");
             }
 
-            JsonSerializerOptions options = context.RequestServices.GetRequiredService<IOptions<Microsoft.AspNetCore.Http.Json.JsonOptions>>().Value.SerializerOptions;
+            options ??= AppOptions(context);
             T? value;
             try
             {
@@ -91,6 +94,13 @@ public static class JsonBody
         {
             ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
         }
+    }
+
+    /// <summary>The app's JSON options, which a route's own options start from.</summary>
+    public static JsonSerializerOptions AppOptions(HttpContext context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        return context.RequestServices.GetRequiredService<IOptions<Microsoft.AspNetCore.Http.Json.JsonOptions>>().Value.SerializerOptions;
     }
 
     private static Read<T> Refuse<T>(HttpContext context, string reason, int status, string title)
