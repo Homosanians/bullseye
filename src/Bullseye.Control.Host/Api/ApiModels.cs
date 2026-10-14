@@ -68,6 +68,61 @@ public sealed record DeviceLoginModel(string? Username, string? Password, string
     public override string ToString() => nameof(DeviceLoginModel);
 }
 
+// The adoption wizard (Task 26). No answer holds a login or a stream address; no request prints its members.
+
+/// <summary>A camera that is not adopted yet. <paramref name="Address"/> is the host it is reached on, without a port.</summary>
+public sealed record DiscoveredCameraModel(string Id, string Name, string Model, string Address);
+
+/// <summary>The body of <c>POST discovery/probe</c>: an IP address or a host name, with a port when the camera's ONVIF service is not on 80.</summary>
+public sealed record ProbeRequest(string? Address)
+{
+    public override string ToString() => nameof(ProbeRequest);
+}
+
+/// <summary>The body of <c>POST adoptions</c>: a camera found by discovery or a probe, and its ONVIF login.</summary>
+public sealed record StartAdoptionRequest(string? CameraId, string? Username, string? Password)
+{
+    /// <summary>Prints none of its members: people type passwords into the name field.</summary>
+    public override string ToString() => nameof(StartAdoptionRequest);
+}
+
+/// <summary>
+/// The body of <c>POST adoptions/manual</c>: a camera without usable ONVIF, by its stream addresses.
+/// <paramref name="SubAddress"/> null: one stream, main and sub at once.
+/// </summary>
+public sealed record ManualAdoptionRequest(string? Name, string? MainAddress, string? SubAddress, string? Username, string? Password)
+{
+    /// <summary>Prints none of its members: they are a login and addresses that may hold one.</summary>
+    public override string ToString() => nameof(ManualAdoptionRequest);
+}
+
+/// <summary>One media profile the camera offers. <paramref name="Codec"/> is as the camera names it, for display.</summary>
+public sealed record StreamProfileModel(string Token, string Name, string? Codec, int? Width, int? Height, int? FrameRate);
+
+/// <summary>Which profile is recorded as main and which as sub; equal tokens for a camera with one stream.</summary>
+public sealed record StreamRolesModel(string MainProfileToken, string SubProfileToken);
+
+/// <summary>The body of <c>PUT adoptions/{id}/roles</c>.</summary>
+public sealed record AssignRolesModel(string? MainProfileToken, string? SubProfileToken);
+
+/// <summary>An adoption in progress. The credential stays on the server, for at most fifteen minutes.</summary>
+public sealed record AdoptionModel(string Id, DiscoveredCameraModel Camera, IReadOnlyList<StreamProfileModel> Profiles, StreamRolesModel Roles);
+
+/// <summary>
+/// What one assigned stream showed in the test. <paramref name="Codec"/> is the RFC 6381 string the
+/// media core measured (<c>avc1.64001F</c>, <c>hvc1.1.6.L150.90</c>), null when no picture arrived;
+/// the other facts are null when not measured. <paramref name="Problem"/> says in words why the
+/// stream did not connect, null when it did.
+/// </summary>
+public sealed record StreamTestResultModel(string Role, bool Connected, string? Codec, int? Width, int? Height, double? FrameRate, double? GopSeconds, double? BitrateKbps, string? Problem);
+
+/// <summary>
+/// The test's answer: one entry per assigned stream, main first. <paramref name="StorageBytesPerDay"/>
+/// is decimal bytes for a day of every stream at its measured bitrate, null unless every stream was
+/// measured. <paramref name="Passed"/>: every assigned stream delivered a picture.
+/// </summary>
+public sealed record StreamTestModel(IReadOnlyList<StreamTestResultModel> Streams, long? StorageBytesPerDay, bool Passed);
+
 /// <summary>
 /// One setting as a layer sees it. <paramref name="Value"/> is the value in effect: a number, a
 /// boolean, a string, a list (of strings, or of records such as <c>{ "source": "onvif_profile_m" }</c>),

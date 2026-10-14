@@ -42,14 +42,6 @@ const API_ONLY: readonly string[] = [
 const NOT_YET_SERVED: readonly string[] = [
   'GET devices/{id}/coverage',
   'GET devices/{id}/segments',
-  'GET discovery/cameras',
-  'POST discovery/probe',
-  'POST adoptions',
-  'POST adoptions/manual',
-  'PUT adoptions/{id}/roles',
-  'POST adoptions/{id}/test',
-  'POST adoptions/{id}/confirm',
-  'DELETE adoptions/{id}',
   ...MEDIA_ROUTES,
 ];
 
