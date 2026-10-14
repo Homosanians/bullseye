@@ -1,0 +1,1308 @@
+using System.Diagnostics;
+using System.Diagnostics.Metrics;
+using Bullseye.Media.Domain;
+using Bullseye.Media.Retention;
+using Bullseye.Media.Storage;
+using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.Logging;
+
+namespace Bullseye.Media.Host;
+
+public sealed class RetentionExecutorOptions
+{
+    /// <summary>How often a pass runs. Expired footage is deleted on this schedule, not only when the disk fills.</summary>
+    public TimeSpan Interval { get; init; } = TimeSpan.FromSeconds(60);
+
+    /// <summary>How many files one piece of work on the writing thread deletes, so segment writes get their turn in between.</summary>
+    public int DeleteBatch { get; init; } = 64;
+
+    /// <summary>
+    /// Room kept free on the volume for everything that is not footage (the index, and the databases when they share
+    /// the volume): the larger of this and <see cref="ReserveShare"/> of the volume.
+    /// </summary>
+    public long MinReserveBytes { get; init; } = 1L << 30;
+
+    public double ReserveShare { get; init; } = 0.01;
+
+    /// <summary>
+    /// The most segments one plan is shown. A pass with more to do (a retention shortened by weeks, a limit lowered by a
+    /// terabyte) works in rounds of this many, so its memory stays bounded however much it deletes.
+    /// </summary>
+    public int MaxSnapshotSegments { get; init; } = 50_000;
+
+    /// <summary>The most rounds one pass runs; what is left is for the next pass.</summary>
+    public int MaxRounds { get; init; } = 64;
+
+    /// <summary>
+    /// A segment whose file could not be deleted, or whose file disagrees with its row, is asked about again only after
+    /// this long: a file that is always refused (a link in its path) costs a try and a line every few minutes, not every pass.
+    /// </summary>
+    public TimeSpan RetryFailedAfter { get; init; } = TimeSpan.FromMinutes(10);
+
+    /// <summary>How long the host waits for a pass to end once it is told to stop, before it stops the media core all the same.</summary>
+    public TimeSpan StopTimeout { get; init; } = TimeSpan.FromSeconds(1);
+}
+
+/// <summary>
+/// What protects footage beyond its days: counted events with their rolls, and clips locked by hand. Phase 1 has
+/// neither, so the host passes <see cref="None"/>; the seam is here so that the rules that hold for them are pinned now.
+/// </summary>
+public sealed record RetentionMarks(IReadOnlyList<RecordedEvent> Events, IReadOnlyList<LockedRange> Locked)
+{
+    public static RetentionMarks None { get; } = new([], []);
+}
+
+/// <summary>
+/// What one pass did and found. <paramref name="LimitBytes"/> is the limit footage was kept under: the smaller of
+/// the configured limit and what the filesystem can hold, less the margin for what is written before the next pass;
+/// null when there is none (only a percent is set and the volume's size was never read). <paramref name="FilesystemBytes"/>
+/// is how much footage the filesystem can hold: what is footage now, plus what is free, less the reserve; null when
+/// its figures could not be read, which <paramref name="FilesystemUnreadable"/> says. <paramref name="UsedBytes"/> is
+/// the footage after the pass, segments being written included. <paramref name="DeleteFailures"/> counts the segments
+/// that were to go and did not: the store refused, the file disagreed with its row, or the index did not take the removal.
+/// </summary>
+public sealed record RetentionReport(
+    DateTimeOffset At,
+    int Deleted,
+    long DeletedBytes,
+    int DeleteFailures,
+    long? LimitBytes,
+    long UsedBytes,
+    long? FilesystemBytes,
+    IReadOnlyList<RetentionAlert> Alerts,
+    bool FilesystemUnreadable)
+{
+    /// <summary>
+    /// True when nothing was deleted for space because the index does not yet account for everything on disk
+    /// (<see cref="SegmentIndex.IsComplete"/>): only footage past its days went.
+    /// </summary>
+    public bool SpaceSkipped { get; init; }
+
+    /// <summary>True when the margin for what is written before the next pass was held at half the limit.</summary>
+    public bool MarginCapped { get; init; }
+
+    /// <summary>
+    /// The cameras that still have closed footage on the volume after the pass, configured or not, ordered by id. A
+    /// camera that was removed and is not here has no footage left, so its id may be given out again. Null when that
+    /// cannot be known: the index does not yet account for every file on the volume (<see cref="SegmentIndex.IsComplete"/>),
+    /// or closed segments wait for their rows (<see cref="SegmentIndex.PendingWrites"/>). Then no id may be given out on its word.
+    /// </summary>
+    public IReadOnlyList<string>? CamerasWithFootage { get; init; }
+
+    /// <summary>How many plans the pass made and carried out.</summary>
+    public int Rounds { get; init; }
+}
+
+/// <summary>
+/// Carries out retention: asks the pure planner what to delete and deletes it.
+/// <para>
+/// The planner is never shown the whole index: on a full volume that is millions of rows. It is shown a window, built
+/// from bounded reads: per stream, the segments old enough to have aged out; under space pressure, the segments that
+/// come first in the planner's own order (oldest first across cameras, a tiered camera's main stream on its shrunk
+/// scale), walked until they hold the bytes to free. The limits it is given are shifted by the bytes outside the
+/// window, which the plan keeps. The window is built so that it holds everything the planner would delete given every
+/// segment at once, so the plan is the same; and a deletion for space of anything not proven to come first is dropped.
+/// </para>
+/// <para>
+/// The limit is the configured one (the bytes, or the percent of the volume), capped by what the filesystem can hold
+/// (footage now, plus free space, less a reserve), less a margin for what is written before the next pass: twice what
+/// the recorded streams write in an interval, by their measured bitrate, plus the segments being written. The margin
+/// is never more than half the limit. While the index does not account for everything on disk, nothing is deleted for space.
+/// </para>
+/// <para>
+/// Files are deleted on the volume's writing thread, a batch at a time; rows are removed afterwards, off that thread,
+/// for a held database can keep the index waiting about a second. A file first, its row second: a crash in between
+/// leaves a row without a file, which the next pass removes. Before a file goes, its size is compared with its row's:
+/// a larger file is read for its real length, and footage the file shows to be young is kept. A segment that cannot
+/// be deleted keeps its row and is passed over, the next one in order going in its place, and is tried again after
+/// <see cref="RetentionExecutorOptions.RetryFailedAfter"/>. An invalid policy or limit deletes nothing and raises an alert.
+/// </para>
+/// <para>
+/// Threading: one pass at a time; <see cref="RunOnceAsync"/> waits for the one in progress. It runs on the caller's
+/// thread, which must not be a receive thread or the writing thread. <see cref="LastReport"/> may be read from any thread.
+/// </para>
+/// </summary>
+public sealed class RetentionExecutor : IDisposable
+{
+    /// <summary>The limit handed to the planner when no space limit is known: high enough never to bind, low enough not to overflow.</summary>
+    private const long NoLimit = long.MaxValue / 4;
+
+    /// <summary>The most delete failures logged one by one in a pass; the rest are counted in one line.</summary>
+    private const int MaxFailureLines = 5;
+
+    private static readonly TimeSpan ExpiryMargin = TimeSpan.FromSeconds(1);
+
+    private readonly SegmentIndex _index;
+    private readonly ISegmentStore _store;
+    private readonly Func<Action, bool> _post;
+    private readonly Func<CoreConfiguration> _configuration;
+    private readonly Func<VolumeFigures?> _volume;
+    private readonly TimeProvider _time;
+    private readonly ILogger _logger;
+    private readonly RetentionExecutorOptions _options;
+    private readonly Func<double> _recordedBitsPerSecond;
+    private readonly Func<RetentionMarks> _marks;
+    private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly Dictionary<SegmentId, DateTimeOffset> _failedAt = [];
+
+    private readonly Counter<long> _bytesFreed;
+    private readonly Counter<long> _segmentsDeleted;
+    private readonly Counter<long> _deleteFailures;
+    private readonly Counter<long> _passes;
+    private readonly Histogram<double> _passDuration;
+
+    private long? _lastTotalBytes;
+    private bool _volumeUnreadableSaid;
+    private bool _spaceSkippedSaid;
+    private RetentionReport? _last;
+
+    /// <param name="index">The volume's index: where the rows are read and removed.</param>
+    /// <param name="store">The volume's store: where the files are checked and deleted.</param>
+    /// <param name="post">Queues work for the volume's writing thread; false when it takes no more.</param>
+    /// <param name="configuration">The configuration that runs, read at the start of each pass.</param>
+    /// <param name="volume">The figures of the filesystem that holds the recordings, or null when they cannot be read.</param>
+    /// <param name="time">The clock of the pass, the interval and the retries.</param>
+    /// <param name="logger">Lines about retention.</param>
+    /// <param name="options">The interval, batch, reserve and bounds.</param>
+    /// <param name="recordedBitsPerSecond">What the recorded streams write now, in bits per second (<see cref="MediaCore.RecordedBitsPerSecond"/>); none when null.</param>
+    /// <param name="marks">Events and locked clips; none when null.</param>
+    /// <param name="meter">The meter of the process's media core; one of its own when null.</param>
+    public RetentionExecutor(
+        SegmentIndex index,
+        ISegmentStore store,
+        Func<Action, bool> post,
+        Func<CoreConfiguration> configuration,
+        Func<VolumeFigures?> volume,
+        TimeProvider time,
+        ILogger logger,
+        RetentionExecutorOptions? options = null,
+        Func<double>? recordedBitsPerSecond = null,
+        Func<RetentionMarks>? marks = null,
+        Meter? meter = null)
+    {
+        ArgumentNullException.ThrowIfNull(index);
+        ArgumentNullException.ThrowIfNull(store);
+        ArgumentNullException.ThrowIfNull(post);
+        ArgumentNullException.ThrowIfNull(configuration);
+        ArgumentNullException.ThrowIfNull(volume);
+        ArgumentNullException.ThrowIfNull(time);
+        ArgumentNullException.ThrowIfNull(logger);
+        _index = index;
+        _store = store;
+        _post = post;
+        _configuration = configuration;
+        _volume = volume;
+        _time = time;
+        _logger = logger;
+        _options = options ?? new RetentionExecutorOptions();
+        ArgumentOutOfRangeException.ThrowIfLessThan(_options.DeleteBatch, 1, nameof(options));
+        ArgumentOutOfRangeException.ThrowIfLessThan(_options.MaxSnapshotSegments, 1, nameof(options));
+        ArgumentOutOfRangeException.ThrowIfLessThan(_options.MaxRounds, 1, nameof(options));
+        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(_options.Interval, TimeSpan.Zero, nameof(options));
+        _recordedBitsPerSecond = recordedBitsPerSecond ?? (static () => 0);
+        _marks = marks ?? (static () => RetentionMarks.None);
+
+        meter ??= new Meter(new MeterOptions(MediaCore.MeterName) { Scope = this });
+        _bytesFreed = meter.CreateCounter<long>("bullseye.retention.bytes_freed", unit: "By", description: "Bytes of footage retention deleted, as the index counted them, by camera, stream, reason and class.");
+        _segmentsDeleted = meter.CreateCounter<long>("bullseye.retention.segments_deleted", unit: "{segment}", description: "Segments retention deleted, file and row, by camera, stream, reason (expired, space_pressure) and class (regular, event).");
+        _deleteFailures = meter.CreateCounter<long>("bullseye.retention.delete_failures", unit: "{segment}", description: "Segments retention was to delete and did not, by camera, stream and cause.");
+        _passes = meter.CreateCounter<long>("bullseye.retention.passes", unit: "{pass}", description: "Retention passes, by outcome: done, policy_invalid, failed.");
+        _passDuration = meter.CreateHistogram<double>("bullseye.retention.pass.duration", unit: "s", description: "How long one retention pass took.");
+        meter.CreateObservableGauge("bullseye.retention.last_pass", () => LastReport is { } report ? [new Measurement<double>(report.At.ToUnixTimeMilliseconds() / 1000.0)] : Array.Empty<Measurement<double>>(), unit: "s", description: "When the last retention pass began, in seconds since 1970 (UTC).");
+        meter.CreateObservableGauge("bullseye.retention.limit", () => LastReport is { LimitBytes: { } limit } ? [new Measurement<long>(limit)] : Array.Empty<Measurement<long>>(), unit: "By", description: "The limit the last pass kept footage under.");
+        meter.CreateObservableGauge("bullseye.retention.used", () => LastReport is { } report ? [new Measurement<long>(report.UsedBytes)] : Array.Empty<Measurement<long>>(), unit: "By", description: "Footage on the volume after the last pass, as the index counts it.");
+    }
+
+    public RetentionReport? LastReport => Volatile.Read(ref _last);
+
+    /// <summary>The options this executor runs on, the stop timeout among them.</summary>
+    public RetentionExecutorOptions Options => _options;
+
+    /// <summary>How many segments wait after a failed delete before they are asked about again. For tests.</summary>
+    internal int FailedWaiting => _failedAt.Count;
+
+    /// <summary>Lets go of the gate that keeps passes apart. Call it once no pass runs.</summary>
+    public void Dispose() => _gate.Dispose();
+
+    /// <summary>A pass now, then one per interval, until cancelled. A pass that fails is logged and the next one runs all the same.</summary>
+    public async Task RunAsync(CancellationToken cancellation)
+    {
+        using var timer = new PeriodicTimer(_options.Interval, _time);
+        do
+        {
+            try
+            {
+                await RunOnceAsync(cancellation).ConfigureAwait(false);
+            }
+            catch (Exception) when (cancellation.IsCancellationRequested)
+            {
+                // Stopping: the core may be closing the index and the writing thread beside this pass. Nothing to report.
+                return;
+            }
+#pragma warning disable CA1031 // Retention must come back at the next interval whatever went wrong in this one.
+            catch (Exception error)
+#pragma warning restore CA1031
+            {
+                _passes.Add(1, new KeyValuePair<string, object?>("outcome", "failed"));
+                HostLog.RetentionFailed(_logger, error);
+            }
+        }
+        while (await WaitAsync(timer, cancellation).ConfigureAwait(false));
+    }
+
+    /// <summary>One pass; waits for one already running to end first.</summary>
+    /// <exception cref="OperationCanceledException">The pass was cancelled. What it deleted before is gone, and no file goes after.</exception>
+    public async Task<RetentionReport> RunOnceAsync(CancellationToken cancellation)
+    {
+        await _gate.WaitAsync(cancellation).ConfigureAwait(false);
+        try
+        {
+            long started = _time.GetTimestamp();
+            RetentionReport report = await PassAsync(cancellation).ConfigureAwait(false);
+            _passDuration.Record(_time.GetElapsedTime(started).TotalSeconds);
+            Volatile.Write(ref _last, report);
+            return report;
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    private async Task<RetentionReport> PassAsync(CancellationToken cancellation)
+    {
+        DateTimeOffset now = _time.GetUtcNow();
+        CoreConfiguration current = _configuration();
+        RetentionMarks marks = _marks() ?? RetentionMarks.None;
+        VolumeFigures? figures = _volume();
+        SayVolume(figures);
+        if (figures is { } read)
+        {
+            _lastTotalBytes = read.TotalBytes;
+        }
+
+        // Fail closed: a policy or limit that makes no sense deletes nothing at all, before anything is read.
+        Dictionary<string, CameraRetention> cameras = CamerasOf(current);
+        long? configured = ConfiguredLimit(current, figures?.TotalBytes ?? _lastTotalBytes, out string? limitProblem);
+        var policy = new RetentionPolicy { Global = current.GlobalRetention, Cameras = cameras, SpaceLimitBytes = configured ?? NoLimit };
+        RetentionPlan check = RetentionPlanner.Plan(new RetentionSnapshot { Segments = [], Events = [], Locked = [], FilesystemCapacityBytes = null }, policy, now);
+        List<RetentionAlert> invalid = [.. check.Alerts.Where(alert => alert.Kind == RetentionAlertKind.PolicyInvalid)];
+        if (limitProblem is not null)
+        {
+            invalid.Add(new RetentionAlert(RetentionAlertKind.PolicyInvalid, limitProblem));
+        }
+
+        IndexTotals totals = _index.Totals();
+        if (invalid.Count > 0)
+        {
+            foreach (RetentionAlert alert in invalid)
+            {
+                HostLog.RetentionPolicyInvalid(_logger, alert.Field);
+            }
+
+            _passes.Add(1, new KeyValuePair<string, object?>("outcome", "policy_invalid"));
+            return new RetentionReport(now, 0, 0, 0, null, totals.ClosedBytes + totals.OpenBytes, null, invalid, figures is null)
+            {
+                CamerasWithFootage = CamerasWithFootage(),
+            };
+        }
+
+        var pass = new Pass(this, now, current, policy, marks, cancellation);
+        pass.Limits(totals, figures, configured);
+        await pass.RunAsync().ConfigureAwait(false);
+        return pass.Finish();
+    }
+
+    private static Dictionary<string, CameraRetention> CamerasOf(CoreConfiguration configuration)
+    {
+        var cameras = new Dictionary<string, CameraRetention>(StringComparer.Ordinal);
+        foreach (CoreCamera camera in configuration.Cameras)
+        {
+            cameras[camera.Id] = camera.Retention;
+        }
+
+        return cameras;
+    }
+
+    /// <summary>The configured limit in bytes: the bytes when set, else the percent of the volume; null when the volume's size was never read.</summary>
+    private static long? ConfiguredLimit(CoreConfiguration configuration, long? totalBytes, out string? problem)
+    {
+        problem = null;
+        if (configuration.SpaceLimitBytes is { } bytes)
+        {
+            if (bytes <= 0)
+            {
+                problem = "storage.space_limit_bytes";
+                return null;
+            }
+
+            return bytes;
+        }
+
+        double percent = configuration.SpaceLimitPercent;
+        if (!double.IsFinite(percent) || percent <= 0 || percent > 100)
+        {
+            problem = "storage.space_limit_percent";
+            return null;
+        }
+
+        return totalBytes is { } total ? Math.Max(1, (long)(total * (percent / 100))) : null;
+    }
+
+    private void SayVolume(VolumeFigures? figures)
+    {
+        if (figures is null && !_volumeUnreadableSaid)
+        {
+            _volumeUnreadableSaid = true;
+            HostLog.RetentionVolumeUnreadable(_logger);
+        }
+        else if (figures is not null && _volumeUnreadableSaid)
+        {
+            _volumeUnreadableSaid = false;
+            HostLog.RetentionVolumeReadable(_logger);
+        }
+    }
+
+    private List<string> CamerasWithRows() => [.. _index.ClosedStreams().Select(stream => stream.CameraId).Distinct(StringComparer.Ordinal)];
+
+    /// <summary>The cameras with footage, when the index can say: see <see cref="RetentionReport.CamerasWithFootage"/>.</summary>
+    private List<string>? CamerasWithFootage()
+    {
+        // Read before the rows: an index that turns incomplete meanwhile is then not taken at its word.
+        bool known = _index.IsComplete && _index.PendingWrites == 0;
+        return known ? CamerasWithRows() : null;
+    }
+
+    private static async Task<bool> WaitAsync(PeriodicTimer timer, CancellationToken cancellation)
+    {
+        try
+        {
+            return await timer.WaitForNextTickAsync(cancellation).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            return false;
+        }
+    }
+
+    private static string StreamName(StreamRole stream) => stream == StreamRole.Main ? "main" : "sub";
+
+    private static string CauseOf(SegmentStoreFailure failure) => failure switch
+    {
+        SegmentStoreFailure.Io => "io",
+        SegmentStoreFailure.DiskFull => "disk_full",
+        SegmentStoreFailure.ReadOnly => "read_only",
+        SegmentStoreFailure.Refused => "refused",
+        SegmentStoreFailure.InUse => "in_use",
+        _ => "other",
+    };
+
+    private static long EndTicks(IndexedSegment segment) => segment.Id.StartUtc.UtcTicks + (segment.DurationTicks * 1000 / 9);
+
+    /// <summary>One pass: its figures, its rounds and what they did.</summary>
+    private sealed class Pass(RetentionExecutor owner, DateTimeOffset now, CoreConfiguration configuration, RetentionPolicy policy, RetentionMarks marks, CancellationToken cancellation)
+    {
+        private readonly HashSet<SegmentId> _excluded = [];
+        private readonly Dictionary<(string Camera, string Stream, DeletionReason Reason, FootageClass Class), Group> _groups = [];
+        private readonly MarkIndex _marks = new(marks);
+        private readonly long _now = now.UtcTicks;
+
+        private IReadOnlyList<RetentionAlert> _alerts = [];
+        private long? _configuredLimit;
+        private long? _capacity;
+        private long? _capacityLimit;
+        private bool _marginCapped;
+        private bool _unreadable;
+        private bool _spaceSkipped;
+        private bool _aborted;
+        private int _deleted;
+        private long _deletedBytes;
+        private int _failures;
+        private int _failureLines;
+        private int _rounds;
+        private HashSet<string> _camerasBefore = [];
+
+        /// <summary>The limit footage is kept under this pass: the smaller of the configured one and the filesystem's, each less the margin.</summary>
+        private long? Limit => (_configuredLimit, _capacityLimit) switch
+        {
+            ({ } a, { } b) => Math.Min(a, b),
+            ({ } a, null) => a,
+            (null, { } b) => b,
+            _ => null,
+        };
+
+        public void Limits(IndexTotals totals, VolumeFigures? figures, long? configured)
+        {
+            long used = totals.ClosedBytes + totals.OpenBytes;
+            _unreadable = figures is null;
+            if (figures is { } read)
+            {
+                long reserve = Math.Max(owner._options.MinReserveBytes, (long)(read.TotalBytes * owner._options.ReserveShare));
+
+                // A live file the index knows of is in used; one it does not know of yet is in neither, so it is never counted as free.
+                _capacity = used + read.FreeBytes - reserve;
+            }
+
+            // What will be written before the next pass: twice what the recorded streams write in an interval, and the open segments.
+            double bitsPerSecond = owner._recordedBitsPerSecond();
+            double predicted = double.IsFinite(bitsPerSecond) && bitsPerSecond > 0 ? bitsPerSecond / 8 * owner._options.Interval.TotalSeconds : 0;
+            long margin = (long)Math.Min(NoLimit, (2 * predicted) + totals.OpenBytes);
+            long? smallest = (configured, _capacity) switch
+            {
+                ({ } a, { } b) => Math.Min(a, b),
+                ({ } a, null) => a,
+                (null, { } b) => b,
+                _ => null,
+            };
+
+            if (smallest is { } bound && bound > 0 && margin > bound / 2)
+            {
+                margin = bound / 2;
+                _marginCapped = true;
+                HostLog.RetentionMarginCapped(owner._logger, margin, bound);
+            }
+
+            _configuredLimit = configured is { } limit ? limit - margin : null;
+
+            // A filesystem that cannot hold even the reserve once all footage is gone is not Bullseye's to put right by deleting it.
+            if (_capacity is { } capacity && capacity - margin > 0)
+            {
+                _capacityLimit = capacity - margin;
+            }
+            else if (_capacity is not null)
+            {
+                HostLog.RetentionReserveUnreachable(owner._logger, _capacity.Value);
+            }
+
+            _camerasBefore = [.. owner._index.ClosedStreams().Select(stream => stream.CameraId)];
+        }
+
+        public async Task RunAsync()
+        {
+            while (_rounds < owner._options.MaxRounds && !_aborted)
+            {
+                cancellation.ThrowIfCancellationRequested();
+                _rounds++;
+                Round round = Build();
+                if (round.Deletions.Count == 0)
+                {
+                    _alerts = round.Alerts;
+                    break;
+                }
+
+                int failuresBefore = _failures;
+                int deletedBefore = _deleted;
+                await DeleteAsync(round).ConfigureAwait(false);
+                if (!round.Partial)
+                {
+                    _alerts = round.Alerts;
+                }
+
+                bool progressed = _deleted > deletedBefore || _failures > failuresBefore;
+                if (!progressed || (!round.Partial && _failures == failuresBefore))
+                {
+                    break;
+                }
+            }
+        }
+
+        public RetentionReport Finish()
+        {
+            IndexTotals totals = owner._index.Totals();
+            if (!_spaceSkipped && !_aborted && owner._index.IsComplete)
+            {
+                ForgetOldDrops();
+            }
+
+            List<string>? cameras = owner.CamerasWithFootage();
+            var configured = configuration.Cameras.Select(camera => camera.Id).ToHashSet(StringComparer.Ordinal);
+            foreach (string camera in _camerasBefore.Where(camera => cameras is not null && !configured.Contains(camera) && !cameras.Contains(camera)).Order(StringComparer.Ordinal))
+            {
+                HostLog.RetentionLastFootageGone(owner._logger, camera);
+            }
+
+            foreach (((string camera, string stream, DeletionReason reason, FootageClass footage), Group group) in _groups)
+            {
+                if (reason == DeletionReason.SpacePressure)
+                {
+                    HostLog.RetentionDeletedForSpace(owner._logger, camera, stream, reason, footage, group.Count, group.Bytes, group.From, group.To);
+                }
+                else
+                {
+                    HostLog.RetentionDeletedExpired(owner._logger, camera, stream, reason, footage, group.Count, group.Bytes, group.From, group.To);
+                }
+            }
+
+            if (_failureLines > MaxFailureLines)
+            {
+                HostLog.RetentionFailuresNotLogged(owner._logger, _failureLines - MaxFailureLines);
+            }
+
+            long used = totals.ClosedBytes + totals.OpenBytes;
+            if (_deleted > 0 || _failures > 0 || _alerts.Count > 0)
+            {
+                HostLog.RetentionPass(owner._logger, _deleted, _deletedBytes, _failures, _alerts.Count, Limit, used);
+            }
+
+            if (_spaceSkipped != owner._spaceSkippedSaid)
+            {
+                owner._spaceSkippedSaid = _spaceSkipped;
+                if (_spaceSkipped)
+                {
+                    HostLog.RetentionSpaceSkipped(owner._logger);
+                }
+            }
+
+            // A segment whose wait is over and that no round asked about again has lost its row some other way: forget it.
+            foreach (SegmentId id in owner._failedAt.Where(entry => now - entry.Value >= owner._options.RetryFailedAfter || now < entry.Value).Select(entry => entry.Key).ToList())
+            {
+                owner._failedAt.Remove(id);
+            }
+
+            owner._passes.Add(1, new KeyValuePair<string, object?>("outcome", "done"));
+            return new RetentionReport(now, _deleted, _deletedBytes, _failures, Limit, used, _capacity, _alerts, _unreadable)
+            {
+                SpaceSkipped = _spaceSkipped,
+                MarginCapped = _marginCapped,
+                CamerasWithFootage = cameras,
+                Rounds = _rounds,
+            };
+        }
+
+        /// <summary>Drops that ended before the oldest footage kept describe nothing that is still there; nothing else removes them.</summary>
+        private void ForgetOldDrops()
+        {
+            try
+            {
+                if (owner._index.OldestClosed(maxRows: 1).FirstOrDefault() is { } oldest)
+                {
+                    owner._index.ForgetDropsBefore(oldest.Id.StartUtc);
+                }
+            }
+            catch (Exception error) when (error is SqliteException or ObjectDisposedException)
+            {
+                HostLog.RetentionDropsNotForgotten(owner._logger, error);
+            }
+        }
+
+        /// <summary>Reads what one plan is shown and makes the plan.</summary>
+        private Round Build()
+        {
+            IndexTotals totals = owner._index.Totals();
+            bool complete = owner._index.IsComplete;
+            IReadOnlyList<(string CameraId, StreamRole Stream)> streams = owner._index.ClosedStreams();
+            var window = new Dictionary<SegmentId, IndexedSegment>();
+
+            // Per stream, what is old enough to have aged out, with a second to spare: the planner decides which really has.
+            long expiredBytes = 0;
+            bool capped = false;
+            foreach ((string camera, StreamRole stream) in streams)
+            {
+                DateTimeOffset before = now - TimeSpan.FromTicks(RegularTarget(camera, stream)) + ExpiryMargin;
+                foreach (IndexedSegment segment in owner._index.ClosedBefore(camera, stream, before))
+                {
+                    if (_excluded.Contains(segment.Id) || owner.Waiting(segment.Id, now))
+                    {
+                        continue;
+                    }
+
+                    // Footage its protection keeps past its regular days cannot go: it is kept, outside the window, so that it
+                    // never fills the window that what can go needs.
+                    Mark mark = _marks.Classify(segment);
+                    bool agedOut = AgedOut(segment, mark);
+                    if (!agedOut && mark != Mark.None)
+                    {
+                        continue;
+                    }
+
+                    window[segment.Id] = segment;
+                    if (agedOut)
+                    {
+                        expiredBytes += segment.SizeBytes;
+                    }
+
+                    if (window.Count >= owner._options.MaxSnapshotSegments)
+                    {
+                        capped = true;
+                        break;
+                    }
+                }
+
+                if (capped)
+                {
+                    break;
+                }
+            }
+
+            long? limit = Limit;
+            _spaceSkipped |= !complete && limit is not null;
+            bool space = complete && !capped && limit is not null;
+            Walk? walk = null;
+            if (space)
+            {
+                // The bytes to free beyond what ages out, judged by each segment's class as the planner judges it.
+                long needed = totals.ClosedBytes - expiredBytes - limit!.Value;
+                if (needed > 0)
+                {
+                    walk = WalkFor(streams, needed, window.Count);
+                    foreach (IndexedSegment segment in walk.Taken)
+                    {
+                        window[segment.Id] = segment;
+                    }
+                }
+            }
+
+            long inWindow = window.Values.Sum(segment => segment.SizeBytes);
+            long outside = Math.Max(0, totals.ClosedBytes - inWindow);
+            var snapshot = new RetentionSnapshot
+            {
+                Segments = [.. window.Values.Select(segment => new RecordedSegment(segment.Id, TimeSpan.FromTicks(segment.DurationTicks * 1000 / 9), segment.SizeBytes))],
+                Events = marks.Events,
+                Locked = marks.Locked,
+                FilesystemCapacityBytes = space && _capacityLimit is { } capacity ? Math.Max(1, capacity - outside) : null,
+            };
+            RetentionPolicy shifted = policy with { SpaceLimitBytes = space && _configuredLimit is { } configured ? Math.Max(1, configured - outside) : NoLimit };
+            RetentionPlan plan = RetentionPlanner.Plan(snapshot, shifted, now);
+
+            // A deletion for space is carried out only when it is proven to come first in the planner's order over every segment.
+            var deletions = new List<Deletion>(plan.Deletions.Count);
+            foreach (Deletion deletion in plan.Deletions)
+            {
+                if (deletion.Reason == DeletionReason.SpacePressure && (walk is null || !walk.Allows(deletion)))
+                {
+                    continue;
+                }
+
+                deletions.Add(deletion);
+            }
+
+            // A round that sees a part of what must go is shown a limit it cannot meet: its limit alerts say nothing.
+            bool partial = capped || walk is { Truncated: true };
+            IReadOnlyList<RetentionAlert> alerts = space && !partial
+                ? plan.Alerts
+                : [.. plan.Alerts.Where(alert => alert.Kind is not (RetentionAlertKind.LimitNotMet or RetentionAlertKind.LockedExceedsLimit or RetentionAlertKind.LimitUnreachable))];
+            return new Round(deletions, window, alerts, partial);
+        }
+
+        /// <summary>
+        /// The segments in the planner's order for space, walked until the regular ones hold <paramref name="needed"/>
+        /// bytes, then on past every one that could tie with the last. Only regular footage counts against the window's
+        /// bound: protected footage met on the way is taken while there is room for it and otherwise left outside, kept.
+        /// </summary>
+        /// <param name="needed">The bytes to free beyond what ages out.</param>
+        /// <param name="already">Segments already in the window.</param>
+        private Walk WalkFor(IReadOnlyList<(string CameraId, StreamRole Stream)> streams, long needed, int already)
+        {
+            // A tiered camera's main stream is ranked by its age times total / high: a source of its own, read oldest first.
+            var sources = new List<Source>();
+            var tieredMains = new HashSet<string>(StringComparer.Ordinal);
+            double widest = 1;
+            foreach ((string camera, StreamRole stream) in streams)
+            {
+                CameraRetention retention = RetentionOf(camera);
+                if (stream == StreamRole.Main && retention.Tiered && retention.HighQualityDays is { } highDays && highDays > 0)
+                {
+                    double scale = retention.TotalDays / highDays;
+                    widest = Math.Max(widest, scale);
+                    tieredMains.Add(camera);
+                    sources.Add(new Source(owner._index.ClosedBefore(camera, StreamRole.Main, DateTimeOffset.MaxValue).GetEnumerator(), scale, null));
+                }
+            }
+
+            sources.Add(new Source(owner._index.OldestClosed().GetEnumerator(), 1, tieredMains));
+            double slack = TimeSpan.TicksPerSecond * widest;
+            var heads = new PriorityQueue<Source, double>();
+            foreach (Source source in sources)
+            {
+                if (source.Advance(_now))
+                {
+                    heads.Enqueue(source, -source.Head);
+                }
+            }
+
+            var walk = new Walk();
+            var pending = new PriorityQueue<Item, double>();
+            double? stopAt = null;
+            int limit = owner._options.MaxSnapshotSegments - already;
+            int protectedTaken = 0;
+            try
+            {
+                while (heads.TryDequeue(out Source? source, out _))
+                {
+                    cancellation.ThrowIfCancellationRequested();
+                    IndexedSegment segment = source.Current!;
+                    double scale = source.Scale;
+                    if (source.Advance(_now))
+                    {
+                        heads.Enqueue(source, -source.Head);
+                    }
+
+                    Mark mark = _marks.Classify(segment);
+                    if (_excluded.Contains(segment.Id) || owner.Waiting(segment.Id, now) || AgedOut(segment, mark))
+                    {
+                        // Passed over: kept, or already in the window as aged out.
+                    }
+                    else if (mark != Mark.None)
+                    {
+                        // Protected: in the window only so that a whole walk shows everything; it never counts against the bound.
+                        if (protectedTaken < owner._options.MaxSnapshotSegments)
+                        {
+                            walk.Taken.Add(segment);
+                            protectedTaken++;
+                        }
+                        else
+                        {
+                            walk.Lossy = true;
+                        }
+                    }
+                    else
+                    {
+                        double key = (_now - EndTicks(segment)) * scale;
+                        pending.Enqueue(new Item(segment, key, Countable: true), -key);
+                    }
+
+                    double frontier = Frontier(heads);
+                    if (stopAt is null)
+                    {
+                        // Everything ranked at or above the frontier has been read: what it holds is known exactly.
+                        while (pending.TryPeek(out Item? top, out _) && top.Key >= frontier)
+                        {
+                            walk.Take(pending.Dequeue());
+                        }
+
+                        if (walk.CountedBytes >= needed)
+                        {
+                            stopAt = frontier;
+                        }
+                        else if (walk.CountedSegments >= limit)
+                        {
+                            walk.Truncate(needed);
+                            return walk;
+                        }
+                    }
+
+                    if (stopAt is { } at && frontier < at - slack)
+                    {
+                        break;
+                    }
+                }
+
+                double bound = stopAt is { } reached ? reached - slack : double.NegativeInfinity;
+                while (pending.TryPeek(out Item? top, out _) && top.Key >= bound)
+                {
+                    walk.Take(pending.Dequeue());
+                }
+
+                walk.Exhausted = heads.Count == 0 && stopAt is null && !walk.Lossy;
+                return walk;
+            }
+            finally
+            {
+                foreach (Source source in sources)
+                {
+                    source.Dispose();
+                }
+            }
+        }
+
+        private static double Frontier(PriorityQueue<Source, double> heads) => heads.TryPeek(out Source? head, out _) ? head.Head : double.NegativeInfinity;
+
+        private CameraRetention RetentionOf(string camera) => policy.Cameras.TryGetValue(camera, out CameraRetention? retention) ? retention : policy.Global;
+
+        /// <summary>How long regular footage of the stream is kept, in ticks, rounded as the planner rounds it.</summary>
+        private long RegularTarget(string camera, StreamRole stream)
+        {
+            CameraRetention retention = RetentionOf(camera);
+            double days = stream == StreamRole.Main && retention.Tiered && retention.HighQualityDays is { } high ? high : retention.TotalDays;
+            return (long)Math.Round(days * TimeSpan.TicksPerDay);
+        }
+
+        /// <summary>
+        /// The planner's expiry: the segment's age from its end has reached its target. Regular footage has its stream's
+        /// target, event footage the larger of that and the event days, locked or held-back footage none.
+        /// </summary>
+        private bool AgedOut(IndexedSegment segment, Mark mark)
+        {
+            long target = RegularTarget(segment.Id.CameraId, segment.Id.Stream);
+            switch (mark)
+            {
+                case Mark.Locked or Mark.Held:
+                    return false;
+                case Mark.Event:
+                    CameraRetention retention = RetentionOf(segment.Id.CameraId);
+                    target = Math.Max(target, (long)Math.Round((retention.EventDays ?? retention.TotalDays) * TimeSpan.TicksPerDay));
+                    break;
+            }
+
+            return _now - EndTicks(segment) >= target;
+        }
+
+        /// <summary>Whether footage ending at <paramref name="endTicks"/> has aged out as <paramref name="deletion"/>'s class.</summary>
+        private bool HasAgedOut(Deletion deletion, long endTicks)
+        {
+            long target = RegularTarget(deletion.Segment.CameraId, deletion.Segment.Stream);
+            if (deletion.Class == FootageClass.Event)
+            {
+                CameraRetention retention = RetentionOf(deletion.Segment.CameraId);
+                target = Math.Max(target, (long)Math.Round((retention.EventDays ?? retention.TotalDays) * TimeSpan.TicksPerDay));
+            }
+
+            return _now - endTicks >= target;
+        }
+
+        private async Task DeleteAsync(Round round)
+        {
+            foreach (Deletion[] batch in round.Deletions.Chunk(owner._options.DeleteBatch))
+            {
+                cancellation.ThrowIfCancellationRequested();
+                var ready = new List<Deletion>(batch.Length);
+                foreach (Deletion deletion in batch)
+                {
+                    if (Check(deletion, round.Window[deletion.Segment]))
+                    {
+                        ready.Add(deletion);
+                    }
+                }
+
+                if (ready.Count == 0)
+                {
+                    continue;
+                }
+
+                var outcome = new BatchOutcome();
+                var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                CancellationToken token = cancellation;
+                ISegmentStore store = owner._store;
+                bool queued = owner._post(() =>
+                {
+                    try
+                    {
+                        foreach (Deletion deletion in ready)
+                        {
+                            if (token.IsCancellationRequested)
+                            {
+                                break;
+                            }
+
+                            try
+                            {
+                                // Deleting what is not there is not an error, so a row whose file is gone goes too.
+                                store.Delete(deletion.Segment);
+                                outcome.Gone.Add(deletion);
+                            }
+                            catch (SegmentStoreException error)
+                            {
+                                outcome.Failed.Add((deletion, CauseOf(error.Failure), error));
+                            }
+#pragma warning disable CA1031 // A store that breaks its contract must cost a segment, not the writing thread.
+                            catch (Exception error)
+#pragma warning restore CA1031
+                            {
+                                outcome.Failed.Add((deletion, "other", error));
+                            }
+                        }
+                    }
+                    finally
+                    {
+                        done.TrySetResult();
+                    }
+                });
+
+                if (!queued)
+                {
+                    // The writing thread takes no more: the process is ending.
+                    _aborted = true;
+                    return;
+                }
+
+                await done.Task.WaitAsync(cancellation).ConfigureAwait(false);
+                foreach ((Deletion deletion, string cause, Exception error) in outcome.Failed)
+                {
+                    Failed(deletion, cause);
+                    if (++_failureLines <= MaxFailureLines)
+                    {
+                        HostLog.RetentionDeleteFailed(owner._logger, error, deletion.Segment.CameraId, StreamName(deletion.Segment.Stream), SegmentPath.For(deletion.Segment), cause);
+                    }
+                }
+
+                if (outcome.Gone.Count == 0)
+                {
+                    continue;
+                }
+
+                cancellation.ThrowIfCancellationRequested();
+                try
+                {
+                    owner._index.Removed([.. outcome.Gone.Select(deletion => deletion.Segment)]);
+                }
+                catch (Exception error) when (error is SqliteException or ObjectDisposedException)
+                {
+                    // The files are gone and their rows stay: the next pass plans them again, finds no file and removes the rows.
+                    // Nothing more is deleted in this pass, for these rows would be counted as kept and more would go for them.
+                    HostLog.RetentionRowsNotRemoved(owner._logger, error, outcome.Gone.Count);
+                    foreach (Deletion deletion in outcome.Gone)
+                    {
+                        _failures++;
+                        owner._deleteFailures.Add(1, Tags(deletion.Segment, "index"));
+                    }
+
+                    _aborted = true;
+                    return;
+                }
+
+                foreach (Deletion deletion in outcome.Gone)
+                {
+                    Gone(deletion, round.Window[deletion.Segment]);
+                }
+            }
+        }
+
+        /// <summary>
+        /// Whether the file may go as planned. A segment being written never does. A file of the row's size, or none, does.
+        /// A file of another size is not what the row describes: it is read for its real length, and footage that the
+        /// file shows to be younger than its days is kept. Run off the writing thread.
+        /// </summary>
+        private bool Check(Deletion deletion, IndexedSegment row)
+        {
+            if (owner._store.IsWriting(deletion.Segment))
+            {
+                Failed(deletion, "in_use");
+                return false;
+            }
+
+            long? length;
+            try
+            {
+                using Stream? file = owner._store.OpenRead(deletion.Segment);
+                length = file?.Length;
+            }
+            catch (SegmentStoreException)
+            {
+                // The store will say what is wrong when it is asked to delete it.
+                return true;
+            }
+
+            // A row of no length is what a reconcile writes for a file it could not read: its end is its start, which is
+            // too early by up to a whole segment, so the file is asked how long it really is.
+            if (length is not { } bytes || (bytes == row.SizeBytes && row.DurationTicks > 0))
+            {
+                return true;
+            }
+
+            if (deletion.Reason == DeletionReason.Expired)
+            {
+                long fileTicks = SegmentIndex.DurationInFile(owner._store, deletion.Segment) ?? 0;
+                long end = deletion.Segment.StartUtc.UtcTicks + (Math.Max(row.DurationTicks, fileTicks) * 1000 / 9);
+                if (!HasAgedOut(deletion, end))
+                {
+                    Failed(deletion, "disagrees");
+                    HostLog.RetentionRowDisagrees(owner._logger, deletion.Segment.CameraId, StreamName(deletion.Segment.Stream), SegmentPath.For(deletion.Segment), row.SizeBytes, bytes);
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        private void Failed(Deletion deletion, string cause)
+        {
+            _failures++;
+            _excluded.Add(deletion.Segment);
+            owner._failedAt[deletion.Segment] = now;
+            owner._deleteFailures.Add(1, Tags(deletion.Segment, cause));
+        }
+
+        private void Gone(Deletion deletion, IndexedSegment row)
+        {
+            _deleted++;
+            _deletedBytes += deletion.Bytes;
+            _excluded.Add(deletion.Segment);
+            owner._failedAt.Remove(deletion.Segment);
+            string reason = deletion.Reason == DeletionReason.Expired ? "expired" : "space_pressure";
+            string footage = deletion.Class == FootageClass.Event ? "event" : "regular";
+            TagList tags = new()
+            {
+                { "camera", deletion.Segment.CameraId },
+                { "stream", StreamName(deletion.Segment.Stream) },
+                { "reason", reason },
+                { "class", footage },
+            };
+            owner._segmentsDeleted.Add(1, tags);
+            owner._bytesFreed.Add(deletion.Bytes, tags);
+            var key = (deletion.Segment.CameraId, StreamName(deletion.Segment.Stream), deletion.Reason, deletion.Class);
+            DateTimeOffset end = row.EndUtc;
+            if (_groups.TryGetValue(key, out Group? group))
+            {
+                group.Add(deletion.Bytes, deletion.Segment.StartUtc, end);
+            }
+            else
+            {
+                _groups[key] = new Group(deletion.Bytes, deletion.Segment.StartUtc, end);
+            }
+        }
+
+        private static TagList Tags(SegmentId id, string cause) => new()
+        {
+            { "camera", id.CameraId },
+            { "stream", StreamName(id.Stream) },
+            { "cause", cause },
+        };
+    }
+
+    /// <summary>Whether a segment that failed lately is still to be left alone.</summary>
+    private bool Waiting(SegmentId id, DateTimeOffset now)
+    {
+        if (!_failedAt.TryGetValue(id, out DateTimeOffset at))
+        {
+            return false;
+        }
+
+        if (now - at >= _options.RetryFailedAfter || now < at)
+        {
+            _failedAt.Remove(id);
+            return false;
+        }
+
+        return true;
+    }
+
+    private sealed record Round(IReadOnlyList<Deletion> Deletions, Dictionary<SegmentId, IndexedSegment> Window, IReadOnlyList<RetentionAlert> Alerts, bool Partial);
+
+    private sealed record Item(IndexedSegment Segment, double Key, bool Countable);
+
+    private sealed class BatchOutcome
+    {
+        public List<Deletion> Gone { get; } = [];
+
+        public List<(Deletion Deletion, string Cause, Exception Error)> Failed { get; } = [];
+    }
+
+    private sealed class Group(long bytes, DateTimeOffset from, DateTimeOffset to)
+    {
+        public int Count { get; private set; } = 1;
+
+        public long Bytes { get; private set; } = bytes;
+
+        public DateTimeOffset From { get; private set; } = from;
+
+        public DateTimeOffset To { get; private set; } = to;
+
+        public void Add(long bytes, DateTimeOffset from, DateTimeOffset to)
+        {
+            Count++;
+            Bytes += bytes;
+            From = from < From ? from : From;
+            To = to > To ? to : To;
+        }
+    }
+
+    /// <summary>One ordered read of rows for the walk, with the key of the row it holds.</summary>
+    private sealed class Source(IEnumerator<IndexedSegment> rows, double scale, HashSet<string>? skipMainsOf) : IDisposable
+    {
+        public double Scale { get; } = scale;
+
+        public IndexedSegment? Current { get; private set; }
+
+        /// <summary>The key by start of the row held: no row after it in this read has a larger one, and the row's own key by end is no larger.</summary>
+        public double Head { get; private set; }
+
+        public bool Advance(long now)
+        {
+            while (rows.MoveNext())
+            {
+                IndexedSegment segment = rows.Current;
+                if (skipMainsOf is not null && segment.Id.Stream == StreamRole.Main && skipMainsOf.Contains(segment.Id.CameraId))
+                {
+                    continue;
+                }
+
+                Current = segment;
+                Head = (now - segment.Id.StartUtc.UtcTicks) * Scale;
+                return true;
+            }
+
+            Current = null;
+            return false;
+        }
+
+        public void Dispose() => rows.Dispose();
+    }
+
+    /// <summary>What the walk took into the window, and which of it may go for space.</summary>
+    private sealed class Walk
+    {
+        private readonly List<Item> _counted = [];
+        private HashSet<SegmentId>? _allowed;
+
+        public List<IndexedSegment> Taken { get; } = [];
+
+        public long CountedBytes { get; private set; }
+
+        public int CountedSegments => _counted.Count;
+
+        /// <summary>
+        /// Every segment was read and is in the window, protected footage too: the planner's choice stands as it is,
+        /// event footage for space included.
+        /// </summary>
+        public bool Exhausted { get; set; }
+
+        /// <summary>Protected footage met on the walk was more than the window holds, so some of it is outside: the walk is never exhausted.</summary>
+        public bool Lossy { get; set; }
+
+        /// <summary>The walk reached its bound before the bytes to free: only a part of the deletions for space is proven.</summary>
+        public bool Truncated { get; private set; }
+
+        public void Take(Item item)
+        {
+            Taken.Add(item.Segment);
+            if (item.Countable)
+            {
+                _counted.Add(item);
+                CountedBytes += item.Segment.SizeBytes;
+            }
+        }
+
+        /// <summary>
+        /// Allows, of the regular footage counted, in the planner's order, the part that comes before <paramref name="needed"/>
+        /// bytes: that much goes for space whatever else is on the volume. With anything to free, that is never nothing.
+        /// </summary>
+        public void Truncate(long needed)
+        {
+            Truncated = true;
+            _allowed = [];
+            long before = 0;
+            foreach (Item item in _counted)
+            {
+                if (before >= needed)
+                {
+                    break;
+                }
+
+                _allowed.Add(item.Segment.Id);
+                before += item.Segment.SizeBytes;
+            }
+        }
+
+        public bool Allows(Deletion deletion)
+        {
+            if (Exhausted)
+            {
+                return true;
+            }
+
+            // Event footage goes for space only once no regular footage is left anywhere, which only a whole walk can show.
+            if (deletion.Class == FootageClass.Event)
+            {
+                return false;
+            }
+
+            _allowed ??= [.. _counted.Select(item => item.Segment.Id)];
+            return _allowed.Contains(deletion.Segment);
+        }
+    }
+
+    /// <summary>What protects a segment beyond its days, as the planner judges it.</summary>
+    private enum Mark
+    {
+        /// <summary>Nothing: regular footage.</summary>
+        None,
+
+        /// <summary>A counted event's protected range shares an instant with it: kept for the event days.</summary>
+        Event,
+
+        /// <summary>A locked range shares an instant with it: never deleted.</summary>
+        Locked,
+
+        /// <summary>Its camera has an event or lock row that makes no sense: nothing of the camera is deleted.</summary>
+        Held,
+    }
+
+    /// <summary>
+    /// Events and locks by camera, judged the planner's way: a segment's [start, end) (one of no length counts as the
+    /// instant at its start) shares an instant with a closed range [start − pre-roll, end + post-roll] or [start, end].
+    /// </summary>
+    private sealed class MarkIndex
+    {
+        private readonly Dictionary<string, List<(long From, long To)>> _locks = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, List<(long From, long To)>> _events = new(StringComparer.Ordinal);
+        private readonly HashSet<string> _heldCameras = new(StringComparer.Ordinal);
+        private readonly bool _holdAll;
+
+        public MarkIndex(RetentionMarks marks)
+        {
+            foreach (LockedRange locked in marks.Locked ?? [])
+            {
+                if (locked.CameraId is null)
+                {
+                    _holdAll = true;
+                }
+                else if (locked.EndUtc.UtcTicks < locked.StartUtc.UtcTicks)
+                {
+                    _heldCameras.Add(locked.CameraId);
+                }
+                else
+                {
+                    Add(_locks, locked.CameraId, locked.StartUtc.UtcTicks, locked.EndUtc.UtcTicks);
+                }
+            }
+
+            foreach (RecordedEvent recorded in marks.Events ?? [])
+            {
+                if (!recorded.Counted)
+                {
+                    continue;
+                }
+
+                if (recorded.CameraId is null)
+                {
+                    _holdAll = true;
+                }
+                else if (recorded.PreRoll < TimeSpan.Zero || recorded.PostRoll < TimeSpan.Zero || (recorded.EndUtc is { } end && end.UtcTicks < recorded.StartUtc.UtcTicks))
+                {
+                    _heldCameras.Add(recorded.CameraId);
+                }
+                else
+                {
+                    long start = recorded.StartUtc.UtcTicks;
+                    long from = start < recorded.PreRoll.Ticks ? 0 : start - recorded.PreRoll.Ticks;
+                    long to = recorded.EndUtc is { } until ? Capped(until.UtcTicks, recorded.PostRoll.Ticks) : long.MaxValue;
+                    Add(_events, recorded.CameraId, from, to);
+                }
+            }
+        }
+
+        public Mark Classify(IndexedSegment segment)
+        {
+            string camera = segment.Id.CameraId;
+            long start = segment.Id.StartUtc.UtcTicks;
+            long end = EndTicks(segment);
+            end = end > start ? end : Capped(start, 1);
+            if (Overlaps(_locks, camera, start, end))
+            {
+                return Mark.Locked;
+            }
+
+            if (_holdAll || _heldCameras.Contains(camera))
+            {
+                return Mark.Held;
+            }
+
+            return Overlaps(_events, camera, start, end) ? Mark.Event : Mark.None;
+        }
+
+        private static bool Overlaps(Dictionary<string, List<(long From, long To)>> ranges, string camera, long start, long end) =>
+            ranges.TryGetValue(camera, out List<(long From, long To)>? list) && list.Exists(range => range.From < end && start <= range.To);
+
+        private static long Capped(long value, long add) => value > long.MaxValue - add ? long.MaxValue : value + add;
+
+        private static void Add(Dictionary<string, List<(long From, long To)>> ranges, string camera, long from, long to)
+        {
+            if (!ranges.TryGetValue(camera, out List<(long From, long To)>? list))
+            {
+                ranges[camera] = list = [];
+            }
+
+            list.Add((from, to));
+        }
+    }
+}

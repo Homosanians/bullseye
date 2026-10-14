@@ -158,6 +158,10 @@ public sealed class RecordingFeed
     public void BeginSession(VideoCodec codec)
     {
         EndDrop(resumedAt: null);
+
+        // A group is measured within one session: the old session's unfinished one says nothing about the new one.
+        _groupBytes = 0;
+        _lastGroupBytes = 0;
         _post(() => Guarded(() => Recorder.BeginSession(codec), framesInHand: 0));
     }
 

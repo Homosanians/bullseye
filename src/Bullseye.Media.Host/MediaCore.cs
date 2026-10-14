@@ -455,6 +455,9 @@ public sealed class MediaCore : IAsyncDisposable
     /// <summary>The one thread that writes to the volume. Whatever else changes the volume posts its work here.</summary>
     public VolumeWriter Writer => _writer;
 
+    /// <summary>The core's meter (<see cref="MeterName"/>, scoped to this core), for what works beside it, such as retention, to measure on.</summary>
+    internal Meter Meter => _meter;
+
     /// <summary>
     /// The configuration that runs now: the last one applied, with every camera that was refused
     /// replaced by what ran for it before, or left out when nothing did. Its version is that of the
