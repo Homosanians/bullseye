@@ -443,9 +443,13 @@ public sealed class RetentionExecutorTests : IDisposable
         Assert.Equal(1, report.Deleted);
         Assert.Equal(young, OnDisk);
 
+        // Which cameras have footage cannot be told while files may be on disk without rows: no retired id is given out on it.
+        Assert.Null(report.CamerasWithFootage);
+
         _index.AddMissing(_store.Inner);
         RetentionReport later = await Executor().RunOnceAsync(CancellationToken.None);
         Assert.False(later.SpaceSkipped);
+        Assert.Equal(["gate"], later.CamerasWithFootage);
         Assert.Equal([young[2]], OnDisk);
     }
 
@@ -606,6 +610,26 @@ public sealed class RetentionExecutorTests : IDisposable
         Assert.Empty(expected.Intersect(left));
         Assert.Equal(everything.Segments.Count - expected.Count, left.Count);
         Assert.Equal(expected.Count, report.Deleted);
+    }
+
+    [Fact]
+    public async Task A_pass_that_meets_the_index_closed_by_the_stop_ends_quietly()
+    {
+        // The core stops beside retention and closes the index at the end of its stop; the pass may still be reading it.
+        Recorded(40);
+        using var cancel = new CancellationTokenSource();
+        Func<VolumeFigures?> volume = () =>
+        {
+            cancel.Cancel();
+            _index.Dispose();
+            return null;
+        };
+        var executor = new RetentionExecutor(_index, _store, work => { work(); return true; }, () => _configuration, volume, _time, _log, NoReserve);
+
+        await executor.RunAsync(cancel.Token).WaitAsync(Soon);
+
+        Assert.Empty(_log.At(LogLevel.Error));
+        Assert.Single(OnDisk);
     }
 
     [Fact]

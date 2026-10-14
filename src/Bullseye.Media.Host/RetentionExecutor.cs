@@ -83,9 +83,11 @@ public sealed record RetentionReport(
 
     /// <summary>
     /// The cameras that still have closed footage on the volume after the pass, configured or not, ordered by id. A
-    /// camera that was removed and is not here has no footage left, so its id may be given out again.
+    /// camera that was removed and is not here has no footage left, so its id may be given out again. Null when that
+    /// cannot be known: the index does not yet account for every file on the volume (<see cref="SegmentIndex.IsComplete"/>),
+    /// or closed segments wait for their rows (<see cref="SegmentIndex.PendingWrites"/>). Then no id may be given out on its word.
     /// </summary>
-    public IReadOnlyList<string> CamerasWithFootage { get; init; } = [];
+    public IReadOnlyList<string>? CamerasWithFootage { get; init; }
 
     /// <summary>How many plans the pass made and carried out.</summary>
     public int Rounds { get; init; }
@@ -226,8 +228,9 @@ public sealed class RetentionExecutor : IDisposable
             {
                 await RunOnceAsync(cancellation).ConfigureAwait(false);
             }
-            catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+            catch (Exception) when (cancellation.IsCancellationRequested)
             {
+                // Stopping: the core may be closing the index and the writing thread beside this pass. Nothing to report.
                 return;
             }
 #pragma warning disable CA1031 // Retention must come back at the next interval whatever went wrong in this one.
@@ -354,7 +357,15 @@ public sealed class RetentionExecutor : IDisposable
         }
     }
 
-    private List<string> CamerasWithFootage() => [.. _index.ClosedStreams().Select(stream => stream.CameraId).Distinct(StringComparer.Ordinal)];
+    private List<string> CamerasWithRows() => [.. _index.ClosedStreams().Select(stream => stream.CameraId).Distinct(StringComparer.Ordinal)];
+
+    /// <summary>The cameras with footage, when the index can say: see <see cref="RetentionReport.CamerasWithFootage"/>.</summary>
+    private List<string>? CamerasWithFootage()
+    {
+        // Read before the rows: an index that turns incomplete meanwhile is then not taken at its word.
+        bool known = _index.IsComplete && _index.PendingWrites == 0;
+        return known ? CamerasWithRows() : null;
+    }
 
     private static async Task<bool> WaitAsync(PeriodicTimer timer, CancellationToken cancellation)
     {
@@ -497,9 +508,9 @@ public sealed class RetentionExecutor : IDisposable
                 ForgetOldDrops();
             }
 
-            List<string> cameras = owner.CamerasWithFootage();
+            List<string>? cameras = owner.CamerasWithFootage();
             var configured = configuration.Cameras.Select(camera => camera.Id).ToHashSet(StringComparer.Ordinal);
-            foreach (string camera in _camerasBefore.Where(camera => !configured.Contains(camera) && !cameras.Contains(camera)).Order(StringComparer.Ordinal))
+            foreach (string camera in _camerasBefore.Where(camera => cameras is not null && !configured.Contains(camera) && !cameras.Contains(camera)).Order(StringComparer.Ordinal))
             {
                 HostLog.RetentionLastFootageGone(owner._logger, camera);
             }

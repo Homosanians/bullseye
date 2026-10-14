@@ -67,17 +67,19 @@ internal sealed class MediaCoreService(MediaCore core, TimeProvider time, Retent
         }
         finally
         {
-            // Retention ends first, within its own bound: it deletes through the writing thread and reads the index, which the core's stop ends.
+            // The core's stop begins at once, so retention adds nothing to its budget. Retention was told to stop by the same
+            // token: a batch still queued on the writing thread deletes nothing now, and a pass that meets the index closed ends quietly.
+            Task stopping = core.StopAsync();
             await StopRetentionAsync(retaining).ConfigureAwait(false);
-            await core.StopAsync().ConfigureAwait(false);
+            await stopping.ConfigureAwait(false);
             core.LogStatus();
         }
     }
 
     /// <summary>
-    /// Waits for the retention loop, told to stop by the same token, for at most its stop timeout. A pass that is still
-    /// in a removal held by the database is left to finish on its own: no file is deleted after the stop, and rows it
-    /// leaves without files are removed at the next pass.
+    /// Waits for the retention loop, told to stop by the same token, for at most its stop timeout, while the core stops
+    /// beside it. A pass that is still in a removal held by the database is left to finish on its own: no file is deleted
+    /// after the stop, and rows it leaves without files are removed at the next pass.
     /// </summary>
     private async Task StopRetentionAsync(Task retaining)
     {
