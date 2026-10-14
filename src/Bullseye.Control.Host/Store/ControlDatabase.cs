@@ -106,7 +106,8 @@ public sealed class ControlDatabase : IDisposable
         ) WITHOUT ROWID;
         CREATE TABLE users (
             id TEXT PRIMARY KEY,
-            name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+            name TEXT NOT NULL,
+            name_key TEXT NOT NULL UNIQUE,
             password_hash TEXT NOT NULL,
             role TEXT NOT NULL,
             created_ms INTEGER NOT NULL
@@ -118,6 +119,13 @@ public sealed class ControlDatabase : IDisposable
             last_seen_ms INTEGER NOT NULL
         ) WITHOUT ROWID;
         CREATE INDEX sessions_by_user ON sessions (user_id, last_seen_ms);
+        CREATE TABLE known_browsers (
+            token_hash BLOB PRIMARY KEY,
+            user_id TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+            created_ms INTEGER NOT NULL,
+            last_seen_ms INTEGER NOT NULL
+        ) WITHOUT ROWID;
+        CREATE INDEX known_browsers_by_user ON known_browsers (user_id, last_seen_ms);
         """,
     ];
 

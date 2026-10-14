@@ -12,6 +12,8 @@ public sealed class SignInServiceTests : IDisposable
 {
     private const int Cheap = 1_000;
     private const string Password = "a-password-nobody-else-uses";
+    private const string Checks = "bullseye.control.accounts.password_checks";
+    private const string Attempts = "bullseye.control.sign_in.attempts";
 
     private static readonly IPAddress Attacker = IPAddress.Parse("192.0.2.66");
     private static readonly IPAddress Owner = IPAddress.Parse("192.0.2.10");
@@ -19,8 +21,7 @@ public sealed class SignInServiceTests : IDisposable
     private readonly TempDirectory _directory = new();
     private readonly ManualTimeProvider _time = new(new DateTimeOffset(2026, 10, 13, 8, 0, 0, TimeSpan.Zero));
     private readonly Meter _meter = new("Bullseye.Control");
-    private readonly MeterListener _listener = new();
-    private readonly List<(string Instrument, long Value, KeyValuePair<string, object?>[] Tags)> _measured = [];
+    private readonly MeterReadings _measured;
     private readonly ControlDatabase _database;
     private readonly AccountStore _accounts;
     private readonly SignInService _signIn;
@@ -28,22 +29,7 @@ public sealed class SignInServiceTests : IDisposable
 
     public SignInServiceTests()
     {
-        _listener.InstrumentPublished = (instrument, listener) =>
-        {
-            if (ReferenceEquals(instrument.Meter, _meter))
-            {
-                listener.EnableMeasurementEvents(instrument);
-            }
-        };
-        _listener.SetMeasurementEventCallback<long>((instrument, value, tags, _) =>
-        {
-            lock (_measured)
-            {
-                _measured.Add((instrument.Name, value, tags.ToArray()));
-            }
-        });
-        _listener.Start();
-
+        _measured = new MeterReadings(_meter);
         _database = ControlDatabase.Open(Path.Combine(_directory.Path, ControlDatabase.FileName));
         _accounts = new AccountStore(_database, _time, _meter, Cheap);
         _signIn = new SignInService(_accounts, new SignInThrottle(_time), _meter);
@@ -52,21 +38,11 @@ public sealed class SignInServiceTests : IDisposable
 
     public void Dispose()
     {
-        _listener.Dispose();
+        _signIn.Dispose();
+        _measured.Dispose();
         _meter.Dispose();
         _database.Dispose();
         _directory.Dispose();
-    }
-
-    private long Measured(string instrument, string? tag = null, string? value = null)
-    {
-        lock (_measured)
-        {
-            return _measured
-                .Where(entry => entry.Instrument == instrument)
-                .Where(entry => tag is null || entry.Tags.Any(pair => pair.Key == tag && Equals(pair.Value, value)))
-                .Sum(entry => entry.Value);
-        }
     }
 
     private long Sessions()
@@ -77,17 +53,36 @@ public sealed class SignInServiceTests : IDisposable
         return (long)command.ExecuteScalar()!;
     }
 
+    /// <summary>A second user, which no route can make in Phase 1: straight into the table.</summary>
+    private void AddUser(string name, string password)
+    {
+        using SqliteConnection connection = _database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = "INSERT INTO users (id, name, name_key, password_hash, role, created_ms) VALUES ($id, $name, $key, $hash, 'Admin', 0);";
+        command.Parameters.AddWithValue("$id", Guid.NewGuid().ToString("N"));
+        command.Parameters.AddWithValue("$name", name);
+        command.Parameters.AddWithValue("$key", AccountRules.NameKey(name)!);
+        command.Parameters.AddWithValue("$hash", PasswordHasher.Hash(password, Cheap));
+        command.ExecuteNonQuery();
+    }
+
+    private SignInOutcome Guess(IPAddress? source, string? browserToken = null, string name = "admin") =>
+        _signIn.SignIn(name, "guess-number-one", source, browserToken).Outcome;
+
     [Fact]
     public void The_right_name_and_password_open_a_session_and_a_wrong_one_opens_none()
     {
         SignInResult wrong = _signIn.SignIn("admin", "not-the-password", Owner);
         SignInResult nobody = _signIn.SignIn("nobody", Password, Owner);
         SignInResult empty = _signIn.SignIn(null, null, Owner);
+        SignInResult notText = _signIn.SignIn("ad\uD800min", "\uDC00" + Password, Owner);
 
         Assert.Equal(SignInOutcome.Refused, wrong.Outcome);
         Assert.Equal(SignInOutcome.Refused, nobody.Outcome);
         Assert.Equal(SignInOutcome.Refused, empty.Outcome);
+        Assert.Equal(SignInOutcome.Refused, notText.Outcome);
         Assert.Null(wrong.SessionToken);
+        Assert.Null(wrong.BrowserToken);
         Assert.Null(wrong.User);
         Assert.Equal(0, Sessions());
 
@@ -97,7 +92,34 @@ public sealed class SignInServiceTests : IDisposable
         Assert.Equal(_admin, right.User);
         Assert.Equal(0, right.RetryAfterSeconds);
         Assert.Equal(_admin, _accounts.FindSession(right.SessionToken));
+        Assert.Matches("^[A-Za-z0-9_-]{43}$", right.BrowserToken!);
+        Assert.NotEqual(right.SessionToken, right.BrowserToken);
+        Assert.Null(_accounts.FindSession(right.BrowserToken));
         Assert.DoesNotContain(right.SessionToken!, right.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain(right.BrowserToken!, right.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void The_right_password_ten_times_in_a_row_from_one_address_signs_in_ten_times()
+    {
+        for (int i = 0; i < 10; i++)
+        {
+            Assert.Equal(SignInOutcome.SignedIn, _signIn.SignIn("admin", Password, Owner).Outcome);
+        }
+    }
+
+    [Fact]
+    public void A_right_password_forgets_the_slips_before_it_so_four_more_are_free_again()
+    {
+        for (int round = 0; round < 3; round++)
+        {
+            for (int i = 0; i < SignInThrottle.PairFailuresBeforeDelay - 1; i++)
+            {
+                Assert.Equal(SignInOutcome.Refused, Guess(Owner));
+            }
+
+            Assert.Equal(SignInOutcome.SignedIn, _signIn.SignIn("admin", Password, Owner).Outcome);
+        }
     }
 
     [Fact]
@@ -105,7 +127,7 @@ public sealed class SignInServiceTests : IDisposable
     {
         for (int minute = 0; minute < 24 * 60; minute++)
         {
-            Assert.NotEqual(SignInOutcome.SignedIn, _signIn.SignIn("admin", "guess-number-one", Attacker).Outcome);
+            Assert.NotEqual(SignInOutcome.SignedIn, Guess(Attacker));
             _time.Advance(TimeSpan.FromMinutes(1));
         }
 
@@ -124,15 +146,118 @@ public sealed class SignInServiceTests : IDisposable
         Assert.Equal(SignInOutcome.SignedIn, _signIn.SignIn("admin", Password, IPAddress.Parse("192.0.2.11")).Outcome);
     }
 
+    [Theory]
+    [InlineData("2001:db8:1:2::66", "2001:db8:1:2::10")]
+    [InlineData("fe80::66", "fe80::10")]
+    [InlineData("192.0.2.1", "192.0.2.1")]
+    public void A_guesser_on_the_owner_s_own_source_retrying_each_second_for_hours_does_not_keep_a_known_browser_out(string guesser, string owner)
+    {
+        IPAddress guesserAddress = IPAddress.Parse(guesser);
+        IPAddress ownerAddress = IPAddress.Parse(owner);
+
+        // The owner signed in from this browser once, before the guessing began.
+        string browser = _signIn.SignIn("admin", Password, ownerAddress).BrowserToken!;
+        int refusedWithoutIt = 0;
+
+        for (int second = 0; second < 4 * 3600; second++)
+        {
+            Guess(guesserAddress);
+            if (second >= 3600 && second % 600 == 0)
+            {
+                // A browser that never signed in is kept waiting by the guesser, with the right password too...
+                if (_signIn.SignIn("admin", Password, ownerAddress).Outcome == SignInOutcome.TooManyAttempts)
+                {
+                    refusedWithoutIt++;
+                }
+
+                // ...and the owner's browser gets in, every time, and keeps its token.
+                SignInResult known = _signIn.SignIn("admin", Password, ownerAddress, browser);
+                Assert.Equal(SignInOutcome.SignedIn, known.Outcome);
+                Assert.Equal(browser, known.BrowserToken);
+            }
+
+            _time.Advance(TimeSpan.FromSeconds(1));
+        }
+
+        Assert.Equal(18, refusedWithoutIt);
+    }
+
+    [Fact]
+    public void A_known_browser_gets_in_after_its_own_slip_while_its_source_waits()
+    {
+        string browser = _signIn.SignIn("admin", Password, Owner).BrowserToken!;
+        while (Guess(Owner) != SignInOutcome.TooManyAttempts)
+        {
+        }
+
+        Assert.Equal(SignInOutcome.Refused, Guess(Owner, browser));
+        Assert.Equal(SignInOutcome.SignedIn, _signIn.SignIn("admin", Password, Owner, browser).Outcome);
+        Assert.Equal(SignInOutcome.TooManyAttempts, _signIn.SignIn("admin", Password, Owner).Outcome);
+    }
+
+    [Fact]
+    public void A_token_gives_no_more_guesses_than_a_source_does_wherever_it_is_used_from()
+    {
+        string browser = _signIn.SignIn("admin", Password, Owner).BrowserToken!;
+        int address = 0;
+        IPAddress Next() => new([198, 51, 100, (byte)address++]);
+
+        for (int i = 0; i < SignInThrottle.PairFailuresBeforeDelay; i++)
+        {
+            Assert.Equal(SignInOutcome.Refused, Guess(Next(), browser));
+        }
+
+        int[] waits = [30, 60, 120, 240, 480, 900, 900];
+        foreach (int seconds in waits)
+        {
+            SignInResult refused = _signIn.SignIn("admin", Password, Next(), browser);
+            Assert.Equal(SignInOutcome.TooManyAttempts, refused.Outcome);
+            Assert.Equal(seconds, refused.RetryAfterSeconds);
+            _time.Advance(TimeSpan.FromSeconds(seconds));
+            Assert.Equal(SignInOutcome.Refused, Guess(Next(), browser));
+        }
+    }
+
+    [Fact]
+    public void A_token_that_is_invented_or_another_user_s_is_the_same_as_none()
+    {
+        AddUser("Guest", "the-guest-s-password");
+        string guestBrowser = _signIn.SignIn("guest", "the-guest-s-password", Attacker).BrowserToken!;
+        string invented = new('x', 43);
+        Assert.NotNull(_accounts.KnownBrowserKey(guestBrowser, "guest"));
+        Assert.Null(_accounts.KnownBrowserKey(guestBrowser, "admin"));
+        Assert.Null(_accounts.KnownBrowserKey(invented, "admin"));
+        Assert.Null(_accounts.KnownBrowserKey(null, "admin"));
+        Assert.Null(_accounts.KnownBrowserKey(guestBrowser, "ad\uD800min"));
+
+        // Five failures for the admin's name from one address, whatever token rides along: the same count.
+        string?[] tokens = [guestBrowser, invented, null, guestBrowser, invented];
+        foreach (string? token in tokens)
+        {
+            Assert.Equal(SignInOutcome.Refused, Guess(Attacker, token));
+        }
+
+        Assert.Equal(SignInOutcome.TooManyAttempts, Guess(Attacker, guestBrowser));
+        Assert.Equal(SignInOutcome.TooManyAttempts, Guess(Attacker, invented));
+        Assert.Equal(SignInOutcome.TooManyAttempts, Guess(Attacker));
+
+        // A sign-in with another user's token gets a token of its own and leaves the other's alone.
+        SignInResult admin = _signIn.SignIn("admin", Password, Owner, guestBrowser);
+        Assert.Equal(SignInOutcome.SignedIn, admin.Outcome);
+        Assert.NotEqual(guestBrowser, admin.BrowserToken);
+        Assert.NotNull(_accounts.KnownBrowserKey(admin.BrowserToken, "admin"));
+        Assert.NotNull(_accounts.KnownBrowserKey(guestBrowser, "guest"));
+    }
+
     [Fact]
     public void A_throttled_attempt_does_not_run_the_password_hash()
     {
         for (int i = 0; i < SignInThrottle.PairFailuresBeforeDelay; i++)
         {
-            Assert.Equal(SignInOutcome.Refused, _signIn.SignIn("admin", "guess-number-one", Attacker).Outcome);
+            Assert.Equal(SignInOutcome.Refused, Guess(Attacker));
         }
 
-        long before = Measured("bullseye.control.accounts.password_checks");
+        long before = _measured.Sum(Checks);
         Assert.Equal(SignInThrottle.PairFailuresBeforeDelay, before);
 
         for (int i = 0; i < 200; i++)
@@ -142,8 +267,43 @@ public sealed class SignInServiceTests : IDisposable
             Assert.Equal(30, refused.RetryAfterSeconds);
         }
 
-        Assert.Equal(before, Measured("bullseye.control.accounts.password_checks"));
+        Assert.Equal(before, _measured.Sum(Checks));
         Assert.Equal(0, Sessions());
+    }
+
+    [Fact]
+    public void When_every_password_check_is_busy_an_attempt_is_turned_away_for_a_second_uncounted_and_a_known_browser_is_not()
+    {
+        using var busy = new SignInService(_accounts, new SignInThrottle(_time), _meter, concurrentChecks: 2, TimeSpan.FromMilliseconds(5));
+        string browser = busy.SignIn("admin", Password, Owner).BrowserToken!;
+        Assert.True(busy.TryOccupyCheck());
+        Assert.True(busy.TryOccupyCheck());
+        Assert.False(busy.TryOccupyCheck());
+        long checks = _measured.Sum(Checks);
+
+        // Far more than the free failures: none of them is counted against the source.
+        for (int i = 0; i < 30; i++)
+        {
+            SignInResult turnedAway = busy.SignIn("admin", i % 2 == 0 ? Password : "guess-number-one", Attacker);
+            Assert.Equal(SignInOutcome.TooManyAttempts, turnedAway.Outcome);
+            Assert.Equal(1, turnedAway.RetryAfterSeconds);
+            Assert.Null(turnedAway.SessionToken);
+        }
+
+        Assert.Equal(checks, _measured.Sum(Checks));
+        Assert.Equal(30, _measured.Sum(Attempts, "outcome", "busy"));
+        Assert.Equal(0, _measured.Sum(Attempts, "outcome", "throttled"));
+
+        Assert.Equal(SignInOutcome.SignedIn, busy.SignIn("admin", Password, Attacker, browser).Outcome);
+        Assert.Equal(SignInOutcome.Refused, busy.SignIn("admin", "guess-number-one", Attacker, browser).Outcome);
+        Assert.Equal(checks + 2, _measured.Sum(Checks));
+    }
+
+    [Fact]
+    public void Half_the_processors_and_at_least_one_check_passwords_at_once_and_the_wait_for_one_is_short()
+    {
+        Assert.Equal(Math.Max(1, Environment.ProcessorCount / 2), SignInService.MaxConcurrentChecks);
+        Assert.Equal(TimeSpan.FromMilliseconds(500), SignInService.QueueWait);
     }
 
     [Fact]
@@ -152,23 +312,21 @@ public sealed class SignInServiceTests : IDisposable
         _signIn.SignIn("admin", Password, Owner);
         for (int i = 0; i < SignInThrottle.PairFailuresBeforeDelay + 2; i++)
         {
-            _signIn.SignIn("admin", "guess-number-one", Attacker);
+            Guess(Attacker);
         }
 
-        Assert.Equal(1, Measured("bullseye.control.sign_in.attempts", "outcome", "signed_in"));
-        Assert.Equal(SignInThrottle.PairFailuresBeforeDelay, Measured("bullseye.control.sign_in.attempts", "outcome", "refused"));
-        Assert.Equal(2, Measured("bullseye.control.sign_in.attempts", "outcome", "throttled"));
-        Assert.Equal(1, Measured("bullseye.control.sessions.opened"));
-        lock (_measured)
+        Assert.Equal(1, _measured.Sum(Attempts, "outcome", "signed_in"));
+        Assert.Equal(SignInThrottle.PairFailuresBeforeDelay, _measured.Sum(Attempts, "outcome", "refused"));
+        Assert.Equal(2, _measured.Sum(Attempts, "outcome", "throttled"));
+        Assert.Equal(1, _measured.Sum("bullseye.control.sessions.opened"));
+        Assert.Equal(1 + SignInThrottle.PairFailuresBeforeDelay, _measured.Count("bullseye.control.accounts.password_check.duration"));
+        Assert.All(_measured.Tags, tag =>
         {
-            Assert.All(_measured.SelectMany(entry => entry.Tags), tag =>
-            {
-                Assert.True(tag.Key is "outcome" or "reason", tag.Key);
-                string text = Assert.IsType<string>(tag.Value);
-                Assert.DoesNotContain("admin", text, StringComparison.OrdinalIgnoreCase);
-                Assert.DoesNotContain("192.0.2", text, StringComparison.Ordinal);
-            });
-        }
+            Assert.True(tag.Key is "outcome" or "reason", tag.Key);
+            string text = Assert.IsType<string>(tag.Value);
+            Assert.DoesNotContain("admin", text, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("192.0.2", text, StringComparison.Ordinal);
+        });
     }
 
     [Fact]
@@ -183,10 +341,10 @@ public sealed class SignInServiceTests : IDisposable
         _accounts.OpenSession(_admin.Id);
 
         Assert.Null(_accounts.FindSession(second));
-        Assert.Equal(1, Measured("bullseye.control.sessions.ended", "reason", "signed_out"));
-        Assert.Equal(1, Measured("bullseye.control.sessions.ended", "reason", "password_changed"));
-        Assert.Equal(1, Measured("bullseye.control.sessions.ended", "reason", "expired"));
-        Assert.Equal(0, Measured("bullseye.control.sessions.ended", "reason", "limit"));
+        Assert.Equal(1, _measured.Sum("bullseye.control.sessions.ended", "reason", "signed_out"));
+        Assert.Equal(1, _measured.Sum("bullseye.control.sessions.ended", "reason", "password_changed"));
+        Assert.Equal(1, _measured.Sum("bullseye.control.sessions.ended", "reason", "expired"));
+        Assert.Equal(0, _measured.Sum("bullseye.control.sessions.ended", "reason", "limit"));
     }
 
     [Theory]

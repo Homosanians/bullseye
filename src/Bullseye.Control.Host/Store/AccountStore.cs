@@ -13,12 +13,39 @@ namespace Bullseye.Control.Host.Store;
 public sealed record UserRecord(string Id, string Name, Role Role);
 
 /// <summary>
-/// Users and their sessions.
+/// The two tokens a sign-in gives the browser. Not a record, so that no <c>ToString</c> prints them.
+/// </summary>
+public sealed class SessionTokens
+{
+    internal SessionTokens(string sessionToken, string browserToken)
+    {
+        SessionToken = sessionToken;
+        BrowserToken = browserToken;
+    }
+
+    /// <summary>The value of the session cookie.</summary>
+    public string SessionToken { get; }
+
+    /// <summary>
+    /// The value of the known-browser cookie: the one that was presented when it was this user's
+    /// and still good, otherwise a new one. It signs nobody in; see <see cref="AccountStore"/>.
+    /// </summary>
+    public string BrowserToken { get; }
+}
+
+/// <summary>
+/// Users, their sessions and the browsers they have signed in from.
+/// <para>
+/// Names. A user has the name as it was typed (shown) and its comparison form
+/// (<see cref="AccountRules.NameKey"/>), which is unique and is what a sign-in is looked up by.
+/// </para>
 /// <para>
 /// Passwords are stored as <see cref="PasswordHasher"/> writes them. A sign-in with the right
 /// password whose stored hash is below this release's cost stores a new hash at that cost
-/// (<see cref="Verify"/>). A name that does not exist is verified against a hash nobody's password
-/// matches, made at the same cost, so that the time an answer takes does not say which names exist.
+/// (<see cref="Verify"/>). A name that does not exist, and a user whose stored hash cannot be
+/// read, is verified against a hash nobody's password matches, made at the same cost, so that the
+/// time an answer takes does not say which names exist. Every verification adds the iterations it
+/// ran to a counter, which is how the tests hold that to be so.
 /// </para>
 /// <para>
 /// A session is a random 256-bit token, given to the browser once and stored here only as its
@@ -26,7 +53,19 @@ public sealed record UserRecord(string Id, string Name, Role Role);
 /// used for <see cref="SessionIdleLimit"/>, <see cref="SessionLifetime"/> after it was opened
 /// however much it is used, when its user's password changes (every session but the one that
 /// changed it), or when its user opens more than <see cref="MaxSessionsPerUser"/> (the one used
-/// longest ago ends first).
+/// longest ago ends first). A session dated more than a day ahead of the clock is refused: it was
+/// opened while the clock was wrong and would otherwise outlive its lifetime.
+/// </para>
+/// <para>
+/// A known browser is a second random 256-bit token, given at a sign-in that succeeded
+/// (<see cref="OpenSessionFromBrowser"/>) and stored the same way. It gives no access to anything.
+/// It only says "the right password for this user was once typed in this browser", which lets the
+/// sign-in throttle count that browser's attempts apart from the address it shares with others
+/// (<see cref="KnownBrowserKey"/>). It is kept across sign-out, lasts
+/// <see cref="KnownBrowserLifetime"/> from the last sign-in with it, and a user has at most
+/// <see cref="MaxKnownBrowsersPerUser"/> (the one used longest ago goes first). A password change
+/// forgets every one but that of the browser that made the change: the change is what a user does
+/// when someone else may know the password, and whoever that is has a known browser too.
 /// </para>
 /// <para>
 /// Writes. Every commit of the control database waits for the disk, so the time of last use is
@@ -51,8 +90,17 @@ public sealed class AccountStore
     /// <summary>The time of last use is written at most this often, so a busy session is not a write per request.</summary>
     public static readonly TimeSpan TouchInterval = TimeSpan.FromMinutes(1);
 
+    /// <summary>A session dated further ahead of the clock than this is refused.</summary>
+    public static readonly TimeSpan ClockTolerance = TimeSpan.FromDays(1);
+
+    /// <summary>A known browser is forgotten this long after the last sign-in from it.</summary>
+    public static readonly TimeSpan KnownBrowserLifetime = TimeSpan.FromDays(365);
+
     /// <summary>The live sessions one user can have. Opening one more ends the one used longest ago.</summary>
     public const int MaxSessionsPerUser = 16;
+
+    /// <summary>The known browsers one user can have. One more forgets the one used longest ago.</summary>
+    public const int MaxKnownBrowsersPerUser = 32;
 
     // A token of ours is 43 characters; anything much longer is not worth hashing.
     private const int MaxTokenLength = 128;
@@ -67,6 +115,8 @@ public sealed class AccountStore
     private readonly int _iterations;
     private readonly string _noSuchUser;
     private readonly Counter<long> _passwordChecks;
+    private readonly Counter<long> _hashIterations;
+    private readonly Histogram<double> _checkDuration;
     private readonly Counter<long> _rehashes;
     private readonly Counter<long> _opened;
     private readonly Counter<long> _ended;
@@ -74,7 +124,7 @@ public sealed class AccountStore
 
     /// <param name="database">The control database.</param>
     /// <param name="time">The clock sessions are timed by.</param>
-    /// <param name="meter">The process's <c>Bullseye.Control</c> meter, owned by the host; the store adds its counters to it.</param>
+    /// <param name="meter">The process's <c>Bullseye.Control</c> meter, owned by the host; the store adds its instruments to it.</param>
     public AccountStore(ControlDatabase database, TimeProvider time, Meter meter)
         : this(database, time, meter, PasswordHasher.Iterations)
     {
@@ -95,7 +145,15 @@ public sealed class AccountStore
         _passwordChecks = meter.CreateCounter<long>(
             "bullseye.control.accounts.password_checks",
             "{check}",
-            "Passwords put through the hash to verify them, whatever came of it. Each costs a fifth of a second of one processor.");
+            "Passwords put through the hash to verify them, whatever came of it.");
+        _hashIterations = meter.CreateCounter<long>(
+            "bullseye.control.accounts.password_hash_iterations",
+            "{iteration}",
+            "PBKDF2 iterations run to verify passwords. Every check runs the cost of a stored hash, also for a name that does not exist.");
+        _checkDuration = meter.CreateHistogram<double>(
+            "bullseye.control.accounts.password_check.duration",
+            "s",
+            "How long one password check took, hash included. It says what a sign-in costs on this machine.");
         _rehashes = meter.CreateCounter<long>(
             "bullseye.control.accounts.password_rehashes",
             "{hash}",
@@ -138,6 +196,7 @@ public sealed class AccountStore
         }
 
         var user = new UserRecord(Guid.NewGuid().ToString("N"), name.Trim(), Role.Admin);
+        string nameKey = AccountRules.NameKey(name)!;
         string hash = PasswordHasher.Hash(password, _iterations);
         long now = Now();
         return _database.Write((connection, transaction) =>
@@ -145,11 +204,12 @@ public sealed class AccountStore
             using SqliteCommand command = connection.CreateCommand();
             command.Transaction = transaction;
             command.CommandText = """
-                INSERT INTO users (id, name, password_hash, role, created_ms)
-                SELECT $id, $name, $hash, $role, $now WHERE NOT EXISTS (SELECT 1 FROM users);
+                INSERT INTO users (id, name, name_key, password_hash, role, created_ms)
+                SELECT $id, $name, $key, $hash, $role, $now WHERE NOT EXISTS (SELECT 1 FROM users);
                 """;
             command.Parameters.AddWithValue("$id", user.Id);
             command.Parameters.AddWithValue("$name", user.Name);
+            command.Parameters.AddWithValue("$key", nameKey);
             command.Parameters.AddWithValue("$hash", hash);
             command.Parameters.AddWithValue("$role", user.Role.ToString());
             command.Parameters.AddWithValue("$now", now);
@@ -158,33 +218,38 @@ public sealed class AccountStore
     }
 
     /// <summary>
-    /// The user of this name when the password is theirs. A name that does not exist, and a name or
-    /// a password too long to be anyone's, takes as long to refuse as a wrong password. Every call
-    /// runs the hash once: the caller keeps guesses away from it (the sign-in throttle).
+    /// The user of this name when the password is theirs. Every other case takes as long to refuse
+    /// as a wrong password: a name that does not exist, a name or a password that cannot be
+    /// anyone's (too long, not well-formed text), a user whose stored hash or role cannot be read.
+    /// Never throws for what was typed. Every call runs the hash once: the caller keeps guesses
+    /// away from it (the sign-in throttle).
     /// </summary>
     public UserRecord? Verify(string name, string password)
     {
         ArgumentNullException.ThrowIfNull(name);
         ArgumentNullException.ThrowIfNull(password);
-        _passwordChecks.Add(1);
+        long started = _time.GetTimestamp();
         UserRecord? user = null;
         string hash = _noSuchUser;
-        string trimmed = name.Trim();
-        if (trimmed.Length is > 0 and <= AccountRules.MaxNameLength)
+        if (AccountRules.NameKey(name) is { } nameKey)
         {
             using SqliteConnection connection = _database.Connect();
             using SqliteCommand command = connection.CreateCommand();
-            command.CommandText = "SELECT id, name, role, password_hash FROM users WHERE name = $name;";
-            command.Parameters.AddWithValue("$name", trimmed);
+            command.CommandText = "SELECT id, name, role, password_hash FROM users WHERE name_key = $key;";
+            command.Parameters.AddWithValue("$key", nameKey);
             using SqliteDataReader reader = command.ExecuteReader();
-            if (reader.Read() && ReadUser(reader) is { } found)
+            if (reader.Read() && ReadUser(reader) is { } found && PasswordHasher.IsReadable(reader.GetString(3)))
             {
                 user = found;
                 hash = reader.GetString(3);
             }
         }
 
-        if (!PasswordHasher.Verify(password, hash) || user is null)
+        bool right = PasswordHasher.Verify(password, hash, out int iterationsRun);
+        _passwordChecks.Add(1);
+        _hashIterations.Add(iterationsRun);
+        _checkDuration.Record(_time.GetElapsedTime(started).TotalSeconds);
+        if (!right || user is null)
         {
             return null;
         }
@@ -198,26 +263,39 @@ public sealed class AccountStore
     }
 
     /// <summary>
-    /// Gives a user a new password and ends every session of theirs but the one named, so that
-    /// whoever else was signed in with the old password is out. This does not ask for the old
-    /// password: the caller verifies it first, through the same throttle as a sign-in.
+    /// Gives a user a new password, ends every session of theirs but the one named, and forgets
+    /// every known browser of theirs but the one named, so that whoever else was signed in with the
+    /// old password is out.
+    /// <para>
+    /// For the task that adds a route to this (none exists in Phase 1). First: this does not ask
+    /// for the old password. The route must verify it through the sign-in throttle without opening
+    /// a session; that needs a method on <c>SignInService</c> beside <c>SignIn</c> (Begin, Verify,
+    /// Succeeded), which is not written yet. Second: a sign-in that verified the OLD password just
+    /// before this change can still open its session just after it, because verifying and opening
+    /// are two steps. Close that in the same change: open the session in the write that checks the
+    /// stored hash is still the one verified, or keep the time of the change on the user and
+    /// refuse sessions older than it other than the kept one.
+    /// </para>
     /// </summary>
     /// <param name="userId">The user.</param>
     /// <param name="newPassword">The new password.</param>
     /// <param name="keepSessionToken">The token of the session that makes the change, which stays; null to end them all.</param>
+    /// <param name="keepBrowserToken">The known-browser token of the browser that makes the change, which stays; null to forget them all.</param>
     /// <returns>False when there is no such user; nothing was changed.</returns>
     /// <exception cref="ArgumentException">The password is outside <see cref="AccountRules"/>.</exception>
-    public bool ChangePassword(string userId, string newPassword, string? keepSessionToken)
+    public bool ChangePassword(string userId, string newPassword, string? keepSessionToken, string? keepBrowserToken = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(userId);
         ArgumentNullException.ThrowIfNull(newPassword);
-        if (AccountRules.CheckPassword(newPassword) is { } problem)
+        string? name = NameOf(userId);
+        if (AccountRules.CheckPassword(newPassword, name) is { } problem)
         {
             throw new ArgumentException(problem.Message);
         }
 
         string hash = PasswordHasher.Hash(newPassword, _iterations);
-        byte[] keep = IsToken(keepSessionToken) ? HashOf(keepSessionToken!) : [];
+        byte[] keepSession = IsToken(keepSessionToken) ? HashOf(keepSessionToken!) : [];
+        byte[] keepBrowser = IsToken(keepBrowserToken) ? HashOf(keepBrowserToken!) : [];
         long now = Now();
         (bool changed, int expired, int ended) = _database.Write((connection, transaction) =>
         {
@@ -227,7 +305,8 @@ public sealed class AccountStore
                 return (false, swept, 0);
             }
 
-            int others = Execute(connection, transaction, "DELETE FROM sessions WHERE user_id = $user AND token_hash <> $keep;", ("$user", userId), ("$keep", keep));
+            int others = Execute(connection, transaction, "DELETE FROM sessions WHERE user_id = $user AND token_hash <> $keep;", ("$user", userId), ("$keep", keepSession));
+            Execute(connection, transaction, "DELETE FROM known_browsers WHERE user_id = $user AND token_hash <> $keep;", ("$user", userId), ("$keep", keepBrowser));
             return (true, swept, others);
         });
         Count(expired, EndedByTime);
@@ -235,42 +314,42 @@ public sealed class AccountStore
         return changed;
     }
 
-    /// <summary>Opens a session for a user that exists.</summary>
+    /// <summary>Opens a session for a user that exists, without a known-browser token.</summary>
     /// <returns>The token to give the browser. It is not stored and cannot be read back.</returns>
-    public string OpenSession(string userId)
-    {
-        ArgumentException.ThrowIfNullOrEmpty(userId);
-        string token = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
-        byte[] hash = HashOf(token);
-        long now = Now();
-        (int expired, int overLimit) = _database.Write((connection, transaction) =>
-        {
-            int swept = Sweep(connection, transaction, now);
+    public string OpenSession(string userId) => Open(userId, browserToken: null, remember: false).SessionToken;
 
-            // Room is made before the new row is there, so the new session is never the one that goes.
-            int pushedOut = Execute(
-                connection,
-                transaction,
-                """
-                DELETE FROM sessions WHERE token_hash IN (
-                    SELECT token_hash FROM sessions WHERE user_id = $user
-                    ORDER BY last_seen_ms DESC, created_ms DESC LIMIT -1 OFFSET $keep);
-                """,
-                ("$user", userId),
-                ("$keep", MaxSessionsPerUser - 1));
-            Execute(
-                connection,
-                transaction,
-                "INSERT INTO sessions (token_hash, user_id, created_ms, last_seen_ms) VALUES ($hash, $user, $now, $now);",
-                ("$hash", hash),
-                ("$user", userId),
-                ("$now", now));
-            return (swept, pushedOut);
-        });
-        _opened.Add(1);
-        Count(expired, EndedByTime);
-        Count(overLimit, EndedByLimit);
-        return token;
+    /// <summary>
+    /// Opens a session after the right password was typed, and makes the browser a known one, in one
+    /// write. For a sign-in and for the first-run setup.
+    /// </summary>
+    /// <param name="userId">A user that exists.</param>
+    /// <param name="browserToken">The known-browser token the browser presented, or null. When it is this user's and still good it is kept (and its time renewed); otherwise a new one is made.</param>
+    /// <returns>Both tokens to give the browser. Neither is stored and neither can be read back.</returns>
+    public SessionTokens OpenSessionFromBrowser(string userId, string? browserToken) => Open(userId, browserToken, remember: true);
+
+    /// <summary>
+    /// What the sign-in throttle counts a browser's attempts under, when the token is a known
+    /// browser of the user of this name; null when it is not (no token, an invented one, one that
+    /// has lapsed, one of another user). One read, no hash of a password and no write.
+    /// </summary>
+    public string? KnownBrowserKey(string? browserToken, string? name)
+    {
+        if (!IsToken(browserToken) || AccountRules.NameKey(name) is not { } nameKey)
+        {
+            return null;
+        }
+
+        byte[] hash = HashOf(browserToken!);
+        using SqliteConnection connection = _database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT 1 FROM known_browsers JOIN users ON users.id = known_browsers.user_id
+            WHERE known_browsers.token_hash = $hash AND users.name_key = $key AND known_browsers.last_seen_ms > $oldest;
+            """;
+        command.Parameters.AddWithValue("$hash", hash);
+        command.Parameters.AddWithValue("$key", nameKey);
+        command.Parameters.AddWithValue("$oldest", Now() - Milliseconds(KnownBrowserLifetime));
+        return command.ExecuteScalar() is null ? null : Convert.ToHexString(hash);
     }
 
     /// <summary>
@@ -308,7 +387,9 @@ public sealed class AccountStore
             lastSeen = reader.GetInt64(4);
         }
 
-        if (now - lastSeen >= Milliseconds(SessionIdleLimit) || now - created >= Milliseconds(SessionLifetime))
+        if (now - lastSeen >= Milliseconds(SessionIdleLimit)
+            || now - created >= Milliseconds(SessionLifetime)
+            || created - now > Milliseconds(ClockTolerance))
         {
             return null;
         }
@@ -321,7 +402,7 @@ public sealed class AccountStore
         return user;
     }
 
-    /// <summary>Ends a session: its row is deleted. A token that names no session is ignored.</summary>
+    /// <summary>Ends a session: its row is deleted. A token that names no session is ignored. The known browser stays.</summary>
     public void CloseSession(string? token)
     {
         if (!IsToken(token))
@@ -340,6 +421,34 @@ public sealed class AccountStore
         Count(closed, EndedBySignOut);
     }
 
+    /// <summary>
+    /// Stores the password again at this release's cost. Only while the stored hash is still the one
+    /// that was verified, so a password changed in the meantime is not put back. A failure to write
+    /// is left for the next sign-in.
+    /// </summary>
+    internal void Rehash(string userId, string password, string verified)
+    {
+        string renewed = PasswordHasher.Hash(password, _iterations);
+        try
+        {
+            int replaced = _database.Write((connection, transaction) => Execute(
+                connection,
+                transaction,
+                "UPDATE users SET password_hash = $renewed WHERE id = $user AND password_hash = $verified;",
+                ("$renewed", renewed),
+                ("$user", userId),
+                ("$verified", verified)));
+            _rehashes.Add(replaced);
+        }
+        catch (SqliteException)
+        {
+            // The sign-in stands; the old hash still verifies and is replaced at the next one.
+        }
+    }
+
+    private static string NewToken() =>
+        Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+
     private static bool IsToken(string? token) => token is { Length: > 0 and <= MaxTokenLength };
 
     private static byte[] HashOf(string token) => SHA256.HashData(Encoding.UTF8.GetBytes(token));
@@ -352,14 +461,25 @@ public sealed class AccountStore
             ? new UserRecord(reader.GetString(0), reader.GetString(1), role)
             : null;
 
-    /// <summary>Removes every session that has ended by time. Run inside a write that happens anyway.</summary>
-    private static int Sweep(SqliteConnection connection, SqliteTransaction transaction, long now) =>
+    /// <summary>
+    /// Removes every session that has ended by time and every known browser that has lapsed. Run
+    /// inside a write that happens anyway.
+    /// </summary>
+    /// <returns>The sessions removed.</returns>
+    private static int Sweep(SqliteConnection connection, SqliteTransaction transaction, long now)
+    {
         Execute(
+            connection,
+            transaction,
+            "DELETE FROM known_browsers WHERE last_seen_ms <= $oldest;",
+            ("$oldest", now - Milliseconds(KnownBrowserLifetime)));
+        return Execute(
             connection,
             transaction,
             "DELETE FROM sessions WHERE last_seen_ms <= $idle OR created_ms <= $oldest;",
             ("$idle", now - Milliseconds(SessionIdleLimit)),
             ("$oldest", now - Milliseconds(SessionLifetime)));
+    }
 
     private static int Execute(SqliteConnection connection, SqliteTransaction transaction, string sql, params (string Name, object Value)[] parameters)
     {
@@ -372,6 +492,87 @@ public sealed class AccountStore
         }
 
         return command.ExecuteNonQuery();
+    }
+
+    private SessionTokens Open(string userId, string? browserToken, bool remember)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(userId);
+        string sessionToken = NewToken();
+        byte[] sessionHash = HashOf(sessionToken);
+        byte[]? presented = remember && IsToken(browserToken) ? HashOf(browserToken!) : null;
+        string freshBrowser = NewToken();
+        long now = Now();
+        (int expired, int overLimit, bool kept) = _database.Write((connection, transaction) =>
+        {
+            int swept = Sweep(connection, transaction, now);
+
+            // Room is made before the new row is there, so the new session is never the one that goes.
+            int pushedOut = Execute(
+                connection,
+                transaction,
+                """
+                DELETE FROM sessions WHERE token_hash IN (
+                    SELECT token_hash FROM sessions WHERE user_id = $user
+                    ORDER BY last_seen_ms DESC, created_ms DESC LIMIT -1 OFFSET $keep);
+                """,
+                ("$user", userId),
+                ("$keep", MaxSessionsPerUser - 1));
+            Execute(
+                connection,
+                transaction,
+                "INSERT INTO sessions (token_hash, user_id, created_ms, last_seen_ms) VALUES ($hash, $user, $now, $now);",
+                ("$hash", sessionHash),
+                ("$user", userId),
+                ("$now", now));
+            if (!remember)
+            {
+                return (swept, pushedOut, false);
+            }
+
+            // The sweep above has removed a lapsed one, so a row that is still there is good.
+            bool known = presented is not null && Execute(
+                connection,
+                transaction,
+                "UPDATE known_browsers SET last_seen_ms = $now WHERE token_hash = $hash AND user_id = $user;",
+                ("$now", now),
+                ("$hash", presented),
+                ("$user", userId)) == 1;
+            if (!known)
+            {
+                Execute(
+                    connection,
+                    transaction,
+                    """
+                    DELETE FROM known_browsers WHERE token_hash IN (
+                        SELECT token_hash FROM known_browsers WHERE user_id = $user
+                        ORDER BY last_seen_ms DESC, created_ms DESC LIMIT -1 OFFSET $keep);
+                    """,
+                    ("$user", userId),
+                    ("$keep", MaxKnownBrowsersPerUser - 1));
+                Execute(
+                    connection,
+                    transaction,
+                    "INSERT INTO known_browsers (token_hash, user_id, created_ms, last_seen_ms) VALUES ($hash, $user, $now, $now);",
+                    ("$hash", HashOf(freshBrowser)),
+                    ("$user", userId),
+                    ("$now", now));
+            }
+
+            return (swept, pushedOut, known);
+        });
+        _opened.Add(1);
+        Count(expired, EndedByTime);
+        Count(overLimit, EndedByLimit);
+        return new SessionTokens(sessionToken, kept ? browserToken! : remember ? freshBrowser : string.Empty);
+    }
+
+    private string? NameOf(string userId)
+    {
+        using SqliteConnection connection = _database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = "SELECT name FROM users WHERE id = $user;";
+        command.Parameters.AddWithValue("$user", userId);
+        return command.ExecuteScalar() as string;
     }
 
     private long Now() => _time.GetUtcNow().ToUnixTimeMilliseconds();
@@ -408,31 +609,6 @@ public sealed class AccountStore
         catch (SqliteException)
         {
             _touchFailures.Add(1);
-        }
-    }
-
-    /// <summary>
-    /// Stores the password again at this release's cost. Only while the stored hash is still the one
-    /// that was verified, so a password changed in the meantime is not put back. A failure to write
-    /// is left for the next sign-in.
-    /// </summary>
-    private void Rehash(string userId, string password, string verified)
-    {
-        string renewed = PasswordHasher.Hash(password, _iterations);
-        try
-        {
-            int replaced = _database.Write((connection, transaction) => Execute(
-                connection,
-                transaction,
-                "UPDATE users SET password_hash = $renewed WHERE id = $user AND password_hash = $verified;",
-                ("$renewed", renewed),
-                ("$user", userId),
-                ("$verified", verified)));
-            _rehashes.Add(replaced);
-        }
-        catch (SqliteException)
-        {
-            // The sign-in stands; the old hash still verifies and is replaced at the next one.
         }
     }
 }

@@ -95,6 +95,57 @@ public class PasswordHasherTests
     }
 
     [Fact]
+    public void A_password_is_the_same_however_its_accents_and_wide_letters_were_typed_and_case_still_counts()
+    {
+        string hash = PasswordHasher.Hash("passéword-１", Cheap);
+
+        Assert.True(PasswordHasher.Verify("passéword-1", hash));
+        Assert.True(PasswordHasher.Verify("passéword-1", hash));
+        Assert.False(PasswordHasher.Verify("password-1", hash));
+        Assert.False(PasswordHasher.Verify("Passéword-1", hash));
+        Assert.True(PasswordHasher.TryPrepare("é", out string prepared));
+        Assert.Equal("é", prepared);
+    }
+
+    [Fact]
+    public void The_maximum_counts_the_normalised_form_and_a_text_far_past_it_is_not_normalised_at_all()
+    {
+        // 256 letters, each typed as a letter and its accent: 512 code units, 256 after normalisation.
+        string decomposed = string.Concat(Enumerable.Repeat("é", PasswordHasher.MaxPasswordLength));
+        string hash = PasswordHasher.Hash(decomposed, Cheap);
+
+        Assert.True(PasswordHasher.Verify(new string('é', PasswordHasher.MaxPasswordLength), hash));
+        Assert.False(PasswordHasher.TryPrepare(decomposed + "é", out _));
+        Assert.False(PasswordHasher.TryPrepare(string.Concat(Enumerable.Repeat("é", 513)), out _));
+        Assert.False(PasswordHasher.TryPrepare(null, out _));
+    }
+
+    [Fact]
+    public void A_password_with_half_a_surrogate_pair_is_not_hashed_and_a_check_of_it_runs_the_hash_and_refuses_without_throwing()
+    {
+        string hash = PasswordHasher.Hash("sim-admin-1", Cheap);
+
+        Assert.False(PasswordHasher.Verify("\uD800abcdefghij", hash, out int ran));
+        Assert.Equal(Cheap, ran);
+        Assert.False(PasswordHasher.Verify("sim-admin-1\uDC00", hash));
+        Assert.Throws<ArgumentException>(() => PasswordHasher.Hash("abc\uD800defghij", Cheap));
+        Assert.True(PasswordHasher.Verify("sim-admin-😀", PasswordHasher.Hash("sim-admin-😀", Cheap)));
+    }
+
+    [Fact]
+    public void A_check_says_how_many_iterations_it_ran_and_a_text_that_is_no_hash_runs_none()
+    {
+        Assert.True(PasswordHasher.Verify("sim-admin-1", PasswordHasher.Hash("sim-admin-1", Cheap), out int right));
+        Assert.False(PasswordHasher.Verify("sim-admin-2", PasswordHasher.Hash("sim-admin-1", Cheap + 7), out int wrong));
+        Assert.False(PasswordHasher.Verify("sim-admin-1", "not-a-hash", out int none));
+
+        Assert.Equal((Cheap, Cheap + 7, 0), (right, wrong, none));
+        Assert.True(PasswordHasher.IsReadable(PasswordHasher.Hash("sim-admin-1", Cheap)));
+        Assert.False(PasswordHasher.IsReadable("not-a-hash"));
+        Assert.False(PasswordHasher.IsReadable(null));
+    }
+
+    [Fact]
     public void The_limits_are_ten_to_two_hundred_and_fifty_six_characters()
     {
         Assert.Equal(10, PasswordHasher.MinPasswordLength);

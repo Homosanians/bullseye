@@ -1,3 +1,6 @@
+using System.Globalization;
+using System.Text;
+
 namespace Bullseye.Control.Host.Store;
 
 /// <summary>What is wrong with a user name or a password. The message is plain text and never holds the value.</summary>
@@ -6,11 +9,22 @@ namespace Bullseye.Control.Host.Store;
 public sealed record AccountProblem(string Path, string Message);
 
 /// <summary>
-/// What a user name and a password must be. A name is 1 to <see cref="MaxNameLength"/> characters
-/// after the spaces around it are dropped, with no control characters; it is compared without
-/// regard to case. A password is <see cref="PasswordHasher.MinPasswordLength"/> to
-/// <see cref="PasswordHasher.MaxPasswordLength"/> characters, of any kind: length is what makes a
-/// password hard to guess, and a rule about digits and signs only makes it hard to remember.
+/// What a user name and a password must be, and when two names are the same name.
+/// <para>
+/// A name is 1 to <see cref="MaxNameLength"/> characters after the spaces around it are dropped,
+/// well-formed text, with no control characters and no invisible formatting characters (a
+/// zero-width space, a direction override: two names must not look alike and differ). Two names
+/// are the same when their comparison forms are equal (<see cref="NameKey"/>): Unicode
+/// normalisation form KC, then upper case by the invariant culture. So <c>José</c>, <c>JOSÉ</c>
+/// and the same letters typed with a separate accent are one name. The store keeps that form in
+/// a unique column and the sign-in throttle counts by it: there is one idea of "the same name".
+/// </para>
+/// <para>
+/// A password is <see cref="PasswordHasher.MinPasswordLength"/> to
+/// <see cref="PasswordHasher.MaxPasswordLength"/> characters in normalisation form KC, well-formed
+/// text, not only spaces and not the user name. No kind of character is asked for: length is what
+/// makes a password hard to guess, and a rule about digits and signs only makes it hard to remember.
+/// </para>
 /// </summary>
 public static class AccountRules
 {
@@ -28,7 +42,7 @@ public static class AccountRules
             problems.Add(nameProblem);
         }
 
-        if (CheckPassword(password) is { } passwordProblem)
+        if (CheckPassword(password, name) is { } passwordProblem)
         {
             problems.Add(passwordProblem);
         }
@@ -44,21 +58,95 @@ public static class AccountRules
             return new AccountProblem(NameField, $"Give a user name of 1 to {MaxNameLength} characters.");
         }
 
-        return trimmed.Any(char.IsControl)
-            ? new AccountProblem(NameField, "The user name must not hold control characters such as a tab or a line break.")
+        if (NameKey(trimmed) is null)
+        {
+            return new AccountProblem(NameField, "The user name holds something that is not text.");
+        }
+
+        if (trimmed.Any(char.IsControl))
+        {
+            return new AccountProblem(NameField, "The user name must not hold control characters such as a tab or a line break.");
+        }
+
+        return trimmed.Any(character => char.GetUnicodeCategory(character) == UnicodeCategory.Format)
+            ? new AccountProblem(NameField, "The user name must not hold invisible characters.")
             : null;
     }
 
-    public static AccountProblem? CheckPassword(string? password)
+    /// <param name="password">The password.</param>
+    /// <param name="name">The user name it is for, when known: the password must not be that name.</param>
+    public static AccountProblem? CheckPassword(string? password, string? name = null)
     {
-        int length = (password ?? string.Empty).Length;
-        if (length < PasswordHasher.MinPasswordLength)
+        string typed = password ?? string.Empty;
+        if (!IsWellFormed(typed))
+        {
+            return new AccountProblem(PasswordField, "The password holds something that is not text.");
+        }
+
+        if (!PasswordHasher.TryPrepare(typed, out string prepared))
+        {
+            return new AccountProblem(PasswordField, $"The password must have at most {PasswordHasher.MaxPasswordLength} characters.");
+        }
+
+        if (prepared.Length < PasswordHasher.MinPasswordLength)
         {
             return new AccountProblem(PasswordField, $"The password must have at least {PasswordHasher.MinPasswordLength} characters.");
         }
 
-        return length > PasswordHasher.MaxPasswordLength
-            ? new AccountProblem(PasswordField, $"The password must have at most {PasswordHasher.MaxPasswordLength} characters.")
+        if (string.IsNullOrWhiteSpace(prepared))
+        {
+            return new AccountProblem(PasswordField, "The password must not be spaces only.");
+        }
+
+        return NameKey(name) is { } nameKey && NameKey(prepared) == nameKey
+            ? new AccountProblem(PasswordField, "The password must not be the user name.")
             : null;
+    }
+
+    /// <summary>
+    /// The comparison form of a name: the spaces around it dropped, normalisation form KC, upper
+    /// case by the invariant culture. Null when the text cannot be a name's (empty, longer than
+    /// <see cref="MaxNameLength"/>, not well-formed UTF-16). Never throws.
+    /// </summary>
+    public static string? NameKey(string? name)
+    {
+        string trimmed = (name ?? string.Empty).Trim();
+        if (trimmed.Length is 0 or > MaxNameLength || !IsWellFormed(trimmed))
+        {
+            return null;
+        }
+
+        try
+        {
+            return trimmed.Normalize(NormalizationForm.FormKC).ToUpperInvariant();
+        }
+        catch (ArgumentException)
+        {
+            // Normalize refuses a few code points the surrogate check lets by; such a text is nobody's name.
+            return null;
+        }
+    }
+
+    /// <summary>True when the text is well-formed UTF-16: every half of a surrogate pair has its other half.</summary>
+    internal static bool IsWellFormed(string text)
+    {
+        for (int i = 0; i < text.Length; i++)
+        {
+            if (char.IsHighSurrogate(text[i]))
+            {
+                if (i + 1 >= text.Length || !char.IsLowSurrogate(text[i + 1]))
+                {
+                    return false;
+                }
+
+                i++;
+            }
+            else if (char.IsLowSurrogate(text[i]))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 }
