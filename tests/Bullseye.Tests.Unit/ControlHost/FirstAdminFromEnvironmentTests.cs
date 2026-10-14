@@ -52,17 +52,23 @@ public sealed class FirstAdminFromEnvironmentTests : IDisposable
         Assert.NotNull(_accounts.Verify("admin", "a-password-of-the-install"));
     }
 
-    [Fact]
-    public void Without_the_variables_nothing_is_made_and_setup_is_open()
+    [Theory]
+    [InlineData(null, null)]
+    [InlineData("  ", "")]
+    [InlineData("admin", null)]
+    [InlineData("admin", "")]
+    public void Without_a_password_nothing_is_made_and_setup_stays_open_as_with_the_env_file_as_shipped(string? user, string? password)
     {
-        Assert.Equal(FirstAdminOutcome.NotAsked, FirstAdminFromEnvironment.Apply(_accounts, null, null).Outcome);
-        Assert.Equal(FirstAdminOutcome.NotAsked, FirstAdminFromEnvironment.Apply(_accounts, "  ", string.Empty).Outcome);
+        FirstAdminResult result = FirstAdminFromEnvironment.Apply(_accounts, user, password);
+
+        Assert.Equal(FirstAdminOutcome.NotAsked, result.Outcome);
+        Assert.Empty(result.Problems);
         Assert.False(_accounts.AnyUser());
     }
 
     [Theory]
-    [InlineData("admin", null, "BULLSEYE_ADMIN_PASSWORD")]
     [InlineData(null, "a-password-of-the-install", "BULLSEYE_ADMIN_USER")]
+    [InlineData("  ", "a-password-of-the-install", "BULLSEYE_ADMIN_USER")]
     [InlineData("admin", "too-short", "BULLSEYE_ADMIN_PASSWORD")]
     [InlineData("ad\tmin", "a-password-of-the-install", "BULLSEYE_ADMIN_USER")]
     public void Values_outside_the_rules_make_nobody_and_the_problem_names_the_variable_and_never_the_value(string? user, string? password, string variable)

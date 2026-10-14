@@ -5,7 +5,7 @@ namespace Bullseye.Control.Host.Hosting;
 /// <summary>What the two variables came to at this start.</summary>
 public enum FirstAdminOutcome
 {
-    /// <summary>Neither variable is set. With no account, the web app's first-run screen makes one.</summary>
+    /// <summary>No password is set. With no account, the web app's first-run screen makes one.</summary>
     NotAsked,
 
     /// <summary>An account exists already. The variables were not looked at further and changed nothing.</summary>
@@ -31,10 +31,15 @@ public sealed record FirstAdminResult(FirstAdminOutcome Outcome, UserRecord? Use
 /// variable should be removed from the environment (the <c>.env</c> file, the compose file) after
 /// the first start; while it stays there it is a password kept in clear beside the installation.
 /// <para>
-/// The password is never logged and is in no problem text here. A password outside the rules
-/// (<see cref="AccountRules"/>) or only one of the two variables makes nobody and is reported as
-/// <see cref="FirstAdminOutcome.Refused"/>; the host should stop with that message and not go on
-/// to an installation whoever reaches it first can claim on the first-run screen.
+/// Without a password (unset or empty, whatever the user variable holds) nothing is asked of this
+/// class: the first-run screen makes the account. The <c>.env</c> file as shipped is like that.
+/// </para>
+/// <para>
+/// The password is never logged and is in no problem text here. A password that is set and
+/// outside the rules (<see cref="AccountRules"/>), or set without a user name, makes nobody and is
+/// reported as <see cref="FirstAdminOutcome.Refused"/>; the host should stop with that message
+/// and not go on to an installation that its operator believes claimed and that whoever reaches
+/// it first can claim on the first-run screen.
 /// </para>
 /// </summary>
 public static class FirstAdminFromEnvironment
@@ -48,9 +53,9 @@ public static class FirstAdminFromEnvironment
     public static FirstAdminResult Apply(AccountStore accounts, string? user, string? password)
     {
         ArgumentNullException.ThrowIfNull(accounts);
-        bool hasUser = !string.IsNullOrWhiteSpace(user);
-        bool hasPassword = !string.IsNullOrEmpty(password);
-        if (!hasUser && !hasPassword)
+
+        // The shipped .env names a user and leaves the password empty: that is "ask on the first-run screen".
+        if (string.IsNullOrEmpty(password))
         {
             return new FirstAdminResult(FirstAdminOutcome.NotAsked, null, []);
         }
@@ -60,10 +65,9 @@ public static class FirstAdminFromEnvironment
             return new FirstAdminResult(FirstAdminOutcome.AccountExists, null, []);
         }
 
-        if (!hasUser || !hasPassword)
+        if (string.IsNullOrWhiteSpace(user))
         {
-            (string set, string missing) = hasUser ? (UserVariable, PasswordVariable) : (PasswordVariable, UserVariable);
-            return Refused($"{set} is set and {missing} is not: set both to make the first admin at start, or neither to make it on the first-run screen.");
+            return Refused($"{PasswordVariable} is set and {UserVariable} is not: set both to make the first admin at start, or leave the password empty to make it on the first-run screen.");
         }
 
         List<string> problems =
