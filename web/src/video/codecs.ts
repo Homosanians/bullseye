@@ -20,6 +20,20 @@ export function codecName(codec: string): string {
 }
 
 /**
+ * A codec in words for a screen that shows what a camera reported, where the text came from a
+ * camera and is not shown raw: "H.264", "H.265", or "Other codec". The codec string's own prefix
+ * decides first; the camera's wording (`H.265`, `HEVC`) is the fallback, because the mock and
+ * some ONVIF profiles say it that way. `codecName` is for messages and keeps the raw string.
+ */
+export function codecWords(codec: string): string {
+  const named = codecName(codec);
+  if (named !== codec) return named;
+  if (/265|hevc/i.test(codec)) return 'H.265';
+  if (/264/.test(codec)) return 'H.264';
+  return 'Other codec';
+}
+
+/**
  * The browser's media source class: `MediaSource`, or `ManagedMediaSource` where only that
  * exists (an iPhone). Null where there is neither, and then no tile can play.
  */

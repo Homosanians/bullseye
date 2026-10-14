@@ -381,6 +381,10 @@ test('confirm: an error stays in the modal and can be tried again', async () => 
   await user.click(await screen.findByRole('button', { name: 'Continue' }));
   const testStep = await screen.findByRole('dialog', { name: 'Test streams' });
   const start = within(testStep).getByRole('button', { name: 'Start recording' });
+  // Recording can start once the test has passed.
+  await waitFor(() => {
+    expect(start).toBeEnabled();
+  });
 
   await user.click(start);
 
@@ -412,7 +416,11 @@ test('confirm: the new camera is announced in a region that was there before, an
 
   await logIn(user);
   await user.click(await screen.findByRole('button', { name: 'Continue' }));
-  await user.click(await screen.findByRole('button', { name: 'Start recording' }));
+  const start = await screen.findByRole('button', { name: 'Start recording' });
+  await waitFor(() => {
+    expect(start).toBeEnabled();
+  });
+  await user.click(start);
 
   await waitFor(() => {
     expect(region).toHaveTextContent('Camera added');

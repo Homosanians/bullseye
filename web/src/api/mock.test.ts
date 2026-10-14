@@ -13,10 +13,13 @@ import {
   PROBLEM_CAMERA_UNREACHABLE,
   PROBLEM_NOT_FOUND,
   PROBLEM_SESSION_REQUIRED,
+  PROBLEM_SETTINGS_CHANGED,
+  PROBLEM_SETTINGS_UNREADABLE,
   PROBLEM_SETUP_DONE,
   PROBLEM_SIGN_IN_REFUSED,
   PROBLEM_VALIDATION,
   ROUTES,
+  type Settings,
 } from './types';
 
 const NOW = Date.parse('2026-10-13T12:00:00Z');
@@ -342,11 +345,121 @@ test('settings are validated, and a good change is returned with its source', as
     source: 'global',
   });
 
-  const reset = await client.updateSettings({ values: { 'retention.total_days': null } });
+  const reset = await client.updateSettings({ inherit: ['retention.total_days'] });
   expect(reset.values.find((value) => value.path === 'retention.total_days')).toMatchObject({
     value: 30,
     source: 'default',
   });
+});
+
+const entry = (settings: Settings, path: string) =>
+  settings.values.find((value) => value.path === path);
+
+test('a null is a value of an optional setting and a refusal for any other', async () => {
+  const { client } = box();
+
+  const refused = await problemOf(
+    client.updateSettings({ values: { 'retention.total_days': null } }),
+  );
+  const unset = await client.updateSettings({ values: { 'retention.event_days': null } });
+
+  expect(refused.type).toBe(PROBLEM_VALIDATION);
+  expect(refused.errors?.map((error) => error.path)).toEqual(['retention.total_days']);
+  expect(entry(unset, 'retention.event_days')).toMatchObject({ value: null, source: 'global' });
+});
+
+test('an optional setting has three states which stay apart', async () => {
+  const { client } = box();
+  const state = async () => entry(await client.getSettings(), 'retention.event_days');
+
+  expect(await state()).toMatchObject({ value: null, source: 'default' });
+  await client.updateSettings({ values: { 'retention.event_days': 7 } });
+  expect(await state()).toMatchObject({ value: 7, source: 'global' });
+  await client.updateSettings({ values: { 'retention.event_days': null } });
+  expect(await state()).toMatchObject({ value: null, source: 'global' });
+  await client.updateSettings({ inherit: ['retention.event_days'] });
+  expect(await state()).toMatchObject({ value: null, source: 'default' });
+});
+
+test('a list setting is replaced as a whole', async () => {
+  const { client } = box();
+
+  const saved = await client.updateSettings({
+    values: { 'events.counted': [{ source: 'server_motion' }] },
+  });
+
+  expect(entry(saved, 'events.counted')).toMatchObject({
+    value: [{ source: 'server_motion' }],
+    source: 'global',
+  });
+  const refused = await problemOf(
+    client.updateSettings({ values: { 'events.counted': [{ source: 'smoke_signal' }] } }),
+  );
+  expect(refused.errors?.map((error) => error.path)).toEqual(['events.counted[0].source']);
+});
+
+test('a path cannot be set and inherited in one request, and an unknown path cannot be inherited', async () => {
+  const { client } = box();
+
+  const both = await problemOf(
+    client.updateSettings({
+      values: { 'retention.total_days': 7 },
+      inherit: ['retention.total_days', 'nothing.here'],
+    }),
+  );
+
+  expect(both.type).toBe(PROBLEM_VALIDATION);
+  expect(both.errors?.map((error) => error.path)).toEqual(['retention.total_days', 'nothing.here']);
+});
+
+test('the revision moves with a change, and a save from an old revision is refused whole', async () => {
+  const { client } = box();
+  const first = await client.getSettings();
+
+  const changed = await client.updateSettings({
+    values: { 'retention.total_days': 14 },
+    revision: first.revision,
+  });
+  const same = await client.updateSettings({ values: { 'retention.total_days': 14 } });
+  const stale = await problemOf(
+    client.updateSettings({ values: { 'retention.total_days': 21 }, revision: first.revision }),
+  );
+
+  expect(changed.revision).toBeGreaterThan(first.revision);
+  expect(same.revision).toBe(changed.revision);
+  expect(stale.type).toBe(PROBLEM_SETTINGS_CHANGED);
+  expect(entry(await client.getSettings(), 'retention.total_days')?.value).toBe(14);
+});
+
+test('a layer with unreadable parts is not saved over unless the caller says so', async () => {
+  const { plane, client } = box();
+  plane.corruptSettings();
+
+  const refused = await problemOf(
+    client.updateSettings({ values: { 'retention.total_days': 14 } }),
+  );
+  const forced = await client.updateSettings({
+    values: { 'retention.total_days': 14 },
+    discardUnreadable: true,
+  });
+  const later = await client.updateSettings({ values: { 'retention.total_days': 15 } });
+
+  expect(refused.type).toBe(PROBLEM_SETTINGS_UNREADABLE);
+  expect(entry(forced, 'retention.total_days')?.value).toBe(14);
+  expect(entry(later, 'retention.total_days')?.value).toBe(15);
+});
+
+test('a refusal never repeats what was submitted', async () => {
+  const { client } = box();
+  const submitted = 'hunter2-not-a-number';
+
+  const refused = await problemOf(
+    client.updateSettings({
+      values: { 'retention.total_days': submitted, 'other.path': submitted },
+    }),
+  );
+
+  expect(JSON.stringify(refused)).not.toContain(submitted);
 });
 
 test('a rejected settings change changes nothing, even its good part', async () => {
@@ -381,4 +494,37 @@ test('a deleted device is gone from the list', async () => {
 
   expect((await client.listDevices()).map((device) => device.id)).not.toContain('gate');
   expect((await problemOf(client.deleteDevice('gate'))).type).toBe(PROBLEM_NOT_FOUND);
+});
+
+test('a camera added at a documentation-range address fails its test in the way the address says', async () => {
+  const { client } = box();
+  const add = (sub: string) =>
+    client.startManualAdoption({
+      name: 'Old cam',
+      mainAddress: 'rtsp://192.0.2.80/main',
+      subAddress: sub,
+      username: '',
+      password: '',
+    });
+
+  const refused = await add('rtsp://192.0.2.99/sub');
+  const refusedTest = await client.testAdoption(refused.id);
+  expect(refusedTest.passed).toBe(false);
+  expect(refusedTest.storageBytesPerDay).toBeNull();
+  expect(refusedTest.streams.map((stream) => stream.connected)).toEqual([true, false]);
+  expect(refusedTest.streams[1]?.problem).toBe('The camera refused the login for this stream.');
+  expect((await problemOf(client.confirmAdoption(refused.id))).type).toBe(
+    PROBLEM_ADOPTION_NOT_TESTED,
+  );
+
+  const slow = await client.testAdoption((await add('rtsp://192.0.2.98/sub')).id);
+  expect(slow.passed).toBe(true);
+  expect(slow.streams.map((stream) => stream.gopSeconds)).toEqual([6, 6]);
+
+  const silent = await client.testAdoption((await add('rtsp://192.0.2.97/sub')).id);
+  expect(silent.passed).toBe(false);
+  expect(silent.streams.every((stream) => stream.connected && stream.problem === null)).toBe(true);
+
+  const ordinary = await client.testAdoption((await add('rtsp://192.0.2.81/sub')).id);
+  expect(ordinary.passed).toBe(true);
 });

@@ -334,9 +334,50 @@ test('coverage with a time that is not a time is not what the API promises', asy
 
 test('settings with an unknown source are not what the API promises', async () => {
   const entry = { path: 'a', value: 1, source: 'cloud', unit: '', description: '' };
-  const client = createApiClient({ fetch: serving(200, { values: [entry] }).fetch });
+  const client = createApiClient({ fetch: serving(200, { values: [entry], revision: 1 }).fetch });
 
   await expect(client.getSettings()).rejects.toBeInstanceOf(MalformedResponseError);
+});
+
+test('settings may hold lists, an unset optional value and a revision', async () => {
+  const values = [
+    { path: 'events.counted', value: [{ source: 'server_motion' }, 'x'], source: 'global' },
+    { path: 'retention.event_days', value: null, source: 'global' },
+  ].map((item) => ({ ...item, unit: '', description: '' }));
+  const client = createApiClient({ fetch: serving(200, { values, revision: 4 }).fetch });
+
+  expect((await client.getSettings()).revision).toBe(4);
+});
+
+test.each([
+  ['no revision', { values: [] }],
+  [
+    'a list of numbers',
+    {
+      revision: 1,
+      values: [{ path: 'a', value: [1], source: 'global', unit: '', description: '' }],
+    },
+  ],
+])('settings with %s are not what the API promises', async (_name, body) => {
+  const client = createApiClient({ fetch: serving(200, body).fetch });
+
+  await expect(client.getSettings()).rejects.toBeInstanceOf(MalformedResponseError);
+});
+
+test('the camera of a field error reaches the caller', async () => {
+  const server = serving(422, {
+    type: PROBLEM_VALIDATION,
+    title: 'Cannot save',
+    status: 422,
+    errors: [{ path: 'retention.high_quality_days', message: 'Too long.', cameraId: 'gate' }],
+  });
+  const client = createApiClient({ fetch: server.fetch });
+
+  const error: unknown = await client
+    .updateSettings({ values: {} })
+    .catch((caught: unknown) => caught);
+
+  expect((error as ApiError).problem.errors?.[0]?.cameraId).toBe('gate');
 });
 
 test('a session in a made-up state is not what the API promises', async () => {
