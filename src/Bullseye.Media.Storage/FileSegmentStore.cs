@@ -277,6 +277,9 @@ public sealed class FileSegmentStore : ISegmentStore
         }
     }
 
+    /// <inheritdoc />
+    public bool IsWriting(SegmentId id) => _open.ContainsKey(SegmentPath.For(id));
+
     /// <summary>
     /// Removes the file at the segment's path and nothing else. The path is built from the id alone
     /// (<see cref="SegmentPath.For"/> refuses an id that is not a camera, stream and time), and each
@@ -303,8 +306,6 @@ public sealed class FileSegmentStore : ISegmentStore
     /// directory for a link. The volume is the recorder's own; the check is not a defence against that.
     /// </para>
     /// </summary>
-    public bool IsWriting(SegmentId id) => _open.ContainsKey(SegmentPath.For(id));
-
     public void Delete(SegmentId id)
     {
         string name = SegmentPath.For(id);
