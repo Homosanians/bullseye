@@ -40,6 +40,7 @@ public class AdoptionApiTests
         public Dictionary<string, IPAddress[]> Names { get; } = new(StringComparer.OrdinalIgnoreCase)
         {
             ["cam.lan"] = [IPAddress.Parse("192.168.1.5")],
+            ["cam1.lan"] = [IPAddress.Parse("192.168.1.61")],
             ["127.0.0.1.nip.io"] = [IPAddress.Loopback],
             ["localhost.localdomain"] = [IPAddress.Loopback, IPAddress.IPv6Loopback],
             ["metadata.example"] = [IPAddress.Parse("169.254.169.254")],
@@ -66,6 +67,9 @@ public class AdoptionApiTests
                     "192.0.2.64" => new SimulatedCameraHandler(new OnvifResponder(LoginInPath, host!.Time)),
                     "192.0.2.65" => new SilentHandler(cameras.SilentAsked),
                     "192.0.2.66" => new HugeHandler(),
+                    "cam1.lan" => new SimulatedCameraHandler(new OnvifResponder(SimulatedCamera.Cam1, host!.Time)),
+                    "mixed.lan" => new SimulatedCameraHandler(new OnvifResponder(SimulatedCamera.Cam1, host!.Time)),
+                    "nowhere.lan" => new SimulatedCameraHandler(new OnvifResponder(SimulatedCamera.Cam1, host!.Time)),
                     _ => new SimulatedCameraHandler(new OnvifResponder(SimulatedCamera.Cam1, host!.Time)) { Unreachable = true },
                 };
             });
@@ -869,6 +873,10 @@ public class AdoptionApiTests
     [InlineData("Login u@pw refused")]
     [InlineData("password=pw was refused")]
     [InlineData("192.0.2.61 did not answer")]
+    [InlineData("Login viewer:sim-password refused")]
+    [InlineData("Wrong password sim-password")]
+    [InlineData("Camera fd00::5 refused")]
+    [InlineData("192.168.1.99 did not answer.")]
     public async Task A_problem_the_recorder_words_with_an_address_or_a_login_in_it_is_replaced_by_a_fixed_sentence(string said)
     {
         await using ControlHostFixture host = await HostAsync();
@@ -1036,6 +1044,26 @@ public class AdoptionApiTests
         (HttpStatusCode status, JsonElement problem, _) = await SendAsync(host.Client, HttpMethod.Post, "adoptions/manual", new { name, mainAddress = "rtsp://192.0.2.80/main", subAddress = (string?)null, username = "", password = "" });
 
         Assert.Equal((HttpStatusCode.UnprocessableEntity, "name"), (status, problem.GetProperty("errors")[0].GetProperty("path").GetString()));
+    }
+
+    [Theory]
+    [InlineData("cam1.lan", HttpStatusCode.Created, null)]
+    [InlineData("mixed.lan", HttpStatusCode.UnprocessableEntity, "The camera is not on a local network")]
+    [InlineData("nowhere.lan", HttpStatusCode.UnprocessableEntity, "The camera's name does not resolve")]
+    public async Task An_onvif_camera_found_by_name_is_adopted_only_when_every_address_of_the_name_is_local(string name, HttpStatusCode expected, string? title)
+    {
+        await using ControlHostFixture host = await HostAsync();
+        (HttpStatusCode probed, JsonElement camera, _) = await SendAsync(host.Client, HttpMethod.Post, "discovery/probe", new { address = name });
+        Assert.Equal(HttpStatusCode.OK, probed);
+
+        (HttpStatusCode status, JsonElement body, _) = await SendAsync(host.Client, HttpMethod.Post, "adoptions", new { cameraId = camera.GetProperty("id").GetString(), username = "viewer", password = Password });
+
+        Assert.Equal(expected, status);
+        if (title is not null)
+        {
+            Assert.Equal(("urn:bullseye:problem:camera-unreachable", title), (body.GetProperty("type").GetString(), body.GetProperty("title").GetString()));
+            Assert.Equal(0, Adoptions(host).Open);
+        }
     }
 
     /// <summary>A camera whose answer is far larger than any ONVIF reply.</summary>

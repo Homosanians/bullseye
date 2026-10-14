@@ -107,7 +107,7 @@ public static class AdoptionApi
 
     private static IResult Missing() => Problems.Missing("The adoption");
 
-    private static async Task<IResult> StartAsync(HttpContext context, DiscoveryCache cache, OnvifCameraReader reader, AdoptionService adoptions, ILoggerFactory loggers)
+    private static async Task<IResult> StartAsync(HttpContext context, DiscoveryCache cache, OnvifCameraReader reader, AdoptionService adoptions, HostResolver resolve, TimeProvider time, ILoggerFactory loggers)
     {
         JsonBody.Read<StartAdoptionRequest> body = await JsonBody.ReadAsync<StartAdoptionRequest>(context, MaxBodyBytes).ConfigureAwait(false);
         if (body.Problem is not null)
@@ -134,10 +134,18 @@ public static class AdoptionApi
         }
 
         ILogger logger = loggers.CreateLogger(ControlLog.AdoptionCategory);
-        if (!CameraNetwork.MayTry(found.DeviceService.Host))
+        // The stream addresses keep the device service's host, and the media core dials whichever
+        // address a name gives it: so every address of the name must be on a local network.
+        switch (await CameraNetwork.CheckAsync(found.DeviceService.Host, resolve, time, context.RequestAborted).ConfigureAwait(false))
         {
-            LogRefused(logger, context);
-            return Unreachable("The camera is not on a local network", "The box only reaches cameras on your local network.");
+            case HostCheck.NotLocal:
+                LogRefused(logger, context);
+                return Unreachable("The camera is not on a local network", "The box only reaches cameras on your local network.");
+            case HostCheck.DoesNotResolve:
+                return Unreachable("The camera's name does not resolve", "Check the name, or find the camera by its IP address.");
+            case HostCheck.Local:
+            default:
+                break;
         }
 
         string userName = request.Username ?? string.Empty;

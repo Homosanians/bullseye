@@ -563,11 +563,15 @@ public sealed class AdoptionService(IMediaCore media, CameraStore cameras, Media
     {
         Wire.PreviewRequest request;
         string[] hosts;
+        string[] login;
         lock (adoption.Gate)
         {
             // Ending is decided under the gate and the token is cancelled after it, so both are asked.
             ThrowWhenOver(adoption, run);
             hosts = [adoption.Host, .. adoption.Profiles.Select(profile => profile.Address.Host)];
+
+            // A user name of one or two letters would match too much ordinary text to tell anything.
+            login = [.. new[] { adoption.Password, adoption.UserName.Length >= 3 ? adoption.UserName : string.Empty }.Where(part => part.Length > 0)];
             TimeSpan left = adoption.Created + Lifetime - time.GetUtcNow();
             request = new Wire.PreviewRequest
             {
@@ -609,7 +613,7 @@ public sealed class AdoptionService(IMediaCore media, CameraStore cameras, Media
             request.UserName = string.Empty;
         }
 
-        StreamTestOutcome outcome = Outcome(run.Roles, reply, refused, hosts);
+        StreamTestOutcome outcome = Outcome(run.Roles, reply, refused, hosts, login);
         lock (adoption.Gate)
         {
             // An answer for roles that changed, or for an adoption that ended, is nobody's answer.
@@ -641,7 +645,7 @@ public sealed class AdoptionService(IMediaCore media, CameraStore cameras, Media
     }
 
     /// <summary>One entry per stream asked for, main first, whatever the reply holds or lacks.</summary>
-    private static StreamTestOutcome Outcome(StreamRoles roles, Wire.PreviewReply? reply, string? refused, IReadOnlyList<string> hosts)
+    private static StreamTestOutcome Outcome(StreamRoles roles, Wire.PreviewReply? reply, string? refused, IReadOnlyList<string> hosts, IReadOnlyList<string> login)
     {
         var streams = new List<StreamTestEntry>();
         double bitsPerSecond = 0;
@@ -653,7 +657,7 @@ public sealed class AdoptionService(IMediaCore media, CameraStore cameras, Media
             if (found is null || !found.Connected || found.Codec.Length == 0)
             {
                 string problem = refused
-                    ?? (found is not null && Plain(found.Problem, hosts) is { } said ? said
+                    ?? (found is not null && Plain(found.Problem, hosts, login) is { } said ? said
                     : found is null ? "The recorder did not report on this stream."
                     : "No picture arrived from this stream in time.");
                 streams.Add(new StreamTestEntry(name, false, null, null, null, null, null, null, problem));
@@ -697,7 +701,7 @@ public sealed class AdoptionService(IMediaCore media, CameraStore cameras, Media
     /// adoption) becomes <see cref="ProblemText"/>: the contract says the core never sends such
     /// text, and this keeps it so whatever the core does.
     /// </summary>
-    private static string? Plain(string? text, IReadOnlyList<string> hosts)
+    private static string? Plain(string? text, IReadOnlyList<string> hosts, IReadOnlyList<string> login)
     {
         if (string.IsNullOrWhiteSpace(text))
         {
@@ -714,13 +718,22 @@ public sealed class AdoptionService(IMediaCore media, CameraStore cameras, Media
         if (line.Contains("://", StringComparison.Ordinal)
             || line.Contains('@', StringComparison.Ordinal)
             || Bullseye.Diagnostics.SecretRedactor.HoldsPasswordParameter(line)
-            || hosts.Any(host => host.Length > 0 && line.Contains(host.Trim('[', ']'), StringComparison.OrdinalIgnoreCase)))
+            || hosts.Any(host => host.Length > 0 && line.Contains(host.Trim('[', ']'), StringComparison.OrdinalIgnoreCase))
+            || login.Any(part => line.Contains(part, StringComparison.Ordinal))
+            || HoldsAddressLiteral(line))
         {
             return ProblemText;
         }
 
         return line.Length > MaxProblemLength ? line[..MaxProblemLength] : line;
     }
+
+    /// <summary>True when a word of the text, without the punctuation around it, is a dotted IPv4 or an IPv6 address.</summary>
+    private static bool HoldsAddressLiteral(string line) =>
+        line.Split((char[])[' ', '\t', ',', ';', '(', ')', '<', '>', '"', '\''], StringSplitOptions.RemoveEmptyEntries)
+            .Select(word => word.Trim('.', ':', '[', ']'))
+            .Any(word => (word.Count(letter => letter == '.') == 3 || word.Count(letter => letter == ':') >= 2)
+                && System.Net.IPAddress.TryParse(word, out _));
 
     /// <summary>What a stream's problem says when the media core's words cannot be shown.</summary>
     public const string ProblemText = "The stream could not be opened. Check the address and the login.";

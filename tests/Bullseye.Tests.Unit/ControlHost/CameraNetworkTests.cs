@@ -122,6 +122,11 @@ public class CameraNetworkTests
         Assert.Equal(HostCheck.NotLocal, await CameraNetwork.CheckAsync("cam.lan", To("192.168.1.5", "127.0.0.1"), time, CancellationToken.None));
         Assert.Equal(HostCheck.DoesNotResolve, await CameraNetwork.CheckAsync("cam.lan", To(), time, CancellationToken.None));
         Assert.Equal(HostCheck.DoesNotResolve, await CameraNetwork.CheckAsync("cam.lan", (_, _) => throw new SocketException(11001), time, CancellationToken.None));
+        Assert.Equal(HostCheck.DoesNotResolve, await CameraNetwork.CheckAsync("cam.lan", (_, _) => throw new ArgumentException("A name the resolver does not take."), time, CancellationToken.None));
+        Assert.Equal(HostCheck.DoesNotResolve, await CameraNetwork.CheckAsync("cam.lan", (_, _) => Task.FromException<IPAddress[]>(new InvalidOperationException("Broken.")), time, CancellationToken.None));
+        using var gone = new CancellationTokenSource();
+        await gone.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => CameraNetwork.CheckAsync("cam.lan", To("192.168.1.5"), time, gone.Token));
         Assert.Equal(HostCheck.NotLocal, await CameraNetwork.CheckAsync("169.254.169.254.", To("192.168.1.5"), time, CancellationToken.None));
         Assert.Equal(HostCheck.Local, await CameraNetwork.CheckAsync("192.168.1.5", (_, _) => throw new InvalidOperationException("A literal is not resolved."), time, CancellationToken.None));
     }

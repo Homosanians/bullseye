@@ -136,6 +136,7 @@ public static class CameraNetwork
         ArgumentNullException.ThrowIfNull(host);
         ArgumentNullException.ThrowIfNull(resolve);
         ArgumentNullException.ThrowIfNull(time);
+        cancellation.ThrowIfCancellationRequested();
         if (!MayTry(host))
         {
             return HostCheck.NotLocal;
@@ -154,12 +155,13 @@ public static class CameraNetwork
         {
             addresses = await resolve(bare, linked.Token).WaitAsync(linked.Token).ConfigureAwait(false);
         }
-        catch (SocketException)
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
         {
-            return HostCheck.DoesNotResolve;
+            throw;
         }
-        catch (OperationCanceledException) when (!cancellation.IsCancellationRequested)
+        catch (Exception)
         {
+            // A name the resolver cannot use (ArgumentException), a failed lookup, the limit: all mean it does not resolve.
             return HostCheck.DoesNotResolve;
         }
 
