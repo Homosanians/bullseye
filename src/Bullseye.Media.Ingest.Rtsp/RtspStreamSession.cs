@@ -230,7 +230,22 @@ internal sealed partial class RtspStreamSession : IDisposable
             using var both = CancellationTokenSource.CreateLinkedTokenSource(cancellation, timeout.Token);
             try
             {
-                await client.ConnectAsync(_address.Host, _address.Port > 0 ? _address.Port : DefaultPort, both.Token).ConfigureAwait(false);
+                int port = _address.Port > 0 ? _address.Port : DefaultPort;
+                if (_options.MayConnectTo is { } mayConnectTo)
+                {
+                    // Judged by what the name resolves to now, at every connect: only those addresses are dialled.
+                    IPAddress[] allowed = [.. (await ResolveAsync(_address, both.Token).ConfigureAwait(false)).Where(mayConnectTo)];
+                    if (allowed.Length == 0)
+                    {
+                        return End(RtspEndReason.Refused, NotAllowedDetail);
+                    }
+
+                    await client.ConnectAsync(allowed, port, both.Token).ConfigureAwait(false);
+                }
+                else
+                {
+                    await client.ConnectAsync(_address.Host, port, both.Token).ConfigureAwait(false);
+                }
             }
             catch (OperationCanceledException) when (!cancellation.IsCancellationRequested)
             {
@@ -252,6 +267,18 @@ internal sealed partial class RtspStreamSession : IDisposable
 
         StartListening();
         return null;
+    }
+
+    /// <summary>What a session ends with when the camera's host resolves to no address it may connect to. Names no address.</summary>
+    internal const string NotAllowedDetail = "the camera's address is not on a local network, so no connection was made";
+
+    /// <summary>The addresses of the camera's host: a literal as it is (without IPv6 brackets), a name as it resolves now.</summary>
+    private static async Task<IPAddress[]> ResolveAsync(Uri address, CancellationToken cancellation)
+    {
+        string host = address.Host.Trim('[', ']');
+        return IPAddress.TryParse(host, out IPAddress? literal)
+            ? [literal]
+            : await Dns.GetHostAddressesAsync(host, cancellation).ConfigureAwait(false);
     }
 
     private void StartListening()

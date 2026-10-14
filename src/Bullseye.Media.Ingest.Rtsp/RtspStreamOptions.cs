@@ -81,6 +81,14 @@ public sealed class RtspStreamOptions
     /// <summary>The cap on the wait. Low, because backoff after the camera returns is lost footage.</summary>
     public TimeSpan MaxRetryDelay { get; init; } = TimeSpan.FromSeconds(5);
 
+    /// <summary>
+    /// Which addresses the session may connect to; null for any. When set, the host is resolved at every connect and
+    /// only the addresses this allows are dialled, so a name that resolves elsewhere since it was checked reaches
+    /// nothing; when none is allowed the session ends as <see cref="RtspEndReason.Refused"/> without a connection,
+    /// and is tried again like any refusal. It must return at once and not throw.
+    /// </summary>
+    public Func<System.Net.IPAddress, bool>? MayConnectTo { get; init; }
+
     /// <summary>The stream role as it appears in logs and paths.</summary>
     public string RoleName => Role == StreamRole.Main ? "main" : "sub";
 }

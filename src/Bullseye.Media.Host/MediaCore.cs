@@ -1,4 +1,5 @@
 using System.Diagnostics.Metrics;
+using Bullseye.Media.Delivery;
 using Bullseye.Media.Domain;
 using Bullseye.Media.Ingest.Rtsp;
 using Bullseye.Media.Recording;
@@ -69,6 +70,7 @@ public sealed class MediaCore : IAsyncDisposable
     // The budget and priority last logged, and what the feeds of streams that left the set dropped, for the measurements.
     private (long Bytes, WriteQueuePriority Priority) _budgetSaid;
     private readonly Dictionary<(string CameraId, StreamRole Role), SlowDiskState> _retired = [];
+    private readonly Dictionary<(string CameraId, StreamRole Role), LiveCounts> _retiredLive = [];
 
     // What the worker has still to do: at most one configuration, the newest asked for, and the retries.
     private PendingApply? _pendingApply;
@@ -184,7 +186,8 @@ public sealed class MediaCore : IAsyncDisposable
         _cameraVersions = plan.Effective.Cameras.ToDictionary(camera => camera.Id, _ => configuration.Version, StringComparer.Ordinal);
         RestoreCameras(_options.StartCameras);
 
-        // Before the first pipeline too: every stream's write queue draws on it.
+        // Before the first pipeline too: every stream's write queue draws on the one, every live viewer on the other.
+        LiveBudget = new LiveMemoryBudget(_options.LiveMemoryBytes);
         (long budgetBytes, WriteQueuePriority priority) = BudgetFor(plan.Effective);
         Budget = new WriteQueueBudget(budgetBytes, priority);
         _budgetSaid = (budgetBytes, priority);
@@ -203,6 +206,7 @@ public sealed class MediaCore : IAsyncDisposable
         _meter.CreateObservableGauge("bullseye.core.applies.pending", PendingApplies, unit: "{configuration}", description: "Configurations that wait to be applied: none or one, for only the newest is kept.");
         _camerasRefused.Add(plan.Refused.Count);
         MeasureWriteQueues();
+        MeasureLive();
 
         HostLog.Starting(_logger, _streams.Count, plan.Effective.Cameras.Count, configuration.SegmentLength.TotalSeconds, volumeRoot);
         HostLog.WriteQueueBudget(_logger, budgetBytes, plan.Effective.SlowDiskPriority, priority);
@@ -215,6 +219,9 @@ public sealed class MediaCore : IAsyncDisposable
     /// Follows every configuration applied.
     /// </summary>
     public WriteQueueBudget Budget { get; }
+
+    /// <summary>The memory the live viewers of every stream of this core share, the previews' included (<see cref="MediaCoreOptions.LiveMemoryBytes"/>).</summary>
+    public LiveMemoryBudget LiveBudget { get; }
 
     /// <summary>The largest frame a stream delivers (the RTSP driver's limit, <see cref="RtspStreamOptions.MaxFrameBytes"/>); a budget whose share for the class that gives way cannot hold one is a configuration problem.</summary>
     internal const long LargestFrameBytes = 8 * 1024 * 1024;
@@ -336,12 +343,14 @@ public sealed class MediaCore : IAsyncDisposable
         return sum;
     }
 
-    /// <summary>Called under the lock as streams leave the set: what their feeds dropped stays in the measurements.</summary>
+    /// <summary>Called under the lock as streams leave the set: what their feeds dropped and what their hubs counted stay in the measurements.</summary>
     private void Retire(IEnumerable<Running> leaving)
     {
         foreach (Running running in leaving)
         {
             StreamPipeline pipeline = running.Pipeline;
+            (string, StreamRole) stream = (pipeline.CameraId, pipeline.Role);
+            _retiredLive[stream] = _retiredLive.GetValueOrDefault(stream) + LiveCounts.Of(pipeline.Hub);
             SlowDiskState state = pipeline.Feed.SlowDisk;
             (string, StreamRole) key = (pipeline.CameraId, pipeline.Role);
             SlowDiskState before = _retired.GetValueOrDefault(key);
@@ -402,6 +411,61 @@ public sealed class MediaCore : IAsyncDisposable
             }),
             unit: "{frame}",
             description: "Frames a stream dropped before they reached its recorder, by cause: disk_too_slow (the write queues were full), budget_too_small (a frame larger than the budget can hold), writer_stopped.");
+    }
+
+    /// <summary>
+    /// The live hubs on the core's meter, observed when read: viewers now, and what turned viewers away or ended them,
+    /// streams that left the set included, so a restarted stream's counts go on. Previews are not measured: their ids are
+    /// not cameras'.
+    /// </summary>
+    private void MeasureLive()
+    {
+        _meter.CreateObservableGauge("bullseye.live.memory.budget", () => LiveBudget.TotalBytes, unit: "By", description: "The memory every live viewer shares for frames offered to it and not yet taken.");
+        _meter.CreateObservableGauge("bullseye.live.memory.used", () => LiveBudget.UsedBytes, unit: "By", description: "Bytes of frames offered to live viewers and not yet taken, counted once per viewer.");
+        _meter.CreateObservableGauge(
+            "bullseye.live.viewers",
+            () => Streams.Select(stream => new Measurement<int>(stream.Hub.Viewers, Tags(stream.CameraId, stream.Role))),
+            unit: "{viewer}",
+            description: "Live viewers each stream gives frames to.");
+        Observe("bullseye.live.viewers_refused", "{viewer}", "Viewers turned away because every place of the stream was taken.", counts => counts.ViewersRefused);
+        Observe("bullseye.live.slow_viewers_ended", "{viewer}", "Viewers ended because they did not take their frames fast enough, at their own cap or the shared budget.", counts => counts.SlowViewersEnded);
+        Observe("bullseye.live.viewers_ended_for_memory", "{viewer}", "Of the slow viewers ended, those whose frame did not fit in the budget all viewers share.", counts => counts.EndedForMemory);
+        Observe("bullseye.live.breaks", "{break}", "Times a stream's frames stopped joining up inside a session, each ending every viewer of it.", counts => counts.Breaks);
+        Observe("bullseye.live.faults", "{frame}", "Frames that failed in a live hub in a way nobody foresaw; the stream went on.", counts => counts.Faults);
+
+        void Observe(string name, string unit, string description, Func<LiveCounts, long> read) => _meter.CreateObservableCounter(
+            name,
+            () => LiveByStream().Select(pair => new Measurement<long>(read(pair.Value), Tags(pair.Key.CameraId, pair.Key.Role))),
+            unit: unit,
+            description: description);
+    }
+
+    private Dictionary<(string CameraId, StreamRole Role), LiveCounts> LiveByStream()
+    {
+        List<StreamPipeline> running;
+        Dictionary<(string CameraId, StreamRole Role), LiveCounts> totals;
+        lock (_gate)
+        {
+            running = [.. _streams.Select(stream => stream.Pipeline)];
+            totals = new Dictionary<(string CameraId, StreamRole Role), LiveCounts>(_retiredLive);
+        }
+
+        foreach (StreamPipeline pipeline in running)
+        {
+            (string, StreamRole) key = (pipeline.CameraId, pipeline.Role);
+            totals[key] = totals.GetValueOrDefault(key) + LiveCounts.Of(pipeline.Hub);
+        }
+
+        return totals;
+    }
+
+    /// <summary>What a stream's live hub counted.</summary>
+    private readonly record struct LiveCounts(long ViewersRefused, long SlowViewersEnded, long EndedForMemory, long Breaks, long Faults)
+    {
+        public static LiveCounts Of(LiveHub hub) => new(hub.ViewersRefused, hub.SlowViewersEnded, hub.ViewersEndedForMemory, hub.Breaks, hub.Faults);
+
+        public static LiveCounts operator +(LiveCounts a, LiveCounts b) =>
+            new(a.ViewersRefused + b.ViewersRefused, a.SlowViewersEnded + b.SlowViewersEnded, a.EndedForMemory + b.EndedForMemory, a.Breaks + b.Breaks, a.Faults + b.Faults);
     }
 
     /// <summary>What every stream's feed has dropped, those that left the set included, by camera and stream.</summary>
@@ -1564,6 +1628,8 @@ public sealed class MediaCore : IAsyncDisposable
         Sessions = _options.Sessions,
         Meter = _meter,
         Events = events,
+        LiveBudget = LiveBudget,
+        MayConnectTo = _options.MayConnectTo,
     };
 
     private Running Create(CoreCamera camera, CoreStream stream, CoreConfiguration configuration)
@@ -1892,4 +1958,16 @@ public sealed class MediaCoreOptions
     /// saved): the version each runs and why one was kept or refused. Null: every camera runs the start configuration's version.
     /// </summary>
     public IReadOnlyList<AppliedCamera>? StartCameras { get; init; }
+
+    /// <summary>
+    /// The memory the live viewers of every stream share, previews included (<see cref="LiveMemoryBudget"/>): frames
+    /// offered to viewers and not taken yet. A viewer whose frame does not fit is ended as too slow and connects again.
+    /// </summary>
+    public long LiveMemoryBytes { get; init; } = LiveMemoryBudget.DefaultBytes;
+
+    /// <summary>
+    /// Which addresses a stream may connect to, judged at every connect after its name is resolved; null for any (a JSON
+    /// file's cameras are the operator's own). Serve mode gives <see cref="Bullseye.Security.CameraAddresses.MayReach"/>.
+    /// </summary>
+    public Func<System.Net.IPAddress, bool>? MayConnectTo { get; init; }
 }
