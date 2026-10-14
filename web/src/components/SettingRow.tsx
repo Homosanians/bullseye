@@ -1,5 +1,5 @@
 import { RotateCcw } from 'lucide-react';
-import { useId, type ReactNode } from 'react';
+import { createContext, useContext, useId, type ReactNode } from 'react';
 import { Button } from './Button';
 import { cx } from './cx';
 import { Icon } from './Icon';
@@ -16,6 +16,9 @@ export interface SettingRowIds {
   noteId: string;
 }
 
+/** Makes every row inside stacked (a side panel's settings). */
+export const StackedRows = createContext(false);
+
 export interface SettingRowProps {
   label: string;
   /** The text of the (i) tip after the label. */
@@ -31,6 +34,8 @@ export interface SettingRowProps {
   note?: ReactNode;
   /** The control, or a function given the ids to wire it with. */
   children: ReactNode | ((ids: SettingRowIds) => ReactNode);
+  /** Always label over control, as in a narrow side panel (phone width stacks any row). */
+  stacked?: boolean;
   className?: string;
 }
 
@@ -46,9 +51,11 @@ export function SettingRow({
   labelFor = 'field',
   note,
   children,
+  stacked = false,
   className,
 }: SettingRowProps) {
   const base = useId();
+  const stack = useContext(StackedRows) || stacked;
   const ids: SettingRowIds = {
     controlId: `${base}-control`,
     labelId: `${base}-label`,
@@ -56,7 +63,7 @@ export function SettingRow({
   };
 
   return (
-    <div className={cx(styles.row, className)}>
+    <div className={cx(styles.row, stack && styles.stacked, className)}>
       <div className={styles.label}>
         {labelFor === 'field' ? (
           <label id={ids.labelId} htmlFor={ids.controlId}>

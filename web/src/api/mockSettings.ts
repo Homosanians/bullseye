@@ -1,0 +1,451 @@
+/*
+ * The mock's settings: the server's catalog (`SettingCatalog` in the control domain) with its
+ * levels, built-in defaults and checks, a global layer and one layer per camera, each with its
+ * own revision. It answers as `GET/PATCH settings` and `GET/PATCH devices/{id}/settings` do
+ * (Task 27): each scope lists only the settings that may be set there; a refusal never repeats
+ * a submitted value; the order of the checks is stale revision, unreadable layer, validation.
+ */
+import type { FieldError, SettingData, Settings, UpdateSettingsRequest } from './types';
+
+type Level = 'global' | 'camera';
+
+interface MockSetting {
+  path: string;
+  levels: readonly Level[];
+  fallback: SettingData | null;
+  /** True for a setting that may be unset (null) as a value of its own. */
+  optional?: boolean;
+  unit: string;
+  description: string;
+  /** What is wrong with a value. The text never repeats the value. */
+  check: (value: SettingData) => string | null;
+  /** Refused whatever the value (the log rules, set at start only). */
+  refuse?: string;
+}
+
+const BOTH = ['global', 'camera'] as const;
+const GLOBAL = ['global'] as const;
+
+const MAX_DAYS = 100_000;
+const MIB = 1024 * 1024;
+
+const isInteger = (value: SettingData): value is number =>
+  typeof value === 'number' && Number.isInteger(value);
+
+const days = (value: SettingData) =>
+  isInteger(value) && value >= 1 && value <= MAX_DAYS
+    ? null
+    : `Must be between 1 and ${MAX_DAYS} days.`;
+
+const seconds = (min: number, max: number) => (value: SettingData) =>
+  typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max
+    ? null
+    : `Must be between ${min} and ${max} seconds.`;
+
+const percent = (value: SettingData) =>
+  typeof value === 'number' && value >= 1 && value <= 100
+    ? null
+    : 'Must be a number between 1 and 100 percent.';
+
+const oneOf = (allowed: readonly string[]) => (value: SettingData) =>
+  typeof value === 'string' && allowed.includes(value) ? null : 'Not one of the allowed values.';
+
+const onOff = (value: SettingData) => (typeof value === 'boolean' ? null : 'Must be on or off.');
+
+const bytesAtLeast = (min: number, unit: string) => (value: SettingData) =>
+  isInteger(value) && value >= min ? null : `Must be at least ${min} ${unit}.`;
+
+const COUNTED_SOURCES = ['onvif_profile_t', 'onvif_profile_m', 'server_motion', 'server_analytics'];
+
+/** `events.counted` is a list of `{ source, kind? }`; reported per entry, as the server does. */
+function countedProblems(value: SettingData): FieldError[] {
+  const path = 'events.counted';
+  if (!Array.isArray(value)) return [{ path, message: 'Must be a list.' }];
+  return value.flatMap((item, index): FieldError[] => {
+    const at = `${path}[${index}]`;
+    if (typeof item !== 'object' || !COUNTED_SOURCES.includes(String(item.source))) {
+      return [{ path: `${at}.source`, message: 'Not one of the event sources.' }];
+    }
+    const kind = item.kind;
+    if (kind !== undefined && (typeof kind !== 'string' || kind.trim() !== kind || kind === '')) {
+      return [
+        {
+          path: at,
+          message:
+            'A kind must not be empty or start or end with whitespace; leave it out to count every kind.',
+        },
+      ];
+    }
+    if (typeof kind === 'string' && kind !== kind.toLowerCase()) {
+      return [{ path: at, message: 'A kind is written in lower case.' }];
+    }
+    return [];
+  });
+}
+
+/** The catalog, in the server's order; `alerts.disabled_rules` is a mode-only setting and not listed. */
+export const MOCK_SETTINGS: readonly MockSetting[] = [
+  {
+    path: 'recording.mode',
+    levels: BOTH,
+    fallback: 'always',
+    unit: 'mode',
+    description: 'Always, Events only or Never.',
+    check: oneOf(['always', 'events_only', 'never']),
+  },
+  {
+    path: 'recording.streams',
+    levels: BOTH,
+    fallback: 'both',
+    unit: 'streams',
+    description: 'Record main, sub or both.',
+    check: oneOf(['main', 'sub', 'both']),
+  },
+  {
+    path: 'recording.audio',
+    levels: BOTH,
+    fallback: false,
+    unit: 'on/off',
+    description: 'Record audio.',
+    check: onOff,
+  },
+  {
+    path: 'recording.segment_length',
+    levels: GLOBAL,
+    fallback: 60,
+    unit: 'seconds',
+    description: 'Seconds per segment file.',
+    check: seconds(2, 600),
+  },
+  {
+    path: 'events.pre_roll',
+    levels: BOTH,
+    fallback: 5,
+    unit: 'seconds',
+    description: 'Kept before an event starts.',
+    check: seconds(0, 600),
+  },
+  {
+    path: 'events.post_roll',
+    levels: BOTH,
+    fallback: 10,
+    unit: 'seconds',
+    description: 'Kept after an event ends.',
+    check: seconds(0, 600),
+  },
+  {
+    path: 'events.counted',
+    levels: BOTH,
+    fallback: [{ source: 'onvif_profile_m' }, { source: 'server_analytics' }],
+    unit: 'sources and kinds',
+    description: 'Which event sources and kinds protect footage and alert.',
+    check: () => null,
+  },
+  {
+    path: 'events.hold_window',
+    levels: BOTH,
+    fallback: 600,
+    unit: 'seconds',
+    description: 'How long unprotected segments wait before deletion in Events only.',
+    check: seconds(0, 86_400),
+  },
+  {
+    path: 'retention.total_days',
+    levels: BOTH,
+    fallback: 30,
+    unit: 'days',
+    description: 'How long anything recorded is kept.',
+    check: days,
+  },
+  {
+    path: 'retention.tiered',
+    levels: BOTH,
+    fallback: false,
+    unit: 'on/off',
+    description: 'Keep high quality for fewer days than low quality.',
+    check: onOff,
+  },
+  {
+    path: 'retention.high_quality_days',
+    levels: BOTH,
+    fallback: 14,
+    unit: 'days',
+    description: 'How long the main stream is kept when tiered; at most the total days.',
+    check: days,
+  },
+  {
+    path: 'retention.event_days',
+    levels: BOTH,
+    fallback: null,
+    optional: true,
+    unit: 'days',
+    description: 'How long event footage is kept; unset means the total days.',
+    check: days,
+  },
+  {
+    path: 'storage.space_limit_percent',
+    levels: GLOBAL,
+    fallback: 90,
+    unit: 'percent',
+    description: 'Space limit as a share of the recordings volume; 1 to 100.',
+    check: percent,
+  },
+  {
+    path: 'storage.space_limit_bytes',
+    levels: GLOBAL,
+    fallback: null,
+    optional: true,
+    unit: 'bytes',
+    description: 'Space limit in bytes; when set, replaces the percent.',
+    check: bytesAtLeast(1, 'bytes'),
+  },
+  {
+    path: 'storage.write_queue_budget_bytes',
+    levels: GLOBAL,
+    fallback: null,
+    optional: true,
+    unit: 'bytes',
+    description:
+      'Memory shared by all write queues, at least 64 MiB when set; unset means 1/16 of RAM, at least 64 MiB.',
+    check: bytesAtLeast(64 * MIB, 'bytes'),
+  },
+  {
+    path: 'storage.slow_disk_priority',
+    levels: GLOBAL,
+    fallback: 'protect_low_quality',
+    unit: 'priority',
+    description: 'Which stream keeps its queue when the disk is too slow.',
+    check: oneOf(['protect_low_quality', 'protect_high_quality', 'equal']),
+  },
+  {
+    path: 'storage.locked_share_warning_percent',
+    levels: GLOBAL,
+    fallback: 20,
+    unit: 'percent',
+    description: 'Warn when locked clips pass this share of the space limit; 1 to 100.',
+    check: percent,
+  },
+  {
+    path: 'streams.main.silence_timeout',
+    levels: BOTH,
+    fallback: 20,
+    unit: 'seconds',
+    description: 'Silence on the main stream before its session is restarted.',
+    check: seconds(1, 3600),
+  },
+  {
+    path: 'streams.sub.silence_timeout',
+    levels: BOTH,
+    fallback: 20,
+    unit: 'seconds',
+    description: 'Silence on the sub stream before its session is restarted.',
+    check: seconds(1, 3600),
+  },
+  {
+    path: 'system.log_rules',
+    levels: GLOBAL,
+    fallback: [],
+    unit: 'rules',
+    description: 'Minimum log level by component or by attribute.',
+    check: () => null,
+    refuse:
+      'Log rules are not available yet; the log level is set when Bullseye starts (BULLSEYE_LOG_LEVEL).',
+  },
+  {
+    path: 'privacy.jurisdiction',
+    levels: GLOBAL,
+    fallback: 'none',
+    unit: 'preset',
+    description: 'Jurisdiction preset that suggests starting values; "none" for no preset.',
+    check: (value) =>
+      typeof value === 'string' && value.trim() === value && value !== '' && value.length <= 64
+        ? null
+        : 'Must be a preset\'s name of at most 64 characters, without surrounding whitespace; "none" for no preset.',
+  },
+  {
+    path: 'analysis.face_recognition',
+    levels: BOTH,
+    fallback: false,
+    unit: 'on/off',
+    description: 'Recognize faces; off unless switched on.',
+    check: onOff,
+  },
+  {
+    path: 'analysis.unknown_face_days',
+    levels: BOTH,
+    fallback: 14,
+    unit: 'days',
+    description: 'How long faces of unknown people are kept: 0 discards at once, or indefinitely.',
+    check: (value) =>
+      value === 'indefinite' || (isInteger(value) && value >= 0)
+        ? null
+        : 'Must be 0 or more days, or indefinite.',
+  },
+];
+
+const known = (path: string) => MOCK_SETTINGS.find((setting) => setting.path === path);
+
+type Layer = Map<string, SettingData | null>;
+
+interface Scope {
+  layer: Layer;
+  revision: number;
+  unreadable: boolean;
+}
+
+export interface MockSettingsAnswer {
+  status: 200 | 404 | 409 | 422;
+  body?: Settings;
+  problem?: 'changed' | 'unreadable' | 'not-found';
+  errors?: FieldError[];
+}
+
+/** One installation's settings. `hasCamera` says whether a device id exists. */
+export function createMockSettings(hasCamera: (id: string) => boolean) {
+  const global: Scope = { layer: new Map(), revision: 1, unreadable: false };
+  const cameras = new Map<string, Scope>();
+  const cameraScope = (id: string): Scope => {
+    let scope = cameras.get(id);
+    if (!scope) {
+      scope = { layer: new Map(), revision: 1, unreadable: false };
+      cameras.set(id, scope);
+    }
+    return scope;
+  };
+
+  /** A value as it resolves for one camera (or for the global layer), and where it comes from. */
+  function resolve(path: string, globalLayer: Layer, cameraLayer?: Layer) {
+    if (cameraLayer?.has(path)) {
+      return { value: cameraLayer.get(path) ?? null, source: 'camera' as const };
+    }
+    if (globalLayer.has(path)) {
+      return { value: globalLayer.get(path) ?? null, source: 'global' as const };
+    }
+    return { value: known(path)?.fallback ?? null, source: 'default' as const };
+  }
+
+  function answer(level: Level, cameraId?: string): Settings {
+    const scope = cameraId ? cameraScope(cameraId) : global;
+    return {
+      values: MOCK_SETTINGS.filter((setting) => setting.levels.includes(level)).map(
+        ({ path, unit, description }) => ({
+          path,
+          ...resolve(path, global.layer, cameraId ? scope.layer : undefined),
+          unit,
+          description,
+        }),
+      ),
+      revision: scope.revision,
+      unreadable: scope.unreadable,
+    };
+  }
+
+  /** High-quality days above the total days, for the layers as they would be. */
+  function tierProblem(globalLayer: Layer, cameraLayer?: Layer): boolean {
+    const value = (path: string) => resolve(path, globalLayer, cameraLayer).value;
+    return value('retention.tiered') === true &&
+      typeof value('retention.high_quality_days') === 'number' &&
+      typeof value('retention.total_days') === 'number'
+      ? Number(value('retention.high_quality_days')) > Number(value('retention.total_days'))
+      : false;
+  }
+  const TIER: FieldError = {
+    path: 'retention.high_quality_days',
+    message: 'The high-quality days must not be more than the total days.',
+  };
+  const ownsTier = (layer: Layer) =>
+    ['retention.tiered', 'retention.high_quality_days', 'retention.total_days'].some((path) =>
+      layer.has(path),
+    );
+
+  function update(
+    level: Level,
+    request: UpdateSettingsRequest,
+    cameraId?: string,
+  ): MockSettingsAnswer {
+    if (cameraId !== undefined && !hasCamera(cameraId)) {
+      return { status: 404, problem: 'not-found' };
+    }
+    const scope = cameraId ? cameraScope(cameraId) : global;
+    const values = Object.entries(request.values ?? {});
+    const inherit = request.inherit ?? [];
+    if (request.revision !== undefined && request.revision !== scope.revision) {
+      return { status: 409, problem: 'changed' };
+    }
+    if (scope.unreadable && request.discardUnreadable !== true) {
+      return { status: 409, problem: 'unreadable' };
+    }
+
+    const where = level === 'camera' ? 'a camera' : 'the global level';
+    const errors: FieldError[] = [
+      ...values.flatMap(([path, value]): FieldError[] => {
+        const setting = known(path);
+        if (!setting) return [{ path, message: 'Not a setting.' }];
+        if (!setting.levels.includes(level)) {
+          return [{ path, message: `This setting cannot be set on ${where}.` }];
+        }
+        if (inherit.includes(path)) {
+          return [{ path, message: 'A setting cannot be set and inherited at once.' }];
+        }
+        if (value === null) {
+          return setting.optional
+            ? []
+            : [{ path, message: 'This setting always has a value; inherit it instead.' }];
+        }
+        if (setting.refuse) return [{ path, message: setting.refuse }];
+        if (path === 'events.counted') return countedProblems(value);
+        const message = setting.check(value);
+        return message ? [{ path, message }] : [];
+      }),
+      ...inherit
+        .filter((path) => !known(path))
+        .map((path) => ({ path, message: 'Not a setting.' })),
+    ];
+    if (errors.length > 0) return { status: 422, errors };
+
+    // The layer as it would be, then the rules between settings over the whole installation.
+    const next: Layer = new Map(scope.layer);
+    for (const [path, value] of values) next.set(path, value);
+    for (const path of inherit) next.delete(path);
+    const between: FieldError[] = [];
+    if (level === 'camera') {
+      if (tierProblem(global.layer, next)) between.push({ ...TIER, cameraId: null });
+    } else {
+      const globalAlone = tierProblem(next);
+      if (globalAlone) between.push({ ...TIER, cameraId: null });
+      for (const [id, camera] of cameras) {
+        // A camera that only inherits the global contradiction is not reported again.
+        if (globalAlone && !ownsTier(camera.layer)) continue;
+        if (tierProblem(next, camera.layer) && !tierProblem(global.layer, camera.layer)) {
+          between.push({ ...TIER, cameraId: id });
+        }
+      }
+    }
+    if (between.length > 0) return { status: 422, errors: between };
+
+    const before = JSON.stringify([...scope.layer]);
+    scope.layer = next;
+    if (scope.unreadable || JSON.stringify([...next]) !== before) scope.revision += 1;
+    scope.unreadable = false;
+    return { status: 200, body: answer(level, cameraId) };
+  }
+
+  return {
+    getGlobal: () => answer('global'),
+    updateGlobal: (request: UpdateSettingsRequest) => update('global', request),
+    getCamera: (id: string): MockSettingsAnswer =>
+      hasCamera(id)
+        ? { status: 200, body: answer('camera', id) }
+        : { status: 404, problem: 'not-found' },
+    updateCamera: (id: string, request: UpdateSettingsRequest) => update('camera', request, id),
+    /** A global value as it resolves (for health). */
+    globalValue: (path: string) => resolve(path, global.layer).value,
+    /** Marks a layer as holding unreadable parts until a save discards them. */
+    corrupt: (cameraId?: string) => {
+      (cameraId ? cameraScope(cameraId) : global).unreadable = true;
+    },
+    forget: (cameraId: string) => {
+      cameras.delete(cameraId);
+    },
+  };
+}

@@ -54,6 +54,16 @@
   line-height: var(--line-height-sm);
 }
 
+/* Stacked: the label goes over the control (a side panel; and any row at phone width). */
+.stacked {
+  grid-template-columns: minmax(0, 1fr);
+  row-gap: var(--space-1);
+}
+
+.stacked .label {
+  min-height: 0;
+}
+
 /* Phone width: the label goes over the control. */
 @media (max-width: 640px) {
   .row {

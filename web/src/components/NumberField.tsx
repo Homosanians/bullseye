@@ -12,6 +12,11 @@ export interface NumberFieldProps extends Omit<
   /** Always required: shown above the field, or read out only when `hideLabel` is set. */
   label: string;
   hideLabel?: boolean;
+  /**
+   * The field is labelled by a `<label for>` elsewhere (a setting row's label column), so it
+   * draws no label of its own; `label` still names the steppers. Give the field that label's `id`.
+   */
+  externalLabel?: boolean;
   /** The text in the field. A string, so that an empty or half-typed number is kept as typed. */
   value: string;
   onChange: (text: string) => void;
@@ -40,6 +45,7 @@ const clamp = (value: number, min?: number, max?: number) =>
 export function NumberField({
   label,
   hideLabel = false,
+  externalLabel = false,
   value,
   onChange,
   unit,
@@ -76,9 +82,11 @@ export function NumberField({
 
   return (
     <div className={cx(fieldStyles.field, className)}>
-      <label htmlFor={inputId} className={hideLabel ? 'sr-only' : fieldStyles.label}>
-        {label}
-      </label>
+      {!externalLabel && (
+        <label htmlFor={inputId} className={hideLabel ? 'sr-only' : fieldStyles.label}>
+          {label}
+        </label>
+      )}
       <div className={cx(fieldStyles.input, styles.number, marked && fieldStyles.invalid)}>
         <input
           ref={ref}

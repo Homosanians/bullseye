@@ -42,7 +42,8 @@
 }
 
 .capsule .selected {
-  background: var(--color-surface-chip);
+  background: var(--color-surface-pill);
+  box-shadow: var(--shadow-pill);
   color: var(--color-text-accent);
 }
 
@@ -64,6 +65,7 @@
 }
 
 .icons .selected {
-  background: var(--color-surface-chip);
+  background: var(--color-surface-pill);
+  box-shadow: var(--shadow-pill);
   color: var(--color-accent);
 }

@@ -1,0 +1,180 @@
+/* The settings area (Task 42). Layout and rows come from the components; this is the glue. */
+
+.tabStack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.form > * + :global(section) {
+  margin-top: var(--space-2);
+}
+
+.loading {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-height: var(--size-control);
+  color: var(--color-text-tertiary-small);
+}
+
+/* Save and Discard under the rows, aligned with the control column on a wide screen. */
+.saveBar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+  padding-left: calc(var(--size-settings-label) + var(--space-6));
+}
+
+@media (max-width: 640px) {
+  .saveBar {
+    padding-left: 0;
+  }
+}
+
+.error {
+  color: var(--color-text-danger);
+}
+
+/* Not display: none when empty, which some screen readers do not watch for changes. */
+.notice:not(:empty) {
+  padding: var(--space-3);
+  border-radius: var(--radius-card);
+  background: var(--color-surface-danger);
+  color: var(--color-text-primary);
+}
+
+.notice p {
+  margin: 0;
+}
+
+.noticeActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}
+
+.noticeList {
+  margin: var(--space-2) 0 0;
+  padding-left: var(--space-5);
+}
+
+/* ---------- Storage ---------- */
+
+.storageHead {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4) 0 var(--space-3);
+}
+
+.headline {
+  margin: 0;
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-bold);
+}
+
+.headlineOk {
+  color: var(--color-text-success);
+}
+
+.headlineWarning {
+  color: var(--color-text-warning);
+}
+
+.headlineMuted {
+  color: var(--color-text-tertiary-small);
+}
+
+.facts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  color: var(--color-text-secondary);
+}
+
+.facts p {
+  margin: 0;
+}
+
+.warning {
+  color: var(--color-text-warning);
+}
+
+/* A field and its unit choice side by side, wrapping on a narrow column. */
+.inline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+/* ---------- Counted events ---------- */
+
+.sources {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  width: 100%;
+}
+
+.source {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.sourceDetail {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding-left: calc(var(--size-check) + var(--space-2));
+}
+
+/* ---------- Cameras ---------- */
+
+.tableWrap {
+  overflow-x: auto;
+}
+
+.below {
+  margin-top: var(--space-3);
+}
+
+.panelSection + .panelSection {
+  margin-top: var(--space-4);
+}
+
+/* In the 400 px panel the rows stack: label over control. */
+.panelForm :global(section) {
+  padding: var(--space-1) var(--space-4);
+}
+
+.toast {
+  position: fixed;
+  right: var(--space-4);
+  bottom: var(--space-4);
+  z-index: 95;
+}
+
+.select {
+  width: 100%;
+  max-width: 480px;
+}
+
+.link {
+  color: var(--color-text-accent);
+  text-decoration: none;
+}
+
+.link:hover {
+  text-decoration: underline;
+}

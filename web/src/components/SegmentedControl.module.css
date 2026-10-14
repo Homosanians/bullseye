@@ -42,7 +42,7 @@
 }
 
 .track .selected {
-  background: var(--color-surface-raised);
+  background: var(--color-surface-pill);
   color: var(--color-text-accent);
   /* Estimate: the pill's shadow is one or two pixels in the references. */
   box-shadow: var(--shadow-pill);

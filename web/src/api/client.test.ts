@@ -539,3 +539,17 @@ test('a segment that is not the promised shape is refused', async () => {
     await expect(client.listSegments('a', query)).rejects.toBeInstanceOf(MalformedResponseError);
   }
 });
+
+test("a camera's settings are read and changed at the device's own address", async () => {
+  const seen: string[] = [];
+  const answer = { values: [], revision: 2 };
+  const client = createApiClient({ fetch: serving(200, answer, seen).fetch });
+
+  await client.getCameraSettings('gate 1');
+  await client.updateCameraSettings('gate 1', { inherit: ['retention.total_days'] });
+
+  expect(seen).toEqual([
+    'GET api/v1/devices/gate%201/settings',
+    'PATCH api/v1/devices/gate%201/settings',
+  ]);
+});
