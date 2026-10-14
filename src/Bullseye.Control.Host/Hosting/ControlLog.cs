@@ -70,7 +70,7 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Warning, Message = "The HTTPS certificate {Thumbprint} from BULLSEYE_TLS_CERT ends {NotAfter:O}: browsers refuse it after that. Replace the files and restart")]
     public static partial void CertificateEndsSoon(ILogger logger, string thumbprint, DateTime notAfter);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "A request to {Route} from {Source} was cut short by the server: {Status} ({Reason})")]
+    [LoggerMessage(Level = LogLevel.Information, Message = "A request to {Route} from {Source} could not be read and was refused with {Status} ({Reason})")]
     public static partial void BadRequest(ILogger logger, string route, IPAddress? source, int status, string reason);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "A request to {Route} failed with {ExceptionTypes} (trace {TraceId}); the messages are left out, they may quote what was sent. Stack: {Stack}")]
