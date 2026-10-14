@@ -1,0 +1,494 @@
+using System.Globalization;
+using Microsoft.Data.Sqlite;
+
+namespace Bullseye.Control.Host.Store;
+
+/// <summary>
+/// The control plane's database: one SQLite file in write-ahead-log mode. It is the source of
+/// truth for cameras, settings, users and sessions; the media core never opens it.
+/// <para>
+/// One process has it open. A file beside it, <c>control.sqlite.lock</c>, is held open so that
+/// nobody else can open it, from <see cref="Open(string)"/> to <see cref="Dispose"/>; a second
+/// opening of the same file fails at once. The lock file stays for good, like the one beside a
+/// key file: a lock is an open file and nothing else, so one left by a process that died is
+/// simply opened by the next. It rests on the runtime's file locking, so with
+/// <c>DOTNET_SYSTEM_IO_DISABLEFILELOCKING</c> set, or on a file system without locks, it excludes nobody.
+/// </para>
+/// <para>
+/// The schema has a version. Opening a database of an older version first copies it, whole, to
+/// <c>control.sqlite.v&lt;old&gt;.bak</c> and then runs the migrations after it in one transaction:
+/// all of them happen or none. A database of a newer version is refused before anything is
+/// written to it: an older release must not guess. So is a file that is not a database, and one
+/// whose schema version or configuration version is not a number; the control database is never
+/// set aside and made anew, because nothing else holds what is in it.
+/// </para>
+/// <para>
+/// Power cuts. The log makes a commit all-or-nothing. Every connection also runs at
+/// <c>synchronous = FULL</c>, so a commit has reached the disk when it returns. With the cheaper
+/// <c>NORMAL</c> a power cut could take back the last commits without damaging the file, and that
+/// is not enough here: a configuration version that was handed to the media core, which keeps what
+/// it applied, would be handed out a second time for a different configuration. Changes are a
+/// person's clicks, a few a day, so the wait for the disk costs nothing that matters.
+/// </para>
+/// <para>
+/// Threads. Every operation takes a connection of its own from a small pool
+/// (<see cref="Connect"/>) and gives it back; a connection is never shared between threads. The
+/// log lets any number of readers work beside the one writer, each seeing whole commits only.
+/// Writers go one at a time: <see cref="Write{T}"/> holds a lock for the length of its
+/// transaction, and a transaction that writes begins by taking the database's write lock, so
+/// a writer that comes in by <see cref="Connect"/> alone waits for it (up to the connection's
+/// thirty seconds) instead of failing half way.
+/// </para>
+/// <para>
+/// The configuration version counts every change the media core has to hear of (a camera added
+/// or removed, a login or a setting changed). It is taken inside the transaction that makes the
+/// change, so a change that is rolled back takes no number. It never goes back and never starts
+/// again: a stored version that cannot be read is an error, not zero.
+/// </para>
+/// <para>
+/// On Unix the database, its backups and the lock file are made for their owner only (0600).
+/// SQLite makes the log and its index (<c>-wal</c>, <c>-shm</c>) itself, with the mode of the
+/// database file. Files that are already there keep the mode they have. Whoever makes the data
+/// directory should make it for its owner only (0700).
+/// </para>
+/// </summary>
+public sealed class ControlDatabase : IDisposable
+{
+    public const string FileName = "control.sqlite";
+    public const int SchemaVersion = 1;
+
+    private const string SchemaVersionKey = "schema_version";
+    private const string ConfigVersionKey = "config_version";
+    private const int SqliteCorrupt = 11;
+    private const int SqliteNotADatabase = 26;
+    private const UnixFileMode OwnerOnly = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+
+    private readonly string _path;
+    private readonly string _connectionString;
+    private readonly FileStream _held;
+    private readonly Lock _writing = new();
+
+    private ControlDatabase(string path, FileStream held)
+    {
+        _path = path;
+        _held = held;
+        _connectionString = new SqliteConnectionStringBuilder { DataSource = path, ForeignKeys = true, Pooling = true }.ToString();
+    }
+
+    /// <summary>
+    /// One entry per schema version, applied in order. Never edit an entry that has shipped; add one
+    /// and raise <see cref="SchemaVersion"/>. The <c>meta</c> table is made before the first entry.
+    /// </summary>
+    internal static IReadOnlyList<string> Migrations { get; } =
+    [
+        """
+        CREATE TABLE cameras (
+            id TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            manufacturer TEXT NOT NULL,
+            model TEXT NOT NULL,
+            host TEXT NOT NULL COLLATE NOCASE,
+            device_service TEXT,
+            main_profile TEXT,
+            sub_profile TEXT,
+            secret BLOB NOT NULL,
+            created_ms INTEGER NOT NULL
+        ) WITHOUT ROWID;
+        CREATE TABLE retired_camera_ids (
+            id TEXT PRIMARY KEY,
+            retired_ms INTEGER NOT NULL
+        ) WITHOUT ROWID;
+        CREATE TABLE settings (
+            scope TEXT PRIMARY KEY,
+            json TEXT NOT NULL,
+            updated_ms INTEGER NOT NULL
+        ) WITHOUT ROWID;
+        CREATE TABLE users (
+            id TEXT PRIMARY KEY,
+            name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+            password_hash TEXT NOT NULL,
+            role TEXT NOT NULL,
+            created_ms INTEGER NOT NULL
+        ) WITHOUT ROWID;
+        CREATE TABLE sessions (
+            token_hash BLOB PRIMARY KEY,
+            user_id TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+            created_ms INTEGER NOT NULL,
+            last_seen_ms INTEGER NOT NULL
+        ) WITHOUT ROWID;
+        """,
+    ];
+
+    /// <exception cref="InvalidDataException">The stored version is not a whole number of zero or more.</exception>
+    public long ConfigVersion
+    {
+        get
+        {
+            using SqliteConnection connection = Connect();
+            return ReadConfigVersion(connection, null, _path);
+        }
+    }
+
+    /// <exception cref="InvalidDataException">
+    /// The file is a database of a newer release, or not a database this release can read, or its
+    /// schema version or configuration version is not a number. It is left as it is.
+    /// </exception>
+    /// <exception cref="IOException">The database is already open, here or in another process.</exception>
+    public static ControlDatabase Open(string path) => Open(path, Migrations);
+
+    /// <summary>Opens with the given migrations as the whole history, so that tests can have a version after the last real one.</summary>
+    internal static ControlDatabase Open(string path, IReadOnlyList<string> migrations)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(path);
+        ArgumentNullException.ThrowIfNull(migrations);
+        string full = Path.GetFullPath(path);
+        Directory.CreateDirectory(Path.GetDirectoryName(full)!);
+        int latest = migrations.Count;
+        FileStream held = TakeLock(full);
+        ControlDatabase? database = null;
+        try
+        {
+            if (File.Exists(full) && new FileInfo(full).Length > 0)
+            {
+                // What is there is looked at through a connection that cannot write, before anything else touches it.
+                RefuseNewer(full, LookAtVersions(full), latest);
+            }
+            else
+            {
+                // An empty file is a new database to SQLite; making it here is what gives it its mode.
+                CreateOwnerOnly(full).Dispose();
+            }
+
+            database = new ControlDatabase(full, held);
+            using SqliteConnection connection = database.Connect();
+
+            // The journal mode is kept in the file; asking again for the mode it has changes nothing.
+            if (ReadText(connection, "PRAGMA journal_mode = WAL;") is not "wal")
+            {
+                throw new IOException($"The database {full} could not be put into write-ahead-log mode. Keep the data directory on a local disk.");
+            }
+
+            int found = ReadSchemaVersion(connection, null, full);
+            RefuseNewer(full, found, latest);
+            if (found < latest)
+            {
+                if (found > 0)
+                {
+                    Backup(connection, full, found);
+                }
+
+                Migrate(connection, full, found, migrations);
+            }
+
+            return database;
+        }
+        catch
+        {
+            if (database is null)
+            {
+                held.Dispose();
+            }
+            else
+            {
+                database.Dispose();
+            }
+
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// A new open connection, for the caller to dispose. Connections are pooled, so one per operation
+    /// is cheap. Begin a transaction that writes with <c>BeginTransaction()</c> or
+    /// <c>BeginTransaction(deferred: false)</c>, never deferred: it then waits for another writer
+    /// at its start, where waiting works, and not at its first write, where it does not.
+    /// </summary>
+    public SqliteConnection Connect()
+    {
+        var connection = new SqliteConnection(_connectionString);
+        try
+        {
+            connection.Open();
+
+            // Not kept in the file: every connection has to be told.
+            Execute(connection, null, "PRAGMA synchronous = FULL;");
+            return connection;
+        }
+        catch
+        {
+            connection.Dispose();
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Makes one change: <paramref name="change"/> runs inside a transaction that is committed when
+    /// it returns and undone when it throws. One change runs at a time in this process.
+    /// </summary>
+    public T Write<T>(Func<SqliteConnection, SqliteTransaction, T> change)
+    {
+        ArgumentNullException.ThrowIfNull(change);
+        lock (_writing)
+        {
+            using SqliteConnection connection = Connect();
+            using SqliteTransaction transaction = connection.BeginTransaction(deferred: false);
+            T result = change(connection, transaction);
+            transaction.Commit();
+            return result;
+        }
+    }
+
+    /// <summary>Takes the next configuration version inside the caller's transaction.</summary>
+    /// <exception cref="InvalidDataException">
+    /// The stored version is not a whole number of zero or more, or is the last there is. Nothing is written.
+    /// </exception>
+    public long NextConfigVersion(SqliteConnection connection, SqliteTransaction transaction)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        ArgumentNullException.ThrowIfNull(transaction);
+        long current = ReadConfigVersion(connection, transaction, _path);
+        if (current == long.MaxValue)
+        {
+            throw new InvalidDataException($"The database {_path} has used up its configuration versions: the last one is taken. Nothing was changed.");
+        }
+
+        long next = checked(current + 1);
+        WriteNumber(connection, transaction, ConfigVersionKey, next);
+        return next;
+    }
+
+    /// <summary>
+    /// Raises the configuration version to <paramref name="floor"/> when it is below it, in one
+    /// transaction; a version that is there already or higher stays. For the one who learns that the
+    /// media core has applied a version this database does not know of (a database restored from a
+    /// backup): the next change must get a number above that one.
+    /// </summary>
+    /// <returns>The configuration version afterwards: the larger of the two.</returns>
+    /// <exception cref="InvalidDataException">The stored version is not a whole number of zero or more.</exception>
+    public long EnsureConfigVersionAtLeast(long floor)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(floor);
+        return Write((connection, transaction) =>
+        {
+            long current = ReadConfigVersion(connection, transaction, _path);
+            if (current >= floor)
+            {
+                return current;
+            }
+
+            WriteNumber(connection, transaction, ConfigVersionKey, floor);
+            return floor;
+        });
+    }
+
+    /// <summary>
+    /// Closes this database's idle connections and lets go of its lock. Other databases in the
+    /// process are not touched. A connection still out is closed when its holder disposes it.
+    /// </summary>
+    public void Dispose()
+    {
+        using (var connection = new SqliteConnection(_connectionString))
+        {
+            SqliteConnection.ClearPool(connection);
+        }
+
+        _held.Dispose();
+    }
+
+    private static void RefuseNewer(string full, int found, int latest)
+    {
+        if (found > latest)
+        {
+            throw new InvalidDataException(
+                $"The database {full} has schema version {found}; this release knows version {latest}. It was written by a newer release and is left as it is.");
+        }
+    }
+
+    /// <summary>
+    /// Opens the lock file so that no one else can. It is not waited for: a database that is open
+    /// stays open for as long as its process runs.
+    /// </summary>
+    private static FileStream TakeLock(string full)
+    {
+        string lockPath = full + ".lock";
+        try
+        {
+            return OpenOwnerOnly(lockPath, FileMode.OpenOrCreate);
+        }
+        catch (IOException error)
+        {
+            throw new IOException(
+                $"The database {full} is already open, or its lock file {lockPath} cannot be opened: {error.Message} Run one control plane on a data directory.",
+                error);
+        }
+    }
+
+    private static FileStream CreateOwnerOnly(string path) => OpenOwnerOnly(path, FileMode.Create);
+
+    private static FileStream OpenOwnerOnly(string path, FileMode mode)
+    {
+        var options = new FileStreamOptions { Mode = mode, Access = FileAccess.ReadWrite, Share = FileShare.None };
+        if (!OperatingSystem.IsWindows())
+        {
+            options.UnixCreateMode = OwnerOnly;
+        }
+
+        return new FileStream(path, options);
+    }
+
+    /// <summary>
+    /// The schema version of the file, read without the means to change it; the configuration
+    /// version is checked on the way.
+    /// <para>
+    /// A database that was closed properly has no log beside it, and is then read as a file that
+    /// cannot change (<c>immutable</c>), which makes no file beside it either. When a log or a
+    /// journal is there, a process died with the database open; the look then goes the ordinary
+    /// read-only way, which reads the log and may leave the log's index file (<c>-shm</c>) behind.
+    /// </para>
+    /// </summary>
+    private static int LookAtVersions(string full)
+    {
+        bool leftOpen = HasContent(full + "-wal") || HasContent(full + "-journal");
+        var look = new SqliteConnectionStringBuilder
+        {
+            DataSource = leftOpen ? full : new Uri(full).AbsoluteUri + "?immutable=1",
+            Mode = SqliteOpenMode.ReadOnly,
+            Pooling = false,
+        };
+        try
+        {
+            using var connection = new SqliteConnection(look.ToString());
+            connection.Open();
+            int version = ReadSchemaVersion(connection, null, full);
+            if (version > 0)
+            {
+                ReadConfigVersion(connection, null, full);
+            }
+
+            return version;
+        }
+        catch (SqliteException error) when (error.SqliteErrorCode is SqliteNotADatabase or SqliteCorrupt)
+        {
+            throw new InvalidDataException(
+                $"The file {full} is not a database this release can read (SQLite error {error.SqliteErrorCode}). It is left as it is; restore it from a backup, or move it away to start with an empty database.",
+                error);
+        }
+    }
+
+    private static bool HasContent(string path) => File.Exists(path) && new FileInfo(path).Length > 0;
+
+    /// <summary>Zero for a database that has no version yet: a new one.</summary>
+    private static int ReadSchemaVersion(SqliteConnection connection, SqliteTransaction? transaction, string full)
+    {
+        using (SqliteCommand command = connection.CreateCommand())
+        {
+            command.Transaction = transaction;
+            command.CommandText = "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'meta';";
+            if (command.ExecuteScalar() is null)
+            {
+                return 0;
+            }
+        }
+
+        // A version that cannot be read must not be taken for "none": that would run every migration again.
+        long version = ReadNumber(connection, transaction, SchemaVersionKey, "schema version", full) ?? 0;
+        return version <= int.MaxValue
+            ? (int)version
+            : throw new InvalidDataException($"The database {full} has a schema version that no release has. It is left as it is.");
+    }
+
+    /// <summary>Zero for a database in which nothing has changed yet.</summary>
+    private static long ReadConfigVersion(SqliteConnection connection, SqliteTransaction? transaction, string full) =>
+        ReadNumber(connection, transaction, ConfigVersionKey, "configuration version", full) ?? 0;
+
+    /// <summary>
+    /// A whole copy of the database as it is now, under the old version's name. SQLite writes the
+    /// copy itself (<c>VACUUM INTO</c>), so it holds every commit whether or not the log has been
+    /// folded into the main file, which a copy of the file alone would not. It is written under
+    /// another name, flushed, and moved into place, so a file of the backup's name is always whole.
+    /// </summary>
+    private static void Backup(SqliteConnection connection, string full, int found)
+    {
+        string backup = string.Create(CultureInfo.InvariantCulture, $"{full}.v{found}.bak");
+        string temporary = backup + ".tmp";
+
+        // SQLite fills an empty file that is there, and one made here has the mode given here.
+        CreateOwnerOnly(temporary).Dispose();
+        using (SqliteCommand command = connection.CreateCommand())
+        {
+            command.CommandText = "VACUUM INTO $path;";
+            command.Parameters.AddWithValue("$path", temporary);
+            command.ExecuteNonQuery();
+        }
+
+        using (var stream = new FileStream(temporary, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            stream.Flush(flushToDisk: true);
+        }
+
+        // A copy left by an earlier try at this migration is older than this one.
+        File.Move(temporary, backup, overwrite: true);
+    }
+
+    private static void Migrate(SqliteConnection connection, string full, int found, IReadOnlyList<string> migrations)
+    {
+        using SqliteTransaction transaction = connection.BeginTransaction(deferred: false);
+        Execute(connection, transaction, "CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID;");
+        if (ReadSchemaVersion(connection, transaction, full) != found)
+        {
+            throw new IOException($"The database {full} was changed by another process while it was being opened. Run one control plane on a data directory.");
+        }
+
+        for (int version = found; version < migrations.Count; version++)
+        {
+            Execute(connection, transaction, migrations[version]);
+        }
+
+        WriteNumber(connection, transaction, SchemaVersionKey, migrations.Count);
+        transaction.Commit();
+    }
+
+    /// <summary>Null when the key is not there.</summary>
+    /// <exception cref="InvalidDataException">The key is there and its value is not a whole number of zero or more.</exception>
+    private static long? ReadNumber(SqliteConnection connection, SqliteTransaction? transaction, string key, string what, string full)
+    {
+        using SqliteCommand command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "SELECT value FROM meta WHERE key = $key;";
+        command.Parameters.AddWithValue("$key", key);
+        return command.ExecuteScalar() switch
+        {
+            null => null,
+
+            // Digits only: no sign, no point, no spaces, and nothing larger than a long.
+            string text when long.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out long value) => value,
+            _ => throw new InvalidDataException(
+                $"The database {full} has a {what} that is not a whole number of zero or more. It is left as it is; restore it from a backup."),
+        };
+    }
+
+    private static void WriteNumber(SqliteConnection connection, SqliteTransaction transaction, string key, long value)
+    {
+        using SqliteCommand command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "INSERT INTO meta (key, value) VALUES ($key, $value) ON CONFLICT (key) DO UPDATE SET value = excluded.value;";
+        command.Parameters.AddWithValue("$key", key);
+        command.Parameters.AddWithValue("$value", value.ToString(CultureInfo.InvariantCulture));
+        command.ExecuteNonQuery();
+    }
+
+    private static string? ReadText(SqliteConnection connection, string sql)
+    {
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = sql;
+        return command.ExecuteScalar() as string;
+    }
+
+    private static void Execute(SqliteConnection connection, SqliteTransaction? transaction, string sql)
+    {
+        using SqliteCommand command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = sql;
+        command.ExecuteNonQuery();
+    }
+}
