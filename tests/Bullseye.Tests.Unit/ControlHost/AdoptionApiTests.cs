@@ -35,6 +35,16 @@ public class AdoptionApiTests
         public TaskCompletionSource SilentAsked { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public List<DiscoveredDevice> Discovered { get; } = [];
+
+        /// <summary>What each name resolves to; a name not listed resolves to nothing.</summary>
+        public Dictionary<string, IPAddress[]> Names { get; } = new(StringComparer.OrdinalIgnoreCase)
+        {
+            ["cam.lan"] = [IPAddress.Parse("192.168.1.5")],
+            ["127.0.0.1.nip.io"] = [IPAddress.Loopback],
+            ["localhost.localdomain"] = [IPAddress.Loopback, IPAddress.IPv6Loopback],
+            ["metadata.example"] = [IPAddress.Parse("169.254.169.254")],
+            ["mixed.lan"] = [IPAddress.Parse("192.168.1.5"), IPAddress.Loopback],
+        };
     }
 
     internal static async Task<(ControlHostFixture Host, Cameras Cameras)> HostWithCamerasAsync(bool signIn = true)
@@ -44,6 +54,7 @@ public class AdoptionApiTests
         host = await ControlHostFixture.StartAsync(services =>
         {
             services.AddSingleton<CameraDiscovery>(_ => (_, _) => Task.FromResult<IReadOnlyList<DiscoveredDevice>>([.. cameras.Discovered]));
+            services.AddSingleton<HostResolver>(_ => (name, _) => Task.FromResult(cameras.Names.TryGetValue(name, out IPAddress[]? addresses) ? addresses : []));
             services.AddSingleton<OnvifConnector>(_ => deviceService =>
             {
                 Interlocked.Increment(ref cameras.Connections);
@@ -220,6 +231,62 @@ public class AdoptionApiTests
         Assert.Equal((HttpStatusCode.UnprocessableEntity, "urn:bullseye:problem:validation", "address"), (status, problem.GetProperty("type").GetString(), problem.GetProperty("errors")[0].GetProperty("path").GetString()));
         Assert.DoesNotContain(address.Trim('[', ']'), text, StringComparison.OrdinalIgnoreCase);
         Assert.Equal(0, cameras.Connections);
+    }
+
+    [Theory]
+    [InlineData("rtsp://169.254.169.254./x", null, "mainAddress")]
+    [InlineData("rtsp://127.0.0.1./x", null, "mainAddress")]
+    [InlineData("rtsp://127.0.0.1.nip.io/x", null, "mainAddress")]
+    [InlineData("rtsp://localhost.localdomain/x", null, "mainAddress")]
+    [InlineData("rtsp://metadata.example/latest", null, "mainAddress")]
+    [InlineData("rtsp://mixed.lan/main", null, "mainAddress")]
+    [InlineData("rtsp://nowhere.lan/main", null, "mainAddress")]
+    [InlineData("rtsp://cam.lan/main", "rtsp://127.0.0.1.nip.io/sub", "subAddress")]
+    public async Task A_stream_address_by_hand_whose_name_or_any_of_its_addresses_is_off_the_local_network_is_refused_and_never_reaches_the_recorder(string main, string? sub, string path)
+    {
+        await using ControlHostFixture host = await HostAsync();
+
+        (HttpStatusCode status, JsonElement problem, string text) = await SendAsync(host.Client, HttpMethod.Post, "adoptions/manual", new { name = "Old cam", mainAddress = main, subAddress = sub, username = "", password = "" });
+
+        Assert.Equal((HttpStatusCode.UnprocessableEntity, path), (status, problem.GetProperty("errors")[0].GetProperty("path").GetString()));
+        Assert.Single(problem.GetProperty("errors").EnumerateArray());
+        Assert.DoesNotContain("://", text, StringComparison.Ordinal);
+        Assert.Equal(0, Adoptions(host).Open);
+        Assert.Equal(0, host.Media.PreviewCalls);
+    }
+
+    [Fact]
+    public async Task A_stream_address_by_hand_whose_name_resolves_to_the_local_network_is_taken()
+    {
+        await using ControlHostFixture host = await HostAsync();
+
+        (HttpStatusCode status, JsonElement adoption, _) = await SendAsync(host.Client, HttpMethod.Post, "adoptions/manual", new { name = "Old cam", mainAddress = "rtsp://cam.lan./main", subAddress = "rtsp://cam.lan/sub", username = "", password = "" });
+
+        Assert.Equal(HttpStatusCode.Created, status);
+        Assert.Equal("cam.lan.", adoption.GetProperty("camera").GetProperty("address").GetString());
+    }
+
+    [Fact]
+    public async Task A_name_that_does_not_resolve_in_time_is_refused_by_the_injected_clock()
+    {
+        var asked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        ControlHostFixture? started = null;
+        started = await ControlHostFixture.StartAsync(services => services.AddSingleton<HostResolver>(_ => async (_, cancellation) =>
+        {
+            asked.TrySetResult();
+            await Task.Delay(Timeout.Infinite, cancellation);
+            return [];
+        }));
+        await using ControlHostFixture host = started;
+        await host.SignInAsync();
+
+        Task<(HttpStatusCode Status, JsonElement Body, string Text)> start = SendAsync(host.Client, HttpMethod.Post, "adoptions/manual", new { name = "Old cam", mainAddress = "rtsp://slow.lan/main", subAddress = (string?)null, username = "", password = "" });
+        await asked.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        Assert.False(start.IsCompleted);
+        host.Time.Advance(CameraNetwork.ResolveLimit);
+
+        (HttpStatusCode status, JsonElement problem, _) = await start.WaitAsync(TimeSpan.FromSeconds(30));
+        Assert.Equal((HttpStatusCode.UnprocessableEntity, "mainAddress"), (status, problem.GetProperty("errors")[0].GetProperty("path").GetString()));
     }
 
     [Theory]

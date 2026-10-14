@@ -1,4 +1,5 @@
 using System.Diagnostics.Metrics;
+using System.Net;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text.Json.Serialization;
@@ -110,7 +111,12 @@ public static class ControlApp
 
         // The adoption wizard: discovery, the ONVIF reader and the adoptions in progress. A test swaps
         // CameraDiscovery and OnvifConnector in configure, so no test sends to the network.
-        builder.Services.AddSingleton<OnvifConnector>(_ => _ => CameraNetwork.Handler());
+        builder.Services.AddSingleton<HostResolver>(_ => Dns.GetHostAddressesAsync);
+        builder.Services.AddSingleton<OnvifConnector>(services =>
+        {
+            HostResolver resolve = services.GetRequiredService<HostResolver>();
+            return _ => CameraNetwork.Handler(resolve);
+        });
         builder.Services.AddSingleton(services => new WsDiscoveryClient(services.GetRequiredService<ILoggerFactory>().CreateLogger<WsDiscoveryClient>()));
         builder.Services.AddSingleton<CameraDiscovery>(services => services.GetRequiredService<WsDiscoveryClient>().DiscoverAsync);
         builder.Services.AddSingleton(services => new DiscoveryCache(services.GetRequiredService<TimeProvider>()));

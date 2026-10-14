@@ -10,6 +10,22 @@ public delegate HttpMessageHandler OnvifConnector(Uri deviceService);
 /// <summary>Looks for ONVIF cameras on the local network. The product's is <see cref="WsDiscoveryClient.DiscoverAsync"/>; a test's answers what the test set.</summary>
 public delegate Task<IReadOnlyList<DiscoveredDevice>> CameraDiscovery(TimeSpan wait, CancellationToken cancellation);
 
+/// <summary>Resolves a host name to its addresses. The product's is <see cref="Dns.GetHostAddressesAsync(string, CancellationToken)"/>; a test's answers what the test set.</summary>
+public delegate Task<IPAddress[]> HostResolver(string host, CancellationToken cancellation);
+
+/// <summary>What <see cref="CameraNetwork.CheckAsync"/> found out about a host.</summary>
+public enum HostCheck
+{
+    /// <summary>A literal on a local network, or a name every address of which is.</summary>
+    Local,
+
+    /// <summary>Not on a local network, or a name with at least one address that is not.</summary>
+    NotLocal,
+
+    /// <summary>A name that does not resolve on this box, or not in time.</summary>
+    DoesNotResolve,
+}
+
 /// <summary>
 /// An address the wizard was asked to reach is not a camera on the local network. Thrown at
 /// connect time, so that a host name is judged by every address it resolves to. The message names
@@ -96,14 +112,67 @@ public static class CameraNetwork
     public static bool MayTry(string host)
     {
         ArgumentNullException.ThrowIfNull(host);
-        string bare = host.Trim('[', ']');
+        string bare = Bare(host);
         if (IPAddress.TryParse(bare, out IPAddress? literal))
         {
             return MayReach(literal);
         }
 
-        string name = host.TrimEnd('.');
-        return !(name.Equals("localhost", StringComparison.OrdinalIgnoreCase) || name.EndsWith(".localhost", StringComparison.OrdinalIgnoreCase));
+        return !(bare.Equals("localhost", StringComparison.OrdinalIgnoreCase) || bare.EndsWith(".localhost", StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>The longest a name may take to resolve when it is checked before it is handed on.</summary>
+    public static readonly TimeSpan ResolveLimit = TimeSpan.FromSeconds(3);
+
+    /// <summary>
+    /// Judges a host that another process will dial (the media core dials a stream address typed by
+    /// hand): a literal by <see cref="MayReach"/>, a name by resolving it here, bounded by
+    /// <see cref="ResolveLimit"/> on <paramref name="time"/>, and only when every address it resolves
+    /// to may be reached, because the other process dials whichever it gets. Stricter than the
+    /// connect-time check of <see cref="Handler"/>, which dials only the allowed ones.
+    /// </summary>
+    public static async Task<HostCheck> CheckAsync(string host, HostResolver resolve, TimeProvider time, CancellationToken cancellation)
+    {
+        ArgumentNullException.ThrowIfNull(host);
+        ArgumentNullException.ThrowIfNull(resolve);
+        ArgumentNullException.ThrowIfNull(time);
+        if (!MayTry(host))
+        {
+            return HostCheck.NotLocal;
+        }
+
+        string bare = Bare(host);
+        if (IPAddress.TryParse(bare, out _))
+        {
+            return HostCheck.Local;
+        }
+
+        using var limit = new CancellationTokenSource(ResolveLimit, time);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellation, limit.Token);
+        IPAddress[] addresses;
+        try
+        {
+            addresses = await resolve(bare, linked.Token).WaitAsync(linked.Token).ConfigureAwait(false);
+        }
+        catch (SocketException)
+        {
+            return HostCheck.DoesNotResolve;
+        }
+        catch (OperationCanceledException) when (!cancellation.IsCancellationRequested)
+        {
+            return HostCheck.DoesNotResolve;
+        }
+
+        return addresses.Length == 0 ? HostCheck.DoesNotResolve
+            : addresses.All(MayReach) ? HostCheck.Local
+            : HostCheck.NotLocal;
+    }
+
+    /// <summary>The host without IPv6 brackets and without the one trailing dot a fully qualified name may have, so that <c>127.0.0.1.</c> is judged as the literal it is.</summary>
+    private static string Bare(string host)
+    {
+        string bare = host.Trim('[', ']');
+        return bare.EndsWith('.') ? bare[..^1] : bare;
     }
 
     /// <summary>
@@ -112,7 +181,8 @@ public static class CameraNetwork
     /// that goes through no proxy (a proxy from the environment would carry the camera's login to
     /// another host); and that keeps no cookies and sends no credentials of its own.
     /// </summary>
-    public static SocketsHttpHandler Handler() => new()
+    /// <param name="resolve">How names are resolved; the system's resolver when null.</param>
+    public static SocketsHttpHandler Handler(HostResolver? resolve = null) => new()
     {
         AllowAutoRedirect = false,
         UseProxy = false,
@@ -122,7 +192,7 @@ public static class CameraNetwork
         ConnectTimeout = ConnectTimeout,
         MaxResponseHeadersLength = 64,
         PooledConnectionLifetime = TimeSpan.FromMinutes(1),
-        ConnectCallback = ConnectAsync,
+        ConnectCallback = (context, cancellation) => ConnectAsync(context, resolve ?? Dns.GetHostAddressesAsync, cancellation),
     };
 
     /// <summary>A client for one camera: no time limit of its own (the caller's token on the injected clock is the limit), and a bounded reply.</summary>
@@ -146,12 +216,12 @@ public static class CameraNetwork
         return false;
     }
 
-    private static async ValueTask<Stream> ConnectAsync(SocketsHttpConnectionContext context, CancellationToken cancellation)
+    private static async ValueTask<Stream> ConnectAsync(SocketsHttpConnectionContext context, HostResolver resolve, CancellationToken cancellation)
     {
-        string host = context.DnsEndPoint.Host;
-        IPAddress[] addresses = IPAddress.TryParse(host.Trim('[', ']'), out IPAddress? literal)
+        string host = Bare(context.DnsEndPoint.Host);
+        IPAddress[] addresses = IPAddress.TryParse(host, out IPAddress? literal)
             ? [literal]
-            : await Dns.GetHostAddressesAsync(host, cancellation).ConfigureAwait(false);
+            : await resolve(host, cancellation).ConfigureAwait(false);
         IPAddress[] allowed = [.. addresses.Where(MayReach)];
         if (allowed.Length == 0)
         {

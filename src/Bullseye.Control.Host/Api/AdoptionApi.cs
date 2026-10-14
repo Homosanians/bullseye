@@ -190,7 +190,7 @@ public static class AdoptionApi
         return Results.Created($"adoptions/{adoption.Id}", Model(adoption));
     }
 
-    private static async Task<IResult> StartManualAsync(HttpContext context, AdoptionService adoptions, CameraStore cameras, ILoggerFactory loggers)
+    private static async Task<IResult> StartManualAsync(HttpContext context, AdoptionService adoptions, CameraStore cameras, HostResolver resolve, TimeProvider time, ILoggerFactory loggers)
     {
         JsonBody.Read<ManualAdoptionRequest> body = await JsonBody.ReadAsync<ManualAdoptionRequest>(context, MaxBodyBytes).ConfigureAwait(false);
         if (body.Problem is not null)
@@ -222,21 +222,19 @@ public static class AdoptionApi
             return Problems.Invalid([.. errors]);
         }
 
+        // The media core dials these addresses, outside the connect-time check of the ONVIF path, so a
+        // name is resolved here and every address it has must be on a local network.
         ILogger logger = loggers.CreateLogger(ControlLog.AdoptionCategory);
-        if (!CameraNetwork.MayTry(main.Host) || (sub is not null && !CameraNetwork.MayTry(sub.Host)))
+        var local = new List<FieldError>();
+        await Locality(main, "mainAddress", local).ConfigureAwait(false);
+        if (sub is not null)
+        {
+            await Locality(sub, "subAddress", local).ConfigureAwait(false);
+        }
+
+        if (local.Count > 0)
         {
             LogRefused(logger, context);
-            var local = new List<FieldError>();
-            if (!CameraNetwork.MayTry(main.Host))
-            {
-                local.Add(new FieldError("mainAddress", NotLocal));
-            }
-
-            if (sub is not null && !CameraNetwork.MayTry(sub.Host))
-            {
-                local.Add(new FieldError("subAddress", NotLocal));
-            }
-
             return Problems.Invalid([.. local]);
         }
 
@@ -249,6 +247,22 @@ public static class AdoptionApi
         if (sub is not null)
         {
             profiles.Add(new AdoptionProfile("manual-sub", "Sub stream", null, null, null, null, sub));
+        }
+
+        async Task Locality(Uri address, string path, List<FieldError> found)
+        {
+            switch (await CameraNetwork.CheckAsync(address.Host, resolve, time, context.RequestAborted).ConfigureAwait(false))
+            {
+                case HostCheck.NotLocal:
+                    found.Add(new FieldError(path, NotLocal));
+                    break;
+                case HostCheck.DoesNotResolve:
+                    found.Add(new FieldError(path, "This name does not resolve on this box; check it, or give the camera's IP address."));
+                    break;
+                case HostCheck.Local:
+                default:
+                    break;
+            }
         }
 
         PendingAdoption adoption = adoptions.Begin(null, name, string.Empty, "Added by address", main.Host, request.Username ?? string.Empty, request.Password ?? string.Empty, profiles);

@@ -188,6 +188,8 @@ internal sealed class ControlHostFixture : IAsyncDisposable
         // unreachable, unless the test registers its own simulated cameras (Task 26).
         builder.Services.RemoveAll<CameraDiscovery>();
         builder.Services.AddSingleton<CameraDiscovery>(_ => (_, _) => Task.FromResult<IReadOnlyList<DiscoveredDevice>>([]));
+        builder.Services.RemoveAll<HostResolver>();
+        builder.Services.AddSingleton<HostResolver>(_ => (_, _) => Task.FromResult<IPAddress[]>([]));
         builder.Services.RemoveAll<OnvifConnector>();
         builder.Services.AddSingleton<OnvifConnector>(_ => _ => new SimulatedCameraHandler(new OnvifResponder(SimulatedCamera.Cam1, TimeProvider.System)) { Unreachable = true });
         services?.Invoke(builder.Services);
