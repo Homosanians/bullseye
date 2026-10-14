@@ -56,12 +56,13 @@ test('a click in the segment being written plays what is there', () => {
 });
 
 test('each file is placed by its own start time, counted from the first one played', () => {
-  const origin = FOOTAGE[1]!.startMs;
+  const [, second, third, fourth] = FOOTAGE.map((item) => item.startMs);
+  const origin = second ?? NaN;
 
-  expect(offsetSeconds(FOOTAGE[1]!.startMs, origin)).toBe(0);
-  expect(offsetSeconds(FOOTAGE[2]!.startMs, origin)).toBe(60);
+  expect(offsetSeconds(second ?? NaN, origin)).toBe(0);
+  expect(offsetSeconds(third ?? NaN, origin)).toBe(60);
   // Across the hole the offset jumps with the clock: the player's time stays wall time minus the origin.
-  expect(offsetSeconds(FOOTAGE[3]!.startMs, origin)).toBe(420);
+  expect(offsetSeconds(fourth ?? NaN, origin)).toBe(420);
   expect(offsetSeconds(T0 + 250, T0)).toBe(0.25);
 });
 

@@ -37,8 +37,7 @@ export function place(segments: RecordedSegment[]): Placed[] {
  * the next footage when the click fell in a hole or before everything. Null after the last footage.
  */
 export function startAt(placed: Placed[], clickMs: number): { index: number; atMs: number } | null {
-  for (let index = 0; index < placed.length; index++) {
-    const item = placed[index]!;
+  for (const [index, item] of placed.entries()) {
     if (clickMs < item.startMs) return { index, atMs: item.startMs };
     if (clickMs < item.endMs) return { index, atMs: clickMs };
   }
