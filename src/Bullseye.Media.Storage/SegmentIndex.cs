@@ -78,11 +78,15 @@ public readonly record struct IndexTotals(long Segments, long ClosedBytes, long 
 /// list once <see cref="IsComplete"/> is true. The index never deletes, writes or renames a segment.
 /// </para>
 /// <para>
-/// Threading: the writer side (Opened, Grown, Closed, Removed, Forget, Dropped, ForgetDropsBefore) is
-/// called from one thread at a time, the volume's writing thread. <see cref="AddMissing"/> and
-/// <see cref="Verify"/> may run on any other thread meanwhile. There is one connection that writes, and
-/// every use of it takes one lock, so the file has one writer; a scan holds that lock for one batch of
-/// rows at a time. The readers may be called from any thread at any time and never wait for a write:
+/// Threading: every member may be called from any thread, at the same time as any other; the one rule is
+/// that the calls for one segment (<see cref="Opened"/>, <see cref="Grown"/>, <see cref="Closed"/>) come in
+/// that order, one at a time, as one recorder makes them. The recorders of a volume report from pool
+/// threads, each in its own order and all at once, and retention, playback and the reconcile call in beside
+/// them. The segments in memory are guarded by one lock, held for a dictionary step; the database has one
+/// connection that writes, and every use of it (closing a row, a removal, a drop, a scan's batch) takes a
+/// second lock, so the file has one writer and a scan holds that lock for one batch of rows at a time. A
+/// writer call can wait about a second for the database (<see cref="Closed"/>, <see cref="Dropped"/>) when a
+/// foreign program holds it. The readers may be called from any thread at any time and never wait for a write:
 /// each borrows a read-only connection of its own, and the file is in write-ahead-log mode. A lock file
 /// beside the index keeps a second index, in this or another process, from opening the same file.
 /// </para>
