@@ -21,7 +21,10 @@ public sealed record ControlOptions
     /// <summary>
     /// <c>BULLSEYE_MEDIA_URL</c>: where the media core listens. Default <c>https://127.0.0.1:7443</c>.
     /// Always https, on a loopback address or <c>localhost</c>, without a path: the two processes
-    /// share a machine and speak mutual TLS with one shared identity (decision D2).
+    /// share a machine and speak mutual TLS with one shared identity (decision D2). The pinned identity is
+    /// what protects the link; loopback only is defence in depth for Phase 1, which is one container. A
+    /// later phase that moves the media core to another machine (or to a Unix socket, a <c>unix:</c> scheme
+    /// over <c>SocketsHttpHandler.ConnectCallback</c> with mutual TLS kept) relaxes this rule.
     /// </summary>
     public Uri MediaCoreAddress { get; init; } = new("https://127.0.0.1:7443");
 

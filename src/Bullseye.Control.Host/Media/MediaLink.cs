@@ -545,8 +545,11 @@ public sealed class MediaLink : BackgroundService
 
         HashSet<string> running = Running(status);
         running.UnionWith(status.Cameras.Select(camera => camera.CameraId));
-        long until = _time.GetUtcNow().AddDays(1).ToUnixTimeMilliseconds();
-        foreach (RetiredCameraId id in retired.Where(id => !running.Contains(id.Id)))
+        // An id retired only just now may still have an open segment, which has no index row until it
+        // closes: such an id waits at least one check interval.
+        DateTimeOffset now = _time.GetUtcNow();
+        long until = now.AddDays(1).ToUnixTimeMilliseconds();
+        foreach (RetiredCameraId id in retired.Where(id => !running.Contains(id.Id) && now - id.RetiredUtc >= RetiredCheckInterval))
         {
             try
             {

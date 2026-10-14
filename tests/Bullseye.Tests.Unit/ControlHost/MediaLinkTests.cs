@@ -383,9 +383,11 @@ public class MediaLinkTests
         using var giveUp = new CancellationTokenSource();
         Task stuck = host.Link.SyncOnceAsync(giveUp.Token);
 
-        using HttpResponseMessage devices = await host.Client.GetAsync("api/v1/devices");
-        using HttpResponseMessage health = await host.Client.GetAsync("api/v1/health");
-        using HttpResponseMessage deleted = await host.Client.DeleteAsync("api/v1/devices/gate");
+        // A bound for a failing test only: a route that waits for the media core waits for good here.
+        TimeSpan bound = TimeSpan.FromSeconds(5);
+        using HttpResponseMessage devices = await host.Client.GetAsync("api/v1/devices").WaitAsync(bound);
+        using HttpResponseMessage health = await host.Client.GetAsync("api/v1/health").WaitAsync(bound);
+        using HttpResponseMessage deleted = await host.Client.DeleteAsync("api/v1/devices/gate").WaitAsync(bound);
 
         Assert.Equal((System.Net.HttpStatusCode.OK, System.Net.HttpStatusCode.OK, System.Net.HttpStatusCode.NoContent), (devices.StatusCode, health.StatusCode, deleted.StatusCode));
         Assert.False(stuck.IsCompleted);
@@ -513,15 +515,34 @@ public class MediaLinkTests
         var footage = new List<Wire.Segment> { new() { StartUnixMs = 1, DurationMs = 60_000, SizeBytes = 10 } };
         host.Media.Segments = request => new Wire.SegmentsReply { Segments = { request.CameraId == "gate" && request.Role == Wire.StreamRole.Sub ? footage : [] } };
 
+        host.Time.StepWallClock(MediaLink.RetiredCheckInterval);
         host.Time.Advance(MediaLink.RetiredCheckInterval);
         await host.SyncAsync();
         Assert.Contains(cameras.RetiredIds(), id => id.Id == "gate");
 
         footage.Clear();
+        host.Time.StepWallClock(MediaLink.RetiredCheckInterval);
         host.Time.Advance(MediaLink.RetiredCheckInterval);
         await host.SyncAsync();
         Assert.DoesNotContain(cameras.RetiredIds(), id => id.Id == "gate");
         Assert.True(cameras.IsIdFree("gate"));
+    }
+
+    [Fact]
+    public async Task The_id_of_a_camera_deleted_only_just_now_is_not_released_even_with_no_footage_listed()
+    {
+        // Its last segment may still be open, and an open segment has no index row yet.
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        CameraStore cameras = host.Services.GetRequiredService<CameraStore>();
+        AddCamera(host, "gate");
+        await host.SyncAsync();
+        host.Time.Advance(MediaLink.RetiredCheckInterval);
+        cameras.Delete("gate");
+        host.Media.Status.Storage = new Wire.StorageStatus { LimitBytes = 900, UsedBytes = 300 };
+
+        await host.SyncAsync();
+
+        Assert.Contains(cameras.RetiredIds(), id => id.Id == "gate");
     }
 
     [Theory]
@@ -538,6 +559,7 @@ public class MediaLinkTests
         host.Media.Status.Storage = new Wire.StorageStatus { LimitBytes = 900, UsedBytes = 300 };
         host.Media.Status.Alerts.Add(new Wire.Alert { Kind = kind, Severity = Wire.AlertSeverity.Warning, Message = "Something about the index." });
 
+        host.Time.StepWallClock(MediaLink.RetiredCheckInterval);
         host.Time.Advance(MediaLink.RetiredCheckInterval);
         await host.SyncAsync();
 
@@ -555,6 +577,7 @@ public class MediaLinkTests
         host.Media.Status.Storage = new Wire.StorageStatus { LimitBytes = 900, UsedBytes = 300 };
         host.Media.Segments = _ => throw new MediaUnavailableException("The media core did not answer (Unimplemented).");
 
+        host.Time.StepWallClock(MediaLink.RetiredCheckInterval);
         host.Time.Advance(MediaLink.RetiredCheckInterval);
         await host.SyncAsync();
 

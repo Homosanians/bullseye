@@ -194,6 +194,11 @@ public static class DeviceApi
         var errors = new List<FieldError>();
         Uri? main = Address(login.MainAddress, "mainAddress", required: true, errors);
         Uri? sub = Address(login.SubAddress, "subAddress", required: false, errors);
+        if (string.IsNullOrEmpty(login.Username) && !string.IsNullOrEmpty(login.Password))
+        {
+            // An empty user name means the camera asks for no login: the password would never be used.
+            errors.Add(new FieldError("username", "A password needs a user name; leave both empty for a camera that asks for no login."));
+        }
         if (errors.Count > 0)
         {
             return Problems.Invalid([.. errors]);

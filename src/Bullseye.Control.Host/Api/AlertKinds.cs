@@ -67,6 +67,13 @@ public static class AlertKinds
 
     public const string RetentionDeleteFailed = "retention-delete-failed";
 
+    /// <summary>The media core's kinds this release knows: the list in the comment of <c>Alert.kind</c> in <c>media_core.proto</c>.</summary>
+    public static IReadOnlyList<string> MediaCore { get; } =
+    [
+        DiskTooSlow, StorageFailing, StreamStopped, FilesystemUnreadable, IndexRebuilt, RetentionPolicyInvalid,
+        RetentionLimitNotMet, RetentionLockedExceedsLimit, RetentionLimitUnreachable, RetentionDeleteFailed,
+    ];
+
     /// <summary>Every kind listed above, in the order above.</summary>
     public static IReadOnlyList<string> All { get; } =
     [

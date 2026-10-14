@@ -28,8 +28,9 @@ public sealed class GrpcMediaCoreTests : IDisposable
 
     public void Dispose() => _directory.Dispose();
 
+    /// <summary>A client on a clock that is never advanced unless the test does it, so no limit fires under load.</summary>
     private GrpcMediaCore Client(Uri address, TimeProvider? time = null, ILoggerFactory? loggers = null) =>
-        new(new ControlOptions { DataDirectory = _directory.Path, KeyDirectory = Keys, MediaCoreAddress = address }, time ?? TimeProvider.System, loggers);
+        new(new ControlOptions { DataDirectory = _directory.Path, KeyDirectory = Keys, MediaCoreAddress = address }, time ?? new ManualTimeProvider(new DateTimeOffset(2026, 10, 13, 8, 0, 0, TimeSpan.Zero)), loggers);
 
     private static Wire.DesiredConfiguration WithALogin(long version) => new()
     {

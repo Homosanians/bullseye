@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Bullseye.Control.Host.Api;
+using Bullseye.Tests.Unit.Contracts;
 using Bullseye.Control.Host.Store;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
@@ -279,6 +280,28 @@ public partial class HealthApiTests
         Assert.DoesNotContain("rtsp", text, StringComparison.Ordinal);
         Assert.DoesNotContain("viewer", text, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void Every_alert_kind_constant_is_in_the_list_and_the_media_cores_are_the_ones_the_contract_names()
+    {
+        string[] constants =
+        [
+            .. typeof(AlertKinds).GetFields(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static)
+                .Where(field => field.IsLiteral && field.FieldType == typeof(string))
+                .Select(field => (string)field.GetRawConstantValue()!),
+        ];
+        Assert.Equal(constants.Order(StringComparer.Ordinal), AlertKinds.All.Order(StringComparer.Ordinal));
+
+        string proto = File.ReadAllText(SolutionFiles.File("src", "Bullseye.Contracts", "media_core.proto"));
+        Match comment = ProtoKinds().Match(proto);
+        Assert.True(comment.Success);
+        string[] named = [.. Regex.Matches(comment.Groups["list"].Value, "[a-z]+(?:-[a-z]+)+").Select(match => match.Value)];
+        Assert.Equal(named, AlertKinds.MediaCore);
+        Assert.Subset(AlertKinds.All.ToHashSet(), AlertKinds.MediaCore.ToHashSet());
+    }
+
+    [GeneratedRegex(@"for example (?<list>[a-z\-,\s/]+)\. The set grows", RegexOptions.Singleline)]
+    private static partial Regex ProtoKinds();
 
     [GeneratedRegex(@"export const ALERT_KINDS = \[(?<list>[^\]]*)\]", RegexOptions.Singleline)]
     private static partial Regex WebKinds();

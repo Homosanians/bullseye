@@ -221,6 +221,7 @@ public class DeviceApiTests
 
     [Theory]
     [InlineData("{\"username\":\"viewer\",\"password\":\"x\"}", "mainAddress")]
+    [InlineData("{\"password\":\"a-secret-in-it\",\"mainAddress\":\"rtsp://192.0.2.10/main\"}", "username")]
     [InlineData("{\"mainAddress\":\"http://192.0.2.10/main\"}", "mainAddress")]
     [InlineData("{\"mainAddress\":\"rtsp://viewer:a-secret-in-it@192.0.2.10/main\"}", "mainAddress")]
     [InlineData("{\"mainAddress\":\"rtsp://192.0.2.10/main\",\"subAddress\":\"not an address a-secret-in-it\"}", "subAddress")]
