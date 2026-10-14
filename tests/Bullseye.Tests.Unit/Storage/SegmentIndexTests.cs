@@ -192,19 +192,32 @@ public sealed class SegmentIndexTests : IDisposable
     [Fact]
     public void Drops_are_kept_per_camera_and_found_by_range()
     {
-        var drop = new DropRange("gate", StreamRole.Main, T0.AddSeconds(10), T0.AddSeconds(14));
+        var drop = new DropRange("gate", StreamRole.Main, T0.AddSeconds(10), T0.AddSeconds(14), DropCause.StorageFailure);
         _index.Dropped(drop);
-        _index.Dropped(new DropRange("yard", StreamRole.Main, T0, T0.AddSeconds(1)));
+        _index.Dropped(new DropRange("yard", StreamRole.Main, T0, T0.AddSeconds(1), DropCause.StorageFailure));
 
         Assert.Equal([drop], _index.Drops("gate", T0, T0.AddMinutes(1)));
         Assert.Empty(_index.Drops("gate", T0.AddMinutes(1), T0.AddMinutes(2)));
     }
 
     [Fact]
+    public void Drops_with_the_same_start_and_other_causes_are_other_drops_and_a_drop_keeps_its_cause()
+    {
+        var slow = new DropRange("gate", StreamRole.Main, T0, T0.AddSeconds(4), DropCause.WriterBehind);
+        var failed = new DropRange("gate", StreamRole.Main, T0, T0.AddSeconds(2), DropCause.StorageFailure);
+        _index.Dropped(slow);
+        _index.Dropped(failed);
+        _index.Dropped(failed with { End = T0.AddSeconds(3) });
+
+        Assert.Equal([failed with { End = T0.AddSeconds(3) }, slow], _index.Drops("gate", T0.AddDays(-1), T0.AddDays(1)));
+        Assert.Throws<ArgumentOutOfRangeException>(() => _index.Dropped(slow with { Cause = (DropCause)99 }));
+    }
+
+    [Fact]
     public void Drops_that_ended_before_a_time_can_be_forgotten()
     {
-        var old = new DropRange("gate", StreamRole.Main, T0, T0.AddSeconds(4));
-        var recent = new DropRange("gate", StreamRole.Sub, T0.AddMinutes(10), T0.AddMinutes(11));
+        var old = new DropRange("gate", StreamRole.Main, T0, T0.AddSeconds(4), DropCause.StorageFailure);
+        var recent = new DropRange("gate", StreamRole.Sub, T0.AddMinutes(10), T0.AddMinutes(11), DropCause.StorageFailure);
         _index.Dropped(old);
         _index.Dropped(recent);
 
@@ -272,7 +285,7 @@ public sealed class SegmentIndexTests : IDisposable
     public void A_camera_id_that_cannot_be_a_directory_is_not_taken()
     {
         Assert.Throws<ArgumentException>(() => _index.Opened(new SegmentId("../escape", StreamRole.Main, T0), 100));
-        Assert.Throws<ArgumentException>(() => _index.Dropped(new DropRange("NUL", StreamRole.Main, T0, T0.AddSeconds(1))));
+        Assert.Throws<ArgumentException>(() => _index.Dropped(new DropRange("NUL", StreamRole.Main, T0, T0.AddSeconds(1), DropCause.StorageFailure)));
         Assert.Empty(_index.Segments("'; DROP TABLE segments; --", StreamRole.Main, T0, T0.AddHours(1)));
         Assert.Equal(0, _index.Totals().Segments);
     }
@@ -533,8 +546,8 @@ public sealed class SegmentIndexTests : IDisposable
     [Fact]
     public void A_drop_longer_than_a_day_is_found_from_any_part_of_it_and_read_back_as_one()
     {
-        var days = new DropRange("gate", StreamRole.Main, T0, T0.AddDays(3.5));
-        var brief = new DropRange("gate", StreamRole.Sub, T0.AddDays(1), T0.AddDays(1).AddSeconds(4));
+        var days = new DropRange("gate", StreamRole.Main, T0, T0.AddDays(3.5), DropCause.StorageFailure);
+        var brief = new DropRange("gate", StreamRole.Sub, T0.AddDays(1), T0.AddDays(1).AddSeconds(4), DropCause.StorageFailure);
         _index.Dropped(days);
         _index.Dropped(brief);
 

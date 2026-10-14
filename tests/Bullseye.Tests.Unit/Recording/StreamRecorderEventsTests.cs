@@ -428,61 +428,158 @@ public class StreamRecorderEventsTests
     }
 
     [Fact]
-    public async Task While_the_receiver_is_stuck_growth_is_not_queued_without_end_but_the_last_word_and_the_close_arrive()
+    public async Task A_stuck_receiver_that_catches_up_a_little_still_gets_growth_in_order_ending_with_the_files_size()
     {
-        using var release = new ManualResetEventSlim(false);
-        using var entered = new ManualResetEventSlim(false);
-        var seen = new List<(string Kind, long Size)>();
+        using var permits = new SemaphoreSlim(0);
+        int entered = 0;
+        var sizes = new List<long>();
+        var ordinals = new List<long>();
+        var kinds = new List<string>();
+        void Pass(string kind)
+        {
+            Interlocked.Increment(ref entered);
+            permits.Wait();
+            lock (kinds)
+            {
+                kinds.Add(kind);
+            }
+        }
+
         var blocking = new SegmentEvents
         {
-            Opened = (_, _) =>
-            {
-                entered.Set();
-                release.Wait();
-                lock (seen)
-                {
-                    seen.Add(("opened", 0));
-                }
-            },
+            Opened = (_, _) => Pass("opened"),
             Grown = (_, growth) =>
             {
-                lock (seen)
+                Pass("grown");
+                lock (kinds)
                 {
-                    seen.Add(("grown", growth.SizeBytes));
+                    sizes.Add(growth.SizeBytes);
+                    ordinals.Add(growth.FragmentOrdinal);
                 }
             },
-            Closed = (_, completed) =>
-            {
-                lock (seen)
-                {
-                    seen.Add((completed ? "closed" : "abandoned", 0));
-                }
-            },
+            Closed = (_, completed) => Pass(completed ? "closed" : "abandoned"),
         };
         var store = new InMemorySegmentStore();
         StreamRecorder recorder = NewRecorder(store, Options(10_000), blocking);
 
-        const int Seconds = 1_500;
-        for (int second = 0; second < Seconds; second++)
+        // The receiver is stuck in the first call while more fragments are made than the queue holds.
+        Task feeding = Task.Run(() =>
         {
-            recorder.Append(Key(second * S));
-            recorder.Append(Delta((second * S) + F));
+            for (int second = 0; second < 1_030; second++)
+            {
+                recorder.Append(Key(second * S));
+                recorder.Append(Delta((second * S) + F));
+            }
+        });
+        Assert.True(await Finished(feeding), "the recorder was held up by the receiver");
+
+        // Two calls get through, so the queue has room again; one more fragment, then the end.
+        permits.Release(2);
+        using (var cancel = new CancellationTokenSource(Wait))
+        {
+            while (Volatile.Read(ref entered) < 3)
+            {
+                await Task.Delay(1, cancel.Token);
+            }
         }
 
+        recorder.Append(Key(1_030 * S));
+        recorder.Append(Delta((1_030 * S) + F));
         recorder.Complete();
-        Assert.True(entered.Wait(Wait));
-        release.Set();
+        permits.Release(1_000_000);
         Assert.True(await Delivered(recorder));
 
         long size = store.Segments[0].Bytes.Length;
-        lock (seen)
+        lock (kinds)
         {
-            Assert.Equal("opened", seen[0].Kind);
-            Assert.Equal("closed", seen[^1].Kind);
-            Assert.True(seen.Count < Seconds, "growth events were not all queued");
-            Assert.Equal(size, seen.Last(item => item.Kind == "grown").Size);
-            Assert.Single(seen, item => item.Kind == "closed");
+            Assert.Equal("opened", kinds[0]);
+            Assert.Equal("closed", kinds[^1]);
+            Assert.Single(kinds, kind => kind == "closed");
+            Assert.True(kinds.Count < 1_031, "growth reports were not all queued");
+            Assert.Equal(sizes.Order().ToArray(), sizes);
+            Assert.Equal(ordinals.Order().ToArray(), ordinals);
+            Assert.Equal(size, sizes[^1]);
+            Assert.Equal(1_030, ordinals[^1]);
         }
+    }
+
+    [Fact]
+    public async Task Fragments_are_numbered_from_zero_in_each_segment()
+    {
+        for (int second = 0; second < 5; second++)
+        {
+            FeedSecond(second);
+        }
+
+        await Finish();
+
+        Assert.Equal([0L, 1L, 0L, 1L, 0L], _grown.Select(item => item.Growth.FragmentOrdinal));
+    }
+
+    [Fact]
+    public async Task Each_kind_of_loss_is_reported_with_its_cause()
+    {
+        // The store failing.
+        _store.FailWhen = operation => operation == "append";
+        FeedSecond(0);
+        FeedSecond(1);
+        await Finish();
+        Assert.Equal(DropCause.StorageFailure, Assert.Single(_drops).Cause);
+
+        // The writer refusing a keyframe that has no parameter sets to start from.
+        var refused = new List<DropRange>();
+        StreamRecorder refusing = NewRecorder(new InMemorySegmentStore(), Options(2), new SegmentEvents { Dropped = refused.Add });
+        refusing.Append(BareKey(0));
+        refusing.Append(Delta(F));
+        refusing.Append(Key(S));
+        refusing.Complete();
+        Assert.True(await Delivered(refusing));
+        Assert.Equal(DropCause.GroupRefused, Assert.Single(refused).Cause);
+
+        // A group that grows past what is kept.
+        var oversize = new List<DropRange>();
+        var small = new StreamRecorderOptions { MaxGopBytes = 200 };
+        StreamRecorder big = NewRecorder(new InMemorySegmentStore(), small, new SegmentEvents { Dropped = oversize.Add });
+        big.Append(Key(0));
+        for (int i = 1; i < 25; i++)
+        {
+            big.Append(Delta(i * F));
+        }
+
+        big.Complete();
+        Assert.True(await Delivered(big));
+        Assert.Equal(DropCause.GroupOversize, oversize[0].Cause);
+
+        // A keyframe on its own, with nothing to say how long it lasts.
+        var lone = new List<DropRange>();
+        StreamRecorder single = NewRecorder(new InMemorySegmentStore(), Options(2), new SegmentEvents { Dropped = lone.Add });
+        single.Append(Key(0));
+        single.Complete();
+        Assert.True(await Delivered(single));
+        Assert.Equal(DropCause.LoneKeyframe, Assert.Single(lone).Cause);
+    }
+
+    [Fact]
+    public async Task A_loss_that_goes_on_is_told_again_once_a_minute_with_the_same_start_and_cause()
+    {
+        StreamRecorder recorder = NewRecorder(_store, Options(1_000), Collect());
+        _store.FailWhen = operation => operation == "begin";
+        for (int second = 0; second < 150; second++)
+        {
+            FeedSecond(recorder, second);
+        }
+
+        _store.FailWhen = static _ => false;
+        FeedSecond(recorder, 150);
+        FeedSecond(recorder, 151);
+        recorder.Complete();
+        Assert.True(await Delivered(recorder));
+
+        Assert.True(_drops.Count >= 3, $"told {_drops.Count} time(s)");
+        Assert.All(_drops, drop => Assert.Equal((StartUtc, DropCause.StorageFailure), (drop.Start, drop.Cause)));
+        Assert.Equal(_drops.Select(drop => drop.End).Order().ToArray(), _drops.Select(drop => drop.End));
+        Assert.True(_drops[0].End <= StartUtc.AddSeconds(65));
+        Assert.Equal(StartUtc.AddSeconds(149), _drops[^1].End);
     }
 
     [Fact]
