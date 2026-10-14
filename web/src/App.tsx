@@ -100,7 +100,7 @@ export function App({
         <ErrorBoundary key={area?.id ?? 'gallery'}>
           {Gallery && showGallery && (
             <Suspense fallback={null}>
-              <Gallery />
+              <Gallery path={path} />
             </Suspense>
           )}
           {area && Screen && <Screen area={area} path={path} />}
