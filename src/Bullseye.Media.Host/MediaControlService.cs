@@ -1,0 +1,61 @@
+using Bullseye.Media.Storage;
+using Grpc.Core;
+using Wire = Bullseye.Contracts.Media;
+
+namespace Bullseye.Media.Host;
+
+/// <summary>
+/// The gRPC face of <see cref="MediaControl"/>, as the contract's ERRORS rule has it: a request that cannot be used is
+/// INVALID_ARGUMENT with the reason in plain words (which never holds an address or a login), and one that cannot be
+/// answered now is UNAVAILABLE, which the caller asks again after. Anything else is left to gRPC, which with detailed
+/// errors off says nothing of it.
+/// </summary>
+public sealed class MediaControlService(MediaControl control) : Wire.MediaCoreControl.MediaCoreControlBase
+{
+    public override Task<Wire.ApplyReply> Apply(Wire.DesiredConfiguration request, ServerCallContext context) => Guarded(() => control.ApplyAsync(request));
+
+    public override Task<Wire.StatusReply> GetStatus(Wire.StatusRequest request, ServerCallContext context) => Guarded(() => Task.FromResult(control.Status()));
+
+    public override Task<Wire.CoverageReply> GetCoverage(Wire.CoverageRequest request, ServerCallContext context) => Guarded(() => Task.FromResult(control.Coverage(request)));
+
+    public override Task<Wire.SegmentsReply> ListSegments(Wire.SegmentsRequest request, ServerCallContext context) => Guarded(() => Task.FromResult(control.Segments(request)));
+
+    public override Task<Wire.PreviewReply> StartPreview(Wire.PreviewRequest request, ServerCallContext context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        return Guarded(() => control.StartPreviewAsync(request, context.CancellationToken));
+    }
+
+    public override Task<Wire.StopPreviewReply> StopPreview(Wire.StopPreviewRequest request, ServerCallContext context) => Guarded(async () =>
+    {
+        await control.StopPreviewAsync(request.PreviewId).ConfigureAwait(false);
+        return new Wire.StopPreviewReply();
+    });
+
+    public override Task<Wire.RetryCameraReply> RetryCamera(Wire.RetryCameraRequest request, ServerCallContext context) => Guarded(() => control.RetryCameraAsync(request));
+
+    private static async Task<T> Guarded<T>(Func<Task<T>> call)
+    {
+        try
+        {
+            return await call().ConfigureAwait(false);
+        }
+        catch (ArgumentException error)
+        {
+            throw new RpcException(new Status(StatusCode.InvalidArgument, error.Message));
+        }
+        catch (MediaCoreNotReadyException error)
+        {
+            throw new RpcException(new Status(StatusCode.Unavailable, error.Message));
+        }
+        catch (SegmentIndexException)
+        {
+            // Its message names the index file's path; the caller needs only to know to ask again.
+            throw new RpcException(new Status(StatusCode.Unavailable, "The index of the recordings cannot be read now."));
+        }
+        catch (Microsoft.Data.Sqlite.SqliteException)
+        {
+            throw new RpcException(new Status(StatusCode.Unavailable, "The index of the recordings cannot be read now."));
+        }
+    }
+}

@@ -50,6 +50,13 @@ public partial class MediaCoreContractShapeTests
           0 ALERT_SEVERITY_UNSPECIFIED
           1 ALERT_SEVERITY_WARNING
           2 ALERT_SEVERITY_ERROR
+        enum DropCause
+          0 DROP_CAUSE_UNSPECIFIED
+          1 DROP_CAUSE_STORAGE_FAILURE
+          2 DROP_CAUSE_WRITER_BEHIND
+          3 DROP_CAUSE_GROUP_REFUSED
+          4 DROP_CAUSE_GROUP_OVERSIZE
+          5 DROP_CAUSE_LONE_KEYFRAME
         message RetentionSettings
           1 total_days int32
           2 tiered bool
@@ -146,6 +153,7 @@ public partial class MediaCoreContractShapeTests
         message DroppedRange
           1 role StreamRole
           2 range TimeRange
+          3 cause DropCause
         message CoverageReply
           1 streams repeated StreamCoverage
           2 drops repeated DroppedRange

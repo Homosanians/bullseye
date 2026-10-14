@@ -1,0 +1,599 @@
+using System.Globalization;
+using Bullseye.Media.Domain;
+using Bullseye.Media.Ingest.Rtsp;
+using Bullseye.Media.Retention;
+using Bullseye.Media.Storage;
+using Microsoft.Extensions.Logging;
+using Wire = Bullseye.Contracts.Media;
+
+namespace Bullseye.Media.Host;
+
+/// <summary>What the media core knew of its own start that its status reports: the saved configuration that could not be read, the index that was moved aside.</summary>
+/// <param name="SavedConfigurationUnreadable">The saved configuration was there and could not be used, so the core started with nothing.</param>
+/// <param name="IndexSetAside">Where the index that could not be used was moved; null when none was.</param>
+public sealed record ServeStart(bool SavedConfigurationUnreadable, string? IndexSetAside)
+{
+    public static ServeStart Clean { get; } = new(false, null);
+}
+
+/// <summary>
+/// The answer to a request that is right but cannot be answered now: the core is stopping, the index keeps no answer
+/// yet. The gRPC service makes it UNAVAILABLE, which the control plane asks again after.
+/// </summary>
+public sealed class MediaCoreNotReadyException(string message) : Exception(message);
+
+/// <summary>
+/// What the control plane can ask of the media core, without the transport. The gRPC service is a thin shell over this,
+/// so all of it is tested without a socket. A request that cannot be used throws <see cref="ArgumentException"/> whose
+/// message is the reason, in plain words without an address or a login, and changes nothing; one that cannot be
+/// answered now throws <see cref="MediaCoreNotReadyException"/>.
+/// <para>
+/// A configuration that is applied is saved, as it runs (<see cref="MediaCore.Configuration"/>, with what was refused or
+/// kept as it ran), read inside the save's own lock so a later configuration is never overwritten by an earlier one.
+/// </para>
+/// </summary>
+public sealed class MediaControl
+{
+    /// <summary>Two ranges of footage closer than this are one in the coverage.</summary>
+    private static readonly TimeSpan JoinWithin = TimeSpan.FromSeconds(1);
+
+    /// <summary>How long a slow disk or failing writes are still said after the last time they were seen (the Task 21 rule).</summary>
+    internal static readonly TimeSpan AlertLinger = TimeSpan.FromMinutes(5);
+
+    /// <summary>How long a rebuilt index is said, at least, after the start: until it accounts for everything, and an hour.</summary>
+    internal static readonly TimeSpan IndexRebuiltShown = TimeSpan.FromHours(1);
+
+    private readonly MediaCore _core;
+    private readonly AppliedConfigurationFile _saved;
+    private readonly PreviewStreams _previews;
+    private readonly Func<RetentionReport?> _retention;
+    private readonly ILogger _logger;
+    private readonly TimeProvider _time;
+    private readonly ServeStart _start;
+    private readonly DateTimeOffset _startedAt;
+    private readonly Lock _saveGate = new();
+
+    // What the status remembers between two calls: since when each alert has been, and when each stream's writes last failed.
+    private readonly Lock _statusGate = new();
+    private Dictionary<(string Kind, string Camera), DateTimeOffset> _since = [];
+    private Dictionary<(string Camera, StreamRole Role), (long Failures, DateTimeOffset At, DateTimeOffset Since)> _storageFailures = [];
+    private bool _savedUnreadable;
+
+    public MediaControl(MediaCore core, AppliedConfigurationFile saved, PreviewStreams previews, Func<RetentionReport?> retention, ILogger logger)
+        : this(core, saved, previews, retention, logger, TimeProvider.System, ServeStart.Clean)
+    {
+    }
+
+    public MediaControl(MediaCore core, AppliedConfigurationFile saved, PreviewStreams previews, Func<RetentionReport?> retention, ILogger logger, TimeProvider time, ServeStart start)
+    {
+        ArgumentNullException.ThrowIfNull(core);
+        ArgumentNullException.ThrowIfNull(saved);
+        ArgumentNullException.ThrowIfNull(previews);
+        ArgumentNullException.ThrowIfNull(retention);
+        ArgumentNullException.ThrowIfNull(logger);
+        ArgumentNullException.ThrowIfNull(time);
+        ArgumentNullException.ThrowIfNull(start);
+        _core = core;
+        _saved = saved;
+        _previews = previews;
+        _retention = retention;
+        _logger = logger;
+        _time = time;
+        _start = start;
+        _startedAt = time.GetUtcNow();
+        _savedUnreadable = start.SavedConfigurationUnreadable;
+    }
+
+    /// <summary>
+    /// Applies <paramref name="desired"/> and, when it was applied, saves what runs. A configuration whose shared part
+    /// cannot be run is refused whole (<see cref="ArgumentException"/>); a camera that cannot be run is refused alone, in
+    /// the reply. A save that fails is logged and does not undo the apply: the configuration runs.
+    /// </summary>
+    /// <exception cref="ArgumentException">Refused whole; nothing was changed.</exception>
+    /// <exception cref="MediaCoreNotReadyException">The core is not running, or stopped meanwhile: whether it runs is not known, and the control plane pushes again at the next start.</exception>
+    public async Task<Wire.ApplyReply> ApplyAsync(Wire.DesiredConfiguration desired)
+    {
+        ArgumentNullException.ThrowIfNull(desired);
+        Wire.ContractLog.Configuration(_logger, desired);
+        CoreConfiguration wanted = WireMapping.ToCore(desired, _core.Configuration.GopCacheBytes, out IReadOnlyList<string> problems, out IReadOnlyList<CameraHold> holds);
+        if (problems.Count > 0)
+        {
+            throw Refused(desired.Version, string.Join(" ", problems));
+        }
+
+        ApplyResult result;
+        try
+        {
+            result = await _core.ApplyAsync(wanted, holds).ConfigureAwait(false);
+        }
+        catch (ArgumentException error)
+        {
+            throw Refused(desired.Version, ReasonOf(error));
+        }
+        catch (InvalidOperationException)
+        {
+            throw new MediaCoreNotReadyException("The media core is not running; the configuration may not have been applied.");
+        }
+
+        if (result.Outcome == ApplyOutcome.Applied)
+        {
+            Save();
+        }
+
+        var reply = new Wire.ApplyReply
+        {
+            AppliedVersion = result.Version,
+            Outcome = result.Outcome switch
+            {
+                ApplyOutcome.Applied => Wire.ApplyOutcome.Applied,
+                ApplyOutcome.Superseded => Wire.ApplyOutcome.Superseded,
+                _ => Wire.ApplyOutcome.OlderVersion,
+            },
+            StreamsStarted = result.Started,
+            StreamsStopped = result.Stopped,
+            StreamsRestarted = result.Restarted,
+        };
+        reply.Refused.AddRange(result.Refused.Select(refusal => new Wire.CameraRefusal { CameraId = refusal.CameraId, Reason = refusal.Reason }));
+        return reply;
+    }
+
+    /// <summary>
+    /// Connects again to the streams of a camera that stopped for good (<see cref="MediaCore.RetryAsync"/>).
+    /// </summary>
+    /// <exception cref="ArgumentException">The id is not a camera id.</exception>
+    /// <exception cref="MediaCoreNotReadyException">The core is not running.</exception>
+    public async Task<Wire.RetryCameraReply> RetryCameraAsync(Wire.RetryCameraRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        if (!SegmentPath.IsValidCameraId(request.CameraId))
+        {
+            throw new ArgumentException("The camera id is missing or is not a camera id.");
+        }
+
+        try
+        {
+            return new Wire.RetryCameraReply { StreamsRestarted = await _core.RetryAsync(request.CameraId).ConfigureAwait(false) };
+        }
+        catch (InvalidOperationException)
+        {
+            throw new MediaCoreNotReadyException("The media core is not running.");
+        }
+    }
+
+    /// <summary>What runs, every stream's state and measurements, the storage figures and what is wrong now.</summary>
+    public Wire.StatusReply Status()
+    {
+        DateTimeOffset now = _time.GetUtcNow();
+        var reply = new Wire.StatusReply
+        {
+            AppliedVersion = _core.Configuration.Version,
+            WorkingSetBytes = Environment.WorkingSet,
+            ContractRevision = Wire.ContractRevision.Current,
+            StartedUnixMs = _core.StartedAt.ToUnixTimeMilliseconds(),
+        };
+
+        var alerts = new List<(Wire.Alert Alert, DateTimeOffset? Since)>();
+        IReadOnlyList<StreamStatus> streams = _core.Status();
+        Dictionary<(string Camera, StreamRole Role), DateTimeOffset?> failing = StorageFailing(streams, now);
+        foreach (StreamStatus stream in streams)
+        {
+            reply.Streams.Add(Wired(stream));
+            string role = stream.Role == StreamRole.Main ? "main" : "sub";
+            if (stream.StoppedReason is { } reason)
+            {
+                // The reason may carry what the camera said: it goes on as plain text, never as markup.
+                alerts.Add((Alert("stream-stopped", Wire.AlertSeverity.Error, $"The {role} stream stopped and is not received until its address or login changes or it is tried again: {reason}", stream.CameraId), null));
+            }
+
+            if (failing[(stream.CameraId, stream.Role)] is { } failingSince)
+            {
+                alerts.Add((Alert("storage-failing", Wire.AlertSeverity.Error, $"Segments of the {role} stream could not be written to the recordings location.", stream.CameraId), failingSince));
+            }
+        }
+
+        foreach (IGrouping<string, StreamStatus> camera in streams.GroupBy(stream => stream.CameraId, StringComparer.Ordinal))
+        {
+            // Raised while a stream drops, and for a while after its last drop ended, so it does not flap on a disk at its limit.
+            SlowDiskState[] slow = [.. camera.Select(stream => stream.SlowDisk).Where(state => state.Dropping || (state.LastDropEnded is { } ended && now - ended <= AlertLinger))];
+            if (slow.Length > 0)
+            {
+                DateTimeOffset? since = slow.Select(state => state.SlowSince ?? state.DroppingSince).Where(at => at is not null).Min();
+                alerts.Add((Alert("disk-too-slow", Wire.AlertSeverity.Warning, "The disk is too slow for this camera: frames were dropped, and the timeline marks where.", camera.Key), since));
+            }
+        }
+
+        foreach (AppliedCamera camera in _core.Cameras)
+        {
+            var state = new Wire.CameraState { CameraId = camera.CameraId, RefusedReason = camera.RefusedReason ?? string.Empty };
+            if (camera.RunsVersion is { } runs)
+            {
+                state.RunsVersion = runs;
+            }
+
+            reply.Cameras.Add(state);
+        }
+
+        SegmentIndex? index = _core.Index;
+        if (_start.IndexSetAside is not null && (index is { IsComplete: false } || now - _startedAt < IndexRebuiltShown))
+        {
+            alerts.Add((Alert("index-rebuilt", Wire.AlertSeverity.Warning, "The index of the recordings could not be used and was moved aside; a new one is being made from the files.", string.Empty), _startedAt));
+        }
+
+        if (Volatile.Read(ref _savedUnreadable))
+        {
+            alerts.Add((Alert("saved-configuration-unreadable", Wire.AlertSeverity.Error, "The configuration the recorder saved could not be read at its start, so it recorded nothing until the control plane sent its configuration.", string.Empty), _startedAt));
+        }
+
+        if (_retention() is { } report)
+        {
+            Storage(reply, report, index);
+            alerts.AddRange(RetentionAlerts(report));
+        }
+
+        Since(reply, alerts, now);
+        return reply;
+    }
+
+    /// <summary>Where footage of one camera is, per stream, and where it was dropped, in Unix milliseconds.</summary>
+    /// <exception cref="ArgumentException">The camera id or the range cannot be used.</exception>
+    /// <exception cref="MediaCoreNotReadyException">This core keeps no index.</exception>
+    public Wire.CoverageReply Coverage(Wire.CoverageRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        (SegmentIndex index, DateTimeOffset from, DateTimeOffset to) = Range(request.CameraId, request.FromUnixMs, request.ToUnixMs);
+        var reply = new Wire.CoverageReply();
+        foreach (StreamRole role in (StreamRole[])[StreamRole.Main, StreamRole.Sub])
+        {
+            var stream = new Wire.StreamCoverage { Role = WireMapping.ToWire(role) };
+            stream.Ranges.AddRange(index.Coverage(request.CameraId, role, from, to, JoinWithin).Select(Wired));
+            reply.Streams.Add(stream);
+        }
+
+        reply.Drops.AddRange(index.Drops(request.CameraId, from, to).Select(drop => new Wire.DroppedRange
+        {
+            Role = WireMapping.ToWire(drop.Stream),
+            Range = Wired(new TimeRange(drop.Start, drop.End)),
+            Cause = drop.Cause switch
+            {
+                DropCause.StorageFailure => Wire.DropCause.StorageFailure,
+                DropCause.WriterBehind => Wire.DropCause.WriterBehind,
+                DropCause.GroupRefused => Wire.DropCause.GroupRefused,
+                DropCause.GroupOversize => Wire.DropCause.GroupOversize,
+                DropCause.LoneKeyframe => Wire.DropCause.LoneKeyframe,
+                _ => Wire.DropCause.Unspecified,
+            },
+        }));
+        return reply;
+    }
+
+    /// <summary>
+    /// The segments of one stream that overlap the range, oldest first, the one being written included. While the index
+    /// does not yet account for everything on the volume there is no answer (<see cref="MediaCoreNotReadyException"/>),
+    /// never an empty one: the control plane gives a deleted camera's id out again on an empty answer.
+    /// </summary>
+    /// <exception cref="ArgumentException">The camera id, the role or the range cannot be used.</exception>
+    /// <exception cref="MediaCoreNotReadyException">This core keeps no index, or the index is not complete yet.</exception>
+    public Wire.SegmentsReply Segments(Wire.SegmentsRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        if (WireMapping.ToDomain(request.Role) is not { } role)
+        {
+            throw new ArgumentException("The role of the stream must be main or sub.");
+        }
+
+        (SegmentIndex index, DateTimeOffset from, DateTimeOffset to) = Range(request.CameraId, request.FromUnixMs, request.ToUnixMs);
+        if (!index.IsComplete)
+        {
+            throw new MediaCoreNotReadyException("The index of the recordings does not yet account for everything on the volume; ask again later.");
+        }
+
+        var reply = new Wire.SegmentsReply();
+        reply.Segments.AddRange(index.Segments(request.CameraId, role, from, to).Select(segment => new Wire.Segment
+        {
+            StartUnixMs = segment.Id.StartUtc.ToUnixTimeMilliseconds(),
+            DurationMs = segment.DurationTicks / 90,
+            SizeBytes = segment.SizeBytes,
+            Open = segment.Open,
+        }));
+        return reply;
+    }
+
+    /// <summary>Starts the streams of a camera that is being adopted and answers with what each showed within the wait.</summary>
+    /// <exception cref="ArgumentException">The preview id or a stream cannot be used.</exception>
+    public async Task<Wire.PreviewReply> StartPreviewAsync(Wire.PreviewRequest request, CancellationToken cancellation)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        Wire.ContractLog.Preview(_logger, request);
+        if (!SegmentPath.IsValidCameraId(request.PreviewId))
+        {
+            throw new ArgumentException("The preview id is missing or is not spelled like a camera id.");
+        }
+
+        if (WireMapping.Streams(request.Streams, out string? problem) is not { } streams)
+        {
+            throw new ArgumentException(problem);
+        }
+
+        bool login = request.UserName.Length > 0;
+        var camera = new CoreCamera(request.PreviewId, login ? request.UserName : null, login ? request.Password : null, streams, CoreConfiguration.DefaultRetention);
+        if (CoreRules.ProblemOf(camera) is { } unusable)
+        {
+            throw new ArgumentException(unusable);
+        }
+
+        IReadOnlyList<StreamPipeline> pipelines = await _previews.StartAsync(
+            request.PreviewId,
+            camera,
+            TimeSpan.FromSeconds(Math.Clamp(request.WaitSeconds, 1, 60)),
+            TimeSpan.FromSeconds(Math.Clamp(request.LifetimeSeconds, 10, 3600)),
+            cancellation).ConfigureAwait(false);
+
+        var reply = new Wire.PreviewReply();
+        foreach (StreamPipeline pipeline in pipelines)
+        {
+            (string Codec, int Width, int Height)? picture = pipeline.Picture;
+            StreamMeasurement measured = pipeline.Meter.Read();
+            bool connected = picture is not null;
+            var stream = new Wire.PreviewStream
+            {
+                Role = WireMapping.ToWire(pipeline.Role),
+                Connected = connected,
+                Codec = picture?.Codec ?? string.Empty,
+                Width = picture?.Width ?? 0,
+                Height = picture?.Height ?? 0,
+                Problem = connected ? string.Empty : Explain(pipeline.StoppedReason),
+            };
+            if (measured.FramesPerSecond is { } frames)
+            {
+                stream.FramesPerSecond = frames;
+            }
+
+            if (measured.GopSeconds is { } gop)
+            {
+                stream.GopSeconds = gop;
+            }
+
+            if (measured.BitsPerSecond is { } bits)
+            {
+                stream.BitsPerSecond = bits;
+            }
+
+            reply.Streams.Add(stream);
+        }
+
+        return reply;
+    }
+
+    public Task StopPreviewAsync(string previewId) => _previews.StopAsync(previewId ?? string.Empty);
+
+    /// <summary>Saves what runs now. Read inside the lock: of two callers, whichever comes second saves the newer.</summary>
+    private void Save()
+    {
+        lock (_saveGate)
+        {
+            CoreConfiguration running = _core.Configuration;
+            try
+            {
+                _saved.Save(running);
+                Volatile.Write(ref _savedUnreadable, false);
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                HostLog.ConfigurationNotSaved(_logger, error, running.Version, _saved.FilePath);
+            }
+        }
+    }
+
+    private ArgumentException Refused(long version, string problems)
+    {
+        HostLog.ConfigurationRefused(_logger, version, problems);
+        return new ArgumentException(problems);
+    }
+
+    /// <summary>The core's own reason, without the parameter name .NET adds to the message.</summary>
+    private static string ReasonOf(ArgumentException error) =>
+        error.ParamName is { } name ? error.Message.Replace($" (Parameter '{name}')", string.Empty, StringComparison.Ordinal) : error.Message;
+
+    private static Wire.StreamStatus Wired(StreamStatus stream)
+    {
+        var status = new Wire.StreamStatus
+        {
+            CameraId = stream.CameraId,
+            Role = WireMapping.ToWire(stream.Role),
+            State = WireMapping.ToWire(stream.State),
+            Codec = stream.Codec ?? string.Empty,
+            Width = stream.Width,
+            Height = stream.Height,
+            Reconnects = stream.Reconnects,
+            FramesDropped = stream.FramesDropped,
+            StorageFailures = stream.StorageFailures,
+            StoppedReason = stream.StoppedReason ?? string.Empty,
+        };
+        StreamMeasurement measured = stream.Measured;
+        if (measured.FramesPerSecond is { } frames)
+        {
+            status.FramesPerSecond = frames;
+        }
+
+        if (measured.GopSeconds is { } gop)
+        {
+            status.GopSeconds = gop;
+        }
+
+        if (measured.BitsPerSecond is { } bits)
+        {
+            status.BitsPerSecond = bits;
+        }
+
+        if (measured.LastFrame is { } last)
+        {
+            status.LastFrameUnixMs = last.ToUtc().ToUnixTimeMilliseconds();
+        }
+
+        return status;
+    }
+
+    /// <summary>
+    /// For each stream, since when its writes have been failing, while a failure was counted within <see cref="AlertLinger"/>;
+    /// null otherwise. The counts only grow while a pipeline lives, so a growth since the last look is a new failure; at the
+    /// first look, failures already counted (in this process) are taken as new.
+    /// </summary>
+    private Dictionary<(string Camera, StreamRole Role), DateTimeOffset?> StorageFailing(IReadOnlyList<StreamStatus> streams, DateTimeOffset now)
+    {
+        var answer = new Dictionary<(string Camera, StreamRole Role), DateTimeOffset?>();
+        lock (_statusGate)
+        {
+            var kept = new Dictionary<(string Camera, StreamRole Role), (long Failures, DateTimeOffset At, DateTimeOffset Since)>();
+            foreach (StreamStatus stream in streams)
+            {
+                (string, StreamRole) key = (stream.CameraId, stream.Role);
+                (long Failures, DateTimeOffset At, DateTimeOffset Since) seen = _storageFailures.GetValueOrDefault(key, (0, DateTimeOffset.MinValue, now));
+                if (stream.StorageFailures > seen.Failures)
+                {
+                    bool episode = now - seen.At <= AlertLinger;
+                    seen = (stream.StorageFailures, now, episode ? seen.Since : now);
+                }
+                else if (stream.StorageFailures < seen.Failures)
+                {
+                    // A new pipeline of the stream counts from zero again; when the last failure was is still known.
+                    seen = seen with { Failures = stream.StorageFailures };
+                }
+
+                kept[key] = seen;
+                answer[key] = now - seen.At <= AlertLinger ? seen.Since : null;
+            }
+
+            _storageFailures = kept;
+        }
+
+        return answer;
+    }
+
+    private void Storage(Wire.StatusReply reply, RetentionReport report, SegmentIndex? index)
+    {
+        // Without a limit (only a percent is set and the volume's size was never read) there are no figures to give;
+        // filesystem-unreadable says why.
+        if (report.LimitBytes is not { } limit)
+        {
+            return;
+        }
+
+        var storage = new Wire.StorageStatus
+        {
+            LimitBytes = limit,
+            UsedBytes = report.UsedBytes,
+            SpaceSkipped = report.SpaceSkipped,
+            MarginCapped = report.MarginCapped,
+            DeleteFailures = report.DeleteFailures,
+        };
+        if (report.FilesystemBytes is { } filesystem)
+        {
+            storage.FilesystemBytes = filesystem;
+        }
+
+        try
+        {
+            storage.Segments = index?.Totals().Segments ?? 0;
+        }
+        catch (SegmentIndexException)
+        {
+            // The totals row is gone: the count is not said, the rest is.
+        }
+
+        double bytesPerDay = _core.RecordedBitsPerSecond() / 8 * 86_400;
+        if (bytesPerDay > 0)
+        {
+            storage.ReachDays = limit / bytesPerDay;
+        }
+
+        reply.Storage = storage;
+        if (report.CamerasWithFootage is { } cameras && index is { IsComplete: true })
+        {
+            reply.CamerasWithFootage.AddRange(cameras);
+            reply.CamerasWithFootageKnown = true;
+        }
+    }
+
+    /// <summary>The retention pass's alerts, by the kinds the contract lists.</summary>
+    private static IEnumerable<(Wire.Alert Alert, DateTimeOffset? Since)> RetentionAlerts(RetentionReport report)
+    {
+        bool filesystem = report.FilesystemUnreadable || report.Alerts.Any(alert => alert.Kind == RetentionAlertKind.FilesystemFigureInvalid);
+        if (filesystem)
+        {
+            yield return (Alert("filesystem-unreadable", Wire.AlertSeverity.Warning, "The size and free space of the recordings location could not be read; the configured space limit is used alone.", string.Empty), null);
+        }
+
+        if (report.DeleteFailures > 0)
+        {
+            yield return (Alert("retention-delete-failed", Wire.AlertSeverity.Error, string.Create(CultureInfo.InvariantCulture, $"{report.DeleteFailures} segment(s) could not be deleted in the last retention pass; they are tried again later."), string.Empty), null);
+        }
+
+        foreach (RetentionAlert alert in report.Alerts.DistinctBy(alert => (alert.Kind, alert.CameraId)))
+        {
+            (string Kind, Wire.AlertSeverity Severity, string Message)? said = alert.Kind switch
+            {
+                RetentionAlertKind.PolicyInvalid => ("retention-policy-invalid", Wire.AlertSeverity.Error, "The retention settings make no sense, so nothing is deleted, by age or for space, until they are corrected."),
+                RetentionAlertKind.LockedExceedsLimit => ("retention-locked-exceeds-limit", Wire.AlertSeverity.Error, "Locked footage alone is over the space limit, so the limit cannot be kept."),
+                RetentionAlertKind.LimitNotMet => ("retention-limit-not-met", Wire.AlertSeverity.Error, "What is kept is over the space limit, because what remains may not be deleted."),
+                RetentionAlertKind.LimitUnreachable => ("retention-limit-unreachable", Wire.AlertSeverity.Warning, "The space limit is more than the recordings location can hold, so the smaller figure is used."),
+
+                // A row of the index that makes no sense holds back deletion: the index is in doubt, as with failing storage.
+                RetentionAlertKind.SnapshotRowInvalid => ("storage-failing", Wire.AlertSeverity.Warning, "A row of the index of the recordings makes no sense, so footage it concerns is not deleted."),
+                _ => null,
+            };
+            if (said is { } known)
+            {
+                yield return (Alert(known.Kind, known.Severity, known.Message, alert.CameraId ?? string.Empty), null);
+            }
+        }
+    }
+
+    /// <summary>Puts the alerts in the reply, each with since when it has been so: its own time, or when it was first seen without a break.</summary>
+    private void Since(Wire.StatusReply reply, List<(Wire.Alert Alert, DateTimeOffset? Since)> alerts, DateTimeOffset now)
+    {
+        lock (_statusGate)
+        {
+            var seen = new Dictionary<(string Kind, string Camera), DateTimeOffset>();
+            foreach ((Wire.Alert alert, DateTimeOffset? since) in alerts)
+            {
+                (string, string) key = (alert.Kind, alert.CameraId);
+                if (reply.Alerts.Any(said => said.Kind == alert.Kind && said.CameraId == alert.CameraId))
+                {
+                    continue;
+                }
+
+                DateTimeOffset first = since ?? (_since.TryGetValue(key, out DateTimeOffset before) ? before : now);
+                seen[key] = first;
+                alert.SinceUnixMs = first.ToUnixTimeMilliseconds();
+                reply.Alerts.Add(alert);
+            }
+
+            _since = seen;
+        }
+    }
+
+    /// <summary>Why a stream showed no picture, in words for the person at the wizard.</summary>
+    private static string Explain(string? stoppedReason) => stoppedReason switch
+    {
+        null => "The camera did not send a picture in time. A stream with a very long keyframe interval may need a second try.",
+        { } reason when reason.StartsWith(nameof(RtspEndReason.AuthenticationFailed), StringComparison.Ordinal) => "The camera refused the login for this stream.",
+        { } reason when reason.StartsWith(nameof(RtspEndReason.Unusable), StringComparison.Ordinal) => "The stream is not H.264 or H.265 video, or the camera's description of it could not be used.",
+        _ => "The stream could not be opened.",
+    };
+
+    private (SegmentIndex Index, DateTimeOffset From, DateTimeOffset To) Range(string cameraId, long fromUnixMs, long toUnixMs)
+    {
+        if (!SegmentPath.IsValidCameraId(cameraId) || fromUnixMs < 0 || toUnixMs < fromUnixMs || toUnixMs > DateTimeOffset.MaxValue.ToUnixTimeMilliseconds())
+        {
+            throw new ArgumentException("The camera id or the time range cannot be used.");
+        }
+
+        SegmentIndex index = _core.Index ?? throw new MediaCoreNotReadyException("This media core keeps no index of its recordings.");
+        return (index, DateTimeOffset.FromUnixTimeMilliseconds(fromUnixMs), DateTimeOffset.FromUnixTimeMilliseconds(toUnixMs));
+    }
+
+    private static Wire.TimeRange Wired(TimeRange range) => new() { StartUnixMs = range.Start.ToUnixTimeMilliseconds(), EndUnixMs = range.End.ToUnixTimeMilliseconds() };
+
+    private static Wire.Alert Alert(string kind, Wire.AlertSeverity severity, string message, string cameraId) =>
+        new() { Kind = kind, Severity = severity, Message = message, CameraId = cameraId };
+}

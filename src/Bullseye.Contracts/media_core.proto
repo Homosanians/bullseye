@@ -401,12 +401,30 @@ message StreamCoverage {
   repeated TimeRange ranges = 2;
 }
 
-// A stretch in which frames of one stream were dropped because the disk could not keep up.
+// Why footage that reached the media core was not stored.
+enum DropCause {
+  // Not said: a media core older than this field, whose drops were all of a disk too slow.
+  DROP_CAUSE_UNSPECIFIED = 0;
+  // A write to the recordings location failed: the disk is full or failing.
+  DROP_CAUSE_STORAGE_FAILURE = 1;
+  // The write queue was full: the disk was too slow to take the footage.
+  DROP_CAUSE_WRITER_BEHIND = 2;
+  // A group of pictures could not be written as video (no parameter sets, a broken one).
+  DROP_CAUSE_GROUP_REFUSED = 3;
+  // A group of pictures grew past the largest the recorder keeps before a keyframe.
+  DROP_CAUSE_GROUP_OVERSIZE = 4;
+  // A keyframe on its own whose length nothing tells.
+  DROP_CAUSE_LONE_KEYFRAME = 5;
+}
+
+// A stretch in which frames of one stream were dropped, mostly because the disk could not keep up.
 message DroppedRange {
   // Main or sub.
   StreamRole role = 1;
   // When. Absent is read as an empty range and skipped.
   TimeRange range = 2;
+  // Why. Absent: see DROP_CAUSE_UNSPECIFIED.
+  DropCause cause = 3;
 }
 
 // Where footage of a camera is and where it was dropped.
