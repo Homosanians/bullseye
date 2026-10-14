@@ -13,18 +13,23 @@ namespace Bullseye.Media.Host;
 /// <para>
 /// A report the index refuses, or that throws, costs that report and nothing else: the recording has
 /// already happened, the files are the truth, and what the index lacks is read back from them. Each
-/// cause of failure (busy, full, corrupt, …) is logged once, at Warning, and every failure is counted.
+/// cause of failure (busy, full, corrupt, …) is logged at Warning at most once an hour (<see cref="LogEvery"/>, on
+/// the core's clock), so a cause that comes back on another day is told again; every failure is counted.
 /// </para>
 /// </summary>
 internal sealed class IndexFeed
 {
+    /// <summary>The same cause of failure is logged again only after this long.</summary>
+    internal static readonly TimeSpan LogEvery = TimeSpan.FromHours(1);
+
     private readonly ILogger _logger;
+    private readonly TimeProvider _time;
     private readonly Action? _reconcile;
     private readonly Action? _verify;
     private readonly Counter<long>? _faults;
     private readonly Counter<long>? _repaired;
     private readonly Lock _gate = new();
-    private readonly HashSet<string> _causesLogged = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, long> _causesLogged = new(StringComparer.Ordinal);
     private volatile bool _closed;
 
     /// <param name="index">Where the reports go.</param>
@@ -32,10 +37,12 @@ internal sealed class IndexFeed
     /// <param name="meter">Where failures are counted; null counts nothing.</param>
     /// <param name="reconcile">Asks for the index to be reconciled with the files: reports were lost. Null: nobody can.</param>
     /// <param name="verify">Asks for the index to be checked: it said it is damaged. Null: nobody can.</param>
-    public IndexFeed(SegmentIndex index, ILogger logger, Meter? meter = null, Action? reconcile = null, Action? verify = null)
+    /// <param name="time">The clock that spaces the log lines of one cause; the system's when null.</param>
+    public IndexFeed(SegmentIndex index, ILogger logger, Meter? meter = null, Action? reconcile = null, Action? verify = null, TimeProvider? time = null)
     {
         Index = index;
         _logger = logger;
+        _time = time ?? TimeProvider.System;
         _reconcile = reconcile;
         _verify = verify;
         _faults = meter?.CreateCounter<long>("bullseye.index.report_faults", unit: "{report}", description: "Reports of a recorder the segment index refused or threw on, by camera, stream and cause.");
@@ -52,20 +59,25 @@ internal sealed class IndexFeed
 
     public bool Closed => _closed;
 
-    /// <summary>A report failed: counted, logged the first time its cause is seen, and for a damaged index a check is asked for.</summary>
+    /// <summary>A report failed: counted, logged when its cause was not logged within <see cref="LogEvery"/>, and for a damaged index a check is asked for.</summary>
     public void Fault(string camera, StreamRole stream, Exception error)
     {
         string cause = CauseOf(error);
         Quietly(() =>
         {
             _faults?.Add(1, new("camera", camera), new("stream", Name(stream)), new("cause", cause));
-            bool first;
+            bool tell;
+            long now = _time.GetTimestamp();
             lock (_gate)
             {
-                first = _causesLogged.Add(cause);
+                tell = !_causesLogged.TryGetValue(cause, out long last) || _time.GetElapsedTime(last, now) >= LogEvery;
+                if (tell)
+                {
+                    _causesLogged[cause] = now;
+                }
             }
 
-            if (first)
+            if (tell)
             {
                 HostLog.IndexReportFailed(_logger, error, camera, Name(stream), cause);
             }
@@ -286,6 +298,12 @@ internal sealed class IndexUpkeep : IDisposable
 
     internal static readonly TimeSpan LongestRetry = TimeSpan.FromMinutes(10);
 
+    /// <summary>
+    /// The least time from the end of one reconcile to a reconcile asked for because reports were lost. The start-up
+    /// reconcile and the retries after a failed one keep their own timing.
+    /// </summary>
+    internal static readonly TimeSpan AskedSpacing = TimeSpan.FromMinutes(10);
+
     private readonly SegmentIndex _index;
     private readonly ISegmentStore _store;
     private readonly TimeProvider _time;
@@ -296,6 +314,7 @@ internal sealed class IndexUpkeep : IDisposable
     private readonly Counter<long>? _added;
     private readonly Histogram<double>? _duration;
     private int _reconcileWanted = 1;
+    private int _reconcileAsked;
     private int _verifyWanted = 1;
     private Task _run = Task.CompletedTask;
     private int _disposed;
@@ -309,7 +328,7 @@ internal sealed class IndexUpkeep : IDisposable
         _reconciles = meter?.CreateCounter<long>("bullseye.index.reconciles", unit: "{reconcile}", description: "Reconciles of the segment index with the files, by outcome: complete, listing_failed or failed.");
         _added = meter?.CreateCounter<long>("bullseye.index.rows_added", unit: "{row}", description: "Rows the reconcile made for segments the index lacked.");
         _duration = meter?.CreateHistogram<double>("bullseye.index.reconcile.duration", unit: "s", description: "How long one reconcile of the segment index with the files took.");
-        meter?.CreateObservableGauge("bullseye.index.complete", () => _index.IsComplete ? 1 : 0, description: "1 when the segment index accounts for everything on disk, 0 until a reconcile with a clean listing has run.");
+        meter?.CreateObservableGauge("bullseye.index.complete", () => _index.IsComplete ? 1 : 0, unit: "1", description: "1 when the segment index accounts for everything on disk, 0 until a reconcile with a clean listing has run.");
         meter?.CreateObservableGauge("bullseye.index.rows_waiting", () => _index.PendingWrites, unit: "{segment}", description: "Closed segments that wait in memory for their row, because writing it failed.");
     }
 
@@ -331,9 +350,10 @@ internal sealed class IndexUpkeep : IDisposable
         }
     }
 
+    /// <summary>Asks for a reconcile because reports were lost. It runs at once, or <see cref="AskedSpacing"/> after the last one ended, whichever is later.</summary>
     public void AskForReconcile()
     {
-        Interlocked.Exchange(ref _reconcileWanted, 1);
+        Interlocked.Exchange(ref _reconcileAsked, 1);
         Wake();
     }
 
@@ -373,6 +393,7 @@ internal sealed class IndexUpkeep : IDisposable
     {
         CancellationToken stopping = _stop.Token;
         TimeSpan retry = FirstRetry;
+        long? lastEnded = null;
         try
         {
             while (!stopping.IsCancellationRequested)
@@ -382,9 +403,18 @@ internal sealed class IndexUpkeep : IDisposable
                     await Task.Factory.StartNew(Check, stopping, TaskCreationOptions.LongRunning, TaskScheduler.Default).ConfigureAwait(false);
                 }
 
-                if (Interlocked.Exchange(ref _reconcileWanted, 0) == 1)
+                bool due = Interlocked.Exchange(ref _reconcileWanted, 0) == 1;
+                bool asked = Interlocked.Exchange(ref _reconcileAsked, 0) == 1;
+                if (asked && !due && lastEnded is { } last && _time.GetElapsedTime(last) < AskedSpacing)
+                {
+                    // A recorder that keeps overflowing does not get a whole-volume scan back to back: one at most every AskedSpacing.
+                    await Task.Delay(AskedSpacing - _time.GetElapsedTime(last), _time, stopping).ConfigureAwait(false);
+                }
+
+                if (due || asked)
                 {
                     bool done = await Task.Factory.StartNew(() => Reconcile(retry, stopping), stopping, TaskCreationOptions.LongRunning, TaskScheduler.Default).ConfigureAwait(false);
+                    lastEnded = _time.GetTimestamp();
                     if (!done)
                     {
                         // Tried again after the wait, whatever is asked meanwhile: the next reconcile covers it.

@@ -160,7 +160,7 @@ public sealed class MediaCore : IAsyncDisposable
         if (_options.Index is { } index)
         {
             _upkeep = new IndexUpkeep(index, store, time, _logger, _meter);
-            _feed = new IndexFeed(index, _logger, _meter, _upkeep.AskForReconcile, _upkeep.AskForCheck);
+            _feed = new IndexFeed(index, _logger, _meter, _upkeep.AskForReconcile, _upkeep.AskForCheck, time);
             _reportsLeft = _meter.CreateCounter<long>("bullseye.index.reports_left", unit: "{recorder}", description: "Recorders whose last reports had not reached the segment index when the stop stopped waiting for them.");
         }
 
@@ -768,6 +768,13 @@ public sealed class MediaCore : IAsyncDisposable
     /// </summary>
     private async Task<int> DrainAsync(TimeSpan wait, CancellationToken stopping)
     {
+        // An apply that gets here after the stop began leaves the drain to the stop: the stop has put every running stream
+        // in the set, and their segments are completed only when the writer has finished, which the stop waits for first.
+        if (stopping.IsCancellationRequested)
+        {
+            return 0;
+        }
+
         List<Running> draining;
         lock (_gate)
         {
@@ -1434,6 +1441,13 @@ public sealed class MediaCoreOptions
     /// The most that stopping, from the first cancellation to the writing thread's last wait, may take
     /// in all: the container runtime kills a process 10 s after it asks it to stop. Stopping the streams
     /// of one applied configuration is held to the same budget.
+    /// <para>
+    /// Two overruns, each bounded by one busy wait of the index's database (about a second, for a database another
+    /// program holds): the stop can end up to about a second past the budget, when a recorder whose close was lost has
+    /// its segment closed in the index after the bounded wait for its reports; and the process can end one or two
+    /// seconds past it, when the stop stopped waiting for the index to close and the container's own disposal of the
+    /// index then waits for that close to finish. The host's 9 s shutdown timeout and the runtime's 10 s still hold.
+    /// </para>
     /// </summary>
     public TimeSpan StopBudget { get; init; } = TimeSpan.FromSeconds(8);
 

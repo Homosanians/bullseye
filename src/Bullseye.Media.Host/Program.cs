@@ -66,17 +66,20 @@ builder.Services.AddHostedService<MediaCoreService>();
 
 using IHost host = builder.Build();
 
-// Taken now: running the host to its end disposes its services. Making it opens the index, which can refuse.
-MediaCore core;
+// The index first, on its own: only what opening it throws means "the index cannot be used". Whatever making the core
+// throws afterwards is not the index's and is not told as if it were.
 try
 {
-    core = host.Services.GetRequiredService<MediaCore>();
+    _ = host.Services.GetRequiredService<SegmentIndex>();
 }
 catch (Exception error) when (error is SegmentIndexException or Microsoft.Data.Sqlite.SqliteException or IOException or UnauthorizedAccessException)
 {
     Console.Error.WriteLine($"The segment index of {configuration.VolumeRoot} cannot be used: {error.Message}");
     return 3;
 }
+
+// Taken now: running the host to its end disposes its services.
+MediaCore core = host.Services.GetRequiredService<MediaCore>();
 
 try
 {

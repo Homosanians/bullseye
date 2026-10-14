@@ -102,7 +102,7 @@ internal static partial class HostLog
     [LoggerMessage(Level = LogLevel.Warning, Message = "Configuration version {Version} was not applied: the media core is stopping")]
     public static partial void ApplyAbandoned(ILogger logger, long version);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "The segment index could not take a report of {Camera}/{Stream} ({Cause}). The footage is written all the same, and what the index lacks is read back from the files; this cause is logged once, and every failure is counted in bullseye.index.report_faults")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The segment index could not take a report of {Camera}/{Stream} ({Cause}). The footage is written all the same, and what the index lacks is read back from the files; this cause is logged at most once an hour, and every failure is counted in bullseye.index.report_faults")]
     public static partial void IndexReportFailed(ILogger logger, Exception error, string camera, string stream, string cause);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "{Camera}/{Stream}: the segment index never got the {Missing} of the segment that starts {Start:O}, because reports were left out while it was behind; it is made good from the reports that followed")]

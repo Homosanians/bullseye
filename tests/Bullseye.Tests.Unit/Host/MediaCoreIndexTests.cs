@@ -223,8 +223,9 @@ public sealed class MediaCoreIndexTests : IDisposable
     [Fact]
     public async Task A_reconcile_asked_for_because_reports_were_lost_adds_the_rows_the_files_have_and_drops_none()
     {
+        var time = new ManualTimeProvider(StartUtc);
         SegmentIndex index = NewIndex();
-        using var upkeep = new IndexUpkeep(index, _store, TimeProvider.System, _log, meter: null);
+        using var upkeep = new IndexUpkeep(index, _store, time, _log, meter: null);
         IndexSink sink = new IndexFeed(index, _log, reconcile: upkeep.AskForReconcile).NewSink();
         upkeep.Start();
         Until(() => Reconciles() == 1, "the first reconcile did not run");
@@ -240,7 +241,15 @@ public sealed class MediaCoreIndexTests : IDisposable
         sink.Attach(() => true);
         sink.Events.Dropped(new DropRange("gate", StreamRole.Main, StartUtc, StartUtc.AddSeconds(1), DropCause.WriterBehind));
 
+        // Not back to back with the one that just ended: it waits out the spacing, and asking again meanwhile does not shorten it.
+        Assert.Equal(IndexUpkeep.AskedSpacing, await time.NextDelayAsync());
+        upkeep.AskForReconcile();
+        Assert.Equal(1, Reconciles());
+        time.Advance(IndexUpkeep.AskedSpacing);
         Until(() => Reconciles() == 2, "no reconcile was run for the lost reports");
+        upkeep.AskForReconcile();
+        Assert.Equal(IndexUpkeep.AskedSpacing, await time.NextDelayAsync());
+        Assert.Equal(2, Reconciles());
         Assert.NotNull(index.Find(behind));
         Assert.NotNull(index.Find(rowOnly));
         Assert.True(index.IsComplete);
@@ -549,6 +558,70 @@ public sealed class MediaCoreIndexTests : IDisposable
     [InlineData(5 | (1 << 8), "busy")] // an extended code of busy
     public void A_database_failure_is_told_by_a_cause_from_a_fixed_list(int code, string cause) =>
         Assert.Equal(cause, IndexFeed.CauseOf(new SqliteException("made up", code)));
+
+    [Fact]
+    public void A_cause_of_failure_is_logged_again_an_hour_later_and_not_before()
+    {
+        var time = new ManualTimeProvider(StartUtc);
+        var feed = new IndexFeed(NewIndex(), _log, time: time);
+
+        feed.Fault("gate", StreamRole.Main, new SqliteException("made up", 5));
+        time.Advance(IndexFeed.LogEvery - TimeSpan.FromSeconds(1));
+        feed.Fault("gate", StreamRole.Main, new SqliteException("made up", 5));
+        Assert.Single(_log.At(LogLevel.Warning));
+
+        time.Advance(TimeSpan.FromSeconds(1));
+        feed.Fault("yard", StreamRole.Sub, new SqliteException("made up", 5));
+        Assert.Equal(2, _log.At(LogLevel.Warning).Count);
+    }
+
+    [Fact]
+    public async Task Whether_the_index_accounts_for_everything_on_disk_is_measured_and_turns_true_once_the_reconcile_is_done()
+    {
+        var store = _store;
+        store.Write(new SegmentId("gate", StreamRole.Main, StartUtc.AddDays(-1)));
+        store.HoldRead = id => id.StartUtc < StartUtc;
+        SegmentIndex index = NewIndex();
+        await using MediaCore core = Started(NewCore(index, TimeSpan.FromSeconds(60), [Camera("gate")]));
+        await store.Holding.Task.WaitAsync(Soon);
+        using var gauge = new GaugeReader(core, "bullseye.index.complete");
+
+        Assert.Equal(0, gauge.Read());
+        store.Release();
+        Until(() => gauge.Read() == 1, "the gauge never said the index is complete");
+        Assert.Equal("1", gauge.Unit);
+    }
+
+    /// <summary>Reads an observable gauge of one core's meter when asked.</summary>
+    private sealed class GaugeReader : IDisposable
+    {
+        private readonly MeterListener _listener = new();
+        private long _value = -1;
+
+        public GaugeReader(MediaCore core, string name)
+        {
+            _listener.InstrumentPublished = (instrument, listener) =>
+            {
+                if (instrument.Name == name && ReferenceEquals(instrument.Meter.Scope, core))
+                {
+                    Unit = instrument.Unit;
+                    listener.EnableMeasurementEvents(instrument);
+                }
+            };
+            _listener.SetMeasurementEventCallback<int>((_, value, _, _) => Interlocked.Exchange(ref _value, value));
+            _listener.Start();
+        }
+
+        public string? Unit { get; private set; }
+
+        public long Read()
+        {
+            _listener.RecordObservableInstruments();
+            return Interlocked.Read(ref _value);
+        }
+
+        public void Dispose() => _listener.Dispose();
+    }
 
     [Fact]
     public void A_damaged_index_asks_for_a_check_and_a_full_disk_does_not()
