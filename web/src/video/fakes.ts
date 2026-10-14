@@ -1,4 +1,4 @@
-/*
+﻿/*
  * Stand-ins for the browser's socket, media source and video element, for tests only: jsdom
  * has no media stack, and the player's rules are about order and time, not about pictures.
  * Nothing in the app imports this file.
@@ -43,6 +43,50 @@ export class FakeBuffer extends EventTarget implements SourceBufferLike {
     }
     this.updating = true;
     this.appended.push(bytes.byteLength);
+    this.pending = { kind: 'append', bytes, offset: this.timestampOffset };
+  }
+
+  /** The operation in flight, for `complete`. */
+  pending:
+    | { kind: 'append'; bytes: ArrayBuffer; offset: number }
+    | { kind: 'remove'; start: number; end: number }
+    | null = null;
+
+  /**
+   * Ends the operation in flight the way a real buffer does with several ranges: an append adds
+   * the span `spanOf` gives for its bytes (in the file's own seconds, moved by the offset it was
+   * appended with), joined to a range it touches; a removal cuts its stretch out. Returns false
+   * when nothing was in flight.
+   */
+  complete(spanOf: (bytes: ArrayBuffer) => [number, number] | null): boolean {
+    const step = this.pending;
+    if (!this.updating || step === null) return false;
+    this.pending = null;
+    let ranges = [...this.ranges];
+    if (step.kind === 'append') {
+      const span = spanOf(step.bytes);
+      if (span) ranges.push([span[0] + step.offset, span[1] + step.offset]);
+    } else {
+      ranges = ranges.flatMap(([start, end]): [number, number][] => {
+        if (step.end <= start || step.start >= end) return [[start, end]];
+        return [
+          ...(step.start > start ? [[start, step.start] as [number, number]] : []),
+          ...(step.end < end ? [[step.end, end] as [number, number]] : []),
+        ];
+      });
+    }
+    ranges.sort((a, b) => a[0] - b[0]);
+    const merged: [number, number][] = [];
+    for (const range of ranges) {
+      const last = merged.at(-1);
+      // A browser joins ranges that touch, within a hair.
+      if (last && range[0] <= last[1] + 0.002) last[1] = Math.max(last[1], range[1]);
+      else merged.push([...range]);
+    }
+    this.updating = false;
+    this.ranges = merged;
+    this.dispatchEvent(new Event('updateend'));
+    return true;
   }
 
   remove(start: number, end: number) {
@@ -52,6 +96,7 @@ export class FakeBuffer extends EventTarget implements SourceBufferLike {
     }
     this.updating = true;
     this.removed.push([start, end]);
+    this.pending = { kind: 'remove', start, end };
   }
 
   changeType(type: string) {
@@ -66,6 +111,7 @@ export class FakeBuffer extends EventTarget implements SourceBufferLike {
   /** Ends the operation in flight. A range replaces what is buffered; `[]` empties it. */
   finish(range?: [number, number] | []) {
     this.updating = false;
+    this.pending = null;
     if (range) this.ranges = range.length === 2 ? [range] : [];
     this.dispatchEvent(new Event('updateend'));
   }
