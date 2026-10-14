@@ -586,3 +586,56 @@ test('a player stopped before its source opened never makes a source buffer', ()
   expect(video.src).toBe('');
   expect(revoke).toHaveBeenCalledExactlyOnceWith('blob:player');
 });
+
+test('a player of recordings removes what it is told, after what was queued before', async () => {
+  const { mse, buffer } = await opened(false);
+  mse.append(bytes(10));
+  let removed = false;
+  void mse.remove(0, 9.999).then(() => {
+    removed = true;
+  });
+
+  expect(buffer().removed).toEqual([]);
+  buffer().finish([0, 20]);
+  expect(buffer().removed).toEqual([[0, 9.999]]);
+  await Promise.resolve();
+  expect(removed).toBe(false);
+  buffer().finish([10, 20]);
+  await Promise.resolve();
+  expect(removed).toBe(true);
+  expect(mse.buffered?.start(0)).toBe(10);
+});
+
+test('the player says when everything handed to it is in the buffer', async () => {
+  const { mse, buffer } = await opened(false);
+  let idle = 0;
+  const count = () => {
+    idle += 1;
+  };
+  void mse.whenIdle().then(count);
+  await Promise.resolve();
+  expect(idle).toBe(1);
+
+  mse.setTimestampOffset(60);
+  mse.append(bytes(10));
+  mse.append(bytes(20));
+  void mse.whenIdle().then(count);
+  buffer().finish([60, 70]);
+  await Promise.resolve();
+  expect(idle).toBe(1);
+  buffer().finish([60, 80]);
+  await Promise.resolve();
+  expect(idle).toBe(2);
+  expect(buffer().timestampOffset).toBe(60);
+});
+
+test('waiting on a player that stopped, or removing from it, never hangs', async () => {
+  const { mse } = await opened(false);
+  mse.append(bytes(10));
+  const idle = mse.whenIdle();
+  mse.stop();
+
+  await expect(idle).resolves.toBeUndefined();
+  await expect(mse.whenIdle()).resolves.toBeUndefined();
+  await expect(mse.remove(0, 1)).resolves.toBeUndefined();
+});

@@ -1,4 +1,4 @@
-/*
+﻿/*
  * Media Source Extensions with a queue in front. A source buffer takes one operation at a
  * time and says when it is done; everything here (appends, an offset, a change of type, a
  * removal) waits its turn. The same class plays live streams and recordings: `live` adds what
@@ -144,6 +144,8 @@ export class MsePlayer {
   private growths: number[] = [];
   private resolveStart: (() => void) | null = null;
   private mime = '';
+  /** Waiting for the queue to run empty (`whenIdle`). */
+  private idleWaiters: (() => void)[] = [];
 
   constructor(
     private readonly video: VideoLike,
@@ -223,6 +225,52 @@ export class MsePlayer {
     });
   }
 
+  /**
+   * Removes a stretch of the buffer, after what is queued before it. The owner chooses where:
+   * a source buffer extends a removal to the next keyframe, so it should end just before one.
+   * Resolves at once on a player that stopped or failed.
+   */
+  remove(start: number, end: number): Promise<void> {
+    return new Promise((resolve) => {
+      if (this.stopped || this.reason !== null) {
+        resolve();
+        return;
+      }
+      this.steps.push({ kind: 'remove', start, end, done: resolve });
+      this.pump();
+    });
+  }
+
+  /** What the source buffer holds, in seconds of the player's timeline; null before it exists. */
+  get buffered(): TimeRangesLike | null {
+    return this.buffer?.buffered ?? null;
+  }
+
+  /**
+   * Resolves when everything handed to the player so far is in the buffer, or at once when the
+   * player stopped or failed.
+   */
+  whenIdle(): Promise<void> {
+    return new Promise((resolve) => {
+      this.idleWaiters.push(resolve);
+      this.settleIdle();
+    });
+  }
+
+  private settleIdle(): void {
+    const idle =
+      this.stopped ||
+      this.reason !== null ||
+      (this.buffer !== null &&
+        this.steps.length === 0 &&
+        this.inFlight === null &&
+        !this.buffer.updating);
+    if (!idle || this.idleWaiters.length === 0) return;
+    const waiters = this.idleWaiters;
+    this.idleWaiters = [];
+    for (const resolve of waiters) resolve();
+  }
+
   /** Releases the video element, the media source and its object address. Safe to call twice. */
   stop(): void {
     if (this.stopped) return;
@@ -250,6 +298,7 @@ export class MsePlayer {
       URL.revokeObjectURL(this.url);
       this.url = null;
     }
+    this.settleIdle();
   }
 
   private readonly onSourceOpen = (): void => {
@@ -348,6 +397,7 @@ export class MsePlayer {
     this.steps.length = 0;
     this.inFlight = null;
     this.options.onFailed?.(reason);
+    this.settleIdle();
   }
 
   private pump(): void {
@@ -360,7 +410,10 @@ export class MsePlayer {
       this.reason === null
     ) {
       const step = this.steps.shift();
-      if (!step) return;
+      if (!step) {
+        this.settleIdle();
+        return;
+      }
       try {
         if (step.kind === 'offset') {
           buffer.timestampOffset = step.seconds;
