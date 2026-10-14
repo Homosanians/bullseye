@@ -21,9 +21,14 @@
  *   seeked frame without a frame callback.
  * - The decoded frame is where the next picture is parked. The two change places while the
  *   front shows a frame whose next frame is at or before the parked one, and the parked one at
- *   most a frame after that: on screen the next picture is then the front's next frame, or the
- *   one after (a step of one or two frames), never an older one, whatever the two streams'
- *   frame grids are (a skew that is not a whole number of frames). It plays from there.
+ *   most two frames after that: on screen the next picture is then the front's next frame, or
+ *   one or two after (a step of one to three frames), never an older one, whatever the two
+ *   streams' frame grids are (a skew that is not a whole number of frames). Two frames of
+ *   room, not one: a front whose frame callbacks skip a frame does not miss the moment.
+ * - The next stream's cached group starts at its newest keyframe, which is often newer than
+ *   the picture on screen (a live picture plays half a second behind its newest frame). While
+ *   the front has more than CATCH_UP_FROM_MS to go to the parked frame, it plays at
+ *   CATCH_UP_RATE: it gets there in half the time, with no jump either way.
  * - If the front got past that window while the next was decoded, the next one is moved again,
  *   with the same rule from where the front is now.
  * - If the front would leave the window while the next is still decoding, the front is held on
@@ -31,6 +36,9 @@
  *   frame is within the window; if it is further on, the front plays again and the two change
  *   places when it gets there. A held front never changes places with a frame further on: that
  *   would be a skip forward.
+ * - From the commit on, the front is steered too: its own player would chase its live edge with
+ *   a jump forward (a skip on screen) once a hold has let video gather ahead of it. It is held,
+ *   played and sped up by the hand-over alone, and given back to its player on a cancel.
  * - Only a front whose connection is over (a reconnect) and whose buffer ends before the
  *   parked frame, or that has shown nothing new for FROZEN_MS, changes places at once.
  *
@@ -43,6 +51,7 @@ import type { MsePlayer, VideoLike } from './mse';
 export interface FramedVideo extends VideoLike {
   readonly paused: boolean;
   readonly readyState: number;
+  playbackRate: number;
   requestVideoFrameCallback?(
     callback: (now: number, metadata: { mediaTime: number }) => void,
   ): number;
@@ -69,6 +78,10 @@ const SEEK_MS_PER_SECOND = 35;
 /** The lead is what the seek is expected to cost, never less than two frames and never more than this. */
 const MIN_LEAD_FRAMES = 2;
 export const MAX_LEAD_MS = 300;
+/** A front further than this from the parked frame plays faster to get there. */
+export const CATCH_UP_FROM_MS = 120;
+/** How fast it plays meanwhile. */
+export const CATCH_UP_RATE = 2;
 /** A front that presented no new frame for this long, and three frames, shows nothing new. */
 const FROZEN_MS = 1000;
 /** Over this long, a next buffer that grew no faster than the clock is at its stream's newest frame. */
@@ -104,6 +117,8 @@ export class HandOver {
   /** The longest seek seen so far, in milliseconds. */
   private seekMs = 0;
   private held = false;
+  /** True once the front was taken from its player (see the top of the file). */
+  private frontSteered = false;
   /** The front's newest presented frame, unified, and when it came. */
   private frontShown: number | null = null;
   private frontShownAt = 0;
@@ -119,6 +134,7 @@ export class HandOver {
 
   constructor(private readonly options: HandOverOptions) {
     this.committed = options.committed;
+    if (this.committed) this.steerFront();
     this.frontFed = options.frontFed;
     const { front, next } = options;
     this.watchFront();
@@ -142,6 +158,7 @@ export class HandOver {
   commit(): void {
     if (this.phase === 'done' || this.committed) return;
     this.committed = true;
+    this.steerFront();
     this.evaluate();
   }
 
@@ -160,11 +177,14 @@ export class HandOver {
   cancel(): void {
     if (this.phase === 'done') return;
     this.finish();
-    if (this.held) this.options.front.player.steer(false);
+    // The front plays on under its own player again, wherever it was held.
+    if (this.frontSteered) this.options.front.player.steer(false);
+    this.frontSteered = false;
     this.held = false;
   }
 
   private finish(): void {
+    this.catchUp(false);
     this.phase = 'done';
     if (this.timer !== null) clearInterval(this.timer);
     this.timer = null;
@@ -239,6 +259,10 @@ export class HandOver {
 
   /** The front's frame length, from its last two frames. */
   private frameMs(): number {
+    // From the front's buffer, where it is known: frame callbacks skip frames (at twice the
+    // speed often), and a frame length taken from them would open the window too wide.
+    const buffered = this.options.front.player.frameLength;
+    if (buffered > 0) return buffered * 1000;
     return this.frontSteps.length === 0 ? DEFAULT_FRAME_MS : Math.min(...this.frontSteps);
   }
 
@@ -261,6 +285,19 @@ export class HandOver {
     const ranges = front.player.buffered;
     if (!ranges || ranges.length === 0) return this.frontNow();
     return this.unified(front, ranges.end(ranges.length - 1));
+  }
+
+  private steerFront(): void {
+    if (this.frontSteered) return;
+    this.frontSteered = true;
+    this.options.front.player.steer(true);
+  }
+
+  /** Plays the front faster, or at its own pace again. */
+  private catchUp(on: boolean): void {
+    const video = this.options.front.video;
+    const rate = on ? CATCH_UP_RATE : 1;
+    if (video.playbackRate !== rate) video.playbackRate = rate;
   }
 
   private ready(): void {
@@ -355,6 +392,10 @@ export class HandOver {
       return;
     }
 
+    // A front with far to go plays faster; one held, about to change places, or not fed, does not.
+    const to = this.phase === 'parked' ? this.parkedAt : this.target;
+    this.catchUp(this.frontFed && !this.held && to - shown > CATCH_UP_FROM_MS);
+
     if (this.phase === 'seeking') {
       if (
         this.seekedAt !== null &&
@@ -366,7 +407,6 @@ export class HandOver {
         // The front is on the last frame from which the target can follow it: hold it there.
         if (!this.held && this.frontAdvancing() && this.target - shown < 2 * df - EPSILON_MS) {
           this.held = true;
-          front.player.steer(true);
           front.video.pause();
         }
         return;
@@ -386,15 +426,15 @@ export class HandOver {
       this.evaluate();
       return;
     }
-    if (ahead < 2 * df - EPSILON_MS) {
-      // On screen next: the front's next frame or the one after. Held or not.
+    if (ahead < 3 * df - EPSILON_MS) {
+      // On screen next: the front's next frame, or one or two after. Held or not.
       this.ready();
       return;
     }
     if (this.held) {
       // Further on than the front's next frame: let it play there.
       this.held = false;
-      front.player.steer(false);
+      void front.video.play().catch(() => undefined);
       return;
     }
     if (!this.frontAdvancing()) this.ready();

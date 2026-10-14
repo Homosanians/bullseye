@@ -314,9 +314,10 @@ export function LiveTile({
   useEffect(() => {
     const videos = [first.current, second.current] as const;
     if (!plays || !videos[0] || !videos[1]) return;
+    const pair = [videos[0], videos[1]] as const;
     const player = new LivePlayer({
       url: known.current.address,
-      videos: [videos[0], videos[1]],
+      videos: pair,
       mediaSource: mediaSourceClass(),
       codec: known.current.codec,
       createSocket,
@@ -329,7 +330,15 @@ export function LiveTile({
       onState: (state, detail) => {
         setShown({ state, detail });
       },
-      onFront: setFront,
+      onFront: (index) => {
+        // At once, not at the next render: the picture behind already plays, and a render that
+        // comes late (a busy page) would show it some frames on. React then writes the same.
+        pair.forEach((video, at) => {
+          if (at === index) video.setAttribute('data-front', '');
+          else video.removeAttribute('data-front');
+        });
+        setFront(index);
+      },
       onShowing: (at) => {
         setShowing(at);
         setNote(null);

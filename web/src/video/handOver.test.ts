@@ -79,7 +79,7 @@ test('the browser’s element fits what the hand-over asks of it', () => {
   expect(REAL_VIDEO_FITS).toBe(true);
 });
 
-test('the hidden picture is decoded ahead of the one on screen and shown only when the front reaches it', async () => {
+test('the hidden picture is decoded ahead of the one on screen and shown as soon as it is within two frames of the front’s next', async () => {
   const { front, next, ready } = await switching();
 
   // Sent a little ahead of 1 009 520 ms, where the sub picture is: never behind it.
@@ -89,12 +89,8 @@ test('the hidden picture is decoded ahead of the one on screen and shown only wh
   expect(sentTo).toBeLessThan(unified(front, 9.52) + 400);
   expect(next.video.plays).toBe(0);
 
-  // Chrome decodes from the keyframe and presents the frame that holds that moment: 1.6 s.
+  // Chrome decodes from the keyframe to the frame sent to, 1.6 s: two frames after 9.52.
   next.video.seeked(1.6);
-  expect(ready).not.toHaveBeenCalled();
-
-  // The front shows 9.56: the frame after it is the parked one.
-  front.video.present(9.56);
   expect(ready).toHaveBeenCalledOnce();
   // At the change, the next picture is not older than the one on screen.
   expect(unified(next, next.video.presented.at(-1) ?? NaN)).toBeGreaterThanOrEqual(
@@ -104,15 +100,17 @@ test('the hidden picture is decoded ahead of the one on screen and shown only wh
 
 test('nothing is shown while the front has not reached the parked frame, however many ticks pass', async () => {
   const { front, next, ready } = await switching();
-  next.video.seeked(1.6);
+  // Decoded further on than sent: four frames after 9.52.
+  next.video.seeked(1.68);
 
   for (const at of [9.52, 9.52, 9.52]) {
     front.video.present(at);
     vi.advanceTimersByTime(40);
   }
+  front.video.present(9.56);
   expect(ready).not.toHaveBeenCalled();
 
-  front.video.present(9.56);
+  front.video.present(9.6);
   expect(ready).toHaveBeenCalledOnce();
 });
 
@@ -139,13 +137,16 @@ test('a held front that the parked frame is further on from plays again, and the
   front.video.present(9.56);
   expect(front.video.paused).toBe(true);
 
-  // Decoded two frames past the front's next one: changing places now would skip them.
-  next.video.seeked(1.68);
+  // Decoded three frames past the front's next one: changing places now would skip them.
+  next.video.seeked(1.72);
 
   expect(ready).not.toHaveBeenCalled();
-  expect(front.player.isSteered).toBe(false);
+  // It plays again, still steered: its own player would jump to its live edge, a skip on screen.
   expect(front.video.paused).toBe(false);
+  expect(front.player.isSteered).toBe(true);
+  const seeksOfFront = front.video.seeks.length;
   front.video.present(9.6);
+  expect(front.video.seeks).toHaveLength(seeksOfFront);
   expect(ready).not.toHaveBeenCalled();
   front.video.present(9.64);
   expect(ready).toHaveBeenCalledOnce();
@@ -187,6 +188,19 @@ test('a front that got past the parked frame while it was decoded is lined up ag
   expect(again - 1.9).toBeGreaterThan(first - 1.52);
 });
 
+test('frame callbacks that skip frames do not widen the window: the frame length is the buffer’s', async () => {
+  const { front, next, ready, handOver } = await switching();
+  next.fill(3);
+  handOver.poke();
+  next.video.seeked(2.08);
+
+  // The front's callbacks come three frames apart, twice: 120 ms, not its 40 ms frames.
+  for (const at of [9.64, 9.76, 9.88]) front.video.present(at);
+  expect(ready).not.toHaveBeenCalled();
+  front.video.present(10);
+  expect(ready).toHaveBeenCalledOnce();
+});
+
 test('a next stream that starts after the moment on screen is parked at its start and shown when the front gets there', async () => {
   const front = await side(1_000_000, false);
   front.fill(10);
@@ -201,10 +215,13 @@ test('a next stream that starts after the moment on screen is parked at its star
   expect(next.video.seeks).toHaveLength(1);
   expect(next.video.seeks[0]).toBeCloseTo(0, 2);
   next.video.seeked(0);
-  for (const at of [9.56, 9.6, 9.64, 9.68, 9.72]) front.video.present(at);
+  // 280 ms to go: the front plays faster to get there.
+  expect(front.video.playbackRate).toBe(2);
+  for (const at of [9.56, 9.6, 9.64, 9.68]) front.video.present(at);
   expect(ready).not.toHaveBeenCalled();
-  front.video.present(9.76);
+  front.video.present(9.72);
   expect(ready).toHaveBeenCalledOnce();
+  expect(front.video.playbackRate).toBe(1);
 });
 
 test('the next picture waits while it has nothing later than the one on screen, and goes ahead when it has', async () => {
@@ -245,7 +262,7 @@ test('after a reconnect, a new connection that begins past the old buffer is sho
 
 test('a front that shows nothing new does not hold the hand-over up', async () => {
   const { front, next, ready } = await switching();
-  next.video.seeked(1.6);
+  next.video.seeked(1.72);
   expect(ready).not.toHaveBeenCalled();
 
   vi.advanceTimersByTime(900);

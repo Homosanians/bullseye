@@ -182,6 +182,7 @@ export class FakeVideo extends EventTarget implements VideoLike {
   paused = true;
   plays = 0;
   loads = 0;
+  playbackRate = 1;
   /** 0 until the test says a frame is decoded; HAVE_CURRENT_DATA (2) and more after. */
   readyState = 0;
   /** Every time the player moved the playhead. */

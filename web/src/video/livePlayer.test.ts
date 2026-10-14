@@ -427,9 +427,9 @@ test('a switch to main keeps the sub picture on screen, playing, until main is l
   expect(1_008_000 + (videos[1].seeks[0] ?? NaN) * 1000).toBeGreaterThan(1_009_520);
   expect(fronts).toEqual([0]);
 
-  // The sub stream plays on meanwhile.
+  // The sub stream plays on meanwhile; main is decoded three frames after the sub picture.
   feed(sub, 5, 50, 250);
-  videos[1].seeked(1.6);
+  videos[1].seeked(1.64);
   expect(fronts).toEqual([0]);
   expect(sub.socket.closed).toBe(false);
 
@@ -545,9 +545,8 @@ test('back to sub is the same hand-over the other way', () => {
   feed(describesAt({ at, sources }, 2, 1_008_000), 50, 50);
   const sentTo = videos[0].seeks.at(-1) ?? NaN;
   expect(sentTo).toBeGreaterThan(1.64);
-  videos[0].seeked(1.72);
-  expect(fronts).toEqual([0, 1]);
-  videos[1].present(1.68);
+  // Decoded where it was sent, two frames after the main picture: they change places at once.
+  videos[0].seeked(sentTo - 0.001);
   expect(fronts).toEqual([0, 1, 0]);
   expect(showing).toEqual([SUB, MAIN, SUB]);
 });
@@ -615,7 +614,7 @@ test('a reconnect of the stream on screen is lined up too, when both connections
 
   // Never the older frames: it is sent ahead of 9.52 s and shown when the old picture is there.
   expect(1_008_000 + (videos[1].seeks[0] ?? NaN) * 1000).toBeGreaterThan(1_009_520);
-  videos[1].seeked(1.6);
+  videos[1].seeked(1.64);
   expect(fronts).toEqual([0]);
   videos[0].present(9.56);
   expect(fronts).toEqual([0, 1]);
