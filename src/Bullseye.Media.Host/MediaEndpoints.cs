@@ -213,7 +213,7 @@ public static class MediaEndpoints
 
         // The index knows how many bytes are whole fragments; a segment being written may already hold more.
         await using var body = new BoundedReadStream(file, segment.SizeBytes);
-        await ServeAsync(context, body, segment.Open, metrics).ConfigureAwait(false);
+        await ServeAsync(context, body, segment.Open, metrics, error => HostLog.SegmentUnavailable(services.GetRequiredService<ILoggerFactory>().CreateLogger("Bullseye.Media.Host"), error, camera, stream, startMs)).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -221,7 +221,7 @@ public static class MediaEndpoints
     /// that starts at or past its end, which for the open segment means nothing new yet. Anything else in the Range
     /// header is ignored and the whole file served. Copied in pieces as the client takes them, never held whole.
     /// </summary>
-    private static async Task ServeAsync(HttpContext context, Stream body, bool open, VideoMetrics? metrics)
+    private static async Task ServeAsync(HttpContext context, Stream body, bool open, VideoMetrics? metrics, Action<Exception> unreadable)
     {
         HttpResponse response = context.Response;
 
@@ -260,25 +260,43 @@ public static class MediaEndpoints
         byte[] buffer = new byte[CopyBufferBytes];
         long left = to - from + 1;
         CancellationToken aborted = context.RequestAborted;
-        try
+        while (left > 0)
         {
-            while (left > 0)
+            int read;
+            try
             {
-                int read = await body.ReadAsync(buffer.AsMemory(0, (int)Math.Min(buffer.Length, left)), aborted).ConfigureAwait(false);
-                if (read == 0)
-                {
-                    // The file is shorter than the index said (a power cut after a report): the client sees a short body.
-                    context.Abort();
-                    return;
-                }
-
-                await response.Body.WriteAsync(buffer.AsMemory(0, read), aborted).ConfigureAwait(false);
-                left -= read;
+                read = await body.ReadAsync(buffer.AsMemory(0, (int)Math.Min(buffer.Length, left)), aborted).ConfigureAwait(false);
             }
-        }
-        catch (Exception error) when (aborted.IsCancellationRequested && error is OperationCanceledException or IOException)
-        {
-            // The client went away: nothing more is read.
+            catch (OperationCanceledException) when (aborted.IsCancellationRequested)
+            {
+                return;
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or SegmentStoreException)
+            {
+                // The status is sent already: the client sees a short body, and asks again.
+                unreadable(error);
+                context.Abort();
+                return;
+            }
+
+            if (read == 0)
+            {
+                // The file is shorter than the index said (a power cut after a report): the client sees a short body.
+                context.Abort();
+                return;
+            }
+
+            try
+            {
+                await response.Body.WriteAsync(buffer.AsMemory(0, read), aborted).ConfigureAwait(false);
+            }
+            catch (Exception error) when (error is OperationCanceledException or IOException or ObjectDisposedException)
+            {
+                // The client went away (the abort can surface here before RequestAborted says so): nothing more is read.
+                return;
+            }
+
+            left -= read;
         }
     }
 

@@ -616,7 +616,7 @@ public sealed class ServeHostTests : IDisposable
 
         Assert.True(SpinWait.SpinUntil(() => file.Disposed, Soon), "the file was never let go");
         Assert.True(file.BytesRead < 32L * 1024 * 1024, $"{file.BytesRead} bytes were read for a client that took 64 KiB");
-        Assert.DoesNotContain(logs.Lines, line => line.Level >= LogLevel.Error);
+        Assert.True(!logs.Lines.Any(line => line.Level >= LogLevel.Error), string.Join(" / ", logs.Lines.Where(line => line.Level >= LogLevel.Error)));
         await app.StopAsync();
     }
 
