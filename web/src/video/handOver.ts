@@ -66,6 +66,8 @@ const MIN_LEAD_FRAMES = 2;
 const FROZEN_MS = 300;
 /** How long the next one may take to have the lead buffered once it has passed the front. */
 const LEAD_WAIT_MS = 400;
+/** Over this long, a next buffer that grew no faster than the clock is at its stream's newest frame. */
+const PACE_WINDOW_MS = 80;
 /** A seek that said `seeked` and presented nothing for this long is taken as parked where the playhead is. */
 const SEEKED_GRACE_MS = 250;
 
@@ -107,6 +109,8 @@ export class HandOver {
   private nextShown: number | null = null;
   /** When the next one first had something later than the front. */
   private pastFrontSince: number | null = null;
+  /** The next buffer's end a while ago, to tell a burst from a stream at its newest frame. */
+  private endSample: { at: number; end: number } | null = null;
   private timer: ReturnType<typeof setInterval> | null = null;
   private frontHandle: number | null = null;
   private nextHandle: number | null = null;
@@ -293,8 +297,17 @@ export class HandOver {
         // The cached group arrives in a burst: give it a moment to reach the lead. A front that
         // plays closer to the newest frame than the lead never lets it, so then go as far as
         // there is (the front is held if it gets there first).
-        this.pastFrontSince ??= Date.now();
-        if (Date.now() - this.pastFrontSince < LEAD_WAIT_MS) return;
+        // A buffer that grows no faster than the clock has its burst behind it: go now.
+        const at = Date.now();
+        this.pastFrontSince ??= at;
+        const sample = this.endSample;
+        let atLivePace = false;
+        if (sample === null) this.endSample = { at, end: nextEnd };
+        else if (at - sample.at >= PACE_WINDOW_MS) {
+          atLivePace = nextEnd - sample.end <= 1.5 * (at - sample.at);
+          this.endSample = { at, end: nextEnd };
+        }
+        if (!atLivePace && at - this.pastFrontSince < LEAD_WAIT_MS) return;
         target = latest;
       }
       this.target = target;

@@ -258,6 +258,26 @@ test('a burst that has only just passed the front is given a moment to reach the
   expect(next.video.seeks[0]).toBeCloseTo(1.56, 6);
 });
 
+test('a next stream that grows no faster than the clock has no burst left to wait for', async () => {
+  const front = await side(1_000_000, false);
+  front.fill(10);
+  front.video.present(9.48);
+  front.video.present(9.52);
+  const next = await side(1_008_000, true);
+  next.fill(1.6);
+  const ready = vi.fn();
+  new HandOver({ front, next, committed: true, frontFed: true, onReady: ready });
+
+  // One frame in 80 ms: the pace of the camera, not of a burst.
+  vi.advanceTimersByTime(40);
+  next.fill(1.64);
+  expect(next.video.seeks).toEqual([]);
+  vi.advanceTimersByTime(40);
+
+  expect(next.video.seeks).toHaveLength(1);
+  expect(next.video.seeks[0]).toBeCloseTo(1.6, 6);
+});
+
 test('in a browser without frame callbacks the playheads stand in for them', async () => {
   const front = await side(1_000_000, false);
   front.fill(10);
