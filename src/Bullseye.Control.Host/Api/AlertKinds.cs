@@ -14,7 +14,7 @@ public static class AlertKinds
     /// <summary>Error: the media core does not answer. Recording may go on from its saved configuration.</summary>
     public const string MediaCoreUnreachable = "media-core-unreachable";
 
-    /// <summary>Error, for a camera: its login cannot be opened (the key file is not the one it was sealed with); it has to be entered again.</summary>
+    /// <summary>Error, for a camera: its login cannot be opened (the key file is not the one it was sealed with); it has to be entered again. The recorder keeps it running as it runs.</summary>
     public const string CameraNeedsLogin = "camera-needs-login";
 
     /// <summary>Error, for a camera: the media core refused its settings, and runs older ones or none. The message has the media core's reason.</summary>
@@ -22,9 +22,6 @@ public static class AlertKinds
 
     /// <summary>Error, for a camera: the media core runs the control plane's version and still has nothing of this camera.</summary>
     public const string CameraNotRecorded = "camera-not-recorded";
-
-    /// <summary>Warning: a change is not sent, because sending it would stop the recording of a camera that needs its login.</summary>
-    public const string ConfigurationHeld = "configuration-held";
 
     /// <summary>Error: the media core refused the whole configuration and goes on with what it runs. The message has its reason.</summary>
     public const string ConfigurationRefused = "configuration-refused";
@@ -66,7 +63,7 @@ public static class AlertKinds
     /// <summary>Every kind listed above, in the order above.</summary>
     public static IReadOnlyList<string> All { get; } =
     [
-        MediaCoreUnreachable, CameraNeedsLogin, CameraRefused, CameraNotRecorded, ConfigurationHeld, ConfigurationRefused,
+        MediaCoreUnreachable, CameraNeedsLogin, CameraRefused, CameraNotRecorded, ConfigurationRefused,
         DatabaseBehindMediaCore, SettingsUnreadable, CameraRecordDamaged, RetentionTargetNotMet,
         DiskTooSlow, StorageFailing, StreamStopped, FilesystemUnreadable, IndexRebuilt, RetentionPolicyInvalid,
         RetentionLimitNotMet, RetentionLockedExceedsLimit, RetentionLimitUnreachable, RetentionDeleteFailed,

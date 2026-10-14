@@ -85,7 +85,7 @@ public class DesiredConfigurationBuilderTests
     }
 
     [Fact]
-    public void A_camera_with_one_stream_sends_one_and_a_camera_whose_secret_does_not_open_is_left_out()
+    public void A_camera_with_one_stream_sends_one_and_a_camera_whose_secret_does_not_open_is_kept_as_it_runs()
     {
         CameraSecret One(string id) => id == "broken"
             ? throw new Bullseye.Security.SecretBoxException()
@@ -95,10 +95,11 @@ public class DesiredConfigurationBuilderTests
 
         Wire.CameraSettings gate = Assert.Single(desired.Cameras);
         Assert.Equal((Wire.StreamRole.Main, string.Empty), (Assert.Single(gate.Streams).Role, gate.UserName));
+        Assert.Equal(["broken"], desired.KeptCameras);
     }
 
     [Fact]
-    public void From_the_stores_one_snapshot_the_cameras_that_need_their_login_are_left_out()
+    public void From_the_stores_one_snapshot_the_cameras_that_need_their_login_are_kept_as_they_run()
     {
         IReadOnlyList<StoredCamera> cameras =
         [
@@ -116,6 +117,7 @@ public class DesiredConfigurationBuilderTests
         Assert.Equal(9, desired.Version);
         Assert.Equal(10, desired.GlobalRetention.TotalDays);
         Assert.Equal(("gate", 20), (Assert.Single(desired.Cameras).Id, desired.Cameras[0].Retention.TotalDays));
+        Assert.Equal(["yard"], desired.KeptCameras);
     }
 
     [Fact]

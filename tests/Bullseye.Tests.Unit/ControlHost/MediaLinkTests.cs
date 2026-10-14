@@ -305,7 +305,7 @@ public class MediaLinkTests
     }
 
     [Fact]
-    public async Task A_push_that_would_stop_recording_a_camera_whose_login_does_not_open_is_held_back_until_it_is_deleted()
+    public async Task A_camera_whose_login_does_not_open_is_kept_as_it_runs_and_every_other_change_goes_through()
     {
         await using ControlHostFixture host = await ControlHostFixture.StartAsync();
         AddCamera(host, "gate");
@@ -317,9 +317,14 @@ public class MediaLinkTests
         host.Link.Changed();
         await host.SyncAsync();
 
-        Assert.Single(host.Media.Applied);
-        Assert.Equal((PushOutcome.Held, "gate"), (host.Link.Snapshot.LastPush!.Outcome, Assert.Single(host.Link.Snapshot.LastPush.Held)));
+        Wire.DesiredConfiguration pushed = host.Media.Applied[^1];
+        Assert.Equal(["door", "yard"], pushed.Cameras.Select(camera => camera.Id));
+        Assert.Equal(["gate"], pushed.KeptCameras);
+        Assert.Equal((PushOutcome.Applied, "gate"), (host.Link.Snapshot.LastPush!.Outcome, Assert.Single(host.Link.Snapshot.LastPush.Kept)));
         Assert.Contains("gate", host.Link.Snapshot.NeedsLogin);
+
+        // The fake, like the core, goes on running it with the version it had.
+        Assert.Equal(2, host.Media.Status.Cameras.Single(camera => camera.CameraId == "gate").RunsVersion);
 
         host.Services.GetRequiredService<CameraStore>().Delete("gate");
         host.Link.Changed();
@@ -329,7 +334,7 @@ public class MediaLinkTests
     }
 
     [Fact]
-    public async Task A_camera_whose_login_does_not_open_and_that_the_media_core_does_not_run_is_left_out_of_the_push()
+    public async Task A_camera_whose_login_does_not_open_and_that_the_media_core_does_not_run_is_only_listed_as_kept()
     {
         await using ControlHostFixture host = await ControlHostFixture.StartAsync();
         AddCamera(host, "gate");
@@ -339,6 +344,7 @@ public class MediaLinkTests
         await host.SyncAsync();
 
         Assert.Equal(["yard"], Assert.Single(host.Media.Applied).Cameras.Select(camera => camera.Id));
+        Assert.Equal(["gate"], host.Media.Applied[0].KeptCameras);
         Assert.Contains("gate", host.Link.Snapshot.NeedsLogin);
     }
 

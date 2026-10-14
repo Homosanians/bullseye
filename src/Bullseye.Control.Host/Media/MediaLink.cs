@@ -6,7 +6,7 @@ using Wire = Bullseye.Contracts.Media;
 
 namespace Bullseye.Control.Host.Media;
 
-/// <summary>What became of the last configuration the link pushed, or held back.</summary>
+/// <summary>What became of the last configuration the link pushed.</summary>
 public enum PushOutcome
 {
     /// <summary>Applied; the cameras the media core refused are in <see cref="PushResult.Refused"/>.</summary>
@@ -21,21 +21,19 @@ public enum PushOutcome
     /// <summary>Refused whole by the media core, which goes on with what it runs; <see cref="PushResult.Reason"/> says why.</summary>
     Refused,
 
-    /// <summary>Not sent: it would stop the recording of cameras whose login cannot be opened (<see cref="PushResult.Held"/>).</summary>
-    Held,
 }
 
 /// <summary>One camera of a configuration the media core would not run as asked, with its reason in words for a person.</summary>
 public sealed record CameraRefusal(string CameraId, string Reason);
 
-/// <summary>The last push, or the last push held back.</summary>
+/// <summary>The last push.</summary>
 /// <param name="Version">The version it was pushed as.</param>
 /// <param name="Outcome">What became of it.</param>
 /// <param name="Refused">The cameras the media core refused; empty unless <see cref="PushOutcome.Applied"/> or <see cref="PushOutcome.Superseded"/>.</param>
-/// <param name="Held">The cameras it was held back for; empty unless <see cref="PushOutcome.Held"/>.</param>
+/// <param name="Kept">The cameras the push asked the media core to keep as they run, because their login cannot be opened.</param>
 /// <param name="Reason">Why it was refused whole; null unless <see cref="PushOutcome.Refused"/>.</param>
 /// <param name="At">When.</param>
-public sealed record PushResult(long Version, PushOutcome Outcome, IReadOnlyList<CameraRefusal> Refused, IReadOnlyList<string> Held, string? Reason, DateTimeOffset At);
+public sealed record PushResult(long Version, PushOutcome Outcome, IReadOnlyList<CameraRefusal> Refused, IReadOnlyList<string> Kept, string? Reason, DateTimeOffset At);
 
 /// <summary>Everything the link knows, taken at one moment: what the API's devices and health read.</summary>
 /// <param name="Reachable">The media core answered the last pass.</param>
@@ -80,8 +78,8 @@ public sealed record MediaLinkSnapshot(
 /// <para>
 /// Logins. Camera passwords are opened only here, to build a push, and are in nothing the link keeps.
 /// A camera whose login does not open (the key file is not the one it was sealed with) cannot be
-/// pushed. When the media core still records it, the push is held back rather than stop that
-/// recording; deleting the camera or giving it its login again lets the push go.
+/// described, so the push lists it in <c>kept_cameras</c>: the media core keeps it running exactly as
+/// it runs, with the login it last had, and every other change goes through.
 /// </para>
 /// </summary>
 public sealed class MediaLink : BackgroundService
@@ -116,7 +114,6 @@ public sealed class MediaLink : BackgroundService
     // Touched only inside a pass, under _syncing.
     private bool _everAnswered;
     private bool _needsLoginRead;
-    private long _heldVersion;
     private long? _lastRetiredCheck;
     private int _failures;
 
@@ -130,7 +127,7 @@ public sealed class MediaLink : BackgroundService
         _settings = settings ?? throw new ArgumentNullException(nameof(settings));
         _time = time ?? throw new ArgumentNullException(nameof(time));
         _logger = loggers.CreateLogger(ControlLog.MediaCategory);
-        _pushes = meter.CreateCounter<long>("bullseye.control.media.pushes", "{push}", "Configurations pushed to the media core, or held back, by outcome: applied, superseded, older_version, refused, held, unavailable.");
+        _pushes = meter.CreateCounter<long>("bullseye.control.media.pushes", "{push}", "Configurations pushed to the media core, by outcome: applied, superseded, older_version, refused, unavailable.");
         _pushDuration = meter.CreateHistogram<double>("bullseye.control.media.push.duration", "s", "How long a push to the media core took, answer included.");
         _released = meter.CreateCounter<long>("bullseye.control.media.retired_ids.released", "{id}", "Ids of deleted cameras let go because no footage is left under them.");
         meter.CreateObservableGauge("bullseye.control.media.reachable", () => Snapshot.Reachable ? 1L : 0L, "{state}", "1 while the media core answers, 0 while it does not.");
@@ -330,33 +327,11 @@ public sealed class MediaLink : BackgroundService
                 return status;
             }
 
-            if (wanted == _heldVersion && !connected && !asked && attempt == 0)
-            {
-                // Held back for this version already, and nothing has changed since: no need to open every login again.
-                return status;
-            }
-
             // The version first, then one snapshot of each store: a change in between gets its own push.
             IReadOnlyList<StoredCamera> stored = _cameras.ListWithSecrets();
             StoredSettings settings = _settings.Snapshot();
             IReadOnlySet<string> needsLogin = NeedsLogin(stored);
             _needsLoginRead = true;
-            HashSet<string> running = Running(status);
-            string[] held = [.. needsLogin.Where(running.Contains).Order(StringComparer.Ordinal)];
-            if (held.Length > 0)
-            {
-                if (_heldVersion != wanted)
-                {
-                    ControlLog.ConfigurationHeld(_logger, wanted, string.Join(", ", held));
-                    _pushes.Add(1, new KeyValuePair<string, object?>("outcome", "held"));
-                }
-
-                _heldVersion = wanted;
-                Publish(Snapshot with { NeedsLogin = needsLogin, LastPush = new PushResult(wanted, PushOutcome.Held, [], held, null, _time.GetUtcNow()) });
-                return status;
-            }
-
-            _heldVersion = 0;
             Wire.DesiredConfiguration desired = DesiredConfigurationBuilder.Build(wanted, stored, settings);
             int cameras = desired.Cameras.Count;
             Wire.ContractLog.Configuration(_logger, desired);
@@ -370,7 +345,7 @@ public sealed class MediaLink : BackgroundService
             {
                 ControlLog.ConfigurationRefused(_logger, wanted, refused.Message);
                 _pushes.Add(1, new KeyValuePair<string, object?>("outcome", "refused"));
-                Publish(Snapshot with { NeedsLogin = needsLogin, LastPush = new PushResult(wanted, PushOutcome.Refused, [], [], refused.Message, _time.GetUtcNow()) });
+                Publish(Snapshot with { NeedsLogin = needsLogin, LastPush = new PushResult(wanted, PushOutcome.Refused, [], [.. desired.KeptCameras], refused.Message, _time.GetUtcNow()) });
                 return status;
             }
             catch (MediaUnavailableException)
@@ -410,7 +385,7 @@ public sealed class MediaLink : BackgroundService
                 ControlLog.CameraRefused(_logger, refusal.CameraId, wanted, refusal.Reason);
             }
 
-            Publish(Snapshot with { NeedsLogin = needsLogin, LastPush = new PushResult(wanted, outcome, refusals, [], null, _time.GetUtcNow()) });
+            Publish(Snapshot with { NeedsLogin = needsLogin, LastPush = new PushResult(wanted, outcome, refusals, [.. desired.KeptCameras], null, _time.GetUtcNow()) });
             return await _media.GetStatusAsync(cancellation).ConfigureAwait(false);
         }
 

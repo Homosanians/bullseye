@@ -67,14 +67,10 @@ public sealed class HealthReport(MediaLink link, CameraStore cameras, SettingsSt
 
         foreach (string id in known.NeedsLogin.Where(ids.Contains).Order(StringComparer.Ordinal))
         {
-            alerts.Add((AlertKinds.CameraNeedsLogin, true, "This camera's login cannot be opened: the key file is not the one it was saved with. Enter its login again.", id, null));
+            alerts.Add((AlertKinds.CameraNeedsLogin, true, "This camera's login cannot be opened: the key file is not the one it was saved with. The recorder goes on with the login it last had; enter the login again.", id, null));
         }
 
         PushResult? push = known.LastPush;
-        if (push is { Outcome: PushOutcome.Held } && push.Held.Any(ids.Contains))
-        {
-            alerts.Add((AlertKinds.ConfigurationHeld, false, "Changes are not sent to the recorder, because that would stop recording cameras whose login cannot be opened. Enter their login again or delete them.", null, push.At));
-        }
 
         if (push is { Outcome: PushOutcome.Refused })
         {
@@ -142,13 +138,14 @@ public sealed class HealthReport(MediaLink link, CameraStore cameras, SettingsSt
             }
         }
 
-        foreach ((string id, string message) in refused.Where(entry => ids.Contains(entry.Key)).OrderBy(entry => entry.Key, StringComparer.Ordinal))
+        // A camera kept as it runs is reported with a reason too; its own alert (needs its login) says it.
+        foreach ((string id, string message) in refused.Where(entry => ids.Contains(entry.Key) && !known.NeedsLogin.Contains(entry.Key)).OrderBy(entry => entry.Key, StringComparer.Ordinal))
         {
             alerts.Add((AlertKinds.CameraRefused, true, message, id, null));
         }
 
         // Only once the media core runs this database's version: before that, a new camera is simply not pushed yet.
-        if (status.AppliedVersion != database.ConfigVersion || push is { Outcome: PushOutcome.Held or PushOutcome.Refused })
+        if (status.AppliedVersion != database.ConfigVersion || push is { Outcome: PushOutcome.Refused })
         {
             return;
         }

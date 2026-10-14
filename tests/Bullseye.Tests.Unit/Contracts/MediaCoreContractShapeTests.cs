@@ -75,6 +75,7 @@ public partial class MediaCoreContractShapeTests
           7 global_retention RetentionSettings
           8 cameras repeated CameraSettings
           9 contract_revision int32
+          10 kept_cameras repeated string
         message CameraRefusal
           1 camera_id string
           2 reason string

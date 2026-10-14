@@ -82,9 +82,6 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Error, Message = "Configuration version {Version} was refused whole by the media core, which goes on with what it runs: {Reason}")]
     public static partial void ConfigurationRefused(ILogger logger, long version, string reason);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Configuration version {Version} is held back: the media core records {Cameras}, whose login cannot be opened any more (the key file is not the one it was sealed with). Sending it would stop that recording. Enter the login again or delete the camera")]
-    public static partial void ConfigurationHeld(ILogger logger, long version, string cameras);
-
     [LoggerMessage(Level = LogLevel.Warning, Message = "The media core runs configuration version {Runs}, newer than this database's {Database}: the database was restored from a backup or made anew. Its cameras and settings are pushed as version {Version} and replace what the media core runs; footage on disk stays")]
     public static partial void DatabaseBehindMediaCore(ILogger logger, long runs, long database, long version);
 

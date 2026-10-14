@@ -150,7 +150,8 @@ message CameraSettings {
   RetentionSettings retention = 5;
 }
 
-// Everything the media core is to run, whole: a camera that is not listed is stopped.
+// Everything the media core is to run, whole: a camera that is not listed in `cameras` or in
+// `kept_cameras` is stopped.
 message DesiredConfiguration {
   // Grows by one with every change the control plane makes. From 1; absent or 0 is refused.
   int64 version = 1;
@@ -174,6 +175,11 @@ message DesiredConfiguration {
   // The revision of this contract the sender was built with (see ContractRevision in the C#
   // project). Absent or 0: revision 1.
   int32 contract_revision = 9;
+  // Ids of cameras the control plane cannot describe now (it cannot open their login) and that
+  // the media core keeps running exactly as they run: same streams, same login, same settings.
+  // An id that runs nothing stays absent; an id also listed in `cameras` is refused as two cameras
+  // with one id. Absent: none is kept, and every camera not in `cameras` is stopped.
+  repeated string kept_cameras = 10;
 }
 
 // What became of a configuration that was sent.

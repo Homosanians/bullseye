@@ -139,7 +139,7 @@ public partial class HealthApiTests
     }
 
     [Fact]
-    public async Task A_held_push_is_said_with_the_camera_that_holds_it()
+    public async Task A_camera_kept_as_it_runs_for_its_login_is_said_once_as_needing_its_login()
     {
         await using ControlHostFixture host = await SignedInAsync();
         MediaLinkTests.AddCamera(host, "gate");
@@ -150,7 +150,7 @@ public partial class HealthApiTests
         await host.SyncAsync();
 
         Assert.Equal(
-            [(AlertKinds.CameraNeedsLogin, "gate", "error"), (AlertKinds.ConfigurationHeld, null, "warning")],
+            [(AlertKinds.CameraNeedsLogin, "gate", "error")],
             Alerts(await HealthAsync(host)));
     }
 

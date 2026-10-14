@@ -104,7 +104,7 @@ public class DeviceApiTests
     }
 
     [Fact]
-    public async Task A_camera_whose_login_does_not_open_is_offline_and_listed_all_the_same()
+    public async Task A_camera_whose_login_does_not_open_shows_what_the_media_core_runs_for_it()
     {
         await using ControlHostFixture host = await HostWithGateAsync();
         host.Media.Status.Streams.Add(new Wire.StreamStatus { CameraId = "gate", Role = Wire.StreamRole.Main, State = Wire.StreamStatusState.Receiving });
@@ -113,7 +113,8 @@ public class DeviceApiTests
 
         JsonElement device = await DeviceAsync(host);
 
-        Assert.Equal(("gate", "offline"), (device.GetProperty("id").GetString(), device.GetProperty("status").GetString()));
+        Assert.Equal(("gate", "online"), (device.GetProperty("id").GetString(), device.GetProperty("status").GetString()));
+        Assert.Contains(host.Link.Snapshot.NeedsLogin, id => id == "gate");
     }
 
     [Fact]

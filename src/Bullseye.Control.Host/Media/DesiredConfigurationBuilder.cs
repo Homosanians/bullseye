@@ -12,9 +12,9 @@ namespace Bullseye.Control.Host.Media;
 /// (built-in defaults, global, the camera's overrides). A pure function, so every combination is
 /// tested without a media core.
 /// <para>
-/// A camera whose login cannot be opened (<see cref="StoredCamera.NeedsLogin"/>) is left out: there
-/// is nothing to log in with. Whether a configuration without it may be sent is the caller's
-/// decision (<see cref="MediaLink"/> holds it back while the media core still runs that camera).
+/// A camera whose login cannot be opened (<see cref="StoredCamera.NeedsLogin"/>) cannot be described,
+/// so it is listed in <c>kept_cameras</c> instead of <c>cameras</c>: the media core keeps it running
+/// exactly as it runs, with the login it last had, and stops nothing for it.
 /// </para>
 /// <para>
 /// The result holds camera passwords. It is handed to the media core and to nothing else: never to
@@ -61,6 +61,7 @@ public static class DesiredConfigurationBuilder
         {
             if (stored.Secret is not { } login)
             {
+                desired.KeptCameras.Add(stored.Camera.Id);
                 continue;
             }
 
@@ -81,7 +82,7 @@ public static class DesiredConfigurationBuilder
 
     /// <summary>
     /// The same from cameras and a way to open each one's secret; a secret that does not open
-    /// (<see cref="SecretBoxException"/>) or is not there (<see cref="KeyNotFoundException"/>) leaves that camera out.
+    /// (<see cref="SecretBoxException"/>) or is not there (<see cref="KeyNotFoundException"/>) is kept as it runs.
     /// </summary>
     public static Wire.DesiredConfiguration Build(
         long version,

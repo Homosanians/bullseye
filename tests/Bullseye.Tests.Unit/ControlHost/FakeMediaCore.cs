@@ -185,6 +185,15 @@ internal sealed class FakeMediaCore : IMediaCore
                     Status.Cameras.Add(state);
                 }
 
+                // Kept as it runs: what ran stays, with the version it came from; what ran nothing stays absent.
+                foreach (string kept in copy.KeptCameras)
+                {
+                    if (before.TryGetValue(kept, out Wire.CameraState? earlier) && earlier.HasRunsVersion)
+                    {
+                        Status.Cameras.Add(new Wire.CameraState { CameraId = kept, RunsVersion = earlier.RunsVersion, RefusedReason = "Kept as it ran: the control plane cannot open its login." });
+                    }
+                }
+
                 met = [.. _waiters.Where(waiter => waiter.Match(copy))];
                 _waiters.RemoveAll(waiter => met.Contains(waiter));
             }

@@ -29,7 +29,7 @@ public static class DeviceApi
             StoredSettings stored = settings.Snapshot();
 
             // Phase 5: filter by AccessControl.Decide(principal, ViewLive, camera.Id). The one user of Phase 1 sees all.
-            return new ListModel<DeviceModel>([.. cameras.List().Select(camera => Model(camera, status, stored.Resolve(camera.Id).Settings, known.NeedsLogin.Contains(camera.Id)))]);
+            return new ListModel<DeviceModel>([.. cameras.List().Select(camera => Model(camera, status, stored.Resolve(camera.Id).Settings))]);
         })
         .WithName("ListDevices").WithTags("Devices")
 
@@ -82,8 +82,11 @@ public static class DeviceApi
     /// <param name="camera">The stored camera.</param>
     /// <param name="status">What the media core said; null while it does not answer.</param>
     /// <param name="settings">The camera's resolved settings.</param>
-    /// <param name="needsLogin">Its login cannot be opened, so the media core cannot be given it.</param>
-    public static DeviceModel Model(CameraRecord camera, Wire.StatusReply? status, EffectiveSettings settings, bool needsLogin = false)
+    /// <remarks>
+    /// A camera whose login cannot be opened shows what the media core runs for it, since it is kept
+    /// as it runs; the alert <c>camera-needs-login</c> of <c>GET health</c> says what needs doing.
+    /// </remarks>
+    public static DeviceModel Model(CameraRecord camera, Wire.StatusReply? status, EffectiveSettings settings)
     {
         ArgumentNullException.ThrowIfNull(camera);
         ArgumentNullException.ThrowIfNull(settings);
@@ -95,7 +98,7 @@ public static class DeviceApi
                 .Where(stream => stream.CameraId == camera.Id && stream.Role is Wire.StreamRole.Main or Wire.StreamRole.Sub)
                 .OrderBy(stream => stream.Role == Wire.StreamRole.Main ? 0 : 1),
         ];
-        string state = status is null || needsLogin || streams.Length == 0 ? "offline"
+        string state = status is null || streams.Length == 0 ? "offline"
             : streams.Any(stream => stream.State == Wire.StreamStatusState.Receiving) ? "online"
             : streams.All(stream => stream.State == Wire.StreamStatusState.Stopped) ? "offline"
             : "connecting";
@@ -170,7 +173,7 @@ public static class DeviceApi
         // The media core does not know names; the push is harmless and keeps one rule: every change is followed by one.
         link.Changed();
         MediaLinkSnapshot known = link.Snapshot;
-        return Results.Ok(Model(camera, known.Reachable ? known.Status : null, settings.Snapshot().Resolve(id).Settings, known.NeedsLogin.Contains(id)));
+        return Results.Ok(Model(camera, known.Reachable ? known.Status : null, settings.Snapshot().Resolve(id).Settings));
     }
 
     private static async Task<IResult> ReplaceLoginAsync(string id, HttpContext context, CameraStore cameras, MediaLink link, ILoggerFactory loggers)
