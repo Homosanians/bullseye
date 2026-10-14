@@ -542,8 +542,10 @@ public sealed class AdoptionService(IMediaCore media, CameraStore cameras, Media
     private async Task<StreamTestOutcome> RunOnceAsync(PendingAdoption adoption, TestRun run)
     {
         Wire.PreviewRequest request;
+        string[] hosts;
         lock (adoption.Gate)
         {
+            hosts = [adoption.Host, .. adoption.Profiles.Select(profile => profile.Address.Host)];
             // Ending is decided under the gate and the token is cancelled after it, so both are asked.
             ThrowWhenOver(adoption, run);
             TimeSpan left = adoption.Created + Lifetime - time.GetUtcNow();
@@ -577,10 +579,10 @@ public sealed class AdoptionService(IMediaCore media, CameraStore cameras, Media
         {
             throw new MediaUnavailableException("The media core did not finish the stream test in time.");
         }
-        catch (MediaRefusedException error)
+        catch (MediaRefusedException)
         {
-            // By the contract its reason holds no address and no login.
-            refused = Plain(error.Message);
+            // Never the core's own reason: whatever it says, the answer stays independent of it.
+            refused = RefusedText;
         }
         finally
         {
@@ -588,7 +590,7 @@ public sealed class AdoptionService(IMediaCore media, CameraStore cameras, Media
             request.UserName = string.Empty;
         }
 
-        StreamTestOutcome outcome = Outcome(run.Roles, reply, refused);
+        StreamTestOutcome outcome = Outcome(run.Roles, reply, refused, hosts);
         lock (adoption.Gate)
         {
             // An answer for roles that changed, or for an adoption that ended, is nobody's answer.
@@ -620,7 +622,7 @@ public sealed class AdoptionService(IMediaCore media, CameraStore cameras, Media
     }
 
     /// <summary>One entry per stream asked for, main first, whatever the reply holds or lacks.</summary>
-    private static StreamTestOutcome Outcome(StreamRoles roles, Wire.PreviewReply? reply, string? refused)
+    private static StreamTestOutcome Outcome(StreamRoles roles, Wire.PreviewReply? reply, string? refused, IReadOnlyList<string> hosts)
     {
         var streams = new List<StreamTestEntry>();
         double bitsPerSecond = 0;
@@ -632,7 +634,7 @@ public sealed class AdoptionService(IMediaCore media, CameraStore cameras, Media
             if (found is null || !found.Connected || found.Codec.Length == 0)
             {
                 string problem = refused
-                    ?? (found is not null && Plain(found.Problem) is { } said ? said
+                    ?? (found is not null && Plain(found.Problem, hosts) is { } said ? said
                     : found is null ? "The recorder did not report on this stream."
                     : "No picture arrived from this stream in time.");
                 streams.Add(new StreamTestEntry(name, false, null, null, null, null, null, null, problem));
@@ -669,17 +671,43 @@ public sealed class AdoptionService(IMediaCore media, CameraStore cameras, Media
     }
 
     /// <summary>The media core's words, one line and bounded; null when there are none.</summary>
-    private static string? Plain(string? text)
+    /// <summary>
+    /// The media core's words for a stream, as one line without control or format characters and at
+    /// most <see cref="MaxProblemLength"/> long; null when there are none. Text that looks as if it
+    /// could hold an address or a login (<c>://</c>, <c>@</c>, a password parameter, a host of this
+    /// adoption) becomes <see cref="ProblemText"/>: the contract says the core never sends such
+    /// text, and this keeps it so whatever the core does.
+    /// </summary>
+    private static string? Plain(string? text, IReadOnlyList<string> hosts)
     {
         if (string.IsNullOrWhiteSpace(text))
         {
             return null;
         }
 
-        string line = new([.. text.Where(letter => !char.IsControl(letter))]);
+        string line = new([.. text.Where(letter => !char.IsControl(letter) && char.GetUnicodeCategory(letter) != System.Globalization.UnicodeCategory.Format)]);
         line = line.Trim();
-        return line.Length == 0 ? null : line.Length > MaxProblemLength ? line[..MaxProblemLength] : line;
+        if (line.Length == 0)
+        {
+            return null;
+        }
+
+        if (line.Contains("://", StringComparison.Ordinal)
+            || line.Contains('@', StringComparison.Ordinal)
+            || Bullseye.Diagnostics.SecretRedactor.HoldsPasswordParameter(line)
+            || hosts.Any(host => host.Length > 0 && line.Contains(host.Trim('[', ']'), StringComparison.OrdinalIgnoreCase)))
+        {
+            return ProblemText;
+        }
+
+        return line.Length > MaxProblemLength ? line[..MaxProblemLength] : line;
     }
+
+    /// <summary>What a stream's problem says when the media core's words cannot be shown.</summary>
+    public const string ProblemText = "The stream could not be opened. Check the address and the login.";
+
+    /// <summary>What every stream says when the media core refused the preview as a whole.</summary>
+    public const string RefusedText = "The recorder refused these stream addresses.";
 
     private static string Address(PendingAdoption adoption, string token) => adoption.Profiles.First(profile => profile.Token == token).Address.OriginalString;
 }

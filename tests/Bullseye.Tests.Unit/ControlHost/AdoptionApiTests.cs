@@ -820,7 +820,7 @@ public class AdoptionApiTests
             Streams =
             {
                 new Wire.PreviewStream { Role = Wire.StreamRole.Unspecified, Connected = true, Codec = "avc1.64001F" },
-                new Wire.PreviewStream { Role = Wire.StreamRole.Main, Connected = true, Codec = string.Empty, Problem = "No keyframe\u0007 arrived." },
+                new Wire.PreviewStream { Role = Wire.StreamRole.Main, Connected = true, Codec = string.Empty, Problem = "No keyframe\u0007 arrived.\u202E" },
             },
         };
 
@@ -832,6 +832,40 @@ public class AdoptionApiTests
         Assert.Equal("No keyframe arrived.", test.GetProperty("streams")[0].GetProperty("problem").GetString());
         Assert.Equal("The recorder did not report on this stream.", test.GetProperty("streams")[1].GetProperty("problem").GetString());
         Assert.Equal(JsonValueKind.Null, test.GetProperty("storageBytesPerDay").ValueKind);
+    }
+
+    [Theory]
+    [InlineData("Could not open rtsp://u:pw@10.0.0.1/x?password=pw")]
+    [InlineData("Login u@pw refused")]
+    [InlineData("password=pw was refused")]
+    [InlineData("192.0.2.61 did not answer")]
+    public async Task A_problem_the_recorder_words_with_an_address_or_a_login_in_it_is_replaced_by_a_fixed_sentence(string said)
+    {
+        await using ControlHostFixture host = await HostAsync();
+        string id = IdOf(await LoggedInAsync(host));
+        host.Media.Preview = request => new Wire.PreviewReply { Streams = { request.Streams.Select(stream => new Wire.PreviewStream { Role = stream.Role, Problem = said }) } };
+
+        (_, JsonElement test, string text) = await SendAsync(host.Client, HttpMethod.Post, $"adoptions/{id}/test");
+
+        Assert.All(test.GetProperty("streams").EnumerateArray(), stream => Assert.Equal(AdoptionService.ProblemText, stream.GetProperty("problem").GetString()));
+        Assert.DoesNotContain("pw", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("://", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("192.0.2.61", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_preview_the_recorder_refuses_whole_answers_a_fixed_sentence_not_its_reason()
+    {
+        await using ControlHostFixture host = await HostAsync();
+        string id = IdOf(await LoggedInAsync(host));
+        host.Media.Preview = _ => throw new Bullseye.Control.Host.Media.MediaRefusedException("The address rtsp://u:pw@192.0.2.61/x is bad");
+
+        (HttpStatusCode status, JsonElement test, string text) = await SendAsync(host.Client, HttpMethod.Post, $"adoptions/{id}/test");
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.False(test.GetProperty("passed").GetBoolean());
+        Assert.All(test.GetProperty("streams").EnumerateArray(), stream => Assert.Equal(AdoptionService.RefusedText, stream.GetProperty("problem").GetString()));
+        Assert.DoesNotContain("pw", text, StringComparison.Ordinal);
     }
 
     [Fact]
