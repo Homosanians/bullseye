@@ -343,7 +343,10 @@ export function Timeline({ path }: ScreenProps) {
       const offer = (atMs: number) => ({
         atMs,
         role,
-        label: `Play from ${clock.full(atMs)}`,
+        // The time alone on the day picked; the whole date when the footage is on another.
+        label: `Play from ${
+          clock.dateValue(atMs) === clock.dateValue(timeMs) ? clock.clock(atMs) : clock.full(atMs)
+        }`,
       });
       if (here.previousEndMs === null && here.nextStartMs !== null) {
         setMessage({
@@ -462,7 +465,8 @@ export function Timeline({ path }: ScreenProps) {
   };
   const zoom = (factor: number, anchorMs?: number) => {
     setView((last) =>
-      zoomView(last, factor, anchorMs ?? cursor ?? (last.fromMs + last.toMs) / 2, latest()),
+      // Around the playhead, or else around now when it is in view: the newest footage stays.
+      zoomView(last, factor, anchorMs ?? cursor ?? Math.min(now, last.toMs), latest()),
     );
   };
   const pan = (deltaMs: number) => {

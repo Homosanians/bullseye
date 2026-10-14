@@ -384,7 +384,7 @@ test('a click in a gap says what is missing and why, and offers the next footage
   );
   expect(fetchBytes).not.toHaveBeenCalled();
 
-  const offer = screen.getByRole('button', { name: /^Play from Tue, Oct 13, 2026, 10:09:40 AM/ });
+  const offer = screen.getByRole('button', { name: 'Play from 10:09:40 AM' });
   await userEvent.click(offer);
   await vi.waitFor(() => {
     expect(fetchBytes).toHaveBeenCalledTimes(1);

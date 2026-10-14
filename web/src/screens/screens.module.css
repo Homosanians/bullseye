@@ -544,6 +544,14 @@
   display: none;
 }
 
+/* A long "Play from …" wraps on a narrow screen instead of pushing the page sideways. */
+.timelineControls > button {
+  max-width: 100%;
+  height: auto;
+  min-height: var(--size-control);
+  white-space: normal;
+}
+
 .timelineDay {
   display: inline-flex;
   align-items: center;
