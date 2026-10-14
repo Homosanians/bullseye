@@ -194,10 +194,14 @@ test('after a reconnect, a new connection that begins past the old buffer is sho
   next.fill(0.12);
   const ready = vi.fn();
   new HandOver({ front, next, committed: true, frontFed: false, onReady: ready });
+  expect(ready).not.toHaveBeenCalled();
 
-  next.video.seeked(0);
+  // Its first frame is decoded where the playhead stands: no seek, shown at once.
+  next.video.readyState = 2;
+  next.video.emit('loadeddata');
 
   expect(ready).toHaveBeenCalledOnce();
+  expect(next.video.seeks).toEqual([]);
 });
 
 test('a front that shows nothing new does not hold the hand-over up', async () => {

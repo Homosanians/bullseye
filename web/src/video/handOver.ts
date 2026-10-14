@@ -122,6 +122,7 @@ export class HandOver {
     this.watchFront();
     this.watchNext();
     next.video.addEventListener('seeked', this.onSeeked);
+    next.video.addEventListener('loadeddata', this.evaluate);
     this.timer = setInterval(this.evaluate, HAND_OVER_TICK_MS);
     // Until the front presents its next frame, its playhead is the best there is.
     this.frontShown = this.unified(front, front.video.currentTime);
@@ -171,6 +172,7 @@ export class HandOver {
     this.frontHandle = null;
     this.nextHandle = null;
     next.video.removeEventListener('seeked', this.onSeeked);
+    next.video.removeEventListener('loadeddata', this.evaluate);
   }
 
   private unified(side: HandOverSide, seconds: number): number {
@@ -283,6 +285,20 @@ export class HandOver {
     const nextEnd = this.unified(next, ranges.end(ranges.length - 1));
     const frame = next.player.frameLength > 0 ? next.player.frameLength * 1000 : this.frameMs();
     const shown = this.frontNow();
+
+    if (
+      this.phase === 'idle' &&
+      !this.frontFed &&
+      nextStart >= this.frontEnd() - EPSILON_MS &&
+      Math.abs(this.unified(next, next.video.currentTime) - nextStart) < frame / 2
+    ) {
+      // A reconnect whose new stream begins where the old picture ends (a camera restart): its
+      // first frame is the one to show, and the playhead is on it already. No seek: it is
+      // shown as soon as it is decoded, as Task 33 did.
+      if (next.video.readyState < 2) return;
+      this.seekStartedAt = Date.now();
+      this.park(nextStart);
+    }
 
     if (this.phase === 'idle') {
       const lead = Math.max(
