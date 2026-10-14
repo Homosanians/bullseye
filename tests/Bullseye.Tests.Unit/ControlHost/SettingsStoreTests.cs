@@ -375,7 +375,8 @@ public sealed class SettingsStoreTests : IDisposable
         using var listener = new MeterListener();
         listener.InstrumentPublished = (instrument, meterListener) =>
         {
-            if (instrument.Meter.Name == "Bullseye.Control" && instrument.Name == "bullseye.control.settings.saves")
+            // This store's own meter only: the API tests save settings through hosts of their own at the same time.
+            if (ReferenceEquals(instrument.Meter, _meter) && instrument.Name == "bullseye.control.settings.saves")
             {
                 meterListener.EnableMeasurementEvents(instrument);
             }
