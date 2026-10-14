@@ -2,22 +2,22 @@
 
 The first slice of the web UI: the app shell, the Devices table and the camera adoption modal. Vite, React and strict TypeScript; plain CSS modules on the design tokens; no component library and no CSS framework.
 
-No control plane exists yet. In development and in the e2e build the API is answered in memory by `src/api/mock.ts`; the app makes no network request outside its own origin, and the font is bundled, so it renders the same on a box without internet access.
+The app asks who is signed in before it shows anything: a new box gets the first-run screen that makes the admin account, a box with an account gets the sign-in screen, and a lost session (any 401 `session-required`) returns to it, keeping the address. The top bar holds the health indicator (a quiet dot, amber with the reason when something needs attention, details on a click) and the account menu with Sign out. A production build talks to the control plane on its own origin with a session cookie that the page never reads. In development and in the e2e build the API is answered in memory by `src/api/mock.ts` so the app can be worked on without a box; the app makes no network request outside its own origin, and the font is bundled, so it renders the same on a box without internet access.
 
 ## Run, test, build
 
 Node 24. All commands run in `web/`.
 
-| Command               | What it does                                                                                       |
-| --------------------- | -------------------------------------------------------------------------------------------------- |
-| `npm ci`              | Install the pinned dependencies (CI adds `--ignore-scripts`; nothing here needs an install script) |
-| `npm run dev`         | Dev server with the mocked API and the component gallery                                           |
-| `npm run lint`        | ESLint, then the Prettier check (`npm run format` fixes formatting)                                |
-| `npm test`            | Unit and component tests (Vitest, Testing Library)                                                 |
-| `npm run build`       | Type-check and build the production bundle into `dist/`, without the mock and the gallery          |
-| `npm run build:check` | Fail if `dist/` contains the mock or the gallery                                                   |
-| `npm run e2e:build`   | Type-check and build the bundle with the mocked API and the gallery                                |
-| `npm run e2e`         | Playwright against that build, served by `vite preview` on port 4173                               |
+| Command               | What it does                                                                                                                                                   |
+| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `npm ci`              | Install the pinned dependencies (CI adds `--ignore-scripts`; nothing here needs an install script)                                                             |
+| `npm run dev`         | Dev server with the mocked API and the component gallery (to use a running box, remove `VITE_API_MOCK` and add a Vite proxy for `/api`; neither is set up yet) |
+| `npm run lint`        | ESLint, then the Prettier check (`npm run format` fixes formatting)                                                                                            |
+| `npm test`            | Unit and component tests (Vitest, Testing Library)                                                                                                             |
+| `npm run build`       | Type-check and build the production bundle into `dist/`, without the mock and the gallery                                                                      |
+| `npm run build:check` | Fail if `dist/` contains the mock or the gallery                                                                                                               |
+| `npm run e2e:build`   | Type-check and build the bundle with the mocked API and the gallery                                                                                            |
+| `npm run e2e`         | Playwright against that build, served by `vite preview` on port 4173                                                                                           |
 
 Playwright drives the Chrome installed on the machine. Set `PW_BUNDLED_BROWSER=1` to use Playwright's own Chromium instead (CI does; install it with `npx playwright install chromium`). After a failure the report is in `playwright-report/`.
 
