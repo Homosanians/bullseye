@@ -136,6 +136,9 @@ public sealed class AccountStore
         ArgumentNullException.ThrowIfNull(database);
         ArgumentNullException.ThrowIfNull(time);
         ArgumentNullException.ThrowIfNull(meter);
+
+        // Before anything is stored or compared: without normalisation the stored forms would be other ones.
+        AccountRules.RequireNormalisation();
         _database = database;
         _time = time;
         _iterations = iterations;

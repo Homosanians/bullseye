@@ -87,6 +87,22 @@ public sealed class AccountStoreTests : IDisposable
     }
 
     [Fact]
+    public void A_process_that_does_not_normalise_text_is_refused_with_a_message_that_says_why()
+    {
+        // What string.Normalize does under invariant globalization: nothing, and it says nothing.
+        InvalidOperationException refused = Assert.Throws<InvalidOperationException>(() => AccountRules.RequireNormalisation(text => text));
+
+        Assert.Contains("invariant globalization", refused.Message, StringComparison.Ordinal);
+        Assert.Contains("DOTNET_SYSTEM_GLOBALIZATION_INVARIANT", refused.Message, StringComparison.Ordinal);
+        Assert.Contains("ICU", refused.Message, StringComparison.Ordinal);
+        Assert.Throws<InvalidOperationException>(() => AccountRules.RequireNormalisation(text => text.ToUpperInvariant()));
+
+        // This process does normalise, or no test here would mean anything: the store, the throttle and a hash can be made.
+        Assert.True(AccountRules.RequireNormalisation());
+        Assert.True(AccountRules.RequireNormalisation(text => text.Normalize(System.Text.NormalizationForm.FormKC)));
+    }
+
+    [Fact]
     public void A_name_key_is_unique_so_two_users_cannot_differ_by_case_or_composition_only()
     {
         _accounts.CreateFirstAdmin("José", "sim-admin-1");

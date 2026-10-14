@@ -50,6 +50,7 @@ public static class PasswordHasher
     private const int MaxIterations = 10_000_000;
 
     /// <exception cref="ArgumentException">The password is longer than <see cref="MaxPasswordLength"/> or is not well-formed text.</exception>
+    /// <exception cref="InvalidOperationException">This process does not normalise text (invariant globalization, no ICU).</exception>
     public static string Hash(string password) => Hash(password, Iterations);
 
     /// <summary>A hash at another cost: for the tests, which cannot afford the real one hundreds of times.</summary>
@@ -58,6 +59,9 @@ public static class PasswordHasher
         ArgumentNullException.ThrowIfNull(password);
         ArgumentOutOfRangeException.ThrowIfLessThan(iterations, 1);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(iterations, MaxIterations);
+
+        // A hash made where text is not normalised would be of another text than everywhere else: make none.
+        AccountRules.RequireNormalisation();
         if (!TryPrepare(password, out string prepared))
         {
             throw new ArgumentException($"A password has at most {MaxPasswordLength} characters and is well-formed text.", nameof(password));

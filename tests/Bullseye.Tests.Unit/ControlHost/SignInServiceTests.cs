@@ -17,6 +17,7 @@ public sealed class SignInServiceTests : IDisposable
 
     private static readonly IPAddress Attacker = IPAddress.Parse("192.0.2.66");
     private static readonly IPAddress Owner = IPAddress.Parse("192.0.2.10");
+    private static readonly TimeSpan ShortWait = TimeSpan.FromMilliseconds(5);
 
     private readonly TempDirectory _directory = new();
     private readonly ManualTimeProvider _time = new(new DateTimeOffset(2026, 10, 13, 8, 0, 0, TimeSpan.Zero));
@@ -32,9 +33,17 @@ public sealed class SignInServiceTests : IDisposable
         _measured = new MeterReadings(_meter);
         _database = ControlDatabase.Open(Path.Combine(_directory.Path, ControlDatabase.FileName));
         _accounts = new AccountStore(_database, _time, _meter, Cheap);
-        _signIn = new SignInService(_accounts, new SignInThrottle(_time), _meter);
+
+        // A short wait for a check: were one ever not given back, the tests would fail, not hang.
+        _signIn = new SignInService(_accounts, new SignInThrottle(_time), _meter, SignInService.MaxConcurrentChecks, ShortWait);
         _admin = _accounts.CreateFirstAdmin("Admin", Password)!;
     }
+
+    /// <summary>One attempt, by the blocking path or by the awaited one: the two must not differ.</summary>
+    private static SignInResult Try(SignInService service, bool awaited, string? name, string? password, IPAddress? source, string? browserToken = null) =>
+        awaited
+            ? service.SignInAsync(name, password, source, browserToken).GetAwaiter().GetResult()
+            : service.SignIn(name, password, source, browserToken);
 
     public void Dispose()
     {
@@ -271,11 +280,14 @@ public sealed class SignInServiceTests : IDisposable
         Assert.Equal(0, Sessions());
     }
 
-    [Fact]
-    public void When_every_password_check_is_busy_an_attempt_is_turned_away_for_a_second_uncounted_and_a_known_browser_is_not()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void When_every_password_check_is_busy_an_attempt_is_turned_away_for_a_second_uncounted_and_a_known_browser_is_not(bool awaited)
     {
-        using var busy = new SignInService(_accounts, new SignInThrottle(_time), _meter, concurrentChecks: 2, TimeSpan.FromMilliseconds(5));
-        string browser = busy.SignIn("admin", Password, Owner).BrowserToken!;
+        var throttle = new SignInThrottle(_time);
+        using var busy = new SignInService(_accounts, throttle, _meter, concurrentChecks: 2, ShortWait);
+        string browser = Try(busy, awaited, "admin", Password, Owner).BrowserToken!;
         Assert.True(busy.TryOccupyCheck());
         Assert.True(busy.TryOccupyCheck());
         Assert.False(busy.TryOccupyCheck());
@@ -284,7 +296,7 @@ public sealed class SignInServiceTests : IDisposable
         // Far more than the free failures: none of them is counted against the source.
         for (int i = 0; i < 30; i++)
         {
-            SignInResult turnedAway = busy.SignIn("admin", i % 2 == 0 ? Password : "guess-number-one", Attacker);
+            SignInResult turnedAway = Try(busy, awaited, "admin", i % 2 == 0 ? Password : "guess-number-one", Attacker);
             Assert.Equal(SignInOutcome.TooManyAttempts, turnedAway.Outcome);
             Assert.Equal(1, turnedAway.RetryAfterSeconds);
             Assert.Null(turnedAway.SessionToken);
@@ -293,10 +305,115 @@ public sealed class SignInServiceTests : IDisposable
         Assert.Equal(checks, _measured.Sum(Checks));
         Assert.Equal(30, _measured.Sum(Attempts, "outcome", "busy"));
         Assert.Equal(0, _measured.Sum(Attempts, "outcome", "throttled"));
+        Assert.Equal(0, throttle.TrackedEntries);
 
-        Assert.Equal(SignInOutcome.SignedIn, busy.SignIn("admin", Password, Attacker, browser).Outcome);
-        Assert.Equal(SignInOutcome.Refused, busy.SignIn("admin", "guess-number-one", Attacker, browser).Outcome);
+        Assert.Equal(SignInOutcome.SignedIn, Try(busy, awaited, "admin", Password, Attacker, browser).Outcome);
+        Assert.Equal(SignInOutcome.Refused, Try(busy, awaited, "admin", "guess-number-one", Attacker, browser).Outcome);
         Assert.Equal(checks + 2, _measured.Sum(Checks));
+
+        // With a check free again, the source is where it was: all its free failures left.
+        busy.ReleaseCheck();
+        for (int i = 0; i < SignInThrottle.PairFailuresBeforeDelay; i++)
+        {
+            Assert.Equal(SignInOutcome.Refused, Try(busy, awaited, "admin", "guess-number-one", Attacker).Outcome);
+        }
+
+        Assert.Equal(30, Try(busy, awaited, "admin", Password, Attacker).RetryAfterSeconds);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void With_one_check_at_a_time_each_attempt_gives_its_check_back_whatever_came_of_it(bool awaited)
+    {
+        using var single = new SignInService(_accounts, new SignInThrottle(_time), _meter, concurrentChecks: 1, ShortWait);
+
+        // Were the check not given back, the second of these would be turned away as busy.
+        for (int i = 0; i < 3; i++)
+        {
+            Assert.Equal(SignInOutcome.Refused, Try(single, awaited, "admin", "guess-number-one", Attacker).Outcome);
+        }
+
+        Assert.Equal(SignInOutcome.SignedIn, Try(single, awaited, "admin", Password, Owner).Outcome);
+        Assert.Equal(SignInOutcome.SignedIn, Try(single, awaited, "admin", Password, Owner).Outcome);
+        Assert.True(single.TryOccupyCheck());
+        Assert.False(single.TryOccupyCheck());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Both_paths_sign_in_refuse_and_throttle_alike(bool awaited)
+    {
+        SignInResult right = Try(_signIn, awaited, " ADMIN ", Password, Owner);
+        Assert.Equal(SignInOutcome.SignedIn, right.Outcome);
+        Assert.Equal(_admin, _accounts.FindSession(right.SessionToken));
+        Assert.NotNull(_accounts.KnownBrowserKey(right.BrowserToken, "admin"));
+
+        for (int i = 0; i < SignInThrottle.PairFailuresBeforeDelay; i++)
+        {
+            SignInResult wrong = Try(_signIn, awaited, "admin", "guess-number-one", Attacker);
+            Assert.Equal(SignInOutcome.Refused, wrong.Outcome);
+            Assert.Null(wrong.SessionToken);
+        }
+
+        SignInResult waiting = Try(_signIn, awaited, "admin", Password, Attacker);
+        Assert.Equal(SignInOutcome.TooManyAttempts, waiting.Outcome);
+        Assert.Equal(30, waiting.RetryAfterSeconds);
+
+        // The known browser, on that waiting source, gets in and keeps its token.
+        SignInResult known = Try(_signIn, awaited, "admin", Password, Attacker, right.BrowserToken);
+        Assert.Equal(SignInOutcome.SignedIn, known.Outcome);
+        Assert.Equal(right.BrowserToken, known.BrowserToken);
+        Assert.Equal(SignInOutcome.Refused, Try(_signIn, awaited, null, null, Owner).Outcome);
+        Assert.Equal(SignInOutcome.Refused, Try(_signIn, awaited, "ad\uD800min", "\uDC00" + Password, Owner).Outcome);
+    }
+
+    [Fact]
+    public async Task An_awaited_attempt_waits_for_a_check_without_a_thread_and_goes_on_when_one_is_free()
+    {
+        using var slow = new SignInService(_accounts, new SignInThrottle(_time), _meter, concurrentChecks: 1, TimeSpan.FromSeconds(30));
+        Assert.True(slow.TryOccupyCheck());
+
+        Task<SignInResult> waiting = slow.SignInAsync("admin", Password, Owner);
+
+        // The call came back to this thread with the attempt still waiting.
+        Assert.False(waiting.IsCompleted);
+        slow.ReleaseCheck();
+        SignInResult result = await waiting.WaitAsync(TimeSpan.FromSeconds(30));
+        Assert.Equal(SignInOutcome.SignedIn, result.Outcome);
+        Assert.True(slow.TryOccupyCheck());
+    }
+
+    [Fact]
+    public async Task An_awaited_attempt_cancelled_while_it_waits_is_taken_back_uncounted()
+    {
+        var throttle = new SignInThrottle(_time);
+        using var slow = new SignInService(_accounts, throttle, _meter, concurrentChecks: 1, TimeSpan.FromSeconds(30));
+        using var gone = new CancellationTokenSource();
+        Assert.True(slow.TryOccupyCheck());
+        long checks = _measured.Sum(Checks);
+
+        Task<SignInResult> waiting = slow.SignInAsync("admin", "guess-number-one", Attacker, null, gone.Token);
+        Assert.Equal(3, throttle.TrackedEntries);
+        await gone.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => waiting.WaitAsync(TimeSpan.FromSeconds(30)));
+        Assert.Equal(0, throttle.TrackedEntries);
+        Assert.Equal(checks, _measured.Sum(Checks));
+    }
+
+    [Fact]
+    public void A_check_that_ends_after_the_service_was_disposed_does_not_throw()
+    {
+        var late = new SignInService(_accounts, new SignInThrottle(_time), _meter, concurrentChecks: 1, ShortWait);
+        Assert.True(late.TryOccupyCheck());
+        late.Dispose();
+
+        // What a request that outlived the shutdown does when its check ends: it gives its place back to nothing.
+        SignInResult result = late.FinishCheck("admin", Password, Owner);
+
+        Assert.Equal(SignInOutcome.SignedIn, result.Outcome);
     }
 
     [Fact]

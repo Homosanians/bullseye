@@ -132,24 +132,118 @@ public sealed class SignInService : IDisposable
     /// The value of the known-browser cookie the request carried, or null. Pass it as it came: one
     /// that is invented, lapsed or another user's counts as none.
     /// </param>
+    /// <returns>What the attempt came to. Nothing typed makes this throw.</returns>
+    /// <remarks>
+    /// This waits for a free password check on the calling thread, up to <see cref="QueueWait"/>. It
+    /// is for callers that have a thread to spend (the tests, a command line). A request handler
+    /// calls <see cref="SignInAsync"/>.
+    /// </remarks>
     public SignInResult SignIn(string? name, string? password, IPAddress? source, string? browserToken = null)
     {
-        string? knownBrowser = _accounts.KnownBrowserKey(browserToken, name);
+        if (Enter(name, source, browserToken, out string? knownBrowser) is { } refused)
+        {
+            return refused;
+        }
+
+        if (knownBrowser is null && !_checks.Wait(_queueWait))
+        {
+            return Busy(name, source);
+        }
+
+        return Check(name, password, source, browserToken, knownBrowser);
+    }
+
+    /// <summary>
+    /// The same as <see cref="SignIn"/>, for a request handler: an attempt that waits for a free
+    /// password check holds no thread while it waits, so a flood of attempts cannot use up the
+    /// thread pool that also carries the video relay.
+    /// <para>
+    /// The check itself (the hash, a fifth of a second of processor or more) then runs where the
+    /// wait resumed, on a thread of the pool, and is not handed to another thread: a request is on
+    /// a pool thread already, a hand-over would free none, and threads of its own would let the
+    /// hashes take more processors from the recorder than the cap allows. How many pool threads
+    /// hash at once is what <see cref="MaxConcurrentChecks"/> bounds (known browsers beside it,
+    /// each bounded by its own lane of the throttle). When a check is free at once there is no
+    /// wait, and the hash runs before this method first returns to its caller, as it would in the
+    /// handler itself.
+    /// </para>
+    /// </summary>
+    /// <param name="name">As for <see cref="SignIn"/>.</param>
+    /// <param name="password">As for <see cref="SignIn"/>.</param>
+    /// <param name="source">As for <see cref="SignIn"/>.</param>
+    /// <param name="browserToken">As for <see cref="SignIn"/>.</param>
+    /// <param name="cancellation">The request's. An attempt cancelled while it waits is taken back uncounted, and the cancellation is thrown on.</param>
+    public async Task<SignInResult> SignInAsync(
+        string? name,
+        string? password,
+        IPAddress? source,
+        string? browserToken = null,
+        CancellationToken cancellation = default)
+    {
+        if (Enter(name, source, browserToken, out string? knownBrowser) is { } refused)
+        {
+            return refused;
+        }
+
+        if (knownBrowser is null)
+        {
+            bool free;
+            try
+            {
+                free = await _checks.WaitAsync(_queueWait, cancellation).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                // The client went away while it waited: it was let in and never checked.
+                _throttle.Withdraw(source, name, knownBrowser);
+                throw;
+            }
+
+            if (!free)
+            {
+                return Busy(name, source);
+            }
+        }
+
+        return Check(name, password, source, browserToken, knownBrowser);
+    }
+
+    public void Dispose() => _checks.Dispose();
+
+    /// <summary>Takes one password check and keeps it, or says there is none free. For the tests, to make the checks busy.</summary>
+    internal bool TryOccupyCheck() => _checks.Wait(TimeSpan.Zero);
+
+    /// <summary>Gives back a check taken with <see cref="TryOccupyCheck"/>.</summary>
+    internal void ReleaseCheck() => _checks.Release();
+
+    /// <summary>The check of an attempt that holds a check already, with nothing before it. For the tests, to end a check on a disposed service.</summary>
+    internal SignInResult FinishCheck(string? name, string? password, IPAddress? source) => Check(name, password, source, null, null);
+
+    /// <summary>The throttle's word on the attempt: null when it is let in, otherwise the answer to give.</summary>
+    private SignInResult? Enter(string? name, IPAddress? source, string? browserToken, out string? knownBrowser)
+    {
+        knownBrowser = _accounts.KnownBrowserKey(browserToken, name);
         SignInAdmission admission = _throttle.Begin(source, name, knownBrowser);
-        if (!admission.Allowed)
+        if (admission.Allowed)
         {
-            Count("throttled");
-            return SignInResult.TooManyAttempts(admission.RetryAfterSeconds);
+            return null;
         }
 
-        bool queued = knownBrowser is null;
-        if (queued && !_checks.Wait(_queueWait))
-        {
-            _throttle.Withdraw(source, name, knownBrowser);
-            Count("busy");
-            return SignInResult.TooManyAttempts(1);
-        }
+        Count("throttled");
+        return SignInResult.TooManyAttempts(admission.RetryAfterSeconds);
+    }
 
+    /// <summary>Every check was busy for the whole wait: the attempt is taken back uncounted and told to come again in a second.</summary>
+    private SignInResult Busy(string? name, IPAddress? source)
+    {
+        _throttle.Withdraw(source, name);
+        Count("busy");
+        return SignInResult.TooManyAttempts(1);
+    }
+
+    /// <summary>The password check and what follows it. An attempt that is not from a known browser holds a check, which is given back here.</summary>
+    private SignInResult Check(string? name, string? password, IPAddress? source, string? browserToken, string? knownBrowser)
+    {
         UserRecord? user;
         try
         {
@@ -157,9 +251,16 @@ public sealed class SignInService : IDisposable
         }
         finally
         {
-            if (queued)
+            if (knownBrowser is null)
             {
-                _checks.Release();
+                try
+                {
+                    _checks.Release();
+                }
+                catch (ObjectDisposedException)
+                {
+                    // The host is shutting down and has disposed this service under a request that outlived the drain.
+                }
             }
         }
 
@@ -174,11 +275,6 @@ public sealed class SignInService : IDisposable
         Count("signed_in");
         return SignInResult.SignedIn(user, tokens);
     }
-
-    public void Dispose() => _checks.Dispose();
-
-    /// <summary>Takes one password check and keeps it, or says there is none free. For the tests, to make the checks busy.</summary>
-    internal bool TryOccupyCheck() => _checks.Wait(TimeSpan.Zero);
 
     private void Count(string outcome) => _attempts.Add(1, new KeyValuePair<string, object?>("outcome", outcome));
 }

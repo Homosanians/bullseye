@@ -116,6 +116,9 @@ public sealed class SignInThrottle(TimeProvider time)
     // No clock is asked what its timestamps start at, so "not waiting" is the one value before all of them.
     private const long NotWaiting = long.MinValue;
 
+    // The counts are kept by the names' comparison form, which needs text to be normalised: checked once, here.
+    private readonly bool _normalises = AccountRules.RequireNormalisation();
+
     private readonly Lock _gate = new();
     private readonly Dictionary<Key, Entry> _entries = [];
 

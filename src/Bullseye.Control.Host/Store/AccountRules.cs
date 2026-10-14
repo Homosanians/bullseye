@@ -127,6 +127,34 @@ public static class AccountRules
         }
     }
 
+    /// <summary>
+    /// Makes sure this process normalises text at all. Under invariant globalization
+    /// (<c>DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1</c>, <c>InvariantGlobalization</c> in a project
+    /// file, or an image without the ICU libraries) <see cref="string.Normalize()"/> gives its
+    /// input back unchanged and reports nothing. Names would then be compared, and passwords
+    /// hashed, as they were typed: the stored format would depend on the image. So whatever keeps
+    /// names or hashes checks this once when it is made, and refuses to start without it.
+    /// </summary>
+    /// <returns>True, always: for a field initialiser.</returns>
+    /// <exception cref="InvalidOperationException">Text is not normalised in this process.</exception>
+    internal static bool RequireNormalisation() =>
+        RequireNormalisation(static text => text.Normalize(NormalizationForm.FormKC));
+
+    /// <summary>The same check against a given normaliser, so that a test can stand in one that does nothing.</summary>
+    internal static bool RequireNormalisation(Func<string, string> normalise)
+    {
+        ArgumentNullException.ThrowIfNull(normalise);
+
+        // A letter and its accent, typed apart, must become the one character.
+        return string.Equals(normalise("é"), "é", StringComparison.Ordinal)
+            ? true
+            : throw new InvalidOperationException(
+                "This process does not normalise Unicode text: it runs with invariant globalization "
+                + "(DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1 or InvariantGlobalization), or the ICU libraries are missing. "
+                + "User names and passwords would be stored in another form than on a full installation. "
+                + "Turn invariant globalization off and install ICU.");
+    }
+
     /// <summary>True when the text is well-formed UTF-16: every half of a surrogate pair has its other half.</summary>
     internal static bool IsWellFormed(string text)
     {
