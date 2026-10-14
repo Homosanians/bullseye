@@ -6,6 +6,7 @@
     <ProjectReference Include="..\Bullseye.Security\Bullseye.Security.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
     <PackageReference Include="Microsoft.Data.Sqlite" />
   </ItemGroup>
   <ItemGroup>
