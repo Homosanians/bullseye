@@ -55,13 +55,19 @@ public sealed record InstallationChange(string? CameraId, SettingChange Change);
 /// <param name="Layer">The layer as it is stored afterwards; as it was when the save was refused.</param>
 /// <param name="Revision">The layer's revision afterwards; the current one when the save was refused or stale.</param>
 /// <param name="IsStale">The caller's expected revision was not the stored one: someone else saved first. Nothing was changed and there is no problem to show; read again.</param>
+/// <param name="IsUnreadable">
+/// Refused because the stored row has parts the codec cannot read and the caller did not pass
+/// <c>discardUnreadable</c>; <see cref="Problems"/> says which. Checked after the revision and before
+/// the change itself, so a refusal for damage carries no problem of the change.
+/// </param>
 public sealed record SettingsSaveResult(
     IReadOnlyList<InstallationProblem> Problems,
     long? ConfigVersion,
     IReadOnlyList<InstallationChange> Changes,
     SettingsLayer Layer,
     long Revision = 0,
-    bool IsStale = false)
+    bool IsStale = false,
+    bool IsUnreadable = false)
 {
     /// <summary>True when the layer is stored as asked (or was stored so already).</summary>
     public bool IsSaved => Problems.Count == 0 && !IsStale;
@@ -185,21 +191,31 @@ public sealed class SettingsStore
     /// <summary>
     /// Changes the global layer as a PATCH would (see <see cref="SettingsCodec.Apply"/>), on the layer as
     /// it is stored at that moment, then saves it. <paramref name="inherit"/> lists settings to take
-    /// out of the layer altogether.
+    /// out of the layer altogether. A JSON <c>null</c> in <paramref name="changes"/> is "unset here" and
+    /// is taken for the optional settings only (<see cref="SettingsCodec.HasNoValueState"/>); for any
+    /// other it is a problem, since "inherit" is said with <paramref name="inherit"/>. A setting both in
+    /// <paramref name="changes"/> and in <paramref name="inherit"/> is a problem.
     /// </summary>
-    public SettingsSaveResult UpdateGlobal(IReadOnlyDictionary<string, JsonElement> changes, IReadOnlyCollection<string>? inherit = null, bool discardUnreadable = false)
+    /// <param name="changes">The settings to set, by path.</param>
+    /// <param name="inherit">The settings to inherit again.</param>
+    /// <param name="discardUnreadable">True to save over a stored row that could not be read whole.</param>
+    /// <param name="expectedRevision">The revision the caller read; another one makes the update stale, checked in the same transaction as the write.</param>
+    public SettingsSaveResult UpdateGlobal(IReadOnlyDictionary<string, JsonElement> changes, IReadOnlyCollection<string>? inherit = null, bool discardUnreadable = false, long? expectedRevision = null)
     {
         ArgumentNullException.ThrowIfNull(changes);
-        return Save(null, (current, problems) => Change(current, changes, inherit, problems), null, discardUnreadable);
+        return Save(null, (current, problems) => Change(current, changes, inherit, problems), expectedRevision, discardUnreadable);
     }
 
     /// <summary>Changes a camera's overrides like <see cref="UpdateGlobal"/>.</summary>
-    public SettingsSaveResult UpdateCamera(string cameraId, IReadOnlyDictionary<string, JsonElement> changes, IReadOnlyCollection<string>? inherit = null, bool discardUnreadable = false)
+    public SettingsSaveResult UpdateCamera(string cameraId, IReadOnlyDictionary<string, JsonElement> changes, IReadOnlyCollection<string>? inherit = null, bool discardUnreadable = false, long? expectedRevision = null)
     {
         ArgumentNullException.ThrowIfNull(cameraId);
         ArgumentNullException.ThrowIfNull(changes);
-        return Save(cameraId, (current, problems) => Change(current, changes, inherit, problems), null, discardUnreadable);
+        return Save(cameraId, (current, problems) => Change(current, changes, inherit, problems), expectedRevision, discardUnreadable);
     }
+
+    /// <summary>The path problems of an update name for a list of settings to inherit that holds an empty entry.</summary>
+    public const string InheritPath = "inherit";
 
     private static SettingsLayer Change(
         SettingsLayer current,
@@ -207,6 +223,33 @@ public sealed class SettingsStore
         IReadOnlyCollection<string>? inherit,
         ICollection<SettingProblem> problems)
     {
+        // Problems are never about the value: a value may be anything a user pasted.
+        int before = problems.Count;
+        foreach ((string path, JsonElement value) in changes.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+        {
+            if (value.ValueKind == JsonValueKind.Null && SettingsCodec.Paths.Contains(path, StringComparer.Ordinal) && !SettingsCodec.HasNoValueState(path))
+            {
+                problems.Add(new SettingProblem(path, $"{path} always has a value; to inherit it, list it in inherit."));
+            }
+        }
+
+        foreach (string? path in inherit ?? [])
+        {
+            if (path is null)
+            {
+                problems.Add(new SettingProblem(InheritPath, "An entry of inherit is empty."));
+            }
+            else if (changes.ContainsKey(path))
+            {
+                problems.Add(new SettingProblem(path, $"{path} is both given a value and inherited; say one of the two."));
+            }
+        }
+
+        if (problems.Count > before)
+        {
+            return current;
+        }
+
         SettingsLayer layer = SettingsCodec.Apply(current, changes, problems);
         foreach (string path in inherit ?? [])
         {
@@ -254,7 +297,7 @@ public sealed class SettingsStore
             ];
             if (damage.Count > 0 && !discardUnreadable)
             {
-                return Refused(current, revision, damage);
+                return (new SettingsSaveResult(damage, null, [], current, revision, IsUnreadable: true), "refused");
             }
 
             var own = new List<SettingProblem>();

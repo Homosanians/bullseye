@@ -513,4 +513,82 @@ public sealed class SettingsStoreTests : IDisposable
         Assert.True(stale.IsStale);
         Assert.Empty(_store.Cameras());
     }
+
+    [Fact]
+    public void An_update_made_on_an_old_revision_is_stale_before_it_is_checked_and_changes_nothing()
+    {
+        AddCamera("gate");
+        SettingsSaveResult first = _store.UpdateGlobal(Changes("""{ "retention.total_days": 14 }"""), expectedRevision: 0);
+        SettingsSaveResult camera = _store.UpdateCamera("gate", Changes("""{ "retention.total_days": 90 }"""), expectedRevision: 0);
+        long version = _database.ConfigVersion;
+
+        SettingsSaveResult stale = _store.UpdateGlobal(Changes("""{ "retention.total_days": 0 }"""), expectedRevision: 0);
+        SettingsSaveResult staleCamera = _store.UpdateCamera("gate", Changes("""{ "retention.total_days": 5 }"""), expectedRevision: 7);
+
+        Assert.True(first.IsSaved);
+        Assert.True(camera.IsSaved);
+        Assert.True(stale.IsStale);
+        Assert.Empty(stale.Problems);
+        Assert.Equal(1, stale.Revision);
+        Assert.True(staleCamera.IsStale);
+        Assert.Equal((14, 90), (_store.Global().RetentionTotalDays, _store.Camera("gate").RetentionTotalDays));
+        Assert.Equal(version, _database.ConfigVersion);
+    }
+
+    [Fact]
+    public void A_refusal_for_damage_says_so_apart_from_other_problems_and_comes_after_a_stale_revision()
+    {
+        Run("INSERT INTO settings (scope, json, updated_ms) VALUES ('global', '{\"retention.totl_days\":7}', 0);");
+
+        SettingsSaveResult damaged = _store.UpdateGlobal(Changes("""{ "retention.total_days": 0 }"""));
+        SettingsSaveResult stale = _store.UpdateGlobal(Changes("""{ "retention.total_days": 5 }"""), expectedRevision: 9);
+        SettingsSaveResult invalid = _store.UpdateGlobal(Changes("""{ "retention.total_days": 0 }"""), discardUnreadable: true);
+
+        Assert.True(damaged.IsUnreadable);
+        Assert.False(damaged.IsSaved);
+        Assert.True(stale.IsStale);
+        Assert.False(stale.IsUnreadable);
+        Assert.False(invalid.IsUnreadable);
+        Assert.Equal(SettingPaths.RetentionTotalDays, Assert.Single(invalid.Problems).Problem.Path);
+    }
+
+    [Theory]
+    [InlineData("""{ "retention.total_days": null }""", SettingPaths.RetentionTotalDays)]
+    [InlineData("""{ "events.counted": null }""", SettingPaths.CountedEvents)]
+    [InlineData("""{ "privacy.jurisdiction": null }""", SettingPaths.Jurisdiction)]
+    public void A_null_is_refused_for_a_setting_that_always_has_a_value(string json, string path)
+    {
+        _store.UpdateGlobal(Changes("""{ "retention.total_days": 14 }"""));
+
+        SettingsSaveResult result = _store.UpdateGlobal(Changes(json));
+
+        Assert.Equal(path, Assert.Single(result.Problems).Problem.Path);
+        Assert.Equal(14, _store.Global().RetentionTotalDays);
+    }
+
+    [Fact]
+    public void A_null_unsets_an_optional_setting_here_and_inherit_takes_it_back_to_inheriting()
+    {
+        AddCamera("gate");
+        _store.UpdateGlobal(Changes("""{ "retention.event_days": 60 }"""));
+
+        _store.UpdateCamera("gate", Changes("""{ "retention.event_days": null }"""));
+        ResolvedSettings unset = _store.Resolve("gate");
+        _store.UpdateCamera("gate", Changes("{}"), [SettingPaths.RetentionEventDays]);
+        ResolvedSettings inherited = _store.Resolve("gate");
+
+        Assert.Equal((null, SettingLayer.Camera), (unset.Settings.RetentionEventDays, unset.Sources[SettingPaths.RetentionEventDays].Layer));
+        Assert.Equal((60, SettingLayer.Global), (inherited.Settings.RetentionEventDays, inherited.Sources[SettingPaths.RetentionEventDays].Layer));
+    }
+
+    [Fact]
+    public void A_setting_both_given_a_value_and_inherited_is_refused_and_so_is_an_empty_entry_to_inherit()
+    {
+        SettingsSaveResult both = _store.UpdateGlobal(Changes("""{ "retention.total_days": 14 }"""), [SettingPaths.RetentionTotalDays]);
+        SettingsSaveResult empty = _store.UpdateGlobal(Changes("{}"), [null!]);
+
+        Assert.Equal(SettingPaths.RetentionTotalDays, Assert.Single(both.Problems).Problem.Path);
+        Assert.Equal("inherit", Assert.Single(empty.Problems).Problem.Path);
+        Assert.Equal(SettingsLayer.Empty, _store.Global());
+    }
 }

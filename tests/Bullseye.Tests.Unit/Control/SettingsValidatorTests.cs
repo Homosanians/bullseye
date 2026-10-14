@@ -533,8 +533,10 @@ public class SettingsValidatorTests
             problem.Sources);
         Assert.Contains(SettingPaths.RetentionHighQualityDays, problem.Message, StringComparison.Ordinal);
         Assert.Contains(SettingPaths.RetentionTotalDays, problem.Message, StringComparison.Ordinal);
-        Assert.Contains("20", problem.Message, StringComparison.Ordinal);
-        Assert.Contains("10", problem.Message, StringComparison.Ordinal);
+
+        // Where the values came from, not what they are: the API shows the message, and no problem repeats a submitted value.
+        Assert.DoesNotContain("20", problem.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("10", problem.Message, StringComparison.Ordinal);
         Assert.Contains("global", problem.Message, StringComparison.Ordinal);
         Assert.Contains("camera", problem.Message, StringComparison.Ordinal);
     }
@@ -643,5 +645,23 @@ public class SettingsValidatorTests
 
         Assert.Equal(paths.Order(StringComparer.Ordinal), problems.Select(problem => problem.Path).Order(StringComparer.Ordinal));
         Assert.All(problems, problem => Assert.False(string.IsNullOrWhiteSpace(problem.Message)));
+    }
+
+    [Fact]
+    public void No_problem_repeats_a_value_it_was_given()
+    {
+        var global = new SettingsLayer { RetentionTiered = true, RetentionTotalDays = 7_123, RetentionHighQualityDays = 9_456 };
+        var camera = new SettingsLayer { CountedEvents = [new CountedEvent(EventSource.OnvifProfileM, "Pasted-MARKER-Text")] };
+
+        IReadOnlyList<InstallationProblem> problems = SettingsValidator.ValidateInstallation(Defaults, global, new Dictionary<string, SettingsLayer> { ["gate"] = camera });
+
+        Assert.Contains(problems, problem => problem.Problem.Path == SettingPaths.RetentionHighQualityDays);
+        Assert.Contains(problems, problem => problem.Problem.Path == "events.counted[0]");
+        Assert.All(problems, problem =>
+        {
+            Assert.DoesNotContain("7123", problem.Problem.Message, StringComparison.Ordinal);
+            Assert.DoesNotContain("9456", problem.Problem.Message, StringComparison.Ordinal);
+            Assert.DoesNotContain("marker", problem.Problem.Message, StringComparison.OrdinalIgnoreCase);
+        });
     }
 }

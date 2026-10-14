@@ -99,6 +99,14 @@ public static class SettingsCodec
         return failed ? layer : changed;
     }
 
+    /// <summary>
+    /// True for the three settings that can have no value at all (<c>retention.event_days</c>,
+    /// <c>storage.space_limit_bytes</c>, <c>storage.write_queue_budget_bytes</c>), so that a layer can
+    /// say "unset here" with a JSON <c>null</c>. False for every other path, a path that is not a setting included.
+    /// </summary>
+    public static bool HasNoValueState(string path) =>
+        path is not null && ByPath.TryGetValue(path, out Binding? binding) && binding.HasNoValueState;
+
     /// <summary>The layer without the setting, so that the setting is inherited again: the third state of an optional setting.</summary>
     /// <exception cref="ArgumentException">The path is not one of <see cref="Paths"/>.</exception>
     public static SettingsLayer Inherit(SettingsLayer layer, string path)
@@ -639,6 +647,9 @@ public static class SettingsCodec
     {
         public string Path { get; } = path;
 
+        /// <summary>True when a JSON null says "no value here" rather than "inherit".</summary>
+        public virtual bool HasNoValueState => false;
+
         /// <summary>The layer with the setting read from <paramref name="element"/> (never null JSON), or null with the problems added.</summary>
         public abstract SettingsLayer? Read(SettingsLayer layer, JsonElement element, ICollection<SettingProblem> problems);
 
@@ -687,6 +698,8 @@ public static class SettingsCodec
         Func<EffectiveSettings, T?> effective) : Binding(path)
         where T : struct
     {
+        public override bool HasNoValueState => true;
+
         public override SettingsLayer? Read(SettingsLayer layer, JsonElement element, ICollection<SettingProblem> problems) =>
             codec.Read(element, Path, problems, out T value) ? set(layer, new OptionalValue<T>(value)) : null;
 

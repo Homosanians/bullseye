@@ -172,9 +172,8 @@ public static class SettingsValidator
         {
             SettingSource high = SourceOf(resolved, SettingPaths.RetentionHighQualityDays);
             SettingSource total = SourceOf(resolved, SettingPaths.RetentionTotalDays);
-            string message = string.Create(
-                CultureInfo.InvariantCulture,
-                $"{high.Path} is {settings.RetentionHighQualityDays} ({Describe(high.Layer)}) but must not exceed {total.Path}, which is {settings.RetentionTotalDays} ({Describe(total.Layer)}).");
+            // Says where the two values came from but not what they are: a message never repeats a value a client sent.
+            string message = $"{high.Path} ({Describe(high.Layer)}) must not exceed {total.Path} ({Describe(total.Layer)}).";
             problems.Add(new SettingProblem(SettingPaths.RetentionHighQualityDays, message, [high, total]));
         }
 
@@ -391,7 +390,7 @@ public static class SettingsValidator
                 else if (entry.Kind is not null && !string.Equals(entry.Kind, entry.Kind.ToLowerInvariant(), StringComparison.Ordinal))
                 {
                     // Kinds compare by ordinal, so "Person" would never match the "person" events carry.
-                    Add(path, $"A kind is written in lower case: '{entry.Kind.ToLowerInvariant()}'.");
+                    Add(path, "A kind is written in lower case.");
                 }
             }
         }
