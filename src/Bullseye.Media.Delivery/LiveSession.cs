@@ -81,9 +81,17 @@ public static class LiveSession
             subscription.Dispose();
         }
 
-        await CloseAsync(socket, code, viewerLeft).ConfigureAwait(false);
-        await watching.CancelAsync().ConfigureAwait(false);
-        await viewerLeft.ConfigureAwait(false);
+        try
+        {
+            await CloseAsync(socket, code, viewerLeft).ConfigureAwait(false);
+        }
+        finally
+        {
+            // Whatever the close did: the reader is stopped and has ended before the token
+            // sources it uses are disposed.
+            await watching.CancelAsync().ConfigureAwait(false);
+            await viewerLeft.ConfigureAwait(false);
+        }
     }
 
     /// <summary>Sends until the subscription ends. Returns the code to close with.</summary>
@@ -182,9 +190,10 @@ public static class LiveSession
             await socket.CloseOutputAsync(status, statusDescription: null, timeout.Token).ConfigureAwait(false);
             await viewerLeft.WaitAsync(timeout.Token).ConfigureAwait(false);
         }
-        catch (Exception error) when (error is OperationCanceledException or WebSocketException or IOException or ObjectDisposedException)
+#pragma warning disable CA1031 // Nobody is listening for the close, or the socket failed at it in some other way; the connection is dropped instead, and the session still ends in order.
+        catch (Exception)
+#pragma warning restore CA1031
         {
-            // Nobody is listening for the close; the connection is dropped instead.
         }
     }
 }
