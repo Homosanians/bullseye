@@ -27,15 +27,17 @@ const FIELDS = [
     path: 'retention.total_days',
     label: 'Keep recordings for (days)',
     min: 1,
-    max: 100_000,
     step: 1,
+    inputMode: 'numeric',
   },
   {
     path: 'storage.space_limit_percent',
     label: 'Space limit (% of the disk)',
     min: 1,
     max: 100,
-    step: 1,
+    // The server takes a fraction of a percent.
+    step: 'any',
+    inputMode: 'decimal',
   },
 ] as const;
 
@@ -62,7 +64,8 @@ const isFieldError = (entry: FieldError) =>
 
 /**
  * The alert region is in the page from the start and its content comes later, so that a screen
- * reader announces it. A notice that needs a decision takes the keyboard focus.
+ * reader announces it. A notice that needs a decision moves the keyboard focus to its first
+ * button: the region itself is announced, not focused.
  */
 function NoticeRegion({
   notice,
@@ -75,10 +78,10 @@ function NoticeRegion({
 }) {
   const region = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (notice !== null && focus) region.current?.focus();
+    if (notice !== null && focus) region.current?.querySelector('button')?.focus();
   }, [notice, focus]);
   return (
-    <div ref={region} role="alert" tabIndex={-1} className={styles.settingNotice}>
+    <div ref={region} role="alert" className={styles.settingNotice}>
       {children}
     </div>
   );
@@ -115,8 +118,23 @@ export function Settings() {
     };
   }, [api, attempt]);
 
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  /** After a save the numbers of the old limit are no longer true; when they cannot be read again they go. */
   function loadHealth() {
-    api.getHealth().then(setHealth, () => undefined);
+    api.getHealth().then(
+      (answer) => {
+        if (mounted.current) setHealth(answer);
+      },
+      () => {
+        if (mounted.current) setHealth(null);
+      },
+    );
   }
   useEffect(() => {
     let current = true;
@@ -146,6 +164,15 @@ export function Settings() {
       current = false;
     };
   }, [api, needsNames]);
+
+  const focusFirstField = () => form.current?.querySelector<HTMLElement>('input')?.focus();
+  const focusAfterLoad = useRef(false);
+  useEffect(() => {
+    if (settings !== null && focusAfterLoad.current) {
+      focusAfterLoad.current = false;
+      focusFirstField();
+    }
+  });
 
   // A refused field takes the focus, so that its message is the next thing read.
   useEffect(() => {
@@ -230,6 +257,7 @@ export function Settings() {
     setDraft({});
     setErrors({});
     setSettings(null);
+    focusAfterLoad.current = true;
     setAttempt((was) => was + 1);
   }
 
@@ -259,6 +287,7 @@ export function Settings() {
               <Button
                 onClick={() => {
                   setNotice(null);
+                  focusFirstField();
                 }}
               >
                 Keep them
@@ -318,6 +347,12 @@ export function Settings() {
   return (
     <div className={styles.page}>
       <Card title="Recording storage" icon={HardDrive} className={styles.settingsCard}>
+        {settings.unreadable === true && (
+          <p className={`${styles.textSm} ${styles.settingWarning}`}>
+            Some stored settings cannot be read, so a value below may be a default instead of what
+            was saved. Saving asks you whether to discard the unreadable parts.
+          </p>
+        )}
         <form
           ref={form}
           aria-labelledby={titleId}
@@ -335,15 +370,22 @@ export function Settings() {
                 <TextInput
                   label={field.label}
                   type="number"
-                  inputMode="numeric"
+                  inputMode={field.inputMode}
                   min={field.min}
-                  max={field.max}
+                  max={'max' in field ? field.max : undefined}
                   step={field.step}
+                  className={styles.settingInput}
                   variant="outline"
                   value={text(field.path)}
                   error={errors[field.path]}
                   onChange={(event) => {
                     setDraft((was) => ({ ...was, [field.path]: event.target.value }));
+                    // The message was about the old text.
+                    setErrors((was) =>
+                      Object.fromEntries(
+                        Object.entries(was).filter(([path]) => path !== field.path),
+                      ),
+                    );
                   }}
                 />
                 <span className={`${styles.textSm} ${styles.settingSource}`}>
@@ -380,7 +422,8 @@ export function Settings() {
         {storage && (
           <div className={`${styles.textSm} ${styles.settingFacts}`}>
             <p>
-              {gigabytes(storage.usedBytes)} of {gigabytes(storage.limitBytes)} used
+              {gigabytes(storage.usedBytes)} of {gigabytes(storage.limitBytes)} used (the space
+              limit)
               {storage.filesystemBytes === null
                 ? '. The size of the disk could not be read; the limit is used as set.'
                 : `; the disk can hold ${gigabytes(storage.filesystemBytes)} of recordings.`}
@@ -390,8 +433,8 @@ export function Settings() {
             )}
             {storage.reachDays !== null && storage.reachDays < storage.totalDays && (
               <p className={styles.settingWarning}>
-                That is fewer than the {storage.totalDays} days asked for: the oldest footage of
-                every camera is removed first.
+                That is fewer than the {storage.totalDays} days asked for: when space runs out, the
+                oldest footage is removed first.
               </p>
             )}
           </div>

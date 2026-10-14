@@ -219,6 +219,7 @@ export function isSettings(value: unknown): value is Settings {
   return (
     isRecord(value) &&
     isNumber(value.revision) &&
+    (value.unreadable === undefined || typeof value.unreadable === 'boolean') &&
     Array.isArray(value.values) &&
     value.values.every(
       (entry) =>

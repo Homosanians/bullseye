@@ -393,17 +393,45 @@
   max-width: 446px;
 }
 
-/* The last column is the reset button's; it stays when there is no button, so rows line up. */
+/* The last column is the reset button's; it stays when there is no button, so rows line up.
+   The source text and the button sit beside the input itself, not beside its error text. */
 .settingRow {
   display: grid;
   grid-template-columns: 1fr auto var(--size-control);
-  align-items: end;
+  align-items: start;
   gap: var(--space-2);
 }
 
 .settingSource {
-  padding-bottom: var(--space-2);
+  align-self: start;
+  margin-top: calc(
+    var(--line-height-sm) + var(--space-1-5) + (var(--size-control) - var(--line-height-sm)) / 2
+  );
   color: var(--color-text-tertiary-small);
+}
+
+.settingRow > button {
+  margin-top: calc(var(--line-height-sm) + var(--space-1-5));
+}
+
+/* On a phone the input takes the whole row and the source text and reset button sit under it. */
+@media (max-width: 480px) {
+  .settingRow {
+    grid-template-columns: 1fr auto;
+  }
+
+  .settingInput {
+    grid-column: 1 / -1;
+  }
+
+  .settingSource {
+    margin-top: 0;
+    align-self: center;
+  }
+
+  .settingRow > button {
+    margin-top: 0;
+  }
 }
 
 .settingFacts {

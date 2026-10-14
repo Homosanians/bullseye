@@ -1,4 +1,17 @@
+import { readFileSync } from 'node:fs';
 import { expect, test } from './fixtures';
+
+/**
+ * The areas that still have the placeholder, read from the list the rail and the routes come
+ * from. (The list cannot be imported here: it pulls in the screens and their style sheets.)
+ */
+const PLACEHOLDER_AREAS = new Set(
+  [
+    ...readFileSync('src/screens/areas.ts', 'utf8').matchAll(
+      /label: '([^']+)'[^}]*screen: Placeholder/g,
+    ),
+  ].map((match) => match[1]),
+);
 
 test('opens on Devices inside the shell', async ({ page }) => {
   await page.goto('./');
@@ -14,14 +27,15 @@ test('the rail navigates between the areas', async ({ page }) => {
   await page.goto('./');
   const rail = page.getByRole('navigation', { name: 'Main' });
 
+  expect(PLACEHOLDER_AREAS.size).toBeGreaterThan(0);
   for (const area of ['Live', 'Timeline', 'Search', 'Rules', 'Settings', 'Logs']) {
     await rail.getByRole('link', { name: area }).click();
 
     await expect(page).toHaveURL(new RegExp(`#/${area.toLowerCase()}$`));
     await expect(rail.getByRole('link', { name: area })).toHaveAttribute('aria-current', 'page');
     await expect(rail.locator('[aria-current="page"]')).toHaveCount(1);
-    // The areas that have a screen of their own no longer say so.
-    if (area !== 'Settings') {
+    // Only the areas without a screen of their own say so.
+    if (PLACEHOLDER_AREAS.has(area)) {
       await expect(page.getByRole('region', { name: area })).toContainText('not built yet');
     }
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(area);

@@ -371,6 +371,7 @@ export function createMockControlPlane(now: number = Date.now()): MockControlPla
       description,
     })),
     revision: settingsRevision,
+    unreadable: settingsUnreadable,
   });
 
   // Footage for the last six hours, with a gap of almost ten minutes two hours ago. The last

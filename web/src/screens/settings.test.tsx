@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, test } from 'vitest';
 import { createApiClient, type Fetch } from '../api/client';
@@ -255,4 +255,145 @@ test('settings that cannot be loaded are said so, and loading can be tried again
 
   expect(await form()).toBeInTheDocument();
   expect(calls.filter((call) => call === 'GET api/v1/settings')).toHaveLength(2);
+});
+
+test('a refusal is cleared from its field as soon as the field is edited', async () => {
+  const user = userEvent.setup();
+  renderSettings();
+  const days = await type(user, DAYS, '0');
+  await user.click(within(await form()).getByRole('button', { name: 'Save' }));
+  await within(await form()).findByText('retention.total_days must be at least 1.');
+
+  await user.type(days, '5');
+
+  expect(days).not.toHaveAttribute('aria-invalid');
+  expect(screen.queryByText('retention.total_days must be at least 1.')).not.toBeInTheDocument();
+});
+
+test('resetting one setting keeps what was typed in the other', async () => {
+  const user = userEvent.setup();
+  renderSettings();
+  await type(user, 'Space limit (% of the disk)', '80');
+  await user.click(within(await form()).getByRole('button', { name: 'Save' }));
+  await screen.findByText('Settings saved');
+  const days = await type(user, DAYS, '14');
+
+  await user.click(
+    within(await form()).getByRole('button', {
+      name: 'Reset “Space limit (% of the disk)” to the default',
+    }),
+  );
+
+  expect(await within(await form()).findByLabelText('Space limit (% of the disk)')).toHaveValue(90);
+  expect(days).toHaveValue(14);
+  expect(within(await form()).getByRole('button', { name: 'Save' })).toBeEnabled();
+});
+
+const withHealth = (reachDays: number, totalDays: number) => (method: string, path: string) =>
+  method === 'GET' && path === 'health'
+    ? new Response(
+        JSON.stringify({
+          status: 'ok',
+          alerts: [],
+          storage: {
+            limitBytes: 1e12,
+            usedBytes: 5e11,
+            filesystemBytes: 2e12,
+            reachDays,
+            totalDays,
+          },
+        }),
+        { headers: { 'Content-Type': 'application/json' } },
+      )
+    : undefined;
+
+test('no warning is shown when the space limit holds exactly the days asked for', async () => {
+  renderSettings(withHealth(30, 30));
+
+  expect(await screen.findByText(/The space limit holds about 30 days/)).toBeInTheDocument();
+  expect(screen.queryByText(/fewer than/)).not.toBeInTheDocument();
+});
+
+test('the used space says that the limit is the limit', async () => {
+  renderSettings();
+
+  expect(
+    await screen.findByText(/1200 GB of 3600 GB used \(the space limit\)/),
+  ).toBeInTheDocument();
+});
+
+test('the space limit takes a fraction and the days have no invented ceiling', async () => {
+  renderSettings();
+  const recording = await form();
+
+  const percent = within(recording).getByLabelText('Space limit (% of the disk)');
+  expect(percent).toHaveAttribute('step', 'any');
+  expect(percent).toHaveAttribute('inputmode', 'decimal');
+  expect(within(recording).getByLabelText(DAYS)).not.toHaveAttribute('max');
+});
+
+test('stored settings that cannot be read are warned about before any edit', async () => {
+  const box = createMockControlPlane();
+  box.corruptSettings();
+  renderSettings(undefined, box);
+
+  expect(
+    await screen.findByText(/Some stored settings cannot be read, so a value below/),
+  ).toBeInTheDocument();
+  expect(within(await form()).getByRole('button', { name: 'Save' })).toBeDisabled();
+});
+
+test('no warning about unreadable settings when all can be read', async () => {
+  renderSettings();
+  await form();
+
+  expect(screen.queryByText(/cannot be read/)).not.toBeInTheDocument();
+});
+
+test('when the numbers cannot be read again after a save, the old ones are not left standing', async () => {
+  const user = userEvent.setup();
+  let healthCalls = 0;
+  renderSettings((method, path) => {
+    if (method !== 'GET' || path !== 'health') return undefined;
+    healthCalls += 1;
+    return healthCalls > 1 ? new Response('no', { status: 502 }) : undefined;
+  });
+  await screen.findByText(/holds about 41 days/);
+  await type(user, DAYS, '14');
+
+  await user.click(within(await form()).getByRole('button', { name: 'Save' }));
+  await screen.findByText('Settings saved');
+
+  await waitFor(() => {
+    expect(screen.queryByText(/holds about 41 days/)).not.toBeInTheDocument();
+  });
+});
+
+test('after keeping the unreadable parts the focus goes to the first field', async () => {
+  const user = userEvent.setup();
+  const box = createMockControlPlane();
+  box.corruptSettings();
+  renderSettings(undefined, box);
+  await type(user, DAYS, '14');
+  await user.click(within(await form()).getByRole('button', { name: 'Save' }));
+
+  await user.click(await screen.findByRole('button', { name: 'Keep them' }));
+
+  expect(within(await form()).getByLabelText(DAYS)).toHaveFocus();
+});
+
+test('the notice is announced as an alert, and the focus goes to its first button, not to it', async () => {
+  const user = userEvent.setup();
+  const box = createMockControlPlane();
+  box.corruptSettings();
+  renderSettings(undefined, box);
+  await type(user, DAYS, '14');
+
+  await user.click(within(await form()).getByRole('button', { name: 'Save' }));
+
+  const button = await screen.findByRole('button', {
+    name: 'Save and discard the unreadable parts',
+  });
+  expect(button).toHaveFocus();
+  expect(screen.getByRole('alert')).not.toHaveAttribute('tabindex');
 });

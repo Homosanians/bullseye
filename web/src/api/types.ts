@@ -329,6 +329,11 @@ export interface Settings {
    * `UpdateSettingsRequest.revision` to refuse a save that would overwrite a newer one.
    */
   revision: number;
+  /**
+   * True when the stored layer has parts that cannot be read: the values above are then the
+   * lenient read (defaults where the damage is). A page shows it before any edit. Absent means false.
+   */
+  unreadable?: boolean;
 }
 
 /**
