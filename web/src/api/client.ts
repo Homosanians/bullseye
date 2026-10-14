@@ -26,6 +26,8 @@ import type {
   ProbeCameraRequest,
   ProblemDetails,
   RecordedSegment,
+  RenameDeviceRequest,
+  ReplaceLoginRequest,
   RouteKey,
   Session,
   Settings,
@@ -83,6 +85,10 @@ export interface ApiClient {
   listDevices(): Promise<Device[]>;
   /** Stops and forgets the camera. Its footage stays until retention removes it. */
   deleteDevice(deviceId: string): Promise<void>;
+  /** Gives the camera another name; its id stays. */
+  renameDevice(deviceId: string, request: RenameDeviceRequest): Promise<Device>;
+  /** Gives the camera its login and stream addresses again. */
+  replaceDeviceLogin(deviceId: string, request: ReplaceLoginRequest): Promise<void>;
   getCoverage(deviceId: string, range: { from: string; to: string }): Promise<Coverage>;
   /** Every segment that overlaps the range, oldest first. */
   listSegments(
@@ -135,6 +141,8 @@ const SHAPES: { [Key in RouteKey]: Guard<ApiRoutes[Key]['response']> | null } = 
   'DELETE session': null,
   'GET devices': isListOf(isDevice),
   'DELETE devices/{id}': null,
+  'PATCH devices/{id}': isDevice,
+  'PUT devices/{id}/login': null,
   'GET devices/{id}/coverage': isCoverage,
   'GET devices/{id}/segments': isListOf(isRecordedSegment),
   'GET discovery/cameras': isListOf(isDiscoveredCamera),
@@ -232,6 +240,12 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     },
     deleteDevice(deviceId) {
       return call('DELETE devices/{id}', deviceId, undefined);
+    },
+    renameDevice(deviceId, body) {
+      return call('PATCH devices/{id}', deviceId, body).then(knownKind);
+    },
+    replaceDeviceLogin(deviceId, body) {
+      return call('PUT devices/{id}/login', deviceId, body);
     },
     getCoverage(deviceId, range) {
       return call('GET devices/{id}/coverage', deviceId, undefined, range);

@@ -177,6 +177,30 @@ export interface Device {
   streams: DeviceStream[];
 }
 
+/**
+ * The body of `PATCH devices/{id}`: the name the camera is shown under. Its id stays. 422
+ * `PROBLEM_VALIDATION` with path `name` for a name that is blank or longer than 200 characters.
+ */
+export interface RenameDeviceRequest {
+  name: string;
+}
+
+/**
+ * The body of `PUT devices/{id}/login`: the camera's login and stream addresses given again, as a
+ * camera whose login cannot be opened any more needs (or one whose password was changed). The
+ * addresses hold no login. 422 `PROBLEM_VALIDATION` with path `mainAddress` or `subAddress` for
+ * an address that is missing (main), not rtsp:// or rtsps://, or holds a login, and with path
+ * `username` for a password without a user name. No message repeats what was sent.
+ */
+export interface ReplaceLoginRequest {
+  /** Empty, with an empty password, for a camera that asks for no login. */
+  username: string;
+  password: string;
+  mainAddress: string;
+  /** Null for a camera with one stream. */
+  subAddress: string | null;
+}
+
 // ---------- Adoption ----------
 
 /** A camera that is not adopted yet: found by discovery, or by asking one address. */
@@ -511,6 +535,10 @@ export interface ApiRoutes {
   'GET devices': Route<undefined, ListResponse<Device>>;
   /** Stops and forgets the camera (204). Its footage stays until retention removes it. 404. */
   'DELETE devices/{id}': Route<undefined, undefined>;
+  /** Renames the camera (200, the device). 404; 422 (see `RenameDeviceRequest`). */
+  'PATCH devices/{id}': Route<RenameDeviceRequest, Device>;
+  /** Gives the camera its login again (204); the recorder uses it from its next push. 404; 422. */
+  'PUT devices/{id}/login': Route<ReplaceLoginRequest, undefined>;
   /**
    * Query: `from`, `to`, both required ISO 8601. Errors: 404 `PROBLEM_NOT_FOUND` for an unknown
    * device; 422 `PROBLEM_VALIDATION` for a range that is missing, not a time, backwards, longer
@@ -572,6 +600,8 @@ export const ROUTES = [
   'DELETE session',
   'GET devices',
   'DELETE devices/{id}',
+  'PATCH devices/{id}',
+  'PUT devices/{id}/login',
   'GET devices/{id}/coverage',
   'GET devices/{id}/segments',
   'GET discovery/cameras',
