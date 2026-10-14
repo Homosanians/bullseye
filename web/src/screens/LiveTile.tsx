@@ -24,6 +24,11 @@ export interface LiveTileProps {
    * a picture comes it says "Offline".
    */
   offline?: boolean;
+  /**
+   * The stream's frames per second where the device list knows them, so that a slow camera
+   * is not called stalled between two of its frames.
+   */
+  frameRate?: number | null;
   /** The tile's place in the grid. When there are more tiles than places, the first ones play. */
   order?: number;
   /** The streams the camera has. With two, and `onStreamChange`, the tile has a switch. */
@@ -179,6 +184,7 @@ export function LiveTile({
   url,
   codec = null,
   offline = false,
+  frameRate = null,
   order = 0,
   streams,
   onStreamChange,
@@ -209,6 +215,14 @@ export function LiveTile({
   const plays = onScreen === true && place === true;
   const checkSession = grid?.checkSession;
 
+  // What the device list knows about the stream is read when a player starts. The list learns
+  // it after the stream began (a camera just added), and that must not restart a playing tile:
+  // the player checks the codec itself when the stream describes itself.
+  const known = useRef({ codec, frameRate });
+  useEffect(() => {
+    known.current = { codec, frameRate };
+  }, [codec, frameRate]);
+
   useEffect(() => {
     const videos = [first.current, second.current] as const;
     if (!plays || !videos[0] || !videos[1]) return;
@@ -216,10 +230,14 @@ export function LiveTile({
       url: address,
       videos: [videos[0], videos[1]],
       mediaSource: mediaSourceClass(),
-      codec,
+      codec: known.current.codec,
       createSocket,
       checkSession,
       waitForStreamMs: offline ? OFFLINE_RETRY_MS : undefined,
+      frameIntervalMs:
+        known.current.frameRate !== null && known.current.frameRate > 0
+          ? 1000 / known.current.frameRate
+          : undefined,
       onState: (state, detail) => {
         setLive({ address, state, detail });
       },
@@ -231,7 +249,7 @@ export function LiveTile({
       // What ended for good stays said; anything else starts over with the next player.
       setLive((last) => (last !== null && isFinal(last.state) ? last : null));
     };
-  }, [plays, address, codec, offline, createSocket, checkSession]);
+  }, [plays, address, offline, createSocket, checkSession]);
 
   let state: TileState = 'connecting';
   if (!playable) state = 'unsupported';

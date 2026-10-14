@@ -126,13 +126,15 @@ export function Live() {
               const fallback = roles.includes('sub') ? 'sub' : 'main';
               const wanted = chosen[device.id];
               const role = wanted !== undefined && roles.includes(wanted) ? wanted : fallback;
+              const playing = device.streams.find((stream) => stream.role === role);
               return (
                 <li key={device.id}>
                   <LiveTile
                     deviceId={device.id}
                     name={device.name}
                     stream={role}
-                    codec={device.streams.find((stream) => stream.role === role)?.codec}
+                    codec={playing?.codec}
+                    frameRate={playing?.frameRate}
                     offline={device.status === 'offline'}
                     order={index}
                     streams={roles}

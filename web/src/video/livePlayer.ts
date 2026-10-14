@@ -31,6 +31,8 @@ export interface LivePlayerOptions {
   checkSession?: () => Promise<boolean>;
   /** See `LiveStreamOptions.waitForStreamMs`. */
   waitForStreamMs?: number;
+  /** See `LiveStreamOptions.frameIntervalMs`. */
+  frameIntervalMs?: number;
   /** The state to show, when it changes. For `unsupported` the detail is the codec, if known. */
   onState: (state: LiveState, detail?: string) => void;
   /** Which of the two videos holds the picture to show. */
@@ -70,6 +72,7 @@ export class LivePlayer {
       createSocket: this.options.createSocket,
       checkSession: this.options.checkSession,
       waitForStreamMs: this.options.waitForStreamMs,
+      frameIntervalMs: this.options.frameIntervalMs,
       onInit: (init) => this.begin(init, mediaSource),
       onData: (bytes) => {
         (this.next ?? this.current)?.player.append(bytes);

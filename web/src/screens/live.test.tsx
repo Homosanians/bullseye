@@ -28,6 +28,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -184,29 +185,111 @@ test('an offline camera whose stream is there plays', async () => {
 test('a stream that stops delivering says "No signal" on its tile, and "Live" again at the next frame', async () => {
   const { socketOf, tile } = renderLive();
   const gate = await socketOf('gate');
+  const figure = await tile('Gate');
+  within(figure).getByRole('radio', { name: 'Sub' }).focus();
+  // The clock of the test from here on, so that three seconds do not take three seconds.
+  vi.useFakeTimers();
   act(() => {
     gate.open();
     gate.text(INIT);
     gate.binary(initSegment());
     gate.binary(keyframe());
   });
-  within(await tile('Gate'))
-    .getByRole('radio', { name: 'Sub' })
-    .focus();
+  expect(within(figure).getByText('Live')).toBeInTheDocument();
 
-  expect(
-    await within(await tile('Gate')).findByText('No signal', {}, { timeout: STALL_MS + 1500 }),
-  ).toBeInTheDocument();
-  expect(await tile('Gate')).toHaveAttribute('data-state', 'stalled');
-  expect(gate.closed).toBe(false);
-  await waitFor(() => {
-    expect(screen.getByRole('status')).toHaveTextContent('Gate: No signal');
+  act(() => {
+    vi.advanceTimersByTime(STALL_MS);
   });
+
+  expect(within(figure).getByText('No signal')).toBeInTheDocument();
+  expect(figure).toHaveAttribute('data-state', 'stalled');
+  expect(gate.closed).toBe(false);
+  expect(screen.getByRole('status')).toHaveTextContent('Gate: No signal');
 
   act(() => {
     gate.binary(keyframe());
   });
-  expect(within(await tile('Gate')).getByText('Live')).toBeInTheDocument();
+  expect(within(figure).getByText('Live')).toBeInTheDocument();
+});
+
+test('a slow camera whose frame rate the box knows is not called stalled between its frames', async () => {
+  const slow = { ...measured('sub', 'avc1.64001E'), frameRate: 0.2 };
+  const { socketOf, tile } = renderLive({ fetch: devicesOnly([camera('pier', 'Pier', [slow])]) });
+  const pier = await socketOf('pier');
+  const figure = await tile('Pier');
+  vi.useFakeTimers();
+  act(() => {
+    pier.open();
+    pier.text(INIT);
+    pier.binary(initSegment());
+    pier.binary(keyframe());
+  });
+
+  // One frame in five seconds: three of those is its limit, not three seconds.
+  act(() => {
+    vi.advanceTimersByTime(14_000);
+  });
+  expect(within(figure).getByText('Live')).toBeInTheDocument();
+  act(() => {
+    vi.advanceTimersByTime(1000);
+  });
+  expect(within(figure).getByText('No signal')).toBeInTheDocument();
+});
+
+test('what the box learns later about a playing stream does not restart its tile', async () => {
+  const sockets = fakeSockets();
+  vi.stubGlobal('MediaSource', fakeSourceClass().Source);
+  const api = createApiClient({ fetch: createMockControlPlane().fetch });
+  const tileWith = (codec: string | null, frameRate: number | null) => (
+    <ApiContext value={api}>
+      <LiveSocketContext value={sockets.create}>
+        <LiveTile deviceId="gate" name="Gate" stream="sub" codec={codec} frameRate={frameRate} />
+      </LiveSocketContext>
+    </ApiContext>
+  );
+  // A camera just added: the list does not know its codec or its pace yet.
+  const view = render(tileWith(null, null));
+  await waitFor(() => {
+    expect(sockets.opened).toHaveLength(1);
+  });
+  act(() => {
+    sockets.at(0).open();
+    sockets.at(0).text(INIT);
+    sockets.at(0).binary(initSegment());
+    sockets.at(0).binary(keyframe());
+  });
+
+  view.rerender(tileWith('avc1.64001E', 15));
+  await new Promise((resolve) => setTimeout(resolve, 400));
+
+  expect(sockets.opened).toHaveLength(1);
+  expect(sockets.at(0).closed).toBe(false);
+  expect(screen.getByText('Live')).toBeInTheDocument();
+});
+
+test('a codec the box learns later that this device cannot play does stop the tile, and names it', async () => {
+  const sockets = fakeSockets();
+  vi.stubGlobal('MediaSource', fakeSourceClass(ONLY_H264).Source);
+  const api = createApiClient({ fetch: createMockControlPlane().fetch });
+  const tileWith = (codec: string | null) => (
+    <ApiContext value={api}>
+      <LiveSocketContext value={sockets.create}>
+        <LiveTile deviceId="gate" name="Gate" stream="main" codec={codec} />
+      </LiveSocketContext>
+    </ApiContext>
+  );
+  const view = render(tileWith(null));
+  await waitFor(() => {
+    expect(sockets.opened).toHaveLength(1);
+  });
+
+  view.rerender(tileWith('hvc1.1.6.L150.90'));
+
+  await waitFor(() => {
+    expect(sockets.at(0).closed).toBe(true);
+  });
+  expect(screen.getByRole('figure', { name: 'Gate' })).toHaveTextContent('(H.265)');
+  expect(sockets.opened).toHaveLength(1);
 });
 
 test('the list of cameras is read again when the tab is shown again, and tiles that did not change keep playing', async () => {

@@ -118,7 +118,9 @@ test('Devices lists the cameras', async () => {
   const table = await screen.findByRole('table', { name: 'Devices' });
   expect(within(table).getAllByRole('row')).toHaveLength(11);
   expect(within(table).getByRole('button', { name: 'Gate' })).toBeInTheDocument();
-  expect(screen.queryByText('Loading devices…')).not.toBeInTheDocument();
+  await waitFor(() => {
+    expect(screen.queryByText('Loading devices…')).not.toBeInTheDocument();
+  });
 });
 
 test('an area without a screen shows a placeholder', async () => {
