@@ -626,9 +626,11 @@ test('two streams whose timelines were anchored apart are lined up on the camera
   const { player, at, sources, videos, fronts } = onSub({}, 0);
   player.switchTo(MAIN);
   feed(describesAt({ at, sources }, 1, 1_008_060, -60), 50, 50);
+  // On the camera's clock main's frames lie on sub's grid: sent to 1.6 s, not 1.56 s.
+  expect(videos[1].seeks.at(-1)).toBeCloseTo(1.6, 2);
   videos[1].seeked(1.6);
 
-  // On the camera's clock the frame after the sub picture at 9.56 s is main's at 1.6 s.
+  // The frame after the sub picture at 9.56 s is main's at 1.6 s.
   videos[0].present(9.56);
 
   expect(fronts).toEqual([0, 1]);
@@ -652,11 +654,11 @@ test('streams whose camera clocks disagree by more than a second are lined up on
   player.switchTo(MAIN);
   // A camera whose sender reports say nothing sensible: 5 s apart for one camera.
   feed(describesAt({ at, sources }, 1, 1_008_060, CLOCK_AGREEMENT_MS + 4000), 50, 50);
-  videos[1].seeked(1.6);
 
-  // By the server's clock main's parked frame is at 1 009 660: the front at 9.56 is not there yet.
+  // On the server's clock main's frames lie at 1 008 060 + 40 k: it is sent to 1 009 620 (1.56 s),
+  // where on the camera's clock it would have been sent to 1.6 s.
+  expect(videos[1].seeks.at(-1)).toBeCloseTo(1.56, 2);
+  videos[1].seeked(1.56);
   videos[0].present(9.56);
-  expect(fronts).toEqual([0]);
-  videos[0].present(9.62);
   expect(fronts).toEqual([0, 1]);
 });

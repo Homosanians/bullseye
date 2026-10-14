@@ -13,19 +13,26 @@
  *   moment on screen, it is moved a little ahead of the front's frame (the lead), paused, so
  *   that Chrome decodes from the keyframe before it and shows nothing of that (the element is
  *   behind the front one). A seek costs about 15 ms plus 35 ms per second from the keyframe
- *   at 1080p (70 ms two seconds into a group of pictures, 440 ms thirteen seconds in), so the
- *   lead is one and a half times what the seek is expected to cost.
- * - The decoded frame is where the next picture is parked. The two change places when the
- *   front shows the frame just before it: the next picture is then the frame after the one on
- *   screen, never an older one (no backward jump), and the next element has a picture (no
- *   blank). It plays from there.
- * - If the front got past the parked frame while it was decoded, the next one is moved again
- *   with twice the lead.
- * - If the front would pass the moment while the next is still decoding, the front is held on
- *   its frame (paused, never moved back) until the next is parked.
- * - If the front's connection is over (a reconnect) and its buffer ends before the parked
- *   frame, or the front shows nothing new (a stall), the next picture is shown as soon as it
- *   is parked: a step forward, which is never a backward jump.
+ *   at 1080p (70 ms two seconds into a group of pictures, 440 ms thirteen seconds in). The lead
+ *   is that cost, at least two of the front's frames and at most MAX_LEAD_MS: a longer lead is
+ *   a longer wait, and the hold below covers a seek that takes longer.
+ * - The target is the start of one of the next stream's frames (from its keyframes and its
+ *   frame length), so the decoded frame is known at `seeked`. Chrome often presents a paused,
+ *   seeked frame without a frame callback.
+ * - The decoded frame is where the next picture is parked. The two change places while the
+ *   front shows a frame whose next frame is at or before the parked one, and the parked one at
+ *   most a frame after that: on screen the next picture is then the front's next frame, or the
+ *   one after (a step of one or two frames), never an older one, whatever the two streams'
+ *   frame grids are (a skew that is not a whole number of frames). It plays from there.
+ * - If the front got past that window while the next was decoded, the next one is moved again,
+ *   with the same rule from where the front is now.
+ * - If the front would leave the window while the next is still decoding, the front is held on
+ *   its frame (paused, never moved back). Once parked it changes places at once if the parked
+ *   frame is within the window; if it is further on, the front plays again and the two change
+ *   places when it gets there. A held front never changes places with a frame further on: that
+ *   would be a skip forward.
+ * - Only a front whose connection is over (a reconnect) and whose buffer ends before the
+ *   parked frame, or that has shown nothing new for FROZEN_MS, changes places at once.
  *
  * Every frame callback of the browser (`requestVideoFrameCallback`) moves this along; a timer
  * does too, for a browser without them and for a front that presents nothing.
@@ -59,13 +66,11 @@ const EPSILON_MS = 1;
 /** What a seek costs, at least, and per second of video it has to decode from the keyframe. */
 const SEEK_BASE_MS = 15;
 const SEEK_MS_PER_SECOND = 35;
-/** The lead is this many times what the seek is expected to cost, and never less than two frames. */
-const LEAD_FACTOR = 1.5;
+/** The lead is what the seek is expected to cost, never less than two frames and never more than this. */
 const MIN_LEAD_FRAMES = 2;
-/** A front that presented no new frame for three frames, and at least this long, shows nothing new. */
-const FROZEN_MS = 300;
-/** How long the next one may take to have the lead buffered once it has passed the front. */
-const LEAD_WAIT_MS = 400;
+export const MAX_LEAD_MS = 300;
+/** A front that presented no new frame for this long, and three frames, shows nothing new. */
+const FROZEN_MS = 1000;
 /** Over this long, a next buffer that grew no faster than the clock is at its stream's newest frame. */
 const PACE_WINDOW_MS = 80;
 /** A seek that said `seeked` and presented nothing for this long is taken as parked where the playhead is. */
@@ -98,7 +103,6 @@ export class HandOver {
   private seekedAt: number | null = null;
   /** The longest seek seen so far, in milliseconds. */
   private seekMs = 0;
-  private attempts = 0;
   private held = false;
   /** The front's newest presented frame, unified, and when it came. */
   private frontShown: number | null = null;
@@ -107,8 +111,6 @@ export class HandOver {
   /** True while `frontShown` is the playhead at the start, not a presented frame. */
   private seeded = false;
   private nextShown: number | null = null;
-  /** When the next one first had something later than the front. */
-  private pastFrontSince: number | null = null;
   /** The next buffer's end a while ago, to tell a burst from a stream at its newest frame. */
   private endSample: { at: number; end: number } | null = null;
   private timer: ReturnType<typeof setInterval> | null = null;
@@ -211,11 +213,11 @@ export class HandOver {
     // A frame presented on the way, close to where it was sent, is the decoded one.
     if (!next.video.requestVideoFrameCallback) {
       this.park(this.unified(next, next.video.currentTime));
-    } else if (
-      this.nextShown !== null &&
-      Math.abs(this.nextShown - this.target) <= this.frameMs() + EPSILON_MS
-    ) {
+    } else if (this.nextShown !== null && Math.abs(this.nextShown - this.target) <= EPSILON_MS) {
       this.park(this.nextShown);
+    } else if (next.video.readyState >= 2) {
+      // The target is a frame's start: that frame is decoded, callback or not.
+      this.park(this.target);
     }
     this.evaluate();
   };
@@ -261,10 +263,28 @@ export class HandOver {
     return this.unified(front, ranges.end(ranges.length - 1));
   }
 
+  private ready(): void {
+    this.finish();
+    this.options.onReady();
+  }
+
   private park(at: number): void {
     this.phase = 'parked';
     this.parkedAt = at;
     this.seekMs = Math.max(this.seekMs, Date.now() - this.seekStartedAt);
+  }
+
+  /**
+   * The start of the next stream's frame at or after `at` (unified): its frames follow its
+   * keyframes at its frame length. Where that is not known yet, `at` itself.
+   */
+  private frameStartFrom(at: number, frame: number): number {
+    const { next } = this.options;
+    const seconds = (at - next.startMs) / 1000;
+    const keyframe = next.player.keyframeBefore(seconds);
+    if (keyframe === null || frame <= 0) return at;
+    const start = next.startMs + keyframe * 1000;
+    return start + Math.ceil((at - start) / frame - 1e-6) * frame;
   }
 
   /** What a seek to `at` (unified) in the next player is expected to cost, in milliseconds. */
@@ -300,37 +320,38 @@ export class HandOver {
       this.park(nextStart);
     }
 
+    const df = this.frameMs();
     if (this.phase === 'idle') {
-      const lead = Math.max(
-        MIN_LEAD_FRAMES * this.frameMs(),
-        LEAD_FACTOR * this.seekCost(shown) * 2 ** this.attempts,
-      );
-      let target = Math.max(shown + lead, nextStart);
+      const lead = Math.min(MAX_LEAD_MS, Math.max(MIN_LEAD_FRAMES * df, this.seekCost(shown)));
+      // A frame of the next stream, at least a frame of the front's after the one on screen.
+      let target = this.frameStartFrom(Math.max(shown + lead, nextStart), frame);
+      if (target < shown + df - EPSILON_MS) target = this.frameStartFrom(shown + df, frame);
       const latest = nextEnd - frame;
-      if (target > latest) {
-        // Not yet buffered that far. While the next one has nothing later than the front, wait.
-        if (latest <= shown + EPSILON_MS) return;
-        // The cached group arrives in a burst: give it a moment to reach the lead. A front that
-        // plays closer to the newest frame than the lead never lets it, so then go as far as
-        // there is (the front is held if it gets there first).
-        // A buffer that grows no faster than the clock has its burst behind it: go now.
+      if (target > latest + EPSILON_MS) {
+        // Not yet buffered that far. While the next one has nothing a frame past the front, wait.
+        if (latest < shown + df - EPSILON_MS) return;
+        // The cached group arrives in a burst: wait while the buffer grows faster than the
+        // clock. One that grows at the clock's pace has its burst behind it (the front plays
+        // closer to the newest frame than the lead): go as far as there is now.
         const at = Date.now();
-        this.pastFrontSince ??= at;
         const sample = this.endSample;
-        let atLivePace = false;
-        if (sample === null) this.endSample = { at, end: nextEnd };
-        else if (at - sample.at >= PACE_WINDOW_MS) {
-          atLivePace = nextEnd - sample.end <= 1.5 * (at - sample.at);
-          this.endSample = { at, end: nextEnd };
+        if (sample === null || at - sample.at < PACE_WINDOW_MS) {
+          this.endSample ??= { at, end: nextEnd };
+          return;
         }
-        if (!atLivePace && at - this.pastFrontSince < LEAD_WAIT_MS) return;
-        target = latest;
+        const burst = nextEnd - sample.end > 1.5 * (at - sample.at);
+        this.endSample = { at, end: nextEnd };
+        if (burst) return;
+        target = this.frameStartFrom(Math.max(latest - frame + EPSILON_MS, nextStart), frame);
+        if (target > latest + EPSILON_MS) target = latest;
       }
       this.target = target;
       this.seekStartedAt = Date.now();
       this.seekedAt = null;
+      this.nextShown = null;
       this.phase = 'seeking';
-      next.video.currentTime = (target - next.startMs) / 1000;
+      // Inside the frame, so that rounding cannot land on the one before.
+      next.video.currentTime = (target - next.startMs + EPSILON_MS) / 1000;
       return;
     }
 
@@ -340,14 +361,10 @@ export class HandOver {
         Date.now() - this.seekedAt >= SEEKED_GRACE_MS &&
         next.video.readyState >= 2
       ) {
-        this.park(this.unified(next, next.video.currentTime));
+        this.park(this.target);
       } else {
-        // The front would pass the moment before the next picture is decoded: hold it there.
-        if (
-          !this.held &&
-          this.frontAdvancing() &&
-          shown + this.frameMs() >= this.target - EPSILON_MS
-        ) {
+        // The front is on the last frame from which the target can follow it: hold it there.
+        if (!this.held && this.frontAdvancing() && this.target - shown < 2 * df - EPSILON_MS) {
           this.held = true;
           front.player.steer(true);
           front.video.pause();
@@ -357,23 +374,29 @@ export class HandOver {
     }
 
     // Parked.
-    const parked = this.parkedAt;
-    if (parked < shown - EPSILON_MS) {
-      // The front got there first. Again, further ahead.
-      this.attempts += 1;
+    const ahead = this.parkedAt - shown;
+    if (!this.frontFed && this.frontEnd() < this.parkedAt - EPSILON_MS) {
+      // The front's connection is over and it has nothing that far: the new picture now.
+      this.ready();
+      return;
+    }
+    if (ahead < df - EPSILON_MS) {
+      // The front got there first (or the frame is within the one on screen). Again, from here.
       this.phase = 'idle';
       this.evaluate();
       return;
     }
-    const nextFrameOfFront = shown + this.frameMs();
-    if (
-      this.held ||
-      nextFrameOfFront >= parked - EPSILON_MS ||
-      !this.frontAdvancing() ||
-      (!this.frontFed && this.frontEnd() < parked - EPSILON_MS)
-    ) {
-      this.finish();
-      this.options.onReady();
+    if (ahead < 2 * df - EPSILON_MS) {
+      // On screen next: the front's next frame or the one after. Held or not.
+      this.ready();
+      return;
     }
+    if (this.held) {
+      // Further on than the front's next frame: let it play there.
+      this.held = false;
+      front.player.steer(false);
+      return;
+    }
+    if (!this.frontAdvancing()) this.ready();
   };
 }

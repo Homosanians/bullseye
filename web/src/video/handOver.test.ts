@@ -120,15 +120,53 @@ test('a front that would pass the moment before the next picture is decoded is h
   const { front, next, ready } = await switching();
   const seeksOfFront = front.video.seeks.length;
 
-  // The decode takes a while; the front plays on to the frame just before the moment.
+  // The decode takes a while; the front plays on to the last frame the target can follow.
   front.video.present(9.56);
-  front.video.present(9.6);
   expect(front.video.paused).toBe(true);
   expect(front.player.isSteered).toBe(true);
   expect(front.video.seeks).toHaveLength(seeksOfFront);
   expect(ready).not.toHaveBeenCalled();
 
+  // Decoded: the frame right after the held one. They change places at once.
   next.video.seeked(1.6);
+  expect(ready).toHaveBeenCalledOnce();
+});
+
+test('a held front that the parked frame is further on from plays again, and they change places when it gets there', async () => {
+  const { front, next, ready, handOver } = await switching();
+  next.fill(3);
+  handOver.poke();
+  front.video.present(9.56);
+  expect(front.video.paused).toBe(true);
+
+  // Decoded two frames past the front's next one: changing places now would skip them.
+  next.video.seeked(1.68);
+
+  expect(ready).not.toHaveBeenCalled();
+  expect(front.player.isSteered).toBe(false);
+  expect(front.video.paused).toBe(false);
+  front.video.present(9.6);
+  expect(ready).not.toHaveBeenCalled();
+  front.video.present(9.64);
+  expect(ready).toHaveBeenCalledOnce();
+});
+
+test('a parked frame inside the front’s next frame period is never shown after it: it waits for the frame after', async () => {
+  // Main's frames lie 20 ms off sub's (a skew of half a frame).
+  const front = await side(1_000_000, false);
+  front.fill(10);
+  front.video.present(9.48);
+  front.video.present(9.52);
+  const next = await side(1_008_020, true);
+  next.fill(2);
+  const ready = vi.fn();
+  new HandOver({ front, next, committed: true, frontFed: true, onReady: ready });
+
+  // Sent to a frame start of main's grid, a lead ahead: 1 009 620.
+  expect(unified(next, next.video.seeks[0] ?? NaN)).toBeCloseTo(1_009_621, 0);
+  next.video.seeked(1.6);
+  // 9.56 is 1 009 560: its next frame is at 1 009 600, the parked one 20 ms after: on screen next.
+  front.video.present(9.56);
   expect(ready).toHaveBeenCalledOnce();
 });
 
@@ -160,7 +198,8 @@ test('a next stream that starts after the moment on screen is parked at its star
   const ready = vi.fn();
   new HandOver({ front, next, committed: true, frontFed: true, onReady: ready });
 
-  expect(next.video.seeks).toEqual([0]);
+  expect(next.video.seeks).toHaveLength(1);
+  expect(next.video.seeks[0]).toBeCloseTo(0, 2);
   next.video.seeked(0);
   for (const at of [9.56, 9.6, 9.64, 9.68, 9.72]) front.video.present(at);
   expect(ready).not.toHaveBeenCalled();
@@ -209,7 +248,9 @@ test('a front that shows nothing new does not hold the hand-over up', async () =
   next.video.seeked(1.6);
   expect(ready).not.toHaveBeenCalled();
 
-  vi.advanceTimersByTime(400);
+  vi.advanceTimersByTime(900);
+  expect(ready).not.toHaveBeenCalled();
+  vi.advanceTimersByTime(200);
 
   expect(ready).toHaveBeenCalledOnce();
   expect(front.video.presented.at(-1)).toBe(9.52);
@@ -223,7 +264,7 @@ test('a hand-over that is only prepared fills the next picture and lines it up o
   handOver.commit();
   expect(next.video.seeks).toHaveLength(1);
   next.video.seeked(1.6);
-  vi.advanceTimersByTime(400);
+  vi.advanceTimersByTime(1100);
   expect(ready).toHaveBeenCalledOnce();
 });
 
@@ -245,7 +286,7 @@ test('a cancelled hand-over lets a held front play on and leaves no timer or fra
   expect(ready).not.toHaveBeenCalled();
 });
 
-test('a burst that has only just passed the front is given a moment to reach the lead, then taken as far as it goes', async () => {
+test('a buffer that stopped growing short of the lead is taken as far as it goes, after the pace window', async () => {
   const front = await side(1_000_000, false);
   front.fill(10);
   front.video.present(9.48);
@@ -257,9 +298,9 @@ test('a burst that has only just passed the front is given a moment to reach the
   new HandOver({ front, next, committed: true, frontFed: true, onReady: ready });
 
   expect(next.video.seeks).toEqual([]);
-  vi.advanceTimersByTime(400);
+  vi.advanceTimersByTime(80);
   expect(next.video.seeks).toHaveLength(1);
-  expect(next.video.seeks[0]).toBeCloseTo(1.56, 6);
+  expect(next.video.seeks[0]).toBeCloseTo(1.56, 2);
 });
 
 test('a next stream that grows no faster than the clock has no burst left to wait for', async () => {
@@ -279,7 +320,7 @@ test('a next stream that grows no faster than the clock has no burst left to wai
   vi.advanceTimersByTime(40);
 
   expect(next.video.seeks).toHaveLength(1);
-  expect(next.video.seeks[0]).toBeCloseTo(1.6, 6);
+  expect(next.video.seeks[0]).toBeCloseTo(1.6, 2);
 });
 
 test('in a browser without frame callbacks the playheads stand in for them', async () => {
