@@ -92,8 +92,10 @@ public class RecordingFeedTests
         Assert.Equal([(0, 1, true), (0.28, 1, true)], Stored());
         Assert.Equal(5, feed.Recorder.Counters.FramesWritten);
         Assert.Equal(0, feed.Recorder.Counters.FramesDropped);
-        LoggedLine warning = Assert.Single(_log.At(LogLevel.Warning));
-        Assert.Contains("gate/main", warning.Message, StringComparison.Ordinal);
+        // One line when the drop began and one, with what it cost, when it ended; both from the thread pool.
+        Assert.True(SpinWait.SpinUntil(() => _log.At(LogLevel.Warning).Count >= 2, TimeSpan.FromSeconds(10)));
+        Assert.Equal(2, _log.At(LogLevel.Warning).Count);
+        Assert.All(_log.At(LogLevel.Warning), warning => Assert.Contains("The disk is too slow for gate/main", warning.Message, StringComparison.Ordinal));
     }
 
     [Fact]

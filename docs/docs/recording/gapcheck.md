@@ -79,6 +79,6 @@ The last line is always the summary, in this fixed form.
 ## Reading the results
 
 - **A gap where the camera was unreachable is expected.** The recorder's log shows the reconnect at the same time.
-- **A gap with a "The writer is behind" warning in the log** means the disk was too slow. See [When the disk is slow](./index.md#when-the-disk-is-slow).
+- **A gap with a "The disk is too slow" warning in the log** means the disk was too slow. See [When the disk is slow](./index.md#when-the-disk-is-slow).
 - **A stall is not a gap.** A short freeze is kept in the file as one long frame, so the timeline is whole. A longer one is a gap instead: when the step to the next frame is more than 2 seconds and more than 4 times the stream's usual frame interval, the recorder ends the file, and the missing stretch is reported as `GAP`. Both point at the camera or its encoder.
 - **A stream whose frame rate changes for good** is not reported at every frame. After the new pace repeats, it becomes the stream's typical interval.
