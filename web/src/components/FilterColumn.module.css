@@ -1,0 +1,141 @@
+/* The filter column: 244 px at the left of a list, 16 px page padding, thin rules between groups. */
+.column {
+  flex: none;
+  width: var(--size-filter-sidebar);
+  padding: var(--space-4);
+  border-right: var(--border-width) solid var(--color-border);
+  background: var(--color-surface-page);
+}
+
+/* Folded: only the toggle, in a strip as narrow as a control. */
+.folded {
+  width: calc(var(--size-control) + 2 * var(--space-2));
+  padding: var(--space-4) var(--space-2);
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: var(--size-control);
+  margin-bottom: var(--space-2);
+}
+
+.folded .head {
+  justify-content: center;
+}
+
+.heading {
+  flex: 1;
+  margin: 0;
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-bold);
+  line-height: var(--line-height-md);
+  color: var(--color-text-primary);
+}
+
+.fold {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: var(--size-control);
+  height: var(--size-control);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--color-text-tertiary);
+  cursor: pointer;
+}
+
+.fold:hover {
+  background: var(--color-surface-hover);
+  color: var(--color-text-primary);
+}
+
+.fold:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 0;
+}
+
+/* The number of filters set, on the folded toggle. */
+.badge {
+  position: absolute;
+  top: calc(-1 * var(--space-1));
+  right: calc(-1 * var(--space-1));
+  min-width: var(--size-badge-sm);
+  height: var(--size-badge-sm);
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-round);
+  background: var(--color-accent);
+  color: var(--color-text-on-accent);
+  font-size: var(--font-size-badge);
+  font-weight: var(--font-weight-bold);
+  line-height: var(--size-badge-sm);
+  text-align: center;
+}
+
+.top {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-bottom: var(--space-4);
+}
+
+/* A group: the collapsible's rule on top, its 48 px heading row, then 24 px checkbox rows. */
+.group {
+  font-size: var(--font-size-table);
+}
+
+.options {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.options li {
+  display: flex;
+  align-items: center;
+  min-height: var(--size-list-row-dense);
+}
+
+.count {
+  color: var(--color-text-tertiary);
+}
+
+.empty {
+  margin: 0;
+  color: var(--color-text-tertiary);
+}
+
+.footer {
+  padding-top: var(--space-3);
+  border-top: var(--border-width) solid var(--color-border);
+}
+
+/* On a phone the column sits above the list, full width, and folds to a bar. */
+@media (max-width: 767px) {
+  .column,
+  .folded {
+    width: 100%;
+    padding: var(--space-2) var(--space-4);
+    border-right: 0;
+    border-bottom: var(--border-width) solid var(--color-border);
+  }
+
+  .folded .head {
+    justify-content: flex-start;
+  }
+
+  .head {
+    margin-bottom: 0;
+  }
+
+  .content:not([hidden]) {
+    padding-bottom: var(--space-2);
+  }
+}

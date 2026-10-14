@@ -31,7 +31,7 @@ function device(id: string, overrides: Partial<Device> = {}): Device {
   return {
     id,
     kind: 'camera',
-    name: id[0]?.toUpperCase() + id.slice(1),
+    name: `${id.charAt(0).toUpperCase()}${id.slice(1)}`,
     status: 'online',
     model: 'Dome 2K',
     address: '192.168.1.20',
