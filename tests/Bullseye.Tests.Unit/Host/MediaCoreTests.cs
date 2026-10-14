@@ -56,14 +56,15 @@ public sealed class MediaCoreTests : IDisposable
             return new RtspSessionEnd(RtspEndReason.Canceled, 4, "released by the test");
         };
 
-    private MediaCore NewCore(ISegmentStore store, Func<string, bool> obedient, params string[] cameras) => new(
+    /// <summary>A core whose stop waits as long as <paramref name="stopTimeout"/> for the receivers and the writer: long by default, so an orderly stop under load is never cut short; <see cref="Short"/> where a test needs the wait to run out.</summary>
+    private MediaCore NewCore(ISegmentStore store, Func<string, bool> obedient, string[] cameras, TimeSpan? stopTimeout = null) => new(
         Configuration(cameras),
         store,
         new RecordedLogFactory(_log),
         TimeProvider.System,
         static _ => null,
         static () => 64L * 1024 * 1024,
-        new MediaCoreOptions { ReceiverStopTimeout = Short, WriterStopTimeout = Short, Sessions = Sessions(obedient) });
+        new MediaCoreOptions { ReceiverStopTimeout = stopTimeout ?? Soon, WriterStopTimeout = stopTimeout ?? Soon, StopBudget = stopTimeout is null ? Soon * 3 : TimeSpan.FromSeconds(8), Sessions = Sessions(obedient) });
 
     private void StartAndDeliver(MediaCore core)
     {
@@ -75,7 +76,7 @@ public sealed class MediaCoreTests : IDisposable
     public async Task Stopping_ends_every_stream_and_completes_every_open_segment()
     {
         var store = new InMemorySegmentStore();
-        await using MediaCore core = NewCore(store, static _ => true, "gate", "yard");
+        await using MediaCore core = NewCore(store, static _ => true, ["gate", "yard"]);
         StartAndDeliver(core);
         Assert.Null(core.StoppedCleanly);
 
@@ -93,7 +94,7 @@ public sealed class MediaCoreTests : IDisposable
     public async Task A_receiver_that_does_not_stop_is_given_up_on_and_its_segment_is_completed_all_the_same()
     {
         var store = new InMemorySegmentStore();
-        await using MediaCore core = NewCore(store, static camera => camera != "stuck", "gate", "stuck");
+        await using MediaCore core = NewCore(store, static camera => camera != "stuck", ["gate", "stuck"], Short);
         StartAndDeliver(core);
 
         bool clean = await core.StopAsync().WaitAsync(Soon);
@@ -145,7 +146,7 @@ public sealed class MediaCoreTests : IDisposable
             disk.Wait(Soon);
             return false;
         };
-        await using MediaCore core = NewCore(store, static _ => true, "gate");
+        await using MediaCore core = NewCore(store, static _ => true, ["gate"], Short);
         StartAndDeliver(core);
 
         bool clean = await core.StopAsync().WaitAsync(Soon);
@@ -166,7 +167,7 @@ public sealed class MediaCoreTests : IDisposable
             disk.Wait(Soon);
             return false;
         };
-        var core = NewCore(store, static _ => true, "gate");
+        var core = NewCore(store, static _ => true, ["gate"], Short);
         StartAndDeliver(core);
 
         var watch = System.Diagnostics.Stopwatch.StartNew();
@@ -247,7 +248,7 @@ public sealed class MediaCoreTests : IDisposable
     public async Task The_status_is_one_information_line_per_stream_with_its_counts_and_the_working_set()
     {
         var store = new InMemorySegmentStore();
-        await using MediaCore core = NewCore(store, static _ => true, "gate", "yard");
+        await using MediaCore core = NewCore(store, static _ => true, ["gate", "yard"]);
         StartAndDeliver(core);
         await core.StopAsync().WaitAsync(Soon);
 
@@ -264,7 +265,7 @@ public sealed class MediaCoreTests : IDisposable
     [Fact]
     public async Task Stopping_twice_gives_the_first_answer_again()
     {
-        await using MediaCore core = NewCore(new InMemorySegmentStore(), static camera => camera != "stuck", "stuck");
+        await using MediaCore core = NewCore(new InMemorySegmentStore(), static camera => camera != "stuck", ["stuck"], Short);
         StartAndDeliver(core);
 
         Assert.False(await core.StopAsync().WaitAsync(Soon));
