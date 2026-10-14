@@ -28,6 +28,8 @@ export const LIVE_EDGE_MS = 15 * SECOND;
 const RECORDING_NOW_MS = 90 * SECOND;
 /** The coverage of the view is asked for this long after the view stops moving. */
 const COVERAGE_DELAY_MS = 200;
+/** What tests may change: the wait before coverage is asked for (0 in tests, so no timer is involved). */
+export const timelineTiming = { coverageDelayMs: COVERAGE_DELAY_MS };
 /** A hidden tab keeps its recording this long before it lets go of it. */
 export const HIDDEN_RELEASE_MS = 2000;
 /** The API takes ranges of at most 400 days. */
@@ -188,7 +190,7 @@ export function Timeline({ path }: ScreenProps) {
             if (current) setCoverageFailed(describeError(error).title);
           },
         );
-    }, COVERAGE_DELAY_MS);
+    }, timelineTiming.coverageDelayMs);
     return () => {
       current = false;
       clearTimeout(timer);
@@ -339,12 +341,24 @@ export function Timeline({ path }: ScreenProps) {
       if (deviceId === undefined) return;
       const pickNumber = picks.current;
       const now = Date.now();
+      const earliest = Math.max(now - LOOK_BACK_MS, Date.UTC(2000, 0, 1));
+      const ask = (fromMs: number, toMs: number) =>
+        api.getCoverage(deviceId, {
+          from: new Date(fromMs).toISOString(),
+          to: new Date(toMs).toISOString(),
+        });
       let answer: Coverage;
       try {
-        answer = await api.getCoverage(deviceId, {
-          from: new Date(Math.max(now - LOOK_BACK_MS, Date.UTC(2000, 0, 1))).toISOString(),
-          to: new Date(now).toISOString(),
-        });
+        // A day either side first; wider only when an end of the gap is not inside it.
+        const nearFrom = Math.max(timeMs - DAY, earliest);
+        const nearTo = Math.min(timeMs + DAY, now);
+        answer = await ask(nearFrom, Math.max(nearTo, nearFrom + SECOND));
+        const near = around(spansOf(answer)[role], timeMs);
+        const open =
+          !near.inside &&
+          ((near.previousEndMs === null && nearFrom > earliest) ||
+            (near.nextStartMs === null && nearTo < now));
+        if (open && pickNumber === picks.current) answer = await ask(earliest, now);
       } catch (error) {
         if (pickNumber === picks.current) {
           setMessage({ text: describeError(error).title, replaces: true });

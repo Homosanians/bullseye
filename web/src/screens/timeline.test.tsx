@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { createApiClient } from '../api/client';
+import type { Coverage } from '../api/types';
 import { ApiContext } from '../api/context';
 import { createMockControlPlane } from '../api/mock';
 import { sessionLost } from '../api/sessionLost';
@@ -16,7 +17,7 @@ import {
 } from '../video/recordedPlayer';
 import { AREAS } from './areas';
 import { Live } from './Live';
-import { HIDDEN_RELEASE_MS, Timeline } from './Timeline';
+import { HIDDEN_RELEASE_MS, Timeline, timelineTiming } from './Timeline';
 import { TimelineBar } from './TimelineBar';
 
 const NOW = Date.parse('2026-10-13T12:00:00Z');
@@ -288,10 +289,29 @@ test('lost footage is striped and says why, footage of the other quality only is
 
 // ---------- The screen ----------
 
-function app(children: ReactNode, fetchBytes?: FetchBytes) {
+/** Every request the screens made of the API, answered or not. */
+let requests: Promise<unknown>[] = [];
+
+function app(
+  children: ReactNode,
+  fetchBytes?: FetchBytes,
+  change?: (path: string, body: unknown) => unknown,
+) {
   const box = createMockControlPlane(NOW);
+  const fetch: typeof box.fetch = async (input, init) => {
+    const answer = box.fetch(input, init).then(async (response) => {
+      if (!change || !response.ok) return response;
+      const body: unknown = await response.json();
+      return new Response(JSON.stringify(change(input, body)), {
+        status: response.status,
+        headers: response.headers,
+      });
+    });
+    requests.push(answer);
+    return answer;
+  };
   return (
-    <ApiContext value={createApiClient({ fetch: box.fetch })}>
+    <ApiContext value={createApiClient({ fetch })}>
       <LiveSocketContext value={idleSocket}>
         <FetchBytesContext value={fetchBytes}>{children}</FetchBytesContext>
       </LiveSocketContext>
@@ -299,15 +319,29 @@ function app(children: ReactNode, fetchBytes?: FetchBytes) {
   );
 }
 
+/** Waits until every request made so far, and every one those answers lead to, is answered. */
+async function answered() {
+  for (let count = -1; count !== requests.length;) {
+    count = requests.length;
+    await act(async () => {
+      await Promise.allSettled(requests);
+    });
+  }
+}
+
 beforeEach(() => {
-  vi.useFakeTimers({ shouldAdvanceTime: true });
+  // Only the clock is fixed; timers are real, and the screen asks for coverage without a wait.
+  vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(NOW);
+  timelineTiming.coverageDelayMs = 0;
+  requests = [];
 });
 
-/**
- * The position of a time on the bar, from the view the bar says it shows. (The screen's clock
- * runs with these tests' timers, which advance with real time: the view is read, not assumed.)
- */
+afterEach(() => {
+  timelineTiming.coverageDelayMs = 200;
+});
+
+/** The position of a time on the bar, from the view the bar says it shows. */
 function xOf(bar: HTMLElement, timeMs: number) {
   const fromMs = Number(bar.getAttribute('aria-valuemin'));
   const toMs = Number(bar.getAttribute('aria-valuemax'));
@@ -504,6 +538,8 @@ test('a hidden tab lets go of the recording after a moment, and leaving the scre
   await clickAt(NOW - 3 * HOUR);
   await screen.findByText('Loading the recording…');
 
+  // From here the timers are the test's: the release waits HIDDEN_RELEASE_MS exactly.
+  vi.useFakeTimers({ now: NOW });
   const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
   act(() => {
     document.dispatchEvent(new Event('visibilitychange'));
@@ -566,11 +602,81 @@ test('the last pick wins: a gap still being looked up does not overwrite a later
   fireEvent.pointerUp(bar, { pointerId: 2, clientX: xOf(bar, NOW - 3 * HOUR) });
 
   expect(await screen.findByText('The demo has no recordings to play.')).toBe(playback());
-  await act(async () => {
-    await vi.advanceTimersByTimeAsync(500);
-  });
+  // The gap's lookup is answered now, after the later click.
+  await answered();
   expect(playback()).toHaveTextContent('The demo has no recordings to play.');
   expect(screen.queryByRole('button', { name: /^Play from/ })).toBeNull();
+});
+
+test('where only standard quality is kept, high quality plays standard and says so', async () => {
+  vi.stubGlobal('MediaSource', fakeSourceClass().Source);
+  measureBars();
+  const asked: string[] = [];
+  // The box keeps high quality for the last two hours only.
+  const tiered = (path: string, body: unknown) => {
+    if (!path.includes('/coverage')) return body;
+    const coverage = body as Coverage;
+    return {
+      ...coverage,
+      streams: coverage.streams.map((stream) =>
+        stream.role === 'main'
+          ? {
+              ...stream,
+              ranges: stream.ranges.filter((range) => Date.parse(range.end) > NOW - HOUR),
+            }
+          : stream,
+      ),
+    };
+  };
+  render(
+    app(
+      <Timeline area={TIMELINE} path="gate" />,
+      (url) => {
+        asked.push(url);
+        return Promise.reject(new RecordingsUnavailable('The demo has no recordings to play.'));
+      },
+      tiered,
+    ),
+  );
+  await userEvent.click(await screen.findByRole('radio', { name: 'High quality' }));
+
+  await clickAt(NOW - 3 * HOUR);
+  expect(
+    await screen.findByText(
+      'The demo has no recordings to play. Only standard quality is kept for this moment.',
+    ),
+  ).toBe(playback());
+  expect(asked.at(-1)).toMatch(/\/recordings\/sub\//);
+  // On the bar, that stretch is drawn as footage of the other quality only.
+  expect(screen.getAllByTestId('other-quality').length).toBeGreaterThan(0);
+});
+
+test('a click in a gap asks for a day either side, and for more only when the gap reaches past it', async () => {
+  measureBars();
+  const coverage: string[] = [];
+  const record = (path: string, body: unknown) => {
+    if (path.includes('/coverage'))
+      coverage.push(new URL(path, 'http://box/').searchParams.get('from') ?? '');
+    return body;
+  };
+  render(app(<Timeline area={TIMELINE} path="gate" />, undefined, record));
+  await screen.findAllByTestId('coverage');
+  await answered();
+
+  coverage.length = 0;
+  await clickAt(NOW - 2 * HOUR + 5 * 60_000);
+  await screen.findByText(/^No footage at 10:05:00 AM\./);
+  await answered();
+  expect(coverage).toEqual([new Date(NOW - 2 * HOUR + 5 * 60_000 - DAY).toISOString()]);
+
+  coverage.length = 0;
+  await clickAt(NOW - 20 * HOUR);
+  await screen.findByText(/^No footage is kept from before/);
+  await answered();
+  expect(coverage).toEqual([
+    new Date(NOW - 20 * HOUR - DAY).toISOString(),
+    new Date(NOW - 399 * DAY).toISOString(),
+  ]);
 });
 
 test('another camera starts at its live picture, not in the recording of the one before', async () => {
