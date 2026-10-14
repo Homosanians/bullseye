@@ -87,6 +87,9 @@ public sealed class StreamPipeline
 
     // The session's codec and the picture its first keyframe showed; written on the receive thread, read anywhere, under this lock.
     private readonly Lock _pictureGate = new();
+
+    // Keyframes of the session that did not tell the picture; past MaxPictureTries no more are read. The receive thread's alone.
+    private int _pictureFailures;
     private VideoCodec _codec;
     private (string Codec, int Width, int Height)? _picture;
     private string? _stoppedReason;
@@ -257,6 +260,7 @@ public sealed class StreamPipeline
                     {
                         _codec = tracks.Video;
                         _picture = null;
+                        _pictureFailures = 0;
                     }
 
                     Meter.Reset();
@@ -358,6 +362,11 @@ public sealed class StreamPipeline
     /// </summary>
     private void LearnPicture(AccessUnit unit)
     {
+        if (_pictureFailures >= MaxPictureTries)
+        {
+            return;
+        }
+
         VideoCodec codec;
         lock (_pictureGate)
         {
@@ -379,9 +388,33 @@ public sealed class StreamPipeline
         }
         catch (Exception error) when (error is ArgumentException or InvalidDataException or NotSupportedException)
         {
-            // A keyframe without its parameter sets, or with ones that cannot be read: the next one may tell.
+            // A keyframe without its parameter sets, or with ones that cannot be read: the next one may tell, up to a
+            // few. A camera that sends its parameter sets only in the session description never does; then the picture
+            // stays unknown for the session, which is said once, from the thread pool, and costs no more throws.
+            if (++_pictureFailures == MaxPictureTries)
+            {
+                (ILogger Logger, string Camera, string Stream, int Tries) state = (_logger, CameraId, StreamName, MaxPictureTries);
+                ThreadPool.UnsafeQueueUserWorkItem(
+                    static state =>
+                    {
+                        try
+                        {
+                            HostLog.PictureUnknown(state.Logger, state.Camera, state.Stream, state.Tries);
+                        }
+#pragma warning disable CA1031 // There is nobody to tell that telling failed.
+                        catch (Exception)
+#pragma warning restore CA1031
+                        {
+                        }
+                    },
+                    state,
+                    preferLocal: false);
+            }
         }
     }
+
+    /// <summary>How many keyframes of a session are read for its codec string and picture size before it is given up.</summary>
+    internal const int MaxPictureTries = 5;
 
     /// <summary>
     /// Ends the stream's recording: the recorder writes what it holds and completes its segment, and

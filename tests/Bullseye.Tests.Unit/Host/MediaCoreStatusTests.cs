@@ -112,6 +112,42 @@ public class MediaCoreStatusTests
     }
 
     [Fact]
+    public async Task Keyframes_without_parameter_sets_are_read_for_the_picture_a_few_times_and_then_given_up_once_with_a_line()
+    {
+        var log = new RecordedLog();
+        await using var core = new MediaCore(
+            "volume",
+            Config(),
+            new InMemorySegmentStore(),
+            new RecordedLogFactory(log),
+            TimeProvider.System,
+            static () => 0,
+            new MediaCoreOptions
+            {
+                Sessions = (_, callbacks) => async cancellation =>
+                {
+                    callbacks.Tracks(new RtspStreamTracks(VideoCodec.H264, null));
+                    for (int frame = 0; frame < 20; frame++)
+                    {
+                        callbacks.Video(BareKey(frame * F));
+                    }
+
+                    // A keyframe with its parameter sets comes too late: the session's picture was given up.
+                    callbacks.Video(Key(20 * F));
+                    Interlocked.Increment(ref _delivered);
+                    return await Waiting(cancellation);
+                },
+            });
+        core.Start();
+        Assert.True(SpinWait.SpinUntil(() => Volatile.Read(ref _delivered) == 1, Soon));
+
+        Assert.Null(Assert.Single(core.Status()).Codec);
+        Assert.True(SpinWait.SpinUntil(() => log.Lines.Any(line => line.Message.Contains("parameter sets that tell", StringComparison.Ordinal)), Soon));
+        LoggedLine line = Assert.Single(log.Lines, line => line.Message.Contains("parameter sets that tell", StringComparison.Ordinal));
+        Assert.Equal(("gate", "main"), (line.Properties["Camera"], line.Properties["Stream"]));
+    }
+
+    [Fact]
     public async Task A_stream_whose_login_is_refused_says_why_it_stopped()
     {
         await using MediaCore core = Core(Config(), (_, _) => Task.FromResult(new RtspSessionEnd(RtspEndReason.AuthenticationFailed, 0, "the camera answered 401")));

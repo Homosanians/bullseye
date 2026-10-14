@@ -159,4 +159,7 @@ internal static partial class HostLog
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Bytes of {Releases} queued frame(s) were given back to the write-queue budget twice: a bug. The budget's count is not harmed")]
     public static partial void WriteQueueDoubleReleases(ILogger logger, long releases);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "{Camera}/{Stream}: none of the first {Tries} keyframes of the session carried parameter sets that tell its codec and picture size, so they are not known for this session. Recording and live view do not depend on them")]
+    public static partial void PictureUnknown(ILogger logger, string camera, string stream, int tries);
 }
