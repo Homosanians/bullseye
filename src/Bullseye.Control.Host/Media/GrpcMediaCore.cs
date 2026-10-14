@@ -5,6 +5,7 @@ using System.Net.Security;
 using System.Net.WebSockets;
 using System.Security.Authentication;
 using System.Security.Cryptography.X509Certificates;
+using Bullseye.Control.Domain.Access;
 using Bullseye.Control.Host.Hosting;
 using Bullseye.Security;
 using Grpc.Core;
@@ -106,32 +107,35 @@ public sealed class GrpcMediaCore : IMediaCore, IDisposable
     public Task<Wire.CoverageReply> GetCoverageAsync(Wire.CoverageRequest request, CancellationToken cancellation)
     {
         ArgumentNullException.ThrowIfNull(request);
+        RequireId(request.CameraId, nameof(request));
         return CallAsync(options => _client.GetCoverageAsync(request, options), CallTimeout, cancellation);
     }
 
     public Task<Wire.SegmentsReply> ListSegmentsAsync(Wire.SegmentsRequest request, CancellationToken cancellation)
     {
         ArgumentNullException.ThrowIfNull(request);
+        RequireId(request.CameraId, nameof(request));
         return CallAsync(options => _client.ListSegmentsAsync(request, options), CallTimeout, cancellation);
     }
 
     public Task<Wire.PreviewReply> StartPreviewAsync(Wire.PreviewRequest request, CancellationToken cancellation)
     {
         ArgumentNullException.ThrowIfNull(request);
+        RequireId(request.PreviewId, nameof(request));
         TimeSpan wait = TimeSpan.FromSeconds(Math.Clamp(request.WaitSeconds, 1, 60));
         return CallAsync(options => _client.StartPreviewAsync(request, options), wait + CallTimeout, cancellation);
     }
 
     public async Task StopPreviewAsync(string previewId, CancellationToken cancellation)
     {
-        ArgumentNullException.ThrowIfNull(previewId);
+        RequireId(previewId, nameof(previewId));
         await CallAsync(options => _client.StopPreviewAsync(new Wire.StopPreviewRequest { PreviewId = previewId }, options), CallTimeout, cancellation).ConfigureAwait(false);
     }
 
     public async Task<WebSocket> OpenLiveAsync(string camera, string stream, string ticket, CancellationToken cancellation)
     {
-        ArgumentNullException.ThrowIfNull(camera);
-        ArgumentNullException.ThrowIfNull(stream);
+        RequireId(camera, nameof(camera));
+        RequireStream(stream);
         ArgumentNullException.ThrowIfNull(ticket);
         var socket = new ClientWebSocket();
         socket.Options.HttpVersion = HttpVersion.Version11;
@@ -170,8 +174,8 @@ public sealed class GrpcMediaCore : IMediaCore, IDisposable
     /// </remarks>
     public async Task<HttpResponseMessage> GetSegmentAsync(string camera, string stream, long startMs, string ticket, string? range, CancellationToken cancellation)
     {
-        ArgumentNullException.ThrowIfNull(camera);
-        ArgumentNullException.ThrowIfNull(stream);
+        RequireId(camera, nameof(camera));
+        RequireStream(stream);
         ArgumentNullException.ThrowIfNull(ticket);
         string path = string.Create(CultureInfo.InvariantCulture, $"/recordings/{Uri.EscapeDataString(camera)}/{Uri.EscapeDataString(stream)}/{startMs}");
         using var request = new HttpRequestMessage(HttpMethod.Get, path);
@@ -198,6 +202,26 @@ public sealed class GrpcMediaCore : IMediaCore, IDisposable
         _videoHandler.Dispose();
         _handler.Dispose();
         _identity.Dispose();
+    }
+
+    /// <summary>
+    /// A camera or preview id is a directory name (the contract says so in a comment only), and goes
+    /// into paths: anything else is refused here, before anything is sent. The message does not repeat it.
+    /// </summary>
+    private static void RequireId(string? id, string parameter)
+    {
+        if (!CameraIds.IsCanonical(id))
+        {
+            throw new ArgumentException("A camera or preview id is a lowercase directory name of letters, digits, '-' and '_'.", parameter);
+        }
+    }
+
+    private static void RequireStream(string? stream)
+    {
+        if (stream is not ("main" or "sub"))
+        {
+            throw new ArgumentException("A stream is main or sub.", nameof(stream));
+        }
     }
 
     private SocketsHttpHandler Handler() => new()

@@ -94,6 +94,7 @@ public class MediaLinkTests
         // The database was restored from a backup; the media core still runs what it was last told.
         await using ControlHostFixture host = await ControlHostFixture.StartAsync();
         host.Media.Status.AppliedVersion = 40;
+        host.Media.Status.Cameras.Add(new Wire.CameraState { CameraId = "gate", RunsVersion = 40 });
         AddCamera(host, "gate");
 
         await host.Services.GetRequiredService<MediaLink>().SyncOnceAsync(CancellationToken.None);
@@ -102,6 +103,24 @@ public class MediaLinkTests
         Assert.Equal(41, host.Services.GetRequiredService<ControlDatabase>().ConfigVersion);
         Assert.NotNull(host.Link.Snapshot.DatabaseBehindAt);
         Assert.Contains(host.Logs.Lines, line => line.Message.Contains("newer than this database's 1", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_media_core_ahead_that_runs_no_camera_is_passed_without_a_warning()
+    {
+        // A media core started from a file says version 1 and may run nothing: there is nothing to replace.
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        host.Media.Status.AppliedVersion = 1;
+        AddCamera(host, "gate");
+        host.Services.GetRequiredService<CameraStore>().Delete("gate");
+
+        // The database is at 2 now; make the media core run 5 with nothing in it.
+        host.Media.Status.AppliedVersion = 5;
+        await host.SyncAsync();
+
+        Assert.Equal(6, Assert.Single(host.Media.Applied).Version);
+        Assert.Null(host.Link.Snapshot.DatabaseBehindAt);
+        Assert.DoesNotContain(host.Logs.Lines, line => line.Message.Contains("newer than this database", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -146,6 +165,21 @@ public class MediaLinkTests
         Assert.Equal(PushOutcome.Applied, push.Outcome);
         Assert.Equal(new CameraRefusal("yard", "The stream address is not one the recorder can use."), Assert.Single(push.Refused));
         Assert.Contains(host.Logs.Lines, line => line.Message.Contains("Camera yard was refused", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task An_answer_that_a_newer_push_was_applied_instead_is_recorded_as_superseded_with_its_refusals()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        AddCamera(host, "gate");
+        host.Media.AnswerOutcome = Wire.ApplyOutcome.Superseded;
+        host.Media.Refuse["gate"] = "Refused in the newer one.";
+
+        await host.SyncAsync();
+
+        Assert.True(host.Link.Reachable);
+        Assert.Equal((PushOutcome.Superseded, "gate"), (host.Link.Snapshot.LastPush!.Outcome, Assert.Single(host.Link.Snapshot.LastPush.Refused).CameraId));
+        Assert.Equal(1, host.Media.ApplyCalls);
     }
 
     [Fact]

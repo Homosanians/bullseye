@@ -58,7 +58,10 @@ public sealed class HealthReport(MediaLink link, CameraStore cameras, SettingsSt
             {
                 string message = alert.Message.Length > 0 ? alert.Message : "The recorder reports a problem.";
                 DateTimeOffset? since = alert.SinceUnixMs > 0 ? DateTimeOffset.FromUnixTimeMilliseconds(alert.SinceUnixMs) : null;
-                alerts.Add((alert.Kind, alert.Severity == Wire.AlertSeverity.Error, message, alert.CameraId.Length == 0 ? null : alert.CameraId, since));
+
+                // A camera is named only by the id of a device that exists: the web app looks the name up by it.
+                // Another id (a deleted camera's footage, say) is left out; the message still says what is wrong.
+                alerts.Add((alert.Kind, alert.Severity == Wire.AlertSeverity.Error, message, ids.Contains(alert.CameraId) ? alert.CameraId : null, since));
             }
         }
 

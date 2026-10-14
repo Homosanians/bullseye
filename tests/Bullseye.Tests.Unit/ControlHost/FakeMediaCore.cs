@@ -47,6 +47,9 @@ internal sealed class FakeMediaCore : IMediaCore
     /// <summary>Set: the next apply finds that this newer version was applied meanwhile, and answers older version.</summary>
     public long? NewerArrives { get; set; }
 
+    /// <summary>Set: an apply that is applied answers with this outcome instead of applied (superseded, say).</summary>
+    public Wire.ApplyOutcome? AnswerOutcome { get; set; }
+
     /// <summary>Set: an apply waits for it before it does anything.</summary>
     public TaskCompletionSource? HoldApply { get; set; }
 
@@ -147,7 +150,7 @@ internal sealed class FakeMediaCore : IMediaCore
                 Status.AppliedVersion = copy.Version;
                 var before = Status.Cameras.ToDictionary(camera => camera.CameraId, StringComparer.Ordinal);
                 Status.Cameras.Clear();
-                reply = new Wire.ApplyReply { AppliedVersion = copy.Version, Outcome = Wire.ApplyOutcome.Applied };
+                reply = new Wire.ApplyReply { AppliedVersion = copy.Version, Outcome = AnswerOutcome ?? Wire.ApplyOutcome.Applied };
                 foreach (Wire.CameraSettings camera in copy.Cameras)
                 {
                     var state = new Wire.CameraState { CameraId = camera.Id };

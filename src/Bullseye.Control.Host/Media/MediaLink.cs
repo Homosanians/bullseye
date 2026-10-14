@@ -305,8 +305,13 @@ public sealed class MediaLink : BackgroundService
             if (runs > wanted)
             {
                 long raised = _database.EnsureConfigVersionAtLeast(runs + 1);
-                ControlLog.DatabaseBehindMediaCore(_logger, runs, wanted, raised);
-                Publish(Snapshot with { DatabaseBehindAt = _time.GetUtcNow() });
+                if (Running(status).Count > 0)
+                {
+                    // Said only when the push replaces something: a media core that runs no camera loses nothing.
+                    ControlLog.DatabaseBehindMediaCore(_logger, runs, wanted, raised);
+                    Publish(Snapshot with { DatabaseBehindAt = _time.GetUtcNow() });
+                }
+
                 wanted = raised;
             }
 

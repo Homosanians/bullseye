@@ -68,6 +68,35 @@ public partial class HealthApiTests
     }
 
     [Fact]
+    public async Task An_alert_names_a_camera_only_by_the_id_of_a_device_that_exists()
+    {
+        await using ControlHostFixture host = await SignedInAsync();
+        MediaLinkTests.AddCamera(host, "gate");
+        foreach (string camera in new[] { "gate", "deleted-long-ago", "../not an id" })
+        {
+            host.Media.Status.Alerts.Add(new Wire.Alert { Kind = AlertKinds.RetentionDeleteFailed, Severity = Wire.AlertSeverity.Warning, Message = "A file could not be deleted.", CameraId = camera });
+        }
+
+        await host.SyncAsync();
+
+        Assert.Equal(["gate", null, null], Alerts(await HealthAsync(host)).Select(alert => alert.Camera));
+    }
+
+    [Fact]
+    public async Task A_superseded_push_shows_the_refusals_of_the_one_that_was_applied()
+    {
+        await using ControlHostFixture host = await SignedInAsync();
+        MediaLinkTests.AddCamera(host, "gate");
+        host.Media.AnswerOutcome = Wire.ApplyOutcome.Superseded;
+        host.Media.Refuse["gate"] = "No.";
+        await host.SyncAsync();
+        host.Media.Status.Cameras.Clear();
+        await host.SyncAsync();
+
+        Assert.Equal([(AlertKinds.CameraRefused, "gate", "error")], Alerts(await HealthAsync(host)));
+    }
+
+    [Fact]
     public async Task A_severity_or_a_kind_from_a_newer_media_core_is_shown_as_a_warning_by_its_message()
     {
         await using ControlHostFixture host = await SignedInAsync();
@@ -190,6 +219,7 @@ public partial class HealthApiTests
     {
         await using ControlHostFixture host = await SignedInAsync();
         host.Media.Status.AppliedVersion = 9;
+        host.Media.Status.Cameras.Add(new Wire.CameraState { CameraId = "gate", RunsVersion = 9 });
         await host.SyncAsync();
 
         Assert.Equal([(AlertKinds.DatabaseBehindMediaCore, null, "warning")], Alerts(await HealthAsync(host)));

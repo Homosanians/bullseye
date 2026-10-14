@@ -232,6 +232,41 @@ public sealed class GrpcMediaCoreTests : IDisposable
     }
 
     [Theory]
+    [InlineData("../gate")]
+    [InlineData("Gate")]
+    [InlineData("")]
+    [InlineData("nul")]
+    public async Task An_id_that_is_not_a_directory_name_is_refused_before_anything_is_sent(string id)
+    {
+        await using MediaCoreTestServer server = await MediaCoreTestServer.StartAsync(IdentityFile);
+        using GrpcMediaCore media = Client(server.Address);
+
+        await Assert.ThrowsAsync<ArgumentException>(() => media.ListSegmentsAsync(new Wire.SegmentsRequest { CameraId = id, Role = Wire.StreamRole.Main }, CancellationToken.None));
+        await Assert.ThrowsAsync<ArgumentException>(() => media.GetCoverageAsync(new Wire.CoverageRequest { CameraId = id }, CancellationToken.None));
+        await Assert.ThrowsAsync<ArgumentException>(() => media.StartPreviewAsync(new Wire.PreviewRequest { PreviewId = id, WaitSeconds = 1 }, CancellationToken.None));
+        await Assert.ThrowsAsync<ArgumentException>(() => media.StopPreviewAsync(id, CancellationToken.None));
+        await Assert.ThrowsAsync<ArgumentException>(() => media.OpenLiveAsync(id, "main", "ticket", CancellationToken.None));
+        await Assert.ThrowsAsync<ArgumentException>(() => media.GetSegmentAsync(id, "main", 1, "ticket", null, CancellationToken.None));
+
+        Assert.Equal(0, server.Calls.Requests);
+    }
+
+    [Theory]
+    [InlineData("Main")]
+    [InlineData("../main")]
+    [InlineData("third")]
+    public async Task A_stream_that_is_not_main_or_sub_is_refused_before_anything_is_sent(string stream)
+    {
+        await using MediaCoreTestServer server = await MediaCoreTestServer.StartAsync(IdentityFile);
+        using GrpcMediaCore media = Client(server.Address);
+
+        await Assert.ThrowsAsync<ArgumentException>(() => media.OpenLiveAsync("gate", stream, "ticket", CancellationToken.None));
+        await Assert.ThrowsAsync<ArgumentException>(() => media.GetSegmentAsync("gate", stream, 1, "ticket", null, CancellationToken.None));
+
+        Assert.Equal(0, server.Calls.Requests);
+    }
+
+    [Theory]
     [InlineData("https://192.0.2.10:7443/")]
     [InlineData("http://127.0.0.1:7443/")]
     public void Only_an_https_address_on_this_machine_is_spoken_to(string address)
