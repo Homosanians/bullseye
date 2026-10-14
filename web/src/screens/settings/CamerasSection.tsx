@@ -7,6 +7,7 @@ import { Collapsible } from '../../components/Collapsible';
 import { Icon } from '../../components/Icon';
 import { SettingGroup, StackedRows } from '../../components/SettingRow';
 import { KeyValueList, SidePanel } from '../../components/SidePanel';
+import { Status } from '../../components/Status';
 import { StatusDot, type StatusTone } from '../../components/StatusDot';
 import { Table, type TableColumn } from '../../components/Table';
 import { areaHref } from '../areas';
@@ -99,11 +100,19 @@ function CameraPanel({
   const api = useApi();
   const [tab, setTab] = useState<PanelTab>('settings');
   const formId = useId();
+  // The page behind the panel is inert, so its toast is not read out: the panel says it itself.
+  // The time makes each save's text new, so a second save is announced too.
+  const [savedText, setSavedText] = useState<string | null>(null);
   const scope = useSettingsScope({
     layer: 'camera',
     load: () => api.getCameraSettings(device.id),
     update: (request) => api.updateCameraSettings(device.id, request),
-    onSaved,
+    onSaved: () => {
+      setSavedText(
+        `Saved for this camera at ${new Date().toLocaleTimeString('en-US', { timeStyle: 'medium' })}.`,
+      );
+      onSaved();
+    },
   });
   const main = device.streams.find((stream) => stream.role === 'main');
 
@@ -119,7 +128,10 @@ function CameraPanel({
       onTabChange={setTab}
       footer={
         tab === 'settings' && scope.settings ? (
-          <SaveButtons scope={scope} paths={PANEL_PATHS} form={formId} />
+          <>
+            <Status className={styles.panelStatus}>{savedText}</Status>
+            <SaveButtons scope={scope} paths={PANEL_PATHS} form={formId} />
+          </>
         ) : undefined
       }
     >
@@ -194,6 +206,7 @@ export interface CamerasSectionProps {
   /** The camera whose panel is open, from the address. */
   openId: string | null;
   names: ReadonlyMap<string, string>;
+  /** After a camera's save (health is read again); the panel announces the save itself. */
   onSaved: () => void;
 }
 

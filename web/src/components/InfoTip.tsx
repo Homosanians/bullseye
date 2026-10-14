@@ -11,6 +11,8 @@ export interface InfoTipProps {
   children: ReactNode;
   /** Opens above the button (default) or below it, when the tip would leave the top of a panel. */
   placement?: 'top' | 'bottom';
+  /** `center` (default) over the button, or `start`: from the button's left edge, for a narrow column. */
+  align?: 'center' | 'start';
   className?: string;
 }
 
@@ -20,7 +22,13 @@ export interface InfoTipProps {
  * description (`aria-describedby`), so a screen reader reads it when the button is reached, and
  * it stays in the page while closed, so the description is always there.
  */
-export function InfoTip({ about, children, placement = 'top', className }: InfoTipProps) {
+export function InfoTip({
+  about,
+  children,
+  placement = 'top',
+  align = 'center',
+  className,
+}: InfoTipProps) {
   const tipId = useId();
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
@@ -30,7 +38,7 @@ export function InfoTip({ about, children, placement = 'top', className }: InfoT
   return (
     // Pointer events only open and close the tip; the button inside is the control.
     <span
-      className={cx(styles.wrap, className)}
+      className={cx(styles.wrap, align === 'start' && styles.wrapStart, className)}
       onMouseEnter={() => {
         setHovered(true);
         if (!focused) setDismissed(false);
@@ -64,7 +72,11 @@ export function InfoTip({ about, children, placement = 'top', className }: InfoT
       <span
         id={tipId}
         role="tooltip"
-        className={cx(styles.tip, placement === 'bottom' && styles.bottom)}
+        className={cx(
+          styles.tip,
+          placement === 'bottom' && styles.bottom,
+          align === 'start' && styles.start,
+        )}
         data-open={open ? '' : undefined}
       >
         {children}

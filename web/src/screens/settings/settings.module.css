@@ -178,3 +178,11 @@
 .link:hover {
   text-decoration: underline;
 }
+
+/* The panel's own save result, at the left of its footer. */
+.panelStatus {
+  margin: 0 auto 0 0;
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+  color: var(--color-text-success);
+}

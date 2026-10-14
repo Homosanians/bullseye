@@ -58,6 +58,20 @@
   bottom: auto;
 }
 
+/*
+ * Start: the tip is placed against the nearest positioned ancestor (the row's label column),
+ * from its left edge and no wider than it, so it stays inside a narrow panel.
+ */
+.wrapStart {
+  position: static;
+}
+
+.start {
+  left: 0;
+  max-width: min(var(--size-tooltip), 100%);
+  transform: none;
+}
+
 .tip :global(p) + :global(p) {
   margin-top: var(--space-2);
 }

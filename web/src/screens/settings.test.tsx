@@ -114,11 +114,11 @@ test('the menu lists the sections in two groups and marks the current one', asyn
   await retention();
 });
 
-test('the bare settings address is the menu page: no section is current, General is behind it', async () => {
+test('the bare settings address shows General, marked in the menu (the phone shows the menu page)', async () => {
   window.location.hash = '#/settings';
   renderSettings();
   const menu = screen.getByRole('navigation', { name: 'Settings' });
-  expect(within(menu).queryByRole('link', { current: 'page' })).not.toBeInTheDocument();
+  expect(within(menu).getByRole('link', { current: 'page' })).toHaveTextContent('General');
   expect(await screen.findByRole('form', { name: 'General' })).toBeInTheDocument();
 });
 
@@ -738,7 +738,9 @@ test('a camera row opens its panel with what it inherits; an override is saved t
     'PATCH api/v1/devices/gate/settings {"values":{"retention.total_days":7},"revision":1}',
   );
   expect(await within(form).findByText('Set for this camera')).toBeInTheDocument();
-  expect(await screen.findByText('Settings saved')).toBeInTheDocument();
+  // The panel announces the save in a status region of its own; the page behind is inert.
+  expect(await within(panel).findByRole('status')).toHaveTextContent(/^Saved for this camera at /);
+  expect(screen.queryByText('Settings saved')).not.toBeInTheDocument();
 
   await user.click(within(form).getByRole('button', { name: 'Reset “Total days” to inherit' }));
   expect(calls).toContain(

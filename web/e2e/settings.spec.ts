@@ -77,6 +77,10 @@ test('a camera gets its own total age in its side panel, and the panel gives the
   await form.getByRole('spinbutton', { name: DAYS }).fill('9');
   await panel.getByRole('button', { name: 'Save' }).click();
   await expect(form.getByText('Set for this camera')).toBeVisible();
+  // The page behind the panel is inert, so the panel announces the save in a region of its own.
+  const status = panel.getByRole('status');
+  await expect(status).toHaveText(/^Saved for this camera at /);
+  expect(await status.evaluate((element) => element.closest('[inert]') === null)).toBe(true);
 
   await page.keyboard.press('Escape');
   await expect(panel).toBeHidden();

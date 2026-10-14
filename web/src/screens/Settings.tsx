@@ -142,7 +142,7 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
             devices={devices}
             openId={sub === '' ? null : decodeURIComponent(sub)}
             names={names}
-            onSaved={onSaved}
+            onSaved={loadHealth}
           />
         );
       case 'notifications':
@@ -168,7 +168,7 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
             groups={GROUPS.map((group) =>
               group.map((item) => ({ ...item, href: sectionHref(item.id) })),
             )}
-            activeId={sectionId === '' ? null : (section?.id ?? null)}
+            activeId={section?.id ?? null}
             footer={
               <>
                 <span>Bullseye web app</span>

@@ -72,7 +72,15 @@ export function SettingRow({
         ) : (
           <span id={ids.labelId}>{label}</span>
         )}
-        {info !== undefined && <InfoTip about={label}>{info}</InfoTip>}
+        {info !== undefined && (
+          <InfoTip
+            about={label}
+            placement={stack ? 'bottom' : 'top'}
+            align={stack ? 'start' : 'center'}
+          >
+            {info}
+          </InfoTip>
+        )}
         {badge}
       </div>
       <div className={styles.control}>

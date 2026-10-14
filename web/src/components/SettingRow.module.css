@@ -61,6 +61,7 @@
 }
 
 .stacked .label {
+  position: relative;
   min-height: 0;
 }
 
