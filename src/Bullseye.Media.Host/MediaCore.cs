@@ -456,17 +456,30 @@ public sealed class MediaCore : IAsyncDisposable
             failure = error;
         }
 
+        ApplyResult? applied;
+        lock (_gate)
+        {
+            applied = apply.Applied;
+        }
+
+        if (failure is not null && applied is { } tookEffect)
+        {
+            // Whatever came after the swap, the configuration runs, and that is the answer.
+            failure = null;
+            result = tookEffect;
+        }
+
         // The callers are answered first: nothing that is only said about the apply can keep the answer from them.
         bool abandoned = failure is OperationCanceledException && _stopToken.IsCancellationRequested;
-        for (int i = 0; i < apply.Waiters.Count; i++)
+        if (failure is null)
         {
-            if (failure is null)
+            Answer(apply, result);
+        }
+        else
+        {
+            foreach (TaskCompletionSource<ApplyResult> waiter in apply.Waiters)
             {
-                apply.Waiters[i].TrySetResult(i == superseded ? result : result with { Outcome = ApplyOutcome.Superseded });
-            }
-            else
-            {
-                apply.Waiters[i].TrySetException(abandoned ? NotRunning() : failure);
+                waiter.TrySetException(abandoned ? NotRunning() : failure);
             }
         }
 
@@ -490,6 +503,28 @@ public sealed class MediaCore : IAsyncDisposable
                 HostLog.ApplyFailed(_logger, failure, apply.Desired.Version);
             }
         });
+    }
+
+    /// <summary>
+    /// Answers everyone who waits for an apply that took effect: the caller who asked for it last with its result,
+    /// the callers of the ones it replaced with the same result marked superseded.
+    /// </summary>
+    private static void Answer(PendingApply apply, ApplyResult result)
+    {
+        int last = apply.Waiters.Count - 1;
+        for (int i = 0; i < apply.Waiters.Count; i++)
+        {
+            apply.Waiters[i].TrySetResult(i == last ? result : result with { Outcome = ApplyOutcome.Superseded });
+        }
+    }
+
+    /// <summary>Lets go of pipelines made for an apply or a retry that did not happen; they never ran.</summary>
+    private static void CloseUnused(List<Running> made)
+    {
+        foreach (Running running in made)
+        {
+            running.Pipeline.Close();
+        }
     }
 
     private void Count(string outcome, int configurations) => _applies.Add(configurations, new KeyValuePair<string, object?>("outcome", outcome));
@@ -530,11 +565,23 @@ public sealed class MediaCore : IAsyncDisposable
         bool posted = leaving.Count > 0;
         bool segmentLengthChanged = false;
         long begun;
+        Dictionary<string, long> versions;
         try
         {
             foreach ((CoreCamera camera, CoreStream stream) in plan.Starting)
             {
                 starting.Add(Create(camera, stream, plan.Effective));
+            }
+
+            // Worked out before anything is changed, so that nothing at the swap below can fail. Only this worker
+            // writes the versions, so they are the same when the swap comes.
+            var refusedIds = plan.Refused.Select(refusal => refusal.CameraId).ToHashSet(StringComparer.Ordinal);
+            lock (_gate)
+            {
+                versions = plan.Effective.Cameras.ToDictionary(
+                    camera => camera.Id,
+                    camera => refusedIds.Contains(camera.Id) ? _cameraVersions[camera.Id] : desired.Version,
+                    StringComparer.Ordinal);
             }
 
             foreach (CameraRefusal refusal in plan.Refused)
@@ -558,12 +605,26 @@ public sealed class MediaCore : IAsyncDisposable
             // Stopping streams here is held to the same budget as stopping them all: the receivers first, the writer with what is left.
             begun = _time.GetTimestamp();
             await EndReceiversAsync(leaving, Min(_options.ReceiverStopTimeout, _options.StopBudget), stopping).ConfigureAwait(false);
+        }
+        catch
+        {
+            // Not applied, whatever the reason. The pipelines made for it were never run; they are let go of here,
+            // so that nothing a pipeline takes when it is made outlives an apply that did not happen.
+            CloseUnused(starting);
+            throw;
+        }
 
-            lock (_gate)
+        // The swap. Nothing in it can fail, and it is not inside the catch above: a pipeline that it has put in the set runs,
+        // and nothing may close it as one of an apply that did not happen.
+        ApplyResult result;
+        bool stopBegan;
+        lock (_gate)
+        {
+            // A stop that began in the meantime has taken its list of streams and owns every one of them:
+            // nothing is added to the set behind its back, however late this apply gets here.
+            stopBegan = stopping.IsCancellationRequested;
+            if (!stopBegan)
             {
-                // A stop that began in the meantime has taken its list of streams and owns every one of them:
-                // nothing is added to the set behind its back, however late this apply gets here.
-                stopping.ThrowIfCancellationRequested();
                 _streams.RemoveAll(leaving.Contains);
                 foreach ((Running running, CoreCamera camera, CoreStream stream) in plan.Kept)
                 {
@@ -597,25 +658,28 @@ public sealed class MediaCore : IAsyncDisposable
                 }
 
                 SortStreams();
-                var refusedIds = plan.Refused.Select(refusal => refusal.CameraId).ToHashSet(StringComparer.Ordinal);
-                _cameraVersions = plan.Effective.Cameras.ToDictionary(
-                    camera => camera.Id,
-                    camera => refusedIds.Contains(camera.Id) ? _cameraVersions[camera.Id] : desired.Version,
-                    StringComparer.Ordinal);
+                _cameraVersions = versions;
                 _refused = plan.Refused;
                 _configuration = plan.Effective;
             }
-        }
-        catch
-        {
-            // Not applied, whatever the reason. The pipelines made for it were never run; they are let go of here,
-            // so that nothing a pipeline takes when it is made outlives an apply that did not happen.
-            foreach (Running made in starting)
-            {
-                made.Pipeline.Close();
-            }
 
-            throw;
+            result = new ApplyResult(plan.Starting.Count - plan.Restarted, plan.Leaving.Count - plan.Restarted, plan.Restarted)
+            {
+                Adjusted = adjusted.Count,
+                Refused = plan.Refused,
+                Version = desired.Version,
+            };
+            if (!stopBegan && _takenApply is { } taken && ReferenceEquals(taken.Desired, desired))
+            {
+                // It has taken effect: a stop that gives up on this worker from here on answers its callers with this.
+                taken.Applied = result;
+            }
+        }
+
+        if (stopBegan)
+        {
+            CloseUnused(starting);
+            throw new OperationCanceledException(stopping);
         }
 
         // From here on the configuration runs. What follows cannot fail the apply.
@@ -627,12 +691,6 @@ public sealed class MediaCore : IAsyncDisposable
             posted = true;
         }
 
-        var result = new ApplyResult(plan.Starting.Count - plan.Restarted, plan.Leaving.Count - plan.Restarted, plan.Restarted)
-        {
-            Adjusted = adjusted.Count,
-            Refused = plan.Refused,
-            Version = desired.Version,
-        };
         Quietly(() =>
         {
             foreach ((StreamPipeline pipeline, _, string change) in adjusted)
@@ -684,11 +742,20 @@ public sealed class MediaCore : IAsyncDisposable
             {
                 again.Add(Create(running.Camera, running.Stream, configuration));
             }
+        }
+        catch
+        {
+            CloseUnused(again);
+            throw;
+        }
 
-            lock (_gate)
+        bool stopBegan;
+        lock (_gate)
+        {
+            // As at the swap of an apply: a stop that has taken its list gets nothing added behind its back.
+            stopBegan = _stopToken.IsCancellationRequested;
+            if (!stopBegan)
             {
-                // As at the swap of an apply: a stop that has taken its list gets nothing added behind its back.
-                _stopToken.ThrowIfCancellationRequested();
                 _streams.RemoveAll(ended.Contains);
                 foreach (Running added in again)
                 {
@@ -699,14 +766,11 @@ public sealed class MediaCore : IAsyncDisposable
                 SortStreams();
             }
         }
-        catch
-        {
-            foreach (Running made in again)
-            {
-                made.Pipeline.Close();
-            }
 
-            throw;
+        if (stopBegan)
+        {
+            CloseUnused(again);
+            throw new OperationCanceledException(_stopToken);
         }
 
         Quietly(() =>
@@ -829,10 +893,27 @@ public sealed class MediaCore : IAsyncDisposable
         return stopping;
     }
 
-    /// <summary>Answers "not running" to everyone who waits for work that the stop keeps from being done. Answering twice is harmless.</summary>
+    /// <summary>
+    /// Answers everyone who waits for work that the stop keeps from being done: "not running", or, for an apply
+    /// that had taken effect when the stop gave up on the worker, its result. That one is counted and logged by
+    /// the worker if it comes back. Answering twice is harmless: the first answer stands.
+    /// </summary>
     private void Abandon(PendingApply? apply, List<(string CameraId, TaskCompletionSource<int> Done)> retries)
     {
+        ApplyResult? applied = null;
         if (apply is not null)
+        {
+            lock (_gate)
+            {
+                applied = apply.Applied;
+            }
+        }
+
+        if (apply is not null && applied is { } result)
+        {
+            Answer(apply, result);
+        }
+        else if (apply is not null)
         {
             foreach (TaskCompletionSource<ApplyResult> waiter in apply.Waiters)
             {
@@ -1022,7 +1103,15 @@ public sealed class MediaCore : IAsyncDisposable
     }
 
     /// <summary>A configuration that waits to be applied, and everyone who waits for it: the caller who asked for it last, and before it the callers of the ones it replaced.</summary>
-    private sealed record PendingApply(CoreConfiguration Desired, List<TaskCompletionSource<ApplyResult>> Waiters);
+    private sealed class PendingApply(CoreConfiguration desired, List<TaskCompletionSource<ApplyResult>> waiters)
+    {
+        public CoreConfiguration Desired { get; } = desired;
+
+        public List<TaskCompletionSource<ApplyResult>> Waiters { get; } = waiters;
+
+        /// <summary>Set under the core's lock at the swap: from then on the configuration runs, with this result. Read under the same lock.</summary>
+        public ApplyResult? Applied { get; set; }
+    }
 
     /// <summary>One stream as it runs: its pipeline, what it was made from, and how to stop it alone.</summary>
     private sealed class Running(StreamPipeline pipeline, CoreCamera camera, CoreStream stream) : IDisposable
