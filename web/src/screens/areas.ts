@@ -12,6 +12,7 @@ import type { ComponentType } from 'react';
 import { Devices } from './Devices';
 import { Live } from './Live';
 import { Placeholder } from './Placeholder';
+import { Timeline } from './Timeline';
 
 export interface ScreenProps {
   area: Area;
@@ -37,7 +38,7 @@ export interface Area {
  */
 export const AREAS: readonly Area[] = [
   { id: 'live', label: 'Live', icon: LayoutGrid, group: 'main', screen: Live },
-  { id: 'timeline', label: 'Timeline', icon: History, group: 'main', screen: Placeholder },
+  { id: 'timeline', label: 'Timeline', icon: History, group: 'main', screen: Timeline },
   { id: 'search', label: 'Search', icon: ScanSearch, group: 'main', screen: Placeholder },
   { id: 'rules', label: 'Rules', icon: Workflow, group: 'main', screen: Placeholder },
   { id: 'devices', label: 'Devices', icon: Cctv, group: 'main', screen: Devices },

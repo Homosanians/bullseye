@@ -1,4 +1,4 @@
-﻿import { expect, test } from 'vitest';
+import { expect, test } from 'vitest';
 import { browserZone, tickStep, ZoneClock } from './zoneClock';
 
 const HOUR = 3_600_000;

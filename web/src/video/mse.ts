@@ -1,4 +1,4 @@
-﻿/*
+/*
  * Media Source Extensions with a queue in front. A source buffer takes one operation at a
  * time and says when it is done; everything here (appends, an offset, a change of type, a
  * removal) waits its turn. The same class plays live streams and recordings: `live` adds what

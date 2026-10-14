@@ -11,8 +11,9 @@ import { ApiContext } from './api/context';
 import { sessionLost } from './api/sessionLost';
 import { App } from './App';
 import { SessionGate } from './screens/SessionGate';
-import { LiveSocketContext } from './video/context';
+import { FetchBytesContext, LiveSocketContext } from './video/context';
 import type { WebSocketLike } from './video/liveStream';
+import { RecordingsUnavailable, type FetchBytes } from './video/recordedPlayer';
 
 async function start() {
   // A control plane exists now, and a production build talks to it. Builds made with
@@ -21,9 +22,13 @@ async function start() {
   let mockFetch: Fetch | undefined;
   // The same goes for live video: the mocked box has a socket of its own, and no tile opens a real one.
   let mockSocket: ((url: string) => WebSocketLike) | undefined;
+  // And for recordings: the mocked box lists segments but has no files to play.
+  let mockFetchBytes: FetchBytes | undefined;
   if (import.meta.env.VITE_API_MOCK === '1') {
     mockFetch = (await import('./api/mock')).createMockFetch();
     mockSocket = (await import('./video/mockLive')).createMockLiveSocket;
+    mockFetchBytes = () =>
+      Promise.reject(new RecordingsUnavailable('The demo has no recordings to play.'));
   }
 
   const root = document.getElementById('root');
@@ -40,9 +45,11 @@ async function start() {
         })}
       >
         <LiveSocketContext value={mockSocket}>
-          <SessionGate>
-            {(session, signOut) => <App session={session} onSignOut={signOut} />}
-          </SessionGate>
+          <FetchBytesContext value={mockFetchBytes}>
+            <SessionGate>
+              {(session, signOut) => <App session={session} onSignOut={signOut} />}
+            </SessionGate>
+          </FetchBytesContext>
         </LiveSocketContext>
       </ApiContext>
     </StrictMode>,

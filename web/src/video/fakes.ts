@@ -1,4 +1,4 @@
-﻿/*
+/*
  * Stand-ins for the browser's socket, media source and video element, for tests only: jsdom
  * has no media stack, and the player's rules are about order and time, not about pictures.
  * Nothing in the app imports this file.

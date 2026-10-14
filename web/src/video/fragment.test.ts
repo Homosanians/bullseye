@@ -1,4 +1,4 @@
-﻿import { expect, test } from 'vitest';
+import { expect, test } from 'vitest';
 import { recordedFile } from './fakes';
 import { fileTimescale, fragmentStarts, startsWithKeyframe } from './fragment';
 

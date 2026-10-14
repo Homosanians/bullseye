@@ -1,4 +1,4 @@
-﻿import { afterEach, beforeEach, expect, test, vi, type MockInstance } from 'vitest';
+import { afterEach, beforeEach, expect, test, vi, type MockInstance } from 'vitest';
 import type { RecordedSegment } from '../api/types';
 import { FakeVideo, fakeSourceClass, recordedFile } from './fakes';
 import {

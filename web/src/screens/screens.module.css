@@ -509,3 +509,174 @@
     opacity: 1;
   }
 }
+
+/* ---------- Camera view and timeline (Task 34) ---------- */
+/* The picture is as wide as the page allows up to 960 px, a layout width of this view, not a token. */
+.cameraView {
+  max-width: 960px;
+}
+
+.tileLink {
+  color: inherit;
+  text-decoration: none;
+}
+
+.tileLink:hover,
+.tileLink:focus-visible {
+  text-decoration: underline;
+}
+
+.timelineControls,
+.timelineNav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+.timelineControls:empty {
+  display: none;
+}
+
+.timelineDay {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+}
+
+.timelineDay input {
+  height: var(--size-control);
+  padding: 0 var(--space-2);
+  border: var(--border-width) solid var(--color-border-control);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-page);
+  color: var(--color-text-primary);
+  font: inherit;
+}
+
+/*
+ * The bar: ticks in the top 20 px, footage below them. Footage is filled; lost footage is
+ * striped in the warning colour (a pattern as well as a colour); footage only in the other
+ * quality is hatched lightly; where nothing was recorded the bar stays empty.
+ */
+.timelineBar {
+  position: relative;
+  height: calc(var(--size-tile) + var(--space-5));
+  margin-top: var(--space-2);
+  overflow: hidden;
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-control);
+  cursor: pointer;
+  touch-action: none;
+  user-select: none;
+}
+
+.timelineBar:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 1px;
+}
+
+.timelineCoverage,
+.timelineOther,
+.timelineDrop,
+.timelineFuture {
+  position: absolute;
+  top: var(--space-5);
+  bottom: 0;
+}
+
+.timelineCoverage {
+  background: var(--color-accent-line);
+}
+
+.timelineOther,
+.legendOther {
+  background: repeating-linear-gradient(
+    135deg,
+    var(--color-accent-subtle) 0 3px,
+    transparent 3px 6px
+  );
+}
+
+.timelineDrop,
+.legendDrop {
+  background: repeating-linear-gradient(
+    45deg,
+    var(--color-status-warning) 0 3px,
+    var(--color-surface-page) 3px 6px
+  );
+}
+
+.timelineDrop {
+  min-width: 2px;
+}
+
+.timelineFuture {
+  background: var(--color-surface-hover);
+  opacity: 0.6;
+}
+
+.timelineTick {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  padding-left: var(--space-1);
+  border-left: var(--border-width) solid var(--color-chart-grid);
+  color: var(--color-chart-axis-text);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-md);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.timelineCursor {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--color-accent);
+  pointer-events: none;
+}
+
+.timelineLegend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-4);
+  margin-top: var(--space-2);
+  color: var(--color-text-tertiary-small);
+  font-size: var(--font-size-sm);
+}
+
+.timelineLegend > span {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.legendCoverage,
+.legendOther,
+.legendDrop,
+.legendNone {
+  display: inline-block;
+  width: var(--space-4);
+  height: var(--space-3);
+  border: var(--border-width) solid var(--color-border);
+}
+
+.legendCoverage {
+  background: var(--color-accent-line);
+}
+
+.legendNone {
+  background: var(--color-surface-control);
+}
+
+.timelineZone {
+  flex-basis: 100%;
+}

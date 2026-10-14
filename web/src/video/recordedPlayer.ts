@@ -1,4 +1,4 @@
-﻿/*
+/*
  * Plays recordings from a moment on (decision D8): the server's segment files as they are,
  * each placed on the player's timeline by its start time, through the same MsePlayer the live
  * tiles use.
@@ -69,6 +69,17 @@ export class RecordingFetchError extends Error {
   constructor(readonly status: number) {
     super(`The recording could not be fetched (${status}).`);
     this.name = 'RecordingFetchError';
+  }
+}
+
+/**
+ * Recordings cannot be had from here at all (the demo build has none): said at once, not tried
+ * again.
+ */
+export class RecordingsUnavailable extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'RecordingsUnavailable';
   }
 }
 
@@ -402,6 +413,7 @@ export class RecordedPlayer {
         });
       } catch (error) {
         if (isAbort(error) || run.abort.signal.aborted) throw new Superseded();
+        if (error instanceof RecordingsUnavailable) throw error;
         if (error instanceof RecordingFetchError) {
           if (error.status === 404) return 'gone';
           if (error.status === 401) {
