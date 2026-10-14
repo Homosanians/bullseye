@@ -17,6 +17,7 @@ public class SettingsApiTests
     private static readonly string[] InheritEventDays = [SettingPaths.RetentionEventDays];
     private static readonly string[] InheritTotalDays = [SettingPaths.RetentionTotalDays];
     private static readonly string[] InheritUnknown = ["no.such.setting"];
+    private static readonly string[] InheritLogRules = [SettingPaths.LogRules];
 
     private static async Task<ControlHostFixture> HostAsync(bool withCamera = false)
     {
@@ -430,5 +431,19 @@ public class SettingsApiTests
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Equal(0, (await GetAsync(host.Client, "settings")).GetProperty("revision").GetInt64());
+    }
+
+    [Fact]
+    public async Task Log_rules_are_refused_until_a_later_release_reads_them()
+    {
+        await using ControlHostFixture host = await HostAsync();
+
+        (HttpStatusCode status, JsonElement problem, _) = await SetAsync(host.Client, "settings", new() { [SettingPaths.LogRules] = new object[] { new { level = "debug" } } });
+        (HttpStatusCode inherit, _, _) = await PatchAsync(host.Client, "settings", new { inherit = InheritLogRules });
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, status);
+        Assert.Equal(SettingPaths.LogRules, Assert.Single(problem.GetProperty("errors").EnumerateArray()).GetProperty("path").GetString());
+        Assert.Equal(HttpStatusCode.OK, inherit);
+        Assert.Equal(0, ConfigVersion(host));
     }
 }

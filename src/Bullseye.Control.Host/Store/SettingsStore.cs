@@ -237,6 +237,13 @@ public sealed class SettingsStore
             }
         }
 
+        // Each process takes its log rules from how it was started until the log viewer of a later
+        // release reads this setting: a rule stored now would do nothing, then take effect unremembered.
+        if (changes.ContainsKey(SettingPaths.LogRules))
+        {
+            problems.Add(new SettingProblem(SettingPaths.LogRules, "Log rules are not available yet; the log level is set when Bullseye starts (BULLSEYE_LOG_LEVEL)."));
+        }
+
         foreach (string? path in inherit ?? [])
         {
             if (path is null)
