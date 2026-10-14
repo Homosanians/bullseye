@@ -1,5 +1,7 @@
 import { expect, test, vi } from 'vitest';
 import { ApiError, createApiClient } from './client';
+import { EVENTS_ONLY_REFUSAL } from './mockSettings';
+import { SETTING_DEFAULTS } from './settingDefaults';
 import {
   MOCK_ADMIN_PASSWORD,
   MOCK_ADMIN_USERNAME,
@@ -679,4 +681,28 @@ test('a camera added at a documentation-range address fails its test in the way 
 
   const ordinary = await client.testAdoption((await add('rtsp://192.0.2.81/sub')).id);
   expect(ordinary.passed).toBe(true);
+});
+
+test('events only is refused at both layers in this release, without the value', async () => {
+  const { client } = box();
+
+  const global = await problemOf(
+    client.updateSettings({ values: { 'recording.mode': 'events_only' } }),
+  );
+  const camera = await problemOf(
+    client.updateCameraSettings('gate', { values: { 'recording.mode': 'events_only' } }),
+  );
+
+  for (const refused of [global, camera]) {
+    expect(refused.errors).toEqual([{ path: 'recording.mode', message: EVENTS_ONLY_REFUSAL }]);
+  }
+  expect(entry(await client.getSettings(), 'recording.mode')?.value).toBe('always');
+});
+
+test('every setting the mock lists has a built-in default in the shared copy', async () => {
+  const { client } = box();
+  for (const value of (await client.getSettings()).values) {
+    expect(Object.hasOwn(SETTING_DEFAULTS, value.path), value.path).toBe(true);
+    expect(value.value).toEqual(SETTING_DEFAULTS[value.path]);
+  }
 });

@@ -1,0 +1,38 @@
+import type { SettingData } from './types';
+
+/**
+ * The built-in default of each setting, as the server ships them (`BuiltInDefaults` in
+ * `src/Bullseye.Control.Domain/Settings/SettingsLayer.cs`). A hand copy: the settings answer
+ * says where a value comes from but not what the default is, and "Reset to default (30 days)"
+ * needs to say it. Seconds and bytes are written as the API writes them. `null` is "unset".
+ */
+export const SETTING_DEFAULTS: Readonly<Record<string, SettingData | null>> = {
+  'recording.mode': 'always',
+  'recording.streams': 'both',
+  'recording.audio': false,
+  'recording.segment_length': 60,
+  'events.pre_roll': 5,
+  'events.post_roll': 10,
+  'events.counted': [{ source: 'onvif_profile_m' }, { source: 'server_analytics' }],
+  'events.hold_window': 600,
+  'retention.total_days': 30,
+  'retention.tiered': false,
+  'retention.high_quality_days': 14,
+  'retention.event_days': null,
+  'storage.space_limit_percent': 90,
+  'storage.space_limit_bytes': null,
+  'storage.write_queue_budget_bytes': null,
+  'storage.slow_disk_priority': 'protect_low_quality',
+  'storage.locked_share_warning_percent': 20,
+  'streams.main.silence_timeout': 20,
+  'streams.sub.silence_timeout': 20,
+  'system.log_rules': [],
+  'privacy.jurisdiction': 'none',
+  'analysis.face_recognition': false,
+  'analysis.unknown_face_days': 14,
+};
+
+/** The default of a setting, or undefined for a setting this copy does not know. */
+export function settingDefault(path: string): SettingData | null | undefined {
+  return Object.hasOwn(SETTING_DEFAULTS, path) ? SETTING_DEFAULTS[path] : undefined;
+}

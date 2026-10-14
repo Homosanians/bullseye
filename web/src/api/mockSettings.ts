@@ -5,6 +5,7 @@
  * (Task 27): each scope lists only the settings that may be set there; a refusal never repeats
  * a submitted value; the order of the checks is stale revision, unreadable layer, validation.
  */
+import { SETTING_DEFAULTS } from './settingDefaults';
 import type { FieldError, SettingData, Settings, UpdateSettingsRequest } from './types';
 
 type Level = 'global' | 'camera';
@@ -22,6 +23,10 @@ interface MockSetting {
   /** Refused whatever the value (the log rules, set at start only). */
   refuse?: string;
 }
+
+/** The server's refusal of `events_only` in this release (decision D24), word for word. */
+export const EVENTS_ONLY_REFUSAL =
+  'Events only needs events, which come with a later release; use always or never.';
 
 const BOTH = ['global', 'camera'] as const;
 const GLOBAL = ['global'] as const;
@@ -88,7 +93,7 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
   {
     path: 'recording.mode',
     levels: BOTH,
-    fallback: 'always',
+    fallback: SETTING_DEFAULTS['recording.mode'] ?? null,
     unit: 'mode',
     description: 'Always, Events only or Never.',
     check: oneOf(['always', 'events_only', 'never']),
@@ -96,7 +101,7 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
   {
     path: 'recording.streams',
     levels: BOTH,
-    fallback: 'both',
+    fallback: SETTING_DEFAULTS['recording.streams'] ?? null,
     unit: 'streams',
     description: 'Record main, sub or both.',
     check: oneOf(['main', 'sub', 'both']),
@@ -104,7 +109,7 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
   {
     path: 'recording.audio',
     levels: BOTH,
-    fallback: false,
+    fallback: SETTING_DEFAULTS['recording.audio'] ?? null,
     unit: 'on/off',
     description: 'Record audio.',
     check: onOff,
@@ -112,7 +117,7 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
   {
     path: 'recording.segment_length',
     levels: GLOBAL,
-    fallback: 60,
+    fallback: SETTING_DEFAULTS['recording.segment_length'] ?? null,
     unit: 'seconds',
     description: 'Seconds per segment file.',
     check: seconds(2, 600),
@@ -120,7 +125,7 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
   {
     path: 'events.pre_roll',
     levels: BOTH,
-    fallback: 5,
+    fallback: SETTING_DEFAULTS['events.pre_roll'] ?? null,
     unit: 'seconds',
     description: 'Kept before an event starts.',
     check: seconds(0, 600),
@@ -128,7 +133,7 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
   {
     path: 'events.post_roll',
     levels: BOTH,
-    fallback: 10,
+    fallback: SETTING_DEFAULTS['events.post_roll'] ?? null,
     unit: 'seconds',
     description: 'Kept after an event ends.',
     check: seconds(0, 600),
@@ -136,7 +141,7 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
   {
     path: 'events.counted',
     levels: BOTH,
-    fallback: [{ source: 'onvif_profile_m' }, { source: 'server_analytics' }],
+    fallback: SETTING_DEFAULTS['events.counted'] ?? null,
     unit: 'sources and kinds',
     description: 'Which event sources and kinds protect footage and alert.',
     check: () => null,
@@ -144,7 +149,7 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
   {
     path: 'events.hold_window',
     levels: BOTH,
-    fallback: 600,
+    fallback: SETTING_DEFAULTS['events.hold_window'] ?? null,
     unit: 'seconds',
     description: 'How long unprotected segments wait before deletion in Events only.',
     check: seconds(0, 86_400),
@@ -152,7 +157,7 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
   {
     path: 'retention.total_days',
     levels: BOTH,
-    fallback: 30,
+    fallback: SETTING_DEFAULTS['retention.total_days'] ?? null,
     unit: 'days',
     description: 'How long anything recorded is kept.',
     check: days,
@@ -160,7 +165,7 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
   {
     path: 'retention.tiered',
     levels: BOTH,
-    fallback: false,
+    fallback: SETTING_DEFAULTS['retention.tiered'] ?? null,
     unit: 'on/off',
     description: 'Keep high quality for fewer days than low quality.',
     check: onOff,
@@ -168,7 +173,7 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
   {
     path: 'retention.high_quality_days',
     levels: BOTH,
-    fallback: 14,
+    fallback: SETTING_DEFAULTS['retention.high_quality_days'] ?? null,
     unit: 'days',
     description: 'How long the main stream is kept when tiered; at most the total days.',
     check: days,
@@ -176,7 +181,7 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
   {
     path: 'retention.event_days',
     levels: BOTH,
-    fallback: null,
+    fallback: SETTING_DEFAULTS['retention.event_days'] ?? null,
     optional: true,
     unit: 'days',
     description: 'How long event footage is kept; unset means the total days.',
@@ -185,7 +190,7 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
   {
     path: 'storage.space_limit_percent',
     levels: GLOBAL,
-    fallback: 90,
+    fallback: SETTING_DEFAULTS['storage.space_limit_percent'] ?? null,
     unit: 'percent',
     description: 'Space limit as a share of the recordings volume; 1 to 100.',
     check: percent,
@@ -193,7 +198,7 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
   {
     path: 'storage.space_limit_bytes',
     levels: GLOBAL,
-    fallback: null,
+    fallback: SETTING_DEFAULTS['storage.space_limit_bytes'] ?? null,
     optional: true,
     unit: 'bytes',
     description: 'Space limit in bytes; when set, replaces the percent.',
@@ -202,7 +207,7 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
   {
     path: 'storage.write_queue_budget_bytes',
     levels: GLOBAL,
-    fallback: null,
+    fallback: SETTING_DEFAULTS['storage.write_queue_budget_bytes'] ?? null,
     optional: true,
     unit: 'bytes',
     description:
@@ -212,7 +217,7 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
   {
     path: 'storage.slow_disk_priority',
     levels: GLOBAL,
-    fallback: 'protect_low_quality',
+    fallback: SETTING_DEFAULTS['storage.slow_disk_priority'] ?? null,
     unit: 'priority',
     description: 'Which stream keeps its queue when the disk is too slow.',
     check: oneOf(['protect_low_quality', 'protect_high_quality', 'equal']),
@@ -220,7 +225,7 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
   {
     path: 'storage.locked_share_warning_percent',
     levels: GLOBAL,
-    fallback: 20,
+    fallback: SETTING_DEFAULTS['storage.locked_share_warning_percent'] ?? null,
     unit: 'percent',
     description: 'Warn when locked clips pass this share of the space limit; 1 to 100.',
     check: percent,
@@ -228,7 +233,7 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
   {
     path: 'streams.main.silence_timeout',
     levels: BOTH,
-    fallback: 20,
+    fallback: SETTING_DEFAULTS['streams.main.silence_timeout'] ?? null,
     unit: 'seconds',
     description: 'Silence on the main stream before its session is restarted.',
     check: seconds(1, 3600),
@@ -236,7 +241,7 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
   {
     path: 'streams.sub.silence_timeout',
     levels: BOTH,
-    fallback: 20,
+    fallback: SETTING_DEFAULTS['streams.sub.silence_timeout'] ?? null,
     unit: 'seconds',
     description: 'Silence on the sub stream before its session is restarted.',
     check: seconds(1, 3600),
@@ -244,7 +249,7 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
   {
     path: 'system.log_rules',
     levels: GLOBAL,
-    fallback: [],
+    fallback: SETTING_DEFAULTS['system.log_rules'] ?? null,
     unit: 'rules',
     description: 'Minimum log level by component or by attribute.',
     check: () => null,
@@ -254,7 +259,7 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
   {
     path: 'privacy.jurisdiction',
     levels: GLOBAL,
-    fallback: 'none',
+    fallback: SETTING_DEFAULTS['privacy.jurisdiction'] ?? null,
     unit: 'preset',
     description: 'Jurisdiction preset that suggests starting values; "none" for no preset.',
     check: (value) =>
@@ -265,7 +270,7 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
   {
     path: 'analysis.face_recognition',
     levels: BOTH,
-    fallback: false,
+    fallback: SETTING_DEFAULTS['analysis.face_recognition'] ?? null,
     unit: 'on/off',
     description: 'Recognize faces; off unless switched on.',
     check: onOff,
@@ -273,7 +278,7 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
   {
     path: 'analysis.unknown_face_days',
     levels: BOTH,
-    fallback: 14,
+    fallback: SETTING_DEFAULTS['analysis.unknown_face_days'] ?? null,
     unit: 'days',
     description: 'How long faces of unknown people are kept: 0 discards at once, or indefinitely.',
     check: (value) =>
@@ -393,6 +398,10 @@ export function createMockSettings(hasCamera: (id: string) => boolean) {
             : [{ path, message: 'This setting always has a value; inherit it instead.' }];
         }
         if (setting.refuse) return [{ path, message: setting.refuse }];
+        // Decision D24 (`SettingsStore.cs`): events only needs events, which are Phase 2.
+        if (path === 'recording.mode' && value === 'events_only') {
+          return [{ path, message: EVENTS_ONLY_REFUSAL }];
+        }
         if (path === 'events.counted') return countedProblems(value);
         const message = setting.check(value);
         return message ? [{ path, message }] : [];
