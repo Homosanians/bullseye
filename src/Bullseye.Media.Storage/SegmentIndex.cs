@@ -701,6 +701,56 @@ public sealed class SegmentIndex : IDisposable
     }
 
     /// <summary>
+    /// Every stream that has at least one closed row, ordered by camera and stream: the cameras that still have footage on
+    /// the volume, those that are configured and those that are not (a removed camera's footage stays until it ages out).
+    /// Open segments and closed ones whose row is not written yet do not count. One search of the key per stream, so it
+    /// costs no more on a full volume than on an empty one.
+    /// </summary>
+    public IReadOnlyList<(string CameraId, StreamRole Stream)> ClosedStreams()
+    {
+        var streams = new List<(string CameraId, StreamRole Stream)>();
+        SqliteConnection connection = RentReader();
+        try
+        {
+            using SqliteCommand first = Command(connection, SegmentIndexSql.FirstStream);
+            using SqliteCommand next = Command(connection, SegmentIndexSql.NextStream);
+            SqliteParameter camera = next.Parameters.Add("$camera", SqliteType.Text);
+            SqliteParameter stream = next.Parameters.Add("$stream", SqliteType.Integer);
+            SqliteCommand command = first;
+            while (true)
+            {
+                using SqliteDataReader reader = command.ExecuteReader();
+                if (!reader.Read())
+                {
+                    return streams;
+                }
+
+                string id = reader.GetString(0);
+                long number = reader.GetInt64(1);
+                streams.Add((id, StreamOf(number)));
+                camera.Value = id;
+                stream.Value = number;
+                command = next;
+            }
+        }
+        finally
+        {
+            ReturnReader(connection);
+        }
+    }
+
+    /// <summary>
+    /// The length of a segment in 90 kHz ticks as its file says, from its whole fragments, read the way a reconcile reads
+    /// it: zero when nothing in it can be read, null when the store does not have it. For a caller that must not take a
+    /// row's word for it, such as retention before it deletes a file whose size is not the row's.
+    /// </summary>
+    public static long? DurationInFile(ISegmentStore store, SegmentId id)
+    {
+        ArgumentNullException.ThrowIfNull(store);
+        return DurationOf(store, id);
+    }
+
+    /// <summary>
     /// The count and bytes of the closed segments, kept by the database with every change, and the bytes
     /// of the segments in memory. They account for everything on disk only while <see cref="IsComplete"/> is true.
     /// </summary>
