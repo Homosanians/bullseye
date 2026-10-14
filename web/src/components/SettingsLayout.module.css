@@ -56,7 +56,7 @@
 }
 
 .item[aria-current='page'] {
-  background: var(--color-surface-bar);
+  background: var(--color-surface-menu-active);
   color: var(--color-text-accent);
 }
 

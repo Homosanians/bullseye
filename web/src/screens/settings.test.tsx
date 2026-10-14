@@ -134,20 +134,19 @@ test('the bare settings address shows General, marked in the menu on a wide scre
 
 test('on a phone the bare settings address is the menu page, where nothing is current', async () => {
   window.location.hash = '#/settings';
-  const original = window.matchMedia;
-  window.matchMedia = ((query: string) => ({
+  vi.stubGlobal('matchMedia', (query: string) => ({
     matches: query === '(max-width: 767px)',
     media: query,
     addEventListener: () => undefined,
     removeEventListener: () => undefined,
-  })) as unknown as typeof window.matchMedia;
+  }));
   try {
     renderSettings();
     const menu = screen.getByRole('navigation', { name: 'Settings' });
     expect(within(menu).queryByRole('link', { current: 'page' })).not.toBeInTheDocument();
     await general();
   } finally {
-    window.matchMedia = original;
+    vi.unstubAllGlobals();
   }
 });
 
@@ -994,7 +993,7 @@ test('a camera row opens a docked panel on its facts; the page stays usable', as
   window.location.hash = '#/settings/cameras';
   renderSettings();
   const table = await screen.findByRole('table', { name: 'Cameras' });
-  expect(within(table).getAllByText('Online').length).toBeGreaterThan(0);
+  expect((await within(table).findAllByText('Online')).length).toBeGreaterThan(0);
   expect(within(table).getByText('Offline')).toBeInTheDocument();
 
   await user.click(await within(table).findByRole('button', { name: 'Gate' }));

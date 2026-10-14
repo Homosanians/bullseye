@@ -35,7 +35,7 @@
 
 .primary:disabled {
   background: var(--color-accent-disabled);
-  color: var(--color-text-on-accent);
+  color: var(--color-text-on-accent-disabled);
 }
 
 /* Tightened (Task 42): the near-white fill could not be seen on white or on the dark page. */

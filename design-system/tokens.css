@@ -20,6 +20,8 @@
   --color-surface-raised: #ffffff;        /* setting group card, side panel, popover, usage popover */
   --color-surface-menu: #ffffff;          /* settings menu column */
   --color-surface-pill: #ffffff;          /* the selected pill of a segmented track or a capsule tab bar */
+  --color-surface-menu-active: #f4f4f7;   /* the current item of the settings menu */
+  --color-text-on-accent-disabled: #ffffff; /* text of a disabled primary button */
   --color-surface-warning: #fff4e0;       /* warning callout */
   --color-surface-danger: #fdecec;        /* danger callout */
 
@@ -189,6 +191,10 @@
     --color-surface-raised: #18191c;
     --color-surface-menu: #161719;
     --color-surface-pill: #33363b;
+  --color-surface-menu-active: #232528;
+  --color-text-on-accent-disabled: #8e9196;
+    --color-surface-menu-active: #232528;
+    --color-text-on-accent-disabled: #8e9196;
     --color-surface-warning: #33270f;
     --color-surface-danger: #3a1a1b;
     --color-border: #2a2c30;

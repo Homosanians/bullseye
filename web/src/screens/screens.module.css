@@ -218,7 +218,7 @@
   gap: var(--space-4);
   min-height: 100vh;
   padding: var(--space-4);
-  background: var(--color-surface-bar);
+  background: var(--color-surface-page);
 }
 
 .gateMessage {
@@ -235,7 +235,7 @@
   padding: var(--space-4);
   border: var(--border-width) solid var(--color-border);
   border-radius: var(--radius-control);
-  background: var(--color-surface-page);
+  background: var(--color-surface-raised);
 }
 
 .signInTitle {

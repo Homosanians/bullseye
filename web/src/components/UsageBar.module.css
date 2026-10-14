@@ -87,6 +87,8 @@
   height: var(--space-2);
   border-radius: var(--radius-round);
   background: var(--segment);
+  /* A ring, so the light segments' dots show on the card (3:1 for a graphic). */
+  box-shadow: 0 0 0 var(--border-width) var(--color-text-tertiary);
 }
 
 .markerKey {
