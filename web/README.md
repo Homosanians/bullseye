@@ -1,6 +1,6 @@
 # Bullseye web UI
 
-The first slice of the web UI: the app shell, the Devices table and the camera adoption modal. Vite, React and strict TypeScript; plain CSS modules on the design tokens; no component library and no CSS framework.
+The first slices of the web UI: the app shell, the live grid, the Devices table and the camera adoption modal. Vite, React and strict TypeScript; plain CSS modules on the design tokens; no component library and no CSS framework.
 
 The app asks who is signed in before it shows anything: a new box gets the first-run screen that makes the admin account, a box with an account gets the sign-in screen, and a lost session (any 401 `session-required`) returns to it, keeping the address. The top bar holds the health indicator (a quiet dot, amber with the reason when something needs attention, details on a click) and the account menu with Sign out. A production build talks to the control plane on its own origin with a session cookie that the page never reads. In development and in the e2e build the API is answered in memory by `src/api/mock.ts` so the app can be worked on without a box; the app makes no network request outside its own origin, and the font is bundled, so it renders the same on a box without internet access.
 
@@ -32,14 +32,15 @@ Two build flags, set in `.env.development` and `.env.e2e` and absent from a prod
 
 ## Layout
 
-| Path               | Content                                                                                                                                                                                                        |
-| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/styles/`      | `tokens.css` (copied, see below) and `base.css`                                                                                                                                                                |
-| `src/components/`  | The base components, each with its CSS module and tests                                                                                                                                                        |
-| `src/api/`         | `types.ts`: the API shapes and the route map, the contract the control plane implements; `client.ts`: the typed client; `shapes.ts`: the runtime checks of what the server sends; `mock.ts`: the in-memory API |
-| `src/screens/`     | `areas.ts`: the list of areas with their screens; Devices, the adoption modal, the placeholder, the component gallery                                                                                          |
-| `e2e/`             | Playwright tests, including the dimension check against the tokens                                                                                                                                             |
-| `public/licenses/` | The licenses of the bundled font (Lato, SIL OFL 1.1) and icons (Lucide, ISC); they ship in `dist/licenses/`                                                                                                    |
+| Path               | Content                                                                                                                                                                                                                                             |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/styles/`      | `tokens.css` (copied, see below) and `base.css`                                                                                                                                                                                                     |
+| `src/components/`  | The base components, each with its CSS module and tests                                                                                                                                                                                             |
+| `src/api/`         | `types.ts`: the API shapes and the route map, the contract the control plane implements; `client.ts`: the typed client; `shapes.ts`: the runtime checks of what the server sends; `mock.ts`: the in-memory API                                      |
+| `src/screens/`     | `areas.ts`: the list of areas with their screens; Devices, the adoption modal, the placeholder, the component gallery                                                                                                                               |
+| `src/video/`       | Live video without React: `liveStream.ts` (the socket and when to connect again), `mse.ts` (the media source player), `livePlayer.ts` (the two together), `liveGrid.ts` (the limit and the on-screen rule), `mockLive.ts` (the mocked box's socket) |
+| `e2e/`             | Playwright tests, including the dimension check against the tokens                                                                                                                                                                                  |
+| `public/licenses/` | The licenses of the bundled font (Lato, SIL OFL 1.1) and icons (Lucide, ISC); they ship in `dist/licenses/`                                                                                                                                         |
 
 Routes are hash routes, and asset and API paths are relative, so the build works under any base path. The first segment picks the area and the rest goes to the area's screen as `path` (`#/devices/gate` gives Devices the path `gate`). Adding a screen is one line in `src/screens/areas.ts`.
 
@@ -50,6 +51,18 @@ Routes are hash routes, and asset and API paths are relative, so the build works
 - A call fails in one of three ways: `ApiError` (the server answered with an error, with its problem details), `NetworkError` (no answer arrived) or `MalformedResponseError` (a 2xx that is not the promised shape). The screens word each differently.
 - The UI branches on a problem's `type` URI, never on the status. A camera that refuses its login is a 422 with `urn:bullseye:problem:camera-login-refused`; 401 is left for the user's own session.
 - Leaving the adoption modal after the login (Cancel, Escape, the backdrop, or the screen going away) sends `DELETE adoptions/{id}`. A closed tab sends nothing, so the server must also expire abandoned adoptions.
+
+## Live view
+
+The landing area is a grid with a tile per camera. A tile plays the sub stream, or the main stream when its switch says so, over a WebSocket of fragmented MP4 into Media Source Extensions. The socket is on the page's own origin and is authenticated by the session cookie.
+
+- **What plays.** Only tiles on screen in a visible tab: a tile connects after 250 ms on screen and lets go 2 s after it left. At most 36 streams play at once on a page; the tiles beyond that are the last ones of the grid, say so, and start when a place comes free. The list of cameras is read again every 30 s and when the tab is shown again; tiles whose camera did not change play on.
+- **The live edge.** A tile plays 0.5 s behind the newest frame. With more than 1 s buffered ahead it jumps to that point; after a stall it holds the picture until 0.5 s are buffered again. A camera whose frames are 0.4 s or longer (2 frames a second and slower) is not played but stepped: the video is paused and moved to the middle of each new frame, so every frame shows, one frame late, without a stall. It plays again when its frames are shorter than 0.3 s. It keeps 10 s behind the playhead and removes older video, only up to a keyframe.
+- **Reconnecting.** Close code 4001 (the stream restarted) connects again at once and keeps the last picture until the next one is decoded; for 3 s after it "no stream yet" is expected, shows nothing and is asked again every 250 ms. 4002 (too slow) and a broken connection wait 0.5 s, doubling to 5 s. 4004 (no stream yet) waits 1 s, then 2 s each time, and says "Waiting for camera"; a camera the box has as offline is asked every 30 s. The waits start over after 5 s of playback. A playing stream without a frame for 3 s (or three of its frame intervals, if longer) says "No signal" and keeps its socket. A connection that delivers nothing for 35 s is made again (the server lets a stream be silent for up to 30 s).
+- **What a tile says.** Its state is text beside the camera's name: Connecting…, Live, No signal, Reconnecting…, Waiting for camera, Offline (a camera the box has as offline; the tile still asks for its stream), Cannot play (with the codec, when this device cannot decode it; then no socket is opened and no place is taken), Signed out, Paused, Not playing.
+- **The mock has no picture.** `src/video/mockLive.ts` speaks the socket's control flow only: one camera's stream is described and stays silent, the others answer "no stream yet". Playing real video is tested against the running stack.
+
+The rules and their numbers are constants at the top of `src/video/mse.ts`, `liveStream.ts` and `liveGrid.ts`, each with its reason.
 
 ## How the tokens flow
 
