@@ -344,4 +344,33 @@ public class CameraLoginTests
 
         Assert.DoesNotContain("hunter2", login.ToString(), StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void The_file_becomes_the_configuration_the_core_runs_on_with_logins_from_the_environment()
+    {
+        HostConfiguration file = HostConfiguration.Parse("""
+            {
+              "volumeRoot": "recordings",
+              "segmentSeconds": 10,
+              "cameras": [
+                { "id": "gate", "credentialsEnv": "SIM_GATE", "streams": [
+                  { "role": "main", "address": "rtsp://192.0.2.10/main", "silenceSeconds": 40 },
+                  { "role": "sub", "address": "rtsp://192.0.2.10/sub" } ] },
+                { "id": "yard", "credentialsEnv": "SIM_YARD", "streams": [ { "role": "main", "address": "rtsp://192.0.2.11/main" } ] }
+              ]
+            }
+            """);
+        var environment = new Dictionary<string, string?> { ["SIM_GATE_USER"] = "viewer", ["SIM_GATE_PASSWORD"] = "sim-password" };
+
+        CoreConfiguration core = file.ToCore(name => environment.GetValueOrDefault(name), out IReadOnlyList<(string CameraId, string Problem)> problems);
+
+        Assert.Equal((1L, TimeSpan.FromSeconds(10), 90d), (core.Version, core.SegmentLength, core.SpaceLimitPercent));
+        Assert.Equal(("viewer", "sim-password"), (core.Cameras[0].UserName, core.Cameras[0].Password));
+        Assert.Equal([TimeSpan.FromSeconds(40), TimeSpan.FromSeconds(20)], core.Cameras[0].Streams.Select(stream => stream.SilenceTimeout));
+        Assert.All(core.Cameras.SelectMany(camera => camera.Streams), stream => Assert.True(stream.Recorded));
+        Assert.Null(core.Cameras[1].UserName);
+        (string cameraId, string problem) = Assert.Single(problems);
+        Assert.Equal("yard", cameraId);
+        Assert.Contains("SIM_YARD_USER", problem, StringComparison.Ordinal);
+    }
 }
