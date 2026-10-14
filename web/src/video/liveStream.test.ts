@@ -577,3 +577,71 @@ test('a stream started again after a stop begins from the beginning', () => {
     'reconnecting',
   ]);
 });
+
+test('after a reconnect for silence the server’s old frame is not called live, until frames really come', () => {
+  const { live, states, plays, at } = stream();
+  live.start();
+  plays(0);
+  vi.advanceTimersByTime(MEDIA_TIMEOUT_MS);
+  expect(states.at(-1)?.[0]).toBe('reconnecting');
+  vi.advanceTimersByTime(500);
+
+  // The hub hands out what it has: one fragment, thirty-five seconds old.
+  const second = plays(1);
+  expect(states.at(-1)?.[0]).toBe('stalled');
+  // More of the same backlog, in the same burst, proves nothing either.
+  vi.advanceTimersByTime(100);
+  second.binary([2]);
+  expect(states.at(-1)?.[0]).toBe('stalled');
+
+  vi.advanceTimersByTime(401);
+  second.binary([3]);
+  expect(states.map(([state]) => state)).toEqual([
+    'connecting',
+    'playing',
+    'stalled',
+    'reconnecting',
+    'stalled',
+    'playing',
+  ]);
+  // From here it is an ordinary playing stream: three seconds without a frame is a stall.
+  vi.advanceTimersByTime(STALL_MS);
+  expect(states.at(-1)?.[0]).toBe('stalled');
+  expect(at(1).closed).toBe(false);
+});
+
+test('a camera of one frame in five seconds, its pace known from the device list, never reads as stalled', () => {
+  const { live, states, plays } = stream({ frameIntervalMs: 5000 });
+  live.start();
+  const socket = plays(0);
+
+  for (let frame = 0; frame < 6; frame++) {
+    vi.advanceTimersByTime(5000);
+    socket.binary([frame]);
+  }
+  expect(states.map(([state]) => state)).toEqual(['connecting', 'playing']);
+
+  // Three of its intervals without a frame is a stall for it too.
+  vi.advanceTimersByTime(14_999);
+  expect(states.at(-1)?.[0]).toBe('playing');
+  vi.advanceTimersByTime(1);
+  expect(states.at(-1)?.[0]).toBe('stalled');
+});
+
+test('the few milliseconds between the frames of the first burst are not taken for the camera’s pace', () => {
+  const { live, states, plays } = stream();
+  live.start();
+  const socket = plays(0);
+  for (let frame = 0; frame < 5; frame++) {
+    vi.advanceTimersByTime(2);
+    socket.binary([frame]);
+  }
+
+  for (let frame = 0; frame < 5; frame++) {
+    vi.advanceTimersByTime(5000);
+    socket.binary([frame]);
+  }
+
+  // Unknown pace: stalled once, at three seconds. One real interval settles it; no flapping after.
+  expect(states.map(([state]) => state)).toEqual(['connecting', 'playing', 'stalled', 'playing']);
+});

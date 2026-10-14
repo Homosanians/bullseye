@@ -81,6 +81,10 @@ export const RESTART_GRACE_MS = 3000;
 export const RESTART_RETRY_MS = 250;
 /** A playing stream without a frame for this long, or for three frame intervals if that is longer, is stalled. */
 export const STALL_MS = 3000;
+/** Fragments closer together than this are a burst from the server's cache, not the camera's pace. */
+const MIN_FRAME_INTERVAL_MS = 20;
+/** After a reconnect for silence, a fragment this long after the connection's first one is a new frame. */
+const FRESH_AFTER_MS = 500;
 /** How long one connection must have played before the count of failures starts over. */
 export const STABLE_PLAY_MS = 5000;
 /**
@@ -149,6 +153,12 @@ export interface LiveStreamOptions {
    * that is known to be offline and need not be asked for that often.
    */
   waitForStreamMs?: number;
+  /**
+   * The time between two frames of this camera, in milliseconds, where it is known before the
+   * stream says it (the device list has the frame rate). Without it a camera slower than one
+   * frame in three seconds reads as stalled until its second frame has come.
+   */
+  frameIntervalMs?: number;
 }
 
 export class LiveStream {
@@ -166,8 +176,15 @@ export class LiveStream {
    * a stall that ended) is not taken for it. Zero while it is not known.
    */
   private get frameInterval(): number {
-    return this.intervals.length === 0 ? 0 : Math.min(...this.intervals);
+    const observed = this.intervals.length === 0 ? 0 : Math.min(...this.intervals);
+    return Math.max(this.options.frameIntervalMs ?? 0, observed);
   }
+
+  /**
+   * True from a reconnect for silence until frames really arrive again. The server's cache
+   * may hand the new connection the same old frame; that picture is not live.
+   */
+  private afterSilence = false;
   /** When a 4001 was answered by connecting again at once, until a picture came or the grace ran out. */
   private restartedAt: number | null = null;
   /** Failures in a row. */
@@ -183,6 +200,7 @@ export class LiveStream {
     this.attempt = 0;
     this.shown = null;
     this.restartedAt = null;
+    this.afterSilence = false;
     this.connect();
   }
 
@@ -221,6 +239,7 @@ export class LiveStream {
     let opened = false;
     let described = false;
     let binaryMessages = 0;
+    let firstFragmentAt = 0;
     this.lastMediaAt = Date.now();
     this.watchSilence(socket);
 
@@ -246,9 +265,10 @@ export class LiveStream {
       if (!(event.data instanceof ArrayBuffer)) return;
       binaryMessages += 1;
       const now = Date.now();
-      // The first two fragments of a connection say nothing about the camera's pace.
-      if (binaryMessages > 2) {
-        this.intervals = [...this.intervals.slice(-1), now - this.lastMediaAt];
+      // The frames of the first burst are milliseconds apart; that is not the camera's pace.
+      const interval = now - this.lastMediaAt;
+      if (binaryMessages > 2 && interval >= MIN_FRAME_INTERVAL_MS) {
+        this.intervals = [...this.intervals.slice(-1), interval];
       }
       this.lastMediaAt = now;
       this.options.onData(event.data);
@@ -258,10 +278,18 @@ export class LiveStream {
       if (binaryMessages === 2) {
         this.restartedAt = null;
         this.intervals = [];
-        this.show('playing');
+        firstFragmentAt = now;
+        this.show(this.afterSilence ? 'stalled' : 'playing');
         this.watchStability(socket);
         this.watchStall(socket);
-      } else if (this.shown?.[0] === 'stalled') {
+        return;
+      }
+      if (this.afterSilence) {
+        // Still the backlog: what comes with the first fragment is as old as it is.
+        if (now - firstFragmentAt <= FRESH_AFTER_MS) return;
+        this.afterSilence = false;
+      }
+      if (this.shown?.[0] === 'stalled') {
         this.show('playing');
         this.watchStall(socket);
       }
@@ -292,8 +320,13 @@ export class LiveStream {
       () => {
         this.silenceTimer = null;
         if (this.stopped || this.socket !== socket) return;
-        if (Date.now() - this.lastMediaAt >= MEDIA_TIMEOUT_MS) this.retry(socket, null);
-        else this.watchSilence(socket);
+        if (Date.now() - this.lastMediaAt >= MEDIA_TIMEOUT_MS) {
+          // Only a stream that had a picture can come back with a stale one.
+          this.afterSilence = this.shown?.[0] === 'playing' || this.shown?.[0] === 'stalled';
+          this.retry(socket, null);
+        } else {
+          this.watchSilence(socket);
+        }
       },
       Math.max(0, left),
     );
