@@ -1,0 +1,60 @@
+.wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--size-control);
+}
+
+/* 36 x 20 track, a 16 px knob 2 px from the edge. Off: the control-outline grey; on: the accent. */
+.switch {
+  position: relative;
+  flex: none;
+  width: var(--size-switch-width);
+  height: var(--size-switch-height);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-round);
+  background: var(--color-border-control);
+  cursor: pointer;
+  transition: background-color 120ms ease;
+}
+
+.on {
+  background: var(--color-accent);
+}
+
+.knob {
+  position: absolute;
+  top: var(--space-0-5);
+  left: var(--space-0-5);
+  width: calc(var(--size-switch-height) - 2 * var(--space-0-5));
+  height: calc(var(--size-switch-height) - 2 * var(--space-0-5));
+  border-radius: var(--radius-round);
+  background: var(--color-text-on-accent);
+  box-shadow: var(--shadow-pill);
+  transition: transform 120ms ease;
+}
+
+.on .knob {
+  transform: translateX(calc(var(--size-switch-width) - var(--size-switch-height)));
+}
+
+.switch:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.label {
+  color: var(--color-text-secondary);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .switch,
+  .knob {
+    transition: none;
+  }
+}
+
+.invalid {
+  box-shadow: 0 0 0 var(--border-width) var(--color-status-danger);
+}

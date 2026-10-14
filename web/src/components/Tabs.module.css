@@ -1,0 +1,72 @@
+.list {
+  display: inline-flex;
+  width: fit-content;
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1-5);
+  flex: none;
+  border: 0;
+  background: none;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.tab:hover:not(.selected) {
+  color: var(--color-text-primary);
+}
+
+/* The ring inside the tab: the track clips at its edges. */
+.tab:focus-visible {
+  outline-offset: -2px;
+}
+
+/* Capsule: a 40 px rounded track on the bar grey, 4 px inset; the selected tab a raised pill. */
+.capsule {
+  gap: var(--space-0-5);
+  height: calc(var(--size-control) + 2 * var(--space-1));
+  padding: var(--space-1);
+  border-radius: var(--radius-card);
+  background: var(--color-surface-bar);
+}
+
+.capsule .tab {
+  height: var(--size-control);
+  padding: 0 var(--space-4);
+  border-radius: var(--radius-control);
+}
+
+.capsule .selected {
+  background: var(--color-surface-pill);
+  box-shadow: var(--shadow-pill);
+  color: var(--color-text-accent);
+}
+
+/* Icons: equal-width tabs across the panel; the selected one raised. */
+.icons {
+  display: flex;
+  width: 100%;
+  gap: var(--space-1);
+  padding: var(--space-1);
+  border-radius: var(--radius-card);
+  background: var(--color-surface-bar);
+}
+
+.icons .tab {
+  flex: 1;
+  height: var(--size-control);
+  border-radius: var(--radius-control);
+  color: var(--color-text-tertiary);
+}
+
+.icons .selected {
+  background: var(--color-surface-pill);
+  box-shadow: var(--shadow-pill);
+  color: var(--color-accent);
+}

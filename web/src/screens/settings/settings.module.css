@@ -1,0 +1,256 @@
+/* The settings area (Task 42). Layout and rows come from the components; this is the glue. */
+
+.tabStack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.form > * + :global(section) {
+  margin-top: var(--space-2);
+}
+
+.loading {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-height: var(--size-control);
+  color: var(--color-text-tertiary-small);
+}
+
+/*
+ * The save bar: sticky at the bottom of the content column, on the raised surface with a top
+ * border; its row starts where the controls start (card padding, label column and gap).
+ * Idle (nothing unsaved, nothing to say): no box at all, but its live regions stay in the page.
+ */
+.saveBar {
+  position: sticky;
+  bottom: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-top: var(--space-4);
+  padding: var(--space-3) var(--space-5) var(--space-3)
+    calc(var(--space-5) + var(--border-width) + var(--size-settings-label) + var(--space-6));
+  border-top: var(--border-width) solid var(--color-border);
+  background: var(--color-surface-raised);
+}
+
+.saveBar[data-idle] {
+  padding: 0;
+  border: 0;
+  margin: 0;
+  background: none;
+}
+
+.saveBarPanel {
+  position: static;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+.saveRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+}
+
+.saveBarPanel .saveRow {
+  justify-content: flex-end;
+}
+
+.count {
+  color: var(--color-text-secondary);
+}
+
+.saveBarPanel .count {
+  margin-right: auto;
+}
+
+@media (max-width: 640px) {
+  .saveBar:not(.saveBarPanel) {
+    padding-left: var(--space-4);
+    padding-right: var(--space-4);
+  }
+}
+
+.error {
+  color: var(--color-text-danger);
+}
+
+/* Not display: none when empty, which some screen readers do not watch for changes. */
+.notice:not(:empty) {
+  padding: var(--space-3);
+  border-radius: var(--radius-card);
+  background: var(--color-surface-danger);
+  color: var(--color-text-primary);
+}
+
+.notice p {
+  margin: 0;
+}
+
+.noticeActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}
+
+.noticeList {
+  margin: var(--space-2) 0 0;
+  padding-left: var(--space-5);
+}
+
+/* ---------- Storage ---------- */
+
+.storageHead {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4) 0 var(--space-3);
+}
+
+.headline {
+  margin: 0;
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-bold);
+}
+
+.headlineOk {
+  color: var(--color-text-success);
+}
+
+.headlineWarning {
+  color: var(--color-text-warning);
+}
+
+.headlineMuted {
+  color: var(--color-text-tertiary-small);
+}
+
+.facts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  color: var(--color-text-secondary);
+}
+
+.facts p {
+  margin: 0;
+}
+
+.warning {
+  color: var(--color-text-warning);
+}
+
+/* A field and its unit choice side by side, wrapping on a narrow column. */
+.inline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+/* ---------- Counted events ---------- */
+
+.sources {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  width: 100%;
+}
+
+.source {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.sourceDetail {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding-left: calc(var(--size-check) + var(--space-2));
+}
+
+/* ---------- Cameras ---------- */
+
+.tableWrap {
+  overflow-x: auto;
+}
+
+.below {
+  margin-top: var(--space-3);
+}
+
+.panelSection + .panelSection {
+  margin-top: var(--space-4);
+}
+
+/* In the 400 px panel the rows stack: label over control. */
+.panelForm :global(section) {
+  padding: var(--space-1) var(--space-4);
+}
+
+.toast {
+  position: fixed;
+  right: var(--space-4);
+  bottom: var(--space-4);
+  z-index: 95;
+}
+
+.select {
+  width: min(100%, 480px);
+}
+
+.select select,
+.select > div {
+  width: 100%;
+}
+
+.link {
+  color: var(--color-text-accent);
+  text-decoration: none;
+}
+
+.link:hover {
+  text-decoration: underline;
+}
+
+/* The panel's own save result, above its save row. */
+.panelStatus {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+  color: var(--color-text-success);
+}
+
+/* The summary line at the top of a camera's settings. */
+.summary {
+  margin: 0 0 var(--space-3);
+  color: var(--color-text-tertiary-small);
+}
+
+/* The plain value of a setting that cannot be changed here. */
+.fixedValue {
+  color: var(--color-text-secondary);
+}
+
+/* With the panel docked, the camera table leaves the panel's width free. */
+.dockedRoom {
+  max-width: calc(
+    100vw - var(--size-rail) - var(--size-settings-menu) - var(--size-side-panel) - 2 *
+      var(--space-6)
+  );
+}

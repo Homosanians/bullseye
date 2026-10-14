@@ -1,8 +1,9 @@
 import { X } from 'lucide-react';
-import { useEffect, useId, useRef, type ReactNode } from 'react';
+import { useId, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Icon } from './Icon';
 import styles from './Modal.module.css';
+import { useFocusTrap } from './useFocusTrap';
 
 export interface ModalProps {
   title: string;
@@ -17,9 +18,6 @@ export interface ModalProps {
   children: ReactNode;
 }
 
-const FOCUSABLE =
-  'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
-
 /**
  * The centered 340 px dialog over a scrim that covers the whole viewport, top bar
  * and rail included. While it is open the page behind it is inert and does not
@@ -30,68 +28,10 @@ export function Modal({ title, onClose, initialFocus = 'content', children }: Mo
   const titleId = useId();
   const scrim = useRef<HTMLDivElement>(null);
   const dialog = useRef<HTMLDivElement>(null);
-  const close = useRef(onClose);
-  const startOn = useRef(initialFocus);
-
-  useEffect(() => {
-    close.current = onClose;
+  useFocusTrap(scrim, dialog, {
+    onEscape: onClose,
+    initialFocus: initialFocus === 'dialog' ? 'container' : 'content',
   });
-
-  useEffect(() => {
-    const previous = document.activeElement;
-    const element = dialog.current;
-    if (!element) return;
-
-    // Everything beside the scrim is the page behind it. `inert` takes it out of the
-    // Tab order, the pointer's reach and the accessibility tree; the Tab handling
-    // below stays for browsers without `inert`.
-    const behind = Array.from(document.body.children).filter(
-      (sibling) => sibling !== scrim.current && !sibling.hasAttribute('inert'),
-    );
-    for (const sibling of behind) sibling.setAttribute('inert', '');
-    const overflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-
-    // The first field or button of the content; the close button only if there is nothing else.
-    const targets = Array.from(element.querySelectorAll<HTMLElement>(FOCUSABLE));
-    const first = targets.find((target) => !target.hasAttribute('data-modal-close'));
-    (startOn.current === 'dialog' ? element : (first ?? element)).focus();
-
-    function onKeyDown(event: KeyboardEvent) {
-      if (!element) return;
-      if (event.key === 'Escape') {
-        event.stopPropagation();
-        close.current();
-        return;
-      }
-      if (event.key !== 'Tab') return;
-
-      const focusable = Array.from(element.querySelectorAll<HTMLElement>(FOCUSABLE));
-      const firstStop = focusable[0];
-      const lastStop = focusable[focusable.length - 1];
-      if (!firstStop || !lastStop) {
-        event.preventDefault();
-        return;
-      }
-      const active = document.activeElement;
-      if (event.shiftKey && (active === firstStop || !element.contains(active))) {
-        event.preventDefault();
-        lastStop.focus();
-      } else if (!event.shiftKey && (active === lastStop || !element.contains(active))) {
-        event.preventDefault();
-        firstStop.focus();
-      }
-    }
-
-    document.addEventListener('keydown', onKeyDown);
-    return () => {
-      document.removeEventListener('keydown', onKeyDown);
-      for (const sibling of behind) sibling.removeAttribute('inert');
-      document.body.style.overflow = overflow;
-      // After `inert` is gone: an inert element cannot take the focus.
-      if (previous instanceof HTMLElement) previous.focus();
-    };
-  }, []);
 
   return createPortal(
     // The scrim is a pointer shortcut only; Escape and the close button do the same for the keyboard.

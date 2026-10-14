@@ -1,0 +1,231 @@
+import { RotateCcw } from 'lucide-react';
+import { createContext, useContext, useId, type ReactNode } from 'react';
+import { Button } from './Button';
+import { cx } from './cx';
+import { Icon } from './Icon';
+import { InfoTip } from './InfoTip';
+import styles from './SettingRow.module.css';
+
+/** The ids a row hands its control, so the label, the note and the error belong to the control. */
+export interface SettingRowIds {
+  /** Give it to the control as `id`: the row's label is a `<label for>` it. */
+  controlId: string;
+  /** For a control that is a group (radios, a segmented choice): `aria-labelledby`. */
+  labelId: string;
+  /** The note under the control (visible, or only read out). */
+  noteId: string;
+  /** The row's error, when it has one. */
+  errorId: string;
+  /**
+   * Give it to the control as its description (`describedBy`): the ids of the note and of the
+   * error that are in the page, joined; undefined when there is neither.
+   */
+  describedBy: string | undefined;
+  /** True when the row has an error: give it to the control as `invalid`. */
+  invalid: boolean;
+}
+
+/** Makes every row inside stacked (a side panel's settings). */
+export const StackedRows = createContext(false);
+
+export interface SettingRowProps {
+  label: string;
+  /** The text of the (i) tip after the label. */
+  info?: ReactNode;
+  /** After the label and its tip, such as a `Badge` "Labs". */
+  badge?: ReactNode;
+  /**
+   * `field` (default): the label is a `<label>` for the control with `controlId`.
+   * `group`: the label is plain text; the control names itself with `labelId`.
+   */
+  labelFor?: 'field' | 'group';
+  /** Small visible text under the control: a reset link, a hint. Nothing when there is nothing to say. */
+  note?: ReactNode;
+  /**
+   * Read out with the control but not shown: where the value comes from ("Default value",
+   * "Follows the global setting: 30 days"), so a screen reader user loses nothing the eye skips.
+   */
+  description?: string;
+  /** The server's refusal of this setting: shown under the control, which is marked invalid. */
+  error?: string;
+  /** A small accent mark before the label: the value is set in this layer (a camera's override). */
+  marked?: boolean;
+  /** The setting's path, so that a refusal elsewhere can find and focus this row. */
+  path?: string;
+  /** The control, or a function given the ids to wire it with. */
+  children: ReactNode | ((ids: SettingRowIds) => ReactNode);
+  /** Always label over control, as in a narrow side panel (phone width stacks any row). */
+  stacked?: boolean;
+  className?: string;
+}
+
+/**
+ * One setting: a label column of fixed width (with its (i) tip) and a control column. The control
+ * sits in a 32 px line centred on the label's line; the note and the error go under it. Rows stack
+ * the label over the control below 640 px. The row draws no card; a `SettingGroup` around rows
+ * does, when the page wants one.
+ */
+export function SettingRow({
+  label,
+  info,
+  badge,
+  labelFor = 'field',
+  note,
+  description,
+  error,
+  marked = false,
+  path,
+  children,
+  stacked = false,
+  className,
+}: SettingRowProps) {
+  const base = useId();
+  const stack = useContext(StackedRows) || stacked;
+  const hasNote = (note !== undefined && note !== null && note !== false) || Boolean(description);
+  const noteId = `${base}-note`;
+  const errorId = `${base}-error`;
+  const ids: SettingRowIds = {
+    controlId: `${base}-control`,
+    labelId: `${base}-label`,
+    noteId,
+    errorId,
+    describedBy:
+      [error ? errorId : null, hasNote ? noteId : null].filter(Boolean).join(' ') || undefined,
+    invalid: Boolean(error),
+  };
+  const visibleNote = note !== undefined && note !== null && note !== false;
+
+  return (
+    <div className={cx(styles.row, stack && styles.stacked, className)} data-setting-path={path}>
+      <div className={styles.label}>
+        {marked && <span className={styles.mark} aria-hidden="true" />}
+        {labelFor === 'field' ? (
+          <label id={ids.labelId} htmlFor={ids.controlId}>
+            {label}
+          </label>
+        ) : (
+          <span id={ids.labelId}>{label}</span>
+        )}
+        {info !== undefined && (
+          <InfoTip
+            about={label}
+            placement={stack ? 'bottom' : 'top'}
+            align={stack ? 'start' : 'center'}
+          >
+            {info}
+          </InfoTip>
+        )}
+        {badge}
+      </div>
+      <div className={styles.control}>
+        <div className={styles.line}>
+          {typeof children === 'function' ? children(ids) : children}
+        </div>
+        {error && (
+          <p id={errorId} className={styles.error}>
+            {error}
+          </p>
+        )}
+        {hasNote && (
+          <div id={noteId} className={visibleNote ? styles.note : 'sr-only'}>
+            {description && <span className="sr-only">{description}</span>}
+            {visibleNote && note}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export interface SettingGroupProps {
+  /** The bold heading of the group. */
+  title?: string;
+  /** Text under the heading. */
+  description?: ReactNode;
+  /** At the right of the heading: text links such as "Manage". */
+  action?: ReactNode;
+  /** `card` (default): a rounded raised card. `plain`: rows on the page, as a long list. */
+  variant?: 'card' | 'plain';
+  children: ReactNode;
+  className?: string;
+}
+
+/** Related rows, in a card with an optional heading, or plain on the page. */
+export function SettingGroup({
+  title,
+  description,
+  action,
+  variant = 'card',
+  children,
+  className,
+}: SettingGroupProps) {
+  const titleId = useId();
+  return (
+    <section
+      aria-labelledby={title ? titleId : undefined}
+      className={cx(styles.group, variant === 'plain' && styles.plain, className)}
+    >
+      {(title || action) && (
+        <div className={styles.groupHead}>
+          {title && (
+            <h3 id={titleId} className={styles.groupTitle}>
+              {title}
+            </h3>
+          )}
+          {action && <div className={styles.groupAction}>{action}</div>}
+        </div>
+      )}
+      {description && <div className={styles.groupDescription}>{description}</div>}
+      {children}
+    </section>
+  );
+}
+
+/** A bold sub-heading that splits a long list of rows ("Advanced"). */
+export function SettingSubheading({ children }: { children: ReactNode }) {
+  return <h3 className={styles.subheading}>{children}</h3>;
+}
+
+export interface SettingSourceProps {
+  /** Visible words before the reset link ("Set for this camera"); none at the global level. */
+  text?: string;
+  /** The link that returns the setting to inheriting. */
+  onReset?: () => void;
+  /** The visible words of the link: "Reset to default (30 days)", "Inherit (30 days)". */
+  resetText?: string;
+  /** The link's name; it starts with the visible words: "Reset to default (30 days): Total days". */
+  resetLabel?: string;
+  disabled?: boolean;
+}
+
+/** The visible caption of a value set in this layer: an optional word and a reset link. */
+export function SettingSource({
+  text,
+  onReset,
+  resetLabel,
+  resetText = 'Reset',
+  disabled = false,
+}: SettingSourceProps) {
+  return (
+    <span className={styles.source}>
+      {text && (
+        <span>
+          {text}
+          {onReset && ' ·'}
+        </span>
+      )}
+      {onReset && (
+        <Button
+          variant="link"
+          className={styles.reset}
+          aria-label={resetLabel}
+          disabled={disabled}
+          onClick={onReset}
+        >
+          <Icon icon={RotateCcw} size="xs" />
+          {resetText}
+        </Button>
+      )}
+    </span>
+  );
+}

@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import { Bell } from 'lucide-react';
 import { expect, test } from 'vitest';
 import { Card } from './Card';
@@ -34,4 +34,24 @@ test('renders the focused and the tight state', () => {
   rerender(<Card tight>Content</Card>);
   expect(container.firstChild).toHaveClass('tight');
   expect(container.firstChild).not.toHaveClass('focused');
+});
+
+test('a card header can link its title to the card page and carry a status mark', () => {
+  render(
+    <Card
+      title="Recent detections"
+      href="#/timeline"
+      status={<span role="img" aria-label="Warning" />}
+      action={<button type="button">Dismiss</button>}
+    >
+      Body
+    </Card>,
+  );
+  const region = screen.getByRole('region', { name: 'Recent detections' });
+  expect(within(region).getByRole('link', { name: 'Recent detections' })).toHaveAttribute(
+    'href',
+    '#/timeline',
+  );
+  expect(within(region).getByRole('img', { name: 'Warning' })).toBeInTheDocument();
+  expect(within(region).getByRole('button', { name: 'Dismiss' })).toBeInTheDocument();
 });

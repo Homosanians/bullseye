@@ -25,6 +25,7 @@ import { TextInput } from '../components/TextInput';
 import { TileTabs } from '../components/TileTabs';
 import { Toast, ToastRow } from '../components/Toast';
 import { areaHref } from './areas';
+import { SettingsGallery } from './SettingsGallery';
 import styles from './screens.module.css';
 
 /**
@@ -32,7 +33,12 @@ import styles from './screens.module.css';
  * a component is looked at next to design-system/specimen.html, and where the
  * e2e dimension check measures the components no screen uses yet.
  */
-export function Gallery() {
+export function Gallery({ path = '' }: { path?: string }) {
+  if (path === 'settings') return <SettingsGallery />;
+  return <BaseGallery />;
+}
+
+function BaseGallery() {
   const [trigger, setTrigger] = useState('person');
   const [schedule, setSchedule] = useState('always');
   const [range, setRange] = useState('1d');
@@ -46,6 +52,9 @@ export function Gallery() {
       <Breadcrumb
         items={[{ label: 'Devices', href: areaHref('devices') }, { label: 'Components' }]}
       />
+      <p style={{ marginTop: 'var(--space-2)' }}>
+        <a href={`${areaHref('gallery')}/settings`}>Settings components</a>
+      </p>
       <div className={styles.gallery} style={{ marginTop: 'var(--space-4)' }}>
         <Card title="Buttons" icon={SlidersHorizontal}>
           <div className={styles.row}>

@@ -14,6 +14,12 @@ export interface SliderProps extends Omit<
   step?: number;
   /** Text shown at the right of the label and read out as the value. */
   formatValue?: (value: number) => string;
+  /**
+   * `stacked` (default): the label and the value over the track. `inline`: the track alone with
+   * the value at its right, for a setting row whose label is in the row's label column
+   * (the label is then read out only).
+   */
+  layout?: 'stacked' | 'inline';
 }
 
 /** A native range input: arrow keys, Home, End and Page keys work as in any slider. */
@@ -25,6 +31,7 @@ export function Slider({
   max = 100,
   step = 1,
   formatValue = String,
+  layout = 'stacked',
   className,
   id,
   ...rest
@@ -35,11 +42,13 @@ export function Slider({
   const text = formatValue(value);
 
   return (
-    <div className={cx(styles.slider, className)}>
+    <div className={cx(styles.slider, layout === 'inline' && styles.inline, className)}>
       <div className={styles.head}>
-        <label htmlFor={inputId}>{label}</label>
+        <label htmlFor={inputId} className={layout === 'inline' ? 'sr-only' : undefined}>
+          {label}
+        </label>
         {/* The slider announces the same text itself, through aria-valuetext. */}
-        <span aria-hidden="true">{text}</span>
+        {layout === 'stacked' && <span aria-hidden="true">{text}</span>}
       </div>
       <input
         id={inputId}
@@ -55,6 +64,11 @@ export function Slider({
         }}
         {...rest}
       />
+      {layout === 'inline' && (
+        <span aria-hidden="true" className={styles.inlineValue}>
+          {text}
+        </span>
+      )}
     </div>
   );
 }
