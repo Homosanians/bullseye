@@ -118,28 +118,59 @@ public sealed class LiveSubscription : IDisposable
     {
         long length = unit.Data.Length;
         overBudget = false;
-        if (Interlocked.Add(ref _waitingBytes, length) > maxBytes)
+        if (End != LiveEnd.None)
         {
-            Interlocked.Add(ref _waitingBytes, -length);
+            // Ended from outside this hub: the shared budget gave its place to a viewer that held less.
+            overBudget = EndedForMemory;
+            return false;
+        }
+
+        // Only the hub adds to what waits, so this read stays true until the add below. Charged first and counted second:
+        // what is given back at any moment (taken, disposed, or ended for another viewer) was always charged.
+        if (WaitingBytes + length > maxBytes)
+        {
             Finish(LiveEnd.TooSlow);
             return false;
         }
 
-        if (_budget is { } budget && !budget.TryCharge(length))
+        if (_budget is { } budget && !budget.TryCharge(this, length))
         {
-            Interlocked.Add(ref _waitingBytes, -length);
             overBudget = true;
             Finish(LiveEnd.TooSlow);
             return false;
         }
 
+        Interlocked.Add(ref _waitingBytes, length);
         _channel.Writer.TryWrite(unit);
         return true;
     }
 
+    /// <summary>The bytes offered to this viewer and not taken yet, as charged to the budget.</summary>
+    internal long WaitingBytes => Interlocked.Read(ref _waitingBytes);
+
+    /// <summary>Whether the shared budget ended this viewer to make room for another.</summary>
+    internal bool EndedForMemory => Volatile.Read(ref _endedForMemory) == 1;
+
+    /// <summary>The shared budget is spent and this viewer holds the most: it is ended as too slow. Safe from any thread.</summary>
+    internal void EndForMemory()
+    {
+        Volatile.Write(ref _endedForMemory, 1);
+        Finish(LiveEnd.TooSlow);
+
+        // What it held is given back now, so the frame that needed the room fits; its session sends none of it.
+        long waiting = Interlocked.Exchange(ref _waitingBytes, 0);
+        if (waiting > 0)
+        {
+            _budget?.Release(waiting);
+        }
+    }
+
+    private int _endedForMemory;
+
     /// <summary>Called by the hub under its lock as the subscription is disposed: whatever it still holds goes back to the budget.</summary>
     internal void ReleaseWaiting()
     {
+        _budget?.Unregister(this);
         long waiting = Interlocked.Exchange(ref _waitingBytes, 0);
         if (waiting > 0)
         {
@@ -423,6 +454,7 @@ public sealed class LiveHub
             }
 
             var subscription = new LiveSubscription(this, configuration, backlog, _budget);
+            _budget?.Register(subscription);
             _viewers.Add(subscription);
             _open++;
             return subscription;

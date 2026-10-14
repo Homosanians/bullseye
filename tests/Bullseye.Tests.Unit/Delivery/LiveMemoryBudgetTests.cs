@@ -35,7 +35,44 @@ public class LiveMemoryBudgetTests
     }
 
     [Fact]
-    public void Viewers_of_two_streams_that_do_not_read_share_one_budget_and_the_one_that_does_not_fit_is_ended_as_too_slow()
+    public void When_the_budget_is_spent_the_viewer_that_holds_the_most_is_ended_on_its_own_camera_and_one_that_keeps_up_goes_on()
+    {
+        int frame = Delta(0).Data.Length;
+        var budget = new LiveMemoryBudget(5L * frame);
+        LiveHub gate = Started(budget);
+        LiveHub yard = Started(budget);
+        using LiveSubscription stalled = gate.Subscribe()!;
+        LiveSubscription keepsUp = yard.Subscribe()!;
+        for (int i = 1; i <= 5; i++)
+        {
+            gate.Publish(Delta(i * F));
+        }
+
+        Assert.Equal(5L * frame, budget.UsedBytes);
+
+        // The budget is spent by the stalled viewer of the gate; the yard's viewer, which takes every frame, is offered the next.
+        for (int i = 1; i <= 3; i++)
+        {
+            yard.Publish(Delta(i * F));
+            Assert.True(keepsUp.Frames.TryRead(out AccessUnit? taken));
+            keepsUp.Taken(taken);
+        }
+
+        Assert.Equal(LiveEnd.None, keepsUp.End);
+        Assert.Equal(LiveEnd.TooSlow, stalled.End);
+        Assert.Equal((1L, 1L), (budget.Refusals, budget.ViewersEnded));
+
+        // The gate's hub learns of it at its next frame, and counts it as its own.
+        gate.Publish(Delta(6 * F));
+        Assert.Equal((1L, 1L), (gate.SlowViewersEnded, gate.ViewersEndedForMemory));
+        Assert.Equal((0L, 0L), (yard.SlowViewersEnded, yard.ViewersEndedForMemory));
+        stalled.Dispose();
+        keepsUp.Dispose();
+        Assert.Equal(0, budget.UsedBytes);
+    }
+
+    [Fact]
+    public void When_the_viewer_offered_the_frame_holds_the_most_it_is_the_one_ended()
     {
         int frame = Delta(0).Data.Length;
         var budget = new LiveMemoryBudget(5L * frame);
@@ -43,13 +80,9 @@ public class LiveMemoryBudgetTests
         LiveHub yard = Started(budget);
         using LiveSubscription atGate = gate.Subscribe()!;
         using LiveSubscription atYard = yard.Subscribe()!;
-
-        for (int i = 1; i <= 3; i++)
-        {
-            gate.Publish(Delta(i * F));
-        }
-
-        for (int i = 1; i <= 3; i++)
+        gate.Publish(Delta(F));
+        gate.Publish(Delta(2 * F));
+        for (int i = 1; i <= 4; i++)
         {
             yard.Publish(Delta(i * F));
         }
@@ -57,9 +90,7 @@ public class LiveMemoryBudgetTests
         Assert.Equal(LiveEnd.None, atGate.End);
         Assert.Equal(LiveEnd.TooSlow, atYard.End);
         Assert.Equal((1L, 1L), (yard.SlowViewersEnded, yard.ViewersEndedForMemory));
-        Assert.Equal(0, gate.ViewersEndedForMemory);
         Assert.Equal(5L * frame, budget.UsedBytes);
-        Assert.True(budget.Refusals >= 1);
     }
 
     [Fact]
