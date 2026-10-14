@@ -15,14 +15,14 @@ namespace Bullseye.Tests.Unit.Mp4;
 /// </summary>
 public class FfmpegReadBackTests
 {
-    private const int Frames = 50;
-    private const int Frame = 3_600;
-    private const int Width = 320;
-    private const int Height = 240;
+    internal const int Frames = 50;
+    internal const int Frame = 3_600;
+    internal const int Width = 320;
+    internal const int Height = 240;
 
     // Encoded once per codec and used by both shapes of file.
-    private static readonly Lazy<Source> H264Source = new(() => Encode(VideoCodec.H264));
-    private static readonly Lazy<Source> H265Source = new(() => Encode(VideoCodec.H265));
+    internal static readonly Lazy<Source> H264Source = new(() => Encode(VideoCodec.H264));
+    internal static readonly Lazy<Source> H265Source = new(() => Encode(VideoCodec.H265));
 
     [MediaToolsTheory]
     [InlineData(VideoCodec.H264, false)]
@@ -110,7 +110,7 @@ public class FfmpegReadBackTests
     }
 
     /// <summary>Every picture of a file as 8-bit luma, one after the other.</summary>
-    private static byte[] Pictures(string directory, string input)
+    internal static byte[] Pictures(string directory, string input)
     {
         string output = Path.Combine(directory, "pictures.gray");
         (int exitCode, _, string errors) = MediaTools.Run("ffmpeg", "-v", "error", "-i", input, "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "gray", "-y", output);
@@ -123,7 +123,7 @@ public class FfmpegReadBackTests
     /// what both encoders write at this size: the NAL units in front of a slice (parameter sets,
     /// SEI) belong to its frame.
     /// </summary>
-    private static List<AccessUnit> AccessUnits(VideoCodec codec, byte[] annexB, long start)
+    internal static List<AccessUnit> AccessUnits(VideoCodec codec, byte[] annexB, long start)
     {
         var units = new List<AccessUnit>();
         var pending = new List<byte[]>();
@@ -156,7 +156,7 @@ public class FfmpegReadBackTests
         }
     }
 
-    private sealed record Source(byte[] AnnexB, byte[] Pictures);
+    internal sealed record Source(byte[] AnnexB, byte[] Pictures);
 
     /// <summary>Live view's fragments: one per frame, each ending where the next frame starts.</summary>
     private static IEnumerable<(List<AccessUnit> Fragment, MediaTime? Next)> PerFrame(List<AccessUnit> units)
