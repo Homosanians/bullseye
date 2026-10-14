@@ -14,8 +14,9 @@
  *   that Chrome decodes from the keyframe before it and shows nothing of that (the element is
  *   behind the front one). A seek costs about 15 ms plus 35 ms per second from the keyframe
  *   at 1080p (70 ms two seconds into a group of pictures, 440 ms thirteen seconds in). The lead
- *   is that cost, at least two of the front's frames and at most MAX_LEAD_MS: a longer lead is
- *   a longer wait, and the hold below covers a seek that takes longer.
+ *   is that cost (the longest seen so far, if longer), at least two of the front's frames and
+ *   at most MAX_LEAD_MS. A long group of pictures takes a long seek: with a lead as long, the
+ *   picture on screen plays on meanwhile, where a short one would be held still for it.
  * - The target is the start of one of the next stream's frames (from its keyframes and its
  *   frame length), so the decoded frame is known at `seeked`. Chrome often presents a paused,
  *   seeked frame without a frame callback.
@@ -77,7 +78,7 @@ const SEEK_BASE_MS = 15;
 const SEEK_MS_PER_SECOND = 35;
 /** The lead is what the seek is expected to cost, never less than two frames and never more than this. */
 const MIN_LEAD_FRAMES = 2;
-export const MAX_LEAD_MS = 300;
+export const MAX_LEAD_MS = 2000;
 /** A front further than this from the parked frame plays faster to get there. */
 export const CATCH_UP_FROM_MS = 120;
 /** How fast it plays meanwhile. */
