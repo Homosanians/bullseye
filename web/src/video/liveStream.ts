@@ -1,7 +1,10 @@
 /*
  * One live stream over a WebSocket, as the media core sends it and the control host relays it:
  *
- *   1. a text message that describes the stream: {"type":"init","codec":"avc1.64001F","width":640,"height":360}
+ *   1. a text message that describes the stream:
+ *      {"type":"init","codec":"avc1.64001F","width":640,"height":360,"startMs":1791792001040.011}
+ *      where `startMs` (since Task 41) is the moment of the stream's time zero on the server's
+ *      clock, in Unix milliseconds: two streams of one camera are lined up by it
  *   2. a binary message: the MP4 init segment
  *   3. binary messages, one MP4 fragment (one frame) each; the first ones come in a burst, from
  *      the newest keyframe on, so a picture is there at once
@@ -36,6 +39,12 @@ export interface LiveInit {
   codec: string;
   width: number;
   height: number;
+  /**
+   * The server-clock moment of this connection's time zero, in Unix milliseconds: a frame at
+   * `t` seconds of the media timeline is at `startMs + 1000 t`. Null from a server that does
+   * not say it; a hand-over to another stream then cannot be lined up by time.
+   */
+  startMs: number | null;
 }
 
 /**
@@ -121,9 +130,14 @@ function parseInit(data: unknown): LiveInit | null {
   if (typeof data !== 'string') return null;
   try {
     const parsed: unknown = JSON.parse(data);
-    return isInit(parsed)
-      ? { codec: parsed.codec, width: parsed.width, height: parsed.height }
-      : null;
+    if (!isInit(parsed)) return null;
+    const startMs = (parsed as { startMs?: unknown }).startMs;
+    return {
+      codec: parsed.codec,
+      width: parsed.width,
+      height: parsed.height,
+      startMs: typeof startMs === 'number' && Number.isFinite(startMs) ? startMs : null,
+    };
   } catch {
     return null;
   }

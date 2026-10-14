@@ -105,6 +105,30 @@ test('the description is handed over at the start of every connection', () => {
   expect(inits).toEqual(['avc1.64001F 640x360', 'avc1.64001F 640x360']);
 });
 
+test('where the stream’s time zero is on the server’s clock is handed over, when the server says it', () => {
+  const starts: (number | null)[] = [];
+  const { live, at } = stream({
+    onInit: (init) => {
+      starts.push(init.startMs);
+      return true;
+    },
+  });
+  live.start();
+  at(0).open();
+  at(0).text({ ...INIT, startMs: 1791792001040.011 });
+  at(0).serverCloses(4001);
+  vi.advanceTimersByTime(5000);
+  // A server from before Task 41, or the mocked box, does not say it; nor does a value that is not a time.
+  at(1).open();
+  at(1).text(INIT);
+  at(1).serverCloses(4001);
+  vi.advanceTimersByTime(5000);
+  at(2).open();
+  at(2).text({ ...INIT, startMs: 'soon' });
+
+  expect(starts).toEqual([1791792001040.011, null, null]);
+});
+
 test('a codec the browser cannot play ends the stream with the codec named and no reconnect', () => {
   const { live, states, opened, at } = stream({ onInit: () => false });
   live.start();

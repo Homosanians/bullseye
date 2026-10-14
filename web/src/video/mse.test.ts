@@ -671,3 +671,102 @@ test('waiting on a player that stopped, or removing from it, never hangs', async
   await expect(mse.whenIdle()).resolves.toBeUndefined();
   await expect(mse.remove(0, 1)).resolves.toBeUndefined();
 });
+
+// ---------- Steered: a player that another stream's picture is handed over to ----------
+
+/** A live player whose playhead its owner moves, opened and ready. */
+async function steered() {
+  const video = new FakeVideo();
+  const { Source, made } = fakeSourceClass();
+  const failures: string[] = [];
+  const mse = new MsePlayer(video, Source, {
+    live: true,
+    steered: true,
+    onFailed: (reason) => failures.push(reason),
+  });
+  const started = mse.start(H264);
+  const source = made[0];
+  if (!source) throw new Error('the player made no media source');
+  source.open();
+  await started;
+  return { video, mse, buffer: () => source.buffer, failures };
+}
+
+test('a steered live player does not play, jump, hold or step by itself', async () => {
+  const { mse, video, buffer } = await steered();
+  expect(video.plays).toBe(0);
+
+  // The whole cached group arrives: a player of its own would jump to the edge.
+  for (let index = 0; index < 50; index++) {
+    mse.append(index === 0 ? keyframe() : deltaFrame());
+    buffer().grow(0.04);
+  }
+  video.emit('waiting');
+  // Frames of a slow camera: a player of its own would step them.
+  for (let index = 0; index < 3; index++) {
+    mse.append(deltaFrame());
+    buffer().grow(1);
+  }
+
+  expect(video.seeks).toEqual([]);
+  expect(video.plays).toBe(0);
+  expect(video.paused).toBe(true);
+});
+
+test('a steered live player keeps a short buffer behind its newest frame, wherever its playhead stands', async () => {
+  const { mse, video, buffer, failures } = await steered();
+  mse.append(initSegment());
+  buffer().finish([]);
+
+  for (let second = 0; second < 300; second++) {
+    const [start, edge] = buffer().ranges[0] ?? [0, 0];
+    const before = buffer().appended.length;
+    mse.append(second % 2 === 0 ? keyframe() : deltaFrame());
+    if (buffer().appended.length === before) {
+      buffer().finish([buffer().removed.at(-1)?.[1] ?? start, edge]);
+    }
+    buffer().grow(1);
+  }
+
+  // Its playhead never moved from zero, and still the buffer is a short one at the newest frame.
+  expect(video.currentTime).toBe(0);
+  const [start, end] = buffer().ranges[0] ?? [NaN, NaN];
+  expect(end).toBe(300);
+  expect(end - start).toBeLessThan(20);
+  expect(failures).toEqual([]);
+});
+
+test('a steered player that is let go plays and follows the edge as any live player', async () => {
+  const { mse, video, buffer } = await steered();
+  for (let index = 0; index < 50; index++) {
+    mse.append(deltaFrame());
+    buffer().grow(0.04);
+  }
+  video.currentTime = 0.4;
+  video.seeks.length = 0;
+
+  mse.steer(false);
+
+  // 2 s buffered and the playhead at 0.4: more than the limit behind, so it jumps at once.
+  expect(video.plays).toBe(1);
+  expect(video.seeks).toHaveLength(1);
+  expect(video.currentTime).toBeCloseTo(2 - LIVE_EDGE_SECONDS, 6);
+  video.seeks.length = 0;
+  mse.append(deltaFrame());
+  buffer().grow(0.04);
+  expect(video.seeks).toEqual([]);
+});
+
+test('a live player says where the keyframe at or before a moment starts', async () => {
+  const { mse, buffer } = await steered();
+  mse.append(initSegment());
+  buffer().finish([]);
+  for (let index = 0; index < 100; index++) {
+    mse.append(index % 50 === 0 ? keyframe() : deltaFrame());
+    buffer().grow(0.04);
+  }
+
+  expect(mse.keyframeBefore(1.9)).toBeCloseTo(0, 6);
+  expect(mse.keyframeBefore(2.5)).toBeCloseTo(2, 6);
+  expect(mse.keyframeBefore(-1)).toBeNull();
+});

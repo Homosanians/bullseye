@@ -32,6 +32,12 @@
  *   again when the frames get shorter than STEP_LEAVE_SECONDS.
  * - It keeps LIVE_KEEP_SECONDS behind the playhead and removes what is older, in steps of
  *   LIVE_TRIM_SLACK_SECONDS and only up to a keyframe it has seen (see fragment.ts for why).
+ *
+ * A live player can be steered: its owner moves the playhead and starts it (handOver.ts, when
+ * one stream's picture takes over from another's). A steered player never plays, seeks, holds
+ * or steps by itself; it only takes the frames in and trims, keeping LIVE_KEEP_SECONDS behind
+ * its newest frame (or its playhead, if that is later). `steer(false)` lets it go: from then
+ * on it plays and follows the rules above.
  */
 import type { MediaSourceLike } from './codecs';
 import { startsWithKeyframe } from './fragment';
@@ -119,6 +125,8 @@ type Step =
 
 export interface MsePlayerOptions {
   live?: boolean;
+  /** For a live player: its owner moves the playhead and starts it, until `steer(false)`. */
+  steered?: boolean;
   /** Called once, when the player gives up. Its owner shows why and starts over. */
   onFailed?: (reason: string) => void;
   /**
@@ -152,6 +160,8 @@ export class MsePlayer {
   private mime = '';
   /** Waiting for the queue to run empty (`whenIdle`). */
   private idleWaiters: (() => void)[] = [];
+  /** True while the owner moves the playhead (see the top of the file). */
+  private steered: boolean;
 
   constructor(
     private readonly video: VideoLike,
@@ -160,6 +170,31 @@ export class MsePlayer {
   ) {
     // A new media source for every player: a connection's MP4 timeline starts over at zero.
     this.source = new Source();
+    this.steered = options.live === true && options.steered === true;
+  }
+
+  /** Whether the owner moves the playhead. */
+  get isSteered(): boolean {
+    return this.steered;
+  }
+
+  /**
+   * Hands the playhead to the owner (true), or back to the player (false), which then plays
+   * and follows the live edge from where the owner left it.
+   */
+  steer(steered: boolean): void {
+    if (!this.options.live || this.steered === steered) return;
+    this.steered = steered;
+    if (steered || this.stopped || this.reason !== null) return;
+    this.holding = false;
+    this.play();
+    if (this.steps.length === 0 && this.inFlight === null) this.followEdge();
+  }
+
+  /** For a live player: where the newest keyframe at or before `seconds` starts, or null. */
+  keyframeBefore(seconds: number): number | null {
+    const index = this.keyframes.findLastIndex((time) => time <= seconds + 1e-6);
+    return index < 0 ? null : (this.keyframes[index] ?? null);
   }
 
   /** Why the player gave up, or null while it works. */
@@ -191,7 +226,7 @@ export class MsePlayer {
       // An object address takes a MediaSource; the interface here is the part of it the player uses.
       this.url = URL.createObjectURL(this.source as unknown as MediaSource);
       this.video.src = this.url;
-      if (this.options.live) this.play();
+      if (this.options.live && !this.steered) this.play();
     });
   }
 
@@ -348,7 +383,7 @@ export class MsePlayer {
   /** A live player stalled: it ran out of video, or stands in front of a hole. */
   private readonly onWaiting = (): void => {
     // A seek stalls too, until its picture is decoded; that is not a stall of the stream.
-    if (this.stopped || this.reason !== null || this.video.seeking) return;
+    if (this.stopped || this.reason !== null || this.video.seeking || this.steered) return;
     const edge = this.edge();
     // Nothing is buffered yet: this is the start. A hold here would only delay the first picture.
     // A stepped stream is paused and does not stall; an event from before it was is not for it.
@@ -481,6 +516,10 @@ export class MsePlayer {
     const start = ranges.start(0);
     const edge = ranges.end(ranges.length - 1);
     const video = this.video;
+    if (this.steered) {
+      this.trim(start, edge, Math.max(video.currentTime, edge - LIVE_EDGE_SECONDS));
+      return;
+    }
 
     // The server starts every viewer at zero. Should it ever not, play from where the video starts.
     if (video.currentTime < start) video.currentTime = start;
@@ -512,7 +551,12 @@ export class MsePlayer {
       }
     }
 
-    const keepFrom = video.currentTime - LIVE_KEEP_SECONDS;
+    this.trim(start, edge, video.currentTime);
+  }
+
+  /** Removes what lies more than LIVE_KEEP_SECONDS behind `from`, up to a keyframe; fails a buffer that cannot be trimmed. */
+  private trim(start: number, edge: number, from: number): void {
+    const keepFrom = from - LIVE_KEEP_SECONDS;
     if (keepFrom - start >= LIVE_TRIM_SLACK_SECONDS) {
       const index = this.keyframes.findLastIndex((time) => time <= keepFrom);
       const end = (this.keyframes[index] ?? start) - KEYFRAME_GUARD_SECONDS;
