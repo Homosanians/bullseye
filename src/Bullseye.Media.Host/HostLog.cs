@@ -259,4 +259,7 @@ internal static partial class HostLog
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Segment {Start} of {Camera} {Stream} could not be served: the recordings location or the index did not answer; the player asks again")]
     public static partial void SegmentUnavailable(ILogger logger, Exception error, string camera, string stream, long start);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "The directory {Directory} was not synced after the saved configuration was moved into it, because {Reason} (error {Error}); the file itself is on the disk")]
+    public static partial void DirectorySyncSkipped(ILogger logger, string directory, string reason, int error);
 }

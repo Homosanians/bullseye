@@ -157,7 +157,8 @@ public static class ServeHost
         builder.Services.AddSingleton(services => MediaKey.LoadOrReplace(Path.Combine(options.Keys, KeyFileName), services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton(services => new AppliedConfigurationFile(
             Path.Combine(options.DataDirectory, AppliedConfigurationFile.FileName),
-            new SecretBox(services.GetRequiredService<MediaKey>().Key, SecretPurposes.AppliedConfiguration)));
+            new SecretBox(services.GetRequiredService<MediaKey>().Key, SecretPurposes.AppliedConfiguration),
+            services.GetRequiredService<ILoggerFactory>().CreateLogger("Bullseye.Media.Host")));
         builder.Services.AddSingleton(MediaComposition.Volume);
         builder.Services.AddSingleton(MediaComposition.Index);
         builder.Services.AddSingleton(services =>

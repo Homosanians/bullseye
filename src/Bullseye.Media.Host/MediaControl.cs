@@ -211,7 +211,7 @@ public sealed class MediaControl
 
             if (growing[("budget", stream.CameraId, stream.Role)] is { } tooLargeSince)
             {
-                alerts.Add((Alert("write-queue-budget-too-small", Wire.AlertSeverity.Warning, $"Frames of the {role} stream are larger than the write-queue budget can hold, so they are dropped: set storage.write_queue_budget_bytes higher or leave it unset.", stream.CameraId), tooLargeSince));
+                alerts.Add((Alert("write-queue-budget-too-small", Wire.AlertSeverity.Warning, $"Frames of the {role} stream are larger than the write-queue budget can hold, so they are dropped: raise the write-queue budget in the recorder settings, or leave it unset.", stream.CameraId), tooLargeSince));
             }
         }
 

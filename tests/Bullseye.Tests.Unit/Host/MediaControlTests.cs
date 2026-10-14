@@ -516,6 +516,10 @@ public sealed class MediaControlTests : IAsyncDisposable
         Wire.Alert alert = Assert.Single(_control.Status().Alerts, alert => alert.Kind == "write-queue-budget-too-small");
 
         Assert.Equal(("gate", Wire.AlertSeverity.Warning), (alert.CameraId, alert.Severity));
+
+        // Named as a control-plane user finds it, not by a key of the recorder-only file.
+        Assert.Contains("write-queue budget in the recorder settings", alert.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("storage.", alert.Message, StringComparison.Ordinal);
         _time.Advance(MediaControl.AlertLinger + TimeSpan.FromSeconds(1));
         Assert.DoesNotContain(_control.Status().Alerts, alert => alert.Kind == "write-queue-budget-too-small");
     }
