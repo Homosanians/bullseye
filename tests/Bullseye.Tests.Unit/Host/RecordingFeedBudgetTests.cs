@@ -511,7 +511,7 @@ public class RecordingFeedBudgetTests
         Assert.True(feed.SlowDisk.Dropping);
     }
 
-    [Fact]
+    [Fact(Timeout = 60_000)]
     public async Task A_log_that_holds_up_whoever_writes_to_it_does_not_hold_up_the_frames()
     {
         using var log = new GatedLogFactory(_log, holdAt: "too slow");

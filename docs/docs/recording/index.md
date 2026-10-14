@@ -84,13 +84,15 @@ The recorder never writes over a partial file. The gap checker reads `*.mp4` fil
 
 Receiving video never waits for the disk. One thread writes to the volume, and each stream hands its frames to that thread through a queue.
 
-- Each stream may have up to 16 MiB of video waiting to be written. This figure is fixed today.
-- When a stream's queue is full, its frames are dropped until a keyframe fits in the queue again. The recorder never thins out a group of pictures, because one missing frame would spoil the rest of it.
-- A new file starts at that keyframe, so the hole is a clean gap between two files.
-- A warning is logged that names the camera and the stream: "The writer is behind". The dropped frames are counted in the stream's status line.
-- All streams of a volume share the one writing thread, so a disk that is too slow backs up every stream, and each one drops frames when its own queue is full.
-
-A shared memory budget for all streams, with a setting for which stream gives way first, is planned: see [Planned settings](../configuration/planned-settings.md#when-the-disk-is-too-slow).
+- All the queues share one memory budget: `storage.write_queue_budget_bytes`, or 1/16 of the memory the recorder may use (a container's limit counts), at least 64 MiB. The recorder logs the figure when it starts and whenever it changes. A recorder run from a JSON file always uses the default.
+- When the budget runs out, the stream that gives way first is the one `storage.slow_disk_priority` names: by default the main streams, so the sub stream's record stays whole. The streams that give way may use three quarters of the budget; the quarter left is only for the protected streams. When no recorded stream of the protected kind exists, for example a camera with only a main stream, nothing is kept back. See [Planned settings](../configuration/planned-settings.md#when-the-disk-is-too-slow).
+- A stream that finds no room drops its frames until a keyframe fits again. The recorder never thins out a group of pictures, because one missing frame would spoil the rest of it. The frames of the group that came before the first dropped frame are written; they start at their keyframe, so they play.
+- The file ends where the drop begins, and a new file starts at the keyframe that fits, so the hole is a clean gap between two files.
+- The stretch is stored in the segment index with the cause "disk too slow", for the timeline and the health indicator. A stretch that lasts is stored once a minute while it lasts.
+- A warning that names the camera and the stream is logged when the drop begins ("The disk is too slow for gate/main: from ... its frames are dropped"), and another, with the number of frames, when it ends. At most one drop per stream per minute is logged; the next line says how many were left out.
+- Live view is not affected: every frame still reaches the live picture, the dropped ones too.
+- The dropped frames are counted in the stream's status line. Once a minute a line "Write queues: ..." gives the budget, what is used, and how many streams are dropping.
+- A frame larger than the budget could ever hold is dropped too, and logged as an error that names the budget to set. That is the configuration, not the disk.
 
 ## When the disk fails or fills up
 
