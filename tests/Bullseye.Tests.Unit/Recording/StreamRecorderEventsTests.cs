@@ -636,6 +636,74 @@ public class StreamRecorderEventsTests
     }
 
     [Fact]
+    public async Task Frames_the_host_dropped_on_their_way_are_one_stretch_with_their_cause_that_gapcheck_finds_and_the_recorder_does_not_count()
+    {
+        using var temp = new TempDirectory();
+        StreamRecorder recorder = NewRecorder(_store, Options(100), Collect());
+
+        FeedSecond(recorder, 0);
+        recorder.Append(Key(S));
+        for (int i = 1; i <= 10; i++)
+        {
+            recorder.Append(Delta(S + (i * F)));
+        }
+
+        // Frames 11 to 24 of the second never reached the recorder: the write queue had no room.
+        // The host says so when the drop begins and again, with its last frame so far, while it lasts.
+        recorder.FramesLost(At(S + (11 * F)), At(S + (11 * F)), DropCause.WriterBehind);
+        recorder.FramesLost(At(S + (11 * F)), At(S + (24 * F)), DropCause.WriterBehind);
+        FeedSecond(recorder, 2);
+        FeedSecond(recorder, 3);
+        recorder.Complete();
+        Assert.True(await Delivered(recorder));
+
+        DropRange drop = Assert.Single(_drops);
+        Assert.Equal(("gate", StreamRole.Main, DropCause.WriterBehind), (drop.CameraId, drop.Stream, drop.Cause));
+        Assert.Equal(StartUtc.AddMilliseconds(1440), drop.Start);
+        Assert.Equal(StartUtc.AddSeconds(2), drop.End);
+        Gap gap = Assert.Single(ScanOf(temp.Path).Gaps);
+        Assert.True(Math.Abs((drop.Start - gap.From).TotalMilliseconds) <= 1, $"drop starts {drop.Start:O}, gap {gap.From:O}");
+        Assert.True(Math.Abs((drop.End - gap.To).TotalMilliseconds) <= 1, $"drop ends {drop.End:O}, gap {gap.To:O}");
+
+        // The head of the group before the drop is written and ends the segment; the next one starts at the keyframe after it.
+        Assert.Equal([0, 2], _store.Inner.Segments.Select(segment => (segment.Id.StartUtc - StartUtc).TotalSeconds));
+        Assert.All(_store.Inner.Segments, segment => Assert.True(segment.Completed));
+        Assert.Equal(0, recorder.Counters.FramesDropped);
+        Assert.Equal(25 + 11 + 50, recorder.Counters.FramesWritten);
+    }
+
+    [Fact]
+    public async Task A_stretch_the_host_dropped_that_a_new_session_ends_lasts_one_frame_past_its_last_frame()
+    {
+        FeedSecond(0);
+        _recorder.FramesLost(At(S), At(S + (24 * F)), DropCause.WriterBehind);
+        _recorder.BeginSession(VideoCodec.H264);
+        FeedSecond(5);
+        await Finish();
+
+        DropRange drop = Assert.Single(_drops);
+        Assert.Equal((StartUtc.AddSeconds(1), StartUtc.AddSeconds(2), DropCause.WriterBehind), (drop.Start, drop.End, drop.Cause));
+    }
+
+    [Fact]
+    public async Task A_stretch_the_host_dropped_after_one_the_recorder_dropped_is_a_drop_of_its_own()
+    {
+        FeedSecond(0);
+        _store.FailWhen = operation => operation == "append";
+        FeedSecond(1);
+        _store.FailWhen = static _ => false;
+        _recorder.Append(Key(2 * S));
+        _recorder.FramesLost(At((2 * S) + F), At((2 * S) + (24 * F)), DropCause.WriterBehind);
+        FeedSecond(3);
+        FeedSecond(4);
+        await Finish();
+
+        Assert.Equal(
+            [(StartUtc, StartUtc.AddSeconds(1), DropCause.StorageFailure), (StartUtc.AddMilliseconds(2040), StartUtc.AddSeconds(3), DropCause.WriterBehind)],
+            _drops.Select(drop => (drop.Start, drop.End, drop.Cause)));
+    }
+
+    [Fact]
     public async Task Reported_sizes_and_segments_are_those_of_the_files_on_disk()
     {
         using var temp = new TempDirectory();
