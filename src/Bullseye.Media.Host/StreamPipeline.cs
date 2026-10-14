@@ -35,6 +35,12 @@ public sealed class StreamPipelineServices
 
     /// <summary>Stands in for the RTSP session in tests; null in the product.</summary>
     public Func<RtspStreamOptions, RtspStreamCallbacks, RtspSessionRunner>? Sessions { get; init; }
+
+    /// <summary>
+    /// The meter the core's measurements are on (<see cref="MediaCore.MeterName"/>), for whatever a
+    /// pipeline measures. Null when nothing is measured, as in a test that makes a pipeline by hand.
+    /// </summary>
+    public System.Diagnostics.Metrics.Meter? Meter { get; init; }
 }
 
 /// <summary>

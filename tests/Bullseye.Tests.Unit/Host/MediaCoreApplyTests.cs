@@ -87,6 +87,18 @@ public sealed class MediaCoreApplyTests : IDisposable
         return core;
     }
 
+    /// <summary>Longer than any test: a wait of the core that is given this never ends by its clock, only by what the test does.</summary>
+    private static readonly TimeSpan Minutes = TimeSpan.FromMinutes(10);
+
+    /// <summary>A core whose waits for receivers never run out, for tests that hold a camera and let it go themselves.</summary>
+    private MediaCoreOptions Patient() => Options(receiverStop: Minutes, budget: Minutes);
+
+    /// <summary>Returns once the core's worker has nothing left to do, so everything it says about an apply has been said.</summary>
+    private static async Task IdleAsync(MediaCore core) => await core.RetryAsync("nobody").WaitAsync(Soon);
+
+    private double SecondsWaitedFor(string stream) =>
+        (double)Assert.Single(_log.At(LogLevel.Error), line => line.Message.Contains($"{stream} did not stop", StringComparison.Ordinal)).Properties["Seconds"]!;
+
     private static void Until(Func<bool> condition, string what) => Assert.True(SpinWait.SpinUntil(condition, Soon), what);
 
     private void UntilSessions(int total) => Until(() => _cameras.Total >= total, $"fewer than {total} sessions began");
@@ -276,32 +288,33 @@ public sealed class MediaCoreApplyTests : IDisposable
     [Fact]
     public async Task While_one_camera_takes_its_time_to_stop_the_other_goes_on_being_written()
     {
-        _cameras.Behave("gate", StandInBehaviour.Stuck);
-        await using MediaCore core = Started(NewCore(Config(1, Camera("gate"), Camera("yard")), options: Options(receiverStop: TimeSpan.FromSeconds(4))));
+        _cameras.Behave("gate", StandInBehaviour.HeldUntilReleased);
+        await using MediaCore core = Started(NewCore(Config(1, Camera("gate"), Camera("yard")), options: Patient()));
         StreamPipeline yard = Pipeline(core, "yard");
+        StandInSession gate = _cameras.Last("gate/main");
         await WrittenAsync(core);
         long before = yard.Recorder.Counters.FramesWritten;
 
         Task<ApplyResult> applying = core.ApplyAsync(Config(2, Camera("yard")));
-        Until(() => _cameras.Last("gate/main").ToldToStop, "the gate camera was never told to stop");
+        Until(() => gate.ToldToStop, "the gate camera was never told to stop");
         _cameras.Last("yard/main").Deliver(groups: 3);
         await WrittenAsync(core);
 
-        // The apply is still waiting for the gate camera, and the yard camera's frames are on disk all the same.
+        // The apply waits for the gate camera, which the test has not let go, and the yard camera's frames are on disk all the same.
         Assert.False(applying.IsCompleted);
         Assert.Equal(before + 6, yard.Recorder.Counters.FramesWritten);
+        gate.Release();
         Assert.Equal(new ApplyResult(0, Stopped: 1, 0), Counts(await applying.WaitAsync(Soon)));
         Assert.Equal(0, Dropped(yard));
-        LoggedLine error = Assert.Single(_log.At(LogLevel.Error));
-        Assert.Contains("gate/main did not stop", error.Message, StringComparison.Ordinal);
+        Assert.Empty(_log.At(LogLevel.Error));
     }
 
     [Fact]
     public async Task While_a_camera_is_connected_to_again_the_other_is_written_inside_every_such_apply()
     {
         static CoreConfiguration Hour(CoreConfiguration configuration) => configuration with { SegmentLength = TimeSpan.FromHours(1) };
-        _cameras.Behave("gate", StandInBehaviour.Slow);
-        await using MediaCore core = Started(NewCore(Hour(Config(1, Camera("gate"), Camera("yard")))));
+        _cameras.Behave("gate", StandInBehaviour.HeldUntilReleased);
+        await using MediaCore core = Started(NewCore(Hour(Config(1, Camera("gate"), Camera("yard"))), options: Patient()));
         StreamPipeline yard = Pipeline(core, "yard");
         StandInSession session = _cameras.Last("yard/main");
         CoreConfiguration[] changes =
@@ -317,16 +330,16 @@ public sealed class MediaCoreApplyTests : IDisposable
             await WrittenAsync(core);
             long before = yard.Recorder.Counters.FramesWritten;
 
-            // The gate camera takes a second and a half to let go; the apply waits for it, and the yard camera is written meanwhile.
+            // The gate camera does not let go until the test says so; the apply waits for it, and the yard camera is written meanwhile.
             Task<ApplyResult> applying = core.ApplyAsync(changes[i]);
             Until(() => gate.ToldToStop, "the gate camera was never told to stop");
             session.Deliver(groups: 3);
             await WrittenAsync(core);
             long inside = yard.Recorder.Counters.FramesWritten;
-            bool stillApplying = !applying.IsCompleted;
 
-            Assert.True(stillApplying, $"apply {i} ended before the yard camera's frames were looked at");
+            Assert.False(applying.IsCompleted, $"apply {i} did not wait for the gate camera");
             Assert.Equal(before + 6, inside);
+            gate.Release();
             Assert.Equal(1, (await applying.WaitAsync(Soon)).Restarted);
             Until(() => _cameras.Began("gate/main") == i + 2, "the gate camera did not come back");
         }
@@ -342,6 +355,7 @@ public sealed class MediaCoreApplyTests : IDisposable
         Assert.False(segment.Completed);
         Assert.Equal(0, yard.Recorder.Counters.SegmentsCompleted);
         Assert.Equal(yard.FramesReceived - 2, yard.Recorder.Counters.FramesWritten);
+        _cameras.Last("gate/main").Release();
     }
 
     // ---- (b) what applies without a new session ----
@@ -521,10 +535,8 @@ public sealed class MediaCoreApplyTests : IDisposable
         StandInSession stuck = _cameras.Last("yard/main");
 
         // Allowed 30 s for a receiver, and 0.7 s for a stop in all: the removal is held to the stop's budget.
-        var watch = System.Diagnostics.Stopwatch.StartNew();
-        ApplyResult removed = await core.ApplyAsync(Config(2, Camera("gate")));
-        TimeSpan took = watch.Elapsed;
-        Assert.True(took < TimeSpan.FromSeconds(5), $"the removal took {took}");
+        ApplyResult removed = await core.ApplyAsync(Config(2, Camera("gate"))).WaitAsync(Soon);
+        Assert.Equal(0.7, SecondsWaitedFor("yard/main"), 3);
         stuck.Deliver(groups: 2);
         await WrittenAsync(core);
 
@@ -547,26 +559,25 @@ public sealed class MediaCoreApplyTests : IDisposable
     }
 
     [Fact]
-    public async Task A_removal_stays_within_the_budget_when_telling_the_camera_to_stop_holds_the_teller_up()
+    public async Task A_removal_waits_no_longer_than_for_a_receiver_when_telling_the_camera_to_stop_holds_the_teller_up()
     {
         _cameras.Behave("yard", StandInBehaviour.BlocksWhoeverStopsIt);
         await using MediaCore core = Started(NewCore(
             Config(1, Camera("gate"), Camera("yard")),
             options: Options(receiverStop: TimeSpan.FromMilliseconds(500), budget: TimeSpan.FromSeconds(5))));
 
-        var watch = System.Diagnostics.Stopwatch.StartNew();
+        // Telling the yard camera to stop does not return while the test lasts. The apply returns all the same.
         ApplyResult removed = await core.ApplyAsync(Config(2, Camera("gate"))).WaitAsync(Soon);
-        TimeSpan took = watch.Elapsed;
 
-        Assert.True(took < TimeSpan.FromSeconds(5), $"the removal took {took}, and the budget is 5 s");
         Assert.Equal(1, removed.Stopped);
         Assert.Equal(["gate/main"], Ids(core));
+        Assert.Equal(0.5, SecondsWaitedFor("yard/main"), 3);
         await WrittenAsync(core);
         Assert.Contains(_store.Segments, segment => segment.Id.CameraId == "yard" && segment.Completed);
     }
 
     [Fact]
-    public async Task Connecting_again_stays_within_the_budget_when_telling_the_camera_to_stop_holds_the_teller_up()
+    public async Task Connecting_again_waits_no_longer_than_for_a_receiver_when_telling_the_camera_to_stop_holds_the_teller_up()
     {
         _cameras.Behave("yard", StandInBehaviour.BlocksWhoeverStopsIt);
         await using MediaCore core = Started(NewCore(
@@ -574,32 +585,28 @@ public sealed class MediaCoreApplyTests : IDisposable
             options: Options(receiverStop: TimeSpan.FromMilliseconds(500), budget: TimeSpan.FromSeconds(5))));
         _cameras.Behave("yard", StandInBehaviour.Obedient);
 
-        var watch = System.Diagnostics.Stopwatch.StartNew();
         ApplyResult changed = await core.ApplyAsync(Config(2, Camera("gate"), Camera("yard", mainPath: "other"))).WaitAsync(Soon);
         ApplyResult next = await core.ApplyAsync(Config(3, Camera("gate"), Camera("yard", mainPath: "other"), Camera("barn"))).WaitAsync(Soon);
-        TimeSpan took = watch.Elapsed;
 
-        Assert.True(took < TimeSpan.FromSeconds(5), $"the two applies took {took}, and the budget of one is 5 s");
         Assert.Equal(1, changed.Restarted);
         Assert.Equal(1, next.Started);
+        Assert.Equal(0.5, SecondsWaitedFor("yard/main"), 3);
         Until(() => _cameras.Began("yard/main") == 2 && _cameras.Began("barn/main") == 1, "the streams did not start");
     }
 
     [Fact]
-    public async Task A_stop_stays_within_the_budget_when_telling_a_camera_to_stop_holds_the_teller_up()
+    public async Task A_stop_waits_no_longer_than_for_a_receiver_when_telling_a_camera_to_stop_holds_the_teller_up()
     {
         _cameras.Behave("yard", StandInBehaviour.BlocksWhoeverStopsIt);
         MediaCore core = Started(NewCore(
             Config(1, Camera("gate"), Camera("yard")),
             options: Options(receiverStop: TimeSpan.FromMilliseconds(500), budget: TimeSpan.FromSeconds(5))));
 
-        var watch = System.Diagnostics.Stopwatch.StartNew();
         bool clean = await core.StopAsync().WaitAsync(Soon);
         await core.DisposeAsync();
-        TimeSpan took = watch.Elapsed;
 
-        Assert.True(took < TimeSpan.FromSeconds(5), $"the stop took {took}, and the budget is 5 s");
         Assert.False(clean);
+        Assert.Equal(0.5, SecondsWaitedFor("yard/main"), 3);
         Until(() => _cameras.Last("gate/main").Ended, "the gate camera's session did not end");
         Assert.Equal(2, _store.Segments.Count);
         Assert.All(_store.Segments, segment => Assert.True(segment.Completed));
@@ -630,26 +637,29 @@ public sealed class MediaCoreApplyTests : IDisposable
     public async Task A_storm_of_configurations_ends_in_the_last_skips_what_was_overtaken_and_never_interleaves()
     {
         const int Count = 30;
-        _cameras.Behave("gate", StandInBehaviour.Slow);
-        await using MediaCore core = StartedCore(Camera("gate"), Camera("yard"));
+        _cameras.Behave("gate", StandInBehaviour.HeldUntilReleased);
+        await using MediaCore core = Started(NewCore(Config(1, Camera("gate"), Camera("yard")), options: Patient()));
         StandInSession yard = _cameras.Last("yard/main");
-
-        // None is awaited before the next is asked for. The first takes a second and a half, for the gate
-        // camera is slow to let go; the 29 behind it all arrive meanwhile, and only the newest of them is kept.
-        var asked = new List<Task<ApplyResult>>();
         StandInSession first = _cameras.Last("gate/main");
+
+        // The first is under way, waiting for the gate camera, which the test holds, when the 29 behind it arrive;
+        // of those only the newest is kept. None is awaited before the next is asked for.
+        var asked = new List<Task<ApplyResult>>();
         for (int i = 0; i < Count; i++)
         {
             CoreCamera gate = Camera("gate", mainPath: $"path{i % 3}");
             asked.Add(core.ApplyAsync(i % 2 == 0 ? Config(2 + i, gate, Camera("yard"), Camera("barn")) : Config(2 + i, gate, Camera("yard"))));
             if (i == 0)
             {
-                // The first is under way before the rest arrive; otherwise it would be overtaken like them.
                 Until(() => first.ToldToStop, "the first configuration was never begun");
+                _cameras.Behave("gate", StandInBehaviour.Obedient);
             }
         }
 
-        ApplyResult[] results = await Task.WhenAll(asked).WaitAsync(TimeSpan.FromSeconds(60));
+        Assert.All(asked, one => Assert.False(one.IsCompleted));
+        first.Release();
+        ApplyResult[] results = await Task.WhenAll(asked).WaitAsync(Soon);
+        await IdleAsync(core);
         Until(() => _cameras.Live("gate/main") == 1, "the gate camera did not come back");
 
         // It ends in the last.
@@ -668,7 +678,7 @@ public sealed class MediaCoreApplyTests : IDisposable
         // Never two connections to one stream; a stream is connected to again once per apply that ran, not once per push;
         // and the camera nobody changed was never touched.
         Assert.Equal(1, _cameras.MostAtOnce("gate/main"));
-        Assert.InRange(_cameras.Began("gate/main"), 2, 3); // 2 when the second apply ended the first one's new session before it had begun
+        Assert.Equal(2, _log.Lines.Count(line => line.Message.Contains("gate/main is connected to again", StringComparison.Ordinal)));
         Assert.True(_cameras.MostAtOnce("barn/main") <= 1);
         Assert.Equal(0, _cameras.Live("barn/main"));
         Assert.Equal(1, _cameras.Began("yard/main"));
@@ -698,26 +708,102 @@ public sealed class MediaCoreApplyTests : IDisposable
         Assert.Equal((ApplyOutcome.Applied, 6L, 1), (same.Outcome, same.Version, same.Restarted));
         Assert.Equal(6, core.Configuration.Version);
         Assert.Contains(_log.At(LogLevel.Warning), line => line.Message.Contains("older than version 6", StringComparison.Ordinal));
+        await IdleAsync(core);
+        Assert.Contains(_log.At(LogLevel.Warning), line => line.Message.Contains("same version", StringComparison.Ordinal));
     }
 
     [Fact]
     public async Task A_configuration_older_than_one_that_waits_its_turn_is_not_applied_either()
     {
-        _cameras.Behave("gate", StandInBehaviour.Slow);
-        await using MediaCore core = StartedCore(Camera("gate"), Camera("yard"));
-
+        _cameras.Behave("gate", StandInBehaviour.HeldUntilReleased);
+        await using MediaCore core = Started(NewCore(Config(1, Camera("gate"), Camera("yard")), options: Patient()));
         StandInSession gate = _cameras.Last("gate/main");
+
         Task<ApplyResult> applying = core.ApplyAsync(Config(7, Camera("gate", mainPath: "other"), Camera("yard")));
         Until(() => gate.ToldToStop, "the first configuration was never begun");
+        _cameras.Behave("gate", StandInBehaviour.Obedient);
         Task<ApplyResult> waiting = core.ApplyAsync(Config(9, Camera("gate", mainPath: "other"), Camera("yard"), Camera("barn")));
         ApplyResult older = await core.ApplyAsync(Config(8, Camera("yard"))).WaitAsync(Soon);
+        gate.Release();
 
+        // Version 1 is what runs at that moment; the log says which version the push lost to.
         Assert.Equal(new ApplyResult(0, 0, 0) { Outcome = ApplyOutcome.OlderVersion, Version = 1 }, older);
+        LoggedLine warning = Assert.Single(_log.At(LogLevel.Warning), line => line.Message.Contains("older than", StringComparison.Ordinal));
+        Assert.Equal((8L, 9L), ((long)warning.Properties["Version"]!, (long)warning.Properties["Newest"]!));
         ApplyResult first = await applying.WaitAsync(Soon);
         ApplyResult second = await waiting.WaitAsync(Soon);
         Assert.Equal((ApplyOutcome.Applied, 7L), (first.Outcome, first.Version));
         Assert.Equal((ApplyOutcome.Applied, 9L, 1), (second.Outcome, second.Version, second.Started));
         Assert.Equal(["barn/main", "gate/main", "yard/main"], Ids(core));
+    }
+
+    [Fact]
+    public async Task A_configuration_older_than_the_one_being_applied_is_not_applied_either()
+    {
+        _cameras.Behave("gate", StandInBehaviour.HeldUntilReleased);
+        await using MediaCore core = Started(NewCore(Config(1, Camera("gate"), Camera("yard")), options: Patient()));
+        StandInSession gate = _cameras.Last("gate/main");
+
+        Task<ApplyResult> applying = core.ApplyAsync(Config(7, Camera("gate", mainPath: "other"), Camera("yard")));
+        Until(() => gate.ToldToStop, "the first configuration was never begun");
+        _cameras.Behave("gate", StandInBehaviour.Obedient);
+        ApplyResult older = await core.ApplyAsync(Config(5, Camera("yard"))).WaitAsync(Soon);
+        gate.Release();
+
+        Assert.Equal(ApplyOutcome.OlderVersion, older.Outcome);
+        Assert.Equal(7, (await applying.WaitAsync(Soon)).Version);
+        await IdleAsync(core);
+        Assert.Equal(7, core.Configuration.Version);
+        Assert.Equal(["gate/main", "yard/main"], Ids(core));
+    }
+
+    [Fact]
+    public async Task The_same_version_saying_something_else_is_applied_with_a_warning_and_saying_the_same_it_is_silent()
+    {
+        await using MediaCore core = StartedCore(Camera("gate"));
+
+        await core.ApplyAsync(Config(1, Camera("gate")));
+        await IdleAsync(core);
+        Assert.DoesNotContain(_log.At(LogLevel.Warning), line => line.Message.Contains("same version", StringComparison.Ordinal));
+
+        ApplyResult changed = await core.ApplyAsync(Config(1, Camera("gate", mainSilence: TimeSpan.FromSeconds(45))));
+        await IdleAsync(core);
+
+        Assert.Equal((ApplyOutcome.Applied, 1), (changed.Outcome, changed.Adjusted));
+        LoggedLine warning = Assert.Single(_log.At(LogLevel.Warning), line => line.Message.Contains("same version", StringComparison.Ordinal));
+        Assert.Equal(1L, warning.Properties["Version"]);
+    }
+
+    [Fact]
+    public async Task A_log_sink_that_throws_neither_fails_an_apply_that_took_effect_nor_ends_the_work()
+    {
+        // The line that says a stream was changed on its session is written after the change; so is the line that says a configuration was applied.
+        using var changedLine = new ThrowingLogFactory(_log, throwAt: "keeps its session");
+        await using MediaCore core = Started(NewCore(Config(1, Camera("gate")), loggers: changedLine));
+
+        ApplyResult adjusted = await core.ApplyAsync(Config(2, Camera("gate", mainSilence: TimeSpan.FromSeconds(45)))).WaitAsync(Soon);
+        ApplyResult next = await core.ApplyAsync(Config(3, Camera("gate", mainSilence: TimeSpan.FromSeconds(45)), Camera("yard"))).WaitAsync(Soon);
+
+        Assert.Equal((ApplyOutcome.Applied, 1, 2L), (adjusted.Outcome, adjusted.Adjusted, adjusted.Version));
+        Assert.Equal(1, changedLine.Thrown);
+        Assert.Equal(TimeSpan.FromSeconds(45), Pipeline(core, "gate").SilenceTimeout);
+        Assert.Equal((ApplyOutcome.Applied, 1, 3L), (next.Outcome, next.Started, next.Version));
+        Assert.Equal(3, core.Configuration.Version);
+    }
+
+    [Fact]
+    public async Task A_log_sink_that_throws_at_the_last_word_of_an_apply_leaves_the_worker_alive()
+    {
+        using var appliedLine = new ThrowingLogFactory(_log, throwAt: " applied: ");
+        await using MediaCore core = Started(NewCore(Config(1, Camera("gate")), loggers: appliedLine));
+
+        ApplyResult first = await core.ApplyAsync(Config(2, Camera("gate"), Camera("yard"))).WaitAsync(Soon);
+        ApplyResult second = await core.ApplyAsync(Config(3, Camera("gate"))).WaitAsync(Soon);
+        await IdleAsync(core);
+
+        Assert.Equal((ApplyOutcome.Applied, 1), (first.Outcome, first.Started));
+        Assert.Equal((ApplyOutcome.Applied, 1), (second.Outcome, second.Stopped));
+        Assert.Equal(2, appliedLine.Thrown);
     }
 
     [Fact]
@@ -820,11 +906,15 @@ public sealed class MediaCoreApplyTests : IDisposable
         await core.ApplyAsync(Config(1, Camera("gate")));
         UntilSessions(5);
         Until(() => core.Streams.All(stream => stream.State == StreamState.Receiving), "a stream is not received");
+        Assert.Throws<ArgumentException>(() => { _ = core.ApplyAsync(Config(4, Camera("gate")) with { SegmentLength = TimeSpan.Zero }); });
+        await IdleAsync(core);
         listener.RecordObservableInstruments();
 
         double Sum(string name, string tags = "") => counted.Where(one => one.Name == name && one.Tags == tags).Sum(one => one.Value);
         Assert.Equal(2, Sum("bullseye.core.applies", "outcome=applied"));
-        Assert.Equal(1, Sum("bullseye.core.applies", "outcome=refused"));
+        Assert.Equal(1, Sum("bullseye.core.applies", "outcome=older_version"));
+        Assert.Equal(1, Sum("bullseye.core.applies", "outcome=unusable"));
+        Assert.Equal(0, Sum("bullseye.core.applies", "outcome=failed"));
         Assert.Equal(2, counted.Count(one => one.Name == "bullseye.core.apply.duration" && one.Value >= 0));
         Assert.Equal(1, Sum("bullseye.core.stream.restarts", "camera=gate,stream=main,change=address"));
         Assert.Equal(1, Sum("bullseye.core.stream.restarts", "camera=gate,stream=main,change=login"));
@@ -1037,31 +1127,30 @@ public sealed class MediaCoreApplyTests : IDisposable
     // ---- (g) stopping and applying at the same time ----
 
     [Fact]
-    public async Task A_stop_during_an_apply_ends_within_the_budget_and_the_apply_and_those_behind_it_say_they_were_not_applied()
+    public async Task A_stop_during_an_apply_ends_the_applys_wait_at_once_and_the_apply_and_the_one_behind_it_say_they_were_not_applied()
     {
-        _cameras.Behave("gate", StandInBehaviour.Stuck);
-        MediaCore core = Started(NewCore(
-            Config(1, Camera("gate"), Camera("yard")),
-            options: Options(receiverStop: TimeSpan.FromSeconds(3), budget: TimeSpan.FromSeconds(6))));
+        _cameras.Behave("gate", StandInBehaviour.HeldUntilReleased);
+        MediaCore core = Started(NewCore(Config(1, Camera("gate"), Camera("yard")), options: Patient()));
+        StandInSession gate = _cameras.Last("gate/main");
 
-        // The first apply waits, for up to 3 s, for the gate camera to stop; the second waits behind it.
+        // The first apply waits for the gate camera, which the test holds; the second waits behind it.
         Task<ApplyResult> applying = core.ApplyAsync(Config(2, Camera("yard")));
+        Until(() => gate.ToldToStop, "the gate camera was never told to stop");
         Task<ApplyResult> behind = core.ApplyAsync(Config(3, Camera("yard"), Camera("barn")));
-        Until(() => _cameras.Last("gate/main").ToldToStop, "the gate camera was never told to stop");
 
-        var watch = System.Diagnostics.Stopwatch.StartNew();
-        bool clean = await core.StopAsync().WaitAsync(Soon);
+        Task<bool> stopping = core.StopAsync();
+
+        // Both are answered while the gate camera is still held: the apply did not wait for it any longer.
+        await Assert.ThrowsAsync<InvalidOperationException>(() => applying.WaitAsync(Soon));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => behind.WaitAsync(Soon));
+        Assert.False(gate.Ended);
+
+        // The stop owns every stream now, the one the apply had begun to stop too, and ends them in order.
+        gate.Release();
+        bool clean = await stopping.WaitAsync(Soon);
         await core.DisposeAsync();
-        TimeSpan took = watch.Elapsed;
 
-        Assert.True(took < TimeSpan.FromSeconds(6), $"the stop took {took}, and its budget is 6 s");
-        Assert.False(clean); // the gate camera's receiver never ended
-
-        // The apply gave its wait up at once, so the budget went to the stop: the yard camera and the writing thread had time to end.
-        LoggedLine error = Assert.Single(_log.At(LogLevel.Error));
-        Assert.Contains("gate/main did not stop", error.Message, StringComparison.Ordinal);
-        await Assert.ThrowsAsync<InvalidOperationException>(() => applying);
-        await Assert.ThrowsAsync<InvalidOperationException>(() => behind);
+        Assert.True(clean);
         Assert.Equal(1, core.Configuration.Version);
         Assert.Equal(["gate/main", "yard/main"], Ids(core));
         Assert.All(core.Streams, stream => Assert.Equal(StreamState.Stopped, stream.State));
@@ -1069,6 +1158,7 @@ public sealed class MediaCoreApplyTests : IDisposable
         Assert.All(_store.Segments, segment => Assert.True(segment.Completed));
         Assert.True(_cameras.Last("yard/main").Ended);
         Assert.Equal(0, _cameras.Attempts("barn/main"));
+        Assert.Empty(_log.At(LogLevel.Error));
     }
 
     [Fact]
@@ -1094,31 +1184,91 @@ public sealed class MediaCoreApplyTests : IDisposable
     }
 
     [Fact]
-    public async Task An_apply_that_outlasts_the_stop_adds_no_stream_once_the_stop_has_taken_its_list()
+    public async Task An_apply_that_outlasts_the_stop_is_answered_by_the_stop_and_adds_no_stream_once_the_stop_has_taken_its_list()
     {
         // The apply is held up, by a log line that does not return, after its wait and before it changes the set of streams.
         _cameras.Behave("yard", StandInBehaviour.Stuck);
         using var loggers = new GatedLogFactory(_log, holdAt: "yard/main did not stop");
         MediaCore core = Started(NewCore(
             Config(1, Camera("gate"), Camera("yard")),
-            options: Options(receiverStop: TimeSpan.FromMilliseconds(300), budget: TimeSpan.FromSeconds(6)),
+            options: Options(receiverStop: TimeSpan.FromMilliseconds(300), budget: Minutes),
             loggers: loggers));
 
         Task<ApplyResult> applying = core.ApplyAsync(Config(2, Camera("gate"), Camera("barn")));
         await loggers.Held.WaitAsync(Soon);
-        var watch = System.Diagnostics.Stopwatch.StartNew();
         await core.StopAsync().WaitAsync(Soon);
-        TimeSpan took = watch.Elapsed;
-        loggers.LetGo();
 
-        // The stop did not wait for it beyond its budget, and what the apply does afterwards changes nothing.
-        Assert.True(took < TimeSpan.FromSeconds(6), $"the stop took {took}, and the budget is 6 s");
+        // The stop gave it as long as it gives a receiver and went on without it; its caller has been answered.
         await Assert.ThrowsAsync<InvalidOperationException>(() => applying.WaitAsync(Soon));
+        Assert.Contains(_log.At(LogLevel.Error), line => line.Message.Contains("still being applied", StringComparison.Ordinal));
+
+        // Let go, it gets to the point where it would change the set of streams, and changes nothing.
+        loggers.LetGo();
+        Until(() => _log.At(LogLevel.Warning).Count(line => line.Message.Contains("version 2 was not applied", StringComparison.Ordinal)) == 2, "the apply never came back");
         Assert.Equal(["gate/main", "yard/main"], Ids(core));
         Assert.Equal(1, core.Configuration.Version);
-        await Task.Delay(TimeSpan.FromMilliseconds(300));
         Assert.Equal(0, _cameras.Attempts("barn/main"));
         Until(() => _cameras.Last("gate/main").Ended, "the gate camera's session did not end");
+        await core.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task An_apply_that_has_changed_the_streams_is_answered_before_the_stop_completes()
+    {
+        // Held after the change, at the line that says so, and before its caller is answered.
+        using var loggers = new GatedLogFactory(_log, holdAt: "keeps its session");
+        MediaCore core = Started(NewCore(Config(1, Camera("gate")), options: Patient(), loggers: loggers));
+
+        Task<ApplyResult> applying = core.ApplyAsync(Config(2, Camera("gate", mainSilence: TimeSpan.FromSeconds(45))));
+        await loggers.Held.WaitAsync(Soon);
+        Task<bool> stopping = core.StopAsync();
+
+        // The stop waits for it. (A stop that did not would be done within this time on any machine that is not overloaded;
+        // one that does is never done, so this cannot fail by being slow.)
+        await Task.WhenAny(stopping, Task.Delay(TimeSpan.FromMilliseconds(300)));
+        Assert.False(stopping.IsCompleted);
+        loggers.LetGo();
+        bool clean = await stopping.WaitAsync(Soon);
+
+        Assert.True(applying.IsCompletedSuccessfully);
+        ApplyResult result = await applying;
+        Assert.Equal((ApplyOutcome.Applied, 2L, 1), (result.Outcome, result.Version, result.Adjusted));
+        Assert.True(clean);
+        Assert.Equal(2, core.Configuration.Version);
+        await core.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task A_retry_the_worker_has_taken_when_the_stop_begins_starts_nothing_and_says_so()
+    {
+        _cameras.Behave("dead", StandInBehaviour.RejectsLogin);
+        _cameras.Behave("gate", StandInBehaviour.HeldUntilReleased);
+        _cameras.Behave("yard", StandInBehaviour.HeldUntilReleased);
+        MediaCore core = Started(NewCore(Config(1, Camera("dead"), Camera("gate"), Camera("yard")), options: Patient()), sessions: 2);
+        Until(() => Pipeline(core, "dead").State == StreamState.Stopped, "the dead camera's stream did not stop");
+        StandInSession gate = _cameras.Last("gate/main");
+        StandInSession yard = _cameras.Last("yard/main");
+
+        // The first apply waits for the gate camera. Behind it wait an apply and a retry, which the worker takes together.
+        Task<ApplyResult> first = core.ApplyAsync(Config(2, Camera("dead"), Camera("gate", mainPath: "other"), Camera("yard")));
+        Until(() => gate.ToldToStop, "the first configuration was never begun");
+        _cameras.Behave("gate", StandInBehaviour.Obedient);
+        Task<ApplyResult> second = core.ApplyAsync(Config(3, Camera("dead"), Camera("gate", mainPath: "other"), Camera("yard", mainPath: "other")));
+        Task<int> retry = core.RetryAsync("dead");
+        gate.Release();
+        await first.WaitAsync(Soon);
+
+        // Now the second apply waits for the yard camera, and the retry is the worker's next piece of work.
+        Until(() => yard.ToldToStop, "the second configuration was never begun");
+        _cameras.Behave("dead", StandInBehaviour.Obedient);
+        Task<bool> stopping = core.StopAsync();
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => second.WaitAsync(Soon));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => retry.WaitAsync(Soon));
+        yard.Release();
+        Assert.True(await stopping.WaitAsync(Soon));
+        Assert.Equal(1, _cameras.Attempts("dead/main"));
+        Assert.Equal(2, core.Configuration.Version);
         await core.DisposeAsync();
     }
 

@@ -87,6 +87,12 @@ internal static partial class HostLog
     [LoggerMessage(Level = LogLevel.Warning, Message = "Configuration version {Version} is not applied: it is older than version {Newest}, which runs or is on its way")]
     public static partial void OlderVersion(ILogger logger, long version, long newest);
 
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Configuration version {Version} was applied over a configuration of the same version that said something else: one version is one configuration, so whoever sent it reused a number or sends again after a refusal")]
+    public static partial void SameVersionChanged(ILogger logger, long version);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Applying configuration version {Version} failed unexpectedly; what ran before runs on")]
+    public static partial void ApplyFailed(ILogger logger, Exception error, long version);
+
     [LoggerMessage(Level = LogLevel.Information, Message = "{Camera}/{Stream} had stopped for good and is connected to again because it was asked for")]
     public static partial void StreamRetried(ILogger logger, string camera, string stream);
 

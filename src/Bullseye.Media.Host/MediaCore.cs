@@ -60,7 +60,10 @@ public sealed class MediaCore : IAsyncDisposable
     private PendingApply? _pendingApply;
     private List<(string CameraId, TaskCompletionSource<int> Done)> _pendingRetries = [];
     private long? _applyingVersion;
-    private int _waiting;
+
+    // What the worker has taken and not answered yet; the stop answers for it when it gives up on the worker.
+    private PendingApply? _takenApply;
+    private List<(string CameraId, TaskCompletionSource<int> Done)> _takenRetries = [];
     private bool _working;
     private Task _worker = Task.CompletedTask;
     private Task<bool>? _stopping;
@@ -161,13 +164,13 @@ public sealed class MediaCore : IAsyncDisposable
 
         // The scope tells this core's measurements from another's in the same process; a test has many.
         _meter = new Meter(new MeterOptions(MeterName) { Scope = this });
-        _applies = _meter.CreateCounter<long>("bullseye.core.applies", description: "Configurations handed to the media core, by what became of each: applied, refused, abandoned or superseded.");
+        _applies = _meter.CreateCounter<long>("bullseye.core.applies", unit: "{configuration}", description: "Configurations handed to the media core, by what became of each: applied, superseded, older_version, unusable, failed or abandoned.");
         _applyDuration = _meter.CreateHistogram<double>("bullseye.core.apply.duration", unit: "s", description: "How long applying one configuration took.");
-        _streamRestarts = _meter.CreateCounter<long>("bullseye.core.stream.restarts", description: "Streams connected to again, by camera, stream and what changed.");
-        _camerasRefused = _meter.CreateCounter<long>("bullseye.core.cameras.refused", description: "Cameras of a configuration that were refused.");
-        _meter.CreateObservableGauge("bullseye.core.streams", StreamsByState, description: "Streams the media core runs, by state.");
+        _streamRestarts = _meter.CreateCounter<long>("bullseye.core.stream.restarts", unit: "{restart}", description: "Streams connected to again, by camera, stream and what changed.");
+        _camerasRefused = _meter.CreateCounter<long>("bullseye.core.cameras.refused", unit: "{camera}", description: "Cameras of a configuration that were refused.");
+        _meter.CreateObservableGauge("bullseye.core.streams", StreamsByState, unit: "{stream}", description: "Streams the media core runs, by state.");
         _meter.CreateObservableGauge("bullseye.core.applied.version", () => Configuration.Version, description: "The version of the configuration that runs.");
-        _meter.CreateObservableGauge("bullseye.core.applies.pending", () => Volatile.Read(ref _waiting), description: "Callers waiting for a configuration to be applied.");
+        _meter.CreateObservableGauge("bullseye.core.applies.pending", PendingApplies, unit: "{configuration}", description: "Configurations that wait to be applied: none or one, for only the newest is kept.");
         _camerasRefused.Add(plan.Refused.Count);
 
         HostLog.Starting(_logger, _streams.Count, plan.Effective.Cameras.Count, configuration.SegmentLength.TotalSeconds, volumeRoot);
@@ -300,12 +303,13 @@ public sealed class MediaCore : IAsyncDisposable
         ArgumentNullException.ThrowIfNull(desired);
         if (CoreRules.ProblemOf(desired) is { } problem)
         {
-            _applies.Add(1, new KeyValuePair<string, object?>("outcome", "refused"));
+            Count("unusable", 1);
             throw new ArgumentException(problem, nameof(desired));
         }
 
         var done = new TaskCompletionSource<ApplyResult>(TaskCreationOptions.RunContinuationsAsynchronously);
         ApplyResult? older = null;
+        long newest;
         lock (_gate)
         {
             if (!_started || _stopping is not null)
@@ -313,7 +317,7 @@ public sealed class MediaCore : IAsyncDisposable
                 return Task.FromException<ApplyResult>(NotRunning());
             }
 
-            long newest = Math.Max(_configuration.Version, Math.Max(_applyingVersion ?? long.MinValue, _pendingApply?.Desired.Version ?? long.MinValue));
+            newest = Math.Max(_configuration.Version, Math.Max(_applyingVersion ?? long.MinValue, _pendingApply?.Desired.Version ?? long.MinValue));
             if (desired.Version < newest)
             {
                 older = new ApplyResult(0, 0, 0) { Outcome = ApplyOutcome.OlderVersion, Version = _configuration.Version, Refused = _refused };
@@ -324,15 +328,18 @@ public sealed class MediaCore : IAsyncDisposable
                 List<TaskCompletionSource<ApplyResult>> waiters = _pendingApply?.Waiters ?? [];
                 waiters.Add(done);
                 _pendingApply = new PendingApply(desired, waiters);
-                Interlocked.Increment(ref _waiting);
                 Work();
             }
         }
 
         if (older is { } result)
         {
-            _applies.Add(1, new KeyValuePair<string, object?>("outcome", "refused"));
-            HostLog.OlderVersion(_logger, desired.Version, result.Version);
+            // The version it lost to: the one that runs, or a newer one that is on its way.
+            Quietly(() =>
+            {
+                Count("older_version", 1);
+                HostLog.OlderVersion(_logger, desired.Version, newest);
+            });
             return Task.FromResult(result);
         }
 
@@ -391,6 +398,8 @@ public sealed class MediaCore : IAsyncDisposable
                 _pendingApply = null;
                 _pendingRetries = [];
                 _applyingVersion = apply?.Desired.Version;
+                _takenApply = apply;
+                _takenRetries = retries;
                 if (apply is null && retries.Count == 0)
                 {
                     _working = false;
@@ -404,6 +413,7 @@ public sealed class MediaCore : IAsyncDisposable
                 lock (_gate)
                 {
                     _applyingVersion = null;
+                    _takenApply = null;
                 }
             }
 
@@ -420,43 +430,84 @@ public sealed class MediaCore : IAsyncDisposable
                     done.TrySetException(error is OperationCanceledException ? NotRunning() : error);
                 }
             }
+
+            lock (_gate)
+            {
+                _takenRetries = [];
+            }
         }
     }
 
+    /// <summary>Applies one configuration and answers everyone who waits for it. Never throws.</summary>
     private async Task ApplyAndAnswerAsync(PendingApply apply)
     {
         long begun = _time.GetTimestamp();
         int superseded = apply.Waiters.Count - 1;
+        ApplyResult result = default;
+        Exception? failure = null;
         try
         {
-            ApplyResult result = await ApplyOneAsync(apply.Desired).ConfigureAwait(false);
-            _applyDuration.Record(_time.GetElapsedTime(begun).TotalSeconds);
-            _applies.Add(1, new KeyValuePair<string, object?>("outcome", "applied"));
-            _applies.Add(superseded, new KeyValuePair<string, object?>("outcome", "superseded"));
-            for (int i = 0; i < apply.Waiters.Count; i++)
-            {
-                apply.Waiters[i].TrySetResult(i == superseded ? result : result with { Outcome = ApplyOutcome.Superseded });
-            }
+            result = await ApplyOneAsync(apply.Desired).ConfigureAwait(false);
         }
 #pragma warning disable CA1031 // Whatever it is belongs to the callers of this apply; the worker goes on to the next piece of work.
         catch (Exception error)
 #pragma warning restore CA1031
         {
-            bool abandoned = error is OperationCanceledException && _stopToken.IsCancellationRequested;
-            if (abandoned)
-            {
-                HostLog.ApplyAbandoned(_logger, apply.Desired.Version);
-            }
+            failure = error;
+        }
 
-            _applies.Add(apply.Waiters.Count, new KeyValuePair<string, object?>("outcome", abandoned ? "abandoned" : "refused"));
-            foreach (TaskCompletionSource<ApplyResult> waiter in apply.Waiters)
+        // The callers are answered first: nothing that is only said about the apply can keep the answer from them.
+        bool abandoned = failure is OperationCanceledException && _stopToken.IsCancellationRequested;
+        for (int i = 0; i < apply.Waiters.Count; i++)
+        {
+            if (failure is null)
             {
-                waiter.TrySetException(abandoned ? NotRunning() : error);
+                apply.Waiters[i].TrySetResult(i == superseded ? result : result with { Outcome = ApplyOutcome.Superseded });
+            }
+            else
+            {
+                apply.Waiters[i].TrySetException(abandoned ? NotRunning() : failure);
             }
         }
-        finally
+
+        Quietly(() =>
         {
-            Interlocked.Add(ref _waiting, -apply.Waiters.Count);
+            if (failure is null)
+            {
+                _applyDuration.Record(_time.GetElapsedTime(begun).TotalSeconds);
+                Count("applied", 1);
+                Count("superseded", superseded);
+                HostLog.Applied(_logger, apply.Desired.Version, result.Started, result.Stopped, result.Restarted, result.Adjusted, result.Refused.Count);
+            }
+            else if (abandoned)
+            {
+                Count("abandoned", apply.Waiters.Count);
+                HostLog.ApplyAbandoned(_logger, apply.Desired.Version);
+            }
+            else
+            {
+                Count("failed", apply.Waiters.Count);
+                HostLog.ApplyFailed(_logger, failure, apply.Desired.Version);
+            }
+        });
+    }
+
+    private void Count(string outcome, int configurations) => _applies.Add(configurations, new KeyValuePair<string, object?>("outcome", outcome));
+
+    /// <summary>
+    /// Says something about work that is done: a log line, a measurement. Whatever a log sink or a
+    /// listener throws stays here, so it can neither undo what took effect nor end the worker.
+    /// </summary>
+    private static void Quietly(Action say)
+    {
+        try
+        {
+            say();
+        }
+#pragma warning disable CA1031 // See the summary: there is nobody to tell that telling failed.
+        catch (Exception)
+#pragma warning restore CA1031
+        {
         }
     }
 
@@ -464,104 +515,116 @@ public sealed class MediaCore : IAsyncDisposable
     {
         CancellationToken stopping = _stopToken;
         Plan plan;
+        long runningVersion;
         lock (_gate)
         {
             stopping.ThrowIfCancellationRequested();
             plan = Plan.Make(_configuration, _streams, desired);
+            runningVersion = _configuration.Version;
         }
 
         // Made before anything is stopped: should one fail to be made, nothing has been changed yet.
-        List<Running> starting = [.. plan.Starting.Select(pair => Create(pair.Camera, pair.Stream, plan.Effective))];
-
-        foreach (CameraRefusal refusal in plan.Refused)
-        {
-            HostLog.CameraRefused(_logger, refusal.CameraId, desired.Version, refusal.Reason);
-        }
-
-        foreach ((Running running, string? change) in plan.Leaving)
-        {
-            if (change is null)
-            {
-                HostLog.StreamRemoved(_logger, running.Pipeline.CameraId, running.Pipeline.StreamName);
-            }
-            else
-            {
-                HostLog.StreamRestarting(_logger, running.Pipeline.CameraId, running.Pipeline.StreamName, change);
-            }
-        }
-
-        // The only long wait, and no lock is held for it: the streams that stay go on as they are.
-        // Stopping streams here is held to the same budget as stopping them all: the receivers first, the writer with what is left.
-        long begun = _time.GetTimestamp();
+        var starting = new List<Running>();
         List<Running> leaving = [.. plan.Leaving.Select(pair => pair.Running)];
-        await EndReceiversAsync(leaving, Min(_options.ReceiverStopTimeout, _options.StopBudget), stopping).ConfigureAwait(false);
-
+        var adjusted = new List<(StreamPipeline Pipeline, CoreStream Stream, string Change)>();
         bool posted = leaving.Count > 0;
-        var adjusted = new List<(StreamPipeline Pipeline, string Change)>();
-        lock (_gate)
+        bool segmentLengthChanged = false;
+        long begun;
+        try
         {
-            // A stop that began in the meantime has taken its list of streams and owns every one of them:
-            // nothing is added to the set behind its back, however late this apply gets here.
-            stopping.ThrowIfCancellationRequested();
-            _streams.RemoveAll(leaving.Contains);
-            foreach ((Running running, CoreCamera camera, CoreStream stream) in plan.Kept)
+            foreach ((CoreCamera camera, CoreStream stream) in plan.Starting)
             {
-                if (ChangeOnSession(running.Stream, stream) is { } change)
-                {
-                    running.Pipeline.Adjust(stream);
-                    adjusted.Add((running.Pipeline, change));
-                    posted = true;
-                }
-
-                running.Camera = camera;
-                running.Stream = stream;
+                starting.Add(Create(camera, stream, plan.Effective));
             }
 
-            if (plan.Effective.SegmentLength != _configuration.SegmentLength)
+            foreach (CameraRefusal refusal in plan.Refused)
             {
-                TimeSpan length = plan.Effective.SegmentLength;
-                foreach ((Running running, _, _) in plan.Kept)
+                HostLog.CameraRefused(_logger, refusal.CameraId, desired.Version, refusal.Reason);
+            }
+
+            foreach ((Running running, string? change) in plan.Leaving)
+            {
+                if (change is null)
                 {
-                    // The recorder belongs to the writing thread; so does this change to it.
-                    StreamRecorder recorder = running.Pipeline.Recorder;
-                    _writer.Post(() => recorder.SegmentLength = length);
-                    posted = true;
+                    HostLog.StreamRemoved(_logger, running.Pipeline.CameraId, running.Pipeline.StreamName);
+                }
+                else
+                {
+                    HostLog.StreamRestarting(_logger, running.Pipeline.CameraId, running.Pipeline.StreamName, change);
                 }
             }
 
-            foreach (Running added in starting)
+            // The only long wait, and no lock is held for it: the streams that stay go on as they are.
+            // Stopping streams here is held to the same budget as stopping them all: the receivers first, the writer with what is left.
+            begun = _time.GetTimestamp();
+            await EndReceiversAsync(leaving, Min(_options.ReceiverStopTimeout, _options.StopBudget), stopping).ConfigureAwait(false);
+
+            lock (_gate)
             {
-                _streams.Add(added);
-                Run(added);
+                // A stop that began in the meantime has taken its list of streams and owns every one of them:
+                // nothing is added to the set behind its back, however late this apply gets here.
+                stopping.ThrowIfCancellationRequested();
+                _streams.RemoveAll(leaving.Contains);
+                foreach ((Running running, CoreCamera camera, CoreStream stream) in plan.Kept)
+                {
+                    if (ChangeOnSession(running.Stream, stream) is { } change)
+                    {
+                        adjusted.Add((running.Pipeline, stream, change));
+                    }
+
+                    running.Camera = camera;
+                    running.Stream = stream;
+                }
+
+                if (plan.Effective.SegmentLength != _configuration.SegmentLength)
+                {
+                    TimeSpan length = plan.Effective.SegmentLength;
+                    segmentLengthChanged = true;
+                    foreach ((Running running, _, _) in plan.Kept)
+                    {
+                        // The recorder belongs to the writing thread; so does this change to it: the post orders
+                        // it against the frames already queued, which are cut by the length they were queued under.
+                        StreamRecorder recorder = running.Pipeline.Recorder;
+                        _writer.Post(() => recorder.SegmentLength = length);
+                        posted = true;
+                    }
+                }
+
+                foreach (Running added in starting)
+                {
+                    _streams.Add(added);
+                    Run(added);
+                }
+
+                SortStreams();
+                var refusedIds = plan.Refused.Select(refusal => refusal.CameraId).ToHashSet(StringComparer.Ordinal);
+                _cameraVersions = plan.Effective.Cameras.ToDictionary(
+                    camera => camera.Id,
+                    camera => refusedIds.Contains(camera.Id) ? _cameraVersions[camera.Id] : desired.Version,
+                    StringComparer.Ordinal);
+                _refused = plan.Refused;
+                _configuration = plan.Effective;
+            }
+        }
+        catch
+        {
+            // Not applied, whatever the reason. The pipelines made for it were never run; they are let go of here,
+            // so that nothing a pipeline takes when it is made outlives an apply that did not happen.
+            foreach (Running made in starting)
+            {
+                made.Pipeline.Close();
             }
 
-            SortStreams();
-            var refusedIds = plan.Refused.Select(refusal => refusal.CameraId).ToHashSet(StringComparer.Ordinal);
-            _cameraVersions = plan.Effective.Cameras.ToDictionary(
-                camera => camera.Id,
-                camera => refusedIds.Contains(camera.Id) ? _cameraVersions[camera.Id] : desired.Version,
-                StringComparer.Ordinal);
-            _refused = plan.Refused;
-            _configuration = plan.Effective;
+            throw;
         }
 
-        foreach ((StreamPipeline pipeline, string change) in adjusted)
+        // From here on the configuration runs. What follows cannot fail the apply.
+        // Outside the core lock: a pipeline's own lock may be held by its receive thread while that writes a log line.
+        // Only this worker adjusts, and adjusting a pipeline that has closed meanwhile does nothing.
+        foreach ((StreamPipeline pipeline, CoreStream stream, _) in adjusted)
         {
-            HostLog.StreamAdjusted(_logger, pipeline.CameraId, pipeline.StreamName, change);
-        }
-
-        foreach ((Running running, string? change) in plan.Leaving)
-        {
-            if (change is not null)
-            {
-                CountRestart(running.Pipeline, change);
-            }
-        }
-
-        _camerasRefused.Add(plan.Refused.Count);
-        if (posted)
-        {
-            await WrittenAsync(desired.Version, Min(_options.WriterStopTimeout, Left(begun)), stopping).ConfigureAwait(false);
+            pipeline.Adjust(stream);
+            posted = true;
         }
 
         var result = new ApplyResult(plan.Starting.Count - plan.Restarted, plan.Leaving.Count - plan.Restarted, plan.Restarted)
@@ -570,7 +633,34 @@ public sealed class MediaCore : IAsyncDisposable
             Refused = plan.Refused,
             Version = desired.Version,
         };
-        HostLog.Applied(_logger, desired.Version, result.Started, result.Stopped, result.Restarted, result.Adjusted, result.Refused.Count);
+        Quietly(() =>
+        {
+            foreach ((StreamPipeline pipeline, _, string change) in adjusted)
+            {
+                HostLog.StreamAdjusted(_logger, pipeline.CameraId, pipeline.StreamName, change);
+            }
+
+            foreach ((Running running, string? change) in plan.Leaving)
+            {
+                if (change is not null)
+                {
+                    CountRestart(running.Pipeline, change);
+                }
+            }
+
+            _camerasRefused.Add(plan.Refused.Count);
+            bool changed = result.Started + result.Stopped + result.Restarted + result.Adjusted > 0 || segmentLengthChanged;
+            if (desired.Version == runningVersion && changed)
+            {
+                HostLog.SameVersionChanged(_logger, desired.Version);
+            }
+        });
+
+        if (posted)
+        {
+            await WrittenAsync(desired.Version, Min(_options.WriterStopTimeout, Left(begun)), stopping).ConfigureAwait(false);
+        }
+
         return result;
     }
 
@@ -587,26 +677,46 @@ public sealed class MediaCore : IAsyncDisposable
         }
 
         // Only this worker changes the set of streams, so what was found is still there below.
-        List<Running> again = [.. ended.Select(running => Create(running.Camera, running.Stream, configuration))];
-        lock (_gate)
+        var again = new List<Running>();
+        try
         {
-            _stopToken.ThrowIfCancellationRequested();
-            _streams.RemoveAll(ended.Contains);
-            foreach (Running added in again)
+            foreach (Running running in ended)
             {
-                _streams.Add(added);
-                Run(added);
+                again.Add(Create(running.Camera, running.Stream, configuration));
             }
 
-            SortStreams();
-        }
+            lock (_gate)
+            {
+                // As at the swap of an apply: a stop that has taken its list gets nothing added behind its back.
+                _stopToken.ThrowIfCancellationRequested();
+                _streams.RemoveAll(ended.Contains);
+                foreach (Running added in again)
+                {
+                    _streams.Add(added);
+                    Run(added);
+                }
 
-        foreach (Running running in again)
+                SortStreams();
+            }
+        }
+        catch
         {
-            HostLog.StreamRetried(_logger, running.Pipeline.CameraId, running.Pipeline.StreamName);
-            CountRestart(running.Pipeline, "retry");
+            foreach (Running made in again)
+            {
+                made.Pipeline.Close();
+            }
+
+            throw;
         }
 
+        Quietly(() =>
+        {
+            foreach (Running running in again)
+            {
+                HostLog.StreamRetried(_logger, running.Pipeline.CameraId, running.Pipeline.StreamName);
+                CountRestart(running.Pipeline, "retry");
+            }
+        });
         return again.Count;
     }
 
@@ -623,6 +733,14 @@ public sealed class MediaCore : IAsyncDisposable
         new KeyValuePair<string, object?>("camera", pipeline.CameraId),
         new KeyValuePair<string, object?>("stream", pipeline.StreamName),
         new KeyValuePair<string, object?>("change", change.Replace(' ', '_')));
+
+    private int PendingApplies()
+    {
+        lock (_gate)
+        {
+            return _pendingApply is null ? 0 : 1;
+        }
+    }
 
     private IEnumerable<Measurement<int>> StreamsByState()
     {
@@ -664,7 +782,7 @@ public sealed class MediaCore : IAsyncDisposable
         }
         catch (TimeoutException)
         {
-            HostLog.ApplyNotWritten(_logger, version, wait.TotalSeconds);
+            Quietly(() => HostLog.ApplyNotWritten(_logger, version, wait.TotalSeconds));
         }
         catch (OperationCanceledException)
         {
@@ -707,23 +825,31 @@ public sealed class MediaCore : IAsyncDisposable
             stopping = _stopping!;
         }
 
+        Abandon(apply, retries);
+        return stopping;
+    }
+
+    /// <summary>Answers "not running" to everyone who waits for work that the stop keeps from being done. Answering twice is harmless.</summary>
+    private void Abandon(PendingApply? apply, List<(string CameraId, TaskCompletionSource<int> Done)> retries)
+    {
         if (apply is not null)
         {
-            HostLog.ApplyAbandoned(_logger, apply.Desired.Version);
-            _applies.Add(apply.Waiters.Count, new KeyValuePair<string, object?>("outcome", "abandoned"));
-            Interlocked.Add(ref _waiting, -apply.Waiters.Count);
             foreach (TaskCompletionSource<ApplyResult> waiter in apply.Waiters)
             {
                 waiter.TrySetException(NotRunning());
             }
+
+            Quietly(() =>
+            {
+                Count("abandoned", apply.Waiters.Count);
+                HostLog.ApplyAbandoned(_logger, apply.Desired.Version);
+            });
         }
 
         foreach ((_, TaskCompletionSource<int> done) in retries)
         {
             done.TrySetException(NotRunning());
         }
-
-        return stopping;
     }
 
     private async Task<bool> StopOnceAsync(long begun)
@@ -744,7 +870,17 @@ public sealed class MediaCore : IAsyncDisposable
         }
         catch (TimeoutException)
         {
-            HostLog.ApplyOutlastsStop(_logger);
+            // Whoever waits for what the worker holds is answered now, not when the worker comes back, if it does.
+            PendingApply? apply;
+            List<(string CameraId, TaskCompletionSource<int> Done)> retries;
+            lock (_gate)
+            {
+                apply = _takenApply;
+                retries = _takenRetries;
+            }
+
+            Abandon(apply, retries);
+            Quietly(() => HostLog.ApplyOutlastsStop(_logger));
         }
 
         List<Running> all;
@@ -815,7 +951,7 @@ public sealed class MediaCore : IAsyncDisposable
         {
             if (running.Task is { IsCompleted: false })
             {
-                HostLog.ReceiverStuck(_logger, running.Pipeline.CameraId, running.Pipeline.StreamName, wait.TotalSeconds);
+                Quietly(() => HostLog.ReceiverStuck(_logger, running.Pipeline.CameraId, running.Pipeline.StreamName, wait.TotalSeconds));
             }
 
             // A run that ended has done this already; for one that hangs, or never ran, it is done here, so its segment is completed too.
@@ -837,6 +973,7 @@ public sealed class MediaCore : IAsyncDisposable
         SegmentLength = configuration.SegmentLength,
         GopCacheBytes = configuration.GopCacheBytes,
         Sessions = _options.Sessions,
+        Meter = _meter,
     };
 
     private Running Create(CoreCamera camera, CoreStream stream, CoreConfiguration configuration) =>

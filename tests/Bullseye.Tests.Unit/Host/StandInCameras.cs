@@ -17,8 +17,11 @@ internal enum StandInBehaviour
     /// <summary>Refuses every connection, as a camera that is switched off does.</summary>
     Unreachable,
 
-    /// <summary>Delivers, and takes most of a second to end its session after it is told to.</summary>
-    Slow,
+    /// <summary>
+    /// Delivers, and ends its session only when it has been told to stop and the test has let it go
+    /// (<see cref="StandInSession.Release"/>): the test decides how long the stop takes, not a clock.
+    /// </summary>
+    HeldUntilReleased,
 
     /// <summary>Delivers, and when it is told to stop, whoever tells it is held up for as long as the test lasts.</summary>
     BlocksWhoeverStopsIt,
@@ -35,6 +38,7 @@ internal sealed class StandInSession(string stream, RtspStreamOptions options, R
 {
     private readonly Lock _gate = new();
     private long _next = startTicks;
+    private readonly TaskCompletionSource _released = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private volatile bool _ended;
     private volatile bool _toldToStop;
 
@@ -57,6 +61,12 @@ internal sealed class StandInSession(string stream, RtspStreamOptions options, R
         get => _toldToStop;
         set => _toldToStop = value;
     }
+
+    /// <summary>Completes once the test has let a held session go.</summary>
+    public Task Released => _released.Task;
+
+    /// <summary>Lets a <see cref="StandInBehaviour.HeldUntilReleased"/> session end, now or as soon as it is told to stop.</summary>
+    public void Release() => _released.TrySetResult();
 
     public void Begin() => callbacks.Tracks(new RtspStreamTracks(VideoCodec.H264, null));
 
@@ -101,9 +111,6 @@ internal sealed class StandInCameras : IDisposable
     private readonly ManualResetEventSlim _testOver = new();
 #pragma warning restore CA2213
     private int _number;
-
-    /// <summary>How long a <see cref="StandInBehaviour.Slow"/> camera takes to end its session.</summary>
-    public static TimeSpan SlowStop { get; } = TimeSpan.FromMilliseconds(1500);
 
     /// <summary>What to hand the media core as <see cref="MediaCoreOptions.Sessions"/>.</summary>
     public Func<RtspStreamOptions, RtspStreamCallbacks, RtspSessionRunner> Sessions =>
@@ -214,19 +221,22 @@ internal sealed class StandInCameras : IDisposable
         using CancellationTokenRegistration told = cancellation.Register(() => session.ToldToStop = true);
         if (behaviour == StandInBehaviour.BlocksWhoeverStopsIt)
         {
-            // Registered last, so it runs first: nothing of this session hears of the stop while it blocks.
+            // What is registered last is told first. The session listens with the first registration and the
+            // blocker is the second, so the session does not hear of the stop for as long as the blocker blocks.
+            var heard = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            cancellation.Register(() => heard.TrySetResult());
             cancellation.Register(() =>
             {
                 session.ToldToStop = true;
                 _testOver.Wait();
             });
+            await heard.Task;
         }
-
-        if (behaviour == StandInBehaviour.Stuck)
+        else if (behaviour == StandInBehaviour.Stuck)
         {
             await _never.Task;
         }
-        else if (behaviour == StandInBehaviour.Slow)
+        else if (behaviour == StandInBehaviour.HeldUntilReleased)
         {
             try
             {
@@ -236,7 +246,9 @@ internal sealed class StandInCameras : IDisposable
             {
             }
 
-            await Task.Delay(SlowStop, CancellationToken.None);
+            // The last of the three is for a test that has failed before it let the session go: its core
+            // then stops within half a minute instead of holding the whole run up. No passing test gets near it.
+            await Task.WhenAny(session.Released, _never.Task, Task.Delay(TimeSpan.FromSeconds(30), CancellationToken.None));
         }
         else
         {
@@ -295,6 +307,40 @@ internal sealed class GatedLogFactory(Bullseye.Tests.Unit.Recording.RecordedLog 
         {
             _held.TrySetResult();
             _letGo.Wait();
+        }
+    }
+}
+
+/// <summary>A log whose writer throws at every line containing a given text, as a broken log sink would.</summary>
+internal sealed class ThrowingLogFactory(Bullseye.Tests.Unit.Recording.RecordedLog log, string throwAt) : Microsoft.Extensions.Logging.ILoggerFactory, Microsoft.Extensions.Logging.ILogger
+{
+    private int _thrown;
+
+    /// <summary>How many lines the sink threw at.</summary>
+    public int Thrown => Volatile.Read(ref _thrown);
+
+    public void AddProvider(Microsoft.Extensions.Logging.ILoggerProvider provider)
+    {
+    }
+
+    public Microsoft.Extensions.Logging.ILogger CreateLogger(string categoryName) => this;
+
+    public void Dispose()
+    {
+    }
+
+    public IDisposable? BeginScope<TState>(TState state)
+        where TState : notnull => null;
+
+    public bool IsEnabled(Microsoft.Extensions.Logging.LogLevel logLevel) => true;
+
+    public void Log<TState>(Microsoft.Extensions.Logging.LogLevel logLevel, Microsoft.Extensions.Logging.EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+    {
+        log.Log(logLevel, eventId, state, exception, formatter);
+        if (formatter(state, exception).Contains(throwAt, StringComparison.Ordinal))
+        {
+            Interlocked.Increment(ref _thrown);
+            throw new InvalidOperationException("The log sink is broken.");
         }
     }
 }
