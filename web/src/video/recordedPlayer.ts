@@ -5,29 +5,41 @@
  *
  * One seek is one "run". It takes the segment that holds the moment as the origin of a new
  * media source's timeline, so the player's time is wall-clock time minus that origin across
- * files and across holes. It then keeps one file ahead of the playhead, removes what lies far
- * behind it (up to a keyframe), and skips a hole in the footage with a note, never silently.
- * A newer seek ends the run before it: its requests are aborted and what they bring is dropped.
+ * files and across holes. A newer seek ends the run before it: its requests are aborted and
+ * what they bring is dropped.
+ *
+ * A file is read as it arrives and cut into pieces at its fragments (FragmentSplitter): the
+ * init segment, then one piece per group of pictures. Pieces go into the source buffer one at a
+ * time, and only while less than AHEAD_SECONDS is buffered ahead of the playhead; the rest of
+ * the file waits in memory. So the source buffer stays short whatever the bitrate (Chrome
+ * refuses more than about 150 MB in one, and a minute of an 18 Mbit/s main stream is 128 MB),
+ * and the first picture after a seek comes with the first piece, not after the whole file.
+ * Pieces wholly before the moment asked for are never appended.
  *
  * The rules, in seconds of video:
- * - The next file is fetched when less than AHEAD_SECONDS are buffered ahead, one at a time,
- *   and only after the one before is in the buffer: the buffer holds at most about the file
- *   being played, the next one and KEEP_BEHIND_SECONDS behind the playhead.
+ * - The next file is fetched when the pieces in hand are all appended and less than
+ *   AHEAD_SECONDS is buffered ahead: at most one file is held in memory.
  * - Behind the playhead KEEP_BEHIND_SECONDS are kept; older video is removed in steps of at
- *   least TRIM_SLACK_SECONDS, up to just before the start of a fragment, which in a recorded
- *   file always starts with a keyframe.
+ *   least TRIM_SLACK_SECONDS, up to just before the start of a piece, which in a recorded file
+ *   always starts with a keyframe. A full buffer makes room the same way.
  * - A seek to a moment already buffered only moves the playhead.
  * - Within SKIP_WITHIN_SECONDS of the end of a buffered stretch that is not the last, the
- *   playhead jumps to the next one. A jump over more than NOTE_GAP_SECONDS is told (`onNote`).
+ *   playhead jumps to the next one. A jump over more than NOTE_GAP_SECONDS is told (`onNote`),
+ *   unless the stretch is a file already told as removed.
  * - A file the server no longer has (404: retention removed it after the list was read) is a
- *   hole, told like one. 401 ends playback and says the session is gone. Other failures are
- *   tried FETCH_ATTEMPTS times with growing waits, then playback fails and says why.
- * - Caught up with the segment still being written, the player asks for the rest of that file
- *   every FOLLOW_POLL_MS, FOLLOW_POLLS times without anything new before it calls it the end.
+ *   hole, told once as removed. 401 ends playback and says the session is gone. Other failures
+ *   are tried FETCH_ATTEMPTS times with growing waits, then playback fails and says why.
+ * - Caught up with the segment still being written, the player asks the segment LISTING again
+ *   every FOLLOW_POLL_MS. It asks for the rest of the file (by range) only when the listing
+ *   says the file grew, and moves on to the next segment once the listing says the file is
+ *   closed. After FOLLOW_POLLS listings with nothing new it calls it the end.
+ * - While following the segment being written, its newest piece is held back until the next
+ *   one comes, as long as there is something else to play: the playhead stays a group of
+ *   pictures behind the newest footage instead of stalling at every fragment.
  */
 import type { RecordedSegment } from '../api/types';
 import { canPlay, mediaSourceClass, mimeType } from './codecs';
-import { fileTimescale, fragmentStarts } from './fragment';
+import { FragmentSplitter, fileTimescale, fragmentStarts } from './fragment';
 import { MsePlayer, type MediaSourceClass, type VideoLike } from './mse';
 import {
   codecOfInit,
@@ -35,7 +47,9 @@ import {
   offsetSeconds,
   place,
   startAt,
+  subtract,
   type Placed,
+  type Span,
 } from './playbackSchedule';
 
 export type PlaybackState =
@@ -89,7 +103,13 @@ export interface FetchBytesInit {
   from?: number;
 }
 
-export type FetchBytes = (url: string, init: FetchBytesInit) => Promise<ArrayBuffer>;
+/** A file's bytes as they arrive; null at the end. */
+export interface ByteStream {
+  read(): Promise<Uint8Array | null>;
+}
+
+/** A file, whole or as a stream. The browser's fetch streams; a test may hand the whole file. */
+export type FetchBytes = (url: string, init: FetchBytesInit) => Promise<ArrayBuffer | ByteStream>;
 
 export interface RecordedPlayerOptions {
   video: RecordedVideo;
@@ -120,26 +140,66 @@ export const TICK_MS = 250;
 export const FETCH_ATTEMPTS = 3;
 /** The wait before the second attempt; it doubles for each one after. */
 export const RETRY_WAIT_MS = 1000;
-export const FOLLOW_POLL_MS = 2000;
-export const FOLLOW_POLLS = 15;
+/** How often the listing is asked again while following the segment being written. */
+export const FOLLOW_POLL_MS = 1000;
+export const FOLLOW_POLLS = 30;
 /** A removal ends this far before a keyframe, so that rounding never takes the keyframe with it. */
 const KEYFRAME_GUARD_SECONDS = 0.001;
 /** The playhead this close to the end of what is buffered is at the end. */
 const AT_END_SECONDS = 0.3;
 
-/** The browser's fetch, with a range for the rest of a growing file. */
-export async function fetchWhole(url: string, init: FetchBytesInit): Promise<ArrayBuffer> {
+/** The browser's fetch, as a stream, with a range for the rest of a growing file. */
+export async function fetchWhole(url: string, init: FetchBytesInit): Promise<ByteStream> {
   const from = init.from ?? 0;
   const response = await fetch(url, {
     signal: init.signal,
     headers: { Accept: 'video/mp4', ...(from > 0 ? { Range: `bytes=${from}-` } : {}) },
   });
   // Asked from the end of the file: nothing new yet.
-  if (response.status === 416) return new ArrayBuffer(0);
+  if (response.status === 416) return { read: () => Promise.resolve(null) };
   if (!response.ok) throw new RecordingFetchError(response.status);
-  const bytes = await response.arrayBuffer();
-  // A server that ignores the range sends the whole file again.
-  return from > 0 && response.status === 200 ? bytes.slice(from) : bytes;
+  const body = response.body;
+  if (!body) {
+    const whole = new Uint8Array(await response.arrayBuffer());
+    let given = false;
+    return {
+      read: () => {
+        const chunk = given ? null : whole;
+        given = true;
+        return Promise.resolve(chunk);
+      },
+    };
+  }
+  const reader = body.getReader();
+  // A server that ignores the range sends the whole file again: what was had is skipped.
+  let skip = from > 0 && response.status === 200 ? from : 0;
+  return {
+    async read() {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) return null;
+        if (skip >= value.length) {
+          skip -= value.length;
+          continue;
+        }
+        const chunk = skip > 0 ? value.subarray(skip) : value;
+        skip = 0;
+        return chunk;
+      }
+    },
+  };
+}
+
+function asStream(file: ArrayBuffer | ByteStream): ByteStream {
+  if (!(file instanceof ArrayBuffer)) return file;
+  let given = false;
+  return {
+    read: () => {
+      const chunk = given || file.byteLength === 0 ? null : new Uint8Array(file);
+      given = true;
+      return Promise.resolve(chunk);
+    },
+  };
 }
 
 const isAbort = (error: unknown) => error instanceof DOMException && error.name === 'AbortError';
@@ -169,27 +229,55 @@ class Superseded extends Error {}
 /** Ends playback with this state, already said. */
 class Finished extends Error {}
 
+/** A piece of a file, in hand and not yet appended. */
+interface Piece {
+  bytes: ArrayBuffer;
+  item: Placed;
+  /** The init segment of its file. */
+  init: boolean;
+  /** Where it starts on the player's timeline; null for an init segment. */
+  startS: number | null;
+}
+
+interface FileState {
+  /** Bytes of the file read so far. */
+  bytes: number;
+  timescale: number | null;
+}
+
 interface Run {
   id: number;
   abort: AbortController;
   originMs: number;
   placed: Placed[];
-  /** Everything up to here, wall-clock time, is in the buffer or was skipped. */
+  /** Everything up to here, wall-clock time, is in hand or was skipped. */
   fetchedThroughMs: number;
-  /** Bytes already appended of files that were still growing, and their timescale, by start. */
-  partial: Map<number, { bytes: number; timescale: number | null }>;
-  /** Where fragments start, in seconds of the player's timeline: places a removal may end. */
+  /** Files read in part (the one being written), by start. */
+  files: Map<number, FileState>;
+  /** Pieces in hand, in order, not yet appended. */
+  queue: Piece[];
+  /** Where pieces start, in seconds of the player's timeline: places a removal may end. */
   keyframes: number[];
-  busy: boolean;
-  /** No fetch before this time (Date.now()), while following the segment being written. */
+  /** A file is being read. */
+  loading: boolean;
+  /** A piece is going into the buffer. */
+  appending: boolean;
+  /** The moment asked for, on the player's timeline, until playback starts there. */
+  targetS: number | null;
+  askedMs: number;
+  /** No listing or fetch before this time (Date.now()), while following the segment being written. */
   idleUntil: number;
   polls: number;
   ended: boolean;
   timer: ReturnType<typeof setInterval> | null;
   said: PlaybackState | null;
   source: MediaSourceClass;
-  /** Where the first file appended starts: later than the origin when files before it were gone. */
-  firstMs: number | null;
+  /** The stretches of files told as removed, wall-clock time. */
+  removed: Span[];
+  /** The item whose offset the source buffer has. */
+  offsetFor: number | null;
+  /** Resolves the seek's promise once playback started or ended. */
+  settle: () => void;
 }
 
 export class RecordedPlayer {
@@ -284,9 +372,12 @@ export class RecordedPlayer {
 
   private end(): void {
     this.runs += 1;
-    if (this.run) {
-      this.run.abort.abort();
-      if (this.run.timer !== null) clearInterval(this.run.timer);
+    const run = this.run;
+    if (run) {
+      run.abort.abort();
+      if (run.timer !== null) clearInterval(run.timer);
+      run.queue.length = 0;
+      run.settle();
     }
     this.run = null;
     this.options.video.removeEventListener('waiting', this.onWaiting);
@@ -353,48 +444,47 @@ export class RecordedPlayer {
       }
 
       const originMs = placed[begin.index]?.startMs ?? begin.atMs;
+      let settle: () => void = () => undefined;
+      const started = new Promise<void>((resolve) => {
+        settle = resolve;
+      });
       const run: Run = {
         id,
         abort,
         originMs,
         placed,
         fetchedThroughMs: originMs,
-        partial: new Map(),
+        files: new Map(),
+        queue: [],
         keyframes: [],
-        busy: true,
+        loading: false,
+        appending: false,
+        targetS: (begin.atMs - originMs) / 1000,
+        askedMs: begin.atMs,
         idleUntil: 0,
         polls: 0,
         ended: false,
         timer: null,
         said: 'loading',
         source: Source,
-        firstMs: null,
+        removed: [],
+        offsetFor: null,
+        settle,
       };
       this.run = run;
       this.mse = new MsePlayer(this.options.video, Source, {
         onFailed: (reason) => {
           if (this.run === run) this.fail(run, reason);
         },
+        keyframeAtOrBefore: (seconds) =>
+          run.keyframes.filter((time) => time <= seconds).at(-1) ?? null,
       });
       this.options.video.addEventListener('waiting', this.onWaiting);
-
-      // The first file: where the moment is. A file that is gone is skipped to the next.
-      let first = await this.fetchNext(run, Source);
-      while (first === 'skipped') first = await this.fetchNext(run, Source);
-      current();
-      if (first !== 'appended') {
-        onState('nothing');
-        return;
-      }
-      const atMs = Math.max(begin.atMs, run.firstMs ?? originMs);
-      this.options.video.currentTime = (atMs - originMs) / 1000;
-      this.options.onTime(atMs);
-      if (!this.userPaused) this.play();
-      run.busy = false;
-      this.say(run, this.userPaused ? 'paused' : 'playing', true);
       run.timer = setInterval(() => {
         this.tick(run);
       }, TICK_MS);
+      this.fill(run);
+      await started;
     } catch (error) {
       if (error instanceof Superseded || error instanceof Finished || isAbort(error)) return;
       if (id !== this.runs) return;
@@ -409,23 +499,28 @@ export class RecordedPlayer {
     if (run.timer !== null) clearInterval(run.timer);
     run.timer = null;
     run.abort.abort();
+    run.queue.length = 0;
     run.said = 'failed';
     this.options.onState('failed', detail);
+    run.settle();
   }
 
   private readonly onWaiting = (): void => {
     if (this.run) this.tick(this.run);
   };
 
-  /** Fetches a file, or the rest of one, trying again on failures that may pass. */
-  private async fetchFile(run: Run, url: string, from: number): Promise<ArrayBuffer | 'gone'> {
+  private isOver(run: Run): boolean {
+    return this.run !== run || run.timer === null;
+  }
+
+  /** Opens a file, or the rest of one, trying again on failures that may pass. */
+  private async open(run: Run, url: string, from: number): Promise<ByteStream | 'gone'> {
     const fetchBytes = this.options.fetchBytes ?? fetchWhole;
     for (let attempt = 1; ; attempt++) {
       try {
-        return await fetchBytes(url, {
-          signal: run.abort.signal,
-          from: from > 0 ? from : undefined,
-        });
+        return asStream(
+          await fetchBytes(url, { signal: run.abort.signal, from: from > 0 ? from : undefined }),
+        );
       } catch (error) {
         if (isAbort(error) || run.abort.signal.aborted) throw new Superseded();
         if (error instanceof RecordingsUnavailable) throw error;
@@ -452,16 +547,72 @@ export class RecordedPlayer {
     }
   }
 
+  /** Starts reading the next file when what is in hand runs short. */
+  private fill(run: Run): void {
+    if (this.isOver(run) || run.loading || run.ended || run.queue.length > 0) return;
+    if (Date.now() < run.idleUntil) return;
+    if (run.targetS === null) {
+      const ranges = this.mse?.buffered;
+      const end = ranges && ranges.length > 0 ? ranges.end(ranges.length - 1) : 0;
+      if (end - this.options.video.currentTime >= AHEAD_SECONDS) return;
+    }
+    run.loading = true;
+    this.load(run).then(
+      (result) => {
+        run.loading = false;
+        if (this.isOver(run)) return;
+        if (result === 'read' || result === 'skipped') {
+          run.polls = 0;
+          run.idleUntil = 0;
+        } else if (result === 'none') {
+          run.polls += 1;
+          run.idleUntil = Date.now() + FOLLOW_POLL_MS;
+          if (run.polls >= FOLLOW_POLLS) this.finish(run);
+        } else {
+          const last = run.placed.at(-1);
+          // A segment that closed a moment ago: the next may still come.
+          if (last !== undefined && last.endMs > Date.now() - 60_000 && run.polls < FOLLOW_POLLS) {
+            run.polls += 1;
+            run.idleUntil = Date.now() + FOLLOW_POLL_MS;
+          } else {
+            this.finish(run);
+          }
+        }
+        this.pump(run);
+        this.fill(run);
+      },
+      (error: unknown) => {
+        run.loading = false;
+        if (error instanceof Superseded || error instanceof Finished || isAbort(error)) return;
+        if (this.isOver(run)) return;
+        this.fail(run, error instanceof Error ? error.message : undefined);
+      },
+    );
+  }
+
+  /** Nothing more comes: the end, once the playhead gets there. */
+  private finish(run: Run): void {
+    run.ended = true;
+    run.idleUntil = Number.POSITIVE_INFINITY;
+    if (run.targetS !== null && run.queue.length === 0 && !run.appending) {
+      // Not one picture was appended.
+      if (run.timer !== null) clearInterval(run.timer);
+      run.timer = null;
+      run.said = 'nothing';
+      this.options.onState('nothing');
+      run.settle();
+      return;
+    }
+    this.tick(run);
+  }
+
   /**
-   * Puts the next file (or what is new of the one being written) in the buffer. Says what it
-   * did: appended bytes, skipped a file that was gone, found nothing new yet, or reached the end.
+   * Reads the next file, or what is new of the one being written, into pieces. Says what it
+   * did: read bytes, skipped a file that was gone, found nothing new yet, or reached the end.
    */
-  private async fetchNext(
-    run: Run,
-    Source: MediaSourceClass,
-  ): Promise<'appended' | 'skipped' | 'none' | 'end'> {
+  private async load(run: Run): Promise<'read' | 'skipped' | 'none' | 'end'> {
     const current = () => {
-      if (this.run !== run || run.id !== this.runs) throw new Superseded();
+      if (this.isOver(run) || run.id !== this.runs) throw new Superseded();
     };
     let index = nextToFetch(run.placed, run.fetchedThroughMs);
     if (index === null) {
@@ -483,42 +634,128 @@ export class RecordedPlayer {
       if (index === null) return 'end';
     }
 
-    const item = run.placed[index];
+    let item = run.placed[index];
     if (!item) return 'end';
-    const have = run.partial.get(item.startMs);
-    const bytes = await this.fetchFile(run, this.options.url(item.segment), have?.bytes ?? 0);
-    current();
-    const mse = this.mse;
-    if (!mse) throw new Superseded();
+    let had = run.files.get(item.startMs);
+    if (had) {
+      // Part of this file is in hand already: it was being written. The listing says whether
+      // it grew or closed; the file itself is asked only for what the listing says is new.
+      const fresh = place(await this.options.segments(item.startMs, item.startMs + WINDOW_MS));
+      current();
+      const row = fresh.find((candidate) => candidate.startMs === item?.startMs);
+      run.placed = fresh;
+      if (!row) {
+        // Gone from the listing: removed.
+        run.files.delete(item.startMs);
+        this.removed(run, item);
+        return 'skipped';
+      }
+      item = row;
+      if (row.segment.sizeBytes <= had.bytes) {
+        if (row.segment.open) return 'none';
+        run.files.delete(row.startMs);
+        run.fetchedThroughMs = Math.max(run.fetchedThroughMs, row.endMs);
+        return 'read';
+      }
+    }
 
-    if (bytes === 'gone') {
-      this.options.onNote?.({ kind: 'removed', fromMs: item.startMs, toMs: item.endMs });
-      run.partial.delete(item.startMs);
-      run.fetchedThroughMs = Math.max(run.fetchedThroughMs, item.endMs);
+    const stream = await this.open(run, this.options.url(item.segment), had?.bytes ?? 0);
+    current();
+    if (stream === 'gone') {
+      run.files.delete(item.startMs);
+      this.removed(run, item);
       return 'skipped';
     }
 
-    if (bytes.byteLength === 0) {
-      // Nothing new in the file being written. Once it is closed, what was fetched is all of it.
-      if (!item.segment.open) {
-        run.fetchedThroughMs = Math.max(run.fetchedThroughMs, item.endMs);
-        run.partial.delete(item.startMs);
-        return 'appended';
+    const splitter = new FragmentSplitter();
+    had ??= { bytes: 0, timescale: null };
+    const file = had;
+    let read = 0;
+    let first = file.bytes === 0;
+    for (;;) {
+      const chunk = await stream.read();
+      current();
+      if (chunk === null) break;
+      read += chunk.length;
+      for (const bytes of splitter.push(chunk)) {
+        if (first) {
+          first = false;
+          const codec = codecOfInit(bytes);
+          if (codec === null || !canPlay(codec, run.source)) {
+            if (run.timer !== null) clearInterval(run.timer);
+            run.timer = null;
+            run.said = 'unsupported';
+            this.options.onState('unsupported', codec ?? undefined);
+            run.settle();
+            throw new Finished();
+          }
+          file.timescale = fileTimescale(bytes);
+          run.queue.push({ bytes, item, init: true, startS: null });
+        } else {
+          const start = fragmentStarts(bytes, file.timescale ?? undefined)[0];
+          const startS =
+            start === undefined ? null : offsetSeconds(item.startMs, run.originMs) + start;
+          run.queue.push({ bytes, item, init: false, startS });
+        }
+        this.pump(run);
       }
-      return 'none';
+    }
+    file.bytes += read;
+    if (item.segment.open) {
+      run.files.set(item.startMs, file);
+      return read > 0 ? 'read' : 'none';
+    }
+    run.files.delete(item.startMs);
+    run.fetchedThroughMs = Math.max(run.fetchedThroughMs + 1, item.endMs);
+    return 'read';
+  }
+
+  private removed(run: Run, item: Placed): void {
+    run.removed.push({ startMs: item.startMs, endMs: item.endMs });
+    this.options.onNote?.({ kind: 'removed', fromMs: item.startMs, toMs: item.endMs });
+    run.fetchedThroughMs = Math.max(run.fetchedThroughMs, item.endMs);
+  }
+
+  /** Puts the next piece in hand into the source buffer, when it is time for it. */
+  private pump(run: Run): void {
+    const mse = this.mse;
+    if (this.isOver(run) || !mse || run.appending) return;
+    const video = this.options.video;
+
+    // Before playback starts: pieces wholly before the moment asked for are not needed.
+    if (run.targetS !== null) {
+      for (;;) {
+        const [piece, next] = run.queue;
+        if (!piece || piece.init || !next || next.init || next.startS === null) break;
+        if (next.startS > run.targetS) break;
+        run.queue.shift();
+      }
     }
 
-    let timescale = have?.timescale ?? null;
-    if (!have) {
-      const codec = codecOfInit(bytes);
-      if (codec === null || !canPlay(codec, Source)) {
-        if (run.timer !== null) clearInterval(run.timer);
-        run.timer = null;
-        run.said = 'unsupported';
-        this.options.onState('unsupported', codec ?? undefined);
-        throw new Finished();
-      }
-      const mime = mimeType(codec);
+    const piece = run.queue[0];
+    if (!piece) return;
+    if (!piece.init && run.targetS !== null) {
+      // The piece that holds the moment is known only once the next one starts after it.
+      const next = run.queue[1];
+      const known = next !== undefined || !run.loading;
+      if (!known) return;
+    }
+    const ranges = mse.buffered;
+    const end = ranges && ranges.length > 0 ? ranges.end(ranges.length - 1) : null;
+    if (!piece.init && run.targetS === null && end !== null) {
+      const ahead = end - video.currentTime;
+      if (ahead >= AHEAD_SECONDS) return;
+      // The newest piece of the segment being written waits for the next one, while there is
+      // something else to play: a group of pictures of cushion against a stall at every one.
+      const newest = run.queue.length === 1 && piece.item.segment.open;
+      if (newest && ahead > AT_END_SECONDS) return;
+    }
+
+    run.queue.shift();
+    run.appending = true;
+    if (piece.init) {
+      const codec = codecOfInit(piece.bytes);
+      const mime = mimeType(codec ?? '');
       if (this.mime === null) {
         void mse.start(mime);
       } else if (this.mime !== mime) {
@@ -526,29 +763,35 @@ export class RecordedPlayer {
         mse.changeType(mime);
       }
       this.mime = mime;
-      timescale = fileTimescale(bytes);
     }
+    if (run.offsetFor !== piece.item.startMs) {
+      mse.setTimestampOffset(offsetSeconds(piece.item.startMs, run.originMs));
+      run.offsetFor = piece.item.startMs;
+    }
+    mse.append(piece.bytes);
+    if (piece.startS !== null) {
+      run.keyframes.push(piece.startS);
+      run.keyframes.sort((a, b) => a - b);
+    }
+    void mse.whenIdle().then(() => {
+      run.appending = false;
+      if (this.isOver(run) || mse.failed) return;
+      if (run.targetS !== null && piece.startS !== null) this.start(run, piece);
+      this.pump(run);
+      this.fill(run);
+    });
+  }
 
-    const offset = offsetSeconds(item.startMs, run.originMs);
-    mse.setTimestampOffset(offset);
-    mse.append(bytes);
-    for (const start of fragmentStarts(bytes, timescale ?? undefined)) {
-      run.keyframes.push(offset + start);
-    }
-    run.keyframes.sort((a, b) => a - b);
-    run.firstMs ??= item.startMs;
-    await mse.whenIdle();
-    current();
-    if (mse.failed) throw new Finished();
-
-    if (item.segment.open) {
-      // It grows: the next fetch asks for what comes after these bytes.
-      run.partial.set(item.startMs, { bytes: (have?.bytes ?? 0) + bytes.byteLength, timescale });
-    } else {
-      run.partial.delete(item.startMs);
-      run.fetchedThroughMs = Math.max(run.fetchedThroughMs + 1, item.endMs);
-    }
-    return 'appended';
+  /** The piece that holds the moment asked for is in: show it, and play. */
+  private start(run: Run, piece: Piece): void {
+    const targetS = Math.max(run.targetS ?? 0, piece.startS ?? 0);
+    run.targetS = null;
+    const atMs = run.originMs + targetS * 1000;
+    this.options.video.currentTime = targetS;
+    this.options.onTime(Math.max(run.askedMs, atMs));
+    if (!this.userPaused && !this.held) this.play();
+    this.say(run, this.userPaused ? 'paused' : 'playing', true);
+    run.settle();
   }
 
   private tick(run: Run): void {
@@ -559,8 +802,10 @@ export class RecordedPlayer {
       this.fail(run, mse.failed);
       return;
     }
-    // Held where there is no footage: the screen shows the moment picked, not this picture's.
-    if (this.held) return;
+    this.fill(run);
+    this.pump(run);
+    // Held where there is no footage, or not started: nothing to report or move yet.
+    if (this.held || run.targetS !== null) return;
     const video = this.options.video;
     const ranges = mse.buffered;
     let at = video.currentTime;
@@ -568,17 +813,23 @@ export class RecordedPlayer {
     if (!ranges || ranges.length === 0) return;
 
     // In a hole, or at the end of a stretch with more after it: jump to the next footage, and
-    // say so when the hole is more than a moment.
+    // say so when the hole is more than a moment and not a file already told as removed.
     let index = 0;
     while (index < ranges.length && ranges.end(index) <= at + SKIP_WITHIN_SECONDS) index += 1;
     if (index < ranges.length && ranges.start(index) > at + 0.05) {
       const to = ranges.start(index);
       if (index > 0 && to - ranges.end(index - 1) > NOTE_GAP_SECONDS) {
-        this.options.onNote?.({
-          kind: 'skipped',
-          fromMs: run.originMs + ranges.end(index - 1) * 1000,
-          toMs: run.originMs + to * 1000,
-        });
+        const hole = {
+          startMs: run.originMs + ranges.end(index - 1) * 1000,
+          endMs: run.originMs + to * 1000,
+        };
+        const untold = subtract([hole], run.removed).reduce(
+          (sum, span) => sum + span.endMs - span.startMs,
+          0,
+        );
+        if (untold > NOTE_GAP_SECONDS * 1000) {
+          this.options.onNote?.({ kind: 'skipped', fromMs: hole.startMs, toMs: hole.endMs });
+        }
       }
       video.currentTime = to;
       at = to;
@@ -594,48 +845,11 @@ export class RecordedPlayer {
 
     const bufferedEnd = ranges.end(ranges.length - 1);
     const atEnd = at >= bufferedEnd - AT_END_SECONDS;
-    if (run.ended && atEnd) {
-      this.say(run, this.userPaused ? 'paused' : 'ended');
-      return;
-    }
-
-    if (!run.busy && bufferedEnd - at < AHEAD_SECONDS && Date.now() >= run.idleUntil) {
-      run.busy = true;
-      this.fetchNext(run, run.source).then(
-        (result) => {
-          run.busy = false;
-          if (this.run !== run) return;
-          if (result === 'appended' || result === 'skipped') {
-            run.polls = 0;
-            run.idleUntil = 0;
-            this.tick(run);
-            return;
-          }
-          const last = run.placed.at(-1);
-          // The segment being written, or one that closed a moment ago: more may come.
-          const recent =
-            last !== undefined && (last.segment.open || last.endMs > Date.now() - 60_000);
-          if (result === 'none' || recent) {
-            run.polls += 1;
-            run.idleUntil = Date.now() + FOLLOW_POLL_MS;
-            if (run.polls < FOLLOW_POLLS) return;
-          }
-          // Nothing more comes: the end, once the playhead gets there.
-          run.ended = true;
-          run.idleUntil = Number.POSITIVE_INFINITY;
-          this.tick(run);
-        },
-        (error: unknown) => {
-          run.busy = false;
-          if (error instanceof Superseded || error instanceof Finished || isAbort(error)) return;
-          this.fail(run, error instanceof Error ? error.message : undefined);
-        },
-      );
-    }
-
+    const inHand = run.queue.length > 0 || run.appending || run.loading;
     if (this.userPaused) this.say(run, 'paused');
+    else if (atEnd && run.ended && !inHand) this.say(run, 'ended');
     else if (atEnd && run.polls > 0) this.say(run, 'caughtUp');
-    else if (atEnd && run.busy) this.say(run, 'loading');
+    else if (atEnd && inHand) this.say(run, 'loading');
     else this.say(run, 'playing');
   }
 }
