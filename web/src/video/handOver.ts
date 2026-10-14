@@ -82,6 +82,8 @@ export const MAX_LEAD_MS = 300;
 export const CATCH_UP_FROM_MS = 120;
 /** How fast it plays meanwhile. */
 export const CATCH_UP_RATE = 2;
+/** It does so only while it plays more than this behind its own newest frame. */
+export const CATCH_UP_CUSHION_MS = 350;
 /** A front that presented no new frame for this long, and three frames, shows nothing new. */
 const FROZEN_MS = 1000;
 /** Over this long, a next buffer that grew no faster than the clock is at its stream's newest frame. */
@@ -128,6 +130,7 @@ export class HandOver {
   private nextShown: number | null = null;
   /** The next buffer's end a while ago, to tell a burst from a stream at its newest frame. */
   private endSample: { at: number; end: number } | null = null;
+  private lastPace: 'unknown' | 'burst' | 'live' = 'unknown';
   private timer: ReturnType<typeof setInterval> | null = null;
   private frontHandle: number | null = null;
   private nextHandle: number | null = null;
@@ -293,6 +296,28 @@ export class HandOver {
     this.options.front.player.steer(true);
   }
 
+  /**
+   * Whether the next buffer grows in a burst (the cached group arriving) or at the clock's pace,
+   * judged over PACE_WINDOW_MS; 'unknown' until a window has passed.
+   */
+  private pace(nextEnd: number): 'unknown' | 'burst' | 'live' {
+    const at = Date.now();
+    const sample = this.endSample;
+    if (sample === null || at - sample.at < PACE_WINDOW_MS) {
+      this.endSample ??= { at, end: nextEnd };
+      return this.lastPace;
+    }
+    this.lastPace = nextEnd - sample.end > 1.5 * (at - sample.at) ? 'burst' : 'live';
+    this.endSample = { at, end: nextEnd };
+    return this.lastPace;
+  }
+
+  /** Holds the front on its frame (paused, never moved back). */
+  private hold(): void {
+    this.held = true;
+    this.options.front.video.pause();
+  }
+
   /** Plays the front faster, or at its own pace again. */
   private catchUp(on: boolean): void {
     const video = this.options.front.video;
@@ -365,20 +390,17 @@ export class HandOver {
       if (target < shown + df - EPSILON_MS) target = this.frameStartFrom(shown + df, frame);
       const latest = nextEnd - frame;
       if (target > latest + EPSILON_MS) {
-        // Not yet buffered that far. While the next one has nothing a frame past the front, wait.
-        if (latest < shown + df - EPSILON_MS) return;
-        // The cached group arrives in a burst: wait while the buffer grows faster than the
-        // clock. One that grows at the clock's pace has its burst behind it (the front plays
-        // closer to the newest frame than the lead): go as far as there is now.
-        const at = Date.now();
-        const sample = this.endSample;
-        if (sample === null || at - sample.at < PACE_WINDOW_MS) {
-          this.endSample ??= { at, end: nextEnd };
+        // Not yet buffered that far. The cached group arrives in a burst: wait while the buffer
+        // grows faster than the clock. One that grows at the clock's pace has its burst behind
+        // it, and the front plays closer to the newest frame than the lead: go as far as there is.
+        const pace = this.pace(nextEnd);
+        if (latest < shown + df - EPSILON_MS) {
+          // Nothing a frame past the front, and none will be while the front plays on at the
+          // pace frames come (a front right at its newest frame). Hold it a moment instead.
+          if (pace === 'live' && this.frontFed && !this.held) this.hold();
           return;
         }
-        const burst = nextEnd - sample.end > 1.5 * (at - sample.at);
-        this.endSample = { at, end: nextEnd };
-        if (burst) return;
+        if (pace !== 'live') return;
         target = this.frameStartFrom(Math.max(latest - frame + EPSILON_MS, nextStart), frame);
         if (target > latest + EPSILON_MS) target = latest;
       }
@@ -394,7 +416,14 @@ export class HandOver {
 
     // A front with far to go plays faster; one held, about to change places, or not fed, does not.
     const to = this.phase === 'parked' ? this.parkedAt : this.target;
-    this.catchUp(this.frontFed && !this.held && to - shown > CATCH_UP_FROM_MS);
+    // Never to less than CATCH_UP_CUSHION_MS behind its newest frame: the picture that takes
+    // over plays as far behind as this one, and one without a cushion stalls.
+    this.catchUp(
+      this.frontFed &&
+        !this.held &&
+        to - shown > CATCH_UP_FROM_MS &&
+        this.frontEnd() - shown > CATCH_UP_CUSHION_MS,
+    );
 
     if (this.phase === 'seeking') {
       if (
@@ -406,8 +435,7 @@ export class HandOver {
       } else {
         // The front is on the last frame from which the target can follow it: hold it there.
         if (!this.held && this.frontAdvancing() && this.target - shown < 2 * df - EPSILON_MS) {
-          this.held = true;
-          front.video.pause();
+          this.hold();
         }
         return;
       }
@@ -434,6 +462,8 @@ export class HandOver {
     if (this.held) {
       // Further on than the front's next frame: let it play there.
       this.held = false;
+      // It moves again: what it did not show while held is no stall.
+      this.frontShownAt = Date.now();
       void front.video.play().catch(() => undefined);
       return;
     }

@@ -5,6 +5,7 @@ import {
   LIVE_KEEP_SECONDS,
   LIVE_LAG_LIMIT_SECONDS,
   LIVE_MAX_BUFFER_SECONDS,
+  GENTLE_RATE,
   MsePlayer,
   type MediaSourceClass,
 } from './mse';
@@ -754,6 +755,28 @@ test('a steered player that is let go plays and follows the edge as any live pla
   video.seeks.length = 0;
   mse.append(deltaFrame());
   buffer().grow(0.04);
+  expect(video.seeks).toEqual([]);
+});
+
+test('a steered player let go gently catches up with its edge by playing faster, not by a jump', async () => {
+  const { mse, video, buffer } = await steered();
+  for (let index = 0; index < 50; index++) {
+    mse.append(deltaFrame());
+    buffer().grow(0.04);
+  }
+  // Lined up 1.6 s behind its newest frame: more than the limit.
+  video.currentTime = 0.4;
+  video.seeks.length = 0;
+
+  mse.steer(false, true);
+
+  expect(video.seeks).toEqual([]);
+  expect(video.playbackRate).toBe(GENTLE_RATE);
+  // Where it should be: its own pace again, and from then on the usual rules.
+  video.playTo(2 - LIVE_EDGE_SECONDS);
+  mse.append(deltaFrame());
+  buffer().grow(0.04);
+  expect(video.playbackRate).toBe(1);
   expect(video.seeks).toEqual([]);
 });
 

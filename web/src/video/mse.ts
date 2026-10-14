@@ -37,7 +37,9 @@
  * one stream's picture takes over from another's). A steered player never plays, seeks, holds
  * or steps by itself; it only takes the frames in and trims, keeping LIVE_KEEP_SECONDS behind
  * its newest frame (or its playhead, if that is later). `steer(false)` lets it go: from then
- * on it plays and follows the rules above.
+ * on it plays and follows the rules above. Let go `gently` (after a hand-over, whose picture
+ * must not skip), a player further behind than the limit catches up by playing at GENTLE_RATE
+ * instead of jumping, unless it is more than GENTLE_MAX_SECONDS behind.
  */
 import type { MediaSourceLike } from './codecs';
 import { startsWithKeyframe } from './fragment';
@@ -65,6 +67,10 @@ export const MAX_LIVE_QUEUE_BYTES = 32 * 1024 * 1024;
 export const STEP_ENTER_SECONDS = 0.4;
 /** A stepped stream plays again when a frame is shorter than this. Lower than the way in, so a pace at the border does not flap. */
 export const STEP_LEAVE_SECONDS = 0.3;
+/** How fast a player let go gently after a hand-over plays until it is at its edge again. */
+export const GENTLE_RATE = 1.25;
+/** Further behind than this, even a player let go gently jumps. */
+export const GENTLE_MAX_SECONDS = 3;
 /** How much a player of recordings keeps behind the playhead when the buffer is full. */
 const KEEP_BEHIND_SECONDS = 5;
 /** A removal ends this far before a keyframe, so that rounding can never take the keyframe with it. */
@@ -107,6 +113,7 @@ export type MediaSourceClass = MediaSourceLike & (new () => MediaSourceInstance)
 /** What of a <video> element the player uses. */
 export interface VideoLike {
   currentTime: number;
+  playbackRate: number;
   readonly seeking: boolean;
   src: string;
   removeAttribute(name: string): void;
@@ -162,6 +169,8 @@ export class MsePlayer {
   private idleWaiters: (() => void)[] = [];
   /** True while the owner moves the playhead (see the top of the file). */
   private steered: boolean;
+  /** True from a gentle let-go until the player is at its edge again. */
+  private gentle = false;
 
   constructor(
     private readonly video: VideoLike,
@@ -182,11 +191,12 @@ export class MsePlayer {
    * Hands the playhead to the owner (true), or back to the player (false), which then plays
    * and follows the live edge from where the owner left it.
    */
-  steer(steered: boolean): void {
+  steer(steered: boolean, gently = false): void {
     if (!this.options.live || this.steered === steered) return;
     this.steered = steered;
     if (steered || this.stopped || this.reason !== null) return;
     this.holding = false;
+    this.gentle = gently;
     this.play();
     if (this.steps.length === 0 && this.inFlight === null) this.followEdge();
   }
@@ -547,8 +557,18 @@ export class MsePlayer {
         this.holding = true;
       }
       const behind = this.edgeSeconds();
-      if (!video.seeking && edge - video.currentTime > this.lagLimitSeconds()) {
-        video.currentTime = edge - behind;
+      const lag = edge - video.currentTime;
+      if (this.gentle && lag < GENTLE_MAX_SECONDS) {
+        // Faster until it is where it should be, then its own pace: no skip after a hand-over.
+        const rate = lag > behind + JUMP_MIN_SECONDS ? GENTLE_RATE : 1;
+        if (video.playbackRate !== rate) video.playbackRate = rate;
+        if (rate === 1) this.gentle = false;
+      } else {
+        if (this.gentle) {
+          this.gentle = false;
+          video.playbackRate = 1;
+        }
+        if (!video.seeking && lag > this.lagLimitSeconds()) video.currentTime = edge - behind;
       }
       if (this.holding && edge - video.currentTime >= behind) {
         this.holding = false;

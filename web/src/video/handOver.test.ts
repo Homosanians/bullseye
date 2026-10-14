@@ -224,6 +224,48 @@ test('a next stream that starts after the moment on screen is parked at its star
   expect(front.video.playbackRate).toBe(1);
 });
 
+test('a front right at its newest frame is held a moment, so that the next stream gets past it', async () => {
+  const front = await side(1_000_000, false);
+  front.fill(10);
+  front.video.present(9.92);
+  front.video.present(9.96);
+  // Main's newest frame is where the front is: at the pace frames come it never gets ahead.
+  const next = await side(1_008_000, true);
+  next.fill(2);
+  const ready = vi.fn();
+  const handOver = new HandOver({ front, next, committed: true, frontFed: true, onReady: ready });
+
+  vi.advanceTimersByTime(80);
+  expect(front.video.paused).toBe(true);
+  expect(next.video.seeks).toEqual([]);
+
+  // The next frames come; the held front waits for them, and then for the decode.
+  next.fill(2.12);
+  vi.advanceTimersByTime(80);
+  handOver.poke();
+  expect(next.video.seeks).toHaveLength(1);
+  next.video.seeked(next.video.seeks[0] ?? NaN);
+  // Parked three frames on: the front plays again to the frame before.
+  expect(front.video.paused).toBe(false);
+  front.video.present(10);
+  expect(ready).toHaveBeenCalledOnce();
+});
+
+test('a front close to its own newest frame is not sped up further: the picture that takes over plays as far behind', async () => {
+  const front = await side(1_000_000, false);
+  // Less than CATCH_UP_CUSHION_MS buffered past the picture on screen.
+  front.fill(9.8);
+  front.video.present(9.48);
+  front.video.present(9.52);
+  const next = await side(1_009_800, true);
+  next.fill(0.2);
+  new HandOver({ front, next, committed: true, frontFed: true, onReady: vi.fn() });
+
+  next.video.seeked(0);
+
+  expect(front.video.playbackRate).toBe(1);
+});
+
 test('the next picture waits while it has nothing later than the one on screen, and goes ahead when it has', async () => {
   const front = await side(1_000_000, false);
   front.fill(10);

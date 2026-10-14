@@ -393,7 +393,8 @@ export class LivePlayer {
     const old = this.current;
     this.current = attached;
     this.next = null;
-    attached.player.steer(false);
+    // Gently: it plays on from where it was lined up, and catches up with its edge by speed.
+    attached.player.steer(false, true);
     this.options.onFront(attached.index);
     if (old) this.retire(old.player);
     if (attached.line === this.incoming) {
