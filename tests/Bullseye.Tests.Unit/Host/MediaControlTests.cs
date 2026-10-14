@@ -44,6 +44,7 @@ public sealed class MediaControlTests : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+        _stuck.TrySetResult();
         await _previews.DisposeAsync();
         await _core.DisposeAsync();
         _index.Dispose();
@@ -84,9 +85,18 @@ public sealed class MediaControlTests : IAsyncDisposable
         }
 
         Interlocked.Increment(ref _sessions);
+        if (options.Address.AbsolutePath.EndsWith("stuck", StringComparison.Ordinal))
+        {
+            // Told to stop, it does not until the test lets it go: a camera whose connection hangs on the way out.
+            await _stuck.Task;
+            return new RtspSessionEnd(RtspEndReason.Canceled, 100, "let go");
+        }
+
         await Task.Delay(Timeout.InfiniteTimeSpan, cancellation);
         return new RtspSessionEnd(RtspEndReason.Canceled, 100, "never reached");
     };
+
+    private readonly TaskCompletionSource _stuck = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     private void UntilSessions(int count) => Assert.True(SpinWait.SpinUntil(() => Volatile.Read(ref _sessions) >= count, Soon), $"fewer than {count} sessions");
 
@@ -643,6 +653,46 @@ public sealed class MediaControlTests : IAsyncDisposable
 
         // Starting a running id again replaces it in its own place.
         await _control.StartPreviewAsync(Preview("p0"), CancellationToken.None).WaitAsync(Soon);
+        Assert.Equal(PreviewStreams.MaxPreviews, _previews.Count);
+    }
+
+    [Fact]
+    public async Task While_a_running_preview_is_replaced_its_place_is_kept_for_it_and_a_new_id_is_refused()
+    {
+        Start();
+        await _control.StartPreviewAsync(Preview("p0", "stuck"), CancellationToken.None).WaitAsync(Soon);
+        for (int i = 1; i < PreviewStreams.MaxPreviews; i++)
+        {
+            await _control.StartPreviewAsync(Preview($"p{i}"), CancellationToken.None).WaitAsync(Soon);
+        }
+
+        // The old p0 does not end at once: its replacement waits, and p0 runs nothing meanwhile.
+        Task<Wire.PreviewReply> replacing = _control.StartPreviewAsync(Preview("p0"), CancellationToken.None);
+        Assert.True(SpinWait.SpinUntil(() => _previews.Find("p0", StreamRole.Main) is null, Soon), "the old p0 never left");
+
+        await Assert.ThrowsAsync<PreviewLimitException>(() => _control.StartPreviewAsync(Preview("p9"), CancellationToken.None));
+        _stuck.TrySetResult();
+        await replacing.WaitAsync(Soon);
+
+        Assert.Equal(PreviewStreams.MaxPreviews, _previews.Count);
+        Assert.NotNull(_previews.Find("p0", StreamRole.Main));
+        Assert.Null(_previews.Find("p9", StreamRole.Main));
+    }
+
+    [Fact]
+    public async Task Of_two_new_ids_started_at_once_with_one_place_left_one_runs_and_the_other_is_refused()
+    {
+        Start();
+        for (int i = 0; i < PreviewStreams.MaxPreviews - 1; i++)
+        {
+            await _control.StartPreviewAsync(Preview($"p{i}"), CancellationToken.None).WaitAsync(Soon);
+        }
+
+        Task<Wire.PreviewReply>[] both = [Task.Run(() => _control.StartPreviewAsync(Preview("p8"), CancellationToken.None)), Task.Run(() => _control.StartPreviewAsync(Preview("p9"), CancellationToken.None))];
+        await Task.WhenAny(Task.WhenAll(both), Task.Delay(Soon));
+
+        Assert.Equal(1, both.Count(task => task.IsCompletedSuccessfully));
+        Assert.IsType<PreviewLimitException>(Assert.Single(both, task => task.IsFaulted).Exception!.InnerException);
         Assert.Equal(PreviewStreams.MaxPreviews, _previews.Count);
     }
 
