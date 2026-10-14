@@ -2,6 +2,7 @@ import { Suspense, lazy, useEffect, useRef, useSyncExternalStore } from 'react';
 import styles from './App.module.css';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { IconRail, type RailItem } from './components/IconRail';
+import { ThemeToggle } from './components/ThemeToggle';
 import { TopBar } from './components/TopBar';
 import type { Session } from './api/types';
 import { AREAS, DEFAULT_AREA_ID, areaHref, type Area } from './screens/areas';
@@ -89,6 +90,7 @@ export function App({
       </a>
       <TopBar siteName="Home" className={styles.topbar}>
         <HealthIndicator />
+        <ThemeToggle />
         <UserMenu userName={session.userName ?? ''} onSignOut={onSignOut} />
       </TopBar>
       <IconRail items={MAIN_ITEMS} footerItems={FOOTER_ITEMS} activeId={area?.id ?? null} />

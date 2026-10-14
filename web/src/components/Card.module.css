@@ -1,7 +1,7 @@
 .card {
   border: var(--border-width) solid var(--color-border);
   border-radius: var(--radius-control);
-  background: var(--color-surface-page);
+  background: var(--color-surface-raised);
   /* The padding is measured from the outer edge, so the border is part of it. */
   padding: calc(var(--space-4) - var(--border-width));
   box-shadow: var(--shadow-card);

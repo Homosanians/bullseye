@@ -50,7 +50,7 @@
   margin-top: calc((var(--size-slider-track) - var(--size-slider-thumb)) / 2);
   border: var(--border-width) solid var(--color-border);
   border-radius: var(--radius-round);
-  background: var(--color-surface-page);
+  background: var(--color-text-on-accent);
   /* Estimate: the thumb's shadow is one or two pixels in the references. */
   box-shadow: var(--shadow-pill);
 }
@@ -61,10 +61,32 @@
   height: var(--size-slider-thumb);
   border: var(--border-width) solid var(--color-border);
   border-radius: var(--radius-round);
-  background: var(--color-surface-page);
+  background: var(--color-text-on-accent);
   box-shadow: var(--shadow-pill);
 }
 
 .slider input:disabled {
   cursor: default;
+}
+
+/* Inline: the track takes the row, the value 12 px after it, right-aligned in 56 px. */
+.inline {
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  max-width: 400px;
+  min-height: var(--size-control);
+}
+
+.inline .head {
+  display: contents;
+}
+
+.inlineValue {
+  flex: none;
+  min-width: 56px;
+  text-align: right;
+  color: var(--color-text-primary);
+  font-variant-numeric: tabular-nums;
 }

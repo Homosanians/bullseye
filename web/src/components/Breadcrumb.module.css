@@ -18,7 +18,7 @@
 
 .item a {
   border-radius: var(--radius-control);
-  color: var(--color-accent);
+  color: var(--color-text-accent);
   text-decoration: none;
 }
 

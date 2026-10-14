@@ -21,7 +21,7 @@
 }
 
 .outline .selected {
-  color: var(--color-accent);
+  color: var(--color-text-accent);
 }
 
 /* Track variant: a grey track; the selected item is a white pill. */
@@ -42,8 +42,8 @@
 }
 
 .track .selected {
-  background: var(--color-surface-page);
-  color: var(--color-accent);
+  background: var(--color-surface-raised);
+  color: var(--color-text-accent);
   /* Estimate: the pill's shadow is one or two pixels in the references. */
   box-shadow: var(--shadow-pill);
 }

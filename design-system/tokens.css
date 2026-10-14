@@ -17,6 +17,10 @@
   --color-surface-selected: #e6f0ff;      /* selected table row = accent at 10 % on white */
   --color-surface-inverse: #2b2c2d;       /* map label, thumbnail overlay base */
   --color-surface-inverse-soft: #52565b;  /* map cluster */
+  --color-surface-raised: #ffffff;        /* setting group card, side panel, popover, usage popover */
+  --color-surface-menu: #ffffff;          /* settings menu column */
+  --color-surface-warning: #fff4e0;       /* warning callout */
+  --color-surface-danger: #fdecec;        /* danger callout */
 
   /* ---------- Colour: borders ---------- */
   --color-border: #eeeeee;                /* card, tile, table row, divider, rail edge */
@@ -35,6 +39,9 @@
   --color-text-danger: #c42b2d;
   --color-text-on-accent: #ffffff;
   --color-text-on-inverse: #ffffff;
+  /* Link and selected-item text: the accent darkened to pass 4.5:1 on white, the bar grey and the
+     accent tint (5.5, 5.0, 4.8). The accent itself stays for fills, borders, icons and dots. */
+  --color-text-accent: #0062e0;
 
   /* ---------- Colour: accent blue and its states ---------- */
   --color-accent: #006fff;                /* primary button, links, checked controls, active icon */
@@ -49,6 +56,8 @@
   --color-status-success: #3bcc66;
   --color-status-danger: #f03c3e;
   --color-status-warning: #f5a623;
+  --color-status-neutral: #c0c0c0;        /* idle dot: nothing there, not checked */
+  --color-danger-fill: #c42b2d;           /* destructive confirm button; white text passes 5.6:1 */
 
   /* ---------- Colour: chart series ---------- */
   --color-series-1: #006fff;
@@ -63,6 +72,12 @@
   --color-scrim: rgba(0, 0, 0, 0.64);
   --color-thumb-overlay: rgba(0, 0, 0, 0.5);   /* estimate */
 
+  /* ---------- Colour: usage bar ---------- */
+  --color-usage-recordings: var(--color-series-1);
+  --color-usage-free: #d9dbde;            /* free space under the limit */
+  --color-usage-beyond: #eeeff1;          /* space the limit keeps free */
+  --color-usage-marker: #212327;          /* the limit line */
+
   /* ---------- Spacing (4 px base) ---------- */
   --space-0-5: 2px;
   --space-1: 4px;
@@ -76,6 +91,7 @@
   /* ---------- Radii ---------- */
   --radius-control: 4px;                  /* inputs, buttons, checkboxes, tiles, cards, modal, thumbnails */
   --radius-round: 999px;                  /* radio, status dot, slider thumb, map cluster */
+  --radius-card: 8px;                     /* setting group card, capsule tab track, side panel sections, callout */
 
   /* ---------- Border widths ---------- */
   --border-width: 1px;
@@ -104,15 +120,29 @@
   --size-modal: 340px;
   --size-filter-sidebar: 244px;
   --size-settings-nav: 220px;
+  /* Settings area (Task 42). */
+  --size-settings-menu: 248px;            /* second-level menu column */
+  --size-settings-label: 300px;           /* label column of a setting row */
+  --size-settings-content: 880px;         /* widest content column */
+  --size-setting-row: 48px;               /* a setting row: 32 px control and 8 px above and below */
+  --size-menu-item: 40px;                 /* settings menu item */
+  --size-side-panel: 400px;               /* right side panel */
+  --size-switch-width: 36px;
+  --size-switch-height: 20px;
+  --size-usage-bar: 8px;
+  --size-severity-segment: 8px;           /* one of the four segments of the severity glyph */
+  --size-tooltip: 280px;                  /* widest info tip */
 
   /* ---------- Typography ---------- */
   --font-family: "Lato", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
   --font-size-sm: 12px;                   /* field label, helper text, breadcrumb, badge, axis text */
   --font-size-md: 14px;                   /* body, table, buttons, titles */
+  --font-size-lg: 16px;                   /* settings section title, side panel title */
   --font-weight-regular: 400;
   --font-weight-bold: 700;
   --line-height-sm: 16px;
   --line-height-md: 20px;
+  --line-height-lg: 24px;
   --font-tracking: -0.2px;                /* compensates Lato being about 3 % wider than the reference face */
 
   --font-size-page-title: var(--font-size-md);
@@ -128,7 +158,108 @@
   --shadow-pill: 0 1px 2px rgba(0, 0, 0, 0.08);           /* estimate: selected segmented pill */
   --shadow-toast: 0 4px 16px rgba(0, 0, 0, 0.12);         /* estimate */
   --shadow-modal: 0 8px 32px rgba(0, 0, 0, 0.24);         /* estimate: not visible on the scrim */
+  --shadow-panel: -8px 0 24px rgba(0, 0, 0, 0.12);        /* side panel over the page */
+  --shadow-popover: 0 4px 16px rgba(0, 0, 0, 0.16);       /* info tip, usage popover */
 
   /* ---------- Icons ---------- */
   --icon-stroke: 1.25;                    /* Lucide stroke-width at 20 px */
+
+  color-scheme: light;
+}
+
+/*
+ * Dark theme (Task 42), the main design; light
+ * matches it. fills, dots, icons and borders keep the reference colours (the
+ * accent, the status colours, the series); small text gets lighter variants that pass 4.5:1 on
+ * the page, the bar and the control fill (README, "Dark theme"). The theme follows the system
+ * unless `data-theme` on <html> says otherwise; the two blocks below hold the same values.
+ */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --color-surface-page: #131416;
+    --color-surface-bar: #1c1e21;
+    --color-surface-control: #212327;
+    --color-surface-chip: #2a2c30;
+    --color-surface-hover: #1a1c1f;
+    --color-surface-header: #222428;
+    --color-surface-selected: #13253d;
+    --color-surface-inverse: #2b2c2d;
+    --color-surface-inverse-soft: #52565b;
+    --color-surface-raised: #18191c;
+    --color-surface-menu: #161719;
+    --color-surface-warning: #33270f;
+    --color-surface-danger: #3a1a1b;
+    --color-border: #2a2c30;
+    --color-border-control: #4a4d52;
+    --color-text-primary: #e8e9eb;
+    --color-text-secondary: #c2c4c8;
+    --color-text-tertiary: #8e9196;
+    --color-text-placeholder: #5d6066;
+    --color-text-tertiary-small: #9a9da2;
+    --color-text-success: #4fd17a;
+    --color-text-warning: #f5b13d;
+    --color-text-danger: #ff6b6b;
+    --color-text-accent: #4d9bff;
+    --color-accent-disabled: #1d3557;
+    --color-accent-subtle: #13253d;
+    --color-accent-line: #1d4f99;
+    --color-focus-ring: #4d9bff;
+    --color-status-neutral: #5d6066;
+    --color-chart-grid: #2a2c30;
+    --color-chart-axis-text: #8e9196;
+    --color-scrim: rgba(0, 0, 0, 0.72);
+    --color-usage-free: #3a3d42;
+    --color-usage-beyond: #24262a;
+    --color-usage-marker: #e8e9eb;
+    --shadow-pill: 0 1px 2px rgba(0, 0, 0, 0.4);
+    --shadow-toast: 0 4px 16px rgba(0, 0, 0, 0.48);
+    --shadow-modal: 0 8px 32px rgba(0, 0, 0, 0.6);
+    --shadow-panel: -8px 0 24px rgba(0, 0, 0, 0.5);
+    --shadow-popover: 0 4px 16px rgba(0, 0, 0, 0.5);
+    color-scheme: dark;
+  }
+}
+
+:root[data-theme='dark'] {
+  --color-surface-page: #131416;
+  --color-surface-bar: #1c1e21;
+  --color-surface-control: #212327;
+  --color-surface-chip: #2a2c30;
+  --color-surface-hover: #1a1c1f;
+  --color-surface-header: #222428;
+  --color-surface-selected: #13253d;
+  --color-surface-inverse: #2b2c2d;
+  --color-surface-inverse-soft: #52565b;
+  --color-surface-raised: #18191c;
+  --color-surface-menu: #161719;
+  --color-surface-warning: #33270f;
+  --color-surface-danger: #3a1a1b;
+  --color-border: #2a2c30;
+  --color-border-control: #4a4d52;
+  --color-text-primary: #e8e9eb;
+  --color-text-secondary: #c2c4c8;
+  --color-text-tertiary: #8e9196;
+  --color-text-placeholder: #5d6066;
+  --color-text-tertiary-small: #9a9da2;
+  --color-text-success: #4fd17a;
+  --color-text-warning: #f5b13d;
+  --color-text-danger: #ff6b6b;
+  --color-text-accent: #4d9bff;
+  --color-accent-disabled: #1d3557;
+  --color-accent-subtle: #13253d;
+  --color-accent-line: #1d4f99;
+  --color-focus-ring: #4d9bff;
+  --color-status-neutral: #5d6066;
+  --color-chart-grid: #2a2c30;
+  --color-chart-axis-text: #8e9196;
+  --color-scrim: rgba(0, 0, 0, 0.72);
+  --color-usage-free: #3a3d42;
+  --color-usage-beyond: #24262a;
+  --color-usage-marker: #e8e9eb;
+  --shadow-pill: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --shadow-toast: 0 4px 16px rgba(0, 0, 0, 0.48);
+  --shadow-modal: 0 8px 32px rgba(0, 0, 0, 0.6);
+  --shadow-panel: -8px 0 24px rgba(0, 0, 0, 0.5);
+  --shadow-popover: 0 4px 16px rgba(0, 0, 0, 0.5);
+  color-scheme: dark;
 }
