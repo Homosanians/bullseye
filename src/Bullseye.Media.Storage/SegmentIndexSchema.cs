@@ -39,6 +39,7 @@ internal enum IndexFileState
 /// <c>segments_by_start</c> (oldest first across all cameras, which is the order retention frees space
 /// in) and <c>drops_by_end</c> (so that old drops are forgotten without walking the table).
 /// A drop is never longer than <see cref="SegmentIndex.MaxDropMs"/> in one row; a longer one is several rows.
+/// A drop carries its cause (<see cref="DropCause"/>, stored as its number); drops with the same start but another cause are other drops.
 /// </para>
 /// </summary>
 public static class SegmentIndexSchema
@@ -83,7 +84,8 @@ public static class SegmentIndexSchema
             start_ms INTEGER NOT NULL,
             stream INTEGER NOT NULL CHECK (stream IN (0, 1)),
             end_ms INTEGER NOT NULL,
-            PRIMARY KEY (camera, start_ms, stream)
+            cause INTEGER NOT NULL,
+            PRIMARY KEY (camera, start_ms, stream, cause)
         ) WITHOUT ROWID;
         CREATE INDEX drops_by_end ON drops (end_ms);
         CREATE TABLE totals (
@@ -369,9 +371,9 @@ internal static class SegmentIndexSql
 
     /// <summary>No drop row is longer than the bound, so none that starts before $low can reach into the range.</summary>
     public const string Drops = """
-        SELECT stream, start_ms, end_ms FROM drops
+        SELECT stream, start_ms, end_ms, cause FROM drops
         WHERE camera = $camera AND start_ms >= $low AND start_ms < $to AND end_ms > $from
-        ORDER BY start_ms, stream;
+        ORDER BY start_ms, stream, cause;
         """;
 
     /// <summary>A segment's row as the recorder reports it at closing; it replaces a row a scan may have made meanwhile.</summary>
@@ -399,9 +401,9 @@ internal static class SegmentIndexSql
     public const string DeleteKeyframes = "DELETE FROM keyframes WHERE camera = $camera AND stream = $stream AND start_ms = $start;";
 
     public const string UpsertDrop = """
-        INSERT INTO drops (camera, start_ms, stream, end_ms)
-        VALUES ($camera, $start, $stream, $end)
-        ON CONFLICT (camera, start_ms, stream) DO UPDATE SET end_ms = MAX(end_ms, excluded.end_ms);
+        INSERT INTO drops (camera, start_ms, stream, cause, end_ms)
+        VALUES ($camera, $start, $stream, $cause, $end)
+        ON CONFLICT (camera, start_ms, stream, cause) DO UPDATE SET end_ms = MAX(end_ms, excluded.end_ms);
         """;
 
     public const string ForgetDrops = "DELETE FROM drops INDEXED BY drops_by_end WHERE end_ms < $before;";
