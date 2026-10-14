@@ -101,4 +101,37 @@ internal static partial class HostLog
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Configuration version {Version} was not applied: the media core is stopping")]
     public static partial void ApplyAbandoned(ILogger logger, long version);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The segment index could not take a report of {Camera}/{Stream} ({Cause}). The footage is written all the same, and what the index lacks is read back from the files; this cause is logged once, and every failure is counted in bullseye.index.report_faults")]
+    public static partial void IndexReportFailed(ILogger logger, Exception error, string camera, string stream, string cause);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "{Camera}/{Stream}: the segment index never got the {Missing} of the segment that starts {Start:O}, because reports were left out while it was behind; it is made good from the reports that followed")]
+    public static partial void IndexReportRepaired(ILogger logger, string camera, string stream, string missing, DateTimeOffset start);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The segment index was reconciled with the files: {Added} segment(s) added in {Seconds} s")]
+    public static partial void IndexReconciled(ILogger logger, int added, double seconds);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Part of the recordings location could not be listed, so the segment index may lack the footage that lies there; the reconcile is tried again in {RetrySeconds} s")]
+    public static partial void IndexListingFailed(ILogger logger, Exception error, double retrySeconds);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Reconciling the segment index with the files failed ({Cause}); it is tried again in {RetrySeconds} s, and the recording goes on")]
+    public static partial void IndexReconcileFailed(ILogger logger, Exception error, string cause, double retrySeconds);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "A check found the segment index damaged. It goes on as well as it can, and at the next start it is moved aside and a new one is made from the files")]
+    public static partial void IndexDamaged(ILogger logger);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The segment index could not be checked; the recording goes on")]
+    public static partial void IndexCheckFailed(ILogger logger, Exception error);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "{Recorders} recorder(s) had reports the segment index had not taken when the stop stopped waiting after {Seconds} s; the segments they speak of are read back from the files at the next start")]
+    public static partial void ReportsNotDelivered(ILogger logger, int recorders, double seconds);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The segment index was not closed within {Seconds} s and closes on its own; whatever it had not written is read back from the files at the next start")]
+    public static partial void IndexNotClosed(ILogger logger, double seconds);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Closing the segment index failed; whatever it had not written is read back from the files at the next start")]
+    public static partial void IndexCloseFailed(ILogger logger, Exception error);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The segment index at {Path} could not be used and was moved to {SetAside}. A new one is made from the files beside the recording")]
+    public static partial void IndexSetAside(ILogger logger, string path, string setAside);
 }
