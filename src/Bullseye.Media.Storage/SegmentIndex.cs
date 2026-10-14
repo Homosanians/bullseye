@@ -19,8 +19,27 @@ public sealed record IndexedSegment(SegmentId Id, long DurationTicks, long SizeB
 /// <summary>Half-open: from <paramref name="Start"/> up to, not including, <paramref name="End"/>.</summary>
 public readonly record struct TimeRange(DateTimeOffset Start, DateTimeOffset End);
 
-/// <summary>Footage of one stream that was dropped because the disk was too slow.</summary>
-public readonly record struct DropRange(string CameraId, StreamRole Stream, DateTimeOffset Start, DateTimeOffset End);
+/// <summary>Why footage that reached the recorder was not stored. The numbers are stored in the index: never change one.</summary>
+public enum DropCause
+{
+    /// <summary>A write to the store failed (the disk is full or failing).</summary>
+    StorageFailure = 1,
+
+    /// <summary>The write queue was full: the disk was too slow to take the footage.</summary>
+    WriterBehind = 2,
+
+    /// <summary>The MP4 writer refused a group of pictures (no parameter sets, a broken one, not a frame).</summary>
+    GroupRefused = 3,
+
+    /// <summary>A group of pictures grew past the largest the recorder keeps before a keyframe.</summary>
+    GroupOversize = 4,
+
+    /// <summary>A keyframe on its own whose length nothing tells.</summary>
+    LoneKeyframe = 5,
+}
+
+/// <summary>Footage of one stream that reached the recorder and was dropped, and why.</summary>
+public readonly record struct DropRange(string CameraId, StreamRole Stream, DateTimeOffset Start, DateTimeOffset End, DropCause Cause);
 
 /// <summary>
 /// How many closed segments the index holds as rows, their bytes, and the bytes of the segments that are
@@ -401,6 +420,11 @@ public sealed class SegmentIndex : IDisposable
     public void Dropped(DropRange drop)
     {
         RequireCameraId(drop.CameraId);
+        if (!Enum.IsDefined(drop.Cause))
+        {
+            throw new ArgumentOutOfRangeException(nameof(drop), drop.Cause, "Unknown cause of a drop.");
+        }
+
         long start = drop.Start.ToUnixTimeMilliseconds();
         long end = Math.Min(drop.End.ToUnixTimeMilliseconds(), start + (MaxDropRows * MaxDropMs));
         WritePending(force: false);
@@ -410,6 +434,7 @@ public sealed class SegmentIndex : IDisposable
         using SqliteCommand command = Command(transaction, SegmentIndexSql.UpsertDrop);
         command.Parameters.AddWithValue("$camera", drop.CameraId);
         command.Parameters.AddWithValue("$stream", StreamNumber(drop.Stream));
+        command.Parameters.AddWithValue("$cause", (int)drop.Cause);
         SqliteParameter from = command.Parameters.Add("$start", SqliteType.Integer);
         SqliteParameter to = command.Parameters.Add("$end", SqliteType.Integer);
         long pieceStart = start;
@@ -540,7 +565,7 @@ public sealed class SegmentIndex : IDisposable
     {
         ArgumentNullException.ThrowIfNull(cameraId);
         var drops = new List<DropRange>();
-        Span<int> lastOf = [-1, -1];
+        var lastOf = new Dictionary<(long Stream, long Cause), int>();
         SqliteConnection connection = RentReader();
         try
         {
@@ -557,15 +582,15 @@ public sealed class SegmentIndex : IDisposable
                 StreamRole stream = StreamOf(number);
                 DateTimeOffset start = DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(1));
                 DateTimeOffset end = DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(2));
-                int last = lastOf[(int)number];
-                if (last >= 0 && drops[last].End == start)
+                long cause = reader.GetInt64(3);
+                if (lastOf.TryGetValue((number, cause), out int last) && drops[last].End == start)
                 {
                     drops[last] = drops[last] with { End = end };
                 }
                 else
                 {
-                    lastOf[(int)number] = drops.Count;
-                    drops.Add(new DropRange(cameraId, stream, start, end));
+                    lastOf[(number, cause)] = drops.Count;
+                    drops.Add(new DropRange(cameraId, stream, start, end, (DropCause)cause));
                 }
             }
         }
