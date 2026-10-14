@@ -51,12 +51,26 @@ public class ControlOptionsTests
     [InlineData("BULLSEYE_LOG_LEVEL", "42")]
     [InlineData("BULLSEYE_MEDIA_URL", "not an address")]
     [InlineData("BULLSEYE_MEDIA_URL", "/relative")]
+    [InlineData("BULLSEYE_MEDIA_URL", "http://127.0.0.1:7443")]
+    [InlineData("BULLSEYE_MEDIA_URL", "https://192.0.2.10:7443")]
+    [InlineData("BULLSEYE_MEDIA_URL", "https://media.example:7443")]
+    [InlineData("BULLSEYE_MEDIA_URL", "https://127.0.0.1:7443/some/path")]
     [InlineData("BULLSEYE_OPENAPI", "yes")]
     public void A_value_that_cannot_be_used_stops_the_start_and_names_the_variable(string name, string value)
     {
         ControlStartException refused = Assert.Throws<ControlStartException>(() => From((name, value)));
 
         Assert.Contains(name, refused.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("https://127.0.0.1:7443")]
+    [InlineData("https://127.0.0.2:9000")]
+    [InlineData("https://[::1]:7443")]
+    [InlineData("https://localhost:7443/")]
+    public void The_media_core_is_reached_over_tls_on_this_machine_only(string address)
+    {
+        Assert.Equal(new Uri(address), From(("BULLSEYE_MEDIA_URL", address)).MediaCoreAddress);
     }
 
     [Fact]

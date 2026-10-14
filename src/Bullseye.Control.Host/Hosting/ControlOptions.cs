@@ -18,7 +18,11 @@ public sealed record ControlOptions
     /// <summary><c>BULLSEYE_WEB_ROOT</c>: the built web app. Default <c>/app/web</c>. When the directory is missing only the API is served.</summary>
     public string WebRoot { get; init; } = "/app/web";
 
-    /// <summary><c>BULLSEYE_MEDIA_URL</c>: where the media core listens. Default <c>https://127.0.0.1:7443</c>.</summary>
+    /// <summary>
+    /// <c>BULLSEYE_MEDIA_URL</c>: where the media core listens. Default <c>https://127.0.0.1:7443</c>.
+    /// Always https, on a loopback address or <c>localhost</c>, without a path: the two processes
+    /// share a machine and speak mutual TLS with one shared identity (decision D2).
+    /// </summary>
     public Uri MediaCoreAddress { get; init; } = new("https://127.0.0.1:7443");
 
     /// <summary><c>BULLSEYE_ADMIN_USER</c> and <c>BULLSEYE_ADMIN_PASSWORD</c>: the first account, made at start when there is none. Without the password the web app asks.</summary>
@@ -55,13 +59,13 @@ public sealed record ControlOptions
         Uri media = defaults.MediaCoreAddress;
         if (Value("BULLSEYE_MEDIA_URL") is { } address)
         {
-            if (Uri.TryCreate(address, UriKind.Absolute, out Uri? parsed) && parsed.Scheme is "https" or "http")
+            if (Uri.TryCreate(address, UriKind.Absolute, out Uri? parsed) && IsMediaCoreAddress(parsed))
             {
                 media = parsed;
             }
             else
             {
-                problems.Add("BULLSEYE_MEDIA_URL is not an absolute http or https address.");
+                problems.Add("BULLSEYE_MEDIA_URL must be an https address on this machine without a path, such as https://127.0.0.1:7443: the media core is spoken to over mutual TLS on the loopback only.");
             }
         }
 
@@ -122,6 +126,22 @@ public sealed record ControlOptions
             ExposeOpenApi = openApi,
             Hostnames = hostnames,
         };
+    }
+
+    /// <summary>
+    /// True for an https address on a loopback address or <c>localhost</c>, with no login, path,
+    /// query or fragment: where the media core may be.
+    /// </summary>
+    public static bool IsMediaCoreAddress(Uri address)
+    {
+        ArgumentNullException.ThrowIfNull(address);
+        return address.IsAbsoluteUri
+            && address.Scheme == Uri.UriSchemeHttps
+            && address.UserInfo.Length == 0
+            && address.AbsolutePath == "/"
+            && address.Query.Length == 0
+            && address.Fragment.Length == 0
+            && (address.IsLoopback && (address.HostNameType != UriHostNameType.Dns || string.Equals(address.Host, "localhost", StringComparison.OrdinalIgnoreCase)));
     }
 
     /// <summary>Without the password, so options that end up in a log show nothing worth having.</summary>
