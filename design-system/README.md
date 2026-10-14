@@ -8,7 +8,7 @@ Files:
 |---|---|
 | `tokens.css` | Every foundation value as a CSS custom property on `:root` |
 | `components.css` | Component styles, built only from the tokens |
-| `specimen.html` | Seven reference views (a to g) and a block of further components (h), plain HTML |
+| `specimen.html` | Seven reference views (a to g), a block of further components (h) and the settings area (i), plain HTML; a button at the top right switches light and dark |
 | `verification/render-*.png` | The specimen rendered in headless Chrome at reference scale |
 | `verification/numbers.md` | The numeric comparison of the render against the references |
 | `verification/font-candidates.png`, `icon-stroke-candidates.png` | Renders of the open font and icon candidates |
@@ -612,6 +612,81 @@ Buttons in a modal share the width equally with an 8 px gap (shot 6, raw 137 eac
 
 - Shot 8. Items 32 high (raw 30), radius 4, 8 px padding, 20 px icon, 8 px gap, 14 px primary text. Selected: fill `#f4f4f7`, icon and text accent.
 - Groups separated by a 1 px divider with 8 px above and below. A 12 px tertiary version line and 12 px accent links at the end.
+- Superseded for the settings area by the settings design: `SettingsMenu` (40 px items, 12 px padding, the card radius, 248 px column); see "Settings area (Task 42)". `.nav` stays for the first design's views.
+
+## Dark theme (Task 42)
+
+The dark theme is the main design; light matches it. Both themes come from `tokens.css`: the `:root` block is light, and the same names get dark values in a `prefers-color-scheme: dark` block (unless `<html data-theme="light">`) and in `:root[data-theme="dark"]`. The two dark blocks hold the same values. The web app sets `data-theme` from the person's choice (top bar switch, Settings › General: follow the system, light or dark), kept in this browser only.
+
+A project decision holds in both themes: dots, icons, fills and borders keep the reference colours (`--color-accent #006fff`, the status colours, the series); small text uses text variants that pass 4.5:1.
+
+| Token | Light | Dark | Contrast of text (dark) |
+|---|---|---|---|
+| `--color-surface-page` | `#ffffff` | `#131416` | |
+| `--color-surface-bar` | `#f4f4f7` | `#1c1e21` | |
+| `--color-surface-control` | `#f6f6f6` | `#212327` | |
+| `--color-surface-raised` (new: setting group, side panel content, popover) | `#ffffff` | `#18191c` | |
+| `--color-surface-menu` (new) | `#ffffff` | `#161719` | |
+| `--color-surface-pill` (new: selected pill and capsule tab) | `#ffffff` | `#33363b` | |
+| `--color-surface-chip` | `#f2f2f2` | `#2a2c30` | |
+| `--color-surface-selected` | `#e6f0ff` | `#13253d` | |
+| `--color-border` | `#eeeeee` | `#2a2c30` | |
+| `--color-border-control` | `#c0c0c0` | `#4a4d52` | |
+| `--color-text-primary` | `#212327` | `#e8e9eb` | 15.2 on page, 13.8 on bar |
+| `--color-text-secondary` | `#50545a` | `#c2c4c8` | 10.6 on page |
+| `--color-text-tertiary` (icons) | `#808388` | `#8e9196` | 5.8 on page |
+| `--color-text-tertiary-small` | `#686b70` | `#9a9da2` | 6.8 on page, 5.8 on control |
+| `--color-text-accent` (new: links, selected text) | `#0062e0` (5.5 on white, 5.0 on bar, 4.8 on the accent tint) | `#5ea3ff` | 7.2 on page, 4.7 on the pill |
+| `--color-text-success` / `-warning` / `-danger` | `#2a7a3f` / `#946000` / `#c42b2d` | `#4fd17a` / `#f5b13d` / `#ff6b6b` | 9.4 / 9.9 / 6.6 on page |
+| `--color-danger-fill` (new: destructive confirm button) | `#c42b2d` | `#c42b2d` | white text 5.6 |
+| `--color-surface-warning`, `--color-surface-danger` (new: callouts) | `#fff4e0`, `#fdecec` | `#33270f`, `#3a1a1b` | |
+| `--color-usage-*` (new: usage bar) | recordings = series 1; free `#d9dbde`; beyond `#eeeff1`; marker `#212327` | free `#3a3d42`; beyond `#2c2f33`; marker `#e8e9eb` | |
+
+The accent `#006fff` passes only 4.45:1 as text on white and 4.1:1 on the dark page, so links and the text of selected items moved to `--color-text-accent`; the accent stays for fills (primary button, checked boxes, switches), icons and the focus ring (`#4d9bff` in dark). The ratios were computed with the WCAG formula.
+
+## Settings area (Task 42)
+
+The patterns are written out in the UI pattern notes (not published), sections 2 to 5 and 9. Our own components, tokens and icons; nothing of the reference product's markup, CSS, fonts, icons or images. The React components are in `web/src/components`; `components.css` has the same rules as plain classes for the specimen (view i), and the in-app gallery shows them at `#/gallery/settings`.
+
+New tokens: `--size-settings-menu 248`, `--size-settings-label 300`, `--size-settings-content 880`, `--size-setting-row 48` (a 32 px control and 8 px above and below), `--size-menu-item 40`, `--size-side-panel 400`, `--size-switch-width 36` / `--size-switch-height 20`, `--size-usage-bar 8`, `--size-severity-segment 8`, `--size-tooltip 280`, `--radius-card 8` (setting groups, capsule tracks, callouts, tooltips; controls and the older cards keep 4), `--font-size-lg 16` / `--line-height-lg 24` (section and panel titles), `--shadow-panel`, `--shadow-popover`.
+
+| Component (`web/src/components`) | API | Pattern |
+|---|---|---|
+| `SettingsLayout`, `SettingsMenu` | `SettingsMenu({label, groups: SettingsMenuItem[][], activeId, footer})`; `SettingsLayout({menu, title, tabs, phoneView: 'menu' \| 'content', backHref, children})` | Menu column with icons, groups split by a divider, the current item on the bar fill in the accent text, version and links at its foot; content column with a title and an optional tab bar. Below 768 px the menu is a page of its own with chevrons, and the content has "All settings" back |
+| `Tabs`, `TabPanel` | `Tabs({label, tabs: {value,label,icon?}[], value, onChange, idBase, variant: 'capsule' \| 'icons'})` | Capsule tab bar (40 px track, raised pill) and the side panel's equal-width icon tabs. A real tab list: one tab stop, arrows, Home and End |
+| `SettingRow` | `SettingRow({label, info?, badge?, labelFor: 'field' \| 'group', note?, stacked?, children: node \| (ids) => node})`; the ids are `controlId`, `labelId`, `noteId`; `StackedRows` context | Label column of 300 px with the (i) tip, control column, small note under the control (source, hint). Stacks below 640 px and in a side panel |
+| `SettingGroup`, `SettingSubheading`, `SettingSource` | `SettingGroup({title?, description?, action?, variant: 'card' \| 'plain'})`; `SettingSource({text, onReset?, resetLabel?, resetText?})` | Rounded raised card with a bold heading and text links at its right, or a plain list (General, as in the reference's general page); a bold "Advanced" splits a list; "Default" / "Set here" / "Inherits: 30 days" / "Set for this camera" with a reset link |
+| `InfoTip` | `InfoTip({about, children, placement?})` | The (i): a button named "More about …" whose description is the tip; the tip opens on hover and focus, closes on Escape (which goes no further), and may hold several paragraphs |
+| `Switch` | `Switch({label, hideLabel?, checked, onChange})` | Pill switch, role `switch` |
+| `NumberField` | `NumberField({label, hideLabel?, externalLabel?, value: string, onChange(text), unit?, min?, max?, step?, error?, describedBy?})` | Number with its unit inside the field and up/down steppers (out of the Tab order; the arrow keys step the spinbutton) |
+| `Select` (extended) | `leadingIcon` | Select with a caption label above and a magnifier inside |
+| `Slider` (extended) | `layout: 'stacked' \| 'inline'` | Slider with the value at the right of the track |
+| `ChipInput` | `ChipInput({label, values, onChange, placeholder?})` | Chips in a field; Enter or comma adds, Backspace removes the last |
+| `Callout` | `Callout({tone: 'info' \| 'warning' \| 'danger', children, action?})` | Soft box with an icon, a sentence and an inline link |
+| `UsageBar` | `UsageBar({label, segments: {key,label,value,color,hatched?}[], marker?, format})` | Segmented bar, legend of dots and figures, and a popover on hover or focus; the bar is a button whose name holds the breakdown |
+| `SidePanel`, `KeyValueList` | `SidePanel({title, onClose, tabs?, tab?, onTabChange?, footer?})`; `KeyValueList({items})` | 400 px panel from the right under the top bar: centred title, close, icon tabs, scrolling content, footer for Cancel and Save. Modal: inert page, focus trap, Escape, focus back to the row |
+| `Collapsible` | `Collapsible({title, description?, defaultOpen?, variant: 'section' \| 'card'})` | Section or card with a chevron ("Advanced", "How it works") |
+| `CheckboxTree` | `CheckboxTree({label, items, checked: Set, onChange})` | Nested checkboxes: a child only under its checked parent; the parent shows the mixed state |
+| `Severity` | `Severity({level: 1–4, label?})` | Four short segments in the level's colour; read out as "Severity: Warning, 3 of 4" |
+| `ActionLinks`, `StatusText` | `ActionLinks({divided?, label?})`; `StatusText({tone})` | "Create new \| Manage" with a short divider; status in words and colour |
+| `ConfirmDialog`, `ConfirmAction` | `ConfirmAction({label, confirmLabel, destructive?, onConfirm, children})` | A text-link action (red when destructive) that asks in a dialog; Cancel has the focus |
+| `ThemeToggle` | none | The light/dark switch at the top right |
+| `Button` (extended) | `variant: 'link' \| 'linkDanger' \| 'destructive'` | Text-link actions in rows; the red confirm button |
+| `Checkbox` (extended) | `after`, `indeterminate` | A checkbox followed by an (i) or a badge, outside its name |
+| `StatusDot` (extended) | `tone: 'neutral'` | Grey dot for "nothing there" |
+| `useFocusTrap` | `useFocusTrap(layer, container, {onEscape, initialFocus})` | The modal's trap, shared with the side panel; layers stack, so Escape closes only the innermost |
+
+Rules for the settings screens:
+
+- One row per setting; the source under the control; reset returns the setting to inheriting (`inherit`), never to a copied default.
+- A choice that reveals rows (Recording mode → hold window; the high/low quality switch → high-quality days; Event footage "Its own number of days" → event days; Space limit "Fixed size" → size in GB) renders the dependent rows right under it.
+- Only settings the server lists for the scope get a row.
+- Destructive text-link actions confirm in a dialog.
+- Coloured words only where the colour carries meaning; always the word as well.
+
+Tightened in this task (visible elsewhere): the secondary button has the bar fill and primary text (it was nearly white on white); link and selected text use `--color-text-accent`; cards, modals, toasts and tiles sit on `--color-surface-raised`; the selected pill of a segmented track uses `--color-surface-pill`; radio rows wrap; the slider thumb is white in both themes.
+
+Not built: the date-range popover with quick ranges (not cheap enough for this task); the weekly schedule editor; the notification matrix (no server yet); the "How it works" flow diagram as a component (the collapsible card is there to hold one).
 
 ## Fonts and icons
 
@@ -809,7 +884,7 @@ Everything here is an estimate, not a measurement.
 |---|---|---|
 | Hover, pressed and focus states of buttons, inputs, tiles, tabs | Not visible in any screenshot | `--color-accent-hover #0062e0`, `--color-accent-pressed #0056c7`; 2 px accent focus ring with 2 px offset; 1 px accent inset ring on a focused input |
 | Error and validation states | Not visible | Use `--color-status-danger` for the border and helper text |
-| Dark mode | Only the dark panel in shot 9, over video | Not specified |
+| Dark mode | Only the dark panel in shot 9, over video | Specified from the settings design (Task 42); see "Dark theme" |
 | Modal shadow | Invisible on a 64 % black scrim | `0 8px 32px rgba(0,0,0,0.24)` |
 | Toast shadow | Visible but too soft to fit in a compressed frame | `0 4px 16px rgba(0,0,0,0.12)` |
 | Shadow of the selected segmented pill and of the slider thumb | One or two pixels | `0 1px 2px rgba(0,0,0,0.08)` |
