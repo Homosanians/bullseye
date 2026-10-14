@@ -64,6 +64,15 @@ The landing area is a grid with a tile per camera. A tile plays the sub stream, 
 
 The rules and their numbers are constants at the top of `src/video/mse.ts`, `liveStream.ts` and `liveGrid.ts`, each with its reason.
 
+## Camera view and timeline
+
+`#/timeline/<camera id>` (a tile's name in the live grid links there) shows the live picture over a timeline of the camera's footage. A click, a tap or the keyboard on the timeline plays the recording from that moment: the segment files as the server has them, each placed on the player's timeline by its start time (`src/video/recordedPlayer.ts`, the arithmetic in `playbackSchedule.ts`).
+
+- **Time.** Every time is in the browser's time zone, which the page names. Days run from local midnight to local midnight, so the day the clocks change is 23 or 25 hours long and drawn so. A drag pans, the wheel or two fingers zoom (five minutes to a week); the arrow keys move the playhead by ten seconds (a minute with Shift), Page Up and Page Down by ten minutes, + and − zoom.
+- **What the bar shows.** Footage filled; footage lost (with why, from the drop's cause, such as "the disk was too slow") striped in the warning colour; footage that only the other quality has hatched; nothing where nothing was recorded. A click where there is no footage says what is missing and why, and offers the next footage; before the oldest footage it says so; at the live edge it shows the live picture.
+- **Playback.** Standard quality (the sub stream) by default; where only the other quality is kept, that one plays and the page says so. One file ahead is fetched; 30 s are kept behind the playhead and older video is removed up to a keyframe. A hole in the footage is skipped with a note. A file that is gone (404) is a hole; a 401 goes to the sign-in; other failures are tried three times. A hidden tab lets go of the recording after 2 s and plays on from the same moment when it is shown again.
+- **The mock has no files.** The mocked box lists coverage and segments; fetching a file says "The demo has no recordings to play."
+
 ## How the tokens flow
 
 1. `design-system/tokens.css`, at the top level of the repository, is the source. It holds the measured design values; the reasoning is in `design-system/README.md`.

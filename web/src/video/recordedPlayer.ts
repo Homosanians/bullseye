@@ -1,0 +1,941 @@
+/*
+ * Plays recordings from a moment on (decision D8): the server's segment files as they are,
+ * each placed on the player's timeline by its start time, through the same MsePlayer the live
+ * tiles use.
+ *
+ * One seek is one "run". It takes the segment that holds the moment as the origin of a new
+ * media source's timeline, so the player's time is wall-clock time minus that origin across
+ * files and across holes. A newer seek ends the run before it: its requests are aborted and
+ * what they bring is dropped.
+ *
+ * A file is read as it arrives and cut into pieces at its fragments (FragmentSplitter): the
+ * init segment, then one piece per group of pictures. Pieces go into the source buffer one at a
+ * time, and only while less than AHEAD_SECONDS is buffered ahead of the playhead; the rest of
+ * the file waits in memory. So the source buffer stays short whatever the bitrate (Chrome
+ * refuses more than about 150 MB in one, and a minute of an 18 Mbit/s main stream is 128 MB),
+ * and the first picture after a seek comes with the first piece, not after the whole file.
+ * Pieces wholly before the moment asked for are never appended.
+ *
+ * The rules, in seconds of video:
+ * - The next file is fetched when the pieces in hand are all appended and less than
+ *   AHEAD_SECONDS is buffered ahead: at most one file is held in memory.
+ * - Behind the playhead KEEP_BEHIND_SECONDS are kept; older video is removed in steps of at
+ *   least TRIM_SLACK_SECONDS, up to just before the start of a piece, which in a recorded file
+ *   always starts with a keyframe. A full buffer makes room the same way.
+ * - A seek to a moment already buffered only moves the playhead.
+ * - Within SKIP_WITHIN_SECONDS of the end of a buffered stretch that is not the last, the
+ *   playhead jumps to the next one. A jump over more than NOTE_GAP_SECONDS is told (`onNote`),
+ *   unless the stretch is a file already told as removed.
+ * - A file the server no longer has (404: retention removed it after the list was read) is a
+ *   hole, told once as removed. 401 ends playback and says the session is gone. Other failures
+ *   are tried FETCH_ATTEMPTS times with growing waits, then playback fails and says why.
+ * - Caught up with the segment still being written, the player asks the segment LISTING again
+ *   every FOLLOW_POLL_MS. It asks for the rest of the file (by range) only when the listing
+ *   says the file grew, and moves on to the next segment once the listing says the file is
+ *   closed. After FOLLOW_POLLS listings with nothing new it calls it the end.
+ * - At the end of what is buffered with more to come (the segment being written, or a slow
+ *   network), the video waits, paused, until CUSHION_SECONDS (or one and a half groups of
+ *   pictures) are buffered, then plays: following the newest footage it stays that far behind
+ *   instead of stalling at every new fragment.
+ */
+import type { RecordedSegment } from '../api/types';
+import { canPlay, mediaSourceClass, mimeType } from './codecs';
+import { FragmentSplitter, fileTimescale, fragmentStarts } from './fragment';
+import { MsePlayer, type MediaSourceClass, type VideoLike } from './mse';
+import {
+  codecOfInit,
+  nextToFetch,
+  offsetSeconds,
+  place,
+  startAt,
+  subtract,
+  type Placed,
+  type Span,
+} from './playbackSchedule';
+
+export type PlaybackState =
+  | 'idle'
+  | 'loading'
+  | 'playing'
+  | 'paused'
+  /** Caught up with the segment being written; more is asked for. */
+  | 'caughtUp'
+  | 'ended'
+  | 'nothing'
+  | 'unsupported'
+  | 'failed';
+
+/** Something the viewer should be told that is not a state: playback went on, but not as asked. */
+export type PlaybackNote =
+  /** A hole in the footage was skipped during playback. */
+  | { kind: 'skipped'; fromMs: number; toMs: number }
+  /** A file was gone when it was fetched (retention removed it); its stretch was skipped. */
+  | { kind: 'removed'; fromMs: number; toMs: number }
+  /** There was no footage at the moment asked for; playback began at the next. */
+  | { kind: 'later'; askedMs: number; atMs: number };
+
+/** A <video> as the player of recordings uses it. */
+export interface RecordedVideo extends VideoLike {
+  readonly paused: boolean;
+}
+
+/** A request for a file failed with this HTTP status. */
+export class RecordingFetchError extends Error {
+  constructor(readonly status: number) {
+    super(`The recording could not be fetched (${status}).`);
+    this.name = 'RecordingFetchError';
+  }
+}
+
+/**
+ * Recordings cannot be had from here at all (the demo build has none): said at once, not tried
+ * again.
+ */
+export class RecordingsUnavailable extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'RecordingsUnavailable';
+  }
+}
+
+export interface FetchBytesInit {
+  signal: AbortSignal;
+  /** Fetch from this byte on: the rest of a file that grew since part of it was fetched. */
+  from?: number;
+}
+
+/** A file's bytes as they arrive; null at the end. */
+export interface ByteStream {
+  read(): Promise<Uint8Array | null>;
+}
+
+/** A file, whole or as a stream. The browser's fetch streams; a test may hand the whole file. */
+export type FetchBytes = (url: string, init: FetchBytesInit) => Promise<ArrayBuffer | ByteStream>;
+
+export interface RecordedPlayerOptions {
+  video: RecordedVideo;
+  /** The browser's media source class; the default is the browser's own. */
+  mediaSource?: MediaSourceClass | null;
+  /** The segments that overlap a range, from the API. */
+  segments: (fromMs: number, toMs: number) => Promise<RecordedSegment[]>;
+  /** Where the next footage at or after a moment starts, for a hole longer than a listing; null when there is none. */
+  nextFootage?: (afterMs: number) => Promise<number | null>;
+  url: (segment: RecordedSegment) => string;
+  fetchBytes?: FetchBytes;
+  onState: (state: PlaybackState, detail?: string) => void;
+  /** The wall-clock time of the picture on screen, a few times a second while there is one. */
+  onTime: (timeMs: number) => void;
+  onNote?: (note: PlaybackNote) => void;
+  /** The server answered 401: the session ended. */
+  onSessionLost?: () => void;
+  /** Other byte limits than BUFFER_BUDGET_BYTES and MAX_IN_HAND_BYTES, for tests. */
+  limits?: { bufferBytes?: number; inHandBytes?: number };
+}
+
+/** How much footage is listed at a time, from the moment asked for on. */
+export const WINDOW_MS = 10 * 60_000;
+export const AHEAD_SECONDS = 20;
+export const KEEP_BEHIND_SECONDS = 30;
+export const TRIM_SLACK_SECONDS = 10;
+export const SKIP_WITHIN_SECONDS = 0.15;
+export const NOTE_GAP_SECONDS = 1;
+export const TICK_MS = 250;
+export const FETCH_ATTEMPTS = 3;
+/** The wait before the second attempt; it doubles for each one after. */
+export const RETRY_WAIT_MS = 1000;
+/** How often the listing is asked again while following the segment being written. */
+export const FOLLOW_POLL_MS = 1000;
+export const FOLLOW_POLLS = 30;
+/** A removal ends this far before a keyframe, so that rounding never takes the keyframe with it. */
+const KEYFRAME_GUARD_SECONDS = 0.001;
+/** The playhead this close to the end of what is buffered is at the end. */
+const AT_END_SECONDS = 0.3;
+/**
+ * Caught at the end of what is buffered, the player waits for this much (or one and a half
+ * groups of pictures, if more) before it plays on. Following the segment being written, that is
+ * what keeps it from stalling at every new fragment.
+ */
+export const CUSHION_SECONDS = 3;
+/**
+ * The most bytes the player puts into its source buffer: well under the about 150 MB Chrome
+ * takes in one. Over it, it keeps less behind the playhead and waits to append.
+ */
+export const BUFFER_BUDGET_BYTES = 96 * 1024 * 1024;
+/** Trimming for the budget starts this much below it, so that an append need not wait. */
+const BUDGET_SLACK = 1 / 6;
+/** Kept behind the playhead however tight the budget. */
+export const MIN_BEHIND_SECONDS = 5;
+/** Appended past the budget all the same when less than this is buffered ahead. */
+const MIN_AHEAD_SECONDS = 2;
+/** Pieces read and not yet appended, at most: beyond this the network waits. */
+export const MAX_IN_HAND_BYTES = 16 * 1024 * 1024;
+
+/** The browser's fetch, as a stream, with a range for the rest of a growing file. */
+export async function fetchWhole(url: string, init: FetchBytesInit): Promise<ByteStream> {
+  const from = init.from ?? 0;
+  const response = await fetch(url, {
+    signal: init.signal,
+    headers: { Accept: 'video/mp4', ...(from > 0 ? { Range: `bytes=${from}-` } : {}) },
+  });
+  // Asked from the end of the file: nothing new yet.
+  if (response.status === 416) return { read: () => Promise.resolve(null) };
+  if (!response.ok) throw new RecordingFetchError(response.status);
+  const body = response.body;
+  if (!body) {
+    const whole = new Uint8Array(await response.arrayBuffer());
+    let given = false;
+    return {
+      read: () => {
+        const chunk = given ? null : whole;
+        given = true;
+        return Promise.resolve(chunk);
+      },
+    };
+  }
+  const reader = body.getReader();
+  // A server that ignores the range sends the whole file again: what was had is skipped.
+  let skip = from > 0 && response.status === 200 ? from : 0;
+  return {
+    async read() {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) return null;
+        if (skip >= value.length) {
+          skip -= value.length;
+          continue;
+        }
+        const chunk = skip > 0 ? value.subarray(skip) : value;
+        skip = 0;
+        return chunk;
+      }
+    },
+  };
+}
+
+function asStream(file: ArrayBuffer | ByteStream): ByteStream {
+  if (!(file instanceof ArrayBuffer)) return file;
+  let given = false;
+  return {
+    read: () => {
+      const chunk = given || file.byteLength === 0 ? null : new Uint8Array(file);
+      given = true;
+      return Promise.resolve(chunk);
+    },
+  };
+}
+
+const isAbort = (error: unknown) => error instanceof DOMException && error.name === 'AbortError';
+
+/** Waits, unless the signal ends the wait first. */
+function pause(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) {
+      reject(new DOMException('aborted', 'AbortError'));
+      return;
+    }
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(new DOMException('aborted', 'AbortError'));
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+/** Thrown inside a run that a newer seek or a stop has ended. */
+class Superseded extends Error {}
+
+/** Ends playback with this state, already said. */
+class Finished extends Error {}
+
+/** A piece of a file, in hand and not yet appended. */
+interface Piece {
+  bytes: ArrayBuffer;
+  item: Placed;
+  /** The init segment of its file. */
+  init: boolean;
+  /** Where it starts on the player's timeline; null for an init segment. */
+  startS: number | null;
+}
+
+interface FileState {
+  /** Bytes of the file read so far. */
+  bytes: number;
+  timescale: number | null;
+}
+
+interface Run {
+  id: number;
+  abort: AbortController;
+  originMs: number;
+  placed: Placed[];
+  /** Everything up to here, wall-clock time, is in hand or was skipped. */
+  fetchedThroughMs: number;
+  /** Files read in part (the one being written), by start. */
+  files: Map<number, FileState>;
+  /** Pieces in hand, in order, not yet appended. */
+  queue: Piece[];
+  /** Where pieces start, in seconds of the player's timeline: places a removal may end. */
+  keyframes: number[];
+  /** A file is being read. */
+  loading: boolean;
+  /** A piece is going into the buffer. */
+  appending: boolean;
+  /** The moment asked for, on the player's timeline, until playback starts there. */
+  targetS: number | null;
+  askedMs: number;
+  /** No listing or fetch before this time (Date.now()), while following the segment being written. */
+  idleUntil: number;
+  polls: number;
+  ended: boolean;
+  timer: ReturnType<typeof setInterval> | null;
+  said: PlaybackState | null;
+  source: MediaSourceClass;
+  /** The stretches of files told as removed, wall-clock time. */
+  removed: Span[];
+  /** The item whose offset the source buffer has. */
+  offsetFor: number | null;
+  /** Resolves the seek's promise once playback started or ended. */
+  settle: () => void;
+  /** Paused at the end of what is buffered until a cushion has gathered (see `cushionSeconds`). */
+  cushion: boolean;
+  /** The length of the last piece: one group of pictures. */
+  pieceSeconds: number;
+  /** The pieces in the source buffer: where each starts and its bytes. */
+  inBuffer: { startS: number; bytes: number }[];
+  /** A read that waits for the pieces in hand to go into the buffer. */
+  drained: (() => void)[];
+}
+
+const bytesOf = (items: readonly { bytes: number }[]) =>
+  items.reduce((sum, item) => sum + item.bytes, 0);
+
+export class RecordedPlayer {
+  private mse: MsePlayer | null = null;
+  private mime: string | null = null;
+  private runs = 0;
+  private run: Run | null = null;
+  private userPaused = false;
+  /** Held by `hold`: paused, but not by the viewer. */
+  private held = false;
+  private suspended: { timeMs: number } | null = null;
+
+  constructor(private readonly options: RecordedPlayerOptions) {}
+
+  private budget(): number {
+    return this.options.limits?.bufferBytes ?? BUFFER_BUDGET_BYTES;
+  }
+
+  /** The wall-clock time on screen, or null when nothing plays. */
+  get timeMs(): number | null {
+    return this.run === null ? null : this.run.originMs + this.options.video.currentTime * 1000;
+  }
+
+  /** Plays from `timeMs`: at once when it is buffered, otherwise after fetching its file. */
+  async seek(timeMs: number): Promise<void> {
+    this.suspended = null;
+    this.held = false;
+    const run = this.run;
+    // Only a run that is still going: after a failure its timer is gone, and a new run starts.
+    if (run && run.timer !== null && this.mse && !this.mse.failed && this.inBuffer(run, timeMs)) {
+      this.options.video.currentTime = (timeMs - run.originMs) / 1000;
+      run.ended = false;
+      run.polls = 0;
+      run.idleUntil = 0;
+      this.options.onTime(timeMs);
+      if (!this.userPaused) this.play();
+      this.say(run, this.userPaused ? 'paused' : 'playing', true);
+      return;
+    }
+    await this.fullSeek(timeMs);
+  }
+
+  pause(): void {
+    this.userPaused = true;
+    this.options.video.pause();
+    if (this.run) this.say(this.run, 'paused');
+  }
+
+  /**
+   * Stops the picture where it is without it being the viewer's pause: for a moment picked
+   * where there is no footage. The next seek plays again (unless the viewer had paused).
+   */
+  hold(): void {
+    if (!this.run) return;
+    this.held = true;
+    this.options.video.pause();
+  }
+
+  resume(): void {
+    this.userPaused = false;
+    this.held = false;
+    if (this.suspended) {
+      void this.seek(this.suspended.timeMs);
+      return;
+    }
+    if (!this.run) return;
+    this.run.cushion = false;
+    this.play();
+    this.tick(this.run);
+  }
+
+  get paused(): boolean {
+    return this.userPaused;
+  }
+
+  /**
+   * Lets go of the media source and every request, keeping the moment on screen, for a tab
+   * that is hidden. `wake` plays on from there.
+   */
+  suspend(): void {
+    const timeMs = this.timeMs;
+    if (timeMs === null) return;
+    this.end();
+    this.suspended = { timeMs };
+  }
+
+  wake(): void {
+    if (!this.suspended) return;
+    void this.seek(this.suspended.timeMs);
+  }
+
+  /** Stops for good: aborts every request, removes every timer, releases the media source. */
+  stop(): void {
+    this.suspended = null;
+    this.end();
+  }
+
+  private end(): void {
+    this.runs += 1;
+    const run = this.run;
+    if (run) {
+      run.abort.abort();
+      if (run.timer !== null) clearInterval(run.timer);
+      run.queue.length = 0;
+      this.release(run);
+      run.settle();
+    }
+    this.run = null;
+    this.options.video.removeEventListener('waiting', this.onWaiting);
+    this.mse?.stop();
+    this.mse = null;
+    this.mime = null;
+  }
+
+  private play(): void {
+    this.options.video.play().catch(() => undefined);
+  }
+
+  private say(run: Run, state: PlaybackState, always = false): void {
+    if (!always && run.said === state) return;
+    run.said = state;
+    this.options.onState(state);
+  }
+
+  private inBuffer(run: Run, timeMs: number): boolean {
+    const ranges = this.mse?.buffered;
+    if (!ranges) return false;
+    const at = (timeMs - run.originMs) / 1000;
+    for (let index = 0; index < ranges.length; index++) {
+      if (at >= ranges.start(index) && at < ranges.end(index) - AT_END_SECONDS) return true;
+    }
+    return false;
+  }
+
+  private async fullSeek(timeMs: number): Promise<void> {
+    this.end();
+    const id = this.runs;
+    const { onState } = this.options;
+    const Source =
+      this.options.mediaSource === undefined ? mediaSourceClass() : this.options.mediaSource;
+    if (Source === null) {
+      onState('unsupported');
+      return;
+    }
+    onState('loading');
+    const abort = new AbortController();
+    const current = () => {
+      if (id !== this.runs) throw new Superseded();
+    };
+
+    try {
+      let placed = place(await this.options.segments(timeMs - 60_000, timeMs + WINDOW_MS));
+      current();
+      let begin = startAt(placed, timeMs);
+      if (begin === null && this.options.nextFootage) {
+        const next = await this.options.nextFootage(timeMs);
+        current();
+        if (next !== null && next >= timeMs) {
+          placed = place(await this.options.segments(next, next + WINDOW_MS));
+          current();
+          begin = startAt(placed, next);
+        }
+      }
+      if (begin === null) {
+        onState('nothing');
+        return;
+      }
+      if (begin.atMs > timeMs + 1000) {
+        this.options.onNote?.({ kind: 'later', askedMs: timeMs, atMs: begin.atMs });
+      }
+
+      const originMs = placed[begin.index]?.startMs ?? begin.atMs;
+      let settle: () => void = () => undefined;
+      const started = new Promise<void>((resolve) => {
+        settle = resolve;
+      });
+      const run: Run = {
+        id,
+        abort,
+        originMs,
+        placed,
+        fetchedThroughMs: originMs,
+        files: new Map(),
+        queue: [],
+        keyframes: [],
+        loading: false,
+        appending: false,
+        targetS: (begin.atMs - originMs) / 1000,
+        askedMs: begin.atMs,
+        idleUntil: 0,
+        polls: 0,
+        ended: false,
+        timer: null,
+        said: 'loading',
+        source: Source,
+        removed: [],
+        offsetFor: null,
+        settle,
+        cushion: false,
+        pieceSeconds: 0,
+        inBuffer: [],
+        drained: [],
+      };
+      this.run = run;
+      this.mse = new MsePlayer(this.options.video, Source, {
+        onFailed: (reason) => {
+          if (this.run === run) this.fail(run, reason);
+        },
+        keyframeAtOrBefore: (seconds) =>
+          run.keyframes.filter((time) => time <= seconds).at(-1) ?? null,
+      });
+      this.options.video.addEventListener('waiting', this.onWaiting);
+      run.timer = setInterval(() => {
+        this.tick(run);
+      }, TICK_MS);
+      this.fill(run);
+      await started;
+    } catch (error) {
+      if (error instanceof Superseded || error instanceof Finished || isAbort(error)) return;
+      if (id !== this.runs) return;
+      const run = this.run;
+      if (run) this.fail(run, error instanceof Error ? error.message : undefined);
+      else onState('failed', error instanceof Error ? error.message : undefined);
+    }
+  }
+
+  private fail(run: Run, detail?: string): void {
+    if (this.run !== run) return;
+    if (run.timer !== null) clearInterval(run.timer);
+    run.timer = null;
+    run.abort.abort();
+    run.queue.length = 0;
+    this.release(run);
+    run.said = 'failed';
+    this.options.onState('failed', detail);
+    run.settle();
+  }
+
+  /** Lets a read that waits for room go on (to find its run over, or to read more). */
+  private release(run: Run): void {
+    const waiting = run.drained;
+    run.drained = [];
+    for (const resolve of waiting) resolve();
+  }
+
+  private readonly onWaiting = (): void => {
+    if (this.run) this.tick(this.run);
+  };
+
+  private isOver(run: Run): boolean {
+    return this.run !== run || run.timer === null;
+  }
+
+  /** Opens a file, or the rest of one, trying again on failures that may pass. */
+  private async open(run: Run, url: string, from: number): Promise<ByteStream | 'gone'> {
+    const fetchBytes = this.options.fetchBytes ?? fetchWhole;
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return asStream(
+          await fetchBytes(url, { signal: run.abort.signal, from: from > 0 ? from : undefined }),
+        );
+      } catch (error) {
+        if (isAbort(error) || run.abort.signal.aborted) throw new Superseded();
+        if (error instanceof RecordingsUnavailable) throw error;
+        if (error instanceof RecordingFetchError) {
+          if (error.status === 404) return 'gone';
+          if (error.status === 401) {
+            this.options.onSessionLost?.();
+            this.fail(run, 'Your session has ended. Sign in again to play recordings.');
+            throw new Finished();
+          }
+          // Asked wrongly: trying again would get the same answer.
+          if (
+            error.status >= 400 &&
+            error.status < 500 &&
+            error.status !== 408 &&
+            error.status !== 429
+          ) {
+            throw error;
+          }
+        }
+        if (attempt >= FETCH_ATTEMPTS) throw error;
+        await pause(RETRY_WAIT_MS * 2 ** (attempt - 1), run.abort.signal);
+      }
+    }
+  }
+
+  /** Starts reading the next file when what is in hand runs short. */
+  private fill(run: Run): void {
+    if (this.isOver(run) || run.loading || run.ended || run.queue.length > 0) return;
+    if (Date.now() < run.idleUntil) return;
+    if (run.targetS === null) {
+      const ranges = this.mse?.buffered;
+      const end = ranges && ranges.length > 0 ? ranges.end(ranges.length - 1) : 0;
+      if (end - this.options.video.currentTime >= AHEAD_SECONDS) return;
+    }
+    run.loading = true;
+    this.load(run).then(
+      (result) => {
+        run.loading = false;
+        if (this.isOver(run)) return;
+        if (result === 'read' || result === 'skipped') {
+          run.polls = 0;
+          run.idleUntil = 0;
+        } else if (result === 'none') {
+          run.polls += 1;
+          run.idleUntil = Date.now() + FOLLOW_POLL_MS;
+          if (run.polls >= FOLLOW_POLLS) this.finish(run);
+        } else {
+          // Footage that ended a moment ago (a segment that just closed): the next may still
+          // come, and the listing that would name it may be empty for a while yet.
+          if (run.fetchedThroughMs > Date.now() - 60_000 && run.polls < FOLLOW_POLLS) {
+            run.polls += 1;
+            run.idleUntil = Date.now() + FOLLOW_POLL_MS;
+          } else {
+            this.finish(run);
+          }
+        }
+        this.pump(run);
+        this.fill(run);
+      },
+      (error: unknown) => {
+        run.loading = false;
+        if (error instanceof Superseded || error instanceof Finished || isAbort(error)) return;
+        if (this.isOver(run)) return;
+        this.fail(run, error instanceof Error ? error.message : undefined);
+      },
+    );
+  }
+
+  /** Nothing more comes: the end, once the playhead gets there. */
+  private finish(run: Run): void {
+    run.ended = true;
+    run.idleUntil = Number.POSITIVE_INFINITY;
+    if (run.targetS !== null && run.queue.length === 0 && !run.appending) {
+      // Not one picture was appended.
+      if (run.timer !== null) clearInterval(run.timer);
+      run.timer = null;
+      run.said = 'nothing';
+      this.options.onState('nothing');
+      run.settle();
+      return;
+    }
+    this.tick(run);
+  }
+
+  /**
+   * Reads the next file, or what is new of the one being written, into pieces. Says what it
+   * did: read bytes, skipped a file that was gone, found nothing new yet, or reached the end.
+   */
+  private async load(run: Run): Promise<'read' | 'skipped' | 'none' | 'end'> {
+    const current = () => {
+      if (this.isOver(run) || run.id !== this.runs) throw new Superseded();
+    };
+    let index = nextToFetch(run.placed, run.fetchedThroughMs);
+    if (index === null) {
+      run.placed = place(
+        await this.options.segments(run.fetchedThroughMs, run.fetchedThroughMs + WINDOW_MS),
+      );
+      current();
+      index = nextToFetch(run.placed, run.fetchedThroughMs);
+      if (index === null && this.options.nextFootage) {
+        // A hole longer than one listing: ask where the footage goes on.
+        const next = await this.options.nextFootage(run.fetchedThroughMs);
+        current();
+        if (next !== null && next > run.fetchedThroughMs) {
+          run.placed = place(await this.options.segments(next, next + WINDOW_MS));
+          current();
+          index = nextToFetch(run.placed, run.fetchedThroughMs);
+        }
+      }
+      if (index === null) return 'end';
+    }
+
+    let item = run.placed[index];
+    if (!item) return 'end';
+    let had = run.files.get(item.startMs);
+    if (had) {
+      // Part of this file is in hand already: it was being written. The listing says whether
+      // it grew or closed; the file itself is asked only for what the listing says is new.
+      const fresh = place(await this.options.segments(item.startMs, item.startMs + WINDOW_MS));
+      current();
+      const row = fresh.find((candidate) => candidate.startMs === item?.startMs);
+      run.placed = fresh;
+      if (!row) {
+        // Gone from the listing: removed.
+        run.files.delete(item.startMs);
+        this.removed(run, item);
+        return 'skipped';
+      }
+      item = row;
+      if (row.segment.sizeBytes <= had.bytes) {
+        if (row.segment.open) return 'none';
+        run.files.delete(row.startMs);
+        run.fetchedThroughMs = Math.max(run.fetchedThroughMs, row.endMs);
+        return 'read';
+      }
+    }
+
+    const stream = await this.open(run, this.options.url(item.segment), had?.bytes ?? 0);
+    current();
+    if (stream === 'gone') {
+      run.files.delete(item.startMs);
+      this.removed(run, item);
+      return 'skipped';
+    }
+
+    const splitter = new FragmentSplitter();
+    had ??= { bytes: 0, timescale: null };
+    const file = had;
+    let read = 0;
+    let first = file.bytes === 0;
+    for (;;) {
+      const chunk = await stream.read();
+      current();
+      if (chunk === null) break;
+      read += chunk.length;
+      for (const bytes of splitter.push(chunk)) {
+        if (first) {
+          first = false;
+          const codec = codecOfInit(bytes);
+          if (codec === null || !canPlay(codec, run.source)) {
+            if (run.timer !== null) clearInterval(run.timer);
+            run.timer = null;
+            run.said = 'unsupported';
+            this.options.onState('unsupported', codec ?? undefined);
+            run.settle();
+            throw new Finished();
+          }
+          file.timescale = fileTimescale(bytes);
+          run.queue.push({ bytes, item, init: true, startS: null });
+        } else {
+          const start = fragmentStarts(bytes, file.timescale ?? undefined)[0];
+          const startS =
+            start === undefined ? null : offsetSeconds(item.startMs, run.originMs) + start;
+          run.queue.push({ bytes, item, init: false, startS });
+        }
+        this.pump(run);
+      }
+      // Read no further ahead than the buffer will take soon: a long file of a high bitrate
+      // would otherwise sit in memory whole. The network waits meanwhile.
+      // (Two pieces at least: the player can tell where the first one ends only from the next.)
+      while (
+        run.queue.length > 1 &&
+        bytesOf(run.queue.map((piece) => ({ bytes: piece.bytes.byteLength }))) >
+          (this.options.limits?.inHandBytes ?? MAX_IN_HAND_BYTES)
+      ) {
+        await new Promise<void>((resolve) => {
+          run.drained.push(resolve);
+        });
+        current();
+      }
+    }
+    file.bytes += read;
+    if (item.segment.open) {
+      run.files.set(item.startMs, file);
+      return read > 0 ? 'read' : 'none';
+    }
+    run.files.delete(item.startMs);
+    run.fetchedThroughMs = Math.max(run.fetchedThroughMs + 1, item.endMs);
+    return 'read';
+  }
+
+  private removed(run: Run, item: Placed): void {
+    run.removed.push({ startMs: item.startMs, endMs: item.endMs });
+    this.options.onNote?.({ kind: 'removed', fromMs: item.startMs, toMs: item.endMs });
+    run.fetchedThroughMs = Math.max(run.fetchedThroughMs, item.endMs);
+  }
+
+  /** Puts the next piece in hand into the source buffer, when it is time for it. */
+  private pump(run: Run): void {
+    const mse = this.mse;
+    if (this.isOver(run) || !mse || run.appending) return;
+    const video = this.options.video;
+
+    // Before playback starts: pieces wholly before the moment asked for are not needed.
+    if (run.targetS !== null) {
+      for (;;) {
+        const [piece, next] = run.queue;
+        if (!piece || piece.init || !next || next.init || next.startS === null) break;
+        if (next.startS > run.targetS) break;
+        run.queue.shift();
+        this.release(run);
+      }
+    }
+
+    const piece = run.queue[0];
+    if (!piece) return;
+    if (!piece.init && run.targetS !== null) {
+      // The piece that holds the moment is known only once the next one starts after it.
+      const next = run.queue[1];
+      const known = next !== undefined || !run.loading;
+      if (!known) return;
+    }
+    const ranges = mse.buffered;
+    const end = ranges && ranges.length > 0 ? ranges.end(ranges.length - 1) : null;
+    if (!piece.init && run.targetS === null && end !== null) {
+      const ahead = end - video.currentTime;
+      if (ahead >= AHEAD_SECONDS) return;
+      // Over the byte budget with something left to play: wait for the trim behind to make room.
+      const held = bytesOf(run.inBuffer);
+      if (held + piece.bytes.byteLength > this.budget() && ahead > MIN_AHEAD_SECONDS) return;
+    }
+
+    run.queue.shift();
+    this.release(run);
+    run.appending = true;
+    if (piece.init) {
+      const codec = codecOfInit(piece.bytes);
+      const mime = mimeType(codec ?? '');
+      if (this.mime === null) {
+        void mse.start(mime);
+      } else if (this.mime !== mime) {
+        // The camera's codec or its parameters changed between two files (decision D26).
+        mse.changeType(mime);
+      }
+      this.mime = mime;
+    }
+    if (run.offsetFor !== piece.item.startMs) {
+      mse.setTimestampOffset(offsetSeconds(piece.item.startMs, run.originMs));
+      run.offsetFor = piece.item.startMs;
+    }
+    mse.append(piece.bytes);
+    if (piece.startS !== null) {
+      run.inBuffer.push({ startS: piece.startS, bytes: piece.bytes.byteLength });
+      const last = run.keyframes.at(-1);
+      if (last !== undefined && piece.startS > last) run.pieceSeconds = piece.startS - last;
+      run.keyframes.push(piece.startS);
+      run.keyframes.sort((a, b) => a - b);
+    }
+    void mse.whenIdle().then(() => {
+      run.appending = false;
+      if (this.isOver(run) || mse.failed) return;
+      if (run.targetS !== null && piece.startS !== null) this.start(run, piece);
+      this.pump(run);
+      this.fill(run);
+    });
+  }
+
+  /** The piece that holds the moment asked for is in: show it, and play. */
+  private start(run: Run, piece: Piece): void {
+    const targetS = Math.max(run.targetS ?? 0, piece.startS ?? 0);
+    run.targetS = null;
+    const atMs = run.originMs + targetS * 1000;
+    this.options.video.currentTime = targetS;
+    this.options.onTime(Math.max(run.askedMs, atMs));
+    if (!this.userPaused && !this.held) this.play();
+    this.say(run, this.userPaused ? 'paused' : 'playing', true);
+    run.settle();
+  }
+
+  private tick(run: Run): void {
+    if (this.run !== run || run.said === 'failed' || run.said === 'unsupported') return;
+    const mse = this.mse;
+    if (!mse) return;
+    if (mse.failed) {
+      this.fail(run, mse.failed);
+      return;
+    }
+    this.fill(run);
+    this.pump(run);
+    // Held where there is no footage, or not started: nothing to report or move yet.
+    if (this.held || run.targetS !== null) return;
+    const video = this.options.video;
+    const ranges = mse.buffered;
+    let at = video.currentTime;
+    this.options.onTime(run.originMs + at * 1000);
+    if (!ranges || ranges.length === 0) return;
+
+    // In a hole, or at the end of a stretch with more after it: jump to the next footage, and
+    // say so when the hole is more than a moment and not a file already told as removed.
+    let index = 0;
+    while (index < ranges.length && ranges.end(index) <= at + SKIP_WITHIN_SECONDS) index += 1;
+    if (index < ranges.length && ranges.start(index) > at + 0.05) {
+      const to = ranges.start(index);
+      if (index > 0 && to - ranges.end(index - 1) > NOTE_GAP_SECONDS) {
+        const hole = {
+          startMs: run.originMs + ranges.end(index - 1) * 1000,
+          endMs: run.originMs + to * 1000,
+        };
+        const untold = subtract([hole], run.removed).reduce(
+          (sum, span) => sum + span.endMs - span.startMs,
+          0,
+        );
+        if (untold > NOTE_GAP_SECONDS * 1000) {
+          this.options.onNote?.({ kind: 'skipped', fromMs: hole.startMs, toMs: hole.endMs });
+        }
+      }
+      video.currentTime = to;
+      at = to;
+    }
+    // Forget what lies well behind, up to a keyframe.
+    // Over the byte budget (a stream of high bitrate), keep less behind: as little as
+    // MIN_BEHIND_SECONDS, until what is held fits again.
+    const first = ranges.start(0);
+    const overBudget = bytesOf(run.inBuffer) > this.budget() * (1 - BUDGET_SLACK);
+    const keepFrom = overBudget ? at - MIN_BEHIND_SECONDS : at - KEEP_BEHIND_SECONDS;
+    const cut = run.keyframes.filter((time) => time <= keepFrom).at(-1);
+    const slack = overBudget ? 0 : TRIM_SLACK_SECONDS;
+    if (cut !== undefined && cut - KEYFRAME_GUARD_SECONDS - first >= slack && cut > first) {
+      run.keyframes = run.keyframes.filter((time) => time >= cut);
+      run.inBuffer = run.inBuffer.filter((piece) => piece.startS >= cut);
+      void mse.remove(first, cut - KEYFRAME_GUARD_SECONDS);
+    }
+
+    const bufferedEnd = ranges.end(ranges.length - 1);
+    const atEnd = at >= bufferedEnd - AT_END_SECONDS;
+    const inHand = run.queue.length > 0 || run.appending || run.loading;
+    // At the end of what is buffered with more to come (the segment being written, or a slow
+    // network): wait, paused, until a cushion has gathered, then play. Playing on at once would
+    // stall again at every group of pictures.
+    const cushion = Math.max(CUSHION_SECONDS, 1.5 * run.pieceSeconds);
+    if (!run.cushion && atEnd && !run.ended && !this.userPaused) {
+      run.cushion = true;
+      video.pause();
+    } else if (run.cushion && (bufferedEnd - at >= cushion || run.ended)) {
+      run.cushion = false;
+      if (!this.userPaused) this.play();
+    }
+    if (this.userPaused) this.say(run, 'paused');
+    else if (run.cushion && run.polls > 0) this.say(run, 'caughtUp');
+    else if (run.cushion) this.say(run, 'loading');
+    else if (atEnd && run.ended && !inHand) this.say(run, 'ended');
+    else if (atEnd && run.polls > 0) this.say(run, 'caughtUp');
+    else if (atEnd && inHand) this.say(run, 'loading');
+    else this.say(run, 'playing');
+  }
+}

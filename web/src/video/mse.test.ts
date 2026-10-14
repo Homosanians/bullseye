@@ -475,6 +475,38 @@ test('a full buffer makes room behind the playhead and tries the same bytes agai
   expect(mse.failed).toBeNull();
 });
 
+test('a player of recordings makes room only up to a keyframe, and not at all without one', async () => {
+  const video = new FakeVideo();
+  const { Source, made } = fakeSourceClass();
+  const keyframes = [0, 40, 80, 120];
+  const mse = new MsePlayer(video, Source, {
+    keyframeAtOrBefore: (seconds) => keyframes.filter((time) => time <= seconds).at(-1) ?? null,
+  });
+  const started = mse.start(H264);
+  made[0]?.open();
+  await started;
+  const buffer = made[0]?.buffer;
+  if (!buffer) throw new Error('no buffer');
+  mse.append(bytes(1));
+  buffer.finish([0, 130]);
+  video.playTo(100);
+
+  // The latest keyframe at or before 95 s is the one at 80 s.
+  buffer.failNext = true;
+  mse.append(bytes(7));
+  expect(buffer.removed).toEqual([[0, 79.999]]);
+  buffer.finish([80, 130]);
+  buffer.finish([80, 135]);
+  expect(mse.failed).toBeNull();
+
+  // No keyframe far enough behind: nothing is removed, and the player fails.
+  keyframes.length = 0;
+  buffer.failNext = true;
+  mse.append(bytes(7));
+  expect(buffer.removed).toHaveLength(1);
+  expect(mse.failed).not.toBeNull();
+});
+
 test('a buffer that is full again right after room was made fails the player', async () => {
   const { mse, video, buffer, failures } = await opened(false);
   mse.append(bytes(1));
@@ -585,4 +617,57 @@ test('a player stopped before its source opened never makes a source buffer', ()
   expect(source().mimes).toEqual([]);
   expect(video.src).toBe('');
   expect(revoke).toHaveBeenCalledExactlyOnceWith('blob:player');
+});
+
+test('a player of recordings removes what it is told, after what was queued before', async () => {
+  const { mse, buffer } = await opened(false);
+  mse.append(bytes(10));
+  let removed = false;
+  void mse.remove(0, 9.999).then(() => {
+    removed = true;
+  });
+
+  expect(buffer().removed).toEqual([]);
+  buffer().finish([0, 20]);
+  expect(buffer().removed).toEqual([[0, 9.999]]);
+  await Promise.resolve();
+  expect(removed).toBe(false);
+  buffer().finish([10, 20]);
+  await Promise.resolve();
+  expect(removed).toBe(true);
+  expect(mse.buffered?.start(0)).toBe(10);
+});
+
+test('the player says when everything handed to it is in the buffer', async () => {
+  const { mse, buffer } = await opened(false);
+  let idle = 0;
+  const count = () => {
+    idle += 1;
+  };
+  void mse.whenIdle().then(count);
+  await Promise.resolve();
+  expect(idle).toBe(1);
+
+  mse.setTimestampOffset(60);
+  mse.append(bytes(10));
+  mse.append(bytes(20));
+  void mse.whenIdle().then(count);
+  buffer().finish([60, 70]);
+  await Promise.resolve();
+  expect(idle).toBe(1);
+  buffer().finish([60, 80]);
+  await Promise.resolve();
+  expect(idle).toBe(2);
+  expect(buffer().timestampOffset).toBe(60);
+});
+
+test('waiting on a player that stopped, or removing from it, never hangs', async () => {
+  const { mse } = await opened(false);
+  mse.append(bytes(10));
+  const idle = mse.whenIdle();
+  mse.stop();
+
+  await expect(idle).resolves.toBeUndefined();
+  await expect(mse.whenIdle()).resolves.toBeUndefined();
+  await expect(mse.remove(0, 1)).resolves.toBeUndefined();
 });

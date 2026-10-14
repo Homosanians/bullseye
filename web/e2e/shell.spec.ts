@@ -42,6 +42,10 @@ test('the rail navigates between the areas', async ({ page }) => {
     await expect(page).toHaveTitle(`${area} · Bullseye`);
   }
 
+  await rail.getByRole('link', { name: 'Timeline' }).click();
+  await expect(page.getByRole('slider', { name: /^Recordings of / })).toBeVisible();
+  await expect(page).toHaveTitle('Timeline · Bullseye');
+
   await rail.getByRole('link', { name: 'Devices' }).click();
   await expect(page.getByRole('table', { name: 'Devices' })).toBeVisible();
   await expect(page).toHaveTitle('Devices · Bullseye');

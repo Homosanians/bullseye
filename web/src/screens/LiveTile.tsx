@@ -34,6 +34,8 @@ export interface LiveTileProps {
   /** The streams the camera has. With two, and `onStreamChange`, the tile has a switch. */
   streams?: readonly StreamRole[];
   onStreamChange?: (stream: StreamRole) => void;
+  /** Where the camera's name leads: its camera view with the timeline. */
+  href?: string;
 }
 
 /** What a tile can be doing: the stream's states, or not playing because of where the tile is. */
@@ -188,6 +190,7 @@ export function LiveTile({
   order = 0,
   streams,
   onStreamChange,
+  href,
 }: LiveTileProps) {
   const api = useApi();
   const createSocket = useContext(LiveSocketContext);
@@ -255,7 +258,8 @@ export function LiveTile({
   if (!playable) state = 'unsupported';
   else if (shown !== null && ended) state = shown.state;
   else if (onScreen === false) state = 'paused';
-  else if (place === false) state = 'limit';
+  // Only a grid has a limit; a tile on its own waits only for its short delay on screen.
+  else if (place === false && grid !== null) state = 'limit';
   else if (shown !== null) state = shown.state;
   const { label, explanation, tone } = describe(
     state,
@@ -290,7 +294,13 @@ export function LiveTile({
       <video ref={second} {...videoProps(1)} muted playsInline disableRemotePlayback />
       <figcaption className={styles.tileCaption}>
         <span id={captionId} className={styles.tileName}>
-          {name}
+          {href === undefined ? (
+            name
+          ) : (
+            <a href={href} className={styles.tileLink} title={`Recordings of ${name}`}>
+              {name}
+            </a>
+          )}
         </span>
         <span className={styles.tileState}>
           <StatusDot tone={tone} />

@@ -277,9 +277,32 @@ export interface CoverageStream {
   ranges: TimeRange[];
 }
 
-/** Footage that was dropped because the disk was too slow. */
+/**
+ * Why the recorder did not store footage that reached it, as the media core's `DropCause`
+ * names it. The client accepts a cause it does not know (a newer server) and words it in general.
+ */
+export const DROP_CAUSES = [
+  /** A write to the store failed: the disk is full or failing. */
+  'storageFailure',
+  /** The write queue was full: the disk was too slow to take the footage. */
+  'writerBehind',
+  /** The MP4 writer refused a group of pictures (no parameter sets, a broken one, not a frame). */
+  'groupRefused',
+  /** A group of pictures grew past the largest the recorder keeps before a keyframe. */
+  'groupOversize',
+  /** A keyframe on its own whose length nothing tells. */
+  'loneKeyframe',
+] as const;
+export type DropCause = (typeof DROP_CAUSES)[number];
+
+/**
+ * Footage of one stream that reached the recorder and was not stored. A drop is also a hole in
+ * that stream's coverage. A stretch when the camera was away is a hole with no drop.
+ */
 export interface Drop extends TimeRange {
   role: StreamRole;
+  /** One of `DROP_CAUSES`, or a cause this build does not know yet. */
+  cause: string;
 }
 
 export interface Coverage {
