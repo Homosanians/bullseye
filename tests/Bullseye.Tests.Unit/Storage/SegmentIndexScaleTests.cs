@@ -213,6 +213,8 @@ public sealed partial class SegmentIndexScaleTests(ITestOutputHelper output) : I
         { nameof(SegmentIndexSql.ClosedBefore), SegmentIndexSql.ClosedBefore, "SEARCH segments USING PRIMARY KEY (camera=? AND stream=? AND start_ms>? AND start_ms<?)" },
         { nameof(SegmentIndexSql.OldestFirstPage), SegmentIndexSql.OldestFirstPage, "SCAN segments USING INDEX segments_by_start" },
         { nameof(SegmentIndexSql.OldestNextPage), SegmentIndexSql.OldestNextPage, "SEARCH segments USING INDEX segments_by_start ((start_ms,camera,stream)>(?,?,?))" },
+        { nameof(SegmentIndexSql.FirstStream), SegmentIndexSql.FirstStream, "SCAN segments" },
+        { nameof(SegmentIndexSql.NextStream), SegmentIndexSql.NextStream, "SEARCH segments USING PRIMARY KEY ((camera,stream)>(?,?))" },
         { nameof(SegmentIndexSql.DeleteSegment), SegmentIndexSql.DeleteSegment, "SEARCH segments USING PRIMARY KEY (camera=? AND stream=? AND start_ms=?)" },
         { nameof(SegmentIndexSql.DeleteKeyframes), SegmentIndexSql.DeleteKeyframes, "SEARCH keyframes USING PRIMARY KEY (camera=? AND stream=? AND start_ms=?)" },
     };
