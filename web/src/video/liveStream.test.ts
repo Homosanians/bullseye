@@ -1,0 +1,458 @@
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { fakeSockets } from './fakes';
+import {
+  LiveStream,
+  MEDIA_TIMEOUT_MS,
+  STABLE_PLAY_MS,
+  reconnectDelay,
+  type LiveState,
+  type LiveStreamOptions,
+} from './liveStream';
+
+const INIT = { type: 'init', codec: 'avc1.64001F', width: 640, height: 360 };
+
+function stream(overrides: Partial<LiveStreamOptions> = {}) {
+  const states: [LiveState, string | undefined][] = [];
+  const data: number[] = [];
+  const sockets = fakeSockets();
+  const live = new LiveStream({
+    url: 'ws://box/api/v1/devices/gate/live/sub',
+    createSocket: sockets.create,
+    onInit: () => true,
+    onData: (bytes) => data.push(bytes.byteLength),
+    onState: (state, detail) => states.push([state, detail]),
+    ...overrides,
+  });
+  /** A connection as the server makes it: the description, the init segment and one frame. */
+  const plays = (index: number) => {
+    const socket = sockets.opened[index];
+    if (!socket) throw new Error(`socket ${index} was never opened`);
+    socket.open();
+    socket.text(INIT);
+    socket.binary([0]);
+    socket.binary([1]);
+    return socket;
+  };
+  return { live, states, data, sockets, opened: sockets.opened, plays };
+}
+
+beforeEach(() => {
+  vi.useFakeTimers();
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+test('the wait before connecting again depends on why the socket closed', () => {
+  const others = [0, 1, 2, 3, 4, 9].map((attempt) => reconnectDelay(attempt, 1006));
+  expect(others).toEqual([500, 1000, 2000, 4000, 5000, 5000]);
+  expect(reconnectDelay(0, null)).toBe(500);
+
+  // The stream restarted: come back now. Not twice in a row, though.
+  expect(reconnectDelay(0, 4001)).toBe(0);
+  expect(reconnectDelay(1, 4001)).toBe(1000);
+  expect(reconnectDelay(3, 4001)).toBe(4000);
+
+  // This viewer was too slow: at once would only be too slow again.
+  expect(reconnectDelay(0, 4002)).toBe(500);
+  expect(reconnectDelay(2, 4002)).toBe(2000);
+
+  // Nothing to show yet, or the server is going away: never sooner than a second.
+  expect(reconnectDelay(0, 4004)).toBe(1000);
+  expect(reconnectDelay(2, 4004)).toBe(2000);
+  expect(reconnectDelay(9, 4004)).toBe(5000);
+  expect(reconnectDelay(0, 1001)).toBe(1000);
+});
+
+test('the description comes first, then every binary message is media', () => {
+  const { live, states, data, opened } = stream();
+  live.start();
+  const socket = opened[0]!;
+
+  expect(socket.url).toBe('ws://box/api/v1/devices/gate/live/sub');
+  expect(socket.binaryType).toBe('arraybuffer');
+  socket.open();
+  socket.text(INIT);
+  // The init segment is not a picture yet; the first fragment is.
+  socket.binary([1, 2, 3]);
+  expect(states.map(([state]) => state)).toEqual(['connecting']);
+  socket.binary([4, 5]);
+  socket.binary([6]);
+
+  expect(states.map(([state]) => state)).toEqual(['connecting', 'playing']);
+  expect(data).toEqual([3, 2, 1]);
+});
+
+test('the description is handed over at the start of every connection', () => {
+  const inits: string[] = [];
+  const { live, plays, opened } = stream({
+    onInit: (init) => {
+      inits.push(`${init.codec} ${init.width}x${init.height}`);
+      return true;
+    },
+  });
+  live.start();
+  plays(0).serverCloses(4001);
+  vi.advanceTimersByTime(0);
+  plays(1);
+
+  expect(opened).toHaveLength(2);
+  expect(inits).toEqual(['avc1.64001F 640x360', 'avc1.64001F 640x360']);
+});
+
+test('a codec the browser cannot play ends the stream with the codec named and no reconnect', () => {
+  const { live, states, opened } = stream({ onInit: () => false });
+  live.start();
+  const socket = opened[0]!;
+
+  socket.open();
+  socket.text(INIT);
+  vi.advanceTimersByTime(60_000);
+
+  expect(states.at(-1)).toEqual(['unsupported', 'avc1.64001F']);
+  expect(socket.closed).toBe(true);
+  expect(opened).toHaveLength(1);
+});
+
+test('a closed socket is reopened with a growing wait', () => {
+  const { live, states, opened } = stream();
+  live.start();
+
+  opened[0]!.open();
+  opened[0]!.serverCloses(1006);
+  expect(states.at(-1)?.[0]).toBe('reconnecting');
+  vi.advanceTimersByTime(499);
+  expect(opened).toHaveLength(1);
+  vi.advanceTimersByTime(1);
+  expect(opened).toHaveLength(2);
+
+  opened[1]!.serverCloses(1006);
+  vi.advanceTimersByTime(999);
+  expect(opened).toHaveLength(2);
+  vi.advanceTimersByTime(1);
+  expect(opened).toHaveLength(3);
+
+  // Trying again is not news: the tile says "reconnecting" once, not at every attempt.
+  expect(states.map(([state]) => state)).toEqual(['connecting', 'reconnecting']);
+});
+
+test('a viewer cut off as too slow backs off, and the waits start over only after sustained playback', () => {
+  const { live, plays, opened } = stream();
+  live.start();
+
+  // Cut off right after the first picture: the first bytes prove nothing.
+  plays(0).serverCloses(4002);
+  vi.advanceTimersByTime(499);
+  expect(opened).toHaveLength(1);
+  vi.advanceTimersByTime(1);
+  expect(opened).toHaveLength(2);
+
+  // Played, but not for long enough: the wait keeps growing.
+  const second = plays(1);
+  vi.advanceTimersByTime(STABLE_PLAY_MS - 1);
+  second.serverCloses(4002);
+  vi.advanceTimersByTime(999);
+  expect(opened).toHaveLength(2);
+  vi.advanceTimersByTime(1);
+  expect(opened).toHaveLength(3);
+
+  // Played for five seconds: the next trouble is a first one again.
+  const third = plays(2);
+  vi.advanceTimersByTime(STABLE_PLAY_MS);
+  third.serverCloses(4002);
+  vi.advanceTimersByTime(500);
+  expect(opened).toHaveLength(4);
+});
+
+test('bytes that arrive while the picture stands still are not playback', () => {
+  let moving = false;
+  const { live, plays, opened } = stream({ isPlaying: () => moving });
+  live.start();
+  plays(0).serverCloses(1006);
+  vi.advanceTimersByTime(500);
+
+  const second = plays(1);
+  vi.advanceTimersByTime(STABLE_PLAY_MS * 1.5);
+  second.binary([2]);
+  moving = true;
+  second.serverCloses(1006);
+  // Asked at five seconds, the picture had not moved: this is the second failure in a row.
+  vi.advanceTimersByTime(999);
+  expect(opened).toHaveLength(2);
+  vi.advanceTimersByTime(1);
+
+  // It is asked again every five seconds while the connection lasts.
+  const third = plays(2);
+  vi.advanceTimersByTime(STABLE_PLAY_MS);
+  third.serverCloses(1006);
+  vi.advanceTimersByTime(500);
+  expect(opened).toHaveLength(4);
+});
+
+test('a stream the server restarted reconnects at once and goes on saying it plays', () => {
+  const { live, states, plays, opened } = stream();
+  live.start();
+  const first = plays(0);
+  vi.advanceTimersByTime(STABLE_PLAY_MS);
+
+  first.serverCloses(4001);
+  vi.advanceTimersByTime(0);
+
+  expect(opened).toHaveLength(2);
+  expect(first.closed).toBe(true);
+  plays(1);
+  // No "reconnecting" in between: the last picture stays and the next one follows it.
+  expect(states.map(([state]) => state)).toEqual(['connecting', 'playing']);
+});
+
+test('a stream that restarts again before it played is news, and waits', () => {
+  const { live, states, plays, opened } = stream();
+  live.start();
+  plays(0).serverCloses(4001);
+  vi.advanceTimersByTime(0);
+
+  // A frame the server's writer refuses closes every new connection the same way.
+  plays(1).serverCloses(4001);
+  expect(states.at(-1)?.[0]).toBe('reconnecting');
+  vi.advanceTimersByTime(999);
+  expect(opened).toHaveLength(2);
+  vi.advanceTimersByTime(1);
+  expect(opened).toHaveLength(3);
+});
+
+test('no stream yet waits at least a second and says it waits for the camera, until a picture comes', () => {
+  const { live, states, plays, opened } = stream();
+  live.start();
+
+  opened[0]!.open();
+  opened[0]!.serverCloses(4004);
+  expect(states.at(-1)).toEqual(['waiting', undefined]);
+  vi.advanceTimersByTime(999);
+  expect(opened).toHaveLength(1);
+  vi.advanceTimersByTime(1);
+  expect(opened).toHaveLength(2);
+
+  opened[1]!.open();
+  opened[1]!.serverCloses(4004);
+  vi.advanceTimersByTime(1000);
+  expect(opened).toHaveLength(3);
+  plays(2);
+
+  expect(states.map(([state]) => state)).toEqual(['connecting', 'waiting', 'playing']);
+});
+
+test('a camera that goes away while it plays turns the tile to waiting', () => {
+  const { live, states, plays, opened } = stream();
+  live.start();
+  plays(0).serverCloses(4001);
+  vi.advanceTimersByTime(0);
+
+  opened[1]!.open();
+  opened[1]!.serverCloses(4004);
+
+  expect(states.map(([state]) => state)).toEqual(['connecting', 'playing', 'waiting']);
+});
+
+test('a server that is going away is given a second', () => {
+  const { live, states, plays, opened } = stream();
+  live.start();
+
+  plays(0).serverCloses(1001);
+  expect(states.at(-1)?.[0]).toBe('reconnecting');
+  vi.advanceTimersByTime(999);
+  expect(opened).toHaveLength(1);
+  vi.advanceTimersByTime(1);
+  expect(opened).toHaveLength(2);
+});
+
+test('stopping closes the socket and nothing connects again', () => {
+  const { live, data, states, opened } = stream();
+  live.start();
+  const socket = opened[0]!;
+
+  live.stop();
+  socket.open();
+  socket.text(INIT);
+  socket.binary([1]);
+  socket.serverCloses(1006);
+  vi.advanceTimersByTime(60_000);
+
+  expect(socket.closed).toBe(true);
+  expect(socket.onmessage).toBeNull();
+  expect(socket.onclose).toBeNull();
+  expect(opened).toHaveLength(1);
+  expect(data).toEqual([]);
+  expect(states.map(([state]) => state)).toEqual(['connecting']);
+});
+
+test('stopping while waiting to reconnect cancels the reconnect', () => {
+  const { live, opened } = stream();
+  live.start();
+  opened[0]!.serverCloses(1006);
+
+  live.stop();
+  vi.advanceTimersByTime(60_000);
+
+  expect(opened).toHaveLength(1);
+});
+
+test('a message that is not the description where one is due closes the socket and reconnects with a wait', () => {
+  for (const first of [
+    (socket: ReturnType<typeof fakeSockets>['opened'][number]) => {
+      socket.binary([1, 2, 3]);
+    },
+    (socket: ReturnType<typeof fakeSockets>['opened'][number]) => {
+      socket.text({ type: 'init', codec: 7 });
+    },
+    (socket: ReturnType<typeof fakeSockets>['opened'][number]) => {
+      socket.onmessage?.({ data: 'not json' });
+    },
+  ]) {
+    const { live, states, opened } = stream();
+    live.start();
+    opened[0]!.open();
+
+    first(opened[0]!);
+
+    expect(states.at(-1)?.[0]).toBe('reconnecting');
+    expect(opened[0]!.closed).toBe(true);
+    vi.advanceTimersByTime(499);
+    expect(opened).toHaveLength(1);
+    vi.advanceTimersByTime(1);
+    expect(opened).toHaveLength(2);
+    live.stop();
+  }
+});
+
+test('a connection that says nothing for ten seconds is given up and made again', () => {
+  const { live, states, opened } = stream();
+  live.start();
+  opened[0]!.open();
+  opened[0]!.text(INIT);
+
+  vi.advanceTimersByTime(MEDIA_TIMEOUT_MS - 1);
+  expect(opened[0]!.closed).toBe(false);
+  vi.advanceTimersByTime(1);
+
+  expect(opened[0]!.closed).toBe(true);
+  expect(states.at(-1)?.[0]).toBe('reconnecting');
+  vi.advanceTimersByTime(500);
+  expect(opened).toHaveLength(2);
+});
+
+test('a playing stream that falls silent stops saying it plays', () => {
+  const { live, states, plays, opened } = stream();
+  live.start();
+  const socket = plays(0);
+
+  // A slow camera is not silence: the ten seconds count from the last frame.
+  for (let second = 0; second < 30; second += 3) {
+    vi.advanceTimersByTime(3000);
+    socket.binary([second]);
+  }
+  expect(states.at(-1)?.[0]).toBe('playing');
+  expect(opened).toHaveLength(1);
+
+  // The laptop slept, or the network went without a word.
+  vi.advanceTimersByTime(MEDIA_TIMEOUT_MS);
+
+  expect(socket.closed).toBe(true);
+  expect(states.at(-1)?.[0]).toBe('reconnecting');
+});
+
+test('a player that gave up is told to the user, and the stream is fetched again with a wait', () => {
+  const { live, states, plays, opened } = stream();
+  live.start();
+  const first = plays(0);
+
+  live.fail('The browser could not decode the video.');
+
+  expect(first.closed).toBe(true);
+  expect(states.at(-1)).toEqual(['failed', 'The browser could not decode the video.']);
+  // Not at once: bytes the browser refuses would be refused again, in a loop.
+  vi.advanceTimersByTime(499);
+  expect(opened).toHaveLength(1);
+  vi.advanceTimersByTime(1);
+  expect(opened).toHaveLength(2);
+
+  plays(1);
+  live.fail('The browser could not decode the video.');
+  vi.advanceTimersByTime(999);
+  expect(opened).toHaveLength(2);
+  vi.advanceTimersByTime(1);
+  plays(2);
+
+  expect(states.map(([state]) => state)).toEqual([
+    'connecting',
+    'playing',
+    'failed',
+    'playing',
+    'failed',
+    'playing',
+  ]);
+});
+
+test('a connection refused before it opened asks whether the session is still there', async () => {
+  const checkSession = vi.fn(() => Promise.resolve(false));
+  const { live, states, opened } = stream({ checkSession });
+  live.start();
+
+  // A refused upgrade carries no body: all the browser says is "closed".
+  opened[0]!.serverCloses(1006);
+  await vi.advanceTimersByTimeAsync(0);
+
+  expect(checkSession).toHaveBeenCalledTimes(1);
+  expect(states.at(-1)).toEqual(['signedOut', undefined]);
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(opened).toHaveLength(1);
+});
+
+test('with the session still there, or the question unanswered, it goes on trying', async () => {
+  const answers = [() => Promise.resolve(true), () => Promise.reject<boolean>(new Error('down'))];
+  const checkSession = vi.fn(() => (answers.shift() ?? (() => Promise.resolve(true)))());
+  const { live, states, opened } = stream({ checkSession });
+  live.start();
+
+  opened[0]!.serverCloses(1006);
+  await vi.advanceTimersByTimeAsync(500);
+  opened[1]!.serverCloses(1006);
+  await vi.advanceTimersByTimeAsync(1000);
+
+  expect(checkSession).toHaveBeenCalledTimes(2);
+  expect(opened).toHaveLength(3);
+  expect(states.at(-1)?.[0]).toBe('reconnecting');
+});
+
+test('a close the server explained, or one after the socket opened, is not about the session', () => {
+  const checkSession = vi.fn(() => Promise.resolve(false));
+  const { live, plays, opened } = stream({ checkSession });
+  live.start();
+
+  opened[0]!.serverCloses(4004);
+  vi.advanceTimersByTime(1000);
+  plays(1).serverCloses(1006);
+
+  expect(checkSession).not.toHaveBeenCalled();
+});
+
+test('a stream started again after a stop begins from the beginning', () => {
+  const { live, states, opened } = stream();
+  live.start();
+  opened[0]!.serverCloses(1006);
+  vi.advanceTimersByTime(500);
+  opened[1]!.serverCloses(1006);
+  live.stop();
+
+  live.start();
+  opened[2]!.serverCloses(1006);
+  vi.advanceTimersByTime(500);
+
+  expect(opened).toHaveLength(4);
+  expect(states.map(([state]) => state)).toEqual([
+    'connecting',
+    'reconnecting',
+    'connecting',
+    'reconnecting',
+  ]);
+});
