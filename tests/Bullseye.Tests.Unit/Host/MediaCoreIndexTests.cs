@@ -303,6 +303,72 @@ public sealed class MediaCoreIndexTests : IDisposable
         Assert.True(await upkeep.StopAsync(Soon));
     }
 
+    [Fact]
+    public async Task A_scan_held_at_a_read_when_the_core_stops_reads_nothing_more_once_the_stop_has_returned()
+    {
+        for (int i = 0; i < 3; i++)
+        {
+            _store.Write(new SegmentId("gate", StreamRole.Main, StartUtc.AddDays(-1).AddMinutes(i)));
+        }
+
+        _store.HoldRead = id => id.StartUtc < StartUtc && Interlocked.Exchange(ref _held, 1) == 0;
+        var time = new ManualTimeProvider(StartUtc);
+        MediaCore core = Started(NewCore(NewIndex(), TimeSpan.FromSeconds(60), [Camera("gate")], time));
+        await _store.Holding.Task.WaitAsync(Soon);
+
+        Task<bool> stopping = core.StopAsync();
+        for (int step = 0; step < 100 && !stopping.IsCompleted; step++)
+        {
+            time.Advance(TimeSpan.FromSeconds(1));
+            await Task.WhenAny(stopping, Task.Delay(50));
+        }
+
+        Assert.True(await stopping.WaitAsync(Soon));
+        int reads = _store.Reads;
+        _store.Release();
+
+        // The scan was told to stop: let go, it ends at its next file instead of reading the two left. (A scan that was
+        // not told goes on at once; this wait can only let such a core pass on a machine too slow to read two files in it.)
+        await Task.Delay(500);
+        Assert.Equal(reads, _store.Reads);
+        await core.DisposeAsync();
+    }
+
+    private int _held;
+
+    [Fact]
+    public async Task An_apply_that_removes_a_camera_returns_only_once_its_recorder_s_last_reports_have_reached_the_index()
+    {
+        // The leaving recorder's close waits about a second for a database another program holds, and is counted as a
+        // fault only then: so the fault is counted when the apply returns only if the apply waited for the delivery.
+        SegmentIndex index = NewIndex();
+        MediaCore core = Started(NewCore(index, TimeSpan.FromSeconds(60), [Camera("gate"), Camera("yard")]));
+        using var listener = new FaultListener(core);
+        Until(() => Reconciles() == 1, "the start-up reconcile did not run");
+        _cameras.Last("yard/main").Deliver(groups: 3);
+        Until(() => index.Segments("yard", StreamRole.Main, StartUtc, StartUtc.AddDays(1)).Count == 1, "yard was not reported");
+
+        using var foreign = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = IndexPath, Pooling = false }.ToString());
+        foreign.Open();
+        using (SqliteCommand begin = foreign.CreateCommand())
+        {
+            begin.CommandText = "BEGIN IMMEDIATE;";
+            begin.ExecuteNonQuery();
+        }
+
+        await core.ApplyAsync(Config(2, TimeSpan.FromSeconds(60), Camera("gate"))).WaitAsync(Soon);
+
+        Assert.True(listener.Busy >= 1, "the apply returned before the leaving recorder's close reached the index");
+        using (SqliteCommand rollback = foreign.CreateCommand())
+        {
+            rollback.CommandText = "ROLLBACK;";
+            rollback.ExecuteNonQuery();
+        }
+
+        Assert.True(await core.StopAsync().WaitAsync(Soon));
+        await core.DisposeAsync();
+    }
+
     // ---- cameras that come and go ----
 
     [Fact]
@@ -392,8 +458,8 @@ public sealed class MediaCoreIndexTests : IDisposable
     public async Task A_database_another_program_holds_costs_one_warning_and_no_footage_and_the_rows_are_written_once_it_is_let_go()
     {
         SegmentIndex index = NewIndex();
-        using var listener = new FaultListener();
         MediaCore core = Started(NewCore(index, TimeSpan.FromSeconds(1), [Camera("gate")]));
+        using var listener = new FaultListener(core);
         Until(() => Reconciles() == 1, "the start-up reconcile did not run");
 
         using (var foreign = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = IndexPath, Pooling = false }.ToString()))
@@ -498,17 +564,17 @@ public sealed class MediaCoreIndexTests : IDisposable
         Assert.Equal(["full", "corrupt"], _log.At(LogLevel.Warning).Select(line => (string)line.Properties["Cause"]!));
     }
 
-    /// <summary>Counts the index's report failures of cause "busy", on any core's meter.</summary>
+    /// <summary>Counts the index's report failures of cause "busy" on one core's meter, and on no other test's.</summary>
     private sealed class FaultListener : IDisposable
     {
         private readonly MeterListener _listener = new();
         private long _busy;
 
-        public FaultListener()
+        public FaultListener(MediaCore core)
         {
             _listener.InstrumentPublished = (instrument, listener) =>
             {
-                if (instrument.Name == "bullseye.index.report_faults")
+                if (instrument.Name == "bullseye.index.report_faults" && ReferenceEquals(instrument.Meter.Scope, core))
                 {
                     listener.EnableMeasurementEvents(instrument);
                 }
@@ -601,8 +667,14 @@ internal sealed class SharedStore : ISegmentStore
         }
     }
 
+    /// <summary>How many reads were asked for.</summary>
+    public int Reads => Volatile.Read(ref _reads);
+
+    private int _reads;
+
     public Stream? OpenRead(SegmentId id)
     {
+        Interlocked.Increment(ref _reads);
         if (HoldRead(id))
         {
             Holding.TrySetResult();
