@@ -245,6 +245,75 @@ function fragment(sync: boolean): ArrayBuffer {
   ]).buffer;
 }
 
+/**
+ * A recorded file shaped as the recorder writes one: ftyp, a moov whose sample entry names the
+ * codec and whose mdhd gives the timescale, then one fragment per group of pictures, each
+ * starting with a keyframe at the given second of the file's own time. `codec` is the avcC's
+ * three bytes (profile, compatibility, level). `withInit: false` gives only the fragments, as
+ * the tail of a growing file fetched with a range does.
+ */
+export function recordedFile(
+  fragmentSeconds: number[],
+  options: { codec?: [number, number, number]; timescale?: number; withInit?: boolean } = {},
+): ArrayBuffer {
+  const [profile, compatibility, level] = options.codec ?? [0x64, 0x00, 0x1f];
+  const timescale = options.timescale ?? 90_000;
+  const init = [
+    ...box('ftyp', [105, 115, 111, 54]),
+    ...box(
+      'moov',
+      box(
+        'trak',
+        box(
+          'mdia',
+          box('mdhd', u32(0), u32(0), u32(0), u32(timescale), u32(0), u32(0)),
+          box(
+            'minf',
+            box(
+              'stbl',
+              box(
+                'stsd',
+                u32(0),
+                u32(1),
+                box(
+                  'avc1',
+                  new Array<number>(78).fill(0),
+                  box('avcC', [1, profile, compatibility, level, 0xff]),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  ];
+  const fragments = fragmentSeconds.flatMap((seconds, index) => {
+    const ticks = Math.round(seconds * timescale);
+    const trun = [
+      ...u32(0x701),
+      ...u32(1),
+      ...u32(100),
+      ...u32(3600),
+      ...u32(5),
+      ...u32(0x02000000),
+    ];
+    return [
+      ...box(
+        'moof',
+        box('mfhd', u32(0), u32(index + 1)),
+        box(
+          'traf',
+          box('tfhd', u32(0x020000), u32(1)),
+          box('tfdt', u32(0x01000000), u32(Math.floor(ticks / 2 ** 32)), u32(ticks >>> 0)),
+          box('trun', trun),
+        ),
+      ),
+      ...box('mdat', [0, 0, 0, 1, 0x65]),
+    ];
+  });
+  return new Uint8Array([...(options.withInit === false ? [] : init), ...fragments]).buffer;
+}
+
 export const keyframe = () => fragment(true);
 export const deltaFrame = () => fragment(false);
 /** Stands for the init segment: boxes, and no fragment among them. */

@@ -1,5 +1,6 @@
-import { expect, test } from 'vitest';
-import { startsWithKeyframe } from './fragment';
+﻿import { expect, test } from 'vitest';
+import { recordedFile } from './fakes';
+import { fileTimescale, fragmentStarts, startsWithKeyframe } from './fragment';
 
 /*
  * Boxes as the media core writes them (src/Bullseye.Media.Mp4/FragmentBox.cs): one moof and one
@@ -91,4 +92,16 @@ test('what is not a fragment, or does not say, is unknown and never throws', () 
   expect(startsWithKeyframe(lyingSize)).toBeNull();
   expect(startsWithKeyframe(zeroSize)).toBeNull();
   expect(startsWithKeyframe(new ArrayBuffer(0))).toBeNull();
+});
+
+test('the fragments of a recorded file start where their tfdt says, in seconds of the file', () => {
+  expect(fragmentStarts(recordedFile([0, 2, 4.5]))).toEqual([0, 2, 4.5]);
+  // Another timescale, read from the file's own mdhd.
+  expect(fragmentStarts(recordedFile([0, 1.5], { timescale: 1000 }))).toEqual([0, 1.5]);
+  expect(fileTimescale(recordedFile([0], { timescale: 1000 }))).toBe(1000);
+  // The tail of a growing file has no init segment: the timescale is the one given.
+  const tail = recordedFile([10, 12], { withInit: false, timescale: 1000 });
+  expect(fileTimescale(tail)).toBeNull();
+  expect(fragmentStarts(tail, 1000)).toEqual([10, 12]);
+  expect(fragmentStarts(new Uint8Array([0, 0, 0, 99, 1]).buffer)).toEqual([]);
 });
