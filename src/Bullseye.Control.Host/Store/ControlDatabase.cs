@@ -117,6 +117,7 @@ public sealed class ControlDatabase : IDisposable
             created_ms INTEGER NOT NULL,
             last_seen_ms INTEGER NOT NULL
         ) WITHOUT ROWID;
+        CREATE INDEX sessions_by_user ON sessions (user_id, last_seen_ms);
         """,
     ];
 
