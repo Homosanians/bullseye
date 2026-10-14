@@ -14,6 +14,8 @@ import {
   PROBLEM_CAMERA_UNREACHABLE,
   PROBLEM_NOT_FOUND,
   PROBLEM_SESSION_REQUIRED,
+  PROBLEM_SETTINGS_CHANGED,
+  PROBLEM_SETTINGS_UNREADABLE,
   PROBLEM_SETUP_DONE,
   PROBLEM_SIGN_IN_REFUSED,
   PROBLEM_VALIDATION,
@@ -29,7 +31,7 @@ import {
   type RecordedSegment,
   type RouteKey,
   type Session,
-  type SettingScalar,
+  type SettingData,
   type Settings,
   type StreamProfile,
   type StreamRole,
@@ -46,17 +48,37 @@ export const MOCK_ADMIN_PASSWORD = 'sim-admin-1';
 
 interface MockSetting {
   path: string;
-  fallback: SettingScalar | null;
+  fallback: SettingData | null;
+  /** True for a setting that may be unset (null) as a value of its own. */
+  optional?: boolean;
   unit: string;
   description: string;
-  /** Returns what is wrong with a value, or null. */
-  check: (value: SettingScalar) => string | null;
+  /** Returns what is wrong with a value. The text never repeats the value. */
+  check: (value: SettingData) => FieldError[];
 }
 
-const atLeast = (path: string, min: number) => (value: SettingScalar) =>
+const atLeast = (path: string, min: number) => (value: SettingData) =>
   typeof value === 'number' && Number.isInteger(value) && value >= min
-    ? null
-    : `${path} must be at least ${min}.`;
+    ? []
+    : [{ path, message: `${path} must be at least ${min}.` }];
+
+const COUNTED_SOURCES = ['onvif_profile_t', 'onvif_profile_m', 'server_motion', 'server_analytics'];
+
+/** `events.counted` is a list of `{ source, kind? }`; each source must be one of the four. */
+function checkCounted(value: SettingData): FieldError[] {
+  const path = 'events.counted';
+  if (!Array.isArray(value)) return [{ path, message: `${path} must be a list.` }];
+  return value.flatMap((item, index) =>
+    typeof item === 'object' && COUNTED_SOURCES.includes(String(item.source))
+      ? []
+      : [
+          {
+            path: `${path}[${index}].source`,
+            message: `${path}[${index}].source is not a source.`,
+          },
+        ],
+  );
+}
 
 const SETTINGS: MockSetting[] = [
   {
@@ -67,14 +89,34 @@ const SETTINGS: MockSetting[] = [
     check: atLeast('retention.total_days', 1),
   },
   {
+    path: 'retention.event_days',
+    fallback: null,
+    optional: true,
+    unit: 'days',
+    description: 'How long footage of events is kept; unset keeps it as long as everything else.',
+    check: atLeast('retention.event_days', 1),
+  },
+  {
     path: 'storage.space_limit_percent',
     fallback: 90,
     unit: 'percent',
     description: 'Space limit as a share of the recordings volume; 1 to 100.',
     check: (value) =>
       typeof value === 'number' && value >= 1 && value <= 100
-        ? null
-        : 'storage.space_limit_percent must be between 1 and 100.',
+        ? []
+        : [
+            {
+              path: 'storage.space_limit_percent',
+              message: 'storage.space_limit_percent must be between 1 and 100.',
+            },
+          ],
+  },
+  {
+    path: 'events.counted',
+    fallback: [{ source: 'onvif_profile_m' }, { source: 'server_analytics' }],
+    unit: '',
+    description: 'Which events protect footage from deletion; the list is replaced as a whole.',
+    check: checkCounted,
   },
 ];
 
@@ -293,6 +335,8 @@ export interface MockControlPlane {
   openAdoptions(): string[];
   /** Ends the session, as an expired cookie does, for tests. */
   signOut(): void;
+  /** Makes the stored settings hold something unreadable, until a save discards it, for tests. */
+  corruptSettings(): void;
 }
 
 /** Each call returns a fresh, independent box. */
@@ -301,7 +345,10 @@ export function createMockControlPlane(now: number = Date.now()): MockControlPla
   const adoptions = new Map<string, Adoption>();
   /** The measured streams of each adoption whose current roles passed their test. */
   const tested = new Map<string, StreamTestResult[]>();
-  const globalSettings = new Map<string, SettingScalar>();
+  /** The global layer. A path that is absent inherits; a null is "unset here". */
+  const globalSettings = new Map<string, SettingData | null>();
+  let settingsRevision = 1;
+  let settingsUnreadable = false;
   let nextAdoption = 1;
   let signedIn = true;
 
@@ -318,11 +365,13 @@ export function createMockControlPlane(now: number = Date.now()): MockControlPla
   const settings = (): Settings => ({
     values: SETTINGS.map(({ path, fallback, unit, description }) => ({
       path,
-      value: globalSettings.get(path) ?? fallback,
+      value: globalSettings.has(path) ? (globalSettings.get(path) ?? null) : fallback,
       source: globalSettings.has(path) ? 'global' : 'default',
       unit,
       description,
     })),
+    revision: settingsRevision,
+    unreadable: settingsUnreadable,
   });
 
   // Footage for the last six hours, with a gap of almost ten minutes two hours ago. The last
@@ -612,17 +661,47 @@ export function createMockControlPlane(now: number = Date.now()): MockControlPla
     'GET settings': () => ok(200, settings()),
 
     'PATCH settings': (request) => {
-      const errors = Object.entries(request.values).flatMap(([path, value]) => {
-        const known = SETTINGS.find((candidate) => candidate.path === path);
-        if (!known) return [{ path, message: `${path} is not a setting.` }];
-        const wrong = value === null ? null : known.check(value);
-        return wrong === null ? [] : [{ path, message: wrong }];
-      });
-      if (errors.length > 0) return invalid('A setting cannot be saved', errors);
-      for (const [path, value] of Object.entries(request.values)) {
-        if (value === null) globalSettings.delete(path);
-        else globalSettings.set(path, value);
+      const values = Object.entries(request.values ?? {});
+      const inherit = request.inherit ?? [];
+      if (request.revision !== undefined && request.revision !== settingsRevision) {
+        return problem(409, 'The settings were changed by someone else', {
+          type: PROBLEM_SETTINGS_CHANGED,
+        });
       }
+      if (settingsUnreadable && request.discardUnreadable !== true) {
+        return problem(409, 'Some stored settings cannot be read', {
+          type: PROBLEM_SETTINGS_UNREADABLE,
+        });
+      }
+      // No message here repeats a submitted value: free text may hold something pasted by mistake.
+      const errors: FieldError[] = [
+        ...values.flatMap(([path, value]) => {
+          const known = SETTINGS.find((candidate) => candidate.path === path);
+          if (!known) return [{ path, message: `${path} is not a setting.` }];
+          if (inherit.includes(path)) {
+            return [
+              { path, message: `${path} cannot be set and returned to the default at once.` },
+            ];
+          }
+          if (value === null) {
+            return known.optional
+              ? []
+              : [{ path, message: `${path} cannot be unset; return it to the default instead.` }];
+          }
+          return known.check(value);
+        }),
+        ...inherit
+          .filter((path) => !SETTINGS.some((candidate) => candidate.path === path))
+          .map((path) => ({ path, message: `${path} is not a setting.` })),
+      ];
+      if (errors.length > 0) return invalid('A setting cannot be saved', errors);
+
+      const before = JSON.stringify([...globalSettings]);
+      for (const [path, value] of values) globalSettings.set(path, value);
+      for (const path of inherit) globalSettings.delete(path);
+      if (settingsUnreadable || JSON.stringify([...globalSettings]) !== before)
+        settingsRevision += 1;
+      settingsUnreadable = false;
       return ok(200, settings());
     },
 
@@ -673,6 +752,9 @@ export function createMockControlPlane(now: number = Date.now()): MockControlPla
     openAdoptions: () => [...adoptions.keys()],
     signOut: () => {
       signedIn = false;
+    },
+    corruptSettings: () => {
+      settingsUnreadable = true;
     },
     fetch: (input, init) => {
       const target = /(?:^|\/)api\/v1\/(.*)$/.exec(input)?.[1] ?? '';
