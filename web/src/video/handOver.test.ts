@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { FakeVideo, deltaFrame, fakeSourceClass, keyframe, type FakeBuffer } from './fakes';
-import { HandOver, type FramedVideo } from './handOver';
+import { HOLD_LIMIT_MS, HandOver, type FramedVideo } from './handOver';
 import { MsePlayer } from './mse';
 
 const H264 = 'video/mp4; codecs="avc1.64001F"';
@@ -128,6 +128,43 @@ test('a front that would pass the moment before the next picture is decoded is h
   // Decoded: the frame right after the held one. They change places at once.
   next.video.seeked(1.6);
   expect(ready).toHaveBeenCalledOnce();
+});
+
+test('a front held for two seconds plays on, is not held again, and the next picture takes over as soon as it is decoded ahead', async () => {
+  const front = await side(1_000_000, false);
+  front.fill(10);
+  front.video.present(9.48);
+  front.video.present(9.52);
+  const next = await side(1_008_000, true);
+  next.fill(4);
+  const ready = vi.fn();
+  const overdue = vi.fn();
+  const handOver = new HandOver({
+    front,
+    next,
+    committed: true,
+    frontFed: true,
+    onReady: ready,
+    onOverdue: overdue,
+  });
+  front.video.present(9.56);
+  expect(front.video.paused).toBe(true);
+
+  // The decode takes long (a long group of pictures beside others): two seconds held at most.
+  vi.advanceTimersByTime(HOLD_LIMIT_MS - 40);
+  expect(overdue).not.toHaveBeenCalled();
+  vi.advanceTimersByTime(80);
+  expect(overdue).toHaveBeenCalledOnce();
+  expect(handOver.isOverdue).toBe(true);
+  expect(front.video.paused).toBe(false);
+  front.video.present(9.6);
+  vi.advanceTimersByTime(40);
+  expect(front.video.paused).toBe(false);
+
+  // Decoded well past the front's next frame: shown at once, a step forward and none back.
+  next.video.seeked(3);
+  expect(ready).toHaveBeenCalledOnce();
+  expect(overdue).toHaveBeenCalledOnce();
 });
 
 test('a front whose frame callbacks stop is judged by its playhead: it is held in time', async () => {

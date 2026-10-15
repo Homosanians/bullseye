@@ -67,7 +67,13 @@ export const FIRST_PICTURE_SKIP_SECONDS = 0.05;
 export const LEAD_IN_LIMIT_MS = 1000;
 
 /** Why a switch to another stream gave up. */
-export type SwitchFailure = 'unsupported' | 'unavailable' | 'unreachable' | 'failed' | 'timeout';
+/**
+ * Why a switch to another stream gave up, or (`slow`) why it has not happened yet: the stream
+ * on screen was held as long as a picture may stand still and now plays on, while the other one
+ * is still being decoded. A slow switch goes on, and takes over when it can.
+ */
+export type SwitchFailure =
+  'unsupported' | 'unavailable' | 'unreachable' | 'failed' | 'timeout' | 'slow';
 
 export interface LivePlayerOptions {
   /** The WebSocket address of the stream to start with. */
@@ -495,6 +501,10 @@ export class LivePlayer {
         onReady: () => {
           this.swap(attached);
         },
+        onOverdue: () => {
+          if (line === this.incoming && this.committed)
+            this.options.onSwitchFailed?.(line.url, 'slow');
+        },
       });
     }
     return true;
@@ -541,6 +551,9 @@ export class LivePlayer {
   private swap(attached: Attached): void {
     if (this.next !== attached) return;
     attached.forget?.();
+    // A hand-over that held the front too long changed places without lining up: the new
+    // picture is behind its edge, and is not called live until it has caught up.
+    const overdue = attached.handOver?.isOverdue === true;
     attached.handOver?.cancel();
     attached.handOver = null;
     const old = this.current;
@@ -549,6 +562,10 @@ export class LivePlayer {
     this.next = null;
     // Gently: it plays on from where it was lined up, and catches up with its edge by speed.
     attached.player.steer(false, true);
+    if (overdue && attached.player.markCatchingUp()) {
+      attached.catchingUp = true;
+      attached.caughtUp = false;
+    }
     this.options.onFront(attached.index);
     if (old) this.retire(old.player);
     if (attached.line === this.incoming) {
@@ -560,7 +577,8 @@ export class LivePlayer {
       this.shownHalted = false;
       this.options.onShowing?.(attached.line.url);
       const said = attached.line.state;
-      if (said) this.options.onState(said[0], said[1]);
+      if (said?.[0] === 'playing' && attached.catchingUp) this.options.onState('catchingUp');
+      else if (said) this.options.onState(said[0], said[1]);
     }
   }
 

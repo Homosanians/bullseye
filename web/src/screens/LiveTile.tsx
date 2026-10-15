@@ -181,6 +181,7 @@ export function switchNote(
     unreachable: 'it could not be reached',
     failed: 'the browser could not play it',
     timeout: 'it took too long to start',
+    slow: 'it is slow to start',
   }[reason];
   return `${what}: ${because}. Showing the ${STREAM_NAME[showing].toLowerCase()}.`;
 }

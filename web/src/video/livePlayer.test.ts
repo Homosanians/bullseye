@@ -16,6 +16,7 @@ import {
   SWITCH_START_MS,
   type LivePlayerOptions,
 } from './livePlayer';
+import { HOLD_LIMIT_MS } from './handOver';
 import { STABLE_PLAY_MS, type LiveState } from './liveStream';
 
 const INIT = { type: 'init', codec: 'avc1.64001F', width: 640, height: 360 };
@@ -634,6 +635,29 @@ test('two streams whose timelines were anchored apart are lined up on the camera
   videos[0].present(9.56);
 
   expect(fronts).toEqual([0, 1]);
+});
+
+test('a switch whose picture is slow to decode lets the sub picture play on after two seconds, says so, and shows main catching up', () => {
+  const made = onSub();
+  const { player, videos, fronts, failures, names } = made;
+  player.switchTo(MAIN);
+  const main = describesAt(made, 1, 1_008_000);
+  feed(main, 75, 50);
+  // The sub picture is about to pass the moment main is sent to: held.
+  videos[0].present(9.56);
+  expect(videos[0].paused).toBe(true);
+
+  vi.advanceTimersByTime(HOLD_LIMIT_MS + 80);
+  // Not frozen: it plays on, and the tile is told why main is not there yet.
+  expect(videos[0].paused).toBe(false);
+  expect(failures).toEqual([[MAIN, 'slow', undefined]]);
+  expect(fronts).toEqual([0]);
+
+  // Main decoded ahead of the sub picture: it takes over, not yet live.
+  // (1.3 s behind its own newest frame, and caught up by speed from there.)
+  videos[1].seeked(1.7);
+  expect(fronts).toEqual([0, 1]);
+  expect(names().at(-1)).toBe('catchingUp');
 });
 
 test('a later word of the camera’s clock between fragments is the one used', () => {

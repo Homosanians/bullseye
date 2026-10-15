@@ -213,7 +213,16 @@ export class MsePlayer {
         : null;
   }
 
-  /** For a live player started at `startAt`: true until its picture is at its edge. */
+  /**
+   * A live player just let go gently that is behind its edge is said to be catching up, as one
+   * started at `startAt` is, until `onCaughtUp`. True when it is behind.
+   */
+  markCatchingUp(): boolean {
+    if (this.gentle) this.catching = true;
+    return this.catching;
+  }
+
+  /** For a live player started at `startAt`, or marked: true until its picture is at its edge. */
   get catchingUp(): boolean {
     return this.catching;
   }
