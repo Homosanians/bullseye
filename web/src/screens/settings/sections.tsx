@@ -1,0 +1,895 @@
+import { Search } from 'lucide-react';
+import { useState } from 'react';
+import type { Health } from '../../api/types';
+import { Badge } from '../../components/Badge';
+import { Callout } from '../../components/Callout';
+import { Collapsible } from '../../components/Collapsible';
+import { InfoTip } from '../../components/InfoTip';
+import { NumberField } from '../../components/NumberField';
+import { areaHref } from '../areas';
+import { RadioGroup } from '../../components/Radio';
+import { SegmentedControl } from '../../components/SegmentedControl';
+import { Select } from '../../components/Select';
+import { SettingGroup, SettingRow, SettingSubheading } from '../../components/SettingRow';
+import { Severity } from '../../components/Severity';
+import { Table } from '../../components/Table';
+import { TabPanel } from '../../components/Tabs';
+import { UsageBar } from '../../components/UsageBar';
+import { FlaskConical } from 'lucide-react';
+import { applyThemeChoice, useTheme, type ThemeChoice } from '../../theme';
+import { formatLastEvent } from '../format';
+import { CountedEvents } from './CountedEvents';
+import { settingDefault } from '../../api/settingDefaults';
+import {
+  caption,
+  ChoiceSetting,
+  choiceText,
+  current,
+  NumberSetting,
+  OnOffSetting,
+  parseNumber,
+  RevealedNumber,
+  type Layer,
+} from './fields';
+import { SectionForm, type SettingPlace } from './SectionForm';
+import styles from './settings.module.css';
+import type { SettingsScope } from './useSettingsScope';
+
+export interface SectionProps {
+  scope: SettingsScope;
+}
+
+/** Whether any of these settings is refused: its collapsed section then opens. */
+const refused = (scope: SettingsScope, paths: readonly string[]) =>
+  paths.some((path) => scope.errors[path] !== undefined);
+
+/** Writes bytes as a person reads them: "1.2 TB", "640 GB". */
+export function formatBytes(bytes: number): string {
+  if (bytes >= 1e12) return `${(Math.round(bytes / 1e11) / 10).toString()} TB`;
+  return `${Math.round(bytes / 1e9).toString()} GB`;
+}
+
+/** Events only needs event detection, which comes later (decision D24): offered, not choosable. */
+const RECORDING_MODES = [
+  { value: 'always', label: 'Always' },
+  { value: 'events_only', label: 'Events only', disabled: true },
+  { value: 'never', label: 'Never' },
+];
+
+const STREAMS = [
+  { value: 'both', label: 'Both' },
+  { value: 'main', label: 'Main only' },
+  { value: 'sub', label: 'Sub only' },
+];
+
+// ---------- Recording ----------
+
+export const RECORDING_PATHS = [
+  'recording.mode',
+  'events.hold_window',
+  'recording.streams',
+  'recording.audio',
+  'events.pre_roll',
+  'events.post_roll',
+  'recording.segment_length',
+  'events.counted',
+  'streams.main.silence_timeout',
+  'streams.sub.silence_timeout',
+] as const;
+
+/** Recording rows shared by the global page and a camera's panel. */
+export function RecordingRows({ scope, layer }: { scope: SettingsScope; layer: Layer }) {
+  return (
+    <>
+      <ChoiceSetting
+        scope={scope}
+        layer={layer}
+        path="recording.mode"
+        label="Recording mode"
+        info="Always records everything. Never records nothing. Events only, which keeps footage around counted events, comes with event detection."
+        choices={RECORDING_MODES}
+        after={
+          <InfoTip about="Events only">Comes with event detection in a later version.</InfoTip>
+        }
+      >
+        {current(scope, 'recording.mode') === 'events_only' && (
+          <NumberSetting
+            scope={scope}
+            layer={layer}
+            path="events.hold_window"
+            label="Hold unprotected footage"
+            unit="s"
+            min={0}
+            max={86_400}
+          />
+        )}
+      </ChoiceSetting>
+      <ChoiceSetting
+        scope={scope}
+        layer={layer}
+        path="recording.streams"
+        label="Streams recorded"
+        info="Main is the full-quality stream; sub is the small one the live grid uses."
+        choices={STREAMS}
+      />
+      <OnOffSetting
+        scope={scope}
+        layer={layer}
+        path="recording.audio"
+        label="Audio"
+        look="checkbox"
+        checkboxLabel="Record audio"
+      />
+      <NumberSetting
+        scope={scope}
+        layer={layer}
+        path="events.pre_roll"
+        label="Pre-roll"
+        unit="s"
+        min={0}
+        max={600}
+      />
+      <NumberSetting
+        scope={scope}
+        layer={layer}
+        path="events.post_roll"
+        label="Post-roll"
+        unit="s"
+        min={0}
+        max={600}
+      />
+    </>
+  );
+}
+
+const ADVANCED_RECORDING = ['streams.main.silence_timeout', 'streams.sub.silence_timeout'];
+
+export function RecordingSection({ scope }: SectionProps) {
+  return (
+    <SectionForm scope={scope} name="Recording">
+      <SettingGroup>
+        <RecordingRows scope={scope} layer="global" />
+        <NumberSetting
+          scope={scope}
+          layer="global"
+          path="recording.segment_length"
+          label="Segment length"
+          info="Footage is written in files of this length. Shorter files lose less in a power cut; longer ones are fewer files."
+          unit="s"
+          min={2}
+          max={600}
+        />
+      </SettingGroup>
+      <SettingGroup title="Events">
+        <CountedEvents scope={scope} layer="global" />
+      </SettingGroup>
+      <Collapsible title="Advanced" variant="card" forceOpen={refused(scope, ADVANCED_RECORDING)}>
+        <NumberSetting
+          scope={scope}
+          layer="global"
+          path="streams.main.silence_timeout"
+          label="Main stream silence"
+          info="How long the main stream may send nothing before its session is restarted."
+          unit="s"
+          min={1}
+          max={3600}
+        />
+        <NumberSetting
+          scope={scope}
+          layer="global"
+          path="streams.sub.silence_timeout"
+          label="Sub stream silence"
+          info="How long the sub stream may send nothing before its session is restarted."
+          unit="s"
+          min={1}
+          max={3600}
+        />
+      </Collapsible>
+    </SectionForm>
+  );
+}
+
+// ---------- Storage & Retention ----------
+
+export const RETENTION_PATHS = [
+  'retention.total_days',
+  'retention.tiered',
+  'retention.high_quality_days',
+  'retention.event_days',
+] as const;
+
+export const STORAGE_PATHS = [
+  'storage.space_limit_percent',
+  'storage.space_limit_bytes',
+  'storage.slow_disk_priority',
+  'storage.locked_share_warning_percent',
+  'storage.write_queue_budget_bytes',
+] as const;
+
+/** Retention rows shared by the global page and a camera's panel. */
+export function RetentionRows({ scope, layer }: { scope: SettingsScope; layer: Layer }) {
+  const total = current(scope, 'retention.total_days');
+  const eventDays = current(scope, 'retention.event_days');
+  const eventStored = scope.stored('retention.event_days');
+  const eventEdit = scope.draft['retention.event_days'];
+  // An inherit (reset) shows what it returns to; an edit decides by its kind; else what is stored.
+  const ownDays =
+    eventEdit && !eventEdit.inherit ? eventEdit.text !== undefined : eventDays !== null;
+  return (
+    <>
+      <NumberSetting
+        scope={scope}
+        layer={layer}
+        path="retention.total_days"
+        label="Total days"
+        info="How long anything recorded is kept. When the space limit fills first, the oldest footage goes first, across all cameras."
+        unit="days"
+        min={1}
+      />
+      <OnOffSetting
+        scope={scope}
+        layer={layer}
+        path="retention.tiered"
+        label="High quality for fewer days"
+        info="Keeps the main stream for fewer days than the sub stream: the newest days in full quality, older ones in low quality only."
+      >
+        <NumberSetting
+          scope={scope}
+          layer={layer}
+          path="retention.high_quality_days"
+          label="High-quality days"
+          info="How long the main stream is kept. At most the total days."
+          unit="days"
+          min={1}
+          max={typeof total === 'number' ? total : undefined}
+        />
+      </OnOffSetting>
+      {eventStored && (
+        <>
+          <SettingRow
+            label="Event footage"
+            labelFor="group"
+            info="Footage around counted events can be kept longer (or shorter) than everything else. It stays in high quality."
+            path="retention.event_days"
+            error={ownDays ? undefined : scope.errors['retention.event_days']}
+            {...caption(scope, layer, 'retention.event_days', 'Event footage', (value) =>
+              typeof value === 'number' ? `${value} days` : 'same as total',
+            )}
+          >
+            {(ids) => (
+              <RadioGroup
+                label="Event footage"
+                options={[
+                  { value: 'same', label: 'Same as total days' },
+                  { value: 'own', label: 'Its own number of days' },
+                ]}
+                value={ownDays ? 'own' : 'same'}
+                invalid={ids.invalid}
+                describedBy={ids.describedBy}
+                onChange={(next) => {
+                  if (next === 'same') {
+                    scope.setDraft('retention.event_days', { wire: null, complete: true });
+                  } else {
+                    const days = typeof total === 'number' ? total : 30;
+                    scope.setDraft('retention.event_days', {
+                      text: String(days),
+                      wire: days,
+                      complete: true,
+                    });
+                  }
+                }}
+              />
+            )}
+          </SettingRow>
+          {ownDays && (
+            <RevealedNumber
+              scope={scope}
+              path="retention.event_days"
+              label="Event days"
+              unit="days"
+              min={1}
+              text={
+                scope.draft['retention.event_days']?.text ??
+                (typeof eventDays === 'number' ? String(eventDays) : '')
+              }
+              onText={(text) => {
+                const value = parseNumber(text);
+                scope.setDraft('retention.event_days', {
+                  text,
+                  wire: value,
+                  complete: value !== null,
+                });
+              }}
+            />
+          )}
+        </>
+      )}
+    </>
+  );
+}
+
+function StorageFigures({ health }: { health: Health | null }) {
+  const storage = health?.storage ?? null;
+  if (!storage) {
+    return (
+      <div className={styles.storageHead}>
+        <p className={`${styles.headline} ${styles.headlineMuted}`}>
+          The storage figures cannot be read right now.
+        </p>
+      </div>
+    );
+  }
+  const filesystem = storage.filesystemBytes;
+  const total = filesystem ?? Math.max(storage.limitBytes, storage.usedBytes);
+  const short = storage.reachDays !== null && storage.reachDays < storage.totalDays;
+  return (
+    <div className={styles.storageHead}>
+      <p className={`${styles.headline} ${short ? styles.headlineWarning : styles.headlineOk}`}>
+        {short ? 'The space limit holds fewer days than asked for' : 'Storage is within its limit'}
+      </p>
+      <UsageBar
+        label="Recordings volume"
+        format={formatBytes}
+        segments={[
+          {
+            key: 'recordings',
+            label: 'Recordings',
+            value: Math.min(storage.usedBytes, total),
+            color: 'var(--color-usage-recordings)',
+          },
+          {
+            key: 'free',
+            label: 'Free under the limit',
+            value: Math.max(0, storage.limitBytes - storage.usedBytes),
+            color: 'var(--color-usage-free)',
+          },
+          ...(filesystem !== null
+            ? [
+                {
+                  key: 'beyond',
+                  label: 'Kept free by the limit',
+                  value: Math.max(0, filesystem - Math.max(storage.limitBytes, storage.usedBytes)),
+                  color: 'var(--color-usage-beyond)',
+                  hatched: true,
+                },
+              ]
+            : []),
+        ]}
+        marker={{ value: storage.limitBytes, label: 'Space limit' }}
+      />
+      <div className={styles.facts}>
+        <p>
+          {formatBytes(storage.usedBytes)} of {formatBytes(storage.limitBytes)} used (the space
+          limit)
+          {filesystem === null
+            ? '. The size of the disk could not be read; the limit is used as set.'
+            : `; the disk can hold ${formatBytes(filesystem)} of recordings.`}
+        </p>
+        {storage.reachDays !== null && (
+          <p>The space limit holds about {Math.round(storage.reachDays)} days of footage.</p>
+        )}
+        {short && (
+          <p className={styles.warning}>
+            That is fewer than the {storage.totalDays} days asked for: when space runs out, the
+            oldest footage is removed first.
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** The space limit: a share of the disk, or a fixed size (which replaces the share when set). */
+function SpaceLimit({ scope, health }: { scope: SettingsScope; health: Health | null }) {
+  const percent = scope.stored('storage.space_limit_percent');
+  const bytes = scope.stored('storage.space_limit_bytes');
+  if (!percent) return null;
+  // An edit decides the mode (an emptied size field stays a size field); else what is stored.
+  const bytesEdit = scope.draft['storage.space_limit_bytes'];
+  const fixed =
+    bytes !== undefined && (bytesEdit ? bytesEdit.inherit !== true : bytes.value !== null);
+  const bytesPath = 'storage.space_limit_bytes';
+  const sizeText =
+    (bytesEdit?.inherit ? undefined : bytesEdit?.text) ??
+    (typeof bytes?.value === 'number' ? String(Math.round(bytes.value / 1e9)) : '');
+  return (
+    <SettingRow
+      label="Space limit"
+      labelFor="group"
+      info="Recordings never use more than this. The real limit is the smaller of this and what the disk has; when it fills, the oldest footage goes first."
+      path={fixed ? bytesPath : 'storage.space_limit_percent'}
+      error={scope.errors[fixed ? bytesPath : 'storage.space_limit_percent']}
+      {...(fixed
+        ? caption(scope, 'global', bytesPath, 'Space limit size', (value) =>
+            typeof value === 'number' ? formatBytes(value) : 'a share of the disk',
+          )
+        : caption(scope, 'global', 'storage.space_limit_percent', 'Space limit'))}
+    >
+      {(ids) => (
+        <div className={styles.inline}>
+          {bytes && (
+            <SegmentedControl
+              label="Space limit as"
+              variant="track"
+              options={[
+                { value: 'share', label: 'Share of the disk' },
+                { value: 'size', label: 'Fixed size' },
+              ]}
+              value={fixed ? 'size' : 'share'}
+              describedBy={ids.describedBy}
+              onChange={(next) => {
+                if (next === 'share') {
+                  scope.setDraft(bytesPath, { wire: null, complete: true, inherit: true });
+                } else {
+                  const limit = health?.storage?.limitBytes ?? 1e12;
+                  const gb = Math.round(limit / 1e9);
+                  scope.setDraft(bytesPath, { text: String(gb), wire: gb * 1e9, complete: true });
+                }
+              }}
+            />
+          )}
+          {fixed ? (
+            <NumberField
+              label="Space limit size"
+              hideLabel
+              unit="GB"
+              min={1}
+              value={sizeText}
+              invalid={ids.invalid}
+              describedBy={ids.describedBy}
+              onChange={(text) => {
+                const value =
+                  text.trim() !== '' && Number(text) > 0 ? Math.round(Number(text) * 1e9) : null;
+                scope.setDraft(bytesPath, { text, wire: value, complete: value !== null });
+              }}
+            />
+          ) : (
+            <NumberField
+              label="Space limit (% of the disk)"
+              hideLabel
+              unit="%"
+              min={1}
+              max={100}
+              step="any"
+              value={
+                scope.draft['storage.space_limit_percent']?.text ??
+                (typeof percent.value === 'number' ? String(percent.value) : '')
+              }
+              invalid={ids.invalid}
+              describedBy={ids.describedBy}
+              onChange={(text) => {
+                const value =
+                  text.trim() !== '' && Number.isFinite(Number(text)) ? Number(text) : null;
+                scope.setDraft('storage.space_limit_percent', {
+                  text,
+                  wire: value,
+                  complete: value !== null,
+                });
+              }}
+            />
+          )}
+        </div>
+      )}
+    </SettingRow>
+  );
+}
+
+const MIB = 1024 * 1024;
+/** The smallest budget the server takes when one is set (`SettingLimits`): the start of "Fixed". */
+const MIN_WRITE_QUEUE_MIB = 64;
+
+function WriteQueueBudget({ scope }: { scope: SettingsScope }) {
+  const path = 'storage.write_queue_budget_bytes';
+  const stored = scope.stored(path);
+  if (!stored) return null;
+  const value = current(scope, path);
+  const edit = scope.draft[path];
+  const fixed = edit ? edit.inherit !== true : value !== null;
+  return (
+    <>
+      <SettingRow
+        label="Write queue memory"
+        labelFor="group"
+        info="Memory shared by the queues that hold footage while the disk catches up. Automatic is 1/16 of the memory, at least 64 MiB."
+        path={path}
+        error={fixed ? undefined : scope.errors[path]}
+        {...caption(scope, 'global', path, 'Write queue memory', (bytes) =>
+          typeof bytes === 'number' ? `${bytes / MIB} MiB` : 'automatic',
+        )}
+      >
+        {(ids) => (
+          <RadioGroup
+            label="Write queue memory"
+            options={[
+              { value: 'auto', label: 'Automatic' },
+              { value: 'fixed', label: 'Fixed' },
+            ]}
+            value={fixed ? 'fixed' : 'auto'}
+            invalid={ids.invalid}
+            describedBy={ids.describedBy}
+            onChange={(next) => {
+              const mib =
+                typeof stored.value === 'number' ? stored.value / MIB : MIN_WRITE_QUEUE_MIB;
+              scope.setDraft(
+                path,
+                next === 'auto'
+                  ? { wire: null, complete: true, inherit: true }
+                  : { text: String(mib), wire: mib * MIB, complete: true },
+              );
+            }}
+          />
+        )}
+      </SettingRow>
+      {fixed && (
+        <RevealedNumber
+          scope={scope}
+          path={path}
+          label="Write queue memory size"
+          unit="MiB"
+          min={MIN_WRITE_QUEUE_MIB}
+          text={edit?.text ?? (typeof value === 'number' ? String(value / MIB) : '')}
+          onText={(text) => {
+            const mib = text.trim() !== '' && Number.isInteger(Number(text)) ? Number(text) : null;
+            scope.setDraft(path, {
+              text,
+              wire: mib === null ? null : mib * MIB,
+              complete: mib !== null,
+            });
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+export function StorageTab({
+  scope,
+  health,
+  idBase,
+}: SectionProps & { health: Health | null; idBase: string }) {
+  return (
+    <TabPanel idBase={idBase} value="storage" className={styles.tabStack}>
+      <SettingGroup>
+        <StorageFigures health={health} />
+      </SettingGroup>
+      <SectionForm scope={scope} name="Storage">
+        <SettingGroup title="Space">
+          <SpaceLimit scope={scope} health={health} />
+          <ChoiceSetting
+            scope={scope}
+            layer="global"
+            path="storage.slow_disk_priority"
+            label="When the disk is too slow"
+            info="Receiving never waits for the disk. When the write queues are full, one stream gives way first; its footage is marked “disk too slow” on the timeline."
+            look="radios"
+            choices={[
+              { value: 'protect_low_quality', label: 'Protect low quality' },
+              { value: 'protect_high_quality', label: 'Protect high quality' },
+              { value: 'equal', label: 'Equal' },
+            ]}
+          />
+          <NumberSetting
+            scope={scope}
+            layer="global"
+            path="storage.locked_share_warning_percent"
+            label="Warn about locked clips at"
+            info="Locked clips are never deleted and count against the space limit. A warning shows when they pass this share of it."
+            unit="%"
+            min={1}
+            max={100}
+            step="any"
+          />
+        </SettingGroup>
+        <Collapsible
+          title="Advanced"
+          variant="card"
+          forceOpen={refused(scope, ['storage.write_queue_budget_bytes'])}
+        >
+          <WriteQueueBudget scope={scope} />
+        </Collapsible>
+      </SectionForm>
+    </TabPanel>
+  );
+}
+
+export function RetentionTab({ scope, idBase }: SectionProps & { idBase: string }) {
+  return (
+    <TabPanel idBase={idBase} value="retention">
+      <SectionForm scope={scope} name="Retention">
+        <SettingGroup
+          title="How long footage is kept"
+          description="Each camera can override these in Cameras."
+        >
+          <RetentionRows scope={scope} layer="global" />
+        </SettingGroup>
+      </SectionForm>
+    </TabPanel>
+  );
+}
+
+// ---------- General ----------
+
+export const GENERAL_PATHS = [
+  'privacy.jurisdiction',
+  'analysis.face_recognition',
+  'analysis.unknown_face_days',
+] as const;
+
+function UnknownFaces({ scope, layer }: { scope: SettingsScope; layer: Layer }) {
+  const path = 'analysis.unknown_face_days';
+  const stored = scope.stored(path);
+  if (!stored) return null;
+  const value = current(scope, path);
+  const edit = scope.draft[path];
+  const days = value !== 'indefinite';
+  // Back to a number of days: the stored number, else the built-in default.
+  const startDays = () => {
+    if (typeof stored.value === 'number') return stored.value;
+    const fallback = settingDefault(path);
+    return typeof fallback === 'number' ? fallback : 0;
+  };
+  return (
+    <>
+      <SettingRow
+        label="Faces of unknown people"
+        labelFor="group"
+        info="How long faces nobody has named are kept. 0 days discards them at once."
+        badge={<Badge icon={FlaskConical}>Labs</Badge>}
+        path={path}
+        error={days ? undefined : scope.errors[path]}
+        {...caption(scope, layer, path, 'Faces of unknown people')}
+      >
+        {(ids) => (
+          <RadioGroup
+            label="Faces of unknown people"
+            options={[
+              { value: 'days', label: 'For a number of days' },
+              { value: 'indefinite', label: 'Indefinitely' },
+            ]}
+            value={days ? 'days' : 'indefinite'}
+            invalid={ids.invalid}
+            describedBy={ids.describedBy}
+            onChange={(next) => {
+              const start = startDays();
+              scope.setDraft(
+                path,
+                next === 'indefinite'
+                  ? { wire: 'indefinite', complete: true }
+                  : { text: String(start), wire: start, complete: true },
+              );
+            }}
+          />
+        )}
+      </SettingRow>
+      {days && (
+        <RevealedNumber
+          scope={scope}
+          path={path}
+          label="Days kept"
+          unit="days"
+          min={0}
+          text={edit?.text ?? (typeof value === 'number' ? String(value) : '')}
+          onText={(text) => {
+            const count =
+              text.trim() !== '' && Number.isInteger(Number(text)) ? Number(text) : null;
+            scope.setDraft(path, { text, wire: count, complete: count !== null });
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+const THEMES: { value: ThemeChoice; label: string }[] = [
+  { value: 'system', label: 'Follow the system' },
+  { value: 'light', label: 'Light' },
+  { value: 'dark', label: 'Dark' },
+];
+
+export function GeneralSection({ scope }: SectionProps) {
+  const { choice } = useTheme();
+  const jurisdiction = scope.stored('privacy.jurisdiction');
+  const preset = choiceText(current(scope, 'privacy.jurisdiction')) || 'none';
+  return (
+    <>
+      <SettingGroup variant="plain">
+        <SettingRow
+          label="Theme"
+          labelFor="group"
+          info="Kept in this browser only. The switch at the top right flips between light and dark."
+        >
+          <RadioGroup
+            label="Theme"
+            options={THEMES}
+            value={choice}
+            onChange={(next) => {
+              applyThemeChoice(next);
+            }}
+          />
+        </SettingRow>
+      </SettingGroup>
+      <SectionForm scope={scope} name="General">
+        <SettingGroup variant="plain">
+          {jurisdiction && (
+            <SettingRow
+              label="Jurisdiction preset"
+              labelFor="group"
+              info="A preset suggests starting values for privacy settings where you live. Presets are not checked by a lawyer yet; going beyond one asks you first."
+              path="privacy.jurisdiction"
+              error={scope.errors['privacy.jurisdiction']}
+              {...caption(scope, 'global', 'privacy.jurisdiction', 'Jurisdiction preset')}
+            >
+              {(ids) => (
+                <Select
+                  label="Jurisdiction preset"
+                  hideLabel
+                  variant="filled"
+                  leadingIcon={Search}
+                  className={styles.select}
+                  invalid={ids.invalid}
+                  describedBy={ids.describedBy}
+                  options={[
+                    { value: 'none', label: 'No preset' },
+                    ...(preset !== 'none' ? [{ value: preset, label: preset }] : []),
+                  ]}
+                  value={preset}
+                  onChange={(event) => {
+                    scope.setDraft('privacy.jurisdiction', {
+                      wire: event.target.value,
+                      complete: true,
+                    });
+                  }}
+                />
+              )}
+            </SettingRow>
+          )}
+          <SettingSubheading>Advanced</SettingSubheading>
+          <OnOffSetting
+            scope={scope}
+            layer="global"
+            path="analysis.face_recognition"
+            label="Face recognition"
+            look="checkbox"
+            badge={<Badge icon={FlaskConical}>Labs</Badge>}
+            info={
+              <>
+                <p>Off unless switched on. Each camera can switch it on or off for itself.</p>
+                <p>Analysis arrives in a later version; the choice is kept until then.</p>
+              </>
+            }
+          />
+          <UnknownFaces scope={scope} layer="global" />
+        </SettingGroup>
+      </SectionForm>
+    </>
+  );
+}
+
+// ---------- System ----------
+
+const SEVERITY = { warning: 3, error: 4 } as const;
+
+export function SystemSection({
+  scope,
+  health,
+  names,
+}: SectionProps & { health: Health | null; names: ReadonlyMap<string, string> }) {
+  // The time the relative ages are counted from: when the section was opened.
+  const [now] = useState(() => Date.now());
+  const alerts = health?.alerts ?? [];
+  return (
+    <>
+      <SettingGroup title="Health">
+        <div className={styles.storageHead}>
+          <p
+            className={`${styles.headline} ${
+              health === null
+                ? styles.headlineMuted
+                : health.status === 'ok'
+                  ? styles.headlineOk
+                  : styles.headlineWarning
+            }`}
+          >
+            {health === null
+              ? 'The recorder cannot be asked right now.'
+              : health.status === 'ok'
+                ? 'Everything is working'
+                : health.status === 'warning'
+                  ? 'Something needs attention'
+                  : 'Something is not working'}
+          </p>
+        </div>
+        <div className={styles.tableWrap}>
+          <Table
+            label="Alerts"
+            rowKey={(alert) => `${alert.kind}-${alert.cameraId ?? ''}-${alert.since}`}
+            rows={alerts}
+            empty="No alerts."
+            columns={[
+              {
+                key: 'severity',
+                header: 'Severity',
+                width: 96,
+                render: (alert) => <Severity level={SEVERITY[alert.severity]} />,
+              },
+              { key: 'message', header: 'Alert', render: (alert) => alert.message },
+              {
+                key: 'camera',
+                header: 'Camera',
+                width: 140,
+                render: (alert) =>
+                  alert.cameraId ? (names.get(alert.cameraId) ?? alert.cameraId) : '–',
+              },
+              {
+                key: 'since',
+                header: 'Since',
+                width: 160,
+                render: (alert) => formatLastEvent(alert.since, now),
+              },
+            ]}
+          />
+        </div>
+      </SettingGroup>
+      {scope.stored('system.log_rules') && (
+        <SettingGroup title="Logs">
+          <SettingRow
+            label="Log level"
+            labelFor="group"
+            info="Bullseye reads the log level when it starts, from BULLSEYE_LOG_LEVEL. Changing it here comes in a later version."
+          >
+            <span className={styles.fixedValue}>Set at start (BULLSEYE_LOG_LEVEL)</span>
+          </SettingRow>
+        </SettingGroup>
+      )}
+    </>
+  );
+}
+
+/** A section whose server part is not built yet. */
+export function LaterSection({ what }: { what: string }) {
+  return (
+    <Callout>{what} come in a later version of Bullseye. Nothing here can be set yet.</Callout>
+  );
+}
+
+const RECORDING_WHERE = { where: 'Recording', href: `${areaHref('settings')}/recording` };
+const STORAGE_WHERE = { where: 'Storage', href: `${areaHref('settings')}/storage/storage` };
+const RETENTION_WHERE = { where: 'Retention', href: `${areaHref('settings')}/storage/retention` };
+const GENERAL_WHERE = { where: 'General', href: `${areaHref('settings')}/general` };
+
+/** Where each global setting's row is: a refusal of one not in the page links to it. */
+export const SETTING_PLACES: Readonly<Record<string, SettingPlace>> = {
+  'recording.mode': { label: 'Recording mode', ...RECORDING_WHERE },
+  'events.hold_window': { label: 'Hold unprotected footage', ...RECORDING_WHERE },
+  'recording.streams': { label: 'Streams recorded', ...RECORDING_WHERE },
+  'recording.audio': { label: 'Audio', ...RECORDING_WHERE },
+  'events.pre_roll': { label: 'Pre-roll', ...RECORDING_WHERE },
+  'events.post_roll': { label: 'Post-roll', ...RECORDING_WHERE },
+  'recording.segment_length': { label: 'Segment length', ...RECORDING_WHERE },
+  'events.counted': { label: 'Events that count', ...RECORDING_WHERE },
+  'streams.main.silence_timeout': { label: 'Main stream silence', ...RECORDING_WHERE },
+  'streams.sub.silence_timeout': { label: 'Sub stream silence', ...RECORDING_WHERE },
+  'retention.total_days': { label: 'Total days', ...RETENTION_WHERE },
+  'retention.tiered': { label: 'High quality for fewer days', ...RETENTION_WHERE },
+  'retention.high_quality_days': { label: 'High-quality days', ...RETENTION_WHERE },
+  'retention.event_days': { label: 'Event footage', ...RETENTION_WHERE },
+  'storage.space_limit_percent': { label: 'Space limit', ...STORAGE_WHERE },
+  'storage.space_limit_bytes': { label: 'Space limit', ...STORAGE_WHERE },
+  'storage.slow_disk_priority': { label: 'When the disk is too slow', ...STORAGE_WHERE },
+  'storage.locked_share_warning_percent': {
+    label: 'Warn about locked clips at',
+    ...STORAGE_WHERE,
+  },
+  'storage.write_queue_budget_bytes': { label: 'Write queue memory', ...STORAGE_WHERE },
+  'privacy.jurisdiction': { label: 'Jurisdiction preset', ...GENERAL_WHERE },
+  'analysis.face_recognition': { label: 'Face recognition', ...GENERAL_WHERE },
+  'analysis.unknown_face_days': { label: 'Faces of unknown people', ...GENERAL_WHERE },
+};
+
+/** The settings of the global layer's rows, by the section that shows them. */
+export const SECTION_PATHS: Readonly<Record<string, readonly string[]>> = {
+  general: GENERAL_PATHS,
+  recording: RECORDING_PATHS,
+  storage: STORAGE_PATHS,
+  retention: RETENTION_PATHS,
+};

@@ -1,0 +1,48 @@
+/* 12 px padding, 8 px between the 20 px icon and the text, the card radius. */
+.callout {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border-radius: var(--radius-card);
+  color: var(--color-text-primary);
+  line-height: var(--line-height-md);
+}
+
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.action {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+}
+
+/* The icon keeps the reference colour; the fill is a soft tint of it. */
+.info {
+  background: var(--color-accent-subtle);
+}
+
+.info .icon {
+  color: var(--color-accent);
+}
+
+.warning {
+  background: var(--color-surface-warning);
+}
+
+.warning .icon {
+  color: var(--color-status-warning);
+}
+
+.danger {
+  background: var(--color-surface-danger);
+}
+
+.danger .icon {
+  color: var(--color-status-danger);
+}

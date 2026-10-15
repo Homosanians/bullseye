@@ -10,10 +10,14 @@ import { createApiClient, type Fetch } from './api/client';
 import { ApiContext } from './api/context';
 import { sessionLost } from './api/sessionLost';
 import { App } from './App';
+import { applyThemeChoice, readThemeChoice } from './theme';
 import { SessionGate } from './screens/SessionGate';
 import { FetchBytesContext, LiveSocketContext } from './video/context';
 import type { WebSocketLike } from './video/liveStream';
 import { RecordingsUnavailable, type FetchBytes } from './video/recordedPlayer';
+
+// The stored theme applies before the first paint of the app, so a dark choice never flashes light.
+applyThemeChoice(readThemeChoice(), false);
 
 async function start() {
   // A control plane exists now, and a production build talks to it. Builds made with

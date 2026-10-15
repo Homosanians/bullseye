@@ -355,9 +355,11 @@ export type SettingItem = string | Record<string, SettingScalar>;
 export type SettingData = SettingScalar | SettingItem[];
 
 /**
- * One setting as the global layer sees it. Three states, which stay apart on the wire:
+ * One setting as a layer sees it (the global layer, or one camera's). Three states, which stay
+ * apart on the wire:
  *
- * - a value: `source` is `global` (set in this layer) or `default` (the built-in value);
+ * - a value: `source` is the layer it is set in (`camera`, `global`) or `default` (built in);
+ *   in a camera's answer, `global` or `default` means the camera inherits it;
  * - unset here: `value` is null and `source` is `global`. Only an optional setting such as
  *   `retention.event_days` has it, and it is a real choice ("no value"), not a missing one;
  * - inheriting: the layer holds nothing for the setting, so `source` is `default` and `value`
@@ -546,8 +548,17 @@ export interface ApiRoutes {
   'POST adoptions/{id}/confirm': Route<undefined, Device>;
   /** Abandons the adoption and forgets the credential. */
   'DELETE adoptions/{id}': Route<undefined, undefined>;
+  /** The global layer: each setting that may be set globally (log rules listed, not changeable). */
   'GET settings': Route<undefined, Settings>;
   'PATCH settings': Route<UpdateSettingsRequest, Settings>;
+  /**
+   * One camera's layer: the settings that may be set on a camera, resolved for it; `source` is
+   * `camera` for its own overrides. The same shapes and errors as the global routes, plus 404 for
+   * an unknown device. A global change that breaks a camera's override is a 422 whose entry has
+   * that camera's `cameraId`; a problem of the layer being saved has none.
+   */
+  'GET devices/{id}/settings': Route<undefined, Settings>;
+  'PATCH devices/{id}/settings': Route<UpdateSettingsRequest, Settings>;
   'GET health': Route<undefined, Health>;
 }
 
@@ -573,6 +584,8 @@ export const ROUTES = [
   'DELETE adoptions/{id}',
   'GET settings',
   'PATCH settings',
+  'GET devices/{id}/settings',
+  'PATCH devices/{id}/settings',
   'GET health',
 ] as const satisfies readonly RouteKey[];
 

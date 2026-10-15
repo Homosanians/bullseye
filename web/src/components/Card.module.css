@@ -1,7 +1,7 @@
 .card {
   border: var(--border-width) solid var(--color-border);
   border-radius: var(--radius-control);
-  background: var(--color-surface-page);
+  background: var(--color-surface-raised);
   /* The padding is measured from the outer edge, so the border is part of it. */
   padding: calc(var(--space-4) - var(--border-width));
   box-shadow: var(--shadow-card);
@@ -36,4 +36,17 @@
 .action {
   margin-left: auto;
   font-weight: var(--font-weight-regular);
+}
+
+/* A title that opens the card's page: the title's colour, a chevron after it. */
+.titleLink {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-0-5);
+  color: inherit;
+  text-decoration: none;
+}
+
+.titleLink:hover {
+  color: var(--color-text-accent);
 }

@@ -18,7 +18,7 @@
   overflow-y: auto;
   padding: var(--space-5);
   border-radius: var(--radius-control);
-  background: var(--color-surface-page);
+  background: var(--color-surface-raised);
   /* Estimate: the shadow is not visible on the scrim. */
   box-shadow: var(--shadow-modal);
 }

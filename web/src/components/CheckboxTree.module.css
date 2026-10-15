@@ -1,0 +1,26 @@
+.tree {
+  display: flex;
+  flex-direction: column;
+}
+
+/* Rows 28 px apart (the list-row token); a child list indented by a checkbox and its gap. */
+.list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.list li {
+  display: flex;
+  flex-direction: column;
+}
+
+.list li > :first-child {
+  min-height: var(--size-list-row);
+}
+
+.list .list {
+  padding-left: calc(var(--size-check) + var(--space-2) + var(--space-1));
+}

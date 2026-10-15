@@ -1,123 +1,99 @@
-import { HardDrive, RotateCcw } from 'lucide-react';
-import { useEffect, useId, useRef, useState, type ReactNode, type SubmitEvent } from 'react';
-import { ApiError } from '../api/client';
-import { useApi } from '../api/context';
 import {
-  PROBLEM_SETTINGS_CHANGED,
-  PROBLEM_SETTINGS_UNREADABLE,
-  PROBLEM_VALIDATION,
-  type FieldError,
-  type Health,
-  type SettingValue,
-  type Settings as SettingsAnswer,
-  type UpdateSettingsRequest,
-} from '../api/types';
-import { Button } from '../components/Button';
-import { Card } from '../components/Card';
-import { Icon } from '../components/Icon';
-import { Status } from '../components/Status';
-import { TextInput } from '../components/TextInput';
+  Bell,
+  Cctv,
+  HardDrive,
+  MonitorCog,
+  Settings as SettingsIcon,
+  UsersRound,
+  Video,
+  type LucideIcon,
+} from 'lucide-react';
+import { useEffect, useId, useRef, useState } from 'react';
+import { useApi } from '../api/context';
+import { settingDefault } from '../api/settingDefaults';
+import { ConfirmDialog } from '../components/ConfirmDialog';
+import { PHONE_QUERY, useMediaQuery } from '../components/useMediaQuery';
+import { navigate, setNavigationGuard, type NavigationGuard } from '../navigation';
+import type { Device, Health } from '../api/types';
+import { SettingsLayout, SettingsMenu } from '../components/SettingsLayout';
+import { Tabs } from '../components/Tabs';
 import { Toast, ToastRegion, ToastRow } from '../components/Toast';
-import { describeError } from './errors';
-import styles from './screens.module.css';
+import { areaHref, type ScreenProps } from './areas';
+import { CamerasSection, cameraHref } from './settings/CamerasSection';
+import { SaveBar, ScopeLoading } from './settings/SectionForm';
+import {
+  GeneralSection,
+  LaterSection,
+  RecordingSection,
+  RetentionTab,
+  SECTION_PATHS,
+  SETTING_PLACES,
+  StorageTab,
+  SystemSection,
+} from './settings/sections';
+import styles from './settings/settings.module.css';
+import { useSettingsScope } from './settings/useSettingsScope';
 
-/** The settings this page shows, in order, with the words a person reads. */
-const FIELDS = [
-  {
-    path: 'retention.total_days',
-    label: 'Keep recordings for (days)',
-    min: 1,
-    step: 1,
-    inputMode: 'numeric',
-  },
-  {
-    path: 'storage.space_limit_percent',
-    label: 'Space limit (% of the disk)',
-    min: 1,
-    max: 100,
-    // The server takes a fraction of a percent.
-    step: 'any',
-    inputMode: 'decimal',
-  },
-] as const;
-
-const SOURCE_TEXT: Record<SettingValue['source'], string> = {
-  default: 'Built-in default',
-  global: 'Set for this box',
-  camera: 'Set for this camera',
-};
-
-const gigabytes = (bytes: number) => `${Math.round(bytes / 1e9)} GB`;
-
-/** What the alert region says. Never holds a value the user typed. */
-type Notice =
-  | { kind: 'failure'; text: string }
-  /** The save was refused because the stored layer has parts that cannot be read. */
-  | { kind: 'unreadable'; retry: UpdateSettingsRequest }
-  | { kind: 'changed' }
-  /** Refusals that belong to no field of this page: another camera's, or another setting's. */
-  | { kind: 'refused'; entries: FieldError[] };
-
-/** Whether a refusal belongs to one of this page's fields (and not to a camera). */
-const isFieldError = (entry: FieldError) =>
-  (entry.cameraId ?? null) === null && FIELDS.some((field) => field.path === entry.path);
-
-/**
- * The alert region is in the page from the start and its content comes later, so that a screen
- * reader announces it. A notice that needs a decision moves the keyboard focus to its first
- * button: the region itself is announced, not focused.
- */
-function NoticeRegion({
-  notice,
-  focus,
-  children,
-}: {
-  notice: Notice | null;
-  focus: boolean;
-  children: ReactNode;
-}) {
-  const region = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (notice !== null && focus) region.current?.querySelector('button')?.focus();
-  }, [notice, focus]);
-  return (
-    <div ref={region} role="alert" className={styles.settingNotice}>
-      {children}
-    </div>
-  );
+interface Section {
+  id: string;
+  label: string;
+  icon: LucideIcon;
 }
 
-/** The minimal settings page: how long recordings are kept, and how much of the disk they may use. */
-export function Settings() {
+/** The settings menu, in its groups. */
+const GROUPS: readonly (readonly Section[])[] = [
+  [
+    { id: 'general', label: 'General', icon: SettingsIcon },
+    { id: 'recording', label: 'Recording', icon: Video },
+    { id: 'storage', label: 'Storage & Retention', icon: HardDrive },
+    { id: 'cameras', label: 'Cameras', icon: Cctv },
+  ],
+  [
+    { id: 'notifications', label: 'Notifications', icon: Bell },
+    { id: 'users', label: 'Users & Access', icon: UsersRound },
+    { id: 'system', label: 'System', icon: MonitorCog },
+  ],
+];
+const SECTIONS = GROUPS.flat();
+
+const sectionHref = (id: string) => `${areaHref('settings')}/${id}`;
+
+type StorageTabId = 'storage' | 'retention';
+
+/** Every setting a row of the global pages edits. */
+const GLOBAL_PATHS = Object.values(SECTION_PATHS).flat();
+
+/** "The unsaved change … is lost." / "The 3 unsaved changes … are lost." */
+const lostText = (count: number, where: string) =>
+  count === 1
+    ? `The unsaved change ${where} is lost.`
+    : `The ${count} unsaved changes ${where} are lost.`;
+
+/** A change of address the person is asked about first. */
+interface Leaving {
+  to: string;
+  /** `camera`: the open camera panel's edits are lost; `global`: the settings pages' edits. */
+  what: 'camera' | 'global';
+}
+
+/**
+ * The settings area: a menu of sections and the current section's rows, driven by the settings
+ * API. One state per settings layer for the whole area (the global layer here, a camera's in
+ * its panel), so every section saves with the layer's current revision. At phone width
+ * `#/settings` is the menu as a page of its own; on a wide screen it shows General.
+ */
+export function Settings({ path = '' }: Partial<ScreenProps>) {
   const api = useApi();
-  const titleId = useId();
-  const form = useRef<HTMLFormElement>(null);
-  const [settings, setSettings] = useState<SettingsAnswer | null>(null);
+  const [sectionId = '', sub = ''] = path.split('/');
+  const section = SECTIONS.find((candidate) => candidate.id === sectionId) ?? SECTIONS[0];
+  const tabsId = useId().replaceAll(':', '');
+
   const [health, setHealth] = useState<Health | null>(null);
-  const [names, setNames] = useState<ReadonlyMap<string, string>>(new Map());
-  const [draft, setDraft] = useState<Record<string, string>>({});
-  const [errors, setErrors] = useState<Record<string, string>>({});
-  const [notice, setNotice] = useState<Notice | null>(null);
-  const [focusNotice, setFocusNotice] = useState(false);
-  const [pending, setPending] = useState(false);
-  const [saved, setSaved] = useState(false);
-  const [attempt, setAttempt] = useState(0);
-
-  useEffect(() => {
-    let current = true;
-    api.getSettings().then(
-      (answer) => {
-        if (current) setSettings(answer);
-      },
-      (error: unknown) => {
-        if (current) setNotice({ kind: 'failure', text: describeError(error).title });
-      },
-    );
-    return () => {
-      current = false;
-    };
-  }, [api, attempt]);
-
+  const [devices, setDevices] = useState<Device[] | null>(null);
+  const [toastCount, setToastCount] = useState(0);
+  const [cameraDirty, setCameraDirty] = useState(0);
+  const [leaving, setLeaving] = useState<Leaving | null>(null);
+  const phone = useMediaQuery(PHONE_QUERY);
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -125,6 +101,7 @@ export function Settings() {
       mounted.current = false;
     };
   }, []);
+
   /** After a save the numbers of the old limit are no longer true; when they cannot be read again they go. */
   function loadHealth() {
     api.getHealth().then(
@@ -136,6 +113,11 @@ export function Settings() {
       },
     );
   }
+  const onSaved = () => {
+    setToastCount((count) => count + 1);
+    loadHealth();
+  };
+
   useEffect(() => {
     let current = true;
     api.getHealth().then(
@@ -144,315 +126,192 @@ export function Settings() {
       },
       () => undefined,
     );
+    api.listDevices().then(
+      (answer) => {
+        if (current) setDevices(answer);
+      },
+      () => {
+        if (current) setDevices([]);
+      },
+    );
     return () => {
       current = false;
     };
   }, [api]);
 
-  // Refusals about a camera name it by the name the user gave it.
-  const needsNames = notice?.kind === 'refused' && notice.entries.some((entry) => entry.cameraId);
-  useEffect(() => {
-    if (!needsNames) return;
-    let current = true;
-    api.listDevices().then(
-      (devices) => {
-        if (current) setNames(new Map(devices.map((device) => [device.id, device.name])));
-      },
-      () => undefined,
-    );
-    return () => {
-      current = false;
-    };
-  }, [api, needsNames]);
-
-  const focusFirstField = () => form.current?.querySelector<HTMLElement>('input')?.focus();
-  const focusAfterLoad = useRef(false);
-  useEffect(() => {
-    if (settings !== null && focusAfterLoad.current) {
-      focusAfterLoad.current = false;
-      focusFirstField();
-    }
+  const global = useSettingsScope({
+    layer: 'global',
+    load: () => api.getSettings(),
+    update: (request) => api.updateSettings(request),
+    onSaved,
+    ownPaths: GLOBAL_PATHS,
+    inheritedValue: settingDefault,
   });
+  const globalDirty = global.changed().length;
 
-  // A refused field takes the focus, so that its message is the next thing read.
+  // Leaving with unsaved changes asks first: the settings area with the global pages' edits, or
+  // the open camera with its panel's edits (choosing another camera, another section).
+  const openCamera =
+    sectionId === 'cameras' && sub !== '' ? cameraHref(decodeURIComponent(sub)) : null;
+  const guard = useRef<NavigationGuard>({ allow: () => true, dirty: () => false });
   useEffect(() => {
-    if (Object.keys(errors).length > 0) {
-      form.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
-    }
-  }, [errors]);
-
-  const stored = (path: string) => settings?.values.find((value) => value.path === path);
-  const storedText = (path: string) => {
-    const value = stored(path)?.value;
-    return typeof value === 'number' || typeof value === 'string' ? String(value) : '';
-  };
-  const text = (path: string) => draft[path] ?? storedText(path);
-  const changed = FIELDS.filter(
-    (field) => draft[field.path] !== undefined && draft[field.path] !== storedText(field.path),
-  );
-  const complete = FIELDS.every(
-    (field) => text(field.path).trim() !== '' && Number.isFinite(Number(text(field.path))),
-  );
-
-  function send(change: Pick<UpdateSettingsRequest, 'values' | 'inherit'>, discard = false) {
-    if (settings === null) return;
-    const request: UpdateSettingsRequest = {
-      ...change,
-      revision: settings.revision,
-      ...(discard ? { discardUnreadable: true } : {}),
+    guard.current = {
+      allow: (to) => {
+        if (cameraDirty > 0 && openCamera !== null && to !== openCamera) {
+          setLeaving({ to, what: 'camera' });
+          return false;
+        }
+        if (globalDirty > 0 && !to.startsWith(areaHref('settings'))) {
+          setLeaving({ to, what: 'global' });
+          return false;
+        }
+        return true;
+      },
+      dirty: () => cameraDirty > 0 || globalDirty > 0,
     };
-    setPending(true);
-    setErrors({});
-    setNotice(null);
-    setSaved(false);
-    api.updateSettings(request).then(
-      (answer) => {
-        setPending(false);
-        setSettings(answer);
-        const sent = new Set([...Object.keys(change.values ?? {}), ...(change.inherit ?? [])]);
-        setDraft((was) =>
-          Object.fromEntries(Object.entries(was).filter(([path]) => !sent.has(path))),
-        );
-        setSaved(true);
-        loadHealth();
-      },
-      (error: unknown) => {
-        setPending(false);
-        if (!(error instanceof ApiError)) {
-          setFocusNotice(true);
-          setNotice({ kind: 'failure', text: describeError(error).title });
-          return;
-        }
-        const { problem } = error;
-        if (problem.type === PROBLEM_SETTINGS_UNREADABLE) {
-          setFocusNotice(true);
-          setNotice({ kind: 'unreadable', retry: request });
-        } else if (problem.type === PROBLEM_SETTINGS_CHANGED) {
-          setFocusNotice(true);
-          setNotice({ kind: 'changed' });
-        } else if (problem.type === PROBLEM_VALIDATION && problem.errors) {
-          const own = problem.errors.filter(isFieldError);
-          const others = problem.errors.filter((entry) => !isFieldError(entry));
-          setErrors(Object.fromEntries(own.map((entry) => [entry.path, entry.message])));
-          setFocusNotice(own.length === 0);
-          setNotice(others.length > 0 ? { kind: 'refused', entries: others } : null);
-        } else {
-          setFocusNotice(true);
-          setNotice({ kind: 'failure', text: describeError(error).title });
-        }
-      },
-    );
-  }
-
-  function submit(event: SubmitEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (pending || changed.length === 0 || !complete) return;
-    send({
-      values: Object.fromEntries(changed.map((field) => [field.path, Number(text(field.path))])),
+  });
+  useEffect(() => {
+    setNavigationGuard({
+      allow: (to) => guard.current.allow(to),
+      dirty: () => guard.current.dirty(),
     });
-  }
+    return () => {
+      setNavigationGuard(null);
+    };
+  }, []);
 
-  function reload() {
-    setNotice(null);
-    setDraft({});
-    setErrors({});
-    setSettings(null);
-    focusAfterLoad.current = true;
-    setAttempt((was) => was + 1);
-  }
+  const names = new Map((devices ?? []).map((device) => [device.id, device.name]));
+  const storageTab: StorageTabId = sub === 'retention' ? 'retention' : 'storage';
+  const needsGlobal = !['cameras', 'notifications', 'users'].includes(section?.id ?? '');
+  const shownPaths =
+    SECTION_PATHS[section?.id === 'storage' ? storageTab : (section?.id ?? '')] ?? [];
+  const cameraName = names.get(decodeURIComponent(sub)) ?? 'this camera';
 
-  function describe(current: Notice | null) {
-    switch (current?.kind) {
-      case undefined:
-        return null;
-      case 'failure':
-        return <p>{current.text}</p>;
-      case 'unreadable':
-        return (
-          <>
-            <p>
-              Some stored settings cannot be read. Saving now removes them for good; nothing has
-              been saved yet.
-            </p>
-            <div className={styles.settingNoticeActions}>
-              <Button
-                variant="primary"
-                disabled={pending}
-                onClick={() => {
-                  send({ values: current.retry.values, inherit: current.retry.inherit }, true);
-                }}
-              >
-                Save and discard the unreadable parts
-              </Button>
-              <Button
-                onClick={() => {
-                  setNotice(null);
-                  focusFirstField();
-                }}
-              >
-                Keep them
-              </Button>
-            </div>
-          </>
+  function content() {
+    if (needsGlobal && global.settings === null) return <ScopeLoading scope={global} />;
+    switch (section?.id) {
+      case 'recording':
+        return <RecordingSection scope={global} />;
+      case 'storage':
+        return storageTab === 'retention' ? (
+          <RetentionTab scope={global} idBase={tabsId} />
+        ) : (
+          <StorageTab scope={global} health={health} idBase={tabsId} />
         );
-      case 'changed':
+      case 'cameras':
         return (
-          <>
-            <p>The settings were changed by someone else. Your changes were not saved.</p>
-            <div className={styles.settingNoticeActions}>
-              <Button variant="primary" onClick={reload}>
-                Load the current settings
-              </Button>
-            </div>
-          </>
+          <CamerasSection
+            devices={devices}
+            openId={sub === '' ? null : decodeURIComponent(sub)}
+            names={names}
+            global={global}
+            onSaved={loadHealth}
+            onDirty={setCameraDirty}
+          />
         );
-      case 'refused':
-        return (
-          <>
-            <p>These settings were refused.</p>
-            <ul className={styles.settingNoticeList}>
-              {current.entries.map((entry, index) => (
-                <li key={index}>
-                  {entry.cameraId ? `${names.get(entry.cameraId) ?? entry.cameraId}: ` : ''}
-                  {entry.message}
-                </li>
-              ))}
-            </ul>
-          </>
-        );
+      case 'notifications':
+        return <LaterSection what="Notifications by push, e-mail, webhooks, MQTT and others" />;
+      case 'users':
+        return <LaterSection what="More users, roles and API tokens" />;
+      case 'system':
+        return <SystemSection scope={global} names={names} health={health} />;
+      default:
+        return <GeneralSection scope={global} />;
     }
   }
-
-  if (settings === null) {
-    const failed = notice?.kind === 'failure';
-    return (
-      <div className={styles.page}>
-        <Status className={styles.settingMessage}>{failed ? null : 'Loading settings…'}</Status>
-        <NoticeRegion notice={notice} focus={focusNotice || failed}>
-          {describe(notice)}
-        </NoticeRegion>
-        {failed && (
-          <div>
-            <Button variant="primary" onClick={reload}>
-              Try again
-            </Button>
-          </div>
-        )}
-      </div>
-    );
-  }
-
-  const storage = health?.storage ?? null;
 
   return (
-    <div className={styles.page}>
-      <Card title="Recording storage" icon={HardDrive} className={styles.settingsCard}>
-        {settings.unreadable === true && (
-          <p className={`${styles.textSm} ${styles.settingWarning}`}>
-            Some stored settings cannot be read, so a value below may be a default instead of what
-            was saved. Saving asks you whether to discard the unreadable parts.
-          </p>
-        )}
-        <form
-          ref={form}
-          aria-labelledby={titleId}
-          className={styles.fields}
-          noValidate
-          onSubmit={submit}
+    <>
+      <SettingsLayout
+        phoneView={sectionId === '' ? 'menu' : 'content'}
+        backHref={areaHref('settings')}
+        title={section?.label}
+        menu={
+          <SettingsMenu
+            label="Settings"
+            groups={GROUPS.map((group) =>
+              group.map((item) => ({ ...item, href: sectionHref(item.id) })),
+            )}
+            activeId={phone && sectionId === '' ? null : (section?.id ?? null)}
+            footer={
+              <>
+                <span>Bullseye web app</span>
+                <a href={sectionHref('system')}>System health</a>
+              </>
+            }
+          />
+        }
+        tabs={
+          section?.id === 'storage' ? (
+            <Tabs
+              label="Storage & Retention"
+              idBase={tabsId}
+              tabs={[
+                { value: 'storage', label: 'Storage' },
+                { value: 'retention', label: 'Retention' },
+              ]}
+              value={storageTab}
+              onChange={(next) => {
+                window.location.hash = `${sectionHref('storage')}/${next}`;
+              }}
+            />
+          ) : undefined
+        }
+      >
+        <div
+          data-scope="global"
+          // With a camera's panel docked, the bar and its notice leave the panel's width free too.
+          className={openCamera !== null && !phone ? styles.dockedRoom : undefined}
         >
-          <span id={titleId} className="sr-only">
-            Recording storage
-          </span>
-          {FIELDS.map((field) => {
-            const value = stored(field.path);
-            return (
-              <div key={field.path} className={styles.settingRow}>
-                <TextInput
-                  label={field.label}
-                  type="number"
-                  inputMode={field.inputMode}
-                  min={field.min}
-                  max={'max' in field ? field.max : undefined}
-                  step={field.step}
-                  className={styles.settingInput}
-                  variant="outline"
-                  value={text(field.path)}
-                  error={errors[field.path]}
-                  onChange={(event) => {
-                    setDraft((was) => ({ ...was, [field.path]: event.target.value }));
-                    // The message was about the old text.
-                    setErrors((was) =>
-                      Object.fromEntries(
-                        Object.entries(was).filter(([path]) => path !== field.path),
-                      ),
-                    );
-                  }}
-                />
-                <span className={`${styles.textSm} ${styles.settingSource}`}>
-                  {SOURCE_TEXT[value?.source ?? 'default']}
-                </span>
-                {value?.source === 'global' && (
-                  <Button
-                    variant="text"
-                    aria-label={`Reset “${field.label}” to the default`}
-                    disabled={pending}
-                    onClick={() => {
-                      send({ inherit: [field.path] });
-                    }}
-                  >
-                    <Icon icon={RotateCcw} size="sm" />
-                  </Button>
-                )}
-              </div>
-            );
-          })}
-          <NoticeRegion notice={notice} focus={focusNotice}>
-            {describe(notice)}
-          </NoticeRegion>
-          <div>
-            <Button
-              variant="primary"
-              type="submit"
-              disabled={pending || changed.length === 0 || !complete}
-            >
-              Save
-            </Button>
-          </div>
-        </form>
-        {storage && (
-          <div className={`${styles.textSm} ${styles.settingFacts}`}>
-            <p>
-              {gigabytes(storage.usedBytes)} of {gigabytes(storage.limitBytes)} used (the space
-              limit)
-              {storage.filesystemBytes === null
-                ? '. The size of the disk could not be read; the limit is used as set.'
-                : `; the disk can hold ${gigabytes(storage.filesystemBytes)} of recordings.`}
-            </p>
-            {storage.reachDays !== null && (
-              <p>The space limit holds about {Math.round(storage.reachDays)} days of footage.</p>
-            )}
-            {storage.reachDays !== null && storage.reachDays < storage.totalDays && (
-              <p className={styles.settingWarning}>
-                That is fewer than the {storage.totalDays} days asked for: when space runs out, the
-                oldest footage is removed first.
-              </p>
-            )}
-          </div>
-        )}
-      </Card>
-      <ToastRegion className={styles.toastCorner}>
-        {saved && (
+          {content()}
+          {global.settings !== null && (
+            <SaveBar
+              scope={global}
+              names={names}
+              places={SETTING_PLACES}
+              isHere={(path) => shownPaths.includes(path)}
+            />
+          )}
+        </div>
+      </SettingsLayout>
+      {leaving && (
+        <ConfirmDialog
+          title={
+            leaving.what === 'camera'
+              ? `Discard changes to ${cameraName}?`
+              : 'Discard unsaved changes?'
+          }
+          confirmLabel="Discard changes"
+          destructive
+          onCancel={() => {
+            setLeaving(null);
+          }}
+          onConfirm={() => {
+            const { to, what } = leaving;
+            setLeaving(null);
+            if (what === 'global') global.discard();
+            navigate(to, { force: true });
+          }}
+        >
+          {leaving.what === 'camera'
+            ? lostText(cameraDirty, 'to this camera')
+            : lostText(globalDirty, 'on the settings pages')}
+        </ConfirmDialog>
+      )}
+      <ToastRegion className={styles.toast}>
+        {toastCount > 0 && (
           <Toast
+            key={toastCount}
             title="Settings saved"
             dismissAfterMs={4000}
             onDismiss={() => {
-              setSaved(false);
+              setToastCount(0);
             }}
           >
             <ToastRow done>The recorder uses them from now on.</ToastRow>
           </Toast>
         )}
       </ToastRegion>
-    </div>
+    </>
   );
 }

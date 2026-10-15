@@ -1,5 +1,7 @@
 import { expect, test, vi } from 'vitest';
 import { ApiError, createApiClient } from './client';
+import { EVENTS_ONLY_REFUSAL } from './mockSettings';
+import { SETTING_DEFAULTS } from './settingDefaults';
 import {
   MOCK_ADMIN_PASSWORD,
   MOCK_ADMIN_USERNAME,
@@ -365,7 +367,7 @@ test('settings are validated, and a good change is returned with its source', as
   const bad = await problemOf(client.updateSettings({ values: { 'retention.total_days': 0 } }));
   expect(bad.type).toBe(PROBLEM_VALIDATION);
   expect(bad.errors).toEqual([
-    { path: 'retention.total_days', message: 'retention.total_days must be at least 1.' },
+    { path: 'retention.total_days', message: 'Must be between 1 and 100000 days.' },
   ]);
 
   const settings = await client.updateSettings({ values: { 'retention.total_days': 14 } });
@@ -506,6 +508,129 @@ test('a rejected settings change changes nothing, even its good part', async () 
   );
 });
 
+test('each scope lists only what may be set there, and a camera inherits until it overrides', async () => {
+  const { client } = box();
+
+  const global = await client.getSettings();
+  const camera = await client.getCameraSettings('gate');
+  const paths = (settings: Settings) => settings.values.map((value) => value.path);
+
+  expect(paths(global)).toHaveLength(23);
+  expect(paths(global)).toContain('storage.space_limit_percent');
+  expect(paths(global)).not.toContain('alerts.disabled_rules');
+  expect(paths(camera)).toContain('retention.total_days');
+  expect(paths(camera)).not.toContain('storage.space_limit_percent');
+  expect(paths(camera)).not.toContain('recording.segment_length');
+
+  await client.updateSettings({ values: { 'retention.total_days': 21 } });
+  expect(entry(await client.getCameraSettings('gate'), 'retention.total_days')).toMatchObject({
+    value: 21,
+    source: 'global',
+  });
+  const own = await client.updateCameraSettings('gate', {
+    values: { 'retention.total_days': 7 },
+    revision: camera.revision,
+  });
+  expect(entry(own, 'retention.total_days')).toMatchObject({ value: 7, source: 'camera' });
+  expect(own.revision).toBeGreaterThan(camera.revision);
+  expect(entry(await client.getCameraSettings('yard'), 'retention.total_days')?.value).toBe(21);
+  expect((await client.getSettings()).revision).toBe(global.revision + 1);
+});
+
+test('a camera refuses a global-only setting, and an unknown camera is not found', async () => {
+  const { client } = box();
+
+  const refused = await problemOf(
+    client.updateCameraSettings('gate', { values: { 'storage.space_limit_percent': 50 } }),
+  );
+  const missing = await problemOf(client.getCameraSettings('nowhere'));
+  const missingPatch = await problemOf(client.updateCameraSettings('nowhere', {}));
+
+  expect(refused.errors).toEqual([
+    { path: 'storage.space_limit_percent', message: 'This setting cannot be set on a camera.' },
+  ]);
+  expect([missing.status, missingPatch.status]).toEqual([404, 404]);
+});
+
+test('unset for a camera and inherit for a camera are different states', async () => {
+  const { client } = box();
+  await client.updateSettings({ values: { 'retention.event_days': 60 } });
+
+  const unset = await client.updateCameraSettings('gate', {
+    values: { 'retention.event_days': null },
+  });
+  expect(entry(unset, 'retention.event_days')).toMatchObject({ value: null, source: 'camera' });
+  const inherited = await client.updateCameraSettings('gate', {
+    inherit: ['retention.event_days'],
+  });
+  expect(entry(inherited, 'retention.event_days')).toMatchObject({ value: 60, source: 'global' });
+});
+
+test('a global change that breaks a camera override names the camera; a camera problem has none', async () => {
+  const { client } = box();
+  await client.updateCameraSettings('gate', {
+    values: { 'retention.tiered': true, 'retention.high_quality_days': 20 },
+  });
+
+  const global = await problemOf(client.updateSettings({ values: { 'retention.total_days': 10 } }));
+  const own = await problemOf(
+    client.updateCameraSettings('yard', {
+      values: { 'retention.tiered': true, 'retention.high_quality_days': 40 },
+    }),
+  );
+  const alone = await problemOf(
+    client.updateSettings({
+      values: { 'retention.tiered': true, 'retention.high_quality_days': 31 },
+    }),
+  );
+
+  expect(global.errors).toEqual([
+    {
+      path: 'retention.high_quality_days',
+      message: 'The high-quality days must not be more than the total days.',
+      cameraId: 'gate',
+    },
+  ]);
+  expect(own.errors?.[0]?.cameraId).toBeNull();
+  // The global contradiction is reported once, not again for each camera that inherits it.
+  expect(alone.errors?.map((error) => error.cameraId)).toEqual([null]);
+});
+
+test('log rules are listed and not changeable', async () => {
+  const { client } = box();
+  const refused = await problemOf(client.updateSettings({ values: { 'system.log_rules': [] } }));
+  expect(refused.errors?.[0]?.path).toBe('system.log_rules');
+});
+
+test('a camera layer has its own revision and its own unreadable state', async () => {
+  const { plane, client } = box();
+  plane.corruptSettings('gate');
+
+  const camera = await client.getCameraSettings('gate');
+  expect(camera.unreadable).toBe(true);
+  expect((await client.getSettings()).unreadable).toBe(false);
+  const refused = await problemOf(
+    client.updateCameraSettings('gate', { values: { 'retention.total_days': 9 } }),
+  );
+  expect(refused.type).toBe(PROBLEM_SETTINGS_UNREADABLE);
+  const stale = await problemOf(
+    client.updateCameraSettings('gate', {
+      values: { 'retention.total_days': 9 },
+      revision: camera.revision + 5,
+    }),
+  );
+  expect(stale.type).toBe(PROBLEM_SETTINGS_CHANGED);
+});
+
+test('the space limit in the health answer follows the percent and the bytes', async () => {
+  const { client } = box();
+  expect((await client.getHealth()).storage?.limitBytes).toBe(3.6e12);
+  await client.updateSettings({ values: { 'storage.space_limit_percent': 50 } });
+  expect((await client.getHealth()).storage?.limitBytes).toBe(2e12);
+  await client.updateSettings({ values: { 'storage.space_limit_bytes': 1e12 } });
+  expect((await client.getHealth()).storage?.limitBytes).toBe(1e12);
+});
+
 test('the health answer follows the retention setting', async () => {
   const { client } = box();
   await client.updateSettings({ values: { 'retention.total_days': 14 } });
@@ -556,4 +681,28 @@ test('a camera added at a documentation-range address fails its test in the way 
 
   const ordinary = await client.testAdoption((await add('rtsp://192.0.2.81/sub')).id);
   expect(ordinary.passed).toBe(true);
+});
+
+test('events only is refused at both layers in this release, without the value', async () => {
+  const { client } = box();
+
+  const global = await problemOf(
+    client.updateSettings({ values: { 'recording.mode': 'events_only' } }),
+  );
+  const camera = await problemOf(
+    client.updateCameraSettings('gate', { values: { 'recording.mode': 'events_only' } }),
+  );
+
+  for (const refused of [global, camera]) {
+    expect(refused.errors).toEqual([{ path: 'recording.mode', message: EVENTS_ONLY_REFUSAL }]);
+  }
+  expect(entry(await client.getSettings(), 'recording.mode')?.value).toBe('always');
+});
+
+test('every setting the mock lists has a built-in default in the shared copy', async () => {
+  const { client } = box();
+  for (const value of (await client.getSettings()).values) {
+    expect(Object.hasOwn(SETTING_DEFAULTS, value.path), value.path).toBe(true);
+    expect(value.value).toEqual(SETTING_DEFAULTS[value.path]);
+  }
 });

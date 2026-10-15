@@ -1,0 +1,62 @@
+/* 160 px wide by default: a number, its unit and the steppers. A caller may widen it. */
+.number {
+  width: 160px;
+  padding-right: 0;
+}
+
+/* The browser's own spinner is replaced by the steppers. */
+.number input {
+  appearance: textfield;
+}
+
+.number input::-webkit-outer-spin-button,
+.number input::-webkit-inner-spin-button {
+  appearance: none;
+  margin: 0;
+}
+
+.unit {
+  flex: none;
+  color: var(--color-text-tertiary-small);
+  white-space: nowrap;
+}
+
+/* Two 16 px steppers stacked in the field's 32 px, at its right end. */
+.steppers {
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  align-self: stretch;
+  border-left: var(--border-width) solid var(--color-border);
+}
+
+.stepper {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  width: var(--space-6);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-text-tertiary);
+  cursor: pointer;
+}
+
+.stepper:first-child {
+  border-top-right-radius: var(--radius-control);
+}
+
+.stepper:last-child {
+  border-bottom-right-radius: var(--radius-control);
+}
+
+.stepper:hover:not(:disabled) {
+  background: var(--color-surface-chip);
+  color: var(--color-text-primary);
+}
+
+.stepper:disabled {
+  color: var(--color-text-placeholder);
+  cursor: default;
+}

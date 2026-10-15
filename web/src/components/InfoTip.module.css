@@ -1,0 +1,104 @@
+.wrap {
+  position: relative;
+  display: inline-flex;
+  vertical-align: middle;
+}
+
+/* A 16 px (i) in the accent colour, as in the reference rows; 20 px box for the pointer. */
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--size-icon);
+  height: var(--size-icon);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-round);
+  background: none;
+  color: var(--color-accent);
+  cursor: help;
+}
+
+/*
+ * The tip: up to 280 px (never wider than the screen less 16 px each side), raised surface,
+ * 12 px padding, paragraphs 8 px apart. Not displayed while closed, so a closed tip takes no
+ * room and cannot widen the page; it stays in the page as the button's description.
+ */
+.tip {
+  position: absolute;
+  z-index: 50;
+  bottom: calc(100% + var(--space-2));
+  left: 50%;
+  display: none;
+  width: max-content;
+  max-width: min(var(--size-tooltip), calc(100vw - 2 * var(--space-4)));
+  padding: var(--space-3);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-surface-raised);
+  box-shadow: var(--shadow-popover);
+  color: var(--color-text-primary);
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-regular);
+  line-height: var(--line-height-md);
+  text-align: left;
+  white-space: normal;
+  transform: translateX(-50%);
+  cursor: text;
+}
+
+/* Open: it takes the pointer, so it can be hovered and its text selected (WCAG 1.4.13). */
+.tip[data-open] {
+  display: block;
+}
+
+/* A bridge over the 8 px gap between the button and the tip, so the pointer can cross it. */
+.tip::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 100%;
+  height: calc(var(--space-2) + var(--border-width));
+}
+
+.bottom {
+  top: calc(100% + var(--space-2));
+  bottom: auto;
+}
+
+.bottom::before {
+  top: auto;
+  bottom: 100%;
+}
+
+/*
+ * Start: the tip is placed against the nearest positioned ancestor (the row's label column),
+ * from its left edge and no wider than it, so it stays inside a narrow panel.
+ */
+.wrapStart {
+  position: static;
+}
+
+.start {
+  left: 0;
+  max-width: min(var(--size-tooltip), 100%);
+  transform: none;
+}
+
+/* Phone width: every tip starts at its label column's edge. */
+@media (max-width: 640px) {
+  .wrap {
+    position: static;
+  }
+
+  .tip {
+    left: 0;
+    max-width: min(var(--size-tooltip), 100%);
+    transform: none;
+  }
+}
+
+.tip :global(p) + :global(p) {
+  margin-top: var(--space-2);
+}

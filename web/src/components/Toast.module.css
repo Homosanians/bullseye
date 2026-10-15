@@ -7,7 +7,7 @@
   max-width: 100%;
   overflow: hidden;
   border-radius: var(--radius-control);
-  background: var(--color-surface-page);
+  background: var(--color-surface-raised);
   /* Estimate: the shadow is too soft to fit in the compressed reference frame. */
   box-shadow: var(--shadow-toast);
 }

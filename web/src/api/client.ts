@@ -104,6 +104,9 @@ export interface ApiClient {
   cancelAdoption(adoptionId: string): Promise<void>;
   getSettings(): Promise<Settings>;
   updateSettings(request: UpdateSettingsRequest): Promise<Settings>;
+  /** One camera's settings: its overrides and what it inherits. */
+  getCameraSettings(deviceId: string): Promise<Settings>;
+  updateCameraSettings(deviceId: string, request: UpdateSettingsRequest): Promise<Settings>;
   getHealth(): Promise<Health>;
   /** The WebSocket address of a device's live stream, on this page's origin. */
   liveUrl(deviceId: string, stream: StreamRole): string;
@@ -144,6 +147,8 @@ const SHAPES: { [Key in RouteKey]: Guard<ApiRoutes[Key]['response']> | null } = 
   'DELETE adoptions/{id}': null,
   'GET settings': isSettings,
   'PATCH settings': isSettings,
+  'GET devices/{id}/settings': isSettings,
+  'PATCH devices/{id}/settings': isSettings,
   'GET health': isHealth,
 };
 
@@ -263,6 +268,12 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     },
     updateSettings(body) {
       return call('PATCH settings', null, body);
+    },
+    getCameraSettings(deviceId) {
+      return call('GET devices/{id}/settings', deviceId, undefined);
+    },
+    updateCameraSettings(deviceId, body) {
+      return call('PATCH devices/{id}/settings', deviceId, body);
     },
     getHealth() {
       return call('GET health', null, undefined);

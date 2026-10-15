@@ -1,0 +1,167 @@
+/*
+ * A setting row: a 300 px label column and the control column, 48 px of rhythm (a 32 px control
+ * with 8 px above and below). The label's line is the control's height, so a one-line label sits
+ * on the control's centre line, however tall the control column grows.
+ */
+.row {
+  display: grid;
+  grid-template-columns: var(--size-settings-label) minmax(0, 1fr);
+  column-gap: var(--space-6);
+  align-items: start;
+  min-height: var(--size-setting-row);
+  padding: var(--space-2) 0;
+}
+
+.label {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-1-5);
+  min-height: var(--size-control);
+  color: var(--color-text-secondary);
+}
+
+.control {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+/*
+ * The control's line: 32 px high, the control centred in it, so a 20 px radio row or checkbox
+ * sits on the label's centre line just as a 32 px field does.
+ */
+.line {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: var(--space-2);
+  min-height: var(--size-control);
+  max-width: 100%;
+}
+
+.error {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+  color: var(--color-text-danger);
+}
+
+/* A value set for this camera: a 6 px accent dot before the label. */
+.mark {
+  flex: none;
+  width: var(--size-dot);
+  height: var(--size-dot);
+  border-radius: var(--radius-round);
+  background: var(--color-accent);
+}
+
+/* Small text under the control: source, hint. The darker small-text grey. */
+.note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+  color: var(--color-text-tertiary-small);
+}
+
+.source {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.reset {
+  gap: var(--space-0-5);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+}
+
+/* Stacked: the label goes over the control (a side panel; and any row at phone width). */
+.stacked {
+  grid-template-columns: minmax(0, 1fr);
+  row-gap: var(--space-1);
+}
+
+.stacked .label {
+  position: relative;
+  min-height: 0;
+}
+
+/* Phone width: the label goes over the control. */
+@media (max-width: 640px) {
+  .row {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: var(--space-1);
+  }
+
+  .label {
+    min-height: 0;
+  }
+}
+
+/* ---------- Group ---------- */
+
+.group {
+  padding: var(--space-2) var(--space-5);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-surface-raised);
+}
+
+.group + .group {
+  margin-top: var(--space-4);
+}
+
+.plain {
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+.groupHead {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  min-height: var(--size-control);
+  margin-top: var(--space-3);
+}
+
+.groupTitle {
+  margin: 0;
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-bold);
+  color: var(--color-text-primary);
+}
+
+.groupAction {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  margin-left: auto;
+}
+
+.groupDescription {
+  margin-bottom: var(--space-2);
+  color: var(--color-text-tertiary-small);
+}
+
+.subheading {
+  margin: var(--space-6) 0 var(--space-2);
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-bold);
+  color: var(--color-text-primary);
+}
+
+@media (max-width: 640px) {
+  .group:not(.plain) {
+    padding: var(--space-1) var(--space-4);
+  }
+}

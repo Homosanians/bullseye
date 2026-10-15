@@ -1,0 +1,65 @@
+.collapsible {
+  border-top: var(--border-width) solid var(--color-border);
+}
+
+.heading {
+  margin: 0;
+  font-size: inherit;
+  font-weight: inherit;
+}
+
+.toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: var(--size-setting-row);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-text-primary);
+  font-weight: var(--font-weight-bold);
+  text-align: left;
+  cursor: pointer;
+}
+
+.title {
+  flex: 1;
+}
+
+.chevron {
+  color: var(--color-text-tertiary);
+  transition: transform 120ms ease;
+}
+
+.open {
+  transform: rotate(180deg);
+}
+
+.description {
+  margin-top: calc(-1 * var(--space-3));
+  margin-bottom: var(--space-3);
+  color: var(--color-text-tertiary-small);
+}
+
+.content {
+  padding-bottom: var(--space-3);
+}
+
+/* Card: a rounded raised box; the toggle row has the card's side padding. */
+.card {
+  padding: 0 var(--space-5);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-surface-raised);
+}
+
+.card + .card {
+  margin-top: var(--space-4);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chevron {
+    transition: none;
+  }
+}

@@ -18,3 +18,8 @@
 .danger {
   background: var(--color-status-danger);
 }
+
+/* Nothing there or not checked (an empty bay, a camera that was never seen). */
+.neutral {
+  background: var(--color-status-neutral);
+}
