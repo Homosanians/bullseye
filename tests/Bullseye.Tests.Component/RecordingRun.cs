@@ -91,7 +91,8 @@ internal sealed class RecordingRun : IAsyncDisposable
     {
         get
         {
-            StreamPipeline[] receiving = [.. Core.Streams.Where(HasFrames)];
+            // Counted over every session: right after a reconnect the meter of the new session has no frame yet.
+            StreamPipeline[] receiving = [.. Core.Streams.Where(stream => stream.FramesReceived > 0)];
             Assert.NotEmpty(receiving);
             return receiving;
         }
