@@ -54,6 +54,14 @@ public partial class HealthApiTests
     }
 
     [Fact]
+    public async Task A_stop_waits_at_most_five_seconds_for_requests_in_flight_so_it_fits_the_containers()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+
+        Assert.Equal(TimeSpan.FromSeconds(5), host.Services.GetRequiredService<Microsoft.Extensions.Options.IOptions<Microsoft.Extensions.Hosting.HostOptions>>().Value.ShutdownTimeout);
+    }
+
+    [Fact]
     public async Task Readiness_never_waits_for_the_link_nor_makes_it_ask_the_media_core()
     {
         await using ControlHostFixture host = await ControlHostFixture.StartAsync();
