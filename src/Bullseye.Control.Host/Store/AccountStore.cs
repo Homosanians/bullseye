@@ -181,6 +181,14 @@ public sealed class AccountStore
     }
 
     /// <summary>
+    /// Raised after sessions were ended on purpose: a sign-out, or a password change that ended the user's other
+    /// sessions. Whoever holds something open for a session (a live socket) asks <see cref="FindSession"/> again.
+    /// Sessions that lapse by time raise nothing; holders look again from time to time. Raised outside any lock or
+    /// transaction; a handler must not throw and should not block.
+    /// </summary>
+    public event Action? SessionsEnded;
+
+    /// <summary>
     /// Makes the first account, an admin, when there is none. Null when an account exists: the
     /// check and the insert are one transaction under the writer lock, so of any number of callers
     /// at once exactly one wins.
@@ -189,14 +197,6 @@ public sealed class AccountStore
     /// The name or the password is outside <see cref="AccountRules"/>. Check first with
     /// <see cref="AccountRules.Check"/> to tell the user what is wrong; this is the last line.
     /// </exception>
-    /// <summary>
-    /// Raised after sessions were ended on purpose: a sign-out, or a password change that ended the user's other
-    /// sessions. Whoever holds something open for a session (a live socket) asks <see cref="FindSession"/> again.
-    /// Sessions that lapse by time raise nothing; holders look again from time to time. Raised outside any lock or
-    /// transaction; a handler must not throw and should not block.
-    /// </summary>
-    public event Action? SessionsEnded;
-
     public UserRecord? CreateFirstAdmin(string name, string password)
     {
         ArgumentNullException.ThrowIfNull(name);
