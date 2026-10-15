@@ -43,6 +43,15 @@ export interface SectionProps {
 const refused = (scope: SettingsScope, paths: readonly string[]) =>
   paths.some((path) => scope.errors[path] !== undefined);
 
+/** Whether one of these settings' rows is asked to take the focus (a search result's jump). */
+const asked = (scope: SettingsScope, paths: readonly string[]) =>
+  scope.focusRequest !== null && paths.includes(scope.focusRequest);
+
+interface AdvancedProps extends SectionProps {
+  /** Open, as when shown in search results. */
+  open?: boolean;
+}
+
 /** Writes bytes as a person reads them: "1.2 TB", "640 GB". */
 export function formatBytes(bytes: number): string {
   if (bytes >= 1e12) return `${(Math.round(bytes / 1e11) / 10).toString()} TB`;
@@ -144,48 +153,72 @@ export function RecordingRows({ scope, layer }: { scope: SettingsScope; layer: L
 
 const ADVANCED_RECORDING = ['streams.main.silence_timeout', 'streams.sub.silence_timeout'];
 
+/** The cards of a page are components of their own, so the settings search can show one alone. */
+export function RecordingMainCard({ scope }: SectionProps) {
+  return (
+    <SettingGroup>
+      <RecordingRows scope={scope} layer="global" />
+      <NumberSetting
+        scope={scope}
+        layer="global"
+        path="recording.segment_length"
+        label="Segment length"
+        info="Footage is written in files of this length. Shorter files lose less in a power cut; longer ones are fewer files."
+        unit="s"
+        min={2}
+        max={600}
+      />
+    </SettingGroup>
+  );
+}
+
+export function RecordingEventsCard({ scope }: SectionProps) {
+  return (
+    <SettingGroup title="Events">
+      <CountedEvents scope={scope} layer="global" />
+    </SettingGroup>
+  );
+}
+
 export function RecordingSection({ scope }: SectionProps) {
   return (
     <SectionForm scope={scope} name="Recording">
-      <SettingGroup>
-        <RecordingRows scope={scope} layer="global" />
-        <NumberSetting
-          scope={scope}
-          layer="global"
-          path="recording.segment_length"
-          label="Segment length"
-          info="Footage is written in files of this length. Shorter files lose less in a power cut; longer ones are fewer files."
-          unit="s"
-          min={2}
-          max={600}
-        />
-      </SettingGroup>
-      <SettingGroup title="Events">
-        <CountedEvents scope={scope} layer="global" />
-      </SettingGroup>
-      <Collapsible title="Advanced" variant="card" forceOpen={refused(scope, ADVANCED_RECORDING)}>
-        <NumberSetting
-          scope={scope}
-          layer="global"
-          path="streams.main.silence_timeout"
-          label="Main stream silence"
-          info="How long the main stream may send nothing before its session is restarted."
-          unit="s"
-          min={1}
-          max={3600}
-        />
-        <NumberSetting
-          scope={scope}
-          layer="global"
-          path="streams.sub.silence_timeout"
-          label="Sub stream silence"
-          info="How long the sub stream may send nothing before its session is restarted."
-          unit="s"
-          min={1}
-          max={3600}
-        />
-      </Collapsible>
+      <RecordingMainCard scope={scope} />
+      <RecordingEventsCard scope={scope} />
+      <RecordingAdvancedCard scope={scope} />
     </SectionForm>
+  );
+}
+
+/** An Advanced card opens for a refused setting in it, a row asked for, or a search (`open`). */
+export function RecordingAdvancedCard({ scope, open = false }: AdvancedProps) {
+  return (
+    <Collapsible
+      title="Advanced"
+      variant="card"
+      forceOpen={open || refused(scope, ADVANCED_RECORDING) || asked(scope, ADVANCED_RECORDING)}
+    >
+      <NumberSetting
+        scope={scope}
+        layer="global"
+        path="streams.main.silence_timeout"
+        label="Main stream silence"
+        info="How long the main stream may send nothing before its session is restarted."
+        unit="s"
+        min={1}
+        max={3600}
+      />
+      <NumberSetting
+        scope={scope}
+        layer="global"
+        path="streams.sub.silence_timeout"
+        label="Sub stream silence"
+        info="How long the sub stream may send nothing before its session is restarted."
+        unit="s"
+        min={1}
+        max={3600}
+      />
+    </Collapsible>
   );
 }
 
@@ -553,42 +586,56 @@ export function StorageTab({
         <StorageFigures health={health} />
       </SettingGroup>
       <SectionForm scope={scope} name="Storage">
-        <SettingGroup title="Space">
-          <SpaceLimit scope={scope} health={health} />
-          <ChoiceSetting
-            scope={scope}
-            layer="global"
-            path="storage.slow_disk_priority"
-            label="When the disk is too slow"
-            info="Receiving never waits for the disk. When the write queues are full, one stream gives way first; its footage is marked “disk too slow” on the timeline."
-            look="radios"
-            choices={[
-              { value: 'protect_low_quality', label: 'Protect low quality' },
-              { value: 'protect_high_quality', label: 'Protect high quality' },
-              { value: 'equal', label: 'Equal' },
-            ]}
-          />
-          <NumberSetting
-            scope={scope}
-            layer="global"
-            path="storage.locked_share_warning_percent"
-            label="Warn about locked clips at"
-            info="Locked clips are never deleted and count against the space limit. A warning shows when they pass this share of it."
-            unit="%"
-            min={1}
-            max={100}
-            step="any"
-          />
-        </SettingGroup>
-        <Collapsible
-          title="Advanced"
-          variant="card"
-          forceOpen={refused(scope, ['storage.write_queue_budget_bytes'])}
-        >
-          <WriteQueueBudget scope={scope} />
-        </Collapsible>
+        <SpaceCard scope={scope} health={health} />
+        <StorageAdvancedCard scope={scope} />
       </SectionForm>
     </TabPanel>
+  );
+}
+
+export function SpaceCard({ scope, health }: SectionProps & { health: Health | null }) {
+  return (
+    <SettingGroup title="Space">
+      <SpaceLimit scope={scope} health={health} />
+      <ChoiceSetting
+        scope={scope}
+        layer="global"
+        path="storage.slow_disk_priority"
+        label="When the disk is too slow"
+        info="Receiving never waits for the disk. When the write queues are full, one stream gives way first; its footage is marked “disk too slow” on the timeline."
+        look="radios"
+        choices={[
+          { value: 'protect_low_quality', label: 'Protect low quality' },
+          { value: 'protect_high_quality', label: 'Protect high quality' },
+          { value: 'equal', label: 'Equal' },
+        ]}
+      />
+      <NumberSetting
+        scope={scope}
+        layer="global"
+        path="storage.locked_share_warning_percent"
+        label="Warn about locked clips at"
+        info="Locked clips are never deleted and count against the space limit. A warning shows when they pass this share of it."
+        unit="%"
+        min={1}
+        max={100}
+        step="any"
+      />
+    </SettingGroup>
+  );
+}
+
+const ADVANCED_STORAGE = ['storage.write_queue_budget_bytes'];
+
+export function StorageAdvancedCard({ scope, open = false }: AdvancedProps) {
+  return (
+    <Collapsible
+      title="Advanced"
+      variant="card"
+      forceOpen={open || refused(scope, ADVANCED_STORAGE) || asked(scope, ADVANCED_STORAGE)}
+    >
+      <WriteQueueBudget scope={scope} />
+    </Collapsible>
   );
 }
 
@@ -596,14 +643,20 @@ export function RetentionTab({ scope, idBase }: SectionProps & { idBase: string 
   return (
     <TabPanel idBase={idBase} value="retention">
       <SectionForm scope={scope} name="Retention">
-        <SettingGroup
-          title="How long footage is kept"
-          description="Each camera can override these in Cameras."
-        >
-          <RetentionRows scope={scope} layer="global" />
-        </SettingGroup>
+        <RetentionCard scope={scope} />
       </SectionForm>
     </TabPanel>
+  );
+}
+
+export function RetentionCard({ scope }: SectionProps) {
+  return (
+    <SettingGroup
+      title="How long footage is kept"
+      description="Each camera can override these in Cameras."
+    >
+      <RetentionRows scope={scope} layer="global" />
+    </SettingGroup>
   );
 }
 
@@ -687,81 +740,93 @@ const THEMES: { value: ThemeChoice; label: string }[] = [
 ];
 
 export function GeneralSection({ scope }: SectionProps) {
+  return (
+    <>
+      <ThemeCard />
+      <SectionForm scope={scope} name="General">
+        <GeneralPrivacyCard scope={scope} />
+      </SectionForm>
+    </>
+  );
+}
+
+export function ThemeCard() {
   const { choice } = useTheme();
+  return (
+    <SettingGroup variant="plain">
+      <SettingRow
+        label="Theme"
+        labelFor="group"
+        info="Kept in this browser only. The switch at the top right flips between light and dark."
+      >
+        <RadioGroup
+          label="Theme"
+          options={THEMES}
+          value={choice}
+          onChange={(next) => {
+            applyThemeChoice(next);
+          }}
+        />
+      </SettingRow>
+    </SettingGroup>
+  );
+}
+
+export function GeneralPrivacyCard({ scope }: SectionProps) {
   const jurisdiction = scope.stored('privacy.jurisdiction');
   const preset = choiceText(current(scope, 'privacy.jurisdiction')) || 'none';
   return (
-    <>
-      <SettingGroup variant="plain">
+    <SettingGroup variant="plain">
+      {jurisdiction && (
         <SettingRow
-          label="Theme"
+          label="Jurisdiction preset"
           labelFor="group"
-          info="Kept in this browser only. The switch at the top right flips between light and dark."
+          info="A preset suggests starting values for privacy settings where you live. Presets are not checked by a lawyer yet; going beyond one asks you first."
+          path="privacy.jurisdiction"
+          error={scope.errors['privacy.jurisdiction']}
+          {...caption(scope, 'global', 'privacy.jurisdiction', 'Jurisdiction preset')}
         >
-          <RadioGroup
-            label="Theme"
-            options={THEMES}
-            value={choice}
-            onChange={(next) => {
-              applyThemeChoice(next);
-            }}
-          />
-        </SettingRow>
-      </SettingGroup>
-      <SectionForm scope={scope} name="General">
-        <SettingGroup variant="plain">
-          {jurisdiction && (
-            <SettingRow
+          {(ids) => (
+            <Select
               label="Jurisdiction preset"
-              labelFor="group"
-              info="A preset suggests starting values for privacy settings where you live. Presets are not checked by a lawyer yet; going beyond one asks you first."
-              path="privacy.jurisdiction"
-              error={scope.errors['privacy.jurisdiction']}
-              {...caption(scope, 'global', 'privacy.jurisdiction', 'Jurisdiction preset')}
-            >
-              {(ids) => (
-                <Select
-                  label="Jurisdiction preset"
-                  hideLabel
-                  variant="filled"
-                  leadingIcon={Search}
-                  className={styles.select}
-                  invalid={ids.invalid}
-                  describedBy={ids.describedBy}
-                  options={[
-                    { value: 'none', label: 'No preset' },
-                    ...(preset !== 'none' ? [{ value: preset, label: preset }] : []),
-                  ]}
-                  value={preset}
-                  onChange={(event) => {
-                    scope.setDraft('privacy.jurisdiction', {
-                      wire: event.target.value,
-                      complete: true,
-                    });
-                  }}
-                />
-              )}
-            </SettingRow>
+              hideLabel
+              variant="filled"
+              leadingIcon={Search}
+              className={styles.select}
+              invalid={ids.invalid}
+              describedBy={ids.describedBy}
+              options={[
+                { value: 'none', label: 'No preset' },
+                ...(preset !== 'none' ? [{ value: preset, label: preset }] : []),
+              ]}
+              value={preset}
+              onChange={(event) => {
+                scope.setDraft('privacy.jurisdiction', {
+                  wire: event.target.value,
+                  complete: true,
+                });
+              }}
+            />
           )}
-          <SettingSubheading>Advanced</SettingSubheading>
-          <OnOffSetting
-            scope={scope}
-            layer="global"
-            path="analysis.face_recognition"
-            label="Face recognition"
-            look="checkbox"
-            badge={<Badge icon={FlaskConical}>Labs</Badge>}
-            info={
-              <>
-                <p>Off unless switched on. Each camera can switch it on or off for itself.</p>
-                <p>Analysis arrives in a later version; the choice is kept until then.</p>
-              </>
-            }
-          />
-          <UnknownFaces scope={scope} layer="global" />
-        </SettingGroup>
-      </SectionForm>
-    </>
+        </SettingRow>
+      )}
+      <SettingSubheading>Advanced</SettingSubheading>
+      <OnOffSetting
+        scope={scope}
+        layer="global"
+        path="analysis.face_recognition"
+        label="Face recognition"
+        look="checkbox"
+        badge={<Badge icon={FlaskConical}>Labs</Badge>}
+        info={
+          <>
+            <p>Off unless switched on. Each camera can switch it on or off for itself.</p>
+            <p>Analysis arrives in a later version; the choice is kept until then.</p>
+          </>
+        }
+      />
+      <UnknownFaces scope={scope} layer="global" />
+    </SettingGroup>
   );
 }
 
@@ -834,18 +899,23 @@ export function SystemSection({
           />
         </div>
       </SettingGroup>
-      {scope.stored('system.log_rules') && (
-        <SettingGroup title="Logs">
-          <SettingRow
-            label="Log level"
-            labelFor="group"
-            info="Bullseye reads the log level when it starts, from BULLSEYE_LOG_LEVEL. Changing it here comes in a later version."
-          >
-            <span className={styles.fixedValue}>Set at start (BULLSEYE_LOG_LEVEL)</span>
-          </SettingRow>
-        </SettingGroup>
-      )}
+      <LogsCard scope={scope} />
     </>
+  );
+}
+
+export function LogsCard({ scope }: SectionProps) {
+  if (!scope.stored('system.log_rules')) return null;
+  return (
+    <SettingGroup title="Logs">
+      <SettingRow
+        label="Log level"
+        labelFor="group"
+        info="Bullseye reads the log level when it starts, from BULLSEYE_LOG_LEVEL. Changing it here comes in a later version."
+      >
+        <span className={styles.fixedValue}>Set at start (BULLSEYE_LOG_LEVEL)</span>
+      </SettingRow>
+    </SettingGroup>
   );
 }
 
