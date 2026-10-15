@@ -23,9 +23,11 @@ namespace Bullseye.Tests.Unit.Host;
 /// <summary>
 /// The segment being written, served from a real <see cref="FileSegmentStore"/> on disk through the video routes, asked
 /// for as the web player asks: the start from the segments listing, the whole file first, then <c>bytes=N-</c> for what
-/// was added. The volume is a temporary folder, or the folder <see cref="VolumeVariable"/> names: point it at a Windows
-/// folder bind-mounted into Docker Desktop (9p) to check the file system on which a file renamed while open could not
-/// be reached by its new name until it closed, which made the open segment 404.
+/// was added. The volume is a temporary folder, or the folder <see cref="VolumeVariable"/> names. To check the file
+/// system on which a file moved while open could not be reached by its new name until it closed (which made the open
+/// segment 404), run these tests inside a Linux container on Docker Desktop, with a Windows folder bind-mounted into it
+/// and the variable set to the mount point inside the container. Run on the Windows host, that folder is plain NTFS and
+/// shows nothing.
 /// </summary>
 public sealed class OpenSegmentOnDiskTests : IAsyncLifetime, IAsyncDisposable
 {
@@ -98,7 +100,14 @@ public sealed class OpenSegmentOnDiskTests : IAsyncLifetime, IAsyncDisposable
             return;
         }
 
-        Directory.Delete(_volume, recursive: true);
+        try
+        {
+            Directory.Delete(_volume, recursive: true);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            // A shared file system may let go of a handle late; what is left is in the folder the variable names.
+        }
     }
 
     ValueTask IAsyncDisposable.DisposeAsync() => new(DisposeAsync());
