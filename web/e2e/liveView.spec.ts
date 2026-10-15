@@ -72,7 +72,9 @@ test('the view has an address of its own that can be linked to and reloaded', as
   await expect(page.getByRole('heading', { level: 2, name: 'Yard' })).toBeVisible();
   // The mocked box has no main stream for this camera, and the tile says so in words. A browser
   // without H.265 (Chrome on the Linux runner) says first that it cannot play this camera's video.
-  await expect(page.locator('figure[data-device="yard"]')).toContainText(/Waiting for camera|cannot play this camera's video/);
+  await expect(page.locator('figure[data-device="yard"]')).toContainText(
+    /Waiting for camera|cannot play this camera's video/,
+  );
 
   await page.reload();
   await expect(page.getByRole('heading', { level: 2, name: 'Yard' })).toBeVisible();
