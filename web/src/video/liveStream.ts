@@ -1,10 +1,17 @@
 /*
  * One live stream over a WebSocket, as the media core sends it and the control host relays it:
  *
- *   1. a text message that describes the stream: {"type":"init","codec":"avc1.64001F","width":640,"height":360}
+ *   1. a text message that describes the stream:
+ *      {"type":"init","codec":"avc1.64001F","width":640,"height":360,"startMs":1791792001040.011}
+ *      where `startMs` (since Task 41) is the moment of the stream's time zero on the server's
+ *      clock, in Unix milliseconds, and `cameraOffsetMs`, when the camera's sender reports have
+ *      told its clock, how far that clock is from the server's for this stream: two streams of
+ *      one camera are lined up by them
  *   2. a binary message: the MP4 init segment
  *   3. binary messages, one MP4 fragment (one frame) each; the first ones come in a burst, from
- *      the newest keyframe on, so a picture is there at once
+ *      the newest keyframe on, so a picture is there at once; between them, now and then, a text
+ *      message {"type":"clock","cameraOffsetMs":-12.5} when the camera's clock became known or
+ *      moved
  *
  * Every connection starts a new MP4 timeline at zero. The server closes with a code that says
  * what to do, and this class keeps the stream coming until it is stopped:
@@ -36,6 +43,18 @@ export interface LiveInit {
   codec: string;
   width: number;
   height: number;
+  /**
+   * The server-clock moment of this connection's time zero, in Unix milliseconds: a frame at
+   * `t` seconds of the media timeline is at `startMs + 1000 t`. Null from a server that does
+   * not say it; a hand-over to another stream then cannot be lined up by time.
+   */
+  startMs: number | null;
+  /**
+   * How far the camera's own clock is from that moment's, in milliseconds: `startMs +
+   * cameraOffsetMs + 1000 t` is the frame's moment on the camera's clock, which one camera keeps
+   * for all its streams. Null while the server does not know it.
+   */
+  cameraOffsetMs: number | null;
 }
 
 /**
@@ -117,13 +136,34 @@ function isInit(value: unknown): value is LiveInit & { type: 'init' } {
   );
 }
 
+function finite(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+/** The camera's clock in a text message between fragments, or null for anything else. */
+function parseClock(data: unknown): number | null {
+  if (typeof data !== 'string') return null;
+  try {
+    const parsed = JSON.parse(data) as { type?: unknown; cameraOffsetMs?: unknown } | null;
+    return parsed?.type === 'clock' ? finite(parsed.cameraOffsetMs) : null;
+  } catch {
+    return null;
+  }
+}
+
 function parseInit(data: unknown): LiveInit | null {
   if (typeof data !== 'string') return null;
   try {
     const parsed: unknown = JSON.parse(data);
-    return isInit(parsed)
-      ? { codec: parsed.codec, width: parsed.width, height: parsed.height }
-      : null;
+    if (!isInit(parsed)) return null;
+    const { startMs, cameraOffsetMs } = parsed as { startMs?: unknown; cameraOffsetMs?: unknown };
+    return {
+      codec: parsed.codec,
+      width: parsed.width,
+      height: parsed.height,
+      startMs: finite(startMs),
+      cameraOffsetMs: finite(cameraOffsetMs),
+    };
   } catch {
     return null;
   }
@@ -136,6 +176,8 @@ export interface LiveStreamOptions {
   onInit: (init: LiveInit) => boolean;
   /** Every binary message, in order: the init segment, then the fragments. */
   onData: (bytes: ArrayBuffer) => void;
+  /** The camera's clock moved, or became known, for this connection (see `LiveInit.cameraOffsetMs`). */
+  onClock?: (cameraOffsetMs: number) => void;
   /** Called when the state or its detail changes, not at every attempt. */
   onState: (state: LiveState, detail?: string) => void;
   /**
@@ -262,7 +304,11 @@ export class LiveStream {
         }
         return;
       }
-      if (!(event.data instanceof ArrayBuffer)) return;
+      if (!(event.data instanceof ArrayBuffer)) {
+        const offset = parseClock(event.data);
+        if (offset !== null) this.options.onClock?.(offset);
+        return;
+      }
       binaryMessages += 1;
       const now = Date.now();
       // The frames of the first burst are milliseconds apart; that is not the camera's pace.

@@ -15,20 +15,23 @@
  */
 import { CLOSE_NO_STREAM, type LiveInit, type WebSocketLike } from './liveStream';
 
+/** The mocked box's description of a stream. It has no clock, so it says neither `startMs` nor `cameraOffsetMs`. */
+type MockInit = Omit<LiveInit, 'startMs' | 'cameraOffsetMs'>;
+
 export const MOCK_LIVE_MARK = 'sim-live-socket-1';
 
 export type MockLiveScript =
   /** Opens, then closes with 4004. */
   | { kind: 'no-stream' }
   /** Opens and describes the stream; no media follows. */
-  | { kind: 'silent'; init: LiveInit }
+  | { kind: 'silent'; init: MockInit }
   /**
    * Opens, describes the stream, then sends opaque bytes: 24 where the init segment would be
    * and `frames` messages of 1, 2, 3… bytes. Only for a media source that is a stand-in too.
    */
-  | { kind: 'frames'; init: LiveInit; frames: number; close?: number };
+  | { kind: 'frames'; init: MockInit; frames: number; close?: number };
 
-const STREAMS: Record<string, LiveInit> = {
+const STREAMS: Record<string, MockInit> = {
   main: { codec: 'hvc1.1.6.L150.90', width: 3840, height: 2160 },
   sub: { codec: 'avc1.64001E', width: 640, height: 360 },
 };

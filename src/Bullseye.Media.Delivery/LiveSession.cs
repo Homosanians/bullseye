@@ -41,6 +41,9 @@ public static class LiveSession
 
     private static readonly TimeSpan CloseTimeout = TimeSpan.FromSeconds(2);
 
+    /// <summary>A move of the camera's clock smaller than this is not worth a message.</summary>
+    private static readonly TimeSpan ClockStep = TimeSpan.FromMilliseconds(1);
+
     /// <summary>
     /// Runs until the session is over and the socket closed or given up on. Does not throw for
     /// anything the viewer, the stream or the socket does. The subscription is disposed when
@@ -114,7 +117,8 @@ public static class LiveSession
     /// <summary>Sends until the subscription ends. Returns the code to close with.</summary>
     private static async Task<WebSocketCloseStatus> PumpAsync(WebSocket socket, LiveSubscription subscription, TimeSpan sendLimit, CancellationToken leaving)
     {
-        var fragmenter = new LiveFragmenter(subscription.Configuration);
+        TimeSpan? told = subscription.CameraOffset;
+        var fragmenter = new LiveFragmenter(subscription.Configuration, told);
 
         // Once the subscription has ended, nothing more is sent: what is still queued is behind
         // the live edge the viewer is about to reconnect to.
@@ -133,6 +137,14 @@ public static class LiveSession
             while (subscription.End == LiveEnd.None && frames.TryRead(out AccessUnit? unit))
             {
                 subscription.Taken(unit);
+
+                // The camera's clock, when it is first known or has moved by a millisecond or more.
+                if (subscription.CameraOffset is { } offset && (told is not { } said || (offset - said).Duration() >= ClockStep))
+                {
+                    told = offset;
+                    await SendAsync(socket, [LiveFragmenter.Clock(offset)], sendLimit, leaving).ConfigureAwait(false);
+                }
+
                 await SendAsync(socket, fragmenter.Push(unit), sendLimit, leaving).ConfigureAwait(false);
             }
         }

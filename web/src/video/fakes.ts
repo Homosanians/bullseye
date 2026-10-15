@@ -182,9 +182,58 @@ export class FakeVideo extends EventTarget implements VideoLike {
   paused = true;
   plays = 0;
   loads = 0;
+  playbackRate = 1;
+  /** 0 until the test says a frame is decoded; HAVE_CURRENT_DATA (2) and more after. */
+  readyState = 0;
   /** Every time the player moved the playhead. */
   seeks: number[] = [];
+  /** The media times of the frames presented, in order (see `present`). */
+  presented: number[] = [];
   private time = 0;
+  private frameCallbacks = new Map<
+    number,
+    (now: number, metadata: { mediaTime: number }) => void
+  >();
+  private nextHandle = 0;
+
+  /**
+   * As Chrome's: the callback runs once, when the next frame is presented, whether the video
+   * is in front or behind another one, playing, or paused after a seek.
+   */
+  requestVideoFrameCallback(callback: (now: number, metadata: { mediaTime: number }) => void) {
+    this.nextHandle += 1;
+    this.frameCallbacks.set(this.nextHandle, callback);
+    return this.nextHandle;
+  }
+
+  cancelVideoFrameCallback(handle: number) {
+    this.frameCallbacks.delete(handle);
+  }
+
+  /** How many frame callbacks wait; a stopped owner leaves none. */
+  get frameCallbacksWaiting(): number {
+    return this.frameCallbacks.size;
+  }
+
+  /**
+   * The browser presents the frame at `mediaTime`: the playhead is there, a frame is decoded,
+   * and every waiting frame callback runs once.
+   */
+  present(mediaTime: number) {
+    this.time = mediaTime;
+    this.readyState = Math.max(this.readyState, 2);
+    this.presented.push(mediaTime);
+    const callbacks = [...this.frameCallbacks.values()];
+    this.frameCallbacks.clear();
+    for (const callback of callbacks) callback(0, { mediaTime });
+  }
+
+  /** A seek the player asked for is done: `seeked`, then the frame at `mediaTime` is presented. */
+  seeked(mediaTime: number) {
+    this.seeking = false;
+    this.emit('seeked');
+    this.present(mediaTime);
+  }
 
   get currentTime() {
     return this.time;

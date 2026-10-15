@@ -20,6 +20,12 @@ import { Status } from '../components/Status';
 import { TextInput } from '../components/TextInput';
 import inputStyles from '../components/TextInput.module.css';
 import { codecWords } from '../video/codecs';
+import {
+  MACHINE_TEXT,
+  PasswordGone,
+  StreamLoginFields,
+  type StreamLoginDraft,
+} from './CameraLoginFields';
 import { describeError, type ErrorMessage } from './errors';
 import { formatProfile, formatResolution } from './format';
 import { LiveTile } from './LiveTile';
@@ -43,13 +49,7 @@ export interface AdoptModalProps {
   onAdopted: (device: Device) => void;
 }
 
-/*
- * Free text typed for a machine, not prose and not a login for this site: the browser
- * must not correct it, capitalise it, or offer to save or fill it.
- */
-const MACHINE_TEXT = { spellCheck: false, autoCapitalize: 'none', autoCorrect: 'off' } as const;
-
-function Problem({
+export function Problem({
   id,
   message,
   ref,
@@ -77,15 +77,6 @@ function Problem({
         </ul>
       )}
     </div>
-  );
-}
-
-/** Said under a password field that was emptied: nothing keeps the password for another try. */
-function PasswordGone({ id }: { id: string }) {
-  return (
-    <p id={id} className={`${styles.wizardHint} ${styles.textSm}`}>
-      The password is not kept. Type it again.
-    </p>
   );
 }
 
@@ -813,11 +804,8 @@ function TestStep({
 }
 
 /** What the manual form keeps when the user comes back to it. The password is never in it. */
-interface ManualDraft {
+interface ManualDraft extends StreamLoginDraft {
   name: string;
-  mainAddress: string;
-  subAddress: string;
-  username: string;
 }
 
 const NO_DRAFT: ManualDraft = { name: '', mainAddress: '', subAddress: '', username: '' };
@@ -846,7 +834,6 @@ function ManualStep({
   const [failure, setFailure] = useState<ErrorMessage | null>(null);
   const [pending, setPending] = useState(false);
   const [emptied, setEmptied] = useState(passwordGone);
-  const emptiedId = useId();
   // The camera's password lives in its input only: read when the form is sent, never in state.
   // It stays in the field when the server refused only what was typed in the fields, so that
   // the user fixes the address and sends again; any other end of a send empties it, and the
@@ -861,9 +848,9 @@ function ManualStep({
   const nameInput = useRef<HTMLInputElement>(null);
   const mainInput = useRef<HTMLInputElement>(null);
   const subInput = useRef<HTMLInputElement>(null);
+  const userInput = useRef<HTMLInputElement>(null);
   const inputOf = { name: nameInput, mainAddress: mainInput, subAddress: subInput };
-  const set = (field: keyof ManualDraft) => (event: { target: { value: string } }) => {
-    const { value } = event.target;
+  const setField = (field: keyof ManualDraft, value: string) => {
     setForm((was) => ({ ...was, [field]: value }));
     // A complaint is about what was typed; typing again withdraws it.
     setErrors((was) => (field in was ? { ...was, [field]: undefined } : was));
@@ -944,51 +931,23 @@ function ManualStep({
           autoComplete="off"
           value={form.name}
           error={errors.name}
-          onChange={set('name')}
+          onChange={(event) => {
+            setField('name', event.target.value);
+          }}
         />
-        <TextInput
-          ref={mainInput}
-          label="Main stream address"
-          name="camera-main-address"
-          placeholder="rtsp://…"
-          {...MACHINE_TEXT}
-          autoComplete="off"
-          value={form.mainAddress}
-          error={errors.mainAddress}
-          onChange={set('mainAddress')}
-        />
-        <TextInput
-          ref={subInput}
-          label="Sub stream address (optional)"
-          name="camera-sub-address"
-          placeholder="rtsp://…"
-          {...MACHINE_TEXT}
-          autoComplete="off"
-          value={form.subAddress}
-          error={errors.subAddress}
-          onChange={set('subAddress')}
-        />
-        <TextInput
-          label="Camera username (optional)"
-          name="camera-user"
-          {...MACHINE_TEXT}
-          autoComplete="off"
-          value={form.username}
-          onChange={set('username')}
-        />
-        <TextInput
-          ref={password}
-          label="Camera password (optional)"
-          name="camera-password"
-          type="password"
-          {...MACHINE_TEXT}
-          autoComplete="new-password"
-          aria-describedby={emptied ? emptiedId : undefined}
-          onChange={() => {
+        <StreamLoginFields
+          value={form}
+          onChange={setField}
+          errors={errors}
+          mainInput={mainInput}
+          subInput={subInput}
+          userInput={userInput}
+          password={password}
+          passwordGone={emptied}
+          onPasswordInput={() => {
             setEmptied(false);
           }}
         />
-        {emptied && <PasswordGone id={emptiedId} />}
         {failure && <Problem ref={alert} message={failure} />}
         <ModalActions>
           <Button block onClick={onBack} disabled={pending}>

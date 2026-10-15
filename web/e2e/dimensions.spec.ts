@@ -85,10 +85,14 @@ test('shell: rail width and top bar height equal the tokens', async ({ page }) =
   expect(icon.width).toBe(await token(page, '--size-icon-rail'));
   expect(icon.height).toBe(await token(page, '--size-icon-rail'));
 
-  // The page content starts 16 px from the rail and from the bar.
+  // The page content starts 16 px from the rail and from the bar: the filter column's heading
+  // row, and the search under it at the same left edge.
+  const filters = page.getByRole('region', { name: 'Device filters' });
+  const heading = await rect(filters.getByRole('heading', { name: 'Filters' }).locator('..'));
   const search = await rect(page.getByRole('searchbox').locator('..'));
+  expect(heading.x - railToken).toBe(await token(page, '--space-4'));
+  expect(heading.y - topbarToken).toBe(await token(page, '--space-4'));
   expect(search.x - railToken).toBe(await token(page, '--space-4'));
-  expect(search.y - topbarToken).toBe(await token(page, '--space-4'));
 });
 
 test('table: header and every row are one row token high', async ({ page }) => {
@@ -119,9 +123,10 @@ test('table: header and every row are one row token high', async ({ page }) => {
   expect(await px(cell, 'font-size')).toBe(await token(page, '--font-size-table'));
   expect(await px(cell, 'padding-left')).toBe(await token(page, '--space-2'));
 
-  // The search field is 16 px above the table.
-  const search = await rect(page.getByRole('searchbox').locator('..'));
-  expect((tops[0] ?? 0) - (search.y + search.height)).toBe(await token(page, '--space-4'));
+  // The toolbar (the Cameras heading and Add camera) is 16 px above the table; the search moved
+  // into the filter column (Task 43).
+  const toolbar = await rect(page.getByRole('button', { name: 'Add camera' }));
+  expect((tops[0] ?? 0) - (toolbar.y + toolbar.height)).toBe(await token(page, '--space-4'));
 });
 
 test('controls are one control token high and cards have the control radius', async ({ page }) => {

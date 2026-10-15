@@ -27,6 +27,46 @@ public class LiveHubTests
     }
 
     [Fact]
+    public void The_cameras_clock_reaches_a_viewer_that_joins_and_every_viewer_when_it_moves()
+    {
+        LiveHub hub = Started();
+        hub.Publish(Key(0));
+        using LiveSubscription before = hub.Subscribe()!;
+        Assert.Null(before.CameraOffset);
+
+        // A sender report: the camera's clock says 08:00:01.250 for the frame at 08:00:01 on the timeline.
+        hub.CameraClock(At(S), StartUtc.AddMilliseconds(1250));
+        using LiveSubscription after = hub.Subscribe()!;
+
+        Assert.Equal(TimeSpan.FromMilliseconds(250), after.CameraOffset);
+        Assert.Equal(TimeSpan.FromMilliseconds(250), before.CameraOffset);
+        hub.CameraClock(At(2 * S), StartUtc.AddMilliseconds(2249));
+        Assert.Equal(TimeSpan.FromMilliseconds(249), before.CameraOffset);
+    }
+
+    [Fact]
+    public void A_new_session_forgets_the_cameras_clock_and_one_before_any_session_is_not_kept()
+    {
+        var idle = new LiveHub(1024 * 1024);
+        idle.CameraClock(At(0), StartUtc);
+        idle.BeginSession(VideoCodec.H264);
+        idle.Publish(Key(0));
+        using (LiveSubscription first = idle.Subscribe()!)
+        {
+            Assert.Null(first.CameraOffset);
+        }
+
+        LiveHub hub = Started();
+        hub.Publish(Key(0));
+        hub.CameraClock(At(0), StartUtc.AddSeconds(1));
+        hub.BeginSession(VideoCodec.H264);
+        hub.Publish(Key(S));
+
+        using LiveSubscription viewer = hub.Subscribe()!;
+        Assert.Null(viewer.CameraOffset);
+    }
+
+    [Fact]
     public void Before_a_keyframe_there_is_nothing_to_subscribe_to()
     {
         var hub = new LiveHub(1024 * 1024);

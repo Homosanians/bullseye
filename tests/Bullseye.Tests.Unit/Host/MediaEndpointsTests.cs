@@ -192,12 +192,31 @@ public sealed class MediaEndpointsTests : IAsyncLifetime, IAsyncDisposable
         var third = await ReceiveAsync(socket);
 
         Assert.Equal(WebSocketMessageType.Text, description.Type);
-        Assert.Equal("{\"type\":\"init\",\"codec\":\"avc1.64001F\",\"width\":640,\"height\":360}", Encoding.UTF8.GetString(description.Payload));
+        // With where the viewer's time zero is on the server's clock (Task 41).
+        Assert.Equal(Delivery.LiveFragmenterTests.Description(0), Encoding.UTF8.GetString(description.Payload));
         Assert.Equal("ftyp", Encoding.ASCII.GetString(init.Payload, 4, 4));
         using var file = new MemoryStream([.. init.Payload, .. first.Payload, .. second.Payload, .. third.Payload]);
         FragmentScan scan = FragmentReader.Read(file);
         Assert.Equal([0L, F, 2 * F], scan.Fragments.Select(fragment => fragment.BaseDecodeTime));
         Assert.False(scan.Truncated);
+    }
+
+    [Fact]
+    public async Task A_video_sender_report_of_the_camera_reaches_the_viewers_description_and_an_audio_one_does_not()
+    {
+        Send(Key(0), Delta(F), Delta(2 * F));
+
+        // The camera's clock says 08:00:00.250 for the video frame at 08:00:00.040 on the timeline.
+        Camera().Callbacks.SenderReport(new RtcpSenderReport(RtspTrackKind.Audio, StartUtc.AddSeconds(5), 777, At(F)));
+        using WebSocket before = await ConnectAsync("/live/gate/sub", Ticket());
+        string beforeText = Encoding.UTF8.GetString((await ReceiveAsync(before)).Payload);
+        Camera().Callbacks.SenderReport(new RtcpSenderReport(RtspTrackKind.Video, StartUtc.AddMilliseconds(250), 1000, At(F)));
+        Camera().Callbacks.SenderReport(new RtcpSenderReport(RtspTrackKind.Video, StartUtc.AddMilliseconds(260), 1000, null));
+        using WebSocket after = await ConnectAsync("/live/gate/sub", Ticket());
+        string afterText = Encoding.UTF8.GetString((await ReceiveAsync(after)).Payload);
+
+        Assert.Equal(Delivery.LiveFragmenterTests.Description(0), beforeText);
+        Assert.EndsWith($",\"startMs\":{Delivery.LiveFragmenterTests.StartMs(0)},\"cameraOffsetMs\":210}}", afterText, StringComparison.Ordinal);
     }
 
     [Fact]

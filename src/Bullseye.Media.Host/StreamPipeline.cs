@@ -361,6 +361,23 @@ public sealed class StreamPipeline
                     }
                 }
             },
+            SenderReport = report =>
+            {
+                // The camera's clock for a moment of the video timeline: what lines this stream up with
+                // the camera's other one in a viewer's hand-over. Audio's clock is not the picture's.
+                lock (_recording)
+                {
+                    if (_closed)
+                    {
+                        return;
+                    }
+
+                    if (report.Track == RtspTrackKind.Video && report.Time is { } time)
+                    {
+                        Hub.CameraClock(time, report.NtpTime);
+                    }
+                }
+            },
             SessionEnded = _ =>
             {
                 // The camera may stay away for hours: what the recorder holds goes to disk now and the

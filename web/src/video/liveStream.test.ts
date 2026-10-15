@@ -105,6 +105,55 @@ test('the description is handed over at the start of every connection', () => {
   expect(inits).toEqual(['avc1.64001F 640x360', 'avc1.64001F 640x360']);
 });
 
+test('the camera’s clock is handed over from the description and from the messages between fragments', () => {
+  const offsets: (number | null)[] = [];
+  const { live, at, data } = stream({
+    onInit: (init) => {
+      offsets.push(init.cameraOffsetMs);
+      return true;
+    },
+    onClock: (offset) => offsets.push(offset),
+  });
+  live.start();
+  const socket = at(0);
+  socket.open();
+  socket.text({ ...INIT, startMs: 1_000_000, cameraOffsetMs: -12.5 });
+  socket.binary([0]);
+  socket.binary([1]);
+  socket.text({ type: 'clock', cameraOffsetMs: -11 });
+  socket.text({ type: 'something else', cameraOffsetMs: 3 });
+  socket.onmessage?.({ data: 'not even JSON' });
+  socket.binary([2]);
+
+  expect(offsets).toEqual([-12.5, -11]);
+  // Text between fragments is no fragment.
+  expect(data).toEqual([1, 1, 1]);
+});
+
+test('where the stream’s time zero is on the server’s clock is handed over, when the server says it', () => {
+  const starts: (number | null)[] = [];
+  const { live, at } = stream({
+    onInit: (init) => {
+      starts.push(init.startMs);
+      return true;
+    },
+  });
+  live.start();
+  at(0).open();
+  at(0).text({ ...INIT, startMs: 1791792001040.011 });
+  at(0).serverCloses(4001);
+  vi.advanceTimersByTime(5000);
+  // A server from before Task 41, or the mocked box, does not say it; nor does a value that is not a time.
+  at(1).open();
+  at(1).text(INIT);
+  at(1).serverCloses(4001);
+  vi.advanceTimersByTime(5000);
+  at(2).open();
+  at(2).text({ ...INIT, startMs: 'soon' });
+
+  expect(starts).toEqual([1791792001040.011, null, null]);
+});
+
 test('a codec the browser cannot play ends the stream with the codec named and no reconnect', () => {
   const { live, states, opened, at } = stream({ onInit: () => false });
   live.start();

@@ -1,6 +1,6 @@
 import { Search } from 'lucide-react';
-import { useState } from 'react';
-import type { Health } from '../../api/types';
+import { useMemo, useState } from 'react';
+import type { Health, HealthAlert } from '../../api/types';
 import { Badge } from '../../components/Badge';
 import { Callout } from '../../components/Callout';
 import { Collapsible } from '../../components/Collapsible';
@@ -12,7 +12,7 @@ import { SegmentedControl } from '../../components/SegmentedControl';
 import { Select } from '../../components/Select';
 import { SettingGroup, SettingRow, SettingSubheading } from '../../components/SettingRow';
 import { Severity } from '../../components/Severity';
-import { Table } from '../../components/Table';
+import { Table, type TableColumn } from '../../components/Table';
 import { TabPanel } from '../../components/Tabs';
 import { UsageBar } from '../../components/UsageBar';
 import { FlaskConical } from 'lucide-react';
@@ -777,6 +777,31 @@ export function SystemSection({
   // The time the relative ages are counted from: when the section was opened.
   const [now] = useState(() => Date.now());
   const alerts = health?.alerts ?? [];
+  // Memoised, so the table draws only the rows that changed (see Table).
+  const columns = useMemo<TableColumn<HealthAlert>[]>(
+    () => [
+      {
+        key: 'severity',
+        header: 'Severity',
+        width: 96,
+        render: (alert) => <Severity level={SEVERITY[alert.severity]} />,
+      },
+      { key: 'message', header: 'Alert', render: (alert) => alert.message },
+      {
+        key: 'camera',
+        header: 'Camera',
+        width: 140,
+        render: (alert) => (alert.cameraId ? (names.get(alert.cameraId) ?? alert.cameraId) : '–'),
+      },
+      {
+        key: 'since',
+        header: 'Since',
+        width: 160,
+        render: (alert) => formatLastEvent(alert.since, now),
+      },
+    ],
+    [names, now],
+  );
   return (
     <>
       <SettingGroup title="Health">
@@ -805,28 +830,7 @@ export function SystemSection({
             rowKey={(alert) => `${alert.kind}-${alert.cameraId ?? ''}-${alert.since}`}
             rows={alerts}
             empty="No alerts."
-            columns={[
-              {
-                key: 'severity',
-                header: 'Severity',
-                width: 96,
-                render: (alert) => <Severity level={SEVERITY[alert.severity]} />,
-              },
-              { key: 'message', header: 'Alert', render: (alert) => alert.message },
-              {
-                key: 'camera',
-                header: 'Camera',
-                width: 140,
-                render: (alert) =>
-                  alert.cameraId ? (names.get(alert.cameraId) ?? alert.cameraId) : '–',
-              },
-              {
-                key: 'since',
-                header: 'Since',
-                width: 160,
-                render: (alert) => formatLastEvent(alert.since, now),
-              },
-            ]}
+            columns={columns}
           />
         </div>
       </SettingGroup>
