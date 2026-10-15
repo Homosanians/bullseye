@@ -85,6 +85,12 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
   const openedFrom = useRef<string | null>(null);
   /** The camera picked from the thumbnails, whose place in the list takes the focus. */
   const pickedHere = useRef<string | null>(null);
+  /**
+   * The camera the user last asked to see large, from the grid or the thumbnails: the tile
+   * that takes the focus back on the grid. Not the camera last drawn large: a pick followed at
+   * once by Escape or Back can come back to the grid before the pick was ever drawn.
+   */
+  const lastChosen = useRef<string | null>(null);
   /** The same, for the render: that camera's heading does not take the focus. */
   const [pickedId, setPickedId] = useState<string | null>(null);
   /** The LQ/HQ choice of the one-camera view, by device id. Without one, it shows main. */
@@ -157,6 +163,8 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
     const scroller = scrollerOf(grid.current);
     scrolledTo.current = scroller?.scrollTop ?? null;
     openedFrom.current = device.id;
+    lastChosen.current = device.id;
+    pickedHere.current = null;
     openedHere.current = true;
     setPickedId(null);
     go(liveHref(device.id));
@@ -164,6 +172,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
   /** Another camera large, from the thumbnails: the same step back to the grid as before. */
   const pickThumbnail = (device: Device) => {
     pickedHere.current = device.id;
+    lastChosen.current = device.id;
     setPickedId(device.id);
     window.location.replace(liveHref(device.id));
   };
@@ -232,11 +241,15 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
     if (was === stagedId || stagedId !== null || was === null) return;
     // The browser's Back took us here: what opened the view is no longer a step back.
     openedHere.current = false;
+    // A pick that was never drawn is no longer waiting for the focus either.
+    pickedHere.current = null;
+    const back = lastChosen.current ?? was;
+    lastChosen.current = null;
     const scroller = scrollerOf(grid.current);
     if (scroller && scrolledTo.current !== null) scroller.scrollTop = scrolledTo.current;
     scrolledTo.current = null;
     const tile = [...(grid.current?.querySelectorAll<HTMLElement>('[data-device]') ?? [])].find(
-      (figure) => figure.dataset.device === was,
+      (figure) => figure.dataset.device === back,
     );
     const opener = tile?.querySelector<HTMLElement>('[data-open]');
     if (opener) {
@@ -247,7 +260,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
     }
     // Another camera was picked in the view than the one opened: the scroll position kept is
     // the first one's, so the tile with the focus is brought into view.
-    if (tile && was !== openedFrom.current && typeof tile.scrollIntoView === 'function') {
+    if (tile && back !== openedFrom.current && typeof tile.scrollIntoView === 'function') {
       tile.scrollIntoView({ block: 'nearest' });
     }
     openedFrom.current = null;

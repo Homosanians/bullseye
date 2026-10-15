@@ -463,6 +463,29 @@ test('the control bar works from the keyboard: pause, LQ/HQ and full screen', as
   }
 });
 
+test('a thumbnail picked and left before it was drawn large still takes the focus back on the grid', async () => {
+  const user = userEvent.setup();
+  const { gatePlays } = renderRoute();
+  await gatePlays();
+  await user.click(screen.getByRole('button', { name: 'Show Gate large' }));
+  await screen.findByRole('heading', { level: 2, name: 'Gate' });
+
+  // Orchard is picked, and the address is back on the grid before the pick's own change of
+  // address is handled: the view goes from Gate straight back to the grid, as it can in a busy
+  // browser when Escape follows the pick at once.
+  act(() => {
+    screen.getByRole('button', { name: 'Show Orchard large' }).click();
+    window.history.replaceState(null, '', '#/live');
+  });
+
+  await waitFor(() => {
+    expect(screen.queryByRole('heading', { level: 2, name: 'Gate' })).not.toBeInTheDocument();
+  });
+  expect(screen.queryByRole('heading', { level: 2, name: 'Orchard' })).not.toBeInTheDocument();
+  // The focus is on the camera last asked for, not on the one last drawn large.
+  expect(screen.getByRole('button', { name: 'Show Orchard large' })).toHaveFocus();
+});
+
 test('a pause ends when the view closes or another camera is picked', async () => {
   frameToCopy();
   try {
