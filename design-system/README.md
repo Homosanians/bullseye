@@ -699,6 +699,27 @@ New tokens in fix round 1: `--color-surface-menu-active` (`#f4f4f7` / `#232528`:
 
 Not built: the date-range popover with quick ranges (not cheap enough for this task); the weekly schedule editor; the notification matrix (no server yet); the "How it works" flow diagram as a component (the collapsible card is there to hold one).
 
+## Devices (Task 43)
+
+Patterns from `ui-patterns-reference.md` sections 4, 5 and 9 ("Devices with filters"). No new tokens: the filter column uses `--size-filter-sidebar` (244) and `--size-list-row-dense` (24), the panel `--size-side-panel` (400).
+
+| Component | API | Pattern |
+|---|---|---|
+| `FilterColumn`, `FilterGroup` (`web/src/components/FilterColumn.tsx`) | `FilterColumn({label, open, onOpenChange, top?, activeCount?, footer?, children})`; `FilterGroup({title, options: {value,label,count,checked}[], onToggle(value), empty?, defaultOpen?})` | The collapsible filter column at the left of a list: a region named by `label` with a "Filters" heading and a fold toggle (`aria-expanded`; folded it is a 48 px strip with a badge of the filters set, and on a phone a "Filters" bar above the list). `top` holds the search and the list \| grid switch at the column's full width. Each group is a `Collapsible` heading (h3) over 24 px checkbox rows named "Online (8)", the count in tertiary text. For Detections and Logs later as well |
+| `Readings`, `SoftLink` (`web/src/components/Readings.tsx`) | `Readings({label, items: {key, icon?, text, tone?}[]})`; `SoftLink({href, icon?, children})` | The side panel overview's row of reading chips (24 px capsules, a 16 px glyph, status tones only where they mean something) and its full-width soft action (32 px, bar fill, accent text: "View recordings") |
+| `Table` (changed) | unchanged props | Body rows are memoised: a row is drawn again only when its row object, its selection or the columns change. The rows get one stable select function that calls the latest `selection.onSelect`. A screen that refreshes keeps unchanged objects (`reconcile` in `screens/devices/deviceFilters.ts`) and memoises its columns |
+| `CameraPanel` (`web/src/screens/settings/CameraPanel.tsx`) | `CameraPanel({device, names, global, modal, onClose, onSaved, onDirty, overview})` | The one camera panel: the Overview tab is what the page passes (Settings › Cameras: the facts; Devices: picture, readings, facts and actions); the Settings tab is the camera's overrides with its save bar, as Task 42 built it |
+| `StreamLoginFields` (`web/src/screens/CameraLoginFields.tsx`) | `StreamLoginFields({value, onChange(field, text), errors, mainInput, subInput, userInput, password, passwordGone, onPasswordInput})` | The wizard's "Add by stream address" fields (main and sub address, user name, password kept in its input only), shared by the wizard and "Replace login" |
+| `LiveTile` (extended) | `linkTitle?` | The tooltip of the name link (the grid's names open the panel: "Details of Gate") |
+
+Rules for the Devices screen:
+
+- **Table.** 32 px rows: status dot, type glyph, name (the row's button), status word in colour (a key glyph and "needs its login" for a camera whose login cannot be opened), model, address, last event as a relative time, recording mode, recording resolution (4K, 2K, HD from the main stream's height; "–" until measured). Every text column sorts. The table never squeezes Name under 140 px: beside a docked panel the last-event and resolution columns give way; on a phone it keeps dot, name and status; otherwise its box scrolls sideways.
+- **Filters** count within the search and the other groups (a count says what checking the box shows). Within a group values widen the list, between groups they narrow it. The filters, the search, the view, the sort and the open camera are in the address (`#/devices/gate?status=online&model=Dome%25202K&sort=name&dir=desc`); filters change it without a history entry, opening a camera adds one.
+- **Panel.** Docked at desktop width (the list ends before it), modal on a phone. Another row swaps it; with unsaved settings it asks "Discard changes to Gate?" first. Escape and × return the focus to the row (or the grid's name); after Remove, to the row that took its place.
+- **Overview.** The sub stream small (no switch), readings, "View recordings", a danger callout with "Replace login" when health says the login cannot be opened, a warning callout with the recorder's words when it does not run what was asked, the facts (never a login), and the text actions Rename \| Replace login \| Remove camera (red; it confirms and says the footage is kept, D19).
+- **Live updates.** The list and health are read every 10 s while the tab shows and on focus; unchanged rows are not drawn again; a status change of the open camera is said in the screen's polite region.
+
 ## Fonts and icons
 
 ### Typeface: Lato
