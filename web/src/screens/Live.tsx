@@ -1,11 +1,12 @@
-import { useEffect, useMemo, useState, type CSSProperties } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { useApi } from '../api/context';
 import { sessionLost } from '../api/sessionLost';
 import type { Device, StreamRole } from '../api/types';
 import { Button } from '../components/Button';
 import { Status } from '../components/Status';
 import { LiveGridContext, type LiveGridShared } from '../video/context';
-import { ConnectionSlots, sharedSessionCheck } from '../video/liveGrid';
+import { ConnectionSlots, PreparedOne, sharedSessionCheck } from '../video/liveGrid';
+import type { ScreenProps } from './areas';
 import { describeError } from './errors';
 import { LiveTile } from './LiveTile';
 import styles from './screens.module.css';
@@ -18,6 +19,36 @@ export function columnsFor(count: number): number {
   return Math.max(1, Math.min(6, Math.ceil(Math.sqrt(count))));
 }
 
+/** The address of a camera's one-camera view; `#/live` is the grid. */
+export function liveHref(deviceId?: string): string {
+  return deviceId === undefined ? '#/live' : `#/live/${encodeURIComponent(deviceId)}`;
+}
+
+/** The camera a path of the live area opens large, or null for the grid. */
+export function openedIn(path: string): string | null {
+  const [first = ''] = path.split('/');
+  if (first === '') return null;
+  try {
+    return decodeURIComponent(first);
+  } catch {
+    return first;
+  }
+}
+
+/** Goes to another address of the app; the address is the router. */
+function go(hash: string): void {
+  window.location.hash = hash;
+}
+
+/** The nearest ancestor that scrolls: the screen area of the shell. */
+function scrollerOf(element: Element | null): Element | null {
+  for (let at = element?.parentElement ?? null; at !== null; at = at.parentElement) {
+    const { overflowY } = getComputedStyle(at);
+    if (overflowY === 'auto' || overflowY === 'scroll') return at;
+  }
+  return document.scrollingElement;
+}
+
 type Load =
   | { status: 'loading' }
   | { status: 'ready'; devices: Device[] }
@@ -26,14 +57,24 @@ type Load =
 /**
  * The live grid: every camera's sub stream, the main stream where a tile is switched to it.
  * Only tiles on screen play, and at most `MAX_LIVE_CONNECTIONS` of them at once.
+ *
+ * `#/live/<id>` shows one camera large, on its main stream, over the grid: the same tile, so
+ * its sub picture stays on screen until main has taken over. The other tiles let their streams
+ * go after a while; back on the grid, the scroll position and the focus are where they were.
  */
-export function Live() {
+export function Live({ path = '' }: Partial<ScreenProps>) {
   const api = useApi();
   const [load, setLoad] = useState<Load>({ status: 'loading' });
   const [attempt, setAttempt] = useState(0);
   /** The streams the user chose, by device id. A tile without a choice plays the sub stream. */
   const [chosen, setChosen] = useState<Record<string, StreamRole>>({});
   const [announcement, setAnnouncement] = useState<string | null>(null);
+  const opened = openedIn(path);
+  const grid = useRef<HTMLUListElement>(null);
+  /** True when the view was opened from this grid, so that going back is the browser's Back. */
+  const openedHere = useRef(false);
+  /** Where the grid was scrolled when a camera was opened. */
+  const scrolledTo = useRef<number | null>(null);
 
   useEffect(() => {
     let current = true;
@@ -83,11 +124,81 @@ export function Live() {
         return signedIn;
       }),
       announce: setAnnouncement,
+      prepared: new PreparedOne(),
     }),
     [api],
   );
 
   const devices = load.status === 'ready' ? load.devices : [];
+  const openedDevice =
+    opened === null ? null : (devices.find((device) => device.id === opened) ?? null);
+  const unknown = opened !== null && load.status === 'ready' && openedDevice === null;
+  const stagedId = openedDevice?.id ?? null;
+
+  const open = (device: Device) => {
+    const scroller = scrollerOf(grid.current);
+    scrolledTo.current = scroller?.scrollTop ?? null;
+    openedHere.current = true;
+    go(liveHref(device.id));
+  };
+  const close = () => {
+    if (openedHere.current) {
+      openedHere.current = false;
+      window.history.back();
+    } else {
+      go(liveHref());
+    }
+  };
+
+  // Escape leaves the one-camera view, wherever the focus is in it.
+  useEffect(() => {
+    if (stagedId === null) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !event.defaultPrevented) {
+        event.preventDefault();
+        close();
+      }
+    };
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+    };
+  });
+
+  // Said once when the view opens and once when it closes.
+  const [announced, setAnnounced] = useState<string | null>(null);
+  if (announced !== stagedId) {
+    setAnnounced(stagedId);
+    if (stagedId !== null) {
+      setAnnouncement(`${openedDevice?.name ?? stagedId}, shown large on the main stream.`);
+    } else if (announced !== null) {
+      setAnnouncement('All cameras.');
+    }
+  }
+
+  // Back on the grid, the scroll position is where it was and the focus is on the tile that
+  // was opened.
+  const before = useRef<string | null>(null);
+  useEffect(() => {
+    const was = before.current;
+    before.current = stagedId;
+    if (was === stagedId || stagedId !== null || was === null) return;
+    // The browser's Back took us here: what opened the view is no longer a step back.
+    openedHere.current = false;
+    const scroller = scrollerOf(grid.current);
+    if (scroller && scrolledTo.current !== null) scroller.scrollTop = scrolledTo.current;
+    scrolledTo.current = null;
+    const tile = [...(grid.current?.querySelectorAll<HTMLElement>('[data-device]') ?? [])].find(
+      (figure) => figure.dataset.device === was,
+    );
+    const opener = tile?.querySelector<HTMLElement>('[data-open]');
+    if (opener) {
+      // The focus coming back is not the user's wish to open the camera again (see LiveTile).
+      opener.dataset.returning = '';
+      opener.focus({ preventScroll: true });
+      delete opener.dataset.returning;
+    }
+  }, [stagedId]);
 
   return (
     <div className={styles.page}>
@@ -108,6 +219,11 @@ export function Live() {
           </Button>
         </div>
       )}
+      {unknown && (
+        <p className={styles.message}>
+          There is no camera “{opened}” on this box. <a href={liveHref()}>Show all cameras</a>
+        </p>
+      )}
       {load.status === 'ready' && devices.length === 0 && (
         <p className={styles.message}>
           No camera is added yet. <a href="#/devices">Add one under Devices</a>
@@ -116,6 +232,7 @@ export function Live() {
       {devices.length > 0 && (
         <LiveGridContext value={shared}>
           <ul
+            ref={grid}
             className={styles.liveGrid}
             aria-label="Cameras"
             style={{ '--live-columns': columnsFor(devices.length) } as CSSProperties}
@@ -125,15 +242,27 @@ export function Live() {
               // A camera with one stream has only "main"; the tile plays what there is.
               const fallback = roles.includes('sub') ? 'sub' : 'main';
               const wanted = chosen[device.id];
-              const role = wanted !== undefined && roles.includes(wanted) ? wanted : fallback;
+              const gridRole = wanted !== undefined && roles.includes(wanted) ? wanted : fallback;
+              const staged = device.id === stagedId;
+              const role = staged && roles.includes('main') ? 'main' : gridRole;
               const playing = device.streams.find((stream) => stream.role === role);
+              const codecs = Object.fromEntries(
+                device.streams.map((stream) => [stream.role, stream.codec]),
+              ) as Partial<Record<StreamRole, string | null>>;
+              const covered = stagedId !== null && !staged;
               return (
-                <li key={device.id}>
+                <li
+                  key={device.id}
+                  className={staged ? styles.stageSlot : undefined}
+                  // Under the one-camera view: out of reach of the keyboard and of screen readers.
+                  inert={covered}
+                >
                   <LiveTile
                     deviceId={device.id}
                     name={device.name}
                     stream={role}
                     codec={playing?.codec}
+                    codecs={codecs}
                     frameRate={playing?.frameRate}
                     offline={device.status === 'offline'}
                     order={index}
@@ -142,6 +271,11 @@ export function Live() {
                     onStreamChange={(next) => {
                       setChosen((previous) => ({ ...previous, [device.id]: next }));
                     }}
+                    onOpen={() => {
+                      open(device);
+                    }}
+                    stage={staged ? { onClose: close } : undefined}
+                    suspended={covered}
                   />
                 </li>
               );

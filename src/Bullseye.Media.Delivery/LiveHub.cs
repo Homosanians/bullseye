@@ -48,15 +48,38 @@ public sealed class LiveSubscription : IDisposable
     private IReadOnlyList<AccessUnit> _backlog;
     private long _waitingBytes;
     private int _end;
+    private long _cameraOffsetTicks;
 
     private readonly LiveMemoryBudget? _budget;
 
-    internal LiveSubscription(LiveHub hub, CodecConfiguration configuration, IReadOnlyList<AccessUnit> backlog, LiveMemoryBudget? budget = null)
+    internal LiveSubscription(LiveHub hub, CodecConfiguration configuration, IReadOnlyList<AccessUnit> backlog, TimeSpan? cameraOffset, LiveMemoryBudget? budget = null)
     {
         _hub = hub;
         Configuration = configuration;
         _backlog = backlog;
         _budget = budget;
+        _cameraOffsetTicks = cameraOffset?.Ticks ?? UnknownOffset;
+    }
+
+    /// <summary>What stands for "not known" in <see cref="_cameraOffsetTicks"/>.</summary>
+    internal const long UnknownOffset = long.MinValue;
+
+    /// <summary>
+    /// How far the camera's own clock is ahead of the stream's timeline (behind when negative):
+    /// a frame at time t was taken at t plus this on the camera's clock. Known from the camera's
+    /// sender reports, null until the first of this session. Two streams of one camera are
+    /// anchored to the timeline apart; their offsets are what lines them up. It moves a little
+    /// while the timeline slews; read it again for the latest. Safe from any thread.
+    /// </summary>
+    public TimeSpan? CameraOffset
+    {
+        get
+        {
+            long ticks = Interlocked.Read(ref _cameraOffsetTicks);
+            return ticks == UnknownOffset ? null : TimeSpan.FromTicks(ticks);
+        }
+
+        internal set => Interlocked.Exchange(ref _cameraOffsetTicks, value?.Ticks ?? UnknownOffset);
     }
 
     public VideoCodec Codec => Configuration.Codec;
@@ -273,6 +296,7 @@ public sealed class LiveHub
     private CodecConfiguration? _configuration;
     private MediaTime? _last;
     private int _codec = NoCodec;
+    private TimeSpan? _cameraOffset;
 
     // What the receive thread brought and nobody has applied yet. Added to by the receive thread
     // only, taken from under the lock only.
@@ -412,6 +436,23 @@ public sealed class LiveHub
     public void EndSession() => Post(new Pending(Step.End, null, null, false, default));
 
     /// <summary>
+    /// The camera's clock for a moment of the current session: an RTCP sender report, with its
+    /// timestamp placed on the stream's timeline. Every viewer, and each one that joins, is told
+    /// how far the camera's clock is from the timeline (<see cref="LiveSubscription.CameraOffset"/>).
+    /// Before the first session it is ignored; a new session forgets it. Called from the receive
+    /// thread; does not wait.
+    /// </summary>
+    public void CameraClock(MediaTime time, DateTimeOffset cameraTime)
+    {
+        if (_receivedCodec == NoCodec)
+        {
+            return;
+        }
+
+        Post(new Pending(Step.Clock, null, null, false, default, cameraTime - time.ToUtc()));
+    }
+
+    /// <summary>
     /// Takes one frame of the current session: into the cache and to every viewer. Frames before
     /// the first session and after <see cref="Close"/> are ignored. Called from the receive
     /// thread; does not wait and does not throw.
@@ -453,7 +494,7 @@ public sealed class LiveHub
                 return null;
             }
 
-            var subscription = new LiveSubscription(this, configuration, backlog, _budget);
+            var subscription = new LiveSubscription(this, configuration, backlog, _cameraOffset, _budget);
             _budget?.Register(subscription);
             _viewers.Add(subscription);
             _open++;
@@ -644,11 +685,21 @@ public sealed class LiveHub
                 StartOver();
                 _configuration = null;
                 _last = null;
+                _cameraOffset = null;
                 break;
             case Step.End:
                 StartOver();
                 _configuration = null;
                 _last = null;
+                _cameraOffset = null;
+                break;
+            case Step.Clock:
+                _cameraOffset = pending.Offset;
+                foreach (LiveSubscription viewer in _viewers)
+                {
+                    viewer.CameraOffset = pending.Offset;
+                }
+
                 break;
             case Step.Overflow:
                 // Frames are missing from here on: what follows does not join up with what a viewer has.
@@ -762,8 +813,9 @@ public sealed class LiveHub
         Begin,
         End,
         Overflow,
+        Clock,
     }
 
     /// <summary>One thing the receive thread brought: a frame with what its front said about parameter sets, or a mark.</summary>
-    private readonly record struct Pending(Step Step, AccessUnit? Unit, CodecConfiguration? Carried, bool Unreadable, VideoCodec Codec);
+    private readonly record struct Pending(Step Step, AccessUnit? Unit, CodecConfiguration? Carried, bool Unreadable, VideoCodec Codec, TimeSpan Offset = default);
 }

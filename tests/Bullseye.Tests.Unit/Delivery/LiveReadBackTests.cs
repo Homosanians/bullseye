@@ -62,7 +62,7 @@ public class LiveReadBackTests
         Assert.Equal(2 + Received, messages.Count);
         CodecConfiguration configuration = CodecConfiguration.FromAnnexB(codec, units[0].Data);
         Assert.Equal(
-            $"{{\"type\":\"init\",\"codec\":\"{configuration.CodecString}\",\"width\":{FfmpegReadBackTests.Width},\"height\":{FfmpegReadBackTests.Height}}}",
+            $"{{\"type\":\"init\",\"codec\":\"{configuration.CodecString}\",\"width\":{FfmpegReadBackTests.Width},\"height\":{FfmpegReadBackTests.Height},\"startMs\":{(units[SecondKeyframe].Time.Ticks / 90m).ToString("0.###", CultureInfo.InvariantCulture)}}}",
             messages[0].Text);
         Assert.Equal(["ftyp", "moov"], Mp4Box.Parse(messages[1].Payload).Select(box => box.Type));
         Assert.All(viewer.Fragments, fragment => Assert.Equal(["moof", "mdat"], Mp4Box.Parse(fragment.Payload).Select(box => box.Type)));

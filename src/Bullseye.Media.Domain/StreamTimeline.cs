@@ -95,6 +95,25 @@ public sealed class StreamTimeline
     /// </summary>
     public void Restart() => _restarted = _started;
 
+    /// <summary>
+    /// The time a frame with this timestamp would be given now, without mapping it: no anchor
+    /// moves, no drift is learnt, nothing is remembered. Null before the first packet, and after
+    /// <see cref="Restart"/> until the new session's first packet is mapped. It relates an RTCP
+    /// sender report, which names a timestamp and the camera's clock for it, to this timeline.
+    /// Same thread as <see cref="Map"/>.
+    /// </summary>
+    public MediaTime? TimeOf(uint rtpTimestamp)
+    {
+        if (!_started || _restarted)
+        {
+            return null;
+        }
+
+        // The shortest signed distance from the newest timestamp, as the unwrapper takes it.
+        long rtp = _lastRtp + unchecked((int)(rtpTimestamp - (uint)_lastRtp));
+        return new MediaTime(_anchorTime.Ticks + ((rtp - _anchorRtp) * MediaTime.ClockRate / _clockRate));
+    }
+
     public TimelineSample Map(uint rtpTimestamp)
     {
         long rtp = _unwrapper.Unwrap(rtpTimestamp);

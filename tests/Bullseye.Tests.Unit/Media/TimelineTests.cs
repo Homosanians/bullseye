@@ -100,6 +100,48 @@ public class StreamTimelineTests
     }
 
     [Fact]
+    public void The_time_of_a_timestamp_is_what_a_frame_with_it_would_get_and_moves_nothing()
+    {
+        StreamTimeline timeline = NewTimeline();
+        Assert.Null(timeline.TimeOf(1_000));
+        timeline.Map(1_000);
+        _time.Advance(TimeSpan.FromMilliseconds(55));
+
+        // A sender report for a timestamp two frames on, and one for a frame already past.
+        MediaTime? ahead = timeline.TimeOf(1_000 + 7_200);
+        MediaTime? behind = timeline.TimeOf(unchecked((uint)(1_000 - 3_600)));
+
+        Assert.Equal(Start + (2 * Frame), ahead?.ToUtc());
+        Assert.Equal(Start - Frame, behind?.ToUtc());
+        // The frame that really comes next is mapped as if nobody had asked.
+        Assert.Equal(Start + Frame, timeline.Map(1_000 + 3_600).Time.ToUtc());
+        Assert.Equal(Start + (2 * Frame), timeline.TimeOf(1_000 + 7_200)?.ToUtc());
+    }
+
+    [Fact]
+    public void The_time_of_a_timestamp_crosses_the_32_bit_wrap()
+    {
+        StreamTimeline timeline = NewTimeline();
+        uint beforeWrap = uint.MaxValue - 1_799;
+        timeline.Map(beforeWrap);
+
+        Assert.Equal(Start + Frame, timeline.TimeOf(unchecked(beforeWrap + 3_600))?.ToUtc());
+    }
+
+    [Fact]
+    public void After_a_restart_no_timestamp_has_a_time_until_the_new_session_is_anchored()
+    {
+        StreamTimeline timeline = NewTimeline();
+        timeline.Map(1_000);
+        timeline.Restart();
+
+        Assert.Null(timeline.TimeOf(500_000));
+        _time.Advance(TimeSpan.FromSeconds(3));
+        timeline.Map(500_000);
+        Assert.Equal(Start + TimeSpan.FromSeconds(3), timeline.TimeOf(500_000)?.ToUtc());
+    }
+
+    [Fact]
     public void Time_advances_by_the_rtp_delta_not_by_arrival_time()
     {
         StreamTimeline timeline = NewTimeline();
