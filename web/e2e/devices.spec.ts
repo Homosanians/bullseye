@@ -1,7 +1,19 @@
+import type { Page } from '@playwright/test';
 import { columnTexts, expect, openDevices, test } from './fixtures';
 
 const NAME = 2;
 const ADDRESS = 5;
+
+async function noSidewaysScroll(page: Page) {
+  const { scrollWidth, clientWidth } = await page.evaluate(() => {
+    const main = document.querySelector('main');
+    return { scrollWidth: main?.scrollWidth ?? 0, clientWidth: main?.clientWidth ?? 0 };
+  });
+  expect(scrollWidth, 'main scrolls sideways').toBeLessThanOrEqual(clientWidth);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+    page.viewportSize()?.width ?? 0,
+  );
+}
 
 test('the device table renders every column and device', async ({ page }) => {
   const table = await openDevices(page);
@@ -13,9 +25,9 @@ test('the device table renders every column and device', async ({ page }) => {
     'Status',
     'Model',
     'Address',
-    'Link quality',
     'Last event',
     'Recording mode',
+    'Recording resolution',
   ]);
   await expect(table.locator('tbody tr')).toHaveCount(10);
 
@@ -27,23 +39,23 @@ test('the device table renders every column and device', async ({ page }) => {
     'Online',
     'Bullet 4K',
     '192.168.1.21',
-    '–',
     'None',
     'Always',
+    '4K',
   ]);
   // The type icon and the status dot are drawn, not only named.
   await expect(gate.locator('td').nth(1).locator('svg')).toBeVisible();
   await expect(gate.locator('[data-tone="success"]')).toBeVisible();
-  await expect(table.getByRole('row', { name: /Workshop/ }).locator('[data-tone]')).toHaveAttribute(
-    'data-tone',
-    'danger',
-  );
+  const workshop = table.getByRole('row', { name: /Workshop/ });
+  await expect(workshop.locator('[data-tone]')).toHaveAttribute('data-tone', 'danger');
+  // The demo's camera that needs its login is marked in its status cell, in words as well.
+  await expect(workshop.getByRole('cell').nth(3)).toHaveText('Offline, needs its login');
   await expect(
     table
       .getByRole('row', { name: /Cellar/ })
       .getByRole('cell')
       .nth(7),
-  ).toHaveText('None');
+  ).toHaveText('Never');
 });
 
 test('sorting by a header orders the rows and flips on the second click', async ({ page }) => {
@@ -110,7 +122,7 @@ test('searching filters by name, model and address', async ({ page }) => {
   expect(await columnTexts(table, NAME)).toEqual(['Orchard']);
 
   await search.fill('no such camera');
-  await expect(table.getByRole('cell', { name: 'No devices match the search.' })).toBeVisible();
+  await expect(table.getByText('No cameras match the filters.')).toBeVisible();
 
   await search.fill('');
   await expect(table.locator('tbody tr')).toHaveCount(10);
@@ -125,39 +137,207 @@ test('search and sort work together', async ({ page }) => {
   expect(await columnTexts(table, NAME)).toEqual(['Dune', 'Gantry', 'Gate', 'Orchard']);
 });
 
-test('a row is selected by a click anywhere on it, and by the keyboard', async ({ page }) => {
+test('the filters, the sort and the open camera survive a reload', async ({ page }) => {
+  const table = await openDevices(page);
+  const filters = page.getByRole('region', { name: 'Device filters' });
+
+  await filters.getByRole('checkbox', { name: /^Online/ }).check();
+  await filters.getByRole('checkbox', { name: /^Bullet 4K/ }).check();
+  await table.getByRole('columnheader', { name: 'Name' }).getByRole('button').click();
+  await table.getByRole('button', { name: 'Gantry' }).click();
+  await expect(page.getByRole('complementary', { name: 'Gantry' })).toBeVisible();
+  await expect(page).toHaveURL(/#\/devices\/gantry\?status=online&model=Bullet%25204K&sort=name$/);
+
+  await page.reload();
+
+  await expect(page.getByRole('complementary', { name: 'Gantry' })).toBeVisible();
+  await expect(filters.getByRole('checkbox', { name: /^Online/ })).toBeChecked();
+  await expect(filters.getByRole('checkbox', { name: /^Bullet 4K/ })).toBeChecked();
+  expect(await columnTexts(table, NAME)).toEqual(['Gantry', 'Gate', 'Orchard']);
+});
+
+test('a row opens the docked panel beside the table, by pointer and keyboard', async ({ page }) => {
   const table = await openDevices(page);
   const hall = table.getByRole('row', { name: /Hall/ });
-  const yard = table.getByRole('row', { name: /Yard/ });
-  const selectedFill = await page.evaluate(() => {
-    const probe = document.createElement('span');
-    probe.style.color = 'var(--color-surface-selected)';
-    document.body.append(probe);
-    const colour = getComputedStyle(probe).color;
-    probe.remove();
-    return colour;
-  });
-
-  const pressed = table.locator('button[aria-pressed="true"]');
 
   // The Model cell, not the name: the whole row is the target.
   await hall.getByRole('cell', { name: 'Turret 2K' }).click();
+  const panel = page.getByRole('complementary', { name: 'Hall' });
+  await expect(panel).toBeVisible();
+  await expect(panel.getByRole('heading', { name: 'Hall' })).toBeFocused();
   await expect(hall.getByRole('button', { name: 'Hall' })).toHaveAttribute('aria-pressed', 'true');
-  await expect(hall.getByRole('cell').nth(4)).toHaveCSS('background-color', selectedFill);
-  await expect(pressed).toHaveCount(1);
 
-  await yard.getByRole('button', { name: 'Yard' }).focus();
-  await page.keyboard.press('Space');
-  await expect(pressed).toHaveText(['Yard']);
+  // The table narrows: it ends before the panel, and no column is squeezed to nothing.
+  const tableBox = await table.boundingBox();
+  const panelBox = await panel.boundingBox();
+  if (!tableBox || !panelBox) throw new Error('the table or the panel is not rendered');
+  expect(tableBox.x + tableBox.width).toBeLessThanOrEqual(panelBox.x);
+  const nameCell = await hall.getByRole('cell').nth(2).boundingBox();
+  expect(nameCell?.width ?? 0).toBeGreaterThanOrEqual(140);
 
-  await page.keyboard.press('ArrowDown');
+  // Escape returns the focus to the row; the arrows move along the rows; Enter opens another.
+  await page.keyboard.press('Escape');
+  await expect(panel).toHaveCount(0);
   await expect(hall.getByRole('button', { name: 'Hall' })).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(table.getByRole('button', { name: 'Porch' })).toBeFocused();
   await page.keyboard.press('Enter');
-  await expect(pressed).toHaveText(['Hall']);
+  await expect(page.getByRole('complementary', { name: 'Porch' })).toBeVisible();
 
-  // Selecting the selected row again clears the selection.
-  await page.keyboard.press('Enter');
-  await expect(pressed).toHaveCount(0);
+  // Another row swaps the panel's camera while it stays open.
+  await table.getByRole('button', { name: 'Yard' }).click();
+  await expect(page.getByRole('complementary', { name: 'Yard' })).toBeVisible();
+  await expect(page.getByRole('complementary')).toHaveCount(1);
+
+  // The open camera's row again closes it.
+  await table.getByRole('button', { name: 'Yard' }).click();
+  await expect(page.getByRole('complementary')).toHaveCount(0);
+});
+
+test('unsaved camera settings ask before another camera takes the panel', async ({ page }) => {
+  const table = await openDevices(page);
+  await table.getByRole('button', { name: 'Gate' }).click();
+  const panel = page.getByRole('complementary', { name: 'Gate' });
+  await panel.getByRole('tab', { name: 'Settings' }).click();
+  const days = panel.getByRole('spinbutton', { name: 'Total days' });
+  await days.fill('12');
+  await expect(panel.getByText('1 unsaved change')).toBeVisible();
+
+  await table.getByRole('button', { name: 'Yard' }).click();
+  const ask = page.getByRole('dialog', { name: 'Discard changes to Gate?' });
+  await expect(ask).toBeVisible();
+  await ask.getByRole('button', { name: 'Cancel' }).click();
+  await expect(days).toHaveValue('12');
+
+  await panel.getByRole('button', { name: 'Save' }).click();
+  await expect(panel.getByText(/Saved for this camera at/)).toBeVisible();
+  await table.getByRole('button', { name: 'Yard' }).click();
+  await expect(page.getByRole('complementary', { name: 'Yard' })).toBeVisible();
+});
+
+test('the overview of the camera that needs its login says why and takes a new login', async ({
+  page,
+}) => {
+  const table = await openDevices(page);
+  await table.getByRole('button', { name: 'Workshop' }).click();
+  const panel = page.getByRole('complementary', { name: 'Workshop' });
+
+  await expect(panel.getByRole('figure', { name: 'Workshop' })).toBeVisible();
+  await expect(panel.getByRole('list', { name: 'Readings' })).toContainText('Offline');
+  await expect(panel).toContainText('The login of this camera cannot be opened');
+  await expect(panel.getByRole('link', { name: 'View recordings' })).toHaveAttribute(
+    'href',
+    '#/timeline/workshop',
+  );
+
+  await panel
+    .getByRole('group', { name: 'Actions for Workshop' })
+    .getByRole('button', {
+      name: 'Replace login',
+    })
+    .click();
+  const dialog = page.getByRole('dialog', { name: 'Replace the login of Workshop' });
+  await dialog.getByLabel('Main stream address').fill('rtsp://192.0.2.10/main');
+  await dialog.getByLabel('Camera username (optional)').fill('viewer');
+  await dialog.getByLabel('Camera password (optional)').fill('made-up-3');
+  await dialog.getByRole('button', { name: 'Save login' }).click();
+
+  await expect(dialog).toHaveCount(0);
+  await expect(panel).not.toContainText('cannot be opened');
+  await expect(
+    table
+      .getByRole('row', { name: /Workshop/ })
+      .getByRole('cell')
+      .nth(3),
+  ).toHaveText('Offline');
+});
+
+test('rename and remove from the panel', async ({ page }) => {
+  const table = await openDevices(page);
+  await table.getByRole('button', { name: 'Porch' }).click();
+  const panel = page.getByRole('complementary', { name: 'Porch' });
+
+  await panel.getByRole('button', { name: 'Rename' }).click();
+  const rename = page.getByRole('dialog', { name: 'Rename camera' });
+  await rename.getByRole('textbox', { name: 'Name' }).fill('Front porch');
+  await rename.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByRole('complementary', { name: 'Front porch' })).toBeVisible();
+  await expect(table.getByRole('button', { name: 'Front porch' })).toBeVisible();
+
+  await page
+    .getByRole('complementary', { name: 'Front porch' })
+    .getByRole('button', {
+      name: 'Remove camera',
+    })
+    .click();
+  const ask = page.getByRole('dialog', { name: 'Remove Front porch?' });
+  await expect(ask).toContainText('Its footage is kept');
+  await ask.getByRole('button', { name: 'Remove camera' }).click();
+
+  await expect(page.getByRole('complementary')).toHaveCount(0);
+  await expect(table.locator('tbody tr')).toHaveCount(9);
+  await expect(page.locator('body')).not.toBeFocused();
+});
+
+test('the grid shows the filtered cameras as live pictures, and a name opens the panel', async ({
+  page,
+}) => {
+  await openDevices(page);
+  const filters = page.getByRole('region', { name: 'Device filters' });
+  await filters.getByRole('checkbox', { name: /^Dome 2K/ }).check();
+  // The view switch by keyboard: the arrow moves the choice.
+  await filters.getByRole('radio', { name: 'List' }).focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(filters.getByRole('radio', { name: 'Grid' })).toBeChecked();
+
+  const grid = page.getByRole('list', { name: 'Cameras' });
+  await expect(grid.getByRole('figure')).toHaveCount(2);
+  await expect(grid.getByRole('link')).toHaveText(['Yard', 'Workshop']);
+  await expect(page.getByRole('table')).toHaveCount(0);
+
+  await grid.getByRole('link', { name: 'Yard' }).click();
+  await expect(page.getByRole('complementary', { name: 'Yard' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(grid.getByRole('link', { name: 'Yard' })).toBeFocused();
+});
+
+test('the filter column folds, and the table takes the room', async ({ page }) => {
+  const table = await openDevices(page);
+  const before = (await table.boundingBox())?.width ?? 0;
+
+  await page.getByRole('button', { name: 'Hide filters' }).click();
+
+  await expect(page.getByRole('searchbox')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Show filters' })).toBeFocused();
+  expect((await table.boundingBox())?.width ?? 0).toBeGreaterThan(before + 150);
+});
+
+test('on a phone the filters fold above the list, and a camera opens over the page', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  const table = await openDevices(page);
+  await expect(page.getByRole('button', { name: 'Show filters' })).toBeVisible();
+  await expect(table.getByRole('columnheader')).toHaveText(['State', 'Name', 'Status']);
+  await noSidewaysScroll(page);
+
+  await table.getByRole('button', { name: 'Gate' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Gate' });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole('heading', { name: 'Gate' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(table.getByRole('button', { name: 'Gate' })).toBeFocused();
+
+  await page.getByRole('button', { name: 'Show filters' }).click();
+  await page
+    .getByRole('region', { name: 'Device filters' })
+    .getByRole('checkbox', {
+      name: /^Offline/,
+    })
+    .check();
+  expect(await table.locator('button[data-row-select]').allInnerTexts()).toEqual(['Workshop']);
+  await noSidewaysScroll(page);
 });
 
 test('cell text can be selected and copied without selecting the row', async ({ page }) => {
