@@ -28,6 +28,16 @@ export interface SettingRowIds {
 /** Makes every row inside stacked (a side panel's settings). */
 export const StackedRows = createContext(false);
 
+/** The rows a search found, lit, with the words it matched marked in their labels. */
+export interface RowHighlight {
+  /** The rows to light, by key: the row's `path`, or `label:<label>` for a row without one. */
+  rows: ReadonlySet<string>;
+  /** Draws a label with the matched words marked. */
+  mark: (text: string) => ReactNode;
+}
+
+export const RowHighlightContext = createContext<RowHighlight | null>(null);
+
 export interface SettingRowProps {
   label: string;
   /** The text of the (i) tip after the label. */
@@ -81,6 +91,9 @@ export function SettingRow({
 }: SettingRowProps) {
   const base = useId();
   const stack = useContext(StackedRows) || stacked;
+  const highlight = useContext(RowHighlightContext);
+  const lit = highlight?.rows.has(path ?? `label:${label}`) ?? false;
+  const labelText = lit && highlight ? highlight.mark(label) : label;
   const hasNote = (note !== undefined && note !== null && note !== false) || Boolean(description);
   const noteId = `${base}-note`;
   const errorId = `${base}-error`;
@@ -96,15 +109,19 @@ export function SettingRow({
   const visibleNote = note !== undefined && note !== null && note !== false;
 
   return (
-    <div className={cx(styles.row, stack && styles.stacked, className)} data-setting-path={path}>
+    <div
+      className={cx(styles.row, stack && styles.stacked, lit && styles.lit, className)}
+      data-setting-path={path}
+      data-search-hit={lit ? '' : undefined}
+    >
       <div className={styles.label}>
         {marked && <span className={styles.mark} aria-hidden="true" />}
         {labelFor === 'field' ? (
           <label id={ids.labelId} htmlFor={ids.controlId}>
-            {label}
+            {labelText}
           </label>
         ) : (
-          <span id={ids.labelId}>{label}</span>
+          <span id={ids.labelId}>{labelText}</span>
         )}
         {info !== undefined && (
           <InfoTip

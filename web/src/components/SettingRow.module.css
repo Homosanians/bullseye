@@ -84,6 +84,22 @@
   line-height: var(--line-height-sm);
 }
 
+/*
+ * A row a search found: a soft accent ground and an accent edge, reaching 8 px past the row on
+ * each side so the columns do not move. Its label reads in the primary text colour.
+ */
+.lit {
+  margin-inline: calc(-1 * var(--space-2));
+  padding-inline: var(--space-2);
+  border-radius: var(--radius-control);
+  background: var(--color-accent-subtle);
+  box-shadow: inset 3px 0 0 var(--color-accent);
+}
+
+.lit .label {
+  color: var(--color-text-primary);
+}
+
 /* Stacked: the label goes over the control (a side panel; and any row at phone width). */
 .stacked {
   grid-template-columns: minmax(0, 1fr);

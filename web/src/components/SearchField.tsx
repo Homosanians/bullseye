@@ -1,10 +1,10 @@
 import { Search } from 'lucide-react';
-import type { InputHTMLAttributes } from 'react';
+import type { ComponentPropsWithRef } from 'react';
 import { cx } from './cx';
 import { Icon } from './Icon';
 import styles from './TextInput.module.css';
 
-export interface SearchFieldProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 'type'> {
+export interface SearchFieldProps extends Omit<ComponentPropsWithRef<'input'>, 'type'> {
   /** Accessible name; the field has no visible label. */
   label?: string;
 }

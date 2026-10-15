@@ -1,0 +1,383 @@
+import { areaHref } from '../../areas';
+import { describeValue, current, choiceText } from '../fields';
+import type { SettingsScope } from '../useSettingsScope';
+import { words } from './match';
+import type { IndexedRow } from './rank';
+
+/*
+ * What the settings search finds: every row of the global settings pages, by the card it is in.
+ * The labels, (i) texts and option words are the ones the pages draw; `catalog.test.tsx` renders
+ * every page and fails when a row is drawn that is not here, or is here with other words. What
+ * only the server knows (a setting's own description, its current value) is read from the
+ * settings when the index is built.
+ */
+
+/** The cards the search can show, in the order of the pages. */
+export const CARD_IDS = [
+  'general.theme',
+  'general.privacy',
+  'recording.main',
+  'recording.events',
+  'recording.advanced',
+  'storage.space',
+  'storage.advanced',
+  'retention.kept',
+  'system.logs',
+] as const;
+
+export type CardId = (typeof CARD_IDS)[number];
+
+export interface SearchCard {
+  id: CardId;
+  /** The menu section ("Storage & Retention"), and its tab when it has tabs ("Storage"). */
+  page: readonly string[];
+  /** The card's own heading, when it has one ("Space"). */
+  title: string | null;
+  /** The page the card is on. */
+  href: string;
+}
+
+const settings = areaHref('settings');
+
+export const SEARCH_CARDS: Readonly<Record<CardId, SearchCard>> = {
+  'general.theme': {
+    id: 'general.theme',
+    page: ['General'],
+    title: null,
+    href: `${settings}/general`,
+  },
+  'general.privacy': {
+    id: 'general.privacy',
+    page: ['General'],
+    title: null,
+    href: `${settings}/general`,
+  },
+  'recording.main': {
+    id: 'recording.main',
+    page: ['Recording'],
+    title: null,
+    href: `${settings}/recording`,
+  },
+  'recording.events': {
+    id: 'recording.events',
+    page: ['Recording'],
+    title: 'Events',
+    href: `${settings}/recording`,
+  },
+  'recording.advanced': {
+    id: 'recording.advanced',
+    page: ['Recording'],
+    title: 'Advanced',
+    href: `${settings}/recording`,
+  },
+  'storage.space': {
+    id: 'storage.space',
+    page: ['Storage & Retention', 'Storage'],
+    title: 'Space',
+    href: `${settings}/storage/storage`,
+  },
+  'storage.advanced': {
+    id: 'storage.advanced',
+    page: ['Storage & Retention', 'Storage'],
+    title: 'Advanced',
+    href: `${settings}/storage/storage`,
+  },
+  'retention.kept': {
+    id: 'retention.kept',
+    page: ['Storage & Retention', 'Retention'],
+    title: 'How long footage is kept',
+    href: `${settings}/storage/retention`,
+  },
+  'system.logs': { id: 'system.logs', page: ['System'], title: 'Logs', href: `${settings}/system` },
+};
+
+/** "Storage & Retention › Storage › Space": where a card is, as read. */
+export const cardPlace = (card: SearchCard) =>
+  [...card.page, ...(card.title ? [card.title] : [])].join(' › ');
+
+export interface CatalogEntry {
+  /** The row's setting path; `label:<label>` for a row that has none (it sets no server value). */
+  key: string;
+  card: CardId;
+  label: string;
+  /** Labels of rows a choice in this row reveals, with the same setting ("Event days"). */
+  revealed?: readonly string[];
+  /** The (i) text the page gives the row; without it the row shows the server's description. */
+  help?: string;
+  /** The words of its choices: radios, segments, a checkbox's word. */
+  options?: readonly string[];
+  /** Hand-written words people may search with: synonyms, symptoms, other products' words. */
+  keywords: readonly string[];
+  /** Another setting the row also edits (the space limit's size). */
+  alsoPaths?: readonly string[];
+  /** The row that reveals this one: lit and focused too, since this row may not be drawn. */
+  parent?: string;
+  /** Shown only when this setting is listed by the server (a row that needs it to draw). */
+  needs?: string;
+}
+
+export const CATALOG: readonly CatalogEntry[] = [
+  // ---------- General ----------
+  {
+    key: 'label:Theme',
+    card: 'general.theme',
+    label: 'Theme',
+    help: 'Kept in this browser only. The switch at the top right flips between light and dark.',
+    options: ['Follow the system', 'Light', 'Dark'],
+    keywords: ['dark mode', 'light mode', 'night mode', 'appearance', 'colours', 'colors', 'look'],
+  },
+  {
+    key: 'privacy.jurisdiction',
+    card: 'general.privacy',
+    label: 'Jurisdiction preset',
+    help: 'A preset suggests starting values for privacy settings where you live. Presets are not checked by a lawyer yet; going beyond one asks you first.',
+    options: ['No preset'],
+    keywords: ['country', 'region', 'law', 'legal', 'gdpr', 'privacy', 'compliance'],
+  },
+  {
+    key: 'analysis.face_recognition',
+    card: 'general.privacy',
+    label: 'Face recognition',
+    help: 'Off unless switched on. Each camera can switch it on or off for itself. Analysis arrives in a later version; the choice is kept until then.',
+    keywords: ['faces', 'people', 'identify', 'recognise', 'biometric', 'labs', 'ai'],
+  },
+  {
+    key: 'analysis.unknown_face_days',
+    card: 'general.privacy',
+    label: 'Faces of unknown people',
+    revealed: ['Days kept'],
+    help: 'How long faces nobody has named are kept. 0 days discards them at once.',
+    options: ['For a number of days', 'Indefinitely'],
+    keywords: ['strangers', 'unnamed faces', 'forget faces', 'delete faces', 'privacy', 'labs'],
+  },
+  // ---------- Recording ----------
+  {
+    key: 'recording.mode',
+    card: 'recording.main',
+    label: 'Recording mode',
+    help: 'Always records everything. Never records nothing. Events only, which keeps footage around counted events, comes with event detection.',
+    options: ['Always', 'Events only', 'Never'],
+    keywords: ['continuous', '24/7', 'record always', 'stop recording', 'motion only', 'off'],
+  },
+  {
+    key: 'events.hold_window',
+    card: 'recording.main',
+    label: 'Hold unprotected footage',
+    parent: 'recording.mode',
+    keywords: ['buffer', 'keep before deleting', 'events only'],
+  },
+  {
+    key: 'recording.streams',
+    card: 'recording.main',
+    label: 'Streams recorded',
+    help: 'Main is the full-quality stream; sub is the small one the live grid uses.',
+    options: ['Both', 'Main only', 'Sub only'],
+    keywords: [
+      'main stream',
+      'sub stream',
+      'substream',
+      'resolution',
+      'high quality',
+      'low quality',
+    ],
+  },
+  {
+    key: 'recording.audio',
+    card: 'recording.main',
+    label: 'Audio',
+    options: ['Record audio'],
+    keywords: ['sound', 'microphone', 'mic', 'mute', 'voice'],
+  },
+  {
+    key: 'events.pre_roll',
+    card: 'recording.main',
+    label: 'Pre-roll',
+    keywords: ['before event', 'seconds before', 'padding', 'lead in'],
+  },
+  {
+    key: 'events.post_roll',
+    card: 'recording.main',
+    label: 'Post-roll',
+    keywords: ['after event', 'seconds after', 'padding', 'tail'],
+  },
+  {
+    key: 'recording.segment_length',
+    card: 'recording.main',
+    label: 'Segment length',
+    help: 'Footage is written in files of this length. Shorter files lose less in a power cut; longer ones are fewer files.',
+    keywords: ['file length', 'chunk', 'fragment', 'file size', 'power loss'],
+  },
+  {
+    key: 'events.counted',
+    card: 'recording.events',
+    label: 'Events that count',
+    help: 'Counted events keep their footage for the event days and can alert. Plain motion still shows on the timeline when it does not count.',
+    options: [
+      'Camera detections (ONVIF Profile M)',
+      'Server detections',
+      'Camera motion (ONVIF Profile T)',
+      'Server motion',
+      'Every kind',
+      'Only these kinds',
+    ],
+    keywords: ['motion', 'detection', 'smart detection', 'person', 'vehicle', 'trigger', 'alerts'],
+  },
+  {
+    key: 'streams.main.silence_timeout',
+    card: 'recording.advanced',
+    label: 'Main stream silence',
+    help: 'How long the main stream may send nothing before its session is restarted.',
+    keywords: ['timeout', 'reconnect', 'restart', 'no data', 'stalled', 'frozen', 'watchdog'],
+  },
+  {
+    key: 'streams.sub.silence_timeout',
+    card: 'recording.advanced',
+    label: 'Sub stream silence',
+    help: 'How long the sub stream may send nothing before its session is restarted.',
+    keywords: ['timeout', 'reconnect', 'restart', 'no data', 'stalled', 'frozen', 'watchdog'],
+  },
+  // ---------- Storage ----------
+  {
+    key: 'storage.space_limit_percent',
+    card: 'storage.space',
+    label: 'Space limit',
+    help: 'Recordings never use more than this. The real limit is the smaller of this and what the disk has; when it fills, the oldest footage goes first.',
+    options: ['Share of the disk', 'Fixed size'],
+    alsoPaths: ['storage.space_limit_bytes'],
+    keywords: ['disk space', 'quota', 'capacity', 'maximum size', 'gb', 'percent', 'disk full'],
+  },
+  {
+    key: 'storage.slow_disk_priority',
+    card: 'storage.space',
+    label: 'When the disk is too slow',
+    help: 'Receiving never waits for the disk. When the write queues are full, one stream gives way first; its footage is marked “disk too slow” on the timeline.',
+    options: ['Protect low quality', 'Protect high quality', 'Equal'],
+    keywords: ['slow disk', 'write speed', 'drops', 'disk too slow', 'dropped frames', 'hdd'],
+  },
+  {
+    key: 'storage.locked_share_warning_percent',
+    card: 'storage.space',
+    label: 'Warn about locked clips at',
+    help: 'Locked clips are never deleted and count against the space limit. A warning shows when they pass this share of it.',
+    keywords: ['protected clips', 'pinned', 'keep forever', 'warning', 'lock'],
+  },
+  {
+    key: 'storage.write_queue_budget_bytes',
+    card: 'storage.advanced',
+    label: 'Write queue memory',
+    revealed: ['Write queue memory size'],
+    help: 'Memory shared by the queues that hold footage while the disk catches up. Automatic is 1/16 of the memory, at least 64 MiB.',
+    options: ['Automatic', 'Fixed'],
+    keywords: ['ram', 'buffer', 'cache', 'mib', 'slow disk'],
+  },
+  // ---------- Retention ----------
+  {
+    key: 'retention.total_days',
+    card: 'retention.kept',
+    label: 'Total days',
+    help: 'How long anything recorded is kept. When the space limit fills first, the oldest footage goes first, across all cameras.',
+    keywords: ['retention', 'keep', 'how long', 'delete after', 'history', 'oldest', 'days kept'],
+  },
+  {
+    key: 'retention.tiered',
+    card: 'retention.kept',
+    label: 'High quality for fewer days',
+    help: 'Keeps the main stream for fewer days than the sub stream: the newest days in full quality, older ones in low quality only.',
+    keywords: ['tiered', 'downgrade', 'main stream days', 'high quality days', 'save space'],
+  },
+  {
+    key: 'retention.high_quality_days',
+    card: 'retention.kept',
+    label: 'High-quality days',
+    parent: 'retention.tiered',
+    help: 'How long the main stream is kept. At most the total days.',
+    keywords: ['main stream days', 'full quality days'],
+  },
+  {
+    key: 'retention.event_days',
+    card: 'retention.kept',
+    label: 'Event footage',
+    revealed: ['Event days'],
+    help: 'Footage around counted events can be kept longer (or shorter) than everything else. It stays in high quality.',
+    options: ['Same as total days', 'Its own number of days'],
+    keywords: ['event retention', 'keep events longer', 'clips', 'event days'],
+  },
+  // ---------- System ----------
+  {
+    key: 'label:Log level',
+    card: 'system.logs',
+    label: 'Log level',
+    help: 'Bullseye reads the log level when it starts, from BULLSEYE_LOG_LEVEL. Changing it here comes in a later version.',
+    needs: 'system.log_rules',
+    keywords: ['logging', 'debug', 'verbose', 'trace', 'BULLSEYE_LOG_LEVEL'],
+  },
+];
+
+/** The path a row's catalog entry is filed under, from what the row knows of itself. */
+export const rowKey = (path: string | undefined, label: string) => path ?? `label:${label}`;
+
+/** The words a catalog entry is drawn with on its page, as `IndexedRow` fields. */
+export interface IndexInputs {
+  /** The theme the browser keeps: the Theme row's value. */
+  themeLabel: string;
+}
+
+const join = (texts: readonly (string | undefined | null)[]) =>
+  texts.flatMap((text) => (text ? words(text) : []));
+
+/** The current value of a row, as read: "30 days", "Protect low quality". */
+function valueText(entry: CatalogEntry, scope: SettingsScope, inputs: IndexInputs): string {
+  if (entry.key === 'label:Theme') return inputs.themeLabel;
+  if (entry.key.startsWith('label:')) return '';
+  const stored = scope.stored(entry.key);
+  if (!stored) return '';
+  const value = current(scope, entry.key);
+  const word = describeValue(value, stored.unit);
+  const choice = choiceText(value);
+  const option = entry.options?.find((label) => words(label).join(' ') === words(choice).join(' '));
+  return option ?? word;
+}
+
+/**
+ * The search index of the global settings: one row per catalog entry the server lists, with the
+ * words of its label, options, current value, card and page, help and keywords.
+ */
+export function buildIndex(scope: SettingsScope, inputs: IndexInputs): IndexedRow<CardId>[] {
+  return CATALOG.flatMap((entry) => {
+    const path = entry.key.startsWith('label:') ? null : entry.key;
+    if (path !== null && !scope.stored(path)) return [];
+    if (entry.needs && !scope.stored(entry.needs)) return [];
+    const card = SEARCH_CARDS[entry.card];
+    const stored = path === null ? undefined : scope.stored(path);
+    return [
+      {
+        key: entry.key,
+        card: entry.card,
+        fields: {
+          label: join([entry.label, ...(entry.revealed ?? [])]),
+          option: join(entry.options ?? []),
+          value: join([valueText(entry, scope, inputs)]),
+          place: join([...card.page, card.title]),
+          help: join([entry.help, stored?.description]),
+          keyword: join(entry.keywords),
+        },
+      },
+    ];
+  });
+}
+
+/** The rows a highlight of `key` lights up: its own and those of the other paths it edits. */
+export function highlightKeys(keys: readonly string[]): Set<string> {
+  const lit = new Set(keys);
+  for (const entry of CATALOG) {
+    if (!keys.includes(entry.key)) continue;
+    for (const path of entry.alsoPaths ?? []) lit.add(path);
+    if (entry.parent) lit.add(entry.parent);
+  }
+  return lit;
+}
+
+/** The row a jump to `key` focuses: the row that reveals it, when it has one, as it is drawn. */
+export function jumpKey(key: string): string {
+  return CATALOG.find((entry) => entry.key === key)?.parent ?? key;
+}

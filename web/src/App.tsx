@@ -1,6 +1,6 @@
 import { Suspense, lazy, useEffect, useRef, useSyncExternalStore } from 'react';
 // Registers the leave guard's address listener before the shell subscribes to the address.
-import { parseRoute } from './navigation';
+import { navigate, parseRoute } from './navigation';
 import styles from './App.module.css';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { IconRail, type RailItem } from './components/IconRail';
@@ -9,6 +9,7 @@ import { TopBar } from './components/TopBar';
 import type { Session } from './api/types';
 import { AREAS, DEFAULT_AREA_ID, areaHref, type Area } from './screens/areas';
 import { HealthIndicator } from './screens/HealthIndicator';
+import { isSearchShortcut, requestSearch } from './screens/settings/search/shortcut';
 import { UserMenu } from './screens/UserMenu';
 
 /*
@@ -66,6 +67,21 @@ export function App({
   useEffect(() => {
     document.title = `${title} · Bullseye`;
   }, [title]);
+
+  // Ctrl+K (Cmd+K) anywhere: the settings search, ready to type in. Not over a dialog.
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      if (!isSearchShortcut(event) || event.defaultPrevented) return;
+      if (document.querySelector('[aria-modal="true"]')) return;
+      event.preventDefault();
+      requestSearch();
+      if (parseRoute(window.location.hash).areaId !== 'settings') navigate(areaHref('settings'));
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, []);
 
   return (
     <div className={styles.shell}>
