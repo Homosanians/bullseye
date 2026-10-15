@@ -435,8 +435,8 @@ export class LivePlayer {
       live: true,
       steered: !cold,
       startAt,
+      // Called only once `attached`, below, exists: after its first frames are in.
       onCaughtUp: () => {
-        if (!attached) return;
         attached.caughtUp = true;
         this.settleCatchUp(attached);
       },
