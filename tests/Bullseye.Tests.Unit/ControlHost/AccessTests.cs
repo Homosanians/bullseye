@@ -13,7 +13,8 @@ namespace Bullseye.Tests.Unit.ControlHost;
 public class AccessTests
 {
     /// <summary>The routes that answer without a session. Nothing is added here without a reason in the report.</summary>
-    private static readonly string[] Open = ["GET api/v1/session", "POST api/v1/session", "POST api/v1/setup"];
+    /// <remarks><c>GET health/ready</c> (Task 30): the container's health check has no session, and the answer names no camera.</remarks>
+    private static readonly string[] Open = ["GET api/v1/session", "POST api/v1/session", "POST api/v1/setup", "GET api/v1/health/ready"];
 
     private static string PathOf(RouteEndpoint endpoint) => (endpoint.RoutePattern.RawText ?? string.Empty).TrimStart('/');
 
@@ -23,7 +24,7 @@ public class AccessTests
     private static bool IsApi(RouteEndpoint endpoint) => PathOf(endpoint) == "api" || PathOf(endpoint).StartsWith("api/", StringComparison.OrdinalIgnoreCase);
 
     [Fact]
-    public async Task Every_api_route_states_its_access_action_or_is_one_of_the_three_open_ones()
+    public async Task Every_api_route_states_its_access_action_or_is_one_of_the_four_open_ones()
     {
         await using ControlHostFixture host = await ControlHostFixture.StartAsync();
         RouteEndpoint[] all = [.. host.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>()];

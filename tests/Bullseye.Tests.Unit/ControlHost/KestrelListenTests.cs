@@ -179,4 +179,36 @@ public sealed class KestrelListenTests : IDisposable
         Assert.Contains("BULLSEYE_HTTP_PORT", refused.Message, StringComparison.Ordinal);
         Assert.Contains(_logs.Lines, line => line.Level == LogLevel.Critical && line.Message.Contains("cannot listen", StringComparison.Ordinal));
     }
+
+    [Fact]
+    public async Task The_health_probe_asks_the_running_box_over_https_on_the_loopback_and_fails_once_it_is_gone()
+    {
+        ControlOptions options;
+        await using (WebApplication app = Build(Options()))
+        {
+            await ListenSetup.StartAsync(app);
+            options = Options() with { HttpsPort = Addresses(app).Https.Port };
+
+            Assert.Equal(0, await HealthProbe.RunAsync(options));
+            await app.StopAsync();
+        }
+
+        Assert.Equal(1, await HealthProbe.RunAsync(options));
+    }
+
+    [Fact]
+    public async Task Behind_a_proxy_the_health_probe_asks_the_plain_port_under_the_base_path()
+    {
+        ControlOptions proxied = Options() with { ProxyMode = true, TrustedProxies = ["192.0.2.1"], Hostnames = ["cams.example"], BasePath = "/bullseye" };
+        await using WebApplication app = Build(proxied);
+        await ListenSetup.StartAsync(app);
+        string bound = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
+        ControlOptions options = proxied with { HttpPort = new Uri(bound).Port };
+
+        Assert.Equal(new Uri($"http://127.0.0.1:{options.HttpPort}/bullseye/api/v1/health/ready"), HealthProbe.AddressFor(options));
+        Assert.Equal(0, await HealthProbe.RunAsync(options));
+
+        // Without the base path the box answers 404, which is not healthy.
+        Assert.Equal(1, await HealthProbe.RunAsync(options with { BasePath = string.Empty }));
+    }
 }

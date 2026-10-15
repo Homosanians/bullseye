@@ -637,6 +637,26 @@
         }
       }
     },
+    "/api/v1/health/ready": {
+      "get": {
+        "tags": [
+          "Health"
+        ],
+        "operationId": "GetReady",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadyModel"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/media/replace": {
       "post": {
         "tags": [
@@ -2676,6 +2696,21 @@
               "null",
               "string"
             ]
+          }
+        }
+      },
+      "ReadyModel": {
+        "required": [
+          "ready",
+          "mediaCore"
+        ],
+        "type": "object",
+        "properties": {
+          "ready": {
+            "type": "boolean"
+          },
+          "mediaCore": {
+            "type": "string"
           }
         }
       },

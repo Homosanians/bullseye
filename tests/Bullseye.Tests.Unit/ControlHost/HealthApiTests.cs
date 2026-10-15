@@ -25,6 +25,50 @@ public partial class HealthApiTests
         health.GetProperty("alerts").EnumerateArray().Select(alert => (alert.GetProperty("kind").GetString(), alert.GetProperty("cameraId").GetString(), alert.GetProperty("severity").GetString()));
 
     [Fact]
+    public async Task Readiness_needs_no_session_and_says_only_that_the_box_and_the_media_core_answer()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        MediaLinkTests.AddCamera(host, "gate");
+        await host.SyncAsync();
+
+        using HttpResponseMessage response = await host.Client.GetAsync("api/v1/health/ready");
+        string body = await response.Content.ReadAsStringAsync();
+
+        Assert.Equal(System.Net.HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("""{"ready":true,"mediaCore":"answers"}""", body);
+        Assert.Equal("no-store", response.Headers.CacheControl?.ToString());
+    }
+
+    [Fact]
+    public async Task A_media_core_that_is_away_leaves_the_box_ready_and_says_so()
+    {
+        // Ruled: an unready container is restarted by an autoheal, and a restart would stop the recording too.
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        host.Media.Down = true;
+        await host.SyncAsync();
+
+        using HttpResponseMessage response = await host.Client.GetAsync("api/v1/health/ready");
+
+        Assert.Equal(System.Net.HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("""{"ready":true,"mediaCore":"away"}""", await response.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task Readiness_never_waits_for_the_link_nor_makes_it_ask_the_media_core()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        await host.SyncAsync();
+        int asked = host.Media.StatusCalls;
+
+        for (int i = 0; i < 3; i++)
+        {
+            Assert.Equal(System.Net.HttpStatusCode.OK, (await host.Client.GetAsync("api/v1/health/ready")).StatusCode);
+        }
+
+        Assert.Equal(asked, host.Media.StatusCalls);
+    }
+
+    [Fact]
     public async Task With_nothing_wrong_health_is_ok_and_shows_storage()
     {
         await using ControlHostFixture host = await SignedInAsync();
