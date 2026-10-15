@@ -119,6 +119,18 @@ public sealed record SimulatedCamera(
         NeverAnswers = true,
     };
 
+    /// <summary>
+    /// The port of <see cref="Moved"/>: one of the ports cameras serve ONVIF on other than 80, and
+    /// not one of the range of <see cref="ByPort"/>. It does not follow the first port.
+    /// </summary>
+    public const int MovedPort = 8899;
+
+    /// <summary>
+    /// Cam1 again, on <see cref="MovedPort"/>: a camera whose ONVIF service is not on port 80, for
+    /// adding a camera by its address alone, without a port.
+    /// </summary>
+    public static SimulatedCamera Moved { get; } = Cam1 with { Name = "Sim moved", Model = "H264 Moved" };
+
     /// <summary>Which camera answers on which port of the simulator.</summary>
     public static IReadOnlyDictionary<int, SimulatedCamera> ByPort { get; } = new Dictionary<int, SimulatedCamera>
     {
