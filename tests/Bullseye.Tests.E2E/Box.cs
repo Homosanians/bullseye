@@ -18,13 +18,15 @@ internal sealed class Box : IDisposable
 {
     private readonly CookieContainer _cookies = new();
     private readonly HttpClientHandler _handler;
-    private readonly Lock _gate = new();
-    private string? _pinned;
+    private readonly string _thumbprint;
 
     public Box()
     {
-        // The certificate is the box's self-made one, which this machine does not trust: the first
-        // one seen is taken as the box's, and every later connection must present the same.
+        // The certificate is the box's self-made one, which this machine does not trust: it must be
+        // the one the script read from the box's key directory, by its SHA-256 thumbprint.
+        _thumbprint = Environment.GetEnvironmentVariable("BULLSEYE_E2E_CERT_SHA256")?.Trim().ToUpperInvariant() is { Length: 64 } pinned
+            ? pinned
+            : throw new InvalidOperationException("BULLSEYE_E2E_CERT_SHA256 must hold the SHA-256 thumbprint of the box's certificate, as deploy/e2e.sh sets it.");
         _handler = new HttpClientHandler { CookieContainer = _cookies, ServerCertificateCustomValidationCallback = (_, certificate, _, _) => IsTheBox(certificate) };
         Http = new HttpClient(_handler) { BaseAddress = new Uri(Url!.TrimEnd('/') + "/api/v1/"), Timeout = TimeSpan.FromSeconds(60) };
         Http.DefaultRequestHeaders.Add("Sec-Fetch-Site", "same-origin");
@@ -48,7 +50,13 @@ internal sealed class Box : IDisposable
         using HttpResponseMessage response = await Http.SendAsync(request);
         string text = await response.Content.ReadAsStringAsync();
         Assert.True(response.StatusCode == expected, $"{method} {path} answered {(int)response.StatusCode}, not {(int)expected}: {text}");
-        return text.Length == 0 ? default : JsonDocument.Parse(text).RootElement.Clone();
+        if (text.Length == 0)
+        {
+            return default;
+        }
+
+        using JsonDocument document = JsonDocument.Parse(text);
+        return document.RootElement.Clone();
     }
 
     /// <summary>A WebSocket to a route of the API, with the session's cookie, as the page's own script would open it.</summary>
@@ -74,24 +82,12 @@ internal sealed class Box : IDisposable
         return socket;
     }
 
-    private bool IsTheBox(X509Certificate? certificate)
-    {
-        if (certificate is null)
-        {
-            return false;
-        }
-
-        string presented = Convert.ToHexString(certificate.GetCertHash(HashAlgorithmName.SHA256));
-        lock (_gate)
-        {
-            _pinned ??= presented;
-            return _pinned == presented;
-        }
-    }
-
     public void Dispose()
     {
         Http.Dispose();
         _handler.Dispose();
     }
+
+    private bool IsTheBox(X509Certificate? certificate) =>
+        certificate is not null && Convert.ToHexString(certificate.GetCertHash(HashAlgorithmName.SHA256)) == _thumbprint;
 }
