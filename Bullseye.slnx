@@ -17,6 +17,7 @@
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Bullseye.Tests.Component/Bullseye.Tests.Component.csproj" />
+    <Project Path="tests/Bullseye.Tests.E2E/Bullseye.Tests.E2E.csproj" />
     <Project Path="tests/Bullseye.Tests.Unit/Bullseye.Tests.Unit.csproj" />
   </Folder>
   <Folder Name="/tools/">
