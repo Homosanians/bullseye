@@ -1,80 +1,109 @@
 /*
  * What the live dashboard's system cards say, from what the API answers: plain functions, so
  * that each card's rule is tested apart from the screen. A card whose data the box does not
- * serve is not drawn at all; nothing here makes up a number.
+ * serve is not drawn at all; nothing here makes up a number or a status.
  */
-import type { Coverage, Device, StorageHealth } from '../api/types';
+import type { Coverage, Device, Health, StorageHealth } from '../api/types';
+import {
+  DEFAULT_SORT,
+  EMPTY_FILTERS,
+  devicesHref,
+  needingLogin,
+  resolutionClass,
+  type DeviceFilters,
+  type ResolutionClass,
+} from './devices/deviceFilters';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
-/** The cameras by state, as the Devices filters name them. */
+/** The cameras by state, as the Devices list and the top bar name them. */
 export interface CameraStates {
   online: number;
   offline: number;
-  /** Neither up nor known to be down: the box is still trying to reach it. */
+  /**
+   * The cameras the health report raises an alert about: a login that cannot be opened, a
+   * camera the recorder refused or does not record, a stream that stopped. These are the
+   * alerts the top bar names. A camera that is only connecting does not count.
+   */
   attention: number;
 }
 
-export function cameraStates(devices: readonly Device[]): CameraStates {
-  const states: CameraStates = { online: 0, offline: 0, attention: 0 };
-  for (const device of devices) {
-    if (device.status === 'online') states.online++;
-    else if (device.status === 'offline') states.offline++;
-    else states.attention++;
-  }
-  return states;
+/** The ids of the cameras the health report has an alert about. */
+export function camerasWithAlerts(health: Health | null): Set<string> {
+  return new Set(
+    (health?.alerts ?? []).flatMap((alert) => (alert.cameraId === null ? [] : [alert.cameraId])),
+  );
 }
 
-/** Where each count leads: the Devices list filtered by that state. */
-export const STATE_HREF: Record<keyof CameraStates, string> = {
-  online: '#/devices?status=online',
-  offline: '#/devices?status=offline',
-  attention: '#/devices?status=connecting',
-};
-
-/** Picture size classes of a main stream, smallest first, by its height in pixels. */
-export const RESOLUTION_CLASSES = ['SD', 'HD', '2K', '4K', '5K'] as const;
-export type ResolutionClass = (typeof RESOLUTION_CLASSES)[number];
-
-/** The class of a camera's main stream, or null while its size was not measured. */
-export function resolutionClass(device: Device): ResolutionClass | null {
-  const main = device.streams.find((stream) => stream.role === 'main');
-  const height = main?.height ?? null;
-  if (height === null || height <= 0) return null;
-  if (height >= 2880) return '5K';
-  if (height >= 2160) return '4K';
-  if (height >= 1440) return '2K';
-  if (height >= 720) return 'HD';
-  return 'SD';
+export function cameraStates(devices: readonly Device[], health: Health | null): CameraStates {
+  const alerted = camerasWithAlerts(health);
+  return {
+    online: devices.filter((device) => device.status === 'online').length,
+    offline: devices.filter((device) => device.status === 'offline').length,
+    attention: devices.filter((device) => alerted.has(device.id)).length,
+  };
 }
+
+const listOf = (filters: Partial<DeviceFilters>) =>
+  devicesHref({
+    filters: { ...EMPTY_FILTERS, ...filters },
+    view: 'list',
+    sort: DEFAULT_SORT,
+    openId: null,
+  });
+
+/**
+ * Where each count leads: the Devices list filtered by that state. The cameras that need
+ * attention have a filter of their own when every one of them needs its login; otherwise no
+ * single filter matches them, and the count leads to the whole list.
+ */
+export function stateHrefs(
+  devices: readonly Device[],
+  health: Health | null,
+): Record<keyof CameraStates, string> {
+  const ids = new Set(devices.map((device) => device.id));
+  const alerted = [...camerasWithAlerts(health)].filter((id) => ids.has(id));
+  const login = needingLogin(health);
+  return {
+    online: listOf({ status: ['online'] }),
+    offline: listOf({ status: ['offline'] }),
+    attention:
+      alerted.length > 0 && alerted.every((id) => login.has(id))
+        ? listOf({ needsLogin: true })
+        : listOf({}),
+  };
+}
+
+/** The classes the capacity line lists, smallest first (Devices lists them largest first). */
+export const CARD_CLASSES = ['SD', 'HD', '2K', '4K', '5K'] as const;
+export type CardClass = (typeof CARD_CLASSES)[number] & ResolutionClass;
 
 /**
  * How many cameras there are of each class, smallest first. HD, 2K, 4K and 5K are always
  * listed, as a capacity line reads; SD only when there is one. Cameras not measured yet are
- * counted apart (`unknown`), never put in a class.
+ * counted apart (`unknown`), never put in a class. The classes are Devices' (deviceFilters.ts).
  */
 export function resolutionCounts(devices: readonly Device[]): {
-  classes: { name: ResolutionClass; count: number }[];
+  classes: { name: CardClass; count: number }[];
   unknown: number;
 } {
   const counts = new Map<ResolutionClass, number>();
-  let unknown = 0;
   for (const device of devices) {
     const name = resolutionClass(device);
-    if (name === null) unknown++;
-    else counts.set(name, (counts.get(name) ?? 0) + 1);
+    counts.set(name, (counts.get(name) ?? 0) + 1);
   }
-  const classes = RESOLUTION_CLASSES.filter((name) => name !== 'SD' || counts.has('SD')).map(
-    (name) => ({ name, count: counts.get(name) ?? 0 }),
-  );
-  return { classes, unknown };
+  const classes = CARD_CLASSES.filter((name) => name !== 'SD' || counts.has('SD')).map((name) => ({
+    name,
+    count: counts.get(name) ?? 0,
+  }));
+  return { classes, unknown: counts.get('unknown') ?? 0 };
 }
 
 /** True when no camera's size is known: the card has nothing to say. */
 export function noResolutionKnown(devices: readonly Device[]): boolean {
-  return devices.every((device) => resolutionClass(device) === null);
+  return devices.every((device) => resolutionClass(device) === 'unknown');
 }
 
 /** `14d 1h`, `5h 12m`, `12m`, `Under a minute`: an age, to the two largest units. */
@@ -116,30 +145,33 @@ export function formatBytes(bytes: number): string {
   return `${value.toFixed(digits)} ${UNITS[unit] ?? 'B'}`;
 }
 
-/** The health alerts about the recordings volume: they turn the storage card's mark to a warning. */
+/**
+ * The health alerts about the recordings volume and its retention: the store failing or too
+ * slow, writes that cannot keep up, deletion not keeping up. Only these turn the storage
+ * card's mark to a warning.
+ */
 export function isStorageAlert(kind: string): boolean {
   return (
     kind === 'disk-too-slow' ||
     kind === 'storage-failing' ||
     kind === 'filesystem-unreadable' ||
+    kind === 'write-queue-budget-too-small' ||
     kind.startsWith('retention-')
   );
 }
 
 /**
- * Storage used of total: the recordings' bytes of the space they may fill (the limit). The
- * tone is a warning from 95 % of the limit, as the recorder starts deleting the oldest footage
- * there, and whenever the health report raises a storage alert.
+ * Storage used of the space limit: the recordings' bytes of the space they may fill. A full
+ * limit is the recorder's normal state (it deletes the oldest footage there), so the tone is a
+ * warning only when the health report raises a storage alert; no share of the limit is one.
  */
 export function storageLine(
   storage: StorageHealth,
   storageAlert: boolean,
-): { used: string; total: string; share: number; tone: 'success' | 'warning' } {
-  const share = storage.limitBytes > 0 ? storage.usedBytes / storage.limitBytes : 0;
+): { used: string; limit: string; tone: 'success' | 'warning' } {
   return {
     used: formatBytes(storage.usedBytes),
-    total: formatBytes(storage.limitBytes),
-    share,
-    tone: storageAlert || share >= 0.95 ? 'warning' : 'success',
+    limit: formatBytes(storage.limitBytes),
+    tone: storageAlert ? 'warning' : 'success',
   };
 }

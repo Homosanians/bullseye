@@ -11,15 +11,16 @@ import type { Device, Health } from '../api/types';
 import { Badge } from '../components/Badge';
 import { Icon } from '../components/Icon';
 import {
-  STATE_HREF,
   cameraStates,
   formatAge,
   isStorageAlert,
   noResolutionKnown,
   oldestStart,
   resolutionCounts,
+  stateHrefs,
   storageLine,
 } from './dashboardFacts';
+import { RESOLUTION_LABEL } from './devices/deviceFilters';
 import { coverageFailed, coverageServed } from './coverageServed';
 import styles from './screens.module.css';
 import { useNow } from './useNow';
@@ -151,7 +152,8 @@ export function SystemCards({ devices }: { devices: readonly Device[] }) {
   const storage = health?.storage ?? null;
   const storageAlert = health?.alerts.some((alert) => isStorageAlert(alert.kind)) ?? false;
   const line = storage === null ? null : storageLine(storage, storageAlert);
-  const states = cameraStates(devices);
+  const states = cameraStates(devices, health);
+  const hrefs = stateHrefs(devices, health);
   const resolutions = resolutionCounts(devices);
 
   const fold = (next: boolean) => {
@@ -204,13 +206,13 @@ export function SystemCards({ devices }: { devices: readonly Device[] }) {
             <a
               href="#/settings/storage"
               className={styles.cardStorage}
-              aria-label={`${line.tone === 'success' ? 'Storage working' : 'Storage needs attention'}. Recordings use ${line.used} of ${line.total}. Storage settings`}
+              aria-label={`${line.tone === 'success' ? 'Storage working' : 'Storage needs attention'}. Recordings use ${line.used} of the ${line.limit} space limit. Storage settings`}
             >
               <span className={styles.cardStorageMark} data-tone={line.tone}>
                 <Icon icon={line.tone === 'success' ? CircleCheck : TriangleAlert} size="sm" />
               </span>
               <span className={styles.cardStorageText}>
-                {line.used} / {line.total}
+                {line.used} of {line.limit} limit
               </span>
               <Icon icon={ChevronRight} size="sm" className={styles.cardChevron} />
             </a>
@@ -233,7 +235,7 @@ export function SystemCards({ devices }: { devices: readonly Device[] }) {
               {(['online', 'offline', 'attention'] as const).map((state) => (
                 <li key={state}>
                   <a
-                    href={STATE_HREF[state]}
+                    href={hrefs[state]}
                     className={styles.cardState}
                     data-state={state}
                     aria-label={`${states[state]} ${STATE_WORDS[state]}`}
@@ -263,7 +265,7 @@ export function SystemCards({ devices }: { devices: readonly Device[] }) {
                   ))}
                   {resolutions.unknown > 0 && (
                     <li className={styles.cardChip}>
-                      <span className={styles.cardChipName}>Not measured</span>
+                      <span className={styles.cardChipName}>{RESOLUTION_LABEL.unknown}</span>
                       <span aria-hidden="true">×{resolutions.unknown}</span>
                       <span className="sr-only">: {resolutions.unknown}</span>
                     </li>

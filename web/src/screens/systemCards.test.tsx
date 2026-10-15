@@ -11,8 +11,10 @@ import {
   formatBytes,
   oldestStart,
   resolutionCounts,
+  stateHrefs,
   storageLine,
 } from './dashboardFacts';
+import { coverageServed } from './coverageServed';
 import { CARDS_STORAGE_KEY, SystemCards } from './SystemCards';
 
 /*
@@ -63,9 +65,10 @@ test('with everything served: the clock, storage, the oldest recording, cameras 
 
   const storage = await within(cards).findByRole('link', { name: /Recordings use/ });
   expect(storage).toHaveAttribute('href', '#/settings/storage');
-  expect(storage).toHaveTextContent('1.20 TB / 3.60 TB');
+  // Of the space limit, not of the disk: the limit is 90 % of the volume by default.
+  expect(storage).toHaveTextContent('1.20 TB of 3.60 TB limit');
   expect(storage).toHaveAccessibleName(
-    'Storage working. Recordings use 1.20 TB of 3.60 TB. Storage settings',
+    'Storage working. Recordings use 1.20 TB of the 3.60 TB space limit. Storage settings',
   );
   expect(await within(cards).findByText('Oldest recording')).toBeInTheDocument();
   expect(within(cards).getByText(/^\d+d \d+h$/)).toBeInTheDocument();
@@ -76,7 +79,8 @@ test('with everything served: the clock, storage, the oldest recording, cameras 
   expect(states.map((link) => [link.textContent, link.getAttribute('href')])).toEqual([
     ['8Online', '#/devices?status=online'],
     ['1Offline', '#/devices?status=offline'],
-    ['1Needs attention', '#/devices?status=connecting'],
+    // Cellar is connecting, which needs nothing of anyone; no camera has an alert.
+    ['0Needs attention', '#/devices'],
   ]);
   const chips = within(cards).getByRole('list', { name: 'By resolution' });
   expect(
@@ -136,6 +140,57 @@ test('a storage alert turns the storage mark to a warning', async () => {
   expect(
     await within(cards).findByRole('link', { name: /^Storage needs attention\. / }),
   ).toBeInTheDocument();
+});
+
+test('the cameras the health report has an alert about need attention, and lead to their filter', async () => {
+  const alert = (cameraId: string, kind: string) => ({
+    kind,
+    severity: 'error',
+    message: 'Something is wrong with this camera.',
+    cameraId,
+    since: new Date(NOW).toISOString(),
+  });
+  const health = (alerts: unknown[]) => () =>
+    json(200, {
+      status: 'error',
+      alerts,
+      storage: null,
+    });
+  const login = await renderCards(
+    boxWith({
+      health: health([
+        alert('workshop', 'camera-needs-login'),
+        alert('yard', 'camera-needs-login'),
+      ]),
+    }),
+  );
+  expect(await within(login).findByRole('link', { name: '2 Needs attention' })).toHaveAttribute(
+    'href',
+    '#/devices?login=needs',
+  );
+  cleanup();
+
+  // No single filter matches a login and a refused camera: the whole list.
+  const mixed = await renderCards(
+    boxWith({
+      health: health([alert('workshop', 'camera-needs-login'), alert('yard', 'camera-refused')]),
+    }),
+  );
+  expect(await within(mixed).findByRole('link', { name: '2 Needs attention' })).toHaveAttribute(
+    'href',
+    '#/devices',
+  );
+});
+
+test('a 404 for one camera leaves coverage on for the others', async () => {
+  const fetch = boxWith({
+    'devices/yard/coverage': () =>
+      json(404, { type: 'about:blank', title: 'The device was not found', status: 404 }),
+  });
+  const api = createApiClient({ fetch });
+  const cards = await renderCards(fetch, api);
+  expect(await within(cards).findByText('Oldest recording')).toBeInTheDocument();
+  expect(coverageServed(api)).toBe(true);
 });
 
 test('a box that does not serve coverage draws no oldest recording, and is not asked again', async () => {
@@ -219,7 +274,23 @@ test('cameras by state, and by the class of their main stream', () => {
     camera('connecting', null),
     camera('online', 480),
   ];
-  expect(cameraStates(devices)).toEqual({ online: 3, offline: 1, attention: 1 });
+  // Connecting is no state that needs anyone; an alert about a camera is.
+  expect(cameraStates(devices, null)).toEqual({ online: 3, offline: 1, attention: 0 });
+  const health = {
+    status: 'error' as const,
+    storage: null,
+    alerts: [
+      {
+        kind: 'camera-refused',
+        severity: 'error' as const,
+        message: 'Refused.',
+        cameraId: 'offline-1080',
+        since: new Date(NOW).toISOString(),
+      },
+    ],
+  };
+  expect(cameraStates(devices, health)).toEqual({ online: 3, offline: 1, attention: 1 });
+  expect(stateHrefs(devices, health).attention).toBe('#/devices');
   expect(resolutionCounts(devices)).toEqual({
     classes: [
       { name: 'SD', count: 1 },
@@ -242,7 +313,8 @@ test('ages, sizes and the storage line', () => {
   expect(formatBytes(12.34e9)).toBe('12.3 GB');
   const limits = { limitBytes: 1e12, filesystemBytes: 2e12, reachDays: 10, totalDays: 30 };
   expect(storageLine({ ...limits, usedBytes: 0.5e12 }, false).tone).toBe('success');
-  expect(storageLine({ ...limits, usedBytes: 0.96e12 }, false).tone).toBe('warning');
+  // A full limit is the recorder's normal state: it deletes the oldest footage there.
+  expect(storageLine({ ...limits, usedBytes: 0.99e12 }, false).tone).toBe('success');
   expect(storageLine({ ...limits, usedBytes: 0.1e12 }, true).tone).toBe('warning');
   expect(
     oldestStart([
