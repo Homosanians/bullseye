@@ -129,7 +129,7 @@ export function HealthIndicator({ pollMs = 15_000 }: { pollMs?: number }) {
             <>
               <p className={styles.healthFact}>
                 {gigabytes(storage.usedBytes)} of {gigabytes(storage.limitBytes)} used
-                {storage.limitedByFreeSpace ? ' (the limit is limited by free space)' : ''}
+                {storage.limitedByFreeSpace ? ' (limited by free space)' : ''}
               </p>
               {storage.reachDays !== null && (
                 <p className={styles.healthFact}>

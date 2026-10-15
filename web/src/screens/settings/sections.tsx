@@ -365,7 +365,8 @@ function StorageFigures({ health }: { health: Health | null }) {
       <div className={styles.facts}>
         <p>
           {formatBytes(storage.usedBytes)} of {formatBytes(storage.limitBytes)} used (the space
-          limit{capped ? ', limited by free space: the disk holds less than the limit set' : ''})
+          limit
+          {capped ? ', limited by free space: the disk holds less than the configured limit' : ''})
           {filesystem === null
             ? '. The size of the disk could not be read; the limit is used as set.'
             : `; the disk can hold ${formatBytes(filesystem)} of recordings.`}
