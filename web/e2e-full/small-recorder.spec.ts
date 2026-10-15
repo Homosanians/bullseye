@@ -109,15 +109,15 @@ test('a camera is added in the browser, shows live, and a click on the timeline 
   page,
   baseURL,
 }) => {
-  const errors: string[] = [];
+  const errors: { text: string; url: string }[] = [];
   const foreign: string[] = [];
   /** Addresses of the open-segment defect (see the probe below), kept out of `errors`. */
   const knownDefect = new Set<string>();
   const origin = new URL(baseURL ?? '').origin;
-  page.on('pageerror', (error) => errors.push(error.message));
+  page.on('pageerror', (error) => errors.push({ text: error.message, url: '' }));
   page.on('console', (message) => {
-    if (message.type() !== 'error' || knownDefect.has(message.location().url)) return;
-    errors.push(`${message.text()} (${message.location().url})`);
+    if (message.type() !== 'error') return;
+    errors.push({ text: message.text(), url: message.location().url });
   });
   // Every refused request is named in the output as it happens: the failure that follows one
   // (a recording that does not play) is then explained.
@@ -292,6 +292,12 @@ test('a camera is added in the browser, shows live, and a click on the timeline 
     await expect(page.getByRole('button', { name: /^System health/ })).toBeVisible();
   });
 
-  expect(errors, 'errors in the page').toEqual([]);
+  // Filtered here, not as they come: a console error can arrive before the probe has named it.
+  expect(
+    errors
+      .filter((error) => !knownDefect.has(error.url))
+      .map((error) => (error.url === '' ? error.text : `${error.text} (${error.url})`)),
+    'errors in the page',
+  ).toEqual([]);
   expect(foreign, 'requests to another origin').toEqual([]);
 });
