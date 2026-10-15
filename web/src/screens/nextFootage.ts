@@ -17,10 +17,12 @@ function spansOf(coverage: Coverage, role: StreamRole) {
 }
 
 /**
- * Where the next footage of `role` at or after `afterMs` starts, from the coverage held, when it
- * can say: the span must end more than a second after the moment, as the player needs it, and
- * start inside the range held. Undefined when the coverage held cannot tell: another camera, a
- * moment outside it, or no footage from the moment to its end (the gap runs past it).
+ * Where the next footage of `role` after `afterMs` starts, from the coverage held, when it can
+ * say: a span that starts after the moment, inside the range held. Undefined when the coverage
+ * held cannot tell: another camera, a moment outside it, no footage from the moment to its end
+ * (the gap runs past it), or footage that holds the moment. The player asks only where its own
+ * listing just found nothing, so a held span over the moment is out of date (retention removed
+ * it after the timeline was drawn), and the box is asked.
  */
 export function nextInLoaded(
   loaded: LoadedCoverage | null,
@@ -32,7 +34,7 @@ export function nextInLoaded(
     return undefined;
   }
   const next = spansOf(loaded.value, role).find((span) => span.endMs > afterMs + SECOND);
-  return next && next.startMs < loaded.toMs ? Math.max(next.startMs, afterMs) : undefined;
+  return next && next.startMs > afterMs && next.startMs < loaded.toMs ? next.startMs : undefined;
 }
 
 /**

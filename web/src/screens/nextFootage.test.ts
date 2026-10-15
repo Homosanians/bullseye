@@ -53,9 +53,31 @@ test('a jump inside the coverage held asks the box nothing', async () => {
 
   // From the end of the first run, over the gap, to where the footage goes on.
   expect(await next(NOW - 2 * HOUR)).toBe(NOW - 110 * MINUTE - 20_000);
-  // Inside footage: the moment itself.
-  expect(await next(NOW - 3 * HOUR)).toBe(NOW - 3 * HOUR);
+  expect(await next(NOW - 2 * HOUR + 5 * MINUTE)).toBe(NOW - 110 * MINUTE - 20_000);
   expect(asked).toEqual([]);
+});
+
+test('footage held over the moment is out of date, as the player found none there: the box is asked', async () => {
+  const asked: string[] = [];
+  // Held as it was drawn: footage six hours back, which retention has removed since.
+  const loaded = held(NOW - 6 * HOUR, NOW);
+  const resumes = { start: iso(NOW - 110 * MINUTE - 20_000), end: iso(NOW) };
+  const api = createApiClient({
+    fetch: (input) => {
+      asked.push(/footage\/[a-z]+/.exec(input)?.[0] ?? input);
+      return Promise.resolve(
+        new Response(JSON.stringify({ items: [resumes] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      );
+    },
+  });
+  const next = nextFootageOf(api, 'gate', 'sub', () => loaded);
+
+  expect(nextInLoaded(loaded, 'gate', 'sub', NOW - 3 * HOUR)).toBeUndefined();
+  expect(await next(NOW - 3 * HOUR)).toBe(NOW - 110 * MINUTE - 20_000);
+  expect(asked).toEqual(['footage/next']);
 });
 
 test('a jump past the coverage held is exactly one footage/next request', async () => {
