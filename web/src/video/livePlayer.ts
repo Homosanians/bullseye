@@ -583,7 +583,9 @@ export class LivePlayer {
     this.current = attached;
     this.next = null;
     // Gently: it plays on from where it was lined up, and catches up with its edge by speed.
-    attached.player.steer(false, true);
+    // After an overdue hand-over patiently: it may be seconds behind, and is never to jump while
+    // said to be live (see MsePlayer's PATIENT_RATE).
+    attached.player.steer(false, true, overdue);
     if (overdue && attached.player.markCatchingUp()) {
       attached.catchingUp = true;
       attached.caughtUp = false;

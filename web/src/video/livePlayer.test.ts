@@ -18,6 +18,7 @@ import {
   type LivePlayerOptions,
 } from './livePlayer';
 import { HOLD_LIMIT_MS } from './handOver';
+import { PATIENT_RATE } from './mse';
 import { STABLE_PLAY_MS, type LiveState } from './liveStream';
 
 const INIT = { type: 'init', codec: 'avc1.64001F', width: 640, height: 360 };
@@ -687,6 +688,35 @@ test('a switch whose picture is slow to decode lets the sub picture play on afte
   videos[0].present(9.64);
   expect(fronts).toEqual([0, 1]);
   expect(names().at(-1)).toBe('catchingUp');
+});
+
+test('main taken over after an overdue hold, seconds behind its edge, catches up by speed and never jumps while live', () => {
+  const made = onSub();
+  const { player, videos, fronts, names } = made;
+  player.switchTo(MAIN);
+  // Main's stream reaches 5 s while its picture is decoded at 1.7 s: 3.3 s behind.
+  const main = describesAt(made, 1, 1_008_000);
+  feed(main, 125, 50);
+  videos[0].present(9.56);
+  vi.advanceTimersByTime(HOLD_LIMIT_MS + 80);
+  videos[1].seeked(1.7);
+  const seeksOfMain = videos[1].seeks.length;
+  videos[0].present(9.64);
+  expect(fronts).toEqual([0, 1]);
+
+  // Said to be catching up, faster than its pace, and no jump to its edge.
+  expect(names().at(-1)).toBe('catchingUp');
+  expect(videos[1].playbackRate).toBe(PATIENT_RATE);
+  feed(main, 25, 50, 125);
+  expect(videos[1].seeks).toHaveLength(seeksOfMain);
+  expect(names().at(-1)).toBe('catchingUp');
+
+  // At its edge: live, at its own pace, still without a jump.
+  videos[1].playTo(6 - 0.5);
+  feed(main, 1, 50, 150);
+  expect(videos[1].seeks).toHaveLength(seeksOfMain);
+  expect(videos[1].playbackRate).toBe(1);
+  expect(names().at(-1)).toBe('playing');
 });
 
 test('a later word of the camera’s clock between fragments is the one used', () => {
