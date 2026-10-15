@@ -83,7 +83,7 @@ test('with everything served: the clock, storage, the oldest recording, cameras 
     within(chips)
       .getAllByRole('listitem')
       .map((chip) => chip.textContent),
-  ).toEqual(['HD×3: 3', '2K×4: 4', '4K×3: 3', '5K×0: 0']);
+  ).toEqual(['HD×0: 0', '2K×0: 0', '4K×10: 10', '5K×0: 0']);
   // There is no software version to show: the box does not serve one.
   expect(within(cards).queryByText(/version/i)).not.toBeInTheDocument();
 });

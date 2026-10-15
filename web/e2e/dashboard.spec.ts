@@ -39,7 +39,7 @@ test('the system cards show what the box serves, say it is demo data, and leave 
   await expect(cards.getByRole('link', { name: '1 Offline' })).toBeVisible();
   await expect(cards.getByRole('link', { name: '1 Needs attention' })).toBeVisible();
   await expect(cards.getByRole('list', { name: 'By resolution' }).getByRole('listitem')).toHaveText(
-    [/HD\s*×3/, /2K\s*×4/, /4K\s*×3/, /5K\s*×0/],
+    [/HD\s*×0/, /2K\s*×0/, /4K\s*×10/, /5K\s*×0/],
   );
   // No endpoint serves the software version: no card says one.
   await expect(cards.getByText(/version/i)).toHaveCount(0);

@@ -28,6 +28,7 @@ import {
   type DeviceStream,
   type DiscoveredCamera,
   type FieldError,
+  type HealthAlert,
   type ProblemDetails,
   type RecordedSegment,
   type RouteKey,
@@ -82,16 +83,12 @@ function device(
     linkQuality: null,
     lastEventAt: null,
     recordingMode: 'always',
-    streams: [mainStreamOf(model), stream('sub', 'avc1.64001E', 640, 360, 15, 2, 500)],
+    streams: [
+      stream('main', 'hvc1.1.6.L150.90', 3840, 2160, 20, 2, 6000),
+      stream('sub', 'avc1.64001E', 640, 360, 15, 2, 500),
+    ],
     ...overrides,
   };
-}
-
-/** A main stream the size the model's name says: 4K, 2K or HD, as cameras are sold. */
-function mainStreamOf(model: string): DeviceStream {
-  if (model.includes('2K')) return stream('main', 'hvc1.1.6.L150.90', 2560, 1440, 20, 2, 4000);
-  if (model.includes('HD')) return stream('main', 'avc1.640028', 1920, 1080, 25, 2, 4000);
-  return stream('main', 'hvc1.1.6.L150.90', 3840, 2160, 20, 2, 6000);
 }
 
 function stream(
@@ -257,6 +254,10 @@ const SEGMENT_MS = 60_000;
 const MAX_RANGE_MS = 400 * 24 * HOUR_MS;
 const YEAR_2000 = Date.UTC(2000, 0, 1);
 const NAME_LIMIT = 64;
+/** The server's limit for a camera's name when it is renamed (`CameraStore.MaxNameLength`). */
+const DEVICE_NAME_LIMIT = 200;
+const LOGIN_ADDRESS_RULE =
+  'A stream address is an rtsp or rtsps address with a host and without a login; the login goes in the user name and the password.';
 
 export interface MockControlPlane {
   /** A `fetch` that never touches the network. */
@@ -270,7 +271,30 @@ export interface MockControlPlane {
    * the global layer, or one camera's.
    */
   corruptSettings(cameraId?: string): void;
+  /**
+   * Makes health report an alert about one camera, as the control plane does for a camera whose
+   * login cannot be opened (`camera-needs-login`) or that the recorder refused, for tests and the
+   * demo. The message defaults to the server's kind of sentence; one alert per camera and kind.
+   */
+  raiseCameraAlert(
+    cameraId: string,
+    kind: string,
+    message?: string,
+    severity?: HealthAlert['severity'],
+  ): void;
+  /** Takes back every alert about the camera. */
+  clearCameraAlerts(cameraId: string): void;
+  /** Makes a camera go offline, come back or connect, as the media core reports it, for tests. */
+  setDeviceStatus(cameraId: string, status: Device['status']): void;
 }
+
+/** What the server says for the camera alerts the mock raises, without naming any address. */
+const ALERT_MESSAGES: Readonly<Record<string, string>> = {
+  'camera-needs-login':
+    'The login of this camera cannot be opened. It is not recorded until its login is entered again.',
+  'camera-refused': 'The recorder refused this camera: its stream could not be opened.',
+  'camera-not-recorded': 'The recorder does not record this camera yet.',
+};
 
 /** Each call returns a fresh, independent box. */
 export function createMockControlPlane(now: number = Date.now()): MockControlPlane {
@@ -289,6 +313,9 @@ export function createMockControlPlane(now: number = Date.now()): MockControlPla
   const settingsStore = createMockSettings((id) => devices.some((device) => device.id === id));
   let nextAdoption = 1;
   let signedIn = true;
+  /** Alerts about cameras, in the order they were raised. */
+  let cameraAlerts: HealthAlert[] = [];
+  const findDevice = (id: string) => devices.find((candidate) => candidate.id === id);
 
   /** Device id to the id of the simulated camera it was adopted from. */
   const adopted = new Map<string, string>();
@@ -394,6 +421,49 @@ export function createMockControlPlane(now: number = Date.now()): MockControlPla
       devices.splice(index, 1);
       adopted.delete(id);
       settingsStore.forget(id);
+      cameraAlerts = cameraAlerts.filter((alert) => alert.cameraId !== id);
+      return noContent;
+    },
+
+    'PATCH devices/{id}': (request, id) => {
+      const found = findDevice(id);
+      if (!found) return deviceMissing();
+      // As the server: a blank name, or one over 200 characters, is refused; the name is kept as sent.
+      if (request.name.trim() === '' || request.name.length > DEVICE_NAME_LIMIT) {
+        return invalid('The camera cannot be renamed like this', [
+          {
+            path: 'name',
+            message: `A camera's name is not empty and at most ${DEVICE_NAME_LIMIT} characters long.`,
+          },
+        ]);
+      }
+      found.name = request.name;
+      return ok(200, found);
+    },
+
+    'PUT devices/{id}/login': (request, id) => {
+      if (!findDevice(id)) return deviceMissing();
+      // No message repeats what was sent: an address may hold what works like a password.
+      const errors: FieldError[] = [];
+      if (request.mainAddress === '') {
+        errors.push({ path: 'mainAddress', message: "The main stream's address is needed." });
+      } else if (!isRtsp(request.mainAddress)) {
+        errors.push({ path: 'mainAddress', message: LOGIN_ADDRESS_RULE });
+      }
+      if (request.subAddress !== null && request.subAddress !== '' && !isRtsp(request.subAddress)) {
+        errors.push({ path: 'subAddress', message: LOGIN_ADDRESS_RULE });
+      }
+      if (request.username === '' && request.password !== '') {
+        errors.push({
+          path: 'username',
+          message:
+            'A password needs a user name; leave both empty for a camera that asks for no login.',
+        });
+      }
+      if (errors.length > 0) return invalid('The login cannot be saved like this', errors);
+      cameraAlerts = cameraAlerts.filter(
+        (alert) => !(alert.cameraId === id && alert.kind === 'camera-needs-login'),
+      );
       return noContent;
     },
 
@@ -667,8 +737,12 @@ export function createMockControlPlane(now: number = Date.now()): MockControlPla
 
     'GET health': () =>
       ok(200, {
-        status: 'ok',
-        alerts: [],
+        status: cameraAlerts.some((alert) => alert.severity === 'error')
+          ? 'error'
+          : cameraAlerts.length > 0
+            ? 'warning'
+            : 'ok',
+        alerts: cameraAlerts.map((alert) => ({ ...alert })),
         storage: {
           limitBytes: limitBytes(),
           usedBytes: 1.2e12,
@@ -716,6 +790,25 @@ export function createMockControlPlane(now: number = Date.now()): MockControlPla
     },
     corruptSettings: (cameraId) => {
       settingsStore.corrupt(cameraId);
+    },
+    raiseCameraAlert: (cameraId, kind, message, severity = 'error') => {
+      cameraAlerts = [
+        ...cameraAlerts.filter((alert) => !(alert.cameraId === cameraId && alert.kind === kind)),
+        {
+          kind,
+          severity,
+          message: message ?? ALERT_MESSAGES[kind] ?? 'Something is wrong with this camera.',
+          cameraId,
+          since: new Date(now).toISOString(),
+        },
+      ];
+    },
+    clearCameraAlerts: (cameraId) => {
+      cameraAlerts = cameraAlerts.filter((alert) => alert.cameraId !== cameraId);
+    },
+    setDeviceStatus: (cameraId, status) => {
+      const found = findDevice(cameraId);
+      if (found) found.status = status;
     },
     fetch: (input, init) => {
       const target = /(?:^|\/)api\/v1\/(.*)$/.exec(input)?.[1] ?? '';

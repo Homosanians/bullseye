@@ -1,71 +1,95 @@
-import { BellRing, Cctv, Plus, Webcam, type LucideIcon } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { KeyRound, LayoutGrid, List, Plus } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useApi } from '../api/context';
-import type { Device, DeviceKind, DeviceStatus, LinkQuality } from '../api/types';
+import { sessionLost } from '../api/sessionLost';
+import { settingDefault } from '../api/settingDefaults';
+import type { Device, Health } from '../api/types';
+import { StatusText } from '../components/ActionLinks';
 import { Button } from '../components/Button';
+import { ConfirmDialog } from '../components/ConfirmDialog';
+import { FilterColumn, FilterGroup } from '../components/FilterColumn';
 import { Icon } from '../components/Icon';
 import { SearchField } from '../components/SearchField';
-import { StatusDot, type StatusTone } from '../components/StatusDot';
-import { Table, type SortState, type TableColumn } from '../components/Table';
+import { SegmentedControl } from '../components/SegmentedControl';
 import { Status } from '../components/Status';
+import { StatusDot } from '../components/StatusDot';
+import { Table, type TableColumn } from '../components/Table';
 import { Toast, ToastRegion, ToastRow } from '../components/Toast';
+import { PHONE_QUERY, useMediaQuery } from '../components/useMediaQuery';
+import {
+  navigate,
+  parseRoute,
+  replaceAddress,
+  setNavigationGuard,
+  type NavigationGuard,
+} from '../navigation';
+import { LiveGridContext, type LiveGridShared } from '../video/context';
+import { ConnectionSlots, sharedSessionCheck } from '../video/liveGrid';
 import { AdoptModal } from './AdoptModal';
+import type { ScreenProps } from './areas';
+import { DEVICE_KIND, STATUS_DOT, STATUS_WORD } from './deviceLook';
+import {
+  DEFAULT_SORT,
+  EMPTY_FILTERS,
+  RESOLUTION_LABEL,
+  applyFilters,
+  cameraHealth,
+  devicesHref,
+  facets,
+  needingLogin,
+  parseDevicesPath,
+  reconcile,
+  resolutionClass,
+  sortDevices,
+  statusChange,
+  type DeviceFilters,
+  type DevicesAddress,
+} from './devices/deviceFilters';
+import { DeviceOverview } from './devices/DeviceOverview';
+import styles from './devices/devices.module.css';
+import { RelativeTime } from './devices/RelativeTime';
 import { describeError } from './errors';
-import { LINK_QUALITY_LABEL, RECORDING_MODE_LABEL, STATUS_LABEL, formatLastEvent } from './format';
-import styles from './screens.module.css';
+import { RECORDING_MODE_LABEL, STATUS_LABEL } from './format';
+import { LiveTile } from './LiveTile';
+import { CameraPanel } from './settings/CameraPanel';
+import { useSettingsScope } from './settings/useSettingsScope';
 
-const KIND: Record<DeviceKind, { icon: LucideIcon; label: string }> = {
-  camera: { icon: Cctv, label: 'Camera' },
-  bullet: { icon: Cctv, label: 'Bullet camera' },
-  dome: { icon: Webcam, label: 'Dome camera' },
-  turret: { icon: Webcam, label: 'Turret camera' },
-  doorbell: { icon: BellRing, label: 'Doorbell' },
-};
+/**
+ * Too narrow for the camera panel to dock beside the table, even with the filters folded: rail
+ * 50 + folded filters 48 + content padding 32 + panel 400 + the docked columns 700 = 1230 px.
+ */
+export const UNDOCKED_QUERY = '(max-width: 1229px)';
+/**
+ * Too narrow to dock with the filters open (rail 50 + filters 244 + 32 + 400 + 700 = 1426 px):
+ * opening the panel here folds the filter column, and closing it unfolds the column again.
+ */
+export const FOLD_TO_DOCK_QUERY = '(max-width: 1425px)';
 
-const STATUS_TONE: Record<DeviceStatus, StatusTone> = {
-  online: 'success',
-  connecting: 'warning',
-  offline: 'danger',
-};
+/** The list of cameras and health are read again this often while the tab shows, and on focus. */
+export const DEVICES_REFRESH_MS = 10_000;
 
-const LINK_QUALITY_RANK: Record<LinkQuality, number> = { poor: 1, good: 2, excellent: 3 };
+type Load =
+  | { status: 'loading' }
+  | { status: 'failed'; error: unknown }
+  | { status: 'ready'; devices: Device[] };
 
-const text = new Intl.Collator('en', { numeric: true, sensitivity: 'base' });
+/** What the filters, the view and the sort are; the open camera is the address's alone. */
+type Shown = Omit<DevicesAddress, 'openId'>;
 
-/** How each sortable column orders two devices, ascending. */
-const COMPARE: Record<string, (a: Device, b: Device) => number> = {
-  name: (a, b) => text.compare(a.name, b.name),
-  status: (a, b) => text.compare(STATUS_LABEL[a.status], STATUS_LABEL[b.status]),
-  model: (a, b) => text.compare(a.model, b.model),
-  // The numeric collation orders 192.168.1.9 before 192.168.1.10.
-  address: (a, b) => text.compare(a.address, b.address),
-  linkQuality: (a, b) =>
-    (a.linkQuality ? LINK_QUALITY_RANK[a.linkQuality] : 0) -
-    (b.linkQuality ? LINK_QUALITY_RANK[b.linkQuality] : 0),
-  lastEvent: (a, b) =>
-    (a.lastEventAt ? Date.parse(a.lastEventAt) : 0) -
-    (b.lastEventAt ? Date.parse(b.lastEventAt) : 0),
-  recordingMode: (a, b) =>
-    text.compare(RECORDING_MODE_LABEL[a.recordingMode], RECORDING_MODE_LABEL[b.recordingMode]),
-};
+/** How long the "Camera added" toast stays unless the pointer or the focus holds it. */
+const TOAST_MS = 8000;
 
-function matches(device: Device, query: string): boolean {
-  const needle = query.trim().toLowerCase();
-  if (needle === '') return true;
-  return [device.name, device.model, device.address].some((value) =>
-    value.toLowerCase().includes(needle),
-  );
-}
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
-function buildColumns(now: number): TableColumn<Device>[] {
-  return [
+function buildColumns(needsLogin: ReadonlySet<string>, layout: 'full' | 'docked' | 'phone') {
+  const columns: TableColumn<Device>[] = [
     {
       key: 'dot',
       header: 'State',
       hideHeader: true,
       kind: 'dot',
       width: 24,
-      render: (device) => <StatusDot tone={STATUS_TONE[device.status]} />,
+      render: (device) => <StatusDot tone={STATUS_DOT[device.status]} />,
     },
     {
       key: 'type',
@@ -74,79 +98,165 @@ function buildColumns(now: number): TableColumn<Device>[] {
       width: 60,
       render: (device) => (
         <>
-          <Icon icon={KIND[device.kind].icon} />
-          <span className="sr-only">{KIND[device.kind].label}</span>
+          <Icon icon={DEVICE_KIND[device.kind].icon} />
+          <span className="sr-only">{DEVICE_KIND[device.kind].label}</span>
         </>
       ),
     },
-    { key: 'name', header: 'Name', width: 180, sortable: true, render: (device) => device.name },
+    { key: 'name', header: 'Name', sortable: true, render: (device) => device.name },
     {
       key: 'status',
       header: 'Status',
+      width: 108,
       sortable: true,
-      render: (device) => STATUS_LABEL[device.status],
+      render: (device) => (
+        <span className={styles.statusCell}>
+          <StatusText tone={STATUS_WORD[device.status]}>{STATUS_LABEL[device.status]}</StatusText>
+          {needsLogin.has(device.id) && (
+            <span className={styles.loginMark} title="Needs its login">
+              <Icon icon={KeyRound} size="sm" />
+              <span className="sr-only">, needs its login</span>
+            </span>
+          )}
+        </span>
+      ),
     },
-    { key: 'model', header: 'Model', sortable: true, render: (device) => device.model },
-    { key: 'address', header: 'Address', sortable: true, render: (device) => device.address },
     {
-      key: 'linkQuality',
-      header: 'Link quality',
+      key: 'model',
+      header: 'Model',
+      width: 112,
       sortable: true,
-      render: (device) =>
-        device.linkQuality === null ? (
-          <span aria-label="Unknown">–</span>
-        ) : (
-          <span
-            className={
-              device.linkQuality === 'poor'
-                ? styles.textDanger
-                : device.linkQuality === 'excellent'
-                  ? styles.textSuccess
-                  : undefined
-            }
-          >
-            {LINK_QUALITY_LABEL[device.linkQuality]}
-          </span>
-        ),
+      render: (device) => device.model,
+    },
+    {
+      key: 'address',
+      header: 'Address',
+      width: 120,
+      sortable: true,
+      render: (device) => device.address,
     },
     {
       key: 'lastEvent',
       header: 'Last event',
+      width: 120,
       sortable: true,
-      render: (device) => formatLastEvent(device.lastEventAt, now),
+      render: (device) => <RelativeTime at={device.lastEventAt} />,
     },
     {
       key: 'recordingMode',
       header: 'Recording mode',
+      width: 136,
       sortable: true,
       render: (device) => RECORDING_MODE_LABEL[device.recordingMode],
     },
+    {
+      key: 'resolution',
+      header: 'Resolution',
+      fullHeader: 'Recording resolution',
+      width: 104,
+      sortable: true,
+      render: (device) => {
+        const size = resolutionClass(device);
+        return size === 'unknown' ? (
+          <span aria-label="Not measured yet">–</span>
+        ) : (
+          RESOLUTION_LABEL[size]
+        );
+      },
+    },
   ];
+  // Beside a docked panel the times and sizes give way (the panel shows them); on a phone the
+  // table keeps the state, the name (the row's button) and the status.
+  const kept =
+    layout === 'phone'
+      ? ['dot', 'name', 'status']
+      : layout === 'docked'
+        ? ['dot', 'type', 'name', 'status', 'model', 'address', 'recordingMode']
+        : null;
+  return kept ? columns.filter((column) => kept.includes(column.key)) : columns;
 }
 
-type Load =
-  | { status: 'loading' }
-  | { status: 'failed'; error: unknown }
-  | { status: 'ready'; devices: Device[]; at: number };
+function toggled<Value extends string>(values: readonly Value[], value: Value): Value[] {
+  return values.includes(value) ? values.filter((v) => v !== value) : [...values, value];
+}
 
-/** How long the "Camera added" toast stays unless the pointer or the focus holds it. */
-const TOAST_MS = 8000;
-
-export function Devices() {
+/**
+ * The Devices screen: a filter column at the left (search, list or grid, groups with counts),
+ * the cameras as a dense sortable table or a grid of live pictures, and a camera's side panel
+ * (docked beside the table, which narrows; over the page on a phone) with its overview, actions
+ * and settings. The filters, the view, the sort and the open camera are in the address. The list
+ * and health are read again every ten seconds while the tab shows, without drawing unchanged
+ * rows again.
+ */
+export function Devices({
+  path = '',
+  refreshMs = DEVICES_REFRESH_MS,
+}: Partial<ScreenProps> & { refreshMs?: number }) {
   const api = useApi();
+  const phone = useMediaQuery(PHONE_QUERY);
+  // The panel docks where the docked table still fits beside it (from 1230 px, with the filters
+  // folded below 1426 px). Narrower, it opens over the page, as on a phone.
+  const dockable = !useMediaQuery(UNDOCKED_QUERY);
+  const foldToDock = useMediaQuery(FOLD_TO_DOCK_QUERY);
   const [load, setLoad] = useState<Load>({ status: 'loading' });
   const [attempt, setAttempt] = useState(0);
-  const [query, setQuery] = useState('');
-  const [sort, setSort] = useState<SortState | null>(null);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [health, setHealth] = useState<Health | null>(null);
   const [adopting, setAdopting] = useState(false);
   const [added, setAdded] = useState<Device | null>(null);
+  const [announcement, setAnnouncement] = useState<string | null>(null);
+  const [panelDirty, setPanelDirty] = useState(0);
+  const [leaving, setLeaving] = useState<string | null>(null);
+
+  // The address is the truth for the open camera; the filters are this screen's state, written
+  // to the address as they change (without a history entry), and read again when the address
+  // changes under the screen (a link, Back).
+  const address = useMemo(() => parseDevicesPath(path), [path]);
+  const openId = address.openId;
+
+  // The filter column folds by itself to make room for the docked panel below 1426 px, and
+  // unfolds when the panel closes, unless the person folded or unfolded it meanwhile.
+  const foldsForPanel = dockable && foldToDock && openId !== null;
+  const [filtersOpen, setFiltersOpen] = useState(!phone && !foldsForPanel);
+  const [autoFolded, setAutoFolded] = useState(!phone && foldsForPanel);
+  const [seenOpenId, setSeenOpenId] = useState(openId);
+  if (openId !== seenOpenId) {
+    setSeenOpenId(openId);
+    if (seenOpenId === null && foldsForPanel && filtersOpen) {
+      setFiltersOpen(false);
+      setAutoFolded(true);
+    } else if (openId === null && autoFolded) {
+      setFiltersOpen(true);
+      setAutoFolded(false);
+    }
+  }
+  const foldFilters = (open: boolean) => {
+    setFiltersOpen(open);
+    setAutoFolded(false);
+  };
+  const [shown, setShown] = useState<Shown>(() => ({
+    filters: address.filters,
+    view: address.view,
+    sort: address.sort,
+  }));
+  const [seenPath, setSeenPath] = useState(path);
+  if (path !== seenPath) {
+    setSeenPath(path);
+    setShown({ filters: address.filters, view: address.view, sort: address.sort });
+  }
+  const show = (next: Partial<Shown>) => {
+    const merged = { ...shown, ...next };
+    setShown(merged);
+    replaceAddress(devicesHref({ ...merged, openId }));
+  };
+  const setFilters = (next: Partial<DeviceFilters>) => {
+    show({ filters: { ...shown.filters, ...next } });
+  };
 
   useEffect(() => {
     let current = true;
     api.listDevices().then(
       (devices) => {
-        if (current) setLoad({ status: 'ready', devices, at: Date.now() });
+        if (current) setLoad({ status: 'ready', devices });
       },
       (error: unknown) => {
         if (current) setLoad({ status: 'failed', error });
@@ -157,83 +267,472 @@ export function Devices() {
     };
   }, [api, attempt]);
 
-  const devices = load.status === 'ready' ? load.devices : null;
-  const loadedAt = load.status === 'ready' ? load.at : 0;
-  const columns = useMemo(() => buildColumns(loadedAt), [loadedAt]);
-
-  const rows = useMemo(() => {
-    const visible = (devices ?? []).filter((device) => matches(device, query));
-    const compare = sort ? COMPARE[sort.key] : undefined;
-    if (!sort || !compare) return visible;
-    const sign = sort.direction === 'ascending' ? 1 : -1;
-    return [...visible].sort((a, b) => sign * compare(a, b));
-  }, [devices, query, sort]);
-
-  function toggleSort(key: string) {
-    setSort((previous) =>
-      previous?.key === key && previous.direction === 'ascending'
-        ? { key, direction: 'descending' }
-        : { key, direction: 'ascending' },
+  // A reading that fails changes nothing: what is shown stays, and a lost session is told by the
+  // client itself. Unchanged devices keep their objects, so their rows are not drawn again.
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  const refresh = useCallback(() => {
+    api.listDevices().then(
+      (next) => {
+        if (!mounted.current) return;
+        setLoad((last) =>
+          last.status === 'ready'
+            ? { status: 'ready', devices: reconcile(last.devices, next) }
+            : last,
+        );
+      },
+      () => undefined,
     );
-  }
+    api.getHealth().then(
+      (next) => {
+        if (mounted.current) setHealth((last) => (same(last, next) ? last : next));
+      },
+      // Health that cannot be read again keeps what it said: the marks of the cameras that need
+      // their login stay, and a recorder that is away is told by its own alert.
+      () => undefined,
+    );
+  }, [api]);
+
+  useEffect(() => {
+    api.getHealth().then(
+      (answer) => {
+        if (mounted.current) setHealth(answer);
+      },
+      () => undefined,
+    );
+  }, [api]);
+
+  useEffect(() => {
+    const whenShown = () => {
+      if (document.visibilityState !== 'hidden') refresh();
+    };
+    const timer = setInterval(whenShown, refreshMs);
+    document.addEventListener('visibilitychange', whenShown);
+    window.addEventListener('focus', whenShown);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', whenShown);
+      window.removeEventListener('focus', whenShown);
+    };
+  }, [refresh, refreshMs]);
+
+  // What a camera inherits, for its Settings tab: the global layer, read only here.
+  const global = useSettingsScope({
+    layer: 'global',
+    load: () => api.getSettings(),
+    update: (request) => api.updateSettings(request),
+    ownPaths: [],
+    inheritedValue: settingDefault,
+  });
+
+  const devices = useMemo(() => (load.status === 'ready' ? load.devices : []), [load]);
+  const needsLoginKey = [...needingLogin(health)].sort().join(',');
+  const needsLogin = useMemo(
+    () => new Set(needsLoginKey === '' ? [] : needsLoginKey.split(',')),
+    [needsLoginKey],
+  );
+  const open = devices.find((device) => device.id === openId) ?? null;
+  const docked = open !== null && dockable;
+  // Without a chosen column the list is by name, A to Z, and the header says so.
+  const sort = shown.sort ?? DEFAULT_SORT;
+  const layout = phone ? 'phone' : docked ? 'docked' : 'full';
+  const columns = useMemo(() => buildColumns(needsLogin, layout), [needsLogin, layout]);
+  const rows = useMemo(
+    () => sortDevices(applyFilters(devices, shown.filters, needsLogin), sort),
+    [devices, shown.filters, sort, needsLogin],
+  );
+  const groups = facets(devices, shown.filters, needsLogin);
+  const names = useMemo(
+    () => new Map(devices.map((device) => [device.id, device.name])),
+    [devices],
+  );
+  const active =
+    shown.filters.status.length +
+    shown.filters.model.length +
+    shown.filters.mode.length +
+    shown.filters.resolution.length +
+    (shown.filters.needsLogin ? 1 : 0) +
+    (shown.filters.query.trim() === '' ? 0 : 1);
+
+  // A change of the open camera's status is said; opening another camera is not a change.
+  const announce = useCallback((text: string) => {
+    // The same words again get a no-break space, so the region's text changes and is said again.
+    setAnnouncement((was) => (was === text ? `${text}\u00a0` : text));
+  }, []);
+  const removed = useRef<string | null>(null);
+  const watched = useRef<{ id: string | null; device: Device | undefined; login: boolean }>({
+    id: null,
+    device: undefined,
+    login: false,
+  });
+  useEffect(() => {
+    if (load.status !== 'ready') return;
+    const was = watched.current;
+    const now = {
+      id: openId,
+      device: open ?? undefined,
+      login: openId !== null && needsLogin.has(openId),
+    };
+    watched.current = now;
+    if (was.id === null || was.id !== openId || removed.current === openId) return;
+    const said = statusChange(was.device, now.device);
+    if (said) announce(said);
+    if (now.device && now.login && !was.login) {
+      announce(`${now.device.name} needs its login entered again.`);
+    }
+  }, [load.status, open, openId, needsLogin, announce]);
+
+  // When the panel closes, the focus returns to the camera's row (or tile); after a removal, to
+  // the row that took its place, or the heading.
+  const content = useRef<HTMLDivElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const lastOpen = useRef<{ device: Device; index: number } | null>(null);
+  useEffect(() => {
+    const was = lastOpen.current;
+    if (!was || open) return;
+    const targets = Array.from(
+      content.current?.querySelectorAll<HTMLElement>('button[data-row-select], figcaption a') ?? [],
+    );
+    const own = targets.find((target) => target.textContent === was.device.name);
+    const next =
+      own ??
+      (removed.current === was.device.id ? (targets[was.index] ?? targets.at(-1)) : undefined);
+    (next ?? heading.current)?.focus();
+    removed.current = null;
+    lastOpen.current = null;
+    // Only when the open camera changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open?.id]);
+  // After the effect above: the open camera as it is now (a rename changes the row's words).
+  useEffect(() => {
+    if (open) lastOpen.current = { device: open, index: rows.indexOf(open) };
+  });
+
+  // Leaving the open camera with unsaved settings asks first: another row, another screen.
+  const guard = useRef<NavigationGuard>({ allow: () => true, dirty: () => false });
+  useEffect(() => {
+    guard.current = {
+      allow: (to) => {
+        if (panelDirty === 0 || openId === null) return true;
+        const route = parseRoute(to);
+        const target = route.areaId === 'devices' ? parseDevicesPath(route.path).openId : null;
+        if (target === openId) return true;
+        setLeaving(to);
+        return false;
+      },
+      dirty: () => panelDirty > 0,
+    };
+  });
+  useEffect(() => {
+    setNavigationGuard({
+      allow: (to) => guard.current.allow(to),
+      dirty: () => guard.current.dirty(),
+    });
+    return () => {
+      setNavigationGuard(null);
+    };
+  }, []);
+
+  const hrefOf = (id: string | null) => devicesHref({ ...shown, openId: id });
+  const select = (id: string) => {
+    // The open camera's row again closes the panel, as its × does (which asks when it has edits).
+    if (id === openId) {
+      if (panelDirty > 0) setLeaving(hrefOf(null));
+      else navigate(hrefOf(null), { force: true });
+      return;
+    }
+    navigate(hrefOf(id));
+  };
+
+  const grid = useMemo<LiveGridShared>(
+    () => ({
+      slots: new ConnectionSlots(),
+      checkSession: sharedSessionCheck(async () => {
+        const signedIn = (await api.getSession()).state === 'signedIn';
+        if (!signedIn) sessionLost.raise();
+        return signedIn;
+      }),
+      announce,
+    }),
+    [api, announce],
+  );
+
+  const openWizard = () => {
+    setAdded(null);
+    setAdopting(true);
+  };
+  const empty = load.status === 'ready' && devices.length === 0;
 
   return (
-    <div className={styles.page}>
-      <div className={styles.toolbar}>
-        <SearchField
-          label="Search devices"
-          value={query}
-          onChange={(event) => {
-            setQuery(event.target.value);
-          }}
-        />
-        <div className={styles.toolbarEnd}>
-          <Button
-            variant="primary"
-            onClick={() => {
-              setAdded(null);
-              setAdopting(true);
+    <div className={`${styles.screen} ${docked ? styles.docked : ''}`}>
+      {!empty && load.status === 'ready' && (
+        <FilterColumn
+          label="Device filters"
+          open={filtersOpen}
+          onOpenChange={foldFilters}
+          activeCount={active}
+          className={styles.filters}
+          top={
+            <>
+              <SearchField
+                label="Search devices"
+                value={shown.filters.query}
+                onChange={(event) => {
+                  setFilters({ query: event.target.value });
+                }}
+              />
+              <SegmentedControl
+                label="View"
+                options={[
+                  { value: 'list', label: <Icon icon={List} />, ariaLabel: 'List' },
+                  { value: 'grid', label: <Icon icon={LayoutGrid} />, ariaLabel: 'Grid' },
+                ]}
+                value={shown.view}
+                onChange={(view) => {
+                  show({ view });
+                }}
+              />
+            </>
+          }
+          footer={
+            active > 0 ? (
+              <Button
+                variant="link"
+                onClick={() => {
+                  setFilters(EMPTY_FILTERS);
+                }}
+              >
+                Clear filters
+              </Button>
+            ) : undefined
+          }
+        >
+          <FilterGroup
+            title="Status"
+            options={groups.status}
+            onToggle={(value) => {
+              setFilters({ status: toggled(shown.filters.status, value as Device['status']) });
             }}
-          >
-            <Icon icon={Plus} />
-            Add camera
-          </Button>
+          />
+          <FilterGroup
+            title="Model"
+            options={groups.model}
+            onToggle={(value) => {
+              setFilters({ model: toggled(shown.filters.model, value) });
+            }}
+          />
+          <FilterGroup
+            title="Recording mode"
+            options={groups.mode}
+            onToggle={(value) => {
+              setFilters({ mode: toggled(shown.filters.mode, value as Device['recordingMode']) });
+            }}
+          />
+          <FilterGroup
+            title="Recording resolution"
+            options={groups.resolution}
+            onToggle={(value) => {
+              setFilters({
+                resolution: toggled(
+                  shown.filters.resolution,
+                  value as DeviceFilters['resolution'][number],
+                ),
+              });
+            }}
+          />
+          <FilterGroup
+            title="Login"
+            options={[
+              {
+                value: 'needs',
+                label: 'Needs its login',
+                count: groups.needsLogin.count,
+                checked: groups.needsLogin.checked,
+              },
+            ]}
+            onToggle={() => {
+              setFilters({ needsLogin: !shown.filters.needsLogin });
+            }}
+          />
+        </FilterColumn>
+      )}
+
+      <div ref={content} className={styles.content}>
+        <div className={styles.toolbar}>
+          <h2 ref={heading} tabIndex={-1} className={styles.title}>
+            Cameras
+          </h2>
+          {load.status === 'ready' && !empty && (
+            <span className={styles.count}>
+              {rows.length === devices.length
+                ? `${devices.length}`
+                : `${rows.length} of ${devices.length}`}
+            </span>
+          )}
+          <div className={styles.toolbarEnd}>
+            <Button variant="primary" onClick={openWizard}>
+              <Icon icon={Plus} />
+              Add camera
+            </Button>
+          </div>
         </div>
+
+        {/* Always mounted, so that its text is a change a screen reader announces. */}
+        <Status className={load.status === 'loading' ? styles.message : 'sr-only'}>
+          {load.status === 'loading' ? 'Loading devices…' : announcement}
+        </Status>
+        {load.status === 'failed' && (
+          <div role="alert" className={`${styles.message} ${styles.messageError}`}>
+            <span>The devices could not be loaded. {describeError(load.error).title}.</span>
+            <Button
+              onClick={() => {
+                setLoad({ status: 'loading' });
+                setAttempt((count) => count + 1);
+              }}
+            >
+              Try again
+            </Button>
+          </div>
+        )}
+
+        {empty && (
+          <div className={styles.empty}>
+            <Icon icon={DEVICE_KIND.camera.icon} size="rail" />
+            <p className={styles.emptyTitle}>No cameras yet</p>
+            <p className={styles.emptyText}>
+              Add a camera to see it live and start recording. The wizard finds cameras on this
+              network, or takes a camera by its stream addresses.
+            </p>
+            <Button variant="primary" onClick={openWizard}>
+              Add a camera
+            </Button>
+          </div>
+        )}
+
+        {load.status === 'ready' && !empty && shown.view === 'list' && (
+          <div className={styles.tableWrap}>
+            <Table
+              label="Devices"
+              className={styles[`table-${layout}`]}
+              columns={columns}
+              rows={rows}
+              rowKey={(device) => device.id}
+              selection={{ columnKey: 'name', selectedKey: openId, onSelect: select }}
+              sort={sort}
+              onSort={(key) => {
+                show({
+                  sort:
+                    sort.key === key && sort.direction === 'ascending'
+                      ? { key, direction: 'descending' }
+                      : { key, direction: 'ascending' },
+                });
+              }}
+              empty={
+                <span className={styles.noMatch}>
+                  No cameras match the filters.{' '}
+                  <Button
+                    variant="link"
+                    onClick={() => {
+                      setFilters(EMPTY_FILTERS);
+                    }}
+                  >
+                    Clear filters
+                  </Button>
+                </span>
+              }
+            />
+          </div>
+        )}
+
+        {load.status === 'ready' && !empty && shown.view === 'grid' && (
+          <LiveGridContext value={grid}>
+            {rows.length === 0 ? (
+              <p className={styles.noMatch}>No cameras match the filters.</p>
+            ) : (
+              <ul className={styles.grid} aria-label="Cameras">
+                {rows.map((device, index) => {
+                  const sub = device.streams.find((stream) => stream.role === 'sub');
+                  const playing = sub ?? device.streams.find((stream) => stream.role === 'main');
+                  return (
+                    <li
+                      key={device.id}
+                      className={device.id === openId ? styles.selectedCard : undefined}
+                    >
+                      <LiveTile
+                        deviceId={device.id}
+                        name={device.name}
+                        stream={playing?.role ?? 'sub'}
+                        codec={playing?.codec}
+                        frameRate={playing?.frameRate}
+                        offline={device.status === 'offline'}
+                        order={index}
+                        href={hrefOf(device.id)}
+                        linkTitle={`Details of ${device.name}`}
+                        // The panel plays this camera: the card lets go of its stream meanwhile.
+                        held={device.id === openId}
+                      />
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </LiveGridContext>
+        )}
       </div>
 
-      {/* Always mounted, so that its text is a change a screen reader announces. */}
-      <Status className={styles.message}>
-        {load.status === 'loading' ? 'Loading devices…' : null}
-      </Status>
-      {load.status === 'failed' && (
-        <div role="alert" className={`${styles.message} ${styles.messageError}`}>
-          <span>The devices could not be loaded. {describeError(load.error).title}.</span>
-          <Button
-            onClick={() => {
-              setLoad({ status: 'loading' });
-              setAttempt((count) => count + 1);
-            }}
-          >
-            Try again
-          </Button>
-        </div>
-      )}
-      {load.status === 'ready' && (
-        <Table
-          label="Devices"
-          columns={columns}
-          rows={rows}
-          rowKey={(device) => device.id}
-          selection={{
-            columnKey: 'name',
-            selectedKey: selectedId,
-            onSelect: (id) => {
-              setSelectedId((previous) => (previous === id ? null : id));
-            },
+      {open && (
+        <CameraPanel
+          key={open.id}
+          device={open}
+          names={names}
+          global={global}
+          modal={!dockable}
+          onSaved={refresh}
+          onDirty={setPanelDirty}
+          onClose={() => {
+            // The panel asked already when it held unsaved changes.
+            navigate(hrefOf(null), { force: true });
           }}
-          sort={sort}
-          onSort={toggleSort}
-          empty={query.trim() === '' ? 'No devices yet.' : 'No devices match the search.'}
+          overview={
+            <DeviceOverview
+              device={open}
+              health={cameraHealth(health, open.id)}
+              announce={announce}
+              onRenamed={(renamed) => {
+                setLoad((last) =>
+                  last.status === 'ready'
+                    ? {
+                        status: 'ready',
+                        devices: last.devices.map((device) =>
+                          device.id === renamed.id ? renamed : device,
+                        ),
+                      }
+                    : last,
+                );
+              }}
+              onLoginReplaced={refresh}
+              onRemoved={() => {
+                removed.current = open.id;
+                announce(
+                  `${open.name} was removed. Its footage is kept until retention removes it.`,
+                );
+                setLoad((last) =>
+                  last.status === 'ready'
+                    ? {
+                        status: 'ready',
+                        devices: last.devices.filter((device) => device.id !== open.id),
+                      }
+                    : last,
+                );
+                navigate(hrefOf(null), { force: true });
+              }}
+            />
+          }
         />
       )}
 
@@ -254,6 +753,26 @@ export function Devices() {
         />
       )}
 
+      {leaving !== null && (
+        <ConfirmDialog
+          title={`Discard changes to ${open?.name ?? 'this camera'}?`}
+          confirmLabel="Discard changes"
+          destructive
+          onCancel={() => {
+            setLeaving(null);
+          }}
+          onConfirm={() => {
+            const to = leaving;
+            setLeaving(null);
+            navigate(to, { force: true });
+          }}
+        >
+          {panelDirty === 1
+            ? 'The unsaved change to this camera is lost.'
+            : `The ${panelDirty} unsaved changes to this camera are lost.`}
+        </ConfirmDialog>
+      )}
+
       <ToastRegion className={styles.toastCorner}>
         {added && (
           <Toast
@@ -263,7 +782,7 @@ export function Devices() {
               setAdded(null);
             }}
           >
-            <ToastRow icon={KIND[added.kind].icon} done>
+            <ToastRow icon={DEVICE_KIND[added.kind].icon} done>
               {added.name}
             </ToastRow>
           </Toast>

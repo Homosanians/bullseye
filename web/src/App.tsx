@@ -1,6 +1,6 @@
 import { Suspense, lazy, useEffect, useRef, useSyncExternalStore } from 'react';
 // Registers the leave guard's address listener before the shell subscribes to the address.
-import './navigation';
+import { parseRoute } from './navigation';
 import styles from './App.module.css';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { IconRail, type RailItem } from './components/IconRail';
@@ -21,25 +21,8 @@ const Gallery =
     ? lazy(async () => ({ default: (await import('./screens/Gallery')).Gallery }))
     : null;
 
-export interface Route {
-  /** The first segment: which area. Empty or unknown means the default area. */
-  areaId: string;
-  /** Everything after it, handed to the area's screen. */
-  path: string;
-}
-
-/**
- * `#/devices/gate/streams` is the area `devices` and the path `gate/streams`. A query stays
- * with the path: `#/devices?status=offline` is the area `devices` and the path `?status=offline`.
- */
-export function parseRoute(hash: string): Route {
-  const route = hash.replace(/^#\/?/, '');
-  const queryAt = route.indexOf('?');
-  const where = queryAt < 0 ? route : route.slice(0, queryAt);
-  const query = queryAt < 0 ? '' : route.slice(queryAt);
-  const [areaId = '', ...rest] = where.split('/');
-  return { areaId, path: rest.join('/') + query };
-}
+// The route parser lives with the leave guard, which screens use too; it is exported here as well.
+export { parseRoute, type Route } from './navigation';
 
 function subscribeToHash(onChange: () => void) {
   window.addEventListener('hashchange', onChange);

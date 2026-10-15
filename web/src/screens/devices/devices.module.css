@@ -1,0 +1,195 @@
+/* The Devices screen: the filter column at the left, the list beside it, the panel docked right. */
+.screen {
+  display: flex;
+  height: 100%;
+  min-height: 0;
+}
+
+.filters {
+  overflow-y: auto;
+}
+
+.content {
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+  padding: var(--space-4);
+}
+
+/* A docked panel covers the right 400 px; the list ends before it. */
+.docked .content {
+  margin-right: var(--size-side-panel);
+}
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: var(--size-control);
+  margin-bottom: var(--space-4);
+}
+
+.title {
+  margin: 0;
+  font-size: var(--font-size-lg);
+  font-weight: var(--font-weight-bold);
+  line-height: var(--line-height-lg);
+  color: var(--color-text-primary);
+}
+
+.title:focus {
+  outline: 0;
+}
+
+.title:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+}
+
+/* Small text takes the darker tertiary; the lighter one is for icons. */
+.count {
+  color: var(--color-text-tertiary-small);
+}
+
+.toolbarEnd {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-left: auto;
+}
+
+.message {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--size-control);
+  color: var(--color-text-tertiary-small);
+}
+
+.message:empty {
+  min-height: 0;
+}
+
+.messageError {
+  color: var(--color-status-danger);
+}
+
+/* The table scrolls sideways inside its own box when the columns do not fit. Each layout keeps
+   the name column at least 140 px: the sum of the fixed columns plus that. */
+.tableWrap {
+  overflow-x: auto;
+}
+
+.table-full {
+  min-width: calc(24px + 60px + 140px + 108px + 112px + 120px + 120px + 136px + 104px);
+}
+
+.table-docked {
+  min-width: calc(24px + 60px + 140px + 108px + 112px + 120px + 136px);
+}
+
+.table-phone {
+  min-width: calc(24px + 140px + 108px);
+}
+
+.statusCell {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.loginMark {
+  display: inline-flex;
+  color: var(--color-text-danger);
+}
+
+.noMatch {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--color-text-tertiary-small);
+}
+
+/* The grid: live pictures at least 240 px wide, 8 px apart; the open camera's in the accent. */
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.selectedCard {
+  border-radius: var(--radius-control);
+  outline: 2px solid var(--color-accent);
+  outline-offset: 0;
+}
+
+/* No cameras yet: a quiet block that points to the wizard. */
+.empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  max-width: 420px;
+  margin: var(--space-6) auto 0;
+  text-align: center;
+  color: var(--color-text-tertiary-small);
+}
+
+.emptyTitle {
+  margin: 0;
+  font-size: var(--font-size-lg);
+  font-weight: var(--font-weight-bold);
+  line-height: var(--line-height-lg);
+  color: var(--color-text-primary);
+}
+
+.emptyText {
+  margin: 0 0 var(--space-2);
+  color: var(--color-text-secondary);
+}
+
+.toastCorner {
+  position: fixed;
+  right: var(--space-4);
+  bottom: var(--space-4);
+  z-index: 50;
+}
+
+/* The panel's overview: the picture, the readings, the soft link, the facts and the actions. */
+.overview {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.picture {
+  width: 100%;
+}
+
+.problem {
+  display: block;
+}
+
+.actions {
+  padding-top: var(--space-2);
+  border-top: var(--border-width) solid var(--color-border);
+}
+
+/* On a phone the filter column sits above the list and the page scrolls as one. */
+@media (max-width: 767px) {
+  .screen {
+    flex-direction: column;
+    height: auto;
+  }
+
+  .content {
+    overflow: visible;
+  }
+
+  .docked .content {
+    margin-right: 0;
+  }
+}

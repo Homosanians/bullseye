@@ -36,7 +36,7 @@
   align-items: center;
   gap: var(--space-2);
   min-height: var(--size-control);
-  color: var(--color-text-tertiary);
+  color: var(--color-text-tertiary-small);
 }
 
 /* A live region that has nothing to say takes no room. */
@@ -99,7 +99,7 @@
 
 .cameraRowEnd {
   margin-left: auto;
-  color: var(--color-text-tertiary);
+  color: var(--color-text-tertiary-small);
 }
 
 /* The camera picture of the reference modal, 130 x 112 px, 32 px below the title; a grey box here. */
@@ -168,7 +168,7 @@
 
 .profileRow span:last-child {
   margin-left: auto;
-  color: var(--color-text-tertiary);
+  color: var(--color-text-tertiary-small);
 }
 
 /* The note box of the timeline: grey fill, 12 px padding, 44 px minimum height. */

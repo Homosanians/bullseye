@@ -229,3 +229,104 @@ test('without selection, cells hold plain content', () => {
   expect(screen.queryByRole('button', { name: 'Gate' })).not.toBeInTheDocument();
   expect(screen.getAllByRole('row')[1]).not.toHaveClass('selectable');
 });
+
+test('rows whose data did not change are not drawn again, and keep their element', () => {
+  const drawn = vi.fn((camera: Camera) => camera.name);
+  const columns: TableColumn<Camera>[] = [{ key: 'name', header: 'Name', render: drawn }];
+  const rowKey = (camera: Camera) => camera.id;
+  const table = (rows: Camera[]) => (
+    <Table
+      label="Cameras"
+      columns={columns}
+      rows={rows}
+      // New functions each time, as a screen passes them: they must not count as a change.
+      rowKey={(camera) => rowKey(camera)}
+      selection={{ columnKey: 'name', selectedKey: null, onSelect: () => undefined }}
+    />
+  );
+  const { rerender } = render(table(CAMERAS));
+  const gateRow = screen.getByRole('row', { name: 'Gate' });
+  drawn.mockClear();
+
+  const renamed = { ...(CAMERAS[1] as Camera), name: 'Back yard' };
+  rerender(table([CAMERAS[0] as Camera, renamed, CAMERAS[2] as Camera]));
+
+  expect(drawn.mock.calls.map(([camera]) => camera.id)).toEqual(['yard']);
+  expect(screen.getByRole('row', { name: 'Gate' })).toBe(gateRow);
+  expect(screen.getByRole('row', { name: 'Back yard' })).toBeInTheDocument();
+});
+
+test('a row is drawn again when it becomes selected, and the latest onSelect is called', async () => {
+  const drawn = vi.fn((camera: Camera) => camera.name);
+  const columns: TableColumn<Camera>[] = [{ key: 'name', header: 'Name', render: drawn }];
+  const first = vi.fn();
+  const latest = vi.fn();
+  const table = (selectedKey: string | null, onSelect: (key: string) => void) => (
+    <Table
+      label="Cameras"
+      columns={columns}
+      rows={CAMERAS}
+      rowKey={(camera) => camera.id}
+      selection={{ columnKey: 'name', selectedKey, onSelect }}
+    />
+  );
+  const { rerender } = render(table(null, first));
+  drawn.mockClear();
+
+  rerender(table('hall', latest));
+
+  expect(drawn.mock.calls.map(([camera]) => camera.id)).toEqual(['hall']);
+  expect(screen.getByRole('button', { name: 'Hall' })).toHaveAttribute('aria-pressed', 'true');
+  await userEvent.click(screen.getByRole('button', { name: 'Gate' }));
+  expect(latest).toHaveBeenCalledWith('gate');
+  expect(first).not.toHaveBeenCalled();
+});
+
+test('in development a table whose columns are new on every render says so, once', () => {
+  const said = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  const table = (columns: TableColumn<Camera>[]) => (
+    <Table label="Cameras" columns={columns} rows={CAMERAS} rowKey={(camera) => camera.id} />
+  );
+  try {
+    const { rerender } = render(table(COLUMNS));
+    // Memoised columns: as many renders as it takes, nothing is said.
+    for (let index = 0; index < 4; index++) rerender(table(COLUMNS));
+    expect(said).not.toHaveBeenCalled();
+
+    // New columns with the same keys each time, as a screen that forgot useMemo passes them.
+    for (let index = 0; index < 5; index++) rerender(table([...COLUMNS]));
+    expect(said).toHaveBeenCalledTimes(1);
+    expect(String(said.mock.calls[0]?.[0])).toContain('Table "Cameras"');
+  } finally {
+    said.mockRestore();
+  }
+});
+
+test('a short header keeps its full words for assistive technology, and only the sorted arrow shows', () => {
+  render(
+    <Table
+      label="Cameras"
+      columns={[
+        ...COLUMNS,
+        {
+          key: 'resolution',
+          header: 'Resolution',
+          fullHeader: 'Recording resolution',
+          sortable: true,
+          render: () => '4K',
+        },
+      ]}
+      rows={CAMERAS}
+      rowKey={(camera) => camera.id}
+      sort={{ key: 'name', direction: 'ascending' }}
+    />,
+  );
+
+  const header = screen.getByRole('columnheader', { name: 'Recording resolution' });
+  expect(header).toHaveTextContent('Resolution');
+  expect(within(header).getByRole('button', { name: 'Recording resolution' })).toBeInTheDocument();
+  expect(screen.getByRole('columnheader', { name: 'Name' }).querySelector('button')).toHaveClass(
+    'sorted',
+  );
+  expect(header.querySelector('button')).not.toHaveClass('sorted');
+});
