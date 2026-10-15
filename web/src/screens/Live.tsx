@@ -8,8 +8,12 @@ import { LiveGridContext, type LiveGridShared } from '../video/context';
 import { ConnectionSlots, PreparedOne, sharedSessionCheck } from '../video/liveGrid';
 import type { ScreenProps } from './areas';
 import { describeError } from './errors';
+import { focusIsFree } from './focusFree';
 import { LiveTile } from './LiveTile';
 import styles from './screens.module.css';
+import { SystemCards } from './SystemCards';
+import { DEFAULT_ZOOM } from './timeScale';
+import { TimeScroller } from './TimeScroller';
 
 /** The list of cameras is read again this often while the tab shows, and whenever it is shown again. */
 export const DEVICES_REFRESH_MS = 30_000;
@@ -56,11 +60,14 @@ type Load =
 
 /**
  * The live grid: every camera's sub stream, the main stream where a tile is switched to it.
- * Only tiles on screen play, and at most `MAX_LIVE_CONNECTIONS` of them at once.
+ * Only tiles on screen play, and at most `MAX_LIVE_CONNECTIONS` of them at once. A column of
+ * system cards sits beside it.
  *
- * `#/live/<id>` shows one camera large, on its main stream, over the grid: the same tile, so
- * its sub picture stays on screen until main has taken over. The other tiles let their streams
- * go after a while; back on the grid, the scroll position and the focus are where they were.
+ * `#/live/<id>` shows one camera large, on its main stream: the same tile, so its sub picture
+ * stays on screen until main has taken over. The grid becomes the list of thumbnails beside it,
+ * the same tiles again, so that a thumbnail picked there is shown large by the same hand-over;
+ * then the time scroller, and the control bar under the picture. Back on the grid, the scroll
+ * position and the focus are where they were.
  */
 export function Live({ path = '' }: Partial<ScreenProps>) {
   const api = useApi();
@@ -75,6 +82,24 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
   const openedHere = useRef(false);
   /** Where the grid was scrolled when a camera was opened. */
   const scrolledTo = useRef<number | null>(null);
+  /** The camera opened from the grid, where the scroll position was kept. */
+  const openedFrom = useRef<string | null>(null);
+  /** The camera picked from the thumbnails, whose place in the list takes the focus. */
+  const pickedHere = useRef<string | null>(null);
+  /**
+   * The camera the user last asked to see large, from the grid or the thumbnails: the tile
+   * that takes the focus back on the grid. Not the camera last drawn large: a pick followed at
+   * once by Escape or Back can come back to the grid before the pick was ever drawn.
+   */
+  const lastChosen = useRef<string | null>(null);
+  /** The same, for the render: that camera's heading does not take the focus. */
+  const [pickedId, setPickedId] = useState<string | null>(null);
+  /** The LQ/HQ choice of the one-camera view, by device id. Without one, it shows main. */
+  const [quality, setQuality] = useState<Record<string, StreamRole>>({});
+  /** The paused picture of the one-camera view: whose, and since when. Another camera plays. */
+  const [paused, setPaused] = useState<{ id: string; at: number } | null>(null);
+  /** The time scroller's zoom, kept while another camera is picked. */
+  const [zoom, setZoom] = useState(DEFAULT_ZOOM);
 
   useEffect(() => {
     let current = true;
@@ -138,10 +163,22 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
   const open = (device: Device) => {
     const scroller = scrollerOf(grid.current);
     scrolledTo.current = scroller?.scrollTop ?? null;
+    openedFrom.current = device.id;
+    lastChosen.current = device.id;
+    pickedHere.current = null;
     openedHere.current = true;
+    setPickedId(null);
     go(liveHref(device.id));
   };
+  /** Another camera large, from the thumbnails: the same step back to the grid as before. */
+  const pickThumbnail = (device: Device) => {
+    pickedHere.current = device.id;
+    lastChosen.current = device.id;
+    setPickedId(device.id);
+    window.location.replace(liveHref(device.id));
+  };
   const close = () => {
+    setPickedId(null);
     if (openedHere.current) {
       openedHere.current = false;
       window.history.back();
@@ -169,8 +206,20 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
   const [announced, setAnnounced] = useState<string | null>(null);
   if (announced !== stagedId) {
     setAnnounced(stagedId);
+    // A pause belongs to one showing of one camera: closing the view, or picking another
+    // camera, plays again. Otherwise the camera opened again would come back paused, over a
+    // picture whose held frame is gone.
+    setPaused(null);
     if (stagedId !== null) {
-      setAnnouncement(`${openedDevice?.name ?? stagedId}, shown large on the main stream.`);
+      const roles = openedDevice?.streams.map((stream) => stream.role) ?? [];
+      const picked = quality[stagedId];
+      const shownRole =
+        picked !== undefined && roles.includes(picked)
+          ? picked
+          : roles.includes('main')
+            ? 'main'
+            : 'sub';
+      setAnnouncement(`${openedDevice?.name ?? stagedId}, shown large on the ${shownRole} stream.`);
     } else if (announced !== null) {
       setAnnouncement('All cameras.');
     }
@@ -182,107 +231,255 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
   useEffect(() => {
     const was = before.current;
     before.current = stagedId;
+    if (stagedId !== null && pickedHere.current === stagedId) {
+      // A thumbnail was picked: the focus stays in the list, on the camera now shown large.
+      // Only while the focus is still where the pick left it: on the thumbnail that was
+      // pressed (now the large picture) or nowhere, if that button went away. A user who has
+      // gone on to another control keeps it.
+      pickedHere.current = null;
+      const marker = [
+        ...(grid.current?.querySelectorAll<HTMLElement>('[data-current]') ?? []),
+      ].find((item) => item.dataset.current === stagedId);
+      if (focusIsFree(marker?.closest('li'))) marker?.focus({ preventScroll: true });
+      return;
+    }
     if (was === stagedId || stagedId !== null || was === null) return;
     // The browser's Back took us here: what opened the view is no longer a step back.
     openedHere.current = false;
+    // A pick that was never drawn is no longer waiting for the focus either.
+    pickedHere.current = null;
+    const back = lastChosen.current ?? was;
+    lastChosen.current = null;
     const scroller = scrollerOf(grid.current);
     if (scroller && scrolledTo.current !== null) scroller.scrollTop = scrolledTo.current;
     scrolledTo.current = null;
     const tile = [...(grid.current?.querySelectorAll<HTMLElement>('[data-device]') ?? [])].find(
-      (figure) => figure.dataset.device === was,
+      (figure) => figure.dataset.device === back,
     );
     const opener = tile?.querySelector<HTMLElement>('[data-open]');
-    if (opener) {
+    // The view's controls are gone with it, so the focus is nowhere, or still in the list; a
+    // user who has gone elsewhere since (the rail, the top bar) keeps the focus there.
+    const free = focusIsFree(grid.current);
+    if (opener && free) {
       // The focus coming back is not the user's wish to open the camera again (see LiveTile).
       opener.dataset.returning = '';
       opener.focus({ preventScroll: true });
       delete opener.dataset.returning;
     }
+    // Another camera was picked in the view than the one opened: the scroll position kept is
+    // the first one's, so the tile with the focus is brought into view.
+    if (free && tile && back !== openedFrom.current && typeof tile.scrollIntoView === 'function') {
+      tile.scrollIntoView({ block: 'nearest' });
+    }
+    openedFrom.current = null;
   }, [stagedId]);
 
+  const stagedMode = stagedId !== null;
+  const pausedAt = paused !== null && paused.id === stagedId ? paused.at : null;
+
+  /** The thumbnails are one stop for the keyboard: the arrow keys, Home and End move in it. */
+  const moveInList = (event: KeyboardEvent) => {
+    const items = [
+      ...(grid.current?.querySelectorAll<HTMLElement>('[data-current], [data-open]') ?? []),
+    ];
+    const at = items.indexOf(event.target as HTMLElement);
+    if (at < 0) return;
+    const moves: Record<string, number> = {
+      ArrowDown: at + 1,
+      ArrowRight: at + 1,
+      ArrowUp: at - 1,
+      ArrowLeft: at - 1,
+      Home: 0,
+      End: items.length - 1,
+    };
+    const to = moves[event.key];
+    if (to === undefined) return;
+    event.preventDefault();
+    items[Math.max(0, Math.min(items.length - 1, to))]?.focus();
+  };
+  const moveRef = useRef(moveInList);
+  useEffect(() => {
+    moveRef.current = moveInList;
+  });
+  useEffect(() => {
+    const list = grid.current;
+    if (!stagedMode || !list) return;
+    const onKey = (event: KeyboardEvent) => {
+      moveRef.current(event);
+    };
+    list.addEventListener('keydown', onKey);
+    return () => {
+      list.removeEventListener('keydown', onKey);
+    };
+  }, [stagedMode]);
+
   return (
-    <div className={styles.page}>
-      {/* Always mounted, so that its text is a change a screen reader announces. */}
-      <Status className={load.status === 'loading' ? styles.message : 'sr-only'}>
-        {load.status === 'loading' ? 'Loading cameras…' : announcement}
-      </Status>
-      {load.status === 'failed' && (
-        <div role="alert" className={`${styles.message} ${styles.messageError}`}>
-          <span>The cameras could not be loaded. {describeError(load.error).title}.</span>
-          <Button
-            onClick={() => {
-              setLoad({ status: 'loading' });
-              setAttempt((count) => count + 1);
-            }}
-          >
-            Try again
-          </Button>
-        </div>
-      )}
-      {unknown && (
-        <p className={styles.message}>
-          There is no camera “{opened}” on this box. <a href={liveHref()}>Show all cameras</a>
-        </p>
-      )}
-      {load.status === 'ready' && devices.length === 0 && (
-        <p className={styles.message}>
-          No camera is added yet. <a href="#/devices">Add one under Devices</a>
-        </p>
-      )}
-      {devices.length > 0 && (
-        <LiveGridContext value={shared}>
-          <ul
-            ref={grid}
-            className={styles.liveGrid}
-            aria-label="Cameras"
-            style={{ '--live-columns': columnsFor(devices.length) } as CSSProperties}
-          >
-            {devices.map((device, index) => {
-              const roles = device.streams.map((stream) => stream.role);
-              // A camera with one stream has only "main"; the tile plays what there is.
-              const fallback = roles.includes('sub') ? 'sub' : 'main';
-              const wanted = chosen[device.id];
-              const gridRole = wanted !== undefined && roles.includes(wanted) ? wanted : fallback;
-              const staged = device.id === stagedId;
-              const role = staged && roles.includes('main') ? 'main' : gridRole;
-              const playing = device.streams.find((stream) => stream.role === role);
-              const codecs = Object.fromEntries(
-                device.streams.map((stream) => [stream.role, stream.codec]),
-              ) as Partial<Record<StreamRole, string | null>>;
-              const covered = stagedId !== null && !staged;
-              return (
-                <li
-                  key={device.id}
-                  className={staged ? styles.stageSlot : undefined}
-                  // Under the one-camera view: out of reach of the keyboard and of screen readers.
-                  inert={covered}
-                >
-                  <LiveTile
-                    deviceId={device.id}
-                    name={device.name}
-                    stream={role}
-                    codec={playing?.codec}
-                    codecs={codecs}
-                    frameRate={playing?.frameRate}
-                    offline={device.status === 'offline'}
-                    order={index}
-                    streams={roles}
-                    href={`#/timeline/${encodeURIComponent(device.id)}`}
-                    onStreamChange={(next) => {
-                      setChosen((previous) => ({ ...previous, [device.id]: next }));
-                    }}
-                    onOpen={() => {
-                      open(device);
-                    }}
-                    stage={staged ? { onClose: close } : undefined}
-                    suspended={covered}
-                  />
-                </li>
-              );
-            })}
-          </ul>
-        </LiveGridContext>
-      )}
+    <div className={stagedMode ? `${styles.livePage} ${styles.liveStagedPage}` : styles.livePage}>
+      {!stagedMode && <SystemCards devices={devices} />}
+      <div className={styles.liveMain}>
+        {/* Always mounted, so that its text is a change a screen reader announces. */}
+        <Status className={load.status === 'loading' ? styles.message : 'sr-only'}>
+          {load.status === 'loading' ? 'Loading cameras…' : announcement}
+        </Status>
+        {load.status === 'failed' && (
+          <div role="alert" className={`${styles.message} ${styles.messageError}`}>
+            <span>The cameras could not be loaded. {describeError(load.error).title}.</span>
+            <Button
+              onClick={() => {
+                setLoad({ status: 'loading' });
+                setAttempt((count) => count + 1);
+              }}
+            >
+              Try again
+            </Button>
+          </div>
+        )}
+        {unknown && (
+          <p className={styles.message}>
+            There is no camera “{opened}” on this box. <a href={liveHref()}>Show all cameras</a>
+          </p>
+        )}
+        {load.status === 'ready' && devices.length === 0 && (
+          <p className={styles.message}>
+            No camera is added yet. <a href="#/devices">Add one under Devices</a>
+          </p>
+        )}
+        {devices.length > 0 && (
+          <LiveGridContext value={shared}>
+            {/*
+              The same list in both layouts, never wrapped anew: its tiles, their sockets and
+              their pictures stay as they are when the one-camera view opens and closes.
+            */}
+            <ul
+              ref={grid}
+              className={stagedMode ? `${styles.liveGrid} ${styles.thumbList}` : styles.liveGrid}
+              aria-label="Cameras"
+              style={{ '--live-columns': columnsFor(devices.length) } as CSSProperties}
+            >
+              {devices.map((device, index) => {
+                const roles = device.streams.map((stream) => stream.role);
+                // A camera with one stream has only "main"; the tile plays what there is.
+                const fallback = roles.includes('sub') ? 'sub' : 'main';
+                const wanted = chosen[device.id];
+                // A thumbnail beside the view plays the sub stream, whatever the grid's choice
+                // (which comes back on the way out): main streams at thumbnail size cost the
+                // box and the browser for nothing.
+                const gridRole = stagedMode
+                  ? fallback
+                  : wanted !== undefined && roles.includes(wanted)
+                    ? wanted
+                    : fallback;
+                const staged = device.id === stagedId;
+                const picked = quality[device.id];
+                const stageRole =
+                  picked !== undefined && roles.includes(picked)
+                    ? picked
+                    : roles.includes('main')
+                      ? 'main'
+                      : gridRole;
+                const role = staged ? stageRole : gridRole;
+                const playing = device.streams.find((stream) => stream.role === role);
+                const codecs = Object.fromEntries(
+                  device.streams.map((stream) => [stream.role, stream.codec]),
+                ) as Partial<Record<StreamRole, string | null>>;
+                return (
+                  <li key={device.id} className={staged ? styles.stageSlot : undefined}>
+                    {staged && (
+                      // The thumbnail of the camera shown large: its picture is up there. It is
+                      // the list's one stop for the keyboard; the arrow keys move from it.
+                      <button
+                        type="button"
+                        className={styles.thumbCurrent}
+                        data-current={device.id}
+                        aria-current="true"
+                        aria-label={`${device.name}, shown large`}
+                        onClick={() => {
+                          grid.current
+                            ?.querySelector<HTMLElement>(`figure[data-device] h2`)
+                            ?.focus();
+                        }}
+                      >
+                        <span className={styles.thumbCurrentPill}>{device.name}</span>
+                        <span className={styles.thumbCurrentNote}>Shown large</span>
+                      </button>
+                    )}
+                    {staged && (
+                      // Here, between the list's stop and the picture, so that the keyboard
+                      // goes as the screen reads: the thumbnails, the time, the picture.
+                      <TimeScroller
+                        deviceId={device.id}
+                        announce={setAnnouncement}
+                        heldAt={pausedAt}
+                        onLive={() => {
+                          setPaused(null);
+                        }}
+                        zoom={zoom}
+                        onZoom={setZoom}
+                      />
+                    )}
+                    <LiveTile
+                      deviceId={device.id}
+                      name={device.name}
+                      stream={role}
+                      codec={playing?.codec}
+                      codecs={codecs}
+                      frameRate={playing?.frameRate}
+                      offline={device.status === 'offline'}
+                      order={index}
+                      streams={roles}
+                      // A thumbnail is one target, which shows its camera large; its name leads
+                      // nowhere else.
+                      href={
+                        stagedMode && !staged
+                          ? undefined
+                          : `#/timeline/${encodeURIComponent(device.id)}`
+                      }
+                      openTabIndex={stagedMode ? -1 : undefined}
+                      onStreamChange={
+                        stagedMode
+                          ? undefined
+                          : (next) => {
+                              setChosen((previous) => ({ ...previous, [device.id]: next }));
+                            }
+                      }
+                      onOpen={() => {
+                        if (stagedMode) pickThumbnail(device);
+                        else open(device);
+                      }}
+                      stage={
+                        staged
+                          ? {
+                              onClose: close,
+                              focusHeading: pickedId !== device.id,
+                              pause: {
+                                at: pausedAt,
+                                onChange: (at) => {
+                                  setPaused(at === null ? null : { id: device.id, at });
+                                },
+                              },
+                              quality:
+                                roles.includes('main') && roles.includes('sub')
+                                  ? {
+                                      value: stageRole,
+                                      onChange: (next) => {
+                                        setQuality((previous) => ({
+                                          ...previous,
+                                          [device.id]: next,
+                                        }));
+                                      },
+                                    }
+                                  : undefined,
+                            }
+                          : undefined
+                      }
+                    />
+                  </li>
+                );
+              })}
+            </ul>
+          </LiveGridContext>
+        )}
+      </div>
     </div>
   );
 }

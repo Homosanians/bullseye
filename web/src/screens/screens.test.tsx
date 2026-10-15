@@ -91,6 +91,15 @@ test('a route is an area and the rest of the path, which belongs to the area', (
   expect(parseRoute('#/devices')).toEqual({ areaId: 'devices', path: '' });
   expect(parseRoute('#/devices/gate/streams')).toEqual({ areaId: 'devices', path: 'gate/streams' });
   expect(parseRoute('#timeline/2026-10-12')).toEqual({ areaId: 'timeline', path: '2026-10-12' });
+  // The dashboard's camera counts lead to Devices with a filter in the query.
+  expect(parseRoute('#/devices?status=offline')).toEqual({
+    areaId: 'devices',
+    path: '?status=offline',
+  });
+  expect(parseRoute('#/devices/gate?view=grid')).toEqual({
+    areaId: 'devices',
+    path: 'gate?view=grid',
+  });
 });
 
 test('a query after the area or its path stays with the path, never with the area', () => {

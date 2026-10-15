@@ -365,6 +365,12 @@ export function createMockControlPlane(now: number = Date.now()): MockControlPla
   // The gap begins with forty seconds the disk was too slow to take, of the main stream; the
   // rest of it the camera was away, which leaves a hole and no drop.
   const dropped: [number, number][] = [[now - 2 * HOUR_MS, now - 2 * HOUR_MS + 40_000]];
+  // One camera also kept a day of footage two weeks ago, the oldest on the box: the live
+  // dashboard says "14d 1h".
+  const archived: Record<string, [number, number][]> = {
+    orchard: [[now - (14 * 24 + 1) * HOUR_MS - 19 * 60_000, now - 13 * 24 * HOUR_MS]],
+  };
+  const footageOf = (id: string): [number, number][] => [...(archived[id] ?? []), ...recorded];
 
   /**
    * Reads `from` and `to` of a query. Like the server, it reports one error, and the UI must not
@@ -465,7 +471,7 @@ export function createMockControlPlane(now: number = Date.now()): MockControlPla
       if (!devices.some((candidate) => candidate.id === id)) return deviceMissing();
       const { from, to, errors } = readRange(query);
       if (errors.length > 0) return invalid('The range is not valid', errors);
-      const ranges = recorded
+      const ranges = footageOf(id)
         .filter(([start, end]) => end > from && start < to)
         .map(([start, end]) => ({
           start: iso(Math.max(start, from)),
@@ -493,7 +499,7 @@ export function createMockControlPlane(now: number = Date.now()): MockControlPla
       }
       if (errors.length > 0) return invalid('The query is not valid', errors);
       const items: RecordedSegment[] = [];
-      for (const [start, end] of recorded) {
+      for (const [start, end] of footageOf(id)) {
         for (let at = start; at < end; at += SEGMENT_MS) {
           if (at + SEGMENT_MS <= from || at >= to) continue;
           const open = at + SEGMENT_MS > end && end === now;

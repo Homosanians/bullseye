@@ -1,0 +1,339 @@
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, expect, test, vi } from 'vitest';
+import { createApiClient, type Fetch } from '../api/client';
+import { ApiContext } from '../api/context';
+import { createMockControlPlane } from '../api/mock';
+import type { Device } from '../api/types';
+import {
+  cameraStates,
+  formatAge,
+  formatBytes,
+  oldestStart,
+  resolutionCounts,
+  stateHrefs,
+  storageLine,
+} from './dashboardFacts';
+import { coverageServed } from './coverageServed';
+import { CARDS_STORAGE_KEY, SystemCards } from './SystemCards';
+
+/*
+ * The live dashboard's system cards: each is drawn only when the box answers what it shows.
+ * The mocked box answers everything it serves; the stand-ins below take one answer away.
+ */
+
+const HOUR = 3_600_000;
+const NOW = Date.parse('2026-10-15T12:00:00Z');
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  window.localStorage.clear();
+});
+
+/** The mocked box, with some routes answered otherwise. */
+function boxWith(overrides: Record<string, () => Response | Promise<Response>> = {}): Fetch {
+  const box = createMockControlPlane(NOW).fetch;
+  return (input, init) => {
+    const route = /api\/v1\/([^?]*)/.exec(input)?.[1] ?? '';
+    for (const [pattern, answer] of Object.entries(overrides)) {
+      if (new RegExp(`^${pattern}$`).test(route)) return Promise.resolve(answer());
+    }
+    return box(input, init);
+  };
+}
+
+const json = (status: number, body: unknown) =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': status >= 400 ? 'application/problem+json' : 'application/json' },
+  });
+const routeMissing = () =>
+  json(404, { type: 'about:blank', title: 'The API route was not found', status: 404 });
+
+async function renderCards(fetch: Fetch, api = createApiClient({ fetch })) {
+  const devices: Device[] = await api.listDevices();
+  render(
+    <ApiContext value={api}>
+      <SystemCards devices={devices} />
+    </ApiContext>,
+  );
+  return screen.getByRole('complementary', { name: 'System status' });
+}
+
+test('with everything served: the clock, storage, the oldest recording, cameras by state and by resolution', async () => {
+  const cards = await renderCards(boxWith());
+
+  const storage = await within(cards).findByRole('link', { name: /Recordings use/ });
+  expect(storage).toHaveAttribute('href', '#/settings/storage');
+  // Of the space limit, not of the disk: the limit is 90 % of the volume by default.
+  expect(storage).toHaveTextContent('1.20 TB of 3.60 TB limit');
+  expect(storage).toHaveAccessibleName(
+    'Storage working. Recordings use 1.20 TB of the 3.60 TB space limit. Storage settings',
+  );
+  expect(await within(cards).findByText('Oldest recording')).toBeInTheDocument();
+  expect(within(cards).getByText(/^\d+d \d+h$/)).toBeInTheDocument();
+
+  const states = within(cards)
+    .getAllByRole('link')
+    .filter((link) => link !== storage);
+  expect(states.map((link) => [link.textContent, link.getAttribute('href')])).toEqual([
+    ['8Online', '#/devices?status=online'],
+    ['1Offline', '#/devices?status=offline'],
+    // Cellar is connecting, which needs nothing of anyone; no camera has an alert.
+    ['0Needs attention', '#/devices'],
+  ]);
+  const chips = within(cards).getByRole('list', { name: 'By resolution' });
+  expect(
+    within(chips)
+      .getAllByRole('listitem')
+      .map((chip) => chip.textContent),
+  ).toEqual(['HD×0: 0', '2K×0: 0', '4K×10: 10', '5K×0: 0']);
+  // There is no software version to show: the box does not serve one.
+  expect(within(cards).queryByText(/version/i)).not.toBeInTheDocument();
+});
+
+test('a health report that fails, or has no storage, draws no storage card', async () => {
+  const failing = await renderCards(
+    boxWith({ health: () => json(503, { status: 503, title: 'Down' }) }),
+  );
+  await within(failing).findByText('Cameras (10)');
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(within(failing).queryByRole('link', { name: /Recordings use/ })).not.toBeInTheDocument();
+});
+
+test('a health report without storage draws no storage card', async () => {
+  const cards = await renderCards(
+    boxWith({ health: () => json(200, { status: 'ok', alerts: [], storage: null }) }),
+  );
+  await waitFor(() => {
+    expect(within(cards).getByText('Cameras (10)')).toBeInTheDocument();
+  });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(within(cards).queryByRole('link', { name: /Recordings use/ })).not.toBeInTheDocument();
+});
+
+test('a storage alert turns the storage mark to a warning', async () => {
+  const cards = await renderCards(
+    boxWith({
+      health: () =>
+        json(200, {
+          status: 'warning',
+          alerts: [
+            {
+              kind: 'disk-too-slow',
+              severity: 'warning',
+              message: 'The disk is too slow.',
+              cameraId: null,
+              since: new Date(NOW).toISOString(),
+            },
+          ],
+          storage: {
+            limitBytes: 3.6e12,
+            usedBytes: 1.2e12,
+            filesystemBytes: 4e12,
+            reachDays: 41,
+            totalDays: 30,
+          },
+        }),
+    }),
+  );
+  expect(
+    await within(cards).findByRole('link', { name: /^Storage needs attention\. / }),
+  ).toBeInTheDocument();
+});
+
+test('the cameras the health report has an alert about need attention, and lead to their filter', async () => {
+  const alert = (cameraId: string, kind: string) => ({
+    kind,
+    severity: 'error',
+    message: 'Something is wrong with this camera.',
+    cameraId,
+    since: new Date(NOW).toISOString(),
+  });
+  const health = (alerts: unknown[]) => () =>
+    json(200, {
+      status: 'error',
+      alerts,
+      storage: null,
+    });
+  const login = await renderCards(
+    boxWith({
+      health: health([
+        alert('workshop', 'camera-needs-login'),
+        alert('yard', 'camera-needs-login'),
+      ]),
+    }),
+  );
+  expect(await within(login).findByRole('link', { name: '2 Needs attention' })).toHaveAttribute(
+    'href',
+    '#/devices?login=needs',
+  );
+  cleanup();
+
+  // No single filter matches a login and a refused camera: the whole list.
+  const mixed = await renderCards(
+    boxWith({
+      health: health([alert('workshop', 'camera-needs-login'), alert('yard', 'camera-refused')]),
+    }),
+  );
+  expect(await within(mixed).findByRole('link', { name: '2 Needs attention' })).toHaveAttribute(
+    'href',
+    '#/devices',
+  );
+});
+
+test('a 404 for one camera leaves coverage on for the others', async () => {
+  const fetch = boxWith({
+    'devices/yard/coverage': () =>
+      json(404, { type: 'about:blank', title: 'The device was not found', status: 404 }),
+  });
+  const api = createApiClient({ fetch });
+  const cards = await renderCards(fetch, api);
+  expect(await within(cards).findByText('Oldest recording')).toBeInTheDocument();
+  expect(coverageServed(api)).toBe(true);
+});
+
+test('a box that does not serve coverage draws no oldest recording, and is not asked again', async () => {
+  const coverage = vi.fn(routeMissing);
+  const fetch = boxWith({ 'devices/[^/]+/coverage': coverage });
+  const api = createApiClient({ fetch });
+  const cards = await renderCards(fetch, api);
+  await within(cards).findByRole('link', { name: /Recordings use/ });
+  await waitFor(() => {
+    expect(coverage).toHaveBeenCalledTimes(10);
+  });
+  expect(within(cards).queryByText('Oldest recording')).not.toBeInTheDocument();
+
+  // Shown again (the way back from the one-camera view): the box is not asked again.
+  cleanup();
+  const again = await renderCards(fetch, api);
+  await within(again).findByRole('link', { name: /Recordings use/ });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(coverage).toHaveBeenCalledTimes(10);
+});
+
+test('no cameras: no camera cards, the clock and storage still', async () => {
+  const cards = await renderCards(boxWith({ devices: () => json(200, { items: [] }) }));
+  await within(cards).findByRole('link', { name: /Recordings use/ });
+  expect(within(cards).queryByText(/^Cameras/)).not.toBeInTheDocument();
+  expect(within(cards).queryByText('Oldest recording')).not.toBeInTheDocument();
+});
+
+test('folding the column is remembered in this browser, and a browser that keeps nothing still folds', async () => {
+  const user = userEvent.setup();
+  await renderCards(boxWith());
+  const fold = screen.getByRole('button', { name: 'Hide system status', expanded: true });
+  await user.click(fold);
+  expect(screen.getByRole('button', { name: 'Show system status', expanded: false })).toBe(fold);
+  expect(window.localStorage.getItem(CARDS_STORAGE_KEY)).toBe('folded');
+
+  vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+    throw new Error('blocked');
+  });
+  vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+    throw new Error('blocked');
+  });
+  cleanup();
+  await renderCards(boxWith());
+  const open = screen.getByRole('button', { name: 'Hide system status', expanded: true });
+  await user.click(open);
+  expect(open).toHaveAttribute('aria-expanded', 'false');
+});
+
+// ---------- The rules, apart from the screen ----------
+
+const camera = (status: Device['status'], height: number | null): Device => ({
+  id: `${status}-${String(height)}`,
+  kind: 'camera',
+  name: 'Camera',
+  status,
+  model: 'Model',
+  address: '192.0.2.10',
+  linkQuality: null,
+  lastEventAt: null,
+  recordingMode: 'always',
+  streams: [
+    {
+      role: 'main',
+      state: 'receiving',
+      codec: null,
+      width: null,
+      height,
+      frameRate: null,
+      gopSeconds: null,
+      bitrateKbps: null,
+    },
+  ],
+});
+
+test('cameras by state, and by the class of their main stream', () => {
+  const devices = [
+    camera('online', 2160),
+    camera('online', 3000),
+    camera('offline', 1080),
+    camera('connecting', null),
+    camera('online', 480),
+  ];
+  // Connecting is no state that needs anyone; an alert about a camera is.
+  expect(cameraStates(devices, null)).toEqual({ online: 3, offline: 1, attention: 0 });
+  const health = {
+    status: 'error' as const,
+    storage: null,
+    alerts: [
+      {
+        kind: 'camera-refused',
+        severity: 'error' as const,
+        message: 'Refused.',
+        cameraId: 'offline-1080',
+        since: new Date(NOW).toISOString(),
+      },
+    ],
+  };
+  expect(cameraStates(devices, health)).toEqual({ online: 3, offline: 1, attention: 1 });
+  expect(stateHrefs(devices, health).attention).toBe('#/devices');
+  expect(resolutionCounts(devices)).toEqual({
+    classes: [
+      { name: 'SD', count: 1 },
+      { name: 'HD', count: 1 },
+      { name: '2K', count: 0 },
+      { name: '4K', count: 1 },
+      { name: '5K', count: 1 },
+    ],
+    unknown: 1,
+  });
+});
+
+test('ages, sizes and the storage line', () => {
+  expect(formatAge((14 * 24 + 1) * HOUR + 19 * 60_000)).toBe('14d 1h');
+  expect(formatAge(5 * HOUR + 12 * 60_000)).toBe('5h 12m');
+  expect(formatAge(12 * 60_000 + 5000)).toBe('12m');
+  expect(formatAge(30_000)).toBe('Under a minute');
+  expect(formatBytes(1.2e12)).toBe('1.20 TB');
+  expect(formatBytes(950e9)).toBe('950 GB');
+  expect(formatBytes(12.34e9)).toBe('12.3 GB');
+  const limits = { limitBytes: 1e12, filesystemBytes: 2e12, reachDays: 10, totalDays: 30 };
+  expect(storageLine({ ...limits, usedBytes: 0.5e12 }, false).tone).toBe('success');
+  // A full limit is the recorder's normal state: it deletes the oldest footage there.
+  expect(storageLine({ ...limits, usedBytes: 0.99e12 }, false).tone).toBe('success');
+  expect(storageLine({ ...limits, usedBytes: 0.1e12 }, true).tone).toBe('warning');
+  expect(
+    oldestStart([
+      {
+        streams: [
+          {
+            role: 'main',
+            ranges: [{ start: '2026-10-10T00:00:00Z', end: '2026-10-11T00:00:00Z' }],
+          },
+        ],
+        drops: [],
+      },
+      {
+        streams: [
+          { role: 'sub', ranges: [{ start: '2026-10-01T00:00:00Z', end: '2026-10-02T00:00:00Z' }] },
+        ],
+        drops: [],
+      },
+    ]),
+  ).toBe(Date.parse('2026-10-01T00:00:00Z'));
+  expect(oldestStart([{ streams: [], drops: [] }])).toBeNull();
+});

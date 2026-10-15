@@ -1,0 +1,281 @@
+import {
+  ChevronRight,
+  CircleCheck,
+  PanelLeftClose,
+  PanelLeftOpen,
+  TriangleAlert,
+} from 'lucide-react';
+import { useEffect, useId, useMemo, useState } from 'react';
+import { useApi } from '../api/context';
+import type { Device, Health } from '../api/types';
+import { Badge } from '../components/Badge';
+import { Icon } from '../components/Icon';
+import {
+  cameraStates,
+  formatAge,
+  isStorageAlert,
+  noResolutionKnown,
+  oldestStart,
+  resolutionCounts,
+  stateHrefs,
+  storageLine,
+} from './dashboardFacts';
+import { RESOLUTION_LABEL } from './devices/deviceFilters';
+import { coverageFailed, coverageServed } from './coverageServed';
+import styles from './screens.module.css';
+import { useNow } from './useNow';
+import { ZoneClock } from './zoneClock';
+
+/** Health is read again this often: the storage line moves slowly. */
+export const HEALTH_REFRESH_MS = 30_000;
+/** The oldest recording is asked for again this often: retention moves it by the hour. */
+export const OLDEST_REFRESH_MS = 5 * 60_000;
+/** The widest range the API answers for coverage is 400 days; a little less, to be safe. */
+const OLDEST_RANGE_MS = 399 * 24 * 3_600_000;
+/** Where the column remembers, per browser, whether it is folded. */
+export const CARDS_STORAGE_KEY = 'bullseye.live.systemCards';
+
+/** Builds made with the mocked box say that what the cards show is made up. */
+const DEMO = import.meta.env.VITE_API_MOCK === '1';
+
+function readFolded(): boolean {
+  try {
+    return window.localStorage.getItem(CARDS_STORAGE_KEY) === 'folded';
+  } catch {
+    return false;
+  }
+}
+
+function writeFolded(folded: boolean): void {
+  try {
+    window.localStorage.setItem(CARDS_STORAGE_KEY, folded ? 'folded' : 'open');
+  } catch {
+    // A private window or blocked storage: the column is simply open next time.
+  }
+}
+
+/** The health report, or null while it is not known (not asked yet, or the call failed). */
+function useHealth(): Health | null {
+  const api = useApi();
+  const [health, setHealth] = useState<Health | null>(null);
+  useEffect(() => {
+    let current = true;
+    const read = () => {
+      api.getHealth().then(
+        (answer) => {
+          if (current) setHealth(answer);
+        },
+        () => {
+          if (current) setHealth(null);
+        },
+      );
+    };
+    read();
+    const timer = setInterval(read, HEALTH_REFRESH_MS);
+    return () => {
+      current = false;
+      clearInterval(timer);
+    };
+  }, [api]);
+  return health;
+}
+
+/**
+ * The start of the oldest recording of any camera, from each camera's coverage; null while it
+ * is not known. A box that does not serve coverage (it answers 404 for the route) is not asked
+ * again while the page lives (coverageServed.ts).
+ */
+function useOldest(deviceIds: readonly string[]): number | null {
+  const api = useApi();
+  const [oldest, setOldest] = useState<number | null>(null);
+  const key = deviceIds.join('\n');
+  useEffect(() => {
+    const ids = key === '' ? [] : key.split('\n');
+    let current = true;
+    const read = () => {
+      if (!coverageServed(api) || ids.length === 0) {
+        setOldest(null);
+        return;
+      }
+      const to = Date.now();
+      const range = {
+        from: new Date(to - OLDEST_RANGE_MS).toISOString(),
+        to: new Date(to).toISOString(),
+      };
+      void Promise.allSettled(ids.map((id) => api.getCoverage(id, range))).then((answers) => {
+        if (!current) return;
+        const coverages = answers.flatMap((answer) =>
+          answer.status === 'fulfilled' ? [answer.value] : [],
+        );
+        if (coverages.length === 0) {
+          // Not one camera answered: a 404 is the route, not a camera.
+          for (const answer of answers) {
+            if (answer.status === 'rejected') coverageFailed(api, answer.reason);
+          }
+          setOldest(null);
+          return;
+        }
+        setOldest(oldestStart(coverages));
+      });
+    };
+    read();
+    const timer = setInterval(read, OLDEST_REFRESH_MS);
+    return () => {
+      current = false;
+      clearInterval(timer);
+    };
+  }, [api, key]);
+  return oldest;
+}
+
+const STATE_WORDS = {
+  online: 'Online',
+  offline: 'Offline',
+  attention: 'Needs attention',
+} as const;
+
+/**
+ * The live dashboard's left column: system cards beside the grid. Each card is drawn only
+ * when the box answers what it shows. Folded or open is remembered per browser; on a phone the
+ * column is behind a button above the grid, closed at first.
+ */
+export function SystemCards({ devices }: { devices: readonly Device[] }) {
+  const columnId = useId();
+  const [folded, setFolded] = useState(readFolded);
+  const [phoneOpen, setPhoneOpen] = useState(false);
+  const now = useNow();
+  const clock = useMemo(() => new ZoneClock(), []);
+  const health = useHealth();
+  const ids = useMemo(() => devices.map((device) => device.id), [devices]);
+  const oldest = useOldest(ids);
+
+  const storage = health?.storage ?? null;
+  const storageAlert = health?.alerts.some((alert) => isStorageAlert(alert.kind)) ?? false;
+  const line = storage === null ? null : storageLine(storage, storageAlert);
+  const states = cameraStates(devices, health);
+  const hrefs = stateHrefs(devices, health);
+  const resolutions = resolutionCounts(devices);
+
+  const fold = (next: boolean) => {
+    setFolded(next);
+    writeFolded(next);
+  };
+
+  return (
+    <div
+      className={styles.cardsColumn}
+      data-folded={folded ? '' : undefined}
+      data-phone-open={phoneOpen ? '' : undefined}
+    >
+      <button
+        type="button"
+        className={styles.cardsPhoneToggle}
+        aria-expanded={phoneOpen}
+        aria-controls={columnId}
+        onClick={() => {
+          setPhoneOpen((open) => !open);
+        }}
+      >
+        System status
+      </button>
+      <button
+        type="button"
+        className={styles.cardsFold}
+        aria-expanded={!folded}
+        aria-controls={columnId}
+        aria-label={folded ? 'Show system status' : 'Hide system status'}
+        title={folded ? 'Show system status' : 'Hide system status'}
+        onClick={() => {
+          fold(!folded);
+        }}
+      >
+        <Icon icon={folded ? PanelLeftOpen : PanelLeftClose} />
+      </button>
+      <aside id={columnId} className={styles.cards} aria-label="System status">
+        <section className={styles.systemCard} aria-label="Clock and recorder">
+          <p className={styles.cardClock}>
+            <time dateTime={new Date(now).toISOString()}>{clock.clock(now)}</time>
+          </p>
+          {DEMO && (
+            <p className={styles.cardDemo}>
+              <Badge variant="subtle">Demo data</Badge>
+              <span>Made-up figures of the demo box.</span>
+            </p>
+          )}
+          {line !== null && (
+            <a
+              href="#/settings/storage"
+              className={styles.cardStorage}
+              aria-label={`${line.tone === 'success' ? 'Storage working' : 'Storage needs attention'}. Recordings use ${line.used} of the ${line.limit} space limit. Storage settings`}
+            >
+              <span className={styles.cardStorageMark} data-tone={line.tone}>
+                <Icon icon={line.tone === 'success' ? CircleCheck : TriangleAlert} size="sm" />
+              </span>
+              <span className={styles.cardStorageText}>
+                {line.used} of {line.limit} limit
+              </span>
+              <Icon icon={ChevronRight} size="sm" className={styles.cardChevron} />
+            </a>
+          )}
+          {oldest !== null && (
+            <dl className={styles.cardFacts}>
+              <div className={styles.cardFact}>
+                <dt>Oldest recording</dt>
+                <dd>{formatAge(Math.max(0, now - oldest))}</dd>
+              </div>
+            </dl>
+          )}
+        </section>
+        {devices.length > 0 && (
+          <section className={styles.systemCard} aria-labelledby={`${columnId}-cameras`}>
+            <h2 id={`${columnId}-cameras`} className={styles.cardTitle}>
+              Cameras ({devices.length})
+            </h2>
+            <ul className={styles.cardStates}>
+              {(['online', 'offline', 'attention'] as const).map((state) => (
+                <li key={state}>
+                  <a
+                    href={hrefs[state]}
+                    className={styles.cardState}
+                    data-state={state}
+                    aria-label={`${states[state]} ${STATE_WORDS[state]}`}
+                  >
+                    <span className={styles.cardStateCount}>{states[state]}</span>
+                    <span>{STATE_WORDS[state]}</span>
+                  </a>
+                </li>
+              ))}
+            </ul>
+            {!noResolutionKnown(devices) && (
+              <>
+                <h3 id={`${columnId}-resolution`} className={styles.cardSubtitle}>
+                  By resolution
+                </h3>
+                <ul className={styles.cardChips} aria-labelledby={`${columnId}-resolution`}>
+                  {resolutions.classes.map(({ name, count }) => (
+                    <li
+                      key={name}
+                      className={styles.cardChip}
+                      data-empty={count === 0 || undefined}
+                    >
+                      <span className={styles.cardChipName}>{name}</span>
+                      <span aria-hidden="true">×{count}</span>
+                      <span className="sr-only">: {count}</span>
+                    </li>
+                  ))}
+                  {resolutions.unknown > 0 && (
+                    <li className={styles.cardChip}>
+                      <span className={styles.cardChipName}>{RESOLUTION_LABEL.unknown}</span>
+                      <span aria-hidden="true">×{resolutions.unknown}</span>
+                      <span className="sr-only">: {resolutions.unknown}</span>
+                    </li>
+                  )}
+                </ul>
+              </>
+            )}
+          </section>
+        )}
+      </aside>
+    </div>
+  );
+}

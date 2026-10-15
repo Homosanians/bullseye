@@ -1,0 +1,293 @@
+import { expect, test } from './fixtures';
+import type { Page } from '@playwright/test';
+
+/*
+ * The live dashboard's system cards and the one-camera view's frame (Task 44), in a real
+ * browser on the mocked box. The mocked box has no picture (src/video/mockLive.ts): what is
+ * checked here is what is drawn, where, and what the keyboard reaches.
+ */
+
+/** Neither the document nor the screen area scrolls sideways. */
+async function expectNoSidewaysScroll(page: Page) {
+  const widths = await page.evaluate(() => {
+    const main = document.querySelector('main');
+    return {
+      page: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      main: main ? main.scrollWidth - main.clientWidth : 0,
+    };
+  });
+  expect(widths).toEqual({ page: 0, main: 0 });
+}
+
+test('the system cards show what the box serves, say it is demo data, and leave out the version it does not serve', async ({
+  page,
+}) => {
+  await page.goto('./');
+  const cards = page.getByRole('complementary', { name: 'System status' });
+  await expect(cards).toBeVisible();
+  await expect(cards.getByText('Demo data')).toBeVisible();
+  await expect(
+    cards.getByRole('link', { name: /Recordings use 1\.20 TB of the 3\.60 TB space limit/ }),
+  ).toHaveAttribute('href', '#/settings/storage');
+  // One camera of the mocked box kept a day of footage two weeks ago.
+  await expect(cards.getByText('Oldest recording')).toBeVisible();
+  await expect(cards.getByText('14d 1h')).toBeVisible();
+  await expect(cards.getByRole('link', { name: '8 Online' })).toHaveAttribute(
+    'href',
+    '#/devices?status=online',
+  );
+  await expect(cards.getByRole('link', { name: '1 Offline' })).toBeVisible();
+  // The demo box has one camera whose login cannot be opened (the top bar says so too).
+  await expect(cards.getByRole('link', { name: '1 Needs attention' })).toHaveAttribute(
+    'href',
+    '#/devices?login=needs',
+  );
+  await expect(cards.getByRole('list', { name: 'By resolution' }).getByRole('listitem')).toHaveText(
+    [/HD\s*×0/, /2K\s*×0/, /4K\s*×10/, /5K\s*×0/],
+  );
+  // No endpoint serves the software version: no card says one.
+  await expect(cards.getByText(/version/i)).toHaveCount(0);
+
+  // A count leads to Devices.
+  await cards.getByRole('link', { name: '1 Offline' }).click();
+  await expect(page).toHaveURL(/#\/devices\?status=offline$/);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Devices');
+});
+
+test('the column folds, and stays folded after a reload', async ({ page }) => {
+  await page.goto('./');
+  const fold = page.getByRole('button', { name: 'Hide system status' });
+  await fold.click();
+  await expect(page.getByRole('complementary', { name: 'System status' })).toBeHidden();
+  await page.reload();
+  await expect(page.getByRole('list', { name: 'Cameras', exact: true })).toBeVisible();
+  await expect(page.getByRole('complementary', { name: 'System status' })).toBeHidden();
+  await page.getByRole('button', { name: 'Show system status' }).click();
+  await expect(page.getByRole('complementary', { name: 'System status' })).toBeVisible();
+});
+
+test('on a phone the cards are behind a button above the grid', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 740 });
+  await page.goto('./');
+  const cards = page.getByRole('complementary', { name: 'System status' });
+  await expect(page.getByRole('list', { name: 'Cameras', exact: true })).toBeVisible();
+  await expect(cards).toBeHidden();
+  const toggle = page.getByRole('button', { name: 'System status' });
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await toggle.click();
+  await expect(cards).toBeVisible();
+  await expectNoSidewaysScroll(page);
+});
+
+for (const width of [1280, 375]) {
+  test(`nothing scrolls sideways at ${width} px, on the grid and in the one-camera view`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto('./');
+    await expect(page.getByRole('list', { name: 'Cameras', exact: true })).toBeVisible();
+    await expectNoSidewaysScroll(page);
+
+    await page.goto('./#/live/gate');
+    await expect(page.getByRole('heading', { level: 2, name: 'Gate' })).toBeVisible();
+    await expectNoSidewaysScroll(page);
+    const list = page.getByRole('list', { name: 'Cameras', exact: true });
+    const strip = await list.evaluate((element) => {
+      const around = element.parentElement as HTMLElement;
+      return {
+        sideways: element.scrollWidth > element.clientWidth,
+        overflowX: getComputedStyle(element).overflowX,
+        around: around.scrollWidth > around.clientWidth,
+      };
+    });
+    // On a phone the thumbnail list itself is a strip that scrolls sideways, the only sideways
+    // scroll; what is around it does not.
+    expect(strip.around).toBe(false);
+    if (width === 375) expect(strip).toEqual({ sideways: true, overflowX: 'auto', around: false });
+    else expect(strip.sideways).toBe(false);
+  });
+}
+
+test('a thumbnail shows its camera large on the same tile and video, keeps the address and the focus, and Back goes to the grid', async ({
+  page,
+}) => {
+  await page.goto('./');
+  await page.getByRole('button', { name: 'Show Gate large' }).click();
+  await expect(page.getByRole('heading', { level: 2, name: 'Gate' })).toBeFocused();
+  // Mark Yard's two video elements, to know them again after the switch.
+  const yardVideos = page.locator('figure[data-device="yard"] video');
+  await expect(yardVideos).toHaveCount(2);
+  await yardVideos.evaluateAll((videos) => {
+    videos.forEach((video, index) => {
+      video.dataset.mark = `yard-${index}`;
+    });
+  });
+
+  await page.getByRole('button', { name: 'Show Yard large' }).click();
+
+  await expect(page).toHaveURL(/#\/live\/yard$/);
+  await expect(page.getByRole('heading', { level: 2, name: 'Yard' })).toBeVisible();
+  // The focus stays in the list, on Yard's place, now marked as shown large.
+  const focused = page.locator(':focus');
+  await expect(focused).toHaveAttribute('data-current', 'yard');
+  await expect(focused).toContainText('Shown large');
+  // The large picture is Yard's own tile and its own two videos: nothing was made anew.
+  expect(
+    await page
+      .locator('figure[data-device="yard"] video')
+      .evaluateAll((videos) => videos.map((video) => video.dataset.mark)),
+  ).toEqual(['yard-0', 'yard-1']);
+  const large = await page.locator('figure[data-device="yard"]').boundingBox();
+  expect(large?.width).toBeGreaterThan(600);
+
+  // The arrow keys go on in the list: Gate is a thumbnail again.
+  await page.keyboard.press('ArrowUp');
+  await expect(page.getByRole('button', { name: 'Show Gate large' })).toBeFocused();
+
+  await page.goBack();
+  await expect(page).toHaveURL(/\/(#\/live)?$/);
+  await expect(page.getByRole('heading', { level: 2, name: 'Yard' })).toHaveCount(0);
+});
+
+test('the large picture stays on screen while the thumbnail list scrolls away from its place', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 600 });
+  await page.goto('./#/live/gate');
+  await expect(page.getByRole('heading', { level: 2, name: 'Gate' })).toBeVisible();
+  const list = page.getByRole('list', { name: 'Cameras', exact: true });
+  await list.evaluate((element) => {
+    const column = element.parentElement as HTMLElement;
+    column.scrollTop = column.scrollHeight;
+  });
+  await page.waitForTimeout(2500);
+  // Not paused as off screen: it is the one-camera view, fixed on the screen.
+  await expect(page.locator('figure[data-device="gate"]')).not.toHaveAttribute(
+    'data-state',
+    'paused',
+  );
+  await expect(page.locator('figure[data-device="gate"]')).toBeInViewport();
+});
+
+test('the control bar and the time scroller work from the keyboard', async ({ page }) => {
+  await page.goto('./#/live/gate');
+  // The view has settled when its heading holds the focus; keys are pressed only after that.
+  await expect(page.getByRole('heading', { level: 2, name: 'Gate' })).toBeFocused();
+  const bar = page.getByRole('toolbar', { name: 'Controls of Gate' });
+  await expect(bar).toBeVisible();
+  // The mocked box has no picture: there is nothing to pause, so no Pause is offered.
+  await expect(bar.getByRole('button', { name: 'Pause' })).toHaveCount(0);
+
+  const hq = bar.getByRole('radio', { name: 'High quality (main stream)' });
+  await hq.focus();
+  await expect(hq).toBeFocused();
+  await expect(hq).toBeChecked();
+  await page.keyboard.press('ArrowLeft');
+  await expect(bar.getByRole('radio', { name: 'Low quality (sub stream)' })).toBeChecked();
+  // Which stream the picture shows is not checked here: the mocked box sends no frames, so
+  // whether the hand-over to sub can happen depends on whether main had described itself yet.
+  // The switch itself is covered with frames in liveView.test.tsx.
+  await page.keyboard.press('Tab');
+  await expect(bar.getByRole('button', { name: 'Full screen' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(bar.getByRole('button', { name: 'Leave full screen' })).toBeVisible();
+  await page.keyboard.press('Enter');
+  await expect(bar.getByRole('button', { name: 'Full screen' })).toBeVisible();
+
+  const scroller = page.getByRole('region', { name: 'Time' });
+  const slider = scroller.getByRole('slider', { name: 'Time on the scale' });
+  await slider.focus();
+  await expect(slider).toBeFocused();
+  await expect(slider).toHaveAttribute('aria-valuetext', /^Live, /);
+  await page.keyboard.press('ArrowDown');
+  await expect(scroller.getByText('Playback comes in a later version.')).toBeVisible();
+  await expect(slider).not.toHaveAttribute('aria-valuetext', /^Live/);
+  await page.keyboard.press('End');
+  await expect(slider).toHaveAttribute('aria-valuetext', /^Live, /);
+  await scroller.getByRole('button', { name: 'Zoom in' }).click();
+  await scroller.getByRole('button', { name: 'Zoom out' }).click();
+  // The mocked box serves the recordings index: the footage is a bar on the scale.
+  await expect(scroller.getByTestId('footage').first()).toBeVisible();
+
+  // A click in the past shows its time on the playhead and the note.
+  const box = await slider.boundingBox();
+  await page.mouse.click((box?.x ?? 0) + 40, (box?.y ?? 0) + (box?.height ?? 0) / 2);
+  await expect(scroller.getByText('Playback comes in a later version.')).toBeVisible();
+  await scroller.getByRole('button', { name: 'LIVE' }).click();
+  await expect(scroller.getByText('Playback comes in a later version.')).toHaveCount(0);
+});
+
+test('Tab goes as the screen reads: the thumbnails, the time scroller, then the picture and its bar', async ({
+  page,
+}) => {
+  await page.goto('./');
+  await page.getByRole('button', { name: 'Show Hall large' }).click();
+  await expect(page.getByRole('heading', { level: 2, name: 'Hall' })).toBeFocused();
+  const list = page.getByRole('list', { name: 'Cameras', exact: true });
+  // The list is one stop, at the camera shown large.
+  const current = page.getByRole('button', { name: 'Hall, shown large' });
+  await current.focus();
+  await expect(current).toBeFocused();
+  // Each thumbnail is one target: no name link of its own (only the large picture's heading).
+  await expect(list.getByRole('link')).toHaveCount(1);
+  const order: string[] = [];
+  for (let step = 0; step < 8; step++) {
+    await page.keyboard.press('Tab');
+    order.push(
+      await page.evaluate(() => {
+        const element = document.activeElement as HTMLElement;
+        return element.getAttribute('aria-label') ?? element.innerText.trim();
+      }),
+    );
+  }
+  expect(order).toEqual([
+    'Zoom out',
+    'Zoom in',
+    'LIVE',
+    'Time on the scale',
+    // The heading's name leads to the camera's recordings.
+    'Hall',
+    'Back to all cameras',
+    'High quality (main stream)',
+    'Full screen',
+  ]);
+  // Then out of the view: no thumbnail comes after the bar.
+  await page.keyboard.press('Tab');
+  await expect(list.locator('[data-open]:focus')).toHaveCount(0);
+});
+
+test.describe('in a zone with daylight saving time', () => {
+  test.use({ timezoneId: 'America/New_York' });
+
+  test('the scale has 1 AM twice on the day the clocks go back', async ({ page }) => {
+    // 2:30 AM EST on 2026-11-01: 1 AM EDT and 1 AM EST are both less than three hours back.
+    await page.clock.setFixedTime(new Date('2026-11-01T07:30:00Z'));
+    await page.goto('./#/live/gate');
+    const scroller = page.getByRole('region', { name: 'Time' });
+    await expect(scroller.getByText('Nov 01, 2026')).toBeVisible();
+    await scroller.getByRole('button', { name: 'Zoom out' }).click();
+    const slider = scroller.getByRole('slider', { name: 'Time on the scale' });
+    await expect(slider).toHaveAttribute('aria-valuetext', 'Live, 2:30:00 AM');
+    await expect(scroller.getByText('1 AM', { exact: true })).toHaveCount(2);
+    await expect(scroller.getByText('2 AM', { exact: true })).toHaveCount(1);
+  });
+});
+
+test('back on the grid after a thumbnail was picked, the tile with the focus is on screen', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 520, height: 420 });
+  await page.goto('./');
+  await page.getByRole('button', { name: 'Show Gate large' }).click();
+  await expect(page.getByRole('heading', { level: 2, name: 'Gate' })).toBeVisible();
+  const orchard = page.getByRole('button', { name: 'Show Orchard large' });
+  await orchard.scrollIntoViewIfNeeded();
+  await orchard.click();
+  await expect(page).toHaveURL(/#\/live\/orchard$/);
+
+  await page.keyboard.press('Escape');
+
+  await expect(page).toHaveURL(/\/(#\/live)?$/);
+  await expect(orchard).toBeFocused();
+  await expect(orchard).toBeInViewport();
+});

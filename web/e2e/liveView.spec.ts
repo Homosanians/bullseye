@@ -24,16 +24,20 @@ test('a tile opens large with its name as the heading, and Escape brings the foc
   await expect(heading).toBeFocused();
   await expect(page.getByRole('button', { name: 'Back to all cameras' })).toBeVisible();
   await expect(page.getByRole('status').filter({ hasText: 'Gate, shown large' })).toHaveCount(1);
-  // It covers the screen area beside the rail and under the top bar.
+  // It covers the screen area under the top bar, beside the thumbnails and the time scroller
+  // (Task 44), to the right edge and the bottom.
   const main = await page.locator('main').boundingBox();
   const large = await page.locator('figure[data-device="gate"]').boundingBox();
-  expect(large?.x).toBeCloseTo(main?.x ?? NaN, 0);
+  const scroller = await page.getByRole('region', { name: 'Time' }).boundingBox();
+  const viewport = page.viewportSize();
   expect(large?.y).toBeCloseTo(main?.y ?? NaN, 0);
-  expect(large?.width).toBeCloseTo(main?.width ?? NaN, 0);
-  // The grid underneath did not move.
-  expect(
-    await grid.getByRole('figure', { name: 'Yard', includeHidden: true }).boundingBox(),
-  ).toEqual(before);
+  expect(large?.x).toBeGreaterThan((scroller?.x ?? NaN) + (scroller?.width ?? NaN));
+  expect((large?.x ?? NaN) + (large?.width ?? NaN)).toBeCloseTo(viewport?.width ?? NaN, 0);
+  expect((large?.y ?? NaN) + (large?.height ?? NaN)).toBeCloseTo(viewport?.height ?? NaN, 0);
+  // The grid became the thumbnail list beside it: Yard is there, smaller, and in reach.
+  const thumbnail = await grid.getByRole('figure', { name: 'Yard' }).boundingBox();
+  expect(thumbnail?.width).toBeLessThan(before?.width ?? NaN);
+  expect((thumbnail?.x ?? NaN) + (thumbnail?.width ?? NaN)).toBeLessThanOrEqual(scroller?.x ?? NaN);
 
   await page.keyboard.press('Escape');
 
@@ -63,7 +67,7 @@ test('the way back is a button and the browser’s Back, and the scroll position
   await expect(page.getByRole('heading', { level: 2, name: 'Orchard' })).toBeVisible();
   await page.goBack();
   await expect(page).toHaveURL(GRID);
-  await expect(page.getByRole('heading', { level: 2 })).toHaveCount(0);
+  await expect(page.getByRole('heading', { level: 2, name: 'Orchard' })).toHaveCount(0);
   expect(await main.evaluate((element) => element.scrollTop)).toBe(scrolled);
 });
 
