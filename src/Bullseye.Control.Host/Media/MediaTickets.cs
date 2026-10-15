@@ -44,6 +44,7 @@ public sealed class MediaTickets
     private MediaTicketSigner _signer;
     private byte[] _fingerprint;
     private long? _lastReload;
+    private int _reloads;
 
     /// <exception cref="IOException">The key directory cannot be written, or its lock stayed taken.</exception>
     /// <exception cref="UnauthorizedAccessException">The key file cannot be read or written.</exception>
@@ -59,7 +60,16 @@ public sealed class MediaTickets
     }
 
     /// <summary>How many times the key file was read again after a refusal.</summary>
-    public int Reloads { get; private set; }
+    public int Reloads
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _reloads;
+            }
+        }
+    }
 
     /// <summary>The signer as it is now: for a test that reads what was issued.</summary>
     public MediaTicketSigner Signer
@@ -78,42 +88,61 @@ public sealed class MediaTickets
 
     /// <summary>
     /// After the media core refused a ticket (401): reads the key file again, unless that was done
-    /// less than <see cref="ReloadInterval"/> ago. True when the key read is not the key that signed
-    /// before, so asking once more with a new ticket may succeed.
+    /// less than <see cref="ReloadInterval"/> ago. Only reads: a file that is missing or not a key is
+    /// logged and the key in use is kept, because only the start makes or replaces the file (the media
+    /// core holds its key in memory, and a key written now would match neither). The outcome says
+    /// whether the file was read, and whether its key differs from the one that signed before, so that
+    /// asking once more with a new ticket may succeed.
     /// </summary>
-    public bool ReloadAfterRefusal()
+    public ReloadOutcome ReloadAfterRefusal()
     {
         long now = _time.GetTimestamp();
         lock (_gate)
         {
             if (_lastReload is { } last && _time.GetElapsedTime(last, now) < ReloadInterval)
             {
-                return false;
+                return default;
             }
 
             _lastReload = now;
         }
 
-        MediaTicketSigner fresh;
-        byte[] fingerprint;
+        byte[] key;
         try
         {
-            (fresh, fingerprint) = Load();
+            key = File.ReadAllBytes(_path);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
             ControlLog.TicketKeyUnreadable(_logger, _path, error.Message);
-            return false;
+            return default;
         }
 
-        lock (_gate)
+        try
         {
-            bool changed = !CryptographicOperations.FixedTimeEquals(fingerprint, _fingerprint);
-            _signer = fresh;
-            _fingerprint = fingerprint;
-            Reloads++;
+            if (key.Length != KeyLength)
+            {
+                ControlLog.TicketKeyUnreadable(_logger, _path, "the file does not hold a key; the key in use is kept until the next start");
+                return default;
+            }
+
+            var fresh = new MediaTicketSigner(key, _time);
+            byte[] fingerprint = SHA256.HashData(key);
+            bool changed;
+            lock (_gate)
+            {
+                changed = !CryptographicOperations.FixedTimeEquals(fingerprint, _fingerprint);
+                _signer = fresh;
+                _fingerprint = fingerprint;
+                _reloads++;
+            }
+
             ControlLog.TicketKeyReloaded(_logger, _path, changed);
-            return changed;
+            return new ReloadOutcome(Reloaded: true, Changed: changed);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(key);
         }
     }
 
@@ -169,3 +198,6 @@ public sealed class MediaTickets
         }
     }
 }
+
+/// <summary>What <see cref="MediaTickets.ReloadAfterRefusal"/> did: whether the key file was read, and whether its key is a new one.</summary>
+public readonly record struct ReloadOutcome(bool Reloaded, bool Changed);

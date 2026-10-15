@@ -213,7 +213,14 @@ public static class VideoRelay
                 {
                     await response.Body.WriteAsync(buffer.AsMemory(0, read), cancellation).ConfigureAwait(false);
                 }
-                catch (Exception error) when (error is OperationCanceledException or IOException or ObjectDisposedException or InvalidOperationException)
+                catch (InvalidOperationException)
+                {
+                    // Not the browser: the media core sent more than its Content-Length said. The response is
+                    // cut, so the browser does not take what it got for the whole file, and the fault is logged.
+                    context.Abort();
+                    return CopyEnd.CoreBroke;
+                }
+                catch (Exception error) when (error is OperationCanceledException or IOException or ObjectDisposedException)
                 {
                     // A write that fails is the browser leaving, even before RequestAborted says so.
                     return CopyEnd.BrowserLeft;

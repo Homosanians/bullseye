@@ -397,14 +397,13 @@ public static class VideoApi
     /// <summary>After the media core refused a ticket: true when the key was read again and differs, so one more try may succeed.</summary>
     private static bool Reload(MediaTickets tickets, VideoMeasurements measurements)
     {
-        int before = tickets.Reloads;
-        bool changed = tickets.ReloadAfterRefusal();
-        if (tickets.Reloads != before)
+        ReloadOutcome outcome = tickets.ReloadAfterRefusal();
+        if (outcome.Reloaded)
         {
             measurements.KeyReloaded();
         }
 
-        return changed;
+        return outcome.Changed;
     }
 
     private static IResult NotASocket() =>

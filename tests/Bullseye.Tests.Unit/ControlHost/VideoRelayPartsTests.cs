@@ -70,14 +70,51 @@ public sealed class VideoRelayPartsTests : IDisposable
         Directory.CreateDirectory(Keys);
         MediaTickets tickets = Tickets();
 
-        bool unchanged = tickets.ReloadAfterRefusal();
+        ReloadOutcome unchanged = tickets.ReloadAfterRefusal();
         File.WriteAllBytes(KeyFile, System.Security.Cryptography.RandomNumberGenerator.GetBytes(32));
-        bool tooSoon = tickets.ReloadAfterRefusal();
+        ReloadOutcome tooSoon = tickets.ReloadAfterRefusal();
         _time.Advance(MediaTickets.ReloadInterval);
-        bool changed = tickets.ReloadAfterRefusal();
+        ReloadOutcome changed = tickets.ReloadAfterRefusal();
 
-        Assert.Equal((false, false, true, 2), (unchanged, tooSoon, changed, tickets.Reloads));
+        Assert.Equal(new ReloadOutcome(true, false), unchanged);
+        Assert.Equal(default, tooSoon);
+        Assert.Equal(new ReloadOutcome(true, true), changed);
+        Assert.Equal(2, tickets.Reloads);
         Assert.True(new MediaTicketSigner(File.ReadAllBytes(KeyFile), _time).TryRead(tickets.Issue("gate", "sub", MediaTicket.UseLive), out _));
+    }
+
+    [Theory]
+    [InlineData("damaged")]
+    [InlineData("deleted")]
+    public void A_reload_only_reads_a_file_that_is_damaged_or_gone_is_left_as_it_is_and_the_key_in_use_kept(string how)
+    {
+        Directory.CreateDirectory(Keys);
+        MediaTickets tickets = Tickets();
+        string before = tickets.Issue("gate", "main", MediaTicket.UseLive);
+        var inUse = new MediaTicketSigner(File.ReadAllBytes(KeyFile), _time);
+        if (how == "damaged")
+        {
+            File.WriteAllBytes(KeyFile, [1, 2, 3]);
+        }
+        else
+        {
+            File.Delete(KeyFile);
+        }
+
+        ReloadOutcome outcome = tickets.ReloadAfterRefusal();
+
+        Assert.Equal(default, outcome);
+        Assert.Equal(0, tickets.Reloads);
+        Assert.Empty(Directory.GetFiles(Keys, MediaTickets.FileName + ".unusable-*"));
+        Assert.Equal(how == "damaged", File.Exists(KeyFile));
+        if (how == "damaged")
+        {
+            Assert.Equal(new byte[] { 1, 2, 3 }, File.ReadAllBytes(KeyFile));
+        }
+
+        Assert.True(inUse.TryRead(tickets.Issue("gate", "main", MediaTicket.UseLive), out _));
+        Assert.True(inUse.TryRead(before, out _));
+        Assert.Contains(_logs.Lines, line => line.Level == LogLevel.Warning && line.Message.Contains("could not be read again", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -147,6 +184,58 @@ public sealed class VideoRelayPartsTests : IDisposable
         byte[] body = await answer.Content.ReadAsByteArrayAsync();
 
         Assert.Equal(8, body.Length);
+    }
+
+    [Fact]
+    public async Task A_write_the_server_refuses_as_more_than_the_length_is_the_media_cores_fault_not_the_browser_leaving()
+    {
+        var aborted = new AbortCounter();
+        var context = new DefaultHttpContext();
+        context.Features.Set<Microsoft.AspNetCore.Http.Features.IHttpRequestLifetimeFeature>(aborted);
+
+        // What Kestrel throws when more is written than the Content-Length said.
+        context.Response.Body = new RefusingBody();
+        using var upstream = new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(new byte[16]) };
+
+        CopyEnd end = await VideoRelay.CopyAsync(upstream, context.Response, CancellationToken.None);
+
+        Assert.Equal((CopyEnd.CoreBroke, 1), (end, aborted.Aborts));
+    }
+
+    private sealed class AbortCounter : Microsoft.AspNetCore.Http.Features.IHttpRequestLifetimeFeature
+    {
+        public CancellationToken RequestAborted { get; set; }
+
+        public int Aborts { get; private set; }
+
+        public void Abort() => Aborts++;
+    }
+
+    private sealed class RefusingBody : Stream
+    {
+        public override bool CanRead => false;
+
+        public override bool CanSeek => false;
+
+        public override bool CanWrite => true;
+
+        public override long Length => throw new NotSupportedException();
+
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+
+        public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default) => throw new InvalidOperationException("Response Content-Length mismatch: too many bytes written.");
+
+        public override void Write(byte[] buffer, int offset, int count) => throw new InvalidOperationException("Response Content-Length mismatch: too many bytes written.");
+
+        public override void Flush()
+        {
+        }
+
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+
+        public override void SetLength(long value) => throw new NotSupportedException();
     }
 
     [Fact]

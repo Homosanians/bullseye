@@ -85,8 +85,12 @@ public sealed class MediaStreamRefusedException : Exception
 /// The media core as the control plane sees it. A seam because it has two implementations: the
 /// gRPC client, and the fake the API tests run against. Every member throws
 /// <see cref="MediaUnavailableException"/> when the media core does not answer, and nothing else for
-/// that; <see cref="MediaRefusedException"/> when it answers that it cannot use the request at all.
-/// A cancelled <see cref="CancellationToken"/> throws <see cref="OperationCanceledException"/>.
+/// that; <see cref="MediaRefusedException"/> when it answers that it cannot use the request at all;
+/// and, from the video openers (<see cref="OpenLiveAsync"/>, <see cref="OpenPreviewAsync"/>),
+/// <see cref="MediaStreamRefusedException"/> with the HTTP status the media core answered instead of
+/// the stream (401 for a ticket it does not take). <see cref="GetSegmentAsync"/> returns the media
+/// core's status as it is, 401 included. A cancelled <see cref="CancellationToken"/> throws
+/// <see cref="OperationCanceledException"/>.
 /// </summary>
 public interface IMediaCore
 {
