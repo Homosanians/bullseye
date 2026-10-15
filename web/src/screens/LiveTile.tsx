@@ -180,7 +180,7 @@ export function switchNote(
     unavailable: 'the camera does not send it now',
     unreachable: 'it could not be reached',
     failed: 'the browser could not play it',
-    timeout: 'it took too long to start',
+    timeout: 'it could not start',
     slow: 'it is slow to start',
   }[reason];
   return `${what}: ${because}. Showing the ${STREAM_NAME[showing].toLowerCase()}.`;
@@ -614,6 +614,19 @@ export function LiveTile({
           <span>{label}</span>
         </span>
         {noteText !== null && <span className={styles.tileNote}>{noteText}</span>}
+        {noteText !== null && note?.reason === 'timeout' && (
+          // Given up after SWITCH_LIMIT_MS: asked again only on the user's word. A new switch
+          // lets go of everything the one before held (livePlayer.ts, `begin`).
+          <Button
+            className={styles.tileRetry}
+            onClick={() => {
+              setNote(null);
+              playerRef.current?.switchTo(address, codecOf(stream));
+            }}
+          >
+            Try again
+          </Button>
+        )}
       </figcaption>
       {stage && (
         <Button className={styles.stageBack} onClick={stage.onClose}>

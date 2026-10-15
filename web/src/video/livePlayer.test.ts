@@ -13,6 +13,7 @@ import {
   LEAD_IN_LIMIT_MS,
   PREPARE_IDLE_MS,
   RETIRE_MS,
+  SWITCH_LIMIT_MS,
   SWITCH_START_MS,
   type LivePlayerOptions,
 } from './livePlayer';
@@ -478,7 +479,8 @@ test('main that this device cannot play leaves the sub picture as it is, and say
 });
 
 test('main that the server does not have, or that is not there in time, leaves the sub picture as it is', () => {
-  const { player, at, opened, failures, fronts, videos, sub } = onSub();
+  const { player, at, opened, failures, fronts, videos } = onSub();
+  const timersOnSub = vi.getTimerCount();
 
   player.switchTo(MAIN);
   at(1).open();
@@ -487,15 +489,33 @@ test('main that the server does not have, or that is not there in time, leaves t
   vi.advanceTimersByTime(10_000);
   expect(opened).toHaveLength(2);
 
-  // A main that connects and never brings a picture.
+  // A main that connects and never brings a picture: slow, and kept, then given up.
   player.switchTo(MAIN);
   at(2).open();
   vi.advanceTimersByTime(SWITCH_START_MS);
+  expect(failures.at(-1)).toEqual([MAIN, 'slow', undefined]);
+  expect(at(2).closed).toBe(false);
+  vi.advanceTimersByTime(SWITCH_LIMIT_MS - SWITCH_START_MS);
   expect(failures.at(-1)).toEqual([MAIN, 'timeout', undefined]);
   expect(at(2).closed).toBe(true);
+
+  // Tried again: one socket and one set of timers, whatever was there before.
+  const before = failures.length;
+  const sockets = opened.length;
+  player.switchTo(MAIN);
+  expect(opened).toHaveLength(sockets + 1);
+  vi.advanceTimersByTime(SWITCH_LIMIT_MS);
+  expect(opened).toHaveLength(sockets + 1);
+  expect(failures.slice(before)).toEqual([
+    [MAIN, 'slow', undefined],
+    [MAIN, 'timeout', undefined],
+  ]);
+  expect(vi.getTimerCount()).toBeLessThanOrEqual(timersOnSub);
   expect(fronts).toEqual([0]);
   expect(videos[0].src).toBe('blob:1');
-  expect(sub.socket.closed).toBe(false);
+  // The sub stream is still the one shown (over a minute of this test it has reconnected for
+  // silence, as the stand-in sends it no frames).
+  expect(player.showing).toBe(SUB);
 });
 
 test('a prepared main that is not asked for is let go, without a word', () => {
@@ -637,7 +657,7 @@ test('two streams whose timelines were anchored apart are lined up on the camera
   expect(fronts).toEqual([0, 1]);
 });
 
-test('a switch whose picture is slow to decode lets the sub picture play on after two seconds, says so, and shows main catching up', () => {
+test('a switch whose picture is slow to decode lets the sub picture play on after two seconds, says so once, and keeps trying main', () => {
   const made = onSub();
   const { player, videos, fronts, failures, names } = made;
   player.switchTo(MAIN);
@@ -653,9 +673,11 @@ test('a switch whose picture is slow to decode lets the sub picture play on afte
   expect(failures).toEqual([[MAIN, 'slow', undefined]]);
   expect(fronts).toEqual([0]);
 
-  // Main decoded ahead of the sub picture: it takes over, not yet live.
-  // (1.3 s behind its own newest frame, and caught up by speed from there.)
+  // Main decoded ahead of the sub picture: it takes over when the sub picture gets there,
+  // seamlessly. (1.3 s behind its own newest frame, and caught up by speed from there.)
   videos[1].seeked(1.7);
+  expect(fronts).toEqual([0]);
+  videos[0].present(9.64);
   expect(fronts).toEqual([0, 1]);
   expect(names().at(-1)).toBe('catchingUp');
 });

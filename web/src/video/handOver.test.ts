@@ -130,7 +130,7 @@ test('a front that would pass the moment before the next picture is decoded is h
   expect(ready).toHaveBeenCalledOnce();
 });
 
-test('a front held for two seconds plays on, is not held again, and the next picture takes over as soon as it is decoded ahead', async () => {
+test('a front held for two seconds plays on, is not held again, and the next picture takes over seamlessly once the front gets there', async () => {
   const front = await side(1_000_000, false);
   front.fill(10);
   front.video.present(9.48);
@@ -161,8 +161,10 @@ test('a front held for two seconds plays on, is not held again, and the next pic
   vi.advanceTimersByTime(40);
   expect(front.video.paused).toBe(false);
 
-  // Decoded well past the front's next frame: shown at once, a step forward and none back.
-  next.video.seeked(3);
+  // Decoded ahead of the front: it waits for the front to get there, as any hand-over does.
+  next.video.seeked(1.9);
+  expect(ready).not.toHaveBeenCalled();
+  front.video.present(9.84);
   expect(ready).toHaveBeenCalledOnce();
   expect(overdue).toHaveBeenCalledOnce();
 });

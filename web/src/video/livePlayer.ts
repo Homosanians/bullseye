@@ -37,10 +37,17 @@ import { HandOver, type FramedVideo } from './handOver';
 import { LiveStream, type LiveInit, type LiveState, type WebSocketLike } from './liveStream';
 import { LIVE_EDGE_SECONDS, MsePlayer, type MediaSourceClass } from './mse';
 
-/** How long a switch to another stream may take to have a decoded picture. */
+/**
+ * A switch to another stream without a decoded picture by then is said to be slow
+ * (`onSwitchFailed` with `slow`): it goes on, and the picture on screen plays on meanwhile.
+ */
 export const SWITCH_START_MS = 3000;
-/** How long a switch may take in all, lining up included (a group of pictures of 15 s decodes slowly). */
-export const SWITCH_LIMIT_MS = 10_000;
+/**
+ * How long a switch may take in all, lining up included, before it is given up (`timeout`). A
+ * long group of pictures decoded beside other cameras on a busy page takes seconds, and a view
+ * asked for main is for main (owner ruling 2026-10-16): about 30 s.
+ */
+export const SWITCH_LIMIT_MS = 30_000;
 /**
  * Two streams whose offsets from the camera's clock differ by more than this are not taken to
  * share one clock (a camera that sends no time, or a wrong one, in its sender reports): they
@@ -168,6 +175,8 @@ export class LivePlayer {
   /** While a lead-in is shown first: the stream it leads to, switched to at its first picture. */
   private leadingTo: { url: string; codec: string | null } | null = null;
   private leadInTimer: ReturnType<typeof setTimeout> | null = null;
+  /** The switch already said to be slow, so that it is said once. */
+  private saidSlow: Line | null = null;
 
   constructor(private readonly options: LivePlayerOptions) {}
 
@@ -339,7 +348,7 @@ export class LivePlayer {
     this.timers.push(
       setTimeout(() => {
         if (this.incoming === line && !(this.next?.line === line && this.next.loaded)) {
-          this.giveUp(line, 'timeout');
+          this.slow(line);
         }
       }, SWITCH_START_MS),
       setTimeout(() => {
@@ -398,6 +407,13 @@ export class LivePlayer {
     attached.catchingUp = false;
     const said = attached.line.state;
     if (this.current === attached && said?.[0] === 'playing') this.options.onState(...said);
+  }
+
+  /** A committed switch is slow: said once per switch, and it goes on. */
+  private slow(line: Line): void {
+    if (line !== this.incoming || !this.committed || this.saidSlow === line) return;
+    this.saidSlow = line;
+    this.options.onSwitchFailed?.(line.url, 'slow');
   }
 
   /** A switch failed: let the other stream go, and keep (or bring back) the one on screen. */
@@ -502,8 +518,7 @@ export class LivePlayer {
           this.swap(attached);
         },
         onOverdue: () => {
-          if (line === this.incoming && this.committed)
-            this.options.onSwitchFailed?.(line.url, 'slow');
+          this.slow(line);
         },
       });
     }

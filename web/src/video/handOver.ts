@@ -50,9 +50,8 @@
  *   (owner ruling 2026-10-16). A long group of pictures decoded beside others can
  *   take seconds. After that the hand-over is overdue (`onOverdue`): the front plays on and is
  *   never held again, the next one is sent ahead by what its seeks have cost so far, without the
- *   cap of MAX_LEAD_MS, and the two change places as soon as the next one is decoded at or past
- *   the front's next frame, whatever the window: a step forward, never back. Its owner says the
- *   picture is catching up until it is live.
+ *   cap of MAX_LEAD_MS, and the two change places by the same window as any hand-over, once the
+ *   front (caught up meanwhile) gets there: seamless, only later.
  *
  * Every frame callback of the browser (`requestVideoFrameCallback`) moves this along; a timer
  * does too, for a browser without them and for a front that presents nothing.
@@ -532,8 +531,7 @@ export class HandOver {
       this.evaluate();
       return;
     }
-    if (ahead < 3 * df - EPSILON_MS || this.overdue) {
-      // Overdue: at or past the front's next frame, whatever the window. A step forward.
+    if (ahead < 3 * df - EPSILON_MS) {
       // On screen next: the front's next frame, or one or two after. Held or not.
       this.ready();
       return;

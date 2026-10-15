@@ -842,6 +842,12 @@
   white-space: normal;
 }
 
+/* The way out of a switch that was given up: in the caption, under its note, above the picture. */
+.tileRetry {
+  pointer-events: auto;
+  align-self: flex-start;
+}
+
 /* ---------- Live dashboard and the one-camera view's frame (Task 44) ---------- */
 
 /*
