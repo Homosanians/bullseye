@@ -10,8 +10,10 @@ namespace Bullseye.Media.Storage;
 /// The file is a standard fragmented MP4 from its first moment under that name.
 /// <para>
 /// Names while writing: the header is written and synced to disk under the final name plus
-/// <see cref="PartialSuffix"/>, and only then is the file renamed to its final name, with the
-/// handle kept open for the fragments. A file named <c>.mp4</c> therefore always starts with a
+/// <see cref="PartialSuffix"/>, and only then is the file closed, renamed to its final name and
+/// opened again under that name for the fragments (a file renamed while open cannot be reached by
+/// its new name on some shared file systems, such as a Windows folder bind-mounted into Docker
+/// Desktop, until the handle closes). A file named <c>.mp4</c> therefore always starts with a
 /// whole header, whenever the process is killed or the power fails. A file that ends in
 /// <c>.mp4.part</c> is normally the trace of a kill in that short window and holds a header at
 /// most. After a power failure on a file system that does not keep a rename in order with the
@@ -85,6 +87,8 @@ public sealed class FileSegmentStore : ISegmentStore
         string partial = path + PartialSuffix;
         FileStream? file = null;
         bool marked = false;
+        bool made = false;
+        bool renamed = false;
         bool begun = false;
         try
         {
@@ -124,6 +128,7 @@ public sealed class FileSegmentStore : ISegmentStore
                     // rename did not reach the disk before the power failed, and it must not be emptied.
                     // No buffer in this process: each Write is one call to the operating system.
                     file = new FileStream(partial, FileMode.CreateNew, FileAccess.Write, FileShare.Read | FileShare.Delete, bufferSize: 0);
+                    made = true;
                 }
                 catch (Exception error) when (error is DirectoryNotFoundException or FileNotFoundException or UnauthorizedAccessException && attempt < DirectoryRaceRetries)
                 {
@@ -139,8 +144,18 @@ public sealed class FileSegmentStore : ISegmentStore
             file.Write(header.Span);
             file.Flush(flushToDisk: true);
 
+            // Closed before the rename and opened again under the final name: on some shared file systems (a Windows
+            // folder bind-mounted into Docker Desktop, 9p) a file renamed while a handle is open on it cannot be found
+            // by its new name until that handle closes, so the open segment could not be read while it was written.
+            file.Dispose();
+            file = null;
+
             // Not replacing: a segment that appeared in the meantime wins, and this one fails.
             File.Move(partial, path, overwrite: false);
+            renamed = true;
+
+            // Still marked as open: Delete and a scan for missing rows keep away from it between the two handles.
+            file = new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.Read | FileShare.Delete, bufferSize: 0);
             var writer = new Writer(file, name, _open);
             begun = true;
             return writer;
@@ -151,13 +166,18 @@ public sealed class FileSegmentStore : ISegmentStore
         }
         finally
         {
-            // Whatever went wrong, a storage failure or not: the handle is closed, and the partial file
-            // goes if this call made it. One that was there before is not this call's to remove.
+            // Whatever went wrong, a storage failure or not: the handle is closed, and the file goes if this
+            // call made it: the partial file, or after the rename the final one, which holds this call's
+            // header only. One that was there before is not this call's to remove.
             if (!begun)
             {
-                if (file is not null)
+                file?.Dispose();
+                if (renamed)
                 {
-                    file.Dispose();
+                    TryDelete(path);
+                }
+                else if (made)
+                {
                     TryDelete(partial);
                 }
 
