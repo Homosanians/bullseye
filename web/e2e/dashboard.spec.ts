@@ -171,7 +171,8 @@ test('the large picture stays on screen while the thumbnail list scrolls away fr
 
 test('the control bar and the time scroller work from the keyboard', async ({ page }) => {
   await page.goto('./#/live/gate');
-  await expect(page.getByRole('heading', { level: 2, name: 'Gate' })).toBeVisible();
+  // The view has settled when its heading holds the focus; keys are pressed only after that.
+  await expect(page.getByRole('heading', { level: 2, name: 'Gate' })).toBeFocused();
   const bar = page.getByRole('toolbar', { name: 'Controls of Gate' });
   await expect(bar).toBeVisible();
   // The mocked box has no picture: there is nothing to pause, so no Pause is offered.
@@ -179,10 +180,13 @@ test('the control bar and the time scroller work from the keyboard', async ({ pa
 
   const hq = bar.getByRole('radio', { name: 'High quality (main stream)' });
   await hq.focus();
+  await expect(hq).toBeFocused();
   await expect(hq).toBeChecked();
   await page.keyboard.press('ArrowLeft');
   await expect(bar.getByRole('radio', { name: 'Low quality (sub stream)' })).toBeChecked();
-  await expect(page.locator('figure[data-device="gate"]')).toHaveAttribute('data-showing', 'sub');
+  // Which stream the picture shows is not checked here: the mocked box sends no frames, so
+  // whether the hand-over to sub can happen depends on whether main had described itself yet.
+  // The switch itself is covered with frames in liveView.test.tsx.
   await page.keyboard.press('Tab');
   await expect(bar.getByRole('button', { name: 'Full screen' })).toBeFocused();
   await page.keyboard.press('Enter');
@@ -193,6 +197,7 @@ test('the control bar and the time scroller work from the keyboard', async ({ pa
   const scroller = page.getByRole('region', { name: 'Time' });
   const slider = scroller.getByRole('slider', { name: 'Time on the scale' });
   await slider.focus();
+  await expect(slider).toBeFocused();
   await expect(slider).toHaveAttribute('aria-valuetext', /^Live, /);
   await page.keyboard.press('ArrowDown');
   await expect(scroller.getByText('Playback comes in a later version.')).toBeVisible();
@@ -220,7 +225,9 @@ test('Tab goes as the screen reads: the thumbnails, the time scroller, then the 
   await expect(page.getByRole('heading', { level: 2, name: 'Hall' })).toBeFocused();
   const list = page.getByRole('list', { name: 'Cameras', exact: true });
   // The list is one stop, at the camera shown large.
-  await page.getByRole('button', { name: 'Hall, shown large' }).focus();
+  const current = page.getByRole('button', { name: 'Hall, shown large' });
+  await current.focus();
+  await expect(current).toBeFocused();
   // Each thumbnail is one target: no name link of its own (only the large picture's heading).
   await expect(list.getByRole('link')).toHaveCount(1);
   const order: string[] = [];
