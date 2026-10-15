@@ -30,8 +30,6 @@ import { ZoneClock } from './zoneClock';
 export const HEALTH_REFRESH_MS = 30_000;
 /** The oldest recording is asked for again this often: retention moves it by the hour. */
 export const OLDEST_REFRESH_MS = 5 * 60_000;
-/** The widest range the API answers for coverage is 400 days; a little less, to be safe. */
-const OLDEST_RANGE_MS = 399 * 24 * 3_600_000;
 /** Where the column remembers, per browser, whether it is folded. */
 export const CARDS_STORAGE_KEY = 'bullseye.live.systemCards';
 
@@ -81,9 +79,10 @@ function useHealth(): Health | null {
 }
 
 /**
- * The start of the oldest recording of any camera, from each camera's coverage; null while it
- * is not known. A box that does not serve coverage (it answers 404 for the route) is not asked
- * again while the page lives (coverageServed.ts).
+ * The start of the oldest recording of any camera, from each camera's footage extent (one search
+ * of the box's index per camera); null while it is not known. A box that does
+ * not serve the recordings index (it answers 404 for the route) is not asked again while the
+ * page lives (coverageServed.ts).
  */
 function useOldest(deviceIds: readonly string[]): number | null {
   const api = useApi();
@@ -97,17 +96,12 @@ function useOldest(deviceIds: readonly string[]): number | null {
         setOldest(null);
         return;
       }
-      const to = Date.now();
-      const range = {
-        from: new Date(to - OLDEST_RANGE_MS).toISOString(),
-        to: new Date(to).toISOString(),
-      };
-      void Promise.allSettled(ids.map((id) => api.getCoverage(id, range))).then((answers) => {
+      void Promise.allSettled(ids.map((id) => api.getFootageExtent(id))).then((answers) => {
         if (!current) return;
-        const coverages = answers.flatMap((answer) =>
+        const extents = answers.flatMap((answer) =>
           answer.status === 'fulfilled' ? [answer.value] : [],
         );
-        if (coverages.length === 0) {
+        if (extents.length === 0) {
           // Not one camera answered: a 404 is the route, not a camera.
           for (const answer of answers) {
             if (answer.status === 'rejected') coverageFailed(api, answer.reason);
@@ -115,7 +109,7 @@ function useOldest(deviceIds: readonly string[]): number | null {
           setOldest(null);
           return;
         }
-        setOldest(oldestStart(coverages));
+        setOldest(oldestStart(extents));
       });
     };
     read();

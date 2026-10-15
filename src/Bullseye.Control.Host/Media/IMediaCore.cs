@@ -102,6 +102,15 @@ public interface IMediaCore
 
     Task<Wire.SegmentsReply> ListSegmentsAsync(Wire.SegmentsRequest request, CancellationToken cancellation);
 
+    /// <summary>Where footage of one stream is next from a moment on: one bounded read of the media core's index.</summary>
+    Task<Wire.FootageReply> GetNextFootageAsync(Wire.NextFootageRequest request, CancellationToken cancellation);
+
+    /// <summary>Where footage of one stream was last before a moment.</summary>
+    Task<Wire.FootageReply> GetPreviousFootageAsync(Wire.PreviousFootageRequest request, CancellationToken cancellation);
+
+    /// <summary>The oldest start and the newest end of a camera's footage, per stream.</summary>
+    Task<Wire.ExtentReply> GetExtentAsync(Wire.ExtentRequest request, CancellationToken cancellation);
+
     Task<Wire.PreviewReply> StartPreviewAsync(Wire.PreviewRequest request, CancellationToken cancellation);
 
     Task StopPreviewAsync(string previewId, CancellationToken cancellation);

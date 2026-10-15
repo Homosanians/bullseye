@@ -26,6 +26,9 @@ public partial class MediaCoreContractShapeTests
           rpc StartPreview(PreviewRequest) returns (PreviewReply)
           rpc StopPreview(StopPreviewRequest) returns (StopPreviewReply)
           rpc RetryCamera(RetryCameraRequest) returns (RetryCameraReply)
+          rpc GetNextFootage(NextFootageRequest) returns (FootageReply)
+          rpc GetPreviousFootage(PreviousFootageRequest) returns (FootageReply)
+          rpc GetExtent(ExtentRequest) returns (ExtentReply)
         enum StreamRole
           0 STREAM_ROLE_UNSPECIFIED
           1 STREAM_ROLE_MAIN
@@ -158,6 +161,25 @@ public partial class MediaCoreContractShapeTests
         message CoverageReply
           1 streams repeated StreamCoverage
           2 drops repeated DroppedRange
+        message NextFootageRequest
+          1 camera_id string
+          2 role StreamRole
+          3 after_unix_ms int64
+          4 count int32
+        message PreviousFootageRequest
+          1 camera_id string
+          2 role StreamRole
+          3 before_unix_ms int64
+          4 count int32
+        message FootageReply
+          1 ranges repeated TimeRange
+        message ExtentRequest
+          1 camera_id string
+        message StreamExtent
+          1 role StreamRole
+          2 range TimeRange
+        message ExtentReply
+          1 streams repeated StreamExtent
         message SegmentsRequest
           1 camera_id string
           2 role StreamRole
@@ -241,7 +263,7 @@ public partial class MediaCoreContractShapeTests
         string[] counts =
         [
             "version", "applied_version", "runs_version", "streams_started", "streams_stopped", "streams_restarted", "contract_revision",
-            "reconnects", "frames_dropped", "storage_failures", "segments", "width", "height", "delete_failures",
+            "reconnects", "frames_dropped", "storage_failures", "segments", "width", "height", "delete_failures", "count",
         ];
         string[] units = ["_unix_ms", "_ms", "_seconds", "_days", "_bytes", "_percent", "_per_second"];
 

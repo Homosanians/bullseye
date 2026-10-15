@@ -58,8 +58,18 @@ There are two test projects:
 | --- | --- | --- |
 | `tests/Bullseye.Tests.Unit` | The logic of every project, without a real camera or the simulator | Nothing |
 | `tests/Bullseye.Tests.Component` | The recorder and the RTSP receiver against simulated cameras | The [camera simulator](./camera-simulator.md) running |
+| `tests/Bullseye.Tests.E2E` | The whole image through its public API | `deploy/e2e.sh`, below |
 
-Without the simulator, the component tests that need it skip themselves and say why. Set `BULLSEYE_CAMERASIM_REQUIRED=1` to make a missing simulator a failure, as CI does.
+Without the simulator, the component tests that need it skip themselves and say why. Set `BULLSEYE_CAMERASIM_REQUIRED=1` to make a missing simulator a failure, as CI does. The end-to-end test does nothing unless `deploy/e2e.sh` runs it.
+
+## The end-to-end test
+
+```bash
+docker buildx build --load --tag bullseye:dev .
+bash deploy/e2e.sh bullseye:dev
+```
+
+The script starts the simulator (Compose project `bullseye-sim`; one that is already running is used and left running) and the image from `deploy/docker-compose.yml` with `deploy/docker-compose.e2e.yml` (project `bullseye-e2e`, HTTPS on port 28443). The test then signs in, adopts a simulated camera by its address, and checks the recordings with the gap checker, the live socket, playback, health, and that removing the camera keeps its footage. The script then checks that the sign-in throttle tells two containers apart, and stops the box while a camera records: it must stop in order within the compose file's 30 s and leave no segment cut short. It removes both projects at the end. The recordings are written to `.e2e/`; a failed run keeps them there.
 
 ## Record from the simulator
 
@@ -105,6 +115,8 @@ Runs for every pull request, except one that changes only `docs/`, `internal/` o
 | --- | --- |
 | .NET - Format, Build, Test | Checks the formatting, builds in Release, and runs the unit tests. |
 | CameraSim - Smoke | Starts the simulator, checks every simulated stream, and runs the component tests against it. A missing simulator is a failure here. |
+| Image - Build and smoke | Builds the image and checks it without a camera: healthy, both processes restarted alone, a clean stop. |
+| E2E - Image with CameraSim | Builds the image and runs [the end-to-end test](#the-end-to-end-test). |
 | Web - Lint | ESLint and the Prettier check. |
 | Web - Test | The web unit tests, the production build, and a check that the build holds neither the API mock nor the component gallery. The unit tests include the check that the web app's copy of the design tokens equals `design-system/tokens.css`. |
 | Web - E2E Tests | Builds the web app with the mocked API and drives it in a browser with Playwright. |

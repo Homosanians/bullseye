@@ -31,6 +31,12 @@ internal sealed class FakeMediaCore : IMediaCore
 
     public Func<Wire.SegmentsRequest, Wire.SegmentsReply> Segments { get; set; } = static _ => new Wire.SegmentsReply();
 
+    public Func<Wire.NextFootageRequest, Wire.FootageReply> NextFootage { get; set; } = static _ => new Wire.FootageReply();
+
+    public Func<Wire.PreviousFootageRequest, Wire.FootageReply> PreviousFootage { get; set; } = static _ => new Wire.FootageReply();
+
+    public Func<Wire.ExtentRequest, Wire.ExtentReply> Extent { get; set; } = static _ => new Wire.ExtentReply();
+
     public Func<string, string, string, WebSocket> Live { get; set; } = static (_, _, _) => throw new MediaUnavailableException();
 
     public Func<string, string, long, string?, HttpResponseMessage> Segment { get; set; } = static (_, _, _, _) => new HttpResponseMessage(System.Net.HttpStatusCode.NotFound);
@@ -238,6 +244,12 @@ internal sealed class FakeMediaCore : IMediaCore
     public Task<Wire.CoverageReply> GetCoverageAsync(Wire.CoverageRequest request, CancellationToken cancellation) => Task.FromResult(Up(() => Coverage(request)));
 
     public Task<Wire.SegmentsReply> ListSegmentsAsync(Wire.SegmentsRequest request, CancellationToken cancellation) => Task.FromResult(Up(() => Segments(request)));
+
+    public Task<Wire.FootageReply> GetNextFootageAsync(Wire.NextFootageRequest request, CancellationToken cancellation) => Task.FromResult(Up(() => NextFootage(request)));
+
+    public Task<Wire.FootageReply> GetPreviousFootageAsync(Wire.PreviousFootageRequest request, CancellationToken cancellation) => Task.FromResult(Up(() => PreviousFootage(request)));
+
+    public Task<Wire.ExtentReply> GetExtentAsync(Wire.ExtentRequest request, CancellationToken cancellation) => Task.FromResult(Up(() => Extent(request)));
 
     public async Task<Wire.PreviewReply> StartPreviewAsync(Wire.PreviewRequest request, CancellationToken cancellation)
     {

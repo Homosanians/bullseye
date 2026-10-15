@@ -178,14 +178,183 @@ public class VideoApiTests
     }
 
     [Fact]
-    public async Task Four_hundred_days_is_the_longest_range_the_timelines_next_footage_may_ask_for()
+    public async Task Coverage_answers_31_days_at_most_and_beyond_is_the_same_validation_problem_as_the_segments_cap()
     {
         await using ControlHostFixture host = await HostAsync();
+        int asked = 0;
+        host.Media.Coverage = _ =>
+        {
+            asked++;
+            return new Wire.CoverageReply();
+        };
 
-        using HttpResponseMessage longest = await host.Client.GetAsync("api/v1/devices/gate/coverage?from=2025-09-08T08:00:00Z&to=2026-10-13T08:00:00Z");
-        using HttpResponseMessage longer = await host.Client.GetAsync("api/v1/devices/gate/coverage?from=2025-09-08T07:59:59Z&to=2026-10-13T08:00:00Z");
+        using HttpResponseMessage longest = await host.Client.GetAsync("api/v1/devices/gate/coverage?from=2026-09-12T08:00:00Z&to=2026-10-13T08:00:00Z");
+        using HttpResponseMessage longer = await host.Client.GetAsync("api/v1/devices/gate/coverage?from=2026-09-12T07:59:59.999Z&to=2026-10-13T08:00:00Z");
+        JsonElement problem = JsonDocument.Parse(await longer.Content.ReadAsStringAsync()).RootElement;
 
-        Assert.Equal((HttpStatusCode.OK, HttpStatusCode.UnprocessableEntity), (longest.StatusCode, longer.StatusCode));
+        Assert.Equal((HttpStatusCode.OK, HttpStatusCode.UnprocessableEntity, 1), (longest.StatusCode, longer.StatusCode, asked));
+        Assert.Equal(Problems.Validation, problem.GetProperty("type").GetString());
+        Assert.Equal("to", problem.GetProperty("errors")[0].GetProperty("path").GetString());
+        Assert.Contains("at most 31 days", problem.GetProperty("errors")[0].GetProperty("message").GetString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Next_and_previous_footage_are_the_media_cores_ranges_in_utc_times_with_milliseconds()
+    {
+        await using ControlHostFixture host = await HostAsync();
+        long t0 = T0.ToUnixTimeMilliseconds();
+        Wire.NextFootageRequest? next = null;
+        Wire.PreviousFootageRequest? previous = null;
+        host.Media.NextFootage = request =>
+        {
+            next = request;
+            return new Wire.FootageReply { Ranges = { new Wire.TimeRange { StartUnixMs = t0 + 250, EndUnixMs = t0 + 60_000 }, new Wire.TimeRange { StartUnixMs = t0 + 90_000, EndUnixMs = t0 + 95_500 } } };
+        };
+        host.Media.PreviousFootage = request =>
+        {
+            previous = request;
+            return new Wire.FootageReply();
+        };
+
+        JsonElement found = JsonDocument.Parse(await host.Client.GetStringAsync("api/v1/devices/gate/footage/next?stream=sub&after=2026-10-13T08:00:00.100Z&count=2")).RootElement;
+        JsonElement none = JsonDocument.Parse(await host.Client.GetStringAsync("api/v1/devices/gate/footage/previous?stream=main&before=2026-10-13T08:00:00Z")).RootElement;
+
+        Assert.Equal(("gate", Wire.StreamRole.Sub, t0 + 100, 2), (next!.CameraId, next.Role, next.AfterUnixMs, next.Count));
+        Assert.Equal(("gate", Wire.StreamRole.Main, t0, 1), (previous!.CameraId, previous.Role, previous.BeforeUnixMs, previous.Count));
+        Assert.Equal(
+            """{"items":[{"start":"2026-10-13T08:00:00.250Z","end":"2026-10-13T08:01:00.000Z"},{"start":"2026-10-13T08:01:30.000Z","end":"2026-10-13T08:01:35.500Z"}]}""",
+            found.GetRawText());
+
+        // An empty list: no footage that way.
+        Assert.Equal("""{"items":[]}""", none.GetRawText());
+    }
+
+    [Fact]
+    public async Task The_extent_is_each_streams_oldest_start_and_newest_end_and_a_stream_without_footage_is_not_listed()
+    {
+        await using ControlHostFixture host = await HostAsync();
+        long t0 = T0.ToUnixTimeMilliseconds();
+        Wire.ExtentRequest? asked = null;
+        host.Media.Extent = request =>
+        {
+            asked = request;
+            return new Wire.ExtentReply
+            {
+                Streams =
+                {
+                    new Wire.StreamExtent { Role = Wire.StreamRole.Main, Range = new Wire.TimeRange { StartUnixMs = t0 - 86_400_000, EndUnixMs = t0 + 250 } },
+
+                    // Skipped: a role the contract does not name, and an entry without a range.
+                    new Wire.StreamExtent { Role = Wire.StreamRole.Unspecified, Range = new Wire.TimeRange { StartUnixMs = t0, EndUnixMs = t0 + 1 } },
+                    new Wire.StreamExtent { Role = Wire.StreamRole.Sub },
+                },
+            };
+        };
+
+        JsonElement extent = JsonDocument.Parse(await host.Client.GetStringAsync("api/v1/devices/gate/footage/extent")).RootElement;
+
+        Assert.Equal("gate", asked!.CameraId);
+        Assert.Equal("""{"streams":[{"role":"main","start":"2026-10-12T08:00:00.000Z","end":"2026-10-13T08:00:00.250Z"}]}""", extent.GetRawText());
+    }
+
+    [Theory]
+    [InlineData("devices/gate/footage/next?after=2026-10-13T08:00:00Z", HttpStatusCode.UnprocessableEntity, "stream")]
+    [InlineData("devices/gate/footage/next?stream=third&after=2026-10-13T08:00:00Z", HttpStatusCode.UnprocessableEntity, "stream")]
+    [InlineData("devices/gate/footage/next?stream=main", HttpStatusCode.UnprocessableEntity, "after")]
+    [InlineData("devices/gate/footage/next?stream=main&after=yesterday", HttpStatusCode.UnprocessableEntity, "after")]
+    [InlineData("devices/gate/footage/next?stream=main&after=1999-12-31T23:59:59Z", HttpStatusCode.UnprocessableEntity, "after")]
+    [InlineData("devices/gate/footage/next?stream=main&after=2026-10-13T08:00:00Z&count=0", HttpStatusCode.UnprocessableEntity, "count")]
+    [InlineData("devices/gate/footage/next?stream=main&after=2026-10-13T08:00:00Z&count=11", HttpStatusCode.UnprocessableEntity, "count")]
+    [InlineData("devices/gate/footage/next?stream=main&after=2026-10-13T08:00:00Z&count=-1", HttpStatusCode.UnprocessableEntity, "count")]
+    [InlineData("devices/gate/footage/next?stream=main&after=2026-10-13T08:00:00Z&count=two", HttpStatusCode.UnprocessableEntity, "count")]
+    [InlineData("devices/gate/footage/previous?stream=sub&after=2026-10-13T08:00:00Z", HttpStatusCode.UnprocessableEntity, "before")]
+    [InlineData("devices/gate/footage/previous?stream=sub&before=2026-10-13T08:00:00Z&count=1.5", HttpStatusCode.UnprocessableEntity, "count")]
+    [InlineData("devices/yard/footage/next?stream=main&after=2026-10-13T08:00:00Z", HttpStatusCode.NotFound, null)]
+    [InlineData("devices/yard/footage/previous?stream=main&before=2026-10-13T08:00:00Z", HttpStatusCode.NotFound, null)]
+    [InlineData("devices/yard/footage/extent", HttpStatusCode.NotFound, null)]
+    [InlineData("devices/Gate/footage/extent", HttpStatusCode.Forbidden, null)]
+    public async Task A_footage_lookup_that_cannot_be_used_is_a_problem_before_the_media_core_is_asked(string path, HttpStatusCode expected, string? field)
+    {
+        await using ControlHostFixture host = await HostAsync();
+        host.Media.NextFootage = _ => throw new InvalidOperationException("the media core must not be asked");
+        host.Media.PreviousFootage = _ => throw new InvalidOperationException("the media core must not be asked");
+        host.Media.Extent = _ => throw new InvalidOperationException("the media core must not be asked");
+
+        using HttpResponseMessage response = await host.Client.GetAsync("api/v1/" + path);
+
+        Assert.Equal(expected, response.StatusCode);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        if (field is not null)
+        {
+            JsonElement problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement;
+            Assert.Equal((Problems.Validation, field), (problem.GetProperty("type").GetString(), problem.GetProperty("errors")[0].GetProperty("path").GetString()));
+        }
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(10)]
+    public async Task A_footage_lookup_asks_for_1_to_10_ranges(int count)
+    {
+        await using ControlHostFixture host = await HostAsync();
+        var asked = new List<int>();
+        host.Media.NextFootage = request =>
+        {
+            asked.Add(request.Count);
+            return new Wire.FootageReply();
+        };
+        host.Media.PreviousFootage = request =>
+        {
+            asked.Add(request.Count);
+            return new Wire.FootageReply();
+        };
+
+        using HttpResponseMessage next = await host.Client.GetAsync($"api/v1/devices/gate/footage/next?stream=main&after=2026-10-13T08:00:00Z&count={count}");
+        using HttpResponseMessage previous = await host.Client.GetAsync($"api/v1/devices/gate/footage/previous?stream=main&before=2026-10-13T08:00:00Z&count={count}");
+
+        Assert.Equal((HttpStatusCode.OK, HttpStatusCode.OK), (next.StatusCode, previous.StatusCode));
+        Assert.Equal([count, count], asked);
+    }
+
+    [Fact]
+    public async Task A_footage_lookup_far_back_is_one_request_with_no_range_cap()
+    {
+        await using ControlHostFixture host = await HostAsync();
+        Wire.NextFootageRequest? asked = null;
+        host.Media.NextFootage = request =>
+        {
+            asked = request;
+            return new Wire.FootageReply();
+        };
+
+        using HttpResponseMessage response = await host.Client.GetAsync("api/v1/devices/gate/footage/next?stream=main&after=2000-01-01T00:00:00Z");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(new DateTimeOffset(2000, 1, 1, 0, 0, 0, TimeSpan.Zero).ToUnixTimeMilliseconds(), asked!.AfterUnixMs);
+    }
+
+    [Fact]
+    public async Task A_moment_the_media_core_refuses_is_a_validation_problem()
+    {
+        await using ControlHostFixture host = await HostAsync();
+        host.Media.NextFootage = _ => throw new MediaRefusedException("The camera id, the role, the moment or the count cannot be used.");
+
+        using HttpResponseMessage response = await host.Client.GetAsync("api/v1/devices/gate/footage/next?stream=main&after=2026-10-13T08:00:00Z");
+        JsonElement problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement;
+
+        Assert.Equal((HttpStatusCode.UnprocessableEntity, "after"), (response.StatusCode, problem.GetProperty("errors")[0].GetProperty("path").GetString()));
+    }
+
+    [Fact]
+    public async Task An_extent_the_media_core_refuses_is_a_validation_problem_as_for_coverage()
+    {
+        await using ControlHostFixture host = await HostAsync();
+        host.Media.Extent = _ => throw new MediaRefusedException("The camera id cannot be used.");
+
+        using HttpResponseMessage response = await host.Client.GetAsync("api/v1/devices/gate/footage/extent");
+        JsonElement problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement;
+
+        Assert.Equal((HttpStatusCode.UnprocessableEntity, Problems.Validation, "id"), (response.StatusCode, problem.GetProperty("type").GetString(), problem.GetProperty("errors")[0].GetProperty("path").GetString()));
     }
 
     [Fact]
@@ -214,7 +383,7 @@ public class VideoApiTests
         await using ControlHostFixture host = await HostAsync();
         host.Media.Down = true;
 
-        foreach (string path in (string[])["devices/gate/coverage?" + Range, "devices/gate/segments?stream=main&" + Range])
+        foreach (string path in (string[])["devices/gate/coverage?" + Range, "devices/gate/segments?stream=main&" + Range, "devices/gate/footage/next?stream=main&after=2026-10-13T08:00:00Z", "devices/gate/footage/previous?stream=main&before=2026-10-13T08:00:00Z", "devices/gate/footage/extent"])
         {
             using HttpResponseMessage response = await host.Client.GetAsync("api/v1/" + path);
             JsonElement problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement;
@@ -742,7 +911,7 @@ public class VideoApiTests
     {
         await using ControlHostFixture host = await HostAsync(signedIn: false);
 
-        foreach (string path in (string[])["devices/gate/coverage?" + Range, "devices/gate/segments?stream=sub&" + Range, "devices/gate/recordings/sub/1.mp4", "devices/gate/live/sub", "adoptions/x/preview/main"])
+        foreach (string path in (string[])["devices/gate/coverage?" + Range, "devices/gate/segments?stream=sub&" + Range, "devices/gate/footage/next?stream=sub&after=2026-10-13T08:00:00Z", "devices/gate/footage/previous?stream=sub&before=2026-10-13T08:00:00Z", "devices/gate/footage/extent", "devices/gate/recordings/sub/1.mp4", "devices/gate/live/sub", "adoptions/x/preview/main"])
         {
             Assert.Equal(HttpStatusCode.Unauthorized, (await host.Client.GetAsync("api/v1/" + path)).StatusCode);
         }
@@ -760,6 +929,9 @@ public class VideoApiTests
 
         Assert.Equal(AccessAction.ViewRecordings, routes["GET api/v1/devices/{id}/coverage"]);
         Assert.Equal(AccessAction.ViewRecordings, routes["GET api/v1/devices/{id}/segments"]);
+        Assert.Equal(AccessAction.ViewRecordings, routes["GET api/v1/devices/{id}/footage/next"]);
+        Assert.Equal(AccessAction.ViewRecordings, routes["GET api/v1/devices/{id}/footage/previous"]);
+        Assert.Equal(AccessAction.ViewRecordings, routes["GET api/v1/devices/{id}/footage/extent"]);
         Assert.Equal(AccessAction.ViewRecordings, routes["GET api/v1/devices/{id}/recordings/{stream}/{start:long}.mp4"]);
         Assert.Equal(AccessAction.ViewLive, routes["GET api/v1/devices/{id}/live/{stream}"]);
         Assert.Equal(AccessAction.ViewLive, routes["CONNECT api/v1/devices/{id}/live/{stream}"]);

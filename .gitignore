@@ -21,3 +21,6 @@ docs/.docusaurus/
 
 # Camera logins of the recorder-only preview (no longer used; kept ignored so a leftover is never committed)
 bullseye.env
+
+# The end-to-end test's recordings and scratch (deploy/e2e.sh)
+.e2e/

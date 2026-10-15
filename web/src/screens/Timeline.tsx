@@ -1,7 +1,13 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useApi } from '../api/context';
 import { sessionLost } from '../api/sessionLost';
-import type { Coverage, Device, Drop, StreamRole } from '../api/types';
+import {
+  COVERAGE_MAX_RANGE_MS,
+  type Coverage,
+  type Device,
+  type Drop,
+  type StreamRole,
+} from '../api/types';
 import { Button } from '../components/Button';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { Select } from '../components/Select';
@@ -13,6 +19,7 @@ import { RecordedPlayer, type PlaybackNote, type PlaybackState } from '../video/
 import { areaHref, type ScreenProps } from './areas';
 import { describeError } from './errors';
 import { LiveTile } from './LiveTile';
+import { nextFootageOf, type LoadedCoverage } from './nextFootage';
 import styles from './screens.module.css';
 import { TimelineBar } from './TimelineBar';
 import { causesIn, QUALITY_WORDS } from './timelineWords';
@@ -32,8 +39,8 @@ const COVERAGE_DELAY_MS = 200;
 export const timelineTiming = { coverageDelayMs: COVERAGE_DELAY_MS };
 /** A hidden tab keeps its recording this long before it lets go of it. */
 export const HIDDEN_RELEASE_MS = 2000;
-/** The API takes ranges of at most 400 days. */
-const LOOK_BACK_MS = 399 * DAY;
+/** The first moment the API takes. */
+const EARLIEST_MS = Date.UTC(2000, 0, 1);
 
 type Mode = 'live' | 'recording';
 
@@ -109,7 +116,7 @@ export function Timeline({ path }: ScreenProps) {
     const now = Date.now();
     return { fromMs: now - DAY, toMs: now };
   });
-  const [coverage, setCoverage] = useState<{ deviceId: string; value: Coverage } | null>(null);
+  const [coverage, setCoverage] = useState<LoadedCoverage | null>(null);
   const [coverageFailed, setCoverageFailed] = useState<string | null>(null);
   const [coverageAttempt, setCoverageAttempt] = useState(0);
   const [mode, setMode] = useState<Mode>('live');
@@ -183,7 +190,7 @@ export function Timeline({ path }: ScreenProps) {
         .then(
           (value) => {
             if (!current) return;
-            setCoverage({ deviceId, value });
+            setCoverage({ deviceId, fromMs: view.fromMs, toMs: view.toMs, value });
             setCoverageFailed(null);
           },
           (error: unknown) => {
@@ -198,6 +205,10 @@ export function Timeline({ path }: ScreenProps) {
   }, [api, deviceId, view.fromMs, view.toMs, coverageAttempt]);
 
   const shown = coverage !== null && coverage.deviceId === deviceId ? coverage.value : null;
+  const loaded = useRef<LoadedCoverage | null>(null);
+  useEffect(() => {
+    loaded.current = coverage;
+  }, [coverage]);
   const spans = useMemo(() => spansOf(shown), [shown]);
   const drops = useMemo(() => shown?.drops ?? [], [shown]);
 
@@ -253,15 +264,7 @@ export function Timeline({ path }: ScreenProps) {
             from: new Date(fromMs).toISOString(),
             to: new Date(toMs).toISOString(),
           }),
-        nextFootage: async (afterMs) => {
-          const to = Math.max(Date.now(), afterMs + SECOND);
-          const answer = await api.getCoverage(deviceId, {
-            from: new Date(afterMs).toISOString(),
-            to: new Date(to).toISOString(),
-          });
-          const next = spansOf(answer)[role].find((span) => span.endMs > afterMs + SECOND);
-          return next ? Math.max(next.startMs, afterMs) : null;
-        },
+        nextFootage: nextFootageOf(api, deviceId, role, () => loaded.current),
         url: (segment) => api.segmentUrl(deviceId, role, segment.start),
         fetchBytes,
         onState: (state, detail) => {
@@ -341,24 +344,59 @@ export function Timeline({ path }: ScreenProps) {
       if (deviceId === undefined) return;
       const pickNumber = picks.current;
       const now = Date.now();
-      const earliest = Math.max(now - LOOK_BACK_MS, Date.UTC(2000, 0, 1));
       const ask = (fromMs: number, toMs: number) =>
         api.getCoverage(deviceId, {
           from: new Date(fromMs).toISOString(),
           to: new Date(toMs).toISOString(),
         });
       let answer: Coverage;
+      let here: ReturnType<typeof around>;
+      let drops: Drop[];
+      // False when the drops in hand do not span the gap: no cause is told then.
+      let dropsSpanGap = true;
       try {
-        // A day either side first; wider only when an end of the gap is not inside it.
-        const nearFrom = Math.max(timeMs - DAY, earliest);
+        // A day either side first. An end of the gap that is not inside it is found by one
+        // search of the box's index each way, however far it is.
+        const nearFrom = Math.max(timeMs - DAY, EARLIEST_MS);
         const nearTo = Math.min(timeMs + DAY, now);
         answer = await ask(nearFrom, Math.max(nearTo, nearFrom + SECOND));
-        const near = around(spansOf(answer)[role], timeMs);
-        const open =
-          !near.inside &&
-          ((near.previousEndMs === null && nearFrom > earliest) ||
-            (near.nextStartMs === null && nearTo < now));
-        if (open && pickNumber === picks.current) answer = await ask(earliest, now);
+        here = around(spansOf(answer)[role], timeMs);
+        drops = answer.drops;
+        // The other quality playing here needs no more.
+        const otherPlays =
+          roles.includes(OTHER[role]) && around(spansOf(answer)[OTHER[role]], timeMs).inside;
+        if (!here.inside && !otherPlays && pickNumber === picks.current) {
+          const [before, after] = await Promise.all([
+            here.previousEndMs === null && nearFrom > EARLIEST_MS
+              ? api.previousFootage(deviceId, {
+                  stream: role,
+                  before: new Date(timeMs).toISOString(),
+                })
+              : null,
+            here.nextStartMs === null && nearTo < now
+              ? api.nextFootage(deviceId, { stream: role, after: new Date(timeMs).toISOString() })
+              : null,
+          ]);
+          const previousEndMs =
+            before === null ? here.previousEndMs : (toSpans(before).at(-1)?.endMs ?? null);
+          const nextStartMs =
+            after === null ? here.nextStartMs : (toSpans(after)[0]?.startMs ?? null);
+          here = { inside: false, previousEndMs, nextStartMs };
+          // The drops of a gap wider than the day either side, when coverage can answer for it;
+          // a longer gap is said to be missing, without a cause the drops in hand cannot tell.
+          if (
+            (before !== null || after !== null) &&
+            previousEndMs !== null &&
+            nextStartMs !== null &&
+            pickNumber === picks.current
+          ) {
+            if (nextStartMs - previousEndMs <= COVERAGE_MAX_RANGE_MS) {
+              drops = (await ask(previousEndMs, nextStartMs)).drops;
+            } else {
+              dropsSpanGap = false;
+            }
+          }
+        }
       } catch (error) {
         if (pickNumber === picks.current) {
           setMessage({ text: describeError(error).title, replaces: true });
@@ -367,9 +405,7 @@ export function Timeline({ path }: ScreenProps) {
       }
       // The viewer did something else meanwhile.
       if (pickNumber !== picks.current) return;
-      const wide = spansOf(answer);
-      const here = around(wide[role], timeMs);
-      const there = around(wide[OTHER[role]], timeMs);
+      const there = around(spansOf(answer)[OTHER[role]], timeMs);
       if (here.inside) {
         play(timeMs, role);
         return;
@@ -383,7 +419,8 @@ export function Timeline({ path }: ScreenProps) {
         return;
       }
       const at = clock.clock(timeMs);
-      const recordingNow = (wide[role].at(-1)?.endMs ?? 0) >= now - RECORDING_NOW_MS;
+      // Only read where no footage comes after the moment: the footage before it is the newest.
+      const recordingNow = (here.previousEndMs ?? 0) >= now - RECORDING_NOW_MS;
       const offer = (atMs: number) => ({
         atMs,
         role,
@@ -412,9 +449,17 @@ export function Timeline({ path }: ScreenProps) {
         });
         return;
       }
+      if (!dropsSpanGap) {
+        setMessage({
+          text: `No footage at ${at}. Footage from ${clock.full(here.previousEndMs)} to ${clock.full(here.nextStartMs)} is missing.`,
+          offer: offer(here.nextStartMs),
+          replaces: true,
+        });
+        return;
+      }
       const from = clock.clock(here.previousEndMs);
       const to = clock.clock(here.nextStartMs);
-      const roleDrops = answer.drops.filter((drop) => drop.role === role);
+      const roleDrops = drops.filter((drop) => drop.role === role);
       const share = lostShare(roleDrops, here.previousEndMs, here.nextStartMs);
       const causes = causesIn(roleDrops, here.previousEndMs, here.nextStartMs).join('; ');
       const why =
