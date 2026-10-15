@@ -12,8 +12,9 @@ namespace Bullseye.Media.Delivery;
 /// <para>
 /// When a frame does not fit, the viewer that holds the most is ended as too slow, on whichever stream
 /// it watches, and connects again at the live edge: a viewer that keeps up is not ended for the backlog
-/// of one that does not. What the ended viewer held is given back at once (its session sends none of it), and the
-/// frame goes through. Only when the viewer offered the frame holds the most itself is it the one ended.
+/// of one that does not. What the ended viewer held is given back at once (its session sends none of it); viewers are
+/// ended so, the largest first, until the frame fits, so the budget is never passed. Only when the viewer offered the
+/// frame holds at least as much as every other is it the one ended.
 /// </para>
 /// <para>
 /// A frame shared by several viewers is charged once per viewer, so this counts what viewers hold as
@@ -58,41 +59,54 @@ public sealed class LiveMemoryBudget
     /// </summary>
     internal bool TryCharge(LiveSubscription viewer, long bytes)
     {
+        bool refused = false;
         while (true)
         {
             long used = Interlocked.Read(ref _used);
-            if (used + bytes > TotalBytes)
+            if (used + bytes <= TotalBytes)
             {
-                break;
+                if (Interlocked.CompareExchange(ref _used, used + bytes, used) == used)
+                {
+                    return true;
+                }
+
+                continue;
             }
 
-            if (Interlocked.CompareExchange(ref _used, used + bytes, used) == used)
+            if (!refused)
             {
-                return true;
+                refused = true;
+                Interlocked.Increment(ref _refusals);
             }
+
+            // Viewers are ended, the largest first, until the frame fits: each gives back what it held at once, and
+            // none is ended twice (an ended viewer is passed over), so this ends at most every other viewer.
+            LiveSubscription? largest = Largest(viewer);
+            Interlocked.Increment(ref _ended);
+            if (largest is null)
+            {
+                return false;
+            }
+
+            largest.EndForMemory();
         }
+    }
 
-        Interlocked.Increment(ref _refusals);
+    /// <summary>The viewer that has not ended and holds more than <paramref name="than"/>, the most of them; null when none does.</summary>
+    private LiveSubscription? Largest(LiveSubscription than)
+    {
         LiveSubscription? largest = null;
-        long most = viewer.WaitingBytes;
+        long most = than.WaitingBytes;
         foreach (LiveSubscription other in _viewers.Keys)
         {
             long holds = other.WaitingBytes;
-            if (other != viewer && other.End == LiveEnd.None && holds > most)
+            if (other != than && other.End == LiveEnd.None && holds > most)
             {
                 (largest, most) = (other, holds);
             }
         }
 
-        Interlocked.Increment(ref _ended);
-        if (largest is null)
-        {
-            return false;
-        }
-
-        largest.EndForMemory();
-        Interlocked.Add(ref _used, bytes);
-        return true;
+        return largest;
     }
 
     internal void Release(long bytes) => Interlocked.Add(ref _used, -bytes);

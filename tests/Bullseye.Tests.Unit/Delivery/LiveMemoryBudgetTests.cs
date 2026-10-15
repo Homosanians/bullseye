@@ -72,6 +72,30 @@ public class LiveMemoryBudgetTests
     }
 
     [Fact]
+    public void Viewers_are_ended_the_largest_first_until_the_frame_fits_and_the_budget_is_never_passed()
+    {
+        int frame = Delta(0).Data.Length;
+        var budget = new LiveMemoryBudget(4L * frame);
+        LiveHub gate = Started(budget);
+        LiveHub yard = Started(budget);
+        LiveHub porch = Started(budget);
+        using LiveSubscription atGate = gate.Subscribe()!;
+        using LiveSubscription atYard = yard.Subscribe()!;
+        using LiveSubscription atPorch = porch.Subscribe()!;
+        gate.Publish(Delta(F));
+        gate.Publish(Delta(2 * F));
+        yard.Publish(Delta(F));
+        yard.Publish(Delta(2 * F));
+
+        // A frame three times the others' size: ending one of the two viewers that hold half each does not make room for it.
+        porch.Publish(Delta(F) with { Data = (byte[])[.. Delta(F).Data.Span, .. new byte[2 * frame]] });
+
+        Assert.Equal((LiveEnd.TooSlow, LiveEnd.TooSlow, LiveEnd.None), (atGate.End, atYard.End, atPorch.End));
+        Assert.Equal(3L * frame, budget.UsedBytes);
+        Assert.Equal((1L, 2L), (budget.Refusals, budget.ViewersEnded));
+    }
+
+    [Fact]
     public void When_the_viewer_offered_the_frame_holds_the_most_it_is_the_one_ended()
     {
         int frame = Delta(0).Data.Length;
