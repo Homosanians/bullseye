@@ -331,6 +331,15 @@ internal sealed class FakeMediaCore : IMediaCore
         return Live(camera, stream, ticket);
     }));
 
+    /// <summary>What a preview socket opens: the preview id, the stream and the ticket. Refused as the media core is down unless set.</summary>
+    public Func<string, string, string, WebSocket> PreviewLive { get; set; } = static (_, _, _) => throw new MediaUnavailableException();
+
+    public Task<WebSocket> OpenPreviewAsync(string previewId, string stream, string ticket, CancellationToken cancellation) => Task.FromResult(Up(() =>
+    {
+        LastTicket = ticket;
+        return PreviewLive(previewId, stream, ticket);
+    }));
+
     public Task<HttpResponseMessage> GetSegmentAsync(string camera, string stream, long startMs, string ticket, string? range, CancellationToken cancellation) => Task.FromResult(Up(() =>
     {
         LastTicket = ticket;

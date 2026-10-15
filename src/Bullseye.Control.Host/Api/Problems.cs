@@ -61,6 +61,12 @@ public static class Problems
     /// </summary>
     public const string PreviewsBusy = "urn:bullseye:problem:previews-busy";
 
+    /// <summary>
+    /// 429: this session has as many recording files being read at once as it may (eight), with
+    /// <c>Retry-After</c>. A player reads one or two; a page that opens files and never reads them is held to this.
+    /// </summary>
+    public const string TooManyRecordings = "urn:bullseye:problem:too-many-recordings";
+
     /// <summary>5xx: something failed on the server. Nothing about it is in the answer; the log has the type and the stack.</summary>
     public const string Internal = "urn:bullseye:problem:internal-error";
 

@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Net.Http.Headers;
 using System.Net.WebSockets;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Server.Kestrel.Core.Features;
@@ -123,21 +124,26 @@ public static class VideoRelay
             }
         }
 
+        // The headers as the media core wrote them (NonValidated): a parsed header is written back in an order of its own.
         response.StatusCode = (int)upstream.StatusCode;
-        response.ContentType = upstream.Content.Headers.ContentType?.ToString();
-        response.ContentLength = upstream.Content.Headers.ContentLength;
-        if (upstream.Content.Headers.TryGetValues("Content-Range", out IEnumerable<string>? contentRange))
+        if (upstream.Content.Headers.NonValidated.TryGetValues("Content-Type", out HeaderStringValues contentType))
         {
-            response.Headers.ContentRange = string.Join(", ", contentRange);
+            response.ContentType = contentType.ToString();
         }
 
-        if (upstream.Headers.TryGetValues("Accept-Ranges", out IEnumerable<string>? acceptRanges))
+        response.ContentLength = upstream.Content.Headers.ContentLength;
+        if (upstream.Content.Headers.NonValidated.TryGetValues("Content-Range", out HeaderStringValues contentRange))
         {
-            response.Headers.AcceptRanges = string.Join(", ", acceptRanges);
+            response.Headers.ContentRange = contentRange.ToString();
+        }
+
+        if (upstream.Headers.NonValidated.TryGetValues("Accept-Ranges", out HeaderStringValues acceptRanges))
+        {
+            response.Headers.AcceptRanges = acceptRanges.ToString();
         }
 
         // The media core says no-store while the segment grows and private, max-age once it is closed.
-        response.Headers.CacheControl = upstream.Headers.TryGetValues("Cache-Control", out IEnumerable<string>? cache) ? string.Join(", ", cache) : "no-store";
+        response.Headers.CacheControl = upstream.Headers.NonValidated.TryGetValues("Cache-Control", out HeaderStringValues cache) ? cache.ToString() : "no-store";
 
         Stream body;
         try
