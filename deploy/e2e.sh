@@ -53,7 +53,7 @@ trap finish EXIT
 # Another run of the project's tests may be using CameraSim already: it is shared, not restarted.
 if [ -z "$(sim ps --quiet camera)" ]; then started_sim=1; fi
 sim up --detach --wait
-box up --detach --wait --wait-timeout 180
+box up --detach --wait --wait-timeout 120
 
 # The test leaves a camera recording (see SmallRecorderTests), for the stop below.
 BULLSEYE_E2E_URL=https://localhost:$BULLSEYE_HTTPS_PUBLISH BULLSEYE_E2E_CAMERA=camera:8581 BULLSEYE_E2E_SINGLE_CAMERA=camera:8583 \
@@ -102,4 +102,10 @@ parts="$(find "$recordings" -name '*.part' | head -5)"
 report="$(dotnet run --project "$root/tools/GapCheck" --configuration Release -- "$recordings")" || { echo "$report"; fail "gapcheck found the recordings unclean after the stop"; }
 echo "$report"
 if grep -q '^TRUNCATED' <<<"$report"; then fail "segments were cut short by the stop"; fi
+# ...and the camera was still recording when the stop came: the last recorded instant (of the
+# camera left recording; the deleted one ended earlier) is within seconds of it.
+last="$(awk '$1 == "COVERS" { print $5 }' <<<"$report" | sort | tail -1)"
+[ -n "$last" ] || fail "gapcheck found no recordings"
+last_s="$(date -u -d "${last%.*}Z" +%s)"
+[ "$last_s" -ge $(( started - 10 )) ] || fail "the recording ended at $last, more than 10 s before the stop: nothing was open to stop"
 echo "e2e: every segment is complete after the stop"
