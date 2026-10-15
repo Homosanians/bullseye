@@ -175,6 +175,18 @@ public sealed class SegmentIndexFootageTests : IDisposable
     }
 
     [Fact]
+    public void Overlapping_segments_of_one_stream_widen_both_ends_and_the_extent_takes_the_largest_end()
+    {
+        // A clock step at a reconnect: a segment starts before the one before it ended.
+        Record(Id(0), ticks: 3 * Minute);
+        Record(Id(1));
+
+        Assert.Equal([Range(0, 3)], Previous(60));
+        Assert.Equal([Range(0, 3)], Next(-1));
+        Assert.Equal(new FootageExtent(StreamRole.Sub, T0, T0.AddMinutes(3)), Assert.Single(_index.Extent("gate")));
+    }
+
+    [Fact]
     public void Extent_is_the_oldest_start_and_the_newest_end_of_each_stream()
     {
         Assert.Empty(_index.Extent("gate"));

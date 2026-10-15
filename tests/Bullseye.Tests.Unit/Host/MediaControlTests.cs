@@ -310,7 +310,7 @@ public sealed class MediaControlTests : IAsyncDisposable
     }
 
     [Fact]
-    public void Coverage_is_answered_for_four_hundred_days()
+    public void The_media_core_answers_coverage_for_any_range_the_31_day_cap_is_the_control_hosts()
     {
         Indexed(StreamRole.Main, 0, 60);
         Indexed(StreamRole.Main, 399 * 86_400.0, 60);
@@ -375,6 +375,44 @@ public sealed class MediaControlTests : IAsyncDisposable
         _index.Dropped(new DropRange("yard", StreamRole.Main, StartUtc, StartUtc.AddSeconds(60), DropCause.WriterBehind));
 
         Assert.Equal([(300, 360)], Seconds(NextOf(-10).Ranges));
+    }
+
+    [Fact]
+    public void Ranges_that_drops_take_whole_are_read_past_so_an_empty_answer_means_no_footage_that_way()
+    {
+        // Three ranges dropped whole, then footage: more than the one range over the count that one read asks for.
+        for (int i = 0; i < 4; i++)
+        {
+            Indexed(StreamRole.Main, i * 300, 60);
+        }
+
+        for (int i = 0; i < 3; i++)
+        {
+            _index.Dropped(new DropRange("yard", StreamRole.Main, StartUtc.AddSeconds(i * 300), StartUtc.AddSeconds((i * 300) + 60), DropCause.StorageFailure));
+        }
+
+        Assert.Equal([(900, 960)], Seconds(NextOf(-10).Ranges));
+        Assert.Equal([(900, 960)], Seconds(NextOf(-10, count: 3).Ranges));
+        Assert.Empty(PreviousOf(900).Ranges);
+        Assert.Equal([(900, 960)], Seconds(PreviousOf(2_000, count: 2).Ranges));
+        Assert.Empty(NextOf(960).Ranges);
+    }
+
+    [Fact]
+    public void More_dropped_ranges_than_the_lookup_reads_past_is_unavailable_never_an_empty_answer()
+    {
+        int dropped = MediaControl.FootagePasses * 2;
+        for (int i = 0; i <= dropped; i++)
+        {
+            Indexed(StreamRole.Main, i * 300, 60);
+        }
+
+        for (int i = 0; i < dropped; i++)
+        {
+            _index.Dropped(new DropRange("yard", StreamRole.Main, StartUtc.AddSeconds(i * 300), StartUtc.AddSeconds((i * 300) + 60), DropCause.StorageFailure));
+        }
+
+        Assert.Throws<MediaCoreNotReadyException>(() => NextOf(-10));
     }
 
     [Fact]

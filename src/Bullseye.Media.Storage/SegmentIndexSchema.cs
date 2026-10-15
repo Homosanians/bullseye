@@ -378,18 +378,27 @@ internal static class SegmentIndexSql
         ORDER BY start_ms DESC LIMIT $limit;
         """;
 
-    /// <summary>The oldest row of one stream that holds footage: one search of the key.</summary>
+    /// <summary>The oldest start of one stream's rows that hold footage: one search of the key.</summary>
     public const string Oldest = """
-        SELECT start_ms, duration_ticks FROM segments
+        SELECT start_ms FROM segments
         WHERE camera = $camera AND stream = $stream AND duration_ticks > 0
         ORDER BY start_ms LIMIT 1;
         """;
 
-    /// <summary>The newest row of one stream that holds footage: one search of the key from its other end.</summary>
+    /// <summary>The newest start of one stream's rows that hold footage: one search of the key from its other end.</summary>
     public const string Newest = """
-        SELECT start_ms, duration_ticks FROM segments
+        SELECT start_ms FROM segments
         WHERE camera = $camera AND stream = $stream AND duration_ticks > 0
         ORDER BY start_ms DESC LIMIT 1;
+        """;
+
+    /// <summary>
+    /// The largest end, in 90 kHz ticks since the epoch, of the rows of one stream that start from $low on: with $low the
+    /// newest start less the longest row, the newest end of the stream even where rows overlap, read along the key.
+    /// </summary>
+    public const string NewestEnd = """
+        SELECT MAX(start_ms * 90 + duration_ticks) FROM segments
+        WHERE camera = $camera AND stream = $stream AND start_ms >= $low AND duration_ticks > 0;
         """;
 
     /// <summary>The first stream that has a row, in key order.</summary>

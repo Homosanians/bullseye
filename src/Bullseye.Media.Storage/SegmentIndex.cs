@@ -175,6 +175,9 @@ public sealed class SegmentIndex : IDisposable
     /// </summary>
     public bool IsComplete => _complete;
 
+    /// <summary>How many rows the last footage lookup on this index read from the database: for the scale tests, which pin that a lookup reads the rows near its moment and no more. Not synchronised; a test reads it after its own call.</summary>
+    internal int LastFootageRows { get; private set; }
+
     /// <summary>How many closed segments are waiting in memory for their row because writing it failed. They are still found by every reader.</summary>
     public int PendingWrites => Volatile.Read(ref _pendingWrites);
 
@@ -691,7 +694,8 @@ public sealed class SegmentIndex : IDisposable
 
             if (ranges.Count > 0 && ranges[^1].Start - end <= joinWithin)
             {
-                ranges[^1] = ranges[^1] with { Start = start < ranges[^1].Start ? start : ranges[^1].Start };
+                // Segments of one stream may overlap (a clock step at a reconnect): the end widens too.
+                ranges[^1] = new TimeRange(start < ranges[^1].Start ? start : ranges[^1].Start, end > ranges[^1].End ? end : ranges[^1].End);
             }
             else if (ranges.Count == count)
             {
@@ -709,9 +713,9 @@ public sealed class SegmentIndex : IDisposable
 
     /// <summary>
     /// The oldest start and the newest end of the footage of each stream of a camera, the segment being written included:
-    /// what the summary of a recording says. Two searches of the key per stream, so it costs no more on a full volume than
-    /// on an empty one. A stream without footage is not in the answer. Segments of one stream do not overlap, so the newest
-    /// segment's end is the stream's.
+    /// what the summary of a recording says. Three searches of the key per stream (the oldest start, the newest start, and
+    /// the largest end of the rows within one row's length of it, as rows of one stream may overlap after a clock step), so
+    /// it costs no more on a full volume than on an empty one. A stream without footage is not in the answer.
     /// </summary>
     public IReadOnlyList<FootageExtent> Extent(string cameraId)
     {
@@ -733,17 +737,38 @@ public sealed class SegmentIndex : IDisposable
             SqliteConnection connection = RentReader();
             try
             {
-                foreach (string sql in (string[])[SegmentIndexSql.Oldest, SegmentIndexSql.Newest])
+                using (SqliteCommand command = Command(connection, SegmentIndexSql.Oldest))
                 {
-                    using SqliteCommand command = Command(connection, sql);
                     command.Parameters.AddWithValue("$camera", cameraId);
                     command.Parameters.AddWithValue("$stream", StreamNumber(stream));
-                    using SqliteDataReader reader = command.ExecuteReader();
-                    if (reader.Read())
+                    if (command.ExecuteScalar() is long start)
                     {
-                        var segment = new IndexedSegment(new SegmentId(cameraId, stream, DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(0))), reader.GetInt64(1), 0, Open: false);
-                        oldest = oldest is { } o && o <= segment.Id.StartUtc ? o : segment.Id.StartUtc;
-                        newest = newest is { } n && n >= segment.EndUtc ? n : segment.EndUtc;
+                        DateTimeOffset at = DateTimeOffset.FromUnixTimeMilliseconds(start);
+                        oldest = oldest is { } o && o <= at ? o : at;
+                    }
+                }
+
+                long? newestStart;
+                using (SqliteCommand command = Command(connection, SegmentIndexSql.Newest))
+                {
+                    command.Parameters.AddWithValue("$camera", cameraId);
+                    command.Parameters.AddWithValue("$stream", StreamNumber(stream));
+                    newestStart = command.ExecuteScalar() as long?;
+                }
+
+                if (newestStart is { } latest)
+                {
+                    // Segments of one stream may overlap (a clock step at a reconnect), so the newest end is the
+                    // largest of the rows that start within one row's length of the newest start: one more bounded search.
+                    using SqliteCommand command = Command(connection, SegmentIndexSql.NewestEnd);
+                    command.Parameters.AddWithValue("$camera", cameraId);
+                    command.Parameters.AddWithValue("$stream", StreamNumber(stream));
+                    command.Parameters.AddWithValue("$low", latest - MaxSegmentMs);
+                    if (command.ExecuteScalar() is long endTicks)
+                    {
+                        // The end in 90 kHz ticks since the epoch, in .NET ticks as IndexedSegment.EndUtc counts it.
+                        DateTimeOffset end = DateTimeOffset.UnixEpoch.AddTicks(endTicks * 1000 / 9);
+                        newest = newest is { } n && n >= end ? n : end;
                     }
                 }
             }
@@ -1390,6 +1415,7 @@ public sealed class SegmentIndex : IDisposable
     /// </summary>
     private IEnumerable<IndexedSegment> Footage(string sql, string cameraId, StreamRole stream, DateTimeOffset from, DateTimeOffset to, bool newestFirst, Action<SqliteCommand> bind)
     {
+        LastFootageRows = 0;
         List<IndexedSegment> open = OpenIn(cameraId, stream, from, to);
         if (newestFirst)
         {
@@ -1410,6 +1436,7 @@ public sealed class SegmentIndex : IDisposable
             while (reader.Read())
             {
                 read++;
+                LastFootageRows = read;
                 var segment = new IndexedSegment(new SegmentId(cameraId, stream, DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(0))), reader.GetInt64(1), reader.GetInt64(2), Open: false);
                 if (open.Exists(other => other.Id == segment.Id))
                 {

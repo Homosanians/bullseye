@@ -346,6 +346,18 @@ public class VideoApiTests
     }
 
     [Fact]
+    public async Task An_extent_the_media_core_refuses_is_a_validation_problem_as_for_coverage()
+    {
+        await using ControlHostFixture host = await HostAsync();
+        host.Media.Extent = _ => throw new MediaRefusedException("The camera id cannot be used.");
+
+        using HttpResponseMessage response = await host.Client.GetAsync("api/v1/devices/gate/footage/extent");
+        JsonElement problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement;
+
+        Assert.Equal((HttpStatusCode.UnprocessableEntity, Problems.Validation, "id"), (response.StatusCode, problem.GetProperty("type").GetString(), problem.GetProperty("errors")[0].GetProperty("path").GetString()));
+    }
+
+    [Fact]
     public async Task The_segment_list_answers_eight_days_at_most_and_says_why_beyond()
     {
         await using ControlHostFixture host = await HostAsync();

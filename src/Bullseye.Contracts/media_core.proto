@@ -476,7 +476,8 @@ message FootageReply {
   // next, the first range starts where footage is first after the moment (at the moment when
   // footage holds it); for previous, the last range ends where footage is last before it. The
   // far edge of the farthest range is only as far as one bounded read of the index reached, and a
-  // long run can leave fewer ranges than the count. Empty: no footage that way.
+  // long run can leave fewer ranges than the count. Empty: no footage that way (ranges that drops
+  // took whole are read past; a lookup that would have to read past too many answers UNAVAILABLE).
   repeated TimeRange ranges = 1;
 }
 

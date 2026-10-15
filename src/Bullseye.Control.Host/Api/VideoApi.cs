@@ -84,6 +84,7 @@ public static class VideoApi
             .RequireAccess(AccessAction.ViewRecordings)
             .Produces<FootageExtentModel>()
             .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
 
         api.MapGet("devices/{id}/segments", SegmentsAsync)
@@ -281,6 +282,10 @@ public static class VideoApi
         catch (MediaUnavailableException)
         {
             return AdoptionApi.MediaDown();
+        }
+        catch (MediaRefusedException)
+        {
+            return Problems.Invalid(new FieldError("id", "The recorder cannot answer for this camera."));
         }
     }
 

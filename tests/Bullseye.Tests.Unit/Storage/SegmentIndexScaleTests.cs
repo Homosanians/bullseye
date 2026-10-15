@@ -215,6 +215,19 @@ public sealed partial class SegmentIndexScaleTests(ITestOutputHelper output) : I
         Assert.Equal(10, index.NextFootage("camera-07", StreamRole.Main, monthBack, 10, join).Count);
         Assert.Equal([new FootageExtent(StreamRole.Main, T0, newest), new FootageExtent(StreamRole.Sub, T0, newest)], index.Extent("camera-07"));
 
+        // Deterministic, unlike the times: a lookup in a gap reads the run beside it and the one row that shows the run
+        // ended, however far back, and neither the rows up to now nor the whole bounded read.
+        foreach (DateTimeOffset moment in (DateTimeOffset[])[monthBack, dayBack])
+        {
+            index.NextFootage("camera-07", StreamRole.Main, moment, 1, join);
+            Assert.Equal(RunMinutes + 1, index.LastFootageRows);
+            index.PreviousFootage("camera-07", StreamRole.Main, moment, 1, join);
+            Assert.Equal(RunMinutes + 1, index.LastFootageRows);
+        }
+
+        index.NextFootage("camera-07", StreamRole.Main, monthBack, 10, join);
+        Assert.Equal((10 * RunMinutes) + 1, index.LastFootageRows);
+
         double nextFar = Median("Next footage 30 days back", () => index.NextFootage("camera-07", StreamRole.Main, monthBack, 1, join));
         double nextNear = Median("Next footage 1 day back", () => index.NextFootage("camera-07", StreamRole.Main, dayBack, 1, join));
         double nextTen = Median("Next footage 30 days back, ten ranges", () => index.NextFootage("camera-07", StreamRole.Main, monthBack, 10, join));
@@ -297,6 +310,7 @@ public sealed partial class SegmentIndexScaleTests(ITestOutputHelper output) : I
         { nameof(SegmentIndexSql.Previous), SegmentIndexSql.Previous, "SEARCH segments USING PRIMARY KEY (camera=? AND stream=? AND start_ms<?)" },
         { nameof(SegmentIndexSql.Oldest), SegmentIndexSql.Oldest, "SEARCH segments USING PRIMARY KEY (camera=? AND stream=?)" },
         { nameof(SegmentIndexSql.Newest), SegmentIndexSql.Newest, "SEARCH segments USING PRIMARY KEY (camera=? AND stream=?)" },
+        { nameof(SegmentIndexSql.NewestEnd), SegmentIndexSql.NewestEnd, "SEARCH segments USING PRIMARY KEY (camera=? AND stream=? AND start_ms>?)" },
         { nameof(SegmentIndexSql.FirstStream), SegmentIndexSql.FirstStream, "SCAN segments" },
         { nameof(SegmentIndexSql.NextStream), SegmentIndexSql.NextStream, "SEARCH segments USING PRIMARY KEY ((camera,stream)>(?,?))" },
         { nameof(SegmentIndexSql.DeleteSegment), SegmentIndexSql.DeleteSegment, "SEARCH segments USING PRIMARY KEY (camera=? AND stream=? AND start_ms=?)" },
