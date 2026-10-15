@@ -1,0 +1,461 @@
+import { Clock, Film, Video } from 'lucide-react';
+import { useEffect, useId, useRef, useState, type SubmitEvent } from 'react';
+import { ApiError } from '../../api/client';
+import { useApi } from '../../api/context';
+import { PROBLEM_VALIDATION, type Device, type DeviceStream } from '../../api/types';
+import { ActionLinks, StatusText } from '../../components/ActionLinks';
+import { Button } from '../../components/Button';
+import { Callout } from '../../components/Callout';
+import { ConfirmAction } from '../../components/ConfirmDialog';
+import { Modal, ModalActions } from '../../components/Modal';
+import { Readings, SoftLink, type Reading } from '../../components/Readings';
+import { KeyValueList, type KeyValueItem } from '../../components/SidePanel';
+import { TextInput } from '../../components/TextInput';
+import { codecWords } from '../../video/codecs';
+import { Problem } from '../AdoptModal';
+import {
+  STREAM_LOGIN_FIELDS,
+  StreamLoginFields,
+  type StreamLoginDraft,
+  type StreamLoginField,
+} from '../CameraLoginFields';
+import { STATUS_WORD } from '../deviceLook';
+import { describeError, type ErrorMessage } from '../errors';
+import { RECORDING_MODE_LABEL, STATUS_LABEL } from '../format';
+import { LiveTile } from '../LiveTile';
+import screenStyles from '../screens.module.css';
+import { RelativeTime } from './RelativeTime';
+import type { CameraHealth } from './deviceFilters';
+import styles from './devices.module.css';
+
+/** "3840×2160 · H.265 · 20 fps", leaving out what is not measured yet. */
+function streamFacts(stream: DeviceStream | undefined): string {
+  if (!stream) return 'None';
+  const parts = [
+    stream.width && stream.height ? `${stream.width}×${stream.height}` : null,
+    stream.codec ? codecWords(stream.codec) : null,
+    stream.frameRate ? `${stream.frameRate} fps` : null,
+  ].filter((part): part is string => part !== null);
+  return parts.length > 0 ? parts.join(' · ') : 'Not measured yet';
+}
+
+const RECORDS: Record<Device['recordingMode'], string> = {
+  always: 'Records always',
+  events: 'Records events',
+  never: 'Not recorded',
+};
+
+export interface DeviceOverviewProps {
+  device: Device;
+  health: CameraHealth;
+  /** Says a change in the screen's polite region. */
+  announce: (text: string) => void;
+  onRenamed: (device: Device) => void;
+  /** After a new login was taken: the screen reads the list and health again. */
+  onLoginReplaced: () => void;
+  onRemoved: () => void;
+}
+
+/**
+ * A camera's Overview tab on Devices: its live picture (the sub stream, small, no switch), reading
+ * chips, a link to its recordings, the facts (never a login: the server sends none), and the text
+ * actions Rename, Replace login and Remove camera.
+ */
+export function DeviceOverview({
+  device,
+  health,
+  announce,
+  onRenamed,
+  onLoginReplaced,
+  onRemoved,
+}: DeviceOverviewProps) {
+  const api = useApi();
+  const [dialog, setDialog] = useState<'rename' | 'login' | null>(null);
+  const [removeFailure, setRemoveFailure] = useState<ErrorMessage | null>(null);
+  const [removing, setRemoving] = useState(false);
+  const main = device.streams.find((stream) => stream.role === 'main');
+  const sub = device.streams.find((stream) => stream.role === 'sub');
+  const shown = sub ?? main;
+
+  const readings: Reading[] = [
+    {
+      key: 'status',
+      text: STATUS_LABEL[device.status],
+      tone:
+        device.status === 'online' ? 'success' : device.status === 'offline' ? 'danger' : 'warning',
+    },
+    { key: 'mode', icon: Video, text: RECORDS[device.recordingMode] },
+    {
+      key: 'event',
+      icon: Clock,
+      text:
+        device.lastEventAt === null ? (
+          'No events yet'
+        ) : (
+          <>
+            Event <RelativeTime at={device.lastEventAt} />
+          </>
+        ),
+    },
+  ];
+
+  const recorder: KeyValueItem = {
+    key: 'recorder',
+    label: 'Recorder',
+    value: !health.known ? (
+      'Not known now'
+    ) : health.problems.length === 0 ? (
+      <StatusText tone="success">Runs what was asked</StatusText>
+    ) : (
+      <StatusText tone="danger">Not as asked</StatusText>
+    ),
+  };
+  const items: KeyValueItem[] = [
+    {
+      key: 'status',
+      label: 'Status',
+      value: (
+        <StatusText tone={STATUS_WORD[device.status]}>{STATUS_LABEL[device.status]}</StatusText>
+      ),
+    },
+    { key: 'model', label: 'Model', value: device.model },
+    { key: 'address', label: 'Address', value: device.address },
+    { key: 'main', label: 'Main stream', value: streamFacts(main) },
+    ...(sub ? [{ key: 'sub', label: 'Sub stream', value: streamFacts(sub) }] : []),
+    { key: 'mode', label: 'Recording', value: RECORDING_MODE_LABEL[device.recordingMode] },
+    recorder,
+    ...(health.needsLogin !== null
+      ? [
+          {
+            key: 'login',
+            label: 'Login',
+            value: <StatusText tone="danger">Needs to be entered again</StatusText>,
+          },
+        ]
+      : []),
+  ];
+
+  return (
+    <div className={styles.overview}>
+      <div className={styles.picture}>
+        <LiveTile
+          deviceId={device.id}
+          name={device.name}
+          stream={shown?.role ?? 'sub'}
+          codec={shown?.codec}
+          frameRate={shown?.frameRate}
+          offline={device.status === 'offline'}
+        />
+      </div>
+      <Readings label="Readings" items={readings} />
+      <SoftLink href={`#/timeline/${encodeURIComponent(device.id)}`} icon={Film}>
+        View recordings
+      </SoftLink>
+      {health.needsLogin !== null && (
+        <Callout
+          tone="danger"
+          action={
+            <Button
+              variant="link"
+              onClick={() => {
+                setDialog('login');
+              }}
+            >
+              Replace login
+            </Button>
+          }
+        >
+          {health.needsLogin}
+        </Callout>
+      )}
+      {health.known && health.problems.length > 0 && (
+        <Callout tone="warning">
+          {health.problems.map((problem) => (
+            <span key={problem} className={styles.problem}>
+              {problem}
+            </span>
+          ))}
+        </Callout>
+      )}
+      <KeyValueList items={items} />
+      <ActionLinks label={`Actions for ${device.name}`} className={styles.actions}>
+        <Button
+          variant="link"
+          aria-haspopup="dialog"
+          onClick={() => {
+            setDialog('rename');
+          }}
+        >
+          Rename
+        </Button>
+        <Button
+          variant="link"
+          aria-haspopup="dialog"
+          onClick={() => {
+            setDialog('login');
+          }}
+        >
+          Replace login
+        </Button>
+        <ConfirmAction
+          label="Remove camera"
+          title={`Remove ${device.name}?`}
+          confirmLabel="Remove camera"
+          destructive
+          disabled={removing}
+          onConfirm={() => {
+            setRemoving(true);
+            setRemoveFailure(null);
+            api.deleteDevice(device.id).then(onRemoved, (error: unknown) => {
+              setRemoving(false);
+              setRemoveFailure(describeError(error));
+            });
+          }}
+        >
+          {device.name} stops recording and leaves the list. Its footage is kept until retention
+          removes it, and stays on the timeline until then.
+        </ConfirmAction>
+      </ActionLinks>
+      {removeFailure && (
+        <Problem
+          message={{
+            ...removeFailure,
+            title: `${device.name} could not be removed. ${removeFailure.title}.`,
+          }}
+        />
+      )}
+      {dialog === 'rename' && (
+        <RenameDialog
+          device={device}
+          onClose={() => {
+            setDialog(null);
+          }}
+          onRenamed={(renamed) => {
+            setDialog(null);
+            announce(`${device.name} is now called ${renamed.name}.`);
+            onRenamed(renamed);
+          }}
+        />
+      )}
+      {dialog === 'login' && (
+        <ReplaceLoginDialog
+          device={device}
+          onClose={() => {
+            setDialog(null);
+          }}
+          onReplaced={() => {
+            setDialog(null);
+            announce(`The login of ${device.name} was replaced. The recorder uses it from now on.`);
+            onLoginReplaced();
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+const NAME_LIMIT = 200;
+
+/** Renames a camera; its id, footage and settings stay. A refusal is shown at the field. */
+function RenameDialog({
+  device,
+  onClose,
+  onRenamed,
+}: {
+  device: Device;
+  onClose: () => void;
+  onRenamed: (device: Device) => void;
+}) {
+  const api = useApi();
+  const [name, setName] = useState(device.name);
+  const [error, setError] = useState<string | undefined>(undefined);
+  const [failure, setFailure] = useState<ErrorMessage | null>(null);
+  const [pending, setPending] = useState(false);
+  const field = useRef<HTMLInputElement>(null);
+  const trimmed = name.trim();
+  const complete = trimmed !== '' && trimmed.length <= NAME_LIMIT;
+
+  function submit(event: SubmitEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!complete || pending) return;
+    if (trimmed === device.name) {
+      onClose();
+      return;
+    }
+    setPending(true);
+    setError(undefined);
+    setFailure(null);
+    api.renameDevice(device.id, { name: trimmed }).then(onRenamed, (caught: unknown) => {
+      setPending(false);
+      const own =
+        caught instanceof ApiError && caught.problem.type === PROBLEM_VALIDATION
+          ? caught.problem.errors?.find((entry) => entry.path === 'name')
+          : undefined;
+      if (own) {
+        setError(own.message);
+        field.current?.focus();
+      } else {
+        setFailure(describeError(caught));
+      }
+    });
+  }
+
+  return (
+    <Modal title="Rename camera" onClose={onClose}>
+      <form onSubmit={submit} noValidate className={screenStyles.fields}>
+        <p className={`${screenStyles.intro} ${screenStyles.textSm}`}>
+          The name is how this camera is shown everywhere. Its recordings and settings stay.
+        </p>
+        <TextInput
+          ref={field}
+          label="Name"
+          name="camera-name"
+          autoComplete="off"
+          maxLength={NAME_LIMIT}
+          value={name}
+          error={error}
+          onChange={(event) => {
+            setName(event.target.value);
+            setError(undefined);
+          }}
+        />
+        {failure && <Problem message={failure} />}
+        <ModalActions>
+          <Button block onClick={onClose}>
+            Cancel
+          </Button>
+          <Button variant="primary" block type="submit" disabled={!complete || pending}>
+            {pending ? 'Saving…' : 'Save'}
+          </Button>
+        </ModalActions>
+      </form>
+    </Modal>
+  );
+}
+
+const NO_LOGIN: StreamLoginDraft = { mainAddress: '', subAddress: '', username: '' };
+
+/**
+ * Gives a camera its stream addresses and login again, with the wizard's fields: the server keeps
+ * them sealed and never sends them back, so the form starts empty. The password lives in its
+ * input only; a send empties it, except when the server refused only what was typed in a field.
+ */
+function ReplaceLoginDialog({
+  device,
+  onClose,
+  onReplaced,
+}: {
+  device: Device;
+  onClose: () => void;
+  onReplaced: () => void;
+}) {
+  const api = useApi();
+  const [form, setForm] = useState(NO_LOGIN);
+  const [errors, setErrors] = useState<Partial<Record<StreamLoginField, string>>>({});
+  const [failure, setFailure] = useState<ErrorMessage | null>(null);
+  const [pending, setPending] = useState(false);
+  const [emptied, setEmptied] = useState(false);
+  const mainInput = useRef<HTMLInputElement>(null);
+  const subInput = useRef<HTMLInputElement>(null);
+  const userInput = useRef<HTMLInputElement>(null);
+  const password = useRef<HTMLInputElement>(null);
+  const alert = useRef<HTMLDivElement>(null);
+  const focusAlert = useRef(false);
+  const introId = useId();
+  useEffect(() => {
+    if (failure && focusAlert.current) alert.current?.focus();
+    focusAlert.current = false;
+  }, [failure]);
+  const complete = form.mainAddress.trim() !== '';
+
+  function submit(event: SubmitEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!complete || pending) return;
+    setPending(true);
+    setErrors({});
+    setFailure(null);
+    const forget = () => {
+      if (password.current) password.current.value = '';
+      setEmptied(true);
+    };
+    const subAddress = form.subAddress.trim();
+    api
+      .replaceDeviceLogin(device.id, {
+        mainAddress: form.mainAddress.trim(),
+        subAddress: subAddress === '' ? null : subAddress,
+        username: form.username.trim(),
+        password: password.current?.value ?? '',
+      })
+      .then(
+        () => {
+          forget();
+          onReplaced();
+        },
+        (caught: unknown) => {
+          setPending(false);
+          if (
+            caught instanceof ApiError &&
+            caught.problem.type === PROBLEM_VALIDATION &&
+            caught.problem.errors
+          ) {
+            const found: Partial<Record<StreamLoginField, string>> = {};
+            const rest: string[] = [];
+            for (const entry of caught.problem.errors) {
+              const at = STREAM_LOGIN_FIELDS.find((candidate) => candidate === entry.path);
+              if (at && found[at] === undefined) found[at] = entry.message;
+              else rest.push(entry.message);
+            }
+            setErrors(found);
+            if (rest.length > 0) setFailure({ title: caught.problem.title, hints: rest });
+            const first = STREAM_LOGIN_FIELDS.find((at) => found[at] !== undefined);
+            const inputs = { mainAddress: mainInput, subAddress: subInput, username: userInput };
+            if (first) {
+              // Refused before anything was stored: the password stays for the next send.
+              inputs[first].current?.focus();
+              return;
+            }
+          } else {
+            setFailure(describeError(caught));
+          }
+          forget();
+          focusAlert.current = true;
+        },
+      );
+  }
+
+  return (
+    <Modal title={`Replace the login of ${device.name}`} onClose={onClose}>
+      <form onSubmit={submit} noValidate className={screenStyles.fields} aria-describedby={introId}>
+        <p id={introId} className={`${screenStyles.intro} ${screenStyles.textSm}`}>
+          Give the camera&apos;s stream addresses without a login in them, and its login below. The
+          recorder keeps them sealed and never shows them again.
+        </p>
+        <StreamLoginFields
+          value={form}
+          onChange={(field, text) => {
+            setForm((was) => ({ ...was, [field]: text }));
+            setErrors((was) => (field in was ? { ...was, [field]: undefined } : was));
+          }}
+          errors={errors}
+          mainInput={mainInput}
+          subInput={subInput}
+          userInput={userInput}
+          password={password}
+          passwordGone={emptied}
+          onPasswordInput={() => {
+            setEmptied(false);
+          }}
+        />
+        {failure && <Problem ref={alert} message={failure} />}
+        <ModalActions>
+          <Button block onClick={onClose}>
+            Cancel
+          </Button>
+          <Button variant="primary" block type="submit" disabled={!complete || pending}>
+            {pending ? 'Saving…' : 'Save login'}
+          </Button>
+        </ModalActions>
+      </form>
+    </Modal>
+  );
+}

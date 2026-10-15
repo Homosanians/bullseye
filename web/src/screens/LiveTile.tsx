@@ -36,6 +36,8 @@ export interface LiveTileProps {
   onStreamChange?: (stream: StreamRole) => void;
   /** Where the camera's name leads: its camera view with the timeline. */
   href?: string;
+  /** The tooltip of that link; "Recordings of …" unless given. */
+  linkTitle?: string;
 }
 
 /** What a tile can be doing: the stream's states, or not playing because of where the tile is. */
@@ -191,6 +193,7 @@ export function LiveTile({
   streams,
   onStreamChange,
   href,
+  linkTitle,
 }: LiveTileProps) {
   const api = useApi();
   const createSocket = useContext(LiveSocketContext);
@@ -297,7 +300,7 @@ export function LiveTile({
           {href === undefined ? (
             name
           ) : (
-            <a href={href} className={styles.tileLink} title={`Recordings of ${name}`}>
+            <a href={href} className={styles.tileLink} title={linkTitle ?? `Recordings of ${name}`}>
               {name}
             </a>
           )}

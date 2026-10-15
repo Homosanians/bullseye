@@ -9,6 +9,26 @@
  * the tab, reloading) is asked by the browser through `beforeunload` while a guard is set.
  */
 
+export interface Route {
+  /** The first segment: which area. Empty or unknown means the default area. */
+  areaId: string;
+  /** Everything after it, handed to the area's screen. */
+  path: string;
+}
+
+/**
+ * `#/devices/gate/streams` is the area `devices` and the path `gate/streams`. A query belongs to
+ * the path: `#/devices?view=grid` is the area `devices` and the path `?view=grid`.
+ */
+export function parseRoute(hash: string): Route {
+  const route = hash.replace(/^#\/?/, '');
+  const queryAt = route.indexOf('?');
+  const where = queryAt < 0 ? route : route.slice(0, queryAt);
+  const query = queryAt < 0 ? '' : route.slice(queryAt);
+  const [areaId = '', ...rest] = where.split('/');
+  return { areaId, path: rest.join('/') + query };
+}
+
 export interface NavigationGuard {
   /** Returns true to let the address change to `to` (a hash such as `#/live`); false to stay (and ask). */
   allow: (to: string) => boolean;

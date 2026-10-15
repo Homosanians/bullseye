@@ -200,7 +200,8 @@ test('devices: a server error shows what the server said', async () => {
   expect(await screen.findByRole('alert')).toHaveTextContent('The database is starting');
 });
 
-test('devices: an empty list is said to be empty', async () => {
+test('devices: an empty list is said to be empty, and points to the wizard', async () => {
+  const user = userEvent.setup();
   const box = createMockControlPlane();
   renderApp(
     intercept(box, (_method, path) =>
@@ -208,7 +209,12 @@ test('devices: an empty list is said to be empty', async () => {
     ).fetch,
   );
 
-  expect(await screen.findByText('No devices yet.')).toBeInTheDocument();
+  expect(await screen.findByText('No cameras yet')).toBeInTheDocument();
+  // No table and no filters for no cameras: the way on is the wizard.
+  expect(screen.queryByRole('table')).not.toBeInTheDocument();
+  expect(screen.queryByRole('region', { name: 'Device filters' })).not.toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'Add a camera' }));
+  expect(await screen.findByRole('dialog', { name: 'Add camera' })).toBeInTheDocument();
 });
 
 // ---------- Adoption: find ----------

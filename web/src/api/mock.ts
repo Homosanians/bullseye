@@ -284,6 +284,8 @@ export interface MockControlPlane {
   ): void;
   /** Takes back every alert about the camera. */
   clearCameraAlerts(cameraId: string): void;
+  /** Makes a camera go offline, come back or connect, as the media core reports it, for tests. */
+  setDeviceStatus(cameraId: string, status: Device['status']): void;
 }
 
 /** What the server says for the camera alerts the mock raises, without naming any address. */
@@ -797,6 +799,10 @@ export function createMockControlPlane(now: number = Date.now()): MockControlPla
     },
     clearCameraAlerts: (cameraId) => {
       cameraAlerts = cameraAlerts.filter((alert) => alert.cameraId !== cameraId);
+    },
+    setDeviceStatus: (cameraId, status) => {
+      const found = findDevice(cameraId);
+      if (found) found.status = status;
     },
     fetch: (input, init) => {
       const target = /(?:^|\/)api\/v1\/(.*)$/.exec(input)?.[1] ?? '';
