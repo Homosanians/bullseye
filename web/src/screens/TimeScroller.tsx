@@ -176,7 +176,9 @@ export function TimeScroller({
   const [picked, setPicked] = useState<number | null>(null);
   const dragging = useRef(false);
 
-  // A pause holds the scale where it is; playing again lets it follow now.
+  // A pause holds the scale where it is; playing again lets it follow now. That is on purpose,
+  // and the same as LIVE: live means the scale shows now at its top, so Play brings a scale
+  // panned into the past back to now, as pressing LIVE does.
   const [heldSeen, setHeldSeen] = useState<number | null>(heldAt);
   if (heldSeen !== heldAt) {
     setHeldSeen(heldAt);

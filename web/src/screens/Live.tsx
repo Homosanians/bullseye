@@ -196,6 +196,10 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
   const [announced, setAnnounced] = useState<string | null>(null);
   if (announced !== stagedId) {
     setAnnounced(stagedId);
+    // A pause belongs to one showing of one camera: closing the view, or picking another
+    // camera, plays again. Otherwise the camera opened again would come back paused, over a
+    // picture whose held frame is gone.
+    setPaused(null);
     if (stagedId !== null) {
       const roles = openedDevice?.streams.map((stream) => stream.role) ?? [];
       const picked = quality[stagedId];

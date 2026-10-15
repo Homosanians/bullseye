@@ -463,6 +463,48 @@ test('the control bar works from the keyboard: pause, LQ/HQ and full screen', as
   }
 });
 
+test('a pause ends when the view closes or another camera is picked', async () => {
+  frameToCopy();
+  try {
+    const user = userEvent.setup();
+    const { gatePlays } = renderRoute();
+    await gatePlays();
+    const pauseGate = async () => {
+      const bar = await screen.findByRole('toolbar', { name: 'Controls of Gate' });
+      await user.click(within(bar).getByRole('button', { name: 'Pause' }));
+      expect(within(bar).getByText('Paused')).toBeInTheDocument();
+    };
+    /** Gate's view plays: no held frame over the picture, and the scroller is live. */
+    const expectGatePlays = async () => {
+      const bar = await screen.findByRole('toolbar', { name: 'Controls of Gate' });
+      expect(within(bar).getByRole('button', { name: 'Pause' })).toBeInTheDocument();
+      expect(within(bar).queryByText('Paused')).not.toBeInTheDocument();
+      const figure = screen.getByRole('figure', { name: 'Gate' });
+      expect(figure.querySelector('canvas[data-held]')).toBeNull();
+      expect(screen.getByRole('slider').getAttribute('aria-valuetext')).toMatch(/^Live, /);
+    };
+
+    // Closed and opened again.
+    await user.click(screen.getByRole('button', { name: 'Show Gate large' }));
+    await pauseGate();
+    await user.keyboard('{Escape}');
+    await waitFor(() => {
+      expect(window.location.hash).toBe('#/live');
+    });
+    await user.click(screen.getByRole('button', { name: 'Show Gate large' }));
+    await expectGatePlays();
+
+    // Another camera picked, then Gate again.
+    await pauseGate();
+    await user.click(screen.getByRole('button', { name: 'Show Yard large' }));
+    await screen.findByRole('toolbar', { name: 'Controls of Yard' });
+    await user.click(screen.getByRole('button', { name: 'Show Gate large' }));
+    await expectGatePlays();
+  } finally {
+    forgetFrames();
+  }
+});
+
 test('no picture, no pause; a browser that cannot show full screen offers none', async () => {
   const user = userEvent.setup();
   renderRoute();
