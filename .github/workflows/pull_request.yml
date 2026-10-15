@@ -125,7 +125,9 @@ jobs:
   e2e:
     name: E2E - Image with CameraSim
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    # Two stacks one after the other (the API test, then the browser test with its 75 s of
+    # recording): about 4 min each on a runner before Task 37. CI was off when this was set.
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
