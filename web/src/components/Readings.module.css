@@ -1,0 +1,67 @@
+/* Reading chips: 24 px capsules, 8 px apart, wrapping. */
+.readings {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.reading {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  height: var(--size-list-row-dense);
+  padding: 0 var(--space-2);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-round);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+}
+
+.reading svg {
+  color: var(--color-text-tertiary);
+}
+
+/* The status text colours pass 4.5:1; the glyph follows the words. */
+.success,
+.success svg {
+  color: var(--color-text-success);
+}
+
+.warning,
+.warning svg {
+  color: var(--color-text-warning);
+}
+
+.danger,
+.danger svg {
+  color: var(--color-text-danger);
+}
+
+/* The soft full-width action: a 32 px link on the bar fill, accent text, centred. */
+.softLink {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  width: 100%;
+  height: var(--size-control);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-bar);
+  font-size: var(--font-size-button);
+  color: var(--color-text-accent);
+  text-decoration: none;
+}
+
+.softLink:hover {
+  background: var(--color-surface-chip);
+}
+
+.softLink:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 0;
+}

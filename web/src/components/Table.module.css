@@ -69,8 +69,17 @@
   cursor: pointer;
 }
 
+/* Only the sorted column shows its arrow, as the references do; another shows it under the
+   pointer or the focus, where it says what a press does. */
 .sortButton svg {
   color: var(--color-text-tertiary);
+  visibility: hidden;
+}
+
+.sortButton:hover svg,
+.sortButton:focus-visible svg,
+.sorted svg {
+  visibility: visible;
 }
 
 /*

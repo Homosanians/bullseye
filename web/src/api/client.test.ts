@@ -412,8 +412,53 @@ test('calls that answer 204 go to their routes', async () => {
 
   await client.signOut();
   await client.deleteDevice('front gate');
+  await client.replaceDeviceLogin('front gate', {
+    username: 'viewer',
+    password: 'made-up',
+    mainAddress: 'rtsp://192.0.2.10/main',
+    subAddress: null,
+  });
 
-  expect(seen).toEqual(['DELETE api/v1/session', 'DELETE api/v1/devices/front%20gate']);
+  expect(seen).toEqual([
+    'DELETE api/v1/session',
+    'DELETE api/v1/devices/front%20gate',
+    'PUT api/v1/devices/front%20gate/login',
+  ]);
+});
+
+test('a rename sends the name and answers the device, whose unknown kind is a camera', async () => {
+  const sent: { url: string; method?: string; body?: unknown }[] = [];
+  const client = createApiClient({
+    fetch: (url, init) => {
+      sent.push({
+        url,
+        method: init?.method,
+        body: JSON.parse(typeof init?.body === 'string' ? init.body : 'null'),
+      });
+      return Promise.resolve(
+        Response.json({
+          id: 'gate',
+          kind: 'periscope',
+          name: 'Front gate',
+          status: 'online',
+          model: 'Bullet 4K',
+          address: '192.168.1.21',
+          linkQuality: null,
+          lastEventAt: null,
+          recordingMode: 'always',
+          streams: [],
+        }),
+      );
+    },
+  });
+
+  const device = await client.renameDevice('gate', { name: 'Front gate' });
+
+  expect(sent).toEqual([
+    { url: 'api/v1/devices/gate', method: 'PATCH', body: { name: 'Front gate' } },
+  ]);
+  expect(device.name).toBe('Front gate');
+  expect(device.kind).toBe('camera');
 });
 
 test('the wait of a 429 is kept on the error, in seconds', async () => {

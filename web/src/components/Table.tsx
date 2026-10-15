@@ -1,5 +1,13 @@
 import { ArrowDown, ArrowUp } from 'lucide-react';
-import type { KeyboardEvent, MouseEvent, ReactNode } from 'react';
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useRef,
+  type KeyboardEvent,
+  type MouseEvent,
+  type ReactNode,
+} from 'react';
 import { cx } from './cx';
 import { Icon } from './Icon';
 import styles from './Table.module.css';
@@ -15,6 +23,8 @@ export interface TableColumn<Row> {
   key: string;
   /** Header text. Always present for assistive technology, even when hidden. */
   header: string;
+  /** The header's full words for assistive technology, where the visible one is short ("Resolution"). */
+  fullHeader?: string;
   hideHeader?: boolean;
   /** `dot`: the 24 px status column. `type`: the 60 px glyph column. */
   kind?: 'text' | 'dot' | 'type';
@@ -72,6 +82,96 @@ function isPlainRowClick(event: MouseEvent<HTMLTableRowElement>): boolean {
   return !selection || selection.isCollapsed || !event.currentTarget.contains(selection.anchorNode);
 }
 
+interface BodyRowProps<Row> {
+  row: Row;
+  rowId: string;
+  columns: readonly TableColumn<Row>[];
+  /** The column whose cell holds the row's toggle button; null for a plain table. */
+  selectColumn: string | null;
+  selected: boolean | undefined;
+  /** Stable for the table's life: it calls the latest `selection.onSelect`. */
+  onSelect: (key: string) => void;
+}
+
+function BodyRowView<Row>({
+  row,
+  rowId,
+  columns,
+  selectColumn,
+  selected,
+  onSelect,
+}: BodyRowProps<Row>) {
+  const selectable = selectColumn !== null;
+  return (
+    // The row click is a pointer shortcut only; the button in the row is the control.
+    <tr
+      className={cx(selectable && styles.selectable, selected && styles.selected)}
+      onClick={
+        selectable
+          ? (event) => {
+              if (isPlainRowClick(event)) onSelect(rowId);
+            }
+          : undefined
+      }
+    >
+      {columns.map((column) => (
+        <td
+          key={column.key}
+          className={cx(
+            column.kind === 'dot' && styles.dotCell,
+            column.kind === 'type' && styles.typeCell,
+          )}
+        >
+          {selectColumn === column.key ? (
+            <button
+              type="button"
+              data-row-select=""
+              aria-pressed={selected}
+              className={styles.rowButton}
+              onClick={() => {
+                onSelect(rowId);
+              }}
+              onKeyDown={moveRowFocus}
+            >
+              {column.render(row)}
+            </button>
+          ) : (
+            column.render(row)
+          )}
+        </td>
+      ))}
+    </tr>
+  );
+}
+
+/**
+ * A body row is drawn again only when its row object, its selection or the columns change, so a
+ * screen that refreshes its list and keeps the objects of unchanged rows (see the Devices
+ * screen's `reconcile`) does not draw those rows again. Columns must be stable (memoised).
+ */
+const BodyRow = memo(BodyRowView) as typeof BodyRowView;
+
+/**
+ * In development, says so when a table gets new columns with the same keys on three renders in a
+ * row: the screen forgot to memoise them, and every row is drawn again each time.
+ */
+function useUnstableColumnsWarning(label: string, columns: readonly { key: string }[]) {
+  const last = useRef({ columns, keys: '', streak: 0, said: false });
+  useEffect(() => {
+    if (!import.meta.env.DEV) return;
+    const keys = columns.map((column) => column.key).join(',');
+    const was = last.current;
+    const streak = was.columns !== columns && was.keys === keys ? was.streak + 1 : 0;
+    if (streak >= 3 && !was.said) {
+      console.error(
+        `Table "${label}": its columns are new on every render. Memoise them (useMemo or a constant), or every row is drawn again.`,
+      );
+      was.said = true;
+    }
+    last.current = { columns, keys, streak, said: was.said };
+  });
+}
+
 export function Table<Row>({
   label,
   columns,
@@ -83,6 +183,17 @@ export function Table<Row>({
   empty,
   className,
 }: TableProps<Row>) {
+  // The rows get one function for the table's life, which calls the latest onSelect: a screen's
+  // new function on each render must not draw every row again.
+  const onSelect = useRef(selection?.onSelect);
+  useEffect(() => {
+    onSelect.current = selection?.onSelect;
+  });
+  const select = useCallback((key: string) => {
+    onSelect.current?.(key);
+  }, []);
+  useUnstableColumnsWarning(label, columns);
+
   return (
     <table aria-label={label} className={cx(styles.table, className)}>
       <colgroup>
@@ -99,12 +210,14 @@ export function Table<Row>({
                 key={column.key}
                 scope="col"
                 aria-sort={column.sortable ? (direction ?? 'none') : undefined}
+                aria-label={column.fullHeader}
                 className={cx(column.kind === 'dot' && styles.dotCell)}
               >
                 {column.sortable ? (
                   <button
                     type="button"
                     className={cx(styles.sortButton, direction && styles.sorted)}
+                    aria-label={column.fullHeader}
                     onClick={() => onSort?.(column.key)}
                   >
                     {column.header}
@@ -123,47 +236,16 @@ export function Table<Row>({
       <tbody>
         {rows.map((row) => {
           const key = rowKey(row);
-          const selected = selection ? selection.selectedKey === key : undefined;
           return (
-            // The row click is a pointer shortcut only; the button in the row is the control.
-
-            <tr
+            <BodyRow
               key={key}
-              className={cx(selection && styles.selectable, selected && styles.selected)}
-              onClick={
-                selection &&
-                ((event) => {
-                  if (isPlainRowClick(event)) selection.onSelect(key);
-                })
-              }
-            >
-              {columns.map((column) => (
-                <td
-                  key={column.key}
-                  className={cx(
-                    column.kind === 'dot' && styles.dotCell,
-                    column.kind === 'type' && styles.typeCell,
-                  )}
-                >
-                  {selection?.columnKey === column.key ? (
-                    <button
-                      type="button"
-                      data-row-select=""
-                      aria-pressed={selected}
-                      className={styles.rowButton}
-                      onClick={() => {
-                        selection.onSelect(key);
-                      }}
-                      onKeyDown={moveRowFocus}
-                    >
-                      {column.render(row)}
-                    </button>
-                  ) : (
-                    column.render(row)
-                  )}
-                </td>
-              ))}
-            </tr>
+              row={row}
+              rowId={key}
+              columns={columns}
+              selectColumn={selection?.columnKey ?? null}
+              selected={selection ? selection.selectedKey === key : undefined}
+              onSelect={select}
+            />
           );
         })}
         {rows.length === 0 && empty !== undefined && (

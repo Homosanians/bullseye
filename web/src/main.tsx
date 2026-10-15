@@ -29,7 +29,11 @@ async function start() {
   // And for recordings: the mocked box lists segments but has no files to play.
   let mockFetchBytes: FetchBytes | undefined;
   if (import.meta.env.VITE_API_MOCK === '1') {
-    mockFetch = (await import('./api/mock')).createMockFetch();
+    const box = (await import('./api/mock')).createMockControlPlane();
+    // The demo box has one camera whose login cannot be opened, as after a key file was replaced,
+    // so the Devices screen and the health indicator show that case.
+    box.raiseCameraAlert('workshop', 'camera-needs-login');
+    mockFetch = box.fetch;
     mockSocket = (await import('./video/mockLive')).createMockLiveSocket;
     mockFetchBytes = () =>
       Promise.reject(new RecordingsUnavailable('The demo has no recordings to play.'));

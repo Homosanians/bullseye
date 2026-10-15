@@ -51,6 +51,12 @@ export interface LiveTileProps {
   onStreamChange?: (stream: StreamRole) => void;
   /** Where the camera's name leads: its camera view with the timeline. */
   href?: string;
+  /** The tooltip of that link; "Recordings of …" unless given. */
+  linkTitle?: string;
+  /** Another view plays this camera (the side panel): the tile lets go of its stream and its place, and says so. */
+  held?: boolean;
+  /** False where a title above already names the camera: the name is then read out only. */
+  showName?: boolean;
   /**
    * Opens the one-camera view. The tile then has a button over its picture; pressing it,
    * focusing it or resting a pointer on it starts opening the main stream out of sight.
@@ -63,7 +69,7 @@ export interface LiveTileProps {
 }
 
 /** What a tile can be doing: the stream's states, or not playing because of where the tile is. */
-export type TileState = LiveState | 'paused' | 'limit';
+export type TileState = LiveState | 'paused' | 'limit' | 'held';
 
 interface Words {
   /** The state in a word or three, always shown beside the camera's name. */
@@ -128,6 +134,8 @@ function describe(
         explanation: `${places} cameras play at once on this page. This one starts when another leaves the screen.`,
         tone: 'warning',
       };
+    case 'held':
+      return { label: 'Shown in the panel', tone: 'neutral' };
     case 'connecting':
       return { label: 'Connecting…', tone: 'warning' };
   }
@@ -261,6 +269,9 @@ export function LiveTile({
   streams,
   onStreamChange,
   href,
+  linkTitle,
+  held = false,
+  showName = true,
   onOpen,
   stage,
   suspended = false,
@@ -306,7 +317,7 @@ export function LiveTile({
   }, [codec, onOther]);
   const ended = shown !== null && isFinal(shown.state);
   const onScreen = useOnScreen(figure, suspended);
-  const place = usePlace(onScreen === true && playable && !ended, grid?.slots, order);
+  const place = usePlace(onScreen === true && playable && !ended && !held, grid?.slots, order);
   const plays = onScreen === true && place === true;
   const checkSession = grid?.checkSession;
 
@@ -433,7 +444,8 @@ export function LiveTile({
   }, [staged]);
 
   let state: TileState = 'connecting';
-  if (!playable) state = 'unsupported';
+  if (held) state = 'held';
+  else if (!playable) state = 'unsupported';
   else if (shown !== null && ended) state = shown.state;
   else if (onScreen === false) state = 'paused';
   // Only a grid has a limit; a tile on its own waits only for its short delay on screen.
@@ -472,7 +484,7 @@ export function LiveTile({
     href === undefined ? (
       name
     ) : (
-      <a href={href} className={styles.tileLink} title={`Recordings of ${name}`}>
+      <a href={href} className={styles.tileLink} title={linkTitle ?? `Recordings of ${name}`}>
         {name}
       </a>
     );
@@ -541,7 +553,7 @@ export function LiveTile({
             {nameText}
           </h2>
         ) : (
-          <span id={captionId} className={styles.tileName}>
+          <span id={captionId} className={showName ? styles.tileName : 'sr-only'}>
             {nameText}
           </span>
         )}

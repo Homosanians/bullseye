@@ -650,6 +650,113 @@ test('a deleted device is gone from the list', async () => {
   expect((await problemOf(client.deleteDevice('gate'))).type).toBe(PROBLEM_NOT_FOUND);
 });
 
+test('a rename changes the name and keeps the id; an empty or long name is refused at name', async () => {
+  const { client } = box();
+
+  const renamed = await client.renameDevice('gate', { name: 'Front gate' });
+
+  expect(renamed).toMatchObject({ id: 'gate', name: 'Front gate' });
+  expect((await client.listDevices()).find((device) => device.id === 'gate')?.name).toBe(
+    'Front gate',
+  );
+  for (const name of ['', '   ', 'x'.repeat(201)]) {
+    const refused = await problemOf(client.renameDevice('gate', { name }));
+    expect(refused.type).toBe(PROBLEM_VALIDATION);
+    expect(refused.errors?.map((entry) => entry.path)).toEqual(['name']);
+  }
+  expect((await problemOf(client.renameDevice('nobody', { name: 'A' }))).type).toBe(
+    PROBLEM_NOT_FOUND,
+  );
+});
+
+test('a camera that needs its login is given it again, and the alert goes', async () => {
+  const { plane, client } = box();
+  plane.raiseCameraAlert('workshop', 'camera-needs-login');
+
+  const before = await client.getHealth();
+  expect(before.status).toBe('error');
+  expect(before.alerts).toEqual([
+    expect.objectContaining({ kind: 'camera-needs-login', cameraId: 'workshop' }),
+  ]);
+
+  await client.replaceDeviceLogin('workshop', {
+    username: 'viewer',
+    password: 'made-up-1',
+    mainAddress: 'rtsp://192.0.2.10:554/main',
+    subAddress: 'rtsps://192.0.2.10/sub',
+  });
+
+  expect((await client.getHealth()).alerts).toEqual([]);
+  expect((await client.getHealth()).status).toBe('ok');
+});
+
+test('a login with bad addresses or a password without a user name is refused field by field, without the values', async () => {
+  const { client } = box();
+  const secret = 'made-up-secret';
+
+  const refused = await problemOf(
+    client.replaceDeviceLogin('gate', {
+      username: '',
+      password: secret,
+      mainAddress: `rtsp://viewer:${secret}@192.0.2.10/main`,
+      subAddress: 'http://192.0.2.10/sub',
+    }),
+  );
+
+  expect(refused.type).toBe(PROBLEM_VALIDATION);
+  expect(refused.errors?.map((entry) => entry.path)).toEqual([
+    'mainAddress',
+    'subAddress',
+    'username',
+  ]);
+  expect(JSON.stringify(refused)).not.toContain(secret);
+  expect(
+    (
+      await problemOf(
+        client.replaceDeviceLogin('gate', {
+          username: '',
+          password: '',
+          mainAddress: '',
+          subAddress: null,
+        }),
+      )
+    ).errors?.map((entry) => entry.path),
+  ).toEqual(['mainAddress']);
+  expect(
+    (
+      await problemOf(
+        client.replaceDeviceLogin('nobody', {
+          username: '',
+          password: '',
+          mainAddress: 'rtsp://192.0.2.10/main',
+          subAddress: null,
+        }),
+      )
+    ).type,
+  ).toBe(PROBLEM_NOT_FOUND);
+});
+
+test('camera alerts are kept by camera, a refusal is an error, and a removed camera takes its alerts', async () => {
+  const { plane, client } = box();
+  plane.raiseCameraAlert('cellar', 'camera-refused', 'The recorder refused version 7: no codec.');
+  plane.raiseCameraAlert('gate', 'stream-stopped', undefined, 'warning');
+
+  const health = await client.getHealth();
+  expect(health.status).toBe('error');
+  expect(health.alerts.map((alert) => [alert.kind, alert.cameraId, alert.severity])).toEqual([
+    ['camera-refused', 'cellar', 'error'],
+    ['stream-stopped', 'gate', 'warning'],
+  ]);
+  expect(health.alerts[0]?.message).toBe('The recorder refused version 7: no codec.');
+
+  await client.deleteDevice('cellar');
+  expect((await client.getHealth()).alerts.map((alert) => alert.cameraId)).toEqual(['gate']);
+  expect((await client.getHealth()).status).toBe('warning');
+
+  plane.clearCameraAlerts('gate');
+  expect((await client.getHealth()).alerts).toEqual([]);
+});
+
 test('a camera added at a documentation-range address fails its test in the way the address says', async () => {
   const { client } = box();
   const add = (sub: string) =>

@@ -1,4 +1,14 @@
-import { Activity, FlaskConical, Info, SlidersHorizontal } from 'lucide-react';
+import {
+  Activity,
+  Clock,
+  Film,
+  FlaskConical,
+  Info,
+  LayoutGrid,
+  List,
+  SlidersHorizontal,
+  Video,
+} from 'lucide-react';
 import { useState } from 'react';
 import { ActionLinks, StatusText } from '../components/ActionLinks';
 import { Badge } from '../components/Badge';
@@ -6,6 +16,10 @@ import { Button } from '../components/Button';
 import { Callout } from '../components/Callout';
 import { Checkbox } from '../components/Checkbox';
 import { CheckboxTree } from '../components/CheckboxTree';
+import { FilterColumn, FilterGroup } from '../components/FilterColumn';
+import { Icon } from '../components/Icon';
+import { Readings, SoftLink } from '../components/Readings';
+import { SearchField } from '../components/SearchField';
 import { ChipInput } from '../components/ChipInput';
 import { Collapsible } from '../components/Collapsible';
 import { ConfirmAction } from '../components/ConfirmDialog';
@@ -31,7 +45,7 @@ import { formatBytes } from './settings/sections';
 import styles from './screens.module.css';
 
 /**
- * The settings-area components (Task 42) on one page, at `#/gallery/settings`: a development
+ * The settings-area components (Task 42) and the list and panel parts of Devices (Task 43) on one page, at `#/gallery/settings`: a development
  * page next to design-system/specimen.html. It is apart from `#/gallery`, whose names the e2e
  * dimension check looks up.
  */
@@ -46,6 +60,9 @@ export function SettingsGallery() {
   const [checked, setChecked] = useState(new Set(['playback', 'download']));
   const [panelOpen, setPanelOpen] = useState(false);
   const [panelTab, setPanelTab] = useState<'overview' | 'activity' | 'settings'>('overview');
+  const [filtersOpen, setFiltersOpen] = useState(true);
+  const [statuses, setStatuses] = useState<string[]>(['online']);
+  const [view, setView] = useState<'list' | 'grid'>('list');
 
   return (
     <div className={styles.page}>
@@ -269,6 +286,65 @@ export function SettingsGallery() {
           >
             Open side panel
           </Button>
+        </div>
+
+        {/* Task 43: the filter column of a list, and a panel overview's readings and soft link. */}
+        <div style={{ display: 'flex', gap: 'var(--space-4)', alignItems: 'flex-start' }}>
+          <FilterColumn
+            label="Example filters"
+            open={filtersOpen}
+            onOpenChange={setFiltersOpen}
+            activeCount={statuses.length}
+            top={
+              <>
+                <SearchField label="Search the example" />
+                <SegmentedControl
+                  label="Example view"
+                  options={[
+                    { value: 'list', label: <Icon icon={List} />, ariaLabel: 'List' },
+                    { value: 'grid', label: <Icon icon={LayoutGrid} />, ariaLabel: 'Grid' },
+                  ]}
+                  value={view}
+                  onChange={setView}
+                />
+              </>
+            }
+          >
+            <FilterGroup
+              title="Status"
+              options={[
+                { value: 'online', label: 'Online', count: 8 },
+                { value: 'offline', label: 'Offline', count: 1 },
+                { value: 'connecting', label: 'Connecting', count: 1 },
+              ].map((option) => ({ ...option, checked: statuses.includes(option.value) }))}
+              onToggle={(value) => {
+                setStatuses((was) =>
+                  was.includes(value) ? was.filter((v) => v !== value) : [...was, value],
+                );
+              }}
+            />
+            <FilterGroup
+              title="Tags"
+              options={[]}
+              onToggle={() => undefined}
+              empty="No tags yet."
+            />
+          </FilterColumn>
+          <div style={{ width: 'var(--size-side-panel)' }}>
+            <Readings
+              label="Example readings"
+              items={[
+                { key: 's', text: 'Online', tone: 'success' },
+                { key: 'r', icon: Video, text: 'Records always' },
+                { key: 'e', icon: Clock, text: 'No events yet' },
+              ]}
+            />
+            <div style={{ marginTop: 'var(--space-4)' }}>
+              <SoftLink href={areaHref('gallery')} icon={Film}>
+                View recordings
+              </SoftLink>
+            </div>
+          </div>
         </div>
       </div>
       {panelOpen && (
