@@ -1,0 +1,85 @@
+import { expect, test } from './fixtures';
+
+/*
+ * The one-camera view in a real browser, on the mocked box (which has no picture: see
+ * src/video/mockLive.ts). That the picture is handed over without a blank frame is measured
+ * against the real live hub; this is the way in, the way out, and the address.
+ */
+
+/** The grid's address: the page as it was opened (`./`, which lands on Live), or `#/live`. */
+const GRID = /\/(#\/live)?$/;
+
+test('a tile opens large with its name as the heading, and Escape brings the focus back to it', async ({
+  page,
+}) => {
+  await page.goto('./');
+  const grid = page.getByRole('list', { name: 'Cameras' });
+  await expect(grid.getByRole('listitem')).toHaveCount(10);
+  const before = await grid.getByRole('figure', { name: 'Yard' }).boundingBox();
+
+  await page.getByRole('button', { name: 'Show Gate large' }).click();
+
+  await expect(page).toHaveURL(/#\/live\/gate$/);
+  const heading = page.getByRole('heading', { level: 2, name: 'Gate' });
+  await expect(heading).toBeFocused();
+  await expect(page.getByRole('button', { name: 'Back to all cameras' })).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: 'Gate, shown large' })).toHaveCount(1);
+  // It covers the screen area beside the rail and under the top bar.
+  const main = await page.locator('main').boundingBox();
+  const large = await page.locator('figure[data-device="gate"]').boundingBox();
+  expect(large?.x).toBeCloseTo(main?.x ?? NaN, 0);
+  expect(large?.y).toBeCloseTo(main?.y ?? NaN, 0);
+  expect(large?.width).toBeCloseTo(main?.width ?? NaN, 0);
+  // The grid underneath did not move.
+  expect(
+    await grid.getByRole('figure', { name: 'Yard', includeHidden: true }).boundingBox(),
+  ).toEqual(before);
+
+  await page.keyboard.press('Escape');
+
+  await expect(page).toHaveURL(GRID);
+  await expect(heading).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Show Gate large' })).toBeFocused();
+});
+
+test('the way back is a button and the browser’s Back, and the scroll position holds', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 520, height: 420 });
+  await page.goto('./');
+  const orchard = page.getByRole('figure', { name: 'Orchard' });
+  await orchard.scrollIntoViewIfNeeded();
+  const main = page.locator('main');
+  const scrolled = await main.evaluate((element) => element.scrollTop);
+  expect(scrolled).toBeGreaterThan(0);
+
+  await page.getByRole('button', { name: 'Show Orchard large' }).click();
+  await page.getByRole('button', { name: 'Back to all cameras' }).click();
+  await expect(page).toHaveURL(GRID);
+  expect(await main.evaluate((element) => element.scrollTop)).toBe(scrolled);
+  await expect(page.getByRole('button', { name: 'Show Orchard large' })).toBeFocused();
+
+  await page.getByRole('button', { name: 'Show Orchard large' }).click();
+  await expect(page.getByRole('heading', { level: 2, name: 'Orchard' })).toBeVisible();
+  await page.goBack();
+  await expect(page).toHaveURL(GRID);
+  await expect(page.getByRole('heading', { level: 2 })).toHaveCount(0);
+  expect(await main.evaluate((element) => element.scrollTop)).toBe(scrolled);
+});
+
+test('the view has an address of its own that can be linked to and reloaded', async ({ page }) => {
+  await page.goto('./#/live/yard');
+  await expect(page.getByRole('heading', { level: 2, name: 'Yard' })).toBeVisible();
+  // The mocked box has no main stream for this camera, and the tile says so in words. A browser
+  // without H.265 (Chrome on the Linux runner) says first that it cannot play this camera's video.
+  await expect(page.locator('figure[data-device="yard"]')).toContainText(
+    /Waiting for camera|cannot play this camera's video/,
+  );
+
+  await page.reload();
+  await expect(page.getByRole('heading', { level: 2, name: 'Yard' })).toBeVisible();
+  // There being no grid behind it in this tab's history, the way back goes to the grid.
+  await page.getByRole('button', { name: 'Back to all cameras' }).click();
+  await expect(page).toHaveURL(/#\/live$/);
+  await expect(page.getByRole('list', { name: 'Cameras' }).getByRole('listitem')).toHaveCount(10);
+});

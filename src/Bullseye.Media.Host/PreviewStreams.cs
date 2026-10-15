@@ -27,6 +27,9 @@ public sealed class PreviewStreams(Func<StreamPipelineServices> services, TimePr
 
     private readonly Lock _gate = new();
     private readonly Dictionary<string, Preview> _previews = new(StringComparer.Ordinal);
+
+    // Ids whose replacement waits for the preview it replaces to end, with how many replacements wait: each holds the id's place.
+    private readonly Dictionary<string, int> _reserved = new(StringComparer.Ordinal);
     private bool _disposed;
 
     /// <summary>
@@ -58,6 +61,7 @@ public sealed class PreviewStreams(Func<StreamPipelineServices> services, TimePr
             {
                 if (_disposed)
                 {
+                    Unreserve(previewId, replacing);
                     foreach (StreamPipeline pipeline in pipelines)
                     {
                         pipeline.Close();
@@ -66,10 +70,11 @@ public sealed class PreviewStreams(Func<StreamPipelineServices> services, TimePr
                     throw new ObjectDisposedException(nameof(PreviewStreams));
                 }
 
-                // The one it replaces ends first: many cameras take only one or two connections to a stream.
+                // The one it replaces ends first: many cameras take only one or two connections to a stream. Its place
+                // stays reserved for this id meanwhile, so a new id that comes during the wait cannot take it.
                 if (!_previews.Remove(previewId, out replaced))
                 {
-                    if (!replacing && _previews.Count >= MaxPreviews)
+                    if (!replacing && Running() >= MaxPreviews && !_reserved.ContainsKey(previewId))
                     {
                         foreach (StreamPipeline pipeline in pipelines)
                         {
@@ -79,6 +84,7 @@ public sealed class PreviewStreams(Func<StreamPipelineServices> services, TimePr
                         throw new PreviewLimitException(LimitMessage);
                     }
 
+                    Unreserve(previewId, replacing);
                     _previews[previewId] = preview;
 
                     // Under the lock: a stop of this id that comes at once finds the preview whole, with its runs and its expiry.
@@ -86,9 +92,14 @@ public sealed class PreviewStreams(Func<StreamPipelineServices> services, TimePr
                     preview.Expiry = time.CreateTimer(_ => _ = StopAsync(previewId, preview), null, lifetime, Timeout.InfiniteTimeSpan);
                     break;
                 }
+
+                // Its place is this one's, held in the same step as the old one leaves: the count is not checked again for it.
+                if (!replacing)
+                {
+                    _reserved[previewId] = _reserved.GetValueOrDefault(previewId) + 1;
+                }
             }
 
-            // Its place is this one's: the count is not checked again for it.
             replacing = true;
             await EndAsync(previewId, replaced).ConfigureAwait(false);
         }
@@ -116,9 +127,30 @@ public sealed class PreviewStreams(Func<StreamPipelineServices> services, TimePr
     /// <summary>Called under the lock.</summary>
     private void ThrowWhenFull(string previewId)
     {
-        if (!_previews.ContainsKey(previewId) && _previews.Count >= MaxPreviews)
+        if (!_previews.ContainsKey(previewId) && !_reserved.ContainsKey(previewId) && Running() >= MaxPreviews)
         {
             throw new PreviewLimitException(LimitMessage);
+        }
+    }
+
+    /// <summary>The ids that hold a place: those that run, and those whose replacement waits for the old one to end. Under the lock.</summary>
+    private int Running() => _previews.Count + _reserved.Keys.Count(id => !_previews.ContainsKey(id));
+
+    /// <summary>Gives back the place a replacement of this id held while the old one ended. Under the lock.</summary>
+    private void Unreserve(string previewId, bool replacing)
+    {
+        if (!replacing || !_reserved.TryGetValue(previewId, out int held))
+        {
+            return;
+        }
+
+        if (held <= 1)
+        {
+            _reserved.Remove(previewId);
+        }
+        else
+        {
+            _reserved[previewId] = held - 1;
         }
     }
 

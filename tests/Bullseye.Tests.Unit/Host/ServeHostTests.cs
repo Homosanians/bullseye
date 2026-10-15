@@ -1,5 +1,7 @@
 using System.Net;
+using System.Net.WebSockets;
 using System.Security.Cryptography.X509Certificates;
+using System.Text;
 using Bullseye.Control.Domain.Settings;
 using Bullseye.Control.Host.Hosting;
 using Bullseye.Control.Host.Media;
@@ -441,5 +443,265 @@ public sealed class ServeHostTests : IDisposable
         Wire.CameraState restored = Assert.Single(again.Services.GetRequiredService<MediaControl>().Status().Cameras);
         Assert.Equal(("gate", 4L, WireMapping.KeptReason), (restored.CameraId, restored.RunsVersion, restored.RefusedReason));
         await again.StopAsync();
+    }
+
+    /// <summary>A signer with the key the media core checks with: the control plane's side of the ticket.</summary>
+    private MediaTicketSigner Signer() => new(KeyFile.LoadOrCreate(Path.Combine(Options.Keys, ServeHost.TicketKeyFileName)), _time);
+
+    private static async Task<(WebSocketMessageType Type, byte[] Payload, WebSocketCloseStatus? Close)> ReceiveAsync(WebSocket socket)
+    {
+        using var timeout = new CancellationTokenSource(Soon);
+        using var message = new MemoryStream();
+        byte[] buffer = new byte[64 * 1024];
+        while (true)
+        {
+            WebSocketReceiveResult result = await socket.ReceiveAsync(buffer, timeout.Token);
+            message.Write(buffer, 0, result.Count);
+            if (result.EndOfMessage || result.MessageType == WebSocketMessageType.Close)
+            {
+                return (result.MessageType, message.ToArray(), result.CloseStatus);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task Live_video_reaches_the_control_planes_own_client_over_mutual_tls_and_a_camera_reconnect_closes_it_with_4001()
+    {
+        await using WebApplication app = await StartAsync();
+        using GrpcMediaCore media = Client(app);
+        await media.ApplyAsync(Desired(4), CancellationToken.None);
+        Assert.True(SpinWait.SpinUntil(() => _cameras.Began("gate/main") == 1, Soon));
+        MediaTicketSigner signer = Signer();
+
+        using WebSocket socket = await media.OpenLiveAsync("gate", "main", signer.Issue("gate", "main", MediaTicket.UseLive, TimeSpan.FromSeconds(60)), CancellationToken.None);
+        var description = await ReceiveAsync(socket);
+        var init = await ReceiveAsync(socket);
+        var fragment = await ReceiveAsync(socket);
+        _cameras.Last("gate/main").Begin();
+        WebSocketCloseStatus? close;
+        do
+        {
+            close = (await ReceiveAsync(socket)).Close;
+        }
+        while (close is null);
+
+        Assert.StartsWith("{\"type\":\"init\"", Encoding.UTF8.GetString(description.Payload), StringComparison.Ordinal);
+        Assert.Equal("ftyp", Encoding.ASCII.GetString(init.Payload, 4, 4));
+        Assert.Equal("moof", Encoding.ASCII.GetString(fragment.Payload, 4, 4));
+        Assert.Equal((WebSocketCloseStatus)4001, close);
+
+        // A ticket for another camera, or for a preview of this id, is refused before the upgrade.
+        await Assert.ThrowsAsync<MediaUnavailableException>(() => media.OpenLiveAsync("gate", "main", signer.Issue("yard", "main", MediaTicket.UseLive, TimeSpan.FromSeconds(60)), CancellationToken.None));
+        await Assert.ThrowsAsync<MediaUnavailableException>(() => media.OpenLiveAsync("gate", "main", signer.Issue("gate", "main", MediaTicket.UsePreview, TimeSpan.FromSeconds(60)), CancellationToken.None));
+        await app.StopAsync();
+    }
+
+    [Fact]
+    public async Task A_segment_being_written_reaches_the_control_planes_own_client_by_range_and_416_at_its_end()
+    {
+        await using WebApplication app = await StartAsync();
+        using GrpcMediaCore media = Client(app);
+        await media.ApplyAsync(Desired(4), CancellationToken.None);
+        Assert.True(SpinWait.SpinUntil(() => _cameras.Began("gate/main") == 1, Soon));
+        var asked = new Wire.SegmentsRequest { CameraId = "gate", Role = Wire.StreamRole.Main, FromUnixMs = 0, ToUnixMs = 4_000_000_000_000 };
+        Wire.Segment? open = null;
+        Assert.True(SpinWait.SpinUntil(() => (open = media.ListSegmentsAsync(asked, CancellationToken.None).GetAwaiter().GetResult().Segments.SingleOrDefault()) is { SizeBytes: > 0 }, Soon));
+        MediaTicketSigner signer = Signer();
+        string ticket = signer.Issue("gate", "main", MediaTicket.UseRecordings, TimeSpan.FromSeconds(60));
+
+        using HttpResponseMessage whole = await media.GetSegmentAsync("gate", "main", open!.StartUnixMs, ticket, range: null, CancellationToken.None);
+        byte[] body = await whole.Content.ReadAsByteArrayAsync();
+        using HttpResponseMessage part = await media.GetSegmentAsync("gate", "main", open.StartUnixMs, ticket, "bytes=4-", CancellationToken.None);
+        using HttpResponseMessage atEnd = await media.GetSegmentAsync("gate", "main", open.StartUnixMs, ticket, $"bytes={open.SizeBytes}-", CancellationToken.None);
+        using HttpResponseMessage refused = await media.GetSegmentAsync("gate", "main", open.StartUnixMs, signer.Issue("gate", "sub", MediaTicket.UseRecordings, TimeSpan.FromSeconds(60)), range: null, CancellationToken.None);
+
+        Assert.True(open.Open);
+        Assert.Equal((HttpStatusCode.OK, open.SizeBytes), (whole.StatusCode, (long)body.Length));
+        Assert.True(whole.Headers.CacheControl!.NoStore);
+        Assert.Equal(HttpStatusCode.PartialContent, part.StatusCode);
+        Assert.Equal(open.SizeBytes - 4, (await part.Content.ReadAsByteArrayAsync()).Length);
+        Assert.Equal(HttpStatusCode.RequestedRangeNotSatisfiable, atEnd.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, refused.StatusCode);
+        await app.StopAsync();
+    }
+
+    [Fact]
+    public async Task A_caller_without_the_identity_gets_no_video_whatever_ticket_it_holds()
+    {
+        await using WebApplication app = await StartAsync();
+        using X509Certificate2 ours = SharedIdentity.LoadOrCreate(IdentityFile, TimeProvider.System);
+        using var handler = new SocketsHttpHandler();
+        handler.SslOptions.RemoteCertificateValidationCallback = (_, presented, _, _) => SharedIdentity.IsSame(ours, presented);
+        using var http = new HttpClient(handler) { BaseAddress = Address(app) };
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/recordings/gate/main/0");
+        request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", Signer().Issue("gate", "main", MediaTicket.UseRecordings, TimeSpan.FromSeconds(60)));
+
+        await Assert.ThrowsAnyAsync<HttpRequestException>(() => http.SendAsync(request));
+        await app.StopAsync();
+    }
+
+    private async Task<(WebApplication App, GrpcMediaCore Media, WebSocket Viewer)> WatchingAsync(Action<WebApplicationBuilder>? also = null)
+    {
+        WebApplication app = await StartAsync(also: also);
+        GrpcMediaCore media = Client(app);
+        await media.ApplyAsync(Desired(4), CancellationToken.None);
+        Assert.True(SpinWait.SpinUntil(() => _cameras.Began("gate/main") == 1, Soon));
+        WebSocket viewer = await media.OpenLiveAsync("gate", "main", Signer().Issue("gate", "main", MediaTicket.UseLive, TimeSpan.FromSeconds(60)), CancellationToken.None);
+        Assert.Equal(WebSocketMessageType.Text, (await ReceiveAsync(viewer)).Type);
+        return (app, media, viewer);
+    }
+
+    private static async Task<WebSocketCloseStatus?> ClosedAsync(WebSocket socket)
+    {
+        while (true)
+        {
+            (WebSocketMessageType type, _, WebSocketCloseStatus? close) = await ReceiveAsync(socket);
+            if (type == WebSocketMessageType.Close)
+            {
+                return close;
+            }
+        }
+    }
+
+    [Fact]
+    public async Task A_viewer_whose_frame_does_not_fit_in_the_shared_live_budget_is_closed_with_4002()
+    {
+        (WebApplication app, GrpcMediaCore media, WebSocket viewer) = await WatchingAsync(builder => builder.Services.AddSingleton(new MediaCoreOptions { Sessions = _cameras.Sessions, LiveMemoryBytes = 1 }));
+        await using (app)
+        using (media)
+        using (viewer)
+        {
+            _cameras.Last("gate/main").Deliver(groups: 1);
+
+            Assert.Equal((WebSocketCloseStatus)4002, await ClosedAsync(viewer));
+            await app.StopAsync();
+        }
+    }
+
+    [Fact]
+    public async Task When_the_media_core_stops_its_viewers_are_closed_with_1001_before_their_streams_close()
+    {
+        (WebApplication app, GrpcMediaCore media, WebSocket viewer) = await WatchingAsync();
+        await using (app)
+        using (media)
+        using (viewer)
+        {
+            Task stopping = app.StopAsync();
+
+            Assert.Equal(WebSocketCloseStatus.EndpointUnavailable, await ClosedAsync(viewer));
+            await stopping;
+        }
+    }
+
+    [Fact]
+    public async Task A_segment_file_is_streamed_and_its_reading_stops_when_the_client_goes_away()
+    {
+        var huge = new SegmentId("yard", StreamRole.Main, new DateTimeOffset(2026, 10, 14, 8, 0, 0, TimeSpan.Zero));
+        var file = new CountingStream(128L * 1024 * 1024);
+        var logs = new CapturedLogs();
+        await using WebApplication app = await StartAsync(logs, also: builder => builder.Services.AddSingleton<ISegmentStore>(services => new OneHugeFile(services.GetRequiredService<FileSegmentStore>(), huge, file)));
+        SegmentIndex index = app.Services.GetRequiredService<SegmentIndex>();
+        index.Opened(huge, 100);
+        index.Grown(huge, file.Length, 600L * 90_000, new KeyframeEntry(0, 100));
+        index.Closed(huge);
+        using GrpcMediaCore media = Client(app);
+
+        using (HttpResponseMessage response = await media.GetSegmentAsync("yard", "main", huge.StartUtc.ToUnixTimeMilliseconds(), Signer().Issue("yard", "main", MediaTicket.UseRecordings, TimeSpan.FromSeconds(60)), range: null, CancellationToken.None))
+        {
+            Assert.Equal(file.Length, response.Content.Headers.ContentLength);
+            await using Stream body = await response.Content.ReadAsStreamAsync();
+            byte[] some = new byte[64 * 1024];
+            await body.ReadExactlyAsync(some);
+        }
+
+        Assert.True(SpinWait.SpinUntil(() => file.Disposed, Soon), "the file was never let go");
+        Assert.True(file.BytesRead < 32L * 1024 * 1024, $"{file.BytesRead} bytes were read for a client that took 64 KiB");
+        Assert.True(!logs.Lines.Any(line => line.Level >= LogLevel.Error), string.Join(" / ", logs.Lines.Where(line => line.Level >= LogLevel.Error)));
+        await app.StopAsync();
+    }
+
+    /// <summary>A file of zeros of a given length that counts what is read of it.</summary>
+    private sealed class CountingStream(long length) : Stream
+    {
+        private long _position;
+        private long _read;
+        private int _disposed;
+
+        public long BytesRead => Interlocked.Read(ref _read);
+
+        public bool Disposed => Volatile.Read(ref _disposed) == 1;
+
+        public override bool CanRead => true;
+
+        public override bool CanSeek => true;
+
+        public override bool CanWrite => false;
+
+        public override long Length => length;
+
+        public override long Position
+        {
+            get => _position;
+            set => _position = value;
+        }
+
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            int n = (int)Math.Max(0, Math.Min(count, length - _position));
+            Array.Clear(buffer, offset, n);
+            _position += n;
+            Interlocked.Add(ref _read, n);
+            return n;
+        }
+
+        public override long Seek(long offset, SeekOrigin origin) => _position = origin switch
+        {
+            SeekOrigin.Begin => offset,
+            SeekOrigin.Current => _position + offset,
+            _ => length + offset,
+        };
+
+        public override void Flush()
+        {
+        }
+
+        public override void SetLength(long value) => throw new NotSupportedException();
+
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        protected override void Dispose(bool disposing)
+        {
+            Volatile.Write(ref _disposed, 1);
+            base.Dispose(disposing);
+        }
+    }
+
+    /// <summary>The volume's own store, but for one segment, which is a huge file that is not on the disk.</summary>
+    private sealed class OneHugeFile(ISegmentStore inner, SegmentId huge, Stream file) : ISegmentStore
+    {
+        public ISegmentWriter Begin(SegmentId id, ReadOnlyMemory<byte> header) => inner.Begin(id, header);
+
+        public IEnumerable<SegmentEntry> List() => inner.List();
+
+        public Stream? OpenRead(SegmentId id) => id == huge ? file : inner.OpenRead(id);
+
+        public bool IsWriting(SegmentId id) => inner.IsWriting(id);
+
+        public void Delete(SegmentId id) => inner.Delete(id);
+    }
+
+    [Fact]
+    public async Task A_ticket_key_that_is_not_a_key_is_set_aside_and_a_new_one_made()
+    {
+        Directory.CreateDirectory(Options.Keys);
+        string path = Path.Combine(Options.Keys, ServeHost.TicketKeyFileName);
+        await File.WriteAllBytesAsync(path, [1, 2, 3]);
+
+        await using WebApplication app = await StartAsync();
+
+        Assert.Equal(32, (await File.ReadAllBytesAsync(path)).Length);
+        string aside = Assert.Single(Directory.GetFiles(Options.Keys, ServeHost.TicketKeyFileName + ".unusable-*"));
+        Assert.Equal([1, 2, 3], await File.ReadAllBytesAsync(aside));
+        await app.StopAsync();
     }
 }

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using Bullseye.Media.Delivery;
 using Bullseye.Media.Domain;
@@ -21,6 +22,13 @@ public class LiveFragmenterTests
         return FragmentReader.Read(file);
     }
 
+    /// <summary>The description of a stream whose first frame is <paramref name="ticks"/> after the harness's start.</summary>
+    internal static string Description(long ticks, string codec = "avc1.64001F", int width = 640, int height = 360) =>
+        $"{{\"type\":\"init\",\"codec\":\"{codec}\",\"width\":{width},\"height\":{height},\"startMs\":{StartMs(ticks)}}}";
+
+    /// <summary>The Unix time in milliseconds of a time from the harness's start, as the description writes it.</summary>
+    internal static string StartMs(long ticks) => (At(ticks).Ticks / 90m).ToString("0.###", CultureInfo.InvariantCulture);
+
     [Fact]
     public void The_first_keyframe_gives_the_description_and_the_init_segment_and_holds_the_frame()
     {
@@ -30,7 +38,7 @@ public class LiveFragmenterTests
 
         Assert.Equal(2, messages.Count);
         Assert.True(messages[0].IsText);
-        Assert.Equal("{\"type\":\"init\",\"codec\":\"avc1.64001F\",\"width\":640,\"height\":360}", Encoding.UTF8.GetString(messages[0].Payload.Span));
+        Assert.Equal(Description(0), Encoding.UTF8.GetString(messages[0].Payload.Span));
         Assert.Equal("ftyp", Encoding.ASCII.GetString(messages[1].Payload.Span.Slice(4, 4)));
     }
 
@@ -128,7 +136,7 @@ public class LiveFragmenterTests
         IReadOnlyList<LiveMessage> first = fragmenter.Push(BareKey(S));
         IReadOnlyList<LiveMessage> second = fragmenter.Push(Delta(S + F));
 
-        Assert.Equal("{\"type\":\"init\",\"codec\":\"avc1.64001F\",\"width\":640,\"height\":360}", Encoding.UTF8.GetString(first[0].Payload.Span));
+        Assert.Equal(Description(S), Encoding.UTF8.GetString(first[0].Payload.Span));
         Assert.Equal([new Fragment(1, 0, F, 1)], Scan([.. first, .. second]).Fragments);
 
         // Without it there is nothing to make an init segment of.
@@ -166,6 +174,68 @@ public class LiveFragmenterTests
 
         IReadOnlyList<LiveMessage> messages = fragmenter.Push(Key(0, VideoCodec.H265));
 
-        Assert.Equal("{\"type\":\"init\",\"codec\":\"hvc1.1.6.L63.90\",\"width\":650,\"height\":362}", Encoding.UTF8.GetString(messages[0].Payload.Span));
+        Assert.Equal(Description(0, "hvc1.1.6.L63.90", 650, 362), Encoding.UTF8.GetString(messages[0].Payload.Span));
+    }
+
+    [Fact]
+    public void The_description_says_when_the_viewers_time_zero_is_on_the_servers_clock()
+    {
+        // 2026-10-12 08:00:00 UTC, then a second, a frame and one tick: a tick is 1/90 ms.
+        var fragmenter = new LiveFragmenter(VideoCodec.H264);
+
+        string description = Encoding.UTF8.GetString(fragmenter.Push(Key(S + F + 1))[0].Payload.Span);
+
+        Assert.EndsWith(",\"startMs\":1791792001040.011}", description, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Two_viewers_of_two_streams_place_the_same_moment_at_the_same_time_however_late_each_joined()
+    {
+        // Main joined at its keyframe at 8 s, sub at its keyframe at 9.5 s: the frame both have at
+        // 10 s is at tfdt 2 s for one and 0.5 s for the other, and at one moment for both once each
+        // viewer's start is added.
+        var main = new LiveFragmenter(VideoCodec.H264);
+        var sub = new LiveFragmenter(VideoCodec.H264);
+        List<LiveMessage> mainMessages = [.. main.Push(Key(8 * S)), .. main.Push(Delta(10 * S)), .. main.Push(Delta((10 * S) + F))];
+        List<LiveMessage> subMessages = [.. sub.Push(Key((9 * S) + (S / 2))), .. sub.Push(Delta(10 * S)), .. sub.Push(Delta((10 * S) + F))];
+
+        decimal mainStart = StartOf(mainMessages[0]);
+        decimal subStart = StartOf(subMessages[0]);
+        long mainTfdt = Scan(mainMessages).Fragments[1].BaseDecodeTime;
+        long subTfdt = Scan(subMessages).Fragments[1].BaseDecodeTime;
+
+        Assert.Equal(2 * S, mainTfdt);
+        Assert.Equal(S / 2, subTfdt);
+        Assert.Equal(mainStart + (mainTfdt / 90m), subStart + (subTfdt / 90m));
+    }
+
+    [Fact]
+    public void Where_the_cameras_clock_is_known_the_description_says_how_far_it_is_from_the_timeline()
+    {
+        CodecConfiguration configuration = CodecConfiguration.FromAnnexB(VideoCodec.H264, Key(0).Data);
+        var fragmenter = new LiveFragmenter(configuration, TimeSpan.FromMilliseconds(-12.5));
+
+        string description = Encoding.UTF8.GetString(fragmenter.Push(Key(0))[0].Payload.Span);
+
+        Assert.Equal(
+            $"{{\"type\":\"init\",\"codec\":\"avc1.64001F\",\"width\":640,\"height\":360,\"startMs\":{StartMs(0)},\"cameraOffsetMs\":-12.5}}",
+            description);
+    }
+
+    [Fact]
+    public void A_move_of_the_cameras_clock_is_a_text_message_of_its_own()
+    {
+        LiveMessage message = LiveFragmenter.Clock(TimeSpan.FromMilliseconds(250.25));
+
+        Assert.True(message.IsText);
+        Assert.Equal("{\"type\":\"clock\",\"cameraOffsetMs\":250.25}", Encoding.UTF8.GetString(message.Payload.Span));
+    }
+
+    private static decimal StartOf(LiveMessage description)
+    {
+        string text = Encoding.UTF8.GetString(description.Payload.Span);
+        const string Name = "\"startMs\":";
+        string value = text[(text.IndexOf(Name, StringComparison.Ordinal) + Name.Length)..^1];
+        return decimal.Parse(value, CultureInfo.InvariantCulture);
     }
 }

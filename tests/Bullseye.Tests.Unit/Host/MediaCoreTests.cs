@@ -207,6 +207,12 @@ public sealed class MediaCoreTests : IDisposable
 
         Task<bool> stopping = core.StopAsync();
         Assert.Equal(TimeSpan.FromMilliseconds(600), await time.NextDelayAsync().WaitAsync(Soon)); // the receivers' share
+
+        // The obedient receiver ends on its own once told; only then does the receivers' share run out. Moving the clock
+        // first would, on a busy machine, give up on it too: two "did not stop" lines.
+        // Waited for by the very task the stop judges, not by the state its pipeline sets a little before that task completes.
+        Task gate = core.RunOf("gate", StreamRole.Main)!;
+        await gate.WaitAsync(Soon);
         time.Advance(TimeSpan.FromMilliseconds(600));
         bool clean = await stopping.WaitAsync(Soon);
         await core.DisposeAsync().AsTask().WaitAsync(Soon);
@@ -215,6 +221,7 @@ public sealed class MediaCoreTests : IDisposable
         Assert.False(clean);
         Assert.False(core.StoppedCleanly);
         LoggedLine receiver = Assert.Single(_log.At(LogLevel.Error), line => line.Message.Contains("did not stop", StringComparison.Ordinal));
+        Assert.Contains("stuck/main", receiver.Message, StringComparison.Ordinal);
         Assert.Equal(0.6, (double)receiver.Properties["Seconds"]!, 3);
         LoggedLine writer = Assert.Single(_log.At(LogLevel.Error), line => line.Message.Contains("writing thread did not finish", StringComparison.Ordinal));
         Assert.Equal(0.3, (double)writer.Properties["Seconds"]!, 3); // what was left of 900 ms, not the 10 s it was allowed

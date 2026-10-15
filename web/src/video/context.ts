@@ -1,5 +1,5 @@
 import { createContext } from 'react';
-import type { ConnectionSlots } from './liveGrid';
+import type { ConnectionSlots, PreparedOne } from './liveGrid';
 import type { WebSocketLike } from './liveStream';
 import type { FetchBytes } from './recordedPlayer';
 
@@ -32,6 +32,8 @@ export interface LiveGridShared {
   checkSession: () => Promise<boolean>;
   /** Says a tile's new state to a screen reader. Tiles call it only while they hold the focus. */
   announce: (text: string) => void;
+  /** The one tile of the grid whose main stream is opened out of sight. */
+  prepared?: PreparedOne;
 }
 
 export const LiveGridContext = createContext<LiveGridShared | null>(null);

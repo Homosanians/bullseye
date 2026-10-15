@@ -33,13 +33,17 @@ public sealed class AppliedConfigurationFile
 
     /// <param name="path">The file; its directory is made when it is missing.</param>
     /// <param name="box">The media core's box, made with <see cref="SecretPurposes.AppliedConfiguration"/>.</param>
-    public AppliedConfigurationFile(string path, SecretBox box)
+    /// <param name="logger">Where a skipped sync of the directory is said, at Debug; null says nothing.</param>
+    public AppliedConfigurationFile(string path, SecretBox box, ILogger? logger = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(path);
         ArgumentNullException.ThrowIfNull(box);
         _path = Path.GetFullPath(path);
         _box = box;
+        _logger = logger;
     }
+
+    private readonly ILogger? _logger;
 
     public string FilePath => _path;
 
@@ -114,7 +118,7 @@ public sealed class AppliedConfigurationFile
     /// bring the older file back. .NET cannot open a directory for this, so it is libc's <c>open</c> and <c>fsync</c>; a
     /// failure there is let be (the file itself is on the disk, and the older one is whole). Windows makes the move durable itself.
     /// </summary>
-    private static void SyncDirectory(string directory)
+    private void SyncDirectory(string directory)
     {
         if (OperatingSystem.IsWindows())
         {
@@ -130,10 +134,19 @@ public sealed class AppliedConfigurationFile
                 _ = Native.Fsync(descriptor);
                 _ = Native.Close(descriptor);
             }
+            else if (_logger is { } logger)
+            {
+                int error = Marshal.GetLastPInvokeError();
+                HostLog.DirectorySyncSkipped(logger, directory, "the directory could not be opened", error);
+            }
         }
         catch (Exception error) when (error is DllNotFoundException or EntryPointNotFoundException)
         {
             // A libc without these: the save stands without it.
+            if (_logger is { } logger)
+            {
+                HostLog.DirectorySyncSkipped(logger, directory, "this system's C library has no open or fsync", 0);
+            }
         }
     }
 

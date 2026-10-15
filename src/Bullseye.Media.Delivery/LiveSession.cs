@@ -6,6 +6,15 @@ using Bullseye.Media.Mp4;
 namespace Bullseye.Media.Delivery;
 
 /// <summary>
+/// How one live session ended, for the host to log and count.
+/// </summary>
+/// <param name="CloseCode">The code the session closed with, or would have, had the socket still been open: one of
+/// <see cref="LiveSession"/>'s codes, 1001 (the stream ended, the viewer left, or the host stops) or 1011.</param>
+/// <param name="ViewerGone">The viewer left, its connection broke or a send timed out, before the session ended by itself.</param>
+/// <param name="Fault">What failed in the session's own code, when that ended it (a frame its writer refused, a bug); null otherwise.</param>
+public readonly record struct LiveSessionOutcome(int CloseCode, bool ViewerGone, Exception? Fault);
+
+/// <summary>
 /// Serves one live viewer over a WebSocket: the backlog at once, then frames as they come, each
 /// as the messages <see cref="LiveFragmenter"/> makes. Ends when the subscription ends, when the
 /// viewer closes or goes away, when a send takes longer than the send timeout, or when
@@ -32,6 +41,9 @@ public static class LiveSession
 
     private static readonly TimeSpan CloseTimeout = TimeSpan.FromSeconds(2);
 
+    /// <summary>A move of the camera's clock smaller than this is not worth a message.</summary>
+    private static readonly TimeSpan ClockStep = TimeSpan.FromMilliseconds(1);
+
     /// <summary>
     /// Runs until the session is over and the socket closed or given up on. Does not throw for
     /// anything the viewer, the stream or the socket does. The subscription is disposed when
@@ -41,7 +53,8 @@ public static class LiveSession
     /// <param name="subscription">The viewer's place in the stream, from <see cref="LiveHub.Subscribe"/>.</param>
     /// <param name="cancellation">The host stops: the viewer is closed with 1001.</param>
     /// <param name="sendTimeout">How long one message may take to send; <see cref="DefaultSendTimeout"/> when null.</param>
-    public static async Task RunAsync(WebSocket socket, LiveSubscription subscription, CancellationToken cancellation, TimeSpan? sendTimeout = null)
+    /// <returns>How the session ended: the code it closed with, or would have closed with had the socket still been open, and what failed if something did.</returns>
+    public static async Task<LiveSessionOutcome> RunAsync(WebSocket socket, LiveSubscription subscription, CancellationToken cancellation, TimeSpan? sendTimeout = null)
     {
         ArgumentNullException.ThrowIfNull(socket);
         ArgumentNullException.ThrowIfNull(subscription);
@@ -56,6 +69,8 @@ public static class LiveSession
         using var watching = new CancellationTokenSource();
         Task viewerLeft = WatchForCloseAsync(socket, leaving, watching.Token);
         var code = WebSocketCloseStatus.EndpointUnavailable;
+        Exception? fault = null;
+        bool viewerGone = false;
         try
         {
             code = await PumpAsync(socket, subscription, sendLimit, leaving.Token).ConfigureAwait(false);
@@ -64,16 +79,19 @@ public static class LiveSession
         {
             // The stream changed under this viewer in a way its writer cannot follow. A new connection starts clean.
             code = (WebSocketCloseStatus)CloseRestarted;
+            fault = error;
         }
         catch (Exception error) when (error is OperationCanceledException or WebSocketException or IOException or ObjectDisposedException)
         {
             // The viewer left, the send timed out, or the host stops.
+            viewerGone = !cancellation.IsCancellationRequested;
         }
 #pragma warning disable CA1031 // One viewer's bug ends that viewer's session and nothing else: not the endpoint that runs it, not the stream.
-        catch (Exception)
+        catch (Exception error)
 #pragma warning restore CA1031
         {
             code = WebSocketCloseStatus.InternalServerError;
+            fault = error;
         }
         finally
         {
@@ -92,12 +110,15 @@ public static class LiveSession
             await watching.CancelAsync().ConfigureAwait(false);
             await viewerLeft.ConfigureAwait(false);
         }
+
+        return new LiveSessionOutcome((int)code, viewerGone, fault);
     }
 
     /// <summary>Sends until the subscription ends. Returns the code to close with.</summary>
     private static async Task<WebSocketCloseStatus> PumpAsync(WebSocket socket, LiveSubscription subscription, TimeSpan sendLimit, CancellationToken leaving)
     {
-        var fragmenter = new LiveFragmenter(subscription.Configuration);
+        TimeSpan? told = subscription.CameraOffset;
+        var fragmenter = new LiveFragmenter(subscription.Configuration, told);
 
         // Once the subscription has ended, nothing more is sent: what is still queued is behind
         // the live edge the viewer is about to reconnect to.
@@ -116,6 +137,14 @@ public static class LiveSession
             while (subscription.End == LiveEnd.None && frames.TryRead(out AccessUnit? unit))
             {
                 subscription.Taken(unit);
+
+                // The camera's clock, when it is first known or has moved by a millisecond or more.
+                if (subscription.CameraOffset is { } offset && (told is not { } said || (offset - said).Duration() >= ClockStep))
+                {
+                    told = offset;
+                    await SendAsync(socket, [LiveFragmenter.Clock(offset)], sendLimit, leaving).ConfigureAwait(false);
+                }
+
                 await SendAsync(socket, fragmenter.Push(unit), sendLimit, leaving).ConfigureAwait(false);
             }
         }

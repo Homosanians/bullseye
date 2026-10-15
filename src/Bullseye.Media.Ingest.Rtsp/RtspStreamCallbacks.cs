@@ -27,9 +27,12 @@ public sealed record RtspStreamTracks(VideoCodec Video, RtspAudioTrack? Audio);
 
 /// <summary>
 /// An RTCP sender report: the camera's own wall clock (<paramref name="NtpTime"/>) for one
-/// RTP timestamp of one track. Reported as received; the timeline does not use it yet.
+/// RTP timestamp of one track, and where that timestamp lies on the track's timeline
+/// (<paramref name="Time"/>), null while the track has no timeline yet. The timeline does not
+/// follow the camera's clock; the difference of the two is what lines up two streams of one
+/// camera, whose timelines are anchored apart (each at the arrival of its own first packet).
 /// </summary>
-public sealed record RtcpSenderReport(RtspTrackKind Track, DateTimeOffset NtpTime, uint RtpTimestamp);
+public sealed record RtcpSenderReport(RtspTrackKind Track, DateTimeOffset NtpTime, uint RtpTimestamp, MediaTime? Time = null);
 
 /// <summary>
 /// Where a stream delivers what it receives. Every callback runs on the session's receive

@@ -15,6 +15,12 @@ public sealed record MediaTicket(string CameraId, string Stream, string Use, Dat
 {
     public const string UseLive = "live";
     public const string UseRecordings = "recordings";
+
+    /// <summary>
+    /// Live view of a stream of a camera that is being adopted: the ticket's camera is the preview id. A preview id may be
+    /// spelled like a configured camera's id, so a ticket of this use never opens a camera, and a live ticket never a preview.
+    /// </summary>
+    public const string UsePreview = "preview";
 }
 
 /// <summary>

@@ -91,17 +91,18 @@ internal sealed class RecordingRun : IAsyncDisposable
     {
         get
         {
-            StreamPipeline[] receiving = [.. Core.Streams.Where(HasFrames)];
+            // Counted over every session: right after a reconnect the meter of the new session has no frame yet.
+            StreamPipeline[] receiving = [.. Core.Streams.Where(stream => stream.FramesReceived > 0)];
             Assert.NotEmpty(receiving);
             return receiving;
         }
     }
 
-    /// <summary>True once a stream's first frame is in its GOP cache, where <see cref="NewestFrame"/> reads it.</summary>
+    /// <summary>True once the stream's meter has a frame of the current session, where <see cref="NewestFrame"/> reads it.</summary>
     public static bool HasFrames(StreamPipeline stream)
     {
         ArgumentNullException.ThrowIfNull(stream);
-        return stream.Cache.Bytes > 0;
+        return stream.Meter.Read().LastFrame is not null;
     }
 
     /// <summary>Everything logged so far.</summary>
@@ -211,13 +212,17 @@ internal sealed class RecordingRun : IAsyncDisposable
                 string.Join(", ", had.Select(stream => $"{stream.Key.CameraId}/{stream.Key.StreamName} {stream.Key.FramesReceived - stream.Value} of {more}")));
     }
 
-    /// <summary>The time of the newest frame a stream has received, which its GOP cache holds.</summary>
+    /// <summary>
+    /// The time of the newest frame a stream has received, as its meter has it: the meter keeps it after the session
+    /// ended, until a new session begins. (The GOP cache does not: live view empties it when a session ends, so that no
+    /// viewer is given a picture that no longer moves.)
+    /// </summary>
     public static DateTimeOffset NewestFrame(StreamPipeline stream)
     {
         ArgumentNullException.ThrowIfNull(stream);
-        IReadOnlyList<AccessUnit> cached = stream.Cache.Snapshot();
-        Assert.True(cached.Count > 0, $"{stream.CameraId}/{stream.StreamName} has no frame in its cache.");
-        return cached[^1].Time.ToUtc();
+        MediaTime? last = stream.Meter.Read().LastFrame;
+        Assert.True(last is not null, $"{stream.CameraId}/{stream.StreamName} has no frame in its meter.");
+        return last.Value.ToUtc();
     }
 
     public async ValueTask DisposeAsync()

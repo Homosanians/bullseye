@@ -1,9 +1,12 @@
+using System.Net;
 using Bullseye.Diagnostics;
+using Bullseye.Media.Delivery;
 using Bullseye.Media.Domain;
 using Bullseye.Media.Ingest.Rtsp;
 using Bullseye.Media.Mp4;
 using Bullseye.Media.Recording;
 using Bullseye.Media.Storage;
+using Bullseye.Security;
 using Microsoft.Extensions.Logging;
 
 namespace Bullseye.Media.Host;
@@ -51,6 +54,15 @@ public sealed class StreamPipelineServices
     /// makes one for each pipeline (a sink belongs to one recorder), so services that carry it are not shared.
     /// </summary>
     public SegmentEvents? Events { get; init; }
+
+    /// <summary>The memory the live viewers of every stream of the process share; null for none beyond each viewer's own cap.</summary>
+    public LiveMemoryBudget? LiveBudget { get; init; }
+
+    /// <summary>
+    /// Which addresses the stream's RTSP session may connect to, judged at every connect after the name is resolved;
+    /// null for any. Serve mode gives the rule the control plane's wizard applies (<see cref="CameraAddresses.MayReach"/>).
+    /// </summary>
+    public Func<IPAddress, bool>? MayConnectTo { get; init; }
 }
 
 /// <summary>
@@ -98,8 +110,11 @@ public sealed class StreamPipeline
     private int _sessionKeyframes;
     private readonly TaskCompletionSource _measured = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
+    private const long NoFrameYet = long.MinValue;
+
     private long _silenceTicks;
     private long _framesReceived;
+    private long _lastFrameAt = NoFrameYet;
     private long _sessions;
     private int _state = (int)StreamState.Connecting;
 
@@ -127,9 +142,10 @@ public sealed class StreamPipeline
 
             // Asked by the session at every check of its watchdog, so a new timeout needs no new session.
             LiveSilenceTimeout = () => SilenceTimeout,
+            MayConnectTo = services.MayConnectTo,
         };
 
-        Cache = new GopCache(services.GopCacheBytes);
+        Hub = new LiveHub(services.GopCacheBytes, budget: services.LiveBudget);
         Recorder = new StreamRecorder(
             camera.Id,
             stream.Role,
@@ -156,8 +172,30 @@ public sealed class StreamPipeline
 
     public string StreamName => _options.RoleName;
 
-    /// <summary>The last complete group of pictures and the one in progress, for a viewer that joins.</summary>
-    public GopCache Cache { get; }
+    /// <summary>
+    /// Fans the stream out to its live viewers and holds its GOP cache. A stream that is not recorded feeds it all the
+    /// same, and so does every frame the write queue drops: live view does not depend on recording.
+    /// </summary>
+    public LiveHub Hub { get; }
+
+    /// <summary>
+    /// The last complete group of pictures and the one in progress of the current stretch of frames that join up. Read it
+    /// each time: a new session or a break starts a new one.
+    /// </summary>
+    public GopCache Cache => Hub.Cache;
+
+    /// <summary>
+    /// How long ago, on the pipeline's clock, the newest video frame arrived; null before the first. A live viewer is not
+    /// started on a cache this old, which would show "live" over a picture that no longer moves.
+    /// </summary>
+    public TimeSpan? SinceLastFrame
+    {
+        get
+        {
+            long at = Interlocked.Read(ref _lastFrameAt);
+            return at == NoFrameYet ? null : _time.GetElapsedTime(at);
+        }
+    }
 
     public StreamRecorder Recorder { get; }
 
@@ -276,10 +314,14 @@ public sealed class StreamPipeline
                     Meter.Reset();
                     _sessionKeyframes = 0;
                     _waitingForKeyframe = false;
+
+                    // Recording first, then live view, which is told of every session whether the stream is recorded or not.
                     if (_recorded)
                     {
                         Feed.BeginSession(tracks.Video);
                     }
+
+                    Hub.BeginSession(tracks.Video);
                 }
             },
             Video = unit =>
@@ -292,10 +334,22 @@ public sealed class StreamPipeline
                     }
 
                     Interlocked.Increment(ref _framesReceived);
+                    Interlocked.Exchange(ref _lastFrameAt, _time.GetTimestamp());
 
-                    // Live view and what is measured come first and do not depend on recording: a frame the write
-                    // queue drops still reaches the cache, and a stream that is not recorded is still measured.
-                    Cache.Append(unit);
+                    // Recording first. A stream turned on mid-session is given nothing until a keyframe.
+                    if (_recorded && _waitingForKeyframe && unit.IsKeyframe)
+                    {
+                        _waitingForKeyframe = false;
+                    }
+
+                    if (_recorded && !_waitingForKeyframe)
+                    {
+                        Feed.Append(unit);
+                    }
+
+                    // Live view and what is measured do not depend on recording: a frame the write queue drops still
+                    // reaches the hub, and a stream that is not recorded is still shown and measured. Neither waits.
+                    Hub.Publish(unit);
                     Meter.Add(unit);
                     if (unit.IsKeyframe)
                     {
@@ -305,23 +359,23 @@ public sealed class StreamPipeline
                             _measured.TrySetResult();
                         }
                     }
-
-                    if (!_recorded)
+                }
+            },
+            SenderReport = report =>
+            {
+                // The camera's clock for a moment of the video timeline: what lines this stream up with
+                // the camera's other one in a viewer's hand-over. Audio's clock is not the picture's.
+                lock (_recording)
+                {
+                    if (_closed)
                     {
                         return;
                     }
 
-                    if (_waitingForKeyframe)
+                    if (report.Track == RtspTrackKind.Video && report.Time is { } time)
                     {
-                        if (!unit.IsKeyframe)
-                        {
-                            return;
-                        }
-
-                        _waitingForKeyframe = false;
+                        Hub.CameraClock(time, report.NtpTime);
                     }
-
-                    Feed.Append(unit);
                 }
             },
             SessionEnded = _ =>
@@ -341,6 +395,9 @@ public sealed class StreamPipeline
                     {
                         Feed.Complete();
                     }
+
+                    // Without this, viewers would freeze on the last picture, and a new one would be given it as live.
+                    Hub.EndSession();
                 }
             },
         };
@@ -451,6 +508,12 @@ public sealed class StreamPipeline
             Volatile.Write(ref _state, (int)StreamState.Stopped);
             _sessionCodec = null;
             Feed.Complete();
+
+            // Under the lock, so nothing the receiver still delivers can reach the hub after its end. Every viewer is
+            // ended as restarted first (a stream restarted for a new configuration is there again at once), then the
+            // hub is closed for good.
+            Hub.EndSession();
+            Hub.Close();
         }
     }
 }

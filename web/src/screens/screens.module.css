@@ -756,3 +756,83 @@
 .timelineZone {
   flex-basis: 100%;
 }
+
+/* ---------- One-camera view (Task 41) ---------- */
+
+/*
+ * The button that opens a tile large lies over its picture, under the label and the switch,
+ * so that a click anywhere on the picture opens it and the name and the switch keep theirs.
+ */
+.tileOpen {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.tileOpen:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: -2px;
+}
+
+/*
+ * The opened tile covers the screen area, over the grid, which stays as it is underneath:
+ * its slot keeps its 16:9 box, so nothing in the grid moves and the scroll position holds.
+ * It is the same element with the same two videos as in the grid, so the picture never goes
+ * away. No zoom animation, for anyone: the picture is simply there, larger.
+ */
+.stageSlot {
+  aspect-ratio: 16 / 9;
+}
+
+.tileStaged {
+  position: fixed;
+  z-index: 10;
+  top: var(--size-topbar);
+  right: 0;
+  bottom: 0;
+  left: var(--size-rail);
+  aspect-ratio: auto;
+  border-radius: 0;
+}
+
+.stageCaption {
+  top: var(--space-2);
+  left: var(--space-2);
+  padding: var(--space-2);
+}
+
+.stageHeading {
+  margin: 0;
+  overflow: hidden;
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-bold);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.stageHeading:focus {
+  outline: none;
+}
+
+.stageHeading:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+}
+
+.stageBack {
+  position: absolute;
+  z-index: 3;
+  top: var(--space-2);
+  right: var(--space-2);
+}
+
+/* Why the picture is not on the stream asked for: the third line of the label. */
+.tileNote {
+  max-width: 40ch;
+  white-space: normal;
+}

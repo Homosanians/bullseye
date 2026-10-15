@@ -13,8 +13,6 @@ namespace Bullseye.Tests.Unit.Delivery;
 /// </summary>
 public class LiveSessionTests
 {
-    private const string Description = "{\"type\":\"init\",\"codec\":\"avc1.64001F\",\"width\":640,\"height\":360}";
-
     private static LiveHub Started(params AccessUnit[] units)
     {
         var hub = new LiveHub(1024 * 1024);
@@ -27,7 +25,7 @@ public class LiveSessionTests
         return hub;
     }
 
-    private static Task Run(LiveViewer viewer, LiveSubscription subscription, TimeSpan? sendTimeout = null, CancellationToken cancellation = default) =>
+    private static Task<LiveSessionOutcome> Run(LiveViewer viewer, LiveSubscription subscription, TimeSpan? sendTimeout = null, CancellationToken cancellation = default) =>
         LiveSession.RunAsync(viewer.Server, subscription, cancellation, sendTimeout).WaitAsync(LiveViewer.Patience, CancellationToken.None);
 
     [Fact]
@@ -50,13 +48,42 @@ public class LiveSessionTests
         IReadOnlyList<ReceivedMessage> messages = viewer.Messages;
         Assert.Equal(7, messages.Count);
         Assert.True(messages[0].IsText);
-        Assert.Equal(Description, messages[0].Text);
+        Assert.Equal(LiveFragmenterTests.Description(1000 * S), messages[0].Text);
         Assert.Equal(["ftyp", "moov"], Mp4Box.Parse(messages[1].Payload).Select(box => box.Type));
         Assert.All(viewer.Fragments, fragment => Assert.Equal(["moof", "mdat"], Mp4Box.Parse(fragment.Payload).Select(box => box.Type)));
         Assert.Equal(
             [Fragment(0, F, 1), Fragment(F, F, 1), Fragment(2 * F, F, 1), Fragment(3 * F, S - (3 * F), 1), Fragment(S, F, 1)],
             viewer.Scan().Fragments);
         Assert.Equal(0, hub.Viewers);
+    }
+
+    [Fact]
+    public async Task A_viewer_is_told_when_the_cameras_clock_is_learnt_or_moves_and_not_otherwise()
+    {
+        LiveHub hub = Started(Key(0), Delta(F));
+        await using LiveViewer viewer = await LiveViewer.ConnectAsync();
+        Task session = Run(viewer, hub.Subscribe()!);
+        await viewer.UntilAsync(3);
+
+        hub.CameraClock(At(F), StartUtc.AddMilliseconds(40 + 250));
+        hub.Publish(Delta(2 * F));
+        await viewer.UntilAsync(5);
+        hub.CameraClock(At(2 * F), StartUtc.AddMilliseconds(80 + 250.4));
+        hub.Publish(Delta(3 * F));
+        await viewer.UntilAsync(6);
+        hub.CameraClock(At(3 * F), StartUtc.AddMilliseconds(120 + 252));
+        hub.Publish(Delta(4 * F));
+        await viewer.UntilAsync(8);
+        hub.Close();
+        await viewer.ClosedAsync();
+        await session;
+
+        // The description, the init segment, a fragment; then the clock in front of the next
+        // fragment, nothing for a move of less than a millisecond, and the next move.
+        IReadOnlyList<ReceivedMessage> messages = viewer.Messages;
+        Assert.Equal([true, false, false, true, false, false, true, false], messages.Select(message => message.IsText));
+        Assert.Equal("{\"type\":\"clock\",\"cameraOffsetMs\":250}", messages[3].Text);
+        Assert.Equal("{\"type\":\"clock\",\"cameraOffsetMs\":252}", messages[6].Text);
     }
 
     [Fact]
@@ -308,7 +335,7 @@ public class LiveSessionTests
         await viewer.ClosedAsync();
         await session;
 
-        Assert.Equal(Description, viewer.Messages[0].Text);
+        Assert.Equal(LiveFragmenterTests.Description(S), viewer.Messages[0].Text);
         Assert.Equal([Fragment(0, F, 1), Fragment(F, F, 1)], viewer.Scan().Fragments);
     }
 
