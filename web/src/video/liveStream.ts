@@ -22,11 +22,12 @@
  *         for a moment and answers 4004: for RESTART_GRACE_MS after the 4001 that is expected,
  *         changes nothing that is shown, and is asked again every RESTART_RETRY_MS
  *   4002  this viewer was too slow: connect again after the usual wait
- *   4004  no such stream, no keyframe yet, the recorder does not answer, or every viewer place
- *         is taken: wait one second, then two (never more: a camera coming back should show
- *         soon), and say "waiting"
- *   1001  the server is going away: wait at least a second
- *   else  (1006: the connection broke or was refused) the usual wait
+ *   4004  no such stream, no keyframe yet, or every viewer place is taken: wait one second,
+ *         then two (never more: a camera coming back should show soon), and say "waiting"
+ *   1001  the server is going away (or the preview's adoption ended): wait at least a second
+ *   4401  the session ended: the next attempt is refused, and the session check then says signed out
+ *   else  (1006: the connection broke or was refused, a recorder that does not answer
+ *         included: the control host refuses the upgrade with 503) the usual wait
  *
  * The usual wait doubles from half a second to five seconds with every failure in a row. The
  * count of failures starts over only after STABLE_PLAY_MS of playback on one connection: the

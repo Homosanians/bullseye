@@ -69,15 +69,42 @@ internal sealed class MediaCoreTestServer : IAsyncDisposable
         WebApplication app = builder.Build();
         app.UseWebSockets();
         app.MapGrpcService<Service>();
-        app.MapGet("/recordings/{camera}/{stream}/{start}", (HttpContext context, string camera, string stream, string start) =>
+        app.MapGet("/recordings/{camera}/{stream}/{start}", async (HttpContext context, string camera, string stream, string start) =>
         {
             state.Seen(context);
+            state.Video.Enqueue(VideoRequest.Of(context));
+            if (state.Recordings is { } answer)
+            {
+                await answer(context, camera, stream, start);
+                return Results.Empty;
+            }
+
             state.Segments.Enqueue((camera, stream, start, context.Request.Headers.Authorization.ToString(), context.Request.Headers.Range.ToString()));
             return Results.Bytes([1, 2, 3, 4], "video/mp4");
+        });
+        app.Map("/preview/{id}/{stream}", async (HttpContext context, string id, string stream) =>
+        {
+            state.Seen(context);
+            state.Video.Enqueue(VideoRequest.Of(context));
+            if (state.Preview is { } answer)
+            {
+                await answer(context, id, stream);
+            }
+            else
+            {
+                context.Response.StatusCode = StatusCodes.Status404NotFound;
+            }
         });
         app.Map("/live/{camera}/{stream}", async (HttpContext context, string camera, string stream) =>
         {
             state.Seen(context);
+            state.Video.Enqueue(VideoRequest.Of(context));
+            if (state.Live is { } answer)
+            {
+                await answer(context, camera, stream);
+                return Results.Empty;
+            }
+
             if (!context.WebSockets.IsWebSocketRequest)
             {
                 return Results.BadRequest();
@@ -132,8 +159,30 @@ internal sealed class MediaCoreTestServer : IAsyncDisposable
 
         public int Requests => ClientCertificates.Count;
 
+        /// <summary>Every video request (live, preview, recordings), with its headers, in order.</summary>
+        public ConcurrentQueue<VideoRequest> Video { get; } = new();
+
+        /// <summary>Set: answers <c>/live/{camera}/{stream}</c> instead of the built-in answer.</summary>
+        public Func<HttpContext, string, string, Task>? Live { get; set; }
+
+        /// <summary>Set: answers <c>/preview/{id}/{stream}</c>; unset, it is 404.</summary>
+        public Func<HttpContext, string, string, Task>? Preview { get; set; }
+
+        /// <summary>Set: answers <c>/recordings/{camera}/{stream}/{start}</c> instead of the built-in four bytes.</summary>
+        public Func<HttpContext, string, string, string, Task>? Recordings { get; set; }
+
         public void Seen(HttpContext context) =>
             ClientCertificates.Enqueue(context.Connection.ClientCertificate?.GetCertHashString(System.Security.Cryptography.HashAlgorithmName.SHA256) ?? "none");
+    }
+
+    /// <summary>One video request as the media core saw it: its path, protocol, and every header but the ticket's value.</summary>
+    internal sealed record VideoRequest(string Path, string Protocol, IReadOnlyDictionary<string, string> Headers, string Authorization)
+    {
+        public static VideoRequest Of(HttpContext context) => new(
+            context.Request.Path.Value ?? string.Empty,
+            context.Request.Protocol,
+            context.Request.Headers.ToDictionary(header => header.Key, header => header.Value.ToString(), StringComparer.OrdinalIgnoreCase),
+            context.Request.Headers.Authorization.ToString());
     }
 
     private sealed class Service(State state) : Wire.MediaCoreControl.MediaCoreControlBase

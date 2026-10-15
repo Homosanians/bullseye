@@ -132,45 +132,26 @@ public sealed class GrpcMediaCore : IMediaCore, IDisposable
         await CallAsync(options => _client.StopPreviewAsync(new Wire.StopPreviewRequest { PreviewId = previewId }, options), CallTimeout, cancellation).ConfigureAwait(false);
     }
 
-    public async Task<WebSocket> OpenLiveAsync(string camera, string stream, string ticket, CancellationToken cancellation)
+    public Task<WebSocket> OpenLiveAsync(string camera, string stream, string ticket, CancellationToken cancellation)
     {
         RequireId(camera, nameof(camera));
         RequireStream(stream);
         ArgumentNullException.ThrowIfNull(ticket);
-        var socket = new ClientWebSocket();
-        socket.Options.HttpVersion = HttpVersion.Version11;
-        socket.Options.HttpVersionPolicy = HttpVersionPolicy.RequestVersionExact;
-        socket.Options.SetRequestHeader("Authorization", "Bearer " + ticket);
-        var address = new UriBuilder(_address) { Scheme = "wss", Path = $"/live/{Uri.EscapeDataString(camera)}/{Uri.EscapeDataString(stream)}" }.Uri;
-        using var timeout = new CancellationTokenSource(CallTimeout, _time);
-        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellation, timeout.Token);
-        try
-        {
-            // The same identity and the same check of the server as the control calls.
-            using var invoker = new HttpMessageInvoker(_videoHandler, disposeHandler: false);
-            await socket.ConnectAsync(address, invoker, linked.Token).ConfigureAwait(false);
-            return socket;
-        }
-        catch (OperationCanceledException) when (timeout.IsCancellationRequested && !cancellation.IsCancellationRequested)
-        {
-            socket.Dispose();
-            throw new MediaUnavailableException("The media core did not open the stream in time.");
-        }
-        catch (Exception error) when (error is WebSocketException or HttpRequestException or IOException or AuthenticationException)
-        {
-            socket.Dispose();
-            throw new MediaUnavailableException("The media core did not open the stream.", error);
-        }
-        catch
-        {
-            socket.Dispose();
-            throw;
-        }
+        return OpenSocketAsync("live", camera, stream, ticket, cancellation);
+    }
+
+    public Task<WebSocket> OpenPreviewAsync(string previewId, string stream, string ticket, CancellationToken cancellation)
+    {
+        RequireId(previewId, nameof(previewId));
+        RequireStream(stream);
+        ArgumentNullException.ThrowIfNull(ticket);
+        return OpenSocketAsync("preview", previewId, stream, ticket, cancellation);
     }
 
     /// <remarks>
-    /// Bounded only by the caller's token and the connection's own time limit: a time limit of this
-    /// method's would also cut the body, which is read after it returns.
+    /// The headers must come within <see cref="CallTimeout"/> on the injected clock; the body, read
+    /// after this returns, is bounded only by the caller's token (a paused player reads nothing for
+    /// as long as it likes). The time limit is let go of before this returns, so it never cuts the body.
     /// </remarks>
     public async Task<HttpResponseMessage> GetSegmentAsync(string camera, string stream, long startMs, string ticket, string? range, CancellationToken cancellation)
     {
@@ -185,9 +166,19 @@ public sealed class GrpcMediaCore : IMediaCore, IDisposable
             request.Headers.TryAddWithoutValidation("Range", range);
         }
 
+        using var timeout = new CancellationTokenSource(CallTimeout, _time);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellation, timeout.Token);
         try
         {
-            return await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellation).ConfigureAwait(false);
+            HttpResponseMessage response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, linked.Token).ConfigureAwait(false);
+
+            // From here the body is read on the caller's token alone: the time limit must not fire into it.
+            timeout.Dispose();
+            return response;
+        }
+        catch (OperationCanceledException) when (timeout.IsCancellationRequested && !cancellation.IsCancellationRequested)
+        {
+            throw new MediaUnavailableException("The media core did not answer in time.");
         }
         catch (HttpRequestException error)
         {
@@ -221,6 +212,51 @@ public sealed class GrpcMediaCore : IMediaCore, IDisposable
         if (stream is not ("main" or "sub"))
         {
             throw new ArgumentException("A stream is main or sub.", nameof(stream));
+        }
+    }
+
+    /// <summary>
+    /// Opens <c>/{route}/{id}/{stream}</c> over HTTP/1.1 with the ticket, through the same identity
+    /// and the same check of the server as the control calls. Nothing of the browser's request
+    /// (its cookies, its <c>Origin</c>, any <c>X-Forwarded-*</c>) is in it: this request is made here.
+    /// </summary>
+    private async Task<WebSocket> OpenSocketAsync(string route, string id, string stream, string ticket, CancellationToken cancellation)
+    {
+        var socket = new ClientWebSocket();
+        socket.Options.HttpVersion = HttpVersion.Version11;
+        socket.Options.HttpVersionPolicy = HttpVersionPolicy.RequestVersionExact;
+        socket.Options.CollectHttpResponseDetails = true;
+        socket.Options.SetRequestHeader("Authorization", "Bearer " + ticket);
+        var address = new UriBuilder(_address) { Scheme = "wss", Path = $"/{route}/{Uri.EscapeDataString(id)}/{Uri.EscapeDataString(stream)}" }.Uri;
+        using var timeout = new CancellationTokenSource(CallTimeout, _time);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellation, timeout.Token);
+        try
+        {
+            using var invoker = new HttpMessageInvoker(_videoHandler, disposeHandler: false);
+            await socket.ConnectAsync(address, invoker, linked.Token).ConfigureAwait(false);
+            return socket;
+        }
+        catch (OperationCanceledException) when (timeout.IsCancellationRequested && !cancellation.IsCancellationRequested)
+        {
+            socket.Dispose();
+            throw new MediaUnavailableException("The media core did not open the stream in time.");
+        }
+        catch (WebSocketException error) when (socket.HttpStatusCode is not (0 or HttpStatusCode.SwitchingProtocols))
+        {
+            // The media core answered, with a status instead of the upgrade.
+            int status = (int)socket.HttpStatusCode;
+            socket.Dispose();
+            throw new MediaStreamRefusedException(string.Create(CultureInfo.InvariantCulture, $"The media core answered {status} instead of opening the stream."), error) { Status = status };
+        }
+        catch (Exception error) when (error is WebSocketException or HttpRequestException or IOException or AuthenticationException)
+        {
+            socket.Dispose();
+            throw new MediaUnavailableException("The media core did not open the stream.", error);
+        }
+        catch
+        {
+            socket.Dispose();
+            throw;
         }
     }
 

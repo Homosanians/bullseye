@@ -30,14 +30,10 @@ const API_ONLY: readonly string[] = [
 ];
 
 /**
- * Routes this app already calls and the server does not serve yet. Each server task removes
- * its routes from this list; the list is empty when Phase 1 is done, and Task 28 says so.
+ * Routes this app already calls and the server does not serve yet. Phase 1 is done: every
+ * route this app calls is served (the video relay of Task 28 was the last).
  */
-const NOT_YET_SERVED: readonly string[] = [
-  'GET devices/{id}/coverage',
-  'GET devices/{id}/segments',
-  ...MEDIA_ROUTES,
-];
+const NOT_YET_SERVED: readonly string[] = [];
 
 const known: readonly string[] = [...ROUTES, ...MEDIA_ROUTES];
 

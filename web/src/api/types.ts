@@ -57,6 +57,8 @@ export const PROBLEM_SESSION_REQUIRED = 'urn:bullseye:problem:session-required';
 export const PROBLEM_SIGN_IN_REFUSED = 'urn:bullseye:problem:sign-in-refused';
 /** 429: too many failed sign-ins; `Retry-After` says when to try again. */
 export const PROBLEM_TOO_MANY_ATTEMPTS = 'urn:bullseye:problem:too-many-attempts';
+/** 429: this session reads as many recording files at once as it may (eight); `Retry-After` says when to ask again. */
+export const PROBLEM_TOO_MANY_RECORDINGS = 'urn:bullseye:problem:too-many-recordings';
 /** 409: the first account exists already. */
 export const PROBLEM_SETUP_DONE = 'urn:bullseye:problem:setup-done';
 /**
@@ -548,7 +550,8 @@ export interface ApiRoutes {
   'GET devices/{id}/coverage': Route<undefined, Coverage>;
   /**
    * Query: `stream` (`main` or `sub`), `from`, `to`, all required; the same range rules and
-   * errors as coverage. Every segment that overlaps the range, oldest first.
+   * errors as coverage, except that the range is at most 8 days (the player asks for minutes).
+   * Every segment that overlaps the range, oldest first.
    */
   'GET devices/{id}/segments': Route<undefined, ListResponse<RecordedSegment>>;
   'GET discovery/cameras': Route<undefined, ListResponse<DiscoveredCamera>>;
@@ -630,10 +633,14 @@ export const ALL_ROUTES_LISTED: UnlistedRoute extends never ? true : never = tru
  *
  * The session cookie authenticates these requests like any other; there is no ticket in the
  * address. A socket closes with 4001 (the stream restarted: reconnect now), 4002 (this viewer was
- * too slow: reconnect), 4004 (no such stream, it has no keyframe yet, or the recorder does not answer: try again shortly) or
- * 1001 (going away). A refused upgrade cannot carry a body, so a lost session shows as a failed
- * connection: ask `GET session`. The recording file answers 401, 404 and 503
- * (`PROBLEM_MEDIA_UNAVAILABLE`) as problem details.
+ * too slow: reconnect), 4004 (no such stream, it has no keyframe yet, or every viewer place is taken: try again shortly) or
+ * 1001 (going away: the server stops, or the preview's adoption ended) or 4401 (the session that
+ * opened it ended: signed out, password changed, lapsed; connecting again is refused with 401). Anything that is refused
+ * is refused before the upgrade, with a status a browser cannot read: 401 (no session), 403, 404
+ * (no such camera, adoption or stream) or 503 (the recorder does not answer). It shows as a
+ * failed connection: ask `GET session`. The recording file answers 200, 206 and 416 with the
+ * recorder's own `Content-Range`, `Accept-Ranges` and `Cache-Control`, and 401, 404, 429
+ * (`PROBLEM_TOO_MANY_RECORDINGS`, eight files at once) and 503 (`PROBLEM_MEDIA_UNAVAILABLE`) as problem details.
  */
 export const MEDIA_ROUTES = [
   'GET devices/{id}/live/{stream}',
