@@ -8,6 +8,7 @@ import { LiveGridContext, type LiveGridShared } from '../video/context';
 import { ConnectionSlots, PreparedOne, sharedSessionCheck } from '../video/liveGrid';
 import type { ScreenProps } from './areas';
 import { describeError } from './errors';
+import { focusIsFree } from './focusFree';
 import { LiveTile } from './LiveTile';
 import styles from './screens.module.css';
 import { SystemCards } from './SystemCards';
@@ -232,10 +233,14 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
     before.current = stagedId;
     if (stagedId !== null && pickedHere.current === stagedId) {
       // A thumbnail was picked: the focus stays in the list, on the camera now shown large.
+      // Only while the focus is still where the pick left it: on the thumbnail that was
+      // pressed (now the large picture) or nowhere, if that button went away. A user who has
+      // gone on to another control keeps it.
       pickedHere.current = null;
-      [...(grid.current?.querySelectorAll<HTMLElement>('[data-current]') ?? [])]
-        .find((marker) => marker.dataset.current === stagedId)
-        ?.focus({ preventScroll: true });
+      const marker = [
+        ...(grid.current?.querySelectorAll<HTMLElement>('[data-current]') ?? []),
+      ].find((item) => item.dataset.current === stagedId);
+      if (focusIsFree(marker?.closest('li'))) marker?.focus({ preventScroll: true });
       return;
     }
     if (was === stagedId || stagedId !== null || was === null) return;
@@ -252,7 +257,10 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
       (figure) => figure.dataset.device === back,
     );
     const opener = tile?.querySelector<HTMLElement>('[data-open]');
-    if (opener) {
+    // The view's controls are gone with it, so the focus is nowhere, or still in the list; a
+    // user who has gone elsewhere since (the rail, the top bar) keeps the focus there.
+    const free = focusIsFree(grid.current);
+    if (opener && free) {
       // The focus coming back is not the user's wish to open the camera again (see LiveTile).
       opener.dataset.returning = '';
       opener.focus({ preventScroll: true });
@@ -260,7 +268,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
     }
     // Another camera was picked in the view than the one opened: the scroll position kept is
     // the first one's, so the tile with the focus is brought into view.
-    if (tile && back !== openedFrom.current && typeof tile.scrollIntoView === 'function') {
+    if (free && tile && back !== openedFrom.current && typeof tile.scrollIntoView === 'function') {
       tile.scrollIntoView({ block: 'nearest' });
     }
     openedFrom.current = null;

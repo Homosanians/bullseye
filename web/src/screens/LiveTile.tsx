@@ -9,6 +9,7 @@ import { LiveGridContext, LiveSocketContext } from '../video/context';
 import { Lingering, OFFLINE_RETRY_MS, type ConnectionSlots } from '../video/liveGrid';
 import { LivePlayer, type SwitchFailure } from '../video/livePlayer';
 import type { LiveState } from '../video/liveStream';
+import { focusIsFree } from './focusFree';
 import styles from './screens.module.css';
 import { StageControls, type StagePause, type StageQuality } from './StageControls';
 
@@ -462,7 +463,10 @@ export function LiveTile({
   useEffect(() => {
     if (!staged) return;
     quietUntil.current = Date.now() + STAGE_QUIET_MS;
-    if (focusHeading.current) heading.current?.focus();
+    // Only while the focus is where the opening left it: on this tile's own button (now gone),
+    // or nowhere, as after a reload of the view's address. A view that comes up late, once the
+    // user has gone on to another control, leaves the focus there.
+    if (focusHeading.current && focusIsFree(figure.current)) heading.current?.focus();
     intent.current = { pressed: false, focused: false, hovered: false };
     if (hoverTimer.current !== null) clearTimeout(hoverTimer.current);
     hoverTimer.current = null;

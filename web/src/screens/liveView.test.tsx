@@ -486,6 +486,47 @@ test('a thumbnail picked and left before it was drawn large still takes the focu
   expect(screen.getByRole('button', { name: 'Show Orchard large' })).toHaveFocus();
 });
 
+test('a view or a pick that is drawn after the user went on to another control does not take its focus', async () => {
+  renderRoute();
+  const elsewhere = document.createElement('button');
+  elsewhere.textContent = 'Elsewhere';
+  document.body.append(elsewhere);
+  try {
+    // Opened, and the user is on another control before the view is drawn.
+    const gate = await screen.findByRole('button', { name: 'Show Gate large' });
+    act(() => {
+      gate.click();
+      elsewhere.focus();
+    });
+    expect(await screen.findByRole('heading', { level: 2, name: 'Gate' })).not.toHaveFocus();
+    expect(elsewhere).toHaveFocus();
+
+    // A thumbnail picked, and the same.
+    act(() => {
+      screen.getByRole('button', { name: 'Show Yard large' }).click();
+      elsewhere.focus();
+    });
+    await screen.findByRole('heading', { level: 2, name: 'Yard' });
+    expect(screen.getByRole('button', { name: 'Yard, shown large' })).not.toHaveFocus();
+    expect(elsewhere).toHaveFocus();
+
+    // Closed, and the same: the grid does not take the focus back from it.
+    act(() => {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+      elsewhere.focus();
+    });
+    await waitFor(() => {
+      expect(window.location.hash).toBe('#/live');
+    });
+    await waitFor(() => {
+      expect(screen.queryByRole('heading', { level: 2, name: 'Yard' })).not.toBeInTheDocument();
+    });
+    expect(elsewhere).toHaveFocus();
+  } finally {
+    elsewhere.remove();
+  }
+});
+
 test('a pause ends when the view closes or another camera is picked', async () => {
   frameToCopy();
   try {
