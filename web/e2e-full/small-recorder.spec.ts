@@ -34,6 +34,19 @@ async function expectMoving(video: Locator, width: number, label: string) {
       frames: element.getVideoPlaybackQuality().totalVideoFrames,
       source: element.currentSrc,
     }));
+  // Settled first: a player that has just been given another stream may still move to its
+  // moment (a seek). Playing is half a second of clock over half a second, give or take.
+  await expect
+    .poll(
+      async () => {
+        const before = await sample();
+        await new Promise((resolve) => setTimeout(resolve, 500));
+        const after = await sample();
+        return after.source === before.source && Math.abs(after.at - before.at - 0.5) < 0.3;
+      },
+      { timeout: 15_000, message: `${label}: playing at its own pace` },
+    )
+    .toBe(true);
   const start = await sample();
   await expect
     .poll(async () => (await sample()).at - start.at, {
