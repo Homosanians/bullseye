@@ -75,7 +75,7 @@ jobs:
         run: bash tools/CameraSim/smoke.sh --keep
       # The recorder tests have ffprobe read the files they recorded; with CameraSim required, a missing ffprobe fails them.
       - name: Install ffprobe
-        run: command -v ffmpeg >/dev/null || (sudo apt-get update && sudo apt-get install --yes --no-install-recommends ffmpeg)
+        run: command -v ffmpeg >/dev/null || (sudo -n true 2>/dev/null && sudo apt-get update && sudo apt-get install --yes --no-install-recommends ffmpeg) || { echo "::error::Install ffmpeg on the self-hosted runner (sudo needs a password here)"; exit 1; }
       # Builds the media core host with the tests: one test starts that process and kills it.
       - name: Component tests against CameraSim
         run: >-
@@ -118,7 +118,7 @@ jobs:
       # shellcheck: installed here when the self-hosted runner lacks it. Warnings and errors fail; notes such as "no expansion in
       # single quotes" (the commands smoke.sh runs inside the container) do not.
       - name: Check the shell scripts
-        run: command -v shellcheck >/dev/null || (sudo apt-get update && sudo apt-get install --yes --no-install-recommends shellcheck); shellcheck --severity=warning deploy/supervisor.sh deploy/smoke.sh deploy/e2e.sh
+        run: command -v shellcheck >/dev/null || (sudo -n true 2>/dev/null && sudo apt-get update && sudo apt-get install --yes --no-install-recommends shellcheck) || { echo "::error::Install shellcheck on the self-hosted runner (sudo needs a password here)"; exit 1; }; shellcheck --severity=warning deploy/supervisor.sh deploy/smoke.sh deploy/e2e.sh
       # The whole box through deploy/docker-compose.yml: healthy, linked, either process restarted alone,
       # a clean stop. No camera: recording in the image is the end-to-end test's (Task 36).
       - name: Smoke-test the image
@@ -235,7 +235,7 @@ jobs:
       - name: Install
         run: npm ci --ignore-scripts
       - name: Install the Playwright browser
-        run: npx playwright install --with-deps chromium
+        run: if sudo -n true 2>/dev/null; then npx playwright install --with-deps chromium; else npx playwright install chromium; fi
       # The real bundle, with the API answered by the in-memory mock.
       - name: Build with the mocked API
         run: npm run e2e:build
