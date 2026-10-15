@@ -115,14 +115,18 @@ public sealed class VideoRelayKestrelTests : IAsyncLifetime, IDisposable
     }
 
     /// <summary>A browser's socket, over the HTTP version given, with the session cookie and the page's Origin.</summary>
-    private async Task<ClientWebSocket> SocketAsync(string path, Version version)
+    private async Task<ClientWebSocket> SocketAsync(string path, Version version, bool withCookie = true, string? origin = null)
     {
         var socket = new ClientWebSocket();
         socket.Options.HttpVersion = version;
         socket.Options.HttpVersionPolicy = HttpVersionPolicy.RequestVersionExact;
         socket.Options.CollectHttpResponseDetails = true;
-        socket.Options.SetRequestHeader("Cookie", _cookie);
-        socket.Options.SetRequestHeader("Origin", Origin);
+        if (withCookie)
+        {
+            socket.Options.SetRequestHeader("Cookie", _cookie);
+        }
+
+        socket.Options.SetRequestHeader("Origin", origin ?? Origin);
         socket.Options.KeepAliveInterval = TimeSpan.Zero;
         using var invoker = new HttpMessageInvoker(Handler());
         try
@@ -208,6 +212,24 @@ public sealed class VideoRelayKestrelTests : IAsyncLifetime, IDisposable
         Assert.StartsWith("Bearer ", asked.Authorization, StringComparison.Ordinal);
         Assert.DoesNotContain(asked.Headers.Keys, header => header.Equals("Cookie", StringComparison.OrdinalIgnoreCase) || header.Equals("Origin", StringComparison.OrdinalIgnoreCase) || header.StartsWith("X-Forwarded-", StringComparison.OrdinalIgnoreCase));
         Assert.DoesNotContain(_cookie.Split('=')[1], string.Join("\n", asked.Headers.Values), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("1.1", false, null, 401)]
+    [InlineData("2.0", false, null, 401)]
+    [InlineData("1.1", true, "https://evil.example", 403)]
+    [InlineData("2.0", true, "https://evil.example", 403)]
+    public async Task An_upgrade_without_a_session_or_from_another_site_is_refused_before_the_media_core_hears_of_it(string version, bool withCookie, string? origin, int status)
+    {
+        _core.Calls.Live = (_, _, _) => throw new InvalidOperationException("the relay must not get this far");
+
+        foreach (string path in (string[])["devices/gate/live/sub", "adoptions/0123456789abcdef01234567/preview/main"])
+        {
+            WebSocketException refused = await Assert.ThrowsAsync<WebSocketException>(() => SocketAsync(path, Version.Parse(version), withCookie, origin));
+            Assert.Contains(status.ToString(System.Globalization.CultureInfo.InvariantCulture), refused.Message, StringComparison.Ordinal);
+        }
+
+        Assert.Empty(_core.Calls.Video);
     }
 
     [Theory]
