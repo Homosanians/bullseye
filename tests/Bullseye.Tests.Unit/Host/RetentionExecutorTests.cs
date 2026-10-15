@@ -194,7 +194,68 @@ public sealed class RetentionExecutorTests : IDisposable
         Assert.Equal(35 * U, report.LimitBytes);
         Assert.False(report.FilesystemUnreadable);
         Assert.Equal(3, OnDisk.Count());
+
+        // The share is a share of a volume other data may fill: capping it is what it means, not a problem to raise.
+        Assert.True(report.LimitCapped);
+        Assert.DoesNotContain(report.Alerts, alert => alert.Kind == RetentionAlertKind.LimitUnreachable);
+    }
+
+    [Fact]
+    public async Task A_limit_set_as_bytes_over_what_the_volume_holds_is_capped_the_same_and_raises_the_alert()
+    {
+        _configuration = _configuration with { SpaceLimitBytes = 90 * U };
+        _volume = new VolumeFigures(TotalBytes: 100 * U, FreeBytes: 5 * U);
+        Recorded(3);
+        Recorded(2);
+        Recorded(1);
+
+        RetentionReport report = await Executor().RunOnceAsync(CancellationToken.None);
+
+        Assert.Equal(35 * U, report.FilesystemBytes);
+        Assert.Equal(35 * U, report.LimitBytes);
+        Assert.Equal(3, OnDisk.Count());
+        Assert.True(report.LimitCapped);
         Assert.Contains(report.Alerts, alert => alert.Kind == RetentionAlertKind.LimitUnreachable);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_capped_limit_deletes_the_same_footage_whether_set_as_bytes_or_as_the_share(bool explicitLimit)
+    {
+        // 90 % of 100 is 90; the volume holds what is recorded (40) and what is free (5), less the reserve (15): 30.
+        _configuration = explicitLimit ? _configuration with { SpaceLimitBytes = 90 * U } : _configuration with { SpaceLimitBytes = null, SpaceLimitPercent = 90 };
+        _volume = new VolumeFigures(TotalBytes: 100 * U, FreeBytes: 5 * U);
+        SegmentId[] ids = [Recorded(4), Recorded(3), Recorded(2), Recorded(1)];
+
+        RetentionReport report = await Executor(new RetentionExecutorOptions { MinReserveBytes = 15 * U, ReserveShare = 0 }).RunOnceAsync(CancellationToken.None);
+
+        Assert.True(report.LimitCapped);
+        Assert.Equal((1, 10 * U, 30 * U), (report.Deleted, report.DeletedBytes, report.LimitBytes));
+        Assert.Equal(explicitLimit, report.Alerts.Any(alert => alert.Kind == RetentionAlertKind.LimitUnreachable));
+        Assert.Equal(ids[1..], OnDisk);
+    }
+
+    [Fact]
+    public async Task The_cap_is_logged_once_when_it_starts_and_once_when_it_ends_not_at_every_pass()
+    {
+        _configuration = _configuration with { SpaceLimitBytes = null, SpaceLimitPercent = 90 };
+        _volume = new VolumeFigures(TotalBytes: 100 * U, FreeBytes: 5 * U);
+        Recorded(2);
+        Recorded(1);
+        RetentionExecutor executor = Executor();
+
+        await executor.RunOnceAsync(CancellationToken.None);
+        _volume = new VolumeFigures(TotalBytes: 100 * U, FreeBytes: 6 * U);
+        await executor.RunOnceAsync(CancellationToken.None);
+        Assert.Single(_log.At(LogLevel.Information), line => line.Message.Contains("more than the recordings location can hold", StringComparison.Ordinal));
+
+        _volume = new VolumeFigures(TotalBytes: 100 * U, FreeBytes: 95 * U);
+        RetentionReport freed = await executor.RunOnceAsync(CancellationToken.None);
+        await executor.RunOnceAsync(CancellationToken.None);
+
+        Assert.False(freed.LimitCapped);
+        Assert.Single(_log.At(LogLevel.Information), line => line.Message.Contains("fits the recordings location again", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -634,6 +695,7 @@ public sealed class RetentionExecutorTests : IDisposable
             Global = _configuration.GlobalRetention,
             Cameras = _configuration.Cameras.ToDictionary(camera => camera.Id, camera => camera.Retention, StringComparer.Ordinal),
             SpaceLimitBytes = 600 * U,
+            SpaceLimitIsExplicit = true,
         };
         var everything = new RetentionSnapshot
         {
@@ -927,6 +989,7 @@ public sealed class RetentionExecutorTests : IDisposable
             Global = _configuration.GlobalRetention,
             Cameras = cameras.ToDictionary(camera => camera.Id, camera => camera.Retention, StringComparer.Ordinal),
             SpaceLimitBytes = limit,
+            SpaceLimitIsExplicit = true,
         };
         var everything = new RetentionSnapshot
         {

@@ -156,6 +156,7 @@ public class PlanPropertyTests
             Global = RandomCamera(random),
             Cameras = CameraIds.Where(_ => random.Next(2) == 0).ToDictionary(c => c, _ => RandomCamera(random), StringComparer.Ordinal),
             SpaceLimitBytes = random.Next(5) == 0 ? limit * 2 : limit,
+            SpaceLimitIsExplicit = true,
         };
         var snapshot = new RetentionSnapshot
         {
@@ -474,7 +475,7 @@ public class PlanPropertyTests
             Assert.Equal(oracle.Limit, lockedAlert.LimitBytes);
         }
 
-        Assert.Equal(oracle.Policy.SpaceLimitBytes > oracle.Limit, plan.Alerts.Any(a => a.Kind == RetentionAlertKind.LimitUnreachable));
+        Assert.Equal(oracle.Policy.SpaceLimitIsExplicit && oracle.Policy.SpaceLimitBytes > oracle.Limit, plan.Alerts.Any(a => a.Kind == RetentionAlertKind.LimitUnreachable));
         Assert.Equal(oracle.Limit, plan.Summary.LimitBytes);
         RetentionAlert? notMet = plan.Alerts.SingleOrDefault(a => a.Kind == RetentionAlertKind.LimitNotMet);
         Assert.Equal(kept > oracle.Limit, notMet is not null);
@@ -558,6 +559,19 @@ public class PlanPropertyTests
 
         Footage.AssertSamePlan(first, RetentionPlanner.Plan(snapshot, policy, Footage.Now));
         Footage.AssertSamePlan(first, RetentionPlanner.Plan(reordered, sameValues, Footage.Now));
+    }
+
+    [Theory]
+    [MemberData(nameof(AllSeeds))]
+    public void A_limit_from_the_percent_deletes_exactly_what_the_same_limit_set_as_bytes_does_and_only_drops_the_unreachable_alert(int seed)
+    {
+        (RetentionSnapshot snapshot, RetentionPolicy policy) = Generate(seed);
+
+        RetentionPlan set = RetentionPlanner.Plan(snapshot, policy with { SpaceLimitIsExplicit = true }, Footage.Now);
+        RetentionPlan share = RetentionPlanner.Plan(snapshot, policy with { SpaceLimitIsExplicit = false }, Footage.Now);
+
+        Footage.AssertSamePlan(set with { Alerts = [.. set.Alerts.Where(a => a.Kind != RetentionAlertKind.LimitUnreachable)] }, share);
+        Assert.DoesNotContain(share.Alerts, a => a.Kind == RetentionAlertKind.LimitUnreachable);
     }
 
     [Fact]

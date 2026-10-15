@@ -467,6 +467,7 @@ test('a warning is shown when the space limit holds fewer days than asked for', 
       filesystemBytes: null,
       reachDays: 12.4,
       totalDays: 30,
+      limitedByFreeSpace: false,
     },
   };
   renderSettings((method, path) =>
@@ -539,7 +540,14 @@ const withHealth = (reachDays: number, totalDays: number) => (method: string, pa
     ? json({
         status: 'ok',
         alerts: [],
-        storage: { limitBytes: 1e12, usedBytes: 5e11, filesystemBytes: 2e12, reachDays, totalDays },
+        storage: {
+          limitBytes: 1e12,
+          usedBytes: 5e11,
+          filesystemBytes: 2e12,
+          reachDays,
+          totalDays,
+          limitedByFreeSpace: false,
+        },
       })
     : undefined;
 

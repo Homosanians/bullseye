@@ -237,8 +237,12 @@ public static class RetentionPlanner
             }
             else if (filesystem < limit)
             {
+                // The smaller figure is the limit whatever form the limit takes; only a limit the user set as bytes is told of.
                 limit = filesystem;
-                alerts.Add(new RetentionAlert(RetentionAlertKind.LimitUnreachable, LimitField));
+                if (policy.SpaceLimitIsExplicit)
+                {
+                    alerts.Add(new RetentionAlert(RetentionAlertKind.LimitUnreachable, LimitField));
+                }
             }
         }
 

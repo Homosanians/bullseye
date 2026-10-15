@@ -413,6 +413,36 @@ public sealed class MediaControlTests : IAsyncDisposable
             ],
             status.Alerts.Select(alert => (alert.Kind, alert.Severity, alert.CameraId)));
         Assert.All(status.Alerts, alert => Assert.Equal(_time.GetUtcNow().ToUnixTimeMilliseconds(), alert.SinceUnixMs));
+        Assert.False(status.Storage.LimitCapped);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_capped_limit_reaches_the_status_as_storage_and_raises_limit_unreachable_only_when_set_as_bytes(bool explicitLimit)
+    {
+        // The real executor over this test's index and store: what it reports is what the status says.
+        _index.AddMissing(_store);
+        CoreConfiguration configuration = CoreConfiguration.Empty with { Version = 1, SpaceLimitBytes = explicitLimit ? 90_000 : null, SpaceLimitPercent = 90 };
+        using var executor = new RetentionExecutor(
+            _index,
+            _store,
+            work =>
+            {
+                work();
+                return true;
+            },
+            () => configuration,
+            () => new VolumeFigures(TotalBytes: 100_000, FreeBytes: 5_000),
+            _time,
+            _log,
+            new RetentionExecutorOptions { MinReserveBytes = 0, ReserveShare = 0 });
+        _report = await executor.RunOnceAsync(CancellationToken.None);
+
+        Wire.StatusReply status = _control.Status();
+
+        Assert.True(status.Storage.LimitCapped);
+        Assert.Equal(explicitLimit, status.Alerts.Any(alert => alert.Kind == "retention-limit-unreachable"));
     }
 
     [Fact]

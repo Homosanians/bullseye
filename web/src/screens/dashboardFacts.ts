@@ -163,15 +163,18 @@ export function isStorageAlert(kind: string): boolean {
 /**
  * Storage used of the space limit: the recordings' bytes of the space they may fill. A full
  * limit is the recorder's normal state (it deletes the oldest footage there), so the tone is a
- * warning only when the health report raises a storage alert; no share of the limit is one.
+ * warning only when the health report raises a storage alert; no share of the limit is one. A
+ * limit capped at what the disk can hold is the effective one and is labelled so (`capped`), which
+ * is no warning either: a size set by the user that does not fit raises its own alert.
  */
 export function storageLine(
   storage: StorageHealth,
   storageAlert: boolean,
-): { used: string; limit: string; tone: 'success' | 'warning' } {
+): { used: string; limit: string; capped: boolean; tone: 'success' | 'warning' } {
   return {
     used: formatBytes(storage.usedBytes),
     limit: formatBytes(storage.limitBytes),
+    capped: storage.limitedByFreeSpace,
     tone: storageAlert ? 'warning' : 'success',
   };
 }

@@ -322,6 +322,8 @@ function StorageFigures({ health }: { health: Health | null }) {
   const filesystem = storage.filesystemBytes;
   const total = filesystem ?? Math.max(storage.limitBytes, storage.usedBytes);
   const short = storage.reachDays !== null && storage.reachDays < storage.totalDays;
+  // The effective limit is what the disk can hold, less than the one set: said beside it, not a warning.
+  const capped = storage.limitedByFreeSpace;
   return (
     <div className={styles.storageHead}>
       <p className={`${styles.headline} ${short ? styles.headlineWarning : styles.headlineOk}`}>
@@ -355,12 +357,15 @@ function StorageFigures({ health }: { health: Health | null }) {
               ]
             : []),
         ]}
-        marker={{ value: storage.limitBytes, label: 'Space limit' }}
+        marker={{
+          value: storage.limitBytes,
+          label: capped ? 'Space limit (limited by free space)' : 'Space limit',
+        }}
       />
       <div className={styles.facts}>
         <p>
           {formatBytes(storage.usedBytes)} of {formatBytes(storage.limitBytes)} used (the space
-          limit)
+          limit{capped ? ', limited by free space: the disk holds less than the limit set' : ''})
           {filesystem === null
             ? '. The size of the disk could not be read; the limit is used as set.'
             : `; the disk can hold ${formatBytes(filesystem)} of recordings.`}

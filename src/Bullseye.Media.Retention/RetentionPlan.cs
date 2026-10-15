@@ -53,7 +53,10 @@ public enum RetentionAlertKind
     /// </summary>
     LimitNotMet,
 
-    /// <summary>The configured limit is more than the filesystem can hold, so the smaller figure is used.</summary>
+    /// <summary>
+    /// The limit the user set as bytes is more than the filesystem can hold, so the smaller figure is used. A limit
+    /// from the percent is capped the same way without this alert (<see cref="RetentionPolicy.SpaceLimitIsExplicit"/>).
+    /// </summary>
     LimitUnreachable,
 }
 

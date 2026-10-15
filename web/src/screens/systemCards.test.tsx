@@ -133,6 +133,7 @@ test('a storage alert turns the storage mark to a warning', async () => {
             filesystemBytes: 4e12,
             reachDays: 41,
             totalDays: 30,
+            limitedByFreeSpace: false,
           },
         }),
     }),
@@ -311,7 +312,13 @@ test('ages, sizes and the storage line', () => {
   expect(formatBytes(1.2e12)).toBe('1.20 TB');
   expect(formatBytes(950e9)).toBe('950 GB');
   expect(formatBytes(12.34e9)).toBe('12.3 GB');
-  const limits = { limitBytes: 1e12, filesystemBytes: 2e12, reachDays: 10, totalDays: 30 };
+  const limits = {
+    limitBytes: 1e12,
+    filesystemBytes: 2e12,
+    reachDays: 10,
+    totalDays: 30,
+    limitedByFreeSpace: false,
+  };
   expect(storageLine({ ...limits, usedBytes: 0.5e12 }, false).tone).toBe('success');
   // A full limit is the recorder's normal state: it deletes the oldest footage there.
   expect(storageLine({ ...limits, usedBytes: 0.99e12 }, false).tone).toBe('success');

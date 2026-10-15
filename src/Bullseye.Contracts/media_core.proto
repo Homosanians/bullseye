@@ -330,6 +330,10 @@ message StorageStatus {
   bool margin_capped = 7;
   // How many segments the last retention pass was to delete and could not. Absent: none.
   int32 delete_failures = 8;
+  // True: the configured limit (set as bytes, or the share of the volume) is more than the
+  // recordings location can hold beside its other data and the reserve, so limit_bytes is what it
+  // can hold. Only a limit set as bytes raises retention-limit-unreachable too. Absent: false.
+  bool limit_capped = 9;
 }
 
 // What the media core runs for one camera of the configuration it applied last.

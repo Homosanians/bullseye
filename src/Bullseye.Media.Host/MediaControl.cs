@@ -538,6 +538,7 @@ public sealed class MediaControl
             UsedBytes = report.UsedBytes,
             SpaceSkipped = report.SpaceSkipped,
             MarginCapped = report.MarginCapped,
+            LimitCapped = report.LimitCapped,
             DeleteFailures = report.DeleteFailures,
         };
         if (report.FilesystemBytes is { } filesystem)
@@ -589,7 +590,7 @@ public sealed class MediaControl
                 RetentionAlertKind.PolicyInvalid => ("retention-policy-invalid", Wire.AlertSeverity.Error, "The retention settings make no sense, so nothing is deleted, by age or for space, until they are corrected."),
                 RetentionAlertKind.LockedExceedsLimit => ("retention-locked-exceeds-limit", Wire.AlertSeverity.Error, "Locked footage alone is over the space limit, so the limit cannot be kept."),
                 RetentionAlertKind.LimitNotMet => ("retention-limit-not-met", Wire.AlertSeverity.Error, "What is kept is over the space limit, because what remains may not be deleted."),
-                RetentionAlertKind.LimitUnreachable => ("retention-limit-unreachable", Wire.AlertSeverity.Warning, "The space limit is more than the recordings location can hold, so the smaller figure is used."),
+                RetentionAlertKind.LimitUnreachable => ("retention-limit-unreachable", Wire.AlertSeverity.Warning, "The space limit set as a size is more than the recordings location can hold, so the smaller figure is used."),
 
                 // A row of the index that makes no sense holds back deletion, and the index is in doubt.
                 RetentionAlertKind.SnapshotRowInvalid => ("index-row-invalid", Wire.AlertSeverity.Warning, "A row of the index of the recordings makes no sense, so footage it concerns is not deleted."),

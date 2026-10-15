@@ -82,6 +82,13 @@ public sealed record RetentionReport(
     public bool MarginCapped { get; init; }
 
     /// <summary>
+    /// True when the configured limit is more than the recordings location can hold beside its other data and the
+    /// reserve, so <see cref="LimitBytes"/> is what it can hold. Whatever form the limit takes; only a limit set as
+    /// bytes raises <see cref="RetentionAlertKind.LimitUnreachable"/> as well.
+    /// </summary>
+    public bool LimitCapped { get; init; }
+
+    /// <summary>
     /// The cameras that still have closed footage on the volume after the pass, configured or not, ordered by id. A
     /// camera that was removed and is not here has no footage left, so its id may be given out again. Null when that
     /// cannot be known: the index does not yet account for every file on the volume (<see cref="SegmentIndex.IsComplete"/>),
@@ -154,6 +161,9 @@ public sealed class RetentionExecutor : IDisposable
     private long? _lastTotalBytes;
     private bool _volumeUnreadableSaid;
     private bool _spaceSkippedSaid;
+
+    /// <summary>The configured limit last said to be capped by what the location can hold; null while it is not capped.</summary>
+    private long? _cappedSaid;
     private RetentionReport? _last;
 
     /// <param name="index">The volume's index: where the rows are read and removed.</param>
@@ -284,7 +294,15 @@ public sealed class RetentionExecutor : IDisposable
         // Fail closed: a policy or limit that makes no sense deletes nothing at all, before anything is read.
         Dictionary<string, CameraRetention> cameras = CamerasOf(current);
         long? configured = ConfiguredLimit(current, figures?.TotalBytes ?? _lastTotalBytes, out string? limitProblem);
-        var policy = new RetentionPolicy { Global = current.GlobalRetention, Cameras = cameras, SpaceLimitBytes = configured ?? NoLimit };
+        var policy = new RetentionPolicy
+        {
+            Global = current.GlobalRetention,
+            Cameras = cameras,
+            SpaceLimitBytes = configured ?? NoLimit,
+
+            // The control plane sends the bytes only when the user set them (DesiredConfigurationBuilder); else the percent applies.
+            SpaceLimitIsExplicit = current.SpaceLimitBytes is not null,
+        };
         RetentionPlan check = RetentionPlanner.Plan(new RetentionSnapshot { Segments = [], Events = [], Locked = [], FilesystemCapacityBytes = null }, policy, now);
         List<RetentionAlert> invalid = [.. check.Alerts.Where(alert => alert.Kind == RetentionAlertKind.PolicyInvalid)];
         if (limitProblem is not null)
@@ -412,6 +430,7 @@ public sealed class RetentionExecutor : IDisposable
         private long? _capacity;
         private long? _capacityLimit;
         private bool _marginCapped;
+        private bool _limitCapped;
         private bool _unreadable;
         private bool _spaceSkipped;
         private bool _aborted;
@@ -474,7 +493,28 @@ public sealed class RetentionExecutor : IDisposable
                 HostLog.RetentionReserveUnreachable(owner._logger, _capacity.Value);
             }
 
+            // Both figures have the same margin off, so this is the planner's own test of the filesystem figure against the limit.
+            _limitCapped = _configuredLimit is { } wanted && _capacityLimit is { } holds && holds < wanted;
+            SayCapped(configured);
+
             _camerasBefore = [.. owner._index.ClosedStreams().Select(stream => stream.CameraId)];
+        }
+
+        /// <summary>Logs the cap once each time it starts, ends or caps another configured limit: the figures move a little every pass.</summary>
+        private void SayCapped(long? configured)
+        {
+            if (_limitCapped && configured is { } wanted && owner._cappedSaid != wanted)
+            {
+                owner._cappedSaid = wanted;
+                string form = policy.SpaceLimitIsExplicit ? "set as bytes" : "the share of the volume";
+                HostLog.RetentionLimitCapped(owner._logger, wanted, form, Limit!.Value);
+            }
+            else if (!_limitCapped && owner._cappedSaid is not null && _capacityLimit is not null && configured is { } now && Limit is { } limit)
+            {
+                // Only a location whose figures were read can be said to hold the limit again.
+                owner._cappedSaid = null;
+                HostLog.RetentionLimitUncapped(owner._logger, now, limit);
+            }
         }
 
         public async Task RunAsync()
@@ -564,6 +604,7 @@ public sealed class RetentionExecutor : IDisposable
             {
                 SpaceSkipped = _spaceSkipped,
                 MarginCapped = _marginCapped,
+                LimitCapped = _limitCapped,
                 CamerasWithFootage = cameras,
                 Rounds = _rounds,
             };

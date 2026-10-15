@@ -521,6 +521,7 @@ test('several problems are counted on the button and listed, by camera name, whe
       filesystemBytes: 1e12,
       reachDays: 12.4,
       totalDays: 30,
+      limitedByFreeSpace: false,
     },
   });
 
