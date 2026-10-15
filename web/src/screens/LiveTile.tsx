@@ -10,7 +10,7 @@ import { Lingering, OFFLINE_RETRY_MS, type ConnectionSlots } from '../video/live
 import { LivePlayer, type SwitchFailure } from '../video/livePlayer';
 import type { LiveState } from '../video/liveStream';
 import styles from './screens.module.css';
-import { StageControls, type StageQuality } from './StageControls';
+import { StageControls, type StagePause, type StageQuality } from './StageControls';
 
 /**
  * A pointer resting on a tile, or the keyboard's focus staying on it, this long starts opening
@@ -67,6 +67,11 @@ export interface LiveTileProps {
   stage?: TileStage;
   /** Another camera is shown large over the grid: this tile lets its stream go after a while. */
   suspended?: boolean;
+  /**
+   * The tab index of the button over the picture: -1 in a list that is one stop for the
+   * keyboard, whose arrow keys move between its items (the one-camera view's thumbnails).
+   */
+  openTabIndex?: number;
 }
 
 export interface TileStage {
@@ -78,6 +83,8 @@ export interface TileStage {
   focusHeading?: boolean;
   /** The manual LQ/HQ choice of the control bar. */
   quality?: StageQuality;
+  /** The pause of the control bar, which the view shares with its time scroller. */
+  pause?: StagePause;
 }
 
 /** What a tile can be doing: the stream's states, or not playing because of where the tile is. */
@@ -287,6 +294,7 @@ export function LiveTile({
   onOpen,
   stage,
   suspended = false,
+  openTabIndex,
 }: LiveTileProps) {
   const api = useApi();
   const createSocket = useContext(LiveSocketContext);
@@ -527,6 +535,7 @@ export function LiveTile({
           type="button"
           className={styles.tileOpen}
           data-open=""
+          tabIndex={openTabIndex}
           aria-label={`Show ${name} large`}
           onClick={onOpen}
           onPointerDown={() => {
@@ -593,6 +602,8 @@ export function LiveTile({
             [first.current, second.current].find((video) => video?.hasAttribute('data-front')) ??
             null
           }
+          picture={state === 'playing'}
+          pause={stage.pause}
           quality={stage.quality}
           announce={grid?.announce}
         />

@@ -372,49 +372,190 @@ test('a thumbnail picked beside the view shows that camera large on its own tile
   expect(screen.getByRole('button', { name: 'Show Yard large' })).toHaveFocus();
 });
 
+/** Lets a pause copy the front frame: this environment has no canvas and no decoded video. */
+function frameToCopy() {
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(
+    () => ({ drawImage: () => undefined }) as unknown as CanvasRenderingContext2D,
+  );
+  for (const [key, value] of [
+    ['readyState', 4],
+    ['videoWidth', 640],
+    ['videoHeight', 360],
+  ] as const) {
+    Object.defineProperty(HTMLVideoElement.prototype, key, {
+      configurable: true,
+      get: () => value,
+    });
+  }
+}
+
+/** Takes back what `frameToCopy` and a test's full-screen support set. */
+function forgetFrames() {
+  for (const key of ['readyState', 'videoWidth', 'videoHeight']) {
+    Reflect.deleteProperty(HTMLVideoElement.prototype, key);
+  }
+  Reflect.deleteProperty(document, 'fullscreenEnabled');
+}
+
 test('the control bar works from the keyboard: pause, LQ/HQ and full screen', async () => {
+  frameToCopy();
+  Object.defineProperty(document, 'fullscreenEnabled', { configurable: true, value: true });
+  try {
+    const user = userEvent.setup();
+    const { sockets, socketOf, gatePlays } = renderRoute();
+    const sub = await gatePlays();
+    await user.click(screen.getByRole('button', { name: 'Show Gate large' }));
+    const bar = await screen.findByRole('toolbar', { name: 'Controls of Gate' });
+    const main = await socketOf('gate', 'main');
+    // No live stream of this version has audio: there is nothing to mute.
+    expect(within(bar).queryByRole('button', { name: /mute/i })).not.toBeInTheDocument();
+
+    act(() => {
+      within(bar).getByRole('button', { name: 'Pause' }).focus();
+    });
+    await user.keyboard('{Enter}');
+    expect(within(bar).getByRole('button', { name: 'Play' })).toHaveFocus();
+    expect(within(bar).getByText('Paused')).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('Gate: paused.');
+    // The time scroller says the same: held at the moment of the pause, and not live.
+    const scroller = screen.getByRole('region', { name: 'Time' });
+    const slider = within(scroller).getByRole('slider');
+    expect(slider.getAttribute('aria-valuetext')).toMatch(/^Paused at /);
+    expect(within(scroller).getByRole('button', { name: 'LIVE' })).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    );
+    // The stream goes on underneath: nothing is closed by a pause.
+    expect(sub.closed).toBe(false);
+    await user.keyboard('{Enter}');
+    expect(within(bar).getByRole('button', { name: 'Pause' })).toHaveFocus();
+    expect(screen.getByRole('status')).toHaveTextContent('Gate: live.');
+    expect(slider.getAttribute('aria-valuetext')).toMatch(/^Live, /);
+
+    // Paused again, LIVE on the scroller plays again.
+    await user.keyboard('{Enter}');
+    await user.click(within(scroller).getByRole('button', { name: 'LIVE' }));
+    expect(within(bar).getByRole('button', { name: 'Pause' })).toBeInTheDocument();
+    expect(within(bar).queryByText('Paused')).not.toBeInTheDocument();
+
+    // LQ: the view goes back to the sub stream on screen; main, not shown yet, is let go.
+    await user.click(within(bar).getByRole('radio', { name: 'Low quality (sub stream)' }));
+    expect(main.closed).toBe(true);
+    expect(sub.closed).toBe(false);
+    await user.click(within(bar).getByRole('radio', { name: 'High quality (main stream)' }));
+    // HQ again: main is asked for anew, through the same hand-over.
+    await waitFor(() => {
+      expect(
+        sockets.opened.filter((socket) => socket.url === `${LIVE}/gate/live/main`),
+      ).toHaveLength(2);
+    });
+
+    const figure = screen.getByRole('figure', { name: 'Gate' });
+    const requestFullscreen = vi.fn(() => Promise.resolve());
+    Object.assign(figure, { requestFullscreen });
+    act(() => {
+      within(bar).getByRole('button', { name: 'Full screen' }).focus();
+    });
+    await user.keyboard('{Enter}');
+    expect(requestFullscreen).toHaveBeenCalledTimes(1);
+  } finally {
+    forgetFrames();
+  }
+});
+
+test('no picture, no pause; a browser that cannot show full screen offers none', async () => {
+  const user = userEvent.setup();
+  renderRoute();
+  // Yard's stream never comes: there is no picture to hold.
+  await user.click(await screen.findByRole('button', { name: 'Show Yard large' }));
+  const bar = await screen.findByRole('toolbar', { name: 'Controls of Yard' });
+  expect(within(bar).queryByRole('button', { name: 'Pause' })).not.toBeInTheDocument();
+  expect(within(bar).queryByRole('button', { name: 'Full screen' })).not.toBeInTheDocument();
+});
+
+test('a picked moment stays where it is on the scale while time goes on', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime.bind(vi) });
+  const { gatePlays } = renderRoute();
+  await gatePlays();
+  await user.click(screen.getByRole('button', { name: 'Show Gate large' }));
+  const scroller = await screen.findByRole('region', { name: 'Time' });
+  const slider = within(scroller).getByRole('slider');
+  // The finest zoom moves fastest: five minutes on the scale.
+  for (let step = 0; step < 3; step++) {
+    await user.click(within(scroller).getByRole('button', { name: 'Zoom in' }));
+  }
+  act(() => {
+    slider.focus();
+  });
+  await user.keyboard('{ArrowDown}');
+  const value = slider.getAttribute('aria-valuenow');
+  const top = within(scroller).getByTestId('playhead').style.top;
+
+  await later(60_000);
+
+  expect(slider.getAttribute('aria-valuenow')).toBe(value);
+  expect(within(scroller).getByTestId('playhead').style.top).toBe(top);
+  expect(Number(value)).toBeGreaterThanOrEqual(Number(slider.getAttribute('aria-valuemin')));
+});
+
+test('beside the view, thumbnails play the sub stream whatever the grid chose, and the choice comes back', async () => {
   const user = userEvent.setup();
   const { sockets, socketOf, gatePlays } = renderRoute();
-  const sub = await gatePlays();
+  await gatePlays();
+  const yard = screen.getByRole('figure', { name: 'Yard' });
+  await user.click(within(yard).getByRole('radio', { name: 'Main' }));
+  await socketOf('yard', 'main');
+
   await user.click(screen.getByRole('button', { name: 'Show Gate large' }));
-  const bar = await screen.findByRole('toolbar', { name: 'Controls of Gate' });
-  const main = await socketOf('gate', 'main');
-  // No live stream of this version has audio: there is nothing to mute.
-  expect(within(bar).queryByRole('button', { name: /mute/i })).not.toBeInTheDocument();
-
-  act(() => {
-    within(bar).getByRole('button', { name: 'Pause' }).focus();
-  });
-  await user.keyboard('{Enter}');
-  expect(within(bar).getByRole('button', { name: 'Play' })).toHaveFocus();
-  expect(within(bar).getByText('Paused')).toBeInTheDocument();
-  expect(screen.getByRole('status')).toHaveTextContent('Gate: paused.');
-  // The stream goes on underneath: nothing is closed by a pause.
-  expect(sub.closed).toBe(false);
-  await user.keyboard('{Enter}');
-  expect(within(bar).getByRole('button', { name: 'Pause' })).toHaveFocus();
-  expect(screen.getByRole('status')).toHaveTextContent('Gate: live.');
-
-  // LQ: the view goes back to the sub stream on screen; main, not shown yet, is let go.
-  await user.click(within(bar).getByRole('radio', { name: 'Low quality (sub stream)' }));
-  expect(main.closed).toBe(true);
-  expect(sub.closed).toBe(false);
-  await user.click(within(bar).getByRole('radio', { name: 'High quality (main stream)' }));
-  // HQ again: main is asked for anew, through the same hand-over.
+  await screen.findByRole('heading', { level: 2, name: 'Gate' });
+  // The thumbnail is switched back to sub; its main, not shown yet, is let go.
   await waitFor(() => {
-    expect(sockets.opened.filter((socket) => socket.url === `${LIVE}/gate/live/main`)).toHaveLength(
-      2,
-    );
+    expect(
+      sockets.opened
+        .filter((socket) => socket.url === `${LIVE}/yard/live/main`)
+        .every((socket) => socket.closed),
+    ).toBe(true);
   });
+  // Its name is no link out of the view: the thumbnail is one target.
+  expect(within(yard).queryByRole('link')).not.toBeInTheDocument();
 
-  const figure = screen.getByRole('figure', { name: 'Gate' });
-  const requestFullscreen = vi.fn(() => Promise.resolve());
-  Object.assign(figure, { requestFullscreen });
-  act(() => {
-    within(bar).getByRole('button', { name: 'Full screen' }).focus();
+  await user.keyboard('{Escape}');
+  await waitFor(() => {
+    expect(within(yard).getByRole('radio', { name: 'Main' })).toBeChecked();
   });
+  expect(within(yard).getByRole('link', { name: 'Yard' })).toBeInTheDocument();
+});
+
+test('the thumbnails are one stop for the keyboard, and the arrow keys move in them', async () => {
+  const user = userEvent.setup();
+  const { gatePlays } = renderRoute();
+  await gatePlays();
+  await user.click(screen.getByRole('button', { name: 'Show Hall large' }));
+  await screen.findByRole('heading', { level: 2, name: 'Hall' });
+  const current = screen.getByRole('button', { name: 'Hall, shown large' });
+  expect(current).not.toHaveAttribute('tabindex', '-1');
+  expect(screen.getByRole('button', { name: 'Show Yard large' })).toHaveAttribute('tabindex', '-1');
+
+  act(() => {
+    current.focus();
+  });
+  await user.keyboard('{ArrowDown}');
+  expect(screen.getByRole('button', { name: 'Show Porch large' })).toHaveFocus();
+  await user.keyboard('{ArrowUp}{ArrowUp}');
+  expect(screen.getByRole('button', { name: 'Show Yard large' })).toHaveFocus();
+  await user.keyboard('{Home}');
+  expect(screen.getByRole('button', { name: 'Show Gate large' })).toHaveFocus();
+  await user.keyboard('{End}');
+  expect(screen.getByRole('button', { name: 'Show Orchard large' })).toHaveFocus();
+  // Enter picks it.
   await user.keyboard('{Enter}');
-  expect(requestFullscreen).toHaveBeenCalledTimes(1);
+  await waitFor(() => {
+    expect(window.location.hash).toBe('#/live/orchard');
+  });
+  await waitFor(() => {
+    expect(screen.getByRole('button', { name: 'Orchard, shown large' })).toHaveFocus();
+  });
 });
 
 test('the time scroller is a slider: live at the top, the past by the arrow keys with an honest note, End back to live', async () => {

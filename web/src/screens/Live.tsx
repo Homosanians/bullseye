@@ -11,6 +11,7 @@ import { describeError } from './errors';
 import { LiveTile } from './LiveTile';
 import styles from './screens.module.css';
 import { SystemCards } from './SystemCards';
+import { DEFAULT_ZOOM } from './timeScale';
 import { TimeScroller } from './TimeScroller';
 
 /** The list of cameras is read again this often while the tab shows, and whenever it is shown again. */
@@ -88,6 +89,10 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
   const [pickedId, setPickedId] = useState<string | null>(null);
   /** The LQ/HQ choice of the one-camera view, by device id. Without one, it shows main. */
   const [quality, setQuality] = useState<Record<string, StreamRole>>({});
+  /** The paused picture of the one-camera view: whose, and since when. Another camera plays. */
+  const [paused, setPaused] = useState<{ id: string; at: number } | null>(null);
+  /** The time scroller's zoom, kept while another camera is picked. */
+  const [zoom, setZoom] = useState(DEFAULT_ZOOM);
 
   useEffect(() => {
     let current = true;
@@ -245,6 +250,43 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
   }, [stagedId]);
 
   const stagedMode = stagedId !== null;
+  const pausedAt = paused !== null && paused.id === stagedId ? paused.at : null;
+
+  /** The thumbnails are one stop for the keyboard: the arrow keys, Home and End move in it. */
+  const moveInList = (event: KeyboardEvent) => {
+    const items = [
+      ...(grid.current?.querySelectorAll<HTMLElement>('[data-current], [data-open]') ?? []),
+    ];
+    const at = items.indexOf(event.target as HTMLElement);
+    if (at < 0) return;
+    const moves: Record<string, number> = {
+      ArrowDown: at + 1,
+      ArrowRight: at + 1,
+      ArrowUp: at - 1,
+      ArrowLeft: at - 1,
+      Home: 0,
+      End: items.length - 1,
+    };
+    const to = moves[event.key];
+    if (to === undefined) return;
+    event.preventDefault();
+    items[Math.max(0, Math.min(items.length - 1, to))]?.focus();
+  };
+  const moveRef = useRef(moveInList);
+  useEffect(() => {
+    moveRef.current = moveInList;
+  });
+  useEffect(() => {
+    const list = grid.current;
+    if (!stagedMode || !list) return;
+    const onKey = (event: KeyboardEvent) => {
+      moveRef.current(event);
+    };
+    list.addEventListener('keydown', onKey);
+    return () => {
+      list.removeEventListener('keydown', onKey);
+    };
+  }, [stagedMode]);
 
   return (
     <div className={stagedMode ? `${styles.livePage} ${styles.liveStagedPage}` : styles.livePage}>
@@ -294,7 +336,14 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
                 // A camera with one stream has only "main"; the tile plays what there is.
                 const fallback = roles.includes('sub') ? 'sub' : 'main';
                 const wanted = chosen[device.id];
-                const gridRole = wanted !== undefined && roles.includes(wanted) ? wanted : fallback;
+                // A thumbnail beside the view plays the sub stream, whatever the grid's choice
+                // (which comes back on the way out): main streams at thumbnail size cost the
+                // box and the browser for nothing.
+                const gridRole = stagedMode
+                  ? fallback
+                  : wanted !== undefined && roles.includes(wanted)
+                    ? wanted
+                    : fallback;
                 const staged = device.id === stagedId;
                 const picked = quality[device.id];
                 const stageRole =
@@ -311,11 +360,37 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
                 return (
                   <li key={device.id} className={staged ? styles.stageSlot : undefined}>
                     {staged && (
-                      // The thumbnail of the camera shown large: its picture is up there.
-                      <p className={styles.thumbCurrent} data-current={device.id} tabIndex={-1}>
+                      // The thumbnail of the camera shown large: its picture is up there. It is
+                      // the list's one stop for the keyboard; the arrow keys move from it.
+                      <button
+                        type="button"
+                        className={styles.thumbCurrent}
+                        data-current={device.id}
+                        aria-current="true"
+                        aria-label={`${device.name}, shown large`}
+                        onClick={() => {
+                          grid.current
+                            ?.querySelector<HTMLElement>(`figure[data-device] h2`)
+                            ?.focus();
+                        }}
+                      >
                         <span className={styles.thumbCurrentPill}>{device.name}</span>
                         <span className={styles.thumbCurrentNote}>Shown large</span>
-                      </p>
+                      </button>
+                    )}
+                    {staged && (
+                      // Here, between the list's stop and the picture, so that the keyboard
+                      // goes as the screen reads: the thumbnails, the time, the picture.
+                      <TimeScroller
+                        deviceId={device.id}
+                        announce={setAnnouncement}
+                        heldAt={pausedAt}
+                        onLive={() => {
+                          setPaused(null);
+                        }}
+                        zoom={zoom}
+                        onZoom={setZoom}
+                      />
                     )}
                     <LiveTile
                       deviceId={device.id}
@@ -327,7 +402,14 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
                       offline={device.status === 'offline'}
                       order={index}
                       streams={roles}
-                      href={`#/timeline/${encodeURIComponent(device.id)}`}
+                      // A thumbnail is one target, which shows its camera large; its name leads
+                      // nowhere else.
+                      href={
+                        stagedMode && !staged
+                          ? undefined
+                          : `#/timeline/${encodeURIComponent(device.id)}`
+                      }
+                      openTabIndex={stagedMode ? -1 : undefined}
                       onStreamChange={
                         stagedMode
                           ? undefined
@@ -344,6 +426,12 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
                           ? {
                               onClose: close,
                               focusHeading: pickedId !== device.id,
+                              pause: {
+                                at: pausedAt,
+                                onChange: (at) => {
+                                  setPaused(at === null ? null : { id: device.id, at });
+                                },
+                              },
                               quality:
                                 roles.includes('main') && roles.includes('sub')
                                   ? {
@@ -367,9 +455,6 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
           </LiveGridContext>
         )}
       </div>
-      {openedDevice !== null && (
-        <TimeScroller deviceId={openedDevice.id} announce={setAnnouncement} />
-      )}
     </div>
   );
 }

@@ -24,6 +24,7 @@ import {
   scaleLabels,
   showMoment,
   spanOf,
+  streamFootage,
   timeAt,
   zoomBy,
   type ScaleView,
@@ -70,7 +71,7 @@ function useHeight(element: RefObject<HTMLElement | null>): number {
 
 /**
  * Where footage of the camera exists on the view, or null when the box does not say (it does
- * not serve coverage, or the call failed). A box that answers 404 for the route is not asked
+ * not serve coverage, or the call failed). A box that does not serve the route is not asked
  * again while the page lives (coverageServed.ts).
  */
 function useFootage(
@@ -97,14 +98,7 @@ function useFootage(
         })
         .then(
           (coverage) => {
-            if (!current) return;
-            const ranges = coverage.streams.flatMap((stream) =>
-              stream.ranges.map((range) => ({
-                fromMs: Date.parse(range.start),
-                toMs: Date.parse(range.end),
-              })),
-            );
-            setFootage({ deviceId, ranges });
+            if (current) setFootage({ deviceId, ranges: streamFootage(coverage) });
           },
           (error: unknown) => {
             if (!current) return;
@@ -121,12 +115,25 @@ function useFootage(
   return footage !== null && footage.deviceId === deviceId ? footage.ranges : null;
 }
 
+/** Pixels per line of a wheel that reports lines (`deltaMode` 1), and per page (2). */
+const WHEEL_LINE_PX = 16;
+
 export interface TimeScrollerProps {
   deviceId: string;
   /** The zone the labels are in; the browser's. */
   clock?: ZoneClock;
   /** Says a change in the page's polite region: that playback is not there yet. */
   announce?: (text: string) => void;
+  /**
+   * The moment the picture was paused at, or null while it plays. The playhead holds there,
+   * the scroller is not live, and LIVE (or End) plays again through `onLive`.
+   */
+  heldAt?: number | null;
+  /** Live again: the scroller left a picked moment or a pause. */
+  onLive?: () => void;
+  /** The zoom level, kept by the view so that it stays when another camera is picked. */
+  zoom?: number;
+  onZoom?: (zoom: number) => void;
 }
 
 /**
@@ -136,31 +143,56 @@ export interface TimeScrollerProps {
  * Up is later, Down earlier, Page Up and Page Down ten steps, End live, + and − zoom.
  *
  * Playback is not built yet: a moment in the past is shown on the playhead with a note that
- * says so, and the picture stays live.
+ * says so, and the picture stays live. A picked moment, and a paused picture, stay where they
+ * are on the scale: only live follows now.
  */
-export function TimeScroller({ deviceId, clock: given, announce }: TimeScrollerProps) {
+export function TimeScroller({
+  deviceId,
+  clock: given,
+  announce,
+  heldAt = null,
+  onLive,
+  zoom: givenZoom,
+  onZoom,
+}: TimeScrollerProps) {
   /** Now, ticking: the top of the scale while it is live. */
   const now = useNow();
   const clock = useMemo(() => given ?? new ZoneClock(), [given]);
   const date = useMemo(() => dateFormat(clock.timeZone), [clock]);
   const scale = useRef<HTMLDivElement>(null);
   const height = useHeight(scale);
-  const [zoom, setZoom] = useState(DEFAULT_ZOOM);
-  /** The top of the scale, or null while it follows now. */
+  const [ownZoom, setOwnZoom] = useState(DEFAULT_ZOOM);
+  const zoom = givenZoom ?? ownZoom;
+  const setZoom = (next: number) => {
+    setOwnZoom(next);
+    onZoom?.(next);
+  };
+  /**
+   * The top of the scale, or null while it follows now. It is a number whenever a moment is
+   * picked or the picture is held, so that moment stays where it is on the scale.
+   */
   const [top, setTop] = useState<number | null>(null);
-  /** The moment picked in the past, or null for live. */
+  /** The moment picked in the past, or null. */
   const [picked, setPicked] = useState<number | null>(null);
   const dragging = useRef(false);
 
+  // A pause holds the scale where it is; playing again lets it follow now.
+  const [heldSeen, setHeldSeen] = useState<number | null>(heldAt);
+  if (heldSeen !== heldAt) {
+    setHeldSeen(heldAt);
+    if (heldAt !== null && top === null) setTop(now);
+    if (heldAt === null && picked === null) setTop(null);
+  }
+
   const view: ScaleView = { topMs: top === null ? now : clampTop(top, now), zoom };
   const span = spanOf(view);
-  const at = picked ?? now;
-  const live = picked === null;
+  const at = picked ?? heldAt ?? now;
+  const live = picked === null && heldAt === null;
   const labels = scaleLabels(clock, view, height);
   const footage = useFootage(deviceId, view.topMs - span, view.topMs);
   const spans = footage === null ? [] : rangeSpans(footage, view, height);
 
-  // Another camera starts live, at the same zoom.
+  // Another camera starts live.
   const [shownFor, setShownFor] = useState(deviceId);
   if (shownFor !== deviceId) {
     setShownFor(deviceId);
@@ -171,8 +203,9 @@ export function TimeScroller({ deviceId, clock: given, announce }: TimeScrollerP
   const goLive = () => {
     setPicked(null);
     setTop(null);
+    onLive?.();
   };
-  /** Picks a moment and keeps it on the view. */
+  /** Picks a moment and keeps it, and the scale, where they are. */
   const pick = (timeMs: number) => {
     if (timeMs >= now) {
       goLive();
@@ -181,13 +214,12 @@ export function TimeScroller({ deviceId, clock: given, announce }: TimeScrollerP
     // Said once on leaving live; the slider's value tells each moment after that.
     if (picked === null) announce?.(PLAYBACK_NOTE);
     setPicked(timeMs);
-    const moved = showMoment(view, timeMs, now);
-    if (moved !== view) setTop(moved.topMs >= now ? null : moved.topMs);
+    setTop(clampTop(showMoment(view, timeMs, now).topMs, now));
   };
   const zoomTo = (direction: -1 | 1) => {
     const next = zoomBy(view, direction, at, now);
     setZoom(next.zoom);
-    setTop(live || next.topMs >= now ? null : next.topMs);
+    setTop(live && top === null ? null : clampTop(next.topMs, now));
   };
 
   const pickAt = (event: PointerEvent<HTMLDivElement>) => {
@@ -239,14 +271,24 @@ export function TimeScroller({ deviceId, clock: given, announce }: TimeScrollerP
   };
 
   const onWheel = (event: WheelEvent<HTMLDivElement>) => {
-    // Down the scale is into the past, as on a page.
-    const next = view.topMs - (event.deltaY / height) * span;
-    setTop(next >= now ? null : next);
+    const pixels =
+      event.deltaMode === 1
+        ? event.deltaY * WHEEL_LINE_PX
+        : event.deltaMode === 2
+          ? event.deltaY * height
+          : event.deltaY;
+    // Down the scale is into the past, as on a page. Only live may follow now again.
+    const next = clampTop(view.topMs - (pixels / height) * span, now);
+    setTop(live && next >= now ? null : next);
   };
 
   const playheadY = positionOf(at, view, height);
   const onScale = playheadY >= 0 && playheadY <= height;
-  const valueText = live ? `Live, ${clock.clock(now)}` : clock.full(at);
+  const valueText = live
+    ? `Live, ${clock.clock(now)}`
+    : picked === null
+      ? `Paused at ${clock.full(at)}`
+      : clock.full(at);
 
   return (
     <section className={styles.scroller} aria-label="Time">
@@ -322,9 +364,10 @@ export function TimeScroller({ deviceId, clock: given, announce }: TimeScrollerP
           dragging.current = false;
         }}
       >
-        {spans.map((bar) => (
+        {spans.map((bar, index) => (
           <span
-            key={`${bar.top}-${bar.height}`}
+            // The bars are one stream's ranges, which never overlap: their order is their key.
+            key={index}
             className={styles.scrollerFootage}
             data-testid="footage"
             style={{ top: bar.top + SCALE_INSET_PX, height: bar.height }}
@@ -344,6 +387,7 @@ export function TimeScroller({ deviceId, clock: given, announce }: TimeScrollerP
         {onScale && (
           <span
             className={styles.scrollerPlayhead}
+            data-testid="playhead"
             style={{ top: playheadY + SCALE_INSET_PX }}
             aria-hidden="true"
           >
@@ -351,7 +395,7 @@ export function TimeScroller({ deviceId, clock: given, announce }: TimeScrollerP
           </span>
         )}
       </div>
-      {!live && <p className={styles.scrollerNote}>{PLAYBACK_NOTE}</p>}
+      {picked !== null && <p className={styles.scrollerNote}>{PLAYBACK_NOTE}</p>}
       {footage !== null && <p className="sr-only">Recorded footage is drawn on the scale.</p>}
     </section>
   );

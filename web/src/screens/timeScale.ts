@@ -8,6 +8,7 @@
  * the wall clock of the zone (ZoneClock), so on the day the clocks go back 1 AM is labelled
  * twice, an hour apart, and on the day they go forward there is no 2 AM.
  */
+import type { Coverage } from '../api/types';
 import { tickStep, type ZoneClock } from './zoneClock';
 
 const MINUTE = 60_000;
@@ -74,14 +75,25 @@ export interface ScaleLabel {
 export function scaleLabels(clock: ZoneClock, view: ScaleView, heightPx: number): ScaleLabel[] {
   const step = labelStepMinutes(view, heightPx);
   const bottom = view.topMs - spanOf(view);
-  return clock
-    .ticks(bottom, view.topMs, step)
-    .reverse()
+  const ticks = clock.ticks(bottom, view.topMs, step);
+  // Every day that begins on the view is labelled with its date, also where its first instant
+  // is no label time (a day that begins at 1 AM, after a change of clocks at midnight).
+  const days: number[] = [];
+  for (let at = clock.startOfDay(view.topMs); at >= bottom; at = clock.startOfDay(at - 1)) {
+    if (at <= view.topMs) days.push(at);
+  }
+  const y = (timeMs: number) => positionOf(timeMs, view, heightPx);
+  const times = ticks.filter(
+    (timeMs) =>
+      days.includes(timeMs) || days.every((day) => Math.abs(y(day) - y(timeMs)) >= LABEL_MIN_PX),
+  );
+  return [...new Set([...times, ...days])]
+    .sort((a, b) => b - a)
     .map((timeMs) => {
-      const day = clock.startOfDay(timeMs) === timeMs;
+      const day = days.includes(timeMs);
       return {
         timeMs,
-        y: positionOf(timeMs, view, heightPx),
+        y: y(timeMs),
         // A day's first label says which day it is, at any zoom.
         text: day ? clock.tickLabel(timeMs, 1440) : clock.tickLabel(timeMs, step),
         day,
@@ -125,6 +137,21 @@ export function showMoment(view: ScaleView, timeMs: number, nowMs: number): Scal
 /** How far one arrow key moves the playhead: one label step. Page Up and Down move ten of them. */
 export function keyStepMs(view: ScaleView, heightPx: number): number {
   return labelStepMinutes(view, heightPx) * MINUTE;
+}
+
+/**
+ * The footage the bar draws: one stream's ranges, the main stream's where the camera has one and
+ * the sub stream's otherwise. Never both: they mostly cover the same time, and a sub range drawn
+ * over a gap of the main stream would hide that gap.
+ */
+export function streamFootage(coverage: Coverage): { fromMs: number; toMs: number }[] {
+  const stream =
+    coverage.streams.find((candidate) => candidate.role === 'main') ??
+    coverage.streams.find((candidate) => candidate.role === 'sub');
+  return (stream?.ranges ?? []).map((range) => ({
+    fromMs: Date.parse(range.start),
+    toMs: Date.parse(range.end),
+  }));
 }
 
 /** The parts of `ranges` on the view, as pixel spans from the top: the recorded footage. */
