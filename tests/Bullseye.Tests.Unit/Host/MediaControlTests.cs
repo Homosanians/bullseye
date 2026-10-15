@@ -44,6 +44,7 @@ public sealed class MediaControlTests : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+        _stuck.TrySetResult();
         await _previews.DisposeAsync();
         await _core.DisposeAsync();
         _index.Dispose();
@@ -84,9 +85,18 @@ public sealed class MediaControlTests : IAsyncDisposable
         }
 
         Interlocked.Increment(ref _sessions);
+        if (options.Address.AbsolutePath.EndsWith("stuck", StringComparison.Ordinal))
+        {
+            // Told to stop, it does not until the test lets it go: a camera whose connection hangs on the way out.
+            await _stuck.Task;
+            return new RtspSessionEnd(RtspEndReason.Canceled, 100, "let go");
+        }
+
         await Task.Delay(Timeout.InfiniteTimeSpan, cancellation);
         return new RtspSessionEnd(RtspEndReason.Canceled, 100, "never reached");
     };
+
+    private readonly TaskCompletionSource _stuck = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     private void UntilSessions(int count) => Assert.True(SpinWait.SpinUntil(() => Volatile.Read(ref _sessions) >= count, Soon), $"fewer than {count} sessions");
 
@@ -247,6 +257,101 @@ public sealed class MediaControlTests : IAsyncDisposable
         Assert.Throws<ArgumentException>(() => _control.Coverage(new Wire.CoverageRequest { CameraId = "../escape", FromUnixMs = 0, ToUnixMs = 1 }));
         Assert.Throws<ArgumentException>(() => _control.Coverage(new Wire.CoverageRequest { CameraId = "gate", FromUnixMs = 2, ToUnixMs = 1 }));
         Assert.Throws<ArgumentException>(() => _control.Segments(new Wire.SegmentsRequest { CameraId = "gate", FromUnixMs = 0, ToUnixMs = 1 }));
+    }
+
+    /// <summary>A closed segment of "yard" written straight into the index: starting <paramref name="startSeconds"/> after the harness's start.</summary>
+    private void Indexed(StreamRole role, double startSeconds, double seconds, long bytes = 1_000)
+    {
+        var id = new SegmentId("yard", role, StartUtc.AddSeconds(startSeconds));
+        _index.Opened(id, 100);
+        _index.Grown(id, bytes, (long)(seconds * S), new KeyframeEntry(0, 100));
+        _index.Closed(id);
+    }
+
+    private Wire.CoverageReply CoverageOf(double fromSeconds, double toSeconds) => _control.Coverage(new Wire.CoverageRequest
+    {
+        CameraId = "yard",
+        FromUnixMs = StartUtc.AddSeconds(fromSeconds).ToUnixTimeMilliseconds(),
+        ToUnixMs = StartUtc.AddSeconds(toSeconds).ToUnixTimeMilliseconds(),
+    });
+
+    private static (double Start, double End)[] Seconds(IEnumerable<Wire.TimeRange> ranges) =>
+        [.. ranges.Select(range => ((range.StartUnixMs - StartUtc.ToUnixTimeMilliseconds()) / 1000.0, (range.EndUnixMs - StartUtc.ToUnixTimeMilliseconds()) / 1000.0))];
+
+    [Fact]
+    public void A_drop_is_a_hole_in_its_streams_coverage_also_inside_one_segment_and_where_neighbours_would_be_joined()
+    {
+        Indexed(StreamRole.Main, 0, 60);
+        Indexed(StreamRole.Main, 60.5, 59.5);
+        Indexed(StreamRole.Sub, 0, 120);
+        _index.Dropped(new DropRange("yard", StreamRole.Main, StartUtc.AddSeconds(20), StartUtc.AddSeconds(30), DropCause.WriterBehind));
+        _index.Dropped(new DropRange("yard", StreamRole.Main, StartUtc.AddSeconds(60), StartUtc.AddSeconds(60.5), DropCause.StorageFailure));
+
+        Wire.CoverageReply coverage = CoverageOf(0, 120);
+
+        Assert.Equal([(0, 20), (30, 60), (60.5, 120)], Seconds(coverage.Streams[0].Ranges));
+        Assert.Equal([(0, 120)], Seconds(coverage.Streams[1].Ranges));
+        Assert.Equal([Wire.DropCause.WriterBehind, Wire.DropCause.StorageFailure], coverage.Drops.Select(drop => drop.Cause));
+        Assert.All(coverage.Drops, drop => Assert.Equal(Wire.StreamRole.Main, drop.Role));
+    }
+
+    [Fact]
+    public void Coverage_and_drops_are_clipped_to_the_range_asked_oldest_first_and_a_camera_away_is_a_hole_without_a_drop()
+    {
+        Indexed(StreamRole.Main, 0, 60);
+        Indexed(StreamRole.Main, 300, 60);
+        _index.Dropped(new DropRange("yard", StreamRole.Main, StartUtc.AddSeconds(50), StartUtc.AddSeconds(70), DropCause.WriterBehind));
+
+        Wire.CoverageReply coverage = CoverageOf(10, 330);
+
+        Assert.Equal([(10, 50), (300, 330)], Seconds(coverage.Streams[0].Ranges));
+        Assert.Equal([(50, 70)], Seconds(coverage.Drops.Select(drop => drop.Range)));
+        Assert.Equal([(55, 60)], Seconds(CoverageOf(55, 60).Drops.Select(drop => drop.Range)));
+    }
+
+    [Fact]
+    public void Coverage_is_answered_for_four_hundred_days()
+    {
+        Indexed(StreamRole.Main, 0, 60);
+        Indexed(StreamRole.Main, 399 * 86_400.0, 60);
+
+        Wire.CoverageReply coverage = CoverageOf(-86_400, 400 * 86_400.0);
+
+        Assert.Equal([(0, 60), (399 * 86_400.0, (399 * 86_400.0) + 60)], Seconds(coverage.Streams[0].Ranges));
+    }
+
+    [Fact]
+    public void Holes_are_cut_out_of_ranges_and_what_they_cover_whole_is_gone()
+    {
+        DateTimeOffset At(double seconds) => StartUtc.AddSeconds(seconds);
+        TimeRange[] ranges = [new(At(0), At(10)), new(At(20), At(30)), new(At(40), At(50))];
+
+        IReadOnlyList<TimeRange> left = MediaControl.Without(ranges, [new TimeRange(At(5), At(25)), new TimeRange(At(40), At(50)), new TimeRange(At(27), At(28))]);
+
+        Assert.Equal([new(At(0), At(5)), new(At(25), At(27)), new(At(28), At(30))], left);
+        Assert.Same(ranges, MediaControl.Without(ranges, []));
+    }
+
+    [Fact]
+    public async Task The_segment_being_written_is_listed_open_with_the_size_the_index_has_and_turns_closed_when_its_stream_ends()
+    {
+        Start();
+        await _control.ApplyAsync(Desired(4, Camera("gate")));
+        long from = StartUtc.ToUnixTimeMilliseconds();
+        var asked = new Wire.SegmentsRequest { CameraId = "gate", Role = Wire.StreamRole.Main, FromUnixMs = from, ToUnixMs = from + 60_000 };
+        Assert.True(SpinWait.SpinUntil(() => _control.Segments(asked).Segments.Count >= 2, Soon));
+        Wire.Segment open = _control.Segments(asked).Segments[^1];
+        Assert.True(open.Open);
+        Assert.Equal(_index.Find(new SegmentId("gate", StreamRole.Main, DateTimeOffset.FromUnixTimeMilliseconds(open.StartUnixMs)))!.SizeBytes, open.SizeBytes);
+
+        // The camera is removed: its stream's session ends, and the recorder completes its segment.
+        await _control.ApplyAsync(Desired(5));
+        Assert.True(SpinWait.SpinUntil(() => !_control.Segments(asked).Segments[^1].Open, Soon), "the segment never closed");
+
+        Wire.Segment closed = _control.Segments(asked).Segments[^1];
+        Assert.Equal(open.StartUnixMs, closed.StartUnixMs);
+        Assert.False(closed.Open);
+        Assert.True(closed.SizeBytes >= open.SizeBytes);
     }
 
     [Fact]
@@ -411,6 +516,10 @@ public sealed class MediaControlTests : IAsyncDisposable
         Wire.Alert alert = Assert.Single(_control.Status().Alerts, alert => alert.Kind == "write-queue-budget-too-small");
 
         Assert.Equal(("gate", Wire.AlertSeverity.Warning), (alert.CameraId, alert.Severity));
+
+        // Named as a control-plane user finds it, not by a key of the recorder-only file.
+        Assert.Contains("write-queue budget in the recorder settings", alert.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("storage.", alert.Message, StringComparison.Ordinal);
         _time.Advance(MediaControl.AlertLinger + TimeSpan.FromSeconds(1));
         Assert.DoesNotContain(_control.Status().Alerts, alert => alert.Kind == "write-queue-budget-too-small");
     }
@@ -548,6 +657,59 @@ public sealed class MediaControlTests : IAsyncDisposable
 
         // Starting a running id again replaces it in its own place.
         await _control.StartPreviewAsync(Preview("p0"), CancellationToken.None).WaitAsync(Soon);
+        Assert.Equal(PreviewStreams.MaxPreviews, _previews.Count);
+    }
+
+    [Fact]
+    public async Task What_a_camera_says_when_it_ends_a_preview_never_reaches_the_problem_which_is_one_of_the_fixed_texts()
+    {
+        Start();
+
+        Wire.PreviewReply reply = await _control.StartPreviewAsync(Preview("talker", "chatty"), CancellationToken.None).WaitAsync(Soon);
+
+        string problem = Assert.Single(reply.Streams).Problem;
+        Assert.Equal("The camera refused the login for this stream.", problem);
+        Assert.DoesNotContain(Password, problem, StringComparison.Ordinal);
+        Assert.DoesNotContain("192.0.2.1", problem, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task While_a_running_preview_is_replaced_its_place_is_kept_for_it_and_a_new_id_is_refused()
+    {
+        Start();
+        await _control.StartPreviewAsync(Preview("p0", "stuck"), CancellationToken.None).WaitAsync(Soon);
+        for (int i = 1; i < PreviewStreams.MaxPreviews; i++)
+        {
+            await _control.StartPreviewAsync(Preview($"p{i}"), CancellationToken.None).WaitAsync(Soon);
+        }
+
+        // The old p0 does not end at once: its replacement waits, and p0 runs nothing meanwhile.
+        Task<Wire.PreviewReply> replacing = _control.StartPreviewAsync(Preview("p0"), CancellationToken.None);
+        Assert.True(SpinWait.SpinUntil(() => _previews.Find("p0", StreamRole.Main) is null, Soon), "the old p0 never left");
+
+        await Assert.ThrowsAsync<PreviewLimitException>(() => _control.StartPreviewAsync(Preview("p9"), CancellationToken.None));
+        _stuck.TrySetResult();
+        await replacing.WaitAsync(Soon);
+
+        Assert.Equal(PreviewStreams.MaxPreviews, _previews.Count);
+        Assert.NotNull(_previews.Find("p0", StreamRole.Main));
+        Assert.Null(_previews.Find("p9", StreamRole.Main));
+    }
+
+    [Fact]
+    public async Task Of_two_new_ids_started_at_once_with_one_place_left_one_runs_and_the_other_is_refused()
+    {
+        Start();
+        for (int i = 0; i < PreviewStreams.MaxPreviews - 1; i++)
+        {
+            await _control.StartPreviewAsync(Preview($"p{i}"), CancellationToken.None).WaitAsync(Soon);
+        }
+
+        Task<Wire.PreviewReply>[] both = [Task.Run(() => _control.StartPreviewAsync(Preview("p8"), CancellationToken.None)), Task.Run(() => _control.StartPreviewAsync(Preview("p9"), CancellationToken.None))];
+        await Task.WhenAny(Task.WhenAll(both), Task.Delay(Soon));
+
+        Assert.Equal(1, both.Count(task => task.IsCompletedSuccessfully));
+        Assert.IsType<PreviewLimitException>(Assert.Single(both, task => task.IsFaulted).Exception!.InnerException);
         Assert.Equal(PreviewStreams.MaxPreviews, _previews.Count);
     }
 

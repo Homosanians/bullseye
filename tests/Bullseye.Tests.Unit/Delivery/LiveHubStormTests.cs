@@ -145,6 +145,107 @@ public class LiveHubStormTests
         Assert.True(Milliseconds(0.9) < 1, measured);
     }
 
+    [Fact(Timeout = TestTimeout)]
+    public async Task When_the_shared_budget_is_spent_during_the_storm_no_frame_waits_and_it_is_all_given_back()
+    {
+        const int Frames = 20_000;
+        const int StormerCount = 6;
+        int frame = Delta(0).Data.Length;
+
+        // Small enough that the viewer which never reads spends it within a second of frames, and the refusal path runs.
+        var budget = new LiveMemoryBudget(30L * frame);
+        var hub = new LiveHub(1024 * 1024, budget: budget);
+        var other = new LiveHub(1024 * 1024, budget: budget);
+        hub.BeginSession(VideoCodec.H264);
+        hub.Publish(Key(0));
+        other.BeginSession(VideoCodec.H264);
+        other.Publish(Key(0));
+        LiveSubscription stalled = hub.Subscribe()!;
+        LiveSubscription stalledElsewhere = other.Subscribe()!;
+        for (int i = 1; i <= 20; i++)
+        {
+            other.Publish(Delta(i * F));
+        }
+
+        long[] took = new long[Frames];
+        int joined = 0;
+        bool done = false;
+        var failures = new List<Exception>();
+        var publisher = new Thread(() =>
+        {
+            AccessUnit delta = Delta(0);
+            for (int i = 1; i <= Frames; i++)
+            {
+                Thread.SpinWait(200);
+                Thread.Yield();
+                AccessUnit unit = i % 25 == 0 ? Key(i * F) : delta with { Time = At(i * F) };
+                long before = Stopwatch.GetTimestamp();
+                hub.Publish(unit);
+                took[i - 1] = Stopwatch.GetTimestamp() - before;
+            }
+
+            Volatile.Write(ref done, true);
+        });
+        Thread[] stormers =
+        [
+            .. Enumerable.Range(0, StormerCount).Select(_ => new Thread(() =>
+            {
+                try
+                {
+                    while (!Volatile.Read(ref done))
+                    {
+                        using LiveSubscription? subscription = hub.Subscribe();
+                        if (subscription is null)
+                        {
+                            continue;
+                        }
+
+                        Interlocked.Increment(ref joined);
+                        AssertInOrder([.. subscription.Backlog, .. Drain(subscription)]);
+                    }
+                }
+#pragma warning disable CA1031 // Carried to the test's thread, which fails with it.
+                catch (Exception error)
+#pragma warning restore CA1031
+                {
+                    lock (failures)
+                    {
+                        failures.Add(error);
+                    }
+                }
+            })),
+        ];
+
+        foreach (Thread thread in stormers)
+        {
+            thread.Start();
+        }
+
+        publisher.Start();
+        await Task.Run(() =>
+        {
+            publisher.Join();
+            foreach (Thread thread in stormers)
+            {
+                thread.Join();
+            }
+        });
+
+        Assert.Empty(failures);
+        Assert.Equal(0, hub.Faults);
+        Assert.True(budget.Refusals > 0, "the refusal path never ran");
+        Assert.Equal(LiveEnd.TooSlow, stalled.End);
+        Assert.True(budget.UsedBytes <= budget.TotalBytes, $"{budget.UsedBytes} of {budget.TotalBytes} bytes charged");
+        stalled.Dispose();
+        stalledElsewhere.Dispose();
+        Assert.Equal(0, budget.UsedBytes);
+
+        Array.Sort(took);
+        double Milliseconds(double share) => took[(int)(Frames * share)] * 1000.0 / Stopwatch.Frequency;
+        string measured = $"median {Milliseconds(0.5):F4} ms, p90 {Milliseconds(0.9):F4} ms, p99 {Milliseconds(0.99):F4} ms over {Frames} frames, {joined} joins, {budget.Refusals} refusals, {budget.ViewersEnded} ended";
+        Assert.True(Milliseconds(0.9) < 1, measured);
+    }
+
     private static List<AccessUnit> Drain(LiveSubscription subscription)
     {
         var read = new List<AccessUnit>();
