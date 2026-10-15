@@ -174,6 +174,12 @@ test('a row opens the docked panel beside the table, by pointer and keyboard', a
   expect(tableBox.x + tableBox.width).toBeLessThanOrEqual(panelBox.x);
   const nameCell = await hall.getByRole('cell').nth(2).boundingBox();
   expect(nameCell?.width ?? 0).toBeGreaterThanOrEqual(140);
+  // Nor does the table scroll sideways in its own box: the docked columns fit at 1440.
+  const wrap = await table.evaluate((element) => ({
+    scroll: element.parentElement?.scrollWidth ?? 0,
+    client: element.parentElement?.clientWidth ?? 0,
+  }));
+  expect(wrap.scroll).toBeLessThanOrEqual(wrap.client);
 
   // Escape returns the focus to the row; the arrows move along the rows; Enter opens another.
   await page.keyboard.press('Escape');
@@ -310,6 +316,21 @@ test('the filter column folds, and the table takes the room', async ({ page }) =
   await expect(page.getByRole('searchbox')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Show filters' })).toBeFocused();
   expect((await table.boundingBox())?.width ?? 0).toBeGreaterThan(before + 150);
+});
+
+test('too narrow for the docked table, a camera opens over the page', async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 768 });
+  const table = await openDevices(page);
+
+  await table.getByRole('button', { name: 'Yard' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Yard' });
+  await expect(dialog).toBeVisible();
+  await expect(page.getByRole('complementary')).toHaveCount(0);
+  // The table keeps every column and its width; nothing behind the panel is squeezed.
+  await expect(table.getByRole('columnheader')).toHaveCount(9);
+  await page.keyboard.press('Escape');
+  await expect(table.getByRole('button', { name: 'Yard' })).toBeFocused();
+  await noSidewaysScroll(page);
 });
 
 test('on a phone the filters fold above the list, and a camera opens over the page', async ({

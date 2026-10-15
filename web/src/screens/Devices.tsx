@@ -53,6 +53,9 @@ import { LiveTile } from './LiveTile';
 import { CameraPanel } from './settings/CameraPanel';
 import { useSettingsScope } from './settings/useSettingsScope';
 
+/** Too narrow for the camera panel to dock beside the table (see `dockable`). */
+export const UNDOCKED_QUERY = '(max-width: 1425px)';
+
 /** The list of cameras and health are read again this often while the tab shows, and on focus. */
 export const DEVICES_REFRESH_MS = 10_000;
 
@@ -95,7 +98,7 @@ function buildColumns(needsLogin: ReadonlySet<string>, layout: 'full' | 'docked'
     {
       key: 'status',
       header: 'Status',
-      width: 112,
+      width: 108,
       sortable: true,
       render: (device) => (
         <span className={styles.statusCell}>
@@ -112,14 +115,14 @@ function buildColumns(needsLogin: ReadonlySet<string>, layout: 'full' | 'docked'
     {
       key: 'model',
       header: 'Model',
-      width: 120,
+      width: 112,
       sortable: true,
       render: (device) => device.model,
     },
     {
       key: 'address',
       header: 'Address',
-      width: 128,
+      width: 120,
       sortable: true,
       render: (device) => device.address,
     },
@@ -181,6 +184,10 @@ export function Devices({
 }: Partial<ScreenProps> & { refreshMs?: number }) {
   const api = useApi();
   const phone = useMediaQuery(PHONE_QUERY);
+  // The panel docks only where the docked table still fits beside it: rail 50 + filters 244 +
+  // content padding 32 + panel 400 + the docked columns 700 = 1426 px. Narrower, it opens over
+  // the page, as on a phone.
+  const dockable = !useMediaQuery(UNDOCKED_QUERY);
   const [load, setLoad] = useState<Load>({ status: 'loading' });
   const [attempt, setAttempt] = useState(0);
   const [health, setHealth] = useState<Health | null>(null);
@@ -255,9 +262,9 @@ export function Devices({
       (next) => {
         if (mounted.current) setHealth((last) => (same(last, next) ? last : next));
       },
-      () => {
-        if (mounted.current) setHealth(null);
-      },
+      // Health that cannot be read again keeps what it said: the marks of the cameras that need
+      // their login stay, and a recorder that is away is told by its own alert.
+      () => undefined,
     );
   }, [api]);
 
@@ -300,7 +307,7 @@ export function Devices({
     [needsLoginKey],
   );
   const open = devices.find((device) => device.id === openId) ?? null;
-  const docked = open !== null && !phone;
+  const docked = open !== null && dockable;
   const layout = phone ? 'phone' : docked ? 'docked' : 'full';
   const columns = useMemo(() => buildColumns(needsLogin, layout), [needsLogin, layout]);
   const rows = useMemo(
@@ -355,7 +362,6 @@ export function Devices({
   const lastOpen = useRef<{ device: Device; index: number } | null>(null);
   useEffect(() => {
     const was = lastOpen.current;
-    lastOpen.current = open ? { device: open, index: rows.indexOf(open) } : null;
     if (!was || open) return;
     const targets = Array.from(
       content.current?.querySelectorAll<HTMLElement>('button[data-row-select], figcaption a') ?? [],
@@ -366,9 +372,14 @@ export function Devices({
       (removed.current === was.device.id ? (targets[was.index] ?? targets.at(-1)) : undefined);
     (next ?? heading.current)?.focus();
     removed.current = null;
+    lastOpen.current = null;
     // Only when the open camera changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open?.id]);
+  // After the effect above: the open camera as it is now (a rename changes the row's words).
+  useEffect(() => {
+    if (open) lastOpen.current = { device: open, index: rows.indexOf(open) };
+  });
 
   // Leaving the open camera with unsaved settings asks first: another row, another screen.
   const guard = useRef<NavigationGuard>({ allow: () => true, dirty: () => false });
@@ -647,7 +658,7 @@ export function Devices({
           device={open}
           names={names}
           global={global}
-          modal={phone}
+          modal={!dockable}
           onSaved={refresh}
           onDirty={setPanelDirty}
           onClose={() => {

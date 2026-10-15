@@ -239,6 +239,9 @@ test('a camera health speaks about says why, in words', async () => {
     expect(workshop).toHaveTextContent('The login of this camera cannot be opened');
   });
   expect(workshop).toHaveTextContent('Needs to be entered again');
+  // It does not also claim to run what was asked: it waits for its login.
+  expect(workshop).toHaveTextContent('Waiting for its login');
+  expect(workshop).not.toHaveTextContent('Runs what was asked');
 
   await user.click(within(await table()).getByRole('button', { name: 'Cellar' }));
   const cellar = await screen.findByRole('complementary', { name: 'Cellar' });
@@ -364,6 +367,18 @@ test('Rename asks for the name, refuses a blank one at the field, and renames ev
       .getAllByRole('status')
       .some((region) => region.textContent === 'Gate is now called Front gate.'),
   ).toBe(true);
+
+  // Closing after the rename returns the focus to the row under its new name.
+  await user.click(
+    within(screen.getByRole('complementary', { name: 'Front gate' })).getByRole('heading', {
+      name: 'Front gate',
+    }),
+  );
+  await user.keyboard('{Escape}');
+  await waitFor(() => {
+    expect(screen.queryByRole('complementary')).not.toBeInTheDocument();
+  });
+  expect(within(await table()).getByRole('button', { name: 'Front gate' })).toHaveFocus();
 });
 
 test('Rename shows the server refusal at the field and keeps the dialog', async () => {
@@ -534,4 +549,42 @@ test('the list is read again when the window gets the focus', async () => {
   });
 
   expect(await within(await table()).findByRole('button', { name: 'Hallway' })).toBeInTheDocument();
+});
+
+test('health that cannot be read again keeps the needs-login marks, and says nothing twice', async () => {
+  const user = userEvent.setup();
+  const box = createMockControlPlane();
+  box.raiseCameraAlert('workshop', 'camera-needs-login');
+  let healthDown = false;
+  let healthAsked = 0;
+  renderDevices({ box, refreshMs: 30 }, (input, init) => {
+    if (input.endsWith('/health')) {
+      healthAsked += 1;
+      if (healthDown) return Promise.reject(new TypeError('Failed to fetch'));
+    }
+    return box.fetch(input, init);
+  });
+  await user.click(within(await table()).getByRole('button', { name: 'Workshop' }));
+  const panel = await screen.findByRole('complementary', { name: 'Workshop' });
+  await within(panel).findByText(/cannot be opened/);
+
+  healthDown = true;
+  const asked = healthAsked;
+  await waitFor(() => {
+    expect(healthAsked).toBeGreaterThan(asked + 1);
+  });
+
+  expect(panel).toHaveTextContent('cannot be opened');
+  expect(screen.getByRole('row', { name: /Workshop/ })).toHaveTextContent('needs its login');
+
+  healthDown = false;
+  const back = healthAsked;
+  await waitFor(() => {
+    expect(healthAsked).toBeGreaterThan(back + 1);
+  });
+  expect(
+    screen
+      .getAllByRole('status')
+      .some((region) => region.textContent.startsWith('Workshop needs its login')),
+  ).toBe(false);
 });

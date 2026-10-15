@@ -79,15 +79,15 @@
 }
 
 .table-full {
-  min-width: calc(24px + 60px + 140px + 112px + 120px + 128px + 120px + 136px + 168px);
+  min-width: calc(24px + 60px + 140px + 108px + 112px + 120px + 120px + 136px + 168px);
 }
 
 .table-docked {
-  min-width: calc(24px + 60px + 140px + 112px + 120px + 128px + 136px);
+  min-width: calc(24px + 60px + 140px + 108px + 112px + 120px + 136px);
 }
 
 .table-phone {
-  min-width: calc(24px + 140px + 112px);
+  min-width: calc(24px + 140px + 108px);
 }
 
 .statusCell {

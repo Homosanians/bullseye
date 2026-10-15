@@ -104,6 +104,9 @@ export function DeviceOverview({
     label: 'Recorder',
     value: !health.known ? (
       'Not known now'
+    ) : health.needsLogin !== null ? (
+      // Its login cannot be opened: what it runs (the last login, or nothing) is the callout's.
+      <StatusText tone="warning">Waiting for its login</StatusText>
     ) : health.problems.length === 0 ? (
       <StatusText tone="success">Runs what was asked</StatusText>
     ) : (
