@@ -523,10 +523,18 @@ public class AdoptionApiTests
         Task<(HttpStatusCode Status, JsonElement Body, string Text)> probe = SendAsync(host.Client, HttpMethod.Post, "discovery/probe", new { address = "192.0.2.65" });
         await cameras.SilentAsked.Task.WaitAsync(TimeSpan.FromSeconds(30));
         Assert.False(probe.IsCompleted);
-        host.Time.Advance(OnvifCameraReader.CallLimit);
+
+        // The known ports are asked a few at a time, each given its limit on the injected clock.
+        for (int round = 0; round < 200 && !probe.IsCompleted; round++)
+        {
+            host.Time.Advance(OnvifCameraReader.PortLimit);
+            await Task.WhenAny(probe, Task.Delay(TimeSpan.FromMilliseconds(50)));
+        }
 
         (HttpStatusCode status, JsonElement problem, _) = await probe.WaitAsync(TimeSpan.FromSeconds(30));
         Assert.Equal((HttpStatusCode.UnprocessableEntity, "urn:bullseye:problem:camera-unreachable"), (status, problem.GetProperty("type").GetString()));
+        Assert.Equal(OnvifPorts.Known.Count, problem.GetProperty("tried").GetArrayLength());
+        Assert.StartsWith("Nothing answered on 80, 8080, 8000, 8899, 2020, 5000, 6688, 10080, 443 and 8443 (10 ports).", problem.GetProperty("detail").GetString(), StringComparison.Ordinal);
     }
 
     [Fact]

@@ -398,7 +398,7 @@ public static class AdoptionApi
 
         return new(
             adoption.Id,
-            new DiscoveredCameraModel(adoption.Found?.Id ?? "manual", adoption.Name, CameraText.Clean($"{adoption.Manufacturer} {adoption.Model}") ?? DiscoveryCache.UnknownModel, adoption.Host),
+            new DiscoveredCameraModel(adoption.Found?.Id ?? "manual", adoption.Name, CameraText.Clean($"{adoption.Manufacturer} {adoption.Model}") ?? DiscoveryCache.UnknownModel, adoption.Host, adoption.Found?.DeviceService.Port, adoption.Found?.DeviceService.Scheme == Uri.UriSchemeHttps),
             [.. adoption.Profiles.Select(profile => new StreamProfileModel(profile.Token, profile.Name, profile.Codec, profile.Width, profile.Height, profile.FrameRate))],
             new StreamRolesModel(roles.Main, roles.Sub));
     }
