@@ -27,8 +27,12 @@ test('the device table renders every column and device', async ({ page }) => {
     'Address',
     'Last event',
     'Recording mode',
-    'Recording resolution',
+    'Resolution',
   ]);
+  // The short header keeps its full words for a screen reader.
+  await expect(table.getByRole('columnheader', { name: 'Recording resolution' })).toHaveText(
+    'Resolution',
+  );
   await expect(table.locator('tbody tr')).toHaveCount(10);
 
   const gate = table.getByRole('row', { name: /Gate/ });
@@ -39,7 +43,7 @@ test('the device table renders every column and device', async ({ page }) => {
     'Online',
     'Bullet 4K',
     '192.168.1.21',
-    'None',
+    '–',
     'Always',
     '4K',
   ]);
@@ -61,11 +65,10 @@ test('the device table renders every column and device', async ({ page }) => {
 test('sorting by a header orders the rows and flips on the second click', async ({ page }) => {
   const table = await openDevices(page);
   const nameHeader = table.getByRole('columnheader', { name: 'Name' });
-  expect((await columnTexts(table, NAME))[0]).toBe('Gate');
-  await expect(nameHeader).toHaveAttribute('aria-sort', 'none');
-
-  await nameHeader.getByRole('button').click();
+  // Without a chosen column the list is by name, A to Z, and only Name shows its arrow.
   await expect(nameHeader).toHaveAttribute('aria-sort', 'ascending');
+  await expect(nameHeader.locator('svg')).toBeVisible();
+  await expect(table.getByRole('columnheader', { name: 'Model' }).locator('svg')).toBeHidden();
   expect(await columnTexts(table, NAME)).toEqual([
     'Cellar',
     'Dune',
@@ -78,6 +81,10 @@ test('sorting by a header orders the rows and flips on the second click', async 
     'Workshop',
     'Yard',
   ]);
+
+  // The arrow of another column shows under the pointer.
+  await table.getByRole('columnheader', { name: 'Model' }).hover();
+  await expect(table.getByRole('columnheader', { name: 'Model' }).locator('svg')).toBeVisible();
 
   await nameHeader.getByRole('button').click();
   await expect(nameHeader).toHaveAttribute('aria-sort', 'descending');
@@ -116,7 +123,7 @@ test('searching filters by name, model and address', async ({ page }) => {
   expect(await columnTexts(table, NAME)).toEqual(['Yard']);
 
   await search.fill('TURRET');
-  expect(await columnTexts(table, NAME)).toEqual(['Hall', 'Cellar']);
+  expect(await columnTexts(table, NAME)).toEqual(['Cellar', 'Hall']);
 
   await search.fill('1.30');
   expect(await columnTexts(table, NAME)).toEqual(['Orchard']);
@@ -134,7 +141,7 @@ test('search and sort work together', async ({ page }) => {
   await page.getByRole('searchbox', { name: 'Search devices' }).fill('bullet');
   await table.getByRole('columnheader', { name: 'Name' }).getByRole('button').click();
 
-  expect(await columnTexts(table, NAME)).toEqual(['Dune', 'Gantry', 'Gate', 'Orchard']);
+  expect(await columnTexts(table, NAME)).toEqual(['Orchard', 'Gate', 'Gantry', 'Dune']);
 });
 
 test('the filters, the sort and the open camera survive a reload', async ({ page }) => {
@@ -146,14 +153,17 @@ test('the filters, the sort and the open camera survive a reload', async ({ page
   await table.getByRole('columnheader', { name: 'Name' }).getByRole('button').click();
   await table.getByRole('button', { name: 'Gantry' }).click();
   await expect(page.getByRole('complementary', { name: 'Gantry' })).toBeVisible();
-  await expect(page).toHaveURL(/#\/devices\/gantry\?status=online&model=Bullet%25204K&sort=name$/);
+  // One key per value, encoded once: the address reads as what it filters.
+  await expect(page).toHaveURL(
+    /#\/devices\/gantry\?status=online&model=Bullet\+4K&sort=name&dir=desc$/,
+  );
 
   await page.reload();
 
   await expect(page.getByRole('complementary', { name: 'Gantry' })).toBeVisible();
   await expect(filters.getByRole('checkbox', { name: /^Online/ })).toBeChecked();
   await expect(filters.getByRole('checkbox', { name: /^Bullet 4K/ })).toBeChecked();
-  expect(await columnTexts(table, NAME)).toEqual(['Gantry', 'Gate', 'Orchard']);
+  expect(await columnTexts(table, NAME)).toEqual(['Orchard', 'Gate', 'Gantry']);
 });
 
 test('a row opens the docked panel beside the table, by pointer and keyboard', async ({ page }) => {
@@ -186,9 +196,9 @@ test('a row opens the docked panel beside the table, by pointer and keyboard', a
   await expect(panel).toHaveCount(0);
   await expect(hall.getByRole('button', { name: 'Hall' })).toBeFocused();
   await page.keyboard.press('ArrowDown');
-  await expect(table.getByRole('button', { name: 'Porch' })).toBeFocused();
+  await expect(table.getByRole('button', { name: 'Orchard' })).toBeFocused();
   await page.keyboard.press('Enter');
-  await expect(page.getByRole('complementary', { name: 'Porch' })).toBeVisible();
+  await expect(page.getByRole('complementary', { name: 'Orchard' })).toBeVisible();
 
   // Another row swaps the panel's camera while it stays open.
   await table.getByRole('button', { name: 'Yard' }).click();
@@ -298,13 +308,30 @@ test('the grid shows the filtered cameras as live pictures, and a name opens the
 
   const grid = page.getByRole('list', { name: 'Cameras' });
   await expect(grid.getByRole('figure')).toHaveCount(2);
-  await expect(grid.getByRole('link')).toHaveText(['Yard', 'Workshop']);
+  await expect(grid.getByRole('link')).toHaveText(['Workshop', 'Yard']);
   await expect(page.getByRole('table')).toHaveCount(0);
 
   await grid.getByRole('link', { name: 'Yard' }).click();
-  await expect(page.getByRole('complementary', { name: 'Yard' })).toBeVisible();
+  const panel = page.getByRole('complementary', { name: 'Yard' });
+  await expect(panel).toBeVisible();
+
+  // Only one tile plays Yard: the panel's. The card lets go and says where it is.
+  const card = grid.getByRole('figure', { name: 'Yard' });
+  await expect(card).toHaveAttribute('data-state', 'held');
+  await expect(card).toContainText('Shown in the panel');
+  await expect(panel.getByRole('figure', { name: 'Yard' })).not.toHaveAttribute(
+    'data-state',
+    'held',
+  );
+  await expect(
+    page.locator('figure[aria-labelledby]:not([data-state="held"])', {
+      has: page.getByText('Yard', { exact: true }),
+    }),
+  ).toHaveCount(1);
+
   await page.keyboard.press('Escape');
   await expect(grid.getByRole('link', { name: 'Yard' })).toBeFocused();
+  await expect(card).not.toHaveAttribute('data-state', 'held');
 });
 
 test('the filter column folds, and the table takes the room', async ({ page }) => {
@@ -316,6 +343,37 @@ test('the filter column folds, and the table takes the room', async ({ page }) =
   await expect(page.getByRole('searchbox')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Show filters' })).toBeFocused();
   expect((await table.boundingBox())?.width ?? 0).toBeGreaterThan(before + 150);
+});
+
+test('at 1280 px nothing scrolls sideways, and the panel docks with the filters folded for it', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const table = await openDevices(page);
+  const fits = () =>
+    table.evaluate((element) => {
+      const box = element.parentElement;
+      return (box?.scrollWidth ?? 0) <= (box?.clientWidth ?? 0);
+    });
+  expect(await fits(), 'the table scrolls in its box').toBe(true);
+  await noSidewaysScroll(page);
+
+  await table.getByRole('button', { name: 'Gate' }).click();
+  const panel = page.getByRole('complementary', { name: 'Gate' });
+  await expect(panel).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Show filters' })).toBeVisible();
+  const tableBox = await table.boundingBox();
+  const panelBox = await panel.boundingBox();
+  if (!tableBox || !panelBox) throw new Error('the table or the panel is not rendered');
+  expect(tableBox.x + tableBox.width).toBeLessThanOrEqual(panelBox.x);
+  expect(await fits(), 'the docked table scrolls in its box').toBe(true);
+
+  // Closing gives the filters back.
+  await page.keyboard.press('Escape');
+  await expect(panel).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Hide filters' })).toBeVisible();
+  await expect(page.getByRole('searchbox', { name: 'Search devices' })).toBeVisible();
 });
 
 test('too narrow for the docked table, a camera opens over the page', async ({ page }) => {

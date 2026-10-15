@@ -58,6 +58,9 @@ export interface DevicesAddress {
   openId: string | null;
 }
 
+/** The order of the list when no column was chosen: by name, A to Z. It is not written to the address. */
+export const DEFAULT_SORT: SortState = { key: 'name', direction: 'ascending' };
+
 /** The columns the table can be sorted by. */
 export const SORT_KEYS = [
   'name',
@@ -70,19 +73,6 @@ export const SORT_KEYS = [
 ] as const;
 
 const text = new Intl.Collator('en', { numeric: true, sensitivity: 'base' });
-
-/** A list value: each item is encoded once more than the address, so a comma in a model stays its own. */
-function list(value: string | null): string[] {
-  if (value === null || value === '') return [];
-  return value.split(',').flatMap((item) => {
-    try {
-      return [decodeURIComponent(item)];
-    } catch {
-      // An address typed by hand with a stray %: that item is left out.
-      return [];
-    }
-  });
-}
 
 function only<Value extends string>(known: readonly Value[], values: string[]): Value[] {
   return known.filter((value) => values.includes(value));
@@ -98,11 +88,11 @@ export function parseDevicesPath(path: string): DevicesAddress {
   return {
     filters: {
       query: params.get('q') ?? '',
-      status: only(DEVICE_STATUSES, list(params.get('status'))),
+      status: only(DEVICE_STATUSES, params.getAll('status')),
       // Models are the cameras' own words: any value is taken, and matches or not.
-      model: list(params.get('model')),
-      mode: only(RECORDING_MODES, list(params.get('mode'))),
-      resolution: only(RESOLUTION_CLASSES, list(params.get('resolution'))),
+      model: params.getAll('model').filter((model) => model !== ''),
+      mode: only(RECORDING_MODES, params.getAll('mode')),
+      resolution: only(RESOLUTION_CLASSES, params.getAll('resolution')),
       needsLogin: params.get('login') === 'needs',
     },
     view: params.get('view') === 'grid' ? 'grid' : 'list',
@@ -118,25 +108,26 @@ export function parseDevicesPath(path: string): DevicesAddress {
  * fixed order, so one state has one address.
  */
 export function devicesHref({ filters, view, sort, openId }: DevicesAddress): string {
-  const parts: string[] = [];
-  const add = (key: string, value: string) => {
-    parts.push(`${key}=${value}`);
+  // One key per value (`model=Bullet+4K&model=Dome+2K`), encoded once, so the address reads as
+  // what it filters and can be copied. The default sort (by name, A to Z) is not written.
+  const params = new URLSearchParams();
+  const all = (key: string, values: readonly string[]) => {
+    for (const value of values) params.append(key, value);
   };
-  const join = (values: readonly string[]) =>
-    values.map((value) => encodeURIComponent(encodeURIComponent(value))).join(',');
-  if (filters.query !== '') add('q', encodeURIComponent(filters.query));
-  if (filters.status.length > 0) add('status', join(filters.status));
-  if (filters.model.length > 0) add('model', join(filters.model));
-  if (filters.mode.length > 0) add('mode', join(filters.mode));
-  if (filters.resolution.length > 0) add('resolution', join(filters.resolution));
-  if (filters.needsLogin) add('login', 'needs');
-  if (view === 'grid') add('view', 'grid');
-  if (sort) {
-    add('sort', sort.key);
-    if (sort.direction === 'descending') add('dir', 'desc');
+  if (filters.query !== '') params.append('q', filters.query);
+  all('status', filters.status);
+  all('model', filters.model);
+  all('mode', filters.mode);
+  all('resolution', filters.resolution);
+  if (filters.needsLogin) params.append('login', 'needs');
+  if (view === 'grid') params.append('view', 'grid');
+  if (sort && !(sort.key === DEFAULT_SORT.key && sort.direction === DEFAULT_SORT.direction)) {
+    params.append('sort', sort.key);
+    if (sort.direction === 'descending') params.append('dir', 'desc');
   }
+  const query = params.toString();
   const camera = openId === null ? '' : `/${encodeURIComponent(openId)}`;
-  return `${areaHref('devices')}${camera}${parts.length > 0 ? `?${parts.join('&')}` : ''}`;
+  return `${areaHref('devices')}${camera}${query === '' ? '' : `?${query}`}`;
 }
 
 /** The picture size class of the camera's main stream, from its height. */

@@ -23,6 +23,8 @@ export interface TableColumn<Row> {
   key: string;
   /** Header text. Always present for assistive technology, even when hidden. */
   header: string;
+  /** The header's full words for assistive technology, where the visible one is short ("Resolution"). */
+  fullHeader?: string;
   hideHeader?: boolean;
   /** `dot`: the 24 px status column. `type`: the 60 px glyph column. */
   kind?: 'text' | 'dot' | 'type';
@@ -149,6 +151,27 @@ function BodyRowView<Row>({
  */
 const BodyRow = memo(BodyRowView) as typeof BodyRowView;
 
+/**
+ * In development, says so when a table gets new columns with the same keys on three renders in a
+ * row: the screen forgot to memoise them, and every row is drawn again each time.
+ */
+function useUnstableColumnsWarning(label: string, columns: readonly { key: string }[]) {
+  const last = useRef({ columns, keys: '', streak: 0, said: false });
+  useEffect(() => {
+    if (!import.meta.env.DEV) return;
+    const keys = columns.map((column) => column.key).join(',');
+    const was = last.current;
+    const streak = was.columns !== columns && was.keys === keys ? was.streak + 1 : 0;
+    if (streak >= 3 && !was.said) {
+      console.error(
+        `Table "${label}": its columns are new on every render. Memoise them (useMemo or a constant), or every row is drawn again.`,
+      );
+      was.said = true;
+    }
+    last.current = { columns, keys, streak, said: was.said };
+  });
+}
+
 export function Table<Row>({
   label,
   columns,
@@ -169,6 +192,7 @@ export function Table<Row>({
   const select = useCallback((key: string) => {
     onSelect.current?.(key);
   }, []);
+  useUnstableColumnsWarning(label, columns);
 
   return (
     <table aria-label={label} className={cx(styles.table, className)}>
@@ -186,12 +210,14 @@ export function Table<Row>({
                 key={column.key}
                 scope="col"
                 aria-sort={column.sortable ? (direction ?? 'none') : undefined}
+                aria-label={column.fullHeader}
                 className={cx(column.kind === 'dot' && styles.dotCell)}
               >
                 {column.sortable ? (
                   <button
                     type="button"
                     className={cx(styles.sortButton, direction && styles.sorted)}
+                    aria-label={column.fullHeader}
                     onClick={() => onSort?.(column.key)}
                   >
                     {column.header}

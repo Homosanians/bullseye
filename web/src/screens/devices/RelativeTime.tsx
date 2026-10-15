@@ -5,7 +5,8 @@ const MINUTE_MS = 60_000;
 
 /**
  * "12 minutes ago", kept true by itself: it reads the clock once a minute, so a table that shows
- * it does not have to draw its rows again to move the words on. "None" for no time.
+ * it does not have to draw its rows again to move the words on. A dash, read out as "No events
+ * yet", for no time.
  */
 export function RelativeTime({ at }: { at: string | null }) {
   const [now, setNow] = useState(() => Date.now());
@@ -18,6 +19,6 @@ export function RelativeTime({ at }: { at: string | null }) {
       clearInterval(timer);
     };
   }, [at]);
-  const words = formatLastEvent(at, now);
-  return at === null ? <>{words}</> : <time dateTime={at}>{words}</time>;
+  if (at === null) return <span aria-label="No events yet">–</span>;
+  return <time dateTime={at}>{formatLastEvent(at, now)}</time>;
 }

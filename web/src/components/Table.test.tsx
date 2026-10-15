@@ -281,3 +281,52 @@ test('a row is drawn again when it becomes selected, and the latest onSelect is 
   expect(latest).toHaveBeenCalledWith('gate');
   expect(first).not.toHaveBeenCalled();
 });
+
+test('in development a table whose columns are new on every render says so, once', () => {
+  const said = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  const table = (columns: TableColumn<Camera>[]) => (
+    <Table label="Cameras" columns={columns} rows={CAMERAS} rowKey={(camera) => camera.id} />
+  );
+  try {
+    const { rerender } = render(table(COLUMNS));
+    // Memoised columns: as many renders as it takes, nothing is said.
+    for (let index = 0; index < 4; index++) rerender(table(COLUMNS));
+    expect(said).not.toHaveBeenCalled();
+
+    // New columns with the same keys each time, as a screen that forgot useMemo passes them.
+    for (let index = 0; index < 5; index++) rerender(table([...COLUMNS]));
+    expect(said).toHaveBeenCalledTimes(1);
+    expect(String(said.mock.calls[0]?.[0])).toContain('Table "Cameras"');
+  } finally {
+    said.mockRestore();
+  }
+});
+
+test('a short header keeps its full words for assistive technology, and only the sorted arrow shows', () => {
+  render(
+    <Table
+      label="Cameras"
+      columns={[
+        ...COLUMNS,
+        {
+          key: 'resolution',
+          header: 'Resolution',
+          fullHeader: 'Recording resolution',
+          sortable: true,
+          render: () => '4K',
+        },
+      ]}
+      rows={CAMERAS}
+      rowKey={(camera) => camera.id}
+      sort={{ key: 'name', direction: 'ascending' }}
+    />,
+  );
+
+  const header = screen.getByRole('columnheader', { name: 'Recording resolution' });
+  expect(header).toHaveTextContent('Resolution');
+  expect(within(header).getByRole('button', { name: 'Recording resolution' })).toBeInTheDocument();
+  expect(screen.getByRole('columnheader', { name: 'Name' }).querySelector('button')).toHaveClass(
+    'sorted',
+  );
+  expect(header.querySelector('button')).not.toHaveClass('sorted');
+});

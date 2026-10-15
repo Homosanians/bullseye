@@ -94,15 +94,25 @@ test('the address holds only what differs from the plain list, in a fixed order'
     devicesHref({
       filters: { ...EMPTY_FILTERS, status: ['offline'], query: 'x' },
       view: 'list',
+      // The default order, by name A to Z, is not written.
       sort: { key: 'name', direction: 'ascending' },
       openId: null,
     }),
-  ).toBe('#/devices?q=x&status=offline&sort=name');
+  ).toBe('#/devices?q=x&status=offline');
+  // One key per value, encoded once, so the address reads as what it filters.
+  expect(
+    devicesHref({
+      filters: { ...EMPTY_FILTERS, model: ['Bullet 4K', 'Dome 2K'] },
+      view: 'grid',
+      sort: { key: 'name', direction: 'descending' },
+      openId: null,
+    }),
+  ).toBe('#/devices?model=Bullet+4K&model=Dome+2K&view=grid&sort=name&dir=desc');
 });
 
 test('values the app does not know are left out of what is read, not trusted', () => {
   const read = parseDevicesPath(
-    '?status=online,melted&mode=sometimes&view=wall&sort=colour&dir=up',
+    '?status=online&status=melted&mode=sometimes&view=wall&sort=colour&dir=up',
   );
   expect(read.filters.status).toEqual(['online']);
   expect(read.filters.mode).toEqual([]);

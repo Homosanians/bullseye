@@ -38,10 +38,14 @@ export interface LiveTileProps {
   href?: string;
   /** The tooltip of that link; "Recordings of …" unless given. */
   linkTitle?: string;
+  /** Another view plays this camera (the side panel): the tile lets go of its stream and its place, and says so. */
+  held?: boolean;
+  /** False where a title above already names the camera: the name is then read out only. */
+  showName?: boolean;
 }
 
 /** What a tile can be doing: the stream's states, or not playing because of where the tile is. */
-export type TileState = LiveState | 'paused' | 'limit';
+export type TileState = LiveState | 'paused' | 'limit' | 'held';
 
 interface Words {
   /** The state in a word or three, always shown beside the camera's name. */
@@ -105,6 +109,8 @@ function describe(
         explanation: `${places} cameras play at once on this page. This one starts when another leaves the screen.`,
         tone: 'warning',
       };
+    case 'held':
+      return { label: 'Shown in the panel', tone: 'neutral' };
     case 'connecting':
       return { label: 'Connecting…', tone: 'warning' };
   }
@@ -194,6 +200,8 @@ export function LiveTile({
   onStreamChange,
   href,
   linkTitle,
+  held = false,
+  showName = true,
 }: LiveTileProps) {
   const api = useApi();
   const createSocket = useContext(LiveSocketContext);
@@ -217,7 +225,7 @@ export function LiveTile({
   }, [codec]);
   const ended = shown !== null && isFinal(shown.state);
   const onScreen = useOnScreen(figure);
-  const place = usePlace(onScreen === true && playable && !ended, grid?.slots, order);
+  const place = usePlace(onScreen === true && playable && !ended && !held, grid?.slots, order);
   const plays = onScreen === true && place === true;
   const checkSession = grid?.checkSession;
 
@@ -258,7 +266,8 @@ export function LiveTile({
   }, [plays, address, offline, createSocket, checkSession]);
 
   let state: TileState = 'connecting';
-  if (!playable) state = 'unsupported';
+  if (held) state = 'held';
+  else if (!playable) state = 'unsupported';
   else if (shown !== null && ended) state = shown.state;
   else if (onScreen === false) state = 'paused';
   // Only a grid has a limit; a tile on its own waits only for its short delay on screen.
@@ -296,7 +305,7 @@ export function LiveTile({
       <video ref={first} {...videoProps(0)} muted playsInline disableRemotePlayback />
       <video ref={second} {...videoProps(1)} muted playsInline disableRemotePlayback />
       <figcaption className={styles.tileCaption}>
-        <span id={captionId} className={styles.tileName}>
+        <span id={captionId} className={showName ? styles.tileName : 'sr-only'}>
           {href === undefined ? (
             name
           ) : (

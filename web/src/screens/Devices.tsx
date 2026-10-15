@@ -29,6 +29,7 @@ import { AdoptModal } from './AdoptModal';
 import type { ScreenProps } from './areas';
 import { DEVICE_KIND, STATUS_DOT, STATUS_WORD } from './deviceLook';
 import {
+  DEFAULT_SORT,
   EMPTY_FILTERS,
   RESOLUTION_LABEL,
   applyFilters,
@@ -53,8 +54,16 @@ import { LiveTile } from './LiveTile';
 import { CameraPanel } from './settings/CameraPanel';
 import { useSettingsScope } from './settings/useSettingsScope';
 
-/** Too narrow for the camera panel to dock beside the table (see `dockable`). */
-export const UNDOCKED_QUERY = '(max-width: 1425px)';
+/**
+ * Too narrow for the camera panel to dock beside the table, even with the filters folded: rail
+ * 50 + folded filters 48 + content padding 32 + panel 400 + the docked columns 700 = 1230 px.
+ */
+export const UNDOCKED_QUERY = '(max-width: 1229px)';
+/**
+ * Too narrow to dock with the filters open (rail 50 + filters 244 + 32 + 400 + 700 = 1426 px):
+ * opening the panel here folds the filter column, and closing it unfolds the column again.
+ */
+export const FOLD_TO_DOCK_QUERY = '(max-width: 1425px)';
 
 /** The list of cameras and health are read again this often while the tab shows, and on focus. */
 export const DEVICES_REFRESH_MS = 10_000;
@@ -142,8 +151,9 @@ function buildColumns(needsLogin: ReadonlySet<string>, layout: 'full' | 'docked'
     },
     {
       key: 'resolution',
-      header: 'Recording resolution',
-      width: 168,
+      header: 'Resolution',
+      fullHeader: 'Recording resolution',
+      width: 104,
       sortable: true,
       render: (device) => {
         const size = resolutionClass(device);
@@ -184,16 +194,15 @@ export function Devices({
 }: Partial<ScreenProps> & { refreshMs?: number }) {
   const api = useApi();
   const phone = useMediaQuery(PHONE_QUERY);
-  // The panel docks only where the docked table still fits beside it: rail 50 + filters 244 +
-  // content padding 32 + panel 400 + the docked columns 700 = 1426 px. Narrower, it opens over
-  // the page, as on a phone.
+  // The panel docks where the docked table still fits beside it (from 1230 px, with the filters
+  // folded below 1426 px). Narrower, it opens over the page, as on a phone.
   const dockable = !useMediaQuery(UNDOCKED_QUERY);
+  const foldToDock = useMediaQuery(FOLD_TO_DOCK_QUERY);
   const [load, setLoad] = useState<Load>({ status: 'loading' });
   const [attempt, setAttempt] = useState(0);
   const [health, setHealth] = useState<Health | null>(null);
   const [adopting, setAdopting] = useState(false);
   const [added, setAdded] = useState<Device | null>(null);
-  const [filtersOpen, setFiltersOpen] = useState(!phone);
   const [announcement, setAnnouncement] = useState<string | null>(null);
   const [panelDirty, setPanelDirty] = useState(0);
   const [leaving, setLeaving] = useState<string | null>(null);
@@ -203,6 +212,27 @@ export function Devices({
   // changes under the screen (a link, Back).
   const address = useMemo(() => parseDevicesPath(path), [path]);
   const openId = address.openId;
+
+  // The filter column folds by itself to make room for the docked panel below 1426 px, and
+  // unfolds when the panel closes, unless the person folded or unfolded it meanwhile.
+  const foldsForPanel = dockable && foldToDock && openId !== null;
+  const [filtersOpen, setFiltersOpen] = useState(!phone && !foldsForPanel);
+  const [autoFolded, setAutoFolded] = useState(!phone && foldsForPanel);
+  const [seenOpenId, setSeenOpenId] = useState(openId);
+  if (openId !== seenOpenId) {
+    setSeenOpenId(openId);
+    if (seenOpenId === null && foldsForPanel && filtersOpen) {
+      setFiltersOpen(false);
+      setAutoFolded(true);
+    } else if (openId === null && autoFolded) {
+      setFiltersOpen(true);
+      setAutoFolded(false);
+    }
+  }
+  const foldFilters = (open: boolean) => {
+    setFiltersOpen(open);
+    setAutoFolded(false);
+  };
   const [shown, setShown] = useState<Shown>(() => ({
     filters: address.filters,
     view: address.view,
@@ -308,11 +338,13 @@ export function Devices({
   );
   const open = devices.find((device) => device.id === openId) ?? null;
   const docked = open !== null && dockable;
+  // Without a chosen column the list is by name, A to Z, and the header says so.
+  const sort = shown.sort ?? DEFAULT_SORT;
   const layout = phone ? 'phone' : docked ? 'docked' : 'full';
   const columns = useMemo(() => buildColumns(needsLogin, layout), [needsLogin, layout]);
   const rows = useMemo(
-    () => sortDevices(applyFilters(devices, shown.filters, needsLogin), shown.sort),
-    [devices, shown.filters, shown.sort, needsLogin],
+    () => sortDevices(applyFilters(devices, shown.filters, needsLogin), sort),
+    [devices, shown.filters, sort, needsLogin],
   );
   const groups = facets(devices, shown.filters, needsLogin);
   const names = useMemo(
@@ -442,7 +474,7 @@ export function Devices({
         <FilterColumn
           label="Device filters"
           open={filtersOpen}
-          onOpenChange={setFiltersOpen}
+          onOpenChange={foldFilters}
           activeCount={active}
           className={styles.filters}
           top={
@@ -456,7 +488,6 @@ export function Devices({
               />
               <SegmentedControl
                 label="View"
-                fill
                 options={[
                   { value: 'list', label: <Icon icon={List} />, ariaLabel: 'List' },
                   { value: 'grid', label: <Icon icon={LayoutGrid} />, ariaLabel: 'Grid' },
@@ -592,11 +623,11 @@ export function Devices({
               rows={rows}
               rowKey={(device) => device.id}
               selection={{ columnKey: 'name', selectedKey: openId, onSelect: select }}
-              sort={shown.sort}
+              sort={sort}
               onSort={(key) => {
                 show({
                   sort:
-                    shown.sort?.key === key && shown.sort.direction === 'ascending'
+                    sort.key === key && sort.direction === 'ascending'
                       ? { key, direction: 'descending' }
                       : { key, direction: 'ascending' },
                 });
@@ -642,6 +673,8 @@ export function Devices({
                         order={index}
                         href={hrefOf(device.id)}
                         linkTitle={`Details of ${device.name}`}
+                        // The panel plays this camera: the card lets go of its stream meanwhile.
+                        held={device.id === openId}
                       />
                     </li>
                   );

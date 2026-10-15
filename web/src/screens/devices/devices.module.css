@@ -45,8 +45,9 @@
   outline: 2px solid var(--color-focus-ring);
 }
 
+/* Small text takes the darker tertiary; the lighter one is for icons. */
 .count {
-  color: var(--color-text-tertiary);
+  color: var(--color-text-tertiary-small);
 }
 
 .toolbarEnd {
@@ -61,7 +62,7 @@
   align-items: center;
   gap: var(--space-2);
   min-height: var(--size-control);
-  color: var(--color-text-tertiary);
+  color: var(--color-text-tertiary-small);
 }
 
 .message:empty {
@@ -79,7 +80,7 @@
 }
 
 .table-full {
-  min-width: calc(24px + 60px + 140px + 108px + 112px + 120px + 120px + 136px + 168px);
+  min-width: calc(24px + 60px + 140px + 108px + 112px + 120px + 120px + 136px + 104px);
 }
 
 .table-docked {
@@ -106,7 +107,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-1);
-  color: var(--color-text-tertiary);
+  color: var(--color-text-tertiary-small);
 }
 
 /* The grid: live pictures at least 240 px wide, 8 px apart; the open camera's in the accent. */
@@ -134,7 +135,7 @@
   max-width: 420px;
   margin: var(--space-6) auto 0;
   text-align: center;
-  color: var(--color-text-tertiary);
+  color: var(--color-text-tertiary-small);
 }
 
 .emptyTitle {

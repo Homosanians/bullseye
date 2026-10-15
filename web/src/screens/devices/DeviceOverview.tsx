@@ -148,6 +148,8 @@ export function DeviceOverview({
           codec={shown?.codec}
           frameRate={shown?.frameRate}
           offline={device.status === 'offline'}
+          // The panel's title names the camera; over the picture only its state.
+          showName={false}
         />
       </div>
       <Readings label="Readings" items={readings} />

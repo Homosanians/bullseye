@@ -8,7 +8,7 @@ import {
   Video,
   type LucideIcon,
 } from 'lucide-react';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useApi } from '../api/context';
 import { settingDefault } from '../api/settingDefaults';
 import { ConfirmDialog } from '../components/ConfirmDialog';
@@ -180,7 +180,10 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
     };
   }, []);
 
-  const names = new Map((devices ?? []).map((device) => [device.id, device.name]));
+  const names = useMemo(
+    () => new Map((devices ?? []).map((device) => [device.id, device.name])),
+    [devices],
+  );
   const storageTab: StorageTabId = sub === 'retention' ? 'retention' : 'storage';
   const needsGlobal = !['cameras', 'notifications', 'users'].includes(section?.id ?? '');
   const shownPaths =

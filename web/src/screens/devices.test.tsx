@@ -1,7 +1,7 @@
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useSyncExternalStore } from 'react';
-import { beforeEach, expect, test } from 'vitest';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { createApiClient, type Fetch } from '../api/client';
 import { ApiContext } from '../api/context';
 import { createMockControlPlane, type MockControlPlane } from '../api/mock';
@@ -89,8 +89,8 @@ test('a filter narrows the table and is written to the address, without a histor
   expect(window.history.length).toBe(entries);
 
   await user.click(within(filters()).getByRole('checkbox', { name: /^Connecting/ }));
-  expect(await rowNames()).toEqual(['Workshop', 'Cellar']);
-  expect(window.location.hash).toBe('#/devices?status=offline,connecting');
+  expect(await rowNames()).toEqual(['Cellar', 'Workshop']);
+  expect(window.location.hash).toBe('#/devices?status=offline&status=connecting');
 });
 
 test('filters, the search, the view and the sort survive a reload from the address', async () => {
@@ -115,13 +115,18 @@ test('the search and sorting are written to the address as they change', async (
 
   await user.type(within(filters()).getByRole('searchbox', { name: 'Search devices' }), 'dome');
   expect(window.location.hash).toBe('#/devices?q=dome');
-  expect(await rowNames()).toEqual(['Yard', 'Workshop', 'Stairs']);
-
+  // Without a chosen column the list is by name, and the Name header says so.
+  expect(await rowNames()).toEqual(['Stairs', 'Workshop', 'Yard']);
   const header = screen.getByRole('columnheader', { name: 'Name' });
-  await user.click(within(header).getByRole('button'));
+  expect(header).toHaveAttribute('aria-sort', 'ascending');
+
   await user.click(within(header).getByRole('button'));
   expect(window.location.hash).toBe('#/devices?q=dome&sort=name&dir=desc');
   expect(await rowNames()).toEqual(['Yard', 'Workshop', 'Stairs']);
+
+  await user.click(within(header).getByRole('button'));
+  expect(window.location.hash).toBe('#/devices?q=dome');
+  expect(await rowNames()).toEqual(['Stairs', 'Workshop', 'Yard']);
 });
 
 test('nothing matching says so and offers to clear the filters', async () => {
@@ -166,13 +171,137 @@ test('the grid shows the same cameras as live pictures with their names, with th
     within(grid)
       .getAllByRole('link')
       .map((link) => link.textContent),
-  ).toEqual(['Yard', 'Workshop']);
+  ).toEqual(['Workshop', 'Yard']);
   expect(screen.queryByRole('table')).not.toBeInTheDocument();
-  expect(window.location.hash).toBe('#/devices?model=Dome%25202K&view=grid');
+  expect(window.location.hash).toBe('#/devices?model=Dome+2K&view=grid');
 
   // A camera's name opens its panel.
   await user.click(within(grid).getByRole('link', { name: 'Yard' }));
   expect(await screen.findByRole('complementary', { name: 'Yard' })).toBeInTheDocument();
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+/** A window of this width, as far as the media queries the screen asks go. */
+function viewportWidth(width: number) {
+  vi.stubGlobal('matchMedia', (query: string) => {
+    const max = /max-width:\s*(\d+)px/.exec(query);
+    return {
+      matches: max ? width <= Number(max[1]) : false,
+      media: query,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    };
+  });
+}
+
+test('the Resolution header is short on screen and says its full name', async () => {
+  renderDevices();
+  const header = (await table()).querySelector('th[aria-label="Recording resolution"]');
+  expect(header).toHaveTextContent('Resolution');
+  expect(screen.getByRole('columnheader', { name: 'Recording resolution' })).toBe(header);
+  expect(
+    within(screen.getByRole('row', { name: /Gate/ })).getAllByRole('cell')[6],
+  ).toHaveTextContent('–');
+});
+
+test('at 1280 px the panel docks: the filters fold for it and come back when it closes', async () => {
+  viewportWidth(1280);
+  const user = userEvent.setup();
+  renderDevices();
+  await user.click(within(await table()).getByRole('button', { name: 'Gate' }));
+
+  expect(await screen.findByRole('complementary', { name: 'Gate' })).toBeInTheDocument();
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Show filters' })).toHaveAttribute(
+    'aria-expanded',
+    'false',
+  );
+
+  // Another camera keeps it folded; closing unfolds it.
+  await user.click(within(await table()).getByRole('button', { name: 'Yard' }));
+  expect(screen.getByRole('button', { name: 'Show filters' })).toBeInTheDocument();
+  await user.keyboard('{Escape}');
+  await waitFor(() => {
+    expect(screen.queryByRole('complementary')).not.toBeInTheDocument();
+  });
+  expect(screen.getByRole('button', { name: 'Hide filters' })).toHaveAttribute(
+    'aria-expanded',
+    'true',
+  );
+});
+
+test('a fold the person chose while the panel was open is kept when it closes', async () => {
+  viewportWidth(1280);
+  const user = userEvent.setup();
+  renderDevices();
+  await user.click(within(await table()).getByRole('button', { name: 'Gate' }));
+  await screen.findByRole('complementary', { name: 'Gate' });
+
+  await user.click(screen.getByRole('button', { name: 'Show filters' }));
+  await user.click(screen.getByRole('button', { name: 'Hide filters' }));
+  await user.click(
+    within(screen.getByRole('complementary', { name: 'Gate' })).getByRole('button', {
+      name: 'Close',
+    }),
+  );
+
+  await waitFor(() => {
+    expect(screen.queryByRole('complementary')).not.toBeInTheDocument();
+  });
+  expect(screen.getByRole('button', { name: 'Show filters' })).toBeInTheDocument();
+});
+
+test('at 1440 px the filters stay open beside the docked panel, and below 1230 px it is modal', async () => {
+  viewportWidth(1440);
+  const user = userEvent.setup();
+  const { unmount } = renderDevices();
+  await user.click(within(await table()).getByRole('button', { name: 'Gate' }));
+  expect(await screen.findByRole('complementary', { name: 'Gate' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Hide filters' })).toBeInTheDocument();
+  unmount();
+
+  viewportWidth(1024);
+  window.history.replaceState(null, '', '#/devices');
+  renderDevices();
+  await user.click(within(await table()).getByRole('button', { name: 'Gate' }));
+  expect(await screen.findByRole('dialog', { name: 'Gate' })).toBeInTheDocument();
+});
+
+test('in the grid, the camera the panel shows lets go of its stream until the panel lets go', async () => {
+  const user = userEvent.setup();
+  renderDevices();
+  await table();
+  await user.click(within(filters()).getByRole('radio', { name: 'Grid' }));
+  const grid = screen.getByRole('list', { name: 'Cameras' });
+  const card = (name: string) =>
+    within(grid)
+      .getAllByRole('figure')
+      .find((figure) => within(figure).queryByRole('link', { name }));
+
+  await user.click(within(grid).getByRole('link', { name: 'Yard' }));
+  const panel = await screen.findByRole('complementary', { name: 'Yard' });
+
+  expect(card('Yard')).toHaveAttribute('data-state', 'held');
+  expect(card('Yard')).toHaveTextContent('Shown in the panel');
+  expect(within(panel).getByRole('figure', { name: 'Yard' })).not.toHaveAttribute(
+    'data-state',
+    'held',
+  );
+  // Only one figure of Yard is not held: the panel's.
+  expect(
+    screen
+      .getAllByRole('figure', { name: 'Yard' })
+      .filter((figure) => figure.getAttribute('data-state') !== 'held'),
+  ).toHaveLength(1);
+
+  // Another camera takes the panel: Yard's card plays again, Gate's lets go.
+  await user.click(within(grid).getByRole('link', { name: 'Gate' }));
+  await screen.findByRole('complementary', { name: 'Gate' });
+  expect(card('Yard')).not.toHaveAttribute('data-state', 'held');
+  expect(card('Gate')).toHaveAttribute('data-state', 'held');
 });
 
 // ---------- The panel ----------
@@ -275,16 +404,16 @@ test('the open camera keeps the filters in its address, and closing keeps them',
   await user.click(within(filters()).getByRole('checkbox', { name: /^Dome 2K/ }));
 
   await user.click(within(await table()).getByRole('button', { name: 'Yard' }));
-  expect(window.location.hash).toBe('#/devices/yard?model=Dome%25202K');
+  expect(window.location.hash).toBe('#/devices/yard?model=Dome+2K');
   await user.click(
     within(await screen.findByRole('complementary', { name: 'Yard' })).getByRole('button', {
       name: 'Close',
     }),
   );
   await waitFor(() => {
-    expect(window.location.hash).toBe('#/devices?model=Dome%25202K');
+    expect(window.location.hash).toBe('#/devices?model=Dome+2K');
   });
-  expect(await rowNames()).toEqual(['Yard', 'Workshop']);
+  expect(await rowNames()).toEqual(['Workshop', 'Yard']);
 });
 
 async function editRetention(user: ReturnType<typeof userEvent.setup>, panel: HTMLElement) {

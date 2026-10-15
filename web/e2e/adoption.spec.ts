@@ -110,7 +110,7 @@ test('adopts a camera through the modal, after a wrong password', async ({ page 
     'Online',
     'Bullet 4K',
     '192.168.1.61',
-    'None',
+    '–',
     'Always',
     '4K',
   ]);

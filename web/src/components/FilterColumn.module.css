@@ -77,17 +77,23 @@
   text-align: center;
 }
 
+/* The search and the view switch on one row: the search takes what the switch leaves. */
 .top {
   display: flex;
-  flex-direction: column;
+  align-items: center;
   gap: var(--space-2);
   margin-bottom: var(--space-4);
 }
 
-/* The search and the view switch take the column's width. */
 .top > div {
-  width: 100%;
+  flex: none;
   box-sizing: border-box;
+}
+
+.top > div:first-child {
+  flex: 1;
+  width: auto;
+  min-width: 0;
 }
 
 /* The folded toggle's visible word, on a phone only (elsewhere its name is read out). */
@@ -114,13 +120,14 @@
   min-height: var(--size-list-row-dense);
 }
 
+/* Small text takes the darker tertiary (5.35:1 in light); the lighter one is for icons. */
 .count {
-  color: var(--color-text-tertiary);
+  color: var(--color-text-tertiary-small);
 }
 
 .empty {
   margin: 0;
-  color: var(--color-text-tertiary);
+  color: var(--color-text-tertiary-small);
 }
 
 .footer {
