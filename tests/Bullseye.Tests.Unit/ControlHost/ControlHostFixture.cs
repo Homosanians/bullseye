@@ -86,6 +86,9 @@ internal sealed class ControlHostFixture : IAsyncDisposable
 
     public MediaLink Link => Services.GetRequiredService<MediaLink>();
 
+    /// <summary>Stops the host as a shutdown does (ApplicationStopping, then the server); <see cref="DisposeAsync"/> still follows.</summary>
+    public Task StopAsync() => _app.StopAsync();
+
     /// <summary>One pass of the media link, so that what the API reads is what the media core says now.</summary>
     public Task SyncAsync() => Link.SyncOnceAsync(CancellationToken.None);
 

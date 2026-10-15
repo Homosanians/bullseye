@@ -102,6 +102,13 @@ public static class ControlApp
             services.GetRequiredService<ILoggerFactory>(),
             services.GetRequiredService<Meter>()));
         builder.Services.AddHostedService(services => services.GetRequiredService<MediaLink>());
+        // The video relay (Task 28): the tickets it hands the media core, signed with the key file the core checks them with.
+        builder.Services.AddSingleton(services => new MediaTickets(
+            Path.Combine(options.Keys, MediaTickets.FileName),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory)));
+        builder.Services.AddSingleton(services => new VideoMeasurements(services.GetRequiredService<Meter>()));
+        builder.Services.AddSingleton(_ => new RecordingRelayLimit());
         builder.Services.AddSingleton(services => new HealthReport(
             services.GetRequiredService<MediaLink>(),
             services.GetRequiredService<CameraStore>(),
@@ -156,6 +163,18 @@ public static class ControlApp
                 document.Servers = [];
                 return Task.CompletedTask;
             });
+            openApi.AddSchemaTransformer((schema, context, _) =>
+            {
+                // Times are written by UtcMillisecondsConverter, which the generator cannot see into: still ISO 8601 strings.
+                Type type = context.JsonTypeInfo.Type;
+                if (type == typeof(DateTimeOffset) || type == typeof(DateTimeOffset?))
+                {
+                    schema.Type = type == typeof(DateTimeOffset) ? Microsoft.OpenApi.JsonSchemaType.String : Microsoft.OpenApi.JsonSchemaType.String | Microsoft.OpenApi.JsonSchemaType.Null;
+                    schema.Format = "date-time";
+                }
+
+                return Task.CompletedTask;
+            });
             openApi.AddOperationTransformer(async (operation, context, cancellation) =>
             {
                 if (context.Description.ActionDescriptor.EndpointMetadata.OfType<JsonBody.BodyMetadata>().FirstOrDefault() is { } body)
@@ -175,6 +194,7 @@ public static class ControlApp
         {
             json.SerializerOptions.Converters.Add(new JsonStringEnumConverter(System.Text.Json.JsonNamingPolicy.CamelCase));
             json.SerializerOptions.DefaultIgnoreCondition = JsonIgnoreCondition.Never;
+            json.SerializerOptions.Converters.Add(new UtcMillisecondsConverter());
         });
         ListenSetup.Configure(builder, options);
         configure?.Invoke(builder);
@@ -243,6 +263,7 @@ public static class ControlApp
         DiscoveryApi.Map(api);
         AdoptionApi.Map(api);
         SettingsApi.Map(api);
+        VideoApi.Map(api);
 
         // Whatever under api/ matches no route is a problem in JSON, never the web app's page;
         // also a path with a dot in it, and a version that does not exist.
@@ -269,6 +290,10 @@ public static class ControlApp
             // Loads or makes the shared identity now, so a key directory it cannot be kept in stops the start.
             app.Services.GetRequiredService<IMediaCore>();
             WarnWhenOpen(logger, Path.Combine(options.Keys, GrpcMediaCore.IdentityFileName));
+
+            // The media ticket key, made or set aside now, so a key directory it cannot be kept in stops the start.
+            app.Services.GetRequiredService<MediaTickets>();
+            WarnWhenOpen(logger, Path.Combine(options.Keys, MediaTickets.FileName));
 
             // Built now, not at the first request: it hashes once and checks Unicode normalisation.
             AccountStore accounts = app.Services.GetRequiredService<AccountStore>();

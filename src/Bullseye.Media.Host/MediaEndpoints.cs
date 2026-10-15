@@ -221,7 +221,7 @@ public static class MediaEndpoints
     /// that starts at or past its end, which for the open segment means nothing new yet. Anything else in the Range
     /// header is ignored and the whole file served. Copied in pieces as the client takes them, never held whole.
     /// </summary>
-    private static async Task ServeAsync(HttpContext context, Stream body, bool open, VideoMetrics? metrics, Action<Exception> unreadable)
+    internal static async Task ServeAsync(HttpContext context, Stream body, bool open, VideoMetrics? metrics, Action<Exception> unreadable)
     {
         HttpResponse response = context.Response;
 
@@ -262,6 +262,13 @@ public static class MediaEndpoints
         CancellationToken aborted = context.RequestAborted;
         while (left > 0)
         {
+            // Asked each pass: once the client has gone, Kestrel lets a write finish without a word, and a read
+            // need not look at the token, so without this the rest of the file would be read for nobody.
+            if (aborted.IsCancellationRequested)
+            {
+                return;
+            }
+
             int read;
             try
             {

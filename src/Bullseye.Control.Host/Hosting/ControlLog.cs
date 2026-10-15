@@ -172,4 +172,36 @@ internal static partial class ControlLog
 
     [LoggerMessage(Level = LogLevel.Information, Message = "The settings of camera {Camera} were changed by {User} to revision {Revision}: {Settings} (pushed to the media core: {Pushed})")]
     public static partial void CameraSettingsChanged(ILogger logger, string camera, string user, long revision, string settings, bool pushed);
+
+    // The video relay (Task 28). No line holds a ticket, a cookie or a byte of video.
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "{Path} did not hold a media ticket key; it was moved to {SetAside} and a new key was made. Tickets signed with the old key are refused until they expire")]
+    public static partial void TicketKeySetAside(ILogger logger, string path, string setAside);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The media core refused a media ticket; {Path} was read again (the key changed: {Changed})")]
+    public static partial void TicketKeyReloaded(ILogger logger, string path, bool changed);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The media core refused a media ticket and {Path} could not be read again: {Problem}")]
+    public static partial void TicketKeyUnreadable(ILogger logger, string path, string problem);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The media core refused the relay's ticket for {Kind} of {Camera}/{Stream}; the browser was told the recorder does not answer")]
+    public static partial void TicketRefused(ILogger logger, string kind, string camera, string stream);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "{User} started {Kind} of {Camera}/{Stream}")]
+    public static partial void VideoStarted(ILogger logger, string user, string kind, string camera, string stream);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "{Kind} of {Camera}/{Stream} ended: {End}, close code {Code}")]
+    public static partial void VideoEnded(ILogger logger, string kind, string camera, string stream, Bullseye.Control.Host.Media.RelayEnd end, int code);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "{Kind} of {Camera}/{Stream} was not opened: the media core answered {Status}")]
+    public static partial void VideoRefused(ILogger logger, string kind, string camera, string stream, int status);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Recording {Camera}/{Stream}/{Start} answered {Status} to {User}")]
+    public static partial void RecordingServed(ILogger logger, string camera, string stream, long start, int status, string user);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Recording {Camera}/{Stream}/{Start} broke off while it was relayed: the media core's answer could not be read to its end")]
+    public static partial void RecordingBroken(ILogger logger, string camera, string stream, long start);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "A session asked for more than {Limit} recordings at once; one was refused")]
+    public static partial void RecordingsBusy(ILogger logger, int limit);
 }

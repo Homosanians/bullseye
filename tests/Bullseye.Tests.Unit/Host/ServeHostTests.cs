@@ -490,9 +490,11 @@ public sealed class ServeHostTests : IDisposable
         Assert.Equal("moof", Encoding.ASCII.GetString(fragment.Payload, 4, 4));
         Assert.Equal((WebSocketCloseStatus)4001, close);
 
-        // A ticket for another camera, or for a preview of this id, is refused before the upgrade.
-        await Assert.ThrowsAsync<MediaUnavailableException>(() => media.OpenLiveAsync("gate", "main", signer.Issue("yard", "main", MediaTicket.UseLive, TimeSpan.FromSeconds(60)), CancellationToken.None));
-        await Assert.ThrowsAsync<MediaUnavailableException>(() => media.OpenLiveAsync("gate", "main", signer.Issue("gate", "main", MediaTicket.UsePreview, TimeSpan.FromSeconds(60)), CancellationToken.None));
+        // A ticket for another camera, or for a preview of this id, is refused before the upgrade, and
+        // the control plane's client says with which status (Task 28 reads the key again on a 401).
+        MediaStreamRefusedException otherCamera = await Assert.ThrowsAsync<MediaStreamRefusedException>(() => media.OpenLiveAsync("gate", "main", signer.Issue("yard", "main", MediaTicket.UseLive, TimeSpan.FromSeconds(60)), CancellationToken.None));
+        MediaStreamRefusedException preview = await Assert.ThrowsAsync<MediaStreamRefusedException>(() => media.OpenLiveAsync("gate", "main", signer.Issue("gate", "main", MediaTicket.UsePreview, TimeSpan.FromSeconds(60)), CancellationToken.None));
+        Assert.Equal((401, 401), (otherCamera.Status, preview.Status));
         await app.StopAsync();
     }
 
@@ -597,7 +599,8 @@ public sealed class ServeHostTests : IDisposable
     public async Task A_segment_file_is_streamed_and_its_reading_stops_when_the_client_goes_away()
     {
         var huge = new SegmentId("yard", StreamRole.Main, new DateTimeOffset(2026, 10, 14, 8, 0, 0, TimeSpan.Zero));
-        var file = new CountingStream(128L * 1024 * 1024);
+        // The second read of the file waits until the test lets it go: by then the client has gone.
+        var file = new CountingStream(128L * 1024 * 1024, holdAt: 64 * 1024);
         var logs = new CapturedLogs();
         await using WebApplication app = await StartAsync(logs, also: builder => builder.Services.AddSingleton<ISegmentStore>(services => new OneHugeFile(services.GetRequiredService<FileSegmentStore>(), huge, file)));
         SegmentIndex index = app.Services.GetRequiredService<SegmentIndex>();
@@ -614,20 +617,66 @@ public sealed class ServeHostTests : IDisposable
             await body.ReadExactlyAsync(some);
         }
 
+        // The core's read is held, and the core has been told its client went: a write after this may
+        // finish without a word, so only the core asking for itself stops the next read.
+        CancellationToken held = await file.Holding.WaitAsync(Soon);
+        var told = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using (held.Register(() => told.TrySetResult()))
+        {
+            await told.Task.WaitAsync(Soon);
+        }
+
+        long beforeRelease = file.BytesRead;
+        file.Release();
+
         Assert.True(SpinWait.SpinUntil(() => file.Disposed, Soon), "the file was never let go");
-        Assert.True(file.BytesRead < 32L * 1024 * 1024, $"{file.BytesRead} bytes were read for a client that took 64 KiB");
+        Assert.True(file.ReadsAfterRelease == 0, $"{file.ReadsAfterRelease} reads ({file.BytesRead - beforeRelease} bytes) were started after the client had gone");
         Assert.True(!logs.Lines.Any(line => line.Level >= LogLevel.Error), string.Join(" / ", logs.Lines.Where(line => line.Level >= LogLevel.Error)));
         await app.StopAsync();
     }
 
-    /// <summary>A file of zeros of a given length that counts what is read of it.</summary>
-    private sealed class CountingStream(long length) : Stream
+    /// <summary>
+    /// A file of zeros of a given length that counts what is read of it. With <paramref name="holdAt"/>, the read
+    /// that starts at that many bytes waits for <see cref="Release"/>, and says so through <see cref="Holding"/>
+    /// with the token it was given; it then answers whatever that token says, as a disk read does.
+    /// </summary>
+    private sealed class CountingStream(long length, long? holdAt = null) : Stream
     {
+        private readonly TaskCompletionSource<CancellationToken> _holding = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource _release = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private long _position;
         private long _read;
         private int _disposed;
+        private int _readsAfterRelease;
 
         public long BytesRead => Interlocked.Read(ref _read);
+
+        /// <summary>Completes with the held read's token once a read is held.</summary>
+        public Task<CancellationToken> Holding => _holding.Task;
+
+        /// <summary>Reads started after the held one was let go.</summary>
+        public int ReadsAfterRelease => Volatile.Read(ref _readsAfterRelease);
+
+        public void Release() => _release.TrySetResult();
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            if (_release.Task.IsCompleted)
+            {
+                Interlocked.Increment(ref _readsAfterRelease);
+            }
+            else if (holdAt is { } at && _position >= at)
+            {
+                _holding.TrySetResult(cancellationToken);
+                await _release.Task;
+            }
+
+            int n = (int)Math.Max(0, Math.Min(buffer.Length, length - _position));
+            buffer.Span[..n].Clear();
+            _position += n;
+            Interlocked.Add(ref _read, n);
+            return n;
+        }
 
         public bool Disposed => Volatile.Read(ref _disposed) == 1;
 

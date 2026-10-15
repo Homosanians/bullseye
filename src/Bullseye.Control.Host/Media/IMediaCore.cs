@@ -56,11 +56,41 @@ public sealed class MediaRefusedException : Exception
 }
 
 /// <summary>
+/// The media core answered a request for video with an HTTP status instead of the stream: 401 for
+/// a ticket it does not take (signed with a key it no longer has, say), 404 for a stream it does
+/// not know, 400 for a request that is not a WebSocket. Nothing was opened.
+/// </summary>
+public sealed class MediaStreamRefusedException : Exception
+{
+    public MediaStreamRefusedException()
+        : base("The media core refused to open the stream.")
+    {
+    }
+
+    public MediaStreamRefusedException(string message)
+        : base(message)
+    {
+    }
+
+    public MediaStreamRefusedException(string message, Exception innerException)
+        : base(message, innerException)
+    {
+    }
+
+    /// <summary>The HTTP status the media core answered.</summary>
+    public int Status { get; init; }
+}
+
+/// <summary>
 /// The media core as the control plane sees it. A seam because it has two implementations: the
 /// gRPC client, and the fake the API tests run against. Every member throws
 /// <see cref="MediaUnavailableException"/> when the media core does not answer, and nothing else for
-/// that; <see cref="MediaRefusedException"/> when it answers that it cannot use the request at all.
-/// A cancelled <see cref="CancellationToken"/> throws <see cref="OperationCanceledException"/>.
+/// that; <see cref="MediaRefusedException"/> when it answers that it cannot use the request at all;
+/// and, from the video openers (<see cref="OpenLiveAsync"/>, <see cref="OpenPreviewAsync"/>),
+/// <see cref="MediaStreamRefusedException"/> with the HTTP status the media core answered instead of
+/// the stream (401 for a ticket it does not take). <see cref="GetSegmentAsync"/> returns the media
+/// core's status as it is, 401 included. A cancelled <see cref="CancellationToken"/> throws
+/// <see cref="OperationCanceledException"/>.
 /// </summary>
 public interface IMediaCore
 {
@@ -76,8 +106,17 @@ public interface IMediaCore
 
     Task StopPreviewAsync(string previewId, CancellationToken cancellation);
 
-    /// <summary>A connected WebSocket to a live or preview stream. The caller disposes it.</summary>
+    /// <summary>A connected WebSocket to a configured camera's live stream (ticket use <c>live</c>). The caller disposes it.</summary>
+    /// <exception cref="MediaStreamRefusedException">The media core answered with a status instead (401: the ticket).</exception>
     Task<WebSocket> OpenLiveAsync(string camera, string stream, string ticket, CancellationToken cancellation);
+
+    /// <summary>
+    /// A connected WebSocket to a stream of a preview (ticket use <c>preview</c>): the media core's
+    /// own route for previews, never the live route, so a preview id spelled like a camera id
+    /// reaches only the preview. The caller disposes it.
+    /// </summary>
+    /// <exception cref="MediaStreamRefusedException">The media core answered with a status instead (401: the ticket).</exception>
+    Task<WebSocket> OpenPreviewAsync(string previewId, string stream, string ticket, CancellationToken cancellation);
 
     /// <summary>The media core's answer for one segment file, headers read and body not yet. The caller disposes it.</summary>
     Task<HttpResponseMessage> GetSegmentAsync(string camera, string stream, long startMs, string ticket, string? range, CancellationToken cancellation);

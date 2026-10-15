@@ -156,3 +156,29 @@ public sealed record UpdateSettingsModel(Dictionary<string, System.Text.Json.Jso
     /// <summary>Without the values: a free-text setting holds whatever a user pasted.</summary>
     public override string ToString() => nameof(UpdateSettingsModel);
 }
+
+// Coverage and the segment list (Task 28). Times are UTC with milliseconds: 2026-10-13T08:00:00.250Z.
+
+/// <summary>A stretch of time: <paramref name="Start"/> is its first millisecond, <paramref name="End"/> the millisecond after its last.</summary>
+public sealed record TimeRangeModel(DateTimeOffset Start, DateTimeOffset End);
+
+/// <summary>Where one stream has footage, oldest first, never overlapping. <paramref name="Role"/> is <c>main</c> or <c>sub</c>.</summary>
+public sealed record CoverageStreamModel(string Role, IReadOnlyList<TimeRangeModel> Ranges);
+
+/// <summary>
+/// Footage of one stream that reached the recorder and was not stored; it is a hole in that
+/// stream's coverage too. <paramref name="Cause"/> is the media core's <c>DropCause</c> in
+/// camelCase: <c>storageFailure</c>, <c>writerBehind</c>, <c>groupRefused</c>,
+/// <c>groupOversize</c>, <c>loneKeyframe</c>, or a newer one.
+/// </summary>
+public sealed record DropModel(string Role, DateTimeOffset Start, DateTimeOffset End, string Cause);
+
+/// <summary>Where a camera has footage in the range asked, per stream, and where footage was dropped.</summary>
+public sealed record CoverageModel(IReadOnlyList<CoverageStreamModel> Streams, IReadOnlyList<DropModel> Drops);
+
+/// <summary>
+/// One segment file. <paramref name="Open"/> is true while it is being written: its
+/// <paramref name="DurationMs"/> and <paramref name="SizeBytes"/> are as of its last whole
+/// fragment, and grow. The file is <c>devices/{id}/recordings/{stream}/{start in Unix ms}.mp4</c>.
+/// </summary>
+public sealed record RecordedSegmentModel(DateTimeOffset Start, long DurationMs, long SizeBytes, bool Open);
