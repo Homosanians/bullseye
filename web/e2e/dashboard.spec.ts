@@ -211,3 +211,45 @@ test('the control bar and the time scroller work from the keyboard', async ({ pa
   await scroller.getByRole('button', { name: 'LIVE' }).click();
   await expect(scroller.getByText('Playback comes in a later version.')).toHaveCount(0);
 });
+
+test('Tab from the heading reaches the way back and the control bar, in that order', async ({
+  page,
+}) => {
+  await page.goto('./#/live/gate');
+  const heading = page.getByRole('heading', { level: 2, name: 'Gate' });
+  await expect(heading).toBeFocused();
+  const bar = page.getByRole('toolbar', { name: 'Controls of Gate' });
+  // The heading's name links to the camera's recordings, as on a tile.
+  await page.keyboard.press('Tab');
+  await expect(heading.getByRole('link', { name: 'Gate' })).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('button', { name: 'Back to all cameras' })).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(bar.getByRole('button', { name: 'Pause' })).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(bar.getByRole('radio', { name: 'High quality (main stream)' })).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(bar.getByRole('button', { name: 'Full screen' })).toBeFocused();
+  // Then the thumbnails after Gate's place in the list, and the time scroller after the last one.
+  await page.keyboard.press('Tab');
+  await expect(page.locator('figure[data-device="yard"] :focus')).toHaveCount(1);
+});
+
+test('back on the grid after a thumbnail was picked, the tile with the focus is on screen', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 520, height: 420 });
+  await page.goto('./');
+  await page.getByRole('button', { name: 'Show Gate large' }).click();
+  await expect(page.getByRole('heading', { level: 2, name: 'Gate' })).toBeVisible();
+  const orchard = page.getByRole('button', { name: 'Show Orchard large' });
+  await orchard.scrollIntoViewIfNeeded();
+  await orchard.click();
+  await expect(page).toHaveURL(/#\/live\/orchard$/);
+
+  await page.keyboard.press('Escape');
+
+  await expect(page).toHaveURL(/\/(#\/live)?$/);
+  await expect(orchard).toBeFocused();
+  await expect(orchard).toBeInViewport();
+});

@@ -6,7 +6,6 @@ import {
   TriangleAlert,
 } from 'lucide-react';
 import { useEffect, useId, useMemo, useState } from 'react';
-import { ApiError } from '../api/client';
 import { useApi } from '../api/context';
 import type { Device, Health } from '../api/types';
 import { Badge } from '../components/Badge';
@@ -21,6 +20,7 @@ import {
   resolutionCounts,
   storageLine,
 } from './dashboardFacts';
+import { coverageFailed, coverageServed } from './coverageServed';
 import styles from './screens.module.css';
 import { useNow } from './useNow';
 import { ZoneClock } from './zoneClock';
@@ -82,7 +82,7 @@ function useHealth(): Health | null {
 /**
  * The start of the oldest recording of any camera, from each camera's coverage; null while it
  * is not known. A box that does not serve coverage (it answers 404 for the route) is not asked
- * again in this session.
+ * again while the page lives (coverageServed.ts).
  */
 function useOldest(deviceIds: readonly string[]): number | null {
   const api = useApi();
@@ -91,9 +91,8 @@ function useOldest(deviceIds: readonly string[]): number | null {
   useEffect(() => {
     const ids = key === '' ? [] : key.split('\n');
     let current = true;
-    let served = true;
     const read = () => {
-      if (!served || ids.length === 0) {
+      if (!coverageServed(api) || ids.length === 0) {
         setOldest(null);
         return;
       }
@@ -108,12 +107,10 @@ function useOldest(deviceIds: readonly string[]): number | null {
           answer.status === 'fulfilled' ? [answer.value] : [],
         );
         if (coverages.length === 0) {
-          served = !answers.some(
-            (answer) =>
-              answer.status === 'rejected' &&
-              answer.reason instanceof ApiError &&
-              answer.reason.status === 404,
-          );
+          // Not one camera answered: a 404 is the route, not a camera.
+          for (const answer of answers) {
+            if (answer.status === 'rejected') coverageFailed(api, answer.reason);
+          }
           setOldest(null);
           return;
         }

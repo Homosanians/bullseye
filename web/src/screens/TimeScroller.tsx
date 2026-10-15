@@ -9,9 +9,9 @@ import {
   type RefObject,
   type WheelEvent,
 } from 'react';
-import { ApiError } from '../api/client';
 import { useApi } from '../api/context';
 import { Icon } from '../components/Icon';
+import { coverageFailed, coverageServed } from './coverageServed';
 import styles from './screens.module.css';
 import { useNow } from './useNow';
 import {
@@ -71,7 +71,7 @@ function useHeight(element: RefObject<HTMLElement | null>): number {
 /**
  * Where footage of the camera exists on the view, or null when the box does not say (it does
  * not serve coverage, or the call failed). A box that answers 404 for the route is not asked
- * again while the view is open.
+ * again while the page lives (coverageServed.ts).
  */
 function useFootage(
   deviceId: string,
@@ -83,12 +83,11 @@ function useFootage(
     deviceId: string;
     ranges: { fromMs: number; toMs: number }[];
   } | null>(null);
-  const served = useRef(true);
   // Asked for in whole minutes, so that the ticking top does not ask again every second.
   const from = Math.floor(fromMs / 60_000) * 60_000;
   const to = Math.ceil(toMs / 60_000) * 60_000;
   useEffect(() => {
-    if (!served.current) return;
+    if (!coverageServed(api)) return;
     let current = true;
     const timer = setTimeout(() => {
       api
@@ -109,7 +108,7 @@ function useFootage(
           },
           (error: unknown) => {
             if (!current) return;
-            if (error instanceof ApiError && error.status === 404) served.current = false;
+            coverageFailed(api, error);
             setFootage(null);
           },
         );

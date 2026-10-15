@@ -80,6 +80,8 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
   const openedHere = useRef(false);
   /** Where the grid was scrolled when a camera was opened. */
   const scrolledTo = useRef<number | null>(null);
+  /** The camera opened from the grid, where the scroll position was kept. */
+  const openedFrom = useRef<string | null>(null);
   /** The camera picked from the thumbnails, whose place in the list takes the focus. */
   const pickedHere = useRef<string | null>(null);
   /** The same, for the render: that camera's heading does not take the focus. */
@@ -149,6 +151,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
   const open = (device: Device) => {
     const scroller = scrollerOf(grid.current);
     scrolledTo.current = scroller?.scrollTop ?? null;
+    openedFrom.current = device.id;
     openedHere.current = true;
     setPickedId(null);
     go(liveHref(device.id));
@@ -189,7 +192,15 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
   if (announced !== stagedId) {
     setAnnounced(stagedId);
     if (stagedId !== null) {
-      setAnnouncement(`${openedDevice?.name ?? stagedId}, shown large on the main stream.`);
+      const roles = openedDevice?.streams.map((stream) => stream.role) ?? [];
+      const picked = quality[stagedId];
+      const shownRole =
+        picked !== undefined && roles.includes(picked)
+          ? picked
+          : roles.includes('main')
+            ? 'main'
+            : 'sub';
+      setAnnouncement(`${openedDevice?.name ?? stagedId}, shown large on the ${shownRole} stream.`);
     } else if (announced !== null) {
       setAnnouncement('All cameras.');
     }
@@ -225,6 +236,12 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
       opener.focus({ preventScroll: true });
       delete opener.dataset.returning;
     }
+    // Another camera was picked in the view than the one opened: the scroll position kept is
+    // the first one's, so the tile with the focus is brought into view.
+    if (tile && was !== openedFrom.current && typeof tile.scrollIntoView === 'function') {
+      tile.scrollIntoView({ block: 'nearest' });
+    }
+    openedFrom.current = null;
   }, [stagedId]);
 
   const stagedMode = stagedId !== null;

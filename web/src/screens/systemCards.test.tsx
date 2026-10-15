@@ -48,8 +48,7 @@ const json = (status: number, body: unknown) =>
 const routeMissing = () =>
   json(404, { type: 'about:blank', title: 'The API route was not found', status: 404 });
 
-async function renderCards(fetch: Fetch) {
-  const api = createApiClient({ fetch });
+async function renderCards(fetch: Fetch, api = createApiClient({ fetch })) {
   const devices: Device[] = await api.listDevices();
   render(
     <ApiContext value={api}>
@@ -141,12 +140,21 @@ test('a storage alert turns the storage mark to a warning', async () => {
 
 test('a box that does not serve coverage draws no oldest recording, and is not asked again', async () => {
   const coverage = vi.fn(routeMissing);
-  const cards = await renderCards(boxWith({ 'devices/[^/]+/coverage': coverage }));
+  const fetch = boxWith({ 'devices/[^/]+/coverage': coverage });
+  const api = createApiClient({ fetch });
+  const cards = await renderCards(fetch, api);
   await within(cards).findByRole('link', { name: /Recordings use/ });
   await waitFor(() => {
     expect(coverage).toHaveBeenCalledTimes(10);
   });
   expect(within(cards).queryByText('Oldest recording')).not.toBeInTheDocument();
+
+  // Shown again (the way back from the one-camera view): the box is not asked again.
+  cleanup();
+  const again = await renderCards(fetch, api);
+  await within(again).findByRole('link', { name: /Recordings use/ });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(coverage).toHaveBeenCalledTimes(10);
 });
 
 test('no cameras: no camera cards, the clock and storage still', async () => {
