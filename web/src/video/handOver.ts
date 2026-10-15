@@ -373,11 +373,13 @@ export class HandOver {
     const held = this.heldMs + (this.heldSince === null ? 0 : now - this.heldSince);
     if (held < HOLD_LIMIT_MS) return;
     this.overdue = true;
-    if (this.held) {
-      this.unhold();
-      this.frontShownAt = now;
-      void this.options.front.video.play().catch(() => undefined);
-    }
+    this.unhold();
+    this.frontShownAt = now;
+    // Back to its own player, let go gently: it plays on and catches up with its own newest
+    // frame by speed, so the picture on screen gets live again while the next one is decoded.
+    this.catchUp(false);
+    if (this.frontSteered) this.options.front.player.steer(false, true);
+    this.frontSteered = false;
     this.options.onOverdue?.();
   }
 
@@ -493,7 +495,8 @@ export class HandOver {
     // Never to less than CATCH_UP_CUSHION_MS behind its newest frame: the picture that takes
     // over plays as far behind as this one, and one without a cushion stalls.
     this.catchUp(
-      this.frontFed &&
+      !this.overdue &&
+        this.frontFed &&
         !this.held &&
         to - shown > CATCH_UP_FROM_MS &&
         this.frontEnd() - shown > CATCH_UP_CUSHION_MS,
