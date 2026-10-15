@@ -28,10 +28,17 @@ export interface Route {
   path: string;
 }
 
-/** `#/devices/gate/streams` is the area `devices` and the path `gate/streams`. */
+/**
+ * `#/devices/gate/streams` is the area `devices` and the path `gate/streams`. A query stays
+ * with the path: `#/devices?status=offline` is the area `devices` and the path `?status=offline`.
+ */
 export function parseRoute(hash: string): Route {
-  const [areaId = '', ...rest] = hash.replace(/^#\/?/, '').split('/');
-  return { areaId, path: rest.join('/') };
+  const route = hash.replace(/^#\/?/, '');
+  const queryAt = route.indexOf('?');
+  const where = queryAt < 0 ? route : route.slice(0, queryAt);
+  const query = queryAt < 0 ? '' : route.slice(queryAt);
+  const [areaId = '', ...rest] = where.split('/');
+  return { areaId, path: rest.join('/') + query };
 }
 
 function subscribeToHash(onChange: () => void) {
