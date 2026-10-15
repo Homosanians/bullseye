@@ -207,7 +207,10 @@ test('a camera is added in the browser, shows live, and a click on the timeline 
   const bar = page.getByRole('slider', { name: /^Recordings of / });
   const recording = page.locator('video[aria-label^="Recording of"]');
   await test.step('the timeline: a click plays the recording', async () => {
-    // Let it record half a minute: the first segment is still being written.
+    // Let it record half a minute: the first segment is still being written. So only the open
+    // segment is listed and probed below; a closed one is served by the same route and is
+    // checked by the API e2e (tests/Bullseye.Tests.E2E, whole and by range) and the unit tests,
+    // which is why this test no longer waits past a segment's end.
     await page.waitForTimeout(30_000);
     // Every segment the box lists is served, the one being written too (until PR 65 that one
     // answered 404 through the stack).

@@ -519,6 +519,13 @@ export class LivePlayer {
         },
         onOverdue: () => {
           this.slow(line);
+          // The picture on screen was held, and is behind: catching up until it is live again.
+          const front = this.current;
+          if (front?.player.catchingUp === true) {
+            front.catchingUp = true;
+            front.caughtUp = false;
+            if (front.line.state?.[0] === 'playing') this.options.onState('catchingUp');
+          }
         },
       });
     }
@@ -589,6 +596,7 @@ export class LivePlayer {
       this.shown = attached.line;
       this.incoming = null;
       this.committed = false;
+      this.saidSlow = null;
       this.shownHalted = false;
       this.options.onShowing?.(attached.line.url);
       const said = attached.line.state;
@@ -626,6 +634,7 @@ export class LivePlayer {
     this.clearTimers();
     this.incoming = null;
     this.committed = false;
+    this.saidSlow = null;
     line.stream.stop();
     if (this.next?.line === line) this.dropNext();
     if (this.shownHalted && this.shown !== null) {

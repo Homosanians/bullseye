@@ -666,12 +666,19 @@ test('a switch whose picture is slow to decode lets the sub picture play on afte
   // The sub picture is about to pass the moment main is sent to: held.
   videos[0].present(9.56);
   expect(videos[0].paused).toBe(true);
+  // Its stream goes on meanwhile: held, it falls 3.4 s behind its newest frame.
+  feed(made.sub, 75, 50, 250);
+  const seeksOfSub = videos[0].seeks.length;
 
   vi.advanceTimersByTime(HOLD_LIMIT_MS + 80);
-  // Not frozen: it plays on, and the tile is told why main is not there yet.
+  // Not frozen: it plays on, the tile is told why main is not there yet, and the picture is
+  // said to be catching up, by speed: no jump.
   expect(videos[0].paused).toBe(false);
   expect(failures).toEqual([[MAIN, 'slow', undefined]]);
   expect(fronts).toEqual([0]);
+  expect(names().at(-1)).toBe('catchingUp');
+  expect(videos[0].seeks).toHaveLength(seeksOfSub);
+  expect(videos[0].playbackRate).toBeGreaterThan(1);
 
   // Main decoded ahead of the sub picture: it takes over when the sub picture gets there,
   // seamlessly. (1.3 s behind its own newest frame, and caught up by speed from there.)
@@ -783,6 +790,27 @@ test('the element is hidden until its first picture is decoded at the live momen
     [0, true],
     [0, false],
   ]);
+});
+
+test('a browser without live seekable ranges starts at the keyframe, and its tile gets to live', () => {
+  const made = tile();
+  made.player.start();
+  const socket = made.at(0);
+  socket.open();
+  socket.text({ ...INIT, startMs: 1_000_000, backlogMs: 9_000 });
+  socket.binary(initSegment());
+  const source = made.sources.at(-1);
+  if (!source) throw new Error('no media source was made');
+  Object.assign(source, { setLiveSeekableRange: undefined, clearLiveSeekableRange: undefined });
+  source.open();
+  made.videos[0].readyState = 1;
+  source.buffer.finish([]);
+  feed({ socket, source, buffer: source.buffer }, 3, 50);
+  made.videos[0].readyState = 2;
+  made.videos[0].emit('loadeddata');
+
+  expect(made.videos[0].seeks).toEqual([]);
+  expect(made.names().at(-1)).toBe('playing');
 });
 
 test('a burst within the live edge, and a server that does not say how far it reaches, start at the keyframe', () => {

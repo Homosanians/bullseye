@@ -374,16 +374,19 @@ export class HandOver {
     this.overdue = true;
     this.unhold();
     this.frontShownAt = now;
-    // Back to its own player, let go gently: it plays on and catches up with its own newest
-    // frame by speed, so the picture on screen gets live again while the next one is decoded.
+    // Back to its own player, let go patiently: it plays on and catches up with its own newest
+    // frame by speed (PATIENT_RATE), never by a jump while it is said to be live, so the picture
+    // on screen gets live again while the next one is decoded.
     this.catchUp(false);
-    if (this.frontSteered) this.options.front.player.steer(false, true);
+    if (this.frontSteered) this.options.front.player.steer(false, true, true);
     this.frontSteered = false;
     this.options.onOverdue?.();
   }
 
   /** Plays the front faster, or at its own pace again. */
   private catchUp(on: boolean, toGo = 0): void {
+    // Overdue, the front is its own player's again, which sets its rate (see checkOverdue).
+    if (this.overdue && !this.frontSteered) return;
     const video = this.options.front.video;
     const at = Date.now();
     if (this.fastSince !== null) this.fastMs += at - this.fastSince;

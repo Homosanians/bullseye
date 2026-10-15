@@ -73,6 +73,18 @@ export const STEP_LEAVE_SECONDS = 0.3;
 export const GENTLE_RATE = 1.25;
 /** Further behind than this, even a player let go gently jumps. */
 export const GENTLE_MAX_SECONDS = 3;
+/**
+ * A picture let go patiently (a hand-over that held it as long as a picture may stand still)
+ * catches up at this rate, however far behind, and is said to be catching up meanwhile (owner
+ * ruling 2026-10-16: by speed, never by a jump).
+ */
+export const PATIENT_RATE = 1.5;
+/**
+ * Only if it is still more than this far behind after this long catching up does it jump, and
+ * then while it is still said to be catching up.
+ */
+export const PATIENT_MAX_SECONDS = 10;
+export const PATIENT_MAX_MS = 10_000;
 /** How much a player of recordings keeps behind the playhead when the buffer is full. */
 const KEEP_BEHIND_SECONDS = 5;
 /** A removal ends this far before a keyframe, so that rounding can never take the keyframe with it. */
@@ -191,6 +203,8 @@ export class MsePlayer {
   private steered: boolean;
   /** True from a gentle let-go until the player is at its edge again. */
   private gentle = false;
+  /** When a patient catch-up began (`steer` with `patiently`); null for none. */
+  private patientSince: number | null = null;
   /** True from a start at `startAt` until the player plays at its edge (`onCaughtUp`). */
   private catching = false;
   /** Where the first picture is to be (`startAt`), until the playhead is moved there. */
@@ -236,12 +250,15 @@ export class MsePlayer {
    * Hands the playhead to the owner (true), or back to the player (false), which then plays
    * and follows the live edge from where the owner left it.
    */
-  steer(steered: boolean, gently = false): void {
+  steer(steered: boolean, gently = false, patiently = false): void {
     if (!this.options.live || this.steered === steered) return;
     this.steered = steered;
     if (steered || this.stopped || this.reason !== null) return;
     this.holding = false;
-    this.gentle = gently;
+    this.gentle = gently || patiently;
+    // Patiently: by speed however far behind, said as catching up (see PATIENT_RATE).
+    this.patientSince = patiently ? Date.now() : null;
+    if (patiently) this.catching = true;
     this.play();
     if (this.steps.length === 0 && this.inFlight === null) this.followEdge();
   }
@@ -461,6 +478,10 @@ export class MsePlayer {
       } catch {
         // The source closed under it: the player stops anyway.
       }
+    } else if (this.startAt !== null && !this.steered) {
+      // No live seekable range here: it starts at the keyframe, as before, with nothing to
+      // catch up by speed. Its owner is told at once, or it would wait for ever.
+      this.options.onCaughtUp?.();
     }
     this.startAt = null;
     this.pump();
@@ -643,6 +664,7 @@ export class MsePlayer {
       // A stepped stream shows its newest frame: nothing to catch up by speed.
       if (this.gentle) {
         this.gentle = false;
+        this.patientSince = null;
         video.playbackRate = 1;
       }
       // The middle of the newest frame: well inside it, whatever rounding does to its ends.
@@ -658,14 +680,24 @@ export class MsePlayer {
       }
       const behind = this.edgeSeconds();
       const lag = edge - video.currentTime;
-      if (this.gentle && lag < GENTLE_MAX_SECONDS) {
+      const patient = this.patientSince !== null;
+      const outOfPatience =
+        patient &&
+        Date.now() - (this.patientSince ?? 0) > PATIENT_MAX_MS &&
+        lag > PATIENT_MAX_SECONDS;
+      if (this.gentle && (patient ? !outOfPatience : lag < GENTLE_MAX_SECONDS)) {
         // Faster until it is where it should be, then its own pace: no skip after a hand-over.
-        const rate = lag > behind + JUMP_MIN_SECONDS ? GENTLE_RATE : 1;
+        const fast = patient ? PATIENT_RATE : GENTLE_RATE;
+        const rate = lag > behind + JUMP_MIN_SECONDS ? fast : 1;
         if (video.playbackRate !== rate) video.playbackRate = rate;
-        if (rate === 1) this.gentle = false;
+        if (rate === 1) {
+          this.gentle = false;
+          this.patientSince = null;
+        }
       } else {
         if (this.gentle) {
           this.gentle = false;
+          this.patientSince = null;
           video.playbackRate = 1;
         }
         if (!video.seeking && lag > this.lagLimitSeconds()) video.currentTime = edge - behind;
