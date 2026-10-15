@@ -19,7 +19,7 @@ permissions:
 jobs:
   dotnet:
     name: .NET - Format, Build, Test
-    runs-on: ubuntu-24.04
+    runs-on: self-hosted
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -51,7 +51,7 @@ jobs:
 
   camerasim:
     name: CameraSim - Smoke
-    runs-on: ubuntu-24.04
+    runs-on: self-hosted
     timeout-minutes: 20
     env:
       # One name for the simulator, shared by the smoke script, the tests that pause it and the cleanup.
@@ -69,7 +69,7 @@ jobs:
         run: bash tools/CameraSim/smoke.sh --keep
       # The recorder tests have ffprobe read the files they recorded; with CameraSim required, a missing ffprobe fails them.
       - name: Install ffprobe
-        run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends ffmpeg
+        run: command -v ffmpeg >/dev/null || (sudo apt-get update && sudo apt-get install --yes --no-install-recommends ffmpeg)
       # Builds the media core host with the tests: one test starts that process and kills it.
       - name: Component tests against CameraSim
         run: >-
@@ -91,7 +91,7 @@ jobs:
 
   image:
     name: Image - Build and smoke
-    runs-on: ubuntu-24.04
+    runs-on: self-hosted
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -109,10 +109,10 @@ jobs:
           cache-from: type=gha
       - name: Check the compose file
         run: docker compose --file deploy/docker-compose.yml config --quiet
-      # shellcheck comes with the runner image. Warnings and errors fail; notes such as "no expansion in
+      # shellcheck: installed here when the self-hosted runner lacks it. Warnings and errors fail; notes such as "no expansion in
       # single quotes" (the commands smoke.sh runs inside the container) do not.
       - name: Check the shell scripts
-        run: shellcheck --severity=warning deploy/supervisor.sh deploy/smoke.sh deploy/e2e.sh
+        run: command -v shellcheck >/dev/null || (sudo apt-get update && sudo apt-get install --yes --no-install-recommends shellcheck); shellcheck --severity=warning deploy/supervisor.sh deploy/smoke.sh deploy/e2e.sh
       # The whole box through deploy/docker-compose.yml: healthy, linked, either process restarted alone,
       # a clean stop. No camera: recording in the image is the end-to-end test's (Task 36).
       - name: Smoke-test the image
@@ -124,7 +124,7 @@ jobs:
   # for a week, the smoke test becomes this job's first step and the image job goes.
   e2e:
     name: E2E - Image with CameraSim
-    runs-on: ubuntu-24.04
+    runs-on: self-hosted
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -156,7 +156,7 @@ jobs:
 
   web-lint:
     name: Web - Lint
-    runs-on: ubuntu-24.04
+    runs-on: self-hosted
     timeout-minutes: 10
     defaults:
       run:
@@ -178,7 +178,7 @@ jobs:
 
   web-test:
     name: Web - Test
-    runs-on: ubuntu-24.04
+    runs-on: self-hosted
     timeout-minutes: 10
     defaults:
       run:
@@ -206,7 +206,7 @@ jobs:
 
   web-e2e:
     name: Web - E2E Tests
-    runs-on: ubuntu-24.04
+    runs-on: self-hosted
     timeout-minutes: 15
     defaults:
       run:
