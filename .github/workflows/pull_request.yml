@@ -34,11 +34,12 @@ jobs:
         run: dotnet format Bullseye.slnx --verify-no-changes --no-restore
       - name: Build
         run: dotnet build Bullseye.slnx --no-restore --configuration Release
-      # The component tests need CameraSim and run in the job below; here they would only skip.
+      # The component tests need CameraSim and run in the job below, the end-to-end test needs the image
+      # and CameraSim and runs in its own; here they would only skip.
       - name: Test
         run: >-
           dotnet test Bullseye.slnx --no-build --configuration Release
-          --filter "FullyQualifiedName!~Bullseye.Tests.Component"
+          --filter "FullyQualifiedName!~Bullseye.Tests.Component&FullyQualifiedName!~Bullseye.Tests.E2E"
           --logger "trx;LogFileName=results.trx" --results-directory TestResults
       - name: Upload test results
         if: failure()
@@ -111,11 +112,47 @@ jobs:
       # shellcheck comes with the runner image. Warnings and errors fail; notes such as "no expansion in
       # single quotes" (the commands smoke.sh runs inside the container) do not.
       - name: Check the shell scripts
-        run: shellcheck --severity=warning deploy/supervisor.sh deploy/smoke.sh
+        run: shellcheck --severity=warning deploy/supervisor.sh deploy/smoke.sh deploy/e2e.sh
       # The whole box through deploy/docker-compose.yml: healthy, linked, either process restarted alone,
       # a clean stop. No camera: recording in the image is the end-to-end test's (Task 36).
       - name: Smoke-test the image
         run: bash deploy/smoke.sh bullseye:pr
+
+  # The image and CameraSim, started from deploy/docker-compose.yml, tested through the public API:
+  # adoption, recording without gaps, live, playback; then two sign-in sources and a clean stop
+  # while a camera records. The image job above builds the same image; when both have been green
+  # for a week, the smoke test becomes this job's first step and the image job goes.
+  e2e:
+    name: E2E - Image with CameraSim
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          global-json-file: global.json
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      # Read from the cache, never written to it, as in the image job.
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          load: true
+          push: false
+          tags: bullseye:pr
+          cache-from: type=gha
+      - name: Check the compose files
+        run: BULLSEYE_E2E_RECORDINGS=/tmp/recordings docker compose --file deploy/docker-compose.yml --file deploy/docker-compose.e2e.yml config --quiet
+      - name: Start CameraSim and the image, and test through the API
+        run: bash deploy/e2e.sh bullseye:pr
+      - name: Upload test results
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-test-results
+          path: TestResults/
+          retention-days: 7
 
   web-lint:
     name: Web - Lint

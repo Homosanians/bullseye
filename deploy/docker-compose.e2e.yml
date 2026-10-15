@@ -1,0 +1,12 @@
+# Only for the end-to-end test (deploy/e2e.sh): puts the box on CameraSim's network, where the
+# simulated cameras are the host "camera", and keeps the recordings where the test can read them.
+services:
+  bullseye:
+    networks: [default, camerasim]
+    volumes:
+      - ${BULLSEYE_E2E_RECORDINGS:?}:/recordings
+
+networks:
+  camerasim:
+    name: bullseye-sim_default
+    external: true
