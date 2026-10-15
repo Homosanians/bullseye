@@ -352,6 +352,8 @@ export function Timeline({ path }: ScreenProps) {
       let answer: Coverage;
       let here: ReturnType<typeof around>;
       let drops: Drop[];
+      // False when the drops in hand do not span the gap: no cause is told then.
+      let dropsSpanGap = true;
       try {
         // A day either side first. An end of the gap that is not inside it is found by one
         // search of the box's index each way, however far it is.
@@ -380,15 +382,19 @@ export function Timeline({ path }: ScreenProps) {
           const nextStartMs =
             after === null ? here.nextStartMs : (toSpans(after)[0]?.startMs ?? null);
           here = { inside: false, previousEndMs, nextStartMs };
-          // The drops of a gap wider than the day either side, when coverage can answer for it.
+          // The drops of a gap wider than the day either side, when coverage can answer for it;
+          // a longer gap is said to be missing, without a cause the drops in hand cannot tell.
           if (
             (before !== null || after !== null) &&
             previousEndMs !== null &&
             nextStartMs !== null &&
-            nextStartMs - previousEndMs <= COVERAGE_MAX_RANGE_MS &&
             pickNumber === picks.current
           ) {
-            drops = (await ask(previousEndMs, nextStartMs)).drops;
+            if (nextStartMs - previousEndMs <= COVERAGE_MAX_RANGE_MS) {
+              drops = (await ask(previousEndMs, nextStartMs)).drops;
+            } else {
+              dropsSpanGap = false;
+            }
           }
         }
       } catch (error) {
@@ -439,6 +445,14 @@ export function Timeline({ path }: ScreenProps) {
         setMessage({
           text: `There is no footage after ${clock.full(here.previousEndMs)}.`,
           live: recordingNow,
+          replaces: true,
+        });
+        return;
+      }
+      if (!dropsSpanGap) {
+        setMessage({
+          text: `No footage at ${at}. Footage from ${clock.full(here.previousEndMs)} to ${clock.full(here.nextStartMs)} is missing.`,
+          offer: offer(here.nextStartMs),
           replaces: true,
         });
         return;

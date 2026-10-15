@@ -1,6 +1,7 @@
 import type { ApiClient } from '../api/client';
 import type { Coverage, StreamRole } from '../api/types';
 import { toSpans } from '../video/playbackSchedule';
+import { WINDOW_MS } from '../video/recordedPlayer';
 
 const SECOND = 1000;
 
@@ -18,11 +19,13 @@ function spansOf(coverage: Coverage, role: StreamRole) {
 
 /**
  * Where the next footage of `role` after `afterMs` starts, from the coverage held, when it can
- * say: a span that starts after the moment, inside the range held. Undefined when the coverage
- * held cannot tell: another camera, a moment outside it, no footage from the moment to its end
- * (the gap runs past it), or footage that holds the moment. The player asks only where its own
- * listing just found nothing, so a held span over the moment is out of date (retention removed
- * it after the timeline was drawn), and the box is asked.
+ * say: a span that starts past the player's listing window from the moment, inside the range
+ * held. Undefined when the coverage held cannot tell: another camera, a moment outside it, no
+ * footage from the moment to its end (the gap runs past it), or a span over the moment or inside
+ * the window. The player asks only where its own listing of [moment, moment + WINDOW_MS) just
+ * found nothing, so a held span there is out of date (retention removed it after the timeline
+ * was drawn), and the box is asked. A held span past the window can be out of date too: the
+ * player then finds it unlisted and asks once more from there, which this sends to the box.
  */
 export function nextInLoaded(
   loaded: LoadedCoverage | null,
@@ -34,7 +37,9 @@ export function nextInLoaded(
     return undefined;
   }
   const next = spansOf(loaded.value, role).find((span) => span.endMs > afterMs + SECOND);
-  return next && next.startMs > afterMs && next.startMs < loaded.toMs ? next.startMs : undefined;
+  return next && next.startMs >= afterMs + WINDOW_MS && next.startMs < loaded.toMs
+    ? next.startMs
+    : undefined;
 }
 
 /**

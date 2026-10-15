@@ -398,9 +398,10 @@ export function createMockControlPlane(now: number = Date.now()): MockControlPla
   function readLookup(
     query: URLSearchParams,
     field: 'after' | 'before',
-  ): { at: number; count: number; errors: FieldError[] } {
+  ): { role: StreamRole; at: number; count: number; errors: FieldError[] } {
     const errors: FieldError[] = [];
-    if (!STREAM_ROLES.some((role) => role === query.get('stream'))) {
+    const role = STREAM_ROLES.find((candidate) => candidate === query.get('stream')) ?? 'main';
+    if (!STREAM_ROLES.some((candidate) => candidate === query.get('stream'))) {
       errors.push({ path: 'stream', message: 'Must be main or sub.' });
     }
     const at = Date.parse(query.get(field) ?? '');
@@ -421,8 +422,24 @@ export function createMockControlPlane(now: number = Date.now()): MockControlPla
         message: `Must be a whole number from 1 to ${FOOTAGE_MAX_COUNT}.`,
       });
     }
-    return { at, count, errors };
+    return { role, at, count, errors };
   }
+
+  /** `ranges` (oldest first) with the stream's drops cut out, as the media core answers a lookup. */
+  const withoutDrops = (ranges: [number, number][], role: StreamRole): [number, number][] =>
+    role !== 'main'
+      ? ranges
+      : ranges.flatMap(([start, end]) => {
+          const left: [number, number][] = [];
+          let from = start;
+          for (const [cutStart, cutEnd] of dropped) {
+            if (cutEnd <= from || cutStart >= end) continue;
+            if (cutStart > from) left.push([from, cutStart]);
+            from = Math.max(from, cutEnd);
+          }
+          if (from < end) left.push([from, end]);
+          return left;
+        });
 
   const handlers: MockHandlers = {
     'GET session': () => ok(200, session()),
@@ -522,26 +539,30 @@ export function createMockControlPlane(now: number = Date.now()): MockControlPla
       });
     },
 
-    // Both streams have the same footage here, so the stream asked for changes nothing.
+    // Both streams record the same stretches here; the drops are main's, and are cut out of it.
     'GET devices/{id}/footage/next': (_request, id, query) => {
       if (!devices.some((candidate) => candidate.id === id)) return deviceMissing();
-      const { at, count, errors } = readLookup(query, 'after');
+      const { role, at, count, errors } = readLookup(query, 'after');
       if (errors.length > 0) return invalid('The query is not valid', errors);
-      const items = footageOf(id)
+      const clipped = footageOf(id)
         .filter(([, end]) => end > at)
+        .map(([start, end]): [number, number] => [Math.max(start, at), end]);
+      const items = withoutDrops(clipped, role)
         .slice(0, count)
-        .map(([start, end]) => ({ start: iso(Math.max(start, at)), end: iso(end) }));
+        .map(([start, end]) => ({ start: iso(start), end: iso(end) }));
       return ok(200, { items });
     },
 
     'GET devices/{id}/footage/previous': (_request, id, query) => {
       if (!devices.some((candidate) => candidate.id === id)) return deviceMissing();
-      const { at, count, errors } = readLookup(query, 'before');
+      const { role, at, count, errors } = readLookup(query, 'before');
       if (errors.length > 0) return invalid('The query is not valid', errors);
-      const items = footageOf(id)
+      const clipped = footageOf(id)
         .filter(([start]) => start < at)
+        .map(([start, end]): [number, number] => [start, Math.min(end, at)]);
+      const items = withoutDrops(clipped, role)
         .slice(-count)
-        .map(([start, end]) => ({ start: iso(start), end: iso(Math.min(end, at)) }));
+        .map(([start, end]) => ({ start: iso(start), end: iso(end) }));
       return ok(200, { items });
     },
 
