@@ -25,6 +25,7 @@
  *   4004  no such stream, no keyframe yet, or every viewer place is taken: wait one second,
  *         then two (never more: a camera coming back should show soon), and say "waiting"
  *   1001  the server is going away (or the preview's adoption ended): wait at least a second
+ *   4401  the session ended: the next attempt is refused, and the session check then says signed out
  *   else  (1006: the connection broke or was refused, a recorder that does not answer
  *         included: the control host refuses the upgrade with 503) the usual wait
  *

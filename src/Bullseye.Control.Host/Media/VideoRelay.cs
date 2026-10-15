@@ -23,6 +23,9 @@ public enum RelayEnd
 
     /// <summary>The media core's connection broke without a close; the browser was told 1001.</summary>
     CoreLost,
+
+    /// <summary>The session that opened the socket ended (sign-out, password change, expiry); the browser was told <see cref="VideoRelay.SessionEndedCode"/>.</summary>
+    SessionEnded,
 }
 
 /// <summary>How a relayed socket ended, the close code the first closing side gave (1006 for a broken connection), and the bytes relayed to the browser.</summary>
@@ -66,6 +69,12 @@ public static class VideoRelay
     /// <summary>The close code for "going away": the host stops, the preview's adoption ended, or the media core's connection broke.</summary>
     public const int GoingAway = 1001;
 
+    /// <summary>
+    /// The close code for "your session ended": signed out, the password changed, or the session lapsed. The socket
+    /// stops at once; connecting again is refused with 401 until the user signs in again.
+    /// </summary>
+    public const int SessionEndedCode = 4401;
+
     /// <summary>The longest one message part may take to be handed on.</summary>
     public static readonly TimeSpan SendTimeout = TimeSpan.FromSeconds(10);
 
@@ -81,14 +90,16 @@ public static class VideoRelay
     /// have closed or a connection broke. <paramref name="aborted"/> is the browser's connection
     /// going away (the request's <c>RequestAborted</c>): both are dropped at once.
     /// <paramref name="ending"/> ends the relay from this side: both are told 1001.
+    /// <paramref name="sessionEnded"/> ends it because the browser's session ended: the browser is told
+    /// <see cref="SessionEndedCode"/>, the media core a normal close.
     /// </summary>
-    public static async Task<RelayOutcome> PumpAsync(WebSocket browser, WebSocket upstream, TimeProvider time, CancellationToken aborted, CancellationToken ending)
+    public static async Task<RelayOutcome> PumpAsync(WebSocket browser, WebSocket upstream, TimeProvider time, CancellationToken aborted, CancellationToken ending, CancellationToken sessionEnded = default)
     {
         ArgumentNullException.ThrowIfNull(browser);
         ArgumentNullException.ThrowIfNull(upstream);
         ArgumentNullException.ThrowIfNull(time);
         using var pair = new SocketPair(browser, upstream, time);
-        return await pair.RunAsync(aborted, ending).ConfigureAwait(false);
+        return await pair.RunAsync(aborted, ending, sessionEnded).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -228,9 +239,10 @@ public static class VideoRelay
         private long _bytesToBrowser;
         private ITimer? _closeTimer;
 
-        public async Task<RelayOutcome> RunAsync(CancellationToken aborted, CancellationToken ending)
+        public async Task<RelayOutcome> RunAsync(CancellationToken aborted, CancellationToken ending, CancellationToken sessionEnded)
         {
             Task? endingTask = null;
+            Task? sessionTask = null;
             try
             {
                 using CancellationTokenRegistration lost = aborted.Register(() =>
@@ -240,7 +252,8 @@ public static class VideoRelay
                 });
                 Task down = CopyAsync(fromUpstream: true);
                 Task up = CopyAsync(fromUpstream: false);
-                CancellationTokenRegistration end = ending.Register(() => endingTask = EndAsync());
+                CancellationTokenRegistration end = ending.Register(() => endingTask = EndAsync(RelayEnd.Ended, GoingAway, null));
+                CancellationTokenRegistration session = sessionEnded.Register(() => sessionTask = EndAsync(RelayEnd.SessionEnded, SessionEndedCode, "session ended"));
                 try
                 {
                     await Task.WhenAll(down, up).ConfigureAwait(false);
@@ -249,11 +262,17 @@ public static class VideoRelay
                 {
                     // Waits for a callback that is running; none starts after it.
                     await end.DisposeAsync().ConfigureAwait(false);
+                    await session.DisposeAsync().ConfigureAwait(false);
                 }
 
                 if (endingTask is not null)
                 {
                     await endingTask.ConfigureAwait(false);
+                }
+
+                if (sessionTask is not null)
+                {
+                    await sessionTask.ConfigureAwait(false);
                 }
             }
             finally
@@ -407,12 +426,12 @@ public static class VideoRelay
             await SendCloseAsync(toUpstream: false, (WebSocketCloseStatus)GoingAway, null).ConfigureAwait(false);
         }
 
-        /// <summary>This side ends the relay: 1001 to the browser, a normal close to the media core.</summary>
-        private async Task EndAsync()
+        /// <summary>This side ends the relay: the code given to the browser (1001, or 4401 when its session ended), a normal close to the media core.</summary>
+        private async Task EndAsync(RelayEnd why, int code, string? reason)
         {
-            Ended(RelayEnd.Ended, GoingAway);
+            Ended(why, code);
             StartCloseTimer();
-            await SendCloseAsync(toUpstream: false, (WebSocketCloseStatus)GoingAway, null).ConfigureAwait(false);
+            await SendCloseAsync(toUpstream: false, (WebSocketCloseStatus)code, reason).ConfigureAwait(false);
             await SendCloseAsync(toUpstream: true, WebSocketCloseStatus.NormalClosure, null).ConfigureAwait(false);
         }
 

@@ -634,7 +634,8 @@ export const ALL_ROUTES_LISTED: UnlistedRoute extends never ? true : never = tru
  * The session cookie authenticates these requests like any other; there is no ticket in the
  * address. A socket closes with 4001 (the stream restarted: reconnect now), 4002 (this viewer was
  * too slow: reconnect), 4004 (no such stream, it has no keyframe yet, or every viewer place is taken: try again shortly) or
- * 1001 (going away: the server stops, or the preview's adoption ended). Anything that is refused
+ * 1001 (going away: the server stops, or the preview's adoption ended) or 4401 (the session that
+ * opened it ended: signed out, password changed, lapsed; connecting again is refused with 401). Anything that is refused
  * is refused before the upgrade, with a status a browser cannot read: 401 (no session), 403, 404
  * (no such camera, adoption or stream) or 503 (the recorder does not answer). It shows as a
  * failed connection: ask `GET session`. The recording file answers 200, 206 and 416 with the

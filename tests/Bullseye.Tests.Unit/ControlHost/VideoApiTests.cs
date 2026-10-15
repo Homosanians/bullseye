@@ -7,6 +7,7 @@ using System.Text.Json;
 using Bullseye.Control.Domain.Access;
 using Bullseye.Control.Host.Adoption;
 using Bullseye.Control.Host.Api;
+using Bullseye.Control.Host.Hosting;
 using Bullseye.Control.Host.Media;
 using Bullseye.Control.Host.Store;
 using Bullseye.Security;
@@ -265,6 +266,73 @@ public class VideoApiTests
 
         host.Time.Advance(TimeSpan.FromHours(2));
         await core.SendAsync(new byte[] { 9 }, WebSocketMessageType.Binary, true, CancellationToken.None);
+        WebSocketReceiveResult frame = await browser.ReceiveAsync(new byte[8], CancellationToken.None);
+
+        Assert.Equal((WebSocketMessageType.Binary, 1), (frame.MessageType, frame.Count));
+    }
+
+    [Theory]
+    [InlineData("signed out")]
+    [InlineData("password changed")]
+    [InlineData("lapsed")]
+    [InlineData("signed out, preview")]
+    public async Task A_socket_ends_with_session_ended_when_the_session_that_opened_it_ends(string how)
+    {
+        await using ControlHostFixture host = await HostAsync();
+        (WebSocket forRelay, WebSocket core) = Pair();
+        host.Media.Live = (_, _, _) => forRelay;
+        host.Media.PreviewLive = (_, _, _) => forRelay;
+        AccountStore accounts = host.Services.GetRequiredService<AccountStore>();
+        string token = host.CookieValue(host.Cookies, SessionMiddleware.CookieName)!;
+        string path = how.EndsWith("preview", StringComparison.Ordinal) ? $"adoptions/{await ManualAdoptionAsync(host, oneStream: false)}/preview/main" : "devices/gate/live/sub";
+        using WebSocket browser = await BrowserAsync(host, path);
+        await core.SendAsync(new byte[] { 1 }, WebSocketMessageType.Binary, true, CancellationToken.None);
+        await browser.ReceiveAsync(new byte[8], CancellationToken.None);
+
+        switch (how)
+        {
+            case "password changed":
+                // Another browser of the user changes the password: every other session ends, this one with it.
+                Assert.True(accounts.ChangePassword(accounts.FindSession(token)!.Id, "another-made-up-password-9", keepSessionToken: null));
+                break;
+            case "lapsed":
+                // Nothing tells the socket; its watch looks again every minute. Holding the socket open is not a use.
+                host.Time.Advance(AccountStore.SessionIdleLimit + SessionWatch.Interval);
+                break;
+            default:
+                using (var signOut = new HttpRequestMessage(HttpMethod.Delete, "api/v1/session"))
+                {
+                    Assert.Equal(HttpStatusCode.NoContent, (await host.Client.SendAsync(signOut)).StatusCode);
+                }
+
+                break;
+        }
+
+        WebSocketReceiveResult atBrowser = await browser.ReceiveAsync(new byte[64], CancellationToken.None);
+        WebSocketReceiveResult atCore = await core.ReceiveAsync(new byte[8], CancellationToken.None);
+
+        Assert.Equal(((WebSocketCloseStatus)VideoRelay.SessionEndedCode, "session ended"), (atBrowser.CloseStatus, atBrowser.CloseStatusDescription));
+        Assert.Equal(WebSocketCloseStatus.NormalClosure, atCore.CloseStatus);
+        Assert.Contains("401", await RefusedAsync(() => BrowserAsync(host, path)), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Another_users_or_browsers_sign_out_leaves_the_socket_open()
+    {
+        await using ControlHostFixture host = await HostAsync();
+        (WebSocket forRelay, WebSocket core) = Pair();
+        host.Media.Live = (_, _, _) => forRelay;
+        using WebSocket browser = await BrowserAsync(host, "devices/gate/live/sub");
+        using HttpClient other = host.NewBrowser();
+        using HttpResponseMessage signedIn = await other.PostAsJsonAsync("api/v1/session", new { username = ControlHostFixture.AdminUser, password = ControlHostFixture.AdminPassword });
+
+        using (var signOut = new HttpRequestMessage(HttpMethod.Delete, "api/v1/session"))
+        {
+            Assert.Equal(HttpStatusCode.NoContent, (await other.SendAsync(signOut)).StatusCode);
+        }
+
+        host.Time.Advance(SessionWatch.Interval);
+        await core.SendAsync(new byte[] { 2 }, WebSocketMessageType.Binary, true, CancellationToken.None);
         WebSocketReceiveResult frame = await browser.ReceiveAsync(new byte[8], CancellationToken.None);
 
         Assert.Equal((WebSocketMessageType.Binary, 1), (frame.MessageType, frame.Count));

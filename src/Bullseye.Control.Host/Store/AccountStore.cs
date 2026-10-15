@@ -189,6 +189,14 @@ public sealed class AccountStore
     /// The name or the password is outside <see cref="AccountRules"/>. Check first with
     /// <see cref="AccountRules.Check"/> to tell the user what is wrong; this is the last line.
     /// </exception>
+    /// <summary>
+    /// Raised after sessions were ended on purpose: a sign-out, or a password change that ended the user's other
+    /// sessions. Whoever holds something open for a session (a live socket) asks <see cref="FindSession"/> again.
+    /// Sessions that lapse by time raise nothing; holders look again from time to time. Raised outside any lock or
+    /// transaction; a handler must not throw and should not block.
+    /// </summary>
+    public event Action? SessionsEnded;
+
     public UserRecord? CreateFirstAdmin(string name, string password)
     {
         ArgumentNullException.ThrowIfNull(name);
@@ -314,6 +322,11 @@ public sealed class AccountStore
         });
         Count(expired, EndedByTime);
         Count(ended, EndedByPasswordChange);
+        if (ended > 0)
+        {
+            SessionsEnded?.Invoke();
+        }
+
         return changed;
     }
 
@@ -359,7 +372,14 @@ public sealed class AccountStore
     /// The user a session token belongs to, or null when there is no such session or it has ended.
     /// Reads only, but for the time of last use once per <see cref="TouchInterval"/>.
     /// </summary>
-    public UserRecord? FindSession(string? token)
+    public UserRecord? FindSession(string? token) => FindSession(token, touch: true);
+
+    /// <summary>
+    /// <see cref="FindSession(string?)"/> without counting as a use when <paramref name="touch"/> is false: for
+    /// whoever only checks that a session still opens (a live socket's watch), so that holding a socket open
+    /// does not keep a session from lapsing.
+    /// </summary>
+    public UserRecord? FindSession(string? token, bool touch)
     {
         if (!IsToken(token))
         {
@@ -397,7 +417,7 @@ public sealed class AccountStore
             return null;
         }
 
-        if (now - lastSeen >= Milliseconds(TouchInterval))
+        if (touch && now - lastSeen >= Milliseconds(TouchInterval))
         {
             Touch(hash, now);
         }
@@ -422,6 +442,10 @@ public sealed class AccountStore
         });
         Count(expired, EndedByTime);
         Count(closed, EndedBySignOut);
+        if (closed > 0)
+        {
+            SessionsEnded?.Invoke();
+        }
     }
 
     /// <summary>

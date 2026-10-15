@@ -22,7 +22,7 @@ public sealed class VideoMeasurements
     {
         ArgumentNullException.ThrowIfNull(meter);
         _sockets = meter.CreateUpDownCounter<long>("bullseye.video.relay.sockets", "{socket}", "Live and preview sockets being relayed now, by kind, stream and camera.");
-        _socketsEnded = meter.CreateCounter<long>("bullseye.video.relay.sockets_ended", "{socket}", "Relayed sockets that ended, by kind, how they ended (core, browser, ended, browser_lost, core_lost) and the close code.");
+        _socketsEnded = meter.CreateCounter<long>("bullseye.video.relay.sockets_ended", "{socket}", "Relayed sockets that ended, by kind, how they ended (core, browser, ended, browser_lost, core_lost, session_ended) and the close code.");
         _recordings = meter.CreateUpDownCounter<long>("bullseye.video.relay.recordings", "{response}", "Segment files being relayed now.");
         _recordingResponses = meter.CreateCounter<long>("bullseye.video.relay.recording_responses", "{response}", "Segment files answered, by the status the browser got.");
         _refusals = meter.CreateCounter<long>("bullseye.video.relay.refusals", "{request}", "Video requests the relay could not serve, by kind and reason: core_unavailable, ticket_refused, core_status, too_many_recordings.");
@@ -56,6 +56,7 @@ public sealed class VideoMeasurements
         RelayEnd.Ended => "ended",
         RelayEnd.BrowserLost => "browser_lost",
         RelayEnd.CoreLost => "core_lost",
+        RelayEnd.SessionEnded => "session_ended",
         _ => "unknown",
     };
 

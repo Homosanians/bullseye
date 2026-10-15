@@ -367,7 +367,9 @@ public static class VideoApi
                 RelayOutcome outcome = default;
                 try
                 {
-                    outcome = await VideoRelay.PumpAsync(browser, upstream, time, context.RequestAborted, ending).ConfigureAwait(false);
+                    // A socket lives no longer than the session that opened it: sign-out, a password change and expiry end it.
+                    using var session = new SessionWatch(context.RequestServices.GetRequiredService<AccountStore>(), SessionMiddleware.SessionToken(context), time);
+                    outcome = await VideoRelay.PumpAsync(browser, upstream, time, context.RequestAborted, ending, session.Ended).ConfigureAwait(false);
                 }
                 finally
                 {
