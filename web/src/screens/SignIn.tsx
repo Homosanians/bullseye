@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type SubmitEvent } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type SubmitEvent } from 'react';
 import { ApiError } from '../api/client';
 import { useApi } from '../api/context';
 import {
@@ -73,8 +73,14 @@ export function SignIn({ firstRun, notice, onSignedIn, onSetupDone }: SignInProp
   const [locked, setLocked] = useState(false);
   const unlock = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
-  useEffect(() => {
+  // A layout effect, not a passive one: the focus is in the first field in the same commit that
+  // puts the form in the page. A passive effect runs later, after the form may be painted, and on a
+  // slow device the first keys typed, or filled in by a password manager, would go to the page.
+  useLayoutEffect(() => {
     username.current?.focus();
+  }, []);
+
+  useEffect(() => {
     return () => {
       clearTimeout(unlock.current);
     };
