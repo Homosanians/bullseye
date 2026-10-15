@@ -84,6 +84,17 @@
   margin-bottom: var(--space-4);
 }
 
+/* The search and the view switch take the column's width. */
+.top > div {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+/* The folded toggle's visible word, on a phone only (elsewhere its name is read out). */
+.foldText {
+  display: none;
+}
+
 /* A group: the collapsible's rule on top, its 48 px heading row, then 24 px checkbox rows. */
 .group {
   font-size: var(--font-size-table);
@@ -129,6 +140,17 @@
 
   .folded .head {
     justify-content: flex-start;
+  }
+
+  .folded .fold {
+    gap: var(--space-2);
+    width: auto;
+    padding: 0 var(--space-2);
+    color: var(--color-text-primary);
+  }
+
+  .folded .foldText {
+    display: inline;
   }
 
   .head {

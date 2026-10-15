@@ -56,6 +56,11 @@ export function FilterColumn({
         >
           <Icon icon={open ? PanelLeftClose : PanelLeftOpen} />
           <span className="sr-only">{open ? 'Hide filters' : 'Show filters'}</span>
+          {!open && (
+            <span className={styles.foldText} aria-hidden="true">
+              Filters
+            </span>
+          )}
           {!open && activeCount > 0 && (
             <span className={styles.badge} aria-hidden="true">
               {activeCount}
