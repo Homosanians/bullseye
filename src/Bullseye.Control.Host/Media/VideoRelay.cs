@@ -165,6 +165,14 @@ public static class VideoRelay
         {
             while (true)
             {
+                // Asked each time: a read the media core's connection can answer from what it holds, and a
+                // write to an HTTP/2 stream the browser reset, both finish without looking at the token, and
+                // the relay would go on pulling the file from the media core for nobody.
+                if (cancellation.IsCancellationRequested)
+                {
+                    return CopyEnd.BrowserLeft;
+                }
+
                 int read;
                 try
                 {

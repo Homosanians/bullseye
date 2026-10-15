@@ -366,15 +366,18 @@ public sealed class VideoRelayKestrelTests : IAsyncLifetime, IDisposable
             byte[] chunk = new byte[256 * 1024];
             try
             {
-                while (true)
+                // Asked each time as well: a write after the connection went may finish without a word.
+                while (!context.RequestAborted.IsCancellationRequested)
                 {
                     await context.Response.Body.WriteAsync(chunk, context.RequestAborted);
                 }
             }
             catch (Exception error) when (error is OperationCanceledException or IOException)
             {
-                gone.TrySetResult();
+                // Gone, as below.
             }
+
+            gone.TrySetResult();
         };
         using HttpClient client = Browser(Version.Parse(version));
 
@@ -383,7 +386,8 @@ public sealed class VideoRelayKestrelTests : IAsyncLifetime, IDisposable
         await body.ReadExactlyAsync(new byte[1024 * 1024]);
         response.Dispose();
 
-        await gone.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        bool given = await Task.WhenAny(gone.Task, Task.Delay(TimeSpan.FromSeconds(30))) == gone.Task;
+        Assert.True(given, "the media core went on writing; the relay's lines: " + string.Join(" | ", _logs.Lines.Where(line => line.Category.StartsWith("Bullseye", StringComparison.Ordinal)).Select(line => line.Message)));
         Assert.DoesNotContain(_logs.Lines, line => line.Level >= Microsoft.Extensions.Logging.LogLevel.Error);
     }
 }

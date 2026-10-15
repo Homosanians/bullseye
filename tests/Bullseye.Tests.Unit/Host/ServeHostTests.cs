@@ -490,9 +490,11 @@ public sealed class ServeHostTests : IDisposable
         Assert.Equal("moof", Encoding.ASCII.GetString(fragment.Payload, 4, 4));
         Assert.Equal((WebSocketCloseStatus)4001, close);
 
-        // A ticket for another camera, or for a preview of this id, is refused before the upgrade.
-        await Assert.ThrowsAsync<MediaUnavailableException>(() => media.OpenLiveAsync("gate", "main", signer.Issue("yard", "main", MediaTicket.UseLive, TimeSpan.FromSeconds(60)), CancellationToken.None));
-        await Assert.ThrowsAsync<MediaUnavailableException>(() => media.OpenLiveAsync("gate", "main", signer.Issue("gate", "main", MediaTicket.UsePreview, TimeSpan.FromSeconds(60)), CancellationToken.None));
+        // A ticket for another camera, or for a preview of this id, is refused before the upgrade, and
+        // the control plane's client says with which status (Task 28 reads the key again on a 401).
+        MediaStreamRefusedException otherCamera = await Assert.ThrowsAsync<MediaStreamRefusedException>(() => media.OpenLiveAsync("gate", "main", signer.Issue("yard", "main", MediaTicket.UseLive, TimeSpan.FromSeconds(60)), CancellationToken.None));
+        MediaStreamRefusedException preview = await Assert.ThrowsAsync<MediaStreamRefusedException>(() => media.OpenLiveAsync("gate", "main", signer.Issue("gate", "main", MediaTicket.UsePreview, TimeSpan.FromSeconds(60)), CancellationToken.None));
+        Assert.Equal((401, 401), (otherCamera.Status, preview.Status));
         await app.StopAsync();
     }
 
