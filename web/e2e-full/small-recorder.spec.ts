@@ -87,11 +87,10 @@ async function signIn(page: Page) {
 }
 
 /**
- * How far back the timeline is clicked: in the first segment, which has closed by then. The
- * brief clicks 20 s ago, in the segment being written; that comes back once the open-segment
- * 404 is fixed (branch p1-open-segment-404).
+ * How far back the timeline is clicked: in the newest footage, the segment being written (a
+ * segment lasts 60 s, and the camera has recorded about half a minute by then).
  */
-const PLAY_AGO_MS = 50_000;
+const PLAY_AGO_MS = 20_000;
 
 /** Clicks the timeline bar `agoMs` before now, wherever its view is (it zooms and pans). */
 async function clickAgo(bar: Locator, agoMs: number) {
@@ -111,8 +110,6 @@ test('a camera is added in the browser, shows live, and a click on the timeline 
 }) => {
   const errors: { text: string; url: string }[] = [];
   const foreign: string[] = [];
-  /** Addresses of the open-segment defect (see the probe below), kept out of `errors`. */
-  const knownDefect = new Set<string>();
   const origin = new URL(baseURL ?? '').origin;
   page.on('pageerror', (error) => errors.push({ text: error.message, url: '' }));
   page.on('console', (message) => {
@@ -210,12 +207,10 @@ test('a camera is added in the browser, shows live, and a click on the timeline 
   const bar = page.getByRole('slider', { name: /^Recordings of / });
   const recording = page.locator('video[aria-label^="Recording of"]');
   await test.step('the timeline: a click plays the recording', async () => {
-    // Let it record past the first segment's end (60 s).
-    await page.waitForTimeout(75_000);
-    // KNOWN DEFECT, the open-segment 404 (branch p1-open-segment-404): through the stack, the
-    // segment being written answers 404 while closed ones answer 206. Every segment listed is
-    // fetched here. The check is soft so the run still says what works; it becomes a hard
-    // `expect` once the 404 is fixed, and the click returns to 20 s ago (PLAY_AGO_MS).
+    // Let it record half a minute: the first segment is still being written.
+    await page.waitForTimeout(30_000);
+    // Every segment the box lists is served, the one being written too (until PR 65 that one
+    // answered 404 through the stack).
     const answers = await page.evaluate(async () => {
       const devices = (await (await fetch('api/v1/devices')).json()) as { items: { id: string }[] };
       const id = devices.items[0]?.id ?? '';
@@ -239,14 +234,14 @@ test('a camera is added in the browser, shows live, and a click on the timeline 
     console.log(
       `SEGMENTS ${answers.map((a) => `${a.open ? 'open' : 'closed'} ${a.url}: ${a.status}`).join('; ')}`,
     );
-    // The open segment's addresses: their 404s in the console are this defect, not another.
-    for (const answer of answers) if (answer.open) knownDefect.add(answer.url);
-    expect
-      .soft(
-        answers.filter((answer) => answer.status !== 200 && answer.status !== 206),
-        'segments the box lists and does not serve (the open-segment 404)',
-      )
-      .toEqual([]);
+    expect(
+      answers.some((answer) => answer.open),
+      'a segment being written is listed',
+    ).toBe(true);
+    expect(
+      answers.filter((answer) => answer.status !== 200 && answer.status !== 206),
+      'segments the box lists and does not serve',
+    ).toEqual([]);
 
     await tile.getByRole('link').click();
     await expect(bar.getByTestId('coverage')).not.toHaveCount(0);
@@ -292,11 +287,8 @@ test('a camera is added in the browser, shows live, and a click on the timeline 
     await expect(page.getByRole('button', { name: /^System health/ })).toBeVisible();
   });
 
-  // Filtered here, not as they come: a console error can arrive before the probe has named it.
   expect(
-    errors
-      .filter((error) => !knownDefect.has(error.url))
-      .map((error) => (error.url === '' ? error.text : `${error.text} (${error.url})`)),
+    errors.map((error) => (error.url === '' ? error.text : `${error.text} (${error.url})`)),
     'errors in the page',
   ).toEqual([]);
   expect(foreign, 'requests to another origin').toEqual([]);
