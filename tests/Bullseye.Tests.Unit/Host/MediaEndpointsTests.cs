@@ -193,7 +193,7 @@ public sealed class MediaEndpointsTests : IAsyncLifetime, IAsyncDisposable
 
         Assert.Equal(WebSocketMessageType.Text, description.Type);
         // With where the viewer's time zero is on the server's clock (Task 41).
-        Assert.Equal(Delivery.LiveFragmenterTests.Description(0), Encoding.UTF8.GetString(description.Payload));
+        Assert.Equal(Delivery.LiveFragmenterTests.Description(0, backlogTicks: 2 * F), Encoding.UTF8.GetString(description.Payload));
         Assert.Equal("ftyp", Encoding.ASCII.GetString(init.Payload, 4, 4));
         using var file = new MemoryStream([.. init.Payload, .. first.Payload, .. second.Payload, .. third.Payload]);
         FragmentScan scan = FragmentReader.Read(file);
@@ -215,8 +215,8 @@ public sealed class MediaEndpointsTests : IAsyncLifetime, IAsyncDisposable
         using WebSocket after = await ConnectAsync("/live/gate/sub", Ticket());
         string afterText = Encoding.UTF8.GetString((await ReceiveAsync(after)).Payload);
 
-        Assert.Equal(Delivery.LiveFragmenterTests.Description(0), beforeText);
-        Assert.EndsWith($",\"startMs\":{Delivery.LiveFragmenterTests.StartMs(0)},\"cameraOffsetMs\":210}}", afterText, StringComparison.Ordinal);
+        Assert.Equal(Delivery.LiveFragmenterTests.Description(0, backlogTicks: 2 * F), beforeText);
+        Assert.EndsWith($",\"startMs\":{Delivery.LiveFragmenterTests.StartMs(0)}{Delivery.LiveFragmenterTests.Backlog(2 * F)},\"cameraOffsetMs\":210}}", afterText, StringComparison.Ordinal);
     }
 
     [Fact]

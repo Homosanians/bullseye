@@ -347,10 +347,17 @@ export function LiveTile({
   // What the device list knows about the stream is read when a player starts. The list learns
   // it after the stream began (a camera just added), and that must not restart a playing tile:
   // the player checks the codec itself when the stream describes itself.
-  const known = useRef({ codec, codecs, frameRate, address });
+  // A camera started on main shows its sub stream first, decoded to the live moment at once,
+  // and main takes over from it (livePlayer.ts, `leadIn`): a long group of pictures on main
+  // then delays main, not the picture.
+  const leadIn =
+    url === undefined && stream === 'main' && streams?.includes('sub') === true
+      ? { url: api.liveUrl(deviceId, 'sub'), codec: codecs?.sub ?? null }
+      : undefined;
+  const known = useRef({ codec, codecs, frameRate, address, leadIn });
   useEffect(() => {
-    known.current = { codec, codecs, frameRate, address };
-  }, [codec, codecs, frameRate, address]);
+    known.current = { codec, codecs, frameRate, address, leadIn };
+  });
 
   useEffect(() => {
     const videos = [first.current, second.current] as const;
@@ -361,6 +368,7 @@ export function LiveTile({
       videos: pair,
       mediaSource: mediaSourceClass(),
       codec: known.current.codec,
+      leadIn: known.current.leadIn,
       createSocket,
       checkSession,
       waitForStreamMs: offline ? OFFLINE_RETRY_MS : undefined,
@@ -379,6 +387,11 @@ export function LiveTile({
           else video.removeAttribute('data-front');
         });
         setFront(index);
+      },
+      onHidden: (index, hidden) => {
+        // Not React's: nothing renders this attribute, so a render never undoes it.
+        if (hidden) pair[index].setAttribute('data-hidden', '');
+        else pair[index].removeAttribute('data-hidden');
       },
       onShowing: (at) => {
         setShowing(at);

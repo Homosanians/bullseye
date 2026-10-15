@@ -793,3 +793,108 @@ test('a live player says where the keyframe at or before a moment starts', async
   expect(mse.keyframeBefore(2.5)).toBeCloseTo(2, 6);
   expect(mse.keyframeBefore(-1)).toBeNull();
 });
+
+// ---------- The first picture at the live moment (Task 37) ----------
+
+/** A live player told where its first picture is, its source open. */
+async function startingAt(startAt: number, options: { liveRange?: boolean } = {}) {
+  const video = new FakeVideo();
+  const { Source, made } = fakeSourceClass();
+  const mse = new MsePlayer(video, Source, { live: true, startAt });
+  const started = mse.start(H264);
+  const source = made[0];
+  if (!source) throw new Error('the player made no media source');
+  if (options.liveRange === false) {
+    // A browser without live seekable ranges.
+    Object.assign(source, { setLiveSeekableRange: undefined, clearLiveSeekableRange: undefined });
+  }
+  source.open();
+  await started;
+  return { mse, video, source, buffer: source.buffer };
+}
+
+test('a live player told where its first picture is goes there before any frame is in, so the keyframe is never shown', async () => {
+  const { mse, video, source, buffer } = await startingAt(1.5);
+  mse.append(initSegment());
+  mse.append(keyframe());
+  mse.append(deltaFrame());
+  buffer.finish([]);
+
+  // The element has not taken the metadata in yet: a move now would only be remembered, and
+  // the keyframe at zero shown first. No frame goes in meanwhile.
+  expect(video.seeks).toEqual([]);
+  expect(buffer.appended).toHaveLength(1);
+
+  video.readyState = 1;
+  video.emit('loadedmetadata');
+
+  // Nothing is buffered, so the moment is made seekable, then the playhead goes there.
+  expect(source.liveRanges).toEqual([[0, 1.5]]);
+  expect(video.seeks).toEqual([1.5]);
+  expect(buffer.appended).toHaveLength(2);
+  buffer.grow(0.04);
+  buffer.grow(0.04);
+  expect(buffer.appended).toHaveLength(3);
+
+  // At the picture, what is seekable is what is buffered again.
+  video.seeked(1.5);
+  expect(source.liveRanges).toEqual([[0, 1.5], null]);
+});
+
+test('a first picture whose decoding left it behind its edge catches up by playing faster, not by a jump', async () => {
+  const { mse, video, buffer } = await startingAt(1.5);
+  mse.append(initSegment());
+  video.readyState = 1;
+  buffer.finish([]);
+  expect(video.seeks).toEqual([1.5]);
+  video.seeking = true;
+
+  // The burst and two seconds more arrive while the browser decodes up to 1.5 s.
+  for (let index = 0; index < 100; index++) {
+    mse.append(deltaFrame());
+    buffer.grow(0.04);
+  }
+  expect(video.seeks).toEqual([1.5]);
+
+  video.seeked(1.5);
+  mse.append(deltaFrame());
+  buffer.grow(0.04);
+
+  // 2.54 s behind its newest frame, more than the limit: faster, and no seek.
+  expect(video.seeks).toEqual([1.5]);
+  expect(video.playbackRate).toBe(GENTLE_RATE);
+});
+
+test('a browser without live seekable ranges starts at the keyframe, as before', async () => {
+  const { mse, video, buffer } = await startingAt(1.5, { liveRange: false });
+  mse.append(initSegment());
+  mse.append(keyframe());
+  video.readyState = 1;
+  buffer.finish([]);
+
+  expect(video.seeks).toEqual([]);
+  expect(buffer.appended).toHaveLength(2);
+});
+
+test('a steered player, a player of recordings and a start at zero ignore where the first picture is', async () => {
+  for (const options of [
+    { live: true, steered: true, startAt: 1.5 },
+    { live: false, startAt: 1.5 },
+    { live: true, startAt: 0 },
+  ]) {
+    const video = new FakeVideo();
+    video.readyState = 1;
+    const { Source, made } = fakeSourceClass();
+    const mse = new MsePlayer(video, Source, options);
+    const started = mse.start(H264);
+    made[0]?.open();
+    await started;
+    mse.append(initSegment());
+    mse.append(keyframe());
+    made[0]?.buffer.finish([]);
+
+    expect(video.seeks).toEqual([]);
+    expect(made[0]?.buffer.appended).toHaveLength(2);
+    expect(made[0]?.liveRanges).toEqual([]);
+  }
+});

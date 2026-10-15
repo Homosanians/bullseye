@@ -11,9 +11,11 @@
  * The live rules, in seconds of video:
  *
  * - The player aims at LIVE_EDGE_SECONDS behind the newest frame. A player right at the edge
- *   has no cushion and stalls on every frame. It can start closer than that: it begins where
- *   the server's backlog puts it (a picture at once matters more), and gets its cushion at the
- *   first stall, by the hold below.
+ *   has no cushion and stalls on every frame. Its first picture is where its owner says
+ *   (`startAt`: the edge of the server's first burst, less LIVE_EDGE_SECONDS), decoded out of
+ *   sight from the keyframe before it; without one it begins at the keyframe the burst starts
+ *   with. A start closer to the edge than LIVE_EDGE_SECONDS gets its cushion at the first stall,
+ *   by the hold below.
  * - Whenever more than LIVE_LAG_LIMIT_SECONDS (the edge plus half a second) is buffered ahead,
  *   it jumps to the edge. Without this a player sits wherever the first burst left it, and
  *   falls behind for good by the length of every pause of the camera.
@@ -102,6 +104,9 @@ export interface SourceBufferLike {
 /** What of a MediaSource object the player uses. */
 export interface MediaSourceInstance {
   readonly readyState: string;
+  /** Where the browser has them (Chrome, Safari's ManagedMediaSource): what a live source can seek to. */
+  setLiveSeekableRange?(start: number, end: number): void;
+  clearLiveSeekableRange?(): void;
   addSourceBuffer(mime: string): SourceBufferLike;
   addEventListener(type: 'sourceopen', listener: () => void): void;
   removeEventListener(type: 'sourceopen', listener: () => void): void;
@@ -115,6 +120,8 @@ export interface VideoLike {
   currentTime: number;
   playbackRate: number;
   readonly seeking: boolean;
+  /** HAVE_METADATA (1) once the init segment is taken in; HAVE_CURRENT_DATA (2) with a picture. */
+  readonly readyState: number;
   src: string;
   removeAttribute(name: string): void;
   load(): void;
@@ -134,6 +141,14 @@ export interface MsePlayerOptions {
   live?: boolean;
   /** For a live player: its owner moves the playhead and starts it, until `steer(false)`. */
   steered?: boolean;
+  /**
+   * For a live player that is not steered: where on its timeline its first picture is, in
+   * seconds, instead of the keyframe the stream starts with. The playhead is moved there once
+   * the init segment is in and before any frame is, so the browser decodes from the keyframe
+   * up to there without showing any of it, and the first picture shown is that moment's. From
+   * there it catches up gently, should the decoding have left it behind its edge.
+   */
+  startAt?: number;
   /** Called once, when the player gives up. Its owner shows why and starts over. */
   onFailed?: (reason: string) => void;
   /**
@@ -171,6 +186,10 @@ export class MsePlayer {
   private steered: boolean;
   /** True from a gentle let-go until the player is at its edge again. */
   private gentle = false;
+  /** Where the first picture is to be (`startAt`), until the playhead is moved there. */
+  private startAt: number | null;
+  /** True from the init segment's end until the playhead is moved to `startAt`: no frame goes in meanwhile. */
+  private awaitingStart = false;
 
   constructor(
     private readonly video: VideoLike,
@@ -180,6 +199,11 @@ export class MsePlayer {
     // A new media source for every player: a connection's MP4 timeline starts over at zero.
     this.source = new Source();
     this.steered = options.live === true && options.steered === true;
+    const startAt = options.startAt;
+    this.startAt =
+      options.live === true && !this.steered && startAt !== undefined && startAt > 0
+        ? startAt
+        : null;
   }
 
   /** Whether the owner moves the playhead. */
@@ -336,6 +360,8 @@ export class MsePlayer {
     this.source.removeEventListener('sourceopen', this.onSourceOpen);
     this.video.removeEventListener('error', this.onVideoError);
     this.video.removeEventListener('waiting', this.onWaiting);
+    this.video.removeEventListener('loadedmetadata', this.onMetadata);
+    this.video.removeEventListener('seeked', this.onFirstSeeked);
     const buffer = this.buffer;
     this.buffer = null;
     if (buffer) {
@@ -381,10 +407,51 @@ export class MsePlayer {
       const grown = (this.edge() ?? 0) - (this.appendedAt ?? 0);
       // The init segment adds nothing, and is no frame.
       if (grown > 0) this.growths = [...this.growths.slice(-1), grown];
+      if (this.startAt !== null && !this.steered && !this.awaitingStart) {
+        // The init segment is in and no frame is. Once the element has taken in the metadata
+        // (a moment later in Chrome; before that a move of the playhead is only remembered,
+        // and the keyframe at zero is shown first), the playhead goes to the first picture:
+        // the browser waits for that moment and decodes the frames before it without showing
+        // them. No frame is appended until then.
+        this.awaitingStart = true;
+        this.video.addEventListener('loadedmetadata', this.onMetadata);
+        this.onMetadata();
+      }
     }
     if (done !== null && done !== 'room' && done.kind === 'remove') done.done?.();
     if (this.options.live && this.steps.length === 0) this.followEdge();
     this.pump();
+  };
+
+  private readonly onMetadata = (): void => {
+    if (!this.awaitingStart || this.stopped || this.reason !== null) return;
+    if (this.video.readyState < 1) return;
+    this.video.removeEventListener('loadedmetadata', this.onMetadata);
+    this.awaitingStart = false;
+    if (this.startAt !== null && !this.steered && this.source.setLiveSeekableRange) {
+      // A live source with nothing buffered has nothing seekable, and a move of the playhead
+      // would be dropped: the moment is made seekable until the element has gone there.
+      try {
+        this.source.setLiveSeekableRange(0, this.startAt);
+        this.video.addEventListener('seeked', this.onFirstSeeked);
+        this.video.currentTime = this.startAt;
+        this.gentle = true;
+      } catch {
+        // The source closed under it: the player stops anyway.
+      }
+    }
+    this.startAt = null;
+    this.pump();
+  };
+
+  /** The first picture is there: what is seekable is what is buffered again. */
+  private readonly onFirstSeeked = (): void => {
+    this.video.removeEventListener('seeked', this.onFirstSeeked);
+    try {
+      if (this.source.readyState === 'open') this.source.clearLiveSeekableRange?.();
+    } catch {
+      // Closed meanwhile: nothing to clear.
+    }
   };
 
   private readonly onBufferError = (): void => {
@@ -462,6 +529,7 @@ export class MsePlayer {
       buffer &&
       !buffer.updating &&
       this.inFlight === null &&
+      !this.awaitingStart &&
       !this.stopped &&
       this.reason === null
     ) {
@@ -538,6 +606,11 @@ export class MsePlayer {
 
     // The server starts every viewer at zero. Should it ever not, play from where the video starts.
     if (video.currentTime < start) video.currentTime = start;
+    if (this.gentle && video.seeking) {
+      // On the way to the first picture (`startAt`): nothing to judge until it is there.
+      this.trim(start, edge, video.currentTime);
+      return;
+    }
     const frame = this.frameSeconds();
     if (frame >= (this.stepping ? STEP_LEAVE_SECONDS : STEP_ENTER_SECONDS)) {
       if (!this.stepping) {

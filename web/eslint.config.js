@@ -22,7 +22,7 @@ export default defineConfig(
     },
   },
   {
-    files: ['*.js', '*.ts', 'scripts/**', 'e2e/**'],
+    files: ['*.js', '*.ts', 'scripts/**', 'e2e/**', 'e2e-full/**'],
     languageOptions: { globals: { ...globals.node } },
   },
   // Plain JavaScript files (this config, the scripts) import packages that ship no types.

@@ -2,11 +2,13 @@
  * One live stream over a WebSocket, as the media core sends it and the control host relays it:
  *
  *   1. a text message that describes the stream:
- *      {"type":"init","codec":"avc1.64001F","width":640,"height":360,"startMs":1791792001040.011}
+ *      {"type":"init","codec":"avc1.64001F","width":640,"height":360,"startMs":1791792001040.011,
+ *       "backlogMs":1240}
  *      where `startMs` (since Task 41) is the moment of the stream's time zero on the server's
  *      clock, in Unix milliseconds, and `cameraOffsetMs`, when the camera's sender reports have
  *      told its clock, how far that clock is from the server's for this stream: two streams of
- *      one camera are lined up by them
+ *      one camera are lined up by them. `backlogMs` (since Task 37) is how far the first burst
+ *      reaches on the stream's timeline
  *   2. a binary message: the MP4 init segment
  *   3. binary messages, one MP4 fragment (one frame) each; the first ones come in a burst, from
  *      the newest keyframe on, so a picture is there at once; between them, now and then, a text
@@ -56,6 +58,13 @@ export interface LiveInit {
    * for all its streams. Null while the server does not know it.
    */
   cameraOffsetMs: number | null;
+  /**
+   * How far the first burst reaches on this connection's timeline, in milliseconds: the newest
+   * cached frame starts there, and the buffer ends there once the burst is in. A player starts
+   * its picture close behind it, at the live moment, and not at the keyframe the burst begins
+   * with, which may be a whole group of pictures old. Null from a server that does not say it.
+   */
+  backlogMs: number | null;
 }
 
 /**
@@ -157,13 +166,19 @@ function parseInit(data: unknown): LiveInit | null {
   try {
     const parsed: unknown = JSON.parse(data);
     if (!isInit(parsed)) return null;
-    const { startMs, cameraOffsetMs } = parsed as { startMs?: unknown; cameraOffsetMs?: unknown };
+    const { startMs, cameraOffsetMs, backlogMs } = parsed as {
+      startMs?: unknown;
+      cameraOffsetMs?: unknown;
+      backlogMs?: unknown;
+    };
+    const backlog = finite(backlogMs);
     return {
       codec: parsed.codec,
       width: parsed.width,
       height: parsed.height,
       startMs: finite(startMs),
       cameraOffsetMs: finite(cameraOffsetMs),
+      backlogMs: backlog !== null && backlog >= 0 ? backlog : null,
     };
   } catch {
     return null;

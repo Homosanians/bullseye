@@ -23,11 +23,19 @@
  * both connections also know the camera's clock (and the two agree within
  * CLOCK_AGREEMENT_MS, which a camera that keeps one clock does), they are lined up on that. A server that does not say it gets what Task 33 did: the two change
  * places when the next element has its first picture (`loadeddata`).
+ *
+ * With nothing on screen there is nothing to line up with, and the server's first burst starts
+ * at a keyframe that may be a whole group of pictures old. So the first picture is the live
+ * moment: where the burst ends (`backlogMs`), less the live edge, decoded out of sight from that
+ * keyframe (`MsePlayer`'s `startAt`); never the old keyframe shown as live and then a jump
+ * (Task 37). A big stream with a long group of pictures takes long to decode that far; a
+ * `leadIn` (the camera's sub stream) is shown first then, and the stream asked for takes over
+ * from it by the hand-over.
  */
 import { canPlay, mimeType } from './codecs';
 import { HandOver, type FramedVideo } from './handOver';
 import { LiveStream, type LiveInit, type LiveState, type WebSocketLike } from './liveStream';
-import { MsePlayer, type MediaSourceClass } from './mse';
+import { LIVE_EDGE_SECONDS, MsePlayer, type MediaSourceClass } from './mse';
 
 /** How long a switch to another stream may take to have a decoded picture. */
 export const SWITCH_START_MS = 3000;
@@ -47,6 +55,11 @@ export const PREPARE_IDLE_MS = 15_000;
  * in front shows a blank frame (measured in Chrome 155: one frame at every change).
  */
 export const RETIRE_MS = 250;
+/**
+ * A first picture is moved to the live moment when that skips at least this much of the burst
+ * (see `LiveInit.backlogMs`); a burst shorter than the live edge plus this starts at its keyframe.
+ */
+export const FIRST_PICTURE_SKIP_SECONDS = 0.05;
 
 /** Why a switch to another stream gave up. */
 export type SwitchFailure = 'unsupported' | 'unavailable' | 'unreachable' | 'failed' | 'timeout';
@@ -78,6 +91,18 @@ export interface LivePlayerOptions {
   onShowing?: (url: string) => void;
   /** A switch to `url` gave up; the picture stays where it was. For `unsupported` the detail is the codec. */
   onSwitchFailed?: (url: string, reason: SwitchFailure, detail?: string) => void;
+  /**
+   * Another stream of the camera to show first, while `url` has nothing on screen to hand over
+   * from: the sub stream of a camera opened large on main. Small, it is decoded to the live
+   * moment at once; `url` then takes over from it by the hand-over, as from any picture on
+   * screen. A lead-in that has no picture to show is given up, and `url` starts by itself.
+   */
+  leadIn?: { url: string; codec: string | null };
+  /**
+   * The element `index` is to be hidden (true) while its first picture is decoded up to the live
+   * moment, and shown again (false). Without it the element stays as it is.
+   */
+  onHidden?: (index: 0 | 1, hidden: boolean) => void;
 }
 
 /** One stream: its address and its connection, which reconnects by itself. */
@@ -99,6 +124,8 @@ interface Attached {
   /** Removes a `loadeddata` listener of the hand-over without times. */
   forget: (() => void) | null;
   loaded: boolean;
+  /** Removes the listeners that wait for a lead-in's first picture. */
+  unwatch: (() => void) | null;
 }
 
 export class LivePlayer {
@@ -118,6 +145,8 @@ export class LivePlayer {
   private retired: { player: MsePlayer; timer: ReturnType<typeof setTimeout> } | null = null;
   /** Where the playhead was when a stream last asked whether the picture moves, by line. */
   private marks = new WeakMap<Line, number>();
+  /** While a lead-in is shown first: the stream it leads to, switched to at its first picture. */
+  private leadingTo: { url: string; codec: string | null } | null = null;
 
   constructor(private readonly options: LivePlayerOptions) {}
 
@@ -137,13 +166,24 @@ export class LivePlayer {
       onState('unsupported', codec);
       return;
     }
-    this.shown = this.line(this.options.url);
-    this.options.onShowing?.(this.options.url);
+    const leadIn = this.options.leadIn;
+    const first =
+      leadIn !== undefined &&
+      leadIn.url !== this.options.url &&
+      (leadIn.codec === null || canPlay(leadIn.codec, mediaSource))
+        ? leadIn.url
+        : this.options.url;
+    if (first !== this.options.url) {
+      this.leadingTo = { url: this.options.url, codec: codec ?? null };
+    }
+    this.shown = this.line(first);
+    this.options.onShowing?.(first);
     this.shown.stream.start();
   }
 
   /** Closes every socket and releases both video elements and every media source. */
   stop(): void {
+    this.leadingTo = null;
     // Nothing comes back: a stream stopped for a switch stays stopped.
     this.shownHalted = false;
     this.dropIncoming();
@@ -159,6 +199,12 @@ export class LivePlayer {
    * this device cannot play. The address on screen cancels a switch that has not happened.
    */
   switchTo(url: string, codec: string | null = null): void {
+    if (this.leadingTo !== null) {
+      // The lead-in is up, or coming: it hands over to that stream itself. Another one is
+      // asked for directly, from the lead-in's picture if there is one.
+      if (url === this.leadingTo.url) return;
+      this.leadingTo = null;
+    }
     if (this.shown === null || this.current === null) {
       // Nothing on screen to keep: start over on the other stream.
       this.options.url = url;
@@ -286,6 +332,18 @@ export class LivePlayer {
       return;
     }
     if (line !== this.shown) return;
+    if (
+      this.leadingTo !== null &&
+      (state === 'waiting' ||
+        state === 'reconnecting' ||
+        state === 'failed' ||
+        state === 'unsupported')
+    ) {
+      // A lead-in without a picture: the stream asked for starts by itself instead.
+      this.options.leadIn = undefined;
+      this.start();
+      return;
+    }
     // Final states: nothing will play here until the tile is started again.
     if (state === 'unsupported' || state === 'signedOut') {
       this.dropIncoming();
@@ -320,9 +378,15 @@ export class LivePlayer {
     const video = this.options.videos[index];
     // The element behind may still hold the picture before the last change of places.
     this.stopRetired();
+    // Nothing on screen: the first picture is the live moment, not the burst's keyframe, which
+    // may be a group of pictures old. With something on screen the hand-over lines it up.
+    const cold = this.current === null;
+    const ahead = init.backlogMs === null ? 0 : init.backlogMs / 1000 - LIVE_EDGE_SECONDS;
+    const startAt = cold && ahead >= FIRST_PICTURE_SKIP_SECONDS ? ahead : undefined;
     const player = new MsePlayer(video, Source, {
       live: true,
-      steered: this.current !== null,
+      steered: !cold,
+      startAt,
       onFailed: (reason) => {
         // Only the player being fed can fail the stream; an old picture left standing cannot.
         if (this.fed(line)?.player === player) line.stream.fail(reason);
@@ -337,6 +401,7 @@ export class LivePlayer {
       handOver: null,
       forget: null,
       loaded: false,
+      unwatch: null,
     };
     this.marks.set(line, 0);
     void player.start(mimeType(init.codec));
@@ -345,6 +410,7 @@ export class LivePlayer {
     if (current === null) {
       this.current = attached;
       this.options.onFront(index);
+      this.watchFirstPicture(attached, video, startAt !== undefined);
       return true;
     }
     this.next = attached;
@@ -384,6 +450,37 @@ export class LivePlayer {
     return true;
   }
 
+  /**
+   * Until the first picture is decoded at the live moment the element is hidden (`onHidden`):
+   * Chrome now and then draws the burst's keyframe while it decodes towards that moment (seen
+   * in 1 of 144 tiles of nine opening together at a 15 s GOP). Then a lead-in hands over to the
+   * stream asked for.
+   */
+  private watchFirstPicture(attached: Attached, video: FramedVideo, hide: boolean): void {
+    if (this.leadingTo === null && !hide) return;
+    const { index } = attached;
+    if (hide) this.options.onHidden?.(index, true);
+    const check = () => {
+      if (video.readyState < 2 || video.seeking) return;
+      attached.unwatch?.();
+      if (this.current !== attached) return;
+      const to = this.leadingTo;
+      if (to !== null && attached.line === this.shown) {
+        // The lead-in has its picture: the stream asked for takes over from it.
+        this.leadingTo = null;
+        this.switchTo(to.url, to.codec);
+      }
+    };
+    video.addEventListener('loadeddata', check);
+    video.addEventListener('seeked', check);
+    attached.unwatch = () => {
+      video.removeEventListener('loadeddata', check);
+      video.removeEventListener('seeked', check);
+      attached.unwatch = null;
+      if (hide) this.options.onHidden?.(index, false);
+    };
+  }
+
   /** The next picture takes the place of the one on screen. */
   private swap(attached: Attached): void {
     if (this.next !== attached) return;
@@ -391,6 +488,7 @@ export class LivePlayer {
     attached.handOver?.cancel();
     attached.handOver = null;
     const old = this.current;
+    old?.unwatch?.();
     this.current = attached;
     this.next = null;
     // Gently: it plays on from where it was lined up, and catches up with its edge by speed.
@@ -482,6 +580,7 @@ export class LivePlayer {
   private release(): void {
     this.stopRetired();
     this.dropNext();
+    this.current?.unwatch?.();
     this.current?.player.stop();
     this.current = null;
   }
