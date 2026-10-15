@@ -13,9 +13,9 @@ namespace Bullseye.Media.Storage;
 /// <see cref="PartialSuffix"/>, and only then is the file closed, moved to its final name and
 /// opened again under that name for the fragments (a file moved while open cannot be reached by
 /// its new name on some shared file systems, such as a Windows folder bind-mounted into Docker
-/// Desktop, until the handle closes). On Unix .NET moves without overwriting by linking the new
-/// name and unlinking the old, so a crash between the two leaves both names on one file, header
-/// only: the start removes the partial one. A file named <c>.mp4</c> therefore always starts with a
+/// Desktop, until the handle closes). On Unix .NET renames when nothing is at the final name, and
+/// only if the rename is refused does it link or copy and then remove the old name; a crash inside
+/// that fallback can leave both names, header only, and the start removes the partial one. A file named <c>.mp4</c> therefore always starts with a
 /// whole header, whenever the process is killed or the power fails. A file that ends in
 /// <c>.mp4.part</c> is normally the trace of a kill in that short window and holds a header at
 /// most. After a power failure on a file system that does not keep a rename in order with the
@@ -169,7 +169,15 @@ public sealed class FileSegmentStore : ISegmentStore
             // Still marked as open: Delete and the scan for missing rows (IsWriting, see SegmentIndex.AddMissing) keep
             // away from it between the two handles.
             BeforeReopen?.Invoke(path);
-            file = Reopen(path, header.Length, name, ReopenInUse);
+            file = Reopen(path, header.Length, ReopenInUse);
+            if (file is null)
+            {
+                // Not the header this call wrote, or more than it: not this call's to remove. The start scan judges it.
+                renamed = false;
+                made = false;
+                throw new SegmentStoreException(SegmentStoreFailure.Io, $"Beginning segment {name} failed (Io): the file changed between closing it and opening it again; it is left as it is.");
+            }
+
             var writer = new Writer(file, name, _open);
             begun = true;
             return writer;
@@ -644,10 +652,11 @@ public sealed class FileSegmentStore : ISegmentStore
     /// <summary>
     /// The file just moved to its final name, opened again for the fragments and placed at its end. Never made anew
     /// (a missing file fails, it does not become an empty one without a header), and it must hold the header and nothing
-    /// else. A program that holds it without sharing write for a moment (a virus scanner, an indexer, a sync client) is
-    /// waited for a few times; a file that is not there is not.
+    /// else: null for a file of another length, which is left to the caller to keep. A program that holds it without
+    /// sharing write for a moment (a virus scanner, an indexer, a sync client) is waited for a few times; a file that is
+    /// not there is not.
     /// </summary>
-    private static FileStream Reopen(string path, int headerLength, string name, Action<string>? inUse)
+    private static FileStream? Reopen(string path, int headerLength, Action<string>? inUse)
     {
         for (int attempt = 1; ; attempt++)
         {
@@ -663,14 +672,22 @@ public sealed class FileSegmentStore : ISegmentStore
                 continue;
             }
 
-            if (file.Length != headerLength)
+            try
+            {
+                if (file.Length != headerLength)
+                {
+                    file.Dispose();
+                    return null;
+                }
+
+                file.Seek(0, SeekOrigin.End);
+                return file;
+            }
+            catch
             {
                 file.Dispose();
-                throw new SegmentStoreException(SegmentStoreFailure.Io, $"Beginning segment {name} failed (Io): the file changed between closing it and opening it again.");
+                throw;
             }
-
-            file.Seek(0, SeekOrigin.End);
-            return file;
         }
     }
 
