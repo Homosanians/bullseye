@@ -92,8 +92,6 @@ jobs:
     name: Image - Build and smoke
     runs-on: ubuntu-24.04
     timeout-minutes: 25
-    env:
-      COMPOSE_PROJECT_NAME: bullseye-sim
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -110,13 +108,14 @@ jobs:
           cache-from: type=gha
       - name: Check the compose file
         run: docker compose --file deploy/docker-compose.yml config --quiet
-      - name: Start CameraSim
-        run: bash tools/CameraSim/smoke.sh --keep
+      # shellcheck comes with the runner image. Warnings and errors fail; notes such as "no expansion in
+      # single quotes" (the commands smoke.sh runs inside the container) do not.
+      - name: Check the shell scripts
+        run: shellcheck --severity=warning deploy/supervisor.sh deploy/smoke.sh
+      # The whole box through deploy/docker-compose.yml: healthy, linked, either process restarted alone,
+      # a clean stop. No camera: recording in the image is the end-to-end test's (Task 36).
       - name: Smoke-test the image
         run: bash deploy/smoke.sh bullseye:pr
-      - name: Stop CameraSim
-        if: always()
-        run: docker compose --file tools/CameraSim/compose.yaml down --volumes
 
   web-lint:
     name: Web - Lint

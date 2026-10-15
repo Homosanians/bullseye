@@ -1,34 +1,61 @@
-# Bullseye on one machine. PREVIEW: the image records the cameras listed in ./media.json and
-# has no web interface yet. A later task makes the end-to-end test start this file, so that it
-# cannot rot. Needs Docker Compose 2.24 or later (for "required: false" and the long bind form).
+# Bullseye on one machine. Copy this file and .env.example (as .env) into a directory, set the
+# admin password in .env, and run: docker compose up --detach
+# The install page (docs/docs/installation.md) says what each setting does.
+# This is also the file the project's image smoke test and end-to-end test start, so it is known to work.
 name: bullseye
 services:
   bullseye:
-    image: ghcr.io/homosanians/bullseye:main
+    image: ${BULLSEYE_IMAGE:-ghcr.io/homosanians/bullseye:main}
     restart: unless-stopped
-    # Reaps child processes and forwards signals.
+    # Reaps processes and passes signals on to the supervisor.
     init: true
-    # The media core completes its open segments within 8 seconds of being asked to stop.
-    stop_grace_period: 20s
-    # Camera logins, if any camera in media.json names a "credentialsEnv": copy
-    # bullseye.env.example to bullseye.env and fill it in. The file is optional.
-    env_file:
-      - path: ./bullseye.env
-        required: false
+    # The recorder completes its open segments when asked to stop; give it time.
+    stop_grace_period: 30s
     environment:
       TZ: ${TZ:-UTC}
+      # The first account, made on the first start only. Without these the web page asks, and
+      # whoever opens it first becomes the admin. Remove the password from .env after the first start.
+      BULLSEYE_ADMIN_USER: ${BULLSEYE_ADMIN_USER:-}
+      BULLSEYE_ADMIN_PASSWORD: ${BULLSEYE_ADMIN_PASSWORD:-}
+      # The port a browser uses for HTTPS, which the plain-HTTP redirect names: the published one.
+      BULLSEYE_PUBLIC_HTTPS_PORT: ${BULLSEYE_HTTPS_PUBLISH:-443}
+      # The names the box is opened by (nvr.lan, a public name), comma-separated; its IP address,
+      # localhost and one-word or .local names need no listing.
+      BULLSEYE_HOSTNAMES: ${BULLSEYE_HOSTNAMES:-}
+      # The machine's LAN address(es), put in the box's own certificate so that it can be trusted
+      # when the box is opened by its address. The container cannot see them itself.
+      BULLSEYE_CERT_ADDRESSES: ${BULLSEYE_CERT_ADDRESSES:-}
+      # Behind a reverse proxy that ends TLS (nginx, Caddy, Traefik): set BULLSEYE_PROXY=1 and
+      # BULLSEYE_TRUSTED_PROXIES to the proxy's own address, remove `ports` below and put the box on
+      # the proxy's network instead. Never publish the plain port to the LAN in that mode.
+      BULLSEYE_PROXY: ${BULLSEYE_PROXY:-}
+      BULLSEYE_TRUSTED_PROXIES: ${BULLSEYE_TRUSTED_PROXIES:-}
+      BULLSEYE_BASE_PATH: ${BULLSEYE_BASE_PATH:-}
+      # The container's own ports (8443 and 8080 unless set).
+      BULLSEYE_HTTPS_PORT: ${BULLSEYE_HTTPS_PORT:-}
+      BULLSEYE_HTTP_PORT: ${BULLSEYE_HTTP_PORT:-}
+      # A certificate of your own, as paths inside the container (mount them below); unset, the box makes one.
+      BULLSEYE_TLS_CERT: ${BULLSEYE_TLS_CERT:-}
+      BULLSEYE_TLS_KEY: ${BULLSEYE_TLS_KEY:-}
+      # Where the recorder listens for the control plane on the loopback (127.0.0.1:7443 unless set)
+      # and where the control plane dials it: always move both together.
+      BULLSEYE_MEDIA_LISTEN: ${BULLSEYE_MEDIA_LISTEN:-}
+      BULLSEYE_MEDIA_URL: ${BULLSEYE_MEDIA_URL:-}
+    ports:
+      - "${BULLSEYE_HTTPS_PUBLISH:-443}:8443"
+      - "${BULLSEYE_HTTP_PUBLISH:-80}:8080"
     volumes:
+      # The database, the settings and the keys. Small; back it up whole.
       - data:/data
       # The recordings. Put this on the big disk: replace "recordings" with a host path such as
-      # /mnt/video, owned by user id 1654 (sudo chown 1654:1654 /mnt/video).
+      # /mnt/video, owned by user id 1654 (sudo chown 1654:1654 /mnt/video). Keep other data off it.
       - recordings:/recordings
-      # Long form, so that a missing media.json is an error and not a directory Docker creates.
-      - type: bind
-        source: ./media.json
-        target: /config/media.json
-        read_only: true
-        bind:
-          create_host_path: false
+      # A certificate of your own, read-only (see BULLSEYE_TLS_CERT above):
+      # - ./certs:/certs:ro
+    # Finding cameras by discovery needs the cameras' LAN (multicast): add `network_mode: host`,
+    # remove `ports`, and set BULLSEYE_HTTPS_PUBLISH=8443 in .env (the box then listens on 8443 and
+    # 8080 itself). Adding a camera by its address works in any network mode.
+    # No devices and no shm: nothing in this version decodes video.
 
 volumes:
   data:

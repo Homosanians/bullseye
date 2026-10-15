@@ -54,6 +54,14 @@ public sealed record StorageHealthModel(long LimitBytes, long UsedBytes, long? F
 /// <summary><paramref name="Status"/> is <c>ok</c>, <c>warning</c> or <c>error</c>: the worst of the alerts. <paramref name="Storage"/> is null while the media core cannot be asked.</summary>
 public sealed record HealthModel(string Status, IReadOnlyList<HealthAlertModel> Alerts, StorageHealthModel? Storage);
 
+/// <summary>
+/// The answer of <c>GET health/ready</c>, the container's health check. <paramref name="Ready"/> is true whenever the
+/// control plane answers: a media core that is away does not make the box unready, because a runtime that restarts
+/// an unready container would stop the recording too. <paramref name="MediaCore"/> is <c>answers</c> when the media
+/// core answered the link's last pass and <c>away</c> otherwise (also before the first pass is over).
+/// </summary>
+public sealed record ReadyModel(bool Ready, string MediaCore);
+
 /// <summary>The body of <c>PATCH devices/{id}</c>: the name the camera is shown under. Its id stays.</summary>
 public sealed record RenameDeviceModel(string? Name);
 

@@ -16,5 +16,8 @@ docs/.docusaurus/
 # Scratch of the planning and review process
 .superpowers/
 
-# Camera logins for the container (copy deploy/bullseye.env.example to this name)
+# The compose file's settings, with the admin password (copy deploy/.env.example to this name)
+.env
+
+# Camera logins of the recorder-only preview (no longer used; kept ignored so a leftover is never committed)
 bullseye.env

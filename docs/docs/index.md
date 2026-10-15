@@ -9,7 +9,7 @@ Bullseye is a self-hosted network video recorder (NVR) for ONVIF and RTSP camera
 
 :::warning Pre-release
 
-Bullseye is pre-release software. There is no release, no installer and no container image. What exists is the recording path, three tools around it, and the first screens of the web UI. Do not rely on it to guard anything yet.
+Bullseye is pre-release software, not yet relied on to guard anything. There is no release yet; a container image with the recorder, the control plane and the web app is built from every change, and [Installation](./installation.md) says how to run it. Parts of this page describe an earlier state and are rewritten at the end of Phase 1.
 
 :::
 
@@ -23,12 +23,11 @@ Bullseye is pre-release software. There is no release, no installer and no conta
 
 ## What does not work yet
 
-- **No install.** Bullseye runs from source only. See [Installation](./installation.md).
+- **The image and the web app are now connected,** which the lines below do not yet say: see [Installation](./installation.md).
 - **No live view and no playback.** Recordings are plain MP4 files; you open them with a media player or ffmpeg.
 - **No retention.** The recorder never deletes anything. The disk fills up unless you remove old files yourself. The retention rules are designed and listed under [Planned settings](./configuration/planned-settings.md).
 - **No audio in recordings.** Audio is received from the camera and then left out: the files hold video only.
 - **No camera setup in the product.** Cameras are added by writing their stream addresses into the configuration file. ONVIF discovery exists in the probe tool only.
-- **No server behind the web UI.** The web app shows simulated cameras from its mock. It is not connected to the recorder.
 - **No events, alerts, rules, users, analysis or search.** They are on the [Roadmap](./roadmap.md).
 
 ## Where to go next

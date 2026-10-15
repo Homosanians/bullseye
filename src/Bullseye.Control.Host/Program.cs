@@ -1,9 +1,32 @@
 using Bullseye.Control.Host.Hosting;
 
-// The control plane process: the API, the web app, and (later) the link to the media core.
+// The control plane process: the API, the web app, and the link to the media core.
 // Everything it is started with comes from environment variables; see ControlOptions.
 // Exit codes: 0 = stopped in order, 2 = it could not start (the reason is on standard error and in the log),
 // a listener that cannot bind included. Where it listens: ListenSetup (HTTPS on 8443 and a redirect on 8080 by default).
+// Started with --health it is the container's health check instead (HealthProbe): 0 when the running control
+// plane answers on the loopback, 1 otherwise, an environment that cannot be used included (Docker reserves 2).
+if (args is ["--health"])
+{
+    // Before any Build: the probe opens no database (the running process holds its lock) and makes no key.
+    ControlOptions probed;
+    try
+    {
+        probed = ControlOptions.FromEnvironment(Environment.GetEnvironmentVariable);
+    }
+    catch (ControlStartException error)
+    {
+        foreach (string problem in error.Problems)
+        {
+            await Console.Error.WriteLineAsync(problem).ConfigureAwait(false);
+        }
+
+        return 1;
+    }
+
+    return await HealthProbe.RunAsync(probed).ConfigureAwait(false);
+}
+
 try
 {
     ControlOptions options = ControlOptions.FromEnvironment(Environment.GetEnvironmentVariable);
