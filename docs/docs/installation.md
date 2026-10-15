@@ -244,15 +244,32 @@ restarts.
 
 ## Troubleshooting
 
-**Exit codes.** Both processes end with the same codes, and the supervisor's log line says which
-one ended and with what. The container itself exits 0 only when both stopped in order.
+**Exit codes.** The supervisor's log line says which process ended and with what code. The control
+plane uses 0 and 2 only; 1 and 3 are the recorder's. The container itself exits 0 only when both
+stopped in order.
 
 | Code | Meaning |
 | --- | --- |
 | 0 | Stopped in order. |
-| 1 | Stopped, but not cleanly: the recorder could not complete everything in time, and footage at the end may be missing. |
+| 1 | The recorder stopped, but not cleanly: it could not complete everything in time, and footage at the end may be missing. |
 | 2 | Could not start: a setting, a port that is taken, a key directory that cannot be written. The reason is printed just before. |
 | 3 | The recorder's segment index cannot be used (nothing was recorded). The reason is printed just before; a full disk is the usual one, see [Disk space](#disk-space). |
+
+**Alerts about the recorder's own state.** The health indicator in the top bar lists what is
+wrong. Four of its kinds need a word here:
+
+- `index-incomplete`: the recorder cannot read the whole recordings location (a directory it may
+  not enter, say), so its index does not account for everything there. Give user id 1654 access
+  to the whole volume.
+- `index-row-invalid`: an entry of the recordings index makes no sense; the footage it concerns is
+  not deleted. Stopping the box and deleting `index.sqlite` from the recordings volume makes the
+  index again from the files.
+- `configuration-not-saved`: the recorder runs the newest settings but could not save them in
+  `/data`, so after a restart it would begin with older ones until the control plane connects.
+  Check that the `data` volume has free space and belongs to user id 1654.
+- `write-queue-budget-too-small`: a camera's frames are larger than the write-queue budget can
+  hold, so they are dropped. This is a setting, not the disk: raise the write-queue budget
+  (`storage.write_queue_budget_bytes`) under **Settings**, or remove the value set there.
 
 **The recorder runs a configuration this database does not know** (alert
 `configuration-replacement-held`). The recorder runs a newer configuration than the control plane's database: the
