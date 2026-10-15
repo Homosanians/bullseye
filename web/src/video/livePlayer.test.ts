@@ -10,6 +10,7 @@ import {
 import {
   LivePlayer,
   CLOCK_AGREEMENT_MS,
+  LEAD_IN_LIMIT_MS,
   PREPARE_IDLE_MS,
   RETIRE_MS,
   SWITCH_START_MS,
@@ -785,6 +786,19 @@ test('a lead-in without a picture is given up, and the stream asked for starts b
   expect(made.opened.map((socket) => socket.url)).toEqual([SUB, MAIN]);
   expect(made.at(0).closed).toBe(true);
   expect(made.names()).not.toContain('waiting');
+});
+
+test('a lead-in that shows nothing for a second is given up for the stream asked for', () => {
+  const made = tile({ url: MAIN, leadIn: { url: SUB, codec: null } });
+  made.player.start();
+  made.at(0).open();
+  made.at(0).text(INIT);
+
+  vi.advanceTimersByTime(LEAD_IN_LIMIT_MS - 1);
+  expect(made.opened).toHaveLength(1);
+  vi.advanceTimersByTime(1);
+  expect(made.opened.map((socket) => socket.url)).toEqual([SUB, MAIN]);
+  expect(made.at(0).closed).toBe(true);
 });
 
 test('a lead-in this device cannot play is skipped, and so is one for another stream asked for meanwhile', () => {

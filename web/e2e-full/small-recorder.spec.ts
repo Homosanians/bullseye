@@ -25,10 +25,11 @@ async function expectMoving(video: Locator, width: number) {
       timeout: 15_000,
     })
     .toBeGreaterThan(before + 1);
-  const quality = await video.evaluate((element: HTMLVideoElement) =>
-    element.getVideoPlaybackQuality(),
+  // A plain number: the quality object's members are getters, which do not cross over.
+  const frames = await video.evaluate(
+    (element: HTMLVideoElement) => element.getVideoPlaybackQuality().totalVideoFrames,
   );
-  expect(quality.totalVideoFrames).toBeGreaterThan(20);
+  expect(frames).toBeGreaterThan(20);
 }
 
 /** The video of a live tile that holds its picture (a tile has two, see LiveTile). */
@@ -42,6 +43,9 @@ async function signIn(page: Page) {
   await form.getByRole('button', { name: 'Sign in' }).click();
   await expect(form).toHaveCount(0);
 }
+
+/** How far back the timeline is clicked: in the first segment, which has closed by then. */
+const PLAY_AGO_MS = 50_000;
 
 /** Clicks the timeline bar `agoMs` before now, wherever its view is (it zooms and pans). */
 async function clickAgo(bar: Locator, agoMs: number) {
@@ -65,6 +69,15 @@ test('a camera is added in the browser, shows live, and a click on the timeline 
   page.on('pageerror', (error) => errors.push(error.message));
   page.on('console', (message) => {
     if (message.type() === 'error') errors.push(message.text());
+  });
+  // Every refused request is named in the output as it happens: the failure that follows one
+  // (a recording that does not play) is then explained.
+  page.on('response', async (response) => {
+    if (response.status() < 400) return;
+    const said = await response.text().catch(() => '');
+    console.log(
+      `REFUSED ${response.status()} ${response.request().method()} ${response.url()} ${said.slice(0, 300)}`,
+    );
   });
   const sockets: string[] = [];
   page.on('websocket', (socket) => sockets.push(new URL(socket.url()).pathname));
@@ -110,6 +123,21 @@ test('a camera is added in the browser, shows live, and a click on the timeline 
   const addedAt = Date.now();
   await testStep.getByRole('button', { name: 'Start recording' }).click();
   await expect(page.getByRole('table', { name: 'Devices' }).locator('tbody tr')).toHaveCount(1);
+  // The box calls a camera online once its streams run. A tile of a camera it has as offline
+  // asks for the stream only every 30 s, so the grid is opened once the box says online.
+  await expect
+    .poll(
+      // From the page, which trusts the box's certificate; the test's own client does not.
+      () =>
+        page.evaluate(async () => {
+          const answer = await fetch('api/v1/devices');
+          const body = (await answer.json()) as { items?: { status?: string }[] };
+          return body.items?.[0]?.status;
+        }),
+      { timeout: 30_000 },
+    )
+    .toBe('online');
+  console.log(`MEASURED camera online ${Date.now() - addedAt} ms after Start recording`);
 
   // The live grid: the sub stream, moving.
   const opened = Date.now();
@@ -124,17 +152,53 @@ test('a camera is added in the browser, shows live, and a click on the timeline 
   await expectMoving(frontVideo(tile), 640);
   await expect(tile.getByRole('figure')).toHaveAttribute('data-state', 'playing');
 
-  // Let it record, then play back from twenty seconds ago by a click on the timeline.
-  await page.waitForTimeout(30_000);
+  // Let it record past the first segment's end (60 s), then play back by clicking the timeline.
+  await page.waitForTimeout(75_000);
+  // What the box answers for each segment of the sub stream, the one being written included.
+  const answers = await page.evaluate(async () => {
+    const devices = (await (await fetch('api/v1/devices')).json()) as { items: { id: string }[] };
+    const id = devices.items[0]?.id ?? '';
+    const now = Date.now();
+    const from = new Date(now - 600_000).toISOString();
+    const to = new Date(now).toISOString();
+    const listing = (await (
+      await fetch(`api/v1/devices/${id}/segments?stream=sub&from=${from}&to=${to}`)
+    ).json()) as { items: { start: string; open: boolean }[] };
+    const said: string[] = [];
+    for (const item of listing.items) {
+      const file = await fetch(
+        `api/v1/devices/${id}/recordings/sub/${Date.parse(item.start)}.mp4`,
+        {
+          headers: { Range: 'bytes=0-7' },
+        },
+      );
+      said.push(`${item.open ? 'open' : 'closed'} ${item.start}: ${file.status}`);
+    }
+    return said;
+  });
+  console.log(`SEGMENTS ${answers.join('; ')}`);
+  // Every segment listed is served, the one being written too (a click on recent footage plays
+  // it). Soft, so that the rest of the run still says what works.
+  expect
+    .soft(
+      answers.filter((answer) => !/: 20[06]$/.test(answer)),
+      'segments the box lists and does not serve',
+    )
+    .toEqual([]);
   await tile.getByRole('link').click();
   const bar = page.getByRole('slider', { name: /^Recordings of / });
   await expect(bar.getByTestId('coverage')).not.toHaveCount(0);
   console.log(
     `MEASURED recording visible on the timeline ${Date.now() - addedAt} ms after the camera was added`,
   );
+  // A day is the bar's width at first: the last minute is its last pixel or two, under the edge of
+  // the page. Zoomed in about now, to under three minutes, it is well inside.
+  await bar.focus();
+  for (let step = 0; step < 9; step++) await page.keyboard.press('+');
+  // Inside the first segment, which is closed by now.
   const recording = page.locator('video[aria-label^="Recording of"]');
   const clicked = Date.now();
-  await clickAgo(bar, 20_000);
+  await clickAgo(bar, PLAY_AGO_MS);
   await expect
     .poll(() => recording.evaluate((element: HTMLVideoElement) => element.videoWidth), {
       timeout: 20_000,
@@ -148,7 +212,7 @@ test('a camera is added in the browser, shows live, and a click on the timeline 
 
   // High quality plays the main stream.
   await page.getByRole('radio', { name: 'High quality' }).check({ force: true });
-  await clickAgo(bar, 20_000);
+  await clickAgo(bar, PLAY_AGO_MS);
   await expectMoving(recording, 1280);
 
   // The settings save against the real server and survive a reload.

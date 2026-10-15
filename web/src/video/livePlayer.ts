@@ -60,6 +60,11 @@ export const RETIRE_MS = 250;
  * (see `LiveInit.backlogMs`); a burst shorter than the live edge plus this starts at its keyframe.
  */
 export const FIRST_PICTURE_SKIP_SECONDS = 0.05;
+/**
+ * A lead-in without a picture after this long is given up and the stream asked for starts by
+ * itself. Measured: a sub lead-in shows in 27-76 ms median, 156 ms at most (Task 37).
+ */
+export const LEAD_IN_LIMIT_MS = 1000;
 
 /** Why a switch to another stream gave up. */
 export type SwitchFailure = 'unsupported' | 'unavailable' | 'unreachable' | 'failed' | 'timeout';
@@ -147,6 +152,7 @@ export class LivePlayer {
   private marks = new WeakMap<Line, number>();
   /** While a lead-in is shown first: the stream it leads to, switched to at its first picture. */
   private leadingTo: { url: string; codec: string | null } | null = null;
+  private leadInTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(private readonly options: LivePlayerOptions) {}
 
@@ -175,6 +181,13 @@ export class LivePlayer {
         : this.options.url;
     if (first !== this.options.url) {
       this.leadingTo = { url: this.options.url, codec: codec ?? null };
+      // A lead-in is for speed: one with no picture by then is given up.
+      this.leadInTimer = setTimeout(() => {
+        this.leadInTimer = null;
+        if (this.leadingTo === null) return;
+        this.options.leadIn = undefined;
+        this.start();
+      }, LEAD_IN_LIMIT_MS);
     }
     this.shown = this.line(first);
     this.options.onShowing?.(first);
@@ -184,6 +197,8 @@ export class LivePlayer {
   /** Closes every socket and releases both video elements and every media source. */
   stop(): void {
     this.leadingTo = null;
+    if (this.leadInTimer !== null) clearTimeout(this.leadInTimer);
+    this.leadInTimer = null;
     // Nothing comes back: a stream stopped for a switch stays stopped.
     this.shownHalted = false;
     this.dropIncoming();
