@@ -323,6 +323,10 @@ test('ages, sizes and the storage line', () => {
   // A full limit is the recorder's normal state: it deletes the oldest footage there.
   expect(storageLine({ ...limits, usedBytes: 0.99e12 }, false).tone).toBe('success');
   expect(storageLine({ ...limits, usedBytes: 0.1e12 }, true).tone).toBe('warning');
+  // A limit capped at what the disk holds is labelled so, and is no warning on its own.
+  expect(
+    storageLine({ ...limits, usedBytes: 0.5e12, limitedByFreeSpace: true }, false),
+  ).toMatchObject({ capped: true, tone: 'success' });
   expect(
     oldestStart([
       {
