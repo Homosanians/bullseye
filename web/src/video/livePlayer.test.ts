@@ -689,6 +689,21 @@ test('a tile’s first picture is the live moment: the end of the burst less the
   expect(made.fronts).toEqual([0]);
 });
 
+test('a first picture on its way to the live moment says catching up, and live once it is there', () => {
+  const made = tile();
+  made.player.start();
+  const burst = describesBurst(made, 0, 9_000);
+  made.videos[0].seeking = true;
+  feed(burst, 3, 50);
+  expect(made.names()).toEqual(['connecting', 'catchingUp']);
+
+  // Decoded there, and at its edge: live.
+  made.videos[0].readyState = 2;
+  made.videos[0].seeked(8.5);
+  feed(burst, 1, 50, 3);
+  expect(made.names()).toEqual(['connecting', 'catchingUp', 'playing']);
+});
+
 test('the element is hidden until its first picture is decoded at the live moment', () => {
   const hidden: [number, boolean][] = [];
   const made = tile({ onHidden: (index, on) => hidden.push([index, on]) });
@@ -788,17 +803,34 @@ test('a lead-in without a picture is given up, and the stream asked for starts b
   expect(made.names()).not.toContain('waiting');
 });
 
-test('a lead-in that shows nothing for a second is given up for the stream asked for', () => {
+test('a lead-in that has not described its stream within a second is given up, this once', () => {
   const made = tile({ url: MAIN, leadIn: { url: SUB, codec: null } });
   made.player.start();
   made.at(0).open();
-  made.at(0).text(INIT);
 
   vi.advanceTimersByTime(LEAD_IN_LIMIT_MS - 1);
   expect(made.opened).toHaveLength(1);
   vi.advanceTimersByTime(1);
   expect(made.opened.map((socket) => socket.url)).toEqual([SUB, MAIN]);
   expect(made.at(0).closed).toBe(true);
+
+  // Given up for that start only: the player started again leads in again.
+  made.player.start();
+  expect(made.opened.map((socket) => socket.url)).toEqual([SUB, MAIN, SUB]);
+});
+
+test('a lead-in whose media flows is kept past the second until its picture, however long it decodes', () => {
+  const made = tile({ url: MAIN, leadIn: { url: SUB, codec: null } });
+  made.player.start();
+  const sub = describesBurst(made, 0, 15_000);
+  feed(sub, 30, 375);
+
+  vi.advanceTimersByTime(5 * LEAD_IN_LIMIT_MS);
+  expect(made.opened.map((socket) => socket.url)).toEqual([SUB]);
+
+  made.videos[0].readyState = 2;
+  made.videos[0].seeked(14.5);
+  expect(made.opened.map((socket) => socket.url)).toEqual([SUB, MAIN]);
 });
 
 test('a lead-in this device cannot play is skipped, and so is one for another stream asked for meanwhile', () => {

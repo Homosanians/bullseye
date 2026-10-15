@@ -149,6 +149,11 @@ export interface MsePlayerOptions {
    * there it catches up gently, should the decoding have left it behind its edge.
    */
   startAt?: number;
+  /**
+   * For a live player started at `startAt`: called once, when its picture is at its edge (decoded
+   * there and, if the decoding left it behind, caught up by speed or by a jump).
+   */
+  onCaughtUp?: () => void;
   /** Called once, when the player gives up. Its owner shows why and starts over. */
   onFailed?: (reason: string) => void;
   /**
@@ -186,6 +191,8 @@ export class MsePlayer {
   private steered: boolean;
   /** True from a gentle let-go until the player is at its edge again. */
   private gentle = false;
+  /** True from a start at `startAt` until the player plays at its edge (`onCaughtUp`). */
+  private catching = false;
   /** Where the first picture is to be (`startAt`), until the playhead is moved there. */
   private startAt: number | null;
   /** True from the init segment's end until the playhead is moved to `startAt`: no frame goes in meanwhile. */
@@ -204,6 +211,11 @@ export class MsePlayer {
       options.live === true && !this.steered && startAt !== undefined && startAt > 0
         ? startAt
         : null;
+  }
+
+  /** For a live player started at `startAt`: true until its picture is at its edge. */
+  get catchingUp(): boolean {
+    return this.catching;
   }
 
   /** Whether the owner moves the playhead. */
@@ -436,6 +448,7 @@ export class MsePlayer {
         this.video.addEventListener('seeked', this.onFirstSeeked);
         this.video.currentTime = this.startAt;
         this.gentle = true;
+        this.catching = true;
       } catch {
         // The source closed under it: the player stops anyway.
       }
@@ -618,6 +631,11 @@ export class MsePlayer {
         this.holding = false;
         video.pause();
       }
+      // A stepped stream shows its newest frame: nothing to catch up by speed.
+      if (this.gentle) {
+        this.gentle = false;
+        video.playbackRate = 1;
+      }
       // The middle of the newest frame: well inside it, whatever rounding does to its ends.
       const target = edge - frame / 2;
       if (!video.seeking && Math.abs(video.currentTime - target) > STEP_MIN_SECONDS) {
@@ -650,6 +668,10 @@ export class MsePlayer {
     }
 
     this.trim(start, edge, video.currentTime);
+    if (this.catching && !this.gentle) {
+      this.catching = false;
+      this.options.onCaughtUp?.();
+    }
   }
 
   /** Removes what lies more than LIVE_KEEP_SECONDS behind `from`, up to a keyframe; fails a buffer that cannot be trimmed. */

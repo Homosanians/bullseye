@@ -898,3 +898,45 @@ test('a steered player, a player of recordings and a start at zero ignore where 
     expect(made[0]?.liveRanges).toEqual([]);
   }
 });
+
+test('a camera of one frame a second started at the live moment is then stepped, never moved back', async () => {
+  const caught: number[] = [];
+  const video = new FakeVideo();
+  const { Source, made } = fakeSourceClass();
+  const mse = new MsePlayer(video, Source, {
+    live: true,
+    startAt: 4.5,
+    onCaughtUp: () => caught.push(video.currentTime),
+  });
+  const started = mse.start(H264);
+  made[0]?.open();
+  await started;
+  const buffer = made[0]?.buffer;
+  if (!buffer) throw new Error('no buffer');
+  mse.append(initSegment());
+  video.readyState = 1;
+  buffer.finish([]);
+  expect(video.seeks).toEqual([4.5]);
+  expect(mse.catchingUp).toBe(true);
+
+  // The burst: five frames of a second each, then the browser has decoded up to 4.5 s.
+  video.seeking = true;
+  for (let index = 0; index < 5; index++) {
+    mse.append(index === 0 ? keyframe() : deltaFrame());
+    buffer.grow(1);
+  }
+  video.seeked(4.5);
+  mse.append(deltaFrame());
+  buffer.grow(1);
+
+  // Stepped: paused in the middle of the newest frame, forward from the first picture.
+  expect(video.paused).toBe(true);
+  expect(video.seeks.at(-1)).toBeCloseTo(5.5, 6);
+  const backward = video.seeks.filter(
+    (at, index) => index > 0 && at < (video.seeks[index - 1] ?? 0),
+  );
+  expect(backward).toEqual([]);
+  expect(video.playbackRate).toBe(1);
+  expect(mse.catchingUp).toBe(false);
+  expect(caught).toHaveLength(1);
+});

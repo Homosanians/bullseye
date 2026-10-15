@@ -68,7 +68,8 @@ export interface LiveInit {
 }
 
 /**
- * `connecting`: the first attempt. `playing`: pictures arrive. `stalled`: the connection is
+ * `connecting`: the first attempt. `playing`: pictures arrive. `catchingUp` (said by the
+ * player, not the stream): pictures arrive, and the first one is not live yet. `stalled`: the connection is
  * there and no picture has come for a while. `reconnecting`: the connection
  * ended and is being made again. `waiting`: the server has no stream of this camera now.
  * `failed`: the browser could not play what arrived (detail says why); it is tried again.
@@ -78,6 +79,7 @@ export interface LiveInit {
 export type LiveState =
   | 'connecting'
   | 'playing'
+  | 'catchingUp'
   | 'stalled'
   | 'reconnecting'
   | 'waiting'

@@ -131,6 +131,15 @@ interface Attached {
   loaded: boolean;
   /** Removes the listeners that wait for a lead-in's first picture. */
   unwatch: (() => void) | null;
+  /**
+   * A first picture started at the live moment (`startAt`) that is not live yet: hidden while it
+   * is decoded, then behind its edge until its player has caught up. Said as "catchingUp".
+   */
+  catchingUp: boolean;
+  /** Its player has caught up (`MsePlayer.onCaughtUp`); its element may still be hidden. */
+  caughtUp: boolean;
+  /** Its element is hidden (`onHidden`). */
+  hidden: boolean;
 }
 
 export class LivePlayer {
@@ -162,6 +171,11 @@ export class LivePlayer {
   }
 
   start(): void {
+    this.startWith(true);
+  }
+
+  /** `leadIn: false` starts on the stream asked for, this once: a lead-in was given up. */
+  private startWith(leadIn: boolean): void {
     this.stop();
     const { mediaSource, codec, onState } = this.options;
     if (mediaSource === null) {
@@ -172,21 +186,22 @@ export class LivePlayer {
       onState('unsupported', codec);
       return;
     }
-    const leadIn = this.options.leadIn;
+    const lead = leadIn ? this.options.leadIn : undefined;
     const first =
-      leadIn !== undefined &&
-      leadIn.url !== this.options.url &&
-      (leadIn.codec === null || canPlay(leadIn.codec, mediaSource))
-        ? leadIn.url
+      lead !== undefined &&
+      lead.url !== this.options.url &&
+      (lead.codec === null || canPlay(lead.codec, mediaSource))
+        ? lead.url
         : this.options.url;
     if (first !== this.options.url) {
       this.leadingTo = { url: this.options.url, codec: codec ?? null };
-      // A lead-in is for speed: one with no picture by then is given up.
+      // A lead-in is for speed: one that has not even described its stream by then is given
+      // up. One whose media flows is kept until its picture or its failure: it may be decoding
+      // a long group of pictures out of sight, beside others, and main from nothing is slower.
       this.leadInTimer = setTimeout(() => {
         this.leadInTimer = null;
-        if (this.leadingTo === null) return;
-        this.options.leadIn = undefined;
-        this.start();
+        if (this.leadingTo === null || this.current !== null) return;
+        this.startWith(false);
       }, LEAD_IN_LIMIT_MS);
     }
     this.shown = this.line(first);
@@ -354,9 +369,8 @@ export class LivePlayer {
         state === 'failed' ||
         state === 'unsupported')
     ) {
-      // A lead-in without a picture: the stream asked for starts by itself instead.
-      this.options.leadIn = undefined;
-      this.start();
+      // A lead-in without a picture: the stream asked for starts by itself instead, this once.
+      this.startWith(false);
       return;
     }
     // Final states: nothing will play here until the tile is started again.
@@ -364,7 +378,20 @@ export class LivePlayer {
       this.dropIncoming();
       this.release();
     }
+    // A picture not live yet is not called live (see `Attached.catchingUp`).
+    if (state === 'playing' && this.current?.line === line && this.current.catchingUp) {
+      this.options.onState('catchingUp');
+      return;
+    }
     this.options.onState(state, detail);
+  }
+
+  /** A first picture that was catching up is live now: hidden no more, and at its edge. */
+  private settleCatchUp(attached: Attached): void {
+    if (!attached.catchingUp || !attached.caughtUp || attached.hidden) return;
+    attached.catchingUp = false;
+    const said = attached.line.state;
+    if (this.current === attached && said?.[0] === 'playing') this.options.onState(...said);
   }
 
   /** A switch failed: let the other stream go, and keep (or bring back) the one on screen. */
@@ -402,6 +429,11 @@ export class LivePlayer {
       live: true,
       steered: !cold,
       startAt,
+      onCaughtUp: () => {
+        if (!attached) return;
+        attached.caughtUp = true;
+        this.settleCatchUp(attached);
+      },
       onFailed: (reason) => {
         // Only the player being fed can fail the stream; an old picture left standing cannot.
         if (this.fed(line)?.player === player) line.stream.fail(reason);
@@ -417,6 +449,9 @@ export class LivePlayer {
       forget: null,
       loaded: false,
       unwatch: null,
+      catchingUp: startAt !== undefined,
+      caughtUp: false,
+      hidden: false,
     };
     this.marks.set(line, 0);
     void player.start(mimeType(init.codec));
@@ -474,7 +509,10 @@ export class LivePlayer {
   private watchFirstPicture(attached: Attached, video: FramedVideo, hide: boolean): void {
     if (this.leadingTo === null && !hide) return;
     const { index } = attached;
-    if (hide) this.options.onHidden?.(index, true);
+    if (hide) {
+      attached.hidden = true;
+      this.options.onHidden?.(index, true);
+    }
     const check = () => {
       if (video.readyState < 2 || video.seeking) return;
       attached.unwatch?.();
@@ -492,7 +530,10 @@ export class LivePlayer {
       video.removeEventListener('loadeddata', check);
       video.removeEventListener('seeked', check);
       attached.unwatch = null;
-      if (hide) this.options.onHidden?.(index, false);
+      if (!hide) return;
+      attached.hidden = false;
+      this.options.onHidden?.(index, false);
+      this.settleCatchUp(attached);
     };
   }
 

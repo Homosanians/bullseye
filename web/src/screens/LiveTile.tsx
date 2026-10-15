@@ -119,6 +119,9 @@ function describe(
   switch (state) {
     case 'playing':
       return { label: 'Live', tone: 'success' };
+    case 'catchingUp':
+      // The picture is coming or behind the live moment: not called live until it is.
+      return { label: 'Catching up…', tone: 'warning' };
     case 'stalled':
       return { label: 'No signal', tone: 'warning' };
     case 'reconnecting':
@@ -333,7 +336,7 @@ export function LiveTile({
   const onOther =
     showing !== null &&
     showing !== address &&
-    (shown?.state === 'playing' || shown?.state === 'stalled');
+    (shown?.state === 'playing' || shown?.state === 'catchingUp' || shown?.state === 'stalled');
   const playable = useMemo(() => {
     const Source = mediaSourceClass();
     return Source !== null && (codec === null || canPlay(codec, Source) || onOther);
@@ -344,20 +347,25 @@ export function LiveTile({
   const plays = onScreen === true && place === true;
   const checkSession = grid?.checkSession;
 
+  // A camera started on main shows its sub stream first, decoded to the live moment at once,
+  // and main takes over from it (livePlayer.ts, `leadIn`): a long group of pictures on main
+  // then delays main, not the picture. Read only when a player starts, like the rest below.
+  const subCodec = codecs?.sub ?? null;
+  const hasSub = streams?.includes('sub') === true;
+  const leadIn = useMemo(
+    () =>
+      url === undefined && stream === 'main' && hasSub
+        ? { url: api.liveUrl(deviceId, 'sub'), codec: subCodec }
+        : undefined,
+    [url, stream, hasSub, api, deviceId, subCodec],
+  );
   // What the device list knows about the stream is read when a player starts. The list learns
   // it after the stream began (a camera just added), and that must not restart a playing tile:
   // the player checks the codec itself when the stream describes itself.
-  // A camera started on main shows its sub stream first, decoded to the live moment at once,
-  // and main takes over from it (livePlayer.ts, `leadIn`): a long group of pictures on main
-  // then delays main, not the picture.
-  const leadIn =
-    url === undefined && stream === 'main' && streams?.includes('sub') === true
-      ? { url: api.liveUrl(deviceId, 'sub'), codec: codecs?.sub ?? null }
-      : undefined;
   const known = useRef({ codec, codecs, frameRate, address, leadIn });
   useEffect(() => {
     known.current = { codec, codecs, frameRate, address, leadIn };
-  });
+  }, [codec, codecs, frameRate, address, leadIn]);
 
   useEffect(() => {
     const videos = [first.current, second.current] as const;
