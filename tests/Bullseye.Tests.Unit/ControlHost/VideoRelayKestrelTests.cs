@@ -380,26 +380,33 @@ public sealed class VideoRelayKestrelTests : IAsyncLifetime, IDisposable
     [MemberData(nameof(Versions))]
     public async Task A_browser_that_stops_reading_a_recording_has_the_media_cores_answer_given_up(string version)
     {
+        const long Length = 1L << 30;
         var gone = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         _core.Calls.Recordings = async (context, _, _, _) =>
         {
+            // What is waited for: the relay let go of the answer, which drops the media core's connection.
+            using CancellationTokenRegistration dropped = context.RequestAborted.Register(() => gone.TrySetResult());
             context.Response.ContentType = "video/mp4";
-            context.Response.ContentLength = 1L << 30;
+            context.Response.ContentLength = Length;
             byte[] chunk = new byte[256 * 1024];
             try
             {
-                // Asked each time as well: a write after the connection went may finish without a word.
-                while (!context.RequestAborted.IsCancellationRequested)
+                // Never more than the Content-Length, as the media core. Once the connection has gone, a write
+                // finishes at once without a word, and RequestAborted is set a moment later from the thread
+                // pool: on a loaded machine the loop can reach the end of the gigabyte first, and one write more
+                // would throw for the length instead of ending as a dropped connection.
+                for (long written = 0; written < Length && !context.RequestAborted.IsCancellationRequested; written += chunk.Length)
                 {
                     await context.Response.Body.WriteAsync(chunk, context.RequestAborted);
                 }
+
+                // Held open until the relay lets go: an answer that ended by itself would not show that it did.
+                await Task.Delay(Timeout.InfiniteTimeSpan, context.RequestAborted);
             }
             catch (Exception error) when (error is OperationCanceledException or IOException)
             {
-                // Gone, as below.
+                // Dropped, as waited for.
             }
-
-            gone.TrySetResult();
         };
         using HttpClient client = Browser(Version.Parse(version));
 
@@ -408,8 +415,9 @@ public sealed class VideoRelayKestrelTests : IAsyncLifetime, IDisposable
         await body.ReadExactlyAsync(new byte[1024 * 1024]);
         response.Dispose();
 
+        // The time is only a bound on a hang: the relay lets go within milliseconds.
         bool given = await Task.WhenAny(gone.Task, Task.Delay(TimeSpan.FromSeconds(30))) == gone.Task;
-        Assert.True(given, "the media core went on writing; the relay's lines: " + string.Join(" | ", _logs.Lines.Where(line => line.Category.StartsWith("Bullseye", StringComparison.Ordinal)).Select(line => line.Message)));
+        Assert.True(given, "the media core's connection was not dropped; the relay's lines: " + string.Join(" | ", _logs.Lines.Where(line => line.Category.StartsWith("Bullseye", StringComparison.Ordinal)).Select(line => line.Message)));
         Assert.DoesNotContain(_logs.Lines, line => line.Level >= Microsoft.Extensions.Logging.LogLevel.Error);
     }
 }

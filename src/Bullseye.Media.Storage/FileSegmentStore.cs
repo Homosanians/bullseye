@@ -10,8 +10,12 @@ namespace Bullseye.Media.Storage;
 /// The file is a standard fragmented MP4 from its first moment under that name.
 /// <para>
 /// Names while writing: the header is written and synced to disk under the final name plus
-/// <see cref="PartialSuffix"/>, and only then is the file renamed to its final name, with the
-/// handle kept open for the fragments. A file named <c>.mp4</c> therefore always starts with a
+/// <see cref="PartialSuffix"/>, and only then is the file closed, moved to its final name and
+/// opened again under that name for the fragments (a file moved while open cannot be reached by
+/// its new name on some shared file systems, such as a Windows folder bind-mounted into Docker
+/// Desktop, until the handle closes). On Unix .NET renames when nothing is at the final name, and
+/// only if the rename is refused does it link or copy and then remove the old name; a crash inside
+/// that fallback can leave both names, header only, and the start removes the partial one. A file named <c>.mp4</c> therefore always starts with a
 /// whole header, whenever the process is killed or the power fails. A file that ends in
 /// <c>.mp4.part</c> is normally the trace of a kill in that short window and holds a header at
 /// most. After a power failure on a file system that does not keep a rename in order with the
@@ -61,6 +65,15 @@ public sealed class FileSegmentStore : ISegmentStore
 
     public string Root { get; }
 
+    /// <summary>Test seam: called with the partial file's path just before it is moved to its final name.</summary>
+    internal Action<string>? BeforeMove { get; init; }
+
+    /// <summary>Test seam: called with the final path just before the file is opened again for the fragments.</summary>
+    internal Action<string>? BeforeReopen { get; init; }
+
+    /// <summary>Test seam: called with the final path each time opening it again is put off because another handle holds it.</summary>
+    internal Action<string>? ReopenInUse { get; init; }
+
     /// <summary>
     /// Segments (by relative name) that have a live writer: added by <see cref="Begin"/>, removed when the
     /// writer completes, fails or is disposed. A concurrent dictionary because streams begin and finish
@@ -85,6 +98,8 @@ public sealed class FileSegmentStore : ISegmentStore
         string partial = path + PartialSuffix;
         FileStream? file = null;
         bool marked = false;
+        bool made = false;
+        bool renamed = false;
         bool begun = false;
         try
         {
@@ -124,6 +139,7 @@ public sealed class FileSegmentStore : ISegmentStore
                     // rename did not reach the disk before the power failed, and it must not be emptied.
                     // No buffer in this process: each Write is one call to the operating system.
                     file = new FileStream(partial, FileMode.CreateNew, FileAccess.Write, FileShare.Read | FileShare.Delete, bufferSize: 0);
+                    made = true;
                 }
                 catch (Exception error) when (error is DirectoryNotFoundException or FileNotFoundException or UnauthorizedAccessException && attempt < DirectoryRaceRetries)
                 {
@@ -139,8 +155,29 @@ public sealed class FileSegmentStore : ISegmentStore
             file.Write(header.Span);
             file.Flush(flushToDisk: true);
 
+            // Closed before the move and opened again under the final name: on some shared file systems (a Windows
+            // folder bind-mounted into Docker Desktop, 9p) a file moved while a handle is open on it cannot be found
+            // by its new name until that handle closes, so the open segment could not be read while it was written.
+            file.Dispose();
+            file = null;
+            BeforeMove?.Invoke(partial);
+
             // Not replacing: a segment that appeared in the meantime wins, and this one fails.
             File.Move(partial, path, overwrite: false);
+            renamed = true;
+
+            // Still marked as open: Delete and the scan for missing rows (IsWriting, see SegmentIndex.AddMissing) keep
+            // away from it between the two handles.
+            BeforeReopen?.Invoke(path);
+            file = Reopen(path, header.Length, ReopenInUse);
+            if (file is null)
+            {
+                // Not the header this call wrote, or more than it: not this call's to remove. The start scan judges it.
+                renamed = false;
+                made = false;
+                throw new SegmentStoreException(SegmentStoreFailure.Io, $"Beginning segment {name} failed (Io): the file changed between closing it and opening it again; it is left as it is.");
+            }
+
             var writer = new Writer(file, name, _open);
             begun = true;
             return writer;
@@ -151,13 +188,18 @@ public sealed class FileSegmentStore : ISegmentStore
         }
         finally
         {
-            // Whatever went wrong, a storage failure or not: the handle is closed, and the partial file
-            // goes if this call made it. One that was there before is not this call's to remove.
+            // Whatever went wrong, a storage failure or not: the handle is closed, and the file goes if this
+            // call made it: the partial file, or after the rename the final one, which holds this call's
+            // header only. One that was there before is not this call's to remove.
             if (!begun)
             {
-                if (file is not null)
+                file?.Dispose();
+                if (renamed)
                 {
-                    file.Dispose();
+                    TryDelete(path);
+                }
+                else if (made)
+                {
                     TryDelete(partial);
                 }
 
@@ -607,6 +649,56 @@ public sealed class FileSegmentStore : ISegmentStore
         return scan.Timescales.Count > 0 && scan.Fragments.Count > 0;
     }
 
+    /// <summary>
+    /// The file just moved to its final name, opened again for the fragments and placed at its end. Never made anew
+    /// (a missing file fails, it does not become an empty one without a header), and it must hold the header and nothing
+    /// else: null for a file of another length, which is left to the caller to keep. A program that holds it without
+    /// sharing write for a moment (a virus scanner, an indexer, a sync client) is waited for a few times; a file that is
+    /// not there is not.
+    /// </summary>
+    private static FileStream? Reopen(string path, int headerLength, Action<string>? inUse)
+    {
+        for (int attempt = 1; ; attempt++)
+        {
+            FileStream file;
+            try
+            {
+                file = new FileStream(path, FileMode.Open, FileAccess.Write, FileShare.Read | FileShare.Delete, bufferSize: 0);
+            }
+            catch (IOException error) when (IsInUse(error) && attempt < DirectoryRaceRetries)
+            {
+                inUse?.Invoke(path);
+                BackOff(attempt);
+                continue;
+            }
+
+            try
+            {
+                if (file.Length != headerLength)
+                {
+                    file.Dispose();
+                    return null;
+                }
+
+                file.Seek(0, SeekOrigin.End);
+                return file;
+            }
+            catch
+            {
+                file.Dispose();
+                throw;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Another handle keeps the file from being opened: a sharing or lock violation on Windows, the advisory lock .NET
+    /// takes elsewhere (EWOULDBLOCK). Not a file that is missing.
+    /// </summary>
+    private static bool IsInUse(IOException error) =>
+        error is not (FileNotFoundException or DirectoryNotFoundException)
+        && (OperatingSystem.IsWindows() ? (error.HResult & 0xFFFF) is 32 or 33 : error.HResult is 11 or 35);
+
     private static void TryDelete(string path)
     {
         try
@@ -615,7 +707,9 @@ public sealed class FileSegmentStore : ISegmentStore
         }
         catch (Exception error) when (SegmentStoreException.IsFileSystemError(error))
         {
-            // The volume that refused the write may refuse this too. The name still marks the file as not a segment.
+            // The volume that refused the write may refuse this too. A partial file left behind is not a segment. A
+            // final file left behind holds a header only: the scan at start gives it a row of no length, and retention
+            // removes it by age.
         }
     }
 
