@@ -37,6 +37,12 @@ public static class VideoApi
     /// <summary>The longest range coverage and the segment list answer, as <c>web/src/api/types.ts</c> says.</summary>
     public static readonly TimeSpan MaxRange = TimeSpan.FromDays(400);
 
+    /// <summary>
+    /// The longest range the segment list answers. A player asks for ten minutes at a time and the timeline shows at
+    /// most seven days; a whole year of one-minute segments would be some ten MB of answer, past what gRPC carries.
+    /// </summary>
+    public static readonly TimeSpan MaxSegmentsRange = TimeSpan.FromDays(8);
+
     private static readonly DateTimeOffset Earliest = new(2000, 1, 1, 0, 0, 0, TimeSpan.Zero);
 
     public static void Map(RouteGroupBuilder api)
@@ -99,7 +105,7 @@ public static class VideoApi
             return Problems.Missing("The device");
         }
 
-        if (!TryRange(from, to, out DateTimeOffset start, out DateTimeOffset end, out IResult? problem))
+        if (!TryRange(from, to, MaxRange, out DateTimeOffset start, out DateTimeOffset end, out IResult? problem))
         {
             return problem;
         }
@@ -150,7 +156,7 @@ public static class VideoApi
             return Problems.Invalid(new FieldError("stream", "Must be main or sub."));
         }
 
-        if (!TryRange(from, to, out DateTimeOffset start, out DateTimeOffset end, out IResult? problem))
+        if (!TryRange(from, to, MaxSegmentsRange, out DateTimeOffset start, out DateTimeOffset end, out IResult? problem))
         {
             return problem;
         }
@@ -404,7 +410,7 @@ public static class VideoApi
 
     private static bool IsDevice(string id, CameraStore cameras) => CameraIds.IsCanonical(id) && cameras.Find(id) is not null;
 
-    private static bool TryRange(string? from, string? to, out DateTimeOffset start, out DateTimeOffset end, out IResult problem)
+    private static bool TryRange(string? from, string? to, TimeSpan longest, out DateTimeOffset start, out DateTimeOffset end, out IResult problem)
     {
         const DateTimeStyles Utc = DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal;
         end = default;
@@ -420,9 +426,16 @@ public static class VideoApi
             return false;
         }
 
-        if (end <= start || end - start > MaxRange)
+        if (end <= start)
         {
-            problem = Problems.Invalid(new FieldError("to", "to must be after from, and at most 400 days after it."));
+            problem = Problems.Invalid(new FieldError("to", "to must be after from."));
+            return false;
+        }
+
+        if (end - start > longest)
+        {
+            string days = longest.TotalDays.ToString(CultureInfo.InvariantCulture);
+            problem = Problems.Invalid(new FieldError("to", $"The range is too long: this list answers at most {days} days at a time; ask for a shorter range."));
             return false;
         }
 

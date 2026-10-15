@@ -188,6 +188,26 @@ public class VideoApiTests
     }
 
     [Fact]
+    public async Task The_segment_list_answers_eight_days_at_most_and_says_why_beyond()
+    {
+        await using ControlHostFixture host = await HostAsync();
+        int asked = 0;
+        host.Media.Segments = _ =>
+        {
+            asked++;
+            return new Wire.SegmentsReply();
+        };
+
+        using HttpResponseMessage longest = await host.Client.GetAsync("api/v1/devices/gate/segments?stream=main&from=2026-10-05T08:00:00Z&to=2026-10-13T08:00:00Z");
+        using HttpResponseMessage longer = await host.Client.GetAsync("api/v1/devices/gate/segments?stream=main&from=2026-10-05T07:59:59.999Z&to=2026-10-13T08:00:00Z");
+        JsonElement problem = JsonDocument.Parse(await longer.Content.ReadAsStringAsync()).RootElement;
+
+        Assert.Equal((HttpStatusCode.OK, HttpStatusCode.UnprocessableEntity, 1), (longest.StatusCode, longer.StatusCode, asked));
+        Assert.Equal(Problems.Validation, problem.GetProperty("type").GetString());
+        Assert.Contains("at most 8 days", problem.GetProperty("errors")[0].GetProperty("message").GetString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task While_the_media_core_is_down_coverage_and_segments_say_so()
     {
         await using ControlHostFixture host = await HostAsync();

@@ -550,7 +550,8 @@ export interface ApiRoutes {
   'GET devices/{id}/coverage': Route<undefined, Coverage>;
   /**
    * Query: `stream` (`main` or `sub`), `from`, `to`, all required; the same range rules and
-   * errors as coverage. Every segment that overlaps the range, oldest first.
+   * errors as coverage, except that the range is at most 8 days (the player asks for minutes).
+   * Every segment that overlaps the range, oldest first.
    */
   'GET devices/{id}/segments': Route<undefined, ListResponse<RecordedSegment>>;
   'GET discovery/cameras': Route<undefined, ListResponse<DiscoveredCamera>>;
