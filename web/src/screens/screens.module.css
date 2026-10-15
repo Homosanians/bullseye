@@ -836,3 +836,659 @@
   max-width: 40ch;
   white-space: normal;
 }
+
+/* ---------- Live dashboard and the one-camera view's frame (Task 44) ---------- */
+
+/*
+ * The live area: the column of system cards and the grid side by side. The widths are layout
+ * widths of this view (literals, not tokens): the cards column of the reference is about
+ * 280 px; the thumbnail column 184 px and the time scroller 128 px beside the large picture.
+ * Nothing here may set transform, filter or contain: the large picture is `position: fixed`,
+ * and any of them would make it fixed to this box instead of the screen.
+ */
+.livePage {
+  --live-cards: 280px;
+  --live-thumbs: 184px;
+  --live-scroller: 128px;
+  --live-gap: var(--space-2);
+  --stage-bar: 48px;
+  display: flex;
+  gap: var(--space-4);
+  padding: var(--space-4);
+}
+
+.liveMain {
+  flex: 1;
+  min-width: 0;
+}
+
+/* --- System cards --- */
+
+.cardsColumn {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: var(--space-2);
+  width: var(--live-cards);
+}
+
+.cardsColumn[data-folded] {
+  width: var(--size-control);
+}
+
+.cardsColumn[data-folded] .cards {
+  display: none;
+}
+
+.cardsFold {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  align-self: flex-end;
+  width: var(--size-control);
+  height: var(--size-control);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-text-tertiary);
+  cursor: pointer;
+}
+
+.cardsFold:hover {
+  background: var(--color-surface-hover);
+  color: var(--color-text-primary);
+}
+
+.cardsPhoneToggle {
+  display: none;
+}
+
+.cards {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.systemCard {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: calc(var(--space-3) - var(--border-width)) calc(var(--space-4) - var(--border-width));
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-surface-raised);
+}
+
+.cardClock {
+  color: var(--color-text-primary);
+  font-size: var(--font-size-lg);
+  line-height: var(--line-height-lg);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.cardDemo {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  color: var(--color-text-tertiary-small);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+}
+
+.cardStorage {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  min-height: var(--size-control);
+  margin: 0 calc(-1 * var(--space-1));
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-control);
+  color: var(--color-text-primary);
+  text-decoration: none;
+}
+
+.cardStorage:hover {
+  background: var(--color-surface-hover);
+}
+
+.cardStorageMark {
+  display: inline-flex;
+}
+
+.cardStorageMark[data-tone='success'] {
+  color: var(--color-status-success);
+}
+
+.cardStorageMark[data-tone='warning'] {
+  color: var(--color-status-warning);
+}
+
+.cardStorageText {
+  flex: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.cardChevron {
+  color: var(--color-text-tertiary);
+}
+
+.cardFacts {
+  margin: 0;
+}
+
+.cardFact {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.cardFact dd {
+  margin: 0;
+  color: var(--color-text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.cardTitle {
+  margin: 0;
+  color: var(--color-text-primary);
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-bold);
+}
+
+.cardSubtitle {
+  margin: 0;
+  color: var(--color-text-tertiary-small);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-regular);
+  line-height: var(--line-height-sm);
+}
+
+.cardStates {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cardState {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: var(--space-1-5) var(--space-1);
+  border-radius: var(--radius-control);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+  text-align: center;
+  text-decoration: none;
+}
+
+.cardState:hover {
+  background: var(--color-surface-hover);
+}
+
+.cardStateCount {
+  color: var(--color-text-primary);
+  font-size: var(--font-size-lg);
+  font-weight: var(--font-weight-bold);
+  line-height: var(--line-height-lg);
+  font-variant-numeric: tabular-nums;
+}
+
+.cardState[data-state='online'] .cardStateCount {
+  color: var(--color-text-success);
+}
+
+.cardState[data-state='offline'] .cardStateCount {
+  color: var(--color-text-danger);
+}
+
+.cardState[data-state='attention'] .cardStateCount {
+  color: var(--color-text-warning);
+}
+
+.cardChips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1-5);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cardChip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  height: var(--size-chip);
+  padding: 0 var(--space-1-5);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-chip);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.cardChip[data-empty] {
+  color: var(--color-text-tertiary-small);
+}
+
+.cardChipName {
+  color: var(--color-text-primary);
+  font-weight: var(--font-weight-bold);
+}
+
+/* --- The one-camera view's frame --- */
+
+/*
+ * The live area becomes the frame: the thumbnails (the grid's own list), the time scroller,
+ * and the large picture fixed beside them. It fills the screen area and does not scroll; the
+ * thumbnail column does.
+ */
+.liveStagedPage {
+  height: 100%;
+  gap: var(--live-gap);
+  padding: var(--live-gap);
+}
+
+.liveStagedPage .liveMain {
+  flex: none;
+  width: var(--live-thumbs);
+  overflow-y: auto;
+}
+
+.liveStagedPage .tileStaged {
+  left: calc(var(--size-rail) + var(--live-thumbs) + var(--live-scroller) + 3 * var(--live-gap));
+}
+
+.thumbList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+/* A thumbnail is the name and the state over its picture: no explanation, no note. */
+.thumbList .tile:not(.tileStaged) .tileMessage,
+.thumbList .tile:not(.tileStaged) .tileNote {
+  display: none;
+}
+
+/* The camera shown large keeps its place in the list, marked with the accent pill. */
+.thumbCurrent {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  height: 100%;
+  border: var(--border-width) solid var(--color-accent);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-bar);
+}
+
+.thumbCurrent:focus {
+  outline: none;
+}
+
+.thumbCurrent:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+}
+
+.thumbCurrentPill {
+  max-width: calc(100% - 2 * var(--space-2));
+  overflow: hidden;
+  padding: var(--space-0-5) var(--space-2);
+  border-radius: var(--radius-control);
+  background: var(--color-accent);
+  color: var(--color-text-on-accent);
+  font-weight: var(--font-weight-bold);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.thumbCurrentNote {
+  color: var(--color-text-tertiary-small);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+}
+
+/* The large picture leaves the bottom of its box to the control bar. */
+.tileStaged .tileVideo {
+  inset: 0 0 var(--stage-bar) 0;
+  height: auto;
+}
+
+/* The held frame of a pause: over both videos, under the label and the bar. */
+.stageHold {
+  position: absolute;
+  z-index: 1;
+  inset: 0 0 var(--stage-bar) 0;
+  display: none;
+  width: 100%;
+  height: calc(100% - var(--stage-bar));
+  object-fit: contain;
+  background: var(--color-surface-inverse);
+}
+
+.stageHold[data-held] {
+  display: block;
+}
+
+.stageBar {
+  position: absolute;
+  z-index: 3;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: var(--stage-bar);
+  padding: 0 var(--space-2);
+  background: var(--color-surface-inverse);
+  color: var(--color-text-on-inverse);
+}
+
+.stageBarEnd {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-left: auto;
+}
+
+.stageTime {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: var(--size-control);
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-round);
+  background: var(--color-surface-inverse-soft);
+  font-weight: var(--font-weight-bold);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.stagePaused {
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-regular);
+}
+
+.stageButton {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--size-control);
+  height: var(--size-control);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-text-on-inverse);
+  cursor: pointer;
+}
+
+.stageButton:hover {
+  background: var(--color-surface-inverse-soft);
+}
+
+.stageButton:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: -2px;
+}
+
+/* --- Time scroller --- */
+
+.scroller {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: var(--space-2);
+  width: var(--live-scroller);
+  min-height: 0;
+  padding: calc(var(--space-2) - var(--border-width));
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-surface-raised);
+}
+
+.scrollerDate {
+  color: var(--color-text-primary);
+  font-weight: var(--font-weight-bold);
+  white-space: nowrap;
+}
+
+.scrollerZoom {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.scrollerZoomButton {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--size-chip);
+  height: var(--size-chip);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+}
+
+.scrollerZoomButton:hover:not(:disabled) {
+  background: var(--color-surface-hover);
+  color: var(--color-text-primary);
+}
+
+.scrollerZoomButton:disabled {
+  color: var(--color-text-placeholder);
+  cursor: default;
+}
+
+.scrollerZoomTrack {
+  position: relative;
+  flex: 1;
+  height: var(--size-slider-track);
+  border-radius: var(--radius-round);
+  background: var(--color-border);
+}
+
+.scrollerZoomFill {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  border-radius: var(--radius-round);
+  background: var(--color-accent);
+}
+
+.scrollerLive {
+  align-self: flex-start;
+  height: var(--size-chip);
+  padding: 0 var(--space-2);
+  border: var(--border-width) solid var(--color-accent);
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-text-accent);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-bold);
+  line-height: var(--line-height-sm);
+  cursor: pointer;
+}
+
+.scrollerLive[aria-pressed='true'] {
+  background: var(--color-accent);
+  color: var(--color-text-on-accent);
+}
+
+.scrollerScale {
+  position: relative;
+  flex: 1;
+  min-height: 160px;
+  overflow: hidden;
+  border-radius: var(--radius-control);
+  cursor: pointer;
+  touch-action: none;
+  user-select: none;
+}
+
+.scrollerScale:focus {
+  outline: none;
+}
+
+.scrollerScale:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: -2px;
+}
+
+.scrollerLabel {
+  position: absolute;
+  left: var(--space-1);
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  height: var(--line-height-sm);
+  margin-top: calc(-1 * var(--line-height-sm) / 2);
+  color: var(--color-text-tertiary-small);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.scrollerLabel::after {
+  content: '';
+  width: var(--space-1-5);
+  border-top: var(--border-width) solid var(--color-border-control);
+}
+
+.scrollerLabel[data-day] {
+  color: var(--color-text-primary);
+  font-weight: var(--font-weight-bold);
+}
+
+.scrollerFootage {
+  position: absolute;
+  right: var(--space-1);
+  width: var(--space-1-5);
+  border-radius: var(--radius-round);
+  background: var(--color-accent-line);
+  pointer-events: none;
+}
+
+.scrollerPlayhead {
+  position: absolute;
+  right: 0;
+  left: 0;
+  height: 0;
+  border-top: var(--border-width) solid var(--color-accent);
+  pointer-events: none;
+}
+
+.scrollerPlayheadPill {
+  position: absolute;
+  right: 0;
+  height: var(--size-badge);
+  margin-top: calc(-1 * var(--size-badge) / 2);
+  padding: 0 var(--space-1-5);
+  border-radius: var(--radius-round);
+  background: var(--color-accent);
+  color: var(--color-text-on-accent);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-bold);
+  line-height: var(--size-badge);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.scrollerNote {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+}
+
+/* --- Phones --- */
+
+@media (max-width: 767px) {
+  .livePage {
+    flex-direction: column;
+    gap: var(--space-2);
+  }
+
+  .cardsColumn,
+  .cardsColumn[data-folded] {
+    width: auto;
+  }
+
+  .cardsFold {
+    display: none;
+  }
+
+  .cardsPhoneToggle {
+    display: inline-flex;
+    align-items: center;
+    align-self: flex-start;
+    height: var(--size-control);
+    padding: 0 var(--space-3);
+    border: var(--border-width) solid var(--color-border-control);
+    border-radius: var(--radius-control);
+    background: transparent;
+    color: var(--color-text-secondary);
+    cursor: pointer;
+  }
+
+  .cardsColumn .cards,
+  .cardsColumn[data-folded] .cards {
+    display: none;
+  }
+
+  .cardsColumn[data-phone-open] .cards {
+    display: flex;
+  }
+
+  /*
+   * The picture on top, full width, with its bar under it; then the thumbnails as a strip
+   * that scrolls sideways (the only sideways scroll), then the time scroller.
+   */
+  .liveStagedPage {
+    --stage-height: calc((100vw - var(--size-rail)) * 9 / 16 + var(--stage-bar));
+    height: auto;
+    padding-top: calc(var(--stage-height) + var(--live-gap));
+  }
+
+  .liveStagedPage .tileStaged {
+    bottom: auto;
+    left: var(--size-rail);
+    height: var(--stage-height);
+  }
+
+  .liveStagedPage .liveMain {
+    width: auto;
+    overflow-x: auto;
+    overflow-y: hidden;
+  }
+
+  .liveStagedPage .thumbList {
+    flex-direction: row;
+  }
+
+  .liveStagedPage .thumbList > li {
+    flex: 0 0 160px;
+  }
+
+  .liveStagedPage .scroller {
+    width: auto;
+    height: 320px;
+  }
+}

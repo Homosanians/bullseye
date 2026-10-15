@@ -10,6 +10,8 @@ import type { ScreenProps } from './areas';
 import { describeError } from './errors';
 import { LiveTile } from './LiveTile';
 import styles from './screens.module.css';
+import { SystemCards } from './SystemCards';
+import { TimeScroller } from './TimeScroller';
 
 /** The list of cameras is read again this often while the tab shows, and whenever it is shown again. */
 export const DEVICES_REFRESH_MS = 30_000;
@@ -56,11 +58,14 @@ type Load =
 
 /**
  * The live grid: every camera's sub stream, the main stream where a tile is switched to it.
- * Only tiles on screen play, and at most `MAX_LIVE_CONNECTIONS` of them at once.
+ * Only tiles on screen play, and at most `MAX_LIVE_CONNECTIONS` of them at once. A column of
+ * system cards sits beside it.
  *
- * `#/live/<id>` shows one camera large, on its main stream, over the grid: the same tile, so
- * its sub picture stays on screen until main has taken over. The other tiles let their streams
- * go after a while; back on the grid, the scroll position and the focus are where they were.
+ * `#/live/<id>` shows one camera large, on its main stream: the same tile, so its sub picture
+ * stays on screen until main has taken over. The grid becomes the list of thumbnails beside it,
+ * the same tiles again, so that a thumbnail picked there is shown large by the same hand-over;
+ * then the time scroller, and the control bar under the picture. Back on the grid, the scroll
+ * position and the focus are where they were.
  */
 export function Live({ path = '' }: Partial<ScreenProps>) {
   const api = useApi();
@@ -75,6 +80,12 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
   const openedHere = useRef(false);
   /** Where the grid was scrolled when a camera was opened. */
   const scrolledTo = useRef<number | null>(null);
+  /** The camera picked from the thumbnails, whose place in the list takes the focus. */
+  const pickedHere = useRef<string | null>(null);
+  /** The same, for the render: that camera's heading does not take the focus. */
+  const [pickedId, setPickedId] = useState<string | null>(null);
+  /** The LQ/HQ choice of the one-camera view, by device id. Without one, it shows main. */
+  const [quality, setQuality] = useState<Record<string, StreamRole>>({});
 
   useEffect(() => {
     let current = true;
@@ -139,9 +150,17 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
     const scroller = scrollerOf(grid.current);
     scrolledTo.current = scroller?.scrollTop ?? null;
     openedHere.current = true;
+    setPickedId(null);
     go(liveHref(device.id));
   };
+  /** Another camera large, from the thumbnails: the same step back to the grid as before. */
+  const pickThumbnail = (device: Device) => {
+    pickedHere.current = device.id;
+    setPickedId(device.id);
+    window.location.replace(liveHref(device.id));
+  };
   const close = () => {
+    setPickedId(null);
     if (openedHere.current) {
       openedHere.current = false;
       window.history.back();
@@ -182,6 +201,14 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
   useEffect(() => {
     const was = before.current;
     before.current = stagedId;
+    if (stagedId !== null && pickedHere.current === stagedId) {
+      // A thumbnail was picked: the focus stays in the list, on the camera now shown large.
+      pickedHere.current = null;
+      [...(grid.current?.querySelectorAll<HTMLElement>('[data-current]') ?? [])]
+        .find((marker) => marker.dataset.current === stagedId)
+        ?.focus({ preventScroll: true });
+      return;
+    }
     if (was === stagedId || stagedId !== null || was === null) return;
     // The browser's Back took us here: what opened the view is no longer a step back.
     openedHere.current = false;
@@ -200,88 +227,131 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
     }
   }, [stagedId]);
 
+  const stagedMode = stagedId !== null;
+
   return (
-    <div className={styles.page}>
-      {/* Always mounted, so that its text is a change a screen reader announces. */}
-      <Status className={load.status === 'loading' ? styles.message : 'sr-only'}>
-        {load.status === 'loading' ? 'Loading cameras…' : announcement}
-      </Status>
-      {load.status === 'failed' && (
-        <div role="alert" className={`${styles.message} ${styles.messageError}`}>
-          <span>The cameras could not be loaded. {describeError(load.error).title}.</span>
-          <Button
-            onClick={() => {
-              setLoad({ status: 'loading' });
-              setAttempt((count) => count + 1);
-            }}
-          >
-            Try again
-          </Button>
-        </div>
-      )}
-      {unknown && (
-        <p className={styles.message}>
-          There is no camera “{opened}” on this box. <a href={liveHref()}>Show all cameras</a>
-        </p>
-      )}
-      {load.status === 'ready' && devices.length === 0 && (
-        <p className={styles.message}>
-          No camera is added yet. <a href="#/devices">Add one under Devices</a>
-        </p>
-      )}
-      {devices.length > 0 && (
-        <LiveGridContext value={shared}>
-          <ul
-            ref={grid}
-            className={styles.liveGrid}
-            aria-label="Cameras"
-            style={{ '--live-columns': columnsFor(devices.length) } as CSSProperties}
-          >
-            {devices.map((device, index) => {
-              const roles = device.streams.map((stream) => stream.role);
-              // A camera with one stream has only "main"; the tile plays what there is.
-              const fallback = roles.includes('sub') ? 'sub' : 'main';
-              const wanted = chosen[device.id];
-              const gridRole = wanted !== undefined && roles.includes(wanted) ? wanted : fallback;
-              const staged = device.id === stagedId;
-              const role = staged && roles.includes('main') ? 'main' : gridRole;
-              const playing = device.streams.find((stream) => stream.role === role);
-              const codecs = Object.fromEntries(
-                device.streams.map((stream) => [stream.role, stream.codec]),
-              ) as Partial<Record<StreamRole, string | null>>;
-              const covered = stagedId !== null && !staged;
-              return (
-                <li
-                  key={device.id}
-                  className={staged ? styles.stageSlot : undefined}
-                  // Under the one-camera view: out of reach of the keyboard and of screen readers.
-                  inert={covered}
-                >
-                  <LiveTile
-                    deviceId={device.id}
-                    name={device.name}
-                    stream={role}
-                    codec={playing?.codec}
-                    codecs={codecs}
-                    frameRate={playing?.frameRate}
-                    offline={device.status === 'offline'}
-                    order={index}
-                    streams={roles}
-                    href={`#/timeline/${encodeURIComponent(device.id)}`}
-                    onStreamChange={(next) => {
-                      setChosen((previous) => ({ ...previous, [device.id]: next }));
-                    }}
-                    onOpen={() => {
-                      open(device);
-                    }}
-                    stage={staged ? { onClose: close } : undefined}
-                    suspended={covered}
-                  />
-                </li>
-              );
-            })}
-          </ul>
-        </LiveGridContext>
+    <div className={stagedMode ? `${styles.livePage} ${styles.liveStagedPage}` : styles.livePage}>
+      {!stagedMode && <SystemCards devices={devices} />}
+      <div className={styles.liveMain}>
+        {/* Always mounted, so that its text is a change a screen reader announces. */}
+        <Status className={load.status === 'loading' ? styles.message : 'sr-only'}>
+          {load.status === 'loading' ? 'Loading cameras…' : announcement}
+        </Status>
+        {load.status === 'failed' && (
+          <div role="alert" className={`${styles.message} ${styles.messageError}`}>
+            <span>The cameras could not be loaded. {describeError(load.error).title}.</span>
+            <Button
+              onClick={() => {
+                setLoad({ status: 'loading' });
+                setAttempt((count) => count + 1);
+              }}
+            >
+              Try again
+            </Button>
+          </div>
+        )}
+        {unknown && (
+          <p className={styles.message}>
+            There is no camera “{opened}” on this box. <a href={liveHref()}>Show all cameras</a>
+          </p>
+        )}
+        {load.status === 'ready' && devices.length === 0 && (
+          <p className={styles.message}>
+            No camera is added yet. <a href="#/devices">Add one under Devices</a>
+          </p>
+        )}
+        {devices.length > 0 && (
+          <LiveGridContext value={shared}>
+            {/*
+              The same list in both layouts, never wrapped anew: its tiles, their sockets and
+              their pictures stay as they are when the one-camera view opens and closes.
+            */}
+            <ul
+              ref={grid}
+              className={stagedMode ? `${styles.liveGrid} ${styles.thumbList}` : styles.liveGrid}
+              aria-label="Cameras"
+              style={{ '--live-columns': columnsFor(devices.length) } as CSSProperties}
+            >
+              {devices.map((device, index) => {
+                const roles = device.streams.map((stream) => stream.role);
+                // A camera with one stream has only "main"; the tile plays what there is.
+                const fallback = roles.includes('sub') ? 'sub' : 'main';
+                const wanted = chosen[device.id];
+                const gridRole = wanted !== undefined && roles.includes(wanted) ? wanted : fallback;
+                const staged = device.id === stagedId;
+                const picked = quality[device.id];
+                const stageRole =
+                  picked !== undefined && roles.includes(picked)
+                    ? picked
+                    : roles.includes('main')
+                      ? 'main'
+                      : gridRole;
+                const role = staged ? stageRole : gridRole;
+                const playing = device.streams.find((stream) => stream.role === role);
+                const codecs = Object.fromEntries(
+                  device.streams.map((stream) => [stream.role, stream.codec]),
+                ) as Partial<Record<StreamRole, string | null>>;
+                return (
+                  <li key={device.id} className={staged ? styles.stageSlot : undefined}>
+                    {staged && (
+                      // The thumbnail of the camera shown large: its picture is up there.
+                      <p className={styles.thumbCurrent} data-current={device.id} tabIndex={-1}>
+                        <span className={styles.thumbCurrentPill}>{device.name}</span>
+                        <span className={styles.thumbCurrentNote}>Shown large</span>
+                      </p>
+                    )}
+                    <LiveTile
+                      deviceId={device.id}
+                      name={device.name}
+                      stream={role}
+                      codec={playing?.codec}
+                      codecs={codecs}
+                      frameRate={playing?.frameRate}
+                      offline={device.status === 'offline'}
+                      order={index}
+                      streams={roles}
+                      href={`#/timeline/${encodeURIComponent(device.id)}`}
+                      onStreamChange={
+                        stagedMode
+                          ? undefined
+                          : (next) => {
+                              setChosen((previous) => ({ ...previous, [device.id]: next }));
+                            }
+                      }
+                      onOpen={() => {
+                        if (stagedMode) pickThumbnail(device);
+                        else open(device);
+                      }}
+                      stage={
+                        staged
+                          ? {
+                              onClose: close,
+                              focusHeading: pickedId !== device.id,
+                              quality:
+                                roles.includes('main') && roles.includes('sub')
+                                  ? {
+                                      value: stageRole,
+                                      onChange: (next) => {
+                                        setQuality((previous) => ({
+                                          ...previous,
+                                          [device.id]: next,
+                                        }));
+                                      },
+                                    }
+                                  : undefined,
+                            }
+                          : undefined
+                      }
+                    />
+                  </li>
+                );
+              })}
+            </ul>
+          </LiveGridContext>
+        )}
+      </div>
+      {openedDevice !== null && (
+        <TimeScroller deviceId={openedDevice.id} announce={setAnnouncement} />
       )}
     </div>
   );

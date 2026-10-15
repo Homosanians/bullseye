@@ -202,18 +202,22 @@ test('a tile opens large on main, with its name as the heading, and Escape takes
   const main = await socketOf('gate', 'main');
   expect(sockets.opened).toHaveLength(11);
   expect(sub.closed).toBe(false);
-  // The other tiles are under it: out of the keyboard's reach.
-  const yard = screen.getByRole('figure', { hidden: true, name: 'Yard' });
-  expect(yard.closest('li')).toHaveAttribute('inert');
-  // The opened tile has no switch: it is on main.
+  // The other tiles are the thumbnails beside it (Task 44): in the keyboard's reach, without
+  // their own stream switch.
+  const yard = screen.getByRole('figure', { name: 'Yard' });
+  expect(yard.closest('li')).not.toHaveAttribute('inert');
+  expect(within(yard).queryByRole('radiogroup')).not.toBeInTheDocument();
+  // The opened tile has no switch of its own: it is on main, and its control bar has LQ/HQ.
+  const large = screen.getByRole('figure', { name: 'Gate' });
   expect(
-    within(screen.getByRole('figure', { name: 'Gate' })).queryByRole('radiogroup'),
+    within(large).queryByRole('radiogroup', { name: 'Stream of Gate' }),
   ).not.toBeInTheDocument();
+  expect(within(large).getByRole('radio', { name: 'High quality (main stream)' })).toBeChecked();
 
   await user.keyboard('{Escape}');
 
   await waitFor(() => {
-    expect(screen.queryByRole('heading', { level: 2 })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { level: 2, name: 'Gate' })).not.toBeInTheDocument();
   });
   expect(window.location.hash).toBe('#/live');
   expect(screen.getByRole('button', { name: 'Show Gate large' })).toHaveFocus();
@@ -277,7 +281,7 @@ test('the way back is a button, and the browser’s Back', async () => {
   await waitFor(() => {
     expect(window.location.hash).toBe('#/live');
   });
-  expect(screen.queryByRole('heading', { level: 2 })).not.toBeInTheDocument();
+  expect(screen.queryByRole('heading', { level: 2, name: 'Gate' })).not.toBeInTheDocument();
 
   await user.click(screen.getByRole('button', { name: 'Show Gate large' }));
   await screen.findByRole('heading', { level: 2, name: 'Gate' });
@@ -285,21 +289,25 @@ test('the way back is a button, and the browser’s Back', async () => {
     window.history.back();
   });
   await waitFor(() => {
-    expect(screen.queryByRole('heading', { level: 2 })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { level: 2, name: 'Gate' })).not.toBeInTheDocument();
   });
   expect(screen.getByRole('button', { name: 'Show Gate large' })).toHaveFocus();
 });
 
-test('the view can be linked to: a reload opens the camera on main, and the tiles under it do not connect', async () => {
+test('the view can be linked to: a reload opens the camera on main, and the thumbnails beside it on sub', async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   window.location.hash = '#/live/gate';
   const { sockets, socketOf } = renderRoute();
 
   expect(await screen.findByRole('heading', { level: 2, name: 'Gate' })).toBeInTheDocument();
   await socketOf('gate', 'main');
-  // Long enough for every tile on screen to have connected.
+  // Long enough for every tile on screen to have connected. This environment has no layout,
+  // so every thumbnail counts as on screen (a browser connects only the ones in view).
   await later(SHOW_DELAY_MS + 500);
-  expect(sockets.opened.map((socket) => socket.url)).toEqual([`${LIVE}/gate/live/main`]);
+  const urls = sockets.opened.map((socket) => socket.url);
+  expect(urls.filter((url) => url.endsWith('/live/main'))).toEqual([`${LIVE}/gate/live/main`]);
+  expect(urls.filter((url) => url.endsWith('/live/sub'))).toHaveLength(9);
+  expect(urls).not.toContain(`${LIVE}/gate/live/sub`);
 });
 
 test('an address naming no camera says so, over the grid', async () => {
@@ -311,7 +319,7 @@ test('an address naming no camera says so, over the grid', async () => {
   expect(screen.getByRole('list', { name: 'Cameras' })).toBeInTheDocument();
 });
 
-test('the tiles under the view let their streams go after a while, and take them up again on the way back', async () => {
+test('the thumbnails beside the view keep their streams, and keep them on the way back', async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime.bind(vi) });
   const { sockets, socketOf, gatePlays } = renderRoute();
@@ -319,14 +327,141 @@ test('the tiles under the view let their streams go after a while, and take them
   const yard = await socketOf('yard');
 
   await user.click(screen.getByRole('button', { name: 'Show Gate large' }));
-  expect(yard.closed).toBe(false);
   await later(HIDE_DELAY_MS + 100);
-  expect(yard.closed).toBe(true);
+  expect(yard.closed).toBe(false);
 
   await user.keyboard('{Escape}');
+  await later(HIDE_DELAY_MS + 100);
+  expect(yard.closed).toBe(false);
+  expect(sockets.opened.filter((socket) => socket.url === `${LIVE}/yard/live/sub`)).toHaveLength(1);
+});
+
+// ---------- The frame of the one-camera view (Task 44) ----------
+
+test('a thumbnail picked beside the view shows that camera large on its own tile, keeps the step back to the grid, and keeps the focus in the list', async () => {
+  const user = userEvent.setup();
+  const { socketOf, gatePlays } = renderRoute();
+  await gatePlays();
+  await user.click(screen.getByRole('button', { name: 'Show Gate large' }));
+  await screen.findByRole('heading', { level: 2, name: 'Gate' });
+  const yard = screen.getByRole('figure', { name: 'Yard' });
+  const yardPicture = within(yard).getByLabelText('Live view of Yard');
+  const steps = window.history.length;
+
+  await user.click(screen.getByRole('button', { name: 'Show Yard large' }));
+
+  expect(window.location.hash).toBe('#/live/yard');
+  // The address was replaced, not added to: Back still leads to the grid.
+  expect(window.history.length).toBe(steps);
+  expect(await screen.findByRole('heading', { level: 2, name: 'Yard' })).not.toHaveFocus();
+  // The same tile, the same video: its sub picture is what shows large until main takes over.
+  expect(screen.getByRole('figure', { name: 'Yard' })).toBe(yard);
+  expect(within(yard).getByLabelText('Live view of Yard')).toBe(yardPicture);
+  await socketOf('yard', 'main');
+  // The focus is on Yard's place in the list, which says it is the one shown large.
+  const current = document.activeElement as HTMLElement;
+  expect(current.dataset.current).toBe('yard');
+  expect(current).toHaveTextContent('YardShown large');
+  // Gate is a thumbnail again, with its own button.
+  expect(screen.getByRole('button', { name: 'Show Gate large' })).toBeInTheDocument();
+
+  await user.click(screen.getByRole('button', { name: 'Back to all cameras' }));
   await waitFor(() => {
-    expect(sockets.opened.filter((socket) => socket.url === `${LIVE}/yard/live/sub`)).toHaveLength(
+    expect(window.location.hash).toBe('#/live');
+  });
+  expect(screen.getByRole('button', { name: 'Show Yard large' })).toHaveFocus();
+});
+
+test('the control bar works from the keyboard: pause, LQ/HQ and full screen', async () => {
+  const user = userEvent.setup();
+  const { sockets, socketOf, gatePlays } = renderRoute();
+  const sub = await gatePlays();
+  await user.click(screen.getByRole('button', { name: 'Show Gate large' }));
+  const bar = await screen.findByRole('toolbar', { name: 'Controls of Gate' });
+  const main = await socketOf('gate', 'main');
+  // No live stream of this version has audio: there is nothing to mute.
+  expect(within(bar).queryByRole('button', { name: /mute/i })).not.toBeInTheDocument();
+
+  act(() => {
+    within(bar).getByRole('button', { name: 'Pause' }).focus();
+  });
+  await user.keyboard('{Enter}');
+  expect(within(bar).getByRole('button', { name: 'Play' })).toHaveFocus();
+  expect(within(bar).getByText('Paused')).toBeInTheDocument();
+  expect(screen.getByRole('status')).toHaveTextContent('Gate: paused.');
+  // The stream goes on underneath: nothing is closed by a pause.
+  expect(sub.closed).toBe(false);
+  await user.keyboard('{Enter}');
+  expect(within(bar).getByRole('button', { name: 'Pause' })).toHaveFocus();
+  expect(screen.getByRole('status')).toHaveTextContent('Gate: live.');
+
+  // LQ: the view goes back to the sub stream on screen; main, not shown yet, is let go.
+  await user.click(within(bar).getByRole('radio', { name: 'Low quality (sub stream)' }));
+  expect(main.closed).toBe(true);
+  expect(sub.closed).toBe(false);
+  await user.click(within(bar).getByRole('radio', { name: 'High quality (main stream)' }));
+  // HQ again: main is asked for anew, through the same hand-over.
+  await waitFor(() => {
+    expect(sockets.opened.filter((socket) => socket.url === `${LIVE}/gate/live/main`)).toHaveLength(
       2,
     );
   });
+
+  const figure = screen.getByRole('figure', { name: 'Gate' });
+  const requestFullscreen = vi.fn(() => Promise.resolve());
+  Object.assign(figure, { requestFullscreen });
+  act(() => {
+    within(bar).getByRole('button', { name: 'Full screen' }).focus();
+  });
+  await user.keyboard('{Enter}');
+  expect(requestFullscreen).toHaveBeenCalledTimes(1);
+});
+
+test('the time scroller is a slider: live at the top, the past by the arrow keys with an honest note, End back to live', async () => {
+  const user = userEvent.setup();
+  const { gatePlays } = renderRoute();
+  await gatePlays();
+  await user.click(screen.getByRole('button', { name: 'Show Gate large' }));
+  const scroller = await screen.findByRole('region', { name: 'Time' });
+  const slider = within(scroller).getByRole('slider', { name: 'Time on the scale' });
+  expect(slider).toHaveAttribute('aria-orientation', 'vertical');
+  expect(slider.getAttribute('aria-valuetext')).toMatch(/^Live, /);
+  expect(within(scroller).getByRole('button', { name: 'LIVE' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  // The mocked box serves the recordings index: the footage is drawn on the scale.
+  await waitFor(() => {
+    expect(within(scroller).getAllByTestId('footage').length).toBeGreaterThan(0);
+  });
+
+  act(() => {
+    slider.focus();
+  });
+  const now = Number(slider.getAttribute('aria-valuenow'));
+  await user.keyboard('{ArrowDown}');
+  // One label step back: five minutes, at an hour on the scale.
+  expect(now - Number(slider.getAttribute('aria-valuenow'))).toBeGreaterThan(4 * 60_000);
+  expect(now - Number(slider.getAttribute('aria-valuenow'))).toBeLessThan(6 * 60_000);
+  expect(slider.getAttribute('aria-valuetext')).not.toMatch(/^Live/);
+  expect(within(scroller).getByText('Playback comes in a later version.')).toBeInTheDocument();
+  expect(screen.getByRole('status')).toHaveTextContent('Playback comes in a later version.');
+  expect(within(scroller).getByRole('button', { name: 'LIVE' })).toHaveAttribute(
+    'aria-pressed',
+    'false',
+  );
+  // The picture stays live.
+  expect(screen.getByRole('figure', { name: 'Gate' })).toHaveAttribute('data-state', 'playing');
+
+  // Zoom in and out are buttons.
+  await user.click(within(scroller).getByRole('button', { name: 'Zoom in' }));
+  await user.click(within(scroller).getByRole('button', { name: 'Zoom out' }));
+  act(() => {
+    slider.focus();
+  });
+  await user.keyboard('{End}');
+  expect(slider.getAttribute('aria-valuetext')).toMatch(/^Live, /);
+  expect(
+    within(scroller).queryByText('Playback comes in a later version.'),
+  ).not.toBeInTheDocument();
 });

@@ -10,6 +10,7 @@ import { Lingering, OFFLINE_RETRY_MS, type ConnectionSlots } from '../video/live
 import { LivePlayer, type SwitchFailure } from '../video/livePlayer';
 import type { LiveState } from '../video/liveStream';
 import styles from './screens.module.css';
+import { StageControls, type StageQuality } from './StageControls';
 
 /**
  * A pointer resting on a tile, or the keyboard's focus staying on it, this long starts opening
@@ -56,10 +57,21 @@ export interface LiveTileProps {
    * focusing it or resting a pointer on it starts opening the main stream out of sight.
    */
   onOpen?: () => void;
-  /** The tile is the one-camera view: large, with a heading and a way back. */
-  stage?: { onClose: () => void };
+  /** The tile is the one-camera view: large, with a heading, a control bar and a way back. */
+  stage?: TileStage;
   /** Another camera is shown large over the grid: this tile lets its stream go after a while. */
   suspended?: boolean;
+}
+
+export interface TileStage {
+  onClose: () => void;
+  /**
+   * False when the view came from a thumbnail beside it: the focus stays in the thumbnail
+   * list, and the heading does not take it.
+   */
+  focusHeading?: boolean;
+  /** The manual LQ/HQ choice of the control bar. */
+  quality?: StageQuality;
 }
 
 /** What a tile can be doing: the stream's states, or not playing because of where the tile is. */
@@ -278,6 +290,8 @@ export function LiveTile({
   const captionId = useId();
   const address = url ?? api.liveUrl(deviceId, stream);
   const staged = stage !== undefined;
+  const focusHeading = useRef(true);
+  const wantsHeading = stage?.focusHeading !== false;
 
   const [shown, setShown] = useState<Shown | null>(null);
   const [showing, setShowing] = useState<string | null>(null);
@@ -424,9 +438,12 @@ export function LiveTile({
   // The button over the picture is gone while the view is open, and takes no leave of the
   // pointer or the focus: what it knew of them is forgotten, so the way back asks for nothing.
   useEffect(() => {
+    focusHeading.current = wantsHeading;
+  }, [wantsHeading]);
+  useEffect(() => {
     if (!staged) return;
     quietUntil.current = Date.now() + STAGE_QUIET_MS;
-    heading.current?.focus();
+    if (focusHeading.current) heading.current?.focus();
     intent.current = { pressed: false, focused: false, hovered: false };
     if (hoverTimer.current !== null) clearTimeout(hoverTimer.current);
     hoverTimer.current = null;
@@ -555,6 +572,18 @@ export function LiveTile({
         <Button className={styles.stageBack} onClick={stage.onClose}>
           Back to all cameras
         </Button>
+      )}
+      {stage && (
+        <StageControls
+          name={name}
+          figure={figure}
+          frontVideo={() =>
+            [first.current, second.current].find((video) => video?.hasAttribute('data-front')) ??
+            null
+          }
+          quality={stage.quality}
+          announce={grid?.announce}
+        />
       )}
       {explanation !== undefined && <p className={styles.tileMessage}>{explanation}</p>}
       {roles && onStreamChange && (
