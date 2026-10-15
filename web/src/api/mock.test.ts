@@ -335,14 +335,13 @@ test('a range that is missing or backwards is a validation problem', async () =>
   expect(missing.errors?.length).toBeGreaterThan(0);
 });
 
-test('a range over 400 days, or from before the year 2000, is refused', async () => {
+test('a coverage range over 31 days, or from before the year 2000, is refused', async () => {
   const { client } = box();
   const to = new Date(NOW).toISOString();
 
   const long = await problemOf(
-    client.listSegments('gate', {
-      stream: 'sub',
-      from: new Date(NOW - 401 * 24 * HOUR).toISOString(),
+    client.getCoverage('gate', {
+      from: new Date(NOW - 31 * 24 * HOUR - 1).toISOString(),
       to,
     }),
   );
@@ -353,12 +352,80 @@ test('a range over 400 days, or from before the year 2000, is refused', async ()
     }),
   );
   const fine = await client.getCoverage('gate', {
-    from: new Date(NOW - 400 * 24 * HOUR).toISOString(),
+    from: new Date(NOW - 31 * 24 * HOUR).toISOString(),
     to,
   });
 
   expect([long.type, old.type]).toEqual([PROBLEM_VALIDATION, PROBLEM_VALIDATION]);
+  expect(long.errors?.[0]?.message).toContain('31 days');
   expect(fine.streams).toHaveLength(2);
+});
+
+test('next and previous footage are the nearest ranges either way, and the extent the oldest and newest', async () => {
+  const { client } = box();
+  const iso = (ms: number) => new Date(ms).toISOString();
+  // The gap two hours ago, as coverage has it.
+  const coverage = await client.getCoverage('gate', { from: iso(NOW - 3 * HOUR), to: iso(NOW) });
+  const [, resumes] = coverage.streams.find((stream) => stream.role === 'sub')?.ranges ?? [];
+
+  const next = await client.nextFootage('gate', {
+    stream: 'sub',
+    after: iso(NOW - 2 * HOUR + 60_000),
+  });
+  expect(next).toEqual([{ start: resumes?.start, end: iso(NOW) }]);
+  const previous = await client.previousFootage('gate', {
+    stream: 'main',
+    before: iso(NOW - 2 * HOUR + 60_000),
+  });
+  expect(previous).toEqual([{ start: iso(NOW - 6 * HOUR), end: iso(NOW - 2 * HOUR) }]);
+  // Inside footage: from the moment on, and up to it.
+  expect(await client.nextFootage('gate', { stream: 'sub', after: iso(NOW - 3 * HOUR) })).toEqual([
+    { start: iso(NOW - 3 * HOUR), end: iso(NOW - 2 * HOUR) },
+  ]);
+  expect(
+    await client.nextFootage('gate', { stream: 'sub', after: iso(NOW - 3 * HOUR), count: 2 }),
+  ).toHaveLength(2);
+  expect(await client.nextFootage('gate', { stream: 'sub', after: iso(NOW + HOUR) })).toEqual([]);
+  expect(
+    await client.previousFootage('gate', { stream: 'sub', before: iso(NOW - 7 * HOUR) }),
+  ).toEqual([]);
+
+  // A month back is one request too: no range cap.
+  expect(
+    await client.nextFootage('orchard', { stream: 'main', after: iso(NOW - 40 * 24 * HOUR) }),
+  ).toHaveLength(1);
+
+  const extent = await client.getFootageExtent('orchard');
+  expect(extent.streams.map((stream) => stream.role)).toEqual(['main', 'sub']);
+  expect(Date.parse(extent.streams[0]?.start ?? '')).toBeLessThan(NOW - 14 * 24 * HOUR);
+  expect(extent.streams[0]?.end).toBe(iso(NOW));
+});
+
+test('a footage lookup checks its stream, its moment and its count', async () => {
+  const { client } = box();
+  const after = new Date(NOW).toISOString();
+  const pathOf = async (promise: Promise<unknown>) =>
+    (await problemOf(promise)).errors?.map((error) => error.path);
+
+  expect(await pathOf(client.nextFootage('gate', { stream: 'third' as 'main', after }))).toEqual([
+    'stream',
+  ]);
+  expect(await pathOf(client.nextFootage('gate', { stream: 'main', after: 'soon' }))).toEqual([
+    'after',
+  ]);
+  expect(
+    await pathOf(
+      client.previousFootage('gate', { stream: 'main', before: '1999-12-31T00:00:00Z' }),
+    ),
+  ).toEqual(['before']);
+  expect(await pathOf(client.nextFootage('gate', { stream: 'main', after, count: 0 }))).toEqual([
+    'count',
+  ]);
+  expect(await pathOf(client.nextFootage('gate', { stream: 'main', after, count: 11 }))).toEqual([
+    'count',
+  ]);
+  await client.nextFootage('gate', { stream: 'main', after, count: 10 });
+  expect((await problemOf(client.getFootageExtent('nope'))).type).toBe(PROBLEM_NOT_FOUND);
 });
 
 test('settings are validated, and a good change is returned with its source', async () => {

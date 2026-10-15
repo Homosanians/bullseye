@@ -3,12 +3,14 @@ import {
   isCoverage,
   isDevice,
   isDiscoveredCamera,
+  isFootageExtent,
   isHealth,
   isListOf,
   isRecordedSegment,
   isSession,
   isSettings,
   isStreamTest,
+  isTimeRange,
   knownKind,
   toProblem,
   type Guard,
@@ -21,6 +23,7 @@ import type {
   Credentials,
   Device,
   DiscoveredCamera,
+  FootageExtent,
   Health,
   ManualAdoptionRequest,
   ProbeCameraRequest,
@@ -34,6 +37,7 @@ import type {
   StartAdoptionRequest,
   StreamRole,
   StreamTest,
+  TimeRange,
   UpdateSettingsRequest,
 } from './types';
 
@@ -90,6 +94,21 @@ export interface ApiClient {
   /** Gives the camera its login and stream addresses again. */
   replaceDeviceLogin(deviceId: string, request: ReplaceLoginRequest): Promise<void>;
   getCoverage(deviceId: string, range: { from: string; to: string }): Promise<Coverage>;
+  /**
+   * Where footage of the stream is next from `after` on, as ranges oldest first (one unless
+   * `count`, 1 to 10, asks for more); empty when there is none. One search of the box's index.
+   */
+  nextFootage(
+    deviceId: string,
+    query: { stream: StreamRole; after: string; count?: number },
+  ): Promise<TimeRange[]>;
+  /** Where footage of the stream was last before `before`, oldest first, the nearest last. */
+  previousFootage(
+    deviceId: string,
+    query: { stream: StreamRole; before: string; count?: number },
+  ): Promise<TimeRange[]>;
+  /** The oldest start and the newest end of each stream's footage. */
+  getFootageExtent(deviceId: string): Promise<FootageExtent>;
   /** Every segment that overlaps the range, oldest first. */
   listSegments(
     deviceId: string,
@@ -145,6 +164,9 @@ const SHAPES: { [Key in RouteKey]: Guard<ApiRoutes[Key]['response']> | null } = 
   'PUT devices/{id}/login': null,
   'GET devices/{id}/coverage': isCoverage,
   'GET devices/{id}/segments': isListOf(isRecordedSegment),
+  'GET devices/{id}/footage/next': isListOf(isTimeRange),
+  'GET devices/{id}/footage/previous': isListOf(isTimeRange),
+  'GET devices/{id}/footage/extent': isFootageExtent,
   'GET discovery/cameras': isListOf(isDiscoveredCamera),
   'POST discovery/probe': isDiscoveredCamera,
   'POST adoptions': isAdoption,
@@ -249,6 +271,19 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     },
     getCoverage(deviceId, range) {
       return call('GET devices/{id}/coverage', deviceId, undefined, range);
+    },
+    async nextFootage(deviceId, { stream, after, count }) {
+      const query: Record<string, string> = { stream, after };
+      if (count !== undefined) query.count = String(count);
+      return (await call('GET devices/{id}/footage/next', deviceId, undefined, query)).items;
+    },
+    async previousFootage(deviceId, { stream, before, count }) {
+      const query: Record<string, string> = { stream, before };
+      if (count !== undefined) query.count = String(count);
+      return (await call('GET devices/{id}/footage/previous', deviceId, undefined, query)).items;
+    },
+    getFootageExtent(deviceId) {
+      return call('GET devices/{id}/footage/extent', deviceId, undefined);
     },
     async listSegments(deviceId, query) {
       return (await call('GET devices/{id}/segments', deviceId, undefined, query)).items;

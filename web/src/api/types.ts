@@ -317,6 +317,12 @@ export interface TimeRange {
   end: string;
 }
 
+/** The longest range `GET devices/{id}/coverage` answers: 31 days. */
+export const COVERAGE_MAX_RANGE_MS = 31 * 24 * 3_600_000;
+
+/** The most ranges `footage/next` and `footage/previous` answer at once. */
+export const FOOTAGE_MAX_COUNT = 10;
+
 export interface CoverageStream {
   role: StreamRole;
   /** Where footage exists, oldest first, never overlapping. */
@@ -354,6 +360,17 @@ export interface Drop extends TimeRange {
 export interface Coverage {
   streams: CoverageStream[];
   drops: Drop[];
+}
+
+/** The footage of one stream from the start of its oldest segment to the end of its newest. */
+export interface StreamExtent extends TimeRange {
+  role: StreamRole;
+}
+
+/** How far back and how far forward a camera's footage reaches. */
+export interface FootageExtent {
+  /** One entry per stream that has footage; a stream without footage is not listed. */
+  streams: StreamExtent[];
 }
 
 /** One segment file. The file plays from 0; `start` places it on the timeline. */
@@ -544,10 +561,30 @@ export interface ApiRoutes {
   /**
    * Query: `from`, `to`, both required ISO 8601. Errors: 404 `PROBLEM_NOT_FOUND` for an unknown
    * device; 422 `PROBLEM_VALIDATION` for a range that is missing, not a time, backwards, longer
-   * than 400 days, or starting before the year 2000 (`errors[].path` is not a per-field promise
-   * here); 503 `PROBLEM_MEDIA_UNAVAILABLE`.
+   * than 31 days (`COVERAGE_MAX_RANGE_MS`), or starting before the year 2000 (`errors[].path` is
+   * not a per-field promise here); 503 `PROBLEM_MEDIA_UNAVAILABLE`. To find footage further away,
+   * ask `footage/next`, `footage/previous` or `footage/extent`.
    */
   'GET devices/{id}/coverage': Route<undefined, Coverage>;
+  /**
+   * Query: `stream` (`main` or `sub`) and `after` (ISO 8601, from the year 2000), required;
+   * `count`, 1 to 10, default 1. Where footage of the stream is next from `after` on: ranges
+   * oldest first, joined and with drops cut out as in coverage. The first starts where footage is
+   * first after `after` (at `after` when footage holds it); the far end of the last one is only
+   * as far as one bounded read of the index reached, and a long run can give fewer ranges than
+   * `count`. An empty list: no footage after `after`. One search of the index however far back,
+   * so there is no range cap. Errors: 404; 422 `PROBLEM_VALIDATION` (path `stream`, `after` or
+   * `count`); 503 `PROBLEM_MEDIA_UNAVAILABLE`.
+   */
+  'GET devices/{id}/footage/next': Route<undefined, ListResponse<TimeRange>>;
+  /**
+   * Query: `stream`, `before`, `count`, as for `footage/next`. Where footage of the stream was
+   * last before `before`: ranges oldest first, the nearest last; it ends at `before` when footage
+   * holds it, and the start of the oldest one is as far back as one bounded read reached.
+   */
+  'GET devices/{id}/footage/previous': Route<undefined, ListResponse<TimeRange>>;
+  /** The oldest start and the newest end of each stream's footage, from the index. 404; 503. */
+  'GET devices/{id}/footage/extent': Route<undefined, FootageExtent>;
   /**
    * Query: `stream` (`main` or `sub`), `from`, `to`, all required; the same range rules and
    * errors as coverage, except that the range is at most 8 days (the player asks for minutes).
@@ -607,6 +644,9 @@ export const ROUTES = [
   'PUT devices/{id}/login',
   'GET devices/{id}/coverage',
   'GET devices/{id}/segments',
+  'GET devices/{id}/footage/next',
+  'GET devices/{id}/footage/previous',
+  'GET devices/{id}/footage/extent',
   'GET discovery/cameras',
   'POST discovery/probe',
   'POST adoptions',

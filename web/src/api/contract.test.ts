@@ -54,6 +54,22 @@ test('every route this app calls is one the server has', () => {
   ).toEqual([]);
 });
 
+/** The query parameters the document gives one GET route. */
+function queryOf(route: string): string[] {
+  const paths = (document as { paths?: Record<string, Record<string, unknown>> }).paths ?? {};
+  const get = paths[`/api/v1/${route}`]?.get as
+    { parameters?: { name: string; in: string }[] } | undefined;
+  return (get?.parameters ?? [])
+    .filter((parameter) => parameter.in === 'query')
+    .map((parameter) => parameter.name);
+}
+
+test('the footage lookups take the query the client sends', () => {
+  expect(queryOf('devices/{id}/footage/next')).toEqual(['stream', 'after', 'count']);
+  expect(queryOf('devices/{id}/footage/previous')).toEqual(['stream', 'before', 'count']);
+  expect(queryOf('devices/{id}/footage/extent')).toEqual([]);
+});
+
 test('nothing is listed as not served that is served', () => {
   const served = serverRoutes();
   expect(NOT_YET_SERVED.filter((route) => served.includes(route))).toEqual([]);

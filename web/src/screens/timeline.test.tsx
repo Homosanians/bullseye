@@ -651,12 +651,16 @@ test('where only standard quality is kept, high quality plays standard and says 
   expect(screen.getAllByTestId('other-quality').length).toBeGreaterThan(0);
 });
 
-test('a click in a gap asks for a day either side, and for more only when the gap reaches past it', async () => {
+test('a click in a gap asks for a day either side, and past it one footage lookup, never a long coverage', async () => {
   measureBars();
   const coverage: string[] = [];
+  const footage: string[] = [];
   const record = (path: string, body: unknown) => {
-    if (path.includes('/coverage'))
-      coverage.push(new URL(path, 'http://box/').searchParams.get('from') ?? '');
+    const query = new URL(path, 'http://box/').searchParams;
+    if (path.includes('/coverage')) coverage.push(query.get('from') ?? '');
+    if (path.includes('/footage/')) {
+      footage.push(`${path.split('?')[0]?.split('/').at(-1) ?? ''} ${query.toString()}`);
+    }
     return body;
   };
   render(app(<Timeline area={TIMELINE} path="gate" />, undefined, record));
@@ -668,14 +672,16 @@ test('a click in a gap asks for a day either side, and for more only when the ga
   await screen.findByText(/^No footage at 10:05:00 AM\./);
   await answered();
   expect(coverage).toEqual([new Date(NOW - 2 * HOUR + 5 * 60_000 - DAY).toISOString()]);
+  expect(footage).toEqual([]);
 
+  // Nothing in the day before: the footage before the moment is one search of the index.
   coverage.length = 0;
   await clickAt(NOW - 20 * HOUR);
   await screen.findByText(/^No footage is kept from before/);
   await answered();
-  expect(coverage).toEqual([
-    new Date(NOW - 20 * HOUR - DAY).toISOString(),
-    new Date(NOW - 399 * DAY).toISOString(),
+  expect(coverage).toEqual([new Date(NOW - 20 * HOUR - DAY).toISOString()]);
+  expect(footage).toEqual([
+    `previous ${new URLSearchParams({ stream: 'sub', before: new Date(NOW - 20 * HOUR).toISOString() }).toString()}`,
   ]);
 });
 

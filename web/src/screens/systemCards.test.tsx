@@ -182,9 +182,26 @@ test('the cameras the health report has an alert about need attention, and lead 
   );
 });
 
+test('the oldest recording is one footage extent per camera, and no coverage', async () => {
+  const extent = vi.fn();
+  const coverage = vi.fn();
+  const box = createMockControlPlane(NOW).fetch;
+  const fetch: Fetch = (input, init) => {
+    if (input.includes('/footage/extent')) extent(input);
+    if (input.includes('/coverage')) coverage(input);
+    return box(input, init);
+  };
+  const cards = await renderCards(fetch);
+  expect(await within(cards).findByText('Oldest recording')).toBeInTheDocument();
+  expect(within(cards).getByText(/^\d+d \d+h$/)).toBeInTheDocument();
+  expect(extent).toHaveBeenCalledTimes(10);
+  expect(new Set(extent.mock.calls.map(([url]) => String(url))).size).toBe(10);
+  expect(coverage).not.toHaveBeenCalled();
+});
+
 test('a 404 for one camera leaves coverage on for the others', async () => {
   const fetch = boxWith({
-    'devices/yard/coverage': () =>
+    'devices/yard/footage/extent': () =>
       json(404, { type: 'about:blank', title: 'The device was not found', status: 404 }),
   });
   const api = createApiClient({ fetch });
@@ -195,7 +212,7 @@ test('a 404 for one camera leaves coverage on for the others', async () => {
 
 test('a box that does not serve coverage draws no oldest recording, and is not asked again', async () => {
   const coverage = vi.fn(routeMissing);
-  const fetch = boxWith({ 'devices/[^/]+/coverage': coverage });
+  const fetch = boxWith({ 'devices/[^/]+/footage/extent': coverage });
   const api = createApiClient({ fetch });
   const cards = await renderCards(fetch, api);
   await within(cards).findByRole('link', { name: /Recordings use/ });
@@ -318,22 +335,9 @@ test('ages, sizes and the storage line', () => {
   expect(storageLine({ ...limits, usedBytes: 0.1e12 }, true).tone).toBe('warning');
   expect(
     oldestStart([
-      {
-        streams: [
-          {
-            role: 'main',
-            ranges: [{ start: '2026-10-10T00:00:00Z', end: '2026-10-11T00:00:00Z' }],
-          },
-        ],
-        drops: [],
-      },
-      {
-        streams: [
-          { role: 'sub', ranges: [{ start: '2026-10-01T00:00:00Z', end: '2026-10-02T00:00:00Z' }] },
-        ],
-        drops: [],
-      },
+      { streams: [{ role: 'main', start: '2026-10-10T00:00:00Z', end: '2026-10-11T00:00:00Z' }] },
+      { streams: [{ role: 'sub', start: '2026-10-01T00:00:00Z', end: '2026-10-02T00:00:00Z' }] },
     ]),
   ).toBe(Date.parse('2026-10-01T00:00:00Z'));
-  expect(oldestStart([{ streams: [], drops: [] }])).toBeNull();
+  expect(oldestStart([{ streams: [] }])).toBeNull();
 });
