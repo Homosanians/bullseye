@@ -17,3 +17,5 @@ web/test-results/
 
 # The compose file's settings, with the admin password: never part of the build context
 **/.env
+# Camera logins of the recorder-only preview: never part of the build context
+**/bullseye.env

@@ -1,6 +1,6 @@
 # Bullseye
 
-Bullseye is a self-hosted network video recorder for ONVIF and RTSP cameras of any vendor. It is planned to record on a small Intel mini PC with 4 GB of memory and to add analysis and search on stronger hardware. It is pre-release: today the repository holds a recorder process that writes RTSP streams to fragmented MP4 segment files from a JSON configuration, tools to check recordings and to simulate and probe cameras, and the first screens of the web UI running against a mocked API. There is no installer and no container image yet.
+Bullseye is a self-hosted network video recorder for ONVIF and RTSP cameras of any vendor. It is planned to record on a small Intel mini PC with 4 GB of memory and to add analysis and search on stronger hardware. It is pre-release: today the repository holds a recorder process that writes RTSP streams to fragmented MP4 segment files from a JSON configuration, tools to check recordings and to simulate and probe cameras, and the web UI. A container image with the recorder, the control plane and the web app is built from every change; [docs/docs/installation.md](docs/docs/installation.md) says how to run it.
 
 Licence: not decided yet. The source will be opened under a licence that is not decided yet.
 

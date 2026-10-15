@@ -31,6 +31,16 @@ services:
       BULLSEYE_PROXY: ${BULLSEYE_PROXY:-}
       BULLSEYE_TRUSTED_PROXIES: ${BULLSEYE_TRUSTED_PROXIES:-}
       BULLSEYE_BASE_PATH: ${BULLSEYE_BASE_PATH:-}
+      # The container's own ports (8443 and 8080 unless set).
+      BULLSEYE_HTTPS_PORT: ${BULLSEYE_HTTPS_PORT:-}
+      BULLSEYE_HTTP_PORT: ${BULLSEYE_HTTP_PORT:-}
+      # A certificate of your own, as paths inside the container (mount them below); unset, the box makes one.
+      BULLSEYE_TLS_CERT: ${BULLSEYE_TLS_CERT:-}
+      BULLSEYE_TLS_KEY: ${BULLSEYE_TLS_KEY:-}
+      # Where the recorder listens for the control plane on the loopback (127.0.0.1:7443 unless set)
+      # and where the control plane dials it: always move both together.
+      BULLSEYE_MEDIA_LISTEN: ${BULLSEYE_MEDIA_LISTEN:-}
+      BULLSEYE_MEDIA_URL: ${BULLSEYE_MEDIA_URL:-}
     ports:
       - "${BULLSEYE_HTTPS_PUBLISH:-443}:8443"
       - "${BULLSEYE_HTTP_PUBLISH:-80}:8080"
@@ -40,6 +50,8 @@ services:
       # The recordings. Put this on the big disk: replace "recordings" with a host path such as
       # /mnt/video, owned by user id 1654 (sudo chown 1654:1654 /mnt/video). Keep other data off it.
       - recordings:/recordings
+      # A certificate of your own, read-only (see BULLSEYE_TLS_CERT above):
+      # - ./certs:/certs:ro
     # Finding cameras by discovery needs the cameras' LAN (multicast): add `network_mode: host`,
     # remove `ports`, and set BULLSEYE_HTTPS_PUBLISH=8443 in .env (the box then listens on 8443 and
     # 8080 itself). Adding a camera by its address works in any network mode.

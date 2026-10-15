@@ -73,9 +73,10 @@ EXPOSE 8443 8080
 # Healthy: the control plane answers GET api/v1/health/ready on the loopback, asked by its own
 # executable (the image has no curl). A media core that is away does not make the box unhealthy:
 # a restart would stop the recording too; the web app's health indicator says it instead.
-# --start-interval (Docker 25 and later; older engines ignore it) checks every 5 s during the
-# start period, so the first healthy answer does not wait a whole interval.
-HEALTHCHECK --interval=30s --timeout=10s --start-period=40s --start-interval=5s --retries=3 \
+# Each check starts a .NET process, so it runs every 2 minutes only (Docker only reports health);
+# Task 38 times one on the smallest box. --start-interval (Docker 25 and later; older engines
+# ignore it) checks every 5 s during the start period, so the first healthy answer does not wait.
+HEALTHCHECK --interval=120s --timeout=10s --start-period=40s --start-interval=5s --retries=3 \
   CMD ["dotnet", "/app/control/Bullseye.Control.Host.dll", "--health"]
 STOPSIGNAL SIGTERM
 ENTRYPOINT ["/app/supervisor.sh"]

@@ -57,7 +57,8 @@ deleted.
 
 **The recordings volume.** In `docker-compose.yml`, replace `recordings` under `volumes:` with a
 host path such as `/mnt/video`, owned by user id 1654 (`sudo chown 1654:1654 /mnt/video`): the
-container runs as that user, never as root. Keep other data off that volume. The layout of the
+container runs as that user, never as root. Keep other data off that volume. A host path for
+`data` needs the same owner (`sudo chown 1654:1654 /srv/bullseye-data`). The layout of the
 files is under [Recording and storage](./recording/index.md#where-files-go).
 
 ## Disk space
@@ -100,7 +101,7 @@ The box serves HTTPS on container port 8443 and redirects plain HTTP from 8080 t
 - **The certificate.** On first start the box makes a self-signed certificate, `keys/tls.pfx`. It
   names the box's host name, `localhost`, the names in `BULLSEYE_HOSTNAMES`, the addresses in
   `BULLSEYE_CERT_ADDRESSES`, and the box's own IPv4 addresses. In a container those own addresses
-  are the container's, not the machine's.
+  are the container's, not the machine's (with `network_mode: host`, they are the machine's).
 - **Trusting it** works only when the box is opened by a name or an address that is in it: list
   the name in `BULLSEYE_HOSTNAMES`, or the machine's LAN address in `BULLSEYE_CERT_ADDRESSES` (for
   example `192.0.2.5`). Opened any other way, the browser keeps warning. Trust it once per browser
@@ -111,13 +112,20 @@ The box serves HTTPS on container port 8443 and redirects plain HTTP from 8080 t
   days remain; the renewed one has to be trusted again. A box that runs 795 days without a restart
   serves an expired certificate. To make a new certificate now, stop the box, delete
   `keys/tls.pfx` from the `data` volume, and start it.
-- **Your own certificate.** Mount it read-only into the container and set
-  `BULLSEYE_TLS_CERT=/path/fullchain.pem` (the certificate first, then its chain) and
-  `BULLSEYE_TLS_KEY=/path/privkey.pem` (or put the key in the first file). The files are read at
-  start: restart the box after renewing them. The log warns within 30 days of the end.
+- **Your own certificate.** Put it in a directory beside `docker-compose.yml`, say `certs/`, and
+  uncomment the volume line `- ./certs:/certs:ro` in `docker-compose.yml`. Then set, in `.env`,
+  `BULLSEYE_TLS_CERT=/certs/fullchain.pem` (the certificate first, then its chain) and
+  `BULLSEYE_TLS_KEY=/certs/privkey.pem` (or put the key in the first file). The paths are inside
+  the container, and the files must be readable by user id 1654. They are read at start: restart
+  the box after renewing them. The log warns within 30 days of the end.
 - The box sends no HSTS header.
-- `BULLSEYE_HTTPS_PORT` and `BULLSEYE_HTTP_PORT` move the container's own ports. A port that is
-  taken stops the start with exit code 2, and the message says which.
+- `BULLSEYE_HTTPS_PORT` and `BULLSEYE_HTTP_PORT` (in `.env`) move the container's own ports;
+  change the right-hand side of `ports:` in `docker-compose.yml` with them. A port that is taken
+  stops the start with exit code 2, and the message says which.
+- Every setting on this page goes in `.env`, and the compose file passes each one to the
+  container. Two exceptions: `BULLSEYE_PUBLIC_HTTPS_PORT` is made from `BULLSEYE_HTTPS_PUBLISH`,
+  and `BULLSEYE_KEY_DIR` is the image's own. A variable that is not listed under `environment:` in
+  `docker-compose.yml` does not reach the container, whatever `.env` says.
 
 ## Names
 
@@ -142,14 +150,16 @@ in which the right password was typed before is counted on its own.
   everyone else wait too. On a Linux host with ordinary Docker the clients' own addresses are seen.
   Behind a proxy, use [proxy mode](#behind-a-reverse-proxy).
 - **Scripts.** A script that changes things with the session cookie must send the box's own
-  `Origin` (`Origin: https://<address of the box>`) or none. Any other `Origin` is refused (403),
-  as a request from another web site would be.
+  `Origin` (`Origin: https://<address of the box>`, with the port if it is not 443) or
+  `Sec-Fetch-Site: same-origin`. Only a request without the cookie, such as signing in, may send
+  neither. Any other `Origin` is refused (403), as a request from another web site would be.
 
 ## Cameras
 
 - **A camera needs a private address**: in 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 or
-  fc00::/7. The recorder connects to such addresses only, and judges the address again at every
-  connection.
+  fc00::/7. The documentation ranges (192.0.2.0/24, 198.51.100.0/24, 203.0.113.0/24,
+  2001:db8::/32), which lead nowhere, are allowed too, for the simulated cameras and the tests.
+  The recorder connects to such addresses only, and judges the address again at every connection.
   - A camera on a link-local address (169.254.x.x, fe80::) needs a real address first: give it
     one in its own settings or in your router.
   - Public addresses, carrier-grade NAT (100.64.0.0/10) and port-forwarded cameras cannot be added
@@ -161,6 +171,10 @@ in which the right password was typed before is counted on its own.
   `network_mode: host`, remove `ports`, and set `BULLSEYE_HTTPS_PUBLISH=8443` in `.env`. The box
   then listens on 8443 and 8080 of the machine itself, and the link between its two processes on
   the machine's loopback port 7443 (see [How the image runs](#how-the-image-runs)).
+  - If something on the machine already uses port 7443, the recorder cannot listen: it stops with
+    exit code 2 again and again, the alert says the recorder does not answer, and nothing is
+    recorded. Set `BULLSEYE_MEDIA_LISTEN=127.0.0.1:7444` and `BULLSEYE_MEDIA_URL=https://127.0.0.1:7444`
+    in `.env`: always the two together, to the same port.
 - A camera needs ONVIF switched on and an ONVIF user. A camera without ONVIF is added by its RTSP
   stream addresses.
 - **Adding a camera** that was started and left is forgotten after 15 minutes; at most 32 are kept
@@ -227,8 +241,13 @@ network, for example `192.0.2.1` or the subnet of the proxy's Docker network.
   the two must always be given the same key directory.
 - The control plane can stop and start again without the recorder noticing; the recording goes on.
 - **On stop** (`docker compose stop`, or a `SIGTERM`), the supervisor asks both to stop and waits.
-  The recorder completes its open segments first; the compose file gives it 30 seconds.
-- **The health check** asks the control plane, on the loopback, `GET /api/v1/health/ready`. It is
+  The recorder completes its open segments first (within 9 seconds), the control plane gives the
+  requests in flight 5 seconds, and the compose file gives the whole 30 seconds. Run without the
+  compose file, `docker run` needs `--init` (the supervisor reaps only its own children) and
+  `--stop-timeout 30`.
+- **The health check** runs every 2 minutes (every 5 seconds while the box starts): each check
+  starts a small .NET process, which a small box should not pay for often.
+- **What it checks:** it asks the control plane, on the loopback, `GET /api/v1/health/ready`. It is
   healthy whenever the control plane answers. The answer also says whether the recorder answers
   (`"mediaCore":"answers"` or `"away"`), but a recorder that is away does not make the container
   unhealthy: a tool that restarts unhealthy containers would stop the recording too. The web app's
@@ -280,11 +299,17 @@ cameras it does not list stop recording; their footage stays), sign in and send
 `POST /api/v1/media/replace` with the session cookie, for example:
 
 ```sh
+box='https://<address of the box>'   # exactly as in the browser, with the port if it is not 443
+read -rs password                    # typed, not shown, and kept out of the shell history
 curl --insecure --cookie-jar jar --header 'Content-Type: application/json' \
-  --data '{"username":"admin","password":"<your password>"}' https://<address of the box>/api/v1/session
-curl --insecure --cookie jar --request POST https://<address of the box>/api/v1/media/replace
-rm jar
+  --data "{\"username\":\"admin\",\"password\":\"$password\"}" "$box/api/v1/session"
+curl --insecure --cookie jar --header "Origin: $box" --request POST "$box/api/v1/media/replace"
+rm jar; unset password
 ```
+
+The second call carries the session cookie, so it must say it comes from the box itself
+(`Origin`, see [Scripts](#signing-in)); without it the answer is 403. A password with `"` or `\` in
+it needs a backslash before each. An answer of 204 means done; 404 means nothing was waiting.
 
 The confirmation is written to the log with the user's name. Meanwhile the box stays healthy.
 

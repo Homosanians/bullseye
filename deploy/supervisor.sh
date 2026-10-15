@@ -29,7 +29,7 @@ meaning() {
     0) echo "stopped in order" ;;
     1) echo "stopped, not cleanly" ;;
     2) echo "could not start; the reason is just above" ;;
-    3) echo "the segment index of the recordings cannot be used; the reason is just above" ;;
+    3) echo "could not use the segment index of the recordings; the reason is just above" ;;
     *) echo "ended abnormally" ;;
   esac
 }
@@ -42,6 +42,7 @@ keep() {
   # no-op instead of ignoring the signal: an ignored signal stays ignored in the child, a caught one does not.
   trap ':' TERM
   delay=1
+  code=0
   while [ ! -e "$STOPPING_FILE" ]; do
     started="$(date +%s)"
     # nice replaces itself with the command, so the pid is the .NET process's own and a signal reaches it.
@@ -63,6 +64,9 @@ keep() {
       fi
     done
     if [ -e "$STOPPING_FILE" ]; then
+      # Killed by the stop's TERM before .NET took the signal over (it was still starting, so nothing
+      # was cut short): that is a stop in order too. .NET itself answers a TERM with its own code.
+      [ "$code" != 143 ] || code=0
       echo "$code" > "$exit_file"
       log "$(level "$code")" "$name $(meaning "$code") (exit code $code)"
       exit 0
@@ -78,8 +82,9 @@ keep() {
     done
     delay=$(( delay * 2 )); [ "$delay" -le 30 ] || delay=30
   done
-  # Stopped while it waited to start again: nothing ran, nothing was cut short.
-  echo 0 > "$exit_file"
+  # Stopped while it waited to start again: what it last ended with stands, so a crash loop (an
+  # index that cannot be used, say) is not reported as a stop in order.
+  echo "$code" > "$exit_file"
 }
 
 stop() {
