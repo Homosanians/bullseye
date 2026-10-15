@@ -551,6 +551,56 @@ const withHealth = (reachDays: number, totalDays: number) => (method: string, pa
       })
     : undefined;
 
+const withCappedHealth = (alerts: unknown[]) => (method: string, path: string) =>
+  method === 'GET' && path === 'health'
+    ? json({
+        status: alerts.length > 0 ? 'warning' : 'ok',
+        alerts,
+        storage: {
+          limitBytes: 1e12,
+          usedBytes: 5e11,
+          filesystemBytes: 1e12,
+          reachDays: 40,
+          totalDays: 30,
+          limitedByFreeSpace: true,
+        },
+      })
+    : undefined;
+
+test('a share of the disk capped by free space is labelled so, with no warning', async () => {
+  window.location.hash = '#/settings/storage';
+  renderSettings(withCappedHealth([]));
+
+  expect(
+    await screen.findByText(/^500 GB of 1 TB used \(the space limit, limited by free space\);/),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByRole('button', { name: /Space limit \(limited by free space\) 1 TB/ }),
+  ).toBeInTheDocument();
+  expect(screen.queryByText(/more than the disk can hold/)).not.toBeInTheDocument();
+});
+
+test('a size set that the disk cannot hold is a warning on the storage page', async () => {
+  window.location.hash = '#/settings/storage';
+  renderSettings(
+    withCappedHealth([
+      {
+        kind: 'retention-limit-unreachable',
+        severity: 'warning',
+        message: 'The space limit set as a size is more than the recordings location can hold.',
+        cameraId: null,
+        since: '2026-10-13T08:00:00.000Z',
+      },
+    ]),
+  );
+
+  const warning = await screen.findByText(
+    /^The space limit set is more than the disk can hold, so 1 TB is used\./,
+  );
+  expect(warning).toHaveClass('warning');
+  expect(screen.getByText(/\(the space limit, limited by free space\)/)).toBeInTheDocument();
+});
+
 test('no warning is shown when the space limit holds exactly the days asked for', async () => {
   window.location.hash = '#/settings/storage';
   renderSettings(withHealth(30, 30));

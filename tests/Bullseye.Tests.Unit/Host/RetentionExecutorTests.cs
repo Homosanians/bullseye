@@ -237,25 +237,40 @@ public sealed class RetentionExecutorTests : IDisposable
     }
 
     [Fact]
-    public async Task The_cap_is_logged_once_when_it_starts_and_once_when_it_ends_not_at_every_pass()
+    public async Task The_cap_is_logged_once_when_it_starts_once_for_another_configured_limit_and_once_when_it_ends_not_at_every_pass()
     {
         _configuration = _configuration with { SpaceLimitBytes = null, SpaceLimitPercent = 90 };
         _volume = new VolumeFigures(TotalBytes: 100 * U, FreeBytes: 5 * U);
         Recorded(2);
         Recorded(1);
         RetentionExecutor executor = Executor();
+        int Capped() => _log.At(LogLevel.Information).Count(line => line.Message.Contains("more than the recordings location can hold", StringComparison.Ordinal));
+        int Fits() => _log.At(LogLevel.Information).Count(line => line.Message.Contains("fits the recordings location again", StringComparison.Ordinal));
 
         await executor.RunOnceAsync(CancellationToken.None);
         _volume = new VolumeFigures(TotalBytes: 100 * U, FreeBytes: 6 * U);
         await executor.RunOnceAsync(CancellationToken.None);
-        Assert.Single(_log.At(LogLevel.Information), line => line.Message.Contains("more than the recordings location can hold", StringComparison.Ordinal));
+        Assert.Equal((1, 0), (Capped(), Fits()));
+
+        // A pass that cannot read the volume says nothing of the cap: it neither ends nor starts again.
+        _volume = null;
+        await executor.RunOnceAsync(CancellationToken.None);
+        _volume = new VolumeFigures(TotalBytes: 100 * U, FreeBytes: 5 * U);
+        await executor.RunOnceAsync(CancellationToken.None);
+        Assert.Equal((1, 0), (Capped(), Fits()));
+
+        // Another configured limit, still more than the location holds, is said once more.
+        _configuration = _configuration with { SpaceLimitPercent = 80 };
+        await executor.RunOnceAsync(CancellationToken.None);
+        await executor.RunOnceAsync(CancellationToken.None);
+        Assert.Equal((2, 0), (Capped(), Fits()));
 
         _volume = new VolumeFigures(TotalBytes: 100 * U, FreeBytes: 95 * U);
         RetentionReport freed = await executor.RunOnceAsync(CancellationToken.None);
         await executor.RunOnceAsync(CancellationToken.None);
 
         Assert.False(freed.LimitCapped);
-        Assert.Single(_log.At(LogLevel.Information), line => line.Message.Contains("fits the recordings location again", StringComparison.Ordinal));
+        Assert.Equal((2, 1), (Capped(), Fits()));
     }
 
     [Fact]

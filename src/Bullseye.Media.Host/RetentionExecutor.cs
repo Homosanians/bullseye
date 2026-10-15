@@ -509,11 +509,11 @@ public sealed class RetentionExecutor : IDisposable
                 string form = policy.SpaceLimitIsExplicit ? "set as bytes" : "the share of the volume";
                 HostLog.RetentionLimitCapped(owner._logger, wanted, form, Limit!.Value);
             }
-            else if (!_limitCapped && owner._cappedSaid is not null && _capacityLimit is not null && configured is { } now && Limit is { } limit)
+            else if (!_limitCapped && owner._cappedSaid is not null && _capacityLimit is not null && configured is { } bytes && Limit is { } limit)
             {
                 // Only a location whose figures were read can be said to hold the limit again.
                 owner._cappedSaid = null;
-                HostLog.RetentionLimitUncapped(owner._logger, now, limit);
+                HostLog.RetentionLimitUncapped(owner._logger, bytes, limit);
             }
         }
 

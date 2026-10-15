@@ -553,6 +553,28 @@ test('several problems are counted on the button and listed, by camera name, whe
   expect(button).toHaveFocus();
 });
 
+test('the health details label a limit capped by free space', async () => {
+  const user = userEvent.setup();
+  renderHealth({
+    status: 'ok',
+    alerts: [],
+    storage: {
+      limitBytes: 500e9,
+      usedBytes: 450e9,
+      filesystemBytes: 500e9,
+      reachDays: 40,
+      totalDays: 30,
+      limitedByFreeSpace: true,
+    },
+  });
+
+  await user.click(await screen.findByRole('button', { name: /System health/ }));
+  const panel = await screen.findByRole('region', { name: 'System health' });
+  expect(
+    within(panel).getByText('450 GB of 500 GB used (limited by free space)'),
+  ).toBeInTheDocument();
+});
+
 test('the details close on a click elsewhere', async () => {
   const user = userEvent.setup();
   renderHealth({ status: 'ok', alerts: [], storage: null });

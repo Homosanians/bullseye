@@ -143,6 +143,30 @@ test('a storage alert turns the storage mark to a warning', async () => {
   ).toBeInTheDocument();
 });
 
+test('a limit capped by free space is labelled on the storage card and is no warning', async () => {
+  const cards = await renderCards(
+    boxWith({
+      health: () =>
+        json(200, {
+          status: 'ok',
+          alerts: [],
+          storage: {
+            limitBytes: 2.5e12,
+            usedBytes: 1.2e12,
+            filesystemBytes: 2.5e12,
+            reachDays: 41,
+            totalDays: 30,
+            limitedByFreeSpace: true,
+          },
+        }),
+    }),
+  );
+  const link = await within(cards).findByRole('link', {
+    name: /^Storage working\. Recordings use 1\.20 TB of the 2\.50 TB space limit, limited by free space\./,
+  });
+  expect(link).toHaveTextContent('1.20 TB of 2.50 TB limit (limited by free space)');
+});
+
 test('the cameras the health report has an alert about need attention, and lead to their filter', async () => {
   const alert = (cameraId: string, kind: string) => ({
     kind,
