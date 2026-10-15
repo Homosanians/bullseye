@@ -262,6 +262,29 @@ test('a front right at its newest frame is held a moment, so that the next strea
   expect(ready).toHaveBeenCalledOnce();
 });
 
+test('the front plays at twice the speed for half a second at most, then at 1.25 times if that gets it there within a second, else at its own pace', async () => {
+  const front = await side(1_000_000, false);
+  front.fill(13);
+  front.video.present(9.48);
+  front.video.present(9.52);
+  // Main's keyframe two seconds after the moment on screen, as a long group of pictures gives.
+  const next = await side(1_011_520, true);
+  next.fill(0.2);
+  new HandOver({ front, next, committed: true, frontFed: true, onReady: vi.fn() });
+  next.video.seeked(0);
+  expect(front.video.playbackRate).toBe(2);
+
+  vi.advanceTimersByTime(480);
+  expect(front.video.playbackRate).toBe(2);
+  vi.advanceTimersByTime(80);
+  // Two seconds still to go: 1.25 times would take 1.6 s. Its own pace, and the switch waits.
+  expect(front.video.playbackRate).toBe(1);
+
+  // A second to go: 0.8 s at 1.25 times.
+  front.video.present(10.52);
+  expect(front.video.playbackRate).toBe(1.25);
+});
+
 test('a front close to its own newest frame is not sped up further: the picture that takes over plays as far behind', async () => {
   const front = await side(1_000_000, false);
   // Less than CATCH_UP_CUSHION_MS buffered past the picture on screen.

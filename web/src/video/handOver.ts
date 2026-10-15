@@ -29,7 +29,10 @@
  * - The next stream's cached group starts at its newest keyframe, which is often newer than
  *   the picture on screen (a live picture plays half a second behind its newest frame). While
  *   the front has more than CATCH_UP_FROM_MS to go to the parked frame, it plays at
- *   CATCH_UP_RATE: it gets there in half the time, with no jump either way.
+ *   CATCH_UP_RATE: it gets there in half the time, with no jump either way. Never for more than
+ *   CATCH_UP_MAX_MS in all per hand-over: longer reads as fast-forward (seen at GOP 15 s, up to
+ *   2.9 s). After that it plays at CATCH_UP_SLOW_RATE, if that gets it there within
+ *   CATCH_UP_SLOW_MAX_MS, and at its own pace otherwise: the switch then simply waits.
  * - If the front got past that window while the next was decoded, the next one is moved again,
  *   with the same rule from where the front is now.
  * - If the front would leave the window while the next is still decoding, the front is held on
@@ -83,6 +86,11 @@ export const MAX_LEAD_MS = 2000;
 export const CATCH_UP_FROM_MS = 120;
 /** How fast it plays meanwhile. */
 export const CATCH_UP_RATE = 2;
+/** The most time a hand-over plays the front at CATCH_UP_RATE, in all. */
+export const CATCH_UP_MAX_MS = 500;
+/** After that, the rate it may play at, if it gets there within CATCH_UP_SLOW_MAX_MS. */
+export const CATCH_UP_SLOW_RATE = 1.25;
+export const CATCH_UP_SLOW_MAX_MS = 1000;
 /** It does so only while it plays more than this behind its own newest frame. */
 export const CATCH_UP_CUSHION_MS = 350;
 /** A front that presented no new frame for this long, and three frames, shows nothing new. */
@@ -132,6 +140,9 @@ export class HandOver {
   /** The next buffer's end a while ago, to tell a burst from a stream at its newest frame. */
   private endSample: { at: number; end: number } | null = null;
   private lastPace: 'unknown' | 'burst' | 'live' = 'unknown';
+  /** How long the front has played at CATCH_UP_RATE in this hand-over, and since when now. */
+  private fastMs = 0;
+  private fastSince: number | null = null;
   private timer: ReturnType<typeof setInterval> | null = null;
   private frontHandle: number | null = null;
   private nextHandle: number | null = null;
@@ -326,9 +337,15 @@ export class HandOver {
   }
 
   /** Plays the front faster, or at its own pace again. */
-  private catchUp(on: boolean): void {
+  private catchUp(on: boolean, toGo = 0): void {
     const video = this.options.front.video;
-    const rate = on ? CATCH_UP_RATE : 1;
+    const at = Date.now();
+    if (this.fastSince !== null) this.fastMs += at - this.fastSince;
+    this.fastSince = null;
+    let rate = 1;
+    if (on && this.fastMs < CATCH_UP_MAX_MS) rate = CATCH_UP_RATE;
+    else if (on && toGo / CATCH_UP_SLOW_RATE <= CATCH_UP_SLOW_MAX_MS) rate = CATCH_UP_SLOW_RATE;
+    if (rate === CATCH_UP_RATE) this.fastSince = at;
     if (video.playbackRate !== rate) video.playbackRate = rate;
   }
 
@@ -430,6 +447,7 @@ export class HandOver {
         !this.held &&
         to - shown > CATCH_UP_FROM_MS &&
         this.frontEnd() - shown > CATCH_UP_CUSHION_MS,
+      to - shown,
     );
 
     if (this.phase === 'seeking') {
