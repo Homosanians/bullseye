@@ -5,50 +5,336 @@ sidebar_position: 1
 
 # Installation
 
-:::warning Preview
-
-The image is a preview. It records the cameras listed in a configuration file and has no web
-interface yet. This page is rewritten when the image is usable end to end.
-
-:::
-
 Bullseye ships as one container image, `ghcr.io/homosanians/bullseye`, for x86-64 Linux. While
 the repository is private the package is private too: sign in to the registry with a token that
-may read packages (`docker login ghcr.io`). You need Docker Compose 2.24 or later.
+may read packages (`docker login ghcr.io`). You need Docker with Compose, and a disk for the
+recordings.
 
-1. Copy `deploy/docker-compose.yml` and `deploy/media.preview.json` from the repository into a
-   directory, and rename the second file to `media.json`.
-2. Replace the cameras in `media.json` with your own stream addresses. A login never goes in
-   that file; see [Camera logins](#camera-logins).
-3. Run `docker compose up --detach`.
+## Start it
 
-The container reports unhealthy until `media.json` names real cameras: the file you copied
-points at the camera simulator on `127.0.0.1`, which a container on the Compose network cannot
-reach, and the container is healthy only while it is writing recordings.
+1. Make a directory and put two files from the repository's `deploy/` folder into it:
+   `docker-compose.yml`, and `.env.example` renamed to `.env`.
+2. In `.env`, set `BULLSEYE_ADMIN_PASSWORD` to a password of at least ten characters
+   (`BULLSEYE_ADMIN_USER` is `admin` unless you change it).
+   - If you leave the password empty, the web page asks for the first account, and whoever opens
+     the page first becomes the admin.
+   - The variables are read on the first start only. **Remove `BULLSEYE_ADMIN_PASSWORD` from
+     `.env` once the box has started**: kept there, it is your password in clear beside the
+     installation, and changing it later changes nothing.
+   - A password that is set but too short, or set without a user name, stops the start (exit code 2)
+     rather than leaving the first-run screen open to anybody.
+3. Run `docker compose up --detach`. `docker compose ps` shows the container as `healthy` once the
+   web page answers.
+4. Open `https://<address of the machine>/`. The browser warns about the certificate: the box made
+   it itself. See [HTTPS and the certificate](#https-and-the-certificate) to trust it. Then sign in.
 
-Recordings are standard fragmented MP4 files under the `recordings` volume, one directory per
-camera, stream, day and hour.
+Then add your cameras under **Devices → Add camera**.
 
-## Camera logins
+## Where things are kept
 
-A camera that needs a login names a prefix in `media.json` with `credentialsEnv`. The container
-reads the login from two environment variables made from that prefix: `<prefix>_USER` and
-`<prefix>_PASSWORD`. For example, for a camera at `192.0.2.10`:
+| Volume | What | Notes |
+| --- | --- | --- |
+| `data` (`/data`) | The control plane's database, the settings, the keys, and the configuration the recorder last ran | Small. Back it up whole |
+| `recordings` (`/recordings`) | The footage, as standard fragmented MP4 files, and their index | Put it on a big disk |
 
-```json
-{
-  "id": "gate",
-  "credentialsEnv": "GATE",
-  "streams": [{ "role": "main", "address": "rtsp://192.0.2.10:554/stream1" }]
-}
+**The keys** are in `/data/keys`, which both processes in the container use:
+
+- `control.key` seals the camera logins in the database. Without it, every camera login has to be
+  entered again; the cameras without one keep recording with the login they last had.
+- `media.key` seals `media-config.bin` (in `/data`), the configuration the recorder runs, so that
+  after a restart it records before the control plane has connected. **The two belong together**:
+  restore them together or not at all. A `media-config.bin` without its key cannot be opened, and
+  the recorder waits for the control plane to send its configuration again, which costs a short
+  wait and no footage.
+- `media-ticket.key` signs the short-lived tickets the control plane hands the recorder for video.
+- `interprocess.pfx` is the identity of the link between the two processes.
+- `tls.pfx` is the box's own HTTPS certificate.
+
+A `media.key` or `media-ticket.key` that is not a key any more (a bad restore, a hand edit, a disk
+that filled up) is moved aside as `media.key.unusable-<milliseconds>` (or
+`media-ticket.key.unusable-<milliseconds>`) and a new one is made; the log says so. Nothing is
+deleted.
+
+**The recordings volume.** In `docker-compose.yml`, replace `recordings` under `volumes:` with a
+host path such as `/mnt/video`, owned by user id 1654 (`sudo chown 1654:1654 /mnt/video`): the
+container runs as that user, never as root. Keep other data off that volume. A host path for
+`data` needs the same owner (`sudo chown 1654:1654 /srv/bullseye-data`). The layout of the
+files is under [Recording and storage](./recording/index.md#where-files-go).
+
+## Disk space
+
+- Old footage is removed by age (30 days unless you change it), and the recordings never use more
+  than the space limit (90 % of the volume unless you change it). Both are under **Settings**.
+- **The volume is the filesystem that holds `/recordings`.** In the container (and on Linux) a
+  folder or a bind mount of its own works as you expect. A recorder run from source on Windows
+  judges the whole drive, and misses a volume mounted into a folder of it.
+- **A reserve is always left free**: 1 GiB or 1 % of the volume, whichever is larger, for the index
+  and anything else there.
+- **If something else fills the volume completely**, the recorder's index may not open: the
+  recorder exits with code 3, and retention cannot free space without the index. The supervisor
+  starts it again every 30 seconds, to no avail. The way out: move the oldest day directories
+  (`/recordings/<camera>/<stream>/<yyyy-MM-dd>`) off the volume, and the next start succeeds; the
+  index notices the missing files by itself. See
+  [When the disk fails or fills up](./recording/index.md#when-the-disk-fails-or-fills-up).
+
+## Memory
+
+The two processes are .NET programs and size themselves by the memory they are given. In a
+container with a memory limit (`mem_limit`, `deploy.resources.limits.memory`), .NET sees 75 % of
+that limit.
+
+- **The recorder's write queues** (the frames waiting for the disk) share a budget of 1/16 of what
+  .NET sees, and never less than 64 MiB. In a 256 MiB container that floor is about a third of the
+  heap. Set `storage.write_queue_budget_bytes` under **Settings** to choose it yourself.
+- **Live view** holds at most 256 MiB for the viewers together; a viewer that falls behind is ended
+  first.
+- The box is meant for a 4 GB machine; see [Hardware](./hardware.md).
+
+## HTTPS and the certificate
+
+The box serves HTTPS on container port 8443 and redirects plain HTTP from 8080 to it.
+
+- **Ports.** The compose file maps 443 to 8443 and 80 to 8080. To publish other ports, set
+  `BULLSEYE_HTTPS_PUBLISH` and `BULLSEYE_HTTP_PUBLISH` in `.env`; the compose file passes the HTTPS
+  one on as `BULLSEYE_PUBLIC_HTTPS_PORT`, the port the redirect names. Run without this compose
+  file, set `BULLSEYE_PUBLIC_HTTPS_PORT` yourself whenever HTTPS is not on 443.
+- **The certificate.** On first start the box makes a self-signed certificate, `keys/tls.pfx`. It
+  names the box's host name, `localhost`, the names in `BULLSEYE_HOSTNAMES`, the addresses in
+  `BULLSEYE_CERT_ADDRESSES`, and the box's own IPv4 addresses. In a container those own addresses
+  are the container's, not the machine's (with `network_mode: host`, they are the machine's).
+- **Trusting it** works only when the box is opened by a name or an address that is in it: list
+  the name in `BULLSEYE_HOSTNAMES`, or the machine's LAN address in `BULLSEYE_CERT_ADDRESSES` (for
+  example `192.0.2.5`). Opened any other way, the browser keeps warning. Trust it once per browser
+  or device: export it from the browser's certificate viewer and import it as trusted.
+- **A new name or address** in either variable makes a new certificate at the next start, which
+  has to be trusted again.
+- **Renewal.** The certificate is valid 825 days and renewed only at a start, when fewer than 30
+  days remain; the renewed one has to be trusted again. A box that runs 795 days without a restart
+  serves an expired certificate. To make a new certificate now, stop the box, delete
+  `keys/tls.pfx` from the `data` volume, and start it.
+- **Your own certificate.** Put it in a directory beside `docker-compose.yml`, say `certs/`, and
+  uncomment the volume line `- ./certs:/certs:ro` in `docker-compose.yml`. Then set, in `.env`,
+  `BULLSEYE_TLS_CERT=/certs/fullchain.pem` (the certificate first, then its chain) and
+  `BULLSEYE_TLS_KEY=/certs/privkey.pem` (or put the key in the first file). The paths are inside
+  the container, and the files must be readable by user id 1654. They are read at start: restart
+  the box after renewing them. The log warns within 30 days of the end.
+- The box sends no HSTS header.
+- `BULLSEYE_HTTPS_PORT` and `BULLSEYE_HTTP_PORT` (in `.env`) move the container's own ports;
+  change the right-hand side of `ports:` in `docker-compose.yml` with them. A port that is taken
+  stops the start with exit code 2, and the message says which.
+- Every setting on this page goes in `.env`, and the compose file passes each one to the
+  container. Two exceptions: `BULLSEYE_PUBLIC_HTTPS_PORT` is made from `BULLSEYE_HTTPS_PUBLISH`,
+  and `BULLSEYE_KEY_DIR` is the image's own. A variable that is not listed under `environment:` in
+  `docker-compose.yml` does not reach the container, whatever `.env` says.
+
+## Names
+
+The box answers only to names that cannot belong to someone else: its IP address, `localhost`, a
+one-word name (`nvr`), a `.local` or `.home.arpa` name, and the names in `BULLSEYE_HOSTNAMES`
+(comma-separated, for example `nvr.example.com,nvr.lan`).
+
+- Opened by any other name, it answers "This box is not reached by that name" (400). This stops a
+  web page elsewhere from reaching the box by pointing its own name at the box's address.
+- **A name your router or DNS gives the box** (`nvr.lan`, `nvr.fritz.box`) and any public name
+  must be listed.
+- The first account can be made on the first-run screen through any accepted name, or with the
+  two admin variables.
+
+## Signing in
+
+Wrong passwords slow down further attempts from the same source (the client's address); a browser
+in which the right password was typed before is counted on its own.
+
+- **Behind Docker Desktop, rootless Docker, or a reverse proxy without proxy mode**, the box sees
+  every client come from one address. They are then one source: one person's wrong guesses make
+  everyone else wait too. On a Linux host with ordinary Docker the clients' own addresses are seen.
+  Behind a proxy, use [proxy mode](#behind-a-reverse-proxy).
+- **Scripts.** A script that changes things with the session cookie must send the box's own
+  `Origin` (`Origin: https://<address of the box>`, with the port if it is not 443) or
+  `Sec-Fetch-Site: same-origin`. Only a request without the cookie, such as signing in, may send
+  neither. Any other `Origin` is refused (403), as a request from another web site would be.
+
+## Cameras
+
+- **A camera needs a private address**: in 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 or
+  fc00::/7. The documentation ranges (192.0.2.0/24, 198.51.100.0/24, 203.0.113.0/24,
+  2001:db8::/32), which lead nowhere, are allowed too, for the simulated cameras and the tests.
+  The recorder connects to such addresses only, and judges the address again at every connection.
+  - A camera on a link-local address (169.254.x.x, fe80::) needs a real address first: give it
+    one in its own settings or in your router.
+  - Public addresses, carrier-grade NAT (100.64.0.0/10) and port-forwarded cameras cannot be added
+    in this version.
+  - The wizard does not use `HTTP_PROXY` or `HTTPS_PROXY`: it talks to the cameras directly.
+- **Finding cameras** uses WS-Discovery, which needs multicast on the cameras' LAN. A container on
+  Docker's own network does not get it. Either add the cameras by their address (which also works
+  across subnets), or give the container the machine's network: in `docker-compose.yml` add
+  `network_mode: host`, remove `ports`, and set `BULLSEYE_HTTPS_PUBLISH=8443` in `.env`. The box
+  then listens on 8443 and 8080 of the machine itself, and the link between its two processes on
+  the machine's loopback port 7443 (see [How the image runs](#how-the-image-runs)).
+  - If something on the machine already uses port 7443, the recorder cannot listen: it stops with
+    exit code 2 again and again, the alert says the recorder does not answer, and nothing is
+    recorded. Set `BULLSEYE_MEDIA_LISTEN=127.0.0.1:7444` and `BULLSEYE_MEDIA_URL=https://127.0.0.1:7444`
+    in `.env`: always the two together, to the same port.
+- A camera needs ONVIF switched on and an ONVIF user. A camera without ONVIF is added by its RTSP
+  stream addresses.
+- **Adding a camera** that was started and left is forgotten after 15 minutes; at most 32 are kept
+  open, and the oldest goes first. At most four stream previews run at once.
+- The wizard's log lines have the category `Bullseye.Control.Adoption`; see
+  [Logging](./troubleshooting/logging.md).
+
+## H.265 cameras
+
+Bullseye records whatever a camera sends and shows it in the browser without converting it. A
+browser plays H.265 only where the device decodes it in hardware: current Chrome, Edge and Safari
+on most recent hardware. Where it cannot, the tile says so. Until transcoding arrives, use such a
+browser or set the camera to H.264.
+
+## Behind a reverse proxy
+
+Set `BULLSEYE_PROXY=1`, and `BULLSEYE_TRUSTED_PROXIES` to the **proxy's own** address or a small
+network, for example `192.0.2.1` or the subnet of the proxy's Docker network.
+
+- **Do not publish 8080.** Remove `ports` from `docker-compose.yml` and put the box on the proxy's
+  network (or use `expose:`). Anyone who reaches the plain port directly talks plain HTTP, and the
+  password crosses the network in clear.
+  - The box answers only the listed proxies and itself (the loopback, for the health check).
+    Anyone else is told "Open Bullseye through its proxy" (403).
+  - Never list the Docker bridge gateway of a published port: behind Docker's port mapping, LAN
+    clients come from that address, and the box would take them for the proxy. `0.0.0.0/0` is
+    refused; a network wider than /16 is warned of.
+- The box then serves plain HTTP on 8080 only and makes no certificate. `BULLSEYE_TLS_CERT` and
+  `BULLSEYE_CERT_ADDRESSES` are refused in this mode.
+- List the public name in `BULLSEYE_HOSTNAMES`. Without it, only IP addresses and local names work,
+  and the box warns at start.
+- **The proxy must set** (not pass on from the client) `X-Forwarded-Host` with the port,
+  `X-Forwarded-Proto` and `X-Forwarded-For`, and pass WebSocket upgrades through. In nginx:
+
+  ```nginx
+  proxy_set_header X-Forwarded-Host $http_host;  # not $host, which drops the port
+  proxy_set_header X-Forwarded-Proto $scheme;
+  proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+  proxy_http_version 1.1;
+  proxy_set_header Upgrade $http_upgrade;
+  proxy_set_header Connection "upgrade";
+  ```
+
+  Only the nearest proxy's entry in `X-Forwarded-For` is believed. A proxy that sends none makes
+  all browsers one source to the sign-in throttle, and the box warns once.
+- To serve under a path such as `https://example.org/bullseye/`, set `BULLSEYE_BASE_PATH=/bullseye`
+  and have the proxy pass the path through unstripped, in the same letter case.
+- **The way in without the proxy** (while it is down, say): set `BULLSEYE_PROXY=0` and restart. The
+  box then serves its own HTTPS again; publish 8443 for the time.
+- Behind a proxy **without** proxy mode, every client is one source to the sign-in throttle, and
+  every change through a TLS proxy is refused (403), because the box sees `http` where the browser
+  says `https`.
+
+## How the image runs
+
+- A small supervisor, `/app/supervisor.sh`, starts two processes and starts either one again when
+  it ends, after a wait that grows from 1 to 30 seconds while it keeps ending at once:
+  - **the recorder** (the media core), started as `Bullseye.Media.Host --serve`, at normal
+    priority. It listens for the control plane on `127.0.0.1:7443` only (`BULLSEYE_MEDIA_LISTEN`;
+    an address off the loopback stops its start);
+  - **the control plane**, the web app and its API, at a lower priority. It reaches the recorder
+    at `BULLSEYE_MEDIA_URL` (`https://127.0.0.1:7443`).
+- The two speak mutual TLS with one identity, which both find in `BULLSEYE_KEY_DIR` (`/data/keys`):
+  the two must always be given the same key directory.
+- The control plane can stop and start again without the recorder noticing; the recording goes on.
+- **On stop** (`docker compose stop`, or a `SIGTERM`), the supervisor asks both to stop and waits.
+  The recorder completes its open segments first (within 9 seconds), the control plane gives the
+  requests in flight 5 seconds, and the compose file gives the whole 30 seconds. Run without the
+  compose file, `docker run` needs `--init` (the supervisor reaps only its own children) and
+  `--stop-timeout 30`.
+- **The health check** runs every 2 minutes (every 5 seconds while the box starts): each check
+  starts a small .NET process, which a small box should not pay for often.
+- **What it checks:** it asks the control plane, on the loopback, `GET /api/v1/health/ready`. It is
+  healthy whenever the control plane answers. The answer also says whether the recorder answers
+  (`"mediaCore":"answers"` or `"away"`), but a recorder that is away does not make the container
+  unhealthy: a tool that restarts unhealthy containers would stop the recording too. The web app's
+  health indicator says what is wrong instead.
+- **Keep ICU.** The image is the full ASP.NET runtime image with the ICU libraries. The account
+  store needs them to compare user names, and refuses to start without them; do not rebuild the
+  image as globalization-invariant or on a chiseled base.
+
+## Updating
+
+`docker compose pull && docker compose up --detach`. Recording stops for the seconds the container
+restarts.
+
+## Troubleshooting
+
+**Exit codes.** The supervisor's log line says which process ended and with what code. The control
+plane uses 0 and 2 only; 1 and 3 are the recorder's. The container itself exits 0 only when both
+stopped in order.
+
+| Code | Meaning |
+| --- | --- |
+| 0 | Stopped in order. |
+| 1 | The recorder stopped, but not cleanly: it could not complete everything in time, and footage at the end may be missing. |
+| 2 | Could not start: a setting, a port that is taken, a key directory that cannot be written. The reason is printed just before. |
+| 3 | The recorder's segment index cannot be used (nothing was recorded). The reason is printed just before; a full disk is the usual one, see [Disk space](#disk-space). |
+
+**Alerts about the recorder's own state.** The health indicator in the top bar lists what is
+wrong. Four of its kinds need a word here:
+
+- `index-incomplete`: the recorder cannot read the whole recordings location (a directory it may
+  not enter, say), so its index does not account for everything there. Give user id 1654 access
+  to the whole volume.
+- `index-row-invalid`: an entry of the recordings index makes no sense; the footage it concerns is
+  not deleted. Stopping the box and deleting `index.sqlite` from the recordings volume makes the
+  index again from the files.
+- `configuration-not-saved`: the recorder runs the newest settings but could not save them in
+  `/data`, so after a restart it would begin with older ones until the control plane connects.
+  Check that the `data` volume has free space and belongs to user id 1654.
+- `write-queue-budget-too-small`: a camera's frames are larger than the write-queue budget can
+  hold, so they are dropped. This is a setting, not the disk: raise the write-queue budget
+  (`storage.write_queue_budget_bytes`) under **Settings**, or remove the value set there.
+
+**The recorder runs a configuration this database does not know** (alert
+`configuration-replacement-held`). The recorder runs a newer configuration than the control plane's database: the
+database was restored from a backup or made anew, and pushing it would stop cameras that record
+now. Nothing is changed on the recorder, and those cameras go on recording, until an admin
+confirms. To confirm that the database's cameras and settings replace what the recorder runs (the
+cameras it does not list stop recording; their footage stays), sign in and send
+`POST /api/v1/media/replace` with the session cookie, for example:
+
+```sh
+box='https://<address of the box>'   # exactly as in the browser, with the port if it is not 443
+read -rs password                    # typed, not shown, and kept out of the shell history
+curl --insecure --cookie-jar jar --header 'Content-Type: application/json' \
+  --data "{\"username\":\"admin\",\"password\":\"$password\"}" "$box/api/v1/session"
+curl --insecure --cookie jar --header "Origin: $box" --request POST "$box/api/v1/media/replace"
+rm jar; unset password
 ```
 
-reads `GATE_USER` and `GATE_PASSWORD`. Copy `deploy/bullseye.env.example` to `bullseye.env`
-next to `docker-compose.yml`, give the variables their values, and Compose passes them to the
-container. Keep `bullseye.env` out of version control. The address in `media.json` carries no
-user name or password; one that does is refused.
+The second call carries the session cookie, so it must say it comes from the box itself
+(`Origin`, see [Scripts](#signing-in)); without it the answer is 403. A password with `"` or `\` in
+it needs a backslash before each. An answer of 204 means done; 404 means nothing was waiting.
 
-## Running from source
+The confirmation is written to the log with the user's name. Meanwhile the box stays healthy.
 
-The recorder also runs from source. You need the .NET SDK and, for the simulated cameras, Docker.
-[Development](./development/index.md) has the steps.
+**The recorder does not answer** (alert `media-core-unreachable`). The container stays healthy:
+`/api/v1/health/ready` answers `"mediaCore":"away"`, and the supervisor starts the recorder again.
+Look at the log for its exit code (see above). Right after a start the recorder answers a moment
+before it records: cameras show as connecting for a few seconds.
+
+**The index was set aside.** An index the recorder cannot open (owned by another user, damaged) is
+moved aside as `index.sqlite.unusable-<milliseconds>` and made again from the files; nothing is
+deleted.
+
+**Cameras that cannot be added.**
+
+- A camera that answers ONVIF only over `https` with a self-signed certificate shows as having
+  stopped answering.
+- A camera that needs its login inside the stream address (`rtsp://user:password@…`) cannot be
+  added in this version.
+
+**Video.**
+
+- A live tile closes when its session ends (the socket closes with code 4401): sign in again.
+- One session reads at most eight recordings at once; a player needs one or two. More are refused
+  for the moment ("Too many recordings are being read at once").
+- The timeline of a camera's whole history takes a second or two to come on a small box.
+
+**Logs.** `docker compose logs bullseye`. The categories and how to read a line are under
+[Logging](./troubleshooting/logging.md).

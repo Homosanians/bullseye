@@ -37,6 +37,9 @@ public static class ControlApp
     /// <summary>The process's one meter: every component of the control plane adds its instruments to it.</summary>
     public const string MeterName = "Bullseye.Control";
 
+    /// <summary>How long a stop waits for requests in flight before the host ends anyway.</summary>
+    public static readonly TimeSpan ShutdownTimeout = TimeSpan.FromSeconds(5);
+
     /// <summary>The camera-credential key, in the key directory.</summary>
     public const string CameraKeyFileName = "control.key";
 
@@ -65,6 +68,9 @@ public static class ControlApp
         builder.Services.AddSingleton<ILoggerProvider>(services => new RuleConsoleLoggerProvider(rules, output, services.GetRequiredService<TimeProvider>()));
 
         builder.Services.AddSingleton(options);
+
+        // A stop that fits the container's: Docker's 10 s default, beside the media core's 9 s.
+        builder.Services.Configure<HostOptions>(host => host.ShutdownTimeout = ShutdownTimeout);
         builder.Services.AddSingleton(TimeProvider.System);
         builder.Services.AddSingleton(_ => new Meter(new MeterOptions(MeterName)));
         builder.Services.AddSingleton(_ => ControlDatabase.Open(Path.Combine(options.DataDirectory, ControlDatabase.FileName)));

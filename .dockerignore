@@ -12,5 +12,10 @@ docs/
 internal/
 design-system/verification/
 
-# Camera logins for the compose file: never part of the build context
+web/playwright-report/
+web/test-results/
+
+# The compose file's settings, with the admin password: never part of the build context
+**/.env
+# Camera logins of the recorder-only preview: never part of the build context
 **/bullseye.env

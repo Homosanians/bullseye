@@ -10,7 +10,8 @@ namespace Bullseye.Control.Host.Api;
 /// <summary>
 /// What the top bar's health indicator shows: what is wrong right now, and how full the recordings
 /// location is. Needs a session like every route but the session's own: it names cameras by id and
-/// passes on the media core's messages. The container's health check is a route of its own (Task 30).
+/// passes on the media core's messages. The container's health check is a route of its own,
+/// <c>GET health/ready</c>, which needs no session and says nothing about any camera.
 /// </summary>
 public static class HealthApi
 {
@@ -23,6 +24,15 @@ public static class HealthApi
             // AddCamera for the same reason sign-out uses it (Task 18): the action list has no "any signed-in user".
             .RequireAccess(AccessAction.AddCamera)
             .Produces<HealthModel>();
+
+        // For the container's health check, which has no session. It says whether the control plane answers and
+        // whether the media core does, and nothing else: no camera, address or version. It reads what the link last
+        // saw and never waits for the media core, nor makes the link ask it. A media core that is away leaves the box
+        // ready, as ruled: a runtime that restarts an unready container (autoheal) would stop the recording with it.
+        api.MapGet("health/ready", (MediaLink link) => new ReadyModel(true, link.Reachable ? "answers" : "away"))
+            .WithName("GetReady").WithTags("Health")
+            .AllowWithoutSession()
+            .Produces<ReadyModel>();
     }
 }
 
