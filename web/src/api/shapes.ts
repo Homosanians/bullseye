@@ -17,6 +17,7 @@ import {
   type Device,
   type DeviceStream,
   type DiscoveredCamera,
+  type FootageExtent,
   type FieldError,
   type Health,
   type ListResponse,
@@ -149,8 +150,18 @@ export function isSession(value: unknown): value is Session {
   );
 }
 
-function isTimeRange(value: unknown): value is TimeRange {
+export function isTimeRange(value: unknown): value is TimeRange {
   return isRecord(value) && isIso(value.start) && isIso(value.end);
+}
+
+export function isFootageExtent(value: unknown): value is FootageExtent {
+  return (
+    isRecord(value) &&
+    Array.isArray(value.streams) &&
+    value.streams.every(
+      (stream) => isRecord(stream) && isTimeRange(stream) && isOneOf(STREAM_ROLES, stream.role),
+    )
+  );
 }
 
 export function isCoverage(value: unknown): value is Coverage {

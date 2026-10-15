@@ -21,6 +21,8 @@ import {
   PROBLEM_SIGN_IN_REFUSED,
   PROBLEM_VALIDATION,
   ROUTES,
+  COVERAGE_MAX_RANGE_MS,
+  FOOTAGE_MAX_COUNT,
   STREAM_ROLES,
   type Adoption,
   type ApiRoutes,
@@ -251,7 +253,7 @@ const RTSP_MESSAGE = 'Must be an rtsp:// or rtsps:// address without a login in 
 
 const HOUR_MS = 3_600_000;
 const SEGMENT_MS = 60_000;
-const MAX_RANGE_MS = 400 * 24 * HOUR_MS;
+const MAX_RANGE_MS = COVERAGE_MAX_RANGE_MS;
 const YEAR_2000 = Date.UTC(2000, 0, 1);
 const NAME_LIMIT = 64;
 /** The server's limit for a camera's name when it is renamed (`CameraStore.MaxNameLength`). */
@@ -374,7 +376,7 @@ export function createMockControlPlane(now: number = Date.now()): MockControlPla
 
   /**
    * Reads `from` and `to` of a query. Like the server, it reports one error, and the UI must not
-   * rely on its path: a time that cannot be read, or a range that is backwards, longer than 400
+   * rely on its path: a time that cannot be read, or a range that is backwards, longer than 31
    * days or from before the year 2000.
    */
   function readRange(query: URLSearchParams): { from: number; to: number; errors: FieldError[] } {
@@ -387,10 +389,57 @@ export function createMockControlPlane(now: number = Date.now()): MockControlPla
         message: 'from and to must be times such as 2026-10-13T08:00:00Z.',
       });
     } else if (to <= from || to - from > MAX_RANGE_MS || from < YEAR_2000) {
-      errors.push({ path: 'to', message: 'to must be after from, and at most 400 days after it.' });
+      errors.push({ path: 'to', message: 'to must be after from, and at most 31 days after it.' });
     }
     return { from, to, errors };
   }
+
+  /** Reads `stream`, the moment named `field` and `count` of a footage lookup, as the server does. */
+  function readLookup(
+    query: URLSearchParams,
+    field: 'after' | 'before',
+  ): { role: StreamRole; at: number; count: number; errors: FieldError[] } {
+    const errors: FieldError[] = [];
+    const role = STREAM_ROLES.find((candidate) => candidate === query.get('stream')) ?? 'main';
+    if (!STREAM_ROLES.some((candidate) => candidate === query.get('stream'))) {
+      errors.push({ path: 'stream', message: 'Must be main or sub.' });
+    }
+    const at = Date.parse(query.get(field) ?? '');
+    if (errors.length === 0 && (Number.isNaN(at) || at < YEAR_2000)) {
+      errors.push({
+        path: field,
+        message: `${field} must be a time such as 2026-10-13T08:00:00Z, in the year 2000 or later.`,
+      });
+    }
+    const asked = query.get('count');
+    const count = asked === null ? 1 : Number(asked);
+    if (
+      errors.length === 0 &&
+      (!/^[0-9]+$/.test(asked ?? '1') || count < 1 || count > FOOTAGE_MAX_COUNT)
+    ) {
+      errors.push({
+        path: 'count',
+        message: `Must be a whole number from 1 to ${FOOTAGE_MAX_COUNT}.`,
+      });
+    }
+    return { role, at, count, errors };
+  }
+
+  /** `ranges` (oldest first) with the stream's drops cut out, as the media core answers a lookup. */
+  const withoutDrops = (ranges: [number, number][], role: StreamRole): [number, number][] =>
+    role !== 'main'
+      ? ranges
+      : ranges.flatMap(([start, end]) => {
+          const left: [number, number][] = [];
+          let from = start;
+          for (const [cutStart, cutEnd] of dropped) {
+            if (cutEnd <= from || cutStart >= end) continue;
+            if (cutStart > from) left.push([from, cutStart]);
+            from = Math.max(from, cutEnd);
+          }
+          if (from < end) left.push([from, end]);
+          return left;
+        });
 
   const handlers: MockHandlers = {
     'GET session': () => ok(200, session()),
@@ -487,6 +536,46 @@ export function createMockControlPlane(now: number = Date.now()): MockControlPla
             end: iso(end),
             cause: 'writerBehind',
           })),
+      });
+    },
+
+    // Both streams record the same stretches here; the drops are main's, and are cut out of it.
+    'GET devices/{id}/footage/next': (_request, id, query) => {
+      if (!devices.some((candidate) => candidate.id === id)) return deviceMissing();
+      const { role, at, count, errors } = readLookup(query, 'after');
+      if (errors.length > 0) return invalid('The query is not valid', errors);
+      const clipped = footageOf(id)
+        .filter(([, end]) => end > at)
+        .map(([start, end]): [number, number] => [Math.max(start, at), end]);
+      const items = withoutDrops(clipped, role)
+        .slice(0, count)
+        .map(([start, end]) => ({ start: iso(start), end: iso(end) }));
+      return ok(200, { items });
+    },
+
+    'GET devices/{id}/footage/previous': (_request, id, query) => {
+      if (!devices.some((candidate) => candidate.id === id)) return deviceMissing();
+      const { role, at, count, errors } = readLookup(query, 'before');
+      if (errors.length > 0) return invalid('The query is not valid', errors);
+      const clipped = footageOf(id)
+        .filter(([start]) => start < at)
+        .map(([start, end]): [number, number] => [start, Math.min(end, at)]);
+      const items = withoutDrops(clipped, role)
+        .slice(-count)
+        .map(([start, end]) => ({ start: iso(start), end: iso(end) }));
+      return ok(200, { items });
+    },
+
+    'GET devices/{id}/footage/extent': (_request, id) => {
+      if (!devices.some((candidate) => candidate.id === id)) return deviceMissing();
+      const footage = footageOf(id);
+      const first = footage[0];
+      const last = footage.at(-1);
+      return ok(200, {
+        streams:
+          first && last
+            ? STREAM_ROLES.map((role) => ({ role, start: iso(first[0]), end: iso(last[1]) }))
+            : [],
       });
     },
 

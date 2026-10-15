@@ -118,6 +118,27 @@ public sealed class GrpcMediaCore : IMediaCore, IDisposable
         return CallAsync(options => _client.ListSegmentsAsync(request, options), CallTimeout, cancellation);
     }
 
+    public Task<Wire.FootageReply> GetNextFootageAsync(Wire.NextFootageRequest request, CancellationToken cancellation)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        RequireId(request.CameraId, nameof(request));
+        return CallAsync(options => _client.GetNextFootageAsync(request, options), CallTimeout, cancellation);
+    }
+
+    public Task<Wire.FootageReply> GetPreviousFootageAsync(Wire.PreviousFootageRequest request, CancellationToken cancellation)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        RequireId(request.CameraId, nameof(request));
+        return CallAsync(options => _client.GetPreviousFootageAsync(request, options), CallTimeout, cancellation);
+    }
+
+    public Task<Wire.ExtentReply> GetExtentAsync(Wire.ExtentRequest request, CancellationToken cancellation)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        RequireId(request.CameraId, nameof(request));
+        return CallAsync(options => _client.GetExtentAsync(request, options), CallTimeout, cancellation);
+    }
+
     public Task<Wire.PreviewReply> StartPreviewAsync(Wire.PreviewRequest request, CancellationToken cancellation)
     {
         ArgumentNullException.ThrowIfNull(request);

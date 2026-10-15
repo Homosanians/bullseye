@@ -10,6 +10,7 @@ import {
   type WheelEvent,
 } from 'react';
 import { useApi } from '../api/context';
+import { COVERAGE_MAX_RANGE_MS } from '../api/types';
 import { Icon } from '../components/Icon';
 import { coverageFailed, coverageServed } from './coverageServed';
 import styles from './screens.module.css';
@@ -84,9 +85,10 @@ function useFootage(
     deviceId: string;
     ranges: { fromMs: number; toMs: number }[];
   } | null>(null);
-  // Asked for in whole minutes, so that the ticking top does not ask again every second.
-  const from = Math.floor(fromMs / 60_000) * 60_000;
+  // Asked for in whole minutes, so that the ticking top does not ask again every second. The
+  // widest view is a day, well inside the 31 days coverage answers; the bound holds it there.
   const to = Math.ceil(toMs / 60_000) * 60_000;
+  const from = Math.max(Math.floor(fromMs / 60_000) * 60_000, to - COVERAGE_MAX_RANGE_MS);
   useEffect(() => {
     if (!coverageServed(api)) return;
     let current = true;

@@ -39,6 +39,12 @@ public sealed class MediaControl
     /// <summary>Two ranges of footage closer than this are one in the coverage.</summary>
     private static readonly TimeSpan JoinWithin = TimeSpan.FromSeconds(1);
 
+    /// <summary>The most ranges one footage lookup answers.</summary>
+    internal const int MaxFootageCount = 10;
+
+    /// <summary>The most reads of the index one footage lookup makes past ranges that drops took whole.</summary>
+    internal const int FootagePasses = 4;
+
     /// <summary>How long a slow disk or failing writes are still said after the last time they were seen (the Task 21 rule).</summary>
     internal static readonly TimeSpan AlertLinger = TimeSpan.FromMinutes(5);
 
@@ -303,6 +309,45 @@ public sealed class MediaControl
                 DropCause.LoneKeyframe => Wire.DropCause.LoneKeyframe,
                 _ => Wire.DropCause.Unspecified,
             },
+        }));
+        return reply;
+    }
+
+    /// <summary>
+    /// Where footage of one stream is next from a moment on, in Unix milliseconds: one bounded read of the index
+    /// (<see cref="SegmentIndex.NextFootage"/>), joined and with drops cut out as in <see cref="Coverage"/>.
+    /// </summary>
+    /// <exception cref="ArgumentException">The camera id, the role, the moment or the count cannot be used.</exception>
+    /// <exception cref="MediaCoreNotReadyException">This core keeps no index.</exception>
+    public Wire.FootageReply NextFootage(Wire.NextFootageRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        (SegmentIndex index, StreamRole role, DateTimeOffset after) = Lookup(request.CameraId, request.Role, request.AfterUnixMs, request.Count);
+        return Footage(index, request.CameraId, role, request.Count, after, nearestLast: false, (from, count) => index.NextFootage(request.CameraId, role, from, count, JoinWithin));
+    }
+
+    /// <summary>Where footage of one stream was last before a moment, in Unix milliseconds: the mirror of <see cref="NextFootage"/>.</summary>
+    /// <exception cref="ArgumentException">The camera id, the role, the moment or the count cannot be used.</exception>
+    /// <exception cref="MediaCoreNotReadyException">This core keeps no index.</exception>
+    public Wire.FootageReply PreviousFootage(Wire.PreviousFootageRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        (SegmentIndex index, StreamRole role, DateTimeOffset before) = Lookup(request.CameraId, request.Role, request.BeforeUnixMs, request.Count);
+        return Footage(index, request.CameraId, role, request.Count, before, nearestLast: true, (from, count) => index.PreviousFootage(request.CameraId, role, from, count, JoinWithin));
+    }
+
+    /// <summary>The oldest start and the newest end of each stream's footage of one camera, in Unix milliseconds, from the index.</summary>
+    /// <exception cref="ArgumentException">The camera id cannot be used.</exception>
+    /// <exception cref="MediaCoreNotReadyException">This core keeps no index.</exception>
+    public Wire.ExtentReply Extent(Wire.ExtentRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        (SegmentIndex index, _, _) = Range(request.CameraId, 0, 0);
+        var reply = new Wire.ExtentReply();
+        reply.Streams.AddRange(index.Extent(request.CameraId).Select(extent => new Wire.StreamExtent
+        {
+            Role = WireMapping.ToWire(extent.Stream),
+            Range = Wired(new TimeRange(extent.Oldest, extent.Newest)),
         }));
         return reply;
     }
@@ -644,6 +689,87 @@ public sealed class MediaControl
 
         SegmentIndex index = _core.Index ?? throw new MediaCoreNotReadyException("This media core keeps no index of its recordings.");
         return (index, DateTimeOffset.FromUnixTimeMilliseconds(fromUnixMs), DateTimeOffset.FromUnixTimeMilliseconds(toUnixMs));
+    }
+
+    private (SegmentIndex Index, StreamRole Role, DateTimeOffset At) Lookup(string cameraId, Wire.StreamRole wireRole, long atUnixMs, int count)
+    {
+        if (WireMapping.ToDomain(wireRole) is not { } role)
+        {
+            throw new ArgumentException("The role of the stream must be main or sub.");
+        }
+
+        if (count is < 1 or > MaxFootageCount)
+        {
+            throw new ArgumentException("The count of ranges must be 1 to 10.");
+        }
+
+        (SegmentIndex index, DateTimeOffset at, _) = Range(cameraId, atUnixMs, atUnixMs);
+        return (index, role, at);
+    }
+
+    /// <summary>
+    /// The footage nearest a moment one way, with the drops of the stream cut out as in coverage, at most
+    /// <paramref name="count"/> ranges: the first ones for next footage, the last ones (the nearest) for previous.
+    /// Ranges that drops take whole are read past, from the far edge of the last read, for up to
+    /// <see cref="FootagePasses"/> reads, so that an empty answer means that no footage follows that way. Past that bound
+    /// (a run of ranges that were all dropped, which no real recorder makes) the answer is UNAVAILABLE, never a false empty.
+    /// </summary>
+    /// <param name="read">The index's lookup from a moment, for so many ranges.</param>
+    private static Wire.FootageReply Footage(SegmentIndex index, string cameraId, StreamRole role, int count, DateTimeOffset moment, bool nearestLast, Func<DateTimeOffset, int, IReadOnlyList<TimeRange>> read)
+    {
+        var kept = new List<TimeRange>();
+        DateTimeOffset from = moment;
+        for (int pass = 0; pass < FootagePasses; pass++)
+        {
+            // One range more than asked: a range that a drop takes whole leaves the next one to answer with.
+            IReadOnlyList<TimeRange> found = read(from, count + 1);
+            if (found.Count == 0)
+            {
+                break;
+            }
+
+            IEnumerable<TimeRange> holes = index.Drops(cameraId, found[0].Start, found[^1].End)
+                .Where(drop => drop.Stream == role)
+                .Select(drop => new TimeRange(drop.Start, drop.End));
+            IReadOnlyList<TimeRange> left = Without(found, holes);
+            if (nearestLast)
+            {
+                kept.InsertRange(0, left);
+            }
+            else
+            {
+                kept.AddRange(left);
+            }
+
+            if (kept.Count >= count)
+            {
+                break;
+            }
+
+            from = nearestLast ? found[0].Start : found[^1].End;
+            if (pass == FootagePasses - 1 && kept.Count == 0)
+            {
+                throw new MediaCoreNotReadyException("The footage near this moment was dropped in more ranges than one lookup reads; ask again from further on.");
+            }
+        }
+
+        // A read that went on from the far edge of the one before can begin where that one stopped: one range then.
+        var joined = new List<TimeRange>(kept.Count);
+        foreach (TimeRange range in kept)
+        {
+            if (joined.Count > 0 && range.Start <= joined[^1].End)
+            {
+                joined[^1] = joined[^1] with { End = range.End > joined[^1].End ? range.End : joined[^1].End };
+            }
+            else
+            {
+                joined.Add(range);
+            }
+        }
+
+        var reply = new Wire.FootageReply();
+        reply.Ranges.AddRange((nearestLast ? joined.Skip(Math.Max(0, joined.Count - count)) : joined.Take(count)).Select(Wired));
+        return reply;
     }
 
     /// <summary>

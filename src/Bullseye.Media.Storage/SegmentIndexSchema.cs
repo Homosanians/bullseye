@@ -358,6 +358,49 @@ internal static class SegmentIndexSql
         ORDER BY start_ms LIMIT $limit;
         """;
 
+    /// <summary>
+    /// The first $limit rows of one stream that end after $after (compared in 90 kHz ticks, so a segment that ends inside
+    /// the millisecond after $after counts), in order of start. No row that ends after $after starts before $low,
+    /// which is $after less the longest row, so the search of the key begins there and reads no more than one row's
+    /// length of rows that it then passes over.
+    /// </summary>
+    public const string Next = """
+        SELECT start_ms, duration_ticks, size_bytes FROM segments
+        WHERE camera = $camera AND stream = $stream AND start_ms >= $low
+          AND start_ms * 90 + duration_ticks > $after * 90
+        ORDER BY start_ms LIMIT $limit;
+        """;
+
+    /// <summary>The last $limit rows of one stream that start before $before, newest start first.</summary>
+    public const string Previous = """
+        SELECT start_ms, duration_ticks, size_bytes FROM segments
+        WHERE camera = $camera AND stream = $stream AND start_ms < $before
+        ORDER BY start_ms DESC LIMIT $limit;
+        """;
+
+    /// <summary>The oldest start of one stream's rows that hold footage: one search of the key.</summary>
+    public const string Oldest = """
+        SELECT start_ms FROM segments
+        WHERE camera = $camera AND stream = $stream AND duration_ticks > 0
+        ORDER BY start_ms LIMIT 1;
+        """;
+
+    /// <summary>The newest start of one stream's rows that hold footage: one search of the key from its other end.</summary>
+    public const string Newest = """
+        SELECT start_ms FROM segments
+        WHERE camera = $camera AND stream = $stream AND duration_ticks > 0
+        ORDER BY start_ms DESC LIMIT 1;
+        """;
+
+    /// <summary>
+    /// The largest end, in 90 kHz ticks since the epoch, of the rows of one stream that start from $low on: with $low the
+    /// newest start less the longest row, the newest end of the stream even where rows overlap, read along the key.
+    /// </summary>
+    public const string NewestEnd = """
+        SELECT MAX(start_ms * 90 + duration_ticks) FROM segments
+        WHERE camera = $camera AND stream = $stream AND start_ms >= $low AND duration_ticks > 0;
+        """;
+
     /// <summary>The first stream that has a row, in key order.</summary>
     public const string FirstStream = "SELECT camera, stream FROM segments ORDER BY camera, stream LIMIT 1;";
 

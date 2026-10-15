@@ -350,6 +350,49 @@ test('a drop says why, and a cause this build does not know is still a drop', as
   ).rejects.toBeInstanceOf(MalformedResponseError);
 });
 
+test('the footage lookups send their query and give the ranges, and the extent its streams', async () => {
+  const range = { start: '2026-10-13T08:00:00.000Z', end: '2026-10-13T09:00:00.000Z' };
+  const next = serving(200, { items: [range] });
+  const previous = serving(200, { items: [] });
+  const extent = serving(200, { streams: [{ role: 'sub', ...range }] });
+
+  expect(
+    await createApiClient({ fetch: next.fetch }).nextFootage('gate', {
+      stream: 'main',
+      after: RANGE.from,
+      count: 2,
+    }),
+  ).toEqual([range]);
+  expect(
+    await createApiClient({ fetch: previous.fetch }).previousFootage('gate', {
+      stream: 'sub',
+      before: RANGE.to,
+    }),
+  ).toEqual([]);
+  expect(await createApiClient({ fetch: extent.fetch }).getFootageExtent('gate')).toEqual({
+    streams: [{ role: 'sub', ...range }],
+  });
+  expect(next.seen).toEqual([
+    'GET api/v1/devices/gate/footage/next?stream=main&after=2026-10-13T08%3A00%3A00.000Z&count=2',
+  ]);
+  expect(previous.seen).toEqual([
+    'GET api/v1/devices/gate/footage/previous?stream=sub&before=2026-10-13T09%3A00%3A00.000Z',
+  ]);
+  expect(extent.seen).toEqual(['GET api/v1/devices/gate/footage/extent']);
+});
+
+test('an extent without a role, or a footage range that is not a time, is not what the API promises', async () => {
+  const range = { start: '2026-10-13T08:00:00.000Z', end: '2026-10-13T09:00:00.000Z' };
+  await expect(
+    createApiClient({ fetch: serving(200, { streams: [range] }).fetch }).getFootageExtent('gate'),
+  ).rejects.toBeInstanceOf(MalformedResponseError);
+  await expect(
+    createApiClient({
+      fetch: serving(200, { items: [{ start: 'x', end: 'y' }] }).fetch,
+    }).nextFootage('gate', { stream: 'main', after: RANGE.from }),
+  ).rejects.toBeInstanceOf(MalformedResponseError);
+});
+
 test('settings with an unknown source are not what the API promises', async () => {
   const entry = { path: 'a', value: 1, source: 'cloud', unit: '', description: '' };
   const client = createApiClient({ fetch: serving(200, { values: [entry], revision: 1 }).fetch });

@@ -651,12 +651,16 @@ test('where only standard quality is kept, high quality plays standard and says 
   expect(screen.getAllByTestId('other-quality').length).toBeGreaterThan(0);
 });
 
-test('a click in a gap asks for a day either side, and for more only when the gap reaches past it', async () => {
+test('a click in a gap asks for a day either side, and past it one footage lookup, never a long coverage', async () => {
   measureBars();
   const coverage: string[] = [];
+  const footage: string[] = [];
   const record = (path: string, body: unknown) => {
-    if (path.includes('/coverage'))
-      coverage.push(new URL(path, 'http://box/').searchParams.get('from') ?? '');
+    const query = new URL(path, 'http://box/').searchParams;
+    if (path.includes('/coverage')) coverage.push(query.get('from') ?? '');
+    if (path.includes('/footage/')) {
+      footage.push(`${path.split('?')[0]?.split('/').at(-1) ?? ''} ${query.toString()}`);
+    }
     return body;
   };
   render(app(<Timeline area={TIMELINE} path="gate" />, undefined, record));
@@ -668,15 +672,101 @@ test('a click in a gap asks for a day either side, and for more only when the ga
   await screen.findByText(/^No footage at 10:05:00 AM\./);
   await answered();
   expect(coverage).toEqual([new Date(NOW - 2 * HOUR + 5 * 60_000 - DAY).toISOString()]);
+  expect(footage).toEqual([]);
 
+  // Nothing in the day before: the footage before the moment is one search of the index.
   coverage.length = 0;
   await clickAt(NOW - 20 * HOUR);
   await screen.findByText(/^No footage is kept from before/);
   await answered();
-  expect(coverage).toEqual([
-    new Date(NOW - 20 * HOUR - DAY).toISOString(),
-    new Date(NOW - 399 * DAY).toISOString(),
+  expect(coverage).toEqual([new Date(NOW - 20 * HOUR - DAY).toISOString()]);
+  expect(footage).toEqual([
+    `previous ${new URLSearchParams({ stream: 'sub', before: new Date(NOW - 20 * HOUR).toISOString() }).toString()}`,
   ]);
+});
+
+test('a click in a gap longer than a day finds both ends with the footage lookups and tells the gap whole', async () => {
+  measureBars();
+  const asked: string[] = [];
+  const record = (path: string, body: unknown) => {
+    const query = new URL(path, 'http://box/').searchParams;
+    if (path.includes('/footage/') || path.includes('/coverage')) {
+      asked.push(
+        `${path.split('?')[0]?.split('/').slice(-2).join('/') ?? ''} ${query.get('from') ?? query.get('before') ?? query.get('after') ?? ''}`,
+      );
+    }
+    return body;
+  };
+  // Orchard kept a day of footage two weeks ago; nothing from then until six hours ago.
+  render(app(<Timeline area={TIMELINE} path="orchard" />, undefined, record));
+  fireEvent.change(await screen.findByLabelText('Day'), { target: { value: '2026-10-02' } });
+  // The day's own coverage first, so that what is counted after is the click's.
+  await vi.waitFor(() => {
+    expect(asked).toContain('orchard/coverage 2026-10-02T00:00:00.000Z');
+  });
+  await answered();
+  asked.length = 0;
+
+  const bar = screen.getByRole('slider', { name: /Recordings of/ });
+  const moment = Date.parse('2026-10-02T12:00:00Z');
+  fireEvent.pointerDown(bar, { pointerId: 1, clientX: xOf(bar, moment) });
+  fireEvent.pointerUp(bar, { pointerId: 1, clientX: xOf(bar, moment) });
+
+  expect(
+    await screen.findByText(
+      'No footage at 12:00:00 PM. Nothing was recorded from 12:00:00 PM to 6:00:00 AM: the camera was away or not recording.',
+    ),
+  ).toBe(playback());
+  await answered();
+  expect(
+    screen.getByRole('button', { name: 'Play from Tue, Oct 13, 2026, 6:00:00 AM UTC' }),
+  ).toBeVisible();
+  // A day either side, then one lookup each way, then the drops of the gap, which fits in 31 days.
+  expect(asked).toEqual([
+    'orchard/coverage 2026-10-01T12:00:00.000Z',
+    'footage/previous 2026-10-02T12:00:00.000Z',
+    'footage/next 2026-10-02T12:00:00.000Z',
+    'orchard/coverage 2026-09-30T12:00:00.000Z',
+  ]);
+});
+
+test('a gap longer than coverage answers is said to be missing, with no cause the drops cannot tell', async () => {
+  measureBars();
+  const asked: string[] = [];
+  const longAgo = Date.parse('2026-09-01T00:00:00Z');
+  const record = (path: string, body: unknown) => {
+    if (path.includes('/coverage'))
+      asked.push(new URL(path, 'http://box/').searchParams.get('from') ?? '');
+    // The box remembers footage only from before September.
+    if (path.includes('/footage/previous')) {
+      return {
+        items: [
+          { start: new Date(longAgo - DAY).toISOString(), end: new Date(longAgo).toISOString() },
+        ],
+      };
+    }
+    return body;
+  };
+  render(app(<Timeline area={TIMELINE} path="gate" />, undefined, record));
+  fireEvent.change(await screen.findByLabelText('Day'), { target: { value: '2026-10-02' } });
+  await vi.waitFor(() => {
+    expect(asked).toContain('2026-10-02T00:00:00.000Z');
+  });
+  asked.length = 0;
+
+  const bar = screen.getByRole('slider', { name: /Recordings of/ });
+  const moment = Date.parse('2026-10-02T12:00:00Z');
+  fireEvent.pointerDown(bar, { pointerId: 1, clientX: xOf(bar, moment) });
+  fireEvent.pointerUp(bar, { pointerId: 1, clientX: xOf(bar, moment) });
+
+  expect(
+    await screen.findByText(
+      'No footage at 12:00:00 PM. Footage from Tue, Sep 1, 2026, 12:00:00 AM UTC to Tue, Oct 13, 2026, 6:00:00 AM UTC is missing.',
+    ),
+  ).toBe(playback());
+  await answered();
+  // Only the day either side: no coverage over the gap, which is longer than 31 days.
+  expect(asked).toEqual(['2026-10-01T12:00:00.000Z']);
 });
 
 test('another camera starts at its live picture, not in the recording of the one before', async () => {

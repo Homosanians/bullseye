@@ -84,6 +84,16 @@ service MediaCoreControl {
   // after the camera refused its login, without any change to the configuration. Nothing does
   // this by itself: a refused login that is repeated can lock the camera's account.
   rpc RetryCamera(RetryCameraRequest) returns (RetryCameraReply);
+
+  // Where footage of one stream is next from a moment on: one search of the index, however far
+  // back the moment is, in place of a long coverage read.
+  rpc GetNextFootage(NextFootageRequest) returns (FootageReply);
+
+  // Where footage of one stream was last before a moment: the mirror of GetNextFootage.
+  rpc GetPreviousFootage(PreviousFootageRequest) returns (FootageReply);
+
+  // The oldest start and the newest end of a camera's footage, per stream, from the index.
+  rpc GetExtent(ExtentRequest) returns (ExtentReply);
 }
 
 // Which of a camera's two streams.
@@ -434,6 +444,61 @@ message CoverageReply {
   repeated StreamCoverage streams = 1;
   // The dropped stretches that overlap the range, oldest first.
   repeated DroppedRange drops = 2;
+}
+
+// Where footage is asked for after a moment.
+message NextFootageRequest {
+  // The camera. It need not be configured any more.
+  string camera_id = 1;
+  // Main or sub.
+  StreamRole role = 2;
+  // The moment. Not negative. Footage that holds it counts, from the moment on.
+  int64 after_unix_ms = 3;
+  // How many ranges at most, 1 to 10. Absent (0) is refused like any other count out of bounds.
+  int32 count = 4;
+}
+
+// Where footage is asked for before a moment.
+message PreviousFootageRequest {
+  // The camera. It need not be configured any more.
+  string camera_id = 1;
+  // Main or sub.
+  StreamRole role = 2;
+  // The moment, not included. Not negative. Footage that holds it counts, up to the moment.
+  int64 before_unix_ms = 3;
+  // How many ranges at most, 1 to 10. Absent (0) is refused like any other count out of bounds.
+  int32 count = 4;
+}
+
+// The footage nearest a moment, one way.
+message FootageReply {
+  // Oldest first, not overlapping, joined and with dropped stretches cut out as in coverage. For
+  // next, the first range starts where footage is first after the moment (at the moment when
+  // footage holds it); for previous, the last range ends where footage is last before it. The
+  // far edge of the farthest range is only as far as one bounded read of the index reached, and a
+  // long run can leave fewer ranges than the count. Empty: no footage that way (ranges that drops
+  // took whole are read past; a lookup that would have to read past too many answers UNAVAILABLE).
+  repeated TimeRange ranges = 1;
+}
+
+// Whose extent is asked for.
+message ExtentRequest {
+  // The camera. It need not be configured any more.
+  string camera_id = 1;
+}
+
+// The footage of one stream from its oldest start to its newest end.
+message StreamExtent {
+  // Main or sub.
+  StreamRole role = 1;
+  // From the start of the oldest segment to the end of the newest, the one being written included.
+  TimeRange range = 2;
+}
+
+// How far back and how far forward a camera's footage reaches.
+message ExtentReply {
+  // One entry per stream that has footage; a stream without footage is not listed.
+  repeated StreamExtent streams = 1;
 }
 
 // Which segments are asked for.

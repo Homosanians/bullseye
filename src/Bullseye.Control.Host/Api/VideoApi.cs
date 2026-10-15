@@ -34,8 +34,14 @@ namespace Bullseye.Control.Host.Api;
 /// </summary>
 public static class VideoApi
 {
-    /// <summary>The longest range coverage and the segment list answer, as <c>web/src/api/types.ts</c> says.</summary>
-    public static readonly TimeSpan MaxRange = TimeSpan.FromDays(400);
+    /// <summary>
+    /// The longest range coverage answers, as <c>web/src/api/types.ts</c> says: a month, what a timeline shows and more.
+    /// Finding footage further away is the footage routes' work, one search of the index however far back.
+    /// </summary>
+    public static readonly TimeSpan MaxRange = TimeSpan.FromDays(31);
+
+    /// <summary>The most ranges one footage lookup answers; without a count it answers one.</summary>
+    public const int MaxFootageCount = 10;
 
     /// <summary>
     /// The longest range the segment list answers. A player asks for ten minutes at a time and the timeline shows at
@@ -53,6 +59,30 @@ public static class VideoApi
             .WithName("GetCoverage").WithTags("Video")
             .RequireAccess(AccessAction.ViewRecordings)
             .Produces<CoverageModel>()
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
+
+        api.MapGet("devices/{id}/footage/next", NextFootageAsync)
+            .WithName("GetNextFootage").WithTags("Video")
+            .RequireAccess(AccessAction.ViewRecordings)
+            .Produces<ListModel<TimeRangeModel>>()
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
+
+        api.MapGet("devices/{id}/footage/previous", PreviousFootageAsync)
+            .WithName("GetPreviousFootage").WithTags("Video")
+            .RequireAccess(AccessAction.ViewRecordings)
+            .Produces<ListModel<TimeRangeModel>>()
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
+
+        api.MapGet("devices/{id}/footage/extent", ExtentAsync)
+            .WithName("GetFootageExtent").WithTags("Video")
+            .RequireAccess(AccessAction.ViewRecordings)
+            .Produces<FootageExtentModel>()
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
@@ -175,6 +205,87 @@ public static class VideoApi
         catch (MediaRefusedException)
         {
             return Problems.Invalid(new FieldError("from", "The recorder cannot answer for this range."));
+        }
+    }
+
+    private static Task<IResult> NextFootageAsync(string id, string? stream, string? after, string? count, CameraStore cameras, IMediaCore media, CancellationToken cancellation) =>
+        FootageAsync(id, stream, after, "after", count, cameras, (role, at, ranges) => media.GetNextFootageAsync(new Wire.NextFootageRequest { CameraId = id, Role = role, AfterUnixMs = at, Count = ranges }, cancellation));
+
+    private static Task<IResult> PreviousFootageAsync(string id, string? stream, string? before, string? count, CameraStore cameras, IMediaCore media, CancellationToken cancellation) =>
+        FootageAsync(id, stream, before, "before", count, cameras, (role, at, ranges) => media.GetPreviousFootageAsync(new Wire.PreviousFootageRequest { CameraId = id, Role = role, BeforeUnixMs = at, Count = ranges }, cancellation));
+
+    /// <summary>
+    /// The footage nearest a moment one way, as ranges oldest first: next from <c>after</c> on, or previous before
+    /// <c>before</c>. One search of the media core's index however far the moment is from now, so it has no range cap.
+    /// </summary>
+    private static async Task<IResult> FootageAsync(string id, string? stream, string? moment, string field, string? count, CameraStore cameras, Func<Wire.StreamRole, long, int, Task<Wire.FootageReply>> ask)
+    {
+        if (!IsDevice(id, cameras))
+        {
+            return Problems.Missing("The device");
+        }
+
+        if (stream is not ("main" or "sub"))
+        {
+            return Problems.Invalid(new FieldError("stream", "Must be main or sub."));
+        }
+
+        if (!TryMoment(moment, field, out DateTimeOffset at, out IResult? problem))
+        {
+            return problem;
+        }
+
+        int ranges = 1;
+        if (count is not null && (!int.TryParse(count, NumberStyles.None, CultureInfo.InvariantCulture, out ranges) || ranges is < 1 or > MaxFootageCount))
+        {
+            return Problems.Invalid(new FieldError("count", $"Must be a whole number from 1 to {MaxFootageCount.ToString(CultureInfo.InvariantCulture)}."));
+        }
+
+        try
+        {
+            Wire.FootageReply reply = await ask(stream == "sub" ? Wire.StreamRole.Sub : Wire.StreamRole.Main, at.ToUnixTimeMilliseconds(), ranges).ConfigureAwait(false);
+            return Results.Ok(new ListModel<TimeRangeModel>([.. reply.Ranges.Select(range => new TimeRangeModel(Time(range.StartUnixMs), Time(range.EndUnixMs)))]));
+        }
+        catch (MediaUnavailableException)
+        {
+            return AdoptionApi.MediaDown();
+        }
+        catch (MediaRefusedException)
+        {
+            return Problems.Invalid(new FieldError(field, "The recorder cannot answer for this moment."));
+        }
+    }
+
+    /// <summary>The oldest start and the newest end of each stream's footage of a camera; a stream without footage is not listed.</summary>
+    private static async Task<IResult> ExtentAsync(string id, CameraStore cameras, IMediaCore media, CancellationToken cancellation)
+    {
+        if (!IsDevice(id, cameras))
+        {
+            return Problems.Missing("The device");
+        }
+
+        try
+        {
+            Wire.ExtentReply reply = await media.GetExtentAsync(new Wire.ExtentRequest { CameraId = id }, cancellation).ConfigureAwait(false);
+            List<StreamExtentModel> streams = [];
+            foreach (Wire.StreamExtent stream in reply.Streams)
+            {
+                // One of no role is no stream's, and one without a range has no footage: both are skipped.
+                if (Role(stream.Role) is { } role && stream.Range is { } range)
+                {
+                    streams.Add(new StreamExtentModel(role, Time(range.StartUnixMs), Time(range.EndUnixMs)));
+                }
+            }
+
+            return Results.Ok(new FootageExtentModel(streams));
+        }
+        catch (MediaUnavailableException)
+        {
+            return AdoptionApi.MediaDown();
+        }
+        catch (MediaRefusedException)
+        {
+            return Problems.Invalid(new FieldError("id", "The recorder cannot answer for this camera."));
         }
     }
 
@@ -410,6 +521,25 @@ public static class VideoApi
         Problems.Of(StatusCodes.Status400BadRequest, Problems.Validation, "This address is a WebSocket");
 
     private static bool IsDevice(string id, CameraStore cameras) => CameraIds.IsCanonical(id) && cameras.Find(id) is not null;
+
+    private static bool TryMoment(string? value, string field, out DateTimeOffset at, out IResult problem)
+    {
+        const DateTimeStyles Utc = DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal;
+        if (!DateTimeOffset.TryParse(value, CultureInfo.InvariantCulture, Utc, out at))
+        {
+            problem = Problems.Invalid(new FieldError(field, $"{field} must be a time such as 2026-10-13T08:00:00Z."));
+            return false;
+        }
+
+        if (at < Earliest)
+        {
+            problem = Problems.Invalid(new FieldError(field, $"{field} must be in the year 2000 or later."));
+            return false;
+        }
+
+        problem = Results.Empty;
+        return true;
+    }
 
     private static bool TryRange(string? from, string? to, TimeSpan longest, out DateTimeOffset start, out DateTimeOffset end, out IResult problem)
     {

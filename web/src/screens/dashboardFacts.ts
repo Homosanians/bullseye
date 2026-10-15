@@ -3,7 +3,7 @@
  * that each card's rule is tested apart from the screen. A card whose data the box does not
  * serve is not drawn at all; nothing here makes up a number or a status.
  */
-import type { Coverage, Device, Health, StorageHealth } from '../api/types';
+import type { Device, FootageExtent, Health, StorageHealth } from '../api/types';
 import {
   DEFAULT_SORT,
   EMPTY_FILTERS,
@@ -117,15 +117,13 @@ export function formatAge(ms: number): string {
   return `${minutes}m`;
 }
 
-/** The start of the oldest footage of any stream, or null when there is none. */
-export function oldestStart(coverages: readonly Coverage[]): number | null {
+/** The start of the oldest footage of any stream of any camera, or null when there is none. */
+export function oldestStart(extents: readonly FootageExtent[]): number | null {
   let oldest: number | null = null;
-  for (const coverage of coverages) {
-    for (const stream of coverage.streams) {
-      for (const range of stream.ranges) {
-        const start = Date.parse(range.start);
-        if (!Number.isNaN(start) && (oldest === null || start < oldest)) oldest = start;
-      }
+  for (const extent of extents) {
+    for (const stream of extent.streams) {
+      const start = Date.parse(stream.start);
+      if (!Number.isNaN(start) && (oldest === null || start < oldest)) oldest = start;
     }
   }
   return oldest;

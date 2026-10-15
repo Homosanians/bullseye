@@ -465,14 +465,21 @@ export class RecordedPlayer {
       let placed = place(await this.options.segments(timeMs - 60_000, timeMs + WINDOW_MS));
       current();
       let begin = startAt(placed, timeMs);
-      if (begin === null && this.options.nextFootage) {
-        const next = await this.options.nextFootage(timeMs);
+      // Asked once more when the footage it named is not listed: that answer can be out of date
+      // (retention removed the footage after the timeline was drawn), and asked from there it
+      // is the box's. Never a third time, so it cannot go round.
+      for (
+        let ask = 0, from = timeMs;
+        begin === null && this.options.nextFootage && ask < 2;
+        ask++
+      ) {
+        const next = await this.options.nextFootage(from);
         current();
-        if (next !== null && next >= timeMs) {
-          placed = place(await this.options.segments(next, next + WINDOW_MS));
-          current();
-          begin = startAt(placed, next);
-        }
+        if (next === null || next < from || (ask > 0 && next === from)) break;
+        placed = place(await this.options.segments(next, next + WINDOW_MS));
+        current();
+        begin = startAt(placed, next);
+        from = next;
       }
       if (begin === null) {
         onState('nothing');
@@ -672,15 +679,20 @@ export class RecordedPlayer {
       );
       current();
       index = nextToFetch(run.placed, run.fetchedThroughMs);
-      if (index === null && this.options.nextFootage) {
-        // A hole longer than one listing: ask where the footage goes on.
-        const next = await this.options.nextFootage(run.fetchedThroughMs);
+      // A hole longer than one listing: ask where the footage goes on. Asked once more, from
+      // there, when the footage named is not listed (an answer out of date); never a third time.
+      for (
+        let ask = 0, from = run.fetchedThroughMs;
+        index === null && this.options.nextFootage && ask < 2;
+        ask++
+      ) {
+        const next = await this.options.nextFootage(from);
         current();
-        if (next !== null && next > run.fetchedThroughMs) {
-          run.placed = place(await this.options.segments(next, next + WINDOW_MS));
-          current();
-          index = nextToFetch(run.placed, run.fetchedThroughMs);
-        }
+        if (next === null || next <= from) break;
+        run.placed = place(await this.options.segments(next, next + WINDOW_MS));
+        current();
+        index = nextToFetch(run.placed, run.fetchedThroughMs);
+        from = next;
       }
       if (index === null) return 'end';
     }

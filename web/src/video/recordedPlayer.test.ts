@@ -246,6 +246,33 @@ test('a hole longer than one listing is crossed by asking where the footage goes
   expect(box.wall()).toBeGreaterThanOrEqual(later * SECOND);
 });
 
+test('next footage that is gone when listed is asked once more from there, and playback goes on', async () => {
+  // The first answer names footage retention has removed since (an hour on); asked from there,
+  // the footage goes on at three hours.
+  const gone = 3600;
+  const later = 3 * 3600;
+  const nextFootage = vi.fn((afterMs: number) =>
+    Promise.resolve(afterMs < T0 + gone * SECOND ? T0 + gone * SECOND : T0 + later * SECOND),
+  );
+  const box = setup([segment(0), segment(later), segment(later + 60)], { nextFootage });
+  void box.player.seek(T0 + 50 * SECOND);
+  await box.settle();
+  await box.playFor(12);
+
+  expect(nextFootage.mock.calls.map(([at]) => (at - T0) / SECOND)).toEqual([60, gone]);
+  expect(box.wall()).toBeGreaterThanOrEqual(later * SECOND);
+});
+
+test('a seek into a hole whose next footage is gone asks once more, and never a third time', async () => {
+  const nextFootage = vi.fn((afterMs: number) => Promise.resolve(afterMs + 3600 * SECOND));
+  const box = setup([segment(0)], { nextFootage });
+  void box.player.seek(T0 + 3000 * SECOND);
+  await box.settle();
+
+  expect(nextFootage).toHaveBeenCalledTimes(2);
+  expect(box.states.at(-1)).toBe('nothing');
+});
+
 test('a moment already in the buffer is reached by moving the playhead, without fetching', async () => {
   const box = setup(HOUR_OF_FOOTAGE);
   void box.player.seek(T0 + 70 * SECOND);
