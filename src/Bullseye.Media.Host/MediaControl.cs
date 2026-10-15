@@ -211,7 +211,7 @@ public sealed class MediaControl
 
             if (growing[("budget", stream.CameraId, stream.Role)] is { } tooLargeSince)
             {
-                alerts.Add((Alert("write-queue-budget-too-small", Wire.AlertSeverity.Warning, $"Frames of the {role} stream are larger than the write-queue budget can hold, so they are dropped: set storage.write_queue_budget_bytes higher or leave it unset.", stream.CameraId), tooLargeSince));
+                alerts.Add((Alert("write-queue-budget-too-small", Wire.AlertSeverity.Warning, $"Frames of the {role} stream are larger than the write-queue budget can hold, so they are dropped: raise the write-queue budget in the recorder settings, or leave it unset.", stream.CameraId), tooLargeSince));
             }
         }
 
@@ -276,14 +276,21 @@ public sealed class MediaControl
         ArgumentNullException.ThrowIfNull(request);
         (SegmentIndex index, DateTimeOffset from, DateTimeOffset to) = Range(request.CameraId, request.FromUnixMs, request.ToUnixMs);
         var reply = new Wire.CoverageReply();
+
+        // Clipped to the range asked, like the footage. A drop is a hole in its stream's footage, also where the segment
+        // around it went on (a drop inside one segment) or the joining of neighbours bridged it.
+        IReadOnlyList<DropRange> drops = [.. index.Drops(request.CameraId, from, to)
+            .Select(drop => drop with { Start = drop.Start < from ? from : drop.Start, End = drop.End > to ? to : drop.End })
+            .Where(drop => drop.End > drop.Start)];
         foreach (StreamRole role in (StreamRole[])[StreamRole.Main, StreamRole.Sub])
         {
             var stream = new Wire.StreamCoverage { Role = WireMapping.ToWire(role) };
-            stream.Ranges.AddRange(index.Coverage(request.CameraId, role, from, to, JoinWithin).Select(Wired));
+            IReadOnlyList<TimeRange> footage = index.Coverage(request.CameraId, role, from, to, JoinWithin);
+            stream.Ranges.AddRange(Without(footage, drops.Where(drop => drop.Stream == role).Select(drop => new TimeRange(drop.Start, drop.End))).Select(Wired));
             reply.Streams.Add(stream);
         }
 
-        reply.Drops.AddRange(index.Drops(request.CameraId, from, to).Select(drop => new Wire.DroppedRange
+        reply.Drops.AddRange(drops.Select(drop => new Wire.DroppedRange
         {
             Role = WireMapping.ToWire(drop.Stream),
             Range = Wired(new TimeRange(drop.Start, drop.End)),
@@ -637,6 +644,49 @@ public sealed class MediaControl
 
         SegmentIndex index = _core.Index ?? throw new MediaCoreNotReadyException("This media core keeps no index of its recordings.");
         return (index, DateTimeOffset.FromUnixTimeMilliseconds(fromUnixMs), DateTimeOffset.FromUnixTimeMilliseconds(toUnixMs));
+    }
+
+    /// <summary>
+    /// <paramref name="ranges"/> (oldest first, not overlapping) with every hole cut out of them: still oldest first and not
+    /// overlapping, and a range that a hole covers whole is gone.
+    /// </summary>
+    internal static IReadOnlyList<TimeRange> Without(IReadOnlyList<TimeRange> ranges, IEnumerable<TimeRange> holes)
+    {
+        TimeRange[] cuts = [.. holes.Where(hole => hole.End > hole.Start).OrderBy(hole => hole.Start)];
+        if (cuts.Length == 0)
+        {
+            return ranges;
+        }
+
+        var left = new List<TimeRange>(ranges.Count + cuts.Length);
+        foreach (TimeRange range in ranges)
+        {
+            DateTimeOffset start = range.Start;
+            foreach (TimeRange cut in cuts)
+            {
+                if (cut.End <= start || cut.Start >= range.End)
+                {
+                    continue;
+                }
+
+                if (cut.Start > start)
+                {
+                    left.Add(new TimeRange(start, cut.Start));
+                }
+
+                if (cut.End > start)
+                {
+                    start = cut.End;
+                }
+            }
+
+            if (start < range.End)
+            {
+                left.Add(new TimeRange(start, range.End));
+            }
+        }
+
+        return left;
     }
 
     private static Wire.TimeRange Wired(TimeRange range) => new() { StartUnixMs = range.Start.ToUnixTimeMilliseconds(), EndUnixMs = range.End.ToUnixTimeMilliseconds() };

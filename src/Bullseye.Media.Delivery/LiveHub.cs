@@ -49,11 +49,14 @@ public sealed class LiveSubscription : IDisposable
     private long _waitingBytes;
     private int _end;
 
-    internal LiveSubscription(LiveHub hub, CodecConfiguration configuration, IReadOnlyList<AccessUnit> backlog)
+    private readonly LiveMemoryBudget? _budget;
+
+    internal LiveSubscription(LiveHub hub, CodecConfiguration configuration, IReadOnlyList<AccessUnit> backlog, LiveMemoryBudget? budget = null)
     {
         _hub = hub;
         Configuration = configuration;
         _backlog = backlog;
+        _budget = budget;
     }
 
     public VideoCodec Codec => Configuration.Codec;
@@ -80,7 +83,23 @@ public sealed class LiveSubscription : IDisposable
     public void Taken(AccessUnit unit)
     {
         ArgumentNullException.ThrowIfNull(unit);
-        Interlocked.Add(ref _waitingBytes, -unit.Data.Length);
+        long length = unit.Data.Length;
+
+        // Never below zero: once disposed, what was waiting has been given back to the budget whole.
+        while (true)
+        {
+            long waiting = Interlocked.Read(ref _waitingBytes);
+            if (waiting < length)
+            {
+                return;
+            }
+
+            if (Interlocked.CompareExchange(ref _waitingBytes, waiting - length, waiting) == waiting)
+            {
+                _budget?.Release(length);
+                return;
+            }
+        }
     }
 
     /// <summary>
@@ -91,17 +110,72 @@ public sealed class LiveSubscription : IDisposable
 
     public void Dispose() => _hub.Remove(this);
 
-    /// <summary>Called by the hub under its lock. False when the viewer is over its cap and was ended.</summary>
-    internal bool Offer(AccessUnit unit, long maxBytes)
+    /// <summary>
+    /// Called by the hub under its lock. False when the viewer is over its cap, or the frame does not fit in the
+    /// budget all viewers share, and was ended: <paramref name="overBudget"/> says which.
+    /// </summary>
+    internal bool Offer(AccessUnit unit, long maxBytes, out bool overBudget)
     {
-        if (Interlocked.Add(ref _waitingBytes, unit.Data.Length) > maxBytes)
+        long length = unit.Data.Length;
+        overBudget = false;
+        if (End != LiveEnd.None)
+        {
+            // Ended from outside this hub: the shared budget gave its place to a viewer that held less.
+            overBudget = EndedForMemory;
+            return false;
+        }
+
+        // Only the hub adds to what waits, so this read stays true until the add below. Charged first and counted second:
+        // what is given back at any moment (taken, disposed, or ended for another viewer) was always charged.
+        if (WaitingBytes + length > maxBytes)
         {
             Finish(LiveEnd.TooSlow);
             return false;
         }
 
+        if (_budget is { } budget && !budget.TryCharge(this, length))
+        {
+            overBudget = true;
+            Finish(LiveEnd.TooSlow);
+            return false;
+        }
+
+        Interlocked.Add(ref _waitingBytes, length);
         _channel.Writer.TryWrite(unit);
         return true;
+    }
+
+    /// <summary>The bytes offered to this viewer and not taken yet, as charged to the budget.</summary>
+    internal long WaitingBytes => Interlocked.Read(ref _waitingBytes);
+
+    /// <summary>Whether the shared budget ended this viewer to make room for another.</summary>
+    internal bool EndedForMemory => Volatile.Read(ref _endedForMemory) == 1;
+
+    /// <summary>The shared budget is spent and this viewer holds the most: it is ended as too slow. Safe from any thread.</summary>
+    internal void EndForMemory()
+    {
+        Volatile.Write(ref _endedForMemory, 1);
+        Finish(LiveEnd.TooSlow);
+
+        // What it held is given back now, so the frame that needed the room fits; its session sends none of it.
+        long waiting = Interlocked.Exchange(ref _waitingBytes, 0);
+        if (waiting > 0)
+        {
+            _budget?.Release(waiting);
+        }
+    }
+
+    private int _endedForMemory;
+
+    /// <summary>Called by the hub under its lock as the subscription is disposed: whatever it still holds goes back to the budget.</summary>
+    internal void ReleaseWaiting()
+    {
+        _budget?.Unregister(this);
+        long waiting = Interlocked.Exchange(ref _waitingBytes, 0);
+        if (waiting > 0)
+        {
+            _budget?.Release(waiting);
+        }
     }
 
     /// <summary>Called by the hub under its lock. Only the first reason is kept.</summary>
@@ -165,7 +239,9 @@ public sealed class LiveSubscription : IDisposable
 /// A subscription that was ended but not yet disposed may hold as much again by itself; there are
 /// never more than <c>maxViewers</c> subscriptions that are not disposed, which makes
 /// <c>maxViewers × (gopCacheBytes + maxViewerBytes)</c> the most a hub's viewers can ever hold.
-/// The queue in front of the lock holds <c>maxViewerBytes</c> at most besides.
+/// The queue in front of the lock holds <c>maxViewerBytes</c> at most besides. A <see cref="LiveMemoryBudget"/>
+/// given to the hubs of a process bounds what the viewers of all of them wait on together; a frame that does not
+/// fit ends its viewer as <see cref="LiveEnd.TooSlow"/>, as its own cap would.
 /// </para>
 /// </summary>
 public sealed class LiveHub
@@ -215,11 +291,14 @@ public sealed class LiveHub
     private long _viewersRefused;
     private long _breaks;
     private long _faults;
+    private long _endedForMemory;
+    private readonly LiveMemoryBudget? _budget;
 
     /// <param name="gopCacheBytes">The cap of the GOP cache, which is also the most a viewer's backlog can hold.</param>
     /// <param name="maxViewerBytes">How many bytes of frames may wait for one viewer before it is ended as too slow.</param>
     /// <param name="maxViewers">How many subscriptions may exist at once, counting those that were ended and not yet disposed.</param>
-    public LiveHub(long gopCacheBytes, long maxViewerBytes = DefaultMaxViewerBytes, int maxViewers = DefaultMaxViewers)
+    /// <param name="budget">The memory the viewers of every hub of the process share (<see cref="LiveMemoryBudget"/>); null for none beyond each viewer's cap.</param>
+    public LiveHub(long gopCacheBytes, long maxViewerBytes = DefaultMaxViewerBytes, int maxViewers = DefaultMaxViewers, LiveMemoryBudget? budget = null)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(gopCacheBytes);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxViewerBytes);
@@ -227,8 +306,15 @@ public sealed class LiveHub
         _gopCacheBytes = gopCacheBytes;
         _maxViewerBytes = maxViewerBytes;
         _maxViewers = maxViewers;
+        _budget = budget;
         _cache = new GopCache(gopCacheBytes);
     }
+
+    /// <summary>
+    /// Runs on the thread that holds the lock, after its last look at the queue and before it lets go: the place a frame
+    /// or a mark can be posted and found only by the look after letting go. Null but in a test.
+    /// </summary>
+    internal Action? BeforeRelease { get; set; }
 
     /// <summary>The cache of the current stretch of frames that join up. A new session, or a break, starts a new, empty one.</summary>
     public GopCache Cache
@@ -301,6 +387,9 @@ public sealed class LiveHub
     /// </summary>
     public long Faults => Interlocked.Read(ref _faults);
 
+    /// <summary>How many of the <see cref="SlowViewersEnded"/> were ended because a frame did not fit in the budget all viewers share.</summary>
+    public long ViewersEndedForMemory => Interlocked.Read(ref _endedForMemory);
+
     /// <summary>
     /// A new ingest session: every viewer is ended as <see cref="LiveEnd.Restarted"/>, the cache
     /// starts empty and so does the configuration, which the session's first keyframe brings.
@@ -364,7 +453,8 @@ public sealed class LiveHub
                 return null;
             }
 
-            var subscription = new LiveSubscription(this, configuration, backlog);
+            var subscription = new LiveSubscription(this, configuration, backlog, _budget);
+            _budget?.Register(subscription);
             _viewers.Add(subscription);
             _open++;
             return subscription;
@@ -405,6 +495,7 @@ public sealed class LiveHub
             }
 
             subscription.Disposed = true;
+            subscription.ReleaseWaiting();
             _open--;
             _viewers.Remove(subscription);
             subscription.Finish(LiveEnd.Closed);
@@ -435,6 +526,7 @@ public sealed class LiveHub
         try
         {
             Drain();
+            BeforeRelease?.Invoke();
         }
         finally
         {
@@ -602,10 +694,15 @@ public sealed class LiveHub
         _cache.Append(unit);
         for (int i = _viewers.Count - 1; i >= 0; i--)
         {
-            if (!_viewers[i].Offer(unit, _maxViewerBytes))
+            if (!_viewers[i].Offer(unit, _maxViewerBytes, out bool overBudget))
             {
                 _viewers.RemoveAt(i);
                 _slowViewersEnded++;
+                if (overBudget)
+                {
+                    _endedForMemory++;
+                }
+
             }
         }
     }

@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Sockets;
 using Bullseye.Control.Onvif;
+using Bullseye.Security;
 
 namespace Bullseye.Control.Host.Adoption;
 
@@ -74,35 +75,8 @@ public static class CameraNetwork
     /// <summary>The largest ONVIF reply read; a camera's answers are a few kilobytes.</summary>
     public const int MaxReplyBytes = 1024 * 1024;
 
-    public static bool MayReach(IPAddress address)
-    {
-        ArgumentNullException.ThrowIfNull(address);
-        if (address.IsIPv4MappedToIPv6)
-        {
-            address = address.MapToIPv4();
-        }
-
-        if (address.AddressFamily == AddressFamily.InterNetwork)
-        {
-            byte[] b = address.GetAddressBytes();
-            return b[0] == 10
-                || (b[0] == 172 && b[1] is >= 16 and <= 31)
-                || (b[0] == 192 && b[1] == 168)
-                || (b[0] == 192 && b[1] == 0 && b[2] == 2)
-                || (b[0] == 198 && b[1] == 51 && b[2] == 100)
-                || (b[0] == 203 && b[1] == 0 && b[2] == 113);
-        }
-
-        if (address.AddressFamily == AddressFamily.InterNetworkV6)
-        {
-            byte[] b = address.GetAddressBytes();
-            bool metadata = b[0] == 0xFD && b[1] == 0x00 && b[2] == 0x0E && b[3] == 0xC2;
-            return ((b[0] & 0xFE) == 0xFC && !metadata)
-                || (b[0] == 0x20 && b[1] == 0x01 && b[2] == 0x0D && b[3] == 0xB8);
-        }
-
-        return false;
-    }
+    /// <summary>The rule, which the media core applies too at every connect of a stream: <see cref="CameraAddresses.MayReach"/>.</summary>
+    public static bool MayReach(IPAddress address) => CameraAddresses.MayReach(address);
 
     /// <summary>
     /// What can be judged of a host before connecting: an address literal by <see cref="MayReach"/>;
