@@ -320,6 +320,94 @@ public sealed class MediaControlTests : IAsyncDisposable
         Assert.Equal([(0, 60), (399 * 86_400.0, (399 * 86_400.0) + 60)], Seconds(coverage.Streams[0].Ranges));
     }
 
+    private Wire.FootageReply NextOf(double afterSeconds, int count = 1, Wire.StreamRole role = Wire.StreamRole.Main) => _control.NextFootage(new Wire.NextFootageRequest
+    {
+        CameraId = "yard",
+        Role = role,
+        AfterUnixMs = StartUtc.AddSeconds(afterSeconds).ToUnixTimeMilliseconds(),
+        Count = count,
+    });
+
+    private Wire.FootageReply PreviousOf(double beforeSeconds, int count = 1) => _control.PreviousFootage(new Wire.PreviousFootageRequest
+    {
+        CameraId = "yard",
+        Role = Wire.StreamRole.Main,
+        BeforeUnixMs = StartUtc.AddSeconds(beforeSeconds).ToUnixTimeMilliseconds(),
+        Count = count,
+    });
+
+    [Fact]
+    public void Next_and_previous_footage_come_from_the_index_in_unix_milliseconds_however_far_apart()
+    {
+        Indexed(StreamRole.Main, 0, 60);
+        Indexed(StreamRole.Main, 60, 60);
+        Indexed(StreamRole.Main, 300 * 86_400.0, 60);
+
+        Assert.Equal([(0, 120)], Seconds(NextOf(-86_400).Ranges));
+        Assert.Equal([(0, 120), (300 * 86_400.0, (300 * 86_400.0) + 60)], Seconds(NextOf(-86_400, count: 2).Ranges));
+        Assert.Equal([(300 * 86_400.0, (300 * 86_400.0) + 60)], Seconds(NextOf(120).Ranges));
+        Assert.Equal([(0, 120)], Seconds(PreviousOf(300 * 86_400.0).Ranges));
+        Assert.Empty(NextOf((300 * 86_400.0) + 60).Ranges);
+        Assert.Empty(PreviousOf(0).Ranges);
+        Assert.Empty(NextOf(-86_400, role: Wire.StreamRole.Sub).Ranges);
+    }
+
+    [Fact]
+    public void A_drop_is_a_hole_in_next_and_previous_footage_as_in_coverage()
+    {
+        Indexed(StreamRole.Main, 0, 60);
+        Indexed(StreamRole.Main, 300, 60);
+        _index.Dropped(new DropRange("yard", StreamRole.Main, StartUtc.AddSeconds(300), StartUtc.AddSeconds(310), DropCause.WriterBehind));
+        _index.Dropped(new DropRange("yard", StreamRole.Main, StartUtc.AddSeconds(50), StartUtc.AddSeconds(60), DropCause.StorageFailure));
+
+        // A moment inside the drop: the footage starts again after it, not at the moment.
+        Assert.Equal([(310, 360)], Seconds(NextOf(305).Ranges));
+        Assert.Equal([(310, 360)], Seconds(NextOf(100).Ranges));
+        Assert.Equal([(0, 50)], Seconds(PreviousOf(200).Ranges));
+        Assert.Equal([(0, 50), (310, 360)], Seconds(NextOf(-10, count: 2).Ranges));
+    }
+
+    [Fact]
+    public void A_range_a_drop_takes_whole_leaves_the_next_range_to_answer_with()
+    {
+        Indexed(StreamRole.Main, 0, 60);
+        Indexed(StreamRole.Main, 300, 60);
+        _index.Dropped(new DropRange("yard", StreamRole.Main, StartUtc, StartUtc.AddSeconds(60), DropCause.WriterBehind));
+
+        Assert.Equal([(300, 360)], Seconds(NextOf(-10).Ranges));
+    }
+
+    [Fact]
+    public void The_extent_is_each_streams_oldest_start_and_newest_end()
+    {
+        Assert.Empty(_control.Extent(new Wire.ExtentRequest { CameraId = "yard" }).Streams);
+        Indexed(StreamRole.Main, 0, 60);
+        Indexed(StreamRole.Main, 300 * 86_400.0, 60);
+
+        Wire.StreamExtent extent = Assert.Single(_control.Extent(new Wire.ExtentRequest { CameraId = "yard" }).Streams);
+
+        Assert.Equal(Wire.StreamRole.Main, extent.Role);
+        Assert.Equal([(0, (300 * 86_400.0) + 60)], Seconds([extent.Range]));
+    }
+
+    [Theory]
+    [InlineData("../escape", Wire.StreamRole.Main, 0, 1)]
+    [InlineData("yard", Wire.StreamRole.Unspecified, 0, 1)]
+    [InlineData("yard", Wire.StreamRole.Main, -1, 1)]
+    [InlineData("yard", Wire.StreamRole.Main, 0, 0)]
+    [InlineData("yard", Wire.StreamRole.Main, 0, 11)]
+    public void A_footage_lookup_that_cannot_be_used_is_refused(string camera, Wire.StreamRole role, long atUnixMs, int count)
+    {
+        Assert.Throws<ArgumentException>(() => _control.NextFootage(new Wire.NextFootageRequest { CameraId = camera, Role = role, AfterUnixMs = atUnixMs, Count = count }));
+        Assert.Throws<ArgumentException>(() => _control.PreviousFootage(new Wire.PreviousFootageRequest { CameraId = camera, Role = role, BeforeUnixMs = atUnixMs, Count = count }));
+    }
+
+    [Fact]
+    public void An_extent_of_an_id_that_is_not_a_directory_name_is_refused()
+    {
+        Assert.Throws<ArgumentException>(() => _control.Extent(new Wire.ExtentRequest { CameraId = "../escape" }));
+    }
+
     [Fact]
     public void Holes_are_cut_out_of_ranges_and_what_they_cover_whole_is_gone()
     {

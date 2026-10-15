@@ -19,6 +19,8 @@ public sealed partial class SegmentIndexScaleTests(ITestOutputHelper output) : I
     private const int SegmentsPerStream = 10_000;
     private const int Rows = Cameras * 2 * SegmentsPerStream;
     private const long Minute = 60L * MediaTime.ClockRate;
+    private const int RunMinutes = 60;
+    private const int RunEveryMinutes = 270;
     private static readonly DateTimeOffset T0 = new(2026, 10, 12, 8, 0, 0, TimeSpan.Zero);
 
     private readonly TempDirectory _directory = new();
@@ -34,8 +36,11 @@ public sealed partial class SegmentIndexScaleTests(ITestOutputHelper output) : I
         return connection;
     }
 
-    /// <summary>Writes the rows of a week of sixteen cameras straight into the file, each with the keyframe offsets of a 2 s GOP.</summary>
-    private void Seed()
+    /// <summary>
+    /// Writes the rows of a week of sixteen cameras straight into the file, each with the keyframe offsets of a 2 s GOP.
+    /// The i-th segment of a stream starts <paramref name="minuteOf"/>(i) minutes after <see cref="T0"/>; one after the other by default.
+    /// </summary>
+    private void Seed(Func<int, int>? minuteOf = null)
     {
         SegmentIndex.OpenOrRebuild(IndexPath, new InMemorySegmentStore(), TimeProvider.System, out _).Dispose();
         using SqliteConnection connection = Connect();
@@ -66,7 +71,7 @@ public sealed partial class SegmentIndexScaleTests(ITestOutputHelper output) : I
                     {
                         command.Parameters["$camera"].Value = $"camera-{camera:00}";
                         command.Parameters["$stream"].Value = stream;
-                        command.Parameters["$start"].Value = T0.AddMinutes(i).ToUnixTimeMilliseconds();
+                        command.Parameters["$start"].Value = T0.AddMinutes(minuteOf?.Invoke(i) ?? i).ToUnixTimeMilliseconds();
                         command.ExecuteNonQuery();
                     }
                 }
@@ -110,6 +115,12 @@ public sealed partial class SegmentIndexScaleTests(ITestOutputHelper output) : I
 
         IReadOnlyList<TimeRange> day = Timed("Coverage of one day of one stream", TimeSpan.FromMilliseconds(500), () => index.Coverage("camera-00", StreamRole.Main, T0.AddDays(2), T0.AddDays(3), TimeSpan.FromSeconds(1)));
         Assert.Equal([new TimeRange(T0.AddDays(2), T0.AddDays(3))], day);
+
+        // Finding footage from inside a run of a week: one bounded read, its far end as far as that read reached.
+        IReadOnlyList<TimeRange> inRun = Timed("Next footage from inside a week-long run", TimeSpan.FromMilliseconds(50), () => index.NextFootage("camera-07", StreamRole.Main, middle, 10, TimeSpan.FromSeconds(1)));
+        Assert.Equal([new TimeRange(middle, middle.AddMinutes(SegmentIndex.FootageRows))], inRun);
+        IReadOnlyList<TimeRange> backInRun = Timed("Previous footage from inside a week-long run", TimeSpan.FromMilliseconds(50), () => index.PreviousFootage("camera-07", StreamRole.Main, middle, 10, TimeSpan.FromSeconds(1)));
+        Assert.Equal([new TimeRange(middle.AddMinutes(-SegmentIndex.FootageRows), middle)], backInRun);
 
         Assert.Equal(new IndexTotals(Rows, Rows * 4_000_000L, 0), Timed("Totals", TimeSpan.FromMilliseconds(200), index.Totals));
 
@@ -160,6 +171,75 @@ public sealed partial class SegmentIndexScaleTests(ITestOutputHelper output) : I
         watch.Restart();
         Assert.True(index.Verify());
         output.WriteLine($"Verify, off the start path: {watch.Elapsed.TotalMilliseconds:F1} ms");
+    }
+
+    /// <summary>The median of some reads, after one to open the connection and fill the page cache.</summary>
+    private double Median<T>(string what, Func<T> read)
+    {
+        read();
+        var times = new List<double>();
+        for (int i = 0; i < 25; i++)
+        {
+            var watch = Stopwatch.StartNew();
+            read();
+            times.Add(watch.Elapsed.TotalMilliseconds);
+        }
+
+        times.Sort();
+        double median = times[times.Count / 2];
+        output.WriteLine($"{what}: median {median:F2} ms, slowest {times[^1]:F2} ms");
+        return median;
+    }
+
+    /// <summary>The fixture's rows spread over a month: runs of an hour, one every four and a half hours, as a camera that records on a schedule.</summary>
+    private static int Scheduled(int i) => (i / RunMinutes * RunEveryMinutes) + (i % RunMinutes);
+
+    [Fact]
+    public void Finding_footage_costs_the_same_a_month_back_as_a_day_back_and_coverage_does_not()
+    {
+        Seed(Scheduled);
+        using SegmentIndex index = SegmentIndex.OpenOrRebuild(IndexPath, new InMemorySegmentStore(), TimeProvider.System, out _, fill: false);
+        DateTimeOffset newest = T0.AddMinutes(Scheduled(SegmentsPerStream - 1) + 1);
+        output.WriteLine($"{Rows} rows over {(newest - T0).TotalDays:F1} days, runs of {RunMinutes} min every {RunEveryMinutes} min");
+
+        // In a gap, 30 days and one day before the newest footage.
+        DateTimeOffset monthBack = GapNear(newest.AddDays(-30));
+        DateTimeOffset dayBack = GapNear(newest.AddDays(-1));
+        TimeSpan join = TimeSpan.FromSeconds(1);
+
+        TimeRange next = Assert.Single(index.NextFootage("camera-07", StreamRole.Main, monthBack, 1, join));
+        Assert.True(next.Start > monthBack && next.Start - monthBack < TimeSpan.FromMinutes(RunEveryMinutes), $"Next footage at {next.Start:O} after {monthBack:O}.");
+        Assert.Equal(TimeSpan.FromMinutes(RunMinutes), next.End - next.Start);
+        TimeRange before = Assert.Single(index.PreviousFootage("camera-07", StreamRole.Main, monthBack, 1, join));
+        Assert.Equal(TimeSpan.FromMinutes(RunMinutes), before.End - before.Start);
+        Assert.Equal(10, index.NextFootage("camera-07", StreamRole.Main, monthBack, 10, join).Count);
+        Assert.Equal([new FootageExtent(StreamRole.Main, T0, newest), new FootageExtent(StreamRole.Sub, T0, newest)], index.Extent("camera-07"));
+
+        double nextFar = Median("Next footage 30 days back", () => index.NextFootage("camera-07", StreamRole.Main, monthBack, 1, join));
+        double nextNear = Median("Next footage 1 day back", () => index.NextFootage("camera-07", StreamRole.Main, dayBack, 1, join));
+        double nextTen = Median("Next footage 30 days back, ten ranges", () => index.NextFootage("camera-07", StreamRole.Main, monthBack, 10, join));
+        double previousFar = Median("Previous footage 30 days back", () => index.PreviousFootage("camera-07", StreamRole.Main, monthBack, 1, join));
+        double previousNear = Median("Previous footage 1 day back", () => index.PreviousFootage("camera-07", StreamRole.Main, dayBack, 1, join));
+        double extent = Median("Extent of one camera", () => index.Extent("camera-07"));
+        double coverageFar = Median("Coverage from 30 days back to the newest footage (the old way)", () => index.Coverage("camera-07", StreamRole.Main, monthBack, newest, join));
+        Median("Coverage from 1 day back to the newest footage (the old way)", () => index.Coverage("camera-07", StreamRole.Main, dayBack, newest, join));
+
+        foreach ((string what, double time) in (List<(string, double)>)[("next, 30 days", nextFar), ("next, 1 day", nextNear), ("next, ten ranges", nextTen), ("previous, 30 days", previousFar), ("previous, 1 day", previousNear), ("extent", extent)])
+        {
+            Assert.True(time < 50, $"The lookup ({what}) took {time:F1} ms; the bound is 50 ms.");
+        }
+
+        // About as long however far back: a lookup reads the rows near the moment, never those up to now.
+        Assert.True(nextFar < (3 * nextNear) + 2, $"Next footage took {nextFar:F2} ms 30 days back and {nextNear:F2} ms one day back.");
+        Assert.True(previousFar < (3 * previousNear) + 2, $"Previous footage took {previousFar:F2} ms 30 days back and {previousNear:F2} ms one day back.");
+        Assert.True(coverageFar > nextFar, $"Coverage over 30 days took {coverageFar:F2} ms, next footage {nextFar:F2} ms.");
+
+        DateTimeOffset GapNear(DateTimeOffset moment)
+        {
+            // The middle of the gap after the run that holds or precedes the moment.
+            int minute = (int)(moment - T0).TotalMinutes;
+            return T0.AddMinutes((minute / RunEveryMinutes * RunEveryMinutes) + RunMinutes + ((RunEveryMinutes - RunMinutes) / 2));
+        }
     }
 
     [Fact]
@@ -213,6 +293,10 @@ public sealed partial class SegmentIndexScaleTests(ITestOutputHelper output) : I
         { nameof(SegmentIndexSql.ClosedBefore), SegmentIndexSql.ClosedBefore, "SEARCH segments USING PRIMARY KEY (camera=? AND stream=? AND start_ms>? AND start_ms<?)" },
         { nameof(SegmentIndexSql.OldestFirstPage), SegmentIndexSql.OldestFirstPage, "SCAN segments USING INDEX segments_by_start" },
         { nameof(SegmentIndexSql.OldestNextPage), SegmentIndexSql.OldestNextPage, "SEARCH segments USING INDEX segments_by_start ((start_ms,camera,stream)>(?,?,?))" },
+        { nameof(SegmentIndexSql.Next), SegmentIndexSql.Next, "SEARCH segments USING PRIMARY KEY (camera=? AND stream=? AND start_ms>?)" },
+        { nameof(SegmentIndexSql.Previous), SegmentIndexSql.Previous, "SEARCH segments USING PRIMARY KEY (camera=? AND stream=? AND start_ms<?)" },
+        { nameof(SegmentIndexSql.Oldest), SegmentIndexSql.Oldest, "SEARCH segments USING PRIMARY KEY (camera=? AND stream=?)" },
+        { nameof(SegmentIndexSql.Newest), SegmentIndexSql.Newest, "SEARCH segments USING PRIMARY KEY (camera=? AND stream=?)" },
         { nameof(SegmentIndexSql.FirstStream), SegmentIndexSql.FirstStream, "SCAN segments" },
         { nameof(SegmentIndexSql.NextStream), SegmentIndexSql.NextStream, "SEARCH segments USING PRIMARY KEY ((camera,stream)>(?,?))" },
         { nameof(SegmentIndexSql.DeleteSegment), SegmentIndexSql.DeleteSegment, "SEARCH segments USING PRIMARY KEY (camera=? AND stream=? AND start_ms=?)" },

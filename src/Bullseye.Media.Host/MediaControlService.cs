@@ -20,6 +20,12 @@ public sealed class MediaControlService(MediaControl control) : Wire.MediaCoreCo
 
     public override Task<Wire.SegmentsReply> ListSegments(Wire.SegmentsRequest request, ServerCallContext context) => Guarded(() => Task.FromResult(control.Segments(request)));
 
+    public override Task<Wire.FootageReply> GetNextFootage(Wire.NextFootageRequest request, ServerCallContext context) => Guarded(() => Task.FromResult(control.NextFootage(request)));
+
+    public override Task<Wire.FootageReply> GetPreviousFootage(Wire.PreviousFootageRequest request, ServerCallContext context) => Guarded(() => Task.FromResult(control.PreviousFootage(request)));
+
+    public override Task<Wire.ExtentReply> GetExtent(Wire.ExtentRequest request, ServerCallContext context) => Guarded(() => Task.FromResult(control.Extent(request)));
+
     public override Task<Wire.PreviewReply> StartPreview(Wire.PreviewRequest request, ServerCallContext context)
     {
         ArgumentNullException.ThrowIfNull(context);

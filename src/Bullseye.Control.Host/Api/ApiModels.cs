@@ -177,6 +177,15 @@ public sealed record DropModel(string Role, DateTimeOffset Start, DateTimeOffset
 public sealed record CoverageModel(IReadOnlyList<CoverageStreamModel> Streams, IReadOnlyList<DropModel> Drops);
 
 /// <summary>
+/// The footage of one stream from the start of its oldest segment (<paramref name="Start"/>) to the end of its newest
+/// (<paramref name="End"/>), the one being written included. <paramref name="Role"/> is <c>main</c> or <c>sub</c>.
+/// </summary>
+public sealed record StreamExtentModel(string Role, DateTimeOffset Start, DateTimeOffset End);
+
+/// <summary>How far back and how far forward a camera's footage reaches, per stream; a stream without footage is not listed.</summary>
+public sealed record FootageExtentModel(IReadOnlyList<StreamExtentModel> Streams);
+
+/// <summary>
 /// One segment file. <paramref name="Open"/> is true while it is being written: its
 /// <paramref name="DurationMs"/> and <paramref name="SizeBytes"/> are as of its last whole
 /// fragment, and grow. The file is <c>devices/{id}/recordings/{stream}/{start in Unix ms}.mp4</c>.

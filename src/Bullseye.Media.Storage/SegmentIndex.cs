@@ -19,6 +19,9 @@ public sealed record IndexedSegment(SegmentId Id, long DurationTicks, long SizeB
 /// <summary>Half-open: from <paramref name="Start"/> up to, not including, <paramref name="End"/>.</summary>
 public readonly record struct TimeRange(DateTimeOffset Start, DateTimeOffset End);
 
+/// <summary>The footage of one stream from the start of its oldest segment to the end of its newest.</summary>
+public readonly record struct FootageExtent(StreamRole Stream, DateTimeOffset Oldest, DateTimeOffset Newest);
+
 /// <summary>Why footage that reached the recorder was not stored. The numbers are stored in the index: never change one.</summary>
 public enum DropCause
 {
@@ -113,6 +116,13 @@ public sealed class SegmentIndex : IDisposable
 
     /// <summary>After a row could not be written, the writing thread does not try again for this long, so that it is held up at most one busy wait in this time.</summary>
     internal static readonly TimeSpan RetryWritesEvery = TimeSpan.FromSeconds(5);
+
+    /// <summary>
+    /// The most segments one footage lookup (<see cref="NextFootage"/>, <see cref="PreviousFootage"/>) reads: some 34
+    /// hours of one-minute segments, enough for ten ranges of a camera that records an hour at a time, and still one
+    /// short read (about a millisecond on the small box) however long the run it lands in.
+    /// </summary>
+    internal const int FootageRows = 2_048;
 
     private const long MaxSegmentMs = MaxSegmentTicks / (MediaTime.ClockRate / 1000);
 
@@ -594,6 +604,161 @@ public sealed class SegmentIndex : IDisposable
         }
 
         return ranges;
+    }
+
+    /// <summary>
+    /// Where footage of one stream is next from <paramref name="after"/> on: up to <paramref name="count"/> ranges, oldest
+    /// first, joined like <see cref="Coverage"/> joins them, so that the first range starts where footage starts again
+    /// after a gap and not at the next segment of the same run. A range that holds <paramref name="after"/> starts there,
+    /// as coverage is cut at the start of the range asked for. The segment being written counts with the footage it holds.
+    /// <para>
+    /// One search of the key and no walk: at most <see cref="FootageRows"/> segments are read from <paramref name="after"/>
+    /// on, so the answer costs the same a month back as a minute back. The near edge of every range is exact; the end of
+    /// the last range is as far as those rows reach, which is short of the run's true end when the run is longer. Fewer
+    /// than <paramref name="count"/> ranges come back for the same reason. Empty: no footage after <paramref name="after"/>.
+    /// </para>
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="count"/> is less than one.</exception>
+    public IReadOnlyList<TimeRange> NextFootage(string cameraId, StreamRole stream, DateTimeOffset after, int count, TimeSpan joinWithin)
+    {
+        ArgumentNullException.ThrowIfNull(cameraId);
+        ArgumentOutOfRangeException.ThrowIfLessThan(count, 1);
+        long afterMs = after.ToUnixTimeMilliseconds();
+        IEnumerable<IndexedSegment> segments = Footage(SegmentIndexSql.Next, cameraId, stream, after, DateTimeOffset.MaxValue, newestFirst: false, command =>
+        {
+            // No row is longer than the bound, so none that starts earlier than this can reach past the moment.
+            command.Parameters.AddWithValue("$low", afterMs - MaxSegmentMs);
+            command.Parameters.AddWithValue("$after", afterMs);
+        });
+        var ranges = new List<TimeRange>();
+        foreach (IndexedSegment segment in segments)
+        {
+            DateTimeOffset start = segment.Id.StartUtc < after ? after : segment.Id.StartUtc;
+            DateTimeOffset end = segment.EndUtc;
+            if (end <= start)
+            {
+                continue;
+            }
+
+            if (ranges.Count > 0 && start - ranges[^1].End <= joinWithin)
+            {
+                ranges[^1] = ranges[^1] with { End = end > ranges[^1].End ? end : ranges[^1].End };
+            }
+            else if (ranges.Count == count)
+            {
+                // The range after the last one asked for: the last one ends where it does.
+                break;
+            }
+            else
+            {
+                ranges.Add(new TimeRange(start, end));
+            }
+        }
+
+        return ranges;
+    }
+
+    /// <summary>
+    /// Where footage of one stream was last before <paramref name="before"/>: up to <paramref name="count"/> ranges, oldest
+    /// first, the newest of them the nearest, joined like <see cref="Coverage"/> joins them. A range that holds
+    /// <paramref name="before"/> ends there. The mirror of <see cref="NextFootage"/>, with the same bound: one search of
+    /// the key that reads at most <see cref="FootageRows"/> segments back, so the end of every range is exact and the
+    /// start of the oldest one is as far back as those rows reach. Empty: no footage before <paramref name="before"/>.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="count"/> is less than one.</exception>
+    public IReadOnlyList<TimeRange> PreviousFootage(string cameraId, StreamRole stream, DateTimeOffset before, int count, TimeSpan joinWithin)
+    {
+        ArgumentNullException.ThrowIfNull(cameraId);
+        ArgumentOutOfRangeException.ThrowIfLessThan(count, 1);
+
+        // The first millisecond that is not before the moment given.
+        long beforeMs = before.ToUnixTimeMilliseconds();
+        if (DateTimeOffset.FromUnixTimeMilliseconds(beforeMs) < before)
+        {
+            beforeMs++;
+        }
+
+        IEnumerable<IndexedSegment> segments = Footage(SegmentIndexSql.Previous, cameraId, stream, DateTimeOffset.MinValue, before, newestFirst: true, command => command.Parameters.AddWithValue("$before", beforeMs));
+        var ranges = new List<TimeRange>();
+        foreach (IndexedSegment segment in segments)
+        {
+            DateTimeOffset start = segment.Id.StartUtc;
+            DateTimeOffset end = segment.EndUtc > before ? before : segment.EndUtc;
+            if (end <= start)
+            {
+                continue;
+            }
+
+            if (ranges.Count > 0 && ranges[^1].Start - end <= joinWithin)
+            {
+                ranges[^1] = ranges[^1] with { Start = start < ranges[^1].Start ? start : ranges[^1].Start };
+            }
+            else if (ranges.Count == count)
+            {
+                break;
+            }
+            else
+            {
+                ranges.Add(new TimeRange(start, end));
+            }
+        }
+
+        ranges.Reverse();
+        return ranges;
+    }
+
+    /// <summary>
+    /// The oldest start and the newest end of the footage of each stream of a camera, the segment being written included:
+    /// what the summary of a recording says. Two searches of the key per stream, so it costs no more on a full volume than
+    /// on an empty one. A stream without footage is not in the answer. Segments of one stream do not overlap, so the newest
+    /// segment's end is the stream's.
+    /// </summary>
+    public IReadOnlyList<FootageExtent> Extent(string cameraId)
+    {
+        ArgumentNullException.ThrowIfNull(cameraId);
+        var extents = new List<FootageExtent>(2);
+        foreach (StreamRole stream in (StreamRole[])[StreamRole.Main, StreamRole.Sub])
+        {
+            DateTimeOffset? oldest = null;
+            DateTimeOffset? newest = null;
+            foreach (IndexedSegment segment in OpenIn(cameraId, stream, DateTimeOffset.MinValue, DateTimeOffset.MaxValue))
+            {
+                if (segment.DurationTicks > 0)
+                {
+                    oldest = oldest is { } o && o <= segment.Id.StartUtc ? o : segment.Id.StartUtc;
+                    newest = newest is { } n && n >= segment.EndUtc ? n : segment.EndUtc;
+                }
+            }
+
+            SqliteConnection connection = RentReader();
+            try
+            {
+                foreach (string sql in (string[])[SegmentIndexSql.Oldest, SegmentIndexSql.Newest])
+                {
+                    using SqliteCommand command = Command(connection, sql);
+                    command.Parameters.AddWithValue("$camera", cameraId);
+                    command.Parameters.AddWithValue("$stream", StreamNumber(stream));
+                    using SqliteDataReader reader = command.ExecuteReader();
+                    if (reader.Read())
+                    {
+                        var segment = new IndexedSegment(new SegmentId(cameraId, stream, DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(0))), reader.GetInt64(1), 0, Open: false);
+                        oldest = oldest is { } o && o <= segment.Id.StartUtc ? o : segment.Id.StartUtc;
+                        newest = newest is { } n && n >= segment.EndUtc ? n : segment.EndUtc;
+                    }
+                }
+            }
+            finally
+            {
+                ReturnReader(connection);
+            }
+
+            if (oldest is { } first && newest is { } last)
+            {
+                extents.Add(new FootageExtent(stream, first, last));
+            }
+        }
+
+        return extents;
     }
 
     /// <summary>
@@ -1214,6 +1379,65 @@ public sealed class SegmentIndex : IDisposable
 
         found.Sort(static (a, b) => a.Id.StartUtc.CompareTo(b.Id.StartUtc));
         return found;
+    }
+
+    /// <summary>
+    /// The rows of one stream that a footage lookup's statement gives (oldest first, or newest first), at most
+    /// <see cref="FootageRows"/> of them, read as they are asked for so that a lookup that has its ranges stops reading,
+    /// with the segments in memory that touch [from, to) put in their place. A segment in memory hides a row of the same
+    /// id, as in <see cref="InRange"/>. When the read stopped at its limit, a segment in memory past its last row is left
+    /// out: the rows between are not known, and it would make a gap that is not one.
+    /// </summary>
+    private IEnumerable<IndexedSegment> Footage(string sql, string cameraId, StreamRole stream, DateTimeOffset from, DateTimeOffset to, bool newestFirst, Action<SqliteCommand> bind)
+    {
+        List<IndexedSegment> open = OpenIn(cameraId, stream, from, to);
+        if (newestFirst)
+        {
+            open.Reverse();
+        }
+
+        int nextOpen = 0;
+        int read = 0;
+        SqliteConnection connection = RentReader();
+        try
+        {
+            using SqliteCommand command = Command(connection, sql);
+            command.Parameters.AddWithValue("$camera", cameraId);
+            command.Parameters.AddWithValue("$stream", StreamNumber(stream));
+            command.Parameters.AddWithValue("$limit", FootageRows);
+            bind(command);
+            using SqliteDataReader reader = command.ExecuteReader();
+            while (reader.Read())
+            {
+                read++;
+                var segment = new IndexedSegment(new SegmentId(cameraId, stream, DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(0))), reader.GetInt64(1), reader.GetInt64(2), Open: false);
+                if (open.Exists(other => other.Id == segment.Id))
+                {
+                    continue;
+                }
+
+                while (nextOpen < open.Count && (newestFirst ? open[nextOpen].Id.StartUtc > segment.Id.StartUtc : open[nextOpen].Id.StartUtc < segment.Id.StartUtc))
+                {
+                    yield return open[nextOpen++];
+                }
+
+                yield return segment;
+            }
+        }
+        finally
+        {
+            ReturnReader(connection);
+        }
+
+        if (read == FootageRows)
+        {
+            yield break;
+        }
+
+        while (nextOpen < open.Count)
+        {
+            yield return open[nextOpen++];
+        }
     }
 
     private static bool Touches(IndexedSegment segment, DateTimeOffset from, DateTimeOffset to) =>

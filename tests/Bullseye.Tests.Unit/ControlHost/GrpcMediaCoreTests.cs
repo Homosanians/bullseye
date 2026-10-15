@@ -244,6 +244,9 @@ public sealed class GrpcMediaCoreTests : IDisposable
 
         await Assert.ThrowsAsync<ArgumentException>(() => media.ListSegmentsAsync(new Wire.SegmentsRequest { CameraId = id, Role = Wire.StreamRole.Main }, CancellationToken.None));
         await Assert.ThrowsAsync<ArgumentException>(() => media.GetCoverageAsync(new Wire.CoverageRequest { CameraId = id }, CancellationToken.None));
+        await Assert.ThrowsAsync<ArgumentException>(() => media.GetNextFootageAsync(new Wire.NextFootageRequest { CameraId = id, Role = Wire.StreamRole.Main, Count = 1 }, CancellationToken.None));
+        await Assert.ThrowsAsync<ArgumentException>(() => media.GetPreviousFootageAsync(new Wire.PreviousFootageRequest { CameraId = id, Role = Wire.StreamRole.Main, Count = 1 }, CancellationToken.None));
+        await Assert.ThrowsAsync<ArgumentException>(() => media.GetExtentAsync(new Wire.ExtentRequest { CameraId = id }, CancellationToken.None));
         await Assert.ThrowsAsync<ArgumentException>(() => media.StartPreviewAsync(new Wire.PreviewRequest { PreviewId = id, WaitSeconds = 1 }, CancellationToken.None));
         await Assert.ThrowsAsync<ArgumentException>(() => media.StopPreviewAsync(id, CancellationToken.None));
         await Assert.ThrowsAsync<ArgumentException>(() => media.OpenLiveAsync(id, "main", "ticket", CancellationToken.None));
