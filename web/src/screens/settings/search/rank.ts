@@ -5,14 +5,14 @@ export type Field = 'label' | 'option' | 'value' | 'place' | 'help' | 'keyword';
 
 /**
  * What a match in each kind of text is worth: the label beats an option, an option beats the
- * help, the help beats a hand-written keyword. The current value and the section's name sit
- * between option and help.
+ * help, the help beats a hand-written keyword. The current value sits between option and
+ * help; the card's and page's names count least.
  */
 export const FIELD_WEIGHT: Readonly<Record<Field, number>> = {
   label: 10,
   option: 7,
   value: 6,
-  place: 5,
+  place: 2,
   help: 4,
   keyword: 3,
 };
@@ -65,8 +65,8 @@ export interface CardHit<Card extends string = string> {
 
 /**
  * The cards that hold matching rows, best first, at most `limit`. A card is as good as its best
- * row, with a small bonus for each further matching row, so several weak hits in one card do not
- * beat the one strong hit in another. Equal cards keep the index's order.
+ * row, with a small bonus for each further row that matches as many words, so several weak hits in
+ * one card do not beat the one strong hit in another. Equal cards keep the index's order.
  */
 export function rankCards<Card extends string>(
   rows: readonly IndexedRow<Card>[],
@@ -85,14 +85,12 @@ export function rankCards<Card extends string>(
   return Array.from(byCard, ([card, { order, hits }]) => {
     const best = Math.max(...hits.map((hit) => hit.score));
     const most = Math.max(...hits.map((hit) => hit.matched));
+    const strongest = hits.filter((hit) => hit.matched === most).sort((a, b) => b.score - a.score);
     return {
       card,
       order,
-      score: best + PER_EXTRA_ROW * (hits.length - 1),
-      rows: hits
-        .filter((hit) => hit.matched === most)
-        .sort((a, b) => b.score - a.score)
-        .map((hit) => hit.key),
+      score: best + PER_EXTRA_ROW * (strongest.length - 1),
+      rows: strongest.map((hit) => hit.key),
     };
   })
     .sort((a, b) => b.score - a.score || a.order - b.order)

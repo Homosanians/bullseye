@@ -82,20 +82,22 @@ function undouble(stem: string): string {
 
 /**
  * A simple stem, enough for settings words: lock, locks, locked and locking are "lock"; days is
- * "day"; boxes is "box". Short words stay as they are.
+ * "day"; boxes is "box"; recordings is "record". Short words stay as they are.
  */
 export function stem(word: string): string {
   if (word.length <= 3 || /^\d+$/.test(word)) return word;
-  if (word.endsWith('ies') && word.length > 4) return `${word.slice(0, -3)}y`;
-  if (word.endsWith('ing') && word.length > 5 && VOWEL.test(word.slice(0, -3))) {
-    return undouble(word.slice(0, -3));
+  // The plural first, then a verb's ending: "recordings" → "recording" → "record".
+  let base = word;
+  if (base.endsWith('ies') && base.length > 4) base = `${base.slice(0, -3)}y`;
+  else if (/(?:x|z|ch|sh|ss)es$/.test(base)) base = base.slice(0, -2);
+  else if (base.endsWith('s') && !/(?:ss|us|is)$/.test(base)) base = base.slice(0, -1);
+  if (base.endsWith('ing') && base.length > 5 && VOWEL.test(base.slice(0, -3))) {
+    return undouble(base.slice(0, -3));
   }
-  if (word.endsWith('ed') && word.length > 4 && VOWEL.test(word.slice(0, -2))) {
-    return undouble(word.slice(0, -2));
+  if (base.endsWith('ed') && base.length > 4 && VOWEL.test(base.slice(0, -2))) {
+    return undouble(base.slice(0, -2));
   }
-  if (word.endsWith('es') && /(?:[sxz]|ch|sh)es$/.test(word)) return word.slice(0, -2);
-  if (word.endsWith('s') && !/(?:ss|us|is)$/.test(word)) return word.slice(0, -1);
-  return word;
+  return base;
 }
 
 /**

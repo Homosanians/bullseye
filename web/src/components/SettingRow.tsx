@@ -112,6 +112,7 @@ export function SettingRow({
     <div
       className={cx(styles.row, stack && styles.stacked, lit && styles.lit, className)}
       data-setting-path={path}
+      data-setting-row={path ?? `label:${label}`}
       data-search-hit={lit ? '' : undefined}
     >
       <div className={styles.label}>
