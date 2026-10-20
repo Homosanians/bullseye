@@ -14,6 +14,7 @@ import {
   PROBLEM_CAMERA_LOGIN_REFUSED,
   PROBLEM_CAMERA_UNREACHABLE,
   PROBLEM_NOT_FOUND,
+  PROBLEM_SCAN_RUNNING,
   PROBLEM_SESSION_REQUIRED,
   PROBLEM_SETTINGS_CHANGED,
   PROBLEM_SETTINGS_UNREADABLE,
@@ -31,9 +32,11 @@ import {
   type DiscoveredCamera,
   type FieldError,
   type HealthAlert,
+  type PortTried,
   type ProblemDetails,
   type RecordedSegment,
   type RouteKey,
+  type Scan,
   type Session,
   type Settings,
   type StreamProfile,
@@ -108,8 +111,16 @@ function stream(
 interface SimulatedCamera extends DiscoveredCamera {
   /** False for a camera on another subnet: multicast discovery misses it, its address finds it. */
   discoverable: boolean;
+  /** The port of its ONVIF service. */
+  port: number;
   profiles: StreamProfile[];
 }
+
+/** The ports a probe without a port tries, in order, as the server does; the last two HTTPS. */
+export const MOCK_KNOWN_PORTS = [80, 8080, 8000, 8899, 2020, 5000, 6688, 10080, 443, 8443];
+
+/** How many polls of `GET discovery/scan` a scan of the mock takes to end. */
+export const MOCK_SCAN_POLLS = 2;
 
 const CAMERAS: SimulatedCamera[] = [
   {
@@ -118,6 +129,7 @@ const CAMERAS: SimulatedCamera[] = [
     model: 'Bullet 4K',
     address: '192.168.1.61',
     discoverable: true,
+    port: 80,
     profiles: [
       profile('profile_1', 'Main stream', 'H.265', 3840, 2160, 20),
       profile('profile_2', 'Sub stream', 'H.264', 640, 360, 15),
@@ -130,6 +142,7 @@ const CAMERAS: SimulatedCamera[] = [
     model: 'Dome 2K',
     address: '192.168.1.62',
     discoverable: true,
+    port: 80,
     profiles: [
       profile('profile_1', 'Main stream', 'H.264', 2560, 1440, 25),
       profile('profile_2', 'Sub stream', 'H.264', 704, 480, 12),
@@ -141,6 +154,7 @@ const CAMERAS: SimulatedCamera[] = [
     model: 'Turret HD',
     address: '192.168.1.63',
     discoverable: true,
+    port: 80,
     profiles: [profile('profile_1', 'Main stream', 'H.264', 1920, 1080, 25)],
   },
   {
@@ -149,12 +163,71 @@ const CAMERAS: SimulatedCamera[] = [
     model: 'Dome 2K',
     address: '10.0.8.15',
     discoverable: false,
+    port: 80,
     profiles: [
       profile('profile_1', 'Main stream', 'H.264', 2560, 1440, 25),
       profile('profile_2', 'Sub stream', 'H.264', 640, 360, 15),
     ],
   },
+  {
+    // ONVIF on a usual port other than 80: its address alone finds it.
+    id: 'found-gate',
+    name: 'Gate',
+    model: 'Bullet 2K',
+    address: '10.0.8.20',
+    discoverable: false,
+    port: 8899,
+    profiles: [profile('profile_1', 'Main stream', 'H.264', 2560, 1440, 25)],
+  },
+  {
+    // ONVIF on a port no camera is looked for on: only a scan of its ports finds it.
+    id: 'found-pier',
+    name: 'Pier',
+    model: 'Turret HD',
+    address: '10.0.8.30',
+    discoverable: false,
+    port: 34567,
+    profiles: [profile('profile_1', 'Main stream', 'H.264', 1920, 1080, 25)],
+  },
 ];
+
+/** What one port of a simulated host answers, in the server's words. */
+function portTried(port: number, onvif: boolean): PortTried {
+  return {
+    port,
+    secure: port === 443 || port === 8443,
+    answer: onvif ? 'onvif' : 'nothing',
+    words: onvif ? `Port ${port} answers ONVIF.` : `Nothing answered on port ${port}.`,
+  };
+}
+
+/** The server's sentence for ports that answered nothing: "80, 8080 and 8000 (3 ports)". */
+function nothingOn(ports: number[]): string {
+  if (ports.length === 1) return `Nothing answered on port ${String(ports[0])}.`;
+  const words = ports.map(String);
+  return `Nothing answered on ${words.slice(0, -1).join(', ')} and ${words[words.length - 1] ?? ''} (${String(ports.length)} ports).`;
+}
+
+/** A private IPv4 address of the kinds the mock knows. */
+const isPrivate = (address: string) => /^(10|192\.168|172\.(1[6-9]|2\d|3[01]))\./.test(address);
+
+/** The /24 to /22 network of a range such as "10.0.8.0/24", or null. */
+function parseRange(range: string): { base: number; prefix: number } | null {
+  const match = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?:\/(\d{1,2}))?$/.exec(range.trim());
+  if (!match) return null;
+  const parts = match.slice(1, 5).map(Number);
+  const prefix = match[5] === undefined ? 24 : Number(match[5]);
+  if (parts.some((part) => part > 255) || prefix < 22 || prefix > 32) return null;
+  if (!isPrivate(parts.join('.'))) return null;
+  const number = parts.reduce((sum, part) => sum * 256 + part, 0);
+  const size = 2 ** (32 - prefix);
+  return { base: number - (number % size), prefix };
+}
+
+function inRange(address: string, range: { base: number; prefix: number }): boolean {
+  const number = address.split('.').reduce((sum, part) => sum * 256 + Number(part), 0);
+  return number >= range.base && number < range.base + 2 ** (32 - range.prefix);
+}
 
 function profile(
   token: string,
@@ -167,8 +240,8 @@ function profile(
   return { token, name, codec, width, height, frameRate };
 }
 
-function toDiscovered({ id, name, model, address }: SimulatedCamera): DiscoveredCamera {
-  return { id, name, model, address };
+function toDiscovered({ id, name, model, address, port }: SimulatedCamera): DiscoveredCamera {
+  return { id, name, model, address, port, secure: false };
 }
 
 const pixels = (profile: StreamProfile) => (profile.width ?? 0) * (profile.height ?? 0);
@@ -184,7 +257,7 @@ function defaultRoles(profiles: StreamProfile[]) {
 // ---------- Typed answers ----------
 
 type Answer<Body> =
-  | { kind: 'ok'; status: 200 | 201 | 204; body: Body }
+  | { kind: 'ok'; status: 200 | 201 | 202 | 204; body: Body }
   | { kind: 'problem'; problem: ProblemDetails };
 
 /** One handler per route, each bound to that route's request and response types. */
@@ -196,7 +269,7 @@ export type MockHandlers = {
   ) => Answer<ApiRoutes[Key]['response']>;
 };
 
-function ok<Body>(status: 200 | 201, body: Body): Answer<Body> {
+function ok<Body>(status: 200 | 201 | 202, body: Body): Answer<Body> {
   return { kind: 'ok', status, body };
 }
 
@@ -323,6 +396,15 @@ export function createMockControlPlane(now: number = Date.now()): MockControlPla
   const adopted = new Map<string, string>();
   const isAdopted = (cameraId: string) => [...adopted.values()].includes(cameraId);
   const notAdopted = () => CAMERAS.filter((camera) => !isAdopted(camera.id));
+  /** The box's one scan: running or the last one. A scan ends after `MOCK_SCAN_POLLS` polls. */
+  let scan: (Scan & { polls: number; found: SimulatedCamera[]; result: string }) | null = null;
+  /** Cameras a network scan found: listed with the discovered ones. */
+  const foundByScans = new Set<string>();
+  const scanView = (): Scan => {
+    if (!scan) throw new Error('No scan');
+    const { kind, state, done, total, cameras, message, openPorts } = scan;
+    return { kind, state, done, total, cameras, message, openPorts };
+  };
   const missing = () => notFound('The adoption was not found');
   const deviceMissing = () => notFound('The device was not found');
 
@@ -606,27 +688,164 @@ export function createMockControlPlane(now: number = Date.now()): MockControlPla
     'GET discovery/cameras': () =>
       ok(200, {
         items: notAdopted()
-          .filter((camera) => camera.discoverable)
+          .filter((camera) => camera.discoverable || foundByScans.has(camera.id))
           .map(toDiscovered),
       }),
 
     'POST discovery/probe': (request) => {
-      const address = request.address.trim().toLowerCase();
-      if (address === '') {
+      const typed = request.address.trim().toLowerCase();
+      const [host = '', typedPort] = typed.split(':');
+      if (host === '') {
         return invalid('Give an address', [
           { path: 'address', message: 'Give the camera address.' },
         ]);
       }
-      const camera = CAMERAS.find((candidate) => candidate.address === address);
-      if (camera && isAdopted(camera.id)) {
-        return problem(409, 'The camera is a device already', { type: PROBLEM_CAMERA_EXISTS });
+      const inAddress = typedPort === undefined ? undefined : Number(typedPort);
+      const port = request.port ?? inAddress;
+      if (
+        port !== undefined &&
+        (!Number.isInteger(port) ||
+          port < 1 ||
+          port > 65535 ||
+          (inAddress !== undefined && inAddress !== port))
+      ) {
+        return invalid('The request cannot be used as it is', [
+          {
+            path: 'port',
+            message: 'Give a port from 1 to 65535, or leave it empty to try the usual ONVIF ports.',
+          },
+        ]);
       }
-      return camera
-        ? ok(200, toDiscovered(camera))
-        : problem(422, 'No camera answered at that address', {
-            type: PROBLEM_CAMERA_UNREACHABLE,
-            detail: 'Check the address, and that this box can reach the camera.',
-          });
+      const camera = CAMERAS.find((candidate) => candidate.address === host);
+      const ports = port === undefined ? MOCK_KNOWN_PORTS : [port];
+      const tried: PortTried[] = [];
+      for (const candidate of ports) {
+        const onvif = camera?.port === candidate;
+        tried.push(portTried(candidate, onvif));
+        if (onvif) break;
+      }
+      if (camera && tried.some((answer) => answer.answer === 'onvif')) {
+        if (isAdopted(camera.id)) {
+          return problem(409, 'The camera is a device already', { type: PROBLEM_CAMERA_EXISTS });
+        }
+        return ok(200, { ...toDiscovered(camera), tried });
+      }
+      return problem(422, 'No camera answered at that address', {
+        type: PROBLEM_CAMERA_UNREACHABLE,
+        detail: nothingOn(ports),
+        hints:
+          port === undefined
+            ? [
+                'Check the address, that ONVIF is switched on in the camera, and that this box can reach it.',
+                "If the camera's ONVIF service is on another port, give that port, or scan this camera's ports.",
+              ]
+            : [
+                'Check the address and the port, that ONVIF is switched on in the camera, and that this box can reach it.',
+              ],
+        tried,
+      });
+    },
+
+    'GET discovery/networks': () =>
+      ok(200, { suggested: '10.0.8.0/24', networks: ['172.18.0.0/24'], inContainer: true }),
+
+    'POST discovery/scan': (request) => {
+      if (scan?.state === 'running') {
+        return problem(409, 'A scan is running already', {
+          type: PROBLEM_SCAN_RUNNING,
+          detail: 'The box runs one scan at a time. Wait for it, or cancel it first.',
+        });
+      }
+      if (request.kind === 'ports') {
+        const host = (request.address ?? '').trim();
+        if (!isPrivate(host) || host.includes(':')) {
+          return invalid('The request cannot be used as it is', [
+            {
+              path: 'address',
+              message:
+                'The box only reaches cameras on your local network: a private address (such as 192.168.x.x or 10.x.x.x) or a name that resolves to one.',
+            },
+          ]);
+        }
+        const camera = notAdopted().find((candidate) => candidate.address === host);
+        scan = {
+          kind: 'ports',
+          state: 'running',
+          done: 0,
+          total: 65535,
+          cameras: [],
+          message: null,
+          openPorts: null,
+          polls: 0,
+          found: camera ? [camera] : [],
+          result: camera
+            ? `Found ONVIF on port ${String(camera.port)}.`
+            : 'No port is open on that address. Check that the camera is on and that this box can reach it.',
+        };
+        return ok(202, scanView());
+      }
+      const range = request.kind === 'network' ? parseRange(request.range ?? '') : null;
+      if (!range) {
+        return invalid('The request cannot be used as it is', [
+          {
+            path: request.kind === 'network' ? 'range' : 'kind',
+            message:
+              'Give a private IPv4 network such as 192.168.1.0/24, at most a /22 (1024 addresses).',
+          },
+        ]);
+      }
+      const found = notAdopted().filter(
+        (camera) =>
+          !camera.discoverable &&
+          inRange(camera.address, range) &&
+          MOCK_KNOWN_PORTS.includes(camera.port),
+      );
+      const size = 2 ** (32 - range.prefix);
+      scan = {
+        kind: 'network',
+        state: 'running',
+        done: 0,
+        total: range.prefix >= 31 ? size : size - 2,
+        cameras: [],
+        message: null,
+        openPorts: null,
+        polls: 0,
+        found,
+        result:
+          found.length === 0
+            ? `No ONVIF camera answered among ${String(size - 2)} addresses.`
+            : found.length === 1
+              ? 'Found 1 camera.'
+              : `Found ${String(found.length)} cameras.`,
+      };
+      return ok(202, scanView());
+    },
+
+    'GET discovery/scan': () => {
+      if (!scan) return notFound('A scan was not found');
+      if (scan.state === 'running') {
+        scan.polls += 1;
+        scan.done = Math.min(scan.total, Math.round((scan.total * scan.polls) / MOCK_SCAN_POLLS));
+        if (scan.polls >= MOCK_SCAN_POLLS) {
+          scan.state = 'done';
+          scan.cameras = scan.found.map(toDiscovered);
+          scan.message = scan.result;
+          if (scan.kind === 'ports') {
+            scan.openPorts = scan.found.length > 0 ? [554, ...scan.found.map((c) => c.port)] : [];
+          } else {
+            for (const camera of scan.found) foundByScans.add(camera.id);
+          }
+        }
+      }
+      return ok(200, scanView());
+    },
+
+    'DELETE discovery/scan': () => {
+      if (scan?.state === 'running') {
+        scan.state = 'cancelled';
+        scan.message = 'The scan was cancelled.';
+      }
+      return noContent;
     },
 
     'POST adoptions': (request) => {
