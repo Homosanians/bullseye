@@ -269,26 +269,40 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
   const cameraName = names.get(decodeURIComponent(sub)) ?? 'this camera';
 
   function content() {
-    if (searching) {
-      if (global.settings === null) return <ScopeLoading scope={global} />;
-      return (
-        <SearchResults
-          text={query}
-          search={search}
-          scope={global}
-          health={health}
-          onJump={jump}
-          onQuery={(next) => {
-            changeQuery(next);
-            searchField.current?.focus();
-          }}
-          onLeaveTop={() => {
-            searchField.current?.focus();
-          }}
-        />
-      );
+    if ((searching || needsGlobal) && global.settings === null) {
+      return <ScopeLoading scope={global} />;
     }
-    if (needsGlobal && global.settings === null) return <ScopeLoading scope={global} />;
+    return (
+      <>
+        {searching && (
+          <SearchResults
+            text={query}
+            search={search}
+            scope={global}
+            health={health}
+            onJump={jump}
+            onQuery={(next) => {
+              changeQuery(next);
+              searchField.current?.focus();
+            }}
+            onLeaveTop={() => {
+              searchField.current?.focus();
+            }}
+          />
+        )}
+        {/*
+         * While searching the page goes, its rows being in the results, except an open camera's
+         * panel: hidden, not closed, so its unsaved edits stay. The wrapper keeps it in place.
+         */}
+        <div hidden={searching} className={styles.page}>
+          {(!searching || section?.id === 'cameras') && page()}
+        </div>
+      </>
+    );
+  }
+
+  /** The current section's page. */
+  function page() {
     switch (section?.id) {
       case 'recording':
         return <RecordingSection scope={global} />;

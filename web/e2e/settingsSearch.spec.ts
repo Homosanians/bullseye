@@ -87,7 +87,7 @@ for (const width of [375, 1280]) {
 
     // Nothing found, with a long word, does not push the page sideways either.
     await field.fill('supercalifragilisticexpialidociousandmoresupercalifragilistic');
-    await expect(page.getByText(/^No settings match/)).toBeVisible();
+    await expect(page.getByText(/^Try other words/)).toBeVisible();
     await expectNoSidewaysScroll(page);
   });
 }

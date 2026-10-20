@@ -257,6 +257,11 @@
 
 /* ---------- Search results (Task 48) ---------- */
 
+/* The section's page: no box of its own while shown; hidden while the search shows. */
+.page:not([hidden]) {
+  display: contents;
+}
+
 .results {
   display: flex;
   flex-direction: column;

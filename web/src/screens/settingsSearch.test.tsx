@@ -154,6 +154,31 @@ describe('opening the search', () => {
     expect(window.location.hash).toBe('#/settings/recording');
   });
 
+  test("a camera's open panel keeps its unsaved edit through a search", async () => {
+    const user = userEvent.setup();
+    window.location.hash = '#/settings/cameras';
+    renderSettings();
+    const table = await screen.findByRole('table', { name: 'Cameras' });
+    await user.click(await within(table).findByRole('button', { name: 'Gate' }));
+    const panel = await screen.findByRole('complementary', { name: 'Gate' });
+    await user.click(within(panel).getByRole('tab', { name: 'Settings' }));
+    const form = await within(panel).findByRole('form', { name: 'Gate settings' });
+    const days = within(form).getByRole('spinbutton', { name: 'Total days' });
+    await user.clear(days);
+    await user.type(days, '7');
+
+    await user.type(field(), 'audio');
+    await results();
+    expect(screen.queryByRole('complementary', { name: 'Gate' })).not.toBeInTheDocument();
+    await user.keyboard('{Escape}');
+
+    expect(
+      within(await screen.findByRole('complementary', { name: 'Gate' })).getByRole('spinbutton', {
+        name: 'Total days',
+      }),
+    ).toHaveValue(7);
+  });
+
   test('a link in the menu leaves the search for its page', async () => {
     window.location.hash = '#/settings?q=audio';
     renderSettings();

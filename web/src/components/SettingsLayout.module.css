@@ -33,6 +33,11 @@
   margin-bottom: var(--space-3);
 }
 
+/* The field fills the menu's width, as the items do. */
+.search > div {
+  width: 100%;
+}
+
 /* Groups: a 1 px divider with 12 px above and below. */
 .group + .group {
   margin-top: var(--space-3);
