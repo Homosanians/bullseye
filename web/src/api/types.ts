@@ -54,7 +54,7 @@ export const PROBLEM_CAMERA_UNREACHABLE = 'urn:bullseye:problem:camera-unreachab
 /** 409: the recorder previews as many cameras as it may; close another wizard and test again. */
 /** 409: a scan for cameras is running already; the box runs one at a time. */
 export const PROBLEM_SCAN_RUNNING = 'urn:bullseye:problem:scan-running';
-export const PROBLEM_PREVIEWS_BUSY ='urn:bullseye:problem:previews-busy';
+export const PROBLEM_PREVIEWS_BUSY = 'urn:bullseye:problem:previews-busy';
 /** 401: there is no session, or it ended. The only 401 the API sends. */
 export const PROBLEM_SESSION_REQUIRED = 'urn:bullseye:problem:session-required';
 /** 422: the user name or password of this site is wrong. Not a 401: there was no session to lose. */

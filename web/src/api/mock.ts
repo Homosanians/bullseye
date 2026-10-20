@@ -784,11 +784,11 @@ export function createMockControlPlane(now: number = Date.now()): MockControlPla
         };
         return ok(202, scanView());
       }
-      const range = request.kind === 'network' ? parseRange(request.range ?? '') : null;
+      const range = parseRange(request.range ?? '');
       if (!range) {
         return invalid('The request cannot be used as it is', [
           {
-            path: request.kind === 'network' ? 'range' : 'kind',
+            path: 'range',
             message:
               'Give a private IPv4 network such as 192.168.1.0/24, at most a /22 (1024 addresses).',
           },

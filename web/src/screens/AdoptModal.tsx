@@ -4,10 +4,15 @@ import { ApiError } from '../api/client';
 import { useApi } from '../api/context';
 import {
   PROBLEM_CAMERA_LOGIN_REFUSED,
+  PROBLEM_CAMERA_UNREACHABLE,
   PROBLEM_VALIDATION,
   type Adoption,
   type Device,
   type DiscoveredCamera,
+  type Scan,
+  type ScanKind,
+  type ScanNetworks,
+  type StartScanRequest,
   type StreamRole,
   type StreamTest,
   type StreamTestResult,
@@ -222,6 +227,43 @@ type Discovery =
   | { status: 'failed'; error: unknown }
   | { status: 'done'; cameras: DiscoveredCamera[] };
 
+/** How often a running scan is asked how far it is. */
+export const SCAN_POLL_MS = 1000;
+
+type ScanView =
+  | { status: 'idle' }
+  | { status: 'starting'; kind: ScanKind }
+  | { status: 'running' | 'ended'; scan: Scan }
+  | { status: 'failed'; error: unknown };
+
+/** What the find step says when multicast discovery found nothing. */
+export const NO_MULTICAST =
+  "Automatic discovery needs the box on the cameras' network (host networking on Linux). Scan your network instead.";
+
+/** Two found cameras are one when they have the same host and port. */
+const sameCamera = (one: DiscoveredCamera, other: DiscoveredCamera) =>
+  one.address.toLowerCase() === other.address.toLowerCase() &&
+  (one.port ?? null) === (other.port ?? null);
+
+/** The port typed into the port field: undefined for none, null when it is not a port. */
+function typedPort(text: string): number | undefined | null {
+  const trimmed = text.trim();
+  if (trimmed === '') return undefined;
+  if (!/^\d{1,5}$/.test(trimmed)) return null;
+  const port = Number(trimmed);
+  return port >= 1 && port <= 65535 ? port : null;
+}
+
+/** True when an address names a port of its own ("host:port", "[v6]:port"). */
+const namesPort = (address: string) =>
+  address.startsWith('[') ? /\]:\d*$/.test(address) : address.includes(':');
+
+function scanWords(scan: Scan): string {
+  const percent = scan.total > 0 ? Math.floor((scan.done / scan.total) * 100) : 0;
+  const what = scan.kind === 'ports' ? "Scanning this camera's ports" : 'Scanning the network';
+  return `${what}… ${String(percent)} %`;
+}
+
 function FindStep({
   onClose,
   onPick,
@@ -234,10 +276,20 @@ function FindStep({
   const api = useApi();
   const [discovery, setDiscovery] = useState<Discovery>({ status: 'looking' });
   const [address, setAddress] = useState('');
+  const [port, setPort] = useState('');
+  const [portError, setPortError] = useState<string | null>(null);
   const [probing, setProbing] = useState(false);
   const [probeError, setProbeError] = useState<unknown>(null);
+  // The host a probe without a port found nothing at: the one a port scan is offered for.
+  const [unanswered, setUnanswered] = useState<string | null>(null);
+  const [scan, setScan] = useState<ScanView>({ status: 'idle' });
+  const [networkOpen, setNetworkOpen] = useState(false);
+  const [range, setRange] = useState('');
+  const [networks, setNetworks] = useState<ScanNetworks | null>(null);
   const list = useRef<HTMLUListElement>(null);
   const addressField = useRef<HTMLInputElement>(null);
+  // True while a scan this step started runs: leaving cancels it.
+  const ownScan = useRef(false);
 
   useEffect(() => {
     let current = true;
@@ -254,6 +306,61 @@ function FindStep({
     };
   }, [api]);
 
+  // The range to offer: the box's address from its settings, or its own network.
+  useEffect(() => {
+    let current = true;
+    api.getScanNetworks().then(
+      (known) => {
+        if (!current) return;
+        setNetworks(known);
+        setRange((typed) => (typed === '' ? (known.suggested ?? '') : typed));
+      },
+      () => undefined,
+    );
+    return () => {
+      current = false;
+    };
+  }, [api]);
+
+  // A running scan is asked how far it is, once a second, until it ends.
+  const scanning = scan.status === 'running';
+  useEffect(() => {
+    if (!scanning) return;
+    let current = true;
+    const timer = setTimeout(() => {
+      api.getScan().then(
+        (now) => {
+          if (!current) return;
+          if (now === null) {
+            ownScan.current = false;
+            setScan({ status: 'idle' });
+            return;
+          }
+          if (now.state !== 'running') ownScan.current = false;
+          setScan({ status: now.state === 'running' ? 'running' : 'ended', scan: now });
+        },
+        (error: unknown) => {
+          if (current) setScan({ status: 'failed', error });
+        },
+      );
+    }, SCAN_POLL_MS);
+    return () => {
+      current = false;
+      clearTimeout(timer);
+    };
+  }, [api, scan, scanning]);
+
+  // Leaving the step cancels the scan it started; nobody would see what it finds.
+  useEffect(
+    () => () => {
+      if (ownScan.current) {
+        ownScan.current = false;
+        api.cancelScan().catch(() => undefined);
+      }
+    },
+    [api],
+  );
+
   // The dialog opens before the list exists, with the focus on the dialog itself.
   // When discovery ends, the focus goes to the first camera, or to the address field
   // when there is none. A user who has already moved on is left alone.
@@ -267,15 +374,63 @@ function FindStep({
     event.preventDefault();
     const wanted = address.trim();
     if (wanted === '' || probing) return;
+    const given = typedPort(port);
+    if (given === null) {
+      setPortError('Give a port from 1 to 65535, or leave it empty.');
+      return;
+    }
+    setPortError(null);
     setProbing(true);
     setProbeError(null);
-    api.probeCamera({ address: wanted }).then(onPick, (error: unknown) => {
-      setProbing(false);
-      setProbeError(error);
-    });
+    setUnanswered(null);
+    api
+      .probeCamera(given === undefined ? { address: wanted } : { address: wanted, port: given })
+      .then(onPick, (error: unknown) => {
+        setProbing(false);
+        setProbeError(error);
+        // Nothing answered on the usual ports: every port of the camera can be tried.
+        if (
+          given === undefined &&
+          !namesPort(wanted) &&
+          error instanceof ApiError &&
+          error.problem.type === PROBLEM_CAMERA_UNREACHABLE
+        ) {
+          setUnanswered(wanted);
+        }
+      });
   }
 
-  const cameras = discovery.status === 'done' ? discovery.cameras : null;
+  function startScan(request: StartScanRequest) {
+    if (scan.status === 'running' || scan.status === 'starting') return;
+    setScan({ status: 'starting', kind: request.kind });
+    api.startScan(request).then(
+      (started) => {
+        ownScan.current = started.state === 'running';
+        setScan({ status: started.state === 'running' ? 'running' : 'ended', scan: started });
+      },
+      (error: unknown) => {
+        setScan({ status: 'failed', error });
+      },
+    );
+  }
+
+  function cancelScan() {
+    api.cancelScan().catch(() => undefined);
+  }
+
+  const discovered = discovery.status === 'done' ? discovery.cameras : null;
+  const scanned = scan.status === 'running' || scan.status === 'ended' ? scan.scan.cameras : [];
+  const cameras =
+    discovered === null
+      ? scanned.length > 0
+        ? scanned
+        : null
+      : [
+          ...discovered,
+          ...scanned.filter((found) => !discovered.some((known) => sameCamera(known, found))),
+        ];
+  const noneByMulticast = discovered?.length === 0;
+  const busy = scan.status === 'running' || scan.status === 'starting';
 
   return (
     <Modal title="Add camera" onClose={onClose} initialFocus="dialog">
@@ -287,6 +442,7 @@ function FindStep({
       </Status>
       {discovery.status === 'failed' && <Problem message={describeError(discovery.error)} />}
       {cameras?.length === 0 && <p className={styles.message}>No new cameras were found.</p>}
+      {noneByMulticast && <p className={`${styles.wizardNote} ${styles.textSm}`}>{NO_MULTICAST}</p>}
       {cameras && cameras.length > 0 && (
         <ul ref={list} className={styles.cameraList} aria-label="Cameras found">
           {cameras.map((camera) => (
@@ -300,14 +456,18 @@ function FindStep({
               >
                 <Icon icon={Cctv} />
                 {camera.name}
-                <span className={styles.cameraRowEnd}>{camera.address}</span>
+                <span className={styles.cameraRowEnd}>
+                  {camera.port != null && camera.port !== 80
+                    ? `${camera.address}:${String(camera.port)}`
+                    : camera.address}
+                </span>
               </button>
             </li>
           ))}
         </ul>
       )}
 
-      {/* Discovery is multicast and stops at the subnet; an address reaches further. */}
+      {/* Discovery is multicast and stops at the subnet (and at a container's bridge); an address reaches further. */}
       <form className={styles.addByAddress} onSubmit={probe}>
         <TextInput
           ref={addressField}
@@ -321,11 +481,110 @@ function FindStep({
             setAddress(event.target.value);
           }}
         />
+        <TextInput
+          label="Port (optional)"
+          name="camera-port"
+          className={styles.portField}
+          inputMode="numeric"
+          autoComplete="off"
+          {...MACHINE_TEXT}
+          value={port}
+          error={portError ?? undefined}
+          onChange={(event) => {
+            setPort(event.target.value);
+            setPortError(null);
+          }}
+        />
         <Button type="submit" disabled={address.trim() === '' || probing}>
           Find
         </Button>
       </form>
+      <p className={`${styles.wizardHint} ${styles.textSm}`}>
+        A port may be given here or as address:port. Without one, the usual ONVIF ports are tried.
+      </p>
+      <Status className={styles.message}>{probing ? 'Trying the camera’s ports…' : null}</Status>
       {probeError !== null && <Problem message={describeError(probeError)} />}
+      {unanswered !== null && !busy && (
+        <div className={styles.scanOffer}>
+          <Button
+            onClick={() => {
+              startScan({ kind: 'ports', address: unanswered });
+            }}
+          >
+            Scan this camera’s ports
+          </Button>
+          <span className={`${styles.wizardHint} ${styles.textSm}`}>
+            Tries every port of the camera. Takes about a minute.
+          </span>
+        </div>
+      )}
+
+      <div className={styles.wizardAlternative}>
+        {networkOpen || noneByMulticast ? (
+          <form
+            className={styles.addByAddress}
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (range.trim() !== '') startScan({ kind: 'network', range: range.trim() });
+            }}
+          >
+            <TextInput
+              label="Network to scan"
+              name="scan-range"
+              placeholder="192.168.1.0/24"
+              autoComplete="off"
+              {...MACHINE_TEXT}
+              value={range}
+              onChange={(event) => {
+                setRange(event.target.value);
+              }}
+            />
+            <Button type="submit" disabled={range.trim() === '' || busy}>
+              Scan my network
+            </Button>
+          </form>
+        ) : (
+          <Button
+            block
+            onClick={() => {
+              setNetworkOpen(true);
+            }}
+          >
+            Scan my network
+          </Button>
+        )}
+        {(networkOpen || noneByMulticast) && (
+          <p className={`${styles.wizardHint} ${styles.textSm}`}>
+            A private network such as 192.168.1.0/24, at most a /22.
+            {networks?.inContainer
+              ? ' The box runs in a container and cannot see your network: give the network of the computer it runs on.'
+              : ''}
+          </p>
+        )}
+      </div>
+
+      <Status className={styles.message}>
+        {scan.status === 'starting'
+          ? 'Starting the scan…'
+          : scan.status === 'running'
+            ? scanWords(scan.scan)
+            : scan.status === 'ended'
+              ? scan.scan.message
+              : null}
+      </Status>
+      {scan.status === 'running' && (
+        <div className={styles.scanOffer}>
+          <progress
+            className={styles.scanProgress}
+            aria-label="Scan progress"
+            value={scan.scan.done}
+            max={Math.max(scan.scan.total, 1)}
+          />
+          <Button onClick={cancelScan}>Cancel scan</Button>
+        </div>
+      )}
+      {scan.status === 'failed' && <Problem message={describeError(scan.error)} />}
+
       {/* A way of its own, apart from the address form above it. */}
       <div className={styles.wizardAlternative}>
         <Button block onClick={onManual}>
