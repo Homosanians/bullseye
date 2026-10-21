@@ -233,6 +233,27 @@ public sealed class GrpcMediaCoreTests : IDisposable
     }
 
     [Theory]
+    [InlineData(true, "?keyframe=asked")]
+    [InlineData(false, "")]
+    public async Task A_live_stream_for_which_the_camera_was_asked_for_a_keyframe_says_so_to_the_media_core(bool asked, string query)
+    {
+        await using MediaCoreTestServer server = await MediaCoreTestServer.StartAsync(IdentityFile);
+        string? seen = null;
+        server.Calls.Live = async (context, _, _) =>
+        {
+            seen = context.Request.QueryString.Value;
+            using WebSocket core = await context.WebSockets.AcceptWebSocketAsync();
+            await core.CloseAsync(WebSocketCloseStatus.NormalClosure, null, CancellationToken.None);
+        };
+        using GrpcMediaCore media = Client(server.Address);
+
+        using WebSocket socket = await media.OpenLiveAsync("gate", "main", "ticket-3", asked, CancellationToken.None);
+        await socket.ReceiveAsync(new byte[16], CancellationToken.None);
+
+        Assert.Equal(query, seen);
+    }
+
+    [Theory]
     [InlineData("../gate")]
     [InlineData("Gate")]
     [InlineData("")]

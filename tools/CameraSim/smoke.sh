@@ -62,6 +62,20 @@ expect "cam1/sub video" "h264,640,360" "$(probe camera v:0 $local/cam1/sub)"
 expect "cam2/main video" "hevc,1280,720" "$(probe camera v:0 $local/cam2/main)"
 expect "cam2/main audio" "aac,16000" "$(probe camera a:0 $local/cam2/main)"
 expect "cam2/sub video" "hevc,640,360" "$(probe camera v:0 $local/cam2/sub)"
+# Played by the ONVIF simulator, which starts after the camera is healthy: their publishers
+# connect a few seconds later, and a probe may wait up to 15 s for a keyframe.
+published() {
+  for _ in $(seq 1 15); do
+    if got=$(probe camera v:0 "$1" 2>/dev/null) && [ -n "$got" ]; then
+      echo "$got"
+      return
+    fi
+    sleep 2
+  done
+}
+expect "gop15/main video" "h264,1280,720" "$(published $local/gop15/main)"
+expect "gop15/sub video" "h264,640,360" "$(published $local/gop15/sub)"
+expect "deaf15/main video" "h264,1280,720" "$(published $local/deaf15/main)"
 
 # The login is checked from the other container: requests from localhost are let in without one.
 expect "secure/main, digest, right password" "h264,640,360" \

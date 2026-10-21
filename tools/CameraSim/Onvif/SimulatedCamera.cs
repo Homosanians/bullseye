@@ -1,7 +1,24 @@
 namespace Bullseye.Tools.CameraSim.Onvif;
 
+/// <summary>What a profile does with a keyframe request (ONVIF SetSynchronizationPoint).</summary>
+public enum KeyframeAnswer
+{
+    /// <summary>Takes it. A switched stream (<see cref="SwitchedFeed"/>) then sends a keyframe within 0.6 s; the others have one every second anyway.</summary>
+    Honoured,
+
+    /// <summary>Takes it, answers that it did, and sends no keyframe: a camera that ignores the request.</summary>
+    Ignored,
+
+    /// <summary>Refuses it with a SOAP fault.</summary>
+    Refused,
+}
+
 /// <summary>One media profile of a simulated camera, and the path of its stream on the simulator's RTSP server.</summary>
-public sealed record SimulatedProfile(string Token, string Name, string Encoding, int Width, int Height, int FrameRate, string RtspPath);
+public sealed record SimulatedProfile(string Token, string Name, string Encoding, int Width, int Height, int FrameRate, string RtspPath)
+{
+    /// <summary>What the profile does with a keyframe request.</summary>
+    public KeyframeAnswer Keyframes { get; init; } = KeyframeAnswer.Honoured;
+}
 
 /// <summary>
 /// A simulated camera as ONVIF describes it. The login is the test fixture of
@@ -119,6 +136,27 @@ public sealed record SimulatedCamera(
         NeverAnswers = true,
     };
 
+    /// <summary>
+    /// A keyframe only every 15 s on both streams (H.264, 25 fps), as some cameras and smart codecs
+    /// send; it honours a keyframe request on both, with a keyframe within 0.6 s (see
+    /// <see cref="SwitchedFeed"/>).
+    /// </summary>
+    public static SimulatedCamera Gop15 { get; } = new("Sim gop15", "CameraSim", "H264 GOP15", User, Secret,
+    [
+        new SimulatedProfile("main", "Main stream", "H264", 1280, 720, 25, "gop15/main"),
+        new SimulatedProfile("sub", "Sub stream", "H264", 640, 360, 25, "gop15/sub"),
+    ]);
+
+    /// <summary>
+    /// The same long group of pictures, from a camera that ignores a keyframe request on its main
+    /// stream (it says it took it) and refuses it on its sub stream (a SOAP fault).
+    /// </summary>
+    public static SimulatedCamera Deaf15 { get; } = new("Sim deaf15", "CameraSim", "H264 GOP15 Deaf", User, Secret,
+    [
+        new SimulatedProfile("main", "Main stream", "H264", 1280, 720, 25, "deaf15/main") { Keyframes = KeyframeAnswer.Ignored },
+        new SimulatedProfile("sub", "Sub stream", "H264", 640, 360, 25, "deaf15/sub") { Keyframes = KeyframeAnswer.Refused },
+    ]);
+
     /// <summary>Which camera answers on which port of the simulator.</summary>
     public static IReadOnlyDictionary<int, SimulatedCamera> ByPort { get; } = new Dictionary<int, SimulatedCamera>
     {
@@ -130,5 +168,7 @@ public sealed record SimulatedCamera(
         [8586] = Elsewhere,
         [8587] = Slow,
         [8588] = Silent,
+        [8589] = Gop15,
+        [8590] = Deaf15,
     };
 }

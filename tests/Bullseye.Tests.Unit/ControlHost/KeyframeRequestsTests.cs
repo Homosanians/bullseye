@@ -1,0 +1,171 @@
+using System.Text;
+using Bullseye.Control.Host.Media;
+using Bullseye.Control.Host.Store;
+using Bullseye.Tests.Unit.CameraSim;
+using Bullseye.Tools.CameraSim.Onvif;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+
+namespace Bullseye.Tests.Unit.ControlHost;
+
+/// <summary>
+/// Keyframe requests to cameras when a picture hands over to a stream (Task 49), against the
+/// simulated cameras: how often a stream is asked, and when a camera is not asked again.
+/// </summary>
+public sealed class KeyframeRequestsTests : IAsyncDisposable
+{
+    private readonly List<string> _asked = [];
+    private ControlHostFixture? _host;
+    private KeyframeRequests? _requests;
+    private SimulatedCameraHandler? _last;
+
+    public async ValueTask DisposeAsync()
+    {
+        _requests?.Dispose();
+        if (_host is not null)
+        {
+            await _host.DisposeAsync();
+        }
+    }
+
+    /// <summary>A control host with one camera, "gate", that is <paramref name="camera"/> of the simulator.</summary>
+    private async Task<KeyframeRequests> StartAsync(SimulatedCamera camera, string password = "sim-password", bool onvif = true, bool unreachable = false)
+    {
+        _host = await ControlHostFixture.StartAsync();
+        CameraStore cameras = _host.Services.GetRequiredService<CameraStore>();
+        cameras.Add(
+            new CameraRecord("gate", "Gate", "CameraSim", camera.Model, "192.0.2.10", onvif ? new Uri("http://192.0.2.10:8589/onvif/device_service") : null, onvif ? "main" : null, onvif ? "sub" : null, _host.Time.GetUtcNow()),
+            new CameraSecret("viewer", password, new Uri("rtsp://192.0.2.10:8554/gop15/main"), new Uri("rtsp://192.0.2.10:8554/gop15/sub")));
+        var responder = new OnvifResponder(camera, TimeProvider.System) { KeyframeAsked = profile => _asked.Add(profile.RtspPath) };
+        _requests = new KeyframeRequests(
+            cameras,
+            _ => _last = new SimulatedCameraHandler(responder) { Unreachable = unreachable },
+            _host.Time,
+            NullLoggerFactory.Instance);
+        return _requests;
+    }
+
+    private void Advance(double seconds) => _host!.Time.Advance(TimeSpan.FromSeconds(seconds));
+
+    [Fact]
+    public async Task A_stream_is_asked_at_most_every_two_seconds_and_a_viewer_within_a_second_waits_for_the_same_keyframe()
+    {
+        KeyframeRequests requests = await StartAsync(SimulatedCamera.Gop15);
+
+        Assert.True(requests.Ask("gate", "main"));
+        await requests.Pending;
+        Assert.True(requests.Ask("gate", "main"));
+        Advance(1.5);
+        Assert.False(requests.Ask("gate", "main"));
+        Assert.True(requests.Ask("gate", "sub"));
+        await requests.Pending;
+        Advance(1);
+        Assert.True(requests.Ask("gate", "main"));
+        await requests.Pending;
+
+        Assert.Equal(["gop15/main", "gop15/sub", "gop15/main"], _asked);
+    }
+
+    [Fact]
+    public async Task A_stream_whose_camera_refuses_the_request_is_not_asked_again_and_its_other_stream_still_is()
+    {
+        KeyframeRequests requests = await StartAsync(SimulatedCamera.Deaf15);
+
+        Assert.True(requests.Ask("gate", "sub"));
+        await requests.Pending;
+        Advance(3);
+
+        Assert.False(requests.Ask("gate", "sub"));
+        Assert.True(requests.Ask("gate", "main"));
+        await requests.Pending;
+        int sent = _last!.Requests;
+        Advance(3);
+        Assert.False(requests.Ask("gate", "sub"));
+        Assert.Equal(sent, _last.Requests);
+    }
+
+    [Fact]
+    public async Task A_stream_found_twice_in_a_row_without_its_keyframe_after_the_camera_took_the_request_is_not_asked_again()
+    {
+        KeyframeRequests requests = await StartAsync(SimulatedCamera.Deaf15);
+
+        Assert.True(requests.Ask("gate", "main"));
+        await requests.Pending;
+        requests.Heard("gate", "main", KeyframeHeard.Missed);
+        Advance(3);
+        Assert.True(requests.Ask("gate", "main"));
+        await requests.Pending;
+        requests.Heard("gate", "main", KeyframeHeard.Missed);
+        Advance(3);
+
+        Assert.False(requests.Ask("gate", "main"));
+    }
+
+    [Fact]
+    public async Task A_keyframe_that_came_forgives_a_miss_before_it()
+    {
+        KeyframeRequests requests = await StartAsync(SimulatedCamera.Gop15);
+
+        foreach (KeyframeHeard heard in (KeyframeHeard[])[KeyframeHeard.Missed, KeyframeHeard.Fresh, KeyframeHeard.Missed])
+        {
+            Assert.True(requests.Ask("gate", "main"));
+            await requests.Pending;
+            requests.Heard("gate", "main", heard);
+            Advance(3);
+        }
+
+        Assert.True(requests.Ask("gate", "main"));
+    }
+
+    [Fact]
+    public async Task A_camera_that_does_not_answer_is_given_up_after_three_requests_and_its_misses_are_not_held_against_it()
+    {
+        KeyframeRequests requests = await StartAsync(SimulatedCamera.Gop15, unreachable: true);
+
+        for (int i = 0; i < KeyframeRequests.UnreachableBeforeOff; i++)
+        {
+            Assert.True(requests.Ask("gate", "main"));
+            await requests.Pending;
+            requests.Heard("gate", "main", KeyframeHeard.Missed);
+            Advance(3);
+        }
+
+        Assert.False(requests.Ask("gate", "main"));
+    }
+
+    [Fact]
+    public async Task A_camera_that_refuses_the_login_is_not_asked_again_on_any_stream()
+    {
+        KeyframeRequests requests = await StartAsync(SimulatedCamera.Gop15, password: "not-the-password");
+
+        Assert.True(requests.Ask("gate", "main"));
+        await requests.Pending;
+        Advance(3);
+
+        Assert.False(requests.Ask("gate", "main"));
+        Assert.False(requests.Ask("gate", "sub"));
+        Assert.Empty(_asked);
+    }
+
+    [Fact]
+    public async Task A_camera_added_by_its_stream_addresses_is_never_asked()
+    {
+        KeyframeRequests requests = await StartAsync(SimulatedCamera.Gop15, onvif: false);
+
+        Assert.False(requests.Ask("gate", "main"));
+        Assert.False(requests.Ask("nobody", "main"));
+        Assert.Null(_last);
+    }
+
+    [Theory]
+    [InlineData("{\"type\":\"init\",\"codec\":\"avc1.64001F\",\"keyframe\":\"fresh\"}", KeyframeHeard.Fresh)]
+    [InlineData("{\"type\":\"init\",\"keyframe\":\"missed\"}", KeyframeHeard.Missed)]
+    [InlineData("{\"type\":\"init\",\"backlogMs\":1200}", null)]
+    [InlineData("{\"keyframe\":7}", null)]
+    [InlineData("not json", null)]
+    [InlineData("[]", null)]
+    public void The_media_cores_description_says_whether_the_keyframe_came(string description, KeyframeHeard? heard)
+    {
+        Assert.Equal(heard, KeyframeRequests.ReadDescription(Encoding.UTF8.GetBytes(description)));
+    }
+}

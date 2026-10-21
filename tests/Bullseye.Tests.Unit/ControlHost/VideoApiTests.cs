@@ -425,6 +425,32 @@ public class VideoApiTests
         Assert.DoesNotContain(host.Media.LastTicket!, host.Logs.Text, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData("devices/yard/live/main?keyframe=1", true)]
+    [InlineData("devices/yard/live/main", false)]
+    [InlineData("devices/gate/live/main?keyframe=1", false)]
+    public async Task A_live_socket_that_asks_for_a_keyframe_has_the_camera_asked_and_the_media_core_told(string path, bool asked)
+    {
+        await using ControlHostFixture host = await HostAsync();
+
+        // An ONVIF camera; "gate" was added by its stream addresses and has nobody to ask.
+        host.Services.GetRequiredService<CameraStore>().Add(
+            new CameraRecord("yard", "Yard", "CameraSim", "H264 GOP15", "192.0.2.11", new Uri("http://192.0.2.11:8589/onvif/device_service"), "main", "sub", host.Time.GetUtcNow()),
+            new CameraSecret("viewer", "sim-password", new Uri("rtsp://192.0.2.11/main"), new Uri("rtsp://192.0.2.11/sub")));
+        (WebSocket forRelay, WebSocket core) = Pair();
+        host.Media.Live = (_, _, _) => forRelay;
+
+        using WebSocket browser = await BrowserAsync(host, path);
+        await core.SendAsync(Encoding.UTF8.GetBytes("{\"type\":\"init\",\"keyframe\":\"missed\"}"), WebSocketMessageType.Text, true, CancellationToken.None);
+        byte[] buffer = new byte[64];
+        WebSocketReceiveResult text = await browser.ReceiveAsync(buffer, CancellationToken.None);
+
+        Assert.Equal(asked, host.Media.LastKeyframeAsked);
+
+        // The description reaches the browser as the media core sent it.
+        Assert.Equal("{\"type\":\"init\",\"keyframe\":\"missed\"}", Encoding.UTF8.GetString(buffer, 0, text.Count));
+    }
+
     [Fact]
     public async Task A_session_lasts_past_its_tickets_life_the_media_core_checks_the_ticket_once_at_the_upgrade()
     {

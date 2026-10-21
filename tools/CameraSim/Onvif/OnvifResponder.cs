@@ -39,7 +39,25 @@ public sealed class OnvifResponder(SimulatedCamera camera, TimeProvider time)
     /// <summary>The RTSP port named in the stream addresses the camera hands out.</summary>
     public int RtspPort { get; init; } = 8554;
 
+    /// <summary>Told of every keyframe request a profile takes and honours: the simulator's switched stream sends a keyframe.</summary>
+    public Action<SimulatedProfile>? KeyframeAsked { get; init; }
+
     private DateTimeOffset CameraNow => time.GetUtcNow() + ClockOffset;
+
+    private OnvifReply SynchronizationPoint(SimulatedProfile profile, bool media2)
+    {
+        if (profile.Keyframes == KeyframeAnswer.Refused)
+        {
+            return Fault("ter:ActionNotSupported", "This profile does not take keyframe requests");
+        }
+
+        if (profile.Keyframes == KeyframeAnswer.Honoured)
+        {
+            KeyframeAsked?.Invoke(profile);
+        }
+
+        return Ok(media2 ? "<tr2:SetSynchronizationPointResponse/>" : "<trt:SetSynchronizationPointResponse/>");
+    }
 
     /// <param name="request">The SOAP envelope the client posted.</param>
     /// <param name="authority">The host and port the client addressed; the camera uses them in the addresses it hands out.</param>
@@ -93,8 +111,9 @@ public sealed class OnvifResponder(SimulatedCamera camera, TimeProvider time)
             "GetVideoEncoderConfigurationOptions" => Find(token) is { } profile
                 ? Ok(media2 ? Media2Options(profile) : MediaOptions(profile))
                 : NoProfile(),
-            "SetSynchronizationPoint" => camera.Profiles.Any(profile => profile.Token == token)
-                ? Ok("<trt:SetSynchronizationPointResponse/>")
+            "SetSynchronizationPoint" when media2 && !camera.HasSecondMediaService => NotSupported(name),
+            "SetSynchronizationPoint" => camera.Profiles.FirstOrDefault(profile => profile.Token == token) is { } profile
+                ? SynchronizationPoint(profile, media2)
                 : NoProfile(),
             _ => NotSupported(name),
         };
