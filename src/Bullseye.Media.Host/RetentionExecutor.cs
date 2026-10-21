@@ -82,6 +82,19 @@ public sealed record RetentionReport(
     public bool MarginCapped { get; init; }
 
     /// <summary>
+    /// True when the configured limit is more than the recordings location can hold beside its other data and the
+    /// reserve, so <see cref="LimitBytes"/> is what it can hold. A round that sees everything raises
+    /// <see cref="RetentionAlertKind.LimitUnreachable"/> then too, whatever form the limit takes.
+    /// </summary>
+    public bool LimitCapped { get; init; }
+
+    /// <summary>The configured limit in bytes, before the margin: the bytes when set, else the percent of the volume. Null when unknown.</summary>
+    public long? ConfiguredLimitBytes { get; init; }
+
+    /// <summary>The percent of the volume the configured limit is, when it is a percent; null when it was set as bytes.</summary>
+    public double? ConfiguredLimitPercent { get; init; }
+
+    /// <summary>
     /// The cameras that still have closed footage on the volume after the pass, configured or not, ordered by id. A
     /// camera that was removed and is not here has no footage left, so its id may be given out again. Null when that
     /// cannot be known: the index does not yet account for every file on the volume (<see cref="SegmentIndex.IsComplete"/>),
@@ -154,6 +167,9 @@ public sealed class RetentionExecutor : IDisposable
     private long? _lastTotalBytes;
     private bool _volumeUnreadableSaid;
     private bool _spaceSkippedSaid;
+
+    /// <summary>The configured limit last said to be capped by what the location can hold; null while it is not capped.</summary>
+    private long? _cappedSaid;
     private RetentionReport? _last;
 
     /// <param name="index">The volume's index: where the rows are read and removed.</param>
@@ -412,6 +428,8 @@ public sealed class RetentionExecutor : IDisposable
         private long? _capacity;
         private long? _capacityLimit;
         private bool _marginCapped;
+        private bool _limitCapped;
+        private long? _configuredBytes;
         private bool _unreadable;
         private bool _spaceSkipped;
         private bool _aborted;
@@ -463,6 +481,7 @@ public sealed class RetentionExecutor : IDisposable
             }
 
             _configuredLimit = configured is { } limit ? limit - margin : null;
+            _configuredBytes = configured;
 
             // A filesystem that cannot hold even the reserve once all footage is gone is not Bullseye's to put right by deleting it.
             if (_capacity is { } capacity && capacity - margin > 0)
@@ -474,7 +493,28 @@ public sealed class RetentionExecutor : IDisposable
                 HostLog.RetentionReserveUnreachable(owner._logger, _capacity.Value);
             }
 
+            // Both figures have the same margin off, so this is the planner's own test of the filesystem figure against the limit.
+            _limitCapped = _configuredLimit is { } wanted && _capacityLimit is { } holds && holds < wanted;
+            SayCapped(configured);
+
             _camerasBefore = [.. owner._index.ClosedStreams().Select(stream => stream.CameraId)];
+        }
+
+        /// <summary>Logs the cap once each time it starts, ends or caps another configured limit: the figures move a little every pass.</summary>
+        private void SayCapped(long? configured)
+        {
+            if (_limitCapped && configured is { } wanted && owner._cappedSaid != wanted)
+            {
+                owner._cappedSaid = wanted;
+                string form = configuration.SpaceLimitBytes is not null ? "set as bytes" : "the share of the volume";
+                HostLog.RetentionLimitCapped(owner._logger, wanted, form, Limit!.Value);
+            }
+            else if (!_limitCapped && owner._cappedSaid is not null && _capacityLimit is not null && configured is { } bytes && Limit is { } limit)
+            {
+                // Only a location whose figures were read can be said to hold the limit again.
+                owner._cappedSaid = null;
+                HostLog.RetentionLimitUncapped(owner._logger, bytes, limit);
+            }
         }
 
         public async Task RunAsync()
@@ -564,6 +604,9 @@ public sealed class RetentionExecutor : IDisposable
             {
                 SpaceSkipped = _spaceSkipped,
                 MarginCapped = _marginCapped,
+                LimitCapped = _limitCapped,
+                ConfiguredLimitBytes = _configuredBytes,
+                ConfiguredLimitPercent = configuration.SpaceLimitBytes is null ? configuration.SpaceLimitPercent : null,
                 CamerasWithFootage = cameras,
                 Rounds = _rounds,
             };

@@ -262,4 +262,10 @@ internal static partial class HostLog
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "The directory {Directory} was not synced after the saved configuration was moved into it, because {Reason} (error {Error}); the file itself is on the disk")]
     public static partial void DirectorySyncSkipped(ILogger logger, string directory, string reason, int error);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The space limit of {ConfiguredBytes} bytes ({Form}) is more than the recordings location can hold beside its other data and the reserve: footage is kept under {LimitBytes} bytes, the smaller figure")]
+    public static partial void RetentionLimitCapped(ILogger logger, long configuredBytes, string form, long limitBytes);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The space limit of {ConfiguredBytes} bytes fits the recordings location again: footage is kept under {LimitBytes} bytes")]
+    public static partial void RetentionLimitUncapped(ILogger logger, long configuredBytes, long limitBytes);
 }

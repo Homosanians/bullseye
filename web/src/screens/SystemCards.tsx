@@ -200,13 +200,13 @@ export function SystemCards({ devices }: { devices: readonly Device[] }) {
             <a
               href="#/settings/storage"
               className={styles.cardStorage}
-              aria-label={`${line.tone === 'success' ? 'Storage working' : 'Storage needs attention'}. Recordings use ${line.used} of the ${line.limit} space limit. Storage settings`}
+              aria-label={`${line.tone === 'success' ? 'Storage working' : 'Storage needs attention'}. Recordings use ${line.used} of the ${line.limit} space limit${line.capped ? ', limited by free space' : ''}. Storage settings`}
             >
               <span className={styles.cardStorageMark} data-tone={line.tone}>
                 <Icon icon={line.tone === 'success' ? CircleCheck : TriangleAlert} size="sm" />
               </span>
               <span className={styles.cardStorageText}>
-                {line.used} of {line.limit} limit
+                {line.used} of {line.limit} limit{line.capped ? ' (limited by free space)' : ''}
               </span>
               <Icon icon={ChevronRight} size="sm" className={styles.cardChevron} />
             </a>

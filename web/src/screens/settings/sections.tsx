@@ -322,6 +322,11 @@ function StorageFigures({ health }: { health: Health | null }) {
   const filesystem = storage.filesystemBytes;
   const total = filesystem ?? Math.max(storage.limitBytes, storage.usedBytes);
   const short = storage.reachDays !== null && storage.reachDays < storage.totalDays;
+  // The effective limit is what the disk can hold, less than the configured one: said beside it.
+  // The media core's own alert says how much less, share of the disk or size alike; it is shown
+  // here as a warning, in its words, which carry the figures.
+  const capped = storage.limitedByFreeSpace;
+  const unreachable = health?.alerts.find((alert) => alert.kind === 'retention-limit-unreachable');
   return (
     <div className={styles.storageHead}>
       <p className={`${styles.headline} ${short ? styles.headlineWarning : styles.headlineOk}`}>
@@ -355,16 +360,24 @@ function StorageFigures({ health }: { health: Health | null }) {
               ]
             : []),
         ]}
-        marker={{ value: storage.limitBytes, label: 'Space limit' }}
+        marker={{
+          value: storage.limitBytes,
+          label: capped ? 'Space limit (limited by free space)' : 'Space limit',
+        }}
       />
       <div className={styles.facts}>
         <p>
           {formatBytes(storage.usedBytes)} of {formatBytes(storage.limitBytes)} used (the space
-          limit)
+          limit{capped ? ', limited by free space' : ''})
           {filesystem === null
             ? '. The size of the disk could not be read; the limit is used as set.'
             : `; the disk can hold ${formatBytes(filesystem)} of recordings.`}
         </p>
+        {unreachable && (
+          <p className={styles.warning}>
+            {unreachable.message} Make room on the disk, or set a smaller limit.
+          </p>
+        )}
         {storage.reachDays !== null && (
           <p>The space limit holds about {Math.round(storage.reachDays)} days of footage.</p>
         )}
