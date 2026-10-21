@@ -1,0 +1,24 @@
+# Bullseye built from this checkout, for trying a change on your own machine: the same box as
+# docker-compose.yml, but the image is built from the Dockerfile here instead of pulled.
+#
+# From the repository root:
+#   docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.dev.yml up --build --detach
+# then open https://localhost:8443 (the box's own certificate: accept it once in the browser).
+# Stop it with the same two -f options and `down`; add --volumes to forget its data and recordings.
+#
+# It is its own project, bullseye-dev, with its own volumes, so it never touches an installed box,
+# and it publishes 8443 and 8080, which need no administrator rights and leave 443 and 80 alone.
+# Every setting of docker-compose.yml applies; set them in a .env next to it as usual.
+name: bullseye-dev
+services:
+  bullseye:
+    image: bullseye:dev
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    environment:
+      # The redirect from plain HTTP names the port a browser uses: the published one.
+      BULLSEYE_PUBLIC_HTTPS_PORT: ${BULLSEYE_DEV_HTTPS_PUBLISH:-8443}
+    ports: !override
+      - "${BULLSEYE_DEV_HTTPS_PUBLISH:-8443}:8443"
+      - "${BULLSEYE_DEV_HTTP_PUBLISH:-8080}:8080"

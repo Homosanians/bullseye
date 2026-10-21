@@ -71,6 +71,24 @@ bash deploy/e2e.sh bullseye:dev
 
 The script starts the simulator (Compose project `bullseye-sim`; one that is already running is used and left running) and the image from `deploy/docker-compose.yml` with `deploy/docker-compose.e2e.yml` (project `bullseye-e2e`, HTTPS on port 28443). The test then signs in, adopts a simulated camera by its address, and checks the recordings with the gap checker, the live socket, playback, health, and that removing the camera keeps its footage. The script then checks that the sign-in throttle tells two containers apart, and stops the box while a camera records: it must stop in order within the compose file's 30 s and leave no segment cut short. It removes both projects at the end. The recordings are written to `.e2e/`; a failed run keeps them there.
 
+## Run your build on your own machine
+
+The whole box built from this checkout, for trying a change by hand:
+
+```bash
+docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.dev.yml up --build --detach
+```
+
+Then open `https://localhost:8443` and accept the box's own certificate once. Plain HTTP on port 8080 redirects to it.
+
+`deploy/docker-compose.dev.yml` adds two things to the installed compose file:
+- it builds the image (`bullseye:dev`) from the `Dockerfile` instead of pulling it;
+- it publishes 8443 and 8080, so it needs no administrator rights and leaves 443 and 80 alone. Set `BULLSEYE_DEV_HTTPS_PUBLISH` or `BULLSEYE_DEV_HTTP_PUBLISH` to move them.
+
+It runs as its own Compose project, `bullseye-dev`, with its own volumes, so it never touches an installed box. Every other setting is the installed one, read from a `.env` beside the compose files as usual.
+
+To stop it, run `down` with the same two `-f` options. Add `--volumes` to forget its database and recordings as well.
+
 ## Record from the simulator
 
 This runs the whole recording path on your machine without a real camera.
