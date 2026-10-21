@@ -37,6 +37,9 @@ public sealed record SimulatedCamera(
     /// </summary>
     public string? AdvertisedHost { get; init; }
 
+    /// <summary>When set, the camera puts this login (<c>user:password</c>, as written) before the host of every stream address it hands out.</summary>
+    public string? StreamUserInfo { get; init; }
+
     /// <summary>How long the camera takes to answer each request.</summary>
     public TimeSpan AnswerDelay { get; init; }
 
@@ -117,6 +120,43 @@ public sealed record SimulatedCamera(
     ])
     {
         NeverAnswers = true,
+    };
+
+    /// <summary>
+    /// The port of <see cref="Moved"/>: one of the ports cameras serve ONVIF on other than 80, and
+    /// not one of the range of <see cref="ByPort"/>. It does not follow the first port.
+    /// </summary>
+    public const int MovedPort = 8899;
+
+    /// <summary>
+    /// Cam1 again, on <see cref="MovedPort"/>: a camera whose ONVIF service is not on port 80, for
+    /// adding a camera by its address alone, without a port.
+    /// </summary>
+    public static SimulatedCamera Moved { get; } = Cam1 with { Name = "Sim moved", Model = "H264 Moved" };
+
+    /// <summary>Cam1 with its own ONVIF login put before the host of its stream addresses (taken out, nothing more kept).</summary>
+    public static SimulatedCamera SameLoginInLink { get; } = Cam1 with { Name = "Sim same login in link", Model = "H264 Linked", StreamUserInfo = $"{User}:{Secret}" };
+
+    /// <summary>
+    /// Cam1 whose stream addresses carry another login than its ONVIF one, in their query (decision
+    /// 39: kept as the streams' own login). The password holds an '&amp;', percent-encoded.
+    /// </summary>
+    public static SimulatedCamera OtherLoginInLink { get; } = Cam1 with
+    {
+        Name = "Sim other login in link",
+        Model = "H264 Linked Other",
+        Profiles =
+        [
+            new SimulatedProfile("main", "Main stream", "H264", 1280, 720, 25, "cam1/main?user=streamer&pwd=stream%26pass"),
+            new SimulatedProfile("sub", "Sub stream", "H264", 640, 360, 25, "cam1/sub?user=streamer&pwd=stream%26pass"),
+        ],
+    };
+
+    /// <summary>A camera whose stream address names a login placeholder of its own: never filled, refused.</summary>
+    public static SimulatedCamera PlaceholderInLink { get; } = Cam1 with
+    {
+        Name = "Sim placeholder in link",
+        Profiles = [new SimulatedProfile("main", "Main stream", "H264", 1280, 720, 25, "cam1/main?pwd={password}")],
     };
 
     /// <summary>Which camera answers on which port of the simulator.</summary>

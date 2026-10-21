@@ -54,7 +54,8 @@ services:
       # - ./certs:/certs:ro
     # Finding cameras by discovery needs the cameras' LAN (multicast): add `network_mode: host`,
     # remove `ports`, and set BULLSEYE_HTTPS_PUBLISH=8443 in .env (the box then listens on 8443 and
-    # 8080 itself). Adding a camera by its address works in any network mode.
+    # 8080 itself). Adding a camera by its address, and the wizard's scans of a camera or of a
+    # network, work in any network mode.
     # No devices and no shm: nothing in this version decodes video.
 
 volumes:

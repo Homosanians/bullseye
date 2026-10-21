@@ -6,8 +6,11 @@ import {
   DEVICE_KINDS,
   DEVICE_STATUSES,
   HEALTH_STATUSES,
+  PORT_ANSWERS,
   LINK_QUALITIES,
   RECORDING_MODES,
+  SCAN_KINDS,
+  SCAN_STATES,
   SESSION_STATES,
   SETTING_SOURCES,
   STREAM_ROLES,
@@ -21,8 +24,11 @@ import {
   type FieldError,
   type Health,
   type ListResponse,
+  type PortTried,
   type ProblemDetails,
   type RecordedSegment,
+  type Scan,
+  type ScanNetworks,
   type Session,
   type SettingData,
   type SettingItem,
@@ -99,13 +105,54 @@ export function knownKind(device: Device): Device {
     : { ...device, kind: 'camera' };
 }
 
+function isPortTried(value: unknown): value is PortTried {
+  return (
+    isRecord(value) &&
+    isNumber(value.port) &&
+    typeof value.secure === 'boolean' &&
+    isOneOf(PORT_ANSWERS, value.answer) &&
+    isString(value.words)
+  );
+}
+
 export function isDiscoveredCamera(value: unknown): value is DiscoveredCamera {
   return (
     isRecord(value) &&
     isString(value.id) &&
     isString(value.name) &&
     isString(value.model) &&
-    isString(value.address)
+    isString(value.address) &&
+    (value.port === undefined || isNullable(isNumber)(value.port)) &&
+    (value.secure === undefined || typeof value.secure === 'boolean') &&
+    (value.tried === undefined ||
+      value.tried === null ||
+      (Array.isArray(value.tried) && value.tried.every(isPortTried)))
+  );
+}
+
+export function isScan(value: unknown): value is Scan {
+  return (
+    isRecord(value) &&
+    isOneOf(SCAN_KINDS, value.kind) &&
+    isOneOf(SCAN_STATES, value.state) &&
+    isNumber(value.done) &&
+    isNumber(value.total) &&
+    Array.isArray(value.cameras) &&
+    value.cameras.every(isDiscoveredCamera) &&
+    isNullable(isString)(value.message) &&
+    (value.openPorts === undefined ||
+      value.openPorts === null ||
+      (Array.isArray(value.openPorts) && value.openPorts.every(isNumber)))
+  );
+}
+
+export function isScanNetworks(value: unknown): value is ScanNetworks {
+  return (
+    isRecord(value) &&
+    isNullable(isString)(value.suggested) &&
+    Array.isArray(value.networks) &&
+    value.networks.every(isString) &&
+    typeof value.inContainer === 'boolean'
   );
 }
 
@@ -295,5 +342,6 @@ export function toProblem(value: unknown, status: number): ProblemDetails {
   if (isString(body.detail)) problem.detail = body.detail;
   if (Array.isArray(body.hints) && body.hints.every(isString)) problem.hints = body.hints;
   if (Array.isArray(body.errors) && body.errors.every(isFieldError)) problem.errors = body.errors;
+  if (Array.isArray(body.tried) && body.tried.every(isPortTried)) problem.tried = body.tried;
   return problem;
 }

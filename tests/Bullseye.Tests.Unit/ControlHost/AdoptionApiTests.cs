@@ -69,6 +69,9 @@ public class AdoptionApiTests
                     "192.0.2.64" => new SimulatedCameraHandler(new OnvifResponder(LoginInPath, host!.Time)),
                     "192.0.2.65" => new SilentHandler(cameras.SilentAsked),
                     "192.0.2.66" => new HugeHandler(),
+                    "192.0.2.67" => new SimulatedCameraHandler(new OnvifResponder(SimulatedCamera.SameLoginInLink, host!.Time)),
+                    "192.0.2.68" => new SimulatedCameraHandler(new OnvifResponder(SimulatedCamera.OtherLoginInLink, host!.Time)),
+                    "192.0.2.69" => new SimulatedCameraHandler(new OnvifResponder(SimulatedCamera.PlaceholderInLink, host!.Time)),
                     "cam1.lan" => new SimulatedCameraHandler(new OnvifResponder(SimulatedCamera.Cam1, host!.Time)),
                     "mixed.lan" => new SimulatedCameraHandler(new OnvifResponder(SimulatedCamera.Cam1, host!.Time)),
                     "nowhere.lan" => new SimulatedCameraHandler(new OnvifResponder(SimulatedCamera.Cam1, host!.Time)),
@@ -189,7 +192,10 @@ public class AdoptionApiTests
         Assert.Equal((HttpStatusCode.UnprocessableEntity, "urn:bullseye:problem:camera-login-refused"), (status, problem.GetProperty("type").GetString()));
         Assert.Equal(3, problem.GetProperty("hints").GetArrayLength());
         Assert.DoesNotContain("a-wrong-password", text, StringComparison.Ordinal);
-        Assert.DoesNotContain("401", text, StringComparison.Ordinal);
+        // Only what the problem says, not its random traceId, which holds "401" about once in a hundred runs.
+        string said = string.Join(" ", new[] { problem.GetProperty("title").GetString(), problem.TryGetProperty("detail", out JsonElement detail) ? detail.GetString() : null }.Concat(problem.GetProperty("hints").EnumerateArray().Select(hint => hint.GetString())));
+        Assert.DoesNotContain("401", said, StringComparison.Ordinal);
+        Assert.False(problem.TryGetProperty("errors", out _));
         Assert.Equal(0, Adoptions(host).Open);
     }
 
@@ -319,7 +325,7 @@ public class AdoptionApiTests
         (_, JsonElement camera, string probed) = await SendAsync(host.Client, HttpMethod.Post, "discovery/probe", new { address = "192.0.2.61" });
         seen.Add(probed);
         seen.Add((await SendAsync(host.Client, HttpMethod.Post, "adoptions", new { cameraId = camera.GetProperty("id").GetString(), username = "viewer", password = "a-wrong-password" })).Text);
-        seen.Add((await SendAsync(host.Client, HttpMethod.Post, "adoptions/manual", new { name = "Old cam", mainAddress = "rtsp://user:typed-secret@192.0.2.80/main", subAddress = "rtsp://192.0.2.80/sub?password=typed-secret", username = "", password = "" })).Text);
+        seen.Add((await SendAsync(host.Client, HttpMethod.Post, "adoptions/manual", new { name = "Linked cam", mainAddress = "rtsp://user:typed-secret@192.0.2.80/main", subAddress = "rtsp://192.0.2.80/sub?password=typed-secret", username = "", password = "" })).Text);
         seen.Add((await SendAsync(host.Client, HttpMethod.Post, "adoptions/manual", new { name = "Old cam", mainAddress = "rtsp://192.0.2.80/live;password=typed-secret/main", subAddress = (string?)null, username = "", password = "" })).Text);
         string manual = (await SendAsync(host.Client, HttpMethod.Post, "adoptions/manual", new { name = "Older cam", mainAddress = "rtsp://192.0.2.81/main?channel=1", subAddress = (string?)null, username = "someone", password = "another-typed-secret" })).Text;
         seen.Add(manual);
@@ -346,6 +352,154 @@ public class AdoptionApiTests
         // Not silent either: the wizard's own lines are there, by adoption id.
         Assert.Contains(host.Logs.Lines, line => line.Message.Contains($"Adoption {id} began", StringComparison.Ordinal));
         Assert.Contains(host.Logs.Lines, line => line.Message.Contains("Camera camerasim-h264-dual was adopted", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_login_in_a_link_is_taken_out_sealed_like_a_typed_one_and_is_in_no_row_log_or_answer()
+    {
+        await using ControlHostFixture host = await HostAsync();
+        const string Secret = "p@ss:w0rd-in-a-link";
+        var seen = new List<string>();
+
+        // Before the host with '@' and ':' as typed; in the query percent-encoded. One login, twice.
+        (HttpStatusCode status, JsonElement adoption, string text) = await SendAsync(host.Client, HttpMethod.Post, "adoptions/manual", new
+        {
+            name = "Linked cam",
+            mainAddress = $"rtsp://viewer:{Secret}@192.0.2.80/main",
+            subAddress = $"rtsp://192.0.2.80/sub?user=viewer&pwd={Uri.EscapeDataString(Secret)}",
+            username = "",
+            password = "",
+        });
+        Assert.Equal(HttpStatusCode.Created, status);
+        seen.Add(text);
+
+        PendingAdoption pending = Adoptions(host).Find(IdOf(adoption))!;
+        Assert.Equal(("viewer", Secret), (pending.UserName, pending.Password));
+        Assert.Equal(
+            ["rtsp://192.0.2.80/main", "rtsp://192.0.2.80/sub?user=%7Busername%7D&pwd=%7Bpassword%7D"],
+            pending.Profiles.Select(profile => profile.Address.OriginalString));
+
+        seen.Add((await SendAsync(host.Client, HttpMethod.Put, $"adoptions/{IdOf(adoption)}/roles", new { mainProfileToken = "manual-main", subProfileToken = "manual-sub" })).Text);
+        seen.Add((await SendAsync(host.Client, HttpMethod.Post, $"adoptions/{IdOf(adoption)}/test")).Text);
+        (status, _, text) = await SendAsync(host.Client, HttpMethod.Post, $"adoptions/{IdOf(adoption)}/confirm");
+        Assert.Equal(HttpStatusCode.Created, status);
+        seen.Add(text);
+        seen.Add((await SendAsync(host.Client, HttpMethod.Get, "devices")).Text);
+
+        // The recorder is given the login apart from the addresses, as for a typed one.
+        Wire.CameraSettings pushed = (await host.Media.AppliedAsync(desired => desired.Cameras.Count == 1)).Cameras.Single();
+        Assert.Equal(("viewer", Secret), (pushed.UserName, pushed.Password));
+        Assert.All(pushed.Streams, stream => Assert.DoesNotContain("w0rd", stream.Address, StringComparison.Ordinal));
+        Assert.Null(Bullseye.Media.Host.CoreRules.ProblemOf(new Bullseye.Media.Host.CoreCamera(
+            "linked-cam",
+            pushed.UserName,
+            pushed.Password,
+            [.. pushed.Streams.Select(stream => new Bullseye.Media.Host.CoreStream(stream.Role == Wire.StreamRole.Main ? Bullseye.Media.Domain.StreamRole.Main : Bullseye.Media.Domain.StreamRole.Sub, new Uri(stream.Address), TimeSpan.FromSeconds(20), true))],
+            Bullseye.Media.Host.CoreConfiguration.DefaultRetention)));
+
+        seen.Add(host.Logs.Text);
+        // Every file of the box's data: the database, its journal and the keys. The lock file is held open and empty.
+        foreach (string file in Directory.EnumerateFiles(host.DataDirectory, "*", SearchOption.AllDirectories).Where(file => !file.EndsWith(".lock", StringComparison.Ordinal)))
+        {
+            using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var reader = new StreamReader(stream, Encoding.Latin1);
+            seen.Add(await reader.ReadToEndAsync());
+        }
+
+        Assert.All(seen, seenText =>
+        {
+            Assert.DoesNotContain("w0rd", seenText, StringComparison.Ordinal);
+            Assert.DoesNotContain(Uri.EscapeDataString(Secret), seenText, StringComparison.Ordinal);
+            Assert.DoesNotContain(Encoding.Latin1.GetString(Encoding.Unicode.GetBytes("w0rd")), seenText, StringComparison.Ordinal);
+        });
+    }
+
+    [Fact]
+    public async Task An_onvif_stream_address_with_the_onvif_login_in_it_has_it_taken_out_and_keeps_nothing_more()
+    {
+        await using ControlHostFixture host = await HostAsync();
+
+        PendingAdoption adoption = Adoptions(host).Find(IdOf(await LoggedInAsync(host, "192.0.2.67")))!;
+
+        Assert.All(adoption.Profiles, profile => Assert.Equal(string.Empty, profile.Address.UserInfo));
+        Assert.Null(adoption.StreamLogin);
+        Assert.Equal(("viewer", Password), (adoption.StreamUserName, adoption.StreamPassword));
+    }
+
+    [Fact]
+    public async Task An_onvif_stream_address_with_another_login_keeps_it_as_the_streams_own_sealed_and_never_shown()
+    {
+        (ControlHostFixture host, _) = await HostWithCamerasAsync();
+        await using ControlHostFixture owned = host;
+        var dialled = new List<(string User, string Password)>();
+        Func<Wire.PreviewRequest, Wire.PreviewReply> answer = host.Media.Preview;
+        host.Media.Preview = request =>
+        {
+            lock (dialled)
+            {
+                dialled.Add((request.UserName, request.Password));
+            }
+
+            return answer(request);
+        };
+        var seen = new List<string>();
+
+        JsonElement started = await LoggedInAsync(host, "192.0.2.68");
+        seen.Add(started.GetRawText());
+        string id = IdOf(started);
+        PendingAdoption adoption = Adoptions(host).Find(id)!;
+        Assert.Equal(("streamer", "stream&pass"), (adoption.StreamUserName, adoption.StreamPassword));
+        Assert.Equal(("viewer", Password), (adoption.UserName, adoption.Password));
+        Assert.All(adoption.Profiles, profile => Assert.EndsWith("?user=%7Busername%7D&pwd=%7Bpassword%7D", profile.Address.OriginalString, StringComparison.Ordinal));
+
+        seen.Add((await SendAsync(host.Client, HttpMethod.Post, $"adoptions/{id}/test")).Text);
+        Assert.Equal(("streamer", "stream&pass"), Assert.Single(dialled));
+        (HttpStatusCode status, _, string confirmed) = await SendAsync(host.Client, HttpMethod.Post, $"adoptions/{id}/confirm");
+        Assert.Equal(HttpStatusCode.Created, status);
+        seen.Add(confirmed);
+        seen.Add((await SendAsync(host.Client, HttpMethod.Get, "devices")).Text);
+
+        // The recorder dials the streams with their own login; the ONVIF login stays sealed beside it.
+        Wire.CameraSettings pushed = (await host.Media.AppliedAsync(desired => desired.Cameras.Count == 1)).Cameras.Single();
+        Assert.Equal(("streamer", "stream&pass"), (pushed.UserName, pushed.Password));
+        CameraSecret secret = host.Services.GetRequiredService<CameraStore>().ListWithSecrets().Single().Secret!;
+        Assert.Equal(("viewer", Password, "streamer", "stream&pass"), (secret.UserName, secret.Password, secret.StreamUserName, secret.StreamPassword));
+
+        seen.Add(host.Logs.Text);
+        Assert.All(seen, text =>
+        {
+            Assert.DoesNotContain("stream&pass", text, StringComparison.Ordinal);
+            Assert.DoesNotContain("stream%26pass", text, StringComparison.Ordinal);
+            Assert.DoesNotContain(Password, text, StringComparison.Ordinal);
+        });
+    }
+
+    [Fact]
+    public async Task An_onvif_stream_address_that_names_a_placeholder_itself_is_refused()
+    {
+        await using ControlHostFixture host = await HostAsync();
+        (_, JsonElement camera, _) = await SendAsync(host.Client, HttpMethod.Post, "discovery/probe", new { address = "192.0.2.69" });
+
+        (HttpStatusCode status, JsonElement problem, _) = await SendAsync(host.Client, HttpMethod.Post, "adoptions", new { cameraId = camera.GetProperty("id").GetString(), username = "viewer", password = Password });
+
+        Assert.Equal((HttpStatusCode.UnprocessableEntity, "urn:bullseye:problem:camera-login-in-address"), (status, problem.GetProperty("type").GetString()));
+        Assert.Equal(0, Adoptions(host).Open);
+    }
+
+    [Theory]
+    [InlineData("rtsp://viewer:first-secret@192.0.2.80/main", "rtsp://192.0.2.80/sub?user=viewer&pwd=second-secret", "", "", "subAddress")]
+    [InlineData("rtsp://viewer:first-secret@192.0.2.80/main", null, "viewer", "second-secret", "mainAddress")]
+    [InlineData("rtsp://viewer:first-secret@192.0.2.80/main?user=viewer&pwd=second-secret", null, "", "", "mainAddress")]
+    [InlineData("rtsp://192.0.2.80/main?user=%7Busername%7D&pwd=%7Bpassword%7D", null, "", "", "mainAddress")]
+    public async Task Two_different_logins_in_the_links_and_fields_or_a_place_for_one_without_it_are_refused(string main, string? sub, string username, string password, string path)
+    {
+        await using ControlHostFixture host = await HostAsync();
+
+        (HttpStatusCode status, JsonElement problem, string text) = await SendAsync(host.Client, HttpMethod.Post, "adoptions/manual", new { name = "Linked cam", mainAddress = main, subAddress = sub, username, password });
+
+        Assert.Equal((HttpStatusCode.UnprocessableEntity, path), (status, problem.GetProperty("errors")[0].GetProperty("path").GetString()));
+        Assert.DoesNotContain("-secret", text, StringComparison.Ordinal);
+        Assert.Equal(0, Adoptions(host).Open);
     }
 
     [Fact]
@@ -523,10 +677,18 @@ public class AdoptionApiTests
         Task<(HttpStatusCode Status, JsonElement Body, string Text)> probe = SendAsync(host.Client, HttpMethod.Post, "discovery/probe", new { address = "192.0.2.65" });
         await cameras.SilentAsked.Task.WaitAsync(TimeSpan.FromSeconds(30));
         Assert.False(probe.IsCompleted);
-        host.Time.Advance(OnvifCameraReader.CallLimit);
+
+        // The known ports are asked a few at a time, each given its limit on the injected clock.
+        for (int round = 0; round < 200 && !probe.IsCompleted; round++)
+        {
+            host.Time.Advance(OnvifCameraReader.PortLimit);
+            await Task.WhenAny(probe, Task.Delay(TimeSpan.FromMilliseconds(50)));
+        }
 
         (HttpStatusCode status, JsonElement problem, _) = await probe.WaitAsync(TimeSpan.FromSeconds(30));
         Assert.Equal((HttpStatusCode.UnprocessableEntity, "urn:bullseye:problem:camera-unreachable"), (status, problem.GetProperty("type").GetString()));
+        Assert.Equal(OnvifPorts.Known.Count, problem.GetProperty("tried").GetArrayLength());
+        Assert.StartsWith("Nothing answered on 80, 8080, 8000, 8899, 2020, 5000, 6688, 10080, 443 and 8443 (10 ports).", problem.GetProperty("detail").GetString(), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -534,7 +696,7 @@ public class AdoptionApiTests
     {
         await using ControlHostFixture host = await HostAsync();
 
-        (HttpStatusCode status, JsonElement problem, string text) = await SendAsync(host.Client, HttpMethod.Post, "adoptions/manual", new { name = "Old cam", mainAddress = "rtsp://user:secret@192.0.2.80/main", subAddress = (string?)null, username = "", password = "" });
+        (HttpStatusCode status, JsonElement problem, string text) = await SendAsync(host.Client, HttpMethod.Post, "adoptions/manual", new { name = "Old cam", mainAddress = "rtsp://192.0.2.80/live;password=secret/main", subAddress = (string?)null, username = "", password = "" });
         Assert.Equal((HttpStatusCode.UnprocessableEntity, "mainAddress"), (status, problem.GetProperty("errors")[0].GetProperty("path").GetString()));
         Assert.DoesNotContain("secret", text, StringComparison.Ordinal);
 
@@ -581,29 +743,38 @@ public class AdoptionApiTests
     }
 
     [Theory]
-    [InlineData("rtsp://192.0.2.80/main?password=made-up-secret", false)]
-    [InlineData("rtsp://192.0.2.80/main?user=admin&pwd=made-up-secret", false)]
-    [InlineData("rtsp://192.0.2.80/live;password=made-up-secret/main", false)]
-    [InlineData("rtsp://192.0.2.80/user=admin&password=made-up-secret&channel=1.sdp", false)]
-    [InlineData("rtsp://192.0.2.80/main#password=made-up-secret", false)]
-    [InlineData("rtsp://192.0.2.80/main?channel=1&subtype=0", true)]
-    [InlineData("rtsp://192.0.2.80/Streaming/Channels/101", true)]
-    [InlineData("rtsps://192.0.2.80:322/main?user=admin", true)]
-    public async Task The_wizard_takes_a_stream_address_by_hand_exactly_when_the_recorder_would_record_it(string address, bool recordable)
+    [InlineData("rtsp://192.0.2.80/main?password=made-up-secret", null)]
+    [InlineData("rtsp://192.0.2.80/main?user=admin&pwd=made-up-secret", "rtsp://192.0.2.80/main?user=%7Busername%7D&pwd=%7Bpassword%7D")]
+    [InlineData("rtsp://192.0.2.80/live;password=made-up-secret/main", null)]
+    [InlineData("rtsp://192.0.2.80/user=admin&password=made-up-secret&channel=1.sdp", null)]
+    [InlineData("rtsp://192.0.2.80/main#password=made-up-secret", null)]
+    [InlineData("rtsp://admin:made-up-secret@192.0.2.80/main", "rtsp://192.0.2.80/main")]
+    [InlineData("rtsp://192.0.2.80/main?channel=1&subtype=0", "rtsp://192.0.2.80/main?channel=1&subtype=0")]
+    [InlineData("rtsp://192.0.2.80/Streaming/Channels/101", "rtsp://192.0.2.80/Streaming/Channels/101")]
+    [InlineData("rtsps://192.0.2.80:322/main?user=admin", "rtsps://192.0.2.80:322/main?user=%7Busername%7D")]
+    public async Task The_wizard_takes_a_stream_address_by_hand_exactly_when_the_recorder_would_record_what_it_stores(string address, string? stored)
     {
         await using ControlHostFixture host = await HostAsync();
-        var camera = new Bullseye.Media.Host.CoreCamera("gate", "viewer", "made-up", [new Bullseye.Media.Host.CoreStream(Bullseye.Media.Domain.StreamRole.Main, new Uri(address), TimeSpan.FromSeconds(20), true)], Bullseye.Media.Host.CoreConfiguration.DefaultRetention);
-        bool recorded = Bullseye.Media.Host.CoreRules.ProblemOf(camera) is null;
-        Assert.Equal(recordable, recorded);
 
-        (HttpStatusCode status, JsonElement body, string text) = await SendAsync(host.Client, HttpMethod.Post, "adoptions/manual", new { name = "Old cam", mainAddress = address, subAddress = (string?)null, username = "viewer", password = "made-up" });
+        (HttpStatusCode status, JsonElement body, string text) = await SendAsync(host.Client, HttpMethod.Post, "adoptions/manual", new { name = "Old cam", mainAddress = address, subAddress = (string?)null, username = "", password = "" });
 
-        Assert.Equal(recorded ? HttpStatusCode.Created : HttpStatusCode.UnprocessableEntity, status);
-        if (!recorded)
+        Assert.DoesNotContain("made-up-secret", text, StringComparison.Ordinal);
+        if (stored is null)
         {
-            Assert.Equal("mainAddress", body.GetProperty("errors")[0].GetProperty("path").GetString());
+            Assert.Equal((HttpStatusCode.UnprocessableEntity, "mainAddress"), (status, body.GetProperty("errors")[0].GetProperty("path").GetString()));
             Assert.Contains("login fields", body.GetProperty("errors")[0].GetProperty("message").GetString(), StringComparison.Ordinal);
-            Assert.DoesNotContain("made-up-secret", text, StringComparison.Ordinal);
+            return;
+        }
+
+        Assert.Equal(HttpStatusCode.Created, status);
+        PendingAdoption adoption = Adoptions(host).Find(IdOf(body))!;
+        Uri kept = adoption.Profiles[0].Address;
+        Assert.Equal(stored, kept.OriginalString);
+        var camera = new Bullseye.Media.Host.CoreCamera("gate", adoption.UserName.Length == 0 ? null : adoption.UserName, adoption.UserName.Length == 0 ? null : adoption.Password, [new Bullseye.Media.Host.CoreStream(Bullseye.Media.Domain.StreamRole.Main, kept, TimeSpan.FromSeconds(20), true)], Bullseye.Media.Host.CoreConfiguration.DefaultRetention);
+        Assert.Null(Bullseye.Media.Host.CoreRules.ProblemOf(camera));
+        if (address.Contains("made-up-secret", StringComparison.Ordinal))
+        {
+            Assert.Equal(("admin", "made-up-secret"), (adoption.UserName, adoption.Password));
         }
     }
 

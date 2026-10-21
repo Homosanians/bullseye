@@ -191,9 +191,9 @@ test('Tab stays inside the modal, and the page behind it is out of reach', async
   await page.keyboard.press('Tab');
   await expect(dialog.getByRole('button', { name: 'Close' })).toBeFocused();
 
-  // Close, three cameras, the address field, "Camera without ONVIF" and Cancel: seven stops come
-  // back around. (Find is disabled while the address is empty.)
-  for (let stop = 0; stop < 7; stop++) await page.keyboard.press('Tab');
+  // Close, three cameras, the address and port fields, "Scan my network", "Camera without ONVIF"
+  // and Cancel: nine stops come back around. (Find is disabled while the address is empty.)
+  for (let stop = 0; stop < 9; stop++) await page.keyboard.press('Tab');
   await expect(dialog.getByRole('button', { name: 'Close' })).toBeFocused();
 
   // The page behind is inert and does not scroll.
@@ -286,9 +286,9 @@ test('a camera without ONVIF is added by its stream address and tested before it
   const manual = page.getByRole('dialog', { name: 'Add by stream address' });
   const address = manual.getByLabel('Main stream address');
   await manual.getByLabel('Name', { exact: true }).fill('Old cam');
-  await address.fill('rtsp://viewer:pw@192.0.2.80/main');
+  await address.fill('rtsp://192.0.2.80/live;password=pw/main');
   await manual.getByRole('button', { name: 'Continue' }).click();
-  await expect(manual).toContainText('without a login in it');
+  await expect(manual).toContainText('with no login in its path');
   await expect(address).toBeFocused();
   await expect(address).toHaveAttribute('aria-invalid', 'true');
 

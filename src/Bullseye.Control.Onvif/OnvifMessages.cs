@@ -208,6 +208,19 @@ public static class OnvifMessages
         return devices;
     }
 
+    /// <summary>True when the text is a SOAP envelope (in either SOAP version's namespace), whatever its body holds.</summary>
+    public static bool IsSoapEnvelope(string xml) =>
+        TryParse(xml)?.Root is { } root
+        && root.Name.LocalName == "Envelope"
+        && root.Name.NamespaceName is Soap or "http://schemas.xmlsoap.org/soap/envelope/";
+
+    /// <summary>True when the text is a SOAP envelope that answers GetSystemDateAndTime: what an ONVIF device service says to it.</summary>
+    public static bool IsClockAnswer(string xml) =>
+        TryParse(xml) is { Root: { } root } document
+        && root.Name.LocalName == "Envelope"
+        && root.Name.NamespaceName is Soap or "http://schemas.xmlsoap.org/soap/envelope/"
+        && document.Descendants().Any(element => element.Name.LocalName == "GetSystemDateAndTimeResponse");
+
     public static DateTimeOffset? ParseSystemDateAndTime(string xml)
     {
         XElement? utc = TryParse(xml)?.Descendants().FirstOrDefault(element => element.Name.LocalName == "UTCDateTime");

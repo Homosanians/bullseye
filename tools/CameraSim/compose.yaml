@@ -19,6 +19,8 @@
 #     8586  elsewhere  names the host 192.0.2.77 in every address it hands out
 #     8587  slow       takes two seconds over every answer
 #     8588  silent     takes the request and never answers
+#     8899  moved      cam1 again, on a port cameras use other than 80 (not in the range above;
+#                      CAMERASIM_ONVIF_MOVED_PUBLISH moves where it is published on the host)
 #
 # The credentials are fixtures for tests and protect nothing.
 # Every port is published on 127.0.0.1 only, so nothing but this machine reaches the fake
@@ -49,6 +51,7 @@ services:
       - "${CAMERASIM_BIND:-127.0.0.1}:${CAMERASIM_PORT:-8554}:8554"
       # The ONVIF responder below listens in this container's network namespace.
       - "${CAMERASIM_BIND:-127.0.0.1}:${CAMERASIM_ONVIF_PORTS:-8581-8588}:8581-8588"
+      - "${CAMERASIM_BIND:-127.0.0.1}:${CAMERASIM_ONVIF_MOVED_PUBLISH:-8899}:8899"
     volumes:
       - ./mediamtx.yml:/mediamtx.yml:ro
       - media:/media:ro

@@ -14,6 +14,8 @@ using Bullseye.Tools.CameraSim.Onvif;
 //                              The container image sets 0.0.0.0, and Compose decides what is published.
 //   CAMERASIM_ONVIF_PORT       the port of the first camera, default 8581; the others follow it.
 //   CAMERASIM_ONVIF_RTSP_PORT  the RTSP port named in stream addresses, default 8554.
+//   CAMERASIM_ONVIF_MOVED_PORT the port of the moved camera (cam1 again, on a port cameras use other
+//                              than 80), default 8899. It does not follow the first port.
 //   CAMERASIM_ONVIF_DISCOVERY  set to 1 to answer WS-Discovery probes on UDP 3702. Off by default.
 //                              When on, a probe is answered with one datagram per camera, sent to the
 //                              probe's source address and nowhere else. A source address can be
@@ -23,11 +25,17 @@ using Bullseye.Tools.CameraSim.Onvif;
 IPAddress bind = IPAddress.Parse(Setting("CAMERASIM_ONVIF_BIND", "127.0.0.1"));
 int firstPort = int.Parse(Setting("CAMERASIM_ONVIF_PORT", "8581"), CultureInfo.InvariantCulture);
 int rtspPort = int.Parse(Setting("CAMERASIM_ONVIF_RTSP_PORT", "8554"), CultureInfo.InvariantCulture);
+int movedPort = int.Parse(Setting("CAMERASIM_ONVIF_MOVED_PORT", SimulatedCamera.MovedPort.ToString(CultureInfo.InvariantCulture)), CultureInfo.InvariantCulture);
 bool discovery = Setting("CAMERASIM_ONVIF_DISCOVERY", "0") is "1" or "true";
 
 Dictionary<int, OnvifResponder> responders = SimulatedCamera.ByPort.ToDictionary(
     pair => firstPort + pair.Key - SimulatedCamera.FirstPort,
     pair => new OnvifResponder(pair.Value, TimeProvider.System) { RtspPort = rtspPort });
+if (!responders.TryAdd(movedPort, new OnvifResponder(SimulatedCamera.Moved, TimeProvider.System) { RtspPort = rtspPort }))
+{
+    Console.Error.WriteLine($"CAMERASIM_ONVIF_MOVED_PORT {movedPort} is one of the other cameras' ports.");
+    return 2;
+}
 
 if (args is ["--check"])
 {

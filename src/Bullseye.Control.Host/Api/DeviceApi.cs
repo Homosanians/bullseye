@@ -192,9 +192,16 @@ public static class DeviceApi
         // No message repeats what was sent: an address may hold what works like a password.
         DeviceLoginModel login = body.Value!;
         var errors = new List<FieldError>();
-        Uri? main = Address(login.MainAddress, "mainAddress", required: true, errors);
-        Uri? sub = Address(login.SubAddress, "subAddress", required: false, errors);
-        if (string.IsNullOrEmpty(login.Username) && !string.IsNullOrEmpty(login.Password))
+        if (string.IsNullOrEmpty(login.MainAddress))
+        {
+            return Problems.Invalid(new FieldError("mainAddress", "The main stream's address is needed."));
+        }
+
+        // The same reading as the wizard's: a login in a link is taken out of it.
+        StreamLinksRead links = StreamLinks.Read(login.MainAddress, login.SubAddress, login.Username, login.Password, errors);
+        Uri? main = links.Main;
+        Uri? sub = links.Sub;
+        if (string.IsNullOrEmpty(links.UserName) && !string.IsNullOrEmpty(links.Password))
         {
             // An empty user name means the camera asks for no login: the password would never be used.
             errors.Add(new FieldError("username", "A password needs a user name; leave both empty for a camera that asks for no login."));
@@ -207,7 +214,12 @@ public static class DeviceApi
         CameraSecret secret;
         try
         {
-            secret = new CameraSecret(login.Username ?? string.Empty, login.Password ?? string.Empty, main!, sub);
+            // The streams' own login (from the camera's ONVIF stream addresses) stays, unless the
+            // links now give a login of their own: a new ONVIF login does not change the streams'.
+            StreamCredential? kept = links.LoginFromLinks
+                ? null
+                : cameras.ListWithSecrets().FirstOrDefault(stored => stored.Camera.Id == id)?.Secret?.StreamLogin;
+            secret = new CameraSecret(links.UserName, links.Password, main!, sub) { StreamLogin = kept };
         }
         catch (ArgumentException error)
         {
@@ -229,26 +241,5 @@ public static class DeviceApi
 
     private static string UserOf(HttpContext context) => context.SignedInUser()?.Name ?? "-";
 
-    private const string AddressRule = "A stream address is an rtsp or rtsps address with a host and without a login; the login goes in the user name and the password.";
-
-    private static Uri? Address(string? text, string path, bool required, List<FieldError> errors)
-    {
-        if (string.IsNullOrEmpty(text))
-        {
-            if (required)
-            {
-                errors.Add(new FieldError(path, "The main stream's address is needed."));
-            }
-
-            return null;
-        }
-
-        if (!Uri.TryCreate(text, UriKind.Absolute, out Uri? address) || address.Scheme is not ("rtsp" or "rtsps") || address.Host.Length == 0 || address.UserInfo.Length > 0)
-        {
-            errors.Add(new FieldError(path, AddressRule));
-            return null;
-        }
-
-        return address;
-    }
+    private const string AddressRule = StreamLinks.AddressRule;
 }

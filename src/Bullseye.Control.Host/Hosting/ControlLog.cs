@@ -161,6 +161,18 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Information, Message = "Discovery found {Found} device(s); {Listed} listed, {Refused} not on a local network or not usable, {Adopted} already devices")]
     public static partial void DiscoveryListed(ILogger logger, int found, int listed, int refused, int adopted);
 
+    [LoggerMessage(Level = LogLevel.Information, Message = "A probe found no ONVIF answer on {Ports} port(s)")]
+    public static partial void ProbeFoundNothing(ILogger logger, int ports);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "A {Kind} scan began: {Total} step(s)")]
+    public static partial void ScanStarted(ILogger logger, Bullseye.Control.Host.Adoption.ScanKind kind, long total);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "A {Kind} scan ended {State}; {Found} camera(s) found")]
+    public static partial void ScanEnded(ILogger logger, Bullseye.Control.Host.Adoption.ScanKind kind, Bullseye.Control.Host.Adoption.ScanState state, int found);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "A {Kind} scan stopped on an error: {Error}")]
+    public static partial void ScanFailed(ILogger logger, Bullseye.Control.Host.Adoption.ScanKind kind, string error);
+
     [LoggerMessage(Level = LogLevel.Information, Message = "A camera login was refused by the camera (adoption not begun): {Failure}")]
     public static partial void CameraLoginRefused(ILogger logger, Bullseye.Control.Onvif.OnvifFailure failure);
 

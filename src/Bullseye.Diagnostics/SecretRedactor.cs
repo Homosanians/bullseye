@@ -94,7 +94,7 @@ public static partial class SecretRedactor
 
         try
         {
-            string text = UserInfo().Replace(address, string.Empty);
+            string text = WithoutUserInfo(address);
             Scan scan = Find(text);
             if (scan.Secrets.Count == 0)
             {
@@ -141,16 +141,63 @@ public static partial class SecretRedactor
     /// True when a stream address carries a login: user info before the host, or a parameter named
     /// like a secret anywhere in the address as written. The one rule for "the login is given apart
     /// from the address": the media core refuses such an address, so the adoption wizard refuses it too.
+    /// A query parameter whose value is a placeholder of <see cref="StreamLogin"/> holds no login: it
+    /// marks where the login is put back when the stream is dialled.
     /// </summary>
     public static bool HoldsLogin(Uri address)
     {
         ArgumentNullException.ThrowIfNull(address);
-        return !string.IsNullOrEmpty(address.UserInfo) || HoldsPasswordParameter(address.OriginalString);
+        return !string.IsNullOrEmpty(address.UserInfo)
+            || StreamLogin.HasStrayPlaceholder(address.OriginalString)
+            || HoldsPasswordParameter(StreamLogin.WithoutPlaceholders(address.OriginalString))
+            || HoldsRawAt(address.OriginalString);
     }
 
-    // The user info is everything between "://" and the last '@' before the first '/', '?', '#' or whitespace.
-    [GeneratedRegex(@"(?<=://)[^/?#\s]*@", RegexOptions.CultureInvariant, RegexTimeoutMilliseconds)]
-    private static partial Regex UserInfo();
+    /// <summary>
+    /// True when an '@' stands after the host, in the path, query or fragment as written: a login
+    /// whose password held a raw '/', '?' or '#' (<c>rtsp://admin:12#34@host/x</c>), which a parser
+    /// reads with the user name as the host and the rest of the login in the address.
+    /// </summary>
+    private static bool HoldsRawAt(string address)
+    {
+        int scheme = address.IndexOf("://", StringComparison.Ordinal);
+        int start = scheme < 0 ? 0 : scheme + 3;
+        int path = address.IndexOfAny(['/', '?', '#'], start);
+        return path >= 0 && address.IndexOf('@', path) >= 0;
+    }
+
+    /// <summary>
+    /// The text with every user info taken out: everything between a "://" and the last '@' before
+    /// the next whitespace. A password with a raw '/', '?' or '#' in it is cut there by a parser, and
+    /// is still taken out whole here. One pass over the text, whatever it holds.
+    /// </summary>
+    private static string WithoutUserInfo(string text)
+    {
+        var result = new StringBuilder(text.Length);
+        int copied = 0;
+        int at = 0;
+        while ((at = text.IndexOf("://", at, StringComparison.Ordinal)) >= 0)
+        {
+            int start = at + 3;
+            int end = start;
+            while (end < text.Length && !char.IsWhiteSpace(text[end]))
+            {
+                end++;
+            }
+
+            int last = end > start ? text.LastIndexOf('@', end - 1, end - start) : -1;
+            if (last >= 0)
+            {
+                result.Append(text, copied, start - copied);
+                copied = last + 1;
+            }
+
+            // The rest of this word holds no '@' past the one taken: nothing more to find in it.
+            at = last >= 0 ? last + 1 : end;
+        }
+
+        return result.Append(text, copied, text.Length - copied).ToString();
+    }
 
     private sealed record Scan(List<(int Start, int End)> Secrets, List<(int Start, int End)> Users);
 

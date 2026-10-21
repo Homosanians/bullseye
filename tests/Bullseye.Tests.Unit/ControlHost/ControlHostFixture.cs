@@ -195,6 +195,15 @@ internal sealed class ControlHostFixture : IAsyncDisposable
         builder.Services.AddSingleton<HostResolver>(_ => (_, _) => Task.FromResult<IPAddress[]>([]));
         builder.Services.RemoveAll<OnvifConnector>();
         builder.Services.AddSingleton<OnvifConnector>(_ => _ => new SimulatedCameraHandler(new OnvifResponder(SimulatedCamera.Cam1, TimeProvider.System)) { Unreachable = true });
+
+        // Nor does a scan (Task 47): every port is closed, no unicast probe is answered, and the
+        // box's own network is a documentation one.
+        builder.Services.RemoveAll<PortOpener>();
+        builder.Services.AddSingleton<PortOpener>(_ => (_, _, _) => Task.FromResult(false));
+        builder.Services.RemoveAll<UnicastDiscovery>();
+        builder.Services.AddSingleton<UnicastDiscovery>(_ => (_, _, _) => Task.FromResult<IReadOnlyList<DiscoveredDevice>>([]));
+        builder.Services.RemoveAll<Bullseye.Control.Host.Api.ScanNetworkFacts>();
+        builder.Services.AddSingleton(new Bullseye.Control.Host.Api.ScanNetworkFacts(() => [IPAddress.Parse("198.51.100.7")], InContainer: false));
         services?.Invoke(builder.Services);
     }
 

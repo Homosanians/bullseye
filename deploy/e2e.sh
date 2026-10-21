@@ -41,9 +41,9 @@ export BULLSEYE_IMAGE="$image" BULLSEYE_ADMIN_USER=admin BULLSEYE_ADMIN_PASSWORD
 # Not the smoke test's 18443/18080, so that the two can run side by side.
 export BULLSEYE_HTTPS_PUBLISH=28443 BULLSEYE_HTTP_PUBLISH=28080
 export BULLSEYE_E2E_RECORDINGS="$recordings"
-# The simulated cameras name RTSP port 8554 and listen on 8581-8588 only with their defaults.
+# The simulated cameras name RTSP port 8554 and listen on 8581-8588 and 8899 only with their defaults.
 sim() {
-  env -u CAMERASIM_ONVIF_RTSP_PORT -u CAMERASIM_ONVIF_PORTS -u CAMERASIM_PORT -u CAMERASIM_BASIC_PORT \
+  env -u CAMERASIM_ONVIF_RTSP_PORT -u CAMERASIM_ONVIF_PORTS -u CAMERASIM_ONVIF_MOVED_PUBLISH -u CAMERASIM_PORT -u CAMERASIM_BASIC_PORT \
       -u CAMERASIM_BIND -u CAMERASIM_ONVIF_BIND \
     docker compose --project-name bullseye-sim --env-file "$work/empty.env" --file "$root/tools/CameraSim/compose.yaml" "$@"
 }
@@ -77,7 +77,9 @@ trap finish EXIT
 # could recreate its containers under that run, so a running one is only checked.
 if [ -z "$(sim ps --quiet camera)" ]; then
   started_sim=1
-  sim up --detach --wait
+  # Built from this checkout: an image of the same name left by another run of older code would
+  # serve older cameras (it did: one without the moved camera on 8899).
+  sim up --detach --wait --build
 else
   for service in camera camera-basic onvif; do
     container="$(sim ps --quiet "$service")"
@@ -85,6 +87,12 @@ else
     health="$(docker inspect --format '{{.State.Health.Status}}' "$container")"
     [ "$health" = healthy ] || fail "CameraSim's $service is $health, not healthy"
   done
+  # A CameraSim of older code has no moved camera on 8899, which the test finds by its host alone.
+  # The camera container shares the ONVIF responder's network and has busybox wget.
+  sim exec -T camera wget -q -O /dev/null --header 'Content-Type: application/soap+xml' \
+      --post-data '<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope"><s:Body><GetSystemDateAndTime xmlns="http://www.onvif.org/ver10/device/wsdl"/></s:Body></s:Envelope>' \
+      http://127.0.0.1:8899/onvif/device_service ||
+    fail "the CameraSim that is already running is older than this checkout (no camera on 8899); stop it, or let its run finish"
   echo "e2e: using the CameraSim that is already running"
 fi
 # The image checks its health every 2 minutes; an engine before Docker 25 ignores --start-interval

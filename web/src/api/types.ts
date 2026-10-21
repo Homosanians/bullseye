@@ -41,6 +41,8 @@ export interface ProblemDetails {
   hints?: string[];
   /** Extension member: what is wrong with which field. */
   errors?: FieldError[];
+  /** Extension member of `PROBLEM_CAMERA_UNREACHABLE` from a probe: the ports asked and their answers. */
+  tried?: PortTried[];
 }
 
 /*
@@ -50,6 +52,8 @@ export interface ProblemDetails {
 export const PROBLEM_CAMERA_LOGIN_REFUSED = 'urn:bullseye:problem:camera-login-refused';
 export const PROBLEM_CAMERA_UNREACHABLE = 'urn:bullseye:problem:camera-unreachable';
 /** 409: the recorder previews as many cameras as it may; close another wizard and test again. */
+/** 409: a scan for cameras is running already; the box runs one at a time. */
+export const PROBLEM_SCAN_RUNNING = 'urn:bullseye:problem:scan-running';
 export const PROBLEM_PREVIEWS_BUSY = 'urn:bullseye:problem:previews-busy';
 /** 401: there is no session, or it ended. The only 401 the API sends. */
 export const PROBLEM_SESSION_REQUIRED = 'urn:bullseye:problem:session-required';
@@ -205,21 +209,97 @@ export interface ReplaceLoginRequest {
 
 // ---------- Adoption ----------
 
-/** A camera that is not adopted yet: found by discovery, or by asking one address. */
+export const PORT_ANSWERS = [
+  'onvif',
+  'onvifLoginRefused',
+  'loginWall',
+  'nothing',
+  'webPage',
+  'httpStatus',
+  'soapFault',
+  'notOnvif',
+  'untrustedCertificate',
+  'noSuchName',
+] as const;
+export type PortAnswer = (typeof PORT_ANSWERS)[number];
+
+/** One port a probe asked, and what it answered. The words name the port only, never the host. */
+export interface PortTried {
+  port: number;
+  /** True for HTTPS. */
+  secure: boolean;
+  answer: PortAnswer;
+  /** The answer in a sentence, such as "Port 80 answers, but not as ONVIF (a web page)." */
+  words: string;
+}
+
+/** A camera that is not adopted yet: found by discovery, a scan, or by asking one address. */
 export interface DiscoveredCamera {
   id: string;
   name: string;
   model: string;
+  /** The host, without a port. */
   address: string;
+  /** The port of its ONVIF service; null or absent when not known. */
+  port?: number | null;
+  /** True when it is reached over HTTPS. */
+  secure?: boolean;
+  /** Set by a probe: the ports it asked, in order, with what each answered. */
+  tried?: PortTried[] | null;
 }
 
 /**
  * Asks one address for a camera: the way to reach a camera on another subnet, which
- * multicast discovery does not see. Fails with 422 and `PROBLEM_CAMERA_UNREACHABLE`.
+ * multicast discovery does not see. Without a port (in `port` or as `host:port`) the usual
+ * ONVIF ports are tried in order. Fails with 422 and `PROBLEM_CAMERA_UNREACHABLE`, whose
+ * `detail` and `tried` say what each port answered.
  */
 export interface ProbeCameraRequest {
-  /** IP address or host name. */
+  /** IP address or host name, optionally with `:port`. */
   address: string;
+  /** 1 to 65535; absent to try the usual ports. */
+  port?: number;
+}
+
+export const SCAN_KINDS = ['ports', 'network'] as const;
+export type ScanKind = (typeof SCAN_KINDS)[number];
+
+export const SCAN_STATES = ['running', 'done', 'cancelled', 'failed'] as const;
+export type ScanState = (typeof SCAN_STATES)[number];
+
+/**
+ * Starts a scan: `ports` scans every TCP port of the camera at `address` (up to about 2 minutes);
+ * `network` scans every address of `range`, a private IPv4 network up to a /22.
+ */
+export interface StartScanRequest {
+  kind: ScanKind;
+  address?: string;
+  range?: string;
+}
+
+/** The box's scan, running or recently ended. */
+export interface Scan {
+  kind: ScanKind;
+  state: ScanState;
+  /** Steps behind it (ports or addresses) of `total`. */
+  done: number;
+  total: number;
+  /** The cameras found so far, adoptable by id. */
+  cameras: DiscoveredCamera[];
+  /** What it found, in plain words, once it has ended. */
+  message: string | null;
+  /** For a port scan that ended: the open ports. */
+  openPorts?: number[] | null;
+}
+
+/** What the box knows of the networks it can scan. */
+export interface ScanNetworks {
+  /** The range to offer, such as "192.168.1.0/24"; null when the box cannot tell. */
+  suggested: string | null;
+  /** The box's own private networks, as /24s. */
+  networks: string[];
+  /** True in a container, where the box cannot see the host's network. */
+  inContainer: boolean;
 }
 
 /**
@@ -603,6 +683,18 @@ export interface ApiRoutes {
    * address is a device already; 422 `PROBLEM_VALIDATION` (path `address`) for an empty address.
    */
   'POST discovery/probe': Route<ProbeCameraRequest, DiscoveredCamera>;
+  /** The networks the box offers to scan. */
+  'GET discovery/networks': Route<undefined, ScanNetworks>;
+  /**
+   * Starts a scan (202). One runs at a time: 409 `PROBLEM_SCAN_RUNNING`. 422
+   * `PROBLEM_VALIDATION` with path `address` (not a private address), `range` (not a private
+   * IPv4 network up to a /22) or `kind`.
+   */
+  'POST discovery/scan': Route<StartScanRequest, Scan>;
+  /** The scan running, or the last one for a quarter of an hour after it ended. 404 when none. */
+  'GET discovery/scan': Route<undefined, Scan>;
+  /** Cancels the scan that runs (204, also when none runs). */
+  'DELETE discovery/scan': Route<undefined, undefined>;
   /** (201.) Errors: see `StartAdoptionRequest`; 404 when the camera is no longer available. */
   'POST adoptions': Route<StartAdoptionRequest, Adoption>;
   /** Like `POST adoptions`, for a camera added by its stream addresses (201). */
@@ -655,6 +747,10 @@ export const ROUTES = [
   'GET devices/{id}/footage/extent',
   'GET discovery/cameras',
   'POST discovery/probe',
+  'GET discovery/networks',
+  'POST discovery/scan',
+  'GET discovery/scan',
+  'DELETE discovery/scan',
   'POST adoptions',
   'POST adoptions/manual',
   'PUT adoptions/{id}/roles',

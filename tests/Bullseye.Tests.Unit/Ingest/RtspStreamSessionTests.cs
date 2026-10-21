@@ -47,14 +47,16 @@ public sealed class RtspStreamSessionTests : IDisposable
         }
     }
 
-    private RtspStreamSession NewSession(RtspStreamCallbacks? callbacks = null, TimeSpan? silenceTimeout = null, Func<TimeSpan>? liveSilenceTimeout = null)
+    private RtspStreamSession NewSession(RtspStreamCallbacks? callbacks = null, TimeSpan? silenceTimeout = null, Func<TimeSpan>? liveSilenceTimeout = null, Uri? address = null, string? userName = null, string? password = null)
     {
         var provider = new RuleConsoleLoggerProvider(new LogRuleSource(new LogRuleSet(LogLevel.Trace)), _logWriter, TimeProvider.System);
         var options = new RtspStreamOptions
         {
             CameraId = "gate",
             Role = StreamRole.Main,
-            Address = new Uri("rtsp://camera.test/stream"),
+            Address = address ?? new Uri("rtsp://camera.test/stream"),
+            UserName = userName,
+            Password = password,
             SilenceTimeout = silenceTimeout ?? RtspStreamOptions.DefaultSilenceTimeout,
             LiveSilenceTimeout = liveSilenceTimeout,
         };
@@ -88,6 +90,25 @@ public sealed class RtspStreamSessionTests : IDisposable
         _camera.SendFrame(1000, Idr);
         _camera.SendFrame(4600, NonIdr);
         await _twoFrames.Task.WaitAsync(Guard);
+    }
+
+    [Fact]
+    public async Task A_login_kept_apart_from_a_query_with_placeholders_is_put_back_only_on_the_wire()
+    {
+        const string Secret = "p@ss:w0rd&more";
+        using RtspStreamSession session = NewSession(
+            address: new Uri($"rtsp://camera.test/stream?user={StreamLogin.UserPlaceholder}&pwd={StreamLogin.PasswordPlaceholder}&channel=1"),
+            userName: "viewer",
+            password: Secret);
+        Task<RtspSessionEnd> running = session.RunAsync(_cancel.Token);
+
+        await PlayTwoFramesAsync();
+        await _cancel.CancelAsync();
+        await running.WaitAsync(Guard);
+
+        Assert.Contains(_camera.Requests, request => request.StartsWith($"DESCRIBE rtsp://camera.test/stream?user=viewer&pwd={StreamLogin.EncodeValue(Secret)}&channel=1 ", StringComparison.Ordinal));
+        Assert.DoesNotContain("w0rd", Log, StringComparison.Ordinal);
+        Assert.DoesNotContain(StreamLogin.EncodeValue(Secret), Log, StringComparison.Ordinal);
     }
 
     [Fact]

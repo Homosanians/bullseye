@@ -65,6 +65,11 @@ public class SmallRecorderTests(ITestOutputHelper output)
         Step("short segments, so that closed ones exist within the test's half minute, and a space limit the disk can hold");
         await box.SendAsync(HttpMethod.Patch, "settings", new { values = new Dictionary<string, object> { ["recording.segment_length"] = 10, ["storage.space_limit_bytes"] = SpaceLimit } });
 
+        Step("the wizard: a camera given by its host alone is found on a known ONVIF port other than 80");
+        JsonElement moved = await box.SendAsync(HttpMethod.Post, "discovery/probe", new { address = Box.CameraHost });
+        Assert.True(moved.GetProperty("port").GetInt32() == 8899, moved.GetRawText());
+        Assert.True(moved.GetProperty("tried").EnumerateArray().Any(port => port.GetProperty("port").GetInt32() == 8899 && port.GetProperty("answer").GetString() == "onvif"), moved.GetRawText());
+
         Step("the wizard: find the camera by its address, refuse a wrong login, take the right one");
         JsonElement found = await box.SendAsync(HttpMethod.Post, "discovery/probe", new { address = Box.Camera });
         string cameraId = found.GetProperty("id").GetString()!;

@@ -67,7 +67,7 @@ public static class DesiredConfigurationBuilder
 
             EffectiveSettings own = settings.Resolve(stored.Camera.Id).Settings;
             bool records = own.Mode != RecordingMode.Never;
-            var camera = new Wire.CameraSettings { Id = stored.Camera.Id, UserName = login.UserName, Password = login.Password, Retention = Retention(own) };
+            var camera = new Wire.CameraSettings { Id = stored.Camera.Id, UserName = login.StreamUserName, Password = login.StreamPassword, Retention = Retention(own) };
             camera.Streams.Add(Stream(Wire.StreamRole.Main, login.MainAddress, own.MainSilenceTimeout, records && own.Streams.Includes(StreamRole.Main)));
             if (login.SubAddress is { } sub)
             {
