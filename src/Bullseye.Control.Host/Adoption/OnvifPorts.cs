@@ -12,7 +12,7 @@ public enum PortAnswerKind
     /// <summary>A SOAP fault that refuses the request for want of a login: an ONVIF device service that wants one even for its clock.</summary>
     OnvifLoginRefused,
 
-    /// <summary>HTTP 401 without a SOAP answer: it asks for a login before it says what it is. Taken only when no port answers ONVIF.</summary>
+    /// <summary>HTTP 401 without a SOAP answer: it asks for a login before it says what it is. Not an ONVIF answer: the box logs in to ONVIF with WS-Security, which such a port does not take.</summary>
     LoginWall,
 
     /// <summary>Nothing answered: the connection was refused or nothing came in time.</summary>
@@ -47,7 +47,7 @@ public sealed record PortAnswer(Uri DeviceService, PortAnswerKind Kind, int? Htt
 /// <remarks>Throws <see cref="CameraAddressRefusedException"/> when the host is not on a local network, and <see cref="OperationCanceledException"/> only for the caller's token.</remarks>
 public delegate Task<PortAnswer> OnvifPortCheck(Uri deviceService, CancellationToken cancellation);
 
-/// <summary>The ports tried, in order, and the first that answered as ONVIF (or, failing that, the first that asked for a login).</summary>
+/// <summary>The ports tried, in order, and the first that answered as ONVIF, or null.</summary>
 public sealed record PortSearch(PortAnswer? Found, IReadOnlyList<PortAnswer> Tried);
 
 /// <summary>
@@ -165,7 +165,7 @@ public static class OnvifPorts
 
         cancellation.ThrowIfCancellationRequested();
         PortAnswer[] tried = [.. answers.OfType<PortAnswer>()];
-        PortAnswer? onvif = tried.FirstOrDefault(answer => answer.IsOnvif) ?? tried.FirstOrDefault(answer => answer.Kind == PortAnswerKind.LoginWall);
+        PortAnswer? onvif = tried.FirstOrDefault(answer => answer.IsOnvif);
         return new PortSearch(onvif, tried);
     }
 

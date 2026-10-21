@@ -32,7 +32,7 @@ public static class AdoptionApi
     ];
 
     /// <summary>The detail of <see cref="Problems.CameraLoginInAddress"/>: there is no way round it in this version.</summary>
-    public const string LoginInAddressDetail = "This version of Bullseye cannot record a camera that needs its login in the stream address. Look in the camera's settings for a stream that takes the login apart from the address.";
+    public const string LoginInAddressDetail = "The camera puts its login into its stream address over ONVIF, where this version of Bullseye does not take it out. Add the camera with \"Camera without ONVIF\" instead: a stream link with the login before the host (rtsp://user:password@host/...) or in its query is taken.";
 
     private const string LoginRule = "This address holds a login where it cannot be taken out (in the path or after a #). Put the user name and password in the login fields, or in the link before the host (rtsp://user:password@host/...).";
 

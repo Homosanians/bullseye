@@ -287,7 +287,7 @@ public sealed class CameraScanner(
                     answer = secure.IsOnvif ? secure : answer;
                 }
 
-                if (answer.IsOnvif || answer.Kind == PortAnswerKind.LoginWall)
+                if (answer.IsOnvif)
                 {
                     onvif.Add(answer);
                 }
@@ -298,13 +298,7 @@ public sealed class CameraScanner(
 
         await Task.WhenAll(Enumerable.Range(0, OnvifParallel).Select(_ => Task.Run(CheckAsync, cancellation))).ConfigureAwait(false);
 
-        // A port that asks for a login before it says what it is counts only when nothing answered ONVIF.
-        PortAnswer[] found = [.. onvif.Where(answer => answer.IsOnvif).OrderBy(answer => answer.Port)];
-        if (found.Length == 0)
-        {
-            found = [.. onvif.OrderBy(answer => answer.Port).Take(1)];
-        }
-
+        PortAnswer[] found = [.. onvif.OrderBy(answer => answer.Port)];
         foreach (PortAnswer answer in found)
         {
             await RememberAsync(scan, answer, byScan: false, cancellation).ConfigureAwait(false);

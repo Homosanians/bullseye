@@ -113,11 +113,12 @@ public class OnvifPortsTests
     }
 
     [Fact]
-    public async Task A_port_that_asks_for_a_login_first_is_taken_only_when_no_port_answers_onvif()
+    public async Task A_port_that_asks_for_a_login_before_it_says_what_it_is_is_not_taken_for_onvif_and_says_so()
     {
         PortSearch wall = await OnvifPorts.FindAsync(Known, (service, _) =>
             Task.FromResult(Answer(service, service.Port is 8000 or 5000 ? PortAnswerKind.LoginWall : PortAnswerKind.Nothing)), CancellationToken.None);
-        Assert.Equal((8000, PortAnswerKind.LoginWall), (wall.Found?.Port, wall.Found?.Kind));
+        Assert.Null(wall.Found);
+        Assert.Contains("Port 8000 answers, but asks for a login before it says whether it is ONVIF.", OnvifPorts.Explain(wall.Tried), StringComparison.Ordinal);
 
         PortSearch onvif = await OnvifPorts.FindAsync(Known, (service, _) =>
             Task.FromResult(Answer(service, service.Port switch
