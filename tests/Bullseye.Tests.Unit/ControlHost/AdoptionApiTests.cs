@@ -381,7 +381,7 @@ public class AdoptionApiTests
         seen.Add((await SendAsync(host.Client, HttpMethod.Get, "devices")).Text);
 
         // The recorder is given the login apart from the addresses, as for a typed one.
-        Wire.CameraSettings pushed = host.Media.Applied[^1].Cameras.Single();
+        Wire.CameraSettings pushed = (await host.Media.AppliedAsync(desired => desired.Cameras.Count == 1)).Cameras.Single();
         Assert.Equal(("viewer", Secret), (pushed.UserName, pushed.Password));
         Assert.All(pushed.Streams, stream => Assert.DoesNotContain("w0rd", stream.Address, StringComparison.Ordinal));
         Assert.Null(Bullseye.Media.Host.CoreRules.ProblemOf(new Bullseye.Media.Host.CoreCamera(
