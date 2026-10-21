@@ -5,9 +5,16 @@ import type { Device } from '../../api/types';
 import { Collapsible } from '../../components/Collapsible';
 import { SettingGroup, StackedRows } from '../../components/SettingRow';
 import { SidePanel } from '../../components/SidePanel';
-import { OnOffSetting } from './fields';
+import { ChoiceSetting, OnOffSetting } from './fields';
 import { SaveBar, ScopeLoading, SectionForm } from './SectionForm';
-import { RECORDING_PATHS, RecordingRows, RETENTION_PATHS, RetentionRows } from './sections';
+import {
+  RECORDING_PATHS,
+  RecordingRows,
+  RETENTION_PATHS,
+  RetentionRows,
+  TLS_TRUST_CHOICES,
+  TLS_TRUST_INFO,
+} from './sections';
 import styles from './settings.module.css';
 import { useSettingsScope, type SettingsScope } from './useSettingsScope';
 
@@ -16,6 +23,7 @@ export const CAMERA_PANEL_PATHS = [
   ...RECORDING_PATHS,
   ...RETENTION_PATHS,
   'analysis.face_recognition',
+  'cameras.tls_trust',
 ] as const;
 
 export type CameraPanelTab = 'overview' | 'settings';
@@ -133,7 +141,10 @@ export function CameraPanel({
                 <Collapsible
                   title="Advanced"
                   variant="card"
-                  forceOpen={scope.errors['analysis.face_recognition'] !== undefined}
+                  forceOpen={
+                    scope.errors['analysis.face_recognition'] !== undefined ||
+                    scope.errors['cameras.tls_trust'] !== undefined
+                  }
                 >
                   <OnOffSetting
                     scope={scope}
@@ -142,6 +153,15 @@ export function CameraPanel({
                     label="Face recognition"
                     look="checkbox"
                     checkboxLabel="Recognize faces on this camera"
+                  />
+                  <ChoiceSetting
+                    scope={scope}
+                    layer="camera"
+                    path="cameras.tls_trust"
+                    label="Certificate trust"
+                    info={TLS_TRUST_INFO}
+                    look="radios"
+                    choices={TLS_TRUST_CHOICES}
                   />
                 </Collapsible>
               </div>
