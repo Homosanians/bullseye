@@ -195,9 +195,11 @@ public sealed class RetentionExecutorTests : IDisposable
         Assert.False(report.FilesystemUnreadable);
         Assert.Equal(3, OnDisk.Count());
 
-        // The share is a share of a volume other data may fill: capping it is what it means, not a problem to raise.
+        // There is less space than the share asks for: the user is told, as for a size set (owner ruling, Task 46).
         Assert.True(report.LimitCapped);
-        Assert.DoesNotContain(report.Alerts, alert => alert.Kind == RetentionAlertKind.LimitUnreachable);
+        Assert.Contains(report.Alerts, alert => alert.Kind == RetentionAlertKind.LimitUnreachable);
+        Assert.Equal(90 * U, report.ConfiguredLimitBytes);
+        Assert.Equal(90.0, report.ConfiguredLimitPercent);
     }
 
     [Fact]
@@ -216,12 +218,14 @@ public sealed class RetentionExecutorTests : IDisposable
         Assert.Equal(3, OnDisk.Count());
         Assert.True(report.LimitCapped);
         Assert.Contains(report.Alerts, alert => alert.Kind == RetentionAlertKind.LimitUnreachable);
+        Assert.Equal(90 * U, report.ConfiguredLimitBytes);
+        Assert.Null(report.ConfiguredLimitPercent);
     }
 
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task A_capped_limit_deletes_the_same_footage_whether_set_as_bytes_or_as_the_share(bool explicitLimit)
+    public async Task A_capped_limit_deletes_the_same_footage_and_raises_the_alert_whether_set_as_bytes_or_as_the_share(bool explicitLimit)
     {
         // 90 % of 100 is 90; the volume holds what is recorded (40) and what is free (5), less the reserve (15): 30.
         _configuration = explicitLimit ? _configuration with { SpaceLimitBytes = 90 * U } : _configuration with { SpaceLimitBytes = null, SpaceLimitPercent = 90 };
@@ -232,7 +236,7 @@ public sealed class RetentionExecutorTests : IDisposable
 
         Assert.True(report.LimitCapped);
         Assert.Equal((1, 10 * U, 30 * U), (report.Deleted, report.DeletedBytes, report.LimitBytes));
-        Assert.Equal(explicitLimit, report.Alerts.Any(alert => alert.Kind == RetentionAlertKind.LimitUnreachable));
+        Assert.Contains(report.Alerts, alert => alert.Kind == RetentionAlertKind.LimitUnreachable);
         Assert.Equal(ids[1..], OnDisk);
     }
 
@@ -710,7 +714,6 @@ public sealed class RetentionExecutorTests : IDisposable
             Global = _configuration.GlobalRetention,
             Cameras = _configuration.Cameras.ToDictionary(camera => camera.Id, camera => camera.Retention, StringComparer.Ordinal),
             SpaceLimitBytes = 600 * U,
-            SpaceLimitIsExplicit = true,
         };
         var everything = new RetentionSnapshot
         {
@@ -1004,7 +1007,6 @@ public sealed class RetentionExecutorTests : IDisposable
             Global = _configuration.GlobalRetention,
             Cameras = cameras.ToDictionary(camera => camera.Id, camera => camera.Retention, StringComparer.Ordinal),
             SpaceLimitBytes = limit,
-            SpaceLimitIsExplicit = true,
         };
         var everything = new RetentionSnapshot
         {

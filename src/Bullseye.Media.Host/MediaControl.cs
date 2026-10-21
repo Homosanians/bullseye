@@ -615,6 +615,40 @@ public sealed class MediaControl
     }
 
     /// <summary>The retention pass's alerts, by the kinds the contract lists.</summary>
+    /// <summary>
+    /// Says how much less space there is than asked for: "The space limit is 90% of the disk (1.80 TB), but only 410 GB
+    /// is free for recordings, so 405 GB is used." The free figure is what the location holds beside its other data and
+    /// the reserve; the used one is the effective limit, less the margin kept for what is written before the next pass.
+    /// </summary>
+    internal static string LimitUnreachableMessage(RetentionReport report)
+    {
+        if (report.ConfiguredLimitBytes is not { } configured || report.FilesystemBytes is not { } holds || report.LimitBytes is not { } limit)
+        {
+            return "The space limit is more than the recordings location can hold, so the smaller figure is used.";
+        }
+
+        string asked = report.ConfiguredLimitPercent is { } percent
+            ? string.Create(CultureInfo.InvariantCulture, $"{percent:0.##}% of the disk ({Bytes(configured)})")
+            : Bytes(configured);
+        return string.Create(CultureInfo.InvariantCulture, $"The space limit is {asked}, but only {Bytes(holds)} is free for recordings, so {Bytes(limit)} is used.");
+    }
+
+    /// <summary>Bytes in decimal units, as the web app shows them: 950 GB, 1.80 TB, 12.3 GB.</summary>
+    internal static string Bytes(long bytes)
+    {
+        string[] units = ["B", "kB", "MB", "GB", "TB", "PB", "EB"];
+        double value = Math.Max(0, bytes);
+        int unit = 0;
+        while (value >= 1000 && unit < units.Length - 1)
+        {
+            value /= 1000;
+            unit++;
+        }
+
+        string format = unit == 0 || value >= 100 ? "0" : value >= 10 ? "0.0" : "0.00";
+        return string.Create(CultureInfo.InvariantCulture, $"{value.ToString(format, CultureInfo.InvariantCulture)} {units[unit]}");
+    }
+
     private static IEnumerable<(Wire.Alert Alert, DateTimeOffset? Since)> RetentionAlerts(RetentionReport report)
     {
         bool filesystem = report.FilesystemUnreadable || report.Alerts.Any(alert => alert.Kind == RetentionAlertKind.FilesystemFigureInvalid);
@@ -635,7 +669,7 @@ public sealed class MediaControl
                 RetentionAlertKind.PolicyInvalid => ("retention-policy-invalid", Wire.AlertSeverity.Error, "The retention settings make no sense, so nothing is deleted, by age or for space, until they are corrected."),
                 RetentionAlertKind.LockedExceedsLimit => ("retention-locked-exceeds-limit", Wire.AlertSeverity.Error, "Locked footage alone is over the space limit, so the limit cannot be kept."),
                 RetentionAlertKind.LimitNotMet => ("retention-limit-not-met", Wire.AlertSeverity.Error, "What is kept is over the space limit, because what remains may not be deleted."),
-                RetentionAlertKind.LimitUnreachable => ("retention-limit-unreachable", Wire.AlertSeverity.Warning, "The space limit set as a size is more than the recordings location can hold, so the smaller figure is used."),
+                RetentionAlertKind.LimitUnreachable => ("retention-limit-unreachable", Wire.AlertSeverity.Warning, LimitUnreachableMessage(report)),
 
                 // A row of the index that makes no sense holds back deletion, and the index is in doubt.
                 RetentionAlertKind.SnapshotRowInvalid => ("index-row-invalid", Wire.AlertSeverity.Warning, "A row of the index of the recordings makes no sense, so footage it concerns is not deleted."),

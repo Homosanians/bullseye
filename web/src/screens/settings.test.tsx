@@ -567,7 +567,10 @@ const withCappedHealth = (alerts: unknown[]) => (method: string, path: string) =
       })
     : undefined;
 
-test('a share of the disk capped by free space is labelled so, with no warning', async () => {
+const UNREACHABLE =
+  'The space limit is 90% of the disk (1.80 TB), but only 1.00 TB is free for recordings, so 1.00 TB is used.';
+
+test('a limit capped by free space is labelled so in the figures and on the bar', async () => {
   window.location.hash = '#/settings/storage';
   renderSettings(withCappedHealth([]));
 
@@ -577,17 +580,18 @@ test('a share of the disk capped by free space is labelled so, with no warning',
   expect(
     screen.getByRole('button', { name: /Space limit \(limited by free space\) 1 TB/ }),
   ).toBeInTheDocument();
-  expect(screen.queryByText(/more than the disk can hold/)).not.toBeInTheDocument();
+  // The warning is the media core's alert: without it, the label stands alone.
+  expect(screen.queryByText(/is free for recordings/)).not.toBeInTheDocument();
 });
 
-test('a size set that the disk cannot hold is a warning on the storage page', async () => {
+test('a space limit the disk cannot hold is a warning on the storage page, in the alerts words', async () => {
   window.location.hash = '#/settings/storage';
   renderSettings(
     withCappedHealth([
       {
         kind: 'retention-limit-unreachable',
         severity: 'warning',
-        message: 'The space limit set as a size is more than the recordings location can hold.',
+        message: UNREACHABLE,
         cameraId: null,
         since: '2026-10-13T08:00:00.000Z',
       },
@@ -595,7 +599,7 @@ test('a size set that the disk cannot hold is a warning on the storage page', as
   );
 
   const warning = await screen.findByText(
-    /^The space limit set is more than the disk can hold, so 1 TB is used\./,
+    `${UNREACHABLE} Make room on the disk, or set a smaller limit.`,
   );
   expect(warning).toHaveClass('warning');
   expect(screen.getByText(/\(the space limit, limited by free space\)/)).toBeInTheDocument();

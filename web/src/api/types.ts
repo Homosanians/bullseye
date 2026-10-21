@@ -517,8 +517,8 @@ export interface StorageHealth {
   totalDays: number;
   /**
    * True when the configured limit is more than the recordings location can hold beside its other
-   * data, so limitBytes is what it can hold. Not a problem on its own: a size set by the user that
-   * does not fit also raises retention-limit-unreachable.
+   * data, so limitBytes is what it can hold. The media core raises retention-limit-unreachable
+   * for it too, with the figures, whether the limit is a share of the disk or a size.
    */
   limitedByFreeSpace: boolean;
 }

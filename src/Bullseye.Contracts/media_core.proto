@@ -342,7 +342,7 @@ message StorageStatus {
   int32 delete_failures = 8;
   // True: the configured limit (set as bytes, or the share of the volume) is more than the
   // recordings location can hold beside its other data and the reserve, so limit_bytes is what it
-  // can hold. Only a limit set as bytes raises retention-limit-unreachable too. Absent: false.
+  // can hold. retention-limit-unreachable says so as well, with the figures. Absent: false.
   bool limit_capped = 9;
 }
 

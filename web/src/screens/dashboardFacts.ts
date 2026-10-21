@@ -162,8 +162,8 @@ export function isStorageAlert(kind: string): boolean {
  * Storage used of the space limit: the recordings' bytes of the space they may fill. A full
  * limit is the recorder's normal state (it deletes the oldest footage there), so the tone is a
  * warning only when the health report raises a storage alert; no share of the limit is one. A
- * limit capped at what the disk can hold is the effective one and is labelled so (`capped`), which
- * is no warning either: a size set by the user that does not fit raises its own alert.
+ * limit capped at what the disk can hold is the effective one and is labelled so (`capped`); the
+ * warning for it comes from its own alert, retention-limit-unreachable.
  */
 export function storageLine(
   storage: StorageHealth,

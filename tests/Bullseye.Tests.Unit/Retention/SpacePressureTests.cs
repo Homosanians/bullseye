@@ -488,47 +488,28 @@ public class SpacePressureTests
     }
 
     [Fact]
-    public void The_default_share_of_a_volume_half_full_of_other_data_is_capped_at_what_the_volume_holds_without_an_alert()
+    public void The_default_share_of_a_volume_half_full_of_other_data_is_capped_at_what_the_volume_holds_and_raises_the_alert()
     {
-        // A 1000-byte volume: the default 90 % is 900, but other data leaves room for 500 only.
+        // A 1000-byte volume: the default 90 % is 900 (the caller turns the share into bytes), but other data leaves room
+        // for 500 only. There is less space than asked for, so the user is told; what goes is what the 500 bytes ask.
         RecordedSegment[] segments = [.. Enumerable.Range(1, 7).Select(day => Footage.AgedDays("gate", StreamRole.Sub, day))];
-        RetentionPolicy share = Footage.Policy(limit: 900) with { SpaceLimitIsExplicit = false };
 
-        RetentionPlan plan = Footage.Plan(Footage.Snapshot(segments, filesystem: 500), share);
+        RetentionPlan plan = Footage.Plan(Footage.Snapshot(segments, filesystem: 500), Footage.Policy(limit: 900));
 
         Assert.Equal([Forced(segments[6]), Forced(segments[5])], plan.Deletions);
-        Assert.Empty(plan.Alerts);
+        Assert.Equal([new RetentionAlert(RetentionAlertKind.LimitUnreachable, "storage.space_limit_bytes")], plan.Alerts);
         Assert.Equal(500, plan.Summary.LimitBytes);
     }
 
-    [Fact]
-    public void A_limit_from_the_share_deletes_what_the_same_limit_set_as_bytes_deletes_and_only_the_set_one_raises_the_alert()
-    {
-        RecordedSegment[] segments = [.. Enumerable.Range(1, 5).Select(day => Footage.AgedDays("gate", StreamRole.Sub, day))];
-        RetentionSnapshot snapshot = Footage.Snapshot(segments, filesystem: 300);
-
-        RetentionPlan set = Footage.Plan(snapshot, Footage.Policy(limit: 1000));
-        RetentionPlan share = Footage.Plan(snapshot, Footage.Policy(limit: 1000) with { SpaceLimitIsExplicit = false });
-
-        Assert.Equal([Forced(segments[4]), Forced(segments[3])], set.Deletions);
-        Assert.Equal(set.Deletions, share.Deletions);
-        Assert.Equal((300L, 300L), (set.Summary.LimitBytes, share.Summary.LimitBytes));
-        Assert.Equal([new RetentionAlert(RetentionAlertKind.LimitUnreachable, "storage.space_limit_bytes")], set.Alerts);
-        Assert.Empty(share.Alerts);
-    }
-
     [Theory]
-    [InlineData(300L, true)]
-    [InlineData(5000L, true)]
-    [InlineData(null, true)]
-    [InlineData(300L, false)]
-    [InlineData(5000L, false)]
-    [InlineData(null, false)]
-    public void A_filesystem_figure_at_or_above_the_configured_limit_or_a_missing_one_changes_nothing(long? filesystem, bool explicitLimit)
+    [InlineData(300L)]
+    [InlineData(5000L)]
+    [InlineData(null)]
+    public void A_filesystem_figure_at_or_above_the_configured_limit_or_a_missing_one_changes_nothing(long? filesystem)
     {
         RecordedSegment[] segments = [.. Enumerable.Range(1, 5).Select(day => Footage.AgedDays("gate", StreamRole.Sub, day))];
 
-        RetentionPlan plan = Footage.Plan(Footage.Snapshot(segments, filesystem: filesystem), Footage.Policy(limit: 300) with { SpaceLimitIsExplicit = explicitLimit });
+        RetentionPlan plan = Footage.Plan(Footage.Snapshot(segments, filesystem: filesystem), Footage.Policy(limit: 300));
 
         Assert.Equal([Forced(segments[4]), Forced(segments[3])], plan.Deletions);
         Assert.Empty(plan.Alerts);
@@ -545,24 +526,6 @@ public class SpacePressureTests
         Assert.Equal(
             [
                 new RetentionAlert(RetentionAlertKind.LimitUnreachable, "storage.space_limit_bytes"),
-                new RetentionAlert(RetentionAlertKind.LockedExceedsLimit, "storage.space_limit_bytes") { LockedBytes = 500, LimitBytes = 400 },
-                new RetentionAlert(RetentionAlertKind.LimitNotMet, "storage.space_limit_bytes") { LimitBytes = 400, OverLimitBytes = 100, UnplannableBytes = 500 },
-            ],
-            plan.Alerts);
-    }
-
-    [Fact]
-    public void A_limit_from_the_share_over_the_filesystem_still_raises_the_locked_and_not_met_alerts_against_the_capped_figure()
-    {
-        RecordedSegment locked = Footage.AgedDays("gate", StreamRole.Main, 1, 500);
-
-        RetentionPlan plan = Footage.Plan(
-            Footage.Snapshot([locked], locked: [Footage.LockOn(locked)], filesystem: 400),
-            Footage.Policy(limit: 1000) with { SpaceLimitIsExplicit = false });
-
-        Assert.Empty(plan.Deletions);
-        Assert.Equal(
-            [
                 new RetentionAlert(RetentionAlertKind.LockedExceedsLimit, "storage.space_limit_bytes") { LockedBytes = 500, LimitBytes = 400 },
                 new RetentionAlert(RetentionAlertKind.LimitNotMet, "storage.space_limit_bytes") { LimitBytes = 400, OverLimitBytes = 100, UnplannableBytes = 500 },
             ],

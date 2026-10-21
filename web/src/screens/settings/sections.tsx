@@ -323,11 +323,10 @@ function StorageFigures({ health }: { health: Health | null }) {
   const total = filesystem ?? Math.max(storage.limitBytes, storage.usedBytes);
   const short = storage.reachDays !== null && storage.reachDays < storage.totalDays;
   // The effective limit is what the disk can hold, less than the configured one: said beside it.
-  // A share of the disk capped so is no problem; a size the user set that does not fit is, and
-  // the media core says so with its own alert, which this page shows as a warning.
+  // The media core's own alert says how much less, share of the disk or size alike; it is shown
+  // here as a warning, in its words, which carry the figures.
   const capped = storage.limitedByFreeSpace;
-  const unreachable =
-    health?.alerts.some((alert) => alert.kind === 'retention-limit-unreachable') ?? false;
+  const unreachable = health?.alerts.find((alert) => alert.kind === 'retention-limit-unreachable');
   return (
     <div className={styles.storageHead}>
       <p className={`${styles.headline} ${short ? styles.headlineWarning : styles.headlineOk}`}>
@@ -376,8 +375,7 @@ function StorageFigures({ health }: { health: Health | null }) {
         </p>
         {unreachable && (
           <p className={styles.warning}>
-            The space limit set is more than the disk can hold, so {formatBytes(storage.limitBytes)}{' '}
-            is used. Set a smaller size, or use a share of the disk.
+            {unreachable.message} Make room on the disk, or set a smaller limit.
           </p>
         )}
         {storage.reachDays !== null && (

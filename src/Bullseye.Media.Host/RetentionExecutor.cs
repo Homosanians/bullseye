@@ -83,10 +83,16 @@ public sealed record RetentionReport(
 
     /// <summary>
     /// True when the configured limit is more than the recordings location can hold beside its other data and the
-    /// reserve, so <see cref="LimitBytes"/> is what it can hold. Whatever form the limit takes; only a limit set as
-    /// bytes raises <see cref="RetentionAlertKind.LimitUnreachable"/> as well.
+    /// reserve, so <see cref="LimitBytes"/> is what it can hold. A round that sees everything raises
+    /// <see cref="RetentionAlertKind.LimitUnreachable"/> then too, whatever form the limit takes.
     /// </summary>
     public bool LimitCapped { get; init; }
+
+    /// <summary>The configured limit in bytes, before the margin: the bytes when set, else the percent of the volume. Null when unknown.</summary>
+    public long? ConfiguredLimitBytes { get; init; }
+
+    /// <summary>The percent of the volume the configured limit is, when it is a percent; null when it was set as bytes.</summary>
+    public double? ConfiguredLimitPercent { get; init; }
 
     /// <summary>
     /// The cameras that still have closed footage on the volume after the pass, configured or not, ordered by id. A
@@ -294,15 +300,7 @@ public sealed class RetentionExecutor : IDisposable
         // Fail closed: a policy or limit that makes no sense deletes nothing at all, before anything is read.
         Dictionary<string, CameraRetention> cameras = CamerasOf(current);
         long? configured = ConfiguredLimit(current, figures?.TotalBytes ?? _lastTotalBytes, out string? limitProblem);
-        var policy = new RetentionPolicy
-        {
-            Global = current.GlobalRetention,
-            Cameras = cameras,
-            SpaceLimitBytes = configured ?? NoLimit,
-
-            // The control plane sends the bytes only when the user set them (DesiredConfigurationBuilder); else the percent applies.
-            SpaceLimitIsExplicit = current.SpaceLimitBytes is not null,
-        };
+        var policy = new RetentionPolicy { Global = current.GlobalRetention, Cameras = cameras, SpaceLimitBytes = configured ?? NoLimit };
         RetentionPlan check = RetentionPlanner.Plan(new RetentionSnapshot { Segments = [], Events = [], Locked = [], FilesystemCapacityBytes = null }, policy, now);
         List<RetentionAlert> invalid = [.. check.Alerts.Where(alert => alert.Kind == RetentionAlertKind.PolicyInvalid)];
         if (limitProblem is not null)
@@ -431,6 +429,7 @@ public sealed class RetentionExecutor : IDisposable
         private long? _capacityLimit;
         private bool _marginCapped;
         private bool _limitCapped;
+        private long? _configuredBytes;
         private bool _unreadable;
         private bool _spaceSkipped;
         private bool _aborted;
@@ -482,6 +481,7 @@ public sealed class RetentionExecutor : IDisposable
             }
 
             _configuredLimit = configured is { } limit ? limit - margin : null;
+            _configuredBytes = configured;
 
             // A filesystem that cannot hold even the reserve once all footage is gone is not Bullseye's to put right by deleting it.
             if (_capacity is { } capacity && capacity - margin > 0)
@@ -506,7 +506,7 @@ public sealed class RetentionExecutor : IDisposable
             if (_limitCapped && configured is { } wanted && owner._cappedSaid != wanted)
             {
                 owner._cappedSaid = wanted;
-                string form = policy.SpaceLimitIsExplicit ? "set as bytes" : "the share of the volume";
+                string form = configuration.SpaceLimitBytes is not null ? "set as bytes" : "the share of the volume";
                 HostLog.RetentionLimitCapped(owner._logger, wanted, form, Limit!.Value);
             }
             else if (!_limitCapped && owner._cappedSaid is not null && _capacityLimit is not null && configured is { } bytes && Limit is { } limit)
@@ -605,6 +605,8 @@ public sealed class RetentionExecutor : IDisposable
                 SpaceSkipped = _spaceSkipped,
                 MarginCapped = _marginCapped,
                 LimitCapped = _limitCapped,
+                ConfiguredLimitBytes = _configuredBytes,
+                ConfiguredLimitPercent = configuration.SpaceLimitBytes is null ? configuration.SpaceLimitPercent : null,
                 CamerasWithFootage = cameras,
                 Rounds = _rounds,
             };

@@ -545,11 +545,11 @@ public sealed class MediaControlTests : IAsyncDisposable
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task A_capped_limit_reaches_the_status_as_storage_and_raises_limit_unreachable_only_when_set_as_bytes(bool explicitLimit)
+    public async Task A_capped_limit_reaches_the_status_as_storage_and_raises_limit_unreachable_with_the_figures_whatever_its_form(bool explicitLimit)
     {
         // The real executor over this test's index and store: what it reports is what the status says.
         _index.AddMissing(_store);
-        CoreConfiguration configuration = CoreConfiguration.Empty with { Version = 1, SpaceLimitBytes = explicitLimit ? 90_000 : null, SpaceLimitPercent = 90 };
+        CoreConfiguration configuration = CoreConfiguration.Empty with { Version = 1, SpaceLimitBytes = explicitLimit ? 1_800_000_000_000 : null, SpaceLimitPercent = 90 };
         using var executor = new RetentionExecutor(
             _index,
             _store,
@@ -559,7 +559,7 @@ public sealed class MediaControlTests : IAsyncDisposable
                 return true;
             },
             () => configuration,
-            () => new VolumeFigures(TotalBytes: 100_000, FreeBytes: 5_000),
+            () => new VolumeFigures(TotalBytes: 2_000_000_000_000, FreeBytes: 410_000_000_000),
             _time,
             _log,
             new RetentionExecutorOptions { MinReserveBytes = 0, ReserveShare = 0 });
@@ -568,7 +568,28 @@ public sealed class MediaControlTests : IAsyncDisposable
         Wire.StatusReply status = _control.Status();
 
         Assert.True(status.Storage.LimitCapped);
-        Assert.Equal(explicitLimit, status.Alerts.Any(alert => alert.Kind == "retention-limit-unreachable"));
+        Wire.Alert alert = Assert.Single(status.Alerts, a => a.Kind == "retention-limit-unreachable");
+        string asked = explicitLimit ? "1.80 TB" : "90% of the disk (1.80 TB)";
+        Assert.Equal($"The space limit is {asked}, but only 410 GB is free for recordings, so 410 GB is used.", alert.Message);
+        Assert.Equal(Wire.AlertSeverity.Warning, alert.Severity);
+    }
+
+    [Theory]
+    [InlineData(0L, "0 B")]
+    [InlineData(950_000_000_000L, "950 GB")]
+    [InlineData(12_340_000_000L, "12.3 GB")]
+    [InlineData(1_800_000_000_000L, "1.80 TB")]
+    public void Bytes_are_said_in_the_web_apps_decimal_units(long bytes, string said)
+    {
+        Assert.Equal(said, MediaControl.Bytes(bytes));
+    }
+
+    [Fact]
+    public void Without_the_figures_the_unreachable_limit_is_said_without_them()
+    {
+        var report = new RetentionReport(_time.GetUtcNow(), 0, 0, 0, LimitBytes: null, UsedBytes: 0, FilesystemBytes: null, [], FilesystemUnreadable: false);
+
+        Assert.Equal("The space limit is more than the recordings location can hold, so the smaller figure is used.", MediaControl.LimitUnreachableMessage(report));
     }
 
     [Fact]

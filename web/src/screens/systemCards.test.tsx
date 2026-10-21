@@ -143,7 +143,7 @@ test('a storage alert turns the storage mark to a warning', async () => {
   ).toBeInTheDocument();
 });
 
-test('a limit capped by free space is labelled on the storage card and is no warning', async () => {
+test('a limit capped by free space is labelled on the storage card', async () => {
   const cards = await renderCards(
     boxWith({
       health: () =>

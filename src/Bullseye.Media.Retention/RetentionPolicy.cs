@@ -48,13 +48,4 @@ public sealed record RetentionPolicy
     /// percent already turned into bytes by the caller). Exactly this much is allowed.
     /// </summary>
     public required long SpaceLimitBytes { get; init; }
-
-    /// <summary>
-    /// True when the user set <see cref="SpaceLimitBytes"/> as bytes (<c>storage.space_limit_bytes</c>); false when
-    /// it is the percent of the volume (<c>storage.space_limit_percent</c>, 90 % unless changed). Either way a
-    /// filesystem figure below the limit becomes the limit; only a limit set as bytes raises
-    /// <see cref="RetentionAlertKind.LimitUnreachable"/> then, because a percent is a share of a volume that other
-    /// data may fill, and capping it at what the volume can hold is what it means.
-    /// </summary>
-    public required bool SpaceLimitIsExplicit { get; init; }
 }

@@ -23,10 +23,7 @@ internal static class Footage
     /// <summary>30 days of sub, 14 days of main.</summary>
     public static readonly CameraRetention TieredCamera = Camera with { Tiered = true };
 
-    /// <summary>
-    /// A policy with so much room that space never matters, unless a limit is given. The limit is one the user set as
-    /// bytes; <c>with { SpaceLimitIsExplicit = false }</c> makes it the share of the volume.
-    /// </summary>
+    /// <summary>A policy with so much room that space never matters, unless a limit is given.</summary>
     public static RetentionPolicy Policy(
         CameraRetention? global = null,
         long limit = long.MaxValue,
@@ -36,7 +33,6 @@ internal static class Footage
             Global = global ?? Camera,
             Cameras = cameras.ToDictionary(c => c.Camera, c => c.Settings, StringComparer.Ordinal),
             SpaceLimitBytes = limit,
-            SpaceLimitIsExplicit = true,
         };
 
     public static RecordedSegment Segment(string camera, StreamRole stream, DateTimeOffset start, long size = 100) =>
