@@ -289,7 +289,7 @@ public static class VideoApi
         }
     }
 
-    private static async Task<IResult> LiveAsync(string id, string stream, HttpContext context, CameraStore cameras, IMediaCore media, MediaTickets tickets, VideoMeasurements measurements, TimeProvider time, IHostApplicationLifetime lifetime, ILoggerFactory loggers)
+    private static async Task<IResult> LiveAsync(string id, string stream, HttpContext context, CameraStore cameras, IMediaCore media, MediaTickets tickets, KeyframeRequests keyframes, VideoMeasurements measurements, TimeProvider time, IHostApplicationLifetime lifetime, ILoggerFactory loggers)
     {
         if (!IsDevice(id, cameras) || stream is not ("main" or "sub"))
         {
@@ -301,8 +301,24 @@ public static class VideoApi
             return NotASocket();
         }
 
-        var relay = new SocketRelay("live", id, id, stream, MediaTicket.UseLive, (ticket, cancellation) => media.OpenLiveAsync(id, stream, ticket, cancellation));
+        // ?keyframe=1: the browser hands a picture over to this stream, and a keyframe now spares
+        // it decoding a whole cached group (KeyframeRequests). Asked once per socket: a second
+        // opening after a ticket reload waits for the same keyframe.
+        bool asked = context.Request.Query["keyframe"] == "1" && keyframes.Ask(id, stream);
+        var relay = new SocketRelay("live", id, id, stream, MediaTicket.UseLive, (ticket, cancellation) => media.OpenLiveAsync(id, stream, ticket, asked, cancellation))
+        {
+            // The media core's description says whether the keyframe came: how the camera is judged.
+            Described = asked ? description => Heard(keyframes, id, stream, description) : null,
+        };
         return await RelayAsync(context, relay, tickets, measurements, time, loggers, lifetime.ApplicationStopping).ConfigureAwait(false);
+    }
+
+    private static void Heard(KeyframeRequests keyframes, string id, string stream, ReadOnlySpan<byte> description)
+    {
+        if (KeyframeRequests.ReadDescription(description) is { } heard)
+        {
+            keyframes.Heard(id, stream, heard);
+        }
     }
 
     private static async Task<IResult> PreviewAsync(string id, string stream, HttpContext context, AdoptionService adoptions, IMediaCore media, MediaTickets tickets, VideoMeasurements measurements, TimeProvider time, IHostApplicationLifetime lifetime, ILoggerFactory loggers)
@@ -480,7 +496,7 @@ public static class VideoApi
                 {
                     // A socket lives no longer than the session that opened it: sign-out, a password change and expiry end it.
                     using var session = new SessionWatch(context.RequestServices.GetRequiredService<AccountStore>(), SessionMiddleware.SessionToken(context), time);
-                    outcome = await VideoRelay.PumpAsync(browser, upstream, time, context.RequestAborted, ending, session.Ended).ConfigureAwait(false);
+                    outcome = await VideoRelay.PumpAsync(browser, upstream, time, relay.Described, context.RequestAborted, ending, session.Ended).ConfigureAwait(false);
                 }
                 finally
                 {
@@ -604,5 +620,8 @@ public static class VideoApi
     {
         /// <summary>The id the ticket names: the camera's, or the preview's.</summary>
         public string Target { get; init; } = Camera ?? string.Empty;
+
+        /// <summary>Shown the media core's first text message, the stream's description, as it passes; null to look at nothing.</summary>
+        public VideoRelay.Described? Described { get; init; }
     }
 }

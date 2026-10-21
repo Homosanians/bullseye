@@ -408,8 +408,11 @@ public static class OnvifMessages
         $"<GetServices xmlns=\"{DeviceWsdl}\"><IncludeCapability>false</IncludeCapability></GetServices>";
 
     /// <summary>Asks the camera to send a keyframe now on the streams of one profile.</summary>
-    public static string SetSynchronizationPoint(string profileToken) =>
-        $"<SetSynchronizationPoint xmlns=\"{MediaWsdl}\"><ProfileToken>{SecurityElement.Escape(profileToken)}</ProfileToken></SetSynchronizationPoint>";
+    public static string SetSynchronizationPoint(string profileToken) => SetSynchronizationPoint(profileToken, media2: false);
+
+    /// <summary>The same request to the first media service or, for a camera that has only the second, to that one.</summary>
+    public static string SetSynchronizationPoint(string profileToken, bool media2) =>
+        $"<SetSynchronizationPoint xmlns=\"{(media2 ? Media2Wsdl : MediaWsdl)}\"><ProfileToken>{SecurityElement.Escape(profileToken)}</ProfileToken></SetSynchronizationPoint>";
 
     /// <summary>
     /// Asks what a profile's video encoder can be set to. The first media service only

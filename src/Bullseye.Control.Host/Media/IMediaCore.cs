@@ -115,9 +115,13 @@ public interface IMediaCore
 
     Task StopPreviewAsync(string previewId, CancellationToken cancellation);
 
-    /// <summary>A connected WebSocket to a configured camera's live stream (ticket use <c>live</c>). The caller disposes it.</summary>
+    /// <summary>
+    /// A connected WebSocket to a configured camera's live stream (ticket use <c>live</c>). The caller disposes it.
+    /// <paramref name="keyframeAsked"/>: the camera was just asked for a keyframe for this viewer, which the media core
+    /// may wait a moment for (<see cref="KeyframeRequests"/>).
+    /// </summary>
     /// <exception cref="MediaStreamRefusedException">The media core answered with a status instead (401: the ticket).</exception>
-    Task<WebSocket> OpenLiveAsync(string camera, string stream, string ticket, CancellationToken cancellation);
+    Task<WebSocket> OpenLiveAsync(string camera, string stream, string ticket, bool keyframeAsked, CancellationToken cancellation);
 
     /// <summary>
     /// A connected WebSocket to a stream of a preview (ticket use <c>preview</c>): the media core's

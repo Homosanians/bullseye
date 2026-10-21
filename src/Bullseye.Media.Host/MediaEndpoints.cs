@@ -19,7 +19,9 @@ namespace Bullseye.Media.Host;
 /// 401, before any upgrade. The control host relays these to the browser (Task 28) and passes their statuses and close
 /// codes through.
 /// <list type="bullet">
-/// <item><c>GET /live/{camera}/{stream}</c>: a configured camera's stream, ticket use <c>live</c>.</item>
+/// <item><c>GET /live/{camera}/{stream}</c>: a configured camera's stream, ticket use <c>live</c>. With
+/// <c>?keyframe=asked</c> the control plane says it has just asked the camera for a keyframe: a viewer whose cached
+/// group is long waits a moment for it (<see cref="LiveStart"/>).</item>
 /// <item><c>GET /preview/{id}/{stream}</c>: a stream of a preview of the wizard, ticket use <c>preview</c>. Kept apart
 /// from the cameras' route: a preview id may be spelled like a camera id, and neither ever falls through to the other.</item>
 /// <item><c>GET /recordings/{camera}/{stream}/{startMs}</c>: the segment that starts at that Unix millisecond, ticket
@@ -98,9 +100,13 @@ public static class MediaEndpoints
         using var stopping = CancellationTokenSource.CreateLinkedTokenSource(
             context.RequestAborted,
             services.GetService<IHostApplicationLifetime>()?.ApplicationStopping ?? CancellationToken.None);
+        // The control plane asked the camera for a keyframe for this viewer (ONVIF SetSynchronizationPoint): worth a short wait.
+        LiveStart? start = !preview && context.Request.Query["keyframe"] == "asked"
+            ? new LiveStart(services.GetService<TimeProvider>() ?? TimeProvider.System) { KeyframeAsked = true }
+            : null;
         using (subscription)
         {
-            LiveSessionOutcome outcome = await LiveSession.RunAsync(socket, subscription, stopping.Token, SendTimeout).ConfigureAwait(false);
+            LiveSessionOutcome outcome = await LiveSession.RunAsync(socket, subscription, stopping.Token, SendTimeout, start).ConfigureAwait(false);
             metrics?.Ended(kind, outcome.CloseCode);
             if (outcome.Fault is { } fault)
             {

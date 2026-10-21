@@ -224,7 +224,7 @@ public sealed class GrpcMediaCoreTests : IDisposable
         await using MediaCoreTestServer server = await MediaCoreTestServer.StartAsync(IdentityFile);
         using GrpcMediaCore media = Client(server.Address);
 
-        using WebSocket socket = await media.OpenLiveAsync("gate", "sub", "ticket-2", CancellationToken.None);
+        using WebSocket socket = await media.OpenLiveAsync("gate", "sub", "ticket-2", false, CancellationToken.None);
         byte[] buffer = new byte[256];
         WebSocketReceiveResult received = await socket.ReceiveAsync(buffer, CancellationToken.None);
 
@@ -249,7 +249,7 @@ public sealed class GrpcMediaCoreTests : IDisposable
         await Assert.ThrowsAsync<ArgumentException>(() => media.GetExtentAsync(new Wire.ExtentRequest { CameraId = id }, CancellationToken.None));
         await Assert.ThrowsAsync<ArgumentException>(() => media.StartPreviewAsync(new Wire.PreviewRequest { PreviewId = id, WaitSeconds = 1 }, CancellationToken.None));
         await Assert.ThrowsAsync<ArgumentException>(() => media.StopPreviewAsync(id, CancellationToken.None));
-        await Assert.ThrowsAsync<ArgumentException>(() => media.OpenLiveAsync(id, "main", "ticket", CancellationToken.None));
+        await Assert.ThrowsAsync<ArgumentException>(() => media.OpenLiveAsync(id, "main", "ticket", false, CancellationToken.None));
         await Assert.ThrowsAsync<ArgumentException>(() => media.GetSegmentAsync(id, "main", 1, "ticket", null, CancellationToken.None));
 
         Assert.Equal(0, server.Calls.Requests);
@@ -264,7 +264,7 @@ public sealed class GrpcMediaCoreTests : IDisposable
         await using MediaCoreTestServer server = await MediaCoreTestServer.StartAsync(IdentityFile);
         using GrpcMediaCore media = Client(server.Address);
 
-        await Assert.ThrowsAsync<ArgumentException>(() => media.OpenLiveAsync("gate", stream, "ticket", CancellationToken.None));
+        await Assert.ThrowsAsync<ArgumentException>(() => media.OpenLiveAsync("gate", stream, "ticket", false, CancellationToken.None));
         await Assert.ThrowsAsync<ArgumentException>(() => media.GetSegmentAsync("gate", stream, 1, "ticket", null, CancellationToken.None));
 
         Assert.Equal(0, server.Calls.Requests);

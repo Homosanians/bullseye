@@ -473,7 +473,7 @@ public sealed class ServeHostTests : IDisposable
         Assert.True(SpinWait.SpinUntil(() => _cameras.Began("gate/main") == 1, Soon));
         MediaTicketSigner signer = Signer();
 
-        using WebSocket socket = await media.OpenLiveAsync("gate", "main", signer.Issue("gate", "main", MediaTicket.UseLive, TimeSpan.FromSeconds(60)), CancellationToken.None);
+        using WebSocket socket = await media.OpenLiveAsync("gate", "main", signer.Issue("gate", "main", MediaTicket.UseLive, TimeSpan.FromSeconds(60)), false, CancellationToken.None);
         var description = await ReceiveAsync(socket);
         var init = await ReceiveAsync(socket);
         var fragment = await ReceiveAsync(socket);
@@ -492,8 +492,8 @@ public sealed class ServeHostTests : IDisposable
 
         // A ticket for another camera, or for a preview of this id, is refused before the upgrade, and
         // the control plane's client says with which status (Task 28 reads the key again on a 401).
-        MediaStreamRefusedException otherCamera = await Assert.ThrowsAsync<MediaStreamRefusedException>(() => media.OpenLiveAsync("gate", "main", signer.Issue("yard", "main", MediaTicket.UseLive, TimeSpan.FromSeconds(60)), CancellationToken.None));
-        MediaStreamRefusedException preview = await Assert.ThrowsAsync<MediaStreamRefusedException>(() => media.OpenLiveAsync("gate", "main", signer.Issue("gate", "main", MediaTicket.UsePreview, TimeSpan.FromSeconds(60)), CancellationToken.None));
+        MediaStreamRefusedException otherCamera = await Assert.ThrowsAsync<MediaStreamRefusedException>(() => media.OpenLiveAsync("gate", "main", signer.Issue("yard", "main", MediaTicket.UseLive, TimeSpan.FromSeconds(60)), false, CancellationToken.None));
+        MediaStreamRefusedException preview = await Assert.ThrowsAsync<MediaStreamRefusedException>(() => media.OpenLiveAsync("gate", "main", signer.Issue("gate", "main", MediaTicket.UsePreview, TimeSpan.FromSeconds(60)), false, CancellationToken.None));
         Assert.Equal((401, 401), (otherCamera.Status, preview.Status));
         await app.StopAsync();
     }
@@ -548,7 +548,7 @@ public sealed class ServeHostTests : IDisposable
         GrpcMediaCore media = Client(app);
         await media.ApplyAsync(Desired(4), CancellationToken.None);
         Assert.True(SpinWait.SpinUntil(() => _cameras.Began("gate/main") == 1, Soon));
-        WebSocket viewer = await media.OpenLiveAsync("gate", "main", Signer().Issue("gate", "main", MediaTicket.UseLive, TimeSpan.FromSeconds(60)), CancellationToken.None);
+        WebSocket viewer = await media.OpenLiveAsync("gate", "main", Signer().Issue("gate", "main", MediaTicket.UseLive, TimeSpan.FromSeconds(60)), false, CancellationToken.None);
         Assert.Equal(WebSocketMessageType.Text, (await ReceiveAsync(viewer)).Type);
         return (app, media, viewer);
     }

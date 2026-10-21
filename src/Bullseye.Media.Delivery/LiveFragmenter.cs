@@ -41,6 +41,7 @@ public sealed class LiveFragmenter
     private readonly CodecConfiguration? _configuration;
     private readonly TimeSpan? _cameraOffset;
     private readonly TimeSpan? _backlog;
+    private readonly KeyframeWait _keyframe;
     private FragmentedMp4Writer? _writer;
     private AccessUnit? _held;
 
@@ -66,7 +67,13 @@ public sealed class LiveFragmenter
     /// a player can start at the live moment instead of at a keyframe up to a group of pictures
     /// old. The newest frame itself is held back like every other, so it is where the buffer ends.
     /// </param>
-    public LiveFragmenter(CodecConfiguration configuration, TimeSpan? cameraOffset = null, TimeSpan? backlog = null)
+    /// <param name="keyframe">
+    /// Whether the viewer waited for a keyframe the camera was asked for (<see cref="LiveStart"/>):
+    /// said in the description as <c>"keyframe":"fresh"</c> when it came and the viewer starts at
+    /// it, or <c>"keyframe":"missed"</c> when it did not come in time and the viewer starts at the
+    /// cached one. Not said when the viewer did not wait.
+    /// </param>
+    public LiveFragmenter(CodecConfiguration configuration, TimeSpan? cameraOffset = null, TimeSpan? backlog = null, KeyframeWait keyframe = KeyframeWait.None)
     {
         ArgumentNullException.ThrowIfNull(configuration);
         if (backlog < TimeSpan.Zero)
@@ -78,6 +85,7 @@ public sealed class LiveFragmenter
         _configuration = configuration;
         _cameraOffset = cameraOffset;
         _backlog = backlog;
+        _keyframe = keyframe;
     }
 
     /// <summary>
@@ -114,9 +122,15 @@ public sealed class LiveFragmenter
             string clock = _cameraOffset is { } offset
                 ? string.Create(CultureInfo.InvariantCulture, $",\"cameraOffsetMs\":{Milliseconds(offset):0.###}")
                 : string.Empty;
+            string keyframe = _keyframe switch
+            {
+                KeyframeWait.Fresh => ",\"keyframe\":\"fresh\"",
+                KeyframeWait.Missed => ",\"keyframe\":\"missed\"",
+                _ => string.Empty,
+            };
             string description = string.Create(
                 CultureInfo.InvariantCulture,
-                $"{{\"type\":\"init\",\"codec\":\"{configuration.CodecString}\",\"width\":{configuration.Width},\"height\":{configuration.Height},\"startMs\":{startMs:0.###}{backlog}{clock}}}");
+                $"{{\"type\":\"init\",\"codec\":\"{configuration.CodecString}\",\"width\":{configuration.Width},\"height\":{configuration.Height},\"startMs\":{startMs:0.###}{backlog}{clock}{keyframe}}}");
             _writer = writer;
             _held = unit;
             return [new LiveMessage(true, Encoding.UTF8.GetBytes(description)), new LiveMessage(false, writer.CreateInitSegment())];

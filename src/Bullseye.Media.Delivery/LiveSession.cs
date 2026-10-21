@@ -53,8 +53,9 @@ public static class LiveSession
     /// <param name="subscription">The viewer's place in the stream, from <see cref="LiveHub.Subscribe"/>.</param>
     /// <param name="cancellation">The host stops: the viewer is closed with 1001.</param>
     /// <param name="sendTimeout">How long one message may take to send; <see cref="DefaultSendTimeout"/> when null.</param>
+    /// <param name="start">How the viewer starts: null to start from the cached group at once (see <see cref="LiveStart"/>).</param>
     /// <returns>How the session ended: the code it closed with, or would have closed with had the socket still been open, and what failed if something did.</returns>
-    public static async Task<LiveSessionOutcome> RunAsync(WebSocket socket, LiveSubscription subscription, CancellationToken cancellation, TimeSpan? sendTimeout = null)
+    public static async Task<LiveSessionOutcome> RunAsync(WebSocket socket, LiveSubscription subscription, CancellationToken cancellation, TimeSpan? sendTimeout = null, LiveStart? start = null)
     {
         ArgumentNullException.ThrowIfNull(socket);
         ArgumentNullException.ThrowIfNull(subscription);
@@ -73,7 +74,7 @@ public static class LiveSession
         bool viewerGone = false;
         try
         {
-            code = await PumpAsync(socket, subscription, sendLimit, leaving.Token).ConfigureAwait(false);
+            code = await PumpAsync(socket, subscription, sendLimit, start, leaving.Token).ConfigureAwait(false);
         }
         catch (Exception error) when (error is ArgumentException or InvalidDataException or CodecConfigurationChangedException)
         {
@@ -115,13 +116,42 @@ public static class LiveSession
     }
 
     /// <summary>Sends until the subscription ends. Returns the code to close with.</summary>
-    private static async Task<WebSocketCloseStatus> PumpAsync(WebSocket socket, LiveSubscription subscription, TimeSpan sendLimit, CancellationToken leaving)
+    private static async Task<WebSocketCloseStatus> PumpAsync(WebSocket socket, LiveSubscription subscription, TimeSpan sendLimit, LiveStart? start, CancellationToken leaving)
     {
-        TimeSpan? told = subscription.CameraOffset;
         IReadOnlyList<AccessUnit> backlog = subscription.Backlog;
-        // How far the backlog reaches: the viewer starts its picture there, at the live moment.
-        TimeSpan? reach = backlog.Count == 0 ? null : backlog[^1].Time.Since(backlog[0].Time);
-        var fragmenter = new LiveFragmenter(subscription.Configuration, told, reach);
+        ChannelReader<AccessUnit> frames = subscription.Frames;
+
+        // Frames read from the subscription before the first is sent: while waiting for an
+        // asked-for keyframe. Unlike the backlog they count against the viewer's cap until taken.
+        var late = new List<AccessUnit>();
+        KeyframeWait waited = KeyframeWait.None;
+        if (start is { KeyframeAsked: true } && backlog.Count > 1 && backlog[^1].Time.Since(backlog[0].Time) >= start.WorthWaitingFrom)
+        {
+            int fresh = await WaitForKeyframeAsync(subscription, late, start, leaving).ConfigureAwait(false);
+            if (fresh >= 0)
+            {
+                // The viewer starts at the new keyframe: the cached group and what came before the keyframe are not sent.
+                for (int i = 0; i < fresh; i++)
+                {
+                    subscription.Taken(late[i]);
+                }
+
+                late.RemoveRange(0, fresh);
+                backlog = [];
+                waited = KeyframeWait.Fresh;
+            }
+            else
+            {
+                waited = KeyframeWait.Missed;
+            }
+        }
+
+        // How far what is sent at once reaches: the viewer starts its picture there, at the live moment.
+        AccessUnit? first = backlog.Count > 0 ? backlog[0] : late.Count > 0 ? late[0] : null;
+        AccessUnit? newest = late.Count > 0 ? late[^1] : backlog.Count > 0 ? backlog[^1] : null;
+        TimeSpan? reach = first is null || newest is null ? null : newest.Time.Since(first.Time);
+        TimeSpan? told = subscription.CameraOffset;
+        var fragmenter = new LiveFragmenter(subscription.Configuration, told, reach, waited);
 
         // Once the subscription has ended, nothing more is sent: what is still queued is behind
         // the live edge the viewer is about to reconnect to.
@@ -132,8 +162,18 @@ public static class LiveSession
 
         backlog = [];
         subscription.ReleaseBacklog();
+        foreach (AccessUnit unit in late)
+        {
+            if (subscription.End != LiveEnd.None)
+            {
+                break;
+            }
 
-        ChannelReader<AccessUnit> frames = subscription.Frames;
+            subscription.Taken(unit);
+            await SendAsync(socket, fragmenter.Push(unit), sendLimit, leaving).ConfigureAwait(false);
+        }
+
+        late.Clear();
         while (subscription.End == LiveEnd.None && await frames.WaitToReadAsync(leaving).ConfigureAwait(false))
         {
             while (subscription.End == LiveEnd.None && frames.TryRead(out AccessUnit? unit))
@@ -157,6 +197,41 @@ public static class LiveSession
             LiveEnd.Restarted => (WebSocketCloseStatus)CloseRestarted,
             _ => WebSocketCloseStatus.EndpointUnavailable,
         };
+    }
+
+    /// <summary>
+    /// Reads the viewer's frames into <paramref name="late"/> until a keyframe comes, for at most
+    /// <see cref="LiveStart.Wait"/> on <see cref="LiveStart.Time"/>. Returns the keyframe's index
+    /// in <paramref name="late"/>, or -1 when none came in time or the subscription ended first.
+    /// A viewer that leaves meanwhile throws, as it would while sending.
+    /// </summary>
+    private static async Task<int> WaitForKeyframeAsync(LiveSubscription subscription, List<AccessUnit> late, LiveStart start, CancellationToken leaving)
+    {
+        using var timer = new CancellationTokenSource(start.Wait, start.Time);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(leaving, timer.Token);
+        ChannelReader<AccessUnit> frames = subscription.Frames;
+        try
+        {
+            while (subscription.End == LiveEnd.None)
+            {
+                AccessUnit unit = await frames.ReadAsync(linked.Token).ConfigureAwait(false);
+                late.Add(unit);
+                if (unit.IsKeyframe)
+                {
+                    return late.Count - 1;
+                }
+            }
+        }
+        catch (OperationCanceledException) when (!leaving.IsCancellationRequested)
+        {
+            // Not in time: the cached group it is.
+        }
+        catch (ChannelClosedException)
+        {
+            // The subscription ended; its end says how.
+        }
+
+        return -1;
     }
 
     private static async Task SendAsync(WebSocket socket, IReadOnlyList<LiveMessage> messages, TimeSpan sendLimit, CancellationToken leaving)
