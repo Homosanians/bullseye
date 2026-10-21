@@ -64,6 +64,26 @@ test('Ctrl+K inside the settings focuses the field; arrows and Enter go to the c
   await expect(field).toHaveValue('');
 });
 
+test('Ctrl+K works with the Russian layout on, and a query typed in it is read as Latin', async ({
+  page,
+}) => {
+  await page.goto('./#/devices');
+  await expect(page.getByRole('table', { name: 'Devices' })).toBeVisible();
+  // The K key with the Russian layout gives "л"; its place is still KeyK.
+  await page.evaluate(() => {
+    window.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'л', code: 'KeyK', ctrlKey: true, bubbles: true }),
+    );
+  });
+  const field = page.getByRole('searchbox', { name: 'Search settings' });
+  await expect(field).toBeFocused();
+  await page.keyboard.insertText('вшыл');
+  await expect(page.getByText('Showing results for: disk')).toBeVisible();
+  await expect(
+    page.getByRole('list', { name: 'Settings found' }).getByRole('link').first(),
+  ).toHaveText(SPACE);
+});
+
 test('Escape clears the search and the page comes back', async ({ page }) => {
   await page.goto('./#/settings/recording?q=audio');
   const field = page.getByRole('searchbox', { name: 'Search settings' });
