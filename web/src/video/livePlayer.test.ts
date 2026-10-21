@@ -963,7 +963,9 @@ test('a start with nothing on screen does not ask for a keyframe; a stream switc
   plain.player.start();
 
   expect(plain.opened.map((socket) => socket.url)).toEqual([SUB]);
-  expect(askingKeyframe('ws://box/live/sub?ticket=1')).toBe('ws://box/live/sub?ticket=1&keyframe=1');
+  expect(askingKeyframe('ws://box/live/sub?ticket=1')).toBe(
+    'ws://box/live/sub?ticket=1&keyframe=1',
+  );
 });
 
 test('while a slow switch goes on, the sub picture that falls behind catches up by speed and says so, never by a jump', () => {

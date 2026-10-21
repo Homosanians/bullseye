@@ -65,11 +65,14 @@ public class LiveStartTests
         var time = new ManualTimeProvider(StartUtc);
         await using LiveViewer viewer = await LiveViewer.ConnectAsync();
         LiveSubscription subscription = hub.Subscribe()!;
+
+        // Two frames come after the cached group, before the session starts: it reads them as it
+        // begins to wait, before it lets go of its thread.
+        hub.Publish(Delta((4 * S) + F));
+        hub.Publish(Delta((4 * S) + (2 * F)));
         Task session = LiveSession.RunAsync(viewer.Server, subscription, CancellationToken.None, start: new LiveStart(time) { KeyframeAsked = true });
         Assert.Equal(LiveStart.DefaultWait, await time.NextDelayAsync());
 
-        hub.Publish(Delta((4 * S) + F));
-        hub.Publish(Delta((4 * S) + (2 * F)));
         time.Advance(LiveStart.DefaultWait);
 
         // 101 cached frames and the two that came: all but the newest are sent.

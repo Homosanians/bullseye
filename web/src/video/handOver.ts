@@ -489,7 +489,9 @@ export class HandOver {
       // A keyframe of the next stream ahead of the front (one the camera was asked for, or the
       // next of its own) is a seek of one frame's decoding: go there, whatever else holds.
       const soonest = shown + MIN_LEAD_FRAMES * df + SEEK_BASE_MS;
-      const keyframe = next.player.keyframeAfter((Math.max(soonest, nextStart) - next.startMs) / 1000);
+      const keyframe = next.player.keyframeAfter(
+        (Math.max(soonest, nextStart) - next.startMs) / 1000,
+      );
       const keyframeAt = keyframe === null ? null : next.startMs + keyframe * 1000;
       if (keyframeAt !== null && keyframeAt <= nextEnd - frame + EPSILON_MS) {
         this.seekTo(keyframeAt);

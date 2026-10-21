@@ -264,7 +264,8 @@ test('the focus given back on the way out opens no main stream again', async () 
   await waitFor(() => {
     expect(screen.getByRole('button', { name: 'Show Gate large' })).toHaveFocus();
   });
-  const mains = () => sockets.opened.filter((socket) => bare(socket.url).endsWith('/gate/live/main'));
+  const mains = () =>
+    sockets.opened.filter((socket) => bare(socket.url).endsWith('/gate/live/main'));
 
   const before = mains().length;
   await later(HOVER_PREPARE_MS + 100);
@@ -339,7 +340,9 @@ test('the thumbnails beside the view keep their streams, and keep them on the wa
   await user.keyboard('{Escape}');
   await later(HIDE_DELAY_MS + 100);
   expect(yard.closed).toBe(false);
-  expect(sockets.opened.filter((socket) => bare(socket.url) === `${LIVE}/yard/live/sub`)).toHaveLength(1);
+  expect(
+    sockets.opened.filter((socket) => bare(socket.url) === `${LIVE}/yard/live/sub`),
+  ).toHaveLength(1);
 });
 
 // ---------- The frame of the one-camera view (Task 44) ----------

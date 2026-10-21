@@ -87,7 +87,14 @@ test('a front held as long as it may be plays on, and the next picture then wait
   main.fill(8.6);
   const ready = vi.fn();
   const overdue = vi.fn();
-  new HandOver({ front: sub, next: main, committed: true, frontFed: true, onReady: ready, onOverdue: overdue });
+  new HandOver({
+    front: sub,
+    next: main,
+    committed: true,
+    frontFed: true,
+    onReady: ready,
+    onOverdue: overdue,
+  });
   expect(main.video.seeks).toHaveLength(1);
   expect(sub.player.isSteered).toBe(true);
 

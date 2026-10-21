@@ -46,7 +46,9 @@ test('one camera describes its stream and then sends nothing, so a real media so
 });
 
 test('a stream switched to, which asks for a keyframe, is the same stream', () => {
-  expect(mockLiveScript(`${LIVE}/gate/live/main?keyframe=1`)).toEqual(mockLiveScript(`${LIVE}/gate/live/main`));
+  expect(mockLiveScript(`${LIVE}/gate/live/main?keyframe=1`)).toEqual(
+    mockLiveScript(`${LIVE}/gate/live/main`),
+  );
   expect(mockLiveScript(`${LIVE}/gate/live/main?keyframe=1`).kind).toBe('silent');
 });
 
