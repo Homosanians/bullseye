@@ -5,12 +5,20 @@
 #   - the box is stopped while a camera records, and must stop in order within the compose file's
 #     stop_grace_period and leave every segment complete.
 # Prints what the two processes weigh after the run. Exits with the first failure's code.
+# With --browser, the same stack is tested through the web app in a real Chrome instead
+# (web/e2e-full, `npm run e2e:full`; run `npm ci --ignore-scripts` in web/ first); the throttle
+# and the clean stop are then left to the API mode, whose test leaves the camera they need.
 # Touches only the Compose projects bullseye-e2e and bullseye-sim. A CameraSim that is already
 # running (another run's) is used as it is: never started, rebuilt or stopped by this run. One that
 # this run started is stopped at its end, even if another run came to use it meanwhile.
-# usage: deploy/e2e.sh <image>
+# usage: deploy/e2e.sh <image> [--browser]
 set -euo pipefail
-image="${1:?usage: deploy/e2e.sh <image>}"
+image="${1:?usage: deploy/e2e.sh <image> [--browser]}"
+mode="${2:-api}"
+case "$mode" in
+  api | --browser) ;;
+  *) echo "usage: deploy/e2e.sh <image> [--browser]" >&2; exit 2 ;;
+esac
 root="$(cd "$(dirname "$0")/.." && pwd)"
 # Git Bash on Windows: docker and dotnet are Windows programs; give them C:/... paths and keep
 # MSYS from rewriting the arguments of commands run inside the containers.
@@ -85,9 +93,21 @@ box up --detach --wait --wait-timeout 150
 
 # The box's own certificate, by the thumbprint of the one in its key directory: the test trusts
 # only that one. Only the certificate leaves the pipe; the key in the same store is never written out.
-cert_sha256="$(box exec -T bullseye base64 -w0 /data/keys/tls.pfx | base64 -d |
-  openssl pkcs12 -nokeys -clcerts -passin pass: | openssl x509 -outform DER | sha256sum | cut -d' ' -f1)"
+cert="$(box exec -T bullseye base64 -w0 /data/keys/tls.pfx | base64 -d |
+  openssl pkcs12 -nokeys -clcerts -passin pass: | openssl x509)"
+cert_sha256="$(openssl x509 -outform DER <<<"$cert" | sha256sum | cut -d' ' -f1)"
 [ "${#cert_sha256}" = 64 ] || fail "could not read the box's certificate"
+# The same certificate for the browser, which pins it by the hash of its public key.
+cert_spki="$(openssl x509 -pubkey -noout <<<"$cert" | openssl pkey -pubin -outform DER | openssl dgst -sha256 -binary | base64)"
+[ "${#cert_spki}" = 44 ] || fail "could not read the public key of the box's certificate"
+
+if [ "$mode" = --browser ]; then
+  (cd "$root/web" && BULLSEYE_E2E_URL="https://localhost:$BULLSEYE_HTTPS_PUBLISH/" BULLSEYE_E2E_CERT_SPKI="$cert_spki" \
+    BULLSEYE_E2E_CAMERA=camera:8581 npm run e2e:full)
+  box exec -T bullseye sh -c 'for f in /tmp/bullseye-*.pid; do p=$(cat "$f"); echo "$f: $(grep VmRSS /proc/$p/status)"; done'
+  echo "e2e: the browser test passed (the throttle and the clean stop are the API mode's)"
+  exit 0
+fi
 
 # The test leaves a camera recording (see SmallRecorderTests), for the stop below.
 BULLSEYE_E2E_URL=https://localhost:$BULLSEYE_HTTPS_PUBLISH BULLSEYE_E2E_CERT_SHA256="$cert_sha256" \

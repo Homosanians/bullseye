@@ -7,7 +7,13 @@ import globals from 'globals';
 import tseslint from 'typescript-eslint';
 
 export default defineConfig(
-  globalIgnores(['dist', 'coverage', 'playwright-report', 'test-results']),
+  globalIgnores([
+    'dist',
+    'coverage',
+    'playwright-report',
+    'playwright-report-full',
+    'test-results',
+  ]),
   js.configs.recommended,
   tseslint.configs.strictTypeChecked,
   jsxA11y.flatConfigs.recommended,
@@ -22,7 +28,7 @@ export default defineConfig(
     },
   },
   {
-    files: ['*.js', '*.ts', 'scripts/**', 'e2e/**'],
+    files: ['*.js', '*.ts', 'scripts/**', 'e2e/**', 'e2e-full/**'],
     languageOptions: { globals: { ...globals.node } },
   },
   // Plain JavaScript files (this config, the scripts) import packages that ship no types.

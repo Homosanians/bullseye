@@ -442,6 +442,11 @@
   opacity: 0.35;
 }
 
+/* A first picture still being decoded up to the live moment (livePlayer.ts): not to be seen yet. */
+.tile .tileVideo[data-hidden] {
+  opacity: 0;
+}
+
 /* The thumbnail's overlay label: 4 px inset, radius 4, padding 4, two 12 px lines, the name bold. */
 .tileCaption {
   position: absolute;
@@ -835,6 +840,12 @@
 .tileNote {
   max-width: 40ch;
   white-space: normal;
+}
+
+/* The way out of a switch that was given up: in the caption, under its note, above the picture. */
+.tileRetry {
+  pointer-events: auto;
+  align-self: flex-start;
 }
 
 /* ---------- Live dashboard and the one-camera view's frame (Task 44) ---------- */

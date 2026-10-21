@@ -306,8 +306,12 @@ test('the view can be linked to: a reload opens the camera on main, and the thum
   await later(SHOW_DELAY_MS + 500);
   const urls = sockets.opened.map((socket) => socket.url);
   expect(urls.filter((url) => url.endsWith('/live/main'))).toEqual([`${LIVE}/gate/live/main`]);
-  expect(urls.filter((url) => url.endsWith('/live/sub'))).toHaveLength(9);
-  expect(urls).not.toContain(`${LIVE}/gate/live/sub`);
+  // The camera shown large was asked for its sub stream first, to show at once (Task 37's
+  // lead-in); the mocked box sends it no picture, so it was given up for main.
+  expect(urls.filter((url) => url.endsWith('/live/sub'))).toHaveLength(10);
+  const lead = sockets.opened.filter((socket) => socket.url === `${LIVE}/gate/live/sub`);
+  expect(lead).toHaveLength(1);
+  expect(lead[0]?.closed).toBe(true);
 });
 
 test('an address naming no camera says so, over the grid', async () => {

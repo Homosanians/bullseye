@@ -11,9 +11,11 @@
  * The live rules, in seconds of video:
  *
  * - The player aims at LIVE_EDGE_SECONDS behind the newest frame. A player right at the edge
- *   has no cushion and stalls on every frame. It can start closer than that: it begins where
- *   the server's backlog puts it (a picture at once matters more), and gets its cushion at the
- *   first stall, by the hold below.
+ *   has no cushion and stalls on every frame. Its first picture is where its owner says
+ *   (`startAt`: the edge of the server's first burst, less LIVE_EDGE_SECONDS), decoded out of
+ *   sight from the keyframe before it; without one it begins at the keyframe the burst starts
+ *   with. A start closer to the edge than LIVE_EDGE_SECONDS gets its cushion at the first stall,
+ *   by the hold below.
  * - Whenever more than LIVE_LAG_LIMIT_SECONDS (the edge plus half a second) is buffered ahead,
  *   it jumps to the edge. Without this a player sits wherever the first burst left it, and
  *   falls behind for good by the length of every pause of the camera.
@@ -71,6 +73,18 @@ export const STEP_LEAVE_SECONDS = 0.3;
 export const GENTLE_RATE = 1.25;
 /** Further behind than this, even a player let go gently jumps. */
 export const GENTLE_MAX_SECONDS = 3;
+/**
+ * A picture let go patiently (a hand-over that held it as long as a picture may stand still)
+ * catches up at this rate, however far behind, and is said to be catching up meanwhile (owner
+ * ruling 2026-10-16: by speed, never by a jump).
+ */
+export const PATIENT_RATE = 1.5;
+/**
+ * Only if it is still more than this far behind after this long catching up does it jump, and
+ * then while it is still said to be catching up.
+ */
+export const PATIENT_MAX_SECONDS = 10;
+export const PATIENT_MAX_MS = 10_000;
 /** How much a player of recordings keeps behind the playhead when the buffer is full. */
 const KEEP_BEHIND_SECONDS = 5;
 /** A removal ends this far before a keyframe, so that rounding can never take the keyframe with it. */
@@ -102,6 +116,9 @@ export interface SourceBufferLike {
 /** What of a MediaSource object the player uses. */
 export interface MediaSourceInstance {
   readonly readyState: string;
+  /** Where the browser has them (Chrome, Safari's ManagedMediaSource): what a live source can seek to. */
+  setLiveSeekableRange?(start: number, end: number): void;
+  clearLiveSeekableRange?(): void;
   addSourceBuffer(mime: string): SourceBufferLike;
   addEventListener(type: 'sourceopen', listener: () => void): void;
   removeEventListener(type: 'sourceopen', listener: () => void): void;
@@ -115,6 +132,8 @@ export interface VideoLike {
   currentTime: number;
   playbackRate: number;
   readonly seeking: boolean;
+  /** HAVE_METADATA (1) once the init segment is taken in; HAVE_CURRENT_DATA (2) with a picture. */
+  readonly readyState: number;
   src: string;
   removeAttribute(name: string): void;
   load(): void;
@@ -134,6 +153,19 @@ export interface MsePlayerOptions {
   live?: boolean;
   /** For a live player: its owner moves the playhead and starts it, until `steer(false)`. */
   steered?: boolean;
+  /**
+   * For a live player that is not steered: where on its timeline its first picture is, in
+   * seconds, instead of the keyframe the stream starts with. The playhead is moved there once
+   * the init segment is in and before any frame is, so the browser decodes from the keyframe
+   * up to there without showing any of it, and the first picture shown is that moment's. From
+   * there it catches up gently, should the decoding have left it behind its edge.
+   */
+  startAt?: number;
+  /**
+   * For a live player started at `startAt`: called once, when its picture is at its edge (decoded
+   * there and, if the decoding left it behind, caught up by speed or by a jump).
+   */
+  onCaughtUp?: () => void;
   /** Called once, when the player gives up. Its owner shows why and starts over. */
   onFailed?: (reason: string) => void;
   /**
@@ -171,6 +203,14 @@ export class MsePlayer {
   private steered: boolean;
   /** True from a gentle let-go until the player is at its edge again. */
   private gentle = false;
+  /** When a patient catch-up began (`steer` with `patiently`); null for none. */
+  private patientSince: number | null = null;
+  /** True from a start at `startAt` until the player plays at its edge (`onCaughtUp`). */
+  private catching = false;
+  /** Where the first picture is to be (`startAt`), until the playhead is moved there. */
+  private startAt: number | null;
+  /** True from the init segment's end until the playhead is moved to `startAt`: no frame goes in meanwhile. */
+  private awaitingStart = false;
 
   constructor(
     private readonly video: VideoLike,
@@ -180,6 +220,25 @@ export class MsePlayer {
     // A new media source for every player: a connection's MP4 timeline starts over at zero.
     this.source = new Source();
     this.steered = options.live === true && options.steered === true;
+    const startAt = options.startAt;
+    this.startAt =
+      options.live === true && !this.steered && startAt !== undefined && startAt > 0
+        ? startAt
+        : null;
+  }
+
+  /**
+   * A live player just let go gently that is behind its edge is said to be catching up, as one
+   * started at `startAt` is, until `onCaughtUp`. True when it is behind.
+   */
+  markCatchingUp(): boolean {
+    if (this.gentle) this.catching = true;
+    return this.catching;
+  }
+
+  /** For a live player started at `startAt`, or marked: true until its picture is at its edge. */
+  get catchingUp(): boolean {
+    return this.catching;
   }
 
   /** Whether the owner moves the playhead. */
@@ -191,12 +250,15 @@ export class MsePlayer {
    * Hands the playhead to the owner (true), or back to the player (false), which then plays
    * and follows the live edge from where the owner left it.
    */
-  steer(steered: boolean, gently = false): void {
+  steer(steered: boolean, gently = false, patiently = false): void {
     if (!this.options.live || this.steered === steered) return;
     this.steered = steered;
     if (steered || this.stopped || this.reason !== null) return;
     this.holding = false;
-    this.gentle = gently;
+    this.gentle = gently || patiently;
+    // Patiently: by speed however far behind, said as catching up (see PATIENT_RATE).
+    this.patientSince = patiently ? Date.now() : null;
+    if (patiently) this.catching = true;
     this.play();
     if (this.steps.length === 0 && this.inFlight === null) this.followEdge();
   }
@@ -336,6 +398,8 @@ export class MsePlayer {
     this.source.removeEventListener('sourceopen', this.onSourceOpen);
     this.video.removeEventListener('error', this.onVideoError);
     this.video.removeEventListener('waiting', this.onWaiting);
+    this.video.removeEventListener('loadedmetadata', this.onMetadata);
+    this.video.removeEventListener('seeked', this.onFirstSeeked);
     const buffer = this.buffer;
     this.buffer = null;
     if (buffer) {
@@ -381,10 +445,56 @@ export class MsePlayer {
       const grown = (this.edge() ?? 0) - (this.appendedAt ?? 0);
       // The init segment adds nothing, and is no frame.
       if (grown > 0) this.growths = [...this.growths.slice(-1), grown];
+      if (this.startAt !== null && !this.steered && !this.awaitingStart) {
+        // The init segment is in and no frame is. Once the element has taken in the metadata
+        // (a moment later in Chrome; before that a move of the playhead is only remembered,
+        // and the keyframe at zero is shown first), the playhead goes to the first picture:
+        // the browser waits for that moment and decodes the frames before it without showing
+        // them. No frame is appended until then.
+        this.awaitingStart = true;
+        this.video.addEventListener('loadedmetadata', this.onMetadata);
+        this.onMetadata();
+      }
     }
     if (done !== null && done !== 'room' && done.kind === 'remove') done.done?.();
     if (this.options.live && this.steps.length === 0) this.followEdge();
     this.pump();
+  };
+
+  private readonly onMetadata = (): void => {
+    if (!this.awaitingStart || this.stopped || this.reason !== null) return;
+    if (this.video.readyState < 1) return;
+    this.video.removeEventListener('loadedmetadata', this.onMetadata);
+    this.awaitingStart = false;
+    if (this.startAt !== null && !this.steered && this.source.setLiveSeekableRange) {
+      // A live source with nothing buffered has nothing seekable, and a move of the playhead
+      // would be dropped: the moment is made seekable until the element has gone there.
+      try {
+        this.source.setLiveSeekableRange(0, this.startAt);
+        this.video.addEventListener('seeked', this.onFirstSeeked);
+        this.video.currentTime = this.startAt;
+        this.gentle = true;
+        this.catching = true;
+      } catch {
+        // The source closed under it: the player stops anyway.
+      }
+    } else if (this.startAt !== null && !this.steered) {
+      // No live seekable range here: it starts at the keyframe, as before, with nothing to
+      // catch up by speed. Its owner is told at once, or it would wait for ever.
+      this.options.onCaughtUp?.();
+    }
+    this.startAt = null;
+    this.pump();
+  };
+
+  /** The first picture is there: what is seekable is what is buffered again. */
+  private readonly onFirstSeeked = (): void => {
+    this.video.removeEventListener('seeked', this.onFirstSeeked);
+    try {
+      if (this.source.readyState === 'open') this.source.clearLiveSeekableRange?.();
+    } catch {
+      // Closed meanwhile: nothing to clear.
+    }
   };
 
   private readonly onBufferError = (): void => {
@@ -462,6 +572,7 @@ export class MsePlayer {
       buffer &&
       !buffer.updating &&
       this.inFlight === null &&
+      !this.awaitingStart &&
       !this.stopped &&
       this.reason === null
     ) {
@@ -538,12 +649,23 @@ export class MsePlayer {
 
     // The server starts every viewer at zero. Should it ever not, play from where the video starts.
     if (video.currentTime < start) video.currentTime = start;
+    if (this.gentle && video.seeking) {
+      // On the way to the first picture (`startAt`): nothing to judge until it is there.
+      this.trim(start, edge, video.currentTime);
+      return;
+    }
     const frame = this.frameSeconds();
     if (frame >= (this.stepping ? STEP_LEAVE_SECONDS : STEP_ENTER_SECONDS)) {
       if (!this.stepping) {
         this.stepping = true;
         this.holding = false;
         video.pause();
+      }
+      // A stepped stream shows its newest frame: nothing to catch up by speed.
+      if (this.gentle) {
+        this.gentle = false;
+        this.patientSince = null;
+        video.playbackRate = 1;
       }
       // The middle of the newest frame: well inside it, whatever rounding does to its ends.
       const target = edge - frame / 2;
@@ -558,14 +680,24 @@ export class MsePlayer {
       }
       const behind = this.edgeSeconds();
       const lag = edge - video.currentTime;
-      if (this.gentle && lag < GENTLE_MAX_SECONDS) {
+      const patient = this.patientSince !== null;
+      const outOfPatience =
+        patient &&
+        Date.now() - (this.patientSince ?? 0) > PATIENT_MAX_MS &&
+        lag > PATIENT_MAX_SECONDS;
+      if (this.gentle && (patient ? !outOfPatience : lag < GENTLE_MAX_SECONDS)) {
         // Faster until it is where it should be, then its own pace: no skip after a hand-over.
-        const rate = lag > behind + JUMP_MIN_SECONDS ? GENTLE_RATE : 1;
+        const fast = patient ? PATIENT_RATE : GENTLE_RATE;
+        const rate = lag > behind + JUMP_MIN_SECONDS ? fast : 1;
         if (video.playbackRate !== rate) video.playbackRate = rate;
-        if (rate === 1) this.gentle = false;
+        if (rate === 1) {
+          this.gentle = false;
+          this.patientSince = null;
+        }
       } else {
         if (this.gentle) {
           this.gentle = false;
+          this.patientSince = null;
           video.playbackRate = 1;
         }
         if (!video.seeking && lag > this.lagLimitSeconds()) video.currentTime = edge - behind;
@@ -577,6 +709,10 @@ export class MsePlayer {
     }
 
     this.trim(start, edge, video.currentTime);
+    if (this.catching && !this.gentle) {
+      this.catching = false;
+      this.options.onCaughtUp?.();
+    }
   }
 
   /** Removes what lies more than LIVE_KEEP_SECONDS behind `from`, up to a keyframe; fails a buffer that cannot be trimmed. */
