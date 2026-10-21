@@ -51,6 +51,7 @@ public sealed class PendingAdoption
 {
     private string? _userName;
     private string? _password;
+    private StreamCredential? _streamLogin;
 
     internal PendingAdoption(string id, FoundCamera? found, string name, string manufacturer, string model, string host, string userName, string password, IReadOnlyList<AdoptionProfile> profiles, StreamRoles roles, DateTimeOffset created)
     {
@@ -110,11 +111,25 @@ public sealed class PendingAdoption
 
     internal string Password => _password ?? throw new InvalidOperationException("The adoption was forgotten with its login.");
 
+    /// <summary>The streams' own login, when the ONVIF stream addresses carried one that differs from the ONVIF login.</summary>
+    internal StreamCredential? StreamLogin
+    {
+        get => _password is null ? throw new InvalidOperationException("The adoption was forgotten with its login.") : _streamLogin;
+        set => _streamLogin = value;
+    }
+
+    /// <summary>The user name the streams are dialled with.</summary>
+    internal string StreamUserName => StreamLogin?.UserName ?? UserName;
+
+    /// <summary>The password the streams are dialled with.</summary>
+    internal string StreamPassword => StreamLogin?.Password ?? Password;
+
     /// <summary>Lets go of the login and of the stream addresses, which are the camera's secret too.</summary>
     internal void ForgetLogin()
     {
         _userName = null;
         _password = null;
+        _streamLogin = null;
         foreach (AdoptionProfile profile in Profiles)
         {
             profile.ForgetAddress();
@@ -365,6 +380,7 @@ public sealed class AdoptionService(IMediaCore media, CameraStore cameras, Media
             StreamRoles roles;
             string userName;
             string password;
+            StreamCredential? streamLogin;
             Uri main;
             Uri? sub;
             lock (adoption.Gate)
@@ -382,6 +398,7 @@ public sealed class AdoptionService(IMediaCore media, CameraStore cameras, Media
                 roles = adoption.Roles;
                 userName = adoption.UserName;
                 password = adoption.Password;
+                streamLogin = adoption.StreamLogin;
                 main = adoption.Profiles.First(profile => profile.Token == roles.Main).Address;
                 sub = roles.OneStream ? null : adoption.Profiles.First(profile => profile.Token == roles.Sub).Address;
             }
@@ -403,7 +420,7 @@ public sealed class AdoptionService(IMediaCore media, CameraStore cameras, Media
                 time.GetUtcNow());
             try
             {
-                cameras.Add(record, new CameraSecret(userName, password, main, sub));
+                cameras.Add(record, new CameraSecret(userName, password, main, sub) { StreamLogin = streamLogin });
             }
             catch (CameraExistsException)
             {
@@ -571,13 +588,13 @@ public sealed class AdoptionService(IMediaCore media, CameraStore cameras, Media
             hosts = [adoption.Host, .. adoption.Profiles.Select(profile => profile.Address.Host)];
 
             // A user name of one or two letters would match too much ordinary text to tell anything.
-            login = [.. new[] { adoption.Password, adoption.UserName.Length >= 3 ? adoption.UserName : string.Empty }.Where(part => part.Length > 0)];
+            login = [.. new[] { adoption.Password, adoption.UserName.Length >= 3 ? adoption.UserName : string.Empty, adoption.StreamPassword, adoption.StreamUserName.Length >= 3 ? adoption.StreamUserName : string.Empty }.Where(part => part.Length > 0).Distinct()];
             TimeSpan left = adoption.Created + Lifetime - time.GetUtcNow();
             request = new Wire.PreviewRequest
             {
                 PreviewId = adoption.PreviewId,
-                UserName = adoption.UserName,
-                Password = adoption.Password,
+                UserName = adoption.StreamUserName,
+                Password = adoption.StreamPassword,
                 WaitSeconds = TestWaitSeconds,
 
                 // The preview lives as long as the adoption: the page opens its sockets after the test.

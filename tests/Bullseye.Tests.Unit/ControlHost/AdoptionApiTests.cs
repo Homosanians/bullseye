@@ -673,7 +673,7 @@ public class AdoptionApiTests
     [InlineData("rtsp://admin:made-up-secret@192.0.2.80/main", "rtsp://192.0.2.80/main")]
     [InlineData("rtsp://192.0.2.80/main?channel=1&subtype=0", "rtsp://192.0.2.80/main?channel=1&subtype=0")]
     [InlineData("rtsp://192.0.2.80/Streaming/Channels/101", "rtsp://192.0.2.80/Streaming/Channels/101")]
-    [InlineData("rtsps://192.0.2.80:322/main?user=admin", "rtsps://192.0.2.80:322/main?user=admin")]
+    [InlineData("rtsps://192.0.2.80:322/main?user=admin", "rtsps://192.0.2.80:322/main?user=%7Busername%7D")]
     public async Task The_wizard_takes_a_stream_address_by_hand_exactly_when_the_recorder_would_record_what_it_stores(string address, string? stored)
     {
         await using ControlHostFixture host = await HostAsync();

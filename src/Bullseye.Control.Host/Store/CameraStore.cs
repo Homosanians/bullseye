@@ -39,6 +39,16 @@ public sealed record CameraRecord(
     public string? Problem { get; init; }
 }
 
+/// <summary>A login for a camera's streams alone. Not a record on purpose: a record prints every member.</summary>
+public sealed class StreamCredential(string userName, string password)
+{
+    public string UserName { get; } = userName ?? throw new ArgumentNullException(nameof(userName));
+
+    public string Password { get; } = password ?? throw new ArgumentNullException(nameof(password));
+
+    public override string ToString() => nameof(StreamCredential);
+}
+
 /// <summary>The id of a deleted camera whose footage may still be on disk, and when the camera was deleted.</summary>
 public sealed record RetiredCameraId(string Id, DateTimeOffset RetiredUtc);
 
@@ -62,6 +72,19 @@ public sealed class CameraSecret(string userName, string password, Uri mainAddre
 
     /// <summary>Null for a camera with one stream.</summary>
     public Uri? SubAddress { get; } = subAddress is null ? null : StreamAddress(subAddress, nameof(subAddress));
+
+    /// <summary>
+    /// A second login, for the streams only: the one a camera's ONVIF stream address carried when
+    /// it differs from the ONVIF login. Null when the streams take the ONVIF login.
+    /// Sealed with the rest; a secret sealed before it existed opens with none.
+    /// </summary>
+    public StreamCredential? StreamLogin { get; init; }
+
+    /// <summary>The user name the streams are dialled with: the stream login's, or the login's.</summary>
+    public string StreamUserName => StreamLogin?.UserName ?? UserName;
+
+    /// <summary>The password the streams are dialled with: the stream login's, or the login's.</summary>
+    public string StreamPassword => StreamLogin?.Password ?? Password;
 
     public override string ToString() => nameof(CameraSecret);
 
@@ -522,6 +545,8 @@ public sealed class CameraStore(ControlDatabase database, SecretBox box, TimePro
             Password = secret.Password,
             Main = secret.MainAddress.OriginalString,
             Sub = secret.SubAddress?.OriginalString,
+            StreamUser = secret.StreamLogin?.UserName,
+            StreamPassword = secret.StreamLogin?.Password,
         });
         try
         {
@@ -559,7 +584,10 @@ public sealed class CameraStore(ControlDatabase database, SecretBox box, TimePro
             SecretModel? model = JsonSerializer.Deserialize<SecretModel>(plain);
             return model is null
                 ? null
-                : new CameraSecret(model.User!, model.Password!, new Uri(model.Main!), model.Sub is null ? null : new Uri(model.Sub));
+                : new CameraSecret(model.User!, model.Password!, new Uri(model.Main!), model.Sub is null ? null : new Uri(model.Sub))
+                {
+                    StreamLogin = model.StreamUser is null ? null : new StreamCredential(model.StreamUser, model.StreamPassword ?? string.Empty),
+                };
         }
         catch (Exception error) when (error is JsonException or UriFormatException or ArgumentException)
         {
@@ -581,5 +609,9 @@ public sealed class CameraStore(ControlDatabase database, SecretBox box, TimePro
         public string? Main { get; init; }
 
         public string? Sub { get; init; }
+
+        public string? StreamUser { get; init; }
+
+        public string? StreamPassword { get; init; }
     }
 }

@@ -106,9 +106,9 @@ public sealed class RtspStreamSessionTests : IDisposable
         await _cancel.CancelAsync();
         await running.WaitAsync(Guard);
 
-        Assert.Contains(_camera.Requests, request => request.StartsWith($"DESCRIBE rtsp://camera.test/stream?user=viewer&pwd={Uri.EscapeDataString(Secret)}&channel=1 ", StringComparison.Ordinal));
+        Assert.Contains(_camera.Requests, request => request.StartsWith($"DESCRIBE rtsp://camera.test/stream?user=viewer&pwd={StreamLogin.EncodeValue(Secret)}&channel=1 ", StringComparison.Ordinal));
         Assert.DoesNotContain("w0rd", Log, StringComparison.Ordinal);
-        Assert.DoesNotContain(Uri.EscapeDataString(Secret), Log, StringComparison.Ordinal);
+        Assert.DoesNotContain(StreamLogin.EncodeValue(Secret), Log, StringComparison.Ordinal);
     }
 
     [Fact]

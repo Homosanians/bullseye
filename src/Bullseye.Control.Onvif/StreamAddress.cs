@@ -24,7 +24,10 @@ public static class StreamAddress
     /// The address is not an rtsp or rtsps address with a host, or it holds a password-like parameter
     /// outside the query, where it cannot be cut out. The message never quotes the address.
     /// </exception>
-    public static Uri Clean(Uri fromCamera, Uri deviceService)
+    /// <param name="fromCamera">The address; with <paramref name="placeholdersFromTake"/>, the output of <see cref="StreamLogin.Take"/> on the camera's address.</param>
+    /// <param name="deviceService">The device service the camera answered on.</param>
+    /// <param name="placeholdersFromTake">True when the login's places in the query were put there by <see cref="StreamLogin.Take"/>: they are kept. Otherwise a placeholder in the camera's own text is refused as a login.</param>
+    public static Uri Clean(Uri fromCamera, Uri deviceService, bool placeholdersFromTake = false)
     {
         ArgumentNullException.ThrowIfNull(fromCamera);
         ArgumentNullException.ThrowIfNull(deviceService);
@@ -33,7 +36,12 @@ public static class StreamAddress
             throw new OnvifException("The camera handed out a stream address that is not an RTSP address.");
         }
 
-        if (SecretRedactor.HoldsPasswordParameter(fromCamera.AbsolutePath))
+        // A placeholder the camera wrote itself would make the box put the login where the camera
+        // chose; only those Take put in the query are the box's own.
+        bool strayPlaceholder = placeholdersFromTake
+            ? StreamLogin.HasStrayPlaceholder(fromCamera.OriginalString)
+            : StreamLogin.MentionsPlaceholder(fromCamera.OriginalString);
+        if (strayPlaceholder || SecretRedactor.HoldsPasswordParameter(fromCamera.AbsolutePath))
         {
             throw new OnvifException("The camera puts its login in the stream address. Enter the stream address by hand.")
             {
@@ -46,7 +54,7 @@ public static class StreamAddress
             UserName = string.Empty,
             Password = string.Empty,
             Fragment = string.Empty,
-            Query = WithoutPasswordParameters(fromCamera.Query),
+            Query = WithoutPasswordParameters(fromCamera.Query, placeholdersFromTake),
         };
         if (!string.Equals(fromCamera.Host, deviceService.Host, StringComparison.OrdinalIgnoreCase))
         {
@@ -56,6 +64,9 @@ public static class StreamAddress
         return builder.Uri;
     }
 
-    private static string WithoutPasswordParameters(string query) =>
-        string.Join('&', query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries).Where(pair => !SecretRedactor.HoldsPasswordParameter(pair)));
+    private static string WithoutPasswordParameters(string query, bool keepPlaceholders) =>
+        string.Join('&', query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries).Where(pair => (keepPlaceholders && IsPlaceholderPair(pair)) || !SecretRedactor.HoldsPasswordParameter(pair)));
+
+    /// <summary>A login's place kept by <see cref="StreamLogin.Take"/>: the box fills it in when it dials, so it stays.</summary>
+    private static bool IsPlaceholderPair(string pair) => StreamLogin.WithoutPlaceholders("?" + pair) == "?";
 }

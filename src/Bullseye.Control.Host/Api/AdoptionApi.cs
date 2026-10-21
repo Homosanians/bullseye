@@ -19,7 +19,7 @@ public static class AdoptionApi
     public const int MaxBodyBytes = 4 * 1024;
 
     /// <summary>The longest stream address taken by hand.</summary>
-    public const int MaxAddressLength = 2048;
+    public const int MaxAddressLength = StreamLinks.MaxAddressLength;
 
     /// <summary>The longest user name or password of a camera.</summary>
     public const int MaxLoginLength = 256;
@@ -34,9 +34,6 @@ public static class AdoptionApi
     /// <summary>The detail of <see cref="Problems.CameraLoginInAddress"/>: there is no way round it in this version.</summary>
     public const string LoginInAddressDetail = "The camera puts its login into its stream address over ONVIF, where this version of Bullseye does not take it out. Add the camera with \"Camera without ONVIF\" instead: a stream link with the login before the host (rtsp://user:password@host/...) or in its query is taken.";
 
-    private const string LoginRule = "This address holds a login where it cannot be taken out (in the path or after a #). Put the user name and password in the login fields, or in the link before the host (rtsp://user:password@host/...).";
-
-    private const string AddressRule = "Must be an rtsp:// or rtsps:// address with a host.";
 
     public static void Map(RouteGroupBuilder api)
     {
@@ -204,6 +201,9 @@ public static class AdoptionApi
                 Positive(profile.Height),
                 Positive(profile.FrameRate),
                 read.StreamAddresses[profile.Token]))]);
+
+        // The streams' own login, when the camera's stream addresses carried another one.
+        adoption.StreamLogin = read.StreamLogin;
         return Results.Created($"adoptions/{adoption.Id}", Model(adoption));
     }
 
@@ -228,40 +228,12 @@ public static class AdoptionApi
             errors.Add(new FieldError("name", "A deleted camera with this name still has its recordings; use another name."));
         }
 
-        Uri? main = StreamAddress(request.MainAddress, "mainAddress", errors, out StreamLogin.Taken? mainLogin);
-        StreamLogin.Taken? subLogin = null;
-        Uri? sub = request.SubAddress is null ? null : StreamAddress(request.SubAddress, "subAddress", errors, out subLogin);
-
         // A login in a link is taken as if it had been typed into the fields.
-        string userName = request.Username ?? string.Empty;
-        string password = request.Password ?? string.Empty;
-        foreach ((StreamLogin.Taken? taken, string field) in new[] { (mainLogin, "mainAddress"), (subLogin, "subAddress") })
-        {
-            if (taken is not { UserName: { } linkUser })
-            {
-                continue;
-            }
-
-            string linkPassword = taken.Password ?? string.Empty;
-            if (userName.Length == 0 && password.Length == 0)
-            {
-                userName = linkUser;
-                password = linkPassword;
-            }
-            else if (userName != linkUser || password != linkPassword)
-            {
-                errors.Add(new FieldError(field, "This link holds another login than the login fields. Give the login once: in the link or in the fields."));
-            }
-        }
-
-        foreach ((Uri? address, string field) in new[] { (main, "mainAddress"), (sub, "subAddress") })
-        {
-            if (address is not null && StreamLogin.HasPlaceholders(address) && userName.Length == 0)
-            {
-                errors.Add(new FieldError(field, "This link has a place for the login; give the user name and password in the login fields."));
-            }
-        }
-
+        StreamLinksRead links = StreamLinks.Read(request.MainAddress, request.SubAddress, request.Username, request.Password, errors);
+        Uri? main = links.Main;
+        Uri? sub = links.Sub;
+        string userName = links.UserName;
+        string password = links.Password;
         LoginErrors(userName, password, errors);
         if (errors.Count > 0 || main is null)
         {
@@ -459,50 +431,6 @@ public static class AdoptionApi
             // An empty user name means the camera asks for no login: the password would never be used.
             errors.Add(new FieldError("username", "A password needs a user name; leave both empty for a camera that asks for no login."));
         }
-    }
-
-    /// <summary>
-    /// An rtsp:// or rtsps:// address with a host. A login before the host or in the query is taken
-    /// out (<see cref="StreamLogin.Take"/>) and handed back in <paramref name="login"/>; a login
-    /// anywhere else is refused. The address and the login are never repeated in a problem.
-    /// </summary>
-    private static Uri? StreamAddress(string? typed, string field, List<FieldError> errors, out StreamLogin.Taken? login)
-    {
-        login = null;
-        string text = (typed ?? string.Empty).Trim();
-        if (text.Length is > 0 and <= MaxAddressLength && !text.Any(letter => char.IsControl(letter) || char.IsWhiteSpace(letter)))
-        {
-            StreamLogin.Taken taken = StreamLogin.Take(text);
-            if (taken.Conflict)
-            {
-                errors.Add(new FieldError(field, "This link holds two different logins, before the host and in the query. Give one."));
-                return null;
-            }
-
-            text = taken.Address;
-            login = taken.UserName is null ? null : taken;
-        }
-
-        if (text.Length is > 0 and <= MaxAddressLength
-            && !text.Any(letter => char.IsControl(letter) || char.IsWhiteSpace(letter))
-            && Uri.TryCreate(text, UriKind.Absolute, out Uri? address)
-            && address.Scheme is "rtsp" or "rtsps"
-            && address.Host.Length > 0
-            && address.UserInfo.Length == 0
-            && Uri.CheckHostName(address.Host) != UriHostNameType.Unknown)
-        {
-            // The media core refuses an address that holds a login (CoreConfiguration), by this same rule.
-            if (Bullseye.Diagnostics.SecretRedactor.HoldsLogin(address))
-            {
-                errors.Add(new FieldError(field, LoginRule));
-                return null;
-            }
-
-            return address;
-        }
-
-        errors.Add(new FieldError(field, AddressRule));
-        return null;
     }
 
     private static int? Positive(int? value) => value is > 0 ? value : null;
