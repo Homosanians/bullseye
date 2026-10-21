@@ -487,6 +487,20 @@ public class SpacePressureTests
         Assert.Equal(300, plan.Summary.LimitBytes);
     }
 
+    [Fact]
+    public void The_default_share_of_a_volume_half_full_of_other_data_is_capped_at_what_the_volume_holds_and_raises_the_alert()
+    {
+        // A 1000-byte volume: the default 90 % is 900 (the caller turns the share into bytes), but other data leaves room
+        // for 500 only. There is less space than asked for, so the user is told; what goes is what the 500 bytes ask.
+        RecordedSegment[] segments = [.. Enumerable.Range(1, 7).Select(day => Footage.AgedDays("gate", StreamRole.Sub, day))];
+
+        RetentionPlan plan = Footage.Plan(Footage.Snapshot(segments, filesystem: 500), Footage.Policy(limit: 900));
+
+        Assert.Equal([Forced(segments[6]), Forced(segments[5])], plan.Deletions);
+        Assert.Equal([new RetentionAlert(RetentionAlertKind.LimitUnreachable, "storage.space_limit_bytes")], plan.Alerts);
+        Assert.Equal(500, plan.Summary.LimitBytes);
+    }
+
     [Theory]
     [InlineData(300L)]
     [InlineData(5000L)]

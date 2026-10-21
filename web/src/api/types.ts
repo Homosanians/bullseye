@@ -515,6 +515,12 @@ export interface StorageHealth {
   reachDays: number | null;
   /** The total age asked for. */
   totalDays: number;
+  /**
+   * True when the configured limit is more than the recordings location can hold beside its other
+   * data, so limitBytes is what it can hold. The media core raises retention-limit-unreachable
+   * for it too, with the figures, whether the limit is a share of the disk or a size.
+   */
+  limitedByFreeSpace: boolean;
 }
 
 export interface Health {

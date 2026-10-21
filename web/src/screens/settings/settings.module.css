@@ -254,3 +254,94 @@
       var(--space-6)
   );
 }
+
+/* ---------- Search results (Task 48) ---------- */
+
+/* The section's page: no box of its own while shown; hidden while the search shows. */
+.page:not([hidden]) {
+  display: contents;
+}
+
+.results {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+/* The count over the cards: small text in the darker small-text grey. */
+.resultCount {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+  color: var(--color-text-tertiary-small);
+}
+
+.resultList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.result {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+/* Where the card is, as a link to its page: "Storage & Retention › Storage › Space →". */
+.resultLink {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: var(--space-1);
+  max-width: 100%;
+  border-radius: var(--radius-control);
+  color: var(--color-text-accent);
+  font-weight: var(--font-weight-bold);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.resultLink:hover {
+  text-decoration: underline;
+}
+
+.resultLink svg {
+  flex: none;
+}
+
+/* A word the search matched, in a lit row's label. */
+.hitWord {
+  border-radius: 2px;
+  background: var(--color-accent-line);
+  color: inherit;
+}
+
+/* "Showing results for: disk", when the query was typed with another keyboard layout. */
+.searchedAs {
+  margin: 0;
+  color: var(--color-text-secondary);
+}
+
+.noMatch {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-4) 0;
+}
+
+.noMatchTitle {
+  margin: 0;
+  font-weight: var(--font-weight-bold);
+  color: var(--color-text-primary);
+  overflow-wrap: anywhere;
+}
+
+.noMatchHint {
+  margin: 0;
+  color: var(--color-text-secondary);
+}

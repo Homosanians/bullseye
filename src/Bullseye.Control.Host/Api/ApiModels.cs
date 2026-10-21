@@ -49,7 +49,11 @@ public sealed record DeviceModel(string Id, string Kind, string Name, string Sta
 /// <summary>One thing that is wrong. <paramref name="Kind"/> is one of <see cref="AlertKinds"/>, or a newer one; <paramref name="Severity"/> is <c>warning</c> or <c>error</c>.</summary>
 public sealed record HealthAlertModel(string Kind, string Severity, string Message, string? CameraId, DateTimeOffset Since);
 
-public sealed record StorageHealthModel(long LimitBytes, long UsedBytes, long? FilesystemBytes, double? ReachDays, int TotalDays);
+/// <summary>
+/// <paramref name="LimitBytes"/> is the effective limit. <paramref name="LimitedByFreeSpace"/> is true when that is what the
+/// recordings location can hold, less than the configured limit (set as a size or as the share of the volume).
+/// </summary>
+public sealed record StorageHealthModel(long LimitBytes, long UsedBytes, long? FilesystemBytes, double? ReachDays, int TotalDays, bool LimitedByFreeSpace);
 
 /// <summary><paramref name="Status"/> is <c>ok</c>, <c>warning</c> or <c>error</c>: the worst of the alerts. <paramref name="Storage"/> is null while the media core cannot be asked.</summary>
 public sealed record HealthModel(string Status, IReadOnlyList<HealthAlertModel> Alerts, StorageHealthModel? Storage);

@@ -135,7 +135,8 @@ public sealed class HealthReport(MediaLink link, CameraStore cameras, SettingsSt
                 space.UsedBytes,
                 space.HasFilesystemBytes ? space.FilesystemBytes : null,
                 space.HasReachDays ? Math.Round(space.ReachDays, 1) : null,
-                stored.ResolveGlobal().Settings.RetentionTotalDays)
+                stored.ResolveGlobal().Settings.RetentionTotalDays,
+                space.LimitCapped)
             : null;
         return new HealthModel(worst, models, storage);
     }

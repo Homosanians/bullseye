@@ -348,14 +348,12 @@ export function createMockControlPlane(now: number = Date.now()): MockControlPla
 
   /** The space limit as the settings make it: bytes when set, else a share of the volume. */
   const FILESYSTEM_BYTES = 4e12;
-  const limitBytes = () => {
+  const configuredLimit = () => {
     const bytes = settingsStore.globalValue('storage.space_limit_bytes');
     const share = Number(settingsStore.globalValue('storage.space_limit_percent') ?? 90);
-    return Math.min(
-      FILESYSTEM_BYTES,
-      typeof bytes === 'number' ? bytes : (FILESYSTEM_BYTES * share) / 100,
-    );
+    return typeof bytes === 'number' ? bytes : (FILESYSTEM_BYTES * share) / 100;
   };
+  const limitBytes = () => Math.min(FILESYSTEM_BYTES, configuredLimit());
 
   // Footage for the last six hours, with a gap of almost ten minutes two hours ago. The last
   // segment is still being written: it started twenty seconds ago.
@@ -839,6 +837,7 @@ export function createMockControlPlane(now: number = Date.now()): MockControlPla
           // The cameras' measured bitrates fill 1.2 TB in 13.7 days.
           reachDays: Math.round((limitBytes() / 1.2e12) * 13.7),
           totalDays: Number(settingsStore.globalValue('retention.total_days') ?? 30),
+          limitedByFreeSpace: configuredLimit() > FILESYSTEM_BYTES,
         },
       }),
   };
