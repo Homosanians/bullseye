@@ -556,6 +556,116 @@ public sealed class FileSegmentStoreSafetyTests : IDisposable
     }
 
     [Fact]
+    public void A_day_directory_that_answers_element_not_found_as_it_is_removed_is_made_again_and_the_segment_begins()
+    {
+        // Windows can answer ERROR_NOT_FOUND (1168) to a read of a directory that Delete's tidy removes at that moment.
+        var earlier = new SegmentId("gate", StreamRole.Sub, Id.StartUtc.AddMilliseconds(-1));
+        FileSegmentStore retention = StoreWith(earlier);
+        string day = Path.GetDirectoryName(HourDirectory)!;
+        int answered = 0;
+        var store = new FileSegmentStore(Root)
+        {
+            ReadingDirectory = directory =>
+            {
+                if (directory == day && answered++ == 0)
+                {
+                    retention.Delete(earlier);
+                    throw ElementNotFound(directory);
+                }
+            },
+        };
+
+        using (ISegmentWriter writer = store.Begin(Id, Header))
+        {
+            writer.Append(new byte[] { 5 });
+            writer.Complete();
+        }
+
+        Assert.True(answered > 0);
+        Assert.Equal([1, 2, 3, 4, 5], File.ReadAllBytes(SegmentFile));
+        Assert.Equal([new SegmentEntry(Id, Header.Length + 1)], store.List());
+    }
+
+    [Fact]
+    public void A_directory_that_answers_element_not_found_for_a_moment_and_is_still_there_is_read_again()
+    {
+        FileSegmentStore earlier = StoreWith(new SegmentId("gate", StreamRole.Sub, Id.StartUtc.AddMilliseconds(-1)));
+        string day = Path.GetDirectoryName(HourDirectory)!;
+        int answered = 0;
+        var store = new FileSegmentStore(Root)
+        {
+            ReadingDirectory = directory =>
+            {
+                if (directory == day && answered++ < 3)
+                {
+                    throw ElementNotFound(directory);
+                }
+            },
+        };
+
+        using (ISegmentWriter writer = store.Begin(Id, Header))
+        {
+            writer.Complete();
+        }
+
+        Assert.Equal(2, earlier.List().Count());
+    }
+
+    [Fact]
+    public void A_directory_that_keeps_answering_element_not_found_fails_the_segment_without_leaving_a_file()
+    {
+        _ = StoreWith(new SegmentId("gate", StreamRole.Sub, Id.StartUtc.AddMilliseconds(-1)));
+        string day = Path.GetDirectoryName(HourDirectory)!;
+        var store = new FileSegmentStore(Root)
+        {
+            ReadingDirectory = directory =>
+            {
+                if (directory == day)
+                {
+                    throw ElementNotFound(directory);
+                }
+            },
+        };
+
+        Assert.Throws<SegmentStoreException>(() => store.Begin(Id, Header));
+
+        Assert.False(store.IsWriting(Id));
+        Assert.False(File.Exists(SegmentFile));
+        Assert.False(File.Exists(SegmentFile + FileSegmentStore.PartialSuffix));
+    }
+
+    [Fact]
+    public void The_last_other_segment_of_the_hour_deleted_before_the_move_or_the_reopen_leaves_the_directories_for_the_new_one()
+    {
+        // Between closing the header and opening the file again the hour holds the partial file, then the final one,
+        // so Delete's tidy never finds it empty and Begin needs no retry there.
+        var first = new SegmentId("gate", StreamRole.Sub, Id.StartUtc.AddMilliseconds(-1));
+        var second = new SegmentId("gate", StreamRole.Sub, Id.StartUtc.AddMilliseconds(-2));
+        FileSegmentStore retention = StoreWith(first);
+        using (ISegmentWriter writer = retention.Begin(second, Header))
+        {
+            writer.Complete();
+        }
+
+        var store = new FileSegmentStore(Root)
+        {
+            BeforeMove = _ => retention.Delete(first),
+            BeforeReopen = _ => retention.Delete(second),
+        };
+
+        using (ISegmentWriter writer = store.Begin(Id, Header))
+        {
+            writer.Append(new byte[] { 5 });
+            writer.Complete();
+        }
+
+        Assert.Equal([new SegmentEntry(Id, Header.Length + 1)], store.List());
+    }
+
+    /// <summary>The exception .NET makes of ERROR_NOT_FOUND on Windows.</summary>
+    private static IOException ElementNotFound(string path) => new($"Element not found. : '{path}'", unchecked((int)0x80070490));
+
+    [Fact]
     public void A_segment_is_deleted_and_the_partial_file_of_the_same_name_is_not()
     {
         FileSegmentStore store = StoreWith(Id);
