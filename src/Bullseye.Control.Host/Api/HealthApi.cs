@@ -127,6 +127,14 @@ public sealed class HealthReport(MediaLink link, CameraStore cameras, SettingsSt
             alerts.Add((AlertKinds.CameraRecordDamaged, false, "Part of this camera's stored record cannot be read and is shown without it.", damaged.Id, null));
         }
 
+        foreach (CameraRecord changed in all.Where(camera => camera.OfferedCertificate is not null))
+        {
+            string message = changed.Certificate is null
+                ? "The camera presents an HTTPS certificate this box does not trust, so Bullseye does not connect to its ONVIF service. Recording goes on. Check the certificate in the camera's settings."
+                : "The camera presents another HTTPS certificate than the one you trusted, so Bullseye does not connect to its ONVIF service with it. Recording goes on. Compare the fingerprints in the camera's settings.";
+            alerts.Add((AlertKinds.CameraCertificateChanged, false, message, changed.Id, null));
+        }
+
         List<HealthAlertModel> models = Stamp(alerts, now);
         string worst = models.Exists(alert => alert.Severity == "error") ? "error" : models.Count > 0 ? "warning" : "ok";
         StorageHealthModel? storage = status?.Storage is { } space

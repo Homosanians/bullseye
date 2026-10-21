@@ -106,7 +106,7 @@ public static class AdoptionApi
 
     private static IResult Missing() => Problems.Missing("The adoption");
 
-    private static async Task<IResult> StartAsync(HttpContext context, DiscoveryCache cache, OnvifCameraReader reader, AdoptionService adoptions, HostResolver resolve, TimeProvider time, ILoggerFactory loggers)
+    private static async Task<IResult> StartAsync(HttpContext context, DiscoveryCache cache, OnvifCameraReader reader, AdoptionService adoptions, CameraCertificates certificates, SettingsStore settings, HostResolver resolve, TimeProvider time, ILoggerFactory loggers)
     {
         JsonBody.Read<StartAdoptionRequest> body = await JsonBody.ReadAsync<StartAdoptionRequest>(context, MaxBodyBytes).ConfigureAwait(false);
         if (body.Problem is not null)
@@ -150,9 +150,21 @@ public static class AdoptionApi
         string userName = request.Username ?? string.Empty;
         string password = request.Password ?? string.Empty;
         ReadCamera read;
+        DateTimeOffset asked = time.GetUtcNow();
         try
         {
             read = await reader.ReadAsync(found.DeviceService, userName, password, context.RequestAborted).ConfigureAwait(false);
+        }
+        catch (OnvifException error) when (OnvifCameraReader.IsCertificateRefusal(error) && reader.RefusedCertificate(found.DeviceService, asked) is { } seen)
+        {
+            // The handshake refused the certificate before anything was sent, the login included.
+            ControlLog.CameraNotRead(logger, error.Failure);
+            return DiscoveryApi.CertificateProblem(found, seen, settings.ResolveGlobal().Settings.TlsTrust);
+        }
+        catch (OnvifException error) when (OnvifCameraReader.IsCertificateRefusal(error))
+        {
+            ControlLog.CameraNotRead(logger, error.Failure);
+            return Unreachable("The camera's HTTPS could not be opened", "The secure connection to the camera failed before it showed a certificate. Check that its ONVIF service speaks HTTPS on this port.");
         }
         catch (OnvifException error) when (error.IsLoginRefused)
         {
@@ -204,6 +216,9 @@ public static class AdoptionApi
 
         // The streams' own login, when the camera's stream addresses carried another one.
         adoption.StreamLogin = read.StreamLogin;
+
+        // The certificate the user trusted before the login was sent, kept with the camera.
+        adoption.Certificate = found.DeviceService.Scheme == Uri.UriSchemeHttps ? certificates.TrustedForNew(found.DeviceService) : null;
         return Results.Created($"adoptions/{adoption.Id}", Model(adoption));
     }
 
@@ -355,7 +370,7 @@ public static class AdoptionApi
             outcome.Passed));
     }
 
-    private static async Task<IResult> ConfirmAsync(string id, HttpContext context, AdoptionService adoptions, SettingsStore settings, MediaLink link)
+    private static async Task<IResult> ConfirmAsync(string id, HttpContext context, AdoptionService adoptions, SettingsStore settings, MediaLink link, CameraCertificateWatch watch)
     {
         ConfirmOutcome outcome;
         try
@@ -389,6 +404,10 @@ public static class AdoptionApi
 
         CameraRecord camera = outcome.Camera!;
         MediaLinkSnapshot known = link.Snapshot;
+
+        // An HTTPS camera has its certificate looked at from now on.
+        watch.Wake();
+
         // Relative to adoptions/{id}/confirm, so it resolves to devices/{id} under any base path.
         return Results.Created($"../../devices/{camera.Id}", DeviceApi.Model(camera, known.Reachable ? known.Status : null, settings.Snapshot().Resolve(camera.Id).Settings));
     }

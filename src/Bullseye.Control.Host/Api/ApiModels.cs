@@ -1,3 +1,5 @@
+using Bullseye.Control.Host.Store;
+
 namespace Bullseye.Control.Host.Api;
 
 // The shapes of api/v1, as web/src/api/types.ts has them. Property names are camelCase on the wire.
@@ -43,8 +45,28 @@ public sealed record DeviceStreamModel(string Role, string State, string? Codec,
 /// <c>GET health</c> with its <c>cameraId</c>. <paramref name="Kind"/> is <c>camera</c>.
 /// <paramref name="LinkQuality"/> and <paramref name="LastEventAt"/> are always null in Phase 1; they
 /// are in the contract so the table's columns exist (decision D23).
+/// <paramref name="Certificate"/> is the HTTPS certificate trusted for the camera's ONVIF service,
+/// null when there is none; <paramref name="OfferedCertificate"/> is one the camera presented instead,
+/// which is not used until a user trusts it (<c>POST devices/{id}/certificate</c>).
 /// </summary>
-public sealed record DeviceModel(string Id, string Kind, string Name, string Status, string Model, string Address, string? LinkQuality, DateTimeOffset? LastEventAt, string RecordingMode, IReadOnlyList<DeviceStreamModel> Streams);
+public sealed record DeviceModel(string Id, string Kind, string Name, string Status, string Model, string Address, string? LinkQuality, DateTimeOffset? LastEventAt, string RecordingMode, IReadOnlyList<DeviceStreamModel> Streams, CertificateModel? Certificate = null, CertificateModel? OfferedCertificate = null);
+
+/// <summary>
+/// A camera's HTTPS certificate as the box saw it: its SHA-256 fingerprint in 64
+/// upper-case hexadecimal digits, its subject, and the dates it is valid between. Not a secret.
+/// </summary>
+public sealed record CertificateModel(string Sha256, string Subject, DateTimeOffset NotBefore, DateTimeOffset NotAfter)
+{
+    public static CertificateModel? Of(CameraCertificate? certificate) =>
+        certificate is null ? null : new CertificateModel(certificate.Sha256, certificate.Subject, certificate.NotBefore, certificate.NotAfter);
+}
+
+/// <summary>
+/// The body of a request to trust a certificate the box saw: <paramref name="Sha256"/> is the
+/// fingerprint the user was shown. It only says which certificate is meant: what is trusted is
+/// what the box saw, and nothing is trusted when that is another one.
+/// </summary>
+public sealed record TrustCertificateRequest(string? Sha256);
 
 /// <summary>One thing that is wrong. <paramref name="Kind"/> is one of <see cref="AlertKinds"/>, or a newer one; <paramref name="Severity"/> is <c>warning</c> or <c>error</c>.</summary>
 public sealed record HealthAlertModel(string Kind, string Severity, string Message, string? CameraId, DateTimeOffset Since);
@@ -86,9 +108,10 @@ public sealed record DeviceLoginModel(string? Username, string? Password, string
 /// A camera that is not adopted yet. <paramref name="Address"/> is the host it is reached on,
 /// without a port; <paramref name="Port"/> is the port of its ONVIF device service, and
 /// <paramref name="Secure"/> says it is reached over HTTPS. <paramref name="Tried"/> is set by a
-/// probe only: the ports it asked, in order, with what each answered.
+/// probe only: the ports it asked, in order, with what each answered. <paramref name="Certificate"/>
+/// is the HTTPS certificate the user trusted for it, null when none was.
 /// </summary>
-public sealed record DiscoveredCameraModel(string Id, string Name, string Model, string Address, int? Port = null, bool Secure = false, IReadOnlyList<PortTriedModel>? Tried = null);
+public sealed record DiscoveredCameraModel(string Id, string Name, string Model, string Address, int? Port = null, bool Secure = false, IReadOnlyList<PortTriedModel>? Tried = null, CertificateModel? Certificate = null);
 
 /// <summary>
 /// One port a probe or a scan asked. <paramref name="Answer"/> is <c>onvif</c>,
@@ -130,8 +153,14 @@ public sealed record ScanModel(string Kind, string State, long Done, long Total,
 /// private network, as a /24), or null; <paramref name="Networks"/> are the box's own private
 /// IPv4 networks as /24s; <paramref name="InContainer"/> is true when the box runs in a container,
 /// where it cannot see the host's network.
+/// <para>
+/// The search strategy of Settings › Finding cameras, which the wizard follows and
+/// whose settings its users may not read: <paramref name="Multicast"/> false means opening Add camera
+/// sends no WS-Discovery probe; <paramref name="ScanOnOpen"/> true means it starts the network scan
+/// of <paramref name="Suggested"/> at once. A range set there is the one suggested.
+/// </para>
 /// </summary>
-public sealed record ScanNetworksModel(string? Suggested, IReadOnlyList<string> Networks, bool InContainer);
+public sealed record ScanNetworksModel(string? Suggested, IReadOnlyList<string> Networks, bool InContainer, bool Multicast = true, bool ScanOnOpen = false);
 
 /// <summary>The body of <c>POST adoptions</c>: a camera found by discovery or a probe, and its ONVIF login.</summary>
 public sealed record StartAdoptionRequest(string? CameraId, string? Username, string? Password)

@@ -69,6 +69,15 @@ public sealed partial class OnvifClient
             return _deviceService;
         }
 
+        // A camera reached over HTTPS is asked everything over the same HTTPS, whose certificate was
+        // judged: a media service named on plain HTTP would carry the signed login
+        // past that check.
+        if (_deviceService.Scheme == Uri.UriSchemeHttps
+            && !(media.Scheme == Uri.UriSchemeHttps && media.Host == _deviceService.Host && media.Port == _deviceService.Port))
+        {
+            return new UriBuilder(media) { Scheme = Uri.UriSchemeHttps, Host = _deviceService.Host, Port = _deviceService.Port }.Uri;
+        }
+
         // Cameras behind NAT, or badly configured ones, name a host we cannot reach. Keep our host.
         return media.Host == _deviceService.Host
             ? media

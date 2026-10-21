@@ -61,6 +61,22 @@ public static class Problems
     /// </summary>
     public const string PreviewsBusy = "urn:bullseye:problem:previews-busy";
 
+    /// <summary>
+    /// 422: the camera answers over HTTPS with a certificate the box does not trust. The
+    /// <c>certificate</c> extension has what the box saw: its SHA-256 fingerprint, subject and validity.
+    /// With <c>canTrust</c> true (trust on first use), the user may trust it after checking the
+    /// fingerprint, by the found camera's id in <c>cameraId</c>; with false, the detail says why the
+    /// camera cannot be added and the hints what can be changed.
+    /// </summary>
+    public const string CameraCertificateUntrusted = "urn:bullseye:problem:camera-certificate-untrusted";
+
+    /// <summary>
+    /// 409: the certificate to trust is not the one the box saw: the camera presented another one since
+    /// the user was shown it, or none is waiting to be trusted. Nothing was trusted. The <c>certificate</c>
+    /// extension, when present, has the one the box saw, to be shown and checked again.
+    /// </summary>
+    public const string CertificateNotShown = "urn:bullseye:problem:certificate-not-shown";
+
     /// <summary>409: a scan for cameras is running already; the box runs one at a time. It is to be waited for or cancelled.</summary>
     public const string ScanRunning = "urn:bullseye:problem:scan-running";
 

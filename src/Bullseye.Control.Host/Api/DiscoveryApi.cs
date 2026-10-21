@@ -1,5 +1,6 @@
 using System.Net;
 using Bullseye.Control.Domain.Access;
+using Bullseye.Control.Domain.Settings;
 using Bullseye.Control.Host.Adoption;
 using Bullseye.Control.Host.Hosting;
 using Bullseye.Control.Host.Store;
@@ -39,9 +40,13 @@ public static class DiscoveryApi
     {
         ArgumentNullException.ThrowIfNull(api);
 
-        api.MapGet("discovery/cameras", async (CameraDiscovery discover, DiscoveryCache cache, CameraStore cameras, ILoggerFactory loggers, CancellationToken cancellation) =>
+        api.MapGet("discovery/cameras", async (CameraDiscovery discover, DiscoveryCache cache, CameraStore cameras, SettingsStore settings, ILoggerFactory loggers, CancellationToken cancellation) =>
         {
-            IReadOnlyList<DiscoveredDevice> devices = await discover(Wait, cancellation).ConfigureAwait(false);
+            // Multicast discovery switched off in Settings › Finding cameras: no probe
+            // is sent at all, and only what scans found is listed.
+            IReadOnlyList<DiscoveredDevice> devices = settings.ResolveGlobal().Settings.Multicast
+                ? await discover(Wait, cancellation).ConfigureAwait(false)
+                : [];
             IReadOnlyList<CameraRecord> adopted = cameras.List();
             var listed = new List<DiscoveredCameraModel>();
             var listedCameras = new List<FoundCamera>();
@@ -103,14 +108,35 @@ public static class DiscoveryApi
         .ProducesProblem(StatusCodes.Status415UnsupportedMediaType)
         .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
-        api.MapGet("discovery/networks", (ControlOptions options, ScanNetworkFacts facts) =>
+        // Not {id}: RequireAccess reads a route value of that name as an adopted camera's id.
+        api.MapPost("discovery/cameras/{cameraId}/certificate", TrustCertificateAsync)
+        .WithName("TrustFoundCameraCertificate").WithTags("Adoption")
+        .RequireAccess(AccessAction.AddCamera)
+        .TakesJson<TrustCertificateRequest>()
+        .Produces<DiscoveredCameraModel>()
+        .ProducesProblem(StatusCodes.Status400BadRequest)
+        .ProducesProblem(StatusCodes.Status404NotFound)
+        .ProducesProblem(StatusCodes.Status409Conflict)
+        .ProducesProblem(StatusCodes.Status413PayloadTooLarge)
+        .ProducesProblem(StatusCodes.Status415UnsupportedMediaType)
+        .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        api.MapGet("discovery/networks", (ControlOptions options, ScanNetworkFacts facts, SettingsStore settings) =>
         {
             IReadOnlyList<ScanRange> own = ScanRange.Suggestions([], facts.OwnAddresses());
             IReadOnlyList<ScanRange> fromCertificate = ScanRange.Suggestions(options.CertificateAddresses, []);
+            EffectiveSettings strategy = settings.ResolveGlobal().Settings;
 
-            // In a container the box's own network is a bridge to other containers, not the cameras' LAN.
-            ScanRange? suggested = fromCertificate.Count > 0 ? fromCertificate[0] : facts.InContainer || own.Count == 0 ? null : own[0];
-            return new ScanNetworksModel(suggested?.ToString(), [.. own.Select(range => range.ToString())], facts.InContainer);
+            // A range set in Settings › Finding cameras comes first. Otherwise, in a container the
+            // box's own network is a bridge to other containers, not the cameras' LAN.
+            ScanRange? suggested = ScanRange.Parse(strategy.NetworkScanRange)
+                ?? (fromCertificate.Count > 0 ? fromCertificate[0] : facts.InContainer || own.Count == 0 ? null : own[0]);
+            return new ScanNetworksModel(
+                suggested?.ToString(),
+                [.. own.Select(range => range.ToString())],
+                facts.InContainer,
+                strategy.Multicast,
+                strategy.NetworkScan && suggested is not null);
         })
         .WithName("ScanNetworks").WithTags("Adoption")
         .RequireAccess(AccessAction.AddCamera)
@@ -145,7 +171,7 @@ public static class DiscoveryApi
         .Produces(StatusCodes.Status204NoContent);
     }
 
-    public static DiscoveredCameraModel Model(FoundCamera camera, IReadOnlyList<PortAnswer>? tried = null)
+    public static DiscoveredCameraModel Model(FoundCamera camera, IReadOnlyList<PortAnswer>? tried = null, CameraCertificate? certificate = null)
     {
         ArgumentNullException.ThrowIfNull(camera);
         return new(
@@ -155,7 +181,51 @@ public static class DiscoveryApi
             camera.DeviceService.Host,
             camera.DeviceService.Port,
             camera.DeviceService.Scheme == Uri.UriSchemeHttps,
-            tried is null ? null : Tried(tried));
+            tried is null ? null : Tried(tried),
+            CertificateModel.Of(certificate));
+    }
+
+    /// <summary>
+    /// 422 <see cref="Problems.CameraCertificateUntrusted"/> for a camera that presented a certificate the
+    /// box does not trust, with what the box saw. Under trust on first use the user may
+    /// trust it by the camera's id; under "require a trusted certificate" it says what can be changed.
+    /// </summary>
+    public static IResult CertificateProblem(FoundCamera camera, SeenCertificate seen, CameraTlsTrust trust, IReadOnlyList<PortAnswer>? tried = null)
+    {
+        ArgumentNullException.ThrowIfNull(camera);
+        ArgumentNullException.ThrowIfNull(seen);
+        bool canTrust = trust == CameraTlsTrust.TrustOnFirstUse;
+        var extensions = new Dictionary<string, object?>
+        {
+            ["cameraId"] = camera.Id,
+            ["certificate"] = CertificateModel.Of(seen.Certificate),
+            ["canTrust"] = canTrust,
+            ["changed"] = seen.Verdict == CertificateVerdict.Changed,
+        };
+        if (tried is not null)
+        {
+            extensions["tried"] = Tried(tried);
+        }
+
+        return canTrust
+            ? Problems.Of(
+                StatusCodes.Status422UnprocessableEntity,
+                Problems.CameraCertificateUntrusted,
+                seen.Verdict == CertificateVerdict.Changed ? "The camera presents another certificate than the one you trusted" : "Check the camera's certificate",
+                "The camera answers over HTTPS with a certificate this box does not know yet. Compare its fingerprint with the one the camera's own web page or label shows; once you trust it, Bullseye accepts only this certificate from the camera.",
+                extensions: extensions)
+            : Problems.Of(
+                StatusCodes.Status422UnprocessableEntity,
+                Problems.CameraCertificateUntrusted,
+                "The camera's certificate is not trusted",
+                "The camera answers over HTTPS with a certificate from no authority this box trusts, and Settings require a trusted certificate, so it cannot be added this way.",
+                hints:
+                [
+                    "Give the camera a certificate from an authority this box trusts.",
+                    "Or set Certificate trust to \"Trust on first use\" in Settings › Cameras, then check the camera's fingerprint here.",
+                    "Or give the camera's plain HTTP ONVIF port, if it has one.",
+                ],
+                extensions: extensions);
     }
 
     public static ScanModel Model(ScanSnapshot scan)
@@ -183,7 +253,7 @@ public static class DiscoveryApi
     /// <summary>The problem for an address the wizard does not reach. It does not repeat the address.</summary>
     public static IResult NotLocal(string path) => Problems.Invalid(new FieldError(path, "The box only reaches cameras on your local network: a private address (such as 192.168.x.x or 10.x.x.x) or a name that resolves to one."));
 
-    private static async Task<IResult> ProbeAsync(HttpContext context, OnvifCameraReader reader, OnvifPortCheck check, DiscoveryCache cache, AdoptionService adoptions, ILoggerFactory loggers)
+    private static async Task<IResult> ProbeAsync(HttpContext context, OnvifCameraReader reader, OnvifPortCheck check, DiscoveryCache cache, AdoptionService adoptions, CameraCertificates certificates, SettingsStore settings, ILoggerFactory loggers)
     {
         JsonBody.Read<ProbeRequest> body = await JsonBody.ReadAsync<ProbeRequest>(context, MaxBodyBytes).ConfigureAwait(false);
         if (body.Problem is not null)
@@ -232,6 +302,19 @@ public static class DiscoveryApi
             return NotLocal("address");
         }
 
+        if (search.Found is null && search.Tried.FirstOrDefault(answer => answer.OffersCertificate) is { } secure)
+        {
+            // HTTPS with a certificate the box does not trust: maybe the camera's ONVIF, which the
+            // box asks nothing more of until the user trusts the certificate.
+            if (adoptions.IsDeviceAlready(secure.DeviceService, null))
+            {
+                return AdoptionApi.Exists();
+            }
+
+            FoundCamera untrusted = cache.Remember(secure.DeviceService, null, null);
+            return CertificateProblem(untrusted, secure.Certificate!, settings.ResolveGlobal().Settings.TlsTrust, search.Tried);
+        }
+
         if (search.Found is not { } found)
         {
             ControlLog.ProbeFoundNothing(logger, search.Tried.Count);
@@ -271,7 +354,79 @@ public static class DiscoveryApi
             }
         }
 
-        return Results.Ok(Model(cache.Remember(found.DeviceService, identity, identity), search.Tried));
+        return Results.Ok(Model(cache.Remember(found.DeviceService, identity, identity), search.Tried, certificates.TrustedForNew(found.DeviceService)));
+    }
+
+    /// <summary>
+    /// Trusts the certificate a found camera presented: the one the box saw, when it is
+    /// the one the user was shown; the body's fingerprint only names which. Then the camera is asked
+    /// who it is, over the pinned connection.
+    /// </summary>
+    private static async Task<IResult> TrustCertificateAsync(string cameraId, HttpContext context, DiscoveryCache cache, CameraCertificates certificates, OnvifCameraReader reader, AdoptionService adoptions, SettingsStore settings, TimeProvider time, ILoggerFactory loggers)
+    {
+        JsonBody.Read<TrustCertificateRequest> body = await JsonBody.ReadAsync<TrustCertificateRequest>(context, MaxBodyBytes).ConfigureAwait(false);
+        if (body.Problem is not null)
+        {
+            return body.Problem;
+        }
+
+        if (cache.Find(cameraId) is not { } found || found.DeviceService.Scheme != Uri.UriSchemeHttps)
+        {
+            return Problems.Missing("The camera");
+        }
+
+        if (adoptions.IsDeviceAlready(found.DeviceService, null))
+        {
+            return AdoptionApi.Exists();
+        }
+
+        CertificateTrustOutcome outcome = certificates.TrustForNew(found.DeviceService, body.Value!.Sha256);
+        switch (outcome.Result)
+        {
+            case CertificateTrustResult.TrustRequired:
+                return Problems.Of(
+                    StatusCodes.Status422UnprocessableEntity,
+                    Problems.CameraCertificateUntrusted,
+                    "The camera's certificate is not trusted",
+                    "Settings require a certificate from an authority this box trusts, so a fingerprint cannot be trusted instead.",
+                    hints: ["Give the camera a certificate the box trusts.", "Or set Certificate trust to \"Trust on first use\" in Settings › Cameras."],
+                    extensions: new Dictionary<string, object?> { ["cameraId"] = found.Id, ["canTrust"] = false });
+            case CertificateTrustResult.NothingOffered:
+            case CertificateTrustResult.NotTheOneShown:
+            case CertificateTrustResult.NoSuchCamera:
+                return Problems.Of(
+                    StatusCodes.Status409Conflict,
+                    Problems.CertificateNotShown,
+                    "That is not the certificate the camera presents",
+                    "Nothing was trusted. Look for the camera again and check the fingerprint it shows then.",
+                    extensions: new Dictionary<string, object?> { ["certificate"] = CertificateModel.Of(outcome.Certificate) });
+            case CertificateTrustResult.Trusted:
+            default:
+                break;
+        }
+
+        ILogger logger = loggers.CreateLogger(ControlLog.AdoptionCategory);
+        ControlLog.CertificateTrusted(logger, context.SignedInUser()?.Name ?? "-", outcome.Certificate!.Sha256, "a camera being added");
+        DateTimeOffset trustedAt = time.GetUtcNow();
+        string? identity = null;
+        try
+        {
+            DeviceInformation? information = await reader.IdentifyAsync(found.DeviceService, context.RequestAborted).ConfigureAwait(false);
+            identity = information is null ? null : $"{information.Manufacturer} {information.Model}".Trim();
+        }
+        catch (OnvifException error) when (OnvifCameraReader.IsCertificateRefusal(error)
+            && reader.RefusedCertificate(found.DeviceService, trustedAt) is { } again)
+        {
+            // It presented yet another certificate meanwhile.
+            return CertificateProblem(found, again, settings.ResolveGlobal().Settings.TlsTrust);
+        }
+        catch (OnvifException error)
+        {
+            // Not ONVIF after all, or not now: known by its address until the login says more.
+            ControlLog.CameraNotRead(logger, error.Failure);
+        }
+
+        return Results.Ok(Model(cache.Remember(found.DeviceService, identity, identity), certificate: outcome.Certificate));
     }
 
     private static async Task<IResult> StartScanAsync(HttpContext context, CameraScanner scanner, HostResolver resolve, TimeProvider time, ILoggerFactory loggers)

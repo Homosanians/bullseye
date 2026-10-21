@@ -39,6 +39,9 @@ public sealed class OnvifResponder(SimulatedCamera camera, TimeProvider time)
     /// <summary>The RTSP port named in the stream addresses the camera hands out.</summary>
     public int RtspPort { get; init; } = 8554;
 
+    /// <summary>True for a camera served over HTTPS: the service addresses it hands out say https.</summary>
+    public bool Secure { get; init; }
+
     private DateTimeOffset CameraNow => time.GetUtcNow() + ClockOffset;
 
     /// <param name="request">The SOAP envelope the client posted.</param>
@@ -268,7 +271,7 @@ public sealed class OnvifResponder(SimulatedCamera camera, TimeProvider time)
     private static string Number(int value) => value.ToString(CultureInfo.InvariantCulture);
 
     /// <summary>The address of a service of this camera, on the host and port given.</summary>
-    private static string Service(string authority, string name) => $"http://{Escape(authority)}/onvif/{name}";
+    private string Service(string authority, string name) => $"{(Secure ? "https" : "http")}://{Escape(authority)}/onvif/{name}";
 
     private static OnvifReply Ok(string body) =>
         new(200, $"<?xml version=\"1.0\" encoding=\"utf-8\"?><s:Envelope {Namespaces}><s:Body>{body}</s:Body></s:Envelope>");

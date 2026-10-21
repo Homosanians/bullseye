@@ -125,10 +125,18 @@ public static class ControlApp
         // The adoption wizard: discovery, the ONVIF reader and the adoptions in progress. A test swaps
         // CameraDiscovery and OnvifConnector in configure, so no test sends to the network.
         builder.Services.AddSingleton<HostResolver>(_ => Dns.GetHostAddressesAsync);
+        // Every HTTPS connection to a camera's ONVIF service is judged by the pins.
+        builder.Services.AddSingleton(services => new CameraCertificates(
+            services.GetRequiredService<CameraStore>(),
+            services.GetRequiredService<SettingsStore>(),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.AdoptionCategory),
+            services.GetRequiredService<Meter>()));
         builder.Services.AddSingleton<OnvifConnector>(services =>
         {
             HostResolver resolve = services.GetRequiredService<HostResolver>();
-            return _ => CameraNetwork.Handler(resolve);
+            CameraCertificates certificates = services.GetRequiredService<CameraCertificates>();
+            return deviceService => CameraNetwork.Handler(resolve, (_, certificate, _, errors) => certificates.Judge(deviceService, certificate, errors));
         });
         builder.Services.AddSingleton(services => new WsDiscoveryClient(services.GetRequiredService<ILoggerFactory>().CreateLogger<WsDiscoveryClient>()));
         builder.Services.AddSingleton<CameraDiscovery>(services => services.GetRequiredService<WsDiscoveryClient>().DiscoverAsync);
@@ -136,8 +144,15 @@ public static class ControlApp
         builder.Services.AddSingleton(services => new OnvifCameraReader(
             services.GetRequiredService<OnvifConnector>(),
             services.GetRequiredService<TimeProvider>(),
-            services.GetRequiredService<ILoggerFactory>()));
+            services.GetRequiredService<ILoggerFactory>(),
+            services.GetRequiredService<CameraCertificates>()));
         builder.Services.AddSingleton<OnvifPortCheck>(services => services.GetRequiredService<OnvifCameraReader>().CheckPortAsync);
+        builder.Services.AddSingleton(services => new CameraCertificateWatch(
+            services.GetRequiredService<CameraStore>(),
+            services.GetRequiredService<OnvifPortCheck>(),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.AdoptionCategory)));
+        builder.Services.AddHostedService(services => services.GetRequiredService<CameraCertificateWatch>());
 
         // The scans the wizard offers when discovery and the known ports find nothing (Task 47).
         // A test swaps PortOpener, UnicastDiscovery and ScanNetworkFacts, so no test scans a network.

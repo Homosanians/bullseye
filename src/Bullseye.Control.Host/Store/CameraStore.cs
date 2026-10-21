@@ -37,6 +37,20 @@ public sealed record CameraRecord(
     /// time at the start of 1970, so that one damaged row does not take the list with it.
     /// </summary>
     public string? Problem { get; init; }
+
+    /// <summary>
+    /// The HTTPS certificate a user trusted for this camera's ONVIF service: every
+    /// ONVIF connection to the camera accepts exactly this one. Null for a camera reached over plain
+    /// HTTP, or whose certificate the box trusts without a pin.
+    /// </summary>
+    public CameraCertificate? Certificate { get; init; }
+
+    /// <summary>
+    /// A certificate the camera presented that is not the trusted one, as the box saw it: the camera
+    /// is not connected to with it until a user trusts it (<c>camera-certificate-changed</c>). Null
+    /// when nothing else was presented.
+    /// </summary>
+    public CameraCertificate? OfferedCertificate { get; init; }
 }
 
 /// <summary>A login for a camera's streams alone. Not a record on purpose: a record prints every member.</summary>
@@ -165,7 +179,7 @@ public sealed class CameraStore(ControlDatabase database, SecretBox box, TimePro
     private const long EarliestMilliseconds = -62_135_596_800_000;
     private const long LatestMilliseconds = 253_402_300_799_999;
 
-    private const string Columns = "id, name, manufacturer, model, host, device_service, main_profile, sub_profile, created_ms";
+    private const string Columns = "id, name, manufacturer, model, host, device_service, main_profile, sub_profile, created_ms, certificate, offered_certificate";
 
     /// <summary>SQLITE_CONSTRAINT_PRIMARYKEY: the one broken rule that means "this id is taken".</summary>
     private const int PrimaryKeyViolation = 1555;
@@ -205,7 +219,7 @@ public sealed class CameraStore(ControlDatabase database, SecretBox box, TimePro
         while (reader.Read())
         {
             CameraRecord camera = Read(reader);
-            cameras.Add(new StoredCamera(camera, TryOpen(camera.Id, reader.GetValue(9) as byte[])));
+            cameras.Add(new StoredCamera(camera, TryOpen(camera.Id, reader.GetValue(11) as byte[])));
         }
 
         return cameras;
@@ -352,7 +366,7 @@ public sealed class CameraStore(ControlDatabase database, SecretBox box, TimePro
             command.Transaction = transaction;
             command.CommandText = $"""
                 INSERT INTO cameras ({Columns}, secret)
-                VALUES ($id, $name, $manufacturer, $model, $host, $device, $main, $sub, $created, $secret);
+                VALUES ($id, $name, $manufacturer, $model, $host, $device, $main, $sub, $created, $certificate, NULL, $secret);
                 """;
             command.Parameters.AddWithValue("$id", camera.Id);
             command.Parameters.AddWithValue("$name", camera.Name);
@@ -363,6 +377,7 @@ public sealed class CameraStore(ControlDatabase database, SecretBox box, TimePro
             command.Parameters.AddWithValue("$main", (object?)camera.MainProfile ?? DBNull.Value);
             command.Parameters.AddWithValue("$sub", (object?)camera.SubProfile ?? DBNull.Value);
             command.Parameters.AddWithValue("$created", camera.CreatedUtc.ToUnixTimeMilliseconds());
+            command.Parameters.AddWithValue("$certificate", (object?)camera.Certificate?.ToJson() ?? DBNull.Value);
             command.Parameters.AddWithValue("$secret", sealedSecret);
             try
             {
@@ -428,6 +443,69 @@ public sealed class CameraStore(ControlDatabase database, SecretBox box, TimePro
             command.Parameters.AddWithValue("$id", id);
             command.Parameters.AddWithValue("$name", name);
             return command.ExecuteNonQuery() > 0;
+        });
+    }
+
+    /// <summary>
+    /// Keeps <paramref name="offered"/> as the certificate the camera presented instead of the trusted
+    /// one, or forgets it when null (the trusted one came back). Not a change of configuration: the
+    /// recorder's streams do not depend on it.
+    /// </summary>
+    /// <returns>False when there is no such camera, or it held that already.</returns>
+    public bool SetOfferedCertificate(string id, CameraCertificate? offered)
+    {
+        ArgumentNullException.ThrowIfNull(id);
+        string? json = offered?.ToJson();
+        return database.Write((connection, transaction) =>
+        {
+            using SqliteCommand command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = "UPDATE cameras SET offered_certificate = $offered WHERE id = $id AND offered_certificate IS NOT $offered;";
+            command.Parameters.AddWithValue("$id", id);
+            command.Parameters.AddWithValue("$offered", (object?)json ?? DBNull.Value);
+            return command.ExecuteNonQuery() > 0;
+        });
+    }
+
+    /// <summary>
+    /// Makes the certificate the camera presented, as the box saw it, the trusted one, when it is the
+    /// one with the fingerprint <paramref name="shown"/>: the one a user was shown and confirmed. The
+    /// fingerprint only says which observation is meant; what is trusted is what the box saw.
+    /// </summary>
+    public CertificateTrustOutcome TrustOfferedCertificate(string id, string shown)
+    {
+        ArgumentNullException.ThrowIfNull(id);
+        return database.Write((connection, transaction) =>
+        {
+            using (SqliteCommand read = connection.CreateCommand())
+            {
+                read.Transaction = transaction;
+                read.CommandText = "SELECT offered_certificate FROM cameras WHERE id = $id;";
+                read.Parameters.AddWithValue("$id", id);
+                object? stored = read.ExecuteScalar();
+                if (stored is null)
+                {
+                    return new CertificateTrustOutcome(CertificateTrustResult.NoSuchCamera, null);
+                }
+
+                if (CameraCertificate.FromJson(stored as string) is not { } offered)
+                {
+                    return new CertificateTrustOutcome(CertificateTrustResult.NothingOffered, null);
+                }
+
+                if (!string.Equals(CameraCertificate.NormalFingerprint(shown), offered.Sha256, StringComparison.Ordinal))
+                {
+                    return new CertificateTrustOutcome(CertificateTrustResult.NotTheOneShown, offered);
+                }
+
+                using SqliteCommand write = connection.CreateCommand();
+                write.Transaction = transaction;
+                write.CommandText = "UPDATE cameras SET certificate = $certificate, offered_certificate = NULL WHERE id = $id;";
+                write.Parameters.AddWithValue("$id", id);
+                write.Parameters.AddWithValue("$certificate", offered.ToJson());
+                write.ExecuteNonQuery();
+                return new CertificateTrustOutcome(CertificateTrustResult.Trusted, offered);
+            }
         });
     }
 
@@ -500,6 +578,9 @@ public sealed class CameraStore(ControlDatabase database, SecretBox box, TimePro
             problems.Add("The stored creation time is not a time; the start of 1970 stands in for it.");
         }
 
+        CameraCertificate? trusted = StoredCertificate(reader, 9, "trusted", problems);
+        CameraCertificate? offered = StoredCertificate(reader, 10, "newly presented", problems);
+
         return new CameraRecord(
             reader.GetString(0),
             reader.GetString(1),
@@ -512,7 +593,26 @@ public sealed class CameraStore(ControlDatabase database, SecretBox box, TimePro
             created ?? DateTimeOffset.UnixEpoch)
         {
             Problem = problems.Count == 0 ? null : string.Join(' ', problems),
+            Certificate = trusted,
+            OfferedCertificate = offered,
         };
+    }
+
+    /// <summary>The certificate a column holds; one that cannot be read is left out and named.</summary>
+    private static CameraCertificate? StoredCertificate(SqliteDataReader reader, int column, string what, List<string> problems)
+    {
+        if (reader.IsDBNull(column))
+        {
+            return null;
+        }
+
+        CameraCertificate? certificate = CameraCertificate.FromJson(reader.GetValue(column) as string);
+        if (certificate is null)
+        {
+            problems.Add($"The stored {what} HTTPS certificate cannot be read; it is left out.");
+        }
+
+        return certificate;
     }
 
     /// <summary>Null when the stored value is not a count of milliseconds a time can hold.</summary>

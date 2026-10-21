@@ -118,6 +118,9 @@ public sealed class PendingAdoption
         set => _streamLogin = value;
     }
 
+    /// <summary>The HTTPS certificate the user trusted for the camera's ONVIF service before its login was sent; kept with the camera when it is adopted.</summary>
+    public CameraCertificate? Certificate { get; internal set; }
+
     /// <summary>The user name the streams are dialled with.</summary>
     internal string StreamUserName => StreamLogin?.UserName ?? UserName;
 
@@ -417,7 +420,10 @@ public sealed class AdoptionService(IMediaCore media, CameraStore cameras, Media
                 adoption.Found?.DeviceService,
                 adoption.Found is null ? null : roles.Main,
                 adoption.Found is null || roles.OneStream ? null : roles.Sub,
-                time.GetUtcNow());
+                time.GetUtcNow())
+            {
+                Certificate = adoption.Certificate,
+            };
             try
             {
                 cameras.Add(record, new CameraSecret(userName, password, main, sub) { StreamLogin = streamLogin });
