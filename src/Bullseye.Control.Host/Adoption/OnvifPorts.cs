@@ -32,6 +32,9 @@ public enum PortAnswerKind
 
     /// <summary>HTTPS that could not be opened: a certificate the box does not trust, or a TLS failure.</summary>
     UntrustedCertificate,
+
+    /// <summary>The host is a name that does not resolve on this box.</summary>
+    NoSuchName,
 }
 
 /// <summary>What <paramref name="DeviceService"/> answered. <paramref name="HttpStatus"/> is set for <see cref="PortAnswerKind.HttpStatus"/>.</summary>
@@ -186,7 +189,7 @@ public static class OnvifPorts
             return OnvifMessages.IsAuthorizationFault(reason, code) ? (PortAnswerKind.OnvifLoginRefused, null) : (PortAnswerKind.SoapFault, null);
         }
 
-        if (status is >= 200 and < 300 && OnvifMessages.IsSoapEnvelope(body))
+        if (status is >= 200 and < 300 && OnvifMessages.IsClockAnswer(body))
         {
             return (PortAnswerKind.Onvif, null);
         }
@@ -227,6 +230,11 @@ public static class OnvifPorts
             return "No port was tried.";
         }
 
+        if (tried.All(answer => answer.Kind == PortAnswerKind.NoSuchName))
+        {
+            return "The name does not resolve on this box. Check it, or give the camera's IP address.";
+        }
+
         var sentences = new List<string>();
         int[] silent = [.. tried.Where(answer => answer.Kind == PortAnswerKind.Nothing).Select(answer => answer.Port)];
         if (silent.Length > 0)
@@ -259,7 +267,8 @@ public static class OnvifPorts
             PortAnswerKind.HttpStatus => $"Port {port} answers, but not as ONVIF (HTTP {answer.HttpStatus?.ToString(CultureInfo.InvariantCulture) ?? "error"}).",
             PortAnswerKind.SoapFault => $"Port {port} answers SOAP, but refused the ONVIF clock request.",
             PortAnswerKind.NotOnvif => $"Port {port} answers, but not as ONVIF.",
-            PortAnswerKind.UntrustedCertificate => $"Port {port} answers HTTPS with a certificate the box does not trust, or TLS failed.",
+            PortAnswerKind.UntrustedCertificate => $"Port {port} answers HTTPS, but its certificate is not trusted (or TLS failed).",
+            PortAnswerKind.NoSuchName => "The name does not resolve on this box.",
             _ => $"Port {port} answers, but not as ONVIF.",
         };
     }
@@ -282,6 +291,7 @@ public static class OnvifPorts
         PortAnswerKind.HttpStatus => "httpStatus",
         PortAnswerKind.SoapFault => "soapFault",
         PortAnswerKind.UntrustedCertificate => "untrustedCertificate",
+        PortAnswerKind.NoSuchName => "noSuchName",
         _ => "notOnvif",
     };
 }

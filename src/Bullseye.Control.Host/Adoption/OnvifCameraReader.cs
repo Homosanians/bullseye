@@ -102,7 +102,10 @@ public sealed class OnvifCameraReader(OnvifConnector connect, TimeProvider time,
         }
         catch (HttpRequestException error)
         {
-            return new PortAnswer(deviceService, error.HttpRequestError switch
+            // The connect callback resolves the name itself: a name that does not resolve fails in there.
+            bool noSuchName = error.HttpRequestError == HttpRequestError.NameResolutionError
+                || (error.InnerException is System.Net.Sockets.SocketException { SocketErrorCode: System.Net.Sockets.SocketError.HostNotFound or System.Net.Sockets.SocketError.NoData });
+            return new PortAnswer(deviceService, noSuchName ? PortAnswerKind.NoSuchName : error.HttpRequestError switch
             {
                 HttpRequestError.SecureConnectionError => PortAnswerKind.UntrustedCertificate,
                 HttpRequestError.InvalidResponse or HttpRequestError.ResponseEnded or HttpRequestError.ConfigurationLimitExceeded => PortAnswerKind.NotOnvif,

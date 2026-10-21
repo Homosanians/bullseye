@@ -68,6 +68,9 @@ public sealed class CameraScanner(
     /// <summary>The most open ports of one camera that are asked whether they are ONVIF.</summary>
     public const int MaxCheckedPorts = 64;
 
+    /// <summary>The most cameras one scan remembers, half of what <see cref="DiscoveryCache"/> holds.</summary>
+    public const int MaxFoundPerScan = DiscoveryCache.MaxEntries / 2;
+
     /// <summary>The highest TCP port.</summary>
     public const int LastPort = 65535;
 
@@ -173,15 +176,31 @@ public sealed class CameraScanner(
         }
     }
 
+    /// <summary>How long shutting down waits for a cancelled scan to end, so it does not outlive the services it uses.</summary>
+    public static readonly TimeSpan StopWait = TimeSpan.FromSeconds(5);
+
     public void Dispose()
     {
+        Scan? scan;
         lock (_gate)
         {
             _disposed = true;
-            if (_scan is { State: ScanState.Running })
+            scan = _scan;
+            if (scan is { State: ScanState.Running })
             {
-                _scan.Stop.Cancel();
+                scan.Stop.Cancel();
             }
+        }
+
+        if (scan is null)
+        {
+            return;
+        }
+
+        // Its end is logged and kept; whatever it ended with was handled in RunAsync.
+        if (scan.Task.Wait(StopWait, CancellationToken.None))
+        {
+            scan.Stop.Dispose();
         }
     }
 
@@ -240,7 +259,7 @@ public sealed class CameraScanner(
     {
         var opened = new ConcurrentBag<int>();
         int next = 0;
-        async Task ConnectAsync()
+        async Task ConnectAsync(CancellationToken token)
         {
             while (true)
             {
@@ -250,7 +269,7 @@ public sealed class CameraScanner(
                     return;
                 }
 
-                if (await open(address, port, cancellation).ConfigureAwait(false))
+                if (await open(address, port, token).ConfigureAwait(false))
                 {
                     opened.Add(port);
                 }
@@ -259,7 +278,7 @@ public sealed class CameraScanner(
             }
         }
 
-        await Task.WhenAll(Enumerable.Range(0, PortScanParallel).Select(_ => Task.Run(ConnectAsync, cancellation))).ConfigureAwait(false);
+        await WorkersAsync(PortScanParallel, ConnectAsync, cancellation).ConfigureAwait(false);
         int[] ports = [.. opened.Order()];
         scan.SetOpenPorts(ports);
         int[] asked = [.. ports.Take(MaxCheckedPorts)];
@@ -267,8 +286,9 @@ public sealed class CameraScanner(
 
         Uri typed = new UriBuilder(Uri.UriSchemeHttp, address.ToString(), 80, DeviceServices.DefaultPath).Uri;
         var onvif = new ConcurrentBag<PortAnswer>();
+        var untrusted = new ConcurrentBag<int>();
         int nextAsked = -1;
-        async Task CheckAsync()
+        async Task CheckAsync(CancellationToken token)
         {
             while (true)
             {
@@ -279,40 +299,90 @@ public sealed class CameraScanner(
                 }
 
                 int port = asked[index];
-                PortAnswer answer = await check(OnvifPorts.On(typed, port, OnvifPorts.SchemeFor(port)), cancellation).ConfigureAwait(false);
+                PortAnswer answer = await check(OnvifPorts.On(typed, port, OnvifPorts.SchemeFor(port)), token).ConfigureAwait(false);
                 if (!answer.IsOnvif && answer.Kind is PortAnswerKind.NotOnvif or PortAnswerKind.HttpStatus && OnvifPorts.SchemeFor(port) == Uri.UriSchemeHttp)
                 {
                     // A port that speaks TLS answers plain HTTP with garbage or a 400.
-                    PortAnswer secure = await check(OnvifPorts.On(typed, port, Uri.UriSchemeHttps), cancellation).ConfigureAwait(false);
-                    answer = secure.IsOnvif ? secure : answer;
+                    PortAnswer secure = await check(OnvifPorts.On(typed, port, Uri.UriSchemeHttps), token).ConfigureAwait(false);
+                    answer = secure.IsOnvif || secure.Kind == PortAnswerKind.UntrustedCertificate ? secure : answer;
                 }
 
                 if (answer.IsOnvif)
                 {
                     onvif.Add(answer);
                 }
+                else if (answer.Kind == PortAnswerKind.UntrustedCertificate)
+                {
+                    untrusted.Add(port);
+                }
 
                 scan.Advance();
             }
         }
 
-        await Task.WhenAll(Enumerable.Range(0, OnvifParallel).Select(_ => Task.Run(CheckAsync, cancellation))).ConfigureAwait(false);
+        await WorkersAsync(OnvifParallel, CheckAsync, cancellation).ConfigureAwait(false);
 
         PortAnswer[] found = [.. onvif.OrderBy(answer => answer.Port)];
         foreach (PortAnswer answer in found)
         {
-            await RememberAsync(scan, answer, byScan: false, cancellation).ConfigureAwait(false);
+            await RememberAsync(scan, answer, byScan: true, cancellation).ConfigureAwait(false);
         }
 
+        // HTTPS the box would not open is said as such: it may well be the camera's ONVIF.
+        int[] secure = [.. untrusted.Order()];
+        string tls = secure.Length == 0
+            ? string.Empty
+            : $" {(secure.Length == 1 ? "Port" : "Ports")} {Shorten(secure)} {(secure.Length == 1 ? "answers" : "answer")} HTTPS, but {(secure.Length == 1 ? "its certificate is" : "their certificates are")} not trusted (or TLS failed).";
         scan.Message = found.Length > 0
             ? $"Found ONVIF on port {string.Join(", ", found.Select(answer => answer.Port))}."
             : ports.Length == 0
                 ? "No port is open on that address. Check that the camera is on and that this box can reach it."
-                : $"{(ports.Length == 1 ? "Port" : "Ports")} {Shorten(ports)} {(ports.Length == 1 ? "is" : "are")} open, but none answers as ONVIF. Check that ONVIF is switched on in the camera.";
+                : $"{(ports.Length == 1 ? "Port" : "Ports")} {Shorten(ports)} {(ports.Length == 1 ? "is" : "are")} open, but none answers as ONVIF.{tls} Check that ONVIF is switched on in the camera.";
     }
 
-    private async Task RunNetworkAsync(Scan scan, IPAddress[] hosts, CancellationToken cancellation)
+    /// <summary>
+    /// Runs <paramref name="count"/> workers until they end. The first that fails stops the others
+    /// (they see their token cancelled) and its error is the one thrown.
+    /// </summary>
+    private static async Task WorkersAsync(int count, Func<CancellationToken, Task> work, CancellationToken cancellation)
     {
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+        async Task OneAsync()
+        {
+            try
+            {
+                await work(stop.Token).ConfigureAwait(false);
+            }
+            catch
+            {
+                await stop.CancelAsync().ConfigureAwait(false);
+                throw;
+            }
+        }
+
+        Task[] workers = [.. Enumerable.Range(0, count).Select(_ => Task.Run(OneAsync, CancellationToken.None))];
+        try
+        {
+            await Task.WhenAll(workers).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!cancellation.IsCancellationRequested)
+        {
+            // Cancelled because one worker failed: that worker's error is the scan's.
+            Exception? failure = workers.Select(worker => worker.Exception?.InnerException).FirstOrDefault(error => error is not null and not OperationCanceledException);
+            if (failure is not null)
+            {
+                System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
+            }
+
+            throw;
+        }
+    }
+
+    private async Task RunNetworkAsync(Scan scan, IPAddress[] range, CancellationToken cancellation)
+    {
+        // The range was judged as a whole; each address is judged again, which costs nothing at 1024.
+        IPAddress[] hosts = [.. range.Where(CameraNetwork.MayReach)];
+        scan.AddTotal(hosts.Length - range.Length);
         var replied = new HashSet<IPAddress>();
         foreach (DiscoveredDevice device in await unicast(hosts, UnicastWait, cancellation).ConfigureAwait(false))
         {
@@ -327,7 +397,7 @@ public sealed class CameraScanner(
                 scan.Advance();
             }
 
-            if (!isAdopted(device.DeviceService))
+            if (!isAdopted(device.DeviceService) && scan.FoundCount < MaxFoundPerScan)
             {
                 scan.Add(cache.Remember(device.DeviceService, device.Name, device.Hardware, byScan: true));
             }
@@ -338,7 +408,7 @@ public sealed class CameraScanner(
         using var connects = new SemaphoreSlim(NetworkParallel);
         IPAddress[] rest = [.. hosts.Where(host => !replied.Contains(host))];
         int next = -1;
-        async Task HostsAsync()
+        async Task HostsAsync(CancellationToken token)
         {
             while (true)
             {
@@ -348,14 +418,14 @@ public sealed class CameraScanner(
                     return;
                 }
 
-                await HostAsync(scan, rest[index], connects, cancellation).ConfigureAwait(false);
+                await HostAsync(scan, rest[index], connects, token).ConfigureAwait(false);
                 scan.Advance();
             }
         }
 
         // Each host asks its known ports at once, so this many hosts fill the connections in flight.
         int workers = Math.Max(1, NetworkParallel / OnvifPorts.Known.Count) * 2;
-        await Task.WhenAll(Enumerable.Range(0, workers).Select(_ => Task.Run(HostsAsync, cancellation))).ConfigureAwait(false);
+        await WorkersAsync(workers, HostsAsync, cancellation).ConfigureAwait(false);
         int count = scan.FoundCount;
         scan.Message = count switch
         {
@@ -396,7 +466,8 @@ public sealed class CameraScanner(
 
     private async Task RememberAsync(Scan scan, PortAnswer answer, bool byScan, CancellationToken cancellation)
     {
-        if (isAdopted(answer.DeviceService))
+        // A flood of answers must not push the cameras multicast found out of the cache.
+        if (isAdopted(answer.DeviceService) || scan.FoundCount >= MaxFoundPerScan)
         {
             return;
         }

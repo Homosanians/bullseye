@@ -52,6 +52,8 @@ public class CameraScanTests
                 ("192.0.2.70", 80) => new PageHandler(),
                 ("192.0.2.70", 8899) => new SimulatedCameraHandler(new OnvifResponder(SimulatedCamera.Cam1, host!.Time)),
                 ("192.0.2.71", 8581) => new SimulatedCameraHandler(new OnvifResponder(SimulatedCamera.Cam2, host!.Time)),
+                ("192.0.2.74", _) when service.Scheme == Uri.UriSchemeHttps => new TlsRefusingHandler(),
+                ("192.0.2.74", _) => new GarbageHandler(),
                 _ => new SimulatedCameraHandler(new OnvifResponder(SimulatedCamera.Cam1, host!.Time)) { Unreachable = true },
             });
             services.AddSingleton<PortOpener>(_ => async (address, port, cancellation) =>
@@ -173,8 +175,53 @@ public class CameraScanTests
         Assert.Equal("Found ONVIF on port 8581.", scan.GetProperty("message").GetString());
         Assert.InRange(network.MostInFlight, 1, CameraScanner.PortScanParallel);
 
+        // What the scan found is listed with the discovered cameras.
+        (_, JsonElement listed, _) = await SendAsync(host.Client, HttpMethod.Get, "discovery/cameras");
+        Assert.Equal([camera.GetProperty("id").GetString()], listed.GetProperty("items").EnumerateArray().Select(item => item.GetProperty("id").GetString()));
+
         (HttpStatusCode adopted, _, _) = await SendAsync(host.Client, HttpMethod.Post, "adoptions", new { cameraId = camera.GetProperty("id").GetString(), username = "viewer", password = Password });
         Assert.Equal(HttpStatusCode.Created, adopted);
+    }
+
+    [Fact]
+    public async Task A_scan_that_meets_https_the_box_does_not_trust_says_so_and_does_not_hide_it()
+    {
+        (ControlHostFixture host, Network network) = await HostAsync();
+        await using ControlHostFixture owned = host;
+        network.Open["192.0.2.74"] = [8443, 9443];
+
+        await SendAsync(host.Client, HttpMethod.Post, "discovery/scan", new { kind = "ports", address = "192.0.2.74" });
+        JsonElement scan = await FinishedScanAsync(host);
+
+        Assert.Equal(
+            "Ports 8443, 9443 are open, but none answers as ONVIF. Ports 8443, 9443 answer HTTPS, but their certificates are not trusted (or TLS failed). Check that ONVIF is switched on in the camera.",
+            scan.GetProperty("message").GetString());
+    }
+
+    [Fact]
+    public async Task A_scan_whose_one_connect_fails_stops_the_others_and_ends_as_failed()
+    {
+        int connects = 0;
+        using var scanner = new CameraScanner(
+            async (_, port, cancellation) =>
+            {
+                Interlocked.Increment(ref connects);
+                await Task.Delay(TimeSpan.FromMilliseconds(5), cancellation);
+                return port == 100 ? throw new InvalidOperationException("a broken socket layer") : false;
+            },
+            (service, _) => Task.FromResult(new PortAnswer(service, PortAnswerKind.Nothing)),
+            (_, _, _) => Task.FromResult<IReadOnlyList<DiscoveredDevice>>([]),
+            (_, _) => Task.FromResult<string?>(null),
+            new DiscoveryCache(TimeProvider.System),
+            _ => false,
+            TimeProvider.System,
+            NullLogger.Instance);
+
+        scanner.StartPorts(IPAddress.Parse("192.0.2.80"));
+        await scanner.Running().WaitAsync(TimeSpan.FromSeconds(60));
+
+        Assert.Equal(ScanState.Failed, scanner.Current()!.State);
+        Assert.InRange(connects, 100, CameraScanner.LastPort / 2);
     }
 
     [Fact]
@@ -362,6 +409,20 @@ public class CameraScanTests
 
         await Assert.ThrowsAsync<CameraAddressRefusedException>(() => open(IPAddress.Loopback, 80, CancellationToken.None));
         await Assert.ThrowsAsync<CameraAddressRefusedException>(() => open(IPAddress.Parse("169.254.169.254"), 80, CancellationToken.None));
+    }
+
+    /// <summary>HTTPS whose certificate the box does not trust: the TLS handshake fails.</summary>
+    private sealed class TlsRefusingHandler : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            throw new HttpRequestException(HttpRequestError.SecureConnectionError, "The remote certificate is invalid.");
+    }
+
+    /// <summary>A TLS port asked in plain HTTP: it answers 400.</summary>
+    private sealed class GarbageHandler : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.BadRequest) { Content = new StringContent("The plain HTTP request was sent to HTTPS port", Encoding.UTF8, "text/plain") });
     }
 
     /// <summary>A router's or a camera's web page: HTML to anything.</summary>

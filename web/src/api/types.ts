@@ -219,6 +219,7 @@ export const PORT_ANSWERS = [
   'soapFault',
   'notOnvif',
   'untrustedCertificate',
+  'noSuchName',
 ] as const;
 export type PortAnswer = (typeof PORT_ANSWERS)[number];
 

@@ -69,6 +69,9 @@ public class AdoptionApiTests
                     "192.0.2.64" => new SimulatedCameraHandler(new OnvifResponder(LoginInPath, host!.Time)),
                     "192.0.2.65" => new SilentHandler(cameras.SilentAsked),
                     "192.0.2.66" => new HugeHandler(),
+                    "192.0.2.67" => new SimulatedCameraHandler(new OnvifResponder(SimulatedCamera.SameLoginInLink, host!.Time)),
+                    "192.0.2.68" => new SimulatedCameraHandler(new OnvifResponder(SimulatedCamera.OtherLoginInLink, host!.Time)),
+                    "192.0.2.69" => new SimulatedCameraHandler(new OnvifResponder(SimulatedCamera.PlaceholderInLink, host!.Time)),
                     "cam1.lan" => new SimulatedCameraHandler(new OnvifResponder(SimulatedCamera.Cam1, host!.Time)),
                     "mixed.lan" => new SimulatedCameraHandler(new OnvifResponder(SimulatedCamera.Cam1, host!.Time)),
                     "nowhere.lan" => new SimulatedCameraHandler(new OnvifResponder(SimulatedCamera.Cam1, host!.Time)),
@@ -189,7 +192,10 @@ public class AdoptionApiTests
         Assert.Equal((HttpStatusCode.UnprocessableEntity, "urn:bullseye:problem:camera-login-refused"), (status, problem.GetProperty("type").GetString()));
         Assert.Equal(3, problem.GetProperty("hints").GetArrayLength());
         Assert.DoesNotContain("a-wrong-password", text, StringComparison.Ordinal);
-        Assert.DoesNotContain("401", text, StringComparison.Ordinal);
+        // Only what the problem says, not its random traceId, which holds "401" about once in a hundred runs.
+        string said = string.Join(" ", new[] { problem.GetProperty("title").GetString(), problem.TryGetProperty("detail", out JsonElement detail) ? detail.GetString() : null }.Concat(problem.GetProperty("hints").EnumerateArray().Select(hint => hint.GetString())));
+        Assert.DoesNotContain("401", said, StringComparison.Ordinal);
+        Assert.False(problem.TryGetProperty("errors", out _));
         Assert.Equal(0, Adoptions(host).Open);
     }
 
@@ -406,6 +412,78 @@ public class AdoptionApiTests
             Assert.DoesNotContain(Uri.EscapeDataString(Secret), seenText, StringComparison.Ordinal);
             Assert.DoesNotContain(Encoding.Latin1.GetString(Encoding.Unicode.GetBytes("w0rd")), seenText, StringComparison.Ordinal);
         });
+    }
+
+    [Fact]
+    public async Task An_onvif_stream_address_with_the_onvif_login_in_it_has_it_taken_out_and_keeps_nothing_more()
+    {
+        await using ControlHostFixture host = await HostAsync();
+
+        PendingAdoption adoption = Adoptions(host).Find(IdOf(await LoggedInAsync(host, "192.0.2.67")))!;
+
+        Assert.All(adoption.Profiles, profile => Assert.Equal(string.Empty, profile.Address.UserInfo));
+        Assert.Null(adoption.StreamLogin);
+        Assert.Equal(("viewer", Password), (adoption.StreamUserName, adoption.StreamPassword));
+    }
+
+    [Fact]
+    public async Task An_onvif_stream_address_with_another_login_keeps_it_as_the_streams_own_sealed_and_never_shown()
+    {
+        (ControlHostFixture host, _) = await HostWithCamerasAsync();
+        await using ControlHostFixture owned = host;
+        var dialled = new List<(string User, string Password)>();
+        Func<Wire.PreviewRequest, Wire.PreviewReply> answer = host.Media.Preview;
+        host.Media.Preview = request =>
+        {
+            lock (dialled)
+            {
+                dialled.Add((request.UserName, request.Password));
+            }
+
+            return answer(request);
+        };
+        var seen = new List<string>();
+
+        JsonElement started = await LoggedInAsync(host, "192.0.2.68");
+        seen.Add(started.GetRawText());
+        string id = IdOf(started);
+        PendingAdoption adoption = Adoptions(host).Find(id)!;
+        Assert.Equal(("streamer", "stream&pass"), (adoption.StreamUserName, adoption.StreamPassword));
+        Assert.Equal(("viewer", Password), (adoption.UserName, adoption.Password));
+        Assert.All(adoption.Profiles, profile => Assert.EndsWith("?user=%7Busername%7D&pwd=%7Bpassword%7D", profile.Address.OriginalString, StringComparison.Ordinal));
+
+        seen.Add((await SendAsync(host.Client, HttpMethod.Post, $"adoptions/{id}/test")).Text);
+        Assert.Equal(("streamer", "stream&pass"), Assert.Single(dialled));
+        (HttpStatusCode status, _, string confirmed) = await SendAsync(host.Client, HttpMethod.Post, $"adoptions/{id}/confirm");
+        Assert.Equal(HttpStatusCode.Created, status);
+        seen.Add(confirmed);
+        seen.Add((await SendAsync(host.Client, HttpMethod.Get, "devices")).Text);
+
+        // The recorder dials the streams with their own login; the ONVIF login stays sealed beside it.
+        Wire.CameraSettings pushed = (await host.Media.AppliedAsync(desired => desired.Cameras.Count == 1)).Cameras.Single();
+        Assert.Equal(("streamer", "stream&pass"), (pushed.UserName, pushed.Password));
+        CameraSecret secret = host.Services.GetRequiredService<CameraStore>().ListWithSecrets().Single().Secret!;
+        Assert.Equal(("viewer", Password, "streamer", "stream&pass"), (secret.UserName, secret.Password, secret.StreamUserName, secret.StreamPassword));
+
+        seen.Add(host.Logs.Text);
+        Assert.All(seen, text =>
+        {
+            Assert.DoesNotContain("stream&pass", text, StringComparison.Ordinal);
+            Assert.DoesNotContain("stream%26pass", text, StringComparison.Ordinal);
+            Assert.DoesNotContain(Password, text, StringComparison.Ordinal);
+        });
+    }
+
+    [Fact]
+    public async Task An_onvif_stream_address_that_names_a_placeholder_itself_is_refused()
+    {
+        await using ControlHostFixture host = await HostAsync();
+        (_, JsonElement camera, _) = await SendAsync(host.Client, HttpMethod.Post, "discovery/probe", new { address = "192.0.2.69" });
+
+        (HttpStatusCode status, JsonElement problem, _) = await SendAsync(host.Client, HttpMethod.Post, "adoptions", new { cameraId = camera.GetProperty("id").GetString(), username = "viewer", password = Password });
+
+        Assert.Equal((HttpStatusCode.UnprocessableEntity, "urn:bullseye:problem:camera-login-in-address"), (status, problem.GetProperty("type").GetString()));
+        Assert.Equal(0, Adoptions(host).Open);
     }
 
     [Theory]

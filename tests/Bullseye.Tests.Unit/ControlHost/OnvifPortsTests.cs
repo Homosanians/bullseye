@@ -185,7 +185,9 @@ public class OnvifPortsTests
     [InlineData(401, null, "", PortAnswerKind.LoginWall, null)]
     [InlineData(200, "application/json", "{\"ok\":true}", PortAnswerKind.NotOnvif, null)]
     [InlineData(200, "application/xml", "<root/>", PortAnswerKind.NotOnvif, null)]
-    public void A_reply_is_onvif_only_when_it_is_a_soap_answer(int status, string? mediaType, string body, PortAnswerKind kind, int? httpStatus)
+    [InlineData(200, "application/soap+xml", "<s:Envelope xmlns:s=\"http://www.w3.org/2003/05/soap-envelope\"><s:Body><tds:GetDeviceInformationResponse xmlns:tds=\"http://www.onvif.org/ver10/device/wsdl\"/></s:Body></s:Envelope>", PortAnswerKind.NotOnvif, null)]
+    [InlineData(200, "text/xml", "<s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\"><s:Body/></s:Envelope>", PortAnswerKind.NotOnvif, null)]
+    public void A_reply_is_onvif_only_when_it_is_a_soap_answer_to_the_clock_request(int status, string? mediaType, string body, PortAnswerKind kind, int? httpStatus)
     {
         Assert.Equal((kind, httpStatus), OnvifPorts.Classify(status, mediaType, body));
     }
@@ -208,9 +210,10 @@ public class OnvifPortsTests
             Answer(On(443), PortAnswerKind.UntrustedCertificate),
         ]);
         Assert.Equal(
-            "Nothing answered on 8080 and 2020 (2 ports). Port 80 answers, but not as ONVIF (a web page). Port 8000 answers, but not as ONVIF (HTTP 404). Port 8899 answers ONVIF but refused the login. Port 443 answers HTTPS with a certificate the box does not trust, or TLS failed.",
+            "Nothing answered on 8080 and 2020 (2 ports). Port 80 answers, but not as ONVIF (a web page). Port 8000 answers, but not as ONVIF (HTTP 404). Port 8899 answers ONVIF but refused the login. Port 443 answers HTTPS, but its certificate is not trusted (or TLS failed).",
             mixed);
         Assert.Equal("Nothing answered on port 8899.", OnvifPorts.Explain([Answer(On(8899), PortAnswerKind.Nothing)]));
+        Assert.Equal("The name does not resolve on this box. Check it, or give the camera's IP address.", OnvifPorts.Explain([.. Known.Select(service => Answer(service, PortAnswerKind.NoSuchName))]));
         Assert.DoesNotContain("192.0.2.70", mixed, StringComparison.Ordinal);
     }
 
