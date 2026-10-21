@@ -152,7 +152,30 @@ export function AdoptModal({ onClose, onAdopted }: AdoptModalProps) {
         <FindStep
           onClose={onClose}
           onPick={(camera) => {
-            setStep({ name: 'login', camera });
+            if (camera.secure !== true || camera.certificate) {
+              setStep({ name: 'login', camera });
+              return;
+            }
+            // An HTTPS camera found by discovery or a scan: its certificate is checked first,
+            // so that it is shown to trust before a login is typed for the camera.
+            api
+              .probeCamera(
+                camera.port == null
+                  ? { address: camera.address }
+                  : { address: camera.address, port: camera.port },
+              )
+              .then(
+                (probed) => {
+                  if (!closed.current) setStep({ name: 'login', camera: probed });
+                },
+                (error: unknown) => {
+                  if (closed.current) return;
+                  const certificate = trustable(error);
+                  // Anything else is said by the login step, whose adoption meets it again.
+                  if (certificate) toTrust(certificate);
+                  else setStep({ name: 'login', camera });
+                },
+              );
           }}
           onCertificate={toTrust}
           onManual={() => {

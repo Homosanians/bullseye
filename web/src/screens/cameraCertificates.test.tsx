@@ -110,6 +110,21 @@ test('an HTTPS camera shows its grouped fingerprint, subject and dates before an
   expect(sent?.body).toBe(JSON.stringify({ sha256: MOCK_CAMERA_CERTIFICATE.sha256 }));
 });
 
+test('an HTTPS camera picked from a scan shows its certificate before the login step', async () => {
+  const user = userEvent.setup();
+  const { calls } = renderWizard();
+  const find = await screen.findByRole('dialog', { name: 'Add camera' });
+  await within(find).findByRole('button', { name: /Barn/ });
+  await user.click(within(find).getByRole('button', { name: 'Scan my network' }));
+  await user.click(within(find).getByRole('button', { name: 'Scan my network' }));
+  await user.click(await within(find).findByRole('button', { name: /Loft/ }, { timeout: 8000 }));
+
+  const trust = await screen.findByRole('dialog', { name: "Check the camera's certificate" });
+  expect(trust).toHaveTextContent('3F:1A:9C:0B:7D:2E:4F:60');
+  expect(screen.queryByRole('dialog', { name: 'New camera found' })).toBeNull();
+  expect(calls.some((call) => call.path.startsWith('adoptions'))).toBe(false);
+});
+
 test('with a trusted certificate required, the wizard says why the camera cannot be added and offers no trust', async () => {
   const user = userEvent.setup();
   const box = createMockControlPlane();
