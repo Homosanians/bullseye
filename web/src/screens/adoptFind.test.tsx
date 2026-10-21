@@ -204,10 +204,7 @@ test('a scan the box refuses to start is explained', async () => {
   const user = userEvent.setup();
   renderFind({
     ...noMulticast,
-    startScan: () =>
-      Promise.reject(
-        new (class extends Error {})('A scan is running already'),
-      ),
+    startScan: () => Promise.reject(new Error('A scan is running already')),
   });
   const find = await findDialog();
   await waitFor(() => {
@@ -215,6 +212,8 @@ test('a scan the box refuses to start is explained', async () => {
   });
   await user.click(within(find).getByRole('button', { name: 'Scan my network' }));
 
-  expect(await within(find).findByRole('alert')).toHaveTextContent('Something went wrong in the app');
+  expect(await within(find).findByRole('alert')).toHaveTextContent(
+    'Something went wrong in the app',
+  );
   expect(within(find).getByRole('button', { name: 'Scan my network' })).toBeEnabled();
 });
