@@ -20,6 +20,8 @@ export interface SettingsMenuProps {
   activeId: string | null;
   /** Under the menu: the version and small links. */
   footer?: ReactNode;
+  /** Over the first group: a field that searches the settings. */
+  search?: ReactNode;
 }
 
 /**
@@ -27,9 +29,14 @@ export interface SettingsMenuProps {
  * current one on a filled rounded background in the accent colour. Plain links, so the browser's
  * own Tab, Enter and history work; the current one is `aria-current="page"`.
  */
-export function SettingsMenu({ label, groups, activeId, footer }: SettingsMenuProps) {
+export function SettingsMenu({ label, groups, activeId, footer, search }: SettingsMenuProps) {
   return (
     <nav aria-label={label} className={styles.menu}>
+      {search && (
+        <div role="search" className={styles.search}>
+          {search}
+        </div>
+      )}
       {groups.map((group, index) => (
         <ul key={index} className={styles.group}>
           {group.map((item) => (
@@ -60,9 +67,11 @@ export interface SettingsLayoutProps {
   tabs?: ReactNode;
   /**
    * Phone width only: `menu` shows the menu as a page of its own (the content is hidden),
-   * `content` the content with a link back to the menu. On a wide screen both always show.
+   * `content` the content with a link back to the menu, `search` the menu's search field over
+   * the content (the search results), without the menu's items. On a wide screen both always
+   * show.
    */
-  phoneView: 'menu' | 'content';
+  phoneView: 'menu' | 'content' | 'search';
   /** Where the phone's back link goes. */
   backHref: string;
   backLabel?: string;
@@ -81,7 +90,12 @@ export function SettingsLayout({
 }: SettingsLayoutProps) {
   return (
     <div
-      className={cx(styles.layout, phoneView === 'menu' ? styles.phoneMenu : styles.phoneContent)}
+      className={cx(
+        styles.layout,
+        phoneView === 'menu' && styles.phoneMenu,
+        phoneView === 'content' && styles.phoneContent,
+        phoneView === 'search' && styles.phoneSearch,
+      )}
     >
       <div className={styles.menuColumn}>{menu}</div>
       <div className={styles.content}>

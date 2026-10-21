@@ -16,7 +16,7 @@ export interface SettingPlace {
 }
 
 /** The control of a row to focus: its refused control, else the first one; a radio group's checked radio. */
-function focusRow(row: Element) {
+export function focusRow(row: Element) {
   const target =
     row.querySelector<HTMLElement>('[aria-invalid="true"]') ??
     row.querySelector<HTMLElement>('[role="radiogroup"]') ??
