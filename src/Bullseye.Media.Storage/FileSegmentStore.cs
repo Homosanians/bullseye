@@ -74,6 +74,9 @@ public sealed class FileSegmentStore : ISegmentStore
     /// <summary>Test seam: called with the final path each time opening it again is put off because another handle holds it.</summary>
     internal Action<string>? ReopenInUse { get; init; }
 
+    /// <summary>Test seam: called with a directory's path each time it is about to be read; what it throws counts as the read's error.</summary>
+    internal Action<string>? ReadingDirectory { get; init; }
+
     /// <summary>
     /// Segments (by relative name) that have a live writer: added by <see cref="Begin"/>, removed when the
     /// writer completes, fails or is disposed. A concurrent dictionary because streams begin and finish
@@ -141,13 +144,13 @@ public sealed class FileSegmentStore : ISegmentStore
                     file = new FileStream(partial, FileMode.CreateNew, FileAccess.Write, FileShare.Read | FileShare.Delete, bufferSize: 0);
                     made = true;
                 }
-                catch (Exception error) when (error is DirectoryNotFoundException or FileNotFoundException or UnauthorizedAccessException && attempt < DirectoryRaceRetries)
+                catch (Exception error) when ((error is DirectoryNotFoundException or FileNotFoundException or UnauthorizedAccessException || IsElementNotFound(error)) && attempt < DirectoryRaceRetries)
                 {
                     // Delete removes an hour directory, then its day, the moment the last file goes, which can fall
                     // between making the directories and creating the file in them. Make them again. On Windows a
-                    // directory that is being removed answers with "access denied", not "not found", and elsewhere
-                    // creating a file in a directory that has just gone can be reported as the file not found; a real
-                    // refusal comes back every time and is thrown on the last attempt.
+                    // directory that is being removed answers with "access denied" or "element not found", not "not
+                    // found", and elsewhere creating a file in a directory that has just gone can be reported as the
+                    // file not found; a real refusal comes back every time and is thrown on the last attempt.
                     BackOff(attempt);
                 }
             }
@@ -519,26 +522,28 @@ public sealed class FileSegmentStore : ISegmentStore
 
     /// <summary>
     /// What lies in a directory and matches <paramref name="pattern"/>; nothing when the directory is not
-    /// there (any more). On Windows a directory that is being removed answers "access denied": that counts as
-    /// gone if it is gone afterwards, and is retried a few times if not; a refusal that stays is thrown.
+    /// there (any more). On Windows a directory that is being removed answers "access denied", or "element not
+    /// found" when it goes while it is being read: that counts as gone if it is gone afterwards, and is retried a
+    /// few times if not; a refusal that stays is thrown.
     /// </summary>
-    private static FileSystemInfo[] ReadDirectory(string directory, string pattern)
+    private FileSystemInfo[] ReadDirectory(string directory, string pattern)
     {
         for (int attempt = 1; ; attempt++)
         {
             try
             {
+                ReadingDirectory?.Invoke(directory);
                 return [.. new DirectoryInfo(directory).EnumerateFileSystemInfos(pattern)];
             }
             catch (Exception error) when (error is DirectoryNotFoundException or FileNotFoundException)
             {
                 return [];
             }
-            catch (UnauthorizedAccessException) when (!Directory.Exists(directory))
+            catch (Exception error) when ((error is UnauthorizedAccessException || IsElementNotFound(error)) && !Directory.Exists(directory))
             {
                 return [];
             }
-            catch (UnauthorizedAccessException) when (attempt < DirectoryRaceRetries)
+            catch (Exception error) when ((error is UnauthorizedAccessException || IsElementNotFound(error)) && attempt < DirectoryRaceRetries)
             {
                 BackOff(attempt);
             }
@@ -698,6 +703,13 @@ public sealed class FileSegmentStore : ISegmentStore
     private static bool IsInUse(IOException error) =>
         error is not (FileNotFoundException or DirectoryNotFoundException)
         && (OperatingSystem.IsWindows() ? (error.HResult & 0xFFFF) is 32 or 33 : error.HResult is 11 or 35);
+
+    /// <summary>
+    /// ERROR_NOT_FOUND (1168, "Element not found"): what Windows can answer when a directory is removed while it is
+    /// being read or made, one more way of saying it is gone. No errno elsewhere has that number.
+    /// </summary>
+    private static bool IsElementNotFound(Exception error) =>
+        error is IOException and not (FileNotFoundException or DirectoryNotFoundException) && (error.HResult & 0xFFFF) == 1168;
 
     private static void TryDelete(string path)
     {
