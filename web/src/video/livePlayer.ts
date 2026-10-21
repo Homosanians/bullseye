@@ -33,6 +33,7 @@
  * from it by the hand-over.
  */
 import { canPlay, mimeType } from './codecs';
+import type { ColdStarts } from './coldStarts';
 import { HandOver, type FramedVideo } from './handOver';
 import { LiveStream, type LiveInit, type LiveState, type WebSocketLike } from './liveStream';
 import { LIVE_EDGE_SECONDS, MsePlayer, type MediaSourceClass } from './mse';
@@ -121,6 +122,32 @@ export interface LivePlayerOptions {
    * moment, and shown again (false). Without it the element stays as it is.
    */
   onHidden?: (index: 0 | 1, hidden: boolean) => void;
+  /**
+   * Turns for decoding a first picture, shared by the page's tiles (coldStarts.ts); `order` is
+   * this tile's place among them. Without it every first picture is decoded at once.
+   */
+  coldStarts?: ColdStarts | null;
+  order?: number;
+  /**
+   * Ask the camera for a keyframe for a start with nothing on screen too, not only for a switch
+   * (see `KEYFRAME_QUERY`).
+   */
+  askKeyframeCold?: boolean;
+}
+
+/**
+ * Added to a stream's address when the camera is to be asked for a keyframe for this connection
+ * (ONVIF SetSynchronizationPoint, sent by the control host where the camera takes it). The media
+ * core then starts the connection at that keyframe if it comes within a second, instead of at the
+ * cached one, which may be a whole group of pictures old and takes that long to decode. Asked for
+ * every stream a picture hands over to (a switch, a prepared stream, a reconnect behind the
+ * picture): decoded out of sight while another picture plays, the wait costs nothing on screen.
+ */
+export const KEYFRAME_QUERY = 'keyframe=1';
+
+/** `url` with KEYFRAME_QUERY. */
+export function askingKeyframe(url: string): string {
+  return url + (url.includes('?') ? '&' : '?') + KEYFRAME_QUERY;
 }
 
 /** One stream: its address and its connection, which reconnects by itself. */
@@ -219,7 +246,7 @@ export class LivePlayer {
         this.startWith(false);
       }, LEAD_IN_LIMIT_MS);
     }
-    this.shown = this.line(first);
+    this.shown = this.line(first, this.options.askKeyframeCold === true);
     this.options.onShowing?.(first);
     this.shown.stream.start();
   }
@@ -283,12 +310,13 @@ export class LivePlayer {
     if (this.incoming !== null && !this.committed) this.dropIncoming();
   }
 
-  private line(url: string): Line {
+  /** A stream to connect to; `ask`: with the camera asked for a keyframe (`KEYFRAME_QUERY`). */
+  private line(url: string, ask: boolean): Line {
     const line: Line = {
       url,
       state: null,
       stream: new LiveStream({
-        url,
+        url: ask ? askingKeyframe(url) : url,
         createSocket: this.options.createSocket,
         checkSession: this.options.checkSession,
         waitForStreamMs: this.options.waitForStreamMs,
@@ -327,7 +355,7 @@ export class LivePlayer {
       this.dropNext();
       this.haltShown();
     }
-    this.incoming = this.line(url);
+    this.incoming = this.line(url, true);
     this.committed = false;
     if (committed) this.commit();
     else {
@@ -344,6 +372,8 @@ export class LivePlayer {
     const line = this.incoming;
     if (line === null) return;
     this.committed = true;
+    // While the other stream is decoded behind it, the picture on screen never jumps (mse.ts).
+    this.current?.player.keepPatient(true);
     this.clearTimers();
     this.timers.push(
       setTimeout(() => {
@@ -447,14 +477,25 @@ export class LivePlayer {
     const cold = this.current === null;
     const ahead = init.backlogMs === null ? 0 : init.backlogMs / 1000 - LIVE_EDGE_SECONDS;
     const startAt = cold && ahead >= FIRST_PICTURE_SKIP_SECONDS ? ahead : undefined;
+    const turns = this.options.coldStarts ?? null;
+    const order = this.options.order ?? 0;
     const player = new MsePlayer(video, Source, {
       live: true,
       steered: !cold,
       startAt,
+      takeTurn: turns === null ? undefined : (go) => turns.take(go, order),
       // Called only once `attached`, below, exists: after its first frames are in.
       onCaughtUp: () => {
         attached.caughtUp = true;
         this.settleCatchUp(attached);
+      },
+      // A picture kept patient during a slow switch fell behind: not live until it caught up.
+      onCatchingUp: () => {
+        attached.catchingUp = true;
+        attached.caughtUp = false;
+        if (this.current === attached && attached.line.state?.[0] === 'playing') {
+          this.options.onState('catchingUp');
+        }
       },
       onFailed: (reason) => {
         // Only the player being fed can fail the stream; an old picture left standing cannot.
@@ -592,6 +633,9 @@ export class LivePlayer {
     }
     this.options.onFront(attached.index);
     if (old) this.retire(old.player);
+    // The switch is over (or this was a reconnect): the picture that took over is no longer
+    // decoded beside another one, unless a switch is still on its way.
+    attached.player.keepPatient(this.committed && attached.line !== this.incoming);
     if (attached.line === this.incoming) {
       this.clearTimers();
       this.shown?.stream.stop();
@@ -637,6 +681,7 @@ export class LivePlayer {
     this.incoming = null;
     this.committed = false;
     this.saidSlow = null;
+    this.current?.player.keepPatient(false);
     line.stream.stop();
     if (this.next?.line === line) this.dropNext();
     if (this.shownHalted && this.shown !== null) {

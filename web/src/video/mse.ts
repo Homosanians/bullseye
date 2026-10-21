@@ -162,10 +162,22 @@ export interface MsePlayerOptions {
    */
   startAt?: number;
   /**
-   * For a live player started at `startAt`: called once, when its picture is at its edge (decoded
-   * there and, if the decoding left it behind, caught up by speed or by a jump).
+   * For a live player started at `startAt`, or one that began catching up (`onCatchingUp`):
+   * called when its picture is at its edge again (decoded there and, if the decoding left it
+   * behind, caught up by speed or by a jump).
    */
   onCaughtUp?: () => void;
+  /**
+   * For a live player kept patient (`keepPatient`): called when a stall or a lag past the limit
+   * made it catch up by speed instead of jumping. `onCaughtUp` follows once it is at its edge.
+   */
+  onCatchingUp?: () => void;
+  /**
+   * For a live player started at `startAt`: asks for its turn to decode its first picture, which
+   * may be seconds of video (see `ColdStarts` in livePlayer.ts). `go` is called when it may; the
+   * function returned gives the turn back, or gives up the wait. Without it the player goes at once.
+   */
+  takeTurn?: (go: () => void) => () => void;
   /** Called once, when the player gives up. Its owner shows why and starts over. */
   onFailed?: (reason: string) => void;
   /**
@@ -211,6 +223,10 @@ export class MsePlayer {
   private startAt: number | null;
   /** True from the init segment's end until the playhead is moved to `startAt`: no frame goes in meanwhile. */
   private awaitingStart = false;
+  /** True while a stall or a lag catches up by speed instead of a jump (`keepPatient`). */
+  private patience = false;
+  /** Gives back the turn to decode a first picture (`takeTurn`), or gives up waiting for one. */
+  private releaseTurn: (() => void) | null = null;
 
   constructor(
     private readonly video: VideoLike,
@@ -239,6 +255,18 @@ export class MsePlayer {
   /** For a live player started at `startAt`, or marked: true until its picture is at its edge. */
   get catchingUp(): boolean {
     return this.catching;
+  }
+
+  /**
+   * While on, a live player never jumps to its edge after a stall, nor when it has fallen behind
+   * by more than the limit: it catches up by speed (PATIENT_RATE) and says so (`onCatchingUp`),
+   * with the same way out as a patient let-go (PATIENT_MAX_MS, PATIENT_MAX_SECONDS). For a
+   * picture on screen while another stream is decoded behind it (a slow switch): the two share
+   * the decoder, the picture on screen stalls now and then, and it is said to be live (owner
+   * ruling 2026-10-16: by speed, never by a jump while live).
+   */
+  keepPatient(on: boolean): void {
+    this.patience = on;
   }
 
   /** Whether the owner moves the playhead. */
@@ -272,6 +300,11 @@ export class MsePlayer {
   keyframeBefore(seconds: number): number | null {
     const index = this.keyframes.findLastIndex((time) => time <= seconds + 1e-6);
     return index < 0 ? null : (this.keyframes[index] ?? null);
+  }
+
+  /** For a live player: where the oldest keyframe at or after `seconds` starts, or null. */
+  keyframeAfter(seconds: number): number | null {
+    return this.keyframes.find((time) => time >= seconds - 1e-6) ?? null;
   }
 
   /** Why the player gave up, or null while it works. */
@@ -400,6 +433,7 @@ export class MsePlayer {
     this.video.removeEventListener('waiting', this.onWaiting);
     this.video.removeEventListener('loadedmetadata', this.onMetadata);
     this.video.removeEventListener('seeked', this.onFirstSeeked);
+    this.giveTurnBack();
     const buffer = this.buffer;
     this.buffer = null;
     if (buffer) {
@@ -465,6 +499,35 @@ export class MsePlayer {
     if (!this.awaitingStart || this.stopped || this.reason !== null) return;
     if (this.video.readyState < 1) return;
     this.video.removeEventListener('loadedmetadata', this.onMetadata);
+    const takeTurn = this.options.takeTurn;
+    if (takeTurn && this.startAt !== null && !this.steered && this.source.setLiveSeekableRange) {
+      // Its turn to decode first: frames wait in the queue (they are not appended, so nothing is
+      // decoded), and the socket goes on being read.
+      if (this.releaseTurn !== null) return;
+      let waiting = true;
+      const release = takeTurn(() => {
+        if (!waiting) return;
+        waiting = false;
+        this.goToStart();
+      });
+      this.releaseTurn = () => {
+        waiting = false;
+        release();
+      };
+      return;
+    }
+    this.goToStart();
+  };
+
+  private giveTurnBack(): void {
+    const release = this.releaseTurn;
+    this.releaseTurn = null;
+    release?.();
+  }
+
+  /** The playhead goes to the first picture (`startAt`), and the frames go in. */
+  private goToStart(): void {
+    if (!this.awaitingStart || this.stopped || this.reason !== null) return;
     this.awaitingStart = false;
     if (this.startAt !== null && !this.steered && this.source.setLiveSeekableRange) {
       // A live source with nothing buffered has nothing seekable, and a move of the playhead
@@ -484,12 +547,15 @@ export class MsePlayer {
       this.options.onCaughtUp?.();
     }
     this.startAt = null;
+    if (!this.video.seeking) this.giveTurnBack();
     this.pump();
-  };
+  }
 
   /** The first picture is there: what is seekable is what is buffered again. */
   private readonly onFirstSeeked = (): void => {
     this.video.removeEventListener('seeked', this.onFirstSeeked);
+    // Decoded: the next player waiting for its turn may decode its own.
+    this.giveTurnBack();
     try {
       if (this.source.readyState === 'open') this.source.clearLiveSeekableRange?.();
     } catch {
@@ -515,6 +581,12 @@ export class MsePlayer {
     if (edge === null || this.stepping) return;
     const behind = this.edgeSeconds();
     if (edge - behind > this.video.currentTime + JUMP_MIN_SECONDS) {
+      if (this.patience && !this.gentle) {
+        // Kept patient: by speed, said as catching up, never a jump.
+        this.beginPatient();
+        return;
+      }
+      if (this.patience) return;
       this.video.currentTime = edge - behind;
       return;
     }
@@ -523,6 +595,19 @@ export class MsePlayer {
     this.holding = true;
     this.video.pause();
   };
+
+  /** Catches up by speed from here, patiently, and says so (see `keepPatient`). */
+  private beginPatient(): void {
+    this.gentle = true;
+    this.patientSince = Date.now();
+    this.holding = false;
+    if (this.video.playbackRate !== PATIENT_RATE) this.video.playbackRate = PATIENT_RATE;
+    if (!this.catching) {
+      this.catching = true;
+      this.options.onCatchingUp?.();
+    }
+    this.play();
+  }
 
   private play(): void {
     this.video.play().catch(() => {
@@ -562,6 +647,7 @@ export class MsePlayer {
     this.reason = reason;
     this.steps.length = 0;
     this.inFlight = null;
+    this.giveTurnBack();
     this.options.onFailed?.(reason);
     this.settleIdle();
   }
@@ -694,6 +780,9 @@ export class MsePlayer {
           this.gentle = false;
           this.patientSince = null;
         }
+      } else if (this.patience && !outOfPatience && !video.seeking && lag > this.lagLimitSeconds()) {
+        // Kept patient and too far behind: by speed, said as catching up, never a jump.
+        this.beginPatient();
       } else {
         if (this.gentle) {
           this.gentle = false;
