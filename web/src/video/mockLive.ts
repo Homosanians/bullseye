@@ -15,8 +15,8 @@
  */
 import { CLOSE_NO_STREAM, type LiveInit, type WebSocketLike } from './liveStream';
 
-/** The mocked box's description of a stream. It has no clock, so it says neither `startMs` nor `cameraOffsetMs`. */
-type MockInit = Omit<LiveInit, 'startMs' | 'cameraOffsetMs'>;
+/** The mocked box's description of a stream. It has no clock and no cache, so it says neither `startMs`, `cameraOffsetMs` nor `backlogMs`. */
+type MockInit = Omit<LiveInit, 'startMs' | 'cameraOffsetMs' | 'backlogMs'>;
 
 export const MOCK_LIVE_MARK = 'sim-live-socket-1';
 

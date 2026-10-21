@@ -10,11 +10,15 @@ import {
 import {
   LivePlayer,
   CLOCK_AGREEMENT_MS,
+  LEAD_IN_LIMIT_MS,
   PREPARE_IDLE_MS,
   RETIRE_MS,
+  SWITCH_LIMIT_MS,
   SWITCH_START_MS,
   type LivePlayerOptions,
 } from './livePlayer';
+import { HOLD_LIMIT_MS } from './handOver';
+import { PATIENT_RATE } from './mse';
 import { STABLE_PLAY_MS, type LiveState } from './liveStream';
 
 const INIT = { type: 'init', codec: 'avc1.64001F', width: 640, height: 360 };
@@ -476,7 +480,8 @@ test('main that this device cannot play leaves the sub picture as it is, and say
 });
 
 test('main that the server does not have, or that is not there in time, leaves the sub picture as it is', () => {
-  const { player, at, opened, failures, fronts, videos, sub } = onSub();
+  const { player, at, opened, failures, fronts, videos } = onSub();
+  const timersOnSub = vi.getTimerCount();
 
   player.switchTo(MAIN);
   at(1).open();
@@ -485,15 +490,33 @@ test('main that the server does not have, or that is not there in time, leaves t
   vi.advanceTimersByTime(10_000);
   expect(opened).toHaveLength(2);
 
-  // A main that connects and never brings a picture.
+  // A main that connects and never brings a picture: slow, and kept, then given up.
   player.switchTo(MAIN);
   at(2).open();
   vi.advanceTimersByTime(SWITCH_START_MS);
+  expect(failures.at(-1)).toEqual([MAIN, 'slow', undefined]);
+  expect(at(2).closed).toBe(false);
+  vi.advanceTimersByTime(SWITCH_LIMIT_MS - SWITCH_START_MS);
   expect(failures.at(-1)).toEqual([MAIN, 'timeout', undefined]);
   expect(at(2).closed).toBe(true);
+
+  // Tried again: one socket and one set of timers, whatever was there before.
+  const before = failures.length;
+  const sockets = opened.length;
+  player.switchTo(MAIN);
+  expect(opened).toHaveLength(sockets + 1);
+  vi.advanceTimersByTime(SWITCH_LIMIT_MS);
+  expect(opened).toHaveLength(sockets + 1);
+  expect(failures.slice(before)).toEqual([
+    [MAIN, 'slow', undefined],
+    [MAIN, 'timeout', undefined],
+  ]);
+  expect(vi.getTimerCount()).toBeLessThanOrEqual(timersOnSub);
   expect(fronts).toEqual([0]);
   expect(videos[0].src).toBe('blob:1');
-  expect(sub.socket.closed).toBe(false);
+  // The sub stream is still the one shown (over a minute of this test it has reconnected for
+  // silence, as the stand-in sends it no frames).
+  expect(player.showing).toBe(SUB);
 });
 
 test('a prepared main that is not asked for is let go, without a word', () => {
@@ -635,6 +658,67 @@ test('two streams whose timelines were anchored apart are lined up on the camera
   expect(fronts).toEqual([0, 1]);
 });
 
+test('a switch whose picture is slow to decode lets the sub picture play on after two seconds, says so once, and keeps trying main', () => {
+  const made = onSub();
+  const { player, videos, fronts, failures, names } = made;
+  player.switchTo(MAIN);
+  const main = describesAt(made, 1, 1_008_000);
+  feed(main, 75, 50);
+  // The sub picture is about to pass the moment main is sent to: held.
+  videos[0].present(9.56);
+  expect(videos[0].paused).toBe(true);
+  // Its stream goes on meanwhile: held, it falls 3.4 s behind its newest frame.
+  feed(made.sub, 75, 50, 250);
+  const seeksOfSub = videos[0].seeks.length;
+
+  vi.advanceTimersByTime(HOLD_LIMIT_MS + 80);
+  // Not frozen: it plays on, the tile is told why main is not there yet, and the picture is
+  // said to be catching up, by speed: no jump.
+  expect(videos[0].paused).toBe(false);
+  expect(failures).toEqual([[MAIN, 'slow', undefined]]);
+  expect(fronts).toEqual([0]);
+  expect(names().at(-1)).toBe('catchingUp');
+  expect(videos[0].seeks).toHaveLength(seeksOfSub);
+  expect(videos[0].playbackRate).toBeGreaterThan(1);
+
+  // Main decoded ahead of the sub picture: it takes over when the sub picture gets there,
+  // seamlessly. (1.3 s behind its own newest frame, and caught up by speed from there.)
+  videos[1].seeked(1.7);
+  expect(fronts).toEqual([0]);
+  videos[0].present(9.64);
+  expect(fronts).toEqual([0, 1]);
+  expect(names().at(-1)).toBe('catchingUp');
+});
+
+test('main taken over after an overdue hold, seconds behind its edge, catches up by speed and never jumps while live', () => {
+  const made = onSub();
+  const { player, videos, fronts, names } = made;
+  player.switchTo(MAIN);
+  // Main's stream reaches 5 s while its picture is decoded at 1.7 s: 3.3 s behind.
+  const main = describesAt(made, 1, 1_008_000);
+  feed(main, 125, 50);
+  videos[0].present(9.56);
+  vi.advanceTimersByTime(HOLD_LIMIT_MS + 80);
+  videos[1].seeked(1.7);
+  const seeksOfMain = videos[1].seeks.length;
+  videos[0].present(9.64);
+  expect(fronts).toEqual([0, 1]);
+
+  // Said to be catching up, faster than its pace, and no jump to its edge.
+  expect(names().at(-1)).toBe('catchingUp');
+  expect(videos[1].playbackRate).toBe(PATIENT_RATE);
+  feed(main, 25, 50, 125);
+  expect(videos[1].seeks).toHaveLength(seeksOfMain);
+  expect(names().at(-1)).toBe('catchingUp');
+
+  // At its edge: live, at its own pace, still without a jump.
+  videos[1].playTo(6 - 0.5);
+  feed(main, 1, 50, 150);
+  expect(videos[1].seeks).toHaveLength(seeksOfMain);
+  expect(videos[1].playbackRate).toBe(1);
+  expect(names().at(-1)).toBe('playing');
+});
+
 test('a later word of the camera’s clock between fragments is the one used', () => {
   const { player, at, sources, videos, fronts, sub } = onSub({}, 500);
   // The sub connection learns that the camera's clock is 0 ms from its timeline after all.
@@ -660,4 +744,212 @@ test('streams whose camera clocks disagree by more than a second are lined up on
   videos[1].seeked(1.56);
   videos[0].present(9.56);
   expect(fronts).toEqual([0, 1]);
+});
+
+// ---------- The first picture: the live moment, not the burst's keyframe (Task 37) ----------
+
+/** Connection `index` described with a burst that reaches `backlogMs`, its metadata in. */
+function describesBurst(made: ReturnType<typeof tile>, index: number, backlogMs?: number) {
+  const socket = made.at(index);
+  socket.open();
+  socket.text({ ...INIT, startMs: 1_000_000, backlogMs });
+  socket.binary(initSegment());
+  const source = made.sources.at(-1);
+  if (!source) throw new Error('no media source was made');
+  source.open();
+  made.videos[made.fronts.at(-1) === 1 ? 1 : 0].readyState = 1;
+  source.buffer.finish([]);
+  return { socket, source, buffer: source.buffer };
+}
+
+test('a tile’s first picture is the live moment: the end of the burst less the live edge, never its keyframe', () => {
+  const made = tile();
+  made.player.start();
+  describesBurst(made, 0, 9_000);
+
+  // Sent there before any frame is in: the browser decodes the group up to it out of sight.
+  expect(made.videos[0].seeks).toEqual([8.5]);
+  expect(made.fronts).toEqual([0]);
+});
+
+test('a first picture on its way to the live moment says catching up, and live once it is there', () => {
+  const made = tile();
+  made.player.start();
+  const burst = describesBurst(made, 0, 9_000);
+  made.videos[0].seeking = true;
+  feed(burst, 3, 50);
+  expect(made.names()).toEqual(['connecting', 'catchingUp']);
+
+  // Decoded there, and at its edge: live.
+  made.videos[0].readyState = 2;
+  made.videos[0].seeked(8.5);
+  feed(burst, 1, 50, 3);
+  expect(made.names()).toEqual(['connecting', 'catchingUp', 'playing']);
+});
+
+test('the element is hidden until its first picture is decoded at the live moment', () => {
+  const hidden: [number, boolean][] = [];
+  const made = tile({ onHidden: (index, on) => hidden.push([index, on]) });
+  made.player.start();
+  describesBurst(made, 0, 9_000);
+  expect(hidden).toEqual([[0, true]]);
+
+  // A frame the browser drew on the way does not show it: only the decoded moment does.
+  made.videos[0].seeking = true;
+  made.videos[0].readyState = 2;
+  made.videos[0].emit('loadeddata');
+  expect(hidden).toEqual([[0, true]]);
+  made.videos[0].seeked(8.5);
+  expect(hidden).toEqual([
+    [0, true],
+    [0, false],
+  ]);
+
+  // A short burst starts at its keyframe, which is live: nothing to hide. A stop shows it again.
+  const short: [number, boolean][] = [];
+  const other = tile({ onHidden: (index, on) => short.push([index, on]) });
+  other.player.start();
+  describesBurst(other, 0, 300);
+  expect(short).toEqual([]);
+  const stopped: [number, boolean][] = [];
+  const third = tile({ onHidden: (index, on) => stopped.push([index, on]) });
+  third.player.start();
+  describesBurst(third, 0, 9_000);
+  third.player.stop();
+  expect(stopped).toEqual([
+    [0, true],
+    [0, false],
+  ]);
+});
+
+test('a browser without live seekable ranges starts at the keyframe, and its tile gets to live', () => {
+  const made = tile();
+  made.player.start();
+  const socket = made.at(0);
+  socket.open();
+  socket.text({ ...INIT, startMs: 1_000_000, backlogMs: 9_000 });
+  socket.binary(initSegment());
+  const source = made.sources.at(-1);
+  if (!source) throw new Error('no media source was made');
+  Object.assign(source, { setLiveSeekableRange: undefined, clearLiveSeekableRange: undefined });
+  source.open();
+  made.videos[0].readyState = 1;
+  source.buffer.finish([]);
+  feed({ socket, source, buffer: source.buffer }, 3, 50);
+  made.videos[0].readyState = 2;
+  made.videos[0].emit('loadeddata');
+
+  expect(made.videos[0].seeks).toEqual([]);
+  expect(made.names().at(-1)).toBe('playing');
+});
+
+test('a burst within the live edge, and a server that does not say how far it reaches, start at the keyframe', () => {
+  for (const backlogMs of [520, undefined]) {
+    const made = tile();
+    made.player.start();
+    describesBurst(made, 0, backlogMs);
+
+    expect(made.videos[0].seeks).toEqual([]);
+  }
+});
+
+test('a reconnect with a picture on screen is lined up by the hand-over, not sent to the end of its burst', () => {
+  const { at, sources, videos } = onSub();
+  at(0).serverCloses(4001);
+  vi.advanceTimersByTime(0);
+  const socket = at(1);
+  socket.open();
+  socket.text({ ...INIT, startMs: 1_010_000, backlogMs: 9_000 });
+  socket.binary(initSegment());
+  const source = sources.at(-1);
+  if (!source) throw new Error('no media source was made');
+  source.open();
+  videos[1].readyState = 1;
+  source.buffer.finish([]);
+
+  expect(videos[1].seeks).toEqual([]);
+});
+
+test('a camera opened on main shows its sub stream first, and main takes over from that picture', () => {
+  const showing: string[] = [];
+  const made = tile({
+    url: MAIN,
+    leadIn: { url: SUB, codec: null },
+    onShowing: (url) => showing.push(url),
+  });
+  made.player.start();
+  expect(made.opened.map((socket) => socket.url)).toEqual([SUB]);
+  expect(showing).toEqual([SUB]);
+  // The tile asks for main again (its stream did not change): that is where the lead-in goes.
+  made.player.switchTo(MAIN);
+  expect(made.opened).toHaveLength(1);
+
+  const sub = describesBurst(made, 0, 1_000);
+  feed(sub, 30, 50);
+  expect(made.opened).toHaveLength(1);
+  made.videos[0].readyState = 2;
+  made.videos[0].seeked(0.5);
+
+  // The sub picture is there: main is opened behind it, for the hand-over.
+  expect(made.opened.map((socket) => socket.url)).toEqual([SUB, MAIN]);
+  expect(sub.socket.closed).toBe(false);
+  expect(made.fronts).toEqual([0]);
+});
+
+test('a lead-in without a picture is given up, and the stream asked for starts by itself', () => {
+  const made = tile({ url: MAIN, leadIn: { url: SUB, codec: null } });
+  made.player.start();
+
+  made.at(0).serverCloses(4004);
+
+  expect(made.opened.map((socket) => socket.url)).toEqual([SUB, MAIN]);
+  expect(made.at(0).closed).toBe(true);
+  expect(made.names()).not.toContain('waiting');
+});
+
+test('a lead-in that has not described its stream within a second is given up, this once', () => {
+  const made = tile({ url: MAIN, leadIn: { url: SUB, codec: null } });
+  made.player.start();
+  made.at(0).open();
+
+  vi.advanceTimersByTime(LEAD_IN_LIMIT_MS - 1);
+  expect(made.opened).toHaveLength(1);
+  vi.advanceTimersByTime(1);
+  expect(made.opened.map((socket) => socket.url)).toEqual([SUB, MAIN]);
+  expect(made.at(0).closed).toBe(true);
+
+  // Given up for that start only: the player started again leads in again.
+  made.player.start();
+  expect(made.opened.map((socket) => socket.url)).toEqual([SUB, MAIN, SUB]);
+});
+
+test('a lead-in whose media flows is kept past the second until its picture, however long it decodes', () => {
+  const made = tile({ url: MAIN, leadIn: { url: SUB, codec: null } });
+  made.player.start();
+  const sub = describesBurst(made, 0, 15_000);
+  feed(sub, 30, 375);
+
+  vi.advanceTimersByTime(5 * LEAD_IN_LIMIT_MS);
+  expect(made.opened.map((socket) => socket.url)).toEqual([SUB]);
+
+  made.videos[0].readyState = 2;
+  made.videos[0].seeked(14.5);
+  expect(made.opened.map((socket) => socket.url)).toEqual([SUB, MAIN]);
+});
+
+test('a lead-in this device cannot play is skipped, and so is one for another stream asked for meanwhile', () => {
+  const only264 = (type: string) => type.includes('avc1');
+  const skipped = tile({ url: MAIN, leadIn: { url: SUB, codec: 'hvc1.1.6.L93.90' } }, only264);
+  skipped.player.start();
+  expect(skipped.opened.map((socket) => socket.url)).toEqual([MAIN]);
+
+  const elsewhere = tile({ url: MAIN, leadIn: { url: SUB, codec: null } });
+  elsewhere.player.start();
+  // The tile goes back to sub before the lead-in had its picture: nothing more to lead to.
+  elsewhere.player.switchTo(SUB);
+  const sub = describesBurst(elsewhere, elsewhere.opened.length - 1, 1_000);
+  feed(sub, 30, 50);
+  elsewhere.videos[0].readyState = 2;
+  elsewhere.videos[0].seeked(0.5);
+  expect(elsewhere.opened.every((socket) => socket.url === SUB)).toBe(true);
 });
