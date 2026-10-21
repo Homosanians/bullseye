@@ -578,6 +578,34 @@
   display: none;
 }
 
+/* A camera's HTTPS certificate: what a person compares, on a filled box. */
+.certificate {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--space-1) var(--space-4);
+  margin: var(--space-3) 0 0;
+  padding: var(--space-3);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-control);
+}
+
+.certificate dt {
+  color: var(--color-text-secondary);
+}
+
+.certificate dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+/* The fingerprint in lines of eight pairs, the digits lined up. */
+.fingerprint {
+  display: flex;
+  flex-direction: column;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.04em;
+}
+
 /* ---------- Camera view and timeline (Task 34) ---------- */
 /*
  * The picture is as wide as the page allows up to 960 px, and low enough that the timeline

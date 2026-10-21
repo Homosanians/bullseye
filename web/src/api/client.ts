@@ -32,6 +32,7 @@ import type {
   Scan,
   ScanNetworks,
   StartScanRequest,
+  TrustCertificateRequest,
   ProblemDetails,
   RecordedSegment,
   RenameDeviceRequest,
@@ -98,6 +99,8 @@ export interface ApiClient {
   renameDevice(deviceId: string, request: RenameDeviceRequest): Promise<Device>;
   /** Gives the camera its login and stream addresses again. */
   replaceDeviceLogin(deviceId: string, request: ReplaceLoginRequest): Promise<void>;
+  /** Trusts the certificate the camera presented instead of its trusted one, as the box saw it. */
+  trustDeviceCertificate(deviceId: string, request: TrustCertificateRequest): Promise<Device>;
   getCoverage(deviceId: string, range: { from: string; to: string }): Promise<Coverage>;
   /**
    * Where footage of the stream is next from `after` on, as ranges oldest first (one unless
@@ -122,6 +125,8 @@ export interface ApiClient {
   listDiscoveredCameras(): Promise<DiscoveredCamera[]>;
   /** Asks one address for a camera that discovery did not list. */
   probeCamera(request: ProbeCameraRequest): Promise<DiscoveredCamera>;
+  /** Trusts, for a camera being added, the HTTPS certificate it presented, as the box saw it. */
+  trustCameraCertificate(cameraId: string, request: TrustCertificateRequest): Promise<DiscoveredCamera>;
   /** The networks the box offers to scan for cameras. */
   getScanNetworks(): Promise<ScanNetworks>;
   /** Starts a scan of one camera's ports or of a private network. One runs at a time. */
@@ -175,6 +180,7 @@ const SHAPES: { [Key in RouteKey]: Guard<ApiRoutes[Key]['response']> | null } = 
   'DELETE devices/{id}': null,
   'PATCH devices/{id}': isDevice,
   'PUT devices/{id}/login': null,
+  'POST devices/{id}/certificate': isDevice,
   'GET devices/{id}/coverage': isCoverage,
   'GET devices/{id}/segments': isListOf(isRecordedSegment),
   'GET devices/{id}/footage/next': isListOf(isTimeRange),
@@ -182,6 +188,7 @@ const SHAPES: { [Key in RouteKey]: Guard<ApiRoutes[Key]['response']> | null } = 
   'GET devices/{id}/footage/extent': isFootageExtent,
   'GET discovery/cameras': isListOf(isDiscoveredCamera),
   'POST discovery/probe': isDiscoveredCamera,
+  'POST discovery/cameras/{cameraId}/certificate': isDiscoveredCamera,
   'GET discovery/networks': isScanNetworks,
   'POST discovery/scan': isScan,
   'GET discovery/scan': isScan,
@@ -222,7 +229,7 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     query?: Record<string, string>,
   ): Promise<ApiRoutes[Key]['response']> {
     const [method = 'GET', template = ''] = route.split(' ');
-    const path = template.replace('{id}', encodeURIComponent(id ?? ''));
+    const path = template.replace(/\{(?:id|cameraId)\}/, encodeURIComponent(id ?? ''));
     const search = query ? `?${new URLSearchParams(query).toString()}` : '';
 
     let response: Response;
@@ -286,6 +293,9 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     replaceDeviceLogin(deviceId, body) {
       return call('PUT devices/{id}/login', deviceId, body);
     },
+    trustDeviceCertificate(deviceId, body) {
+      return call('POST devices/{id}/certificate', deviceId, body).then(knownKind);
+    },
     getCoverage(deviceId, range) {
       return call('GET devices/{id}/coverage', deviceId, undefined, range);
     },
@@ -310,6 +320,9 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     },
     probeCamera(body) {
       return call('POST discovery/probe', null, body);
+    },
+    trustCameraCertificate(cameraId, body) {
+      return call('POST discovery/cameras/{cameraId}/certificate', cameraId, body);
     },
     getScanNetworks() {
       return call('GET discovery/networks', null, undefined);

@@ -286,7 +286,59 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
         ? null
         : 'Must be 0 or more days, or indefinite.',
   },
+  {
+    path: 'cameras.tls_trust',
+    levels: BOTH,
+    fallback: SETTING_DEFAULTS['cameras.tls_trust'] ?? null,
+    unit: 'trust',
+    description:
+      "How a camera's HTTPS certificate is trusted: on first use, after the user checks its fingerprint, or only when the box trusts it already.",
+    check: oneOf(['trust_on_first_use', 'require_trusted']),
+  },
+  {
+    path: 'discovery.multicast',
+    levels: GLOBAL,
+    fallback: SETTING_DEFAULTS['discovery.multicast'] ?? null,
+    unit: 'on/off',
+    description: 'Look for cameras with WS-Discovery multicast when Add camera opens.',
+    check: onOff,
+  },
+  {
+    path: 'discovery.network_scan',
+    levels: GLOBAL,
+    fallback: SETTING_DEFAULTS['discovery.network_scan'] ?? null,
+    unit: 'on/off',
+    description: 'Also scan the network for cameras when Add camera opens.',
+    check: onOff,
+  },
+  {
+    path: 'discovery.network_scan_range',
+    levels: GLOBAL,
+    fallback: SETTING_DEFAULTS['discovery.network_scan_range'] ?? null,
+    unit: 'network',
+    description:
+      "The private network the scan covers, at most a /22; empty means the box's own network.",
+    check: (value) =>
+      value === '' || (typeof value === 'string' && isScanRange(value))
+        ? null
+        : NETWORK_SCAN_RANGE_RULE,
+  },
 ];
+
+/** The server's words for a scan range it would not scan (`SettingsValidator.NetworkScanRangeRule`). */
+export const NETWORK_SCAN_RANGE_RULE =
+  "Give a private IPv4 network such as 192.168.1.0/24, at most a /22 (1024 addresses), or leave it empty for the box's own network.";
+
+/** A private IPv4 network of /22 to /32 (an address alone is its /24), as the scan takes one. */
+export function isScanRange(text: string): boolean {
+  const match = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?:\/(\d{1,2}))?$/.exec(text);
+  if (!match) return false;
+  const parts = match.slice(1, 5).map(Number);
+  const prefix = match[5] === undefined ? 24 : Number(match[5]);
+  if (parts.some((part) => part > 255) || prefix < 22 || prefix > 32) return false;
+  const [a = 0, b = 0] = parts;
+  return a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
+}
 
 const known = (path: string) => MOCK_SETTINGS.find((setting) => setting.path === path);
 
@@ -449,6 +501,9 @@ export function createMockSettings(hasCamera: (id: string) => boolean) {
     updateCamera: (id: string, request: UpdateSettingsRequest) => update('camera', request, id),
     /** A global value as it resolves (for health). */
     globalValue: (path: string) => resolve(path, global.layer).value,
+    /** A value as it resolves for one camera: its own, else the global one, else the default. */
+    cameraValue: (id: string, path: string) =>
+      resolve(path, global.layer, cameras.get(id)?.layer).value,
     /** Marks a layer as holding unreadable parts until a save discards them. */
     corrupt: (cameraId?: string) => {
       (cameraId ? cameraScope(cameraId) : global).unreadable = true;
