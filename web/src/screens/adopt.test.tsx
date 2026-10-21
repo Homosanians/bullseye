@@ -124,7 +124,14 @@ const answer = (
 const health = (totalDays: number): Health => ({
   status: 'ok',
   alerts: [],
-  storage: { limitBytes: 1, usedBytes: 0, filesystemBytes: null, reachDays: null, totalDays },
+  storage: {
+    limitBytes: 1,
+    usedBytes: 0,
+    filesystemBytes: null,
+    reachDays: null,
+    totalDays,
+    limitedByFreeSpace: false,
+  },
 });
 
 async function openManual(user: User) {

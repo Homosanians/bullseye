@@ -88,6 +88,21 @@ public partial class HealthApiTests
         Assert.Equal("ok", health.GetProperty("status").GetString());
         Assert.Empty(health.GetProperty("alerts").EnumerateArray());
         Assert.Equal((45.0, JsonValueKind.Null), (health.GetProperty("storage").GetProperty("reachDays").GetDouble(), health.GetProperty("storage").GetProperty("filesystemBytes").ValueKind));
+        Assert.False(health.GetProperty("storage").GetProperty("limitedByFreeSpace").GetBoolean());
+    }
+
+    [Fact]
+    public async Task A_limit_capped_by_free_space_is_shown_as_such_and_is_no_problem_on_its_own()
+    {
+        await using ControlHostFixture host = await SignedInAsync();
+        host.Media.Status.Storage = new Wire.StorageStatus { LimitBytes = 500, UsedBytes = 300, FilesystemBytes = 500, ReachDays = 45, LimitCapped = true };
+        await host.SyncAsync();
+
+        JsonElement health = await HealthAsync(host);
+
+        Assert.Equal("ok", health.GetProperty("status").GetString());
+        Assert.Empty(health.GetProperty("alerts").EnumerateArray());
+        Assert.Equal((500, true), (health.GetProperty("storage").GetProperty("limitBytes").GetInt64(), health.GetProperty("storage").GetProperty("limitedByFreeSpace").GetBoolean()));
     }
 
     [Fact]
