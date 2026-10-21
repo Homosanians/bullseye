@@ -23,8 +23,13 @@ public class LiveFragmenterTests
     }
 
     /// <summary>The description of a stream whose first frame is <paramref name="ticks"/> after the harness's start.</summary>
-    internal static string Description(long ticks, string codec = "avc1.64001F", int width = 640, int height = 360) =>
-        $"{{\"type\":\"init\",\"codec\":\"{codec}\",\"width\":{width},\"height\":{height},\"startMs\":{StartMs(ticks)}}}";
+    /// <param name="backlogTicks">How far the backlog reached, for a viewer of a hub; null for a fragmenter told none.</param>
+    internal static string Description(long ticks, string codec = "avc1.64001F", int width = 640, int height = 360, long? backlogTicks = null) =>
+        $"{{\"type\":\"init\",\"codec\":\"{codec}\",\"width\":{width},\"height\":{height},\"startMs\":{StartMs(ticks)}{Backlog(backlogTicks)}}}";
+
+    /// <summary>The <c>backlogMs</c> member of a description, with its comma; empty for none.</summary>
+    internal static string Backlog(long? ticks) =>
+        ticks is { } reach ? $",\"backlogMs\":{(reach / 90m).ToString("0.###", CultureInfo.InvariantCulture)}" : string.Empty;
 
     /// <summary>The Unix time in milliseconds of a time from the harness's start, as the description writes it.</summary>
     internal static string StartMs(long ticks) => (At(ticks).Ticks / 90m).ToString("0.###", CultureInfo.InvariantCulture);
@@ -186,6 +191,19 @@ public class LiveFragmenterTests
         string description = Encoding.UTF8.GetString(fragmenter.Push(Key(S + F + 1))[0].Payload.Span);
 
         Assert.EndsWith(",\"startMs\":1791792001040.011}", description, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void The_description_says_how_far_the_backlog_reaches_so_that_the_viewer_can_start_at_the_live_moment()
+    {
+        CodecConfiguration configuration = CodecConfiguration.FromAnnexB(VideoCodec.H264, Key(0).Data);
+        // A backlog of 12.5 s and a tick, with the camera's clock known: between the two.
+        var fragmenter = new LiveFragmenter(configuration, TimeSpan.FromMilliseconds(250), TimeSpan.FromTicks((12_500 * TimeSpan.TicksPerMillisecond) + 111));
+
+        string description = Encoding.UTF8.GetString(fragmenter.Push(Key(S))[0].Payload.Span);
+
+        Assert.EndsWith($",\"startMs\":{StartMs(S)},\"backlogMs\":12500.011,\"cameraOffsetMs\":250}}", description, StringComparison.Ordinal);
+        Assert.Throws<ArgumentOutOfRangeException>(() => new LiveFragmenter(configuration, backlog: TimeSpan.FromTicks(-1)));
     }
 
     [Fact]

@@ -130,6 +130,26 @@ test('the camera’s clock is handed over from the description and from the mess
   expect(data).toEqual([1, 1, 1]);
 });
 
+test('how far the first burst reaches is handed over, when the server says it and it makes sense', () => {
+  const reaches: (number | null)[] = [];
+  const { live, at } = stream({
+    onInit: (init) => {
+      reaches.push(init.backlogMs);
+      return true;
+    },
+  });
+  live.start();
+  for (const backlogMs of [1240.5, undefined, -40, 'far']) {
+    const socket = at(-1);
+    socket.open();
+    socket.text({ ...INIT, startMs: 1_000_000, backlogMs });
+    socket.serverCloses(4001);
+    vi.advanceTimersByTime(5000);
+  }
+
+  expect(reaches).toEqual([1240.5, null, null, null]);
+});
+
 test('where the stream’s time zero is on the server’s clock is handed over, when the server says it', () => {
   const starts: (number | null)[] = [];
   const { live, at } = stream({

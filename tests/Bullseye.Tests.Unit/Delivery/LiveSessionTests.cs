@@ -48,7 +48,8 @@ public class LiveSessionTests
         IReadOnlyList<ReceivedMessage> messages = viewer.Messages;
         Assert.Equal(7, messages.Count);
         Assert.True(messages[0].IsText);
-        Assert.Equal(LiveFragmenterTests.Description(1000 * S), messages[0].Text);
+        // The backlog was the keyframe and the two frames after it: it reaches two frames on.
+        Assert.Equal(LiveFragmenterTests.Description(1000 * S, backlogTicks: 2 * F), messages[0].Text);
         Assert.Equal(["ftyp", "moov"], Mp4Box.Parse(messages[1].Payload).Select(box => box.Type));
         Assert.All(viewer.Fragments, fragment => Assert.Equal(["moof", "mdat"], Mp4Box.Parse(fragment.Payload).Select(box => box.Type)));
         Assert.Equal(
@@ -335,7 +336,7 @@ public class LiveSessionTests
         await viewer.ClosedAsync();
         await session;
 
-        Assert.Equal(LiveFragmenterTests.Description(S), viewer.Messages[0].Text);
+        Assert.Equal(LiveFragmenterTests.Description(S, backlogTicks: 2 * F), viewer.Messages[0].Text);
         Assert.Equal([Fragment(0, F, 1), Fragment(F, F, 1)], viewer.Scan().Fragments);
     }
 

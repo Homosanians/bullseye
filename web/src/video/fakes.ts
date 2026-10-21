@@ -151,6 +151,16 @@ export class FakeSource extends EventTarget implements MediaSourceInstance {
   readyState = 'closed';
   buffer = new FakeBuffer();
   mimes: string[] = [];
+  /** Every live seekable range set, in order; null where it was cleared. */
+  liveRanges: ([number, number] | null)[] = [];
+
+  setLiveSeekableRange(start: number, end: number) {
+    this.liveRanges.push([start, end]);
+  }
+
+  clearLiveSeekableRange() {
+    this.liveRanges.push(null);
+  }
 
   addSourceBuffer(mime: string) {
     this.mimes.push(mime);

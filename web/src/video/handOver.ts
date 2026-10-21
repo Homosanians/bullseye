@@ -46,6 +46,13 @@
  * - Only a front whose connection is over (a reconnect) and whose buffer ends before the
  *   parked frame, or that has shown nothing new for FROZEN_MS, changes places at once.
  *
+ * - A front is held for HOLD_LIMIT_MS in all, at most: a picture standing still is not live
+ *   (owner ruling 2026-10-16). A long group of pictures decoded beside others can
+ *   take seconds. After that the hand-over is overdue (`onOverdue`): the front plays on and is
+ *   never held again, the next one is sent ahead by what its seeks have cost so far, without the
+ *   cap of MAX_LEAD_MS, and the two change places by the same window as any hand-over, once the
+ *   front (caught up meanwhile) gets there: seamless, only later.
+ *
  * Every frame callback of the browser (`requestVideoFrameCallback`) moves this along; a timer
  * does too, for a browser without them and for a front that presents nothing.
  */
@@ -82,6 +89,8 @@ const SEEK_MS_PER_SECOND = 35;
 /** The lead is what the seek is expected to cost, never less than two frames and never more than this. */
 const MIN_LEAD_FRAMES = 2;
 export const MAX_LEAD_MS = 2000;
+/** The most a hand-over holds the front, in all; then it is overdue (see the top of the file). */
+export const HOLD_LIMIT_MS = 2000;
 /** A front further than this from the parked frame plays faster to get there. */
 export const CATCH_UP_FROM_MS = 120;
 /** How fast it plays meanwhile. */
@@ -112,6 +121,8 @@ export interface HandOverOptions {
   frontFed: boolean;
   /** The two change places now. Called once; the hand-over is over then. */
   onReady: () => void;
+  /** The front has been held for HOLD_LIMIT_MS: it plays on, and the change of places will not be lined up. Once. */
+  onOverdue?: () => void;
 }
 
 type Phase = 'idle' | 'seeking' | 'parked' | 'done';
@@ -128,6 +139,10 @@ export class HandOver {
   /** The longest seek seen so far, in milliseconds. */
   private seekMs = 0;
   private held = false;
+  /** How long the front was held before the hold now, and since when it is held. */
+  private heldMs = 0;
+  private heldSince: number | null = null;
+  private overdue = false;
   /** True once the front was taken from its player (see the top of the file). */
   private frontSteered = false;
   /** The front's newest presented frame, unified, and when it came. */
@@ -164,6 +179,11 @@ export class HandOver {
     this.evaluate();
   }
 
+  /** Whether the front was held too long and the change of places is not lined up (see the top). */
+  get isOverdue(): boolean {
+    return this.overdue;
+  }
+
   /** Whether the hand-over is over: the two changed places, or it was cancelled. */
   get done(): boolean {
     return this.phase === 'done';
@@ -195,7 +215,7 @@ export class HandOver {
     // The front plays on under its own player again, wherever it was held.
     if (this.frontSteered) this.options.front.player.steer(false);
     this.frontSteered = false;
-    this.held = false;
+    this.unhold();
   }
 
   private finish(): void {
@@ -332,12 +352,41 @@ export class HandOver {
 
   /** Holds the front on its frame (paused, never moved back). */
   private hold(): void {
+    if (this.overdue) return;
     this.held = true;
+    this.heldSince ??= Date.now();
     this.options.front.video.pause();
+  }
+
+  /** The hold is over: its time is counted. Does not play the front. */
+  private unhold(): void {
+    if (this.heldSince !== null) this.heldMs += Date.now() - this.heldSince;
+    this.heldSince = null;
+    this.held = false;
+  }
+
+  /** Held for HOLD_LIMIT_MS in all: the front plays on, and the hand-over is overdue. */
+  private checkOverdue(): void {
+    if (this.overdue) return;
+    const now = Date.now();
+    const held = this.heldMs + (this.heldSince === null ? 0 : now - this.heldSince);
+    if (held < HOLD_LIMIT_MS) return;
+    this.overdue = true;
+    this.unhold();
+    this.frontShownAt = now;
+    // Back to its own player, let go patiently: it plays on and catches up with its own newest
+    // frame by speed (PATIENT_RATE), never by a jump while it is said to be live, so the picture
+    // on screen gets live again while the next one is decoded.
+    this.catchUp(false);
+    if (this.frontSteered) this.options.front.player.steer(false, true, true);
+    this.frontSteered = false;
+    this.options.onOverdue?.();
   }
 
   /** Plays the front faster, or at its own pace again. */
   private catchUp(on: boolean, toGo = 0): void {
+    // Overdue, the front is its own player's again, which sets its rate (see checkOverdue).
+    if (this.overdue && !this.frontSteered) return;
     const video = this.options.front.video;
     const at = Date.now();
     if (this.fastSince !== null) this.fastMs += at - this.fastSince;
@@ -384,6 +433,7 @@ export class HandOver {
 
   private readonly evaluate = (): void => {
     if (this.phase === 'done' || !this.committed) return;
+    this.checkOverdue();
     const { front, next } = this.options;
     const ranges = next.player.buffered;
     if (!ranges || ranges.length === 0) return;
@@ -408,7 +458,11 @@ export class HandOver {
 
     const df = this.frameMs();
     if (this.phase === 'idle') {
-      const lead = Math.min(MAX_LEAD_MS, Math.max(MIN_LEAD_FRAMES * df, this.seekCost(shown)));
+      // Overdue: as far ahead as a seek has cost, however long (the front plays on meanwhile).
+      const cost = this.seekCost(shown);
+      const lead = this.overdue
+        ? Math.max(MIN_LEAD_FRAMES * df, 1.5 * cost)
+        : Math.min(MAX_LEAD_MS, Math.max(MIN_LEAD_FRAMES * df, cost));
       // A frame of the next stream, at least a frame of the front's after the one on screen.
       let target = this.frameStartFrom(Math.max(shown + lead, nextStart), frame);
       if (target < shown + df - EPSILON_MS) target = this.frameStartFrom(shown + df, frame);
@@ -443,7 +497,8 @@ export class HandOver {
     // Never to less than CATCH_UP_CUSHION_MS behind its newest frame: the picture that takes
     // over plays as far behind as this one, and one without a cushion stalls.
     this.catchUp(
-      this.frontFed &&
+      !this.overdue &&
+        this.frontFed &&
         !this.held &&
         to - shown > CATCH_UP_FROM_MS &&
         this.frontEnd() - shown > CATCH_UP_CUSHION_MS,
@@ -486,7 +541,7 @@ export class HandOver {
     }
     if (this.held) {
       // Further on than the front's next frame: let it play there.
-      this.held = false;
+      this.unhold();
       // It moves again: what it did not show while held is no stall.
       this.frontShownAt = Date.now();
       void front.video.play().catch(() => undefined);

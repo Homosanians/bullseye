@@ -131,7 +131,9 @@ jobs:
   e2e:
     name: E2E - Image with CameraSim
     runs-on: self-hosted
-    timeout-minutes: 30
+    # Two stacks one after the other (the API test, then the browser test with its 75 s of
+    # recording): about 4 min each on a runner before Task 37. CI was off when this was set.
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -155,12 +157,31 @@ jobs:
         run: BULLSEYE_E2E_RECORDINGS=/tmp/recordings docker compose --file deploy/docker-compose.yml --file deploy/docker-compose.e2e.yml config --quiet
       - name: Start CameraSim and the image, and test through the API
         run: bash deploy/e2e.sh bullseye:pr
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Install the web app's test tools
+        working-directory: web
+        run: npm ci --ignore-scripts
+      # The runner's installed Chrome, not Playwright's Chromium: it decodes H.264, which is
+      # what CameraSim's cam1 sends.
+      - name: The same stack through a browser
+        run: bash deploy/e2e.sh bullseye:pr --browser
       - name: Upload test results
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: e2e-test-results
           path: TestResults/
+          retention-days: 7
+      - name: Upload Playwright report
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-report-full
+          path: web/playwright-report-full/
           retention-days: 7
 
   web-lint:

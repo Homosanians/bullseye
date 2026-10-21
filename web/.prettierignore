@@ -1,6 +1,7 @@
 dist/
 coverage/
 playwright-report/
+playwright-report-full/
 test-results/
 package-lock.json
 # Byte-for-byte copy of design-system/tokens.css; formatting it would make the two drift.
