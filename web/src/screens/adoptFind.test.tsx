@@ -107,7 +107,9 @@ test('when no usual port answers, the alert says what was tried and a scan of th
   expect(alert).toHaveTextContent(
     'Nothing answered on 80, 8080, 8000, 8899, 2020, 5000, 6688, 10080, 443 and 8443 (10 ports).',
   );
-  expect(find).toHaveTextContent('Tries every port of the camera. Takes up to about 2 minutes.');
+  await waitFor(() => {
+    expect(find).toHaveTextContent('Tries every port of the camera. Takes up to about 2 minutes.');
+  });
 
   await user.click(within(find).getByRole('button', { name: 'Scan this camera’s ports' }));
   expect(await within(find).findByRole('progressbar', { name: 'Scan progress' })).toBeVisible();
@@ -115,7 +117,10 @@ test('when no usual port answers, the alert says what was tried and a scan of th
 
   const pier = await within(find).findByRole('button', { name: /Pier/ }, SCAN_WAIT);
   expect(pier).toHaveTextContent('10.0.8.30:34567');
-  expect(find).toHaveTextContent('Found ONVIF on port 34567.');
+  // The live region is filled after it renders.
+  await waitFor(() => {
+    expect(find).toHaveTextContent('Found ONVIF on port 34567.');
+  });
   await user.click(pier);
   expect(await screen.findByRole('dialog', { name: 'New camera found' })).toHaveTextContent(
     'Turret HD at 10.0.8.30',
@@ -143,12 +148,17 @@ test('when multicast finds nothing the step says why and offers a scan of the ne
   await waitFor(() => {
     expect(range).toHaveValue('10.0.8.0/24');
   });
-  expect(find).toHaveTextContent('The box runs in a container and cannot see your network');
+  await waitFor(() => {
+    expect(find).toHaveTextContent('The box runs in a container and cannot see your network');
+  });
 
   await user.click(within(find).getByRole('button', { name: 'Scan my network' }));
   await within(find).findByRole('button', { name: /Quay/ }, SCAN_WAIT);
   expect(within(find).getByRole('button', { name: /Gate/ })).toHaveTextContent('10.0.8.20:8899');
-  expect(find).toHaveTextContent('Found 2 cameras.');
+  // The live region is filled after it renders.
+  await waitFor(() => {
+    expect(find).toHaveTextContent('Found 2 cameras.');
+  });
   expect(calls.find((call) => call.path === 'discovery/scan' && call.method === 'POST')?.body).toBe(
     JSON.stringify({ kind: 'network', range: '10.0.8.0/24' }),
   );

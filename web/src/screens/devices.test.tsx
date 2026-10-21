@@ -621,9 +621,12 @@ test('Replace login takes a login typed into the link out of it, into the login 
   );
   expect(within(dialog).getByLabelText('Camera username (optional)')).toHaveValue('viewer');
   expect(within(dialog).getByLabelText('Camera password (optional)')).toHaveValue('p@ss:w0rd');
-  expect(dialog).toHaveTextContent(
-    'The login was taken out of the link and put in the login fields.',
-  );
+  // The note is a live region, filled after it renders.
+  await waitFor(() => {
+    expect(dialog).toHaveTextContent(
+      'The login was taken out of the link and put in the login fields.',
+    );
+  });
   await user.click(within(dialog).getByRole('button', { name: 'Save login' }));
   await waitFor(() => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();

@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, test, vi } from 'vitest';
 import { createApiClient, type Fetch } from '../api/client';
@@ -85,9 +85,12 @@ test('a login typed into a link is taken out into the login fields, said so, and
   );
   expect(within(manual).getByLabelText('Camera username (optional)')).toHaveValue('viewer');
   expect(within(manual).getByLabelText('Camera password (optional)')).toHaveValue('p@ss:w0rd');
-  expect(manual).toHaveTextContent(
-    'The login was taken out of the link and put in the login fields.',
-  );
+  // The note is a live region, filled after it renders.
+  await waitFor(() => {
+    expect(manual).toHaveTextContent(
+      'The login was taken out of the link and put in the login fields.',
+    );
+  });
 
   await user.click(within(manual).getByRole('button', { name: 'Continue' }));
   await screen.findByRole('dialog', { name: 'Test streams' });
