@@ -87,9 +87,13 @@ internal sealed partial class RtspStreamSession : IDisposable
         _callbacks = callbacks;
         _time = time;
         _logger = logger;
-        _address = WithoutCredentials(options.Address);
-        _addressForLogs = SecretRedactor.RedactAddress(_address);
+        Uri stored = WithoutCredentials(options.Address);
+        _addressForLogs = SecretRedactor.RedactAddress(stored);
         _credentials = CredentialsOf(options);
+
+        // A camera that takes its login only in the query has it put back here, for the connection
+        // alone; what is logged is the stored address with its placeholders.
+        _address = StreamLogin.Fill(stored, _credentials?.UserName, _credentials?.Password);
         _sessionControl = _address;
     }
 

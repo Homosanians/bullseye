@@ -5,6 +5,7 @@ using Bullseye.Control.Host.Hosting;
 using Bullseye.Control.Host.Media;
 using Bullseye.Control.Host.Store;
 using Bullseye.Control.Onvif;
+using Bullseye.Diagnostics;
 
 namespace Bullseye.Control.Host.Api;
 
@@ -33,9 +34,9 @@ public static class AdoptionApi
     /// <summary>The detail of <see cref="Problems.CameraLoginInAddress"/>: there is no way round it in this version.</summary>
     public const string LoginInAddressDetail = "This version of Bullseye cannot record a camera that needs its login in the stream address. Look in the camera's settings for a stream that takes the login apart from the address.";
 
-    private const string LoginRule = "This address holds a login. The camera's user name and password go in the login fields below, not in the address.";
+    private const string LoginRule = "This address holds a login where it cannot be taken out (in the path or after a #). Put the user name and password in the login fields, or in the link before the host (rtsp://user:password@host/...).";
 
-    private const string AddressRule = "Must be an rtsp:// or rtsps:// address with a host and without a user name or password in it; give those in the fields below.";
+    private const string AddressRule = "Must be an rtsp:// or rtsps:// address with a host.";
 
     public static void Map(RouteGroupBuilder api)
     {
@@ -227,9 +228,41 @@ public static class AdoptionApi
             errors.Add(new FieldError("name", "A deleted camera with this name still has its recordings; use another name."));
         }
 
-        Uri? main = StreamAddress(request.MainAddress, "mainAddress", errors);
-        Uri? sub = request.SubAddress is null ? null : StreamAddress(request.SubAddress, "subAddress", errors);
-        LoginErrors(request.Username, request.Password, errors);
+        Uri? main = StreamAddress(request.MainAddress, "mainAddress", errors, out StreamLogin.Taken? mainLogin);
+        StreamLogin.Taken? subLogin = null;
+        Uri? sub = request.SubAddress is null ? null : StreamAddress(request.SubAddress, "subAddress", errors, out subLogin);
+
+        // A login in a link is taken as if it had been typed into the fields.
+        string userName = request.Username ?? string.Empty;
+        string password = request.Password ?? string.Empty;
+        foreach ((StreamLogin.Taken? taken, string field) in new[] { (mainLogin, "mainAddress"), (subLogin, "subAddress") })
+        {
+            if (taken is not { UserName: { } linkUser })
+            {
+                continue;
+            }
+
+            string linkPassword = taken.Password ?? string.Empty;
+            if (userName.Length == 0 && password.Length == 0)
+            {
+                userName = linkUser;
+                password = linkPassword;
+            }
+            else if (userName != linkUser || password != linkPassword)
+            {
+                errors.Add(new FieldError(field, "This link holds another login than the login fields. Give the login once: in the link or in the fields."));
+            }
+        }
+
+        foreach ((Uri? address, string field) in new[] { (main, "mainAddress"), (sub, "subAddress") })
+        {
+            if (address is not null && StreamLogin.HasPlaceholders(address) && userName.Length == 0)
+            {
+                errors.Add(new FieldError(field, "This link has a place for the login; give the user name and password in the login fields."));
+            }
+        }
+
+        LoginErrors(userName, password, errors);
         if (errors.Count > 0 || main is null)
         {
             return Problems.Invalid([.. errors]);
@@ -278,7 +311,7 @@ public static class AdoptionApi
             }
         }
 
-        PendingAdoption adoption = adoptions.Begin(null, name, string.Empty, "Added by address", main.Host, request.Username ?? string.Empty, request.Password ?? string.Empty, profiles);
+        PendingAdoption adoption = adoptions.Begin(null, name, string.Empty, "Added by address", main.Host, userName, password, profiles);
 
         // Relative to adoptions/manual, so it resolves to adoptions/{id} under any base path.
         return Results.Created(adoption.Id, Model(adoption));
@@ -428,10 +461,28 @@ public static class AdoptionApi
         }
     }
 
-    /// <summary>An rtsp:// or rtsps:// address with a host and without a login before it. The address is never repeated in a problem.</summary>
-    private static Uri? StreamAddress(string? typed, string field, List<FieldError> errors)
+    /// <summary>
+    /// An rtsp:// or rtsps:// address with a host. A login before the host or in the query is taken
+    /// out (<see cref="StreamLogin.Take"/>) and handed back in <paramref name="login"/>; a login
+    /// anywhere else is refused. The address and the login are never repeated in a problem.
+    /// </summary>
+    private static Uri? StreamAddress(string? typed, string field, List<FieldError> errors, out StreamLogin.Taken? login)
     {
+        login = null;
         string text = (typed ?? string.Empty).Trim();
+        if (text.Length is > 0 and <= MaxAddressLength && !text.Any(letter => char.IsControl(letter) || char.IsWhiteSpace(letter)))
+        {
+            StreamLogin.Taken taken = StreamLogin.Take(text);
+            if (taken.Conflict)
+            {
+                errors.Add(new FieldError(field, "This link holds two different logins, before the host and in the query. Give one."));
+                return null;
+            }
+
+            text = taken.Address;
+            login = taken.UserName is null ? null : taken;
+        }
+
         if (text.Length is > 0 and <= MaxAddressLength
             && !text.Any(letter => char.IsControl(letter) || char.IsWhiteSpace(letter))
             && Uri.TryCreate(text, UriKind.Absolute, out Uri? address)

@@ -34,6 +34,7 @@ import {
 import { describeError, type ErrorMessage } from './errors';
 import { formatProfile, formatResolution } from './format';
 import { LiveTile } from './LiveTile';
+import { takeLogin } from './streamLogin';
 import styles from './screens.module.css';
 
 /**
@@ -1115,6 +1116,33 @@ function ManualStep({
     setErrors((was) => (field in was ? { ...was, [field]: undefined } : was));
   };
   const complete = form.name.trim() !== '' && form.mainAddress.trim() !== '';
+  // Said once a login was taken out of a link and put into the login fields.
+  const [loginNote, setLoginNote] = useState<string | null>(null);
+
+  /**
+   * Takes a login typed into a link out of it and into the login fields, as the server would
+   *. A login that differs from one already in the fields is left for the server
+   * to refuse. Answers the form with the link changed, for a send that follows at once.
+   */
+  function takeLoginOut(field: 'mainAddress' | 'subAddress', from: ManualDraft): ManualDraft {
+    const taken = takeLogin(from[field]);
+    if (!taken) return from;
+    const typedUser = from.username.trim();
+    const typedPassword = password.current?.value ?? '';
+    const same = typedUser === taken.username && typedPassword === taken.password;
+    if (!same && (typedUser !== '' || typedPassword !== '')) return from;
+    if (password.current) password.current.value = taken.password;
+    setEmptied(false);
+    setLoginNote(
+      taken.from === 'host'
+        ? 'The login was taken out of the link and put in the login fields.'
+        : 'The login was taken out of the link and put in the login fields. The link keeps {username} and {password} where it was; the box fills them in only when it connects.',
+    );
+    const next = { ...from, [field]: taken.address, username: taken.username };
+    setForm(next);
+    setErrors((was) => ({ ...was, [field]: undefined }));
+    return next;
+  }
 
   function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -1122,11 +1150,12 @@ function ManualStep({
     setPending(true);
     setErrors({});
     setFailure(null);
+    const taken = takeLoginOut('subAddress', takeLoginOut('mainAddress', form));
     const sent: ManualDraft = {
-      name: form.name.trim(),
-      mainAddress: form.mainAddress.trim(),
-      subAddress: form.subAddress.trim(),
-      username: form.username.trim(),
+      name: taken.name.trim(),
+      mainAddress: taken.mainAddress.trim(),
+      subAddress: taken.subAddress.trim(),
+      username: taken.username.trim(),
     };
     const forget = () => {
       if (password.current) password.current.value = '';
@@ -1180,8 +1209,8 @@ function ManualStep({
     <Modal title="Add by stream address" onClose={onClose}>
       <form onSubmit={submit} noValidate className={styles.fields}>
         <p className={`${styles.intro} ${styles.textSm}`}>
-          For a camera without usable ONVIF. Give its RTSP addresses without a login in them, and
-          the login below.
+          For a camera without usable ONVIF. Give its RTSP addresses and its login. A login typed
+          into a link is taken out of it and kept apart.
         </p>
         <TextInput
           ref={nameInput}
@@ -1206,7 +1235,11 @@ function ManualStep({
           onPasswordInput={() => {
             setEmptied(false);
           }}
+          onAddressDone={(field) => {
+            takeLoginOut(field, form);
+          }}
         />
+        <Status className={`${styles.wizardNote} ${styles.textSm}`}>{loginNote}</Status>
         {failure && <Problem ref={alert} message={failure} />}
         <ModalActions>
           <Button block onClick={onBack} disabled={pending}>

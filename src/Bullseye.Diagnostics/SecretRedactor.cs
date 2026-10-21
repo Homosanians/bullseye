@@ -141,11 +141,13 @@ public static partial class SecretRedactor
     /// True when a stream address carries a login: user info before the host, or a parameter named
     /// like a secret anywhere in the address as written. The one rule for "the login is given apart
     /// from the address": the media core refuses such an address, so the adoption wizard refuses it too.
+    /// A query parameter whose value is a placeholder of <see cref="StreamLogin"/> holds no login: it
+    /// marks where the login is put back when the stream is dialled.
     /// </summary>
     public static bool HoldsLogin(Uri address)
     {
         ArgumentNullException.ThrowIfNull(address);
-        return !string.IsNullOrEmpty(address.UserInfo) || HoldsPasswordParameter(address.OriginalString);
+        return !string.IsNullOrEmpty(address.UserInfo) || HoldsPasswordParameter(StreamLogin.WithoutPlaceholders(address.OriginalString));
     }
 
     // The user info is everything between "://" and the last '@' before the first '/', '?', '#' or whitespace.
