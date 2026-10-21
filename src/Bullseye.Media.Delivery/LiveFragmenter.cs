@@ -40,6 +40,7 @@ public sealed class LiveFragmenter
     private readonly VideoCodec _codec;
     private readonly CodecConfiguration? _configuration;
     private readonly TimeSpan? _cameraOffset;
+    private readonly TimeSpan? _backlog;
     private FragmentedMp4Writer? _writer;
     private AccessUnit? _held;
 
@@ -58,12 +59,25 @@ public sealed class LiveFragmenter
     /// <see cref="LiveSubscription.CameraOffset"/> when the viewer joined: said in the description
     /// as <c>cameraOffsetMs</c>. Later moves are sent with <see cref="Clock"/>.
     /// </param>
-    public LiveFragmenter(CodecConfiguration configuration, TimeSpan? cameraOffset = null)
+    /// <param name="backlog">
+    /// How far the viewer's backlog reaches from its first frame to its newest one
+    /// (<see cref="LiveSubscription.Backlog"/>): said in the description as <c>backlogMs</c>. The
+    /// backlog is sent at once, so the viewer's buffer reaches that far as soon as it is in, and
+    /// a player can start at the live moment instead of at a keyframe up to a group of pictures
+    /// old. The newest frame itself is held back like every other, so it is where the buffer ends.
+    /// </param>
+    public LiveFragmenter(CodecConfiguration configuration, TimeSpan? cameraOffset = null, TimeSpan? backlog = null)
     {
         ArgumentNullException.ThrowIfNull(configuration);
+        if (backlog < TimeSpan.Zero)
+        {
+            throw new ArgumentOutOfRangeException(nameof(backlog), backlog, "A backlog reaches forward from its first frame.");
+        }
+
         _codec = configuration.Codec;
         _configuration = configuration;
         _cameraOffset = cameraOffset;
+        _backlog = backlog;
     }
 
     /// <summary>
@@ -94,12 +108,15 @@ public sealed class LiveFragmenter
             // Unix milliseconds to a thousandth (a 90 kHz tick is 1/90 ms): exact as a decimal,
             // and well inside what a JavaScript number holds exactly.
             decimal startMs = unit.Time.Ticks / TicksPerMillisecond;
+            string backlog = _backlog is { } reach
+                ? string.Create(CultureInfo.InvariantCulture, $",\"backlogMs\":{Milliseconds(reach):0.###}")
+                : string.Empty;
             string clock = _cameraOffset is { } offset
                 ? string.Create(CultureInfo.InvariantCulture, $",\"cameraOffsetMs\":{Milliseconds(offset):0.###}")
                 : string.Empty;
             string description = string.Create(
                 CultureInfo.InvariantCulture,
-                $"{{\"type\":\"init\",\"codec\":\"{configuration.CodecString}\",\"width\":{configuration.Width},\"height\":{configuration.Height},\"startMs\":{startMs:0.###}{clock}}}");
+                $"{{\"type\":\"init\",\"codec\":\"{configuration.CodecString}\",\"width\":{configuration.Width},\"height\":{configuration.Height},\"startMs\":{startMs:0.###}{backlog}{clock}}}");
             _writer = writer;
             _held = unit;
             return [new LiveMessage(true, Encoding.UTF8.GetBytes(description)), new LiveMessage(false, writer.CreateInitSegment())];

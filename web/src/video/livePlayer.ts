@@ -23,16 +23,31 @@
  * both connections also know the camera's clock (and the two agree within
  * CLOCK_AGREEMENT_MS, which a camera that keeps one clock does), they are lined up on that. A server that does not say it gets what Task 33 did: the two change
  * places when the next element has its first picture (`loadeddata`).
+ *
+ * With nothing on screen there is nothing to line up with, and the server's first burst starts
+ * at a keyframe that may be a whole group of pictures old. So the first picture is the live
+ * moment: where the burst ends (`backlogMs`), less the live edge, decoded out of sight from that
+ * keyframe (`MsePlayer`'s `startAt`); never the old keyframe shown as live and then a jump
+ * (Task 37). A big stream with a long group of pictures takes long to decode that far; a
+ * `leadIn` (the camera's sub stream) is shown first then, and the stream asked for takes over
+ * from it by the hand-over.
  */
 import { canPlay, mimeType } from './codecs';
 import { HandOver, type FramedVideo } from './handOver';
 import { LiveStream, type LiveInit, type LiveState, type WebSocketLike } from './liveStream';
-import { MsePlayer, type MediaSourceClass } from './mse';
+import { LIVE_EDGE_SECONDS, MsePlayer, type MediaSourceClass } from './mse';
 
-/** How long a switch to another stream may take to have a decoded picture. */
+/**
+ * A switch to another stream without a decoded picture by then is said to be slow
+ * (`onSwitchFailed` with `slow`): it goes on, and the picture on screen plays on meanwhile.
+ */
 export const SWITCH_START_MS = 3000;
-/** How long a switch may take in all, lining up included (a group of pictures of 15 s decodes slowly). */
-export const SWITCH_LIMIT_MS = 10_000;
+/**
+ * How long a switch may take in all, lining up included, before it is given up (`timeout`). A
+ * long group of pictures decoded beside other cameras on a busy page takes seconds, and a view
+ * asked for main is for main (owner ruling 2026-10-16): about 30 s.
+ */
+export const SWITCH_LIMIT_MS = 30_000;
 /**
  * Two streams whose offsets from the camera's clock differ by more than this are not taken to
  * share one clock (a camera that sends no time, or a wrong one, in its sender reports): they
@@ -47,9 +62,25 @@ export const PREPARE_IDLE_MS = 15_000;
  * in front shows a blank frame (measured in Chrome 155: one frame at every change).
  */
 export const RETIRE_MS = 250;
+/**
+ * A first picture is moved to the live moment when that skips at least this much of the burst
+ * (see `LiveInit.backlogMs`); a burst shorter than the live edge plus this starts at its keyframe.
+ */
+export const FIRST_PICTURE_SKIP_SECONDS = 0.05;
+/**
+ * A lead-in without a picture after this long is given up and the stream asked for starts by
+ * itself. Measured: a sub lead-in shows in 27-76 ms median, 156 ms at most (Task 37).
+ */
+export const LEAD_IN_LIMIT_MS = 1000;
 
 /** Why a switch to another stream gave up. */
-export type SwitchFailure = 'unsupported' | 'unavailable' | 'unreachable' | 'failed' | 'timeout';
+/**
+ * Why a switch to another stream gave up, or (`slow`) why it has not happened yet: the stream
+ * on screen was held as long as a picture may stand still and now plays on, while the other one
+ * is still being decoded. A slow switch goes on, and takes over when it can.
+ */
+export type SwitchFailure =
+  'unsupported' | 'unavailable' | 'unreachable' | 'failed' | 'timeout' | 'slow';
 
 export interface LivePlayerOptions {
   /** The WebSocket address of the stream to start with. */
@@ -78,6 +109,18 @@ export interface LivePlayerOptions {
   onShowing?: (url: string) => void;
   /** A switch to `url` gave up; the picture stays where it was. For `unsupported` the detail is the codec. */
   onSwitchFailed?: (url: string, reason: SwitchFailure, detail?: string) => void;
+  /**
+   * Another stream of the camera to show first, while `url` has nothing on screen to hand over
+   * from: the sub stream of a camera opened large on main. Small, it is decoded to the live
+   * moment at once; `url` then takes over from it by the hand-over, as from any picture on
+   * screen. A lead-in that has no picture to show is given up, and `url` starts by itself.
+   */
+  leadIn?: { url: string; codec: string | null };
+  /**
+   * The element `index` is to be hidden (true) while its first picture is decoded up to the live
+   * moment, and shown again (false). Without it the element stays as it is.
+   */
+  onHidden?: (index: 0 | 1, hidden: boolean) => void;
 }
 
 /** One stream: its address and its connection, which reconnects by itself. */
@@ -99,6 +142,17 @@ interface Attached {
   /** Removes a `loadeddata` listener of the hand-over without times. */
   forget: (() => void) | null;
   loaded: boolean;
+  /** Removes the listeners that wait for a lead-in's first picture. */
+  unwatch: (() => void) | null;
+  /**
+   * A first picture started at the live moment (`startAt`) that is not live yet: hidden while it
+   * is decoded, then behind its edge until its player has caught up. Said as "catchingUp".
+   */
+  catchingUp: boolean;
+  /** Its player has caught up (`MsePlayer.onCaughtUp`); its element may still be hidden. */
+  caughtUp: boolean;
+  /** Its element is hidden (`onHidden`). */
+  hidden: boolean;
 }
 
 export class LivePlayer {
@@ -118,6 +172,11 @@ export class LivePlayer {
   private retired: { player: MsePlayer; timer: ReturnType<typeof setTimeout> } | null = null;
   /** Where the playhead was when a stream last asked whether the picture moves, by line. */
   private marks = new WeakMap<Line, number>();
+  /** While a lead-in is shown first: the stream it leads to, switched to at its first picture. */
+  private leadingTo: { url: string; codec: string | null } | null = null;
+  private leadInTimer: ReturnType<typeof setTimeout> | null = null;
+  /** The switch already said to be slow, so that it is said once. */
+  private saidSlow: Line | null = null;
 
   constructor(private readonly options: LivePlayerOptions) {}
 
@@ -127,6 +186,11 @@ export class LivePlayer {
   }
 
   start(): void {
+    this.startWith(true);
+  }
+
+  /** `leadIn: false` starts on the stream asked for, this once: a lead-in was given up. */
+  private startWith(leadIn: boolean): void {
     this.stop();
     const { mediaSource, codec, onState } = this.options;
     if (mediaSource === null) {
@@ -137,13 +201,34 @@ export class LivePlayer {
       onState('unsupported', codec);
       return;
     }
-    this.shown = this.line(this.options.url);
-    this.options.onShowing?.(this.options.url);
+    const lead = leadIn ? this.options.leadIn : undefined;
+    const first =
+      lead !== undefined &&
+      lead.url !== this.options.url &&
+      (lead.codec === null || canPlay(lead.codec, mediaSource))
+        ? lead.url
+        : this.options.url;
+    if (first !== this.options.url) {
+      this.leadingTo = { url: this.options.url, codec: codec ?? null };
+      // A lead-in is for speed: one that has not even described its stream by then is given
+      // up. One whose media flows is kept until its picture or its failure: it may be decoding
+      // a long group of pictures out of sight, beside others, and main from nothing is slower.
+      this.leadInTimer = setTimeout(() => {
+        this.leadInTimer = null;
+        if (this.leadingTo === null || this.current !== null) return;
+        this.startWith(false);
+      }, LEAD_IN_LIMIT_MS);
+    }
+    this.shown = this.line(first);
+    this.options.onShowing?.(first);
     this.shown.stream.start();
   }
 
   /** Closes every socket and releases both video elements and every media source. */
   stop(): void {
+    this.leadingTo = null;
+    if (this.leadInTimer !== null) clearTimeout(this.leadInTimer);
+    this.leadInTimer = null;
     // Nothing comes back: a stream stopped for a switch stays stopped.
     this.shownHalted = false;
     this.dropIncoming();
@@ -159,6 +244,12 @@ export class LivePlayer {
    * this device cannot play. The address on screen cancels a switch that has not happened.
    */
   switchTo(url: string, codec: string | null = null): void {
+    if (this.leadingTo !== null) {
+      // The lead-in is up, or coming: it hands over to that stream itself. Another one is
+      // asked for directly, from the lead-in's picture if there is one.
+      if (url === this.leadingTo.url) return;
+      this.leadingTo = null;
+    }
     if (this.shown === null || this.current === null) {
       // Nothing on screen to keep: start over on the other stream.
       this.options.url = url;
@@ -257,7 +348,7 @@ export class LivePlayer {
     this.timers.push(
       setTimeout(() => {
         if (this.incoming === line && !(this.next?.line === line && this.next.loaded)) {
-          this.giveUp(line, 'timeout');
+          this.slow(line);
         }
       }, SWITCH_START_MS),
       setTimeout(() => {
@@ -286,12 +377,43 @@ export class LivePlayer {
       return;
     }
     if (line !== this.shown) return;
+    if (
+      this.leadingTo !== null &&
+      (state === 'waiting' ||
+        state === 'reconnecting' ||
+        state === 'failed' ||
+        state === 'unsupported')
+    ) {
+      // A lead-in without a picture: the stream asked for starts by itself instead, this once.
+      this.startWith(false);
+      return;
+    }
     // Final states: nothing will play here until the tile is started again.
     if (state === 'unsupported' || state === 'signedOut') {
       this.dropIncoming();
       this.release();
     }
+    // A picture not live yet is not called live (see `Attached.catchingUp`).
+    if (state === 'playing' && this.current?.line === line && this.current.catchingUp) {
+      this.options.onState('catchingUp');
+      return;
+    }
     this.options.onState(state, detail);
+  }
+
+  /** A first picture that was catching up is live now: hidden no more, and at its edge. */
+  private settleCatchUp(attached: Attached): void {
+    if (!attached.catchingUp || !attached.caughtUp || attached.hidden) return;
+    attached.catchingUp = false;
+    const said = attached.line.state;
+    if (this.current === attached && said?.[0] === 'playing') this.options.onState(...said);
+  }
+
+  /** A committed switch is slow: said once per switch, and it goes on. */
+  private slow(line: Line): void {
+    if (line !== this.incoming || !this.committed || this.saidSlow === line) return;
+    this.saidSlow = line;
+    this.options.onSwitchFailed?.(line.url, 'slow');
   }
 
   /** A switch failed: let the other stream go, and keep (or bring back) the one on screen. */
@@ -320,9 +442,20 @@ export class LivePlayer {
     const video = this.options.videos[index];
     // The element behind may still hold the picture before the last change of places.
     this.stopRetired();
+    // Nothing on screen: the first picture is the live moment, not the burst's keyframe, which
+    // may be a group of pictures old. With something on screen the hand-over lines it up.
+    const cold = this.current === null;
+    const ahead = init.backlogMs === null ? 0 : init.backlogMs / 1000 - LIVE_EDGE_SECONDS;
+    const startAt = cold && ahead >= FIRST_PICTURE_SKIP_SECONDS ? ahead : undefined;
     const player = new MsePlayer(video, Source, {
       live: true,
-      steered: this.current !== null,
+      steered: !cold,
+      startAt,
+      // Called only once `attached`, below, exists: after its first frames are in.
+      onCaughtUp: () => {
+        attached.caughtUp = true;
+        this.settleCatchUp(attached);
+      },
       onFailed: (reason) => {
         // Only the player being fed can fail the stream; an old picture left standing cannot.
         if (this.fed(line)?.player === player) line.stream.fail(reason);
@@ -337,6 +470,10 @@ export class LivePlayer {
       handOver: null,
       forget: null,
       loaded: false,
+      unwatch: null,
+      catchingUp: startAt !== undefined,
+      caughtUp: false,
+      hidden: false,
     };
     this.marks.set(line, 0);
     void player.start(mimeType(init.codec));
@@ -345,6 +482,7 @@ export class LivePlayer {
     if (current === null) {
       this.current = attached;
       this.options.onFront(index);
+      this.watchFirstPicture(attached, video, startAt !== undefined);
       return true;
     }
     this.next = attached;
@@ -379,22 +517,79 @@ export class LivePlayer {
         onReady: () => {
           this.swap(attached);
         },
+        onOverdue: () => {
+          this.slow(line);
+          // The picture on screen was held, and is behind: catching up until it is live again.
+          const front = this.current;
+          if (front?.player.catchingUp === true) {
+            front.catchingUp = true;
+            front.caughtUp = false;
+            if (front.line.state?.[0] === 'playing') this.options.onState('catchingUp');
+          }
+        },
       });
     }
     return true;
+  }
+
+  /**
+   * Until the first picture is decoded at the live moment the element is hidden (`onHidden`):
+   * Chrome now and then draws the burst's keyframe while it decodes towards that moment (seen
+   * in 1 of 144 tiles of nine opening together at a 15 s GOP). Then a lead-in hands over to the
+   * stream asked for.
+   */
+  private watchFirstPicture(attached: Attached, video: FramedVideo, hide: boolean): void {
+    if (this.leadingTo === null && !hide) return;
+    const { index } = attached;
+    if (hide) {
+      attached.hidden = true;
+      this.options.onHidden?.(index, true);
+    }
+    const check = () => {
+      if (video.readyState < 2 || video.seeking) return;
+      attached.unwatch?.();
+      if (this.current !== attached) return;
+      const to = this.leadingTo;
+      if (to !== null && attached.line === this.shown) {
+        // The lead-in has its picture: the stream asked for takes over from it.
+        this.leadingTo = null;
+        this.switchTo(to.url, to.codec);
+      }
+    };
+    video.addEventListener('loadeddata', check);
+    video.addEventListener('seeked', check);
+    attached.unwatch = () => {
+      video.removeEventListener('loadeddata', check);
+      video.removeEventListener('seeked', check);
+      attached.unwatch = null;
+      if (!hide) return;
+      attached.hidden = false;
+      this.options.onHidden?.(index, false);
+      this.settleCatchUp(attached);
+    };
   }
 
   /** The next picture takes the place of the one on screen. */
   private swap(attached: Attached): void {
     if (this.next !== attached) return;
     attached.forget?.();
+    // A hand-over that held the front too long changed places without lining up: the new
+    // picture is behind its edge, and is not called live until it has caught up.
+    const overdue = attached.handOver?.isOverdue === true;
     attached.handOver?.cancel();
     attached.handOver = null;
     const old = this.current;
+    old?.unwatch?.();
     this.current = attached;
     this.next = null;
     // Gently: it plays on from where it was lined up, and catches up with its edge by speed.
-    attached.player.steer(false, true);
+    // After an overdue hand-over patiently: it may be seconds behind, and is never to jump while
+    // said to be live (see MsePlayer's PATIENT_RATE).
+    attached.player.steer(false, true, overdue);
+    if (overdue && attached.player.markCatchingUp()) {
+      attached.catchingUp = true;
+      attached.caughtUp = false;
+    }
     this.options.onFront(attached.index);
     if (old) this.retire(old.player);
     if (attached.line === this.incoming) {
@@ -403,10 +598,12 @@ export class LivePlayer {
       this.shown = attached.line;
       this.incoming = null;
       this.committed = false;
+      this.saidSlow = null;
       this.shownHalted = false;
       this.options.onShowing?.(attached.line.url);
       const said = attached.line.state;
-      if (said) this.options.onState(said[0], said[1]);
+      if (said?.[0] === 'playing' && attached.catchingUp) this.options.onState('catchingUp');
+      else if (said) this.options.onState(said[0], said[1]);
     }
   }
 
@@ -439,6 +636,7 @@ export class LivePlayer {
     this.clearTimers();
     this.incoming = null;
     this.committed = false;
+    this.saidSlow = null;
     line.stream.stop();
     if (this.next?.line === line) this.dropNext();
     if (this.shownHalted && this.shown !== null) {
@@ -482,6 +680,7 @@ export class LivePlayer {
   private release(): void {
     this.stopRetired();
     this.dropNext();
+    this.current?.unwatch?.();
     this.current?.player.stop();
     this.current = null;
   }

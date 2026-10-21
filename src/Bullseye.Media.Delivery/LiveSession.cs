@@ -118,11 +118,13 @@ public static class LiveSession
     private static async Task<WebSocketCloseStatus> PumpAsync(WebSocket socket, LiveSubscription subscription, TimeSpan sendLimit, CancellationToken leaving)
     {
         TimeSpan? told = subscription.CameraOffset;
-        var fragmenter = new LiveFragmenter(subscription.Configuration, told);
+        IReadOnlyList<AccessUnit> backlog = subscription.Backlog;
+        // How far the backlog reaches: the viewer starts its picture there, at the live moment.
+        TimeSpan? reach = backlog.Count == 0 ? null : backlog[^1].Time.Since(backlog[0].Time);
+        var fragmenter = new LiveFragmenter(subscription.Configuration, told, reach);
 
         // Once the subscription has ended, nothing more is sent: what is still queued is behind
         // the live edge the viewer is about to reconnect to.
-        IReadOnlyList<AccessUnit> backlog = subscription.Backlog;
         for (int i = 0; i < backlog.Count && subscription.End == LiveEnd.None; i++)
         {
             await SendAsync(socket, fragmenter.Push(backlog[i]), sendLimit, leaving).ConfigureAwait(false);
