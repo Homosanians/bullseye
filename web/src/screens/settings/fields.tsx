@@ -62,6 +62,8 @@ const CHOICE_WORDS: Record<string, string> = {
   equal: 'Equal',
   indefinite: 'Indefinitely',
   none: 'No preset',
+  trust_on_first_use: 'Trust on first use',
+  require_trusted: 'Require a trusted certificate',
 };
 
 export interface Caption {

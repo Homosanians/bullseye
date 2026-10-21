@@ -1,5 +1,7 @@
 import { Search } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { useApi } from '../../api/context';
+import inputStyles from '../../components/TextInput.module.css';
 import type { Health, HealthAlert } from '../../api/types';
 import { Badge } from '../../components/Badge';
 import { Callout } from '../../components/Callout';
@@ -845,6 +847,119 @@ export function GeneralPrivacyCard({ scope }: SectionProps) {
   );
 }
 
+// ---------- Cameras: finding them and trusting their certificates ----------
+
+export const CAMERAS_PATHS = [
+  'discovery.multicast',
+  'discovery.network_scan',
+  'discovery.network_scan_range',
+  'cameras.tls_trust',
+] as const;
+
+/** Certificate trust. There is no "accept any certificate". */
+export const TLS_TRUST_CHOICES = [
+  { value: 'trust_on_first_use', label: 'Trust on first use' },
+  { value: 'require_trusted', label: 'Require a trusted certificate' },
+];
+
+export const TLS_TRUST_INFO =
+  'Cameras reached over HTTPS often have a certificate they made themselves. Trust on first use shows its fingerprint when the camera is added; once you trust it, only that certificate is accepted from the camera. Require a trusted certificate accepts only a certificate from an authority this box trusts.';
+
+/** The network a scan covers: typed as text, empty for the box's own network. */
+function ScanRangeSetting({ scope, suggested }: SectionProps & { suggested: string | null }) {
+  const path = 'discovery.network_scan_range';
+  const stored = scope.stored(path);
+  if (!stored) return null;
+  const label = 'Network to scan';
+  const value = choiceText(current(scope, path));
+  return (
+    <SettingRow
+      label={label}
+      info="A private network such as 192.168.1.0/24, at most a /22. Empty: the box's own network, or the one of its address in BULLSEYE_CERT_ADDRESSES."
+      path={path}
+      error={scope.errors[path]}
+      {...caption(scope, 'global', path, label, (saved) =>
+        choiceText(saved) === '' ? "the box's network" : choiceText(saved),
+      )}
+    >
+      {(ids) => (
+        <div
+          className={`${inputStyles.input} ${ids.invalid ? inputStyles.invalid : ''} ${styles.select}`}
+        >
+          <input
+            id={ids.controlId}
+            name="network-scan-range"
+            autoComplete="off"
+            spellCheck={false}
+            autoCapitalize="off"
+            placeholder={suggested ?? '192.168.1.0/24'}
+            aria-invalid={ids.invalid ? true : undefined}
+            aria-describedby={ids.describedBy}
+            value={value}
+            onChange={(event) => {
+              scope.setDraft(path, { text: event.target.value, wire: event.target.value.trim(), complete: true });
+            }}
+          />
+        </div>
+      )}
+    </SettingRow>
+  );
+}
+
+/** Settings › Cameras › Finding cameras: how Add camera looks for cameras. */
+export function FindingCamerasCard({ scope }: SectionProps) {
+  const api = useApi();
+  const [suggested, setSuggested] = useState<string | null>(null);
+  useEffect(() => {
+    let current = true;
+    api.getScanNetworks().then(
+      (networks) => {
+        if (current) setSuggested(networks.suggested);
+      },
+      () => undefined,
+    );
+    return () => {
+      current = false;
+    };
+  }, [api]);
+  return (
+    <SettingGroup title="Finding cameras">
+      <OnOffSetting
+        scope={scope}
+        layer="global"
+        path="discovery.multicast"
+        label="Multicast discovery"
+        info="Add camera asks the network for ONVIF cameras (WS-Discovery). It does not cross subnets, or a container's bridge network."
+      />
+      <OnOffSetting
+        scope={scope}
+        layer="global"
+        path="discovery.network_scan"
+        label="Whole network scan"
+        info="Add camera also scans every address of the network below for ONVIF cameras when it opens. Off, the scan stays a button in Add camera."
+      />
+      <ScanRangeSetting scope={scope} suggested={suggested} />
+    </SettingGroup>
+  );
+}
+
+/** Settings › Cameras › Certificates: how a camera's HTTPS certificate is trusted. */
+export function CertificatesCard({ scope }: SectionProps) {
+  return (
+    <SettingGroup title="Certificates">
+      <ChoiceSetting
+        scope={scope}
+        layer="global"
+        path="cameras.tls_trust"
+        label="Certificate trust"
+        info={TLS_TRUST_INFO}
+        look="radios"
+        choices={TLS_TRUST_CHOICES}
+      />
+    </SettingGroup>
+  );
+}
+
 // ---------- System ----------
 
 const SEVERITY = { warning: 3, error: 4 } as const;
@@ -945,6 +1060,7 @@ const RECORDING_WHERE = { where: 'Recording', href: `${areaHref('settings')}/rec
 const STORAGE_WHERE = { where: 'Storage', href: `${areaHref('settings')}/storage/storage` };
 const RETENTION_WHERE = { where: 'Retention', href: `${areaHref('settings')}/storage/retention` };
 const GENERAL_WHERE = { where: 'General', href: `${areaHref('settings')}/general` };
+const CAMERAS_WHERE = { where: 'Cameras', href: `${areaHref('settings')}/cameras` };
 
 /** Where each global setting's row is: a refusal of one not in the page links to it. */
 export const SETTING_PLACES: Readonly<Record<string, SettingPlace>> = {
@@ -973,6 +1089,10 @@ export const SETTING_PLACES: Readonly<Record<string, SettingPlace>> = {
   'privacy.jurisdiction': { label: 'Jurisdiction preset', ...GENERAL_WHERE },
   'analysis.face_recognition': { label: 'Face recognition', ...GENERAL_WHERE },
   'analysis.unknown_face_days': { label: 'Faces of unknown people', ...GENERAL_WHERE },
+  'discovery.multicast': { label: 'Multicast discovery', ...CAMERAS_WHERE },
+  'discovery.network_scan': { label: 'Whole network scan', ...CAMERAS_WHERE },
+  'discovery.network_scan_range': { label: 'Network to scan', ...CAMERAS_WHERE },
+  'cameras.tls_trust': { label: 'Certificate trust', ...CAMERAS_WHERE },
 };
 
 /** The settings of the global layer's rows, by the section that shows them. */
@@ -981,4 +1101,5 @@ export const SECTION_PATHS: Readonly<Record<string, readonly string[]>> = {
   recording: RECORDING_PATHS,
   storage: STORAGE_PATHS,
   retention: RETENTION_PATHS,
+  cameras: CAMERAS_PATHS,
 };
