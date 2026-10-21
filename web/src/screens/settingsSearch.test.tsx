@@ -412,6 +412,38 @@ describe('moving through the results', () => {
     expect(field()).toHaveValue('');
   });
 
+  test('a result on the page the search began on, chosen by keyboard, closes the search and focuses its row', async () => {
+    const user = userEvent.setup();
+    window.location.hash = '#/settings/recording';
+    renderSettings();
+    await screen.findByRole('form', { name: 'Recording' });
+    await user.type(field(), 'segment length');
+    await results();
+    await user.keyboard('{ArrowDown}{Enter}');
+    expect(window.location.hash).toBe('#/settings/recording');
+    await waitFor(() => {
+      expect(screen.getByRole('spinbutton', { name: 'Segment length' })).toHaveFocus();
+    });
+    expect(field()).toHaveValue('');
+    expect(screen.queryByRole('list', { name: 'Settings found' })).not.toBeInTheDocument();
+  });
+
+  test('a result on the page the search began on, clicked, closes the search and focuses its row', async () => {
+    const user = userEvent.setup();
+    window.location.hash = '#/settings/storage/storage';
+    renderSettings();
+    await screen.findByRole('form', { name: 'Storage' });
+    await user.type(field(), 'locked clips');
+    await user.click(
+      within(await results()).getByRole('link', { name: 'Storage & Retention › Storage › Space' }),
+    );
+    expect(window.location.hash).toBe('#/settings/storage/storage');
+    await waitFor(() => {
+      expect(screen.getByRole('spinbutton', { name: 'Warn about locked clips at' })).toHaveFocus();
+    });
+    expect(field()).toHaveValue('');
+  });
+
   test('Enter in the field goes to the first card', async () => {
     const user = userEvent.setup();
     window.location.hash = '#/settings?q=segment%20length';

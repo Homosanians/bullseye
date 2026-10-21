@@ -213,7 +213,8 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
 
   /**
    * A result chosen: its page, scrolled to the row found, which takes the focus. The search
-   * closes with the change of address (a refused change keeps it open).
+   * closes with the change of address (a refused change keeps it open), or at once when the
+   * card is on the page the search began on.
    */
   function jump(card: SearchCard, key: string | null) {
     pendingJump.current = {
@@ -223,6 +224,9 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
       asked: null,
     };
     navigate(card.href);
+    // On the page the search began on, the path does not change (typing wrote the address
+    // without a change of route), so the search closes here.
+    if (searchAddress(where, '') === card.href) setQuery('');
   }
 
   // Once the page of a chosen result is drawn: the first of its rows that is drawn takes the

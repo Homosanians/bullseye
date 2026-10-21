@@ -1,11 +1,11 @@
 import { areaHref } from '../../areas';
 import { choiceText, describeValue } from '../fields';
 import type { SettingsScope } from '../useSettingsScope';
+import { words } from './match';
+import type { IndexedRow } from './rank';
 
 /** What the index reads of a settings layer: the saved values only. */
 export type SavedSettings = Pick<SettingsScope, 'stored'>;
-import { words } from './match';
-import type { IndexedRow } from './rank';
 
 /*
  * What the settings search finds: every row of the global settings pages, by the card it is in.
