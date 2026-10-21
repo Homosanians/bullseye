@@ -598,6 +598,16 @@
   overflow-wrap: anywhere;
 }
 
+/* The trusted and the new certificate, one above the other, each under its heading. */
+.certificateSide {
+  margin-top: var(--space-4);
+}
+
+.certificateHeading {
+  margin: 0;
+  font-weight: var(--font-weight-bold);
+}
+
 /* The fingerprint in lines of eight pairs, the digits lined up. */
 .fingerprint {
   display: flex;

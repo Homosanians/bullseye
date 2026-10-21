@@ -370,7 +370,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     key: 'cameras.tls_trust',
     card: 'cameras.certificates',
     label: 'Certificate trust',
-    help: 'Cameras reached over HTTPS often have a certificate they made themselves. Trust on first use shows its fingerprint when the camera is added; once you trust it, only that certificate is accepted from the camera. Require a trusted certificate accepts only a certificate from an authority this box trusts.',
+    help: 'Cameras reached over HTTPS often have a self-signed certificate. Trust on first use shows its fingerprint when the camera is added; once you trust it, only that certificate is accepted from the camera. Require a trusted certificate accepts only a certificate from an authority this box trusts.',
     options: ['Trust on first use', 'Require a trusted certificate'],
     keywords: ['https', 'tls', 'ssl', 'self-signed', 'fingerprint', 'pin', 'tofu', 'security'],
   },

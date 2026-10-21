@@ -863,7 +863,7 @@ export const TLS_TRUST_CHOICES = [
 ];
 
 export const TLS_TRUST_INFO =
-  'Cameras reached over HTTPS often have a certificate they made themselves. Trust on first use shows its fingerprint when the camera is added; once you trust it, only that certificate is accepted from the camera. Require a trusted certificate accepts only a certificate from an authority this box trusts.';
+  'Cameras reached over HTTPS often have a self-signed certificate. Trust on first use shows its fingerprint when the camera is added; once you trust it, only that certificate is accepted from the camera. Require a trusted certificate accepts only a certificate from an authority this box trusts.';
 
 /** The network a scan covers: typed as text, empty for the box's own network. */
 function ScanRangeSetting({ scope, suggested }: SectionProps & { suggested: string | null }) {
@@ -897,7 +897,11 @@ function ScanRangeSetting({ scope, suggested }: SectionProps & { suggested: stri
             aria-describedby={ids.describedBy}
             value={value}
             onChange={(event) => {
-              scope.setDraft(path, { text: event.target.value, wire: event.target.value.trim(), complete: true });
+              scope.setDraft(path, {
+                text: event.target.value,
+                wire: event.target.value.trim(),
+                complete: true,
+              });
             }}
           />
         </div>

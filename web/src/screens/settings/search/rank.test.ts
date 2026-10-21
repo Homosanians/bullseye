@@ -85,7 +85,9 @@ describe('realistic searches and typos', () => {
     ['them', ['general.theme']],
     ['dark', ['general.theme']],
     ['lock', ['storage.space']],
-    ['user', []],
+    // One slip from "use" in "Trust on first use", the usual name of that choice; nothing else.
+    ['user', ['cameras.certificates']],
+    ['account', []],
     ['time zone', []],
     ['ssd', ['storage.space']],
     ['hard drive', ['storage.space']],
