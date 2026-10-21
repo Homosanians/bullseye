@@ -21,6 +21,7 @@ public class SettingsResolverTests
     private static readonly RecordingMode[] Modes = [RecordingMode.EventsOnly, RecordingMode.Never, RecordingMode.EventsOnly];
     private static readonly RecordedStreams[] StreamChoices = [RecordedStreams.Main, RecordedStreams.Sub, RecordedStreams.Main];
     private static readonly SlowDiskPriority[] Priorities = [SlowDiskPriority.ProtectHighQuality, SlowDiskPriority.Equal, SlowDiskPriority.ProtectHighQuality];
+    private static readonly CameraTlsTrust[] Trusts = [CameraTlsTrust.RequireTrusted, CameraTlsTrust.TrustOnFirstUse, CameraTlsTrust.RequireTrusted];
 
     private static readonly Dictionary<string, Probe> Probes = new Probe[]
     {
@@ -48,6 +49,10 @@ public class SettingsResolverTests
         new(SettingCatalog.FaceRecognition, (l, n) => l with { FaceRecognition = n != 2 }, s => s.FaceRecognition, n => n != 2),
         new(SettingCatalog.Jurisdiction, (l, n) => l with { Jurisdiction = $"preset-{n}" }, s => s.Jurisdiction, n => $"preset-{n}"),
         new(SettingCatalog.UnknownFaceDays, (l, n) => l with { UnknownFaceRetention = Faces(n) }, s => s.UnknownFaceRetention, n => Faces(n)),
+        new(SettingCatalog.TlsTrust, (l, n) => l with { TlsTrust = Trusts[n - 1] }, s => s.TlsTrust, n => Trusts[n - 1]),
+        new(SettingCatalog.Multicast, (l, n) => l with { Multicast = n == 2 }, s => s.Multicast, n => n == 2),
+        new(SettingCatalog.NetworkScan, (l, n) => l with { NetworkScan = n != 2 }, s => s.NetworkScan, n => n != 2),
+        new(SettingCatalog.NetworkScanRange, (l, n) => l with { NetworkScanRange = $"192.168.{n}.0/24" }, s => s.NetworkScanRange, n => $"192.168.{n}.0/24"),
     }.ToDictionary(probe => probe.Info.Path, StringComparer.Ordinal);
 
     public static TheoryData<string, bool, bool, bool> EveryLayerCombination
@@ -145,6 +150,13 @@ public class SettingsResolverTests
 
         // Face recognition is off until switched on.
         Assert.False(d.FaceRecognition);
+
+        // A camera's HTTPS certificate is trusted on first use. Multicast
+        // discovery is on, the network scan off, and its range is the box's own network.
+        Assert.Equal(CameraTlsTrust.TrustOnFirstUse, d.TlsTrust);
+        Assert.True(d.Multicast);
+        Assert.False(d.NetworkScan);
+        Assert.Equal(string.Empty, d.NetworkScanRange);
 
         // Nothing is switched off or added until someone does so.
         Assert.Empty(d.DisabledAlertRules);

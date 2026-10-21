@@ -88,6 +88,22 @@ public sealed record SettingsLayer
     public bool? FaceRecognition { get; init; }
 
     public UnknownFaceRetention? UnknownFaceRetention { get; init; }
+
+    /// <summary><c>cameras.tls_trust</c>: how a camera's HTTPS certificate is trusted.</summary>
+    public CameraTlsTrust? TlsTrust { get; init; }
+
+    /// <summary><c>discovery.multicast</c>: WS-Discovery when Add camera opens. Global only.</summary>
+    public bool? Multicast { get; init; }
+
+    /// <summary><c>discovery.network_scan</c>: the unicast network scan when Add camera opens. Global only.</summary>
+    public bool? NetworkScan { get; init; }
+
+    /// <summary>
+    /// <c>discovery.network_scan_range</c>: the network that scan covers, as <c>192.168.1.0/24</c>;
+    /// the empty text means the box's own network. Global only. Which networks are allowed is the
+    /// scan's own rule, which the host checks before saving.
+    /// </summary>
+    public string? NetworkScanRange { get; init; }
 }
 
 /// <summary>
@@ -151,6 +167,15 @@ public sealed record EffectiveSettings
 
     public required UnknownFaceRetention UnknownFaceRetention { get; init; }
 
+    public required CameraTlsTrust TlsTrust { get; init; }
+
+    public required bool Multicast { get; init; }
+
+    public required bool NetworkScan { get; init; }
+
+    /// <summary>Empty: the box's own network.</summary>
+    public required string NetworkScanRange { get; init; }
+
     /// <summary>How long event footage is kept: its own number, or the total age when unset.</summary>
     public int EventRetentionDays => RetentionEventDays ?? RetentionTotalDays;
 
@@ -198,6 +223,10 @@ public sealed record EffectiveSettings
         Jurisdiction = Jurisdiction,
         FaceRecognition = FaceRecognition,
         UnknownFaceRetention = UnknownFaceRetention,
+        TlsTrust = TlsTrust,
+        Multicast = Multicast,
+        NetworkScan = NetworkScan,
+        NetworkScanRange = NetworkScanRange,
     };
 }
 
@@ -238,5 +267,11 @@ public static class BuiltInDefaults
         Jurisdiction = "none",
         FaceRecognition = false,
         UnknownFaceRetention = UnknownFaceRetention.OfDays(14),
+
+        // trust on first use by default. Multicast on, the network scan off.
+        TlsTrust = CameraTlsTrust.TrustOnFirstUse,
+        Multicast = true,
+        NetworkScan = false,
+        NetworkScanRange = string.Empty,
     };
 }

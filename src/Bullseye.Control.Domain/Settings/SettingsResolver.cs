@@ -74,6 +74,10 @@ public static class SettingsResolver
             FaceRecognition = pass.Value(SettingCatalog.FaceRecognition, layer => layer.FaceRecognition, defaults.FaceRecognition),
             Jurisdiction = pass.Reference(SettingCatalog.Jurisdiction, layer => layer.Jurisdiction, defaults.Jurisdiction) ?? "none",
             UnknownFaceRetention = pass.Value(SettingCatalog.UnknownFaceDays, layer => layer.UnknownFaceRetention, defaults.UnknownFaceRetention),
+            TlsTrust = pass.Value(SettingCatalog.TlsTrust, layer => layer.TlsTrust, defaults.TlsTrust),
+            Multicast = pass.Value(SettingCatalog.Multicast, layer => layer.Multicast, defaults.Multicast),
+            NetworkScan = pass.Value(SettingCatalog.NetworkScan, layer => layer.NetworkScan, defaults.NetworkScan),
+            NetworkScanRange = pass.Reference(SettingCatalog.NetworkScanRange, layer => layer.NetworkScanRange, defaults.NetworkScanRange) ?? string.Empty,
         };
 
         return new ResolvedSettings(settings, pass.Sources.AsReadOnly());
