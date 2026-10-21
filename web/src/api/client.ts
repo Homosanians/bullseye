@@ -126,7 +126,10 @@ export interface ApiClient {
   /** Asks one address for a camera that discovery did not list. */
   probeCamera(request: ProbeCameraRequest): Promise<DiscoveredCamera>;
   /** Trusts, for a camera being added, the HTTPS certificate it presented, as the box saw it. */
-  trustCameraCertificate(cameraId: string, request: TrustCertificateRequest): Promise<DiscoveredCamera>;
+  trustCameraCertificate(
+    cameraId: string,
+    request: TrustCertificateRequest,
+  ): Promise<DiscoveredCamera>;
   /** The networks the box offers to scan for cameras. */
   getScanNetworks(): Promise<ScanNetworks>;
   /** Starts a scan of one camera's ports or of a private network. One runs at a time. */

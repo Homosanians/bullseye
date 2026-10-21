@@ -276,7 +276,14 @@ function profile(
   return { token, name, codec, width, height, frameRate };
 }
 
-function toDiscovered({ id, name, model, address, port, secure }: SimulatedCamera): DiscoveredCamera {
+function toDiscovered({
+  id,
+  name,
+  model,
+  address,
+  port,
+  secure,
+}: SimulatedCamera): DiscoveredCamera {
   return { id, name, model, address, port, secure: secure === true };
 }
 
@@ -485,7 +492,8 @@ export function createMockControlPlane(now: number = Date.now()): MockControlPla
   const notShown = (certificate: CameraCertificate | null) =>
     problem(409, 'That is not the certificate the camera presents', {
       type: PROBLEM_CERTIFICATE_NOT_SHOWN,
-      detail: 'Nothing was trusted. Check the fingerprint shown now and trust it if it is the camera\'s.',
+      detail:
+        "Nothing was trusted. Check the fingerprint shown now and trust it if it is the camera's.",
       certificate,
     });
   const untrustedSecure = (camera: SimulatedCamera) =>
@@ -1207,7 +1215,11 @@ export function createMockControlPlane(now: number = Date.now()): MockControlPla
   // parameter are tried first, so "adoptions/manual" is never taken for an adoption's id.
   const routes = ROUTES.map((key) => {
     const [method = '', template = ''] = key.split(' ');
-    return { key, method, pattern: new RegExp(`^${template.replace(/\{(?:id|cameraId)\}/, '([^/]+)')}$`) };
+    return {
+      key,
+      method,
+      pattern: new RegExp(`^${template.replace(/\{(?:id|cameraId)\}/, '([^/]+)')}$`),
+    };
   }).sort((a, b) => Number(a.key.includes('{')) - Number(b.key.includes('{')));
 
   /** The routes that answer without a session. */
@@ -1275,7 +1287,7 @@ export function createMockControlPlane(now: number = Date.now()): MockControlPla
           kind: 'camera-certificate-changed',
           severity: 'warning',
           message:
-            'The camera presents another HTTPS certificate than the one you trusted, so Bullseye does not connect to its ONVIF service with it. Recording goes on. Compare the fingerprints in the camera\'s settings.',
+            "The camera presents another HTTPS certificate than the one you trusted, so Bullseye does not connect to its ONVIF service with it. Recording goes on. Compare the fingerprints in the camera's settings.",
           cameraId,
           since: new Date(now).toISOString(),
         },

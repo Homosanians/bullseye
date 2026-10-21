@@ -137,7 +137,8 @@ export const PROBLEM_CAMERA_ID_RETIRED = 'urn:bullseye:problem:camera-id-retired
  * with `canTrust` the user may trust it by `cameraId` (`POST discovery/cameras/{cameraId}/certificate`),
  * otherwise the detail says why it cannot be added and the hints what can be changed.
  */
-export const PROBLEM_CAMERA_CERTIFICATE_UNTRUSTED = 'urn:bullseye:problem:camera-certificate-untrusted';
+export const PROBLEM_CAMERA_CERTIFICATE_UNTRUSTED =
+  'urn:bullseye:problem:camera-certificate-untrusted';
 /**
  * 409 on the certificate routes: the certificate shown is not the one the camera presents now, or
  * none is waiting to be trusted. Nothing was trusted; `certificate`, when set, is the one it presents.

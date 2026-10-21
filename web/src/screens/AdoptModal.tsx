@@ -3,12 +3,16 @@ import { useCallback, useEffect, useId, useRef, useState, type Ref, type SubmitE
 import { ApiError } from '../api/client';
 import { useApi } from '../api/context';
 import {
+  PROBLEM_CAMERA_CERTIFICATE_UNTRUSTED,
   PROBLEM_CAMERA_LOGIN_REFUSED,
+  PROBLEM_CERTIFICATE_NOT_SHOWN,
   PROBLEM_CAMERA_UNREACHABLE,
   PROBLEM_VALIDATION,
   type Adoption,
+  type CameraCertificate,
   type Device,
   type DiscoveredCamera,
+  type ProblemDetails,
   type Scan,
   type ScanKind,
   type ScanNetworks,
@@ -33,6 +37,7 @@ import {
 } from './CameraLoginFields';
 import { describeError, type ErrorMessage } from './errors';
 import { formatProfile, formatResolution } from './format';
+import { CertificateFacts } from './CertificateFacts';
 import { LiveTile } from './LiveTile';
 import { takeLinkLogin } from './streamLogin';
 import styles from './screens.module.css';
@@ -45,6 +50,8 @@ import styles from './screens.module.css';
 type Step =
   | { name: 'find' }
   | { name: 'login'; camera: DiscoveredCamera }
+  // A camera over HTTPS whose certificate the box does not know yet.
+  | { name: 'trust'; cameraId: string; certificate: CameraCertificate; changed: boolean }
   | { name: 'manual' }
   | { name: 'roles'; adoption: Adoption; manual: boolean }
   // `from` is where Back goes: a camera added by address with one stream has no roles to assign.
@@ -129,6 +136,16 @@ export function AdoptModal({ onClose, onAdopted }: AdoptModalProps) {
     setStep({ name: 'manual' });
   }
 
+  // An HTTPS camera's certificate to check: shown before any login is sent to it.
+  function toTrust(problem: TrustableProblem) {
+    setStep({
+      name: 'trust',
+      cameraId: problem.cameraId,
+      certificate: problem.certificate,
+      changed: problem.changed === true,
+    });
+  }
+
   switch (step.name) {
     case 'find':
       return (
@@ -137,6 +154,7 @@ export function AdoptModal({ onClose, onAdopted }: AdoptModalProps) {
           onPick={(camera) => {
             setStep({ name: 'login', camera });
           }}
+          onCertificate={toTrust}
           onManual={() => {
             setStep({ name: 'manual' });
           }}
@@ -172,6 +190,7 @@ export function AdoptModal({ onClose, onAdopted }: AdoptModalProps) {
         <LoginStep
           camera={step.camera}
           onClose={onClose}
+          onCertificate={toTrust}
           onLoggedIn={(adoption) => {
             // The modal was closed while the camera was still answering: the adoption
             // exists on the server all the same, with the credential, and nobody will use it.
@@ -182,6 +201,23 @@ export function AdoptModal({ onClose, onAdopted }: AdoptModalProps) {
             openAdoption.current = adoption.id;
             setStep({ name: 'roles', adoption, manual: false });
           }}
+        />
+      );
+    case 'trust':
+      return (
+        <TrustStep
+          key={step.certificate.sha256}
+          cameraId={step.cameraId}
+          certificate={step.certificate}
+          changed={step.changed}
+          onClose={onClose}
+          onBack={() => {
+            setStep({ name: 'find' });
+          }}
+          onTrusted={(camera) => {
+            setStep({ name: 'login', camera });
+          }}
+          onOther={toTrust}
         />
       );
     case 'roles':
@@ -223,7 +259,92 @@ export function AdoptModal({ onClose, onAdopted }: AdoptModalProps) {
   }
 }
 
+/** A refusal of a certificate the user may trust on first use, with what the box saw. */
+type TrustableProblem = ProblemDetails & { cameraId: string; certificate: CameraCertificate };
+
+/** The certificate refusal in `error`, when it is one the user may trust (Settings allow it). */
+export function trustable(error: unknown): TrustableProblem | null {
+  if (!(error instanceof ApiError)) return null;
+  const { problem } = error;
+  return problem.type === PROBLEM_CAMERA_CERTIFICATE_UNTRUSTED &&
+    problem.canTrust === true &&
+    problem.cameraId !== undefined &&
+    problem.certificate
+    ? { ...problem, cameraId: problem.cameraId, certificate: problem.certificate }
+    : null;
+}
+
+/**
+ * Trust on first use: the certificate the camera presented, to compare with the
+ * fingerprint its own web page or label shows. Trusting it pins it: Bullseye then accepts only
+ * this certificate from the camera, and only then is its login sent.
+ */
+function TrustStep({
+  cameraId,
+  certificate,
+  changed,
+  onClose,
+  onBack,
+  onTrusted,
+  onOther,
+}: {
+  cameraId: string;
+  certificate: CameraCertificate;
+  changed: boolean;
+  onClose: () => void;
+  onBack: () => void;
+  onTrusted: (camera: DiscoveredCamera) => void;
+  /** The camera presents another certificate now: that one is shown instead. */
+  onOther: (problem: TrustableProblem) => void;
+}) {
+  const api = useApi();
+  const [pending, setPending] = useState(false);
+  const [failure, setFailure] = useState<ErrorMessage | null>(null);
+
+  function trust() {
+    if (pending) return;
+    setPending(true);
+    setFailure(null);
+    api
+      .trustCameraCertificate(cameraId, { sha256: certificate.sha256 })
+      .then(onTrusted, (error: unknown) => {
+        setPending(false);
+        if (error instanceof ApiError && error.problem.type === PROBLEM_CERTIFICATE_NOT_SHOWN) {
+          const other = error.problem.certificate;
+          if (other && other.sha256 !== certificate.sha256) {
+            onOther({ ...error.problem, cameraId, certificate: other, changed: true });
+            return;
+          }
+        }
+        setFailure(describeError(error));
+      });
+  }
+
+  return (
+    <Modal title="Check the camera's certificate" onClose={onClose}>
+      <p className={`${styles.intro} ${styles.textSm}`}>
+        {changed
+          ? 'The camera now presents another certificate than the one shown before. Check this one.'
+          : 'The camera answers over HTTPS with a certificate this box does not know yet.'}{' '}
+        Compare its fingerprint with the one the camera’s own web page or label shows. Once you
+        trust it, Bullseye accepts only this certificate from the camera.
+      </p>
+      <CertificateFacts certificate={certificate} />
+      {failure && <Problem message={failure} />}
+      <ModalActions>
+        <Button block onClick={onBack}>
+          Back
+        </Button>
+        <Button variant="primary" block disabled={pending} onClick={trust}>
+          {pending ? 'Trusting…' : 'Trust this certificate'}
+        </Button>
+      </ModalActions>
+    </Modal>
+  );
+}
+
 type Discovery =
+  | { status: 'off' }
   | { status: 'looking' }
   | { status: 'failed'; error: unknown }
   | { status: 'done'; cameras: DiscoveredCamera[] };
@@ -240,6 +361,10 @@ type ScanView =
 /** What the find step says when multicast discovery found nothing. */
 export const NO_MULTICAST =
   "Automatic discovery needs the box on the cameras' network (host networking on Linux). Scan your network instead.";
+
+/** What the find step says when multicast discovery is switched off in Settings. */
+export const MULTICAST_OFF =
+  'Automatic discovery is off in Settings › Cameras › Finding cameras. Add a camera by its address, or scan your network.';
 
 /** Two found cameras are one when they have the same host and port. */
 const sameCamera = (one: DiscoveredCamera, other: DiscoveredCamera) =>
@@ -268,10 +393,12 @@ function scanWords(scan: Scan): string {
 function FindStep({
   onClose,
   onPick,
+  onCertificate,
   onManual,
 }: {
   onClose: () => void;
   onPick: (camera: DiscoveredCamera) => void;
+  onCertificate: (problem: TrustableProblem) => void;
   onManual: () => void;
 }) {
   const api = useApi();
@@ -292,35 +419,43 @@ function FindStep({
   // True while a scan this step started runs: leaving cancels it.
   const ownScan = useRef(false);
 
+  // Settings › Finding cameras first: multicast discovery only when it is on, and
+  // the network scan at once when that is on. The range offered is the one set there, else the
+  // box's address from its settings, or its own network.
   useEffect(() => {
     let current = true;
-    api.listDiscoveredCameras().then(
-      (cameras) => {
-        if (current) setDiscovery({ status: 'done', cameras });
-      },
-      (error: unknown) => {
-        if (current) setDiscovery({ status: 'failed', error });
-      },
-    );
-    return () => {
-      current = false;
+    const discover = () => {
+      api.listDiscoveredCameras().then(
+        (cameras) => {
+          if (current) setDiscovery({ status: 'done', cameras });
+        },
+        (error: unknown) => {
+          if (current) setDiscovery({ status: 'failed', error });
+        },
+      );
     };
-  }, [api]);
-
-  // The range to offer: the box's address from its settings, or its own network.
-  useEffect(() => {
-    let current = true;
     api.getScanNetworks().then(
       (known) => {
         if (!current) return;
         setNetworks(known);
         setRange((typed) => (typed === '' ? (known.suggested ?? '') : typed));
+        if (known.multicast === false) setDiscovery({ status: 'off' });
+        else discover();
+        if (known.scanOnOpen === true && known.suggested) {
+          setNetworkOpen(true);
+          startScan({ kind: 'network', range: known.suggested });
+        }
       },
-      () => undefined,
+      () => {
+        // Not known: multicast is on by default.
+        if (current) discover();
+      },
     );
     return () => {
       current = false;
     };
+    // Once, when the step opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [api]);
 
   // A running scan is asked how far it is, once a second, until it ends.
@@ -388,6 +523,11 @@ function FindStep({
       .probeCamera(given === undefined ? { address: wanted } : { address: wanted, port: given })
       .then(onPick, (error: unknown) => {
         setProbing(false);
+        const certificate = trustable(error);
+        if (certificate) {
+          onCertificate(certificate);
+          return;
+        }
         setProbeError(error);
         // Nothing answered on the usual ports: every port of the camera can be tried.
         if (
@@ -431,6 +571,7 @@ function FindStep({
           ...scanned.filter((found) => !discovered.some((known) => sameCamera(known, found))),
         ];
   const noneByMulticast = discovered?.length === 0;
+  const networkShown = networkOpen || noneByMulticast || discovery.status === 'off';
   const busy = scan.status === 'running' || scan.status === 'starting';
 
   return (
@@ -444,6 +585,9 @@ function FindStep({
       {discovery.status === 'failed' && <Problem message={describeError(discovery.error)} />}
       {cameras?.length === 0 && <p className={styles.message}>No new cameras were found.</p>}
       {noneByMulticast && <p className={`${styles.wizardNote} ${styles.textSm}`}>{NO_MULTICAST}</p>}
+      {discovery.status === 'off' && (
+        <p className={`${styles.wizardNote} ${styles.textSm}`}>{MULTICAST_OFF}</p>
+      )}
       {cameras && cameras.length > 0 && (
         <ul ref={list} className={styles.cameraList} aria-label="Cameras found">
           {cameras.map((camera) => (
@@ -521,7 +665,7 @@ function FindStep({
       )}
 
       <div className={styles.wizardAlternative}>
-        {networkOpen || noneByMulticast ? (
+        {networkShown ? (
           <form
             className={styles.addByAddress}
             onSubmit={(event) => {
@@ -554,7 +698,7 @@ function FindStep({
             Scan my network
           </Button>
         )}
-        {(networkOpen || noneByMulticast) && (
+        {networkShown && (
           <p className={`${styles.wizardHint} ${styles.textSm}`}>
             A private network such as 192.168.1.0/24, at most a /22.
             {networks?.inContainer
@@ -606,10 +750,12 @@ function LoginStep({
   camera,
   onClose,
   onLoggedIn,
+  onCertificate,
 }: {
   camera: DiscoveredCamera;
   onClose: () => void;
   onLoggedIn: (adoption: Adoption) => void;
+  onCertificate: (problem: TrustableProblem) => void;
 }) {
   const api = useApi();
   const alertId = useId();
@@ -644,6 +790,12 @@ function LoginStep({
       .startAdoption({ cameraId: camera.id, username: username.trim(), password })
       .then(onLoggedIn, (error: unknown) => {
         setPending(false);
+        // The certificate was refused before the login was sent: it is to be checked first.
+        const certificate = trustable(error);
+        if (certificate) {
+          onCertificate(certificate);
+          return;
+        }
         setFailure(describeError(error));
         // The button that was pressed is disabled again (the field is empty), so the focus
         // would be lost: it goes to the field that has to be typed again.
