@@ -33,7 +33,6 @@
  * from it by the hand-over.
  */
 import { canPlay, mimeType } from './codecs';
-import type { ColdStarts } from './coldStarts';
 import { HandOver, type FramedVideo } from './handOver';
 import { LiveStream, type LiveInit, type LiveState, type WebSocketLike } from './liveStream';
 import { LIVE_EDGE_SECONDS, MsePlayer, type MediaSourceClass } from './mse';
@@ -128,17 +127,6 @@ export interface LivePlayerOptions {
    * moment, and shown again (false). Without it the element stays as it is.
    */
   onHidden?: (index: 0 | 1, hidden: boolean) => void;
-  /**
-   * Turns for decoding a first picture, shared by the page's tiles (coldStarts.ts); `order` is
-   * this tile's place among them. Without it every first picture is decoded at once.
-   */
-  coldStarts?: ColdStarts | null;
-  order?: number;
-  /**
-   * Ask the camera for a keyframe for a start with nothing on screen too, not only for a switch
-   * (see `KEYFRAME_QUERY`).
-   */
-  askKeyframeCold?: boolean;
 }
 
 /**
@@ -146,8 +134,9 @@ export interface LivePlayerOptions {
  * (ONVIF SetSynchronizationPoint, sent by the control host where the camera takes it). The media
  * core then starts the connection at that keyframe if it comes within a second, instead of at the
  * cached one, which may be a whole group of pictures old and takes that long to decode. Asked for
- * every stream a picture hands over to (a switch, a prepared stream, a reconnect behind the
- * picture): decoded out of sight while another picture plays, the wait costs nothing on screen.
+ * every other stream a picture hands over to (a switch, a prepared stream, and that stream's own
+ * reconnects): decoded out of sight while another picture plays, the wait costs nothing on
+ * screen. Not asked for a start with nothing on screen: there the wait would be the first picture's.
  */
 export const KEYFRAME_QUERY = 'keyframe=1';
 
@@ -256,7 +245,9 @@ export class LivePlayer {
         this.startWith(false);
       }, LEAD_IN_LIMIT_MS);
     }
-    this.shown = this.line(first, this.options.askKeyframeCold === true);
+    // Not asked for a keyframe: a cached group decodes to a first picture in about 0.1 s for one
+    // tile, and a wait for the camera would take 0.3-0.5 s (Task 49).
+    this.shown = this.line(first, false);
     this.options.onShowing?.(first);
     this.shown.stream.start();
   }
@@ -487,13 +478,10 @@ export class LivePlayer {
     const cold = this.current === null;
     const ahead = init.backlogMs === null ? 0 : init.backlogMs / 1000 - LIVE_EDGE_SECONDS;
     const startAt = cold && ahead >= FIRST_PICTURE_SKIP_SECONDS ? ahead : undefined;
-    const turns = this.options.coldStarts ?? null;
-    const order = this.options.order ?? 0;
     const player = new MsePlayer(video, Source, {
       live: true,
       steered: !cold,
       startAt,
-      takeTurn: turns === null ? undefined : (go) => turns.take(go, order),
       // Called only once `attached`, below, exists: after its first frames are in.
       onCaughtUp: () => {
         attached.caughtUp = true;

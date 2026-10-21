@@ -1,8 +1,8 @@
 /*
- * MsePlayer kept patient during a slow switch, and its turn for a first picture (Task 49).
+ * MsePlayer kept patient during a slow switch, and its keyframes after a moment (Task 49).
  */
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { FakeVideo, deltaFrame, fakeSourceClass, initSegment, keyframe } from './fakes';
+import { FakeVideo, deltaFrame, fakeSourceClass, keyframe } from './fakes';
 import { LIVE_EDGE_SECONDS, MsePlayer, PATIENT_RATE, type MsePlayerOptions } from './mse';
 
 const H264 = 'video/mp4; codecs="avc1.64001F"';
@@ -126,59 +126,6 @@ test('a player let go gently more than three seconds behind catches up patiently
   expect(video.playbackRate).toBe(PATIENT_RATE);
   expect(mse.catchingUp).toBe(true);
   expect(said).toEqual(['catching up']);
-});
-
-test('a first picture waits for its turn before it is decoded, and gives the turn back once it is there', async () => {
-  const turns: string[] = [];
-  const starts: (() => void)[] = [];
-  const { mse, video, buffer } = await live({
-    startAt: 1.5,
-    takeTurn: (start) => {
-      turns.push('asked');
-      starts.push(start);
-      return () => turns.push('given back');
-    },
-  });
-  mse.append(initSegment());
-  mse.append(keyframe());
-  mse.append(deltaFrame());
-  buffer.finish([]);
-  video.readyState = 1;
-  video.emit('loadedmetadata');
-
-  // Waiting for its turn: no seek, and no frame in, so nothing is decoded.
-  expect(turns).toEqual(['asked']);
-  expect(video.seeks).toEqual([]);
-  expect(buffer.appended).toHaveLength(1);
-
-  video.seeking = true;
-  starts[0]?.();
-  expect(video.seeks).toEqual([1.5]);
-  expect(buffer.appended).toHaveLength(2);
-  expect(turns).toEqual(['asked']);
-
-  video.seeked(1.5);
-  expect(turns).toEqual(['asked', 'given back']);
-});
-
-test('a first picture that stops while it waits for its turn gives up the wait', async () => {
-  const turns: string[] = [];
-  const { mse, video, buffer } = await live({
-    startAt: 1.5,
-    takeTurn: () => {
-      turns.push('asked');
-      return () => turns.push('given up');
-    },
-  });
-  mse.append(initSegment());
-  buffer.finish([]);
-  video.readyState = 1;
-  video.emit('loadedmetadata');
-
-  mse.stop();
-
-  expect(turns).toEqual(['asked', 'given up']);
-  expect(video.seeks).toEqual([]);
 });
 
 test('a live player finds the keyframe after a moment as well as before it', async () => {

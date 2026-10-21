@@ -183,12 +183,6 @@ export interface MsePlayerOptions {
    * made it catch up by speed instead of jumping. `onCaughtUp` follows once it is at its edge.
    */
   onCatchingUp?: () => void;
-  /**
-   * For a live player started at `startAt`: asks for its turn to decode its first picture, which
-   * may be seconds of video (see `ColdStarts` in livePlayer.ts). `go` is called when it may; the
-   * function returned gives the turn back, or gives up the wait. Without it the player goes at once.
-   */
-  takeTurn?: (go: () => void) => () => void;
   /** Called once, when the player gives up. Its owner shows why and starts over. */
   onFailed?: (reason: string) => void;
   /**
@@ -236,8 +230,6 @@ export class MsePlayer {
   private awaitingStart = false;
   /** True while a stall or a lag catches up by speed instead of a jump (`keepPatient`). */
   private patience = false;
-  /** Gives back the turn to decode a first picture (`takeTurn`), or gives up waiting for one. */
-  private releaseTurn: (() => void) | null = null;
 
   constructor(
     private readonly video: VideoLike,
@@ -444,7 +436,6 @@ export class MsePlayer {
     this.video.removeEventListener('waiting', this.onWaiting);
     this.video.removeEventListener('loadedmetadata', this.onMetadata);
     this.video.removeEventListener('seeked', this.onFirstSeeked);
-    this.giveTurnBack();
     const buffer = this.buffer;
     this.buffer = null;
     if (buffer) {
@@ -510,35 +501,6 @@ export class MsePlayer {
     if (!this.awaitingStart || this.stopped || this.reason !== null) return;
     if (this.video.readyState < 1) return;
     this.video.removeEventListener('loadedmetadata', this.onMetadata);
-    const takeTurn = this.options.takeTurn;
-    if (takeTurn && this.startAt !== null && !this.steered && this.source.setLiveSeekableRange) {
-      // Its turn to decode first: frames wait in the queue (they are not appended, so nothing is
-      // decoded), and the socket goes on being read.
-      if (this.releaseTurn !== null) return;
-      let waiting = true;
-      const release = takeTurn(() => {
-        if (!waiting) return;
-        waiting = false;
-        this.goToStart();
-      });
-      this.releaseTurn = () => {
-        waiting = false;
-        release();
-      };
-      return;
-    }
-    this.goToStart();
-  };
-
-  private giveTurnBack(): void {
-    const release = this.releaseTurn;
-    this.releaseTurn = null;
-    release?.();
-  }
-
-  /** The playhead goes to the first picture (`startAt`), and the frames go in. */
-  private goToStart(): void {
-    if (!this.awaitingStart || this.stopped || this.reason !== null) return;
     this.awaitingStart = false;
     if (this.startAt !== null && !this.steered && this.source.setLiveSeekableRange) {
       // A live source with nothing buffered has nothing seekable, and a move of the playhead
@@ -558,15 +520,12 @@ export class MsePlayer {
       this.options.onCaughtUp?.();
     }
     this.startAt = null;
-    if (!this.video.seeking) this.giveTurnBack();
     this.pump();
-  }
+  };
 
   /** The first picture is there: what is seekable is what is buffered again. */
   private readonly onFirstSeeked = (): void => {
     this.video.removeEventListener('seeked', this.onFirstSeeked);
-    // Decoded: the next player waiting for its turn may decode its own.
-    this.giveTurnBack();
     try {
       if (this.source.readyState === 'open') this.source.clearLiveSeekableRange?.();
     } catch {
@@ -658,7 +617,6 @@ export class MsePlayer {
     this.reason = reason;
     this.steps.length = 0;
     this.inFlight = null;
-    this.giveTurnBack();
     this.options.onFailed?.(reason);
     this.settleIdle();
   }

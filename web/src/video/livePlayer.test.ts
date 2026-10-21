@@ -19,7 +19,6 @@ import {
   SWITCH_START_MS,
   type LivePlayerOptions,
 } from './livePlayer';
-import { ColdStarts } from './coldStarts';
 import { HOLD_LIMIT_MS } from './handOver';
 import { PATIENT_RATE } from './mse';
 import { STABLE_PLAY_MS, type LiveState } from './liveStream';
@@ -959,14 +958,11 @@ test('a lead-in this device cannot play is skipped, and so is one for another st
 
 // ---------- Long groups of pictures (Task 49) ----------
 
-test('a start with nothing on screen asks for a keyframe only when told to', () => {
+test('a start with nothing on screen does not ask for a keyframe; a stream switched to does', () => {
   const plain = tile();
   plain.player.start();
-  const asking = tile({ askKeyframeCold: true });
-  asking.player.start();
 
   expect(plain.opened.map((socket) => socket.url)).toEqual([SUB]);
-  expect(asking.opened.map((socket) => socket.url)).toEqual([askingKeyframe(SUB)]);
   expect(askingKeyframe('ws://box/live/sub?ticket=1')).toBe('ws://box/live/sub?ticket=1&keyframe=1');
 });
 
@@ -1027,22 +1023,4 @@ test('main that took over stays patient for a while: a stall then catches up by 
   vi.advanceTimersByTime(SETTLE_MS);
   feed(main, 25, 50, 101);
   expect(videos[1].seeks.length).toBeGreaterThan(1);
-});
-
-test('tiles decode their first pictures in turns, and the next goes once the one before is there', () => {
-  const turns = new ColdStarts(1);
-  const first = tile({ coldStarts: turns, order: 0 });
-  const second = tile({ coldStarts: turns, order: 1 });
-  first.player.start();
-  second.player.start();
-  first.videos[0].seeking = true;
-  second.videos[0].seeking = true;
-
-  describesBurst(first, 0, 9_000);
-  describesBurst(second, 0, 9_000);
-  expect(first.videos[0].seeks).toEqual([8.5]);
-  expect(second.videos[0].seeks).toEqual([]);
-
-  first.videos[0].seeked(8.5);
-  expect(second.videos[0].seeks).toEqual([8.5]);
 });
