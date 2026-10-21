@@ -21,7 +21,7 @@ import { Tabs } from '../components/Tabs';
 import { Toast, ToastRegion, ToastRow } from '../components/Toast';
 import { areaHref, type ScreenProps } from './areas';
 import { CamerasSection, cameraHref } from './settings/CamerasSection';
-import { SaveBar, ScopeLoading } from './settings/SectionForm';
+import { focusRow, SaveBar, ScopeLoading } from './settings/SectionForm';
 import {
   GeneralSection,
   LaterSection,
@@ -34,7 +34,8 @@ import {
 } from './settings/sections';
 import styles from './settings/settings.module.css';
 import { useSettingsScope } from './settings/useSettingsScope';
-import { jumpKey, SEARCH_CARDS, type SearchCard } from './settings/search/catalog';
+import { jumpCandidates, SEARCH_CARDS, type SearchCard } from './settings/search/catalog';
+import { drawnRow, focusCardHeading } from './settings/search/jump';
 import {
   focusFirstResult,
   pathsOf,
@@ -63,9 +64,15 @@ const GROUPS: readonly (readonly Section[])[] = [
     { id: 'system', label: 'System', icon: MonitorCog },
   ],
 ];
-const SECTIONS = GROUPS.flat();
+export const SECTIONS = GROUPS.flat();
 
 const sectionHref = (id: string) => `${areaHref('settings')}/${id}`;
+
+/** The tabs of Storage & Retention. */
+export const STORAGE_TABS = [
+  { value: 'storage', label: 'Storage' },
+  { value: 'retention', label: 'Retention' },
+];
 
 type StorageTabId = 'storage' | 'retention';
 
@@ -94,6 +101,16 @@ const searchAddress = (where: string, query: string) =>
     query.trim() === '' ? '' : `?q=${encodeURIComponent(query)}`
   }`;
 
+/** A search result chosen: its card, the rows that may take the focus, and where it was chosen. */
+interface PendingJump {
+  card: SearchCard;
+  keys: string[];
+  /** The path the jump was made from: another path means the person went elsewhere. */
+  from: string;
+  /** The setting asked to take the focus (opening a closed Advanced card), if any. */
+  asked: string | null;
+}
+
 /** A change of address the person is asked about first. */
 interface Leaving {
   to: string;
@@ -120,8 +137,8 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
     setQuery(addressQuery);
   }
   const searchField = useRef<HTMLInputElement>(null);
-  /** After a jump to a card on a page of its own: the page whose title takes the focus. */
-  const titleFocus = useRef<string | null>(null);
+  /** A result chosen, until its page is drawn and a row (or the card's heading) has the focus. */
+  const pendingJump = useRef<PendingJump | null>(null);
   const section = SECTIONS.find((candidate) => candidate.id === sectionId) ?? SECTIONS[0];
   const tabsId = useId().replaceAll(':', '');
 
@@ -194,16 +211,61 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
     replaceAddress(searchAddress(where, next));
   }
 
-  /** A result chosen: its page, scrolled to the row found, which takes the focus. */
+  /**
+   * A result chosen: its page, scrolled to the row found, which takes the focus. The search
+   * closes with the change of address (a refused change keeps it open).
+   */
   function jump(card: SearchCard, key: string | null) {
-    setQuery('');
+    pendingJump.current = {
+      card,
+      keys: key === null ? [] : jumpCandidates(key),
+      from: path,
+      asked: null,
+    };
     navigate(card.href);
-    if (key !== null && !key.startsWith('label:')) {
-      global.requestFocus(jumpKey(key));
-    } else {
-      titleFocus.current = card.href;
-    }
   }
+
+  // Once the page of a chosen result is drawn: the first of its rows that is drawn takes the
+  // focus. A row in a closed Advanced card is asked for first, which opens the card. When no row
+  // can take it (a row the values do not draw), the card's heading does. Nothing is left asked
+  // for afterwards, so no focus jumps later.
+  useEffect(() => {
+    const jumping = pendingJump.current;
+    if (!jumping) return;
+    if (window.location.hash !== jumping.card.href) {
+      // Gone somewhere else, or the change was refused and the person stayed.
+      if (path !== jumping.from || leaving !== null) {
+        if (jumping.asked !== null && global.focusRequest === jumping.asked) {
+          global.requestFocus(null);
+        }
+        pendingJump.current = null;
+      }
+      return;
+    }
+    if (global.settings === null || searching) return;
+    const found = drawnRow(jumping.keys);
+    if (found) {
+      pendingJump.current = null;
+      if (found.row.contains(document.activeElement)) return;
+      if (found.row.hasAttribute('data-setting-path')) {
+        // The save bar focuses a row asked for (scrolled into view) once it is drawn.
+        global.requestFocus(found.key);
+      } else {
+        focusRow(found.row);
+        if (!found.row.contains(document.activeElement)) focusCardHeading(jumping.card);
+      }
+      return;
+    }
+    const setting = jumping.keys.find((key) => !key.startsWith('label:'));
+    if (jumping.asked === null && setting !== undefined) {
+      jumping.asked = setting;
+      global.requestFocus(setting);
+      return;
+    }
+    pendingJump.current = null;
+    if (jumping.asked !== null) global.requestFocus(null);
+    focusCardHeading(jumping.card);
+  });
 
   // Ctrl+K (in the shell): the field takes the focus, its words selected to be typed over.
   useEffect(() => {
@@ -218,13 +280,6 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
       window.removeEventListener(SEARCH_REQUEST, onRequest);
     };
   }, []);
-
-  // A jump to a card whose row has no setting to focus: the page's title takes the focus.
-  useEffect(() => {
-    if (titleFocus.current === null || window.location.hash !== titleFocus.current) return;
-    titleFocus.current = null;
-    document.querySelector<HTMLElement>('[data-settings-title]')?.focus();
-  });
 
   // Leaving with unsaved changes asks first: the settings area with the global pages' edits, or
   // the open camera with its panel's edits (choosing another camera, another section).
@@ -359,7 +414,7 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
                     changeQuery('');
                   } else if (event.key === 'ArrowDown' && searching) {
                     if (focusFirstResult()) event.preventDefault();
-                  } else if (event.key === 'Enter' && searching) {
+                  } else if (event.key === 'Enter' && searching && !event.nativeEvent.isComposing) {
                     event.preventDefault();
                     const first = search.hits[0];
                     if (first) jump(SEARCH_CARDS[first.card], first.rows[0] ?? null);
@@ -384,10 +439,7 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
             <Tabs
               label="Storage & Retention"
               idBase={tabsId}
-              tabs={[
-                { value: 'storage', label: 'Storage' },
-                { value: 'retention', label: 'Retention' },
-              ]}
+              tabs={STORAGE_TABS}
               value={storageTab}
               onChange={(next) => {
                 window.location.hash = `${sectionHref('storage')}/${next}`;

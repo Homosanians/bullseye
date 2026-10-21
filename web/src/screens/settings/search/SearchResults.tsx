@@ -1,5 +1,5 @@
 import { ArrowRight } from 'lucide-react';
-import { useEffect, useMemo, useRef, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type KeyboardEvent, type ReactNode } from 'react';
 import type { Health } from '../../../api/types';
 import { Button } from '../../../components/Button';
 import { Icon } from '../../../components/Icon';
@@ -29,7 +29,7 @@ import {
   type CardId,
   type SearchCard,
 } from './catalog';
-import { markSegments, parseQuery, type Query } from './match';
+import { fromRussianLayout, markSegments, parseQuery, type Query } from './match';
 import { rankCards, type CardHit } from './rank';
 
 /** At most this many cards: past it, more words are the better help. */
@@ -47,17 +47,35 @@ const THEME_WORDS: Record<ThemeChoice, string> = {
 export interface SettingsSearch {
   query: Query;
   hits: CardHit<CardId>[];
+  /** The query as searched, when it is not as typed: typed with the Russian layout on. */
+  searchedAs: string | null;
 }
 
-/** The cards that match a query, best first, from the settings as they are now. */
+/**
+ * The cards that match a query, best first, from the saved settings. A query in Cyrillic that
+ * finds nothing is tried again as the Latin keys it was typed on ("вшыл" → "disk").
+ */
 export function useSettingsSearch(text: string, scope: SettingsScope): SettingsSearch {
   const { choice } = useTheme();
-  const query = useMemo(() => parseQuery(text), [text]);
-  const hits =
-    scope.settings === null || query.words.length === 0
-      ? []
-      : rankCards(buildIndex(scope, { themeLabel: THEME_WORDS[choice] }), query, MAX_CARDS);
-  return { query, hits };
+  const loaded = scope.settings !== null;
+  const { stored } = scope;
+  const index = useMemo(
+    () => (loaded ? buildIndex({ stored }, { themeLabel: THEME_WORDS[choice] }) : []),
+    [loaded, stored, choice],
+  );
+  return useMemo(() => {
+    const query = parseQuery(text);
+    const hits = rankCards(index, query, MAX_CARDS);
+    const latin = hits.length === 0 ? fromRussianLayout(text) : null;
+    if (latin !== null) {
+      const retried = parseQuery(latin);
+      const retriedHits = rankCards(index, retried, MAX_CARDS);
+      if (retriedHits.length > 0) {
+        return { query: retried, hits: retriedHits, searchedAs: latin.trim() };
+      }
+    }
+    return { query, hits, searchedAs: null };
+  }, [index, text]);
 }
 
 /** The settings paths of the rows in these cards: the rows that are in the page while searching. */
@@ -72,7 +90,7 @@ export function pathsOf(hits: readonly CardHit<CardId>[]): Set<string> {
 }
 
 /** One card, as on its page, with its live controls. */
-function CardView({
+export function CardView({
   id,
   scope,
   health,
@@ -127,11 +145,17 @@ export interface SearchResultsProps {
   onLeaveTop: () => void;
 }
 
+/** The count is announced once typing pauses this long, not at every key. */
+export const ANNOUNCE_AFTER_MS = 400;
+
+/** Fewer letters than this are not searched yet: a single letter finds nothing useful. */
+const MIN_LETTERS = 2;
+
 /**
  * The settings search's results: each matching card whole, as on its page and with its live
  * controls (they save like the page's, through the same save bar), the rows found lit and their
  * matched words marked. Up and down arrows move between the cards' links; Enter goes to the card
- * on its page. The count is announced.
+ * on its page. The count is announced once typing pauses.
  */
 export function SearchResults({
   text,
@@ -142,7 +166,7 @@ export function SearchResults({
   onQuery,
   onLeaveTop,
 }: SearchResultsProps) {
-  const { query, hits } = search;
+  const { query, hits, searchedAs } = search;
   const mark = useMemo(
     () =>
       (label: string): ReactNode =>
@@ -158,10 +182,23 @@ export function SearchResults({
     [query],
   );
   const shown = text.trim();
-  const status =
-    hits.length === 0
+  const typing = shown.length < MIN_LETTERS;
+  const status = typing
+    ? null
+    : hits.length === 0
       ? `No settings match “${shown}”.`
-      : `${hits.length} ${hits.length === 1 ? 'section matches' : 'sections match'} “${shown}”.`;
+      : `${hits.length} ${hits.length === 1 ? 'section matches' : 'sections match'} “${
+          searchedAs ?? shown
+        }”.`;
+  const [spoken, setSpoken] = useState<string | null>(null);
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setSpoken(status);
+    }, ANNOUNCE_AFTER_MS);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [status]);
 
   function onLinkKey(event: KeyboardEvent<HTMLAnchorElement>) {
     if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
@@ -173,30 +210,27 @@ export function SearchResults({
     else links[at - 1]?.focus();
   }
 
-  // Escape anywhere in the results closes the search; a tip or a list closes itself first.
-  const root = useRef<HTMLDivElement>(null);
-  const close = useRef(onQuery);
-  useEffect(() => {
-    close.current = onQuery;
-  });
-  useEffect(() => {
-    const element = root.current;
-    if (!element) return;
-    function onKeyDown(event: globalThis.KeyboardEvent) {
-      if (event.key !== 'Escape' || event.defaultPrevented) return;
-      event.preventDefault();
-      close.current('');
-    }
-    element.addEventListener('keydown', onKeyDown);
-    return () => {
-      element.removeEventListener('keydown', onKeyDown);
-    };
-  }, []);
-
   return (
-    <div ref={root} className={styles.results}>
-      <Status className={hits.length === 0 ? 'sr-only' : styles.resultCount}>{status}</Status>
-      {hits.length === 0 ? (
+    // Escape anywhere in the results closes the search. A React handler, so that a control
+    // inside that handles Escape itself and stops it (an open (i) tip) keeps the search open.
+    // eslint-disable-next-line jsx-a11y/no-static-element-interactions
+    <div
+      className={styles.results}
+      onKeyDown={(event) => {
+        if (event.key !== 'Escape' || event.defaultPrevented) return;
+        event.preventDefault();
+        onQuery('');
+      }}
+    >
+      <Status className={hits.length === 0 ? 'sr-only' : styles.resultCount}>{spoken}</Status>
+      {searchedAs !== null && hits.length > 0 && (
+        <p className={styles.searchedAs}>
+          Showing results for: <strong>{searchedAs}</strong>
+        </p>
+      )}
+      {typing ? (
+        <p className={styles.noMatchHint}>Keep typing to search the settings.</p>
+      ) : hits.length === 0 ? (
         <div className={styles.noMatch}>
           <p className={styles.noMatchTitle}>No settings match “{shown}”</p>
           <p className={styles.noMatchHint}>

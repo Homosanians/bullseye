@@ -96,6 +96,11 @@
   box-shadow: inset 3px 0 0 var(--color-accent);
 }
 
+/* Two lit rows one after the other stay two bands. */
+.lit + .lit {
+  margin-top: 2px;
+}
+
 .lit .label {
   color: var(--color-text-primary);
 }

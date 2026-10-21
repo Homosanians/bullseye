@@ -1,15 +1,18 @@
 import { areaHref } from '../../areas';
-import { describeValue, current, choiceText } from '../fields';
+import { choiceText, describeValue } from '../fields';
 import type { SettingsScope } from '../useSettingsScope';
+
+/** What the index reads of a settings layer: the saved values only. */
+export type SavedSettings = Pick<SettingsScope, 'stored'>;
 import { words } from './match';
 import type { IndexedRow } from './rank';
 
 /*
  * What the settings search finds: every row of the global settings pages, by the card it is in.
- * The labels, (i) texts and option words are the ones the pages draw; `catalog.test.tsx` renders
- * every page and fails when a row is drawn that is not here, or is here with other words. What
- * only the server knows (a setting's own description, its current value) is read from the
- * settings when the index is built.
+ * The labels, (i) texts and option words are the ones the pages draw. `settingsSearch.test.tsx`
+ * renders every page, and every card alone, and fails when a row is drawn that is not here, is
+ * here under another card, or is here with other words. What only the server knows (a setting's
+ * own description, its saved value) is read from the settings when the index is built.
  */
 
 /** The cards the search can show, in the order of the pages. */
@@ -192,13 +195,13 @@ export const CATALOG: readonly CatalogEntry[] = [
     key: 'events.pre_roll',
     card: 'recording.main',
     label: 'Pre-roll',
-    keywords: ['before event', 'seconds before', 'padding', 'lead in'],
+    keywords: ['preroll', 'pre-roll', 'before event', 'seconds before', 'padding', 'lead in'],
   },
   {
     key: 'events.post_roll',
     card: 'recording.main',
     label: 'Post-roll',
-    keywords: ['after event', 'seconds after', 'padding', 'tail'],
+    keywords: ['postroll', 'post-roll', 'after event', 'seconds after', 'padding', 'tail'],
   },
   {
     key: 'recording.segment_length',
@@ -244,7 +247,23 @@ export const CATALOG: readonly CatalogEntry[] = [
     help: 'Recordings never use more than this. The real limit is the smaller of this and what the disk has; when it fills, the oldest footage goes first.',
     options: ['Share of the disk', 'Fixed size'],
     alsoPaths: ['storage.space_limit_bytes'],
-    keywords: ['disk space', 'quota', 'capacity', 'maximum size', 'gb', 'percent', 'disk full'],
+    keywords: [
+      'disk space',
+      'quota',
+      'capacity',
+      'maximum size',
+      'gb',
+      'tb',
+      'percent',
+      'disk full',
+      'storage full',
+      'ssd',
+      'hdd',
+      'hard drive',
+      'drive',
+      'disc',
+      'size',
+    ],
   },
   {
     key: 'storage.slow_disk_priority',
@@ -276,7 +295,16 @@ export const CATALOG: readonly CatalogEntry[] = [
     card: 'retention.kept',
     label: 'Total days',
     help: 'How long anything recorded is kept. When the space limit fills first, the oldest footage goes first, across all cameras.',
-    keywords: ['retention', 'keep', 'how long', 'delete after', 'history', 'oldest', 'days kept'],
+    keywords: [
+      'retention',
+      'keep',
+      'kept',
+      'how long',
+      'delete after',
+      'history',
+      'oldest',
+      'days kept',
+    ],
   },
   {
     key: 'retention.tiered',
@@ -322,16 +350,26 @@ export interface IndexInputs {
   themeLabel: string;
 }
 
+/** The words of some texts; a hyphenated word is also there joined up: "pre-roll" → "preroll". */
 const join = (texts: readonly (string | undefined | null)[]) =>
-  texts.flatMap((text) => (text ? words(text) : []));
+  texts.flatMap((text) => {
+    if (!text) return [];
+    const joined = (text.match(/[\p{L}\p{N}]+(?:-[\p{L}\p{N}]+)+/gu) ?? []).map((compound) =>
+      words(compound).join(''),
+    );
+    return [...words(text), ...joined];
+  });
 
-/** The current value of a row, as read: "30 days", "Protect low quality". */
-function valueText(entry: CatalogEntry, scope: SettingsScope, inputs: IndexInputs): string {
+/**
+ * The saved value of a row, as read: "30 days", "Protect low quality". Not the unsaved edit, so a
+ * card stays in the results while its value is being typed.
+ */
+function valueText(entry: CatalogEntry, scope: SavedSettings, inputs: IndexInputs): string {
   if (entry.key === 'label:Theme') return inputs.themeLabel;
   if (entry.key.startsWith('label:')) return '';
   const stored = scope.stored(entry.key);
   if (!stored) return '';
-  const value = current(scope, entry.key);
+  const value = stored.value;
   const word = describeValue(value, stored.unit);
   const choice = choiceText(value);
   const option = entry.options?.find((label) => words(label).join(' ') === words(choice).join(' '));
@@ -342,7 +380,7 @@ function valueText(entry: CatalogEntry, scope: SettingsScope, inputs: IndexInput
  * The search index of the global settings: one row per catalog entry the server lists, with the
  * words of its label, options, current value, card and page, help and keywords.
  */
-export function buildIndex(scope: SettingsScope, inputs: IndexInputs): IndexedRow<CardId>[] {
+export function buildIndex(scope: SavedSettings, inputs: IndexInputs): IndexedRow<CardId>[] {
   return CATALOG.flatMap((entry) => {
     const path = entry.key.startsWith('label:') ? null : entry.key;
     if (path !== null && !scope.stored(path)) return [];
@@ -354,10 +392,12 @@ export function buildIndex(scope: SettingsScope, inputs: IndexInputs): IndexedRo
         key: entry.key,
         card: entry.card,
         fields: {
-          label: join([entry.label, ...(entry.revealed ?? [])]),
-          option: join(entry.options ?? []),
+          label: join([entry.label]),
+          // A row revealed by a choice is not always drawn: its label weighs as an option.
+          option: join([...(entry.options ?? []), ...(entry.revealed ?? [])]),
           value: join([valueText(entry, scope, inputs)]),
-          place: join([...card.page, card.title]),
+          title: join([card.title]),
+          place: join(card.page),
           help: join([entry.help, stored?.description]),
           keyword: join(entry.keywords),
         },
@@ -377,7 +417,12 @@ export function highlightKeys(keys: readonly string[]): Set<string> {
   return lit;
 }
 
-/** The row a jump to `key` focuses: the row that reveals it, when it has one, as it is drawn. */
-export function jumpKey(key: string): string {
-  return CATALOG.find((entry) => entry.key === key)?.parent ?? key;
+/**
+ * The rows a jump to `key` may land on, best first: the row itself, a row that shows the same
+ * setting another way (the space limit as a size), the row that reveals it. Which of them is
+ * drawn depends on the values.
+ */
+export function jumpCandidates(key: string): string[] {
+  const entry = CATALOG.find((candidate) => candidate.key === key);
+  return [key, ...(entry?.alsoPaths ?? []), ...(entry?.parent ? [entry.parent] : [])];
 }

@@ -321,6 +321,12 @@
   color: inherit;
 }
 
+/* "Showing results for: disk", when the query was typed with another keyboard layout. */
+.searchedAs {
+  margin: 0;
+  color: var(--color-text-secondary);
+}
+
 .noMatch {
   display: flex;
   flex-direction: column;

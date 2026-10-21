@@ -1,14 +1,26 @@
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { useSyncExternalStore } from 'react';
+import { useSyncExternalStore, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { createApiClient, type Fetch } from '../api/client';
-import { ApiContext } from '../api/context';
+import { ApiContext, useApi } from '../api/context';
 import { createMockControlPlane } from '../api/mock';
+import { MOCK_SETTINGS } from '../api/mockSettings';
+import { settingDefault } from '../api/settingDefaults';
 import type { SettingData, Settings as SettingsAnswer } from '../api/types';
 import { applyThemeChoice } from '../theme';
-import { Settings } from './Settings';
-import { CATALOG, SEARCH_CARDS, cardPlace, type CatalogEntry } from './settings/search/catalog';
+import { SECTIONS, Settings, STORAGE_TABS } from './Settings';
+import { SECTION_PATHS } from './settings/sections';
+import { useSettingsScope } from './settings/useSettingsScope';
+import { CardView } from './settings/search/SearchResults';
+import {
+  CARD_IDS,
+  CATALOG,
+  SEARCH_CARDS,
+  cardPlace,
+  type CardId,
+  type CatalogEntry,
+} from './settings/search/catalog';
 import { words } from './settings/search/match';
 import { requestSearch } from './settings/search/shortcut';
 
@@ -43,7 +55,10 @@ const REVEALING: Readonly<Record<string, SettingData>> = {
   'events.counted': [{ source: 'onvif_profile_m' }],
 };
 
-function renderSettings(values?: Readonly<Record<string, SettingData>>) {
+function renderSettings(
+  values?: Readonly<Record<string, SettingData>>,
+  ui: ReactNode = <Routed />,
+) {
   const box = createMockControlPlane();
   const calls: string[] = [];
   const fetch: Fetch = async (input, init) => {
@@ -61,11 +76,7 @@ function renderSettings(values?: Readonly<Record<string, SettingData>>) {
       ),
     });
   };
-  render(
-    <ApiContext value={createApiClient({ fetch })}>
-      <Routed />
-    </ApiContext>,
-  );
+  render(<ApiContext value={createApiClient({ fetch })}>{ui}</ApiContext>);
   return { calls };
 }
 
@@ -220,7 +231,9 @@ describe('the results', () => {
     renderSettings();
     const count = (await cards()).length;
     await waitFor(() => {
-      expect(statuses()).toContain(`${count} sections match “disk too low”.`);
+      expect(statuses()).toContain(
+        `${count} ${count === 1 ? 'section matches' : 'sections match'} “disk too low”.`,
+      );
     });
   });
 
@@ -244,6 +257,78 @@ describe('the results', () => {
       'true',
     );
     expect(within(first).getByRole('radiogroup', { name: 'Write queue memory' })).toBeVisible();
+  });
+
+  test('an Advanced card in the results can be closed', async () => {
+    const user = userEvent.setup();
+    window.location.hash = '#/settings?q=write%20queue';
+    renderSettings();
+    const [first] = await cards();
+    if (!first) throw new Error('no card');
+    const toggle = within(first).getByRole('button', { name: 'Advanced' });
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  test('a card found by its value stays while the value is edited, and keeps the focus', async () => {
+    const user = userEvent.setup();
+    window.location.hash = '#/settings?q=30';
+    renderSettings();
+    const [first] = await cards();
+    if (!first) throw new Error('no card');
+    const days = within(first).getByRole('spinbutton', { name: 'Total days' });
+    await user.clear(days);
+    await user.type(days, '7');
+    expect(days).toBeInTheDocument();
+    expect(days).toHaveFocus();
+    expect(days).toHaveValue(7);
+  });
+
+  test('Escape in an open (i) tip of a result closes the tip, not the search', async () => {
+    const user = userEvent.setup();
+    window.location.hash = '#/settings?q=locked';
+    renderSettings();
+    const [first] = await cards();
+    if (!first) throw new Error('no card');
+    const tip = within(first).getByRole('button', {
+      name: 'More about Warn about locked clips at',
+    });
+    tip.focus();
+    await user.keyboard('{Escape}');
+    expect(field()).toHaveValue('locked');
+    expect(screen.getByRole('list', { name: 'Settings found' })).toBeInTheDocument();
+    // A second Escape, the tip being closed, closes the search.
+    await user.keyboard('{Escape}');
+    expect(field()).toHaveValue('');
+  });
+
+  test('a single letter asks for more instead of saying nothing matches', async () => {
+    window.location.hash = '#/settings?q=r';
+    renderSettings();
+    expect(await screen.findByText('Keep typing to search the settings.')).toBeInTheDocument();
+    expect(screen.queryByText(/No settings match/)).not.toBeInTheDocument();
+  });
+
+  test('the count is announced once typing pauses, not at every key', async () => {
+    const user = userEvent.setup();
+    renderSettings();
+    await screen.findByRole('form', { name: 'General' });
+    await user.type(field(), 'retention');
+    const said = statuses().filter((text) => /match/.test(text));
+    expect(said).toEqual([]);
+    await waitFor(() => {
+      expect(statuses().some((text) => /match(es)? “retention”./.test(text))).toBe(true);
+    });
+  });
+
+  test('a query typed with the Russian layout on is searched as the Latin keys', async () => {
+    window.location.hash = `#/settings?q=${encodeURIComponent('вшыл')}`;
+    renderSettings();
+    const [first] = await cards();
+    expect(within(first ?? document.body).getAllByRole('link')[0]).toHaveTextContent(
+      'Storage & Retention › Storage › Space',
+    );
+    expect(screen.getByText(/Showing results for:/)).toHaveTextContent('Showing results for: disk');
   });
 
   test('nothing found says so, suggests other words, and a suggestion searches it', async () => {
@@ -356,7 +441,7 @@ describe('moving through the results', () => {
     );
   });
 
-  test('a jump to a row with no setting focuses its page title', async () => {
+  test('a jump to a row with nothing to focus focuses its card’s heading', async () => {
     const user = userEvent.setup();
     window.location.hash = '#/settings/recording?q=log%20level';
     renderSettings();
@@ -365,44 +450,87 @@ describe('moving through the results', () => {
     await user.keyboard('{Enter}');
     expect(window.location.hash).toBe('#/settings/system');
     await waitFor(() => {
-      expect(screen.getByRole('heading', { level: 2, name: 'System' })).toHaveFocus();
+      expect(screen.getByRole('heading', { level: 3, name: 'Logs' })).toHaveFocus();
     });
+  });
+
+  test('a jump to the space limit set as a size focuses its row as it is drawn', async () => {
+    const user = userEvent.setup();
+    window.location.hash = '#/settings?q=space%20limit';
+    renderSettings({ 'storage.space_limit_bytes': 500e9 });
+    await results();
+    field().focus();
+    await user.keyboard('{Enter}');
+    await waitFor(() => {
+      expect(
+        document.querySelector('[data-setting-path="storage.space_limit_bytes"]'),
+      ).toContainElement(document.activeElement as HTMLElement);
+    });
+  });
+
+  test('a jump to a row its choice hides focuses that choice, and nothing is left to jump later', async () => {
+    const user = userEvent.setup();
+    window.location.hash = '#/settings?q=high-quality%20days';
+    renderSettings();
+    await results();
+    field().focus();
+    await user.keyboard('{Enter}');
+    const tiered = await screen.findByRole('switch', { name: 'High quality for fewer days' });
+    await waitFor(() => {
+      expect(tiered).toHaveFocus();
+    });
+    // Revealing the row later does not take the focus to it.
+    await user.click(tiered);
+    expect(await screen.findByRole('spinbutton', { name: 'High-quality days' })).toBeVisible();
+    expect(tiered).toHaveFocus();
   });
 });
 
 describe('the index covers every row', () => {
-  const PAGES = [
-    '#/settings/general',
-    '#/settings/recording',
-    '#/settings/storage/storage',
-    '#/settings/storage/retention',
-    '#/settings/system',
-  ];
+  /** Every page of the settings, from the menu and the tabs the screen draws. */
+  const PAGES = SECTIONS.flatMap((section) =>
+    section.id === 'storage'
+      ? STORAGE_TABS.map((tab) => `#/settings/storage/${tab.value}`)
+      : [`#/settings/${section.id}`],
+  );
+  /** The pages the index has cards on; the others must draw no setting rows. */
+  const INDEXED = new Set(Object.values(SEARCH_CARDS).map((card) => card.href));
 
   const same = (a: string, b: string) => words(a).join(' ') === words(b).join(' ');
+  const description = (path: string) =>
+    MOCK_SETTINGS.find((setting) => setting.path === path)?.description;
+  /** The entry a drawn row belongs to: by its key, or a setting it shows another way. */
+  const entryOf = (key: string): CatalogEntry | undefined =>
+    CATALOG.find((candidate) => candidate.key === key || candidate.alsoPaths?.includes(key));
 
-  /** Every setting row of every global page, with Advanced opened. */
+  /** Every setting row of every page, with Advanced opened. */
   async function renderedRows(): Promise<HTMLElement[]> {
     const user = userEvent.setup();
     const rows: HTMLElement[] = [];
     for (const page of PAGES) {
       go(page);
-      await waitFor(() => {
-        expect(document.querySelector('[data-setting-row]')).not.toBeNull();
-      });
+      if (INDEXED.has(page)) {
+        await waitFor(() => {
+          expect(document.querySelector('[data-setting-row]')).not.toBeNull();
+        });
+      } else {
+        await screen.findByRole('heading', { level: 2 });
+      }
       for (const button of screen.queryAllByRole('button', { name: 'Advanced', expanded: false })) {
         await user.click(button);
       }
-      rows.push(...Array.from(document.querySelectorAll<HTMLElement>('[data-setting-row]')));
+      const drawn = Array.from(document.querySelectorAll<HTMLElement>('[data-setting-row]'));
+      if (!INDEXED.has(page)) {
+        expect(drawn, `${page} draws setting rows the search does not know`).toEqual([]);
+      }
+      rows.push(...drawn);
     }
     return rows;
   }
 
   function check(row: HTMLElement, seen: Set<string>) {
     const key = row.getAttribute('data-setting-row') ?? '';
-    const entry: CatalogEntry | undefined = CATALOG.find(
-      (candidate) => candidate.key === key || candidate.alsoPaths?.includes(key),
-    );
+    const entry = entryOf(key);
     expect(entry, `the row ${key} has no entry in the search index`).toBeDefined();
     if (!entry) return;
     seen.add(entry.key);
@@ -412,11 +540,18 @@ describe('the index covers every row', () => {
       [entry.label, ...(entry.revealed ?? [])].some((known) => same(known, label)),
       `the row "${label}" (${key}) is indexed as "${entry.label}"`,
     ).toBe(true);
-    const tip = labelColumn?.querySelector('[role="tooltip"]')?.textContent ?? null;
-    if (entry.help !== undefined && label === entry.label) {
-      expect(same(tip ?? '', entry.help), `the (i) of "${label}" differs from the index`).toBe(
-        true,
-      );
+    if (same(label, entry.label)) {
+      // The (i) the row shows is the entry's help, or else the server's description of it.
+      const tip = labelColumn?.querySelector('[role="tooltip"]')?.textContent ?? null;
+      const expected = entry.help ?? description(key);
+      if (tip !== null) {
+        expect(expected, `the (i) of "${label}" has no help text in the index`).toBeDefined();
+        expect(same(tip, expected ?? ''), `the (i) of "${label}" differs from the index`).toBe(
+          true,
+        );
+      } else {
+        expect(entry.help, `"${label}" has help in the index but no (i)`).toBeUndefined();
+      }
     }
     const choices = [
       ...Array.from(controlColumn?.querySelectorAll('label') ?? [])
@@ -432,6 +567,13 @@ describe('the index covers every row', () => {
     }
   }
 
+  test('every setting a page edits has an entry, whether its row is drawn now or not', () => {
+    const missing = Object.values(SECTION_PATHS)
+      .flat()
+      .filter((path) => !entryOf(path));
+    expect(missing).toEqual([]);
+  });
+
   test('each rendered row has an entry with its label, (i) text and choices, both before and after a choice reveals more', async () => {
     const seen = new Set<string>();
     renderSettings();
@@ -442,7 +584,40 @@ describe('the index covers every row', () => {
     for (const row of await renderedRows()) check(row, seen);
     // And nothing in the index that no page draws.
     expect(CATALOG.map((entry) => entry.key).filter((key) => !seen.has(key))).toEqual([]);
-  }, 30_000);
+  }, 60_000);
+
+  /** One card alone, as the results draw it, on the global layer. */
+  function CardAlone({ id }: { id: CardId }) {
+    const api = useApi();
+    const scope = useSettingsScope({
+      layer: 'global',
+      load: () => api.getSettings(),
+      update: (request) => api.updateSettings(request),
+      ownPaths: Object.values(SECTION_PATHS).flat(),
+      inheritedValue: settingDefault,
+    });
+    if (scope.settings === null) return null;
+    return (
+      <div data-scope="global">
+        <CardView id={id} scope={scope} health={null} />
+      </div>
+    );
+  }
+
+  test.each(CARD_IDS)('the card %s draws exactly the rows the index files under it', async (id) => {
+    renderSettings(REVEALING, <CardAlone id={id} />);
+    await waitFor(() => {
+      expect(document.querySelector('[data-setting-row]')).not.toBeNull();
+    });
+    const drawn = new Set(
+      Array.from(document.querySelectorAll('[data-setting-row]'), (row) => {
+        const key = row.getAttribute('data-setting-row') ?? '';
+        return entryOf(key)?.key ?? key;
+      }),
+    );
+    const filed = new Set(CATALOG.filter((entry) => entry.card === id).map((entry) => entry.key));
+    expect(drawn).toEqual(filed);
+  });
 
   test.each(CATALOG.map((entry) => [entry.label, entry] as const))(
     'searching "%s" shows its card with its row lit',

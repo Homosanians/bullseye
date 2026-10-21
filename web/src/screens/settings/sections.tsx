@@ -48,7 +48,7 @@ const asked = (scope: SettingsScope, paths: readonly string[]) =>
   scope.focusRequest !== null && paths.includes(scope.focusRequest);
 
 interface AdvancedProps extends SectionProps {
-  /** Open, as when shown in search results. */
+  /** Opens at first, as in search results; it can still be closed. */
   open?: boolean;
 }
 
@@ -190,13 +190,14 @@ export function RecordingSection({ scope }: SectionProps) {
   );
 }
 
-/** An Advanced card opens for a refused setting in it, a row asked for, or a search (`open`). */
+/** An Advanced card opens for a refused setting in it or a row asked for; `open` opens it at first. */
 export function RecordingAdvancedCard({ scope, open = false }: AdvancedProps) {
   return (
     <Collapsible
       title="Advanced"
       variant="card"
-      forceOpen={open || refused(scope, ADVANCED_RECORDING) || asked(scope, ADVANCED_RECORDING)}
+      defaultOpen={open}
+      forceOpen={refused(scope, ADVANCED_RECORDING) || asked(scope, ADVANCED_RECORDING)}
     >
       <NumberSetting
         scope={scope}
@@ -632,7 +633,8 @@ export function StorageAdvancedCard({ scope, open = false }: AdvancedProps) {
     <Collapsible
       title="Advanced"
       variant="card"
-      forceOpen={open || refused(scope, ADVANCED_STORAGE) || asked(scope, ADVANCED_STORAGE)}
+      defaultOpen={open}
+      forceOpen={refused(scope, ADVANCED_STORAGE) || asked(scope, ADVANCED_STORAGE)}
     >
       <WriteQueueBudget scope={scope} />
     </Collapsible>

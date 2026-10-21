@@ -40,6 +40,12 @@ const STOP_WORDS = new Set([
   'than',
   'that',
   'the',
+  'their',
+  'them',
+  'there',
+  'these',
+  'they',
+  'those',
   'then',
   'this',
   'to',
@@ -138,6 +144,21 @@ export function allowedSlips(a: string, b: string): number {
   return longer >= 8 ? 2 : longer >= 4 ? 1 : 0;
 }
 
+/**
+ * The slips between a typed word and a text word, at most `limit + 1`. A short typed word (4
+ * letters or fewer) slips only by a letter left out or two letters swapped: "low" finds "slow"
+ * and "dsik" finds "disk", but "zone" does not find "one", nor "user" "use".
+ */
+function slipsBetween(typed: string, text: string, limit: number): number {
+  const slips = editDistance(typed, text, limit);
+  if (typed.length > 4 || slips === 0) return slips;
+  if (slips > 1) return limit + 1;
+  if (text.length === typed.length + 1) return 1;
+  const sorted = (letters: string) => letters.split('').sort().join('');
+  if (text.length === typed.length && sorted(text) === sorted(typed)) return 1;
+  return limit + 1;
+}
+
 /** How well a query word matches a text word: 1 exact, less for a start or a slip, 0 not at all. */
 export const QUALITY = { exact: 1, prefix: 0.8, oneSlip: 0.6, twoSlips: 0.4 } as const;
 
@@ -147,6 +168,11 @@ export interface QueryWord {
   stem: string;
   /** The last word of a query still being typed: it may be the start of a longer word. */
   prefix: boolean;
+  /**
+   * A small word being typed ("the" on the way to "theme"): it counts only as the start of a
+   * longer word, never as itself.
+   */
+  startOnly?: boolean;
 }
 
 export interface Query {
@@ -160,26 +186,34 @@ export function parseQuery(text: string): Query {
   const all = words(text);
   const meaningful = all.filter((word) => !isStopWord(word));
   const typing = !/\s$/.test(text);
-  return {
-    words: meaningful.map((word, index) => ({
-      word,
-      stem: stem(word),
-      prefix: typing && index === meaningful.length - 1 && all.at(-1) === word,
-    })),
-    onlyStopWords: all.length > 0 && meaningful.length === 0,
-  };
+  const last = all.at(-1);
+  const queryWords: QueryWord[] = meaningful.map((word, index) => ({
+    word,
+    stem: stem(word),
+    prefix: typing && index === meaningful.length - 1 && last === word,
+  }));
+  // A small word still being typed may be the start of a real one: "the" of "theme".
+  if (typing && last !== undefined && isStopWord(last) && last.length >= 2) {
+    queryWords.push({ word: last, stem: last, prefix: true, startOnly: true });
+  }
+  return { words: queryWords, onlyStopWords: all.length > 0 && meaningful.length === 0 };
 }
 
 /** How well one query word matches one text word (folded): see `QUALITY`. */
 export function matchWord(query: QueryWord, word: string): number {
+  if (query.startOnly) {
+    return word.length > query.word.length && word.startsWith(query.word) && !isStopWord(word)
+      ? QUALITY.prefix
+      : 0;
+  }
   const target = stem(word);
   if (query.stem === target || query.word === word) return QUALITY.exact;
   if (query.prefix && query.word.length >= 2 && word.startsWith(query.word)) return QUALITY.prefix;
   const limit = Math.max(allowedSlips(query.stem, target), allowedSlips(query.word, word));
   if (limit === 0) return 0;
   const slips = Math.min(
-    editDistance(query.stem, target, limit),
-    editDistance(query.word, word, limit),
+    slipsBetween(query.stem, target, limit),
+    slipsBetween(query.word, word, limit),
   );
   if (slips === 1) return QUALITY.oneSlip;
   if (slips === 2 && limit >= 2) return QUALITY.twoSlips;
@@ -200,6 +234,22 @@ export function matchText(query: QueryWord, textWords: readonly string[]): numbe
 export interface Segment {
   text: string;
   hit: boolean;
+}
+
+/** The Russian (ЙЦУКЕН) keys, and the Latin (QWERTY) letters on the same keys. */
+const RUSSIAN_KEYS = 'йцукенгшщзхъфывапролджэячсмитьбюё';
+const LATIN_KEYS = "qwertyuiop[]asdfghjkl;'zxcvbnm,.`";
+
+/**
+ * A query typed with the Russian layout on, as the Latin keys it was meant to be ("вшыл" is
+ * "disk"); null when it has no Cyrillic letters.
+ */
+export function fromRussianLayout(text: string): string | null {
+  if (!/[а-яё]/i.test(text)) return null;
+  return Array.from(text, (letter) => {
+    const at = RUSSIAN_KEYS.indexOf(letter.toLowerCase());
+    return at < 0 ? letter : (LATIN_KEYS[at] ?? letter);
+  }).join('');
 }
 
 /** A text cut into runs, the words a query matches marked: for drawing them highlighted. */

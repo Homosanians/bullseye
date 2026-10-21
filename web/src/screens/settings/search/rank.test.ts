@@ -32,7 +32,7 @@ const find = (text: string) => rankCards(index, parseQuery(text));
 
 /** A made-up row with words in only some fields. */
 function row(key: string, card: string, fields: Partial<Record<Field, string>>): IndexedRow {
-  const all: Field[] = ['label', 'option', 'value', 'place', 'help', 'keyword'];
+  const all: Field[] = ['label', 'option', 'value', 'title', 'help', 'keyword', 'place'];
   return {
     key,
     card,
@@ -79,13 +79,41 @@ describe('realistic searches and typos', () => {
     expect(first?.rows).toContain(key);
   });
 
+  test.each<[string, CardId[]]>([
+    ['disk too low', ['storage.space']],
+    ['theme', ['general.theme']],
+    ['them', ['general.theme']],
+    ['dark', ['general.theme']],
+    ['lock', ['storage.space']],
+    ['user', []],
+    ['time zone', []],
+    ['ssd', ['storage.space']],
+    ['hard drive', ['storage.space']],
+    ['tb', ['storage.space']],
+    ['preroll', ['recording.main']],
+    ['pre-roll', ['recording.main']],
+  ])('"%s" brings only %j', (text, expected) => {
+    expect(find(text).map((hit) => hit.card)).toEqual(expected);
+  });
+
+  test.each<[string, CardId]>([
+    ['kept', 'retention.kept'],
+    ['keep', 'retention.kept'],
+    ['storage full', 'storage.space'],
+    ['disc', 'storage.space'],
+    ['hdd', 'storage.space'],
+  ])('"%s" ranks %s first', (text, card) => {
+    expect(find(text)[0]?.card).toBe(card);
+  });
+
   test('a word being typed already finds what it starts', () => {
     expect(find('reten')[0]?.card).toBe<CardId>('retention.kept');
   });
 
   test('nothing is found for words no setting has, or for small words alone', () => {
     expect(find('xylophone')).toEqual([]);
-    expect(find('is the')).toEqual([]);
+    expect(find('is a')).toEqual([]);
+    expect(find('is the ')).toEqual([]);
   });
 
   test('the current value is searched too', () => {
@@ -141,6 +169,30 @@ describe('ranking', () => {
       row('strong', 'one', { label: 'Disk' }),
     ];
     expect(rankCards(rows, parseQuery('disk')).map((hit) => hit.card)).toEqual(['one', 'many']);
+  });
+
+  test('only the cards that match as many words as the best one are kept', () => {
+    const rows = [
+      row('both', 'one', { label: 'Disk speed' }),
+      row('disk', 'two', { label: 'Disk' }),
+      row('speed', 'three', { label: 'Speed' }),
+    ];
+    expect(rankCards(rows, parseQuery('disk speed')).map((hit) => hit.card)).toEqual(['one']);
+  });
+
+  test('a slip counts nowhere when the word itself is found somewhere', () => {
+    const rows = [row('a', 'one', { label: 'Dark' }), row('b', 'two', { help: 'is marked' })];
+    expect(rankCards(rows, parseQuery('dark')).map((hit) => hit.card)).toEqual(['one']);
+    // Alone, the slip is still found.
+    expect(rankCards([row('b', 'two', { label: 'Slow' })], parseQuery('slwo'))).toHaveLength(1);
+  });
+
+  test('two words side by side in one text beat the same words apart', () => {
+    const rows = [
+      row('apart', 'one', { help: 'full quality', place: 'Storage' }),
+      row('together', 'two', { keyword: 'storage full' }),
+    ];
+    expect(rankCards(rows, parseQuery('storage full'))[0]?.card).toBe('two');
   });
 
   test('several matches in one card are one card', () => {

@@ -3,6 +3,7 @@ import {
   allowedSlips,
   editDistance,
   fold,
+  fromRussianLayout,
   markSegments,
   matchWord,
   parseQuery,
@@ -27,7 +28,10 @@ describe('the tokenizer', () => {
   test('marks only the last word of a query as unfinished, and not after a space', () => {
     expect(parseQuery('disk lo').words.map((each) => each.prefix)).toEqual([false, true]);
     expect(parseQuery('disk lo ').words.map((each) => each.prefix)).toEqual([false, false]);
-    expect(parseQuery('disk the').words.map((each) => each.prefix)).toEqual([false]);
+    expect(parseQuery('disk the').words.map((each) => each.startOnly ?? false)).toEqual([
+      false,
+      true,
+    ]);
   });
 
   test('says when a query is nothing but small words', () => {
@@ -121,4 +125,30 @@ test('the matched words of a text are marked, the rest left as it is', () => {
     'slow',
   ]);
   expect(segments.map((segment) => segment.text).join('')).toBe('When the disk is too slow');
+});
+
+describe('short words', () => {
+  test('slip only by a letter left out or two swapped', () => {
+    expect(matchWord(word('low'), 'slow')).toBe(QUALITY.oneSlip);
+    expect(matchWord(word('audo'), 'audio')).toBe(QUALITY.oneSlip);
+    expect(matchWord(word('dsik'), 'disk')).toBe(QUALITY.oneSlip);
+    expect(matchWord(word('zone'), 'one')).toBe(0);
+    expect(matchWord(word('user'), 'use')).toBe(0);
+    expect(matchWord(word('dark'), 'mark')).toBe(0);
+    expect(matchWord(word('lock'), 'look')).toBe(0);
+  });
+
+  test('a small word still being typed counts as the start of a longer one only', () => {
+    const [the] = parseQuery('the').words;
+    if (!the) throw new Error('no word');
+    expect(matchWord(the, 'theme')).toBe(QUALITY.prefix);
+    expect(matchWord(the, 'the')).toBe(0);
+    expect(parseQuery('the ').words).toEqual([]);
+  });
+});
+
+test('a query typed with the Russian layout on reads as the Latin keys', () => {
+  expect(fromRussianLayout('вшыл')).toBe('disk');
+  expect(fromRussianLayout('ВШЫЛ ещщ дщц')).toBe('disk too low');
+  expect(fromRussianLayout('disk')).toBeNull();
 });
