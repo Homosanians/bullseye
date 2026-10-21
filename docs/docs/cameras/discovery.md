@@ -28,10 +28,12 @@ Only private addresses (10/8, 172.16/12, 192.168/16, fc00::/7) are asked, and th
 
 ## A login in a stream link
 
-A camera added by its stream address may have its login in the link:
+A stream link typed for "Camera without ONVIF" or for "Replace login" may have the login in it:
 
-- **Before the host**, as `rtsp://user:password@192.0.2.10:554/main`: the login is taken out of the link and handled as if you had typed it into the login fields. An `@` or a `:` in the password may stay as typed; a `/`, `?` or `#` in it must be percent-encoded.
-- **In the query**, as `?user=…&password=…` or `?username=…&pwd=…`, for cameras that take it nowhere else: the values give way to `{username}` and `{password}` in the stored link, the login is kept like a typed one, and the recorder puts it back only when it connects.
+- **Before the host**, as `rtsp://user:password@192.0.2.10:554/main`: the login is taken out of the link and handled as if you had typed it into the login fields. An `@` or a `:` in the password may stay as typed; a `/`, `?` or `#` in it must be percent-encoded (`%2F`, `%3F`, `%23`). An `@` after the host is refused, so such a password is never misread.
+- **In the query**, as `?user=…&password=…`, `?username=…&pwd=…` or a user name alone: the values give way to `{username}` and `{password}` in the stored link, the login is kept like a typed one, and the recorder puts it back only when it connects. A placeholder anywhere else in a link (the path, another parameter, part of a value) is refused.
+
+A camera found over ONVIF may hand out stream addresses with a login in them too. It is taken out the same way: when it is the ONVIF login nothing more is kept; when it differs it is kept, sealed, as the streams' own login.
 
 Either way the login is stored encrypted, and never logged, shown or sent back by the API. A login anywhere else in the link (in the path, after a `#`) is refused.
 
