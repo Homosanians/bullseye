@@ -214,7 +214,12 @@ public static class DeviceApi
         CameraSecret secret;
         try
         {
-            secret = new CameraSecret(links.UserName, links.Password, main!, sub);
+            // The streams' own login (from the camera's ONVIF stream addresses) stays, unless the
+            // links now give a login of their own: a new ONVIF login does not change the streams'.
+            StreamCredential? kept = links.LoginFromLinks
+                ? null
+                : cameras.ListWithSecrets().FirstOrDefault(stored => stored.Camera.Id == id)?.Secret?.StreamLogin;
+            secret = new CameraSecret(links.UserName, links.Password, main!, sub) { StreamLogin = kept };
         }
         catch (ArgumentException error)
         {

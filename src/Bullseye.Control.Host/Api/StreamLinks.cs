@@ -7,7 +7,8 @@ namespace Bullseye.Control.Host.Api;
 /// <param name="Sub">The sub stream's link; null when none was given or it was refused.</param>
 /// <param name="UserName">The login's user name: typed, or taken out of a link.</param>
 /// <param name="Password">The login's password: typed, or taken out of a link.</param>
-public sealed record StreamLinksRead(Uri? Main, Uri? Sub, string UserName, string Password)
+/// <param name="LoginFromLinks">True when a link held a login (before the host or in the query), taken out.</param>
+public sealed record StreamLinksRead(Uri? Main, Uri? Sub, string UserName, string Password, bool LoginFromLinks)
 {
     /// <summary>Prints none of its members: they hold a login and addresses.</summary>
     public override string ToString() => nameof(StreamLinksRead);
@@ -71,7 +72,7 @@ public static class StreamLinks
             }
         }
 
-        return new StreamLinksRead(mainAddress, subAddress, user, secret);
+        return new StreamLinksRead(mainAddress, subAddress, user, secret, mainLogin is not null || subLogin is not null);
     }
 
     /// <summary>

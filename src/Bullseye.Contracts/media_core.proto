@@ -153,10 +153,12 @@ message CameraSettings {
   // The camera's id: a directory name (lowercase letters, digits, '-' and '_', at most 64).
   // Absent is refused.
   string id = 1;
-  // The login's user name. Absent or empty: the camera asks for no login, and `password` is
-  // not read.
+  // The user name the streams are dialled with: the camera's ONVIF login, or the streams' own
+  // login when the camera's stream addresses carried another one. Never used for
+  // ONVIF: an ONVIF call takes the ONVIF login from the control plane's CameraSecret. Absent or
+  // empty: the streams ask for no login, and `password` is not read.
   string user_name = 2 [debug_redact = true];
-  // The login's password. May be empty with a user name set.
+  // The password the streams are dialled with, of the same login. May be empty with a user name set.
   string password = 3 [debug_redact = true];
   // One or two streams, main and sub.
   repeated StreamSettings streams = 4;
@@ -542,9 +544,10 @@ message PreviewRequest {
   // media ticket names it where a ticket names a camera. Spelled like a camera id. Absent is
   // refused.
   string preview_id = 1;
-  // The login's user name. Absent or empty: no login, and `password` is not read.
+  // The user name the streams are dialled with, as in CameraSettings: the ONVIF login or the
+  // streams' own. Absent or empty: no login, and `password` is not read.
   string user_name = 2 [debug_redact = true];
-  // The login's password. May be empty with a user name set.
+  // The password the streams are dialled with. May be empty with a user name set.
   string password = 3 [debug_redact = true];
   // One or two streams, main and sub. `recorded` is not read: a preview is never recorded.
   repeated StreamSettings streams = 4;

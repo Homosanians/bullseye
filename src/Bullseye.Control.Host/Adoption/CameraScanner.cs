@@ -527,7 +527,8 @@ public sealed class CameraScanner(
         {
             lock (_gate)
             {
-                if (!_found.Any(known => DeviceServices.SameCamera(known.DeviceService, camera.DeviceService)))
+                // The cap is kept here, under the lock: the checks before a remember are only a shortcut.
+                if (_found.Count < MaxFoundPerScan && !_found.Any(known => DeviceServices.SameCamera(known.DeviceService, camera.DeviceService)))
                 {
                     _found.Add(camera);
                 }

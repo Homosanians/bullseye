@@ -293,6 +293,22 @@ public sealed class CameraStoreTests : IDisposable
     }
 
     [Fact]
+    public void A_secret_sealed_before_the_streams_own_login_existed_opens_without_one()
+    {
+        _store.Add(Camera("gate"), Secret());
+        // Exactly what a store of the version before a project decision wrote: no StreamUser, no StreamPassword.
+        byte[] old = new SecretBox(Key, SecretPurposes.CameraCredential).Seal(
+            Encoding.UTF8.GetBytes("{\"User\":\"viewer\",\"Password\":\"sim-password\",\"Main\":\"rtsp://192.0.2.10:554/main\",\"Sub\":null}"),
+            Encoding.UTF8.GetBytes("gate"));
+        Run("UPDATE cameras SET secret = $secret WHERE id = 'gate';", ("$secret", old));
+
+        CameraSecret secret = Assert.Single(_store.ListWithSecrets()).Secret!;
+
+        Assert.Null(secret.StreamLogin);
+        Assert.Equal(("viewer", "sim-password", "rtsp://192.0.2.10:554/main"), (secret.StreamUserName, secret.StreamPassword, secret.MainAddress.OriginalString));
+    }
+
+    [Fact]
     public void A_camera_may_be_named_like_a_device_of_windows_as_long_as_its_id_is_not()
     {
         _store.Add(Camera("nul-camera") with { Name = "NUL" }, Secret());
