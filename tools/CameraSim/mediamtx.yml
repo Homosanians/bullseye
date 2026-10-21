@@ -56,23 +56,23 @@ paths:
   # deaf15's are never asked. Read from its local ports and published without re-encoding.
   gop15/main:
     runOnInit: >-
-      ffmpeg -hide_banner -loglevel warning -fflags +genpts+nobuffer -probesize 32768 -analyzeduration 0
-      -f h264 -framerate 25 -i tcp://127.0.0.1:8600 -c copy -f rtsp -rtsp_transport tcp rtsp://localhost:8554/gop15/main
+      ffmpeg -hide_banner -loglevel warning -use_wallclock_as_timestamps 1
+      -f h264 -i tcp://127.0.0.1:8600 -c copy -f rtsp -rtsp_transport tcp rtsp://localhost:8554/gop15/main
     runOnInitRestart: yes
   gop15/sub:
     runOnInit: >-
-      ffmpeg -hide_banner -loglevel warning -fflags +genpts+nobuffer -probesize 32768 -analyzeduration 0
-      -f h264 -framerate 25 -i tcp://127.0.0.1:8601 -c copy -f rtsp -rtsp_transport tcp rtsp://localhost:8554/gop15/sub
+      ffmpeg -hide_banner -loglevel warning -use_wallclock_as_timestamps 1
+      -f h264 -i tcp://127.0.0.1:8601 -c copy -f rtsp -rtsp_transport tcp rtsp://localhost:8554/gop15/sub
     runOnInitRestart: yes
   deaf15/main:
     runOnInit: >-
-      ffmpeg -hide_banner -loglevel warning -fflags +genpts+nobuffer -probesize 32768 -analyzeduration 0
-      -f h264 -framerate 25 -i tcp://127.0.0.1:8602 -c copy -f rtsp -rtsp_transport tcp rtsp://localhost:8554/deaf15/main
+      ffmpeg -hide_banner -loglevel warning -use_wallclock_as_timestamps 1
+      -f h264 -i tcp://127.0.0.1:8602 -c copy -f rtsp -rtsp_transport tcp rtsp://localhost:8554/deaf15/main
     runOnInitRestart: yes
   deaf15/sub:
     runOnInit: >-
-      ffmpeg -hide_banner -loglevel warning -fflags +genpts+nobuffer -probesize 32768 -analyzeduration 0
-      -f h264 -framerate 25 -i tcp://127.0.0.1:8603 -c copy -f rtsp -rtsp_transport tcp rtsp://localhost:8554/deaf15/sub
+      ffmpeg -hide_banner -loglevel warning -use_wallclock_as_timestamps 1
+      -f h264 -i tcp://127.0.0.1:8603 -c copy -f rtsp -rtsp_transport tcp rtsp://localhost:8554/deaf15/sub
     runOnInitRestart: yes
 
   # cam1/sub again, behind a login.

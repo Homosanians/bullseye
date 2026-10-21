@@ -22,7 +22,8 @@ stop() {
 }
 trap stop EXIT
 
-docker compose up --detach --wait
+# --build: a simulator image left from another checkout would answer for other cameras.
+docker compose up --detach --wait --build
 
 # Probes run inside the containers, so they do not depend on ffprobe or on the host ports.
 probe() {
@@ -66,7 +67,10 @@ expect "cam2/sub video" "hevc,640,360" "$(probe camera v:0 $local/cam2/sub)"
 # connect a few seconds later, and a probe may wait up to 15 s for a keyframe.
 published() {
   for _ in $(seq 1 15); do
-    if got=$(probe camera v:0 "$1" 2>/dev/null) && [ -n "$got" ]; then
+    # Their parameter sets come with their keyframes only, which are 15 s apart: a probe that
+    # gives up sooner says the picture is 0x0.
+    if got=$(docker compose exec -T camera ffprobe -v error -rtsp_transport tcp -analyzeduration 20000000 -probesize 20000000 \
+        -select_streams v:0 -show_entries stream=codec_name,width,height -of csv=p=0 "$1" 2>/dev/null) && [ -n "$got" ]; then
       echo "$got"
       return
     fi

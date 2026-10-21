@@ -45,6 +45,11 @@ test('one camera describes its stream and then sends nothing, so a real media so
   );
 });
 
+test('a stream switched to, which asks for a keyframe, is the same stream', () => {
+  expect(mockLiveScript(`${LIVE}/gate/live/main?keyframe=1`)).toEqual(mockLiveScript(`${LIVE}/gate/live/main`));
+  expect(mockLiveScript(`${LIVE}/gate/live/main?keyframe=1`).kind).toBe('silent');
+});
+
 test('an address that is no stream of a device, and a preview, have no stream either', () => {
   expect(mockLiveScript('ws://localhost/api/v1/adoptions/adoption-1/preview/main')).toEqual({
     kind: 'no-stream',
