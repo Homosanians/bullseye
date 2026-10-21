@@ -194,7 +194,87 @@ public sealed class RetentionExecutorTests : IDisposable
         Assert.Equal(35 * U, report.LimitBytes);
         Assert.False(report.FilesystemUnreadable);
         Assert.Equal(3, OnDisk.Count());
+
+        // There is less space than the share asks for: the user is told, as for a size set (owner ruling, Task 46).
+        Assert.True(report.LimitCapped);
         Assert.Contains(report.Alerts, alert => alert.Kind == RetentionAlertKind.LimitUnreachable);
+        Assert.Equal(90 * U, report.ConfiguredLimitBytes);
+        Assert.Equal(90.0, report.ConfiguredLimitPercent);
+    }
+
+    [Fact]
+    public async Task A_limit_set_as_bytes_over_what_the_volume_holds_is_capped_the_same_and_raises_the_alert()
+    {
+        _configuration = _configuration with { SpaceLimitBytes = 90 * U };
+        _volume = new VolumeFigures(TotalBytes: 100 * U, FreeBytes: 5 * U);
+        Recorded(3);
+        Recorded(2);
+        Recorded(1);
+
+        RetentionReport report = await Executor().RunOnceAsync(CancellationToken.None);
+
+        Assert.Equal(35 * U, report.FilesystemBytes);
+        Assert.Equal(35 * U, report.LimitBytes);
+        Assert.Equal(3, OnDisk.Count());
+        Assert.True(report.LimitCapped);
+        Assert.Contains(report.Alerts, alert => alert.Kind == RetentionAlertKind.LimitUnreachable);
+        Assert.Equal(90 * U, report.ConfiguredLimitBytes);
+        Assert.Null(report.ConfiguredLimitPercent);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_capped_limit_deletes_the_same_footage_and_raises_the_alert_whether_set_as_bytes_or_as_the_share(bool explicitLimit)
+    {
+        // 90 % of 100 is 90; the volume holds what is recorded (40) and what is free (5), less the reserve (15): 30.
+        _configuration = explicitLimit ? _configuration with { SpaceLimitBytes = 90 * U } : _configuration with { SpaceLimitBytes = null, SpaceLimitPercent = 90 };
+        _volume = new VolumeFigures(TotalBytes: 100 * U, FreeBytes: 5 * U);
+        SegmentId[] ids = [Recorded(4), Recorded(3), Recorded(2), Recorded(1)];
+
+        RetentionReport report = await Executor(new RetentionExecutorOptions { MinReserveBytes = 15 * U, ReserveShare = 0 }).RunOnceAsync(CancellationToken.None);
+
+        Assert.True(report.LimitCapped);
+        Assert.Equal((1, 10 * U, 30 * U), (report.Deleted, report.DeletedBytes, report.LimitBytes));
+        Assert.Contains(report.Alerts, alert => alert.Kind == RetentionAlertKind.LimitUnreachable);
+        Assert.Equal(ids[1..], OnDisk);
+    }
+
+    [Fact]
+    public async Task The_cap_is_logged_once_when_it_starts_once_for_another_configured_limit_and_once_when_it_ends_not_at_every_pass()
+    {
+        _configuration = _configuration with { SpaceLimitBytes = null, SpaceLimitPercent = 90 };
+        _volume = new VolumeFigures(TotalBytes: 100 * U, FreeBytes: 5 * U);
+        Recorded(2);
+        Recorded(1);
+        RetentionExecutor executor = Executor();
+        int Capped() => _log.At(LogLevel.Information).Count(line => line.Message.Contains("more than the recordings location can hold", StringComparison.Ordinal));
+        int Fits() => _log.At(LogLevel.Information).Count(line => line.Message.Contains("fits the recordings location again", StringComparison.Ordinal));
+
+        await executor.RunOnceAsync(CancellationToken.None);
+        _volume = new VolumeFigures(TotalBytes: 100 * U, FreeBytes: 6 * U);
+        await executor.RunOnceAsync(CancellationToken.None);
+        Assert.Equal((1, 0), (Capped(), Fits()));
+
+        // A pass that cannot read the volume says nothing of the cap: it neither ends nor starts again.
+        _volume = null;
+        await executor.RunOnceAsync(CancellationToken.None);
+        _volume = new VolumeFigures(TotalBytes: 100 * U, FreeBytes: 5 * U);
+        await executor.RunOnceAsync(CancellationToken.None);
+        Assert.Equal((1, 0), (Capped(), Fits()));
+
+        // Another configured limit, still more than the location holds, is said once more.
+        _configuration = _configuration with { SpaceLimitPercent = 80 };
+        await executor.RunOnceAsync(CancellationToken.None);
+        await executor.RunOnceAsync(CancellationToken.None);
+        Assert.Equal((2, 0), (Capped(), Fits()));
+
+        _volume = new VolumeFigures(TotalBytes: 100 * U, FreeBytes: 95 * U);
+        RetentionReport freed = await executor.RunOnceAsync(CancellationToken.None);
+        await executor.RunOnceAsync(CancellationToken.None);
+
+        Assert.False(freed.LimitCapped);
+        Assert.Equal((2, 1), (Capped(), Fits()));
     }
 
     [Fact]

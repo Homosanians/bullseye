@@ -128,6 +128,7 @@ public partial class MediaCoreContractShapeTests
           6 space_skipped bool
           7 margin_capped bool
           8 delete_failures int32
+          9 limit_capped bool
         message CameraState
           1 camera_id string
           2 runs_version optional int64

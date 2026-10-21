@@ -13,14 +13,15 @@ import { useApi } from '../api/context';
 import { settingDefault } from '../api/settingDefaults';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { PHONE_QUERY, useMediaQuery } from '../components/useMediaQuery';
-import { navigate, setNavigationGuard, type NavigationGuard } from '../navigation';
+import { navigate, replaceAddress, setNavigationGuard, type NavigationGuard } from '../navigation';
 import type { Device, Health } from '../api/types';
+import { SearchField } from '../components/SearchField';
 import { SettingsLayout, SettingsMenu } from '../components/SettingsLayout';
 import { Tabs } from '../components/Tabs';
 import { Toast, ToastRegion, ToastRow } from '../components/Toast';
 import { areaHref, type ScreenProps } from './areas';
 import { CamerasSection, cameraHref } from './settings/CamerasSection';
-import { SaveBar, ScopeLoading } from './settings/SectionForm';
+import { focusRow, SaveBar, ScopeLoading } from './settings/SectionForm';
 import {
   GeneralSection,
   LaterSection,
@@ -33,6 +34,15 @@ import {
 } from './settings/sections';
 import styles from './settings/settings.module.css';
 import { useSettingsScope } from './settings/useSettingsScope';
+import { jumpCandidates, SEARCH_CARDS, type SearchCard } from './settings/search/catalog';
+import { drawnRow, focusCardHeading } from './settings/search/jump';
+import {
+  focusFirstResult,
+  pathsOf,
+  SearchResults,
+  useSettingsSearch,
+} from './settings/search/SearchResults';
+import { SEARCH_REQUEST, takeSearchRequest } from './settings/search/shortcut';
 
 interface Section {
   id: string;
@@ -54,9 +64,15 @@ const GROUPS: readonly (readonly Section[])[] = [
     { id: 'system', label: 'System', icon: MonitorCog },
   ],
 ];
-const SECTIONS = GROUPS.flat();
+export const SECTIONS = GROUPS.flat();
 
 const sectionHref = (id: string) => `${areaHref('settings')}/${id}`;
+
+/** The tabs of Storage & Retention. */
+export const STORAGE_TABS = [
+  { value: 'storage', label: 'Storage' },
+  { value: 'retention', label: 'Retention' },
+];
 
 type StorageTabId = 'storage' | 'retention';
 
@@ -68,6 +84,32 @@ const lostText = (count: number, where: string) =>
   count === 1
     ? `The unsaved change ${where} is lost.`
     : `The ${count} unsaved changes ${where} are lost.`;
+
+/** `storage/storage?q=disk` is the place `storage/storage` and the search `disk`. */
+function splitPath(path: string): { where: string; query: string } {
+  const at = path.indexOf('?');
+  if (at < 0) return { where: path, query: '' };
+  return {
+    where: path.slice(0, at),
+    query: new URLSearchParams(path.slice(at + 1)).get('q') ?? '',
+  };
+}
+
+/** The address of a settings place with a search: `#/settings/storage/storage?q=disk`. */
+const searchAddress = (where: string, query: string) =>
+  `${areaHref('settings')}${where === '' ? '' : `/${where}`}${
+    query.trim() === '' ? '' : `?q=${encodeURIComponent(query)}`
+  }`;
+
+/** A search result chosen: its card, the rows that may take the focus, and where it was chosen. */
+interface PendingJump {
+  card: SearchCard;
+  keys: string[];
+  /** The path the jump was made from: another path means the person went elsewhere. */
+  from: string;
+  /** The setting asked to take the focus (opening a closed Advanced card), if any. */
+  asked: string | null;
+}
 
 /** A change of address the person is asked about first. */
 interface Leaving {
@@ -84,7 +126,19 @@ interface Leaving {
  */
 export function Settings({ path = '' }: Partial<ScreenProps>) {
   const api = useApi();
-  const [sectionId = '', sub = ''] = path.split('/');
+  const { where, query: addressQuery } = splitPath(path);
+  const [sectionId = '', sub = ''] = where.split('/');
+  // The search is typed here and written to the address without a history entry per key; a new
+  // address (a link, Back) brings its own.
+  const [query, setQuery] = useState(addressQuery);
+  const [seenPath, setSeenPath] = useState(path);
+  if (seenPath !== path) {
+    setSeenPath(path);
+    setQuery(addressQuery);
+  }
+  const searchField = useRef<HTMLInputElement>(null);
+  /** A result chosen, until its page is drawn and a row (or the card's heading) has the focus. */
+  const pendingJump = useRef<PendingJump | null>(null);
   const section = SECTIONS.find((candidate) => candidate.id === sectionId) ?? SECTIONS[0];
   const tabsId = useId().replaceAll(':', '');
 
@@ -149,6 +203,88 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
   });
   const globalDirty = global.changed().length;
 
+  const searching = query.trim() !== '';
+  const search = useSettingsSearch(searching ? query : '', global);
+
+  function changeQuery(next: string) {
+    setQuery(next);
+    replaceAddress(searchAddress(where, next));
+  }
+
+  /**
+   * A result chosen: its page, scrolled to the row found, which takes the focus. The search
+   * closes with the change of address (a refused change keeps it open), or at once when the
+   * card is on the page the search began on.
+   */
+  function jump(card: SearchCard, key: string | null) {
+    pendingJump.current = {
+      card,
+      keys: key === null ? [] : jumpCandidates(key),
+      from: path,
+      asked: null,
+    };
+    navigate(card.href);
+    // On the page the search began on, the path does not change (typing wrote the address
+    // without a change of route), so the search closes here.
+    if (searchAddress(where, '') === card.href) setQuery('');
+  }
+
+  // Once the page of a chosen result is drawn: the first of its rows that is drawn takes the
+  // focus. A row in a closed Advanced card is asked for first, which opens the card. When no row
+  // can take it (a row the values do not draw), the card's heading does. Nothing is left asked
+  // for afterwards, so no focus jumps later.
+  useEffect(() => {
+    const jumping = pendingJump.current;
+    if (!jumping) return;
+    if (window.location.hash !== jumping.card.href) {
+      // Gone somewhere else, or the change was refused and the person stayed.
+      if (path !== jumping.from || leaving !== null) {
+        if (jumping.asked !== null && global.focusRequest === jumping.asked) {
+          global.requestFocus(null);
+        }
+        pendingJump.current = null;
+      }
+      return;
+    }
+    if (global.settings === null || searching) return;
+    const found = drawnRow(jumping.keys);
+    if (found) {
+      pendingJump.current = null;
+      if (found.row.contains(document.activeElement)) return;
+      if (found.row.hasAttribute('data-setting-path')) {
+        // The save bar focuses a row asked for (scrolled into view) once it is drawn.
+        global.requestFocus(found.key);
+      } else {
+        focusRow(found.row);
+        if (!found.row.contains(document.activeElement)) focusCardHeading(jumping.card);
+      }
+      return;
+    }
+    const setting = jumping.keys.find((key) => !key.startsWith('label:'));
+    if (jumping.asked === null && setting !== undefined) {
+      jumping.asked = setting;
+      global.requestFocus(setting);
+      return;
+    }
+    pendingJump.current = null;
+    if (jumping.asked !== null) global.requestFocus(null);
+    focusCardHeading(jumping.card);
+  });
+
+  // Ctrl+K (in the shell): the field takes the focus, its words selected to be typed over.
+  useEffect(() => {
+    function onRequest() {
+      if (!takeSearchRequest()) return;
+      searchField.current?.focus();
+      searchField.current?.select();
+    }
+    onRequest();
+    window.addEventListener(SEARCH_REQUEST, onRequest);
+    return () => {
+      window.removeEventListener(SEARCH_REQUEST, onRequest);
+    };
+  }, []);
+
   // Leaving with unsaved changes asks first: the settings area with the global pages' edits, or
   // the open camera with its panel's edits (choosing another camera, another section).
   const openCamera =
@@ -186,12 +322,46 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
   );
   const storageTab: StorageTabId = sub === 'retention' ? 'retention' : 'storage';
   const needsGlobal = !['cameras', 'notifications', 'users'].includes(section?.id ?? '');
-  const shownPaths =
-    SECTION_PATHS[section?.id === 'storage' ? storageTab : (section?.id ?? '')] ?? [];
+  const shownPaths = searching
+    ? Array.from(pathsOf(search.hits))
+    : (SECTION_PATHS[section?.id === 'storage' ? storageTab : (section?.id ?? '')] ?? []);
   const cameraName = names.get(decodeURIComponent(sub)) ?? 'this camera';
 
   function content() {
-    if (needsGlobal && global.settings === null) return <ScopeLoading scope={global} />;
+    if ((searching || needsGlobal) && global.settings === null) {
+      return <ScopeLoading scope={global} />;
+    }
+    return (
+      <>
+        {searching && (
+          <SearchResults
+            text={query}
+            search={search}
+            scope={global}
+            health={health}
+            onJump={jump}
+            onQuery={(next) => {
+              changeQuery(next);
+              searchField.current?.focus();
+            }}
+            onLeaveTop={() => {
+              searchField.current?.focus();
+            }}
+          />
+        )}
+        {/*
+         * While searching the page goes, its rows being in the results, except an open camera's
+         * panel: hidden, not closed, so its unsaved edits stay. The wrapper keeps it in place.
+         */}
+        <div hidden={searching} className={styles.page}>
+          {(!searching || section?.id === 'cameras') && page()}
+        </div>
+      </>
+    );
+  }
+
+  /** The current section's page. */
+  function page() {
     switch (section?.id) {
       case 'recording':
         return <RecordingSection scope={global} />;
@@ -226,16 +396,40 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
   return (
     <>
       <SettingsLayout
-        phoneView={sectionId === '' ? 'menu' : 'content'}
+        phoneView={searching ? 'search' : sectionId === '' ? 'menu' : 'content'}
         backHref={areaHref('settings')}
-        title={section?.label}
+        title={searching ? 'Search results' : section?.label}
         menu={
           <SettingsMenu
             label="Settings"
+            search={
+              <SearchField
+                ref={searchField}
+                label="Search settings"
+                placeholder="Search settings"
+                aria-keyshortcuts="Control+K Meta+K"
+                value={query}
+                onChange={(event) => {
+                  changeQuery(event.target.value);
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === 'Escape' && query !== '') {
+                    event.preventDefault();
+                    changeQuery('');
+                  } else if (event.key === 'ArrowDown' && searching) {
+                    if (focusFirstResult()) event.preventDefault();
+                  } else if (event.key === 'Enter' && searching && !event.nativeEvent.isComposing) {
+                    event.preventDefault();
+                    const first = search.hits[0];
+                    if (first) jump(SEARCH_CARDS[first.card], first.rows[0] ?? null);
+                  }
+                }}
+              />
+            }
             groups={GROUPS.map((group) =>
               group.map((item) => ({ ...item, href: sectionHref(item.id) })),
             )}
-            activeId={phone && sectionId === '' ? null : (section?.id ?? null)}
+            activeId={searching || (phone && sectionId === '') ? null : (section?.id ?? null)}
             footer={
               <>
                 <span>Bullseye web app</span>
@@ -245,14 +439,11 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
           />
         }
         tabs={
-          section?.id === 'storage' ? (
+          section?.id === 'storage' && !searching ? (
             <Tabs
               label="Storage & Retention"
               idBase={tabsId}
-              tabs={[
-                { value: 'storage', label: 'Storage' },
-                { value: 'retention', label: 'Retention' },
-              ]}
+              tabs={STORAGE_TABS}
               value={storageTab}
               onChange={(next) => {
                 window.location.hash = `${sectionHref('storage')}/${next}`;

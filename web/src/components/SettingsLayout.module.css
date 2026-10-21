@@ -28,6 +28,16 @@
   list-style: none;
 }
 
+/* The search field over the first group. */
+.search {
+  margin-bottom: var(--space-3);
+}
+
+/* The field fills the menu's width, as the items do. */
+.search > div {
+  width: 100%;
+}
+
 /* Groups: a 1 px divider with 12 px above and below. */
 .group + .group {
   margin-top: var(--space-3);
@@ -172,6 +182,21 @@
 
   .back {
     display: inline-flex;
+  }
+
+  /* Searching: the field stays where it was typed in, the results under it, no menu items. */
+  .phoneSearch .group,
+  .phoneSearch .footer,
+  .phoneSearch .back {
+    display: none;
+  }
+
+  .phoneSearch .search {
+    margin-bottom: 0;
+  }
+
+  .phoneSearch .menu {
+    padding-bottom: 0;
   }
 }
 

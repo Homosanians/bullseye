@@ -3521,7 +3521,8 @@
           "usedBytes",
           "filesystemBytes",
           "reachDays",
-          "totalDays"
+          "totalDays",
+          "limitedByFreeSpace"
         ],
         "type": "object",
         "properties": {
@@ -3566,6 +3567,9 @@
               "string"
             ],
             "format": "int32"
+          },
+          "limitedByFreeSpace": {
+            "type": "boolean"
           }
         }
       },

@@ -133,6 +133,7 @@ test('a storage alert turns the storage mark to a warning', async () => {
             filesystemBytes: 4e12,
             reachDays: 41,
             totalDays: 30,
+            limitedByFreeSpace: false,
           },
         }),
     }),
@@ -140,6 +141,30 @@ test('a storage alert turns the storage mark to a warning', async () => {
   expect(
     await within(cards).findByRole('link', { name: /^Storage needs attention\. / }),
   ).toBeInTheDocument();
+});
+
+test('a limit capped by free space is labelled on the storage card', async () => {
+  const cards = await renderCards(
+    boxWith({
+      health: () =>
+        json(200, {
+          status: 'ok',
+          alerts: [],
+          storage: {
+            limitBytes: 2.5e12,
+            usedBytes: 1.2e12,
+            filesystemBytes: 2.5e12,
+            reachDays: 41,
+            totalDays: 30,
+            limitedByFreeSpace: true,
+          },
+        }),
+    }),
+  );
+  const link = await within(cards).findByRole('link', {
+    name: /^Storage working\. Recordings use 1\.20 TB of the 2\.50 TB space limit, limited by free space\./,
+  });
+  expect(link).toHaveTextContent('1.20 TB of 2.50 TB limit (limited by free space)');
 });
 
 test('the cameras the health report has an alert about need attention, and lead to their filter', async () => {
@@ -328,11 +353,21 @@ test('ages, sizes and the storage line', () => {
   expect(formatBytes(1.2e12)).toBe('1.20 TB');
   expect(formatBytes(950e9)).toBe('950 GB');
   expect(formatBytes(12.34e9)).toBe('12.3 GB');
-  const limits = { limitBytes: 1e12, filesystemBytes: 2e12, reachDays: 10, totalDays: 30 };
+  const limits = {
+    limitBytes: 1e12,
+    filesystemBytes: 2e12,
+    reachDays: 10,
+    totalDays: 30,
+    limitedByFreeSpace: false,
+  };
   expect(storageLine({ ...limits, usedBytes: 0.5e12 }, false).tone).toBe('success');
   // A full limit is the recorder's normal state: it deletes the oldest footage there.
   expect(storageLine({ ...limits, usedBytes: 0.99e12 }, false).tone).toBe('success');
   expect(storageLine({ ...limits, usedBytes: 0.1e12 }, true).tone).toBe('warning');
+  // A limit capped at what the disk holds is labelled so, and is no warning on its own.
+  expect(
+    storageLine({ ...limits, usedBytes: 0.5e12, limitedByFreeSpace: true }, false),
+  ).toMatchObject({ capped: true, tone: 'success' });
   expect(
     oldestStart([
       { streams: [{ role: 'main', start: '2026-10-10T00:00:00Z', end: '2026-10-11T00:00:00Z' }] },

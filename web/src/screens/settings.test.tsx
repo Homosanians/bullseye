@@ -467,6 +467,7 @@ test('a warning is shown when the space limit holds fewer days than asked for', 
       filesystemBytes: null,
       reachDays: 12.4,
       totalDays: 30,
+      limitedByFreeSpace: false,
     },
   };
   renderSettings((method, path) =>
@@ -539,9 +540,70 @@ const withHealth = (reachDays: number, totalDays: number) => (method: string, pa
     ? json({
         status: 'ok',
         alerts: [],
-        storage: { limitBytes: 1e12, usedBytes: 5e11, filesystemBytes: 2e12, reachDays, totalDays },
+        storage: {
+          limitBytes: 1e12,
+          usedBytes: 5e11,
+          filesystemBytes: 2e12,
+          reachDays,
+          totalDays,
+          limitedByFreeSpace: false,
+        },
       })
     : undefined;
+
+const withCappedHealth = (alerts: unknown[]) => (method: string, path: string) =>
+  method === 'GET' && path === 'health'
+    ? json({
+        status: alerts.length > 0 ? 'warning' : 'ok',
+        alerts,
+        storage: {
+          limitBytes: 1e12,
+          usedBytes: 5e11,
+          filesystemBytes: 1e12,
+          reachDays: 40,
+          totalDays: 30,
+          limitedByFreeSpace: true,
+        },
+      })
+    : undefined;
+
+const UNREACHABLE =
+  'The space limit is 90% of the disk (1.80 TB), but only 1.00 TB is free for recordings, so 1.00 TB is used.';
+
+test('a limit capped by free space is labelled so in the figures and on the bar', async () => {
+  window.location.hash = '#/settings/storage';
+  renderSettings(withCappedHealth([]));
+
+  expect(
+    await screen.findByText(/^500 GB of 1 TB used \(the space limit, limited by free space\);/),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByRole('button', { name: /Space limit \(limited by free space\) 1 TB/ }),
+  ).toBeInTheDocument();
+  // The warning is the media core's alert: without it, the label stands alone.
+  expect(screen.queryByText(/is free for recordings/)).not.toBeInTheDocument();
+});
+
+test('a space limit the disk cannot hold is a warning on the storage page, in the alerts words', async () => {
+  window.location.hash = '#/settings/storage';
+  renderSettings(
+    withCappedHealth([
+      {
+        kind: 'retention-limit-unreachable',
+        severity: 'warning',
+        message: UNREACHABLE,
+        cameraId: null,
+        since: '2026-10-13T08:00:00.000Z',
+      },
+    ]),
+  );
+
+  const warning = await screen.findByText(
+    `${UNREACHABLE} Make room on the disk, or set a smaller limit.`,
+  );
+  expect(warning).toHaveClass('warning');
+  expect(screen.getByText(/\(the space limit, limited by free space\)/)).toBeInTheDocument();
+});
 
 test('no warning is shown when the space limit holds exactly the days asked for', async () => {
   window.location.hash = '#/settings/storage';

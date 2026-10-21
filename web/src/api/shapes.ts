@@ -317,7 +317,8 @@ export function isHealth(value: unknown): value is Health {
         isNumber(storage.usedBytes) &&
         isNullable(isNumber)(storage.filesystemBytes) &&
         isNullable(isNumber)(storage.reachDays) &&
-        isNumber(storage.totalDays)))
+        isNumber(storage.totalDays) &&
+        typeof storage.limitedByFreeSpace === 'boolean'))
   );
 }
 
