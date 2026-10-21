@@ -34,7 +34,7 @@ import {
 import { describeError, type ErrorMessage } from './errors';
 import { formatProfile, formatResolution } from './format';
 import { LiveTile } from './LiveTile';
-import { takeLogin } from './streamLogin';
+import { takeLinkLogin } from './streamLogin';
 import styles from './screens.module.css';
 
 /**
@@ -515,7 +515,7 @@ function FindStep({
             Scan this camera’s ports
           </Button>
           <span className={`${styles.wizardHint} ${styles.textSm}`}>
-            Tries every port of the camera. Takes about a minute.
+            Tries every port of the camera. Takes up to about 2 minutes.
           </span>
         </div>
       )}
@@ -1125,23 +1125,13 @@ function ManualStep({
    * to refuse. Answers the form with the link changed, for a send that follows at once.
    */
   function takeLoginOut(field: 'mainAddress' | 'subAddress', from: ManualDraft): ManualDraft {
-    const taken = takeLogin(from[field]);
+    const taken = takeLinkLogin(field, from, password);
     if (!taken) return from;
-    const typedUser = from.username.trim();
-    const typedPassword = password.current?.value ?? '';
-    const same = typedUser === taken.username && typedPassword === taken.password;
-    if (!same && (typedUser !== '' || typedPassword !== '')) return from;
-    if (password.current) password.current.value = taken.password;
     setEmptied(false);
-    setLoginNote(
-      taken.from === 'host'
-        ? 'The login was taken out of the link and put in the login fields.'
-        : 'The login was taken out of the link and put in the login fields. The link keeps {username} and {password} where it was; the box fills them in only when it connects.',
-    );
-    const next = { ...from, [field]: taken.address, username: taken.username };
-    setForm(next);
+    setLoginNote(taken.note);
+    setForm(taken.next);
     setErrors((was) => ({ ...was, [field]: undefined }));
-    return next;
+    return taken.next;
   }
 
   function submit(event: SubmitEvent<HTMLFormElement>) {

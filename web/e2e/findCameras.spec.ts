@@ -30,7 +30,7 @@ test('a camera on an unusual port is found by a scan of its ports', async ({ pag
   await find.getByLabel('Add by address').fill('10.0.8.30');
   await find.getByRole('button', { name: 'Find' }).click();
   await expect(find.getByRole('alert')).toContainText('(10 ports)');
-  await expect(find).toContainText('Takes about a minute.');
+  await expect(find).toContainText('Takes up to about 2 minutes.');
 
   await find.getByRole('button', { name: 'Scan this camera’s ports' }).click();
   await expect(find.getByRole('progressbar', { name: 'Scan progress' })).toBeVisible();

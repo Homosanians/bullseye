@@ -20,6 +20,15 @@ test.each([
   expect(takeLogin(typed)).toEqual({ address, username, password, from: 'host' });
 });
 
+test('a user name alone in the query is taken out too', () => {
+  expect(takeLogin('rtsps://192.0.2.80:322/main?user=admin')).toEqual({
+    address: 'rtsps://192.0.2.80:322/main?user={username}',
+    username: 'admin',
+    password: '',
+    from: 'query',
+  });
+});
+
 test('a login in the query gives way to placeholders', () => {
   expect(takeLogin('rtsp://192.0.2.80/live?user=viewer&pwd=p%26ss&channel=1')).toEqual({
     address: 'rtsp://192.0.2.80/live?user={username}&pwd={password}&channel=1',
@@ -32,7 +41,9 @@ test('a login in the query gives way to placeholders', () => {
 test.each([
   'rtsp://192.0.2.80/main',
   'rtsp://192.0.2.80/main?channel=1',
-  'rtsp://192.0.2.80/main?user=admin',
+  'rtsp://admin:12#34@192.0.2.80/x',
+  'rtsp://admin:12/34@192.0.2.80/x',
+  'rtsp://192.0.2.80/main?password=a&password=b',
   'rtsp://192.0.2.80/live?user={username}&pwd={password}',
   'http://viewer:secret@192.0.2.80/',
 ])('a link without a login to take out is left alone: %s', (typed) => {

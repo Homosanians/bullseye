@@ -268,7 +268,7 @@ export const SCAN_STATES = ['running', 'done', 'cancelled', 'failed'] as const;
 export type ScanState = (typeof SCAN_STATES)[number];
 
 /**
- * Starts a scan: `ports` scans every TCP port of the camera at `address` (about a minute);
+ * Starts a scan: `ports` scans every TCP port of the camera at `address` (up to about 2 minutes);
  * `network` scans every address of `range`, a private IPv4 network up to a /22.
  */
 export interface StartScanRequest {

@@ -8,6 +8,7 @@ import { Button } from '../../components/Button';
 import { Callout } from '../../components/Callout';
 import { ConfirmAction } from '../../components/ConfirmDialog';
 import { Modal, ModalActions } from '../../components/Modal';
+import { Status } from '../../components/Status';
 import { Readings, SoftLink, type Reading } from '../../components/Readings';
 import { KeyValueList, type KeyValueItem } from '../../components/SidePanel';
 import { TextInput } from '../../components/TextInput';
@@ -20,6 +21,7 @@ import {
   type StreamLoginField,
 } from '../CameraLoginFields';
 import { STATUS_WORD } from '../deviceLook';
+import { takeLinkLogin } from '../streamLogin';
 import { describeError, type ErrorMessage } from '../errors';
 import { RECORDING_MODE_LABEL, STATUS_LABEL } from '../format';
 import { LiveTile } from '../LiveTile';
@@ -372,6 +374,21 @@ function ReplaceLoginDialog({
     focusAlert.current = false;
   }, [failure]);
   const complete = form.mainAddress.trim() !== '';
+  // Said once a login was taken out of a link and put into the login fields.
+  const [loginNote, setLoginNote] = useState<string | null>(null);
+
+  function takeLoginOut(
+    field: 'mainAddress' | 'subAddress',
+    from: StreamLoginDraft,
+  ): StreamLoginDraft {
+    const taken = takeLinkLogin(field, from, password);
+    if (!taken) return from;
+    setEmptied(false);
+    setLoginNote(taken.note);
+    setForm(taken.next);
+    setErrors((was) => ({ ...was, [field]: undefined }));
+    return taken.next;
+  }
 
   function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -383,12 +400,13 @@ function ReplaceLoginDialog({
       if (password.current) password.current.value = '';
       setEmptied(true);
     };
-    const subAddress = form.subAddress.trim();
+    const sent = takeLoginOut('subAddress', takeLoginOut('mainAddress', form));
+    const subAddress = sent.subAddress.trim();
     api
       .replaceDeviceLogin(device.id, {
-        mainAddress: form.mainAddress.trim(),
+        mainAddress: sent.mainAddress.trim(),
         subAddress: subAddress === '' ? null : subAddress,
-        username: form.username.trim(),
+        username: sent.username.trim(),
         password: password.current?.value ?? '',
       })
       .then(
@@ -432,8 +450,8 @@ function ReplaceLoginDialog({
     <Modal title={`Replace the login of ${device.name}`} onClose={onClose}>
       <form onSubmit={submit} noValidate className={screenStyles.fields} aria-describedby={introId}>
         <p id={introId} className={`${screenStyles.intro} ${screenStyles.textSm}`}>
-          Give the camera&apos;s stream addresses without a login in them, and its login below. The
-          recorder keeps them sealed and never shows them again.
+          Give the camera&apos;s stream addresses and its login. A login typed into a link is taken
+          out of it and kept apart. The recorder keeps them sealed and never shows them again.
         </p>
         <StreamLoginFields
           value={form}
@@ -450,7 +468,11 @@ function ReplaceLoginDialog({
           onPasswordInput={() => {
             setEmptied(false);
           }}
+          onAddressDone={(field) => {
+            takeLoginOut(field, form);
+          }}
         />
+        <Status className={`${screenStyles.wizardNote} ${screenStyles.textSm}`}>{loginNote}</Status>
         {failure && <Problem ref={alert} message={failure} />}
         <ModalActions>
           <Button block onClick={onClose}>

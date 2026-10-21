@@ -56,7 +56,7 @@ export interface StreamLoginFieldsProps {
 
 /**
  * A camera's stream addresses and login, as the wizard asks for a camera added by address and as
- * "Replace login" asks again: the addresses without a login in them, the user name and the
+ * "Replace login" asks again: the addresses (a login typed into one is taken out by the form), the user name and the
  * password apart. The names and autocomplete values keep a password manager from filling in the
  * user's own login or saving the camera's as the login of this site.
  */

@@ -594,6 +594,48 @@ test('Replace login takes the addresses and login again; the password is sent on
   });
 });
 
+test('Replace login takes a login typed into the link out of it, into the login fields', async () => {
+  const user = userEvent.setup();
+  const box = createMockControlPlane();
+  const sent: unknown[] = [];
+  renderDevices({ box }, (input, init) => {
+    if (init?.method === 'PUT')
+      sent.push(JSON.parse(typeof init.body === 'string' ? init.body : 'null'));
+    return box.fetch(input, init);
+  });
+  await user.click(within(await table()).getByRole('button', { name: 'Workshop' }));
+  const panel = await screen.findByRole('complementary', { name: 'Workshop' });
+  await user.click(
+    within(panel).getAllByRole('button', { name: 'Replace login' })[0] as HTMLElement,
+  );
+  const dialog = screen.getByRole('dialog', { name: 'Replace the login of Workshop' });
+
+  await user.type(
+    within(dialog).getByLabelText('Main stream address'),
+    'rtsp://viewer:p@ss:w0rd@192.0.2.10/main',
+  );
+  await user.tab();
+
+  expect(within(dialog).getByLabelText('Main stream address')).toHaveValue(
+    'rtsp://192.0.2.10/main',
+  );
+  expect(within(dialog).getByLabelText('Camera username (optional)')).toHaveValue('viewer');
+  expect(within(dialog).getByLabelText('Camera password (optional)')).toHaveValue('p@ss:w0rd');
+  expect(dialog).toHaveTextContent(
+    'The login was taken out of the link and put in the login fields.',
+  );
+  await user.click(within(dialog).getByRole('button', { name: 'Save login' }));
+  await waitFor(() => {
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+  expect(sent.at(-1)).toEqual({
+    mainAddress: 'rtsp://192.0.2.10/main',
+    subAddress: null,
+    username: 'viewer',
+    password: 'p@ss:w0rd',
+  });
+});
+
 test('Remove camera confirms, says the footage is kept, and returns the focus to the list', async () => {
   const user = userEvent.setup();
   renderDevices();

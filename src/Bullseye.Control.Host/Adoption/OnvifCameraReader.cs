@@ -1,6 +1,6 @@
 using Bullseye.Control.Host.Store;
-using Bullseye.Diagnostics;
 using Bullseye.Control.Onvif;
+using Bullseye.Diagnostics;
 
 namespace Bullseye.Control.Host.Adoption;
 

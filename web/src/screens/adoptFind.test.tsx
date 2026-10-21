@@ -107,7 +107,7 @@ test('when no usual port answers, the alert says what was tried and a scan of th
   expect(alert).toHaveTextContent(
     'Nothing answered on 80, 8080, 8000, 8899, 2020, 5000, 6688, 10080, 443 and 8443 (10 ports).',
   );
-  expect(find).toHaveTextContent('Tries every port of the camera. Takes about a minute.');
+  expect(find).toHaveTextContent('Tries every port of the camera. Takes up to about 2 minutes.');
 
   await user.click(within(find).getByRole('button', { name: 'Scan this camera’s ports' }));
   expect(await within(find).findByRole('progressbar', { name: 'Scan progress' })).toBeVisible();

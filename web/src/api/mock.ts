@@ -335,8 +335,7 @@ const YEAR_2000 = Date.UTC(2000, 0, 1);
 const NAME_LIMIT = 64;
 /** The server's limit for a camera's name when it is renamed (`CameraStore.MaxNameLength`). */
 const DEVICE_NAME_LIMIT = 200;
-const LOGIN_ADDRESS_RULE =
-  'A stream address is an rtsp or rtsps address with a host and without a login; the login goes in the user name and the password.';
+const LOGIN_ADDRESS_RULE = 'Must be an rtsp:// or rtsps:// address with a host.';
 
 export interface MockControlPlane {
   /** A `fetch` that never touches the network. */
