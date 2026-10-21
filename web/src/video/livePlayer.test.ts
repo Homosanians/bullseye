@@ -14,6 +14,7 @@ import {
   LEAD_IN_LIMIT_MS,
   PREPARE_IDLE_MS,
   RETIRE_MS,
+  SETTLE_MS,
   SWITCH_LIMIT_MS,
   SWITCH_START_MS,
   type LivePlayerOptions,
@@ -1000,6 +1001,32 @@ test('while a slow switch goes on, the sub picture that falls behind catches up 
   feed(sub, 1, 400, 300);
   expect(videos[0].seeks).toHaveLength(seeksOfSub);
   expect(names().at(-1)).toBe('playing');
+});
+
+test('main that took over stays patient for a while: a stall then catches up by speed, and later ones jump as before', () => {
+  const made = onSub();
+  const { player, videos, fronts, names } = made;
+  player.switchTo(MAIN);
+  const main = describesAt(made, 1, 1_008_000);
+  feed(main, 50, 50);
+  videos[1].seeked(1.64);
+  videos[0].present(9.56);
+  expect(fronts).toEqual([0, 1]);
+  videos[1].playTo(1.64);
+
+  // Main stalls right after it took over while two seconds come in: by speed, said as catching up.
+  feed(main, 50, 50, 50);
+  videos[1].emit('waiting');
+  expect(videos[1].seeks).toHaveLength(1);
+  expect(names().at(-1)).toBe('catchingUp');
+  videos[1].playTo(4 - 0.5);
+  feed(main, 1, 50, 100);
+  expect(names().at(-1)).toBe('playing');
+
+  // Settled: a picture seconds behind jumps to its edge again, as any live picture does.
+  vi.advanceTimersByTime(SETTLE_MS);
+  feed(main, 25, 50, 101);
+  expect(videos[1].seeks.length).toBeGreaterThan(1);
 });
 
 test('tiles decode their first pictures in turns, and the next goes once the one before is there', () => {

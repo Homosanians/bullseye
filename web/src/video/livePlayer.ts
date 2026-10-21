@@ -73,6 +73,12 @@ export const FIRST_PICTURE_SKIP_SECONDS = 0.05;
  * itself. Measured: a sub lead-in shows in 27-76 ms median, 156 ms at most (Task 37).
  */
 export const LEAD_IN_LIMIT_MS = 1000;
+/**
+ * How long a picture that took over after a switch is kept patient (see `settle`): it may stall
+ * while the decoder settles after the switch, and is to catch up by speed then, not jump while
+ * live (Task 49: jumps of 3.6 s while live were measured there under load).
+ */
+export const SETTLE_MS = 10_000;
 
 /** Why a switch to another stream gave up. */
 /**
@@ -180,6 +186,10 @@ interface Attached {
   caughtUp: boolean;
   /** Its element is hidden (`onHidden`). */
   hidden: boolean;
+  /** While it took over after a switch and is kept patient: the timer that ends that (`settle`). */
+  settling: ReturnType<typeof setTimeout> | null;
+  /** SETTLE_MS have passed since it took over: patient no more once caught up. */
+  settled: boolean;
 }
 
 export class LivePlayer {
@@ -487,6 +497,7 @@ export class LivePlayer {
       // Called only once `attached`, below, exists: after its first frames are in.
       onCaughtUp: () => {
         attached.caughtUp = true;
+        if (attached.settled) player.keepPatient(false);
         this.settleCatchUp(attached);
       },
       // A picture kept patient during a slow switch fell behind: not live until it caught up.
@@ -515,6 +526,8 @@ export class LivePlayer {
       catchingUp: startAt !== undefined,
       caughtUp: false,
       hidden: false,
+      settling: null,
+      settled: false,
     };
     this.marks.set(line, 0);
     void player.start(mimeType(init.codec));
@@ -621,6 +634,7 @@ export class LivePlayer {
     attached.handOver = null;
     const old = this.current;
     old?.unwatch?.();
+    this.unsettle(old);
     this.current = attached;
     this.next = null;
     // Gently: it plays on from where it was lined up, and catches up with its edge by speed.
@@ -633,9 +647,9 @@ export class LivePlayer {
     }
     this.options.onFront(attached.index);
     if (old) this.retire(old.player);
-    // The switch is over (or this was a reconnect): the picture that took over is no longer
-    // decoded beside another one, unless a switch is still on its way.
-    attached.player.keepPatient(this.committed && attached.line !== this.incoming);
+    // The picture that took over after a switch stays patient a while: it may stall as the
+    // decoder settles, and must not jump while it is said to be live (see `settle`).
+    if (attached.line === this.incoming) this.settle(attached);
     if (attached.line === this.incoming) {
       this.clearTimers();
       this.shown?.stream.stop();
@@ -649,6 +663,21 @@ export class LivePlayer {
       if (said?.[0] === 'playing' && attached.catchingUp) this.options.onState('catchingUp');
       else if (said) this.options.onState(said[0], said[1]);
     }
+  }
+
+  /**
+   * A picture that took over after a switch is kept patient (mse.ts, `keepPatient`) for
+   * SETTLE_MS, and after that until it has caught up, if it is catching up then: right after a
+   * long group of pictures was decoded beside the picture before, it stalls now and then.
+   */
+  private settle(attached: Attached): void {
+    attached.player.keepPatient(true);
+    if (attached.settling !== null) clearTimeout(attached.settling);
+    attached.settling = setTimeout(() => {
+      attached.settling = null;
+      attached.settled = true;
+      if (!attached.player.catchingUp) attached.player.keepPatient(false);
+    }, SETTLE_MS);
   }
 
   /** The stream on screen stops; its last picture stays until the incoming one takes over. */
@@ -726,7 +755,14 @@ export class LivePlayer {
     this.stopRetired();
     this.dropNext();
     this.current?.unwatch?.();
+    this.unsettle(this.current);
     this.current?.player.stop();
     this.current = null;
+  }
+
+  private unsettle(attached: Attached | null): void {
+    if (attached?.settling == null) return;
+    clearTimeout(attached.settling);
+    attached.settling = null;
   }
 }

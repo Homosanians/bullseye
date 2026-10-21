@@ -29,8 +29,13 @@ public sealed record LiveStart(TimeProvider Time)
     /// <summary>How long a viewer waits for an asked-for keyframe unless told otherwise.</summary>
     public static readonly TimeSpan DefaultWait = TimeSpan.FromSeconds(1);
 
-    /// <summary>A cached group shorter than this is decoded at once, as fast as an asked-for keyframe would come.</summary>
-    public static readonly TimeSpan DefaultWorthWaitingFrom = TimeSpan.FromSeconds(1);
+    /// <summary>
+    /// A cached group shorter than this is decoded at once: decoding it out of sight costs less than
+    /// the wait (about 35 ms per second of 1080p unloaded, Task 41), and a camera with a short group
+    /// of pictures sends its next keyframe within the wait anyway, which would be taken for the
+    /// asked-for one. Three seconds: cameras with a GOP of 2 s never wait.
+    /// </summary>
+    public static readonly TimeSpan DefaultWorthWaitingFrom = TimeSpan.FromSeconds(3);
 
     /// <summary>The camera was asked for a keyframe for this viewer, or for another one a moment ago.</summary>
     public bool KeyframeAsked { get; init; }

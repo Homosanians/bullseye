@@ -97,6 +97,37 @@ test('a stall with video ahead jumps to the edge, unless the player is kept pati
   }
 });
 
+test('a player let go gently more than three seconds behind catches up patiently, never by a jump', async () => {
+  const said: string[] = [];
+  const video = new FakeVideo();
+  const { Source, made } = fakeSourceClass();
+  const mse = new MsePlayer(video, Source, {
+    live: true,
+    steered: true,
+    onCatchingUp: () => said.push('catching up'),
+    onCaughtUp: () => said.push('caught up'),
+  });
+  const started = mse.start(H264);
+  made[0]?.open();
+  await started;
+  const buffer = made[0]?.buffer;
+  if (!buffer) throw new Error('no buffer');
+  for (let index = 0; index < 150; index++) {
+    mse.append(index === 0 ? keyframe() : deltaFrame());
+    buffer.grow(0.04);
+  }
+  // Lined up with a picture that was itself seconds behind: 4.6 s behind its own edge.
+  video.currentTime = 1.4;
+  video.seeks.length = 0;
+
+  mse.steer(false, true);
+
+  expect(video.seeks).toEqual([]);
+  expect(video.playbackRate).toBe(PATIENT_RATE);
+  expect(mse.catchingUp).toBe(true);
+  expect(said).toEqual(['catching up']);
+});
+
 test('a first picture waits for its turn before it is decoded, and gives the turn back once it is there', async () => {
   const turns: string[] = [];
   const starts: (() => void)[] = [];

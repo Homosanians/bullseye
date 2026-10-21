@@ -41,7 +41,14 @@
  * its newest frame (or its playhead, if that is later). `steer(false)` lets it go: from then
  * on it plays and follows the rules above. Let go `gently` (after a hand-over, whose picture
  * must not skip), a player further behind than the limit catches up by playing at GENTLE_RATE
- * instead of jumping, unless it is more than GENTLE_MAX_SECONDS behind.
+ * instead of jumping; more than GENTLE_MAX_SECONDS behind, it catches up patiently (below).
+ *
+ * Patiently (`steer` with `patiently`, a gentle let-go too far behind, or a player kept patient
+ * with `keepPatient` while another stream of the camera is decoded beside it): it plays at
+ * PATIENT_RATE however far behind, is said to be catching up (`onCatchingUp`, `catchingUp`)
+ * until it is at its edge (`onCaughtUp`), and never jumps meanwhile, but after PATIENT_MAX_MS
+ * still more than PATIENT_MAX_SECONDS behind. A player kept patient catches up so after a stall
+ * with video ahead and past the lag limit too, instead of jumping.
  */
 import type { MediaSourceLike } from './codecs';
 import { startsWithKeyframe } from './fragment';
@@ -71,7 +78,11 @@ export const STEP_ENTER_SECONDS = 0.4;
 export const STEP_LEAVE_SECONDS = 0.3;
 /** How fast a player let go gently after a hand-over plays until it is at its edge again. */
 export const GENTLE_RATE = 1.25;
-/** Further behind than this, even a player let go gently jumps. */
+/**
+ * Further behind than this, a player let go gently catches up patiently instead (PATIENT_RATE,
+ * said as catching up). It used to jump; a jump of seconds while live is what a project decision rules
+ * out (Task 49, measured after hand-overs under load).
+ */
 export const GENTLE_MAX_SECONDS = 3;
 /**
  * A picture let go patiently (a hand-over that held it as long as a picture may stand still)
@@ -780,8 +791,14 @@ export class MsePlayer {
           this.gentle = false;
           this.patientSince = null;
         }
-      } else if (this.patience && !outOfPatience && !video.seeking && lag > this.lagLimitSeconds()) {
-        // Kept patient and too far behind: by speed, said as catching up, never a jump.
+      } else if (
+        !video.seeking &&
+        lag > this.lagLimitSeconds() &&
+        ((this.gentle && !patient) || (this.patience && !outOfPatience))
+      ) {
+        // Let go gently (a hand-over, a first picture) but further behind than that catches up
+        // by, or kept patient and too far behind: by speed, said as catching up, never a jump
+        // while said to be live (owner ruling 2026-10-16).
         this.beginPatient();
       } else {
         if (this.gentle) {
