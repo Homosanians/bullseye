@@ -5,6 +5,7 @@ using Bullseye.Control.Host.Hosting;
 using Bullseye.Control.Host.Media;
 using Bullseye.Control.Host.Store;
 using Bullseye.Control.Onvif;
+using Bullseye.Diagnostics;
 
 namespace Bullseye.Control.Host.Api;
 
@@ -18,7 +19,7 @@ public static class AdoptionApi
     public const int MaxBodyBytes = 4 * 1024;
 
     /// <summary>The longest stream address taken by hand.</summary>
-    public const int MaxAddressLength = 2048;
+    public const int MaxAddressLength = StreamLinks.MaxAddressLength;
 
     /// <summary>The longest user name or password of a camera.</summary>
     public const int MaxLoginLength = 256;
@@ -31,11 +32,8 @@ public static class AdoptionApi
     ];
 
     /// <summary>The detail of <see cref="Problems.CameraLoginInAddress"/>: there is no way round it in this version.</summary>
-    public const string LoginInAddressDetail = "This version of Bullseye cannot record a camera that needs its login in the stream address. Look in the camera's settings for a stream that takes the login apart from the address.";
+    public const string LoginInAddressDetail = "The camera puts its login into its stream address over ONVIF, where this version of Bullseye does not take it out. Add the camera with \"Camera without ONVIF\" instead: a stream link with the login before the host (rtsp://user:password@host/...) or in its query is taken.";
 
-    private const string LoginRule = "This address holds a login. The camera's user name and password go in the login fields below, not in the address.";
-
-    private const string AddressRule = "Must be an rtsp:// or rtsps:// address with a host and without a user name or password in it; give those in the fields below.";
 
     public static void Map(RouteGroupBuilder api)
     {
@@ -203,6 +201,9 @@ public static class AdoptionApi
                 Positive(profile.Height),
                 Positive(profile.FrameRate),
                 read.StreamAddresses[profile.Token]))]);
+
+        // The streams' own login, when the camera's stream addresses carried another one.
+        adoption.StreamLogin = read.StreamLogin;
         return Results.Created($"adoptions/{adoption.Id}", Model(adoption));
     }
 
@@ -227,9 +228,13 @@ public static class AdoptionApi
             errors.Add(new FieldError("name", "A deleted camera with this name still has its recordings; use another name."));
         }
 
-        Uri? main = StreamAddress(request.MainAddress, "mainAddress", errors);
-        Uri? sub = request.SubAddress is null ? null : StreamAddress(request.SubAddress, "subAddress", errors);
-        LoginErrors(request.Username, request.Password, errors);
+        // A login in a link is taken as if it had been typed into the fields.
+        StreamLinksRead links = StreamLinks.Read(request.MainAddress, request.SubAddress, request.Username, request.Password, errors);
+        Uri? main = links.Main;
+        Uri? sub = links.Sub;
+        string userName = links.UserName;
+        string password = links.Password;
+        LoginErrors(userName, password, errors);
         if (errors.Count > 0 || main is null)
         {
             return Problems.Invalid([.. errors]);
@@ -278,7 +283,7 @@ public static class AdoptionApi
             }
         }
 
-        PendingAdoption adoption = adoptions.Begin(null, name, string.Empty, "Added by address", main.Host, request.Username ?? string.Empty, request.Password ?? string.Empty, profiles);
+        PendingAdoption adoption = adoptions.Begin(null, name, string.Empty, "Added by address", main.Host, userName, password, profiles);
 
         // Relative to adoptions/manual, so it resolves to adoptions/{id} under any base path.
         return Results.Created(adoption.Id, Model(adoption));
@@ -398,7 +403,7 @@ public static class AdoptionApi
 
         return new(
             adoption.Id,
-            new DiscoveredCameraModel(adoption.Found?.Id ?? "manual", adoption.Name, CameraText.Clean($"{adoption.Manufacturer} {adoption.Model}") ?? DiscoveryCache.UnknownModel, adoption.Host),
+            new DiscoveredCameraModel(adoption.Found?.Id ?? "manual", adoption.Name, CameraText.Clean($"{adoption.Manufacturer} {adoption.Model}") ?? DiscoveryCache.UnknownModel, adoption.Host, adoption.Found?.DeviceService.Port, adoption.Found?.DeviceService.Scheme == Uri.UriSchemeHttps),
             [.. adoption.Profiles.Select(profile => new StreamProfileModel(profile.Token, profile.Name, profile.Codec, profile.Width, profile.Height, profile.FrameRate))],
             new StreamRolesModel(roles.Main, roles.Sub));
     }
@@ -426,32 +431,6 @@ public static class AdoptionApi
             // An empty user name means the camera asks for no login: the password would never be used.
             errors.Add(new FieldError("username", "A password needs a user name; leave both empty for a camera that asks for no login."));
         }
-    }
-
-    /// <summary>An rtsp:// or rtsps:// address with a host and without a login before it. The address is never repeated in a problem.</summary>
-    private static Uri? StreamAddress(string? typed, string field, List<FieldError> errors)
-    {
-        string text = (typed ?? string.Empty).Trim();
-        if (text.Length is > 0 and <= MaxAddressLength
-            && !text.Any(letter => char.IsControl(letter) || char.IsWhiteSpace(letter))
-            && Uri.TryCreate(text, UriKind.Absolute, out Uri? address)
-            && address.Scheme is "rtsp" or "rtsps"
-            && address.Host.Length > 0
-            && address.UserInfo.Length == 0
-            && Uri.CheckHostName(address.Host) != UriHostNameType.Unknown)
-        {
-            // The media core refuses an address that holds a login (CoreConfiguration), by this same rule.
-            if (Bullseye.Diagnostics.SecretRedactor.HoldsLogin(address))
-            {
-                errors.Add(new FieldError(field, LoginRule));
-                return null;
-            }
-
-            return address;
-        }
-
-        errors.Add(new FieldError(field, AddressRule));
-        return null;
     }
 
     private static int? Positive(int? value) => value is > 0 ? value : null;

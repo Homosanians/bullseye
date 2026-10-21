@@ -33,11 +33,26 @@ public sealed class DiscoveryCache(TimeProvider time)
 
     private readonly Lock _gate = new();
     private readonly Dictionary<string, (FoundCamera Camera, DateTimeOffset At)> _found = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _scanned = new(StringComparer.Ordinal);
+
+    /// <summary>The cameras a scan found that are still kept, newest first, one per device service address (host and port).</summary>
+    public IReadOnlyList<FoundCamera> FoundByScans()
+    {
+        DateTimeOffset now = time.GetUtcNow();
+        lock (_gate)
+        {
+            return [.. _found
+                .Where(pair => _scanned.Contains(pair.Key) && now - pair.Value.At <= Kept)
+                .OrderByDescending(pair => pair.Value.At)
+                .Select(pair => pair.Value.Camera)];
+        }
+    }
 
     /// <param name="deviceService">An address <see cref="DeviceServices.IsUsable"/> accepts.</param>
     /// <param name="name">The camera's own name, or null.</param>
     /// <param name="model">What the camera says it is, or null.</param>
-    public FoundCamera Remember(Uri deviceService, string? name, string? model)
+    /// <param name="byScan">True for a camera a scan found: it is listed with the discovered ones (<see cref="FoundByScans"/>).</param>
+    public FoundCamera Remember(Uri deviceService, string? name, string? model, bool byScan = false)
     {
         ArgumentNullException.ThrowIfNull(deviceService);
         string id = "found-" + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(deviceService.AbsoluteUri)))[..16];
@@ -50,14 +65,21 @@ public sealed class DiscoveryCache(TimeProvider time)
             foreach (string old in _found.Where(pair => now - pair.Value.At > Kept).Select(pair => pair.Key).ToList())
             {
                 _found.Remove(old);
+                _scanned.Remove(old);
             }
 
             if (!_found.ContainsKey(id) && _found.Count >= MaxEntries)
             {
-                _found.Remove(_found.MinBy(pair => pair.Value.At).Key);
+                string oldest = _found.MinBy(pair => pair.Value.At).Key;
+                _found.Remove(oldest);
+                _scanned.Remove(oldest);
             }
 
             _found[id] = (camera, now);
+            if (byScan)
+            {
+                _scanned.Add(id);
+            }
         }
 
         return camera;
@@ -133,6 +155,19 @@ public static class DeviceServices
         }
 
         return Uri.TryCreate($"http://{address}{DefaultPath}", UriKind.Absolute, out Uri? service) && IsUsable(service) ? service : null;
+    }
+
+    /// <summary>True when what was typed names a port (<c>host:port</c> or <c>[v6]:port</c>), even port 80, which the address alone does not show.</summary>
+    public static bool NamesPort(string? typed)
+    {
+        string address = (typed ?? string.Empty).Trim();
+        if (address.StartsWith('['))
+        {
+            int end = address.IndexOf(']', StringComparison.Ordinal);
+            return end >= 0 && address.AsSpan(end + 1).StartsWith(":");
+        }
+
+        return address.Contains(':', StringComparison.Ordinal);
     }
 
     /// <summary>

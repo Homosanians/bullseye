@@ -1,4 +1,6 @@
+using Bullseye.Control.Host.Store;
 using Bullseye.Control.Onvif;
+using Bullseye.Diagnostics;
 
 namespace Bullseye.Control.Host.Adoption;
 
@@ -13,6 +15,9 @@ public sealed class ReadCamera(DeviceInformation information, IReadOnlyList<Medi
 
     /// <summary>Cleaned (<see cref="StreamAddress.Clean"/>): no login, on the host the camera was reached on.</summary>
     public IReadOnlyDictionary<string, Uri> StreamAddresses { get; } = streamAddresses;
+
+    /// <summary>The streams' own login: the one the stream addresses carried, when it differs from the ONVIF login; null otherwise.</summary>
+    public StreamCredential? StreamLogin { get; init; }
 
     public override string ToString() => nameof(ReadCamera);
 }
@@ -54,13 +59,105 @@ public sealed class OnvifCameraReader(OnvifConnector connect, TimeProvider time,
         }
     }
 
+    /// <summary>The longest one port is given to say whether it is ONVIF, on the injected clock.</summary>
+    public static readonly TimeSpan PortLimit = TimeSpan.FromSeconds(4);
+
+    /// <summary>The most read of an answer to the port check; a clock answer is under two kilobytes.</summary>
+    public const int MaxPortReplyBytes = 64 * 1024;
+
+    /// <summary>
+    /// Asks one address for its clock, with no login, and says what answered (<see cref="OnvifPorts.Classify"/>).
+    /// Bounded by <see cref="PortLimit"/>. Nothing in time, a refused connection and a reset are
+    /// <see cref="PortAnswerKind.Nothing"/>; an address off the local network throws
+    /// <see cref="CameraAddressRefusedException"/>.
+    /// </summary>
+    public async Task<PortAnswer> CheckPortAsync(Uri deviceService, CancellationToken cancellation)
+    {
+        ArgumentNullException.ThrowIfNull(deviceService);
+        using HttpClient http = CameraNetwork.Client(connect(deviceService));
+        using var limit = new CancellationTokenSource(PortLimit, time);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellation, limit.Token);
+        using var content = new StringContent(OnvifMessages.Envelope(OnvifMessages.GetSystemDateAndTime), System.Text.Encoding.UTF8);
+        content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/soap+xml") { CharSet = "utf-8" };
+        try
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, deviceService) { Content = content };
+            using HttpResponseMessage response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, linked.Token).ConfigureAwait(false);
+            string? body = await ReadBoundedAsync(response.Content, linked.Token).ConfigureAwait(false);
+            if (body is null)
+            {
+                return new PortAnswer(deviceService, PortAnswerKind.NotOnvif);
+            }
+
+            (PortAnswerKind kind, int? status) = OnvifPorts.Classify((int)response.StatusCode, response.Content.Headers.ContentType?.MediaType, body);
+            return new PortAnswer(deviceService, kind, status);
+        }
+        catch (OperationCanceledException) when (!cancellation.IsCancellationRequested)
+        {
+            return new PortAnswer(deviceService, PortAnswerKind.Nothing);
+        }
+        catch (HttpRequestException error) when (CameraNetwork.IsRefusal(error))
+        {
+            throw new CameraAddressRefusedException();
+        }
+        catch (HttpRequestException error)
+        {
+            // The connect callback resolves the name itself: a name that does not resolve fails in there.
+            bool noSuchName = error.HttpRequestError == HttpRequestError.NameResolutionError
+                || (error.InnerException is System.Net.Sockets.SocketException { SocketErrorCode: System.Net.Sockets.SocketError.HostNotFound or System.Net.Sockets.SocketError.NoData });
+            return new PortAnswer(deviceService, noSuchName ? PortAnswerKind.NoSuchName : error.HttpRequestError switch
+            {
+                HttpRequestError.SecureConnectionError => PortAnswerKind.UntrustedCertificate,
+                HttpRequestError.InvalidResponse or HttpRequestError.ResponseEnded or HttpRequestError.ConfigurationLimitExceeded => PortAnswerKind.NotOnvif,
+                _ => PortAnswerKind.Nothing,
+            });
+        }
+        catch (IOException)
+        {
+            // The connection broke while the answer was read.
+            return new PortAnswer(deviceService, PortAnswerKind.NotOnvif);
+        }
+    }
+
+    /// <summary>The body as text, or null when it is longer than <see cref="MaxPortReplyBytes"/>.</summary>
+    private static async Task<string?> ReadBoundedAsync(HttpContent content, CancellationToken cancellation)
+    {
+        Stream stream = await content.ReadAsStreamAsync(cancellation).ConfigureAwait(false);
+        await using (stream.ConfigureAwait(false))
+        {
+            using var copy = new MemoryStream();
+            byte[] buffer = new byte[8 * 1024];
+            int read;
+            while ((read = await stream.ReadAsync(buffer, cancellation).ConfigureAwait(false)) > 0)
+            {
+                if (copy.Length + read > MaxPortReplyBytes)
+                {
+                    return null;
+                }
+
+                copy.Write(buffer, 0, read);
+            }
+
+            return System.Text.Encoding.UTF8.GetString(copy.GetBuffer(), 0, (int)copy.Length);
+        }
+    }
+
     public async Task<ReadCamera> ReadAsync(Uri deviceService, string userName, string password, CancellationToken cancellation)
     {
         ArgumentNullException.ThrowIfNull(deviceService);
         using HttpClient http = CameraNetwork.Client(connect(deviceService));
         var client = new OnvifClient(http, deviceService, time, loggers.CreateLogger<OnvifClient>());
         using var whole = new CancellationTokenSource(ReadLimit, time);
-        await StepAsync(client.SyncClockAsync, whole.Token, cancellation).ConfigureAwait(false);
+        try
+        {
+            await StepAsync(client.SyncClockAsync, whole.Token, cancellation).ConfigureAwait(false);
+        }
+        catch (OnvifException error) when (error.IsLoginRefused)
+        {
+            // A camera that wants a login even for its clock: the login is signed with this box's
+            // clock, and the next step says whether the camera takes it.
+        }
+
         client.SetCredentials(userName, password);
         DeviceInformation information = await StepAsync(client.GetDeviceInformationAsync, whole.Token, cancellation).ConfigureAwait(false);
         Uri media = await StepAsync(client.GetMediaServiceAsync, whole.Token, cancellation).ConfigureAwait(false);
@@ -68,6 +165,7 @@ public sealed class OnvifCameraReader(OnvifConnector connect, TimeProvider time,
 
         var addresses = new Dictionary<string, Uri>(StringComparer.Ordinal);
         var usable = new List<MediaProfile>();
+        var linkLogins = new HashSet<(string User, string Password)>();
 
         // A JPEG snapshot profile gets a stream address that looks valid and ties with the sub stream
         // by pixels, so profiles that cannot be recorded are dropped before they are asked about.
@@ -75,12 +173,12 @@ public sealed class OnvifCameraReader(OnvifConnector connect, TimeProvider time,
         {
             try
             {
-                Uri address = await StepAsync(token => client.GetStreamUriAsync(media, profile.Token, token), whole.Token, cancellation).ConfigureAwait(false);
-
-                // Cleaned, it holds no login; if it still did, the media core would refuse to record it.
-                if (Bullseye.Diagnostics.SecretRedactor.HoldsLogin(address))
+                Uri raw = await StepAsync(token => client.GetStreamUriAsCameraWroteItAsync(media, profile.Token, token), whole.Token, cancellation).ConfigureAwait(false);
+                (Uri address, (string User, string Password)? linkLogin) = TakeLogin(raw, deviceService);
+                if (linkLogin is { } found)
                 {
-                    throw new OnvifException("The camera puts its login in the stream address.") { Failure = OnvifFailure.StreamAddressHoldsLogin };
+                    // A link with a user name alone is dialled with the ONVIF password.
+                    linkLogins.Add((found.User, found.Password.Length == 0 && found.User.Length > 0 ? password : found.Password));
                 }
 
                 addresses[profile.Token] = address;
@@ -92,9 +190,51 @@ public sealed class OnvifCameraReader(OnvifConnector connect, TimeProvider time,
             }
         }
 
-        return usable.Count > 0
-            ? new ReadCamera(information, usable, addresses)
-            : throw new OnvifException("The camera offers no H.264 or H.265 profile with an RTSP stream.");
+        if (usable.Count == 0)
+        {
+            throw new OnvifException("The camera offers no H.264 or H.265 profile with an RTSP stream.");
+        }
+
+        // The login the links carried: the ONVIF login needs no second slot; another
+        // one becomes the streams' own login; two different ones cannot be held.
+        linkLogins.Remove((userName, password));
+        if (linkLogins.Count > 1)
+        {
+            throw new OnvifException("The camera's stream addresses carry different logins.") { Failure = OnvifFailure.StreamAddressHoldsLogin };
+        }
+
+        StreamCredential? streamLogin = linkLogins.Count == 1 ? new StreamCredential(linkLogins.First().User, linkLogins.First().Password) : null;
+        return new ReadCamera(information, usable, addresses) { StreamLogin = streamLogin };
+    }
+
+    /// <summary>
+    /// The camera's stream address with its login taken out: the address to keep,
+    /// and the login it carried, or null. A login that cannot be taken out (in the path, cut by
+    /// a raw '/', '?' or '#', or a placeholder in the camera's own text) is refused.
+    /// </summary>
+    private static (Uri Address, (string User, string Password)? Login) TakeLogin(Uri raw, Uri deviceService)
+    {
+        string written = raw.OriginalString;
+        if (StreamLogin.MentionsPlaceholder(written))
+        {
+            throw new OnvifException("The camera's stream address names a login placeholder.") { Failure = OnvifFailure.StreamAddressHoldsLogin };
+        }
+
+        StreamLogin.Taken taken = StreamLogin.Take(written);
+        if (taken.Problem != StreamLogin.TakeProblem.None || !Uri.TryCreate(taken.Address, UriKind.Absolute, out Uri? withoutLogin))
+        {
+            throw new OnvifException("The camera puts its login in the stream address where it cannot be taken out.") { Failure = OnvifFailure.StreamAddressHoldsLogin };
+        }
+
+        Uri address = Bullseye.Control.Onvif.StreamAddress.Clean(withoutLogin, deviceService, placeholdersFromTake: true);
+
+        // Cleaned, it holds no login; if it still did, the media core would refuse to record it.
+        if (SecretRedactor.HoldsLogin(address))
+        {
+            throw new OnvifException("The camera puts its login in the stream address.") { Failure = OnvifFailure.StreamAddressHoldsLogin };
+        }
+
+        return (address, taken.HasLogin ? (taken.UserName ?? string.Empty, taken.Password ?? string.Empty) : null);
     }
 
     /// <summary>H.264 or H.265, however the camera spells it.</summary>

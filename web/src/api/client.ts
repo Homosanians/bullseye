@@ -3,6 +3,8 @@ import {
   isCoverage,
   isDevice,
   isDiscoveredCamera,
+  isScan,
+  isScanNetworks,
   isFootageExtent,
   isHealth,
   isListOf,
@@ -27,6 +29,9 @@ import type {
   Health,
   ManualAdoptionRequest,
   ProbeCameraRequest,
+  Scan,
+  ScanNetworks,
+  StartScanRequest,
   ProblemDetails,
   RecordedSegment,
   RenameDeviceRequest,
@@ -117,6 +122,14 @@ export interface ApiClient {
   listDiscoveredCameras(): Promise<DiscoveredCamera[]>;
   /** Asks one address for a camera that discovery did not list. */
   probeCamera(request: ProbeCameraRequest): Promise<DiscoveredCamera>;
+  /** The networks the box offers to scan for cameras. */
+  getScanNetworks(): Promise<ScanNetworks>;
+  /** Starts a scan of one camera's ports or of a private network. One runs at a time. */
+  startScan(request: StartScanRequest): Promise<Scan>;
+  /** The scan running, or the last one; null when there is none. */
+  getScan(): Promise<Scan | null>;
+  /** Cancels the scan that runs, if any. */
+  cancelScan(): Promise<void>;
   startAdoption(request: StartAdoptionRequest): Promise<Adoption>;
   /** Adds a camera by its stream addresses, for one without usable ONVIF. */
   startManualAdoption(request: ManualAdoptionRequest): Promise<Adoption>;
@@ -169,6 +182,10 @@ const SHAPES: { [Key in RouteKey]: Guard<ApiRoutes[Key]['response']> | null } = 
   'GET devices/{id}/footage/extent': isFootageExtent,
   'GET discovery/cameras': isListOf(isDiscoveredCamera),
   'POST discovery/probe': isDiscoveredCamera,
+  'GET discovery/networks': isScanNetworks,
+  'POST discovery/scan': isScan,
+  'GET discovery/scan': isScan,
+  'DELETE discovery/scan': null,
   'POST adoptions': isAdoption,
   'POST adoptions/manual': isAdoption,
   'PUT adoptions/{id}/roles': isAdoption,
@@ -293,6 +310,24 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     },
     probeCamera(body) {
       return call('POST discovery/probe', null, body);
+    },
+    getScanNetworks() {
+      return call('GET discovery/networks', null, undefined);
+    },
+    startScan(body) {
+      return call('POST discovery/scan', null, body);
+    },
+    async getScan() {
+      try {
+        return await call('GET discovery/scan', null, undefined);
+      } catch (error) {
+        // No scan has run, or the last one was forgotten.
+        if (error instanceof ApiError && error.status === 404) return null;
+        throw error;
+      }
+    },
+    cancelScan() {
+      return call('DELETE discovery/scan', null, undefined);
     },
     startAdoption(body) {
       return call('POST adoptions', null, body);

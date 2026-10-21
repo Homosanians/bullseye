@@ -144,6 +144,40 @@ public static class ControlApp
             services.GetRequiredService<OnvifConnector>(),
             services.GetRequiredService<TimeProvider>(),
             services.GetRequiredService<ILoggerFactory>()));
+        builder.Services.AddSingleton<OnvifPortCheck>(services => services.GetRequiredService<OnvifCameraReader>().CheckPortAsync);
+
+        // The scans the wizard offers when discovery and the known ports find nothing (Task 47).
+        // A test swaps PortOpener, UnicastDiscovery and ScanNetworkFacts, so no test scans a network.
+        builder.Services.AddSingleton(services => CameraScanner.TcpOpener(services.GetRequiredService<TimeProvider>()));
+        builder.Services.AddSingleton<UnicastDiscovery>(services => services.GetRequiredService<WsDiscoveryClient>().ProbeUnicastAsync);
+        builder.Services.AddSingleton(_ => new ScanNetworkFacts(
+            ScanRange.OwnAddresses,
+            string.Equals(Environment.GetEnvironmentVariable("DOTNET_RUNNING_IN_CONTAINER"), "true", StringComparison.OrdinalIgnoreCase)));
+        builder.Services.AddSingleton(services =>
+        {
+            OnvifCameraReader reader = services.GetRequiredService<OnvifCameraReader>();
+            AdoptionService adoptions = services.GetRequiredService<AdoptionService>();
+            return new CameraScanner(
+                services.GetRequiredService<PortOpener>(),
+                services.GetRequiredService<OnvifPortCheck>(),
+                services.GetRequiredService<UnicastDiscovery>(),
+                async (deviceService, cancellation) =>
+                {
+                    try
+                    {
+                        DeviceInformation? information = await reader.IdentifyAsync(deviceService, cancellation).ConfigureAwait(false);
+                        return information is null ? null : $"{information.Manufacturer} {information.Model}".Trim();
+                    }
+                    catch (OnvifException)
+                    {
+                        return null;
+                    }
+                },
+                services.GetRequiredService<DiscoveryCache>(),
+                deviceService => adoptions.IsDeviceAlready(deviceService, null),
+                services.GetRequiredService<TimeProvider>(),
+                services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.AdoptionCategory));
+        });
         builder.Services.AddSingleton(services => new AdoptionService(
             services.GetRequiredService<IMediaCore>(),
             services.GetRequiredService<CameraStore>(),

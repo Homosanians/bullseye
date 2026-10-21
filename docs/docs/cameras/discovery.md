@@ -6,13 +6,36 @@ title: ONVIF discovery and the probe
 
 Bullseye has an ONVIF client and a discovery client of its own. Today they are used by one command-line tool, the camera probe. The recorder does not use them yet: it takes stream addresses from its configuration file, and you can use the probe's findings to choose what to put there.
 
-The adoption wizard that will find cameras, log in and read their stream addresses for you is planned. The web app shows its first screens against simulated data only.
+The adoption wizard in the web app finds cameras, logs in and reads their stream addresses for you; the probe stays as a tool for looking at a camera closely.
 
 ## What discovery does
 
 Discovery uses WS-Discovery: one multicast probe on each network interface, then a wait for the cameras' replies.
 
 Multicast does not cross routers. A camera on another subnet is not found, and has to be named by its address.
+
+## Finding a camera in the wizard
+
+**Discovery** lists the cameras that answer the multicast probe. Multicast does not cross Docker's bridge network or Docker Desktop's virtual machine, so a box in a container finds nothing unless it runs with `network_mode: host` on Linux. The wizard then says so and offers a scan of the network.
+
+**Add by address** takes an IP address or a host name, with a port if you know it, in the port field or as `192.0.2.10:8899`. Without a port the wizard tries the usual ONVIF ports in this order, a few at a time, and takes the first that answers as an ONVIF device service (a SOAP answer to a clock request, not just an open port): 80, 8080, 8000, 8899, 2020, 5000, 6688, 10080, then HTTPS on 443 and 8443. When none answers it says what each port did, for example "Nothing answered on 80, 8080 and 8000 (3 ports)" or "Port 80 answers, but not as ONVIF (a web page)". HTTPS is taken only with a certificate the box trusts; a camera's self-signed certificate shows as "a certificate the box does not trust".
+
+**Scan this camera's ports** is offered when no usual port answers. It tries a TCP connection to every port of that one camera, 1 to 65535, many at once with a short wait each, then asks only the open ports whether they are ONVIF. It takes up to about 2 minutes and can be cancelled. HTTPS the box does not trust is named as such.
+
+**Scan my network** asks every address of one private network: a WS-Discovery probe sent to each address by unicast, then the usual ONVIF ports of the addresses that did not reply, for cameras that ignore unicast probes. A /24 is offered; you may give a range up to a /22 (1024 addresses). In a container the box cannot see your LAN's address: give the network yourself, or set `BULLSEYE_CERT_ADDRESSES` to the host's LAN address and the wizard offers its /24. What a scan finds joins the list of discovered cameras for half an hour, once per host and port.
+
+Only private addresses (10/8, 172.16/12, 192.168/16, fc00::/7) are asked, and the box runs one scan at a time.
+
+## A login in a stream link
+
+A stream link typed for "Camera without ONVIF" or for "Replace login" may have the login in it:
+
+- **Before the host**, as `rtsp://user:password@192.0.2.10:554/main`: the login is taken out of the link and handled as if you had typed it into the login fields. An `@` or a `:` in the password may stay as typed; a `/`, `?` or `#` in it must be percent-encoded (`%2F`, `%3F`, `%23`). An `@` after the host is refused, so such a password is never misread.
+- **In the query**, as `?user=…&password=…`, `?username=…&pwd=…` or a user name alone: the values give way to `{username}` and `{password}` in the stored link, the login is kept like a typed one, and the recorder puts it back only when it connects. A placeholder anywhere else in a link (the path, another parameter, part of a value) is refused.
+
+A camera found over ONVIF may hand out stream addresses with a login in them too. It is taken out the same way: when it is the ONVIF login nothing more is kept; when it differs it is kept, sealed, as the streams' own login.
+
+Either way the login is stored encrypted, and never logged, shown or sent back by the API. A login anywhere else in the link (in the path, after a `#`) is refused.
 
 ## What the ONVIF client reads
 

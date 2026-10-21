@@ -277,6 +277,38 @@ public sealed class CameraStoreTests : IDisposable
     }
 
     [Fact]
+    public void A_streams_own_login_is_sealed_with_the_rest_and_a_secret_without_one_dials_with_the_login()
+    {
+        _store.Add(Camera("gate"), new CameraSecret("viewer", "sim-password", new Uri("rtsp://192.0.2.10:554/main"), null) { StreamLogin = new StreamCredential("streamer", "a-stream-password") });
+        _store.Add(Camera("yard", "192.0.2.11"), Secret());
+
+        CameraSecret gate = _store.ListWithSecrets().Single(camera => camera.Camera.Id == "gate").Secret!;
+        CameraSecret yard = _store.ListWithSecrets().Single(camera => camera.Camera.Id == "yard").Secret!;
+
+        Assert.Equal(("viewer", "streamer", "a-stream-password"), (gate.UserName, gate.StreamUserName, gate.StreamPassword));
+        Assert.Null(yard.StreamLogin);
+        Assert.Equal((yard.UserName, yard.Password), (yard.StreamUserName, yard.StreamPassword));
+        Assert.DoesNotContain("a-stream-password", gate.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain("a-stream-password", gate.StreamLogin!.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_secret_sealed_before_the_streams_own_login_existed_opens_without_one()
+    {
+        _store.Add(Camera("gate"), Secret());
+        // Exactly what a store of the version before a project decision wrote: no StreamUser, no StreamPassword.
+        byte[] old = new SecretBox(Key, SecretPurposes.CameraCredential).Seal(
+            Encoding.UTF8.GetBytes("{\"User\":\"viewer\",\"Password\":\"sim-password\",\"Main\":\"rtsp://192.0.2.10:554/main\",\"Sub\":null}"),
+            Encoding.UTF8.GetBytes("gate"));
+        Run("UPDATE cameras SET secret = $secret WHERE id = 'gate';", ("$secret", old));
+
+        CameraSecret secret = Assert.Single(_store.ListWithSecrets()).Secret!;
+
+        Assert.Null(secret.StreamLogin);
+        Assert.Equal(("viewer", "sim-password", "rtsp://192.0.2.10:554/main"), (secret.StreamUserName, secret.StreamPassword, secret.MainAddress.OriginalString));
+    }
+
+    [Fact]
     public void A_camera_may_be_named_like_a_device_of_windows_as_long_as_its_id_is_not()
     {
         _store.Add(Camera("nul-camera") with { Name = "NUL" }, Secret());

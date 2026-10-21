@@ -223,10 +223,47 @@ public class DeviceApiTests
     }
 
     [Theory]
+    [InlineData("rtsp://192.0.2.10/main", "streamer", "a-stream-password")]
+    [InlineData("rtsp://linked:linked-password@192.0.2.10/main", "linked", "linked-password")]
+    public async Task A_new_login_keeps_the_streams_own_login_unless_the_links_give_one(string link, string streamUser, string streamPassword)
+    {
+        await using ControlHostFixture host = await HostWithGateAsync();
+        CameraStore store = host.Services.GetRequiredService<CameraStore>();
+        store.ReplaceSecret("gate", new CameraSecret("viewer", Password, new Uri("rtsp://192.0.2.10/main"), null) { StreamLogin = new StreamCredential("streamer", "a-stream-password") });
+
+        using HttpResponseMessage response = await host.Client.PutAsJsonAsync("api/v1/devices/gate/login", new { username = link.Contains('@', StringComparison.Ordinal) ? "" : "viewer", password = link.Contains('@', StringComparison.Ordinal) ? "" : "a-new-onvif-password", mainAddress = link, subAddress = (string?)null });
+
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        CameraSecret secret = store.ListWithSecrets().Single().Secret!;
+        Assert.Equal((streamUser, streamPassword), (secret.StreamUserName, secret.StreamPassword));
+        Wire.DesiredConfiguration pushed = await host.Media.AppliedAsync(desired => desired.Cameras.Any(camera => camera.Id == "gate" && camera.UserName == streamUser));
+        Assert.Equal(streamPassword, pushed.Cameras[0].Password);
+    }
+
+    [Theory]
+    [InlineData("rtsp://viewer:p@ss:w0rd-41@192.0.2.10/main", "rtsp://192.0.2.10/main")]
+    [InlineData("rtsp://192.0.2.10/main?user=viewer&pwd=p%40ss%3Aw0rd-41", "rtsp://192.0.2.10/main?user=%7Busername%7D&pwd=%7Bpassword%7D")]
+    public async Task A_new_login_given_in_the_link_is_taken_out_of_it_like_in_the_wizard(string link, string stored)
+    {
+        await using ControlHostFixture host = await HostWithGateAsync();
+
+        using HttpResponseMessage response = await host.Client.PutAsJsonAsync("api/v1/devices/gate/login", new { username = "", password = "", mainAddress = link, subAddress = (string?)null });
+
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        Wire.DesiredConfiguration pushed = await host.Media.AppliedAsync(desired => desired.Cameras.Any(camera => camera.Id == "gate" && camera.Password == "p@ss:w0rd-41"));
+        Assert.Equal(("viewer", stored), (pushed.Cameras[0].UserName, pushed.Cameras[0].Streams[0].Address));
+        await host.SyncAsync();
+        Assert.DoesNotContain("w0rd-41", host.Logs.Text, StringComparison.Ordinal);
+    }
+
+    [Theory]
     [InlineData("{\"username\":\"viewer\",\"password\":\"x\"}", "mainAddress")]
     [InlineData("{\"password\":\"a-secret-in-it\",\"mainAddress\":\"rtsp://192.0.2.10/main\"}", "username")]
     [InlineData("{\"mainAddress\":\"http://192.0.2.10/main\"}", "mainAddress")]
-    [InlineData("{\"mainAddress\":\"rtsp://viewer:a-secret-in-it@192.0.2.10/main\"}", "mainAddress")]
+    [InlineData("{\"mainAddress\":\"rtsp://192.0.2.10/live;password=a-secret-in-it/main\"}", "mainAddress")]
+    [InlineData("{\"mainAddress\":\"rtsp://viewer:a-secret#in-it@192.0.2.10/main\"}", "mainAddress")]
+    [InlineData("{\"mainAddress\":\"rtsp://viewer:a-secret-in-it@192.0.2.10/main\",\"username\":\"other\",\"password\":\"x\"}", "mainAddress")]
+    [InlineData("{\"mainAddress\":\"rtsp://192.0.2.10/main?user=%7Busername%7D&pwd=%7Bpassword%7D\"}", "mainAddress")]
     [InlineData("{\"mainAddress\":\"rtsp://192.0.2.10/main\",\"subAddress\":\"not an address a-secret-in-it\"}", "subAddress")]
     public async Task A_login_that_cannot_be_used_is_refused_without_repeating_it(string body, string path)
     {

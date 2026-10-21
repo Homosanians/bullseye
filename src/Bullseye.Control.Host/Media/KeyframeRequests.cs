@@ -40,7 +40,9 @@ public enum KeyframeHeard
 /// after it was turned off.</item>
 /// </list>
 /// Requests go out on their own task, through the same connector as the adoption wizard (which
-/// reaches local networks only), and never hold up a socket.
+/// reaches local networks only), and never hold up a socket. They log in with the camera's ONVIF
+/// login (<see cref="CameraSecret.UserName"/>), never with a stream login of its own
+/// (<see cref="CameraSecret.StreamLogin"/>); the media core makes no ONVIF call.
 /// </para>
 /// </summary>
 public sealed partial class KeyframeRequests : IDisposable

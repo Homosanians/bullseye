@@ -61,6 +61,9 @@ public static class Problems
     /// </summary>
     public const string PreviewsBusy = "urn:bullseye:problem:previews-busy";
 
+    /// <summary>409: a scan for cameras is running already; the box runs one at a time. It is to be waited for or cancelled.</summary>
+    public const string ScanRunning = "urn:bullseye:problem:scan-running";
+
     /// <summary>
     /// 429: this session has as many recording files being read at once as it may (eight), with
     /// <c>Retry-After</c>. A player reads one or two; a page that opens files and never reads them is held to this.
@@ -76,7 +79,8 @@ public static class Problems
         string title,
         string? detail = null,
         IReadOnlyList<string>? hints = null,
-        IReadOnlyList<FieldError>? errors = null)
+        IReadOnlyList<FieldError>? errors = null,
+        IReadOnlyDictionary<string, object?>? extensions = null)
     {
         var problem = new ProblemDetails { Status = status, Type = type, Title = title, Detail = detail };
         if (hints is not null)
@@ -87,6 +91,11 @@ public static class Problems
         if (errors is not null)
         {
             problem.Extensions["errors"] = errors;
+        }
+
+        foreach ((string key, object? value) in extensions ?? new Dictionary<string, object?>())
+        {
+            problem.Extensions[key] = value;
         }
 
         return Results.Problem(problem);

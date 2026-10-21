@@ -50,11 +50,13 @@ export interface StreamLoginFieldsProps {
   passwordGone: boolean;
   /** Typing a password again takes the "not kept" line away. */
   onPasswordInput: () => void;
+  /** Called when an address field is left: the form takes a login typed into the link out of it. */
+  onAddressDone?: (field: 'mainAddress' | 'subAddress') => void;
 }
 
 /**
  * A camera's stream addresses and login, as the wizard asks for a camera added by address and as
- * "Replace login" asks again: the addresses without a login in them, the user name and the
+ * "Replace login" asks again: the addresses (a login typed into one is taken out by the form), the user name and the
  * password apart. The names and autocomplete values keep a password manager from filling in the
  * user's own login or saving the camera's as the login of this site.
  */
@@ -68,6 +70,7 @@ export function StreamLoginFields({
   password,
   passwordGone,
   onPasswordInput,
+  onAddressDone,
 }: StreamLoginFieldsProps) {
   const emptiedId = useId();
   const set = (field: StreamLoginField) => (event: ChangeEvent<HTMLInputElement>) => {
@@ -85,6 +88,7 @@ export function StreamLoginFields({
         value={value.mainAddress}
         error={errors.mainAddress}
         onChange={set('mainAddress')}
+        onBlur={() => onAddressDone?.('mainAddress')}
       />
       <TextInput
         ref={subInput}
@@ -96,6 +100,7 @@ export function StreamLoginFields({
         value={value.subAddress}
         error={errors.subAddress}
         onChange={set('subAddress')}
+        onBlur={() => onAddressDone?.('subAddress')}
       />
       <TextInput
         ref={userInput}

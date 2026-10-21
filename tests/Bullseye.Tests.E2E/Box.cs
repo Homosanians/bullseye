@@ -42,6 +42,9 @@ internal sealed class Box : IDisposable
     /// <summary>The simulated camera with one H.264 stream, left recording when the test ends.</summary>
     public static string SingleStreamCamera => Environment.GetEnvironmentVariable("BULLSEYE_E2E_SINGLE_CAMERA") ?? "camera:8583";
 
+    /// <summary>The host of the simulated cameras alone, with no port: the moved camera answers ONVIF on 8899, a port the wizard tries without being told.</summary>
+    public static string CameraHost => Environment.GetEnvironmentVariable("BULLSEYE_E2E_CAMERA_HOST") ?? "camera";
+
     public HttpClient Http { get; }
 
     public async Task<JsonElement> SendAsync(HttpMethod method, string path, object? body = null, HttpStatusCode expected = HttpStatusCode.OK)

@@ -662,9 +662,10 @@ test('a camera without ONVIF is added by its stream addresses, with the serverâ€
   const user = userEvent.setup();
   renderModal();
   const manual = await openManual(user);
-  const complaint = 'Must be an rtsp:// or rtsps:// address without a login in it.';
+  const complaint =
+    'Must be an rtsp:// or rtsps:// address, with no login in its path: put the login in the login fields, or before the host (rtsp://user:password@host/â€¦).';
 
-  await sendManual(user, manual, { main: 'rtsp://user:pw@192.0.2.80/main' });
+  await sendManual(user, manual, { main: 'rtsp://192.0.2.80/live;password=pw/main' });
 
   expect(await within(manual).findByText(complaint)).toBeInTheDocument();
   const address = within(manual).getByLabelText('Main stream address');
@@ -695,18 +696,18 @@ test('the typed address and password are nowhere in the dialog but in their inpu
   await sendManual(
     user,
     manual,
-    { main: 'rtsp://user:pw@192.0.2.80/main' },
+    { main: 'rtsp://192.0.2.80/live;password=pw/main' },
     { username: 'viewer', password: 'hunter2-hunter2' },
   );
-  await within(manual).findByText(/without a login in it/);
+  await within(manual).findByText(/with no login in its path/);
 
   const around = aroundTheInputs(manual);
-  expect(around).not.toContain('user:pw');
+  expect(around).not.toContain('password=pw');
   expect(around).not.toContain('192.0.2.80');
   expect(around).not.toContain('hunter2');
   expect(document.body.textContent).not.toContain('hunter2');
   // The guard does look at the dialog: its own words are in it.
-  expect(around).toContain('without a login in it');
+  expect(around).toContain('with no login in its path');
 });
 
 test('a refusal that belongs to no field shows its words and still leaves the address out', async () => {
@@ -729,7 +730,7 @@ test('a refusal that belongs to no field shows its words and still leaves the ad
   await sendManual(
     user,
     manual,
-    { main: 'rtsp://user:pw@192.0.2.80/main' },
+    { main: 'rtsp://192.0.2.80/live;password=pw/main' },
     { password: 'hunter2-hunter2' },
   );
 
@@ -740,7 +741,7 @@ test('a refusal that belongs to no field shows its words and still leaves the ad
     'Must be an rtsp:// or rtsps:// address.',
   );
   const around = aroundTheInputs(manual);
-  expect(around).not.toContain('user:pw');
+  expect(around).not.toContain('password=pw');
   expect(around).not.toContain('hunter2');
 });
 
@@ -797,10 +798,10 @@ test('when only the fields were refused the password stays and goes with the nex
   await sendManual(
     user,
     manual,
-    { main: 'rtsp://user:pw@192.0.2.80/main' },
+    { main: 'rtsp://192.0.2.80/live;password=pw/main' },
     { password: 'hunter2-hunter2' },
   );
-  await within(manual).findByText(/without a login in it/);
+  await within(manual).findByText(/with no login in its path/);
 
   expect(password).toHaveValue('hunter2-hunter2');
   expect(within(manual).queryByText('The password is not kept. Type it again.')).toBeNull();

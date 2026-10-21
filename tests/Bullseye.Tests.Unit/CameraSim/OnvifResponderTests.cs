@@ -395,6 +395,16 @@ public class OnvifResponderTests
         Assert.Same(SimulatedCamera.Deaf15, SimulatedCamera.ByPort[8590]);
     }
 
+    [Fact]
+    public void The_moved_camera_is_cam1_on_a_known_onvif_port_outside_the_range_of_the_others()
+    {
+        Assert.Equal(8899, SimulatedCamera.MovedPort);
+        Assert.DoesNotContain(SimulatedCamera.MovedPort, SimulatedCamera.ByPort.Keys);
+        Assert.Contains(Bullseye.Control.Host.Adoption.OnvifPorts.Known, known => known.Port == SimulatedCamera.MovedPort && known.Scheme == "http");
+        Assert.Equal((SimulatedCamera.Cam1.Profiles, SimulatedCamera.Cam1.UserName), (SimulatedCamera.Moved.Profiles, SimulatedCamera.Moved.UserName));
+        Assert.NotEqual(SimulatedCamera.Cam1.Name, SimulatedCamera.Moved.Name);
+    }
+
     private string Signed(string body) =>
         OnvifMessages.Envelope(body, OnvifMessages.UsernameToken("viewer", "sim-password", [1, 2, 3, 4], _time.GetUtcNow()));
 }

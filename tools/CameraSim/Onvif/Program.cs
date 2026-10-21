@@ -14,6 +14,8 @@ using Bullseye.Tools.CameraSim.Onvif;
 //                              The container image sets 0.0.0.0, and Compose decides what is published.
 //   CAMERASIM_ONVIF_PORT       the port of the first camera, default 8581; the others follow it.
 //   CAMERASIM_ONVIF_RTSP_PORT  the RTSP port named in stream addresses, default 8554.
+//   CAMERASIM_ONVIF_MOVED_PORT the port of the moved camera (cam1 again, on a port cameras use other
+//                              than 80), default 8899. It does not follow the first port.
 //   CAMERASIM_SWITCHED_CLIPS   where encode.sh put the GOP-15 clips, default /media/gop15. Without them
 //                              the gop15 and deaf15 cameras answer ONVIF and have no streams.
 //   CAMERASIM_SWITCHED_PORT    the first of the four local ports their streams are served on, default
@@ -27,6 +29,7 @@ using Bullseye.Tools.CameraSim.Onvif;
 IPAddress bind = IPAddress.Parse(Setting("CAMERASIM_ONVIF_BIND", "127.0.0.1"));
 int firstPort = int.Parse(Setting("CAMERASIM_ONVIF_PORT", "8581"), CultureInfo.InvariantCulture);
 int rtspPort = int.Parse(Setting("CAMERASIM_ONVIF_RTSP_PORT", "8554"), CultureInfo.InvariantCulture);
+int movedPort = int.Parse(Setting("CAMERASIM_ONVIF_MOVED_PORT", SimulatedCamera.MovedPort.ToString(CultureInfo.InvariantCulture)), CultureInfo.InvariantCulture);
 bool discovery = Setting("CAMERASIM_ONVIF_DISCOVERY", "0") is "1" or "true";
 
 // The streams of the GOP-15 cameras (gop15, deaf15), cut from the clips encode.sh made, each
@@ -49,6 +52,11 @@ Dictionary<int, OnvifResponder> responders = SimulatedCamera.ByPort.ToDictionary
         RtspPort = rtspPort,
         KeyframeAsked = profile => switched.GetValueOrDefault(profile.RtspPath)?.RequestKeyframe(),
     });
+if (!responders.TryAdd(movedPort, new OnvifResponder(SimulatedCamera.Moved, TimeProvider.System) { RtspPort = rtspPort }))
+{
+    Console.Error.WriteLine($"CAMERASIM_ONVIF_MOVED_PORT {movedPort} is one of the other cameras' ports.");
+    return 2;
+}
 
 if (args is ["--check"])
 {

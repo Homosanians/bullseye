@@ -82,14 +82,56 @@ public sealed record DeviceLoginModel(string? Username, string? Password, string
 
 // The adoption wizard (Task 26). No answer holds a login or a stream address; no request prints its members.
 
-/// <summary>A camera that is not adopted yet. <paramref name="Address"/> is the host it is reached on, without a port.</summary>
-public sealed record DiscoveredCameraModel(string Id, string Name, string Model, string Address);
+/// <summary>
+/// A camera that is not adopted yet. <paramref name="Address"/> is the host it is reached on,
+/// without a port; <paramref name="Port"/> is the port of its ONVIF device service, and
+/// <paramref name="Secure"/> says it is reached over HTTPS. <paramref name="Tried"/> is set by a
+/// probe only: the ports it asked, in order, with what each answered.
+/// </summary>
+public sealed record DiscoveredCameraModel(string Id, string Name, string Model, string Address, int? Port = null, bool Secure = false, IReadOnlyList<PortTriedModel>? Tried = null);
 
-/// <summary>The body of <c>POST discovery/probe</c>: an IP address or a host name, with a port when the camera's ONVIF service is not on 80.</summary>
-public sealed record ProbeRequest(string? Address)
+/// <summary>
+/// One port a probe or a scan asked. <paramref name="Answer"/> is <c>onvif</c>,
+/// <c>onvifLoginRefused</c>, <c>loginWall</c>, <c>nothing</c>, <c>webPage</c>, <c>httpStatus</c>,
+/// <c>soapFault</c>, <c>notOnvif</c> or <c>untrustedCertificate</c>; <paramref name="Words"/> says it in a sentence.
+/// </summary>
+public sealed record PortTriedModel(int Port, bool Secure, string Answer, string Words);
+
+/// <summary>
+/// The body of <c>POST discovery/probe</c>: an IP address or a host name, optionally with a
+/// port (<c>host:port</c>, or <paramref name="Port"/>). Without one, the known ONVIF ports are tried.
+/// </summary>
+public sealed record ProbeRequest(string? Address, int? Port = null)
 {
     public override string ToString() => nameof(ProbeRequest);
 }
+
+/// <summary>
+/// The body of <c>POST discovery/scan</c>. <paramref name="Kind"/> is <c>ports</c> (every TCP
+/// port of the camera at <paramref name="Address"/>) or <c>network</c> (the cameras of
+/// <paramref name="Range"/>, a private IPv4 network such as <c>192.168.1.0/24</c>, at most a /22).
+/// </summary>
+public sealed record ScanRequest(string? Kind, string? Address = null, string? Range = null)
+{
+    public override string ToString() => nameof(ScanRequest);
+}
+
+/// <summary>
+/// The scan of this box: one at a time. <paramref name="State"/> is <c>running</c>, <c>done</c>,
+/// <c>cancelled</c> or <c>failed</c>; <paramref name="Done"/> of <paramref name="Total"/> steps
+/// (ports or addresses) are behind it. <paramref name="Cameras"/> are the cameras it found so far,
+/// adoptable by their ids; <paramref name="Message"/> says what it found, in plain words.
+/// </summary>
+public sealed record ScanModel(string Kind, string State, long Done, long Total, IReadOnlyList<DiscoveredCameraModel> Cameras, string? Message, IReadOnlyList<int>? OpenPorts = null);
+
+/// <summary>
+/// What the wizard knows of the networks it can scan. <paramref name="Suggested"/> is the range
+/// to offer (the box's address from <c>BULLSEYE_CERT_ADDRESSES</c> first, else the box's own
+/// private network, as a /24), or null; <paramref name="Networks"/> are the box's own private
+/// IPv4 networks as /24s; <paramref name="InContainer"/> is true when the box runs in a container,
+/// where it cannot see the host's network.
+/// </summary>
+public sealed record ScanNetworksModel(string? Suggested, IReadOnlyList<string> Networks, bool InContainer);
 
 /// <summary>The body of <c>POST adoptions</c>: a camera found by discovery or a probe, and its ONVIF login.</summary>
 public sealed record StartAdoptionRequest(string? CameraId, string? Username, string? Password)
