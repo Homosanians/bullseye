@@ -321,8 +321,12 @@ function uniqueId(name: string, taken: (id: string) => boolean): string {
   return candidate;
 }
 
-const isRtsp = (address: string) => /^rtsps?:\/\/[^@/\s]+(\/\S*)?$/.test(address);
-const RTSP_MESSAGE = 'Must be an rtsp:// or rtsps:// address without a login in it.';
+/** An rtsp:// link with a host, and no login where the server cannot take it out: the path or the fragment. */
+const isRtsp = (address: string) =>
+  /^rtsps?:\/\/[^@/\s]+(\/\S*)?$/.test(address) &&
+  !/[;/&#](password|passwd|pwd|pass)=/i.test(address.replace(/\?[^#]*/, ''));
+const RTSP_MESSAGE =
+  'Must be an rtsp:// or rtsps:// address, with no login in its path: put the login in the login fields, or before the host (rtsp://user:password@host/…).';
 
 const HOUR_MS = 3_600_000;
 const SEGMENT_MS = 60_000;
