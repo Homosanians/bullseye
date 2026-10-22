@@ -253,6 +253,18 @@
   min-height: calc(var(--size-control) + 5 * var(--size-list-row) + 6 * var(--space-2));
 }
 
+/* The list menu standing above its control: room for the list over the control. */
+.menuDemo {
+  display: flex;
+  align-items: flex-end;
+  min-height: calc(5 * var(--size-list-row) + 2 * var(--space-4));
+}
+
+.menuDemoAnchor {
+  position: relative;
+  display: inline-flex;
+}
+
 /* ---------- Session gate and sign-in ---------- */
 .gate {
   display: flex;
@@ -1835,6 +1847,17 @@
 .menuChevron:focus-visible {
   outline: 2px solid var(--color-focus-ring);
   outline-offset: -2px;
+}
+
+/* A finger opens the menu by a long press; the chevron is for the pointer. */
+@media (pointer: coarse) {
+  .menuChevron {
+    display: none;
+  }
+
+  .scrollerJump {
+    min-height: var(--size-control);
+  }
 }
 
 /* The shortcuts panel: above the bar, in the surface of the zoom panel. */

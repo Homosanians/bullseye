@@ -1,0 +1,222 @@
+import type { Page } from '@playwright/test';
+import { expect, test } from './fixtures';
+
+/*
+ * The control bar of Playback (Task 67) in a real browser, on the mocked box: the step and speed
+ * menus by mouse and keyboard, the keys, the shortcuts popover and the recordings before and
+ * after. The mocked box has no files to play (src/main.tsx), so the picture itself is proven
+ * against a real box by e2e-full; here are the menus, the address and the layout.
+ */
+
+const HOUR = 3_600_000;
+const bar = (page: Page) => page.getByRole('toolbar', { name: 'Controls of Gate' });
+const atOf = (page: Page) => Number(new URL(page.url()).hash.split('at=')[1]);
+
+/** Playback three hours back; the mocked box recorded from six hours back to two, then from just under two to now. */
+async function openPlayback(page: Page) {
+  const at = Date.now() - 3 * HOUR;
+  await page.goto(`./#/live/gate?at=${at}`);
+  await expect(bar(page)).toBeVisible();
+  await expect(page.locator('figure[data-device="gate"]')).toHaveAttribute('data-mode', 'playback');
+  return at;
+}
+
+test('resting the mouse on a step button opens its menu above it; a pick steps and is remembered across a reload', async ({
+  page,
+}) => {
+  const at = await openPlayback(page);
+  const forward = bar(page).getByRole('button', { name: 'Forward 10 seconds' });
+
+  await forward.hover();
+  const menu = page.getByRole('menu', { name: 'Forward step' });
+  await expect(menu).toBeVisible();
+  // Above the button: the list ends where the button begins.
+  const menuBox = await menu.boundingBox();
+  const buttonBox = await forward.boundingBox();
+  expect(menuBox && buttonBox && menuBox.y + menuBox.height <= buttonBox.y).toBe(true);
+  await expect(menu.getByRole('menuitemradio')).toHaveText([
+    '1 frame',
+    '1 s',
+    '5 s',
+    '10 s',
+    '30 s',
+    '1 min',
+    '10 min',
+  ]);
+
+  await menu.getByRole('menuitemradio', { name: '1 min' }).click();
+
+  await expect.poll(() => atOf(page)).toBeGreaterThanOrEqual(at + 60_000 - 2000);
+  await expect(bar(page).getByRole('button', { name: 'Forward 1 minute' })).toHaveText('+1m');
+  await expect(menu).toHaveCount(0);
+
+  await page.reload();
+  await expect(bar(page).getByRole('button', { name: 'Forward 1 minute' })).toHaveText('+1m');
+  await expect(bar(page).getByRole('button', { name: 'Back 10 seconds' })).toHaveText('−10s');
+});
+
+test('the step menu by keyboard: Down opens it, the arrows move, Enter picks, Escape closes it and stays in the view', async ({
+  page,
+}) => {
+  await openPlayback(page);
+  const back = bar(page).getByRole('button', { name: 'Back 10 seconds' });
+  await back.focus();
+
+  await page.keyboard.press('ArrowDown');
+  const menu = page.getByRole('menu', { name: 'Back step' });
+  await expect(menu).toBeVisible();
+  await expect(menu.getByRole('menuitemradio', { name: '10 s' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(menu).toHaveCount(0);
+  await expect(back).toBeFocused();
+  await expect(page).toHaveURL(/#\/live\/gate\?at=\d+$/);
+
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('End');
+  await page.keyboard.press('Enter');
+  await expect(bar(page).getByRole('button', { name: 'Back 10 minutes' })).toHaveText('−10m');
+});
+
+test('the speed button opens its menu on a click and does not cycle; a pick sets the speed', async ({
+  page,
+}) => {
+  await openPlayback(page);
+  const speed = bar(page).getByRole('button', { name: 'Playback speed, 1×' });
+
+  await speed.click();
+
+  const menu = page.getByRole('menu', { name: 'Playback speed' });
+  await expect(menu.getByRole('menuitemradio')).toHaveText([
+    '0.25×',
+    '0.5×',
+    '1×',
+    '2×',
+    '4×',
+    '8×',
+    '16×',
+  ]);
+  await expect(menu.getByRole('menuitemradio', { name: '1×' })).toHaveAttribute(
+    'aria-checked',
+    'true',
+  );
+  await expect(speed).toBeVisible();
+
+  await menu.getByRole('menuitemradio', { name: '16×' }).click();
+  await expect(bar(page).getByRole('button', { name: 'Playback speed, 16×' })).toHaveText('16×');
+  await expect(menu).toHaveCount(0);
+});
+
+test('the keys: arrows step by the button’s step, Shift by a minute, comma and full stop by a frame, brackets change the speed, Space harms nothing', async ({
+  page,
+}) => {
+  const at = await openPlayback(page);
+  await page.locator('body').click({ position: { x: 5, y: 5 } });
+
+  await page.keyboard.press('ArrowRight');
+  await expect.poll(() => atOf(page)).toBeGreaterThanOrEqual(at + 10_000 - 2000);
+  const afterTen = atOf(page);
+  await page.keyboard.press('Shift+ArrowRight');
+  await expect.poll(() => atOf(page)).toBe(afterTen + 60_000);
+  await page.keyboard.press('Shift+ArrowLeft');
+  await expect.poll(() => atOf(page)).toBe(afterTen);
+  await page.keyboard.press('ArrowLeft');
+  await expect.poll(() => atOf(page)).toBe(afterTen - 10_000);
+
+  await page.keyboard.press('.');
+  await expect.poll(() => atOf(page)).toBe(afterTen - 10_000 + 50);
+  await page.keyboard.press(',');
+  await expect.poll(() => atOf(page)).toBe(afterTen - 10_000);
+
+  await page.keyboard.press(']');
+  await expect(bar(page).getByRole('button', { name: 'Playback speed, 2×' })).toBeVisible();
+  await page.keyboard.press('[');
+  await page.keyboard.press('[');
+  await expect(bar(page).getByRole('button', { name: 'Playback speed, 0.5×' })).toBeVisible();
+
+  // The mocked box has no picture, so there is nothing for Space to pause: it must not scroll
+  // the page or leave the view.
+  const before = await page.evaluate(() => window.scrollY);
+  await page.keyboard.press('Space');
+  expect(await page.evaluate(() => window.scrollY)).toBe(before);
+  await expect(page).toHaveURL(/#\/live\/gate\?at=\d+$/);
+});
+
+test('the keys leave the scroller’s slider alone', async ({ page }) => {
+  await openPlayback(page);
+  const slider = page.getByRole('slider', { name: 'Time on the scale' });
+  await slider.focus();
+  const before = atOf(page);
+
+  await page.keyboard.press('.');
+  await page.keyboard.press(']');
+
+  expect(atOf(page)).toBe(before);
+  await expect(bar(page).getByRole('button', { name: 'Playback speed, 1×' })).toBeVisible();
+});
+
+test('the question mark lists the keys; Escape closes the list and stays in the view', async ({
+  page,
+}) => {
+  await openPlayback(page);
+
+  await bar(page).getByRole('button', { name: 'Keyboard shortcuts' }).click();
+
+  const help = page.getByRole('dialog', { name: 'Keyboard shortcuts' });
+  await expect(help).toBeVisible();
+  await expect(help.getByText('Play or pause')).toBeVisible();
+  await expect(help.getByText('One frame back or forward')).toBeVisible();
+  await expect(help.getByText('Next or previous recording')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(help).toHaveCount(0);
+  await expect(page).toHaveURL(/#\/live\/gate\?at=\d+$/);
+  await expect(bar(page).getByRole('button', { name: 'Back 10 seconds' })).toHaveAttribute(
+    'title',
+    'Back 10 s (←)',
+  );
+});
+
+test('the live bar has the question mark too, with the keys of Live', async ({ page }) => {
+  await page.goto('./#/live/gate');
+  const live = page.getByRole('toolbar', { name: 'Controls of Gate' });
+
+  await live.getByRole('button', { name: 'Keyboard shortcuts' }).click();
+
+  const help = page.getByRole('dialog', { name: 'Keyboard shortcuts' });
+  await expect(help.getByText('Pause or resume')).toBeVisible();
+  await expect(help.getByText('One frame back or forward')).toHaveCount(0);
+});
+
+test('Next recording and Previous recording sit by Back to live and jump over the gap', async ({
+  page,
+}) => {
+  const at = await openPlayback(page);
+  const scroller = page.getByRole('region', { name: 'Time' });
+
+  // Three hours back is inside the first footage: the next starts at the end of the gap.
+  const next = scroller.getByRole('button', { name: /^Next recording · / });
+  await expect(next).toBeVisible();
+  await expect(scroller.getByRole('button', { name: /^Previous recording/ })).toHaveCount(0);
+  await expect(scroller.getByRole('button', { name: 'Back to live' })).toBeVisible();
+
+  await next.click();
+  const gapEnd = Date.now() - 110 * 60_000 - 20_000;
+  await expect.poll(() => Math.abs(atOf(page) - gapEnd)).toBeLessThan(5000);
+  expect(atOf(page)).toBeGreaterThan(at);
+
+  // N and P from the keyboard: back to the gap's near side by P needs a gap, so go there.
+  await page.goto(`./#/live/gate?at=${Date.now() - 2 * HOUR + 5 * 60_000}`);
+  await expect(scroller.getByRole('button', { name: /^Previous recording · / })).toBeVisible();
+  await page.locator('body').click({ position: { x: 5, y: 5 } });
+  await page.keyboard.press('p');
+  await expect
+    .poll(() => Math.abs(atOf(page) - (Date.now() - 2 * HOUR - 10_000)))
+    .toBeLessThan(5000);
+});
+
+test('near now only Back to live shows', async ({ page }) => {
+  await page.goto(`./#/live/gate?at=${Date.now() - 5 * 60_000}`);
+  const scroller = page.getByRole('region', { name: 'Time' });
+  await expect(scroller.getByRole('button', { name: 'Back to live' })).toBeVisible();
+  await page.waitForTimeout(500);
+  await expect(scroller.getByRole('button', { name: /^(Next|Previous) recording/ })).toHaveCount(0);
+});
