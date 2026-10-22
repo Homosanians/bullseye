@@ -1,12 +1,14 @@
 import { Maximize, Minimize, Pause, Play } from 'lucide-react';
-import { useMemo, useRef, type RefObject } from 'react';
+import { useMemo, type RefObject } from 'react';
 import type { StreamRole } from '../api/types';
 import { Icon } from '../components/Icon';
 import { SegmentedControl } from '../components/SegmentedControl';
+import type { ZoomStore } from '../video/zoomStore';
 import styles from './screens.module.css';
 import { useFullscreen } from './useFullscreen';
 import { useNow } from './useNow';
 import { ZoneClock } from './zoneClock';
+import { ZoomControl } from './ZoomControl';
 
 export interface StageQuality {
   /** The stream shown large: `main` is HQ, `sub` LQ. */
@@ -24,6 +26,10 @@ export interface StagePause {
 export interface StageControlsProps {
   name: string;
   figure: RefObject<HTMLElement | null>;
+  /** The canvas a pause draws the held frame on: in the picture box, so it zooms with the videos. */
+  hold: RefObject<HTMLCanvasElement | null>;
+  /** The picture's zoom. */
+  zoom: ZoomStore;
   /** The video in front: the one whose picture a pause holds. */
   frontVideo: () => HTMLVideoElement | null;
   /** True while there is a picture on screen to pause (the tile plays). */
@@ -74,6 +80,8 @@ export function holdFrame(
 export function StageControls({
   name,
   figure,
+  hold,
+  zoom,
   frontVideo,
   picture,
   pause,
@@ -82,7 +90,6 @@ export function StageControls({
 }: StageControlsProps) {
   const clock = useMemo(() => new ZoneClock(), []);
   const now = useNow();
-  const canvas = useRef<HTMLCanvasElement>(null);
   const { supported: fullscreen, full, toggle: toggleFull } = useFullscreen(figure);
 
   const pausedAt = pause?.at ?? null;
@@ -96,7 +103,7 @@ export function StageControls({
     }
     // Only a frame that was really copied is a pause; otherwise the picture would go on under
     // the word "Paused".
-    if (!holdFrame(frontVideo(), canvas.current)) return;
+    if (!holdFrame(frontVideo(), hold.current)) return;
     pause.onChange(Date.now());
     announce?.(`${name}: paused.`);
   };
@@ -107,12 +114,6 @@ export function StageControls({
 
   return (
     <>
-      <canvas
-        ref={canvas}
-        className={styles.stageHold}
-        data-held={paused ? '' : undefined}
-        aria-hidden="true"
-      />
       <div className={styles.stageBar} role="toolbar" aria-label={`Controls of ${name}`}>
         <span className={styles.stageTime}>
           <time dateTime={new Date(time).toISOString()}>{clock.clock(time)}</time>
@@ -130,6 +131,7 @@ export function StageControls({
           </button>
         )}
         <span className={styles.stageBarEnd}>
+          <ZoomControl name={name} store={zoom} announce={announce} />
           {quality && (
             <SegmentedControl
               label="Picture quality"

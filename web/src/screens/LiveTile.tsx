@@ -17,6 +17,8 @@ import { PlaybackControls } from './PlaybackControls';
 import { useTime, type PlaybackView } from './playback';
 import { holdFrame, StageControls, type StagePause, type StageQuality } from './StageControls';
 import { ZoneClock } from './zoneClock';
+import { pictureLabel, useStageZoom, useZoomedIn } from './useStageZoom';
+import { ZoomMinimap } from './ZoomControl';
 
 /**
  * A pointer resting on a tile, or the keyboard's focus staying on it, this long starts opening
@@ -117,6 +119,11 @@ export interface TileStage {
   recordedRef?: RefObject<HTMLVideoElement | null>;
   /** Playback: a recording instead of the live picture, with a control bar of its own. */
   playback?: StagePlayback;
+  /**
+   * The picture was zoomed in past where `auto` quality wants the main stream (Live only; asked
+   * again only when the zoom crosses that level anew, so a later LQ stays).
+   */
+  onZoomedIn?: () => void;
 }
 
 /** What a tile can be doing: the stream's states, or not playing because of where the tile is. */
@@ -396,6 +403,31 @@ export function LiveTile({
   const leaving = useRef<HTMLCanvasElement>(null);
   const focusHeading = useRef(true);
   const wantsHeading = stage?.focusHeading !== false;
+
+  const holdCanvas = useRef<HTMLCanvasElement>(null);
+  const recordedVideo = stage?.recordedRef;
+  const {
+    store: zoomStore,
+    picture: pictureRef,
+    layer: layerRef,
+  } = useStageZoom(staged, () => {
+    const video = recording
+      ? (recordedVideo?.current ?? null)
+      : ([first.current, second.current].find((candidate) =>
+          candidate?.hasAttribute('data-front'),
+        ) ?? null);
+    return video && video.videoWidth > 0 && video.videoHeight > 0
+      ? { width: video.videoWidth, height: video.videoHeight }
+      : null;
+  });
+  const zoomedIn = useZoomedIn(zoomStore);
+  const onZoomedIn = useRef(stage?.onZoomedIn);
+  useEffect(() => {
+    onZoomedIn.current = stage?.onZoomedIn;
+  }, [stage?.onZoomedIn]);
+  useEffect(() => {
+    if (zoomedIn && staged && !recording) onZoomedIn.current?.();
+  }, [zoomedIn, staged, recording]);
 
   const [shown, setShown] = useState<Shown | null>(null);
   const [showing, setShowing] = useState<string | null>(null);
@@ -692,29 +724,50 @@ export function LiveTile({
         (see livePlayer.ts). Muted and inline, so that browsers let them start by themselves;
         there is no audio in this version.
       */}
-      <video ref={first} {...videoProps(0)} muted playsInline disableRemotePlayback />
-      <video ref={second} {...videoProps(1)} muted playsInline disableRemotePlayback />
-      {playback && (
-        // The recording's picture: always there on the large tile (the player needs an element
-        // to start on), and seen only in Playback.
-        <video
-          ref={recordedRef}
-          className={`${styles.tileVideo} ${styles.tileRecorded}`}
-          aria-label={recording ? `Recording of ${name}` : undefined}
-          aria-hidden={recording ? undefined : true}
-          muted
-          playsInline
-          disableRemotePlayback
-        />
-      )}
-      {playback && (
-        <canvas
-          ref={leaving}
-          className={styles.stageHold}
-          data-held={leavingShown ? '' : undefined}
-          aria-hidden="true"
-        />
-      )}
+      <div
+        ref={pictureRef}
+        className={styles.tilePicture}
+        // The large picture is a region of its own: it takes the zoom (wheel, touch, keys).
+        tabIndex={staged ? 0 : undefined}
+        role={staged ? 'group' : undefined}
+        aria-label={staged ? pictureLabel(name) : undefined}
+      >
+        {/* Every picture is in this box, so the zoom moves them together and they line up. */}
+        <div ref={layerRef} className={styles.tileZoom}>
+          <video ref={first} {...videoProps(0)} muted playsInline disableRemotePlayback />
+          <video ref={second} {...videoProps(1)} muted playsInline disableRemotePlayback />
+          {playback && (
+            // The recording's picture: always there on the large tile (the player needs an element
+            // to start on), and seen only in Playback.
+            <video
+              ref={recordedRef}
+              className={`${styles.tileVideo} ${styles.tileRecorded}`}
+              aria-label={recording ? `Recording of ${name}` : undefined}
+              aria-hidden={recording ? undefined : true}
+              muted
+              playsInline
+              disableRemotePlayback
+            />
+          )}
+          {playback && (
+            <canvas
+              ref={leaving}
+              className={styles.stageHold}
+              data-held={leavingShown ? '' : undefined}
+              aria-hidden="true"
+            />
+          )}
+          {stage && !recording && (
+            <canvas
+              ref={holdCanvas}
+              className={styles.stageHold}
+              data-held={stage.pause?.at != null ? '' : undefined}
+              aria-hidden="true"
+            />
+          )}
+        </div>
+      </div>
+      {staged && <ZoomMinimap store={zoomStore} />}
       {onOpen && !staged && (
         <button
           type="button"
@@ -800,6 +853,7 @@ export function LiveTile({
           coverage={playback.coverage}
           fallbackAt={playback.at}
           streams={streams ?? []}
+          zoom={zoomStore}
           onQuality={playback.onQuality}
           announce={grid?.announce}
         />
@@ -813,6 +867,8 @@ export function LiveTile({
             null
           }
           picture={state === 'playing'}
+          hold={holdCanvas}
+          zoom={zoomStore}
           pause={stage.pause}
           quality={stage.quality}
           announce={grid?.announce}

@@ -1309,20 +1309,60 @@
   line-height: var(--line-height-sm);
 }
 
-/* The large picture leaves the bottom of its box to the control bar. */
-.tileStaged .tileVideo {
-  inset: 0 0 var(--stage-bar) 0;
-  height: auto;
+/*
+ * The pictures are in a box that zooms (Task 59): the region takes the wheel, the touches and
+ * the keys, the layer inside carries the transform. In the grid they are plain boxes filling the
+ * tile; the large picture leaves the bottom of its box to the control bar.
+ */
+.tilePicture {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+
+.tileZoom {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  transform-origin: 0 0;
+}
+
+.tileStaged .tilePicture {
+  bottom: var(--stage-bar);
+  /* At 1× the page still scrolls (phone); zoomed, a touch is the picture's. */
+  touch-action: pan-y;
+}
+
+.tileStaged .tilePicture[data-zoomed] {
+  cursor: grab;
+  touch-action: none;
+}
+
+.tileStaged .tilePicture[data-zoomed]:active {
+  cursor: grabbing;
+}
+
+.tileStaged .tileZoom {
+  will-change: transform;
+}
+
+.tilePicture:focus {
+  outline: none;
+}
+
+.tilePicture:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: -2px;
 }
 
 /* The held frame of a pause: over both videos, under the label and the bar. */
 .stageHold {
   position: absolute;
   z-index: 1;
-  inset: 0 0 var(--stage-bar) 0;
+  inset: 0;
   display: none;
   width: 100%;
-  height: calc(100% - var(--stage-bar));
+  height: 100%;
   object-fit: contain;
   background: var(--color-surface-inverse);
 }
@@ -1407,6 +1447,78 @@
 
 .tile[data-mode='playback'] .tileVideo:not(.tileRecorded) {
   visibility: hidden;
+}
+
+/* The zoom control: a magnifier in the bar and a small panel above it. */
+.zoomControl {
+  position: relative;
+  display: inline-flex;
+}
+
+.stageButton[data-zoomed] {
+  color: var(--color-accent);
+}
+
+.zoomPanel {
+  position: absolute;
+  z-index: 4;
+  right: 0;
+  bottom: calc(100% + var(--space-2));
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-inverse);
+  color: var(--color-text-on-inverse);
+  border: var(--border-width) solid var(--color-surface-inverse-soft);
+}
+
+.zoomSlider {
+  width: 9rem;
+}
+
+.zoomReset {
+  height: var(--size-control);
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.zoomReset:hover:not(:disabled) {
+  background: var(--color-surface-inverse-soft);
+}
+
+.zoomReset:disabled,
+.zoomPanel .stageButton:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* The map of the zoomed picture, in the corner above the bar. */
+.zoomMinimap {
+  position: absolute;
+  z-index: 2;
+  right: var(--space-2);
+  bottom: calc(var(--stage-bar) + var(--space-2));
+  width: 9rem;
+  max-height: 40%;
+  border: var(--border-width) solid var(--color-text-on-inverse);
+  background: var(--color-thumb-overlay);
+  touch-action: none;
+  cursor: pointer;
+}
+
+.zoomViewport {
+  position: absolute;
+  border: 2px solid var(--color-accent);
+  background: rgb(255 255 255 / 15%);
+  cursor: grab;
+  pointer-events: none;
 }
 
 /* HQ or LQ where the recording has only the other: said by its tooltip, drawn as unavailable. */
