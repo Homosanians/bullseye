@@ -28,6 +28,8 @@ using Bullseye.Tools.CameraSim.Onvif;
 //                              camera whose certificate changed, for the case where a pin no longer matches.
 //   CAMERASIM_ONVIF_DAHUA_PORT the port of the Dahua-shaped camera (HTTPS with the same certificates as the
 //                              HTTPS camera, one H.265 main profile, a cam/realmonitor stream address), default 8444.
+//   CAMERASIM_ONVIF_PTZ_PORT   the port of the first of five PTZ cameras (full, fixed slots, blind, home lies, read only),
+//                              default 8447; the others follow it. POST /camerasim/ptz-reset on a camera's own port resets its head and presets.
 //   CAMERASIM_ONVIF_DISCOVERY  set to 1 to answer WS-Discovery probes on UDP 3702. Off by default.
 //                              When on, a probe is answered with one datagram per camera, sent to the
 //                              probe's source address and nowhere else. A source address can be
@@ -88,6 +90,17 @@ if (!responders.TryAdd(clampPort, new OnvifResponder(SimulatedCamera.Clamp, Time
 {
     Console.Error.WriteLine($"CAMERASIM_ONVIF_CLAMP_PORT {clampPort} or CAMERASIM_ONVIF_PICKY_PORT {pickyPort} is one of the other cameras' ports.");
     return 2;
+}
+
+// The PTZ cameras (Task 65): five in a row from the first port, which does not follow the first camera's port.
+int ptzFirstPort = int.Parse(Setting("CAMERASIM_ONVIF_PTZ_PORT", SimulatedCamera.PtzFirstPort.ToString(CultureInfo.InvariantCulture)), CultureInfo.InvariantCulture);
+foreach ((int offset, SimulatedCamera ptzCamera) in SimulatedCamera.PtzByPort.Select(pair => (pair.Key - SimulatedCamera.PtzFirstPort, pair.Value)))
+{
+    if (!responders.TryAdd(ptzFirstPort + offset, new OnvifResponder(ptzCamera, TimeProvider.System) { RtspPort = rtspPort }))
+    {
+        Console.Error.WriteLine($"CAMERASIM_ONVIF_PTZ_PORT {ptzFirstPort} makes a port that is one of the other cameras' ports.");
+        return 2;
+    }
 }
 
 using var certificates = new SimulatedCertificates(Setting("CAMERASIM_ONVIF_HTTPS_CERTIFICATE", "first") == "second" ? 1 : 0);
@@ -167,6 +180,18 @@ app.MapPost("/onvif/{service}", async (HttpContext context, IHostApplicationLife
         // The client went away, or the simulator is stopping: there is nobody to answer.
         context.Abort();
     }
+});
+
+// Puts the PTZ camera this request was made to back as it was at start: its head, presets and home.
+app.MapPost("/camerasim/ptz-reset", (HttpContext context) =>
+{
+    if (!responders.TryGetValue(context.Connection.LocalPort, out OnvifResponder? responder) || responder.Camera.Ptz is null)
+    {
+        return Results.NotFound();
+    }
+
+    responder.ResetPtz();
+    return Results.NoContent();
 });
 
 // Switches the certificate the HTTPS camera presents; answers with the SHA-256 fingerprint it presents now.

@@ -78,6 +78,9 @@ public sealed record SimulatedCamera(
     /// <summary>True for a camera that accepts the connection and the request and then says nothing.</summary>
     public bool NeverAnswers { get; init; }
 
+    /// <summary>How the camera's PTZ behaves; null for a camera that has no PTZ service at all.</summary>
+    public SimulatedPtz? Ptz { get; init; }
+
     public static SimulatedCamera Cam1 { get; } = new("Sim cam1", "CameraSim", "H264 Dual", User, Secret,
     [
         new SimulatedProfile("main", "Main stream", "H264", 1280, 720, 25, "cam1/main"),
@@ -267,6 +270,34 @@ public sealed record SimulatedCamera(
         Model = "H264 Picky",
         ExtraResolutions = [(2560, 1440)],
         RefusedResolution = (2560, 1440),
+    };
+
+    /// <summary>The port of <see cref="PtzFull"/>; the other PTZ cameras follow it, one port each. They do not follow the first port.</summary>
+    public const int PtzFirstPort = 8447;
+
+    /// <summary>Cam1 with a PTZ that does everything: position, absolute and relative moves (also in the field-of-view space), presets with names, a working home.</summary>
+    public static SimulatedCamera PtzFull { get; } = Cam1 with { Name = "Sim ptz", Model = "H264 PTZ", Ptz = new SimulatedPtz() };
+
+    /// <summary>A PTZ with fixed preset slots that drop the name they are given, as many cameras do.</summary>
+    public static SimulatedCamera PtzFixedSlots { get; } = Cam1 with { Name = "Sim ptz fixed slots", Model = "H264 PTZ Fixed", Ptz = new SimulatedPtz { DropsPresetNames = true } };
+
+    /// <summary>A PTZ that reports no position and takes no absolute move: moves, presets and home cannot be checked by position.</summary>
+    public static SimulatedCamera PtzBlind { get; } = Cam1 with { Name = "Sim ptz blind", Model = "H264 PTZ Blind", Ptz = new SimulatedPtz { ReportsPosition = false, SupportsAbsolute = false, FovTranslation = false } };
+
+    /// <summary>A PTZ whose node says it has a home position, and whose home calls succeed and do nothing.</summary>
+    public static SimulatedCamera PtzHomeLies { get; } = Cam1 with { Name = "Sim ptz home lies", Model = "H264 PTZ Home", Ptz = new SimulatedPtz { HomeDoesNothing = true } };
+
+    /// <summary>A PTZ that moves and reports its position but refuses to save or remove presets.</summary>
+    public static SimulatedCamera PtzReadOnly { get; } = Cam1 with { Name = "Sim ptz read only", Model = "H264 PTZ ReadOnly", Ptz = new SimulatedPtz { RefusesPresetWrites = true } };
+
+    /// <summary>The PTZ cameras, by port: <see cref="PtzFirstPort"/> and the four after it.</summary>
+    public static IReadOnlyDictionary<int, SimulatedCamera> PtzByPort { get; } = new Dictionary<int, SimulatedCamera>
+    {
+        [PtzFirstPort] = PtzFull,
+        [PtzFirstPort + 1] = PtzFixedSlots,
+        [PtzFirstPort + 2] = PtzBlind,
+        [PtzFirstPort + 3] = PtzHomeLies,
+        [PtzFirstPort + 4] = PtzReadOnly,
     };
 
     /// <summary>Which camera answers on which port of the simulator.</summary>
