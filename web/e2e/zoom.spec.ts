@@ -70,9 +70,12 @@ test('a double-click toggles 2.5× and the zoom control resets', async ({ page }
   await page.goto('./#/live/gate');
   const picture = region(page);
   await picture.dblclick({ position: { x: 200, y: 150 } });
-  await expect(page.getByRole('button', { name: 'Zoom' })).toHaveAttribute('title', 'Zoom, 2.5×');
+  await expect(page.getByRole('button', { name: 'Zoom', exact: true })).toHaveAttribute(
+    'title',
+    'Zoom, 2.5×',
+  );
 
-  await page.getByRole('button', { name: 'Zoom' }).click();
-  await page.getByRole('button', { name: 'Reset' }).click();
+  await page.getByRole('button', { name: 'Zoom', exact: true }).click();
+  await page.getByRole('button', { name: 'Reset', exact: true }).click();
   expect(await transform(page)).toBe('');
 });

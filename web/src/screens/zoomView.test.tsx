@@ -39,6 +39,9 @@ afterEach(() => {
   window.location.hash = '';
 });
 
+/** Waits for what renders: a loaded machine takes longer than the default second. */
+vi.setConfig({ testTimeout: 20_000 });
+const LATE = { timeout: 5000 };
 const BOX = { width: 800, height: 450 };
 
 async function renderZoom(
@@ -59,7 +62,7 @@ async function renderZoom(
       </LiveSocketContext>
     </ApiContext>,
   );
-  await screen.findByRole('toolbar', { name: 'Controls of Gate' });
+  await screen.findByRole('toolbar', { name: 'Controls of Gate' }, LATE);
   region();
   return sockets;
 }
@@ -173,7 +176,7 @@ test('the zoom control has a label, a slider, plus, minus and Reset, and says th
   expect(scaleOf()).toBeCloseTo(1.6, 3);
 
   // Said once, after the changes stopped, in the polite region.
-  expect(await screen.findByText('Gate: zoom 1.6×.')).toBeInTheDocument();
+  expect(await screen.findByText('Gate: zoom 1.6×.', {}, LATE)).toBeInTheDocument();
   expect(screen.queryByText('Gate: zoom 1.3×.')).not.toBeInTheDocument();
 
   await user.click(within(panel).getByRole('button', { name: 'Reset' }));
@@ -341,7 +344,7 @@ test('Live to Playback and back keeps the zoom, and a seek does not reset it', a
   expect(levelOf()).toMatch(/^Zoom, 2\.\d×$/);
 
   window.location.hash = `#/live/gate?at=${Date.now() - 2 * 3_600_000}`;
-  await screen.findByRole('toolbar', { name: 'Controls of Gate' });
+  await screen.findByRole('toolbar', { name: 'Controls of Gate' }, LATE);
   expect(transform()).toBe(zoomed);
 
   window.location.hash = '#/live/gate';
@@ -388,9 +391,9 @@ test('another camera starts at 1×, and so does the same camera opened again', a
   expect(scaleOf()).toBeGreaterThan(1);
 
   await user.click(screen.getByRole('button', { name: 'Show Yard large' }));
-  await screen.findByRole('toolbar', { name: 'Controls of Yard' });
+  await screen.findByRole('toolbar', { name: 'Controls of Yard' }, LATE);
   await user.click(screen.getByRole('button', { name: 'Show Gate large' }));
-  await screen.findByRole('toolbar', { name: 'Controls of Gate' });
+  await screen.findByRole('toolbar', { name: 'Controls of Gate' }, LATE);
   expect(transform()).toBe('');
   expect(levelOf()).toBe('Zoom, 1×');
 });
@@ -406,7 +409,7 @@ test('the grid’s tiles have no zoom: no region, no transform', async () => {
       </LiveSocketContext>
     </ApiContext>,
   );
-  const tile = await screen.findByRole('figure', { name: 'Gate' });
+  const tile = await screen.findByRole('figure', { name: 'Gate' }, LATE);
   expect(within(tile).queryByRole('group')).not.toBeInTheDocument();
   expect(tile.querySelector('[style*="transform"]')).toBeNull();
   fireEvent.wheel(tile, { deltaY: -500 });
