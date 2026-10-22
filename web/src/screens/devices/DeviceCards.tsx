@@ -48,6 +48,8 @@ export function DeviceCards({
               className={styles.cardName}
               data-row-select=""
               aria-pressed={device.id === selectedId}
+              // The focusable element carries the full name, for keyboard users.
+              title={device.name}
               onClick={() => {
                 onSelect(device.id);
               }}

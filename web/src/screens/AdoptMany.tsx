@@ -483,7 +483,7 @@ export function ManyStep({
   }`;
 
   return (
-    <Modal title="Adopting cameras" onClose={close} initialFocus="dialog">
+    <Modal title="Adopting cameras" onClose={close} initialFocus="title">
       <Status className={`${styles.message} ${styles.batchSummary}`}>{summary}</Status>
       {trusting.length > 0 && (
         <section className={styles.batchSection} aria-label="Trust these certificates">

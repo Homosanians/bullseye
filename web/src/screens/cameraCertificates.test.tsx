@@ -96,7 +96,7 @@ test('an HTTPS camera shows its grouped fingerprint, subject and dates before an
   // Lines of eight pairs, as browsers show a fingerprint.
   expect(trust).toHaveTextContent('3F:1A:9C:0B:7D:2E:4F:60');
   expect(trust).toHaveTextContent('CN=Loft camera, O=Simulated');
-  expect(trust).toHaveTextContent('1 Jan 2026 – 1 Jan 2036');
+  expect(trust).toHaveTextContent('Jan 1, 2026 – Jan 1, 2036');
   expect(calls.some((call) => call.path.startsWith('adoptions'))).toBe(false);
 
   await user.click(within(trust).getByRole('button', { name: 'Trust this certificate' }));
@@ -324,7 +324,7 @@ test('a changed certificate shows the old and new fingerprints, and trusting the
   expect(
     within(fresh).getByLabelText(readOut('New SHA-256 fingerprint', MOCK_CHANGED_CERTIFICATE)),
   ).toBeVisible();
-  expect(fresh).toHaveTextContent('1 Oct 2026 – 1 Oct 2036');
+  expect(fresh).toHaveTextContent('Oct 1, 2026 – Oct 1, 2036');
 
   await user.click(within(dialog).getByRole('button', { name: 'Trust the new certificate' }));
 

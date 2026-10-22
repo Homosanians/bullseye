@@ -1,6 +1,9 @@
 import { Copy } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import type { CameraCertificate } from '../api/types';
 import { Icon } from '../components/Icon';
+import { Status } from '../components/Status';
+import { formatDay } from './format';
 import styles from './screens.module.css';
 
 /** "3F:1A:9C:…", in lines of eight pairs, as browsers show a fingerprint. */
@@ -11,15 +14,21 @@ export function fingerprintLines(sha256: string): string[] {
   return lines;
 }
 
-// The UI is English only for now, so a day does not follow the browser's locale yet.
-const dayFormat = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeZone: 'UTC' });
+const day = formatDay;
 
-/** A day as the app writes it: 28 May 2026. */
-const day = (iso: string) => dayFormat.format(new Date(iso));
+/** How long the answer of the Copy button stays. */
+const FEEDBACK_MS = 2000;
 
-/** Puts text on the clipboard where the browser allows it; a refusal changes nothing. */
-function copyText(text: string) {
-  navigator.clipboard.writeText(text).catch(() => undefined);
+/** True when the text went to the clipboard. A page on plain HTTP has no clipboard at all. */
+async function copyText(text: string): Promise<boolean> {
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
+    if (!navigator.clipboard?.writeText) return false;
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -37,11 +46,44 @@ export function CertificateFacts({
 }) {
   const lines = fingerprintLines(certificate.sha256);
   const whole = lines.join(':');
+  const text = useRef<HTMLSpanElement>(null);
+  const [feedback, setFeedback] = useState<string | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (timer.current !== null) clearTimeout(timer.current);
+    },
+    [],
+  );
+
+  function copy() {
+    void copyText(whole).then((copied) => {
+      if (!copied && text.current) {
+        // No clipboard: the fingerprint is selected, so that Ctrl+C copies it.
+        const range = document.createRange();
+        range.selectNodeContents(text.current);
+        const selection = window.getSelection();
+        selection?.removeAllRanges();
+        selection?.addRange(range);
+      }
+      setFeedback(copied ? 'Copied' : 'Copy failed — select and copy');
+      if (timer.current !== null) clearTimeout(timer.current);
+      timer.current = setTimeout(() => {
+        setFeedback(null);
+      }, FEEDBACK_MS);
+    });
+  }
+
   return (
     <dl className={`${styles.certificate} ${styles.textSm}`}>
       <dt className={styles.certificateWide}>{label}</dt>
       <dd className={`${styles.certificateWide} ${styles.fingerprintRow}`}>
-        <span className={styles.fingerprint} role="img" aria-label={`${label}: ${whole}`}>
+        <span
+          ref={text}
+          className={styles.fingerprint}
+          role="img"
+          aria-label={`${label}: ${whole}`}
+        >
           {lines.map((line) => (
             <span key={line} className={styles.fingerprintLine} aria-hidden="true">
               {line}
@@ -53,12 +95,13 @@ export function CertificateFacts({
           className={styles.copyButton}
           aria-label={`Copy ${label}`}
           title="Copy"
-          onClick={() => {
-            copyText(whole);
-          }}
+          onClick={copy}
         >
           <Icon icon={Copy} />
         </button>
+      </dd>
+      <dd className={styles.certificateWide}>
+        <Status className={styles.copyNote}>{feedback}</Status>
       </dd>
       <dt>Subject</dt>
       <dd>{certificate.subject === '' ? 'None given' : certificate.subject}</dd>

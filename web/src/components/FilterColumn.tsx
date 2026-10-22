@@ -144,6 +144,8 @@ export function FilterGroup({
                   </span>
                 }
                 checked={option.checked}
+                // The focusable element carries the full name, for keyboard users.
+                title={option.label}
                 onChange={() => {
                   onToggle(option.value);
                 }}

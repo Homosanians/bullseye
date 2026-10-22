@@ -564,6 +564,7 @@ function FindStep({
   // The names of the devices there are, and the names typed for the ticked cameras, by id.
   const [existing, setExisting] = useState<string[]>([]);
   const [typed, setTyped] = useState<Record<string, string>>({});
+  // If the devices cannot be listed, no name is checked here and the server's refusal decides.
   useEffect(() => {
     let current = true;
     api.listDevices().then(

@@ -77,12 +77,9 @@
 /* A found camera: its tick box and its row on one line (the row takes what the box leaves). */
 .cameraItem {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-1);
-}
-
-.cameraItem {
-  flex-wrap: wrap;
 }
 
 /* The name a ticked camera is adopted under: a field of its own line under the row. */
@@ -172,6 +169,7 @@
 
 /* The address takes a line of its own when the row is narrow; port and Find follow below it. */
 .addressField {
+  /* 14rem: more than the 340 px dialog leaves beside the port field (7rem) and Find, so it wraps. */
   flex: 1 1 14rem;
 }
 
@@ -753,9 +751,9 @@
   flex: none;
   align-items: center;
   justify-content: center;
-  width: var(--size-icon);
-  height: var(--size-icon);
-  margin-left: auto;
+  width: var(--size-control);
+  height: var(--size-control);
+  margin: calc(-1 * var(--space-1)) 0 0 auto;
   padding: 0;
   border: 0;
   border-radius: var(--radius-control);
@@ -771,6 +769,16 @@
 /* The fingerprint takes the whole width of the box: its label sits above it. */
 .certificateWide {
   grid-column: 1 / -1;
+}
+
+/* The answer of Copy; an empty live region takes no room. */
+.copyNote {
+  margin: 0;
+  color: var(--color-text-secondary);
+}
+
+.copyNote:empty {
+  display: none;
 }
 
 .certificateDays {
@@ -807,6 +815,7 @@
   border: var(--space-0-5) solid var(--color-border);
   border-top-color: var(--color-text-accent);
   border-radius: var(--radius-round);
+  /* One turn in 0.8 s reads as "working"; slower for people who ask for less motion (below). */
   animation: spin 0.8s linear infinite;
 }
 
@@ -825,7 +834,6 @@
 /* ---------- The bulk adoption window ---------- */
 .batchSummary {
   margin: var(--space-4) 0 0;
-  caret-color: transparent;
   color: var(--color-text-secondary);
 }
 
@@ -845,7 +853,8 @@
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  min-height: var(--size-row);
+  /* 36 px with a mouse (the table's 32 px is too tight for two lines), 44 px on touch. */
+  min-height: max(var(--size-row), 36px);
   padding: var(--space-1) var(--space-2);
   border-radius: var(--radius-control);
 }
@@ -878,23 +887,13 @@
 
 .batchStatus {
   flex: none;
+  /* Half the row at most: a long status word wraps before it squeezes the name away. */
   max-width: 50%;
   text-align: right;
 }
 
 .batchTrustItem {
   padding: var(--space-1) 0 var(--space-3);
-}
-
-.batchNameField {
-  flex: 1;
-  min-width: 0;
-}
-
-.batchNameRow {
-  display: flex;
-  align-items: flex-end;
-  gap: var(--space-2);
 }
 
 /* ---------- Camera view and timeline (Task 34) ---------- */
