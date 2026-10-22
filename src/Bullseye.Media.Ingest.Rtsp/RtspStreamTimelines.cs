@@ -102,9 +102,9 @@ public sealed class RtspStreamTimelines
             {
                 // Never before a time the old timeline handed out: the new one starts at the clock,
                 // which the old one followed.
-                ClockCorrection learnt = _audio?.Correction ?? ClockCorrection.None;
-                _audio = new StreamTimeline(_clock, clockRate, policy: _policy);
-                _audio.InheritCorrection(learnt);
+                // The audio follows the video's decision (one camera, one clock): it measures nothing itself, so a change of
+                // its clock rate loses nothing of what was learnt, and the two tracks are never treated differently.
+                _audio = new StreamTimeline(_clock, clockRate, policy: _policy, leader: Video);
                 _audioClockRate = clockRate;
             }
 

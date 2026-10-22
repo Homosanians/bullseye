@@ -3,16 +3,16 @@ namespace Bullseye.Media.Domain;
 /// <summary>
 /// Decides, from the measured rate of a camera's clock, how the timeline should treat its timestamps.
 /// <para>
-/// Every <see cref="EvaluationSeconds"/> of real time, once the estimator has a minute of pairs, the fit is judged:
+/// Every <see cref="EvaluationSeconds"/> of real time, once the estimator has a window of pairs (at least 120 s), the fit is judged:
 /// </para>
 /// <list type="bullet">
-/// <item>It is <b>steady</b> when the two halves of the window agree within <see cref="SteadyShare"/>.</item>
-/// <item>The rate is <b>off</b> when it is more than <see cref="OffShare"/> from 1. A steady, off rate seen twice in a row
-/// (so it has held over more than the window) turns correction on, at that rate. A rate within 2 % of 1 is the camera's
+/// <item>It is <b>steady</b> when the two halves of the window agree within <see cref="ClockRateOptions.SteadyShare"/>.</item>
+/// <item>The rate is <b>off</b> when it is more than <see cref="ClockRateOptions.OffShare"/> from 1. A steady, off rate seen twice in a row
+/// (so it has held over more than the window) turns correction on, at that rate. A rate within 10 % of 1 is the camera's or the receiver's
 /// jitter and a smart codec's pauses, not a fault, and is never corrected.</item>
 /// <item>While corrected, a steady fit moves the rate in use a quarter of the way to it per evaluation (never a step), and
-/// a rate within <see cref="BackToNormalShare"/> of 1 for a whole minute turns correction off again.</item>
-/// <item>A fit that is not steady (or makes no sense) eighteen times in a row (more than the window takes to forget a shift in the rate), while the rate is not plainly 1, means the
+/// a rate within <see cref="ClockRateOptions.BackToNormalShare"/> of 1 for a whole minute turns correction off again.</item>
+/// <item>A fit that is not steady (or makes no sense) forty times in a row (more than the 160 s window takes to forget a shift in the rate), while the rate is not plainly 1, means the
 /// camera's timestamps are of no use: frames are stamped by arrival until three steady fits in a row say otherwise.</item>
 /// </list>
 /// Not thread-safe: the receive thread's alone. <see cref="Policy"/> is the only member another thread may set.
@@ -20,19 +20,17 @@ namespace Bullseye.Media.Domain;
 public sealed class ClockRateTracker
 {
     public const double EvaluationSeconds = 5;
-    public const double OffShare = 0.02;
-    public const double BackToNormalShare = 0.01;
-    public const double SteadyShare = 0.03;
     public const double MinimumRate = 0.1;
     public const double MaximumRate = 10;
 
     private const int ConfirmingFits = 2;
-    private const int UnsteadyFitsForArrival = 18;
+    private const int UnsteadyFitsForArrival = 40;
     private const int SteadyFitsToLeaveArrival = 3;
     private const int NearOneFitsToStop = 12;
     private const double Smoothing = 0.25;
 
-    private readonly ClockRateEstimator _estimator = new();
+    private readonly ClockRateOptions _options;
+    private readonly ClockRateEstimator _estimator;
     private int _policy;
     private TimestampPolicy _appliedPolicy;
     private double _lastEvaluation = double.NaN;
@@ -42,8 +40,10 @@ public sealed class ClockRateTracker
     private int _steadyRun;
     private int _nearOneRun;
 
-    public ClockRateTracker(TimestampPolicy policy = TimestampPolicy.Auto)
+    public ClockRateTracker(TimestampPolicy policy = TimestampPolicy.Auto, ClockRateOptions? options = null)
     {
+        _options = options ?? ClockRateOptions.Default;
+        _estimator = new ClockRateEstimator(_options.MinimumWindow.TotalSeconds);
         _policy = (int)policy;
         _appliedPolicy = policy;
         Mode = PolicyMode(policy);
@@ -115,21 +115,6 @@ public sealed class ClockRateTracker
     public bool TryPredictArrival(double mediaSeconds, out double arrivalSeconds) =>
         _estimator.TryPredictArrival(mediaSeconds, out arrivalSeconds);
 
-    /// <summary>
-    /// Starts out corrected at a rate known already: a track that is made again for another clock rate (the camera's audio
-    /// changed) keeps what was learnt, because the rate is real seconds per media second and does not depend on the clock rate.
-    /// </summary>
-    public void Seed(ClockCorrectionMode mode, double rate)
-    {
-        if (_appliedPolicy != TimestampPolicy.Auto || mode != ClockCorrectionMode.RateCorrected)
-        {
-            return;
-        }
-
-        Mode = mode;
-        Rate = rate;
-    }
-
     /// <summary>The camera's timestamps broke or started over: the pairs so far say nothing about the next ones. What was decided stays.</summary>
     public void Break()
     {
@@ -154,15 +139,15 @@ public sealed class ClockRateTracker
         double k = fit.Rate;
         bool sensible = double.IsFinite(k) && k is >= MinimumRate and <= MaximumRate;
         bool steady = sensible
-            && Math.Abs(fit.EarlierRate - fit.LaterRate) <= SteadyShare * k
+            && Math.Abs(fit.EarlierRate - fit.LaterRate) <= _options.SteadyShare * k
             && fit.EarlierRate is >= MinimumRate and <= MaximumRate
             && fit.LaterRate is >= MinimumRate and <= MaximumRate;
         // Off means the whole window and both its halves are: one step in the arrival times (a clock that leapt, a
         // buffer emptied at once) bends the line of the window but leaves each half's slope at 1.
         bool off = sensible
-            && Math.Abs(k - 1) > OffShare
-            && Math.Abs(fit.EarlierRate - 1) > OffShare
-            && Math.Abs(fit.LaterRate - 1) > OffShare;
+            && Math.Abs(k - 1) > _options.OffShare
+            && Math.Abs(fit.EarlierRate - 1) > _options.OffShare
+            && Math.Abs(fit.LaterRate - 1) > _options.OffShare;
 
         switch (Mode)
         {
@@ -188,7 +173,7 @@ public sealed class ClockRateTracker
             case ClockCorrectionMode.RateCorrected:
                 // Fits near 1 count toward switching off whether or not the window is steady: a clock that comes right
                 // leaves a window of two rates, which is not steady for a minute.
-                _nearOneRun = sensible && Math.Abs(k - 1) <= BackToNormalShare ? _nearOneRun + 1 : 0;
+                _nearOneRun = sensible && Math.Abs(k - 1) <= _options.BackToNormalShare ? _nearOneRun + 1 : 0;
                 if (_nearOneRun >= NearOneFitsToStop)
                 {
                     Mode = ClockCorrectionMode.None;
@@ -243,9 +228,9 @@ public sealed class ClockRateTracker
         }
 
         bool plainlyOne = double.IsFinite(fit.Rate)
-            && Math.Abs(fit.Rate - 1) <= OffShare
-            && Math.Abs(fit.EarlierRate - 1) <= OffShare
-            && Math.Abs(fit.LaterRate - 1) <= OffShare;
+            && Math.Abs(fit.Rate - 1) <= _options.OffShare
+            && Math.Abs(fit.EarlierRate - 1) <= _options.OffShare
+            && Math.Abs(fit.LaterRate - 1) <= _options.OffShare;
         if (plainlyOne)
         {
             _unsteadyRun = 0;

@@ -20,11 +20,19 @@ public readonly record struct ClockRateFit(double Rate, double EarlierRate, doub
 /// </summary>
 public sealed class ClockRateEstimator
 {
-    public const int SlotCount = 64;
+    public const int SlotCount = 80;
     public const double SlotSeconds = 2;
-    public const double MinimumSpanSeconds = 60;
+    public const double DefaultMinimumSpanSeconds = 120;
 
     private const int MinimumSlots = 20;
+
+    private readonly double _minimumSpan;
+
+    /// <param name="minimumSpanSeconds">How long the pairs of a fit must span; the window holds 160 s, so more than 156 is never reached.</param>
+    public ClockRateEstimator(double minimumSpanSeconds = DefaultMinimumSpanSeconds)
+    {
+        _minimumSpan = Math.Min(minimumSpanSeconds, (SlotCount - 2) * SlotSeconds);
+    }
 
     private readonly long[] _index = new long[SlotCount];
     private readonly bool[] _filled = new bool[SlotCount];
@@ -134,7 +142,7 @@ public sealed class ClockRateEstimator
         }
 
         double span = ys[count - 1] - ys[0];
-        if (span < MinimumSpanSeconds)
+        if (span < _minimumSpan)
         {
             return false;
         }

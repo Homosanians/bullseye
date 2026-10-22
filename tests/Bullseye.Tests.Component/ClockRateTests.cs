@@ -43,28 +43,29 @@ public class ClockRateTests(ITestOutputHelper results)
         DateTimeOffset through = run.ReceivedThrough;
         Assert.True(await run.Core.StopAsync(), run.Log);
 
-        // The files hold the one documented switch and nothing else: a slow clock leaves one gap (the first window was
-        // stamped at half speed, so it covers half its real time), a fast clock one overlap (it was stamped ahead of
-        // the clock). Both are near the start; after them the footage is continuous, and its end keeps up with the clock.
+        // The files hold at most the one documented switch. A slow clock leaves one gap (the first window was stamped at
+        // half speed, so it covers half its real time), near the start. A fast clock leaves no gap and no overlap, ever:
+        // the time goes on from where it stood, ahead of the clock, and is brought back to it slowly. After the switch the
+        // footage is continuous.
         GapReport report = GapScanner.Scan(run.Root, Tolerance);
         results.WriteLine(RecordingRun.Describe(report));
         Assert.Empty(report.TruncatedFiles);
         Assert.Empty(report.UnreadableFiles);
+        Assert.Empty(report.Overlaps);
         Coverage covered = Assert.Single(report.Coverage);
         if (name == "slow")
         {
-            Gap gap = Assert.Single(report.Gaps);
-            Assert.Empty(report.Overlaps);
-            Assert.True(gap.From - covered.From < TimeSpan.FromSeconds(150), RecordingRun.Describe(report));
+            Assert.True(report.Gaps.Count <= 1, RecordingRun.Describe(report));
+            Assert.All(report.Gaps, gap => Assert.True(gap.From - covered.From < TimeSpan.FromSeconds(200), RecordingRun.Describe(report)));
+            Assert.InRange((covered.To - through).TotalSeconds, -3, 3);
         }
         else
         {
-            Overlap overlap = Assert.Single(report.Overlaps);
             Assert.Empty(report.Gaps);
-            Assert.True(overlap.From - covered.From < TimeSpan.FromSeconds(150), RecordingRun.Describe(report));
-        }
 
-        Assert.InRange((covered.To - through).TotalSeconds, -3, 3);
+            // Ahead of the clock by what the first stretch was stamped ahead, less what the catch-up has taken back.
+            Assert.InRange((covered.To - through).TotalSeconds, -3, 250);
+        }
 
         // The sample durations in the files: the real spacing of 25 frames a second (40 ms), within 5 %, in the segments
         // written after the correction began (the last ones; every file but the one still open).

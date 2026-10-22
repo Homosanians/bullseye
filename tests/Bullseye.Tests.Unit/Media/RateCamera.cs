@@ -91,7 +91,7 @@ internal sealed class RateCamera
     private void Check(TimelineSample sample, bool keyframe)
     {
         long step = sample.Time.Ticks - _previous.Ticks;
-        if (_previous.Ticks != 0 && step <= 0 && !sample.Retimed && !sample.Jumped)
+        if (_previous.Ticks != 0 && step <= 0 && !sample.Jumped)
         {
             Assert.Fail($"Time went from {_previous.Ticks} to {sample.Time.Ticks} at frame {_frame}.");
         }

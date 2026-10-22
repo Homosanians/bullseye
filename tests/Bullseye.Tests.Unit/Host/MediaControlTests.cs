@@ -713,7 +713,7 @@ public sealed class MediaControlTests : IAsyncDisposable
         int frame = 0;
 
         // The camera's clock runs at half the speed of real time; after the first window the media core knows.
-        for (int i = 0; i < 25 * 100; i++)
+        for (int i = 0; i < 25 * 170; i++)
         {
             _time.Advance(TimeSpan.FromMilliseconds(40));
             rtp += 1_800;

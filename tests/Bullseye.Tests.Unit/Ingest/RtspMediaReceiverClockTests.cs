@@ -103,12 +103,12 @@ public sealed class RtspMediaReceiverClockTests : IDisposable
     {
         using RtspMediaReceiver receiver = NewReceiver();
 
-        Run(receiver, TimeSpan.FromSeconds(100), 0.5);
+        Run(receiver, TimeSpan.FromSeconds(170), 0.5);
         int before = Lines("Video time has moved");
         Run(receiver, TimeSpan.FromMinutes(9), 0.5);
 
         // Before the rate was known the time fell behind the clock and that was told, at most once a minute.
-        Assert.InRange(before, 1, 2);
+        Assert.InRange(before, 1, 3);
         Assert.Equal(before, Lines("Video time has moved"));
         Assert.True(_timelines.Correction.IsActive);
     }
@@ -129,7 +129,7 @@ public sealed class RtspMediaReceiverClockTests : IDisposable
     public void A_clock_that_comes_right_is_told_of_once()
     {
         using RtspMediaReceiver receiver = NewReceiver();
-        Run(receiver, TimeSpan.FromSeconds(100), 0.5);
+        Run(receiver, TimeSpan.FromSeconds(170), 0.5);
 
         Run(receiver, TimeSpan.FromMinutes(6), 1);
 
