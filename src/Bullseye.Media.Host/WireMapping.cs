@@ -136,7 +136,10 @@ public static class WireMapping
             desired.SpaceLimitPercent,
             desired.HasSpaceLimitBytes ? desired.SpaceLimitBytes : null,
             global,
-            cameras);
+            cameras)
+        {
+            RetentionStrategy = desired.RetentionStrategy == Wire.RetentionStrategy.Space ? RetentionStrategy.Space : RetentionStrategy.Days,
+        };
     }
 
     /// <summary>
@@ -166,7 +169,7 @@ public static class WireMapping
             }
 
             TimeSpan silence = stream.HasSilenceSeconds ? TimeSpan.FromSeconds(stream.SilenceSeconds) : DefaultSilenceTimeout;
-            result.Add(new CoreStream(role, address, silence, stream.Recorded));
+            result.Add(new CoreStream(role, address, silence, stream.Recorded) { RestartGeneration = stream.HasRestartGeneration ? stream.RestartGeneration : 0 });
         }
 
         problem = null;
@@ -182,5 +185,7 @@ public static class WireMapping
             Tiered = retention.Tiered,
             HighQualityDays = retention.HasHighQualityDays ? retention.HighQualityDays : null,
             EventDays = retention.HasEventDays ? retention.EventDays : null,
+            HighQualityShare = retention.HasHighQualityPercent ? retention.HighQualityPercent : RetentionLimits.DefaultHighQualityShare,
+            MaxDays = retention.HasMaxDays ? retention.MaxDays : null,
         };
 }

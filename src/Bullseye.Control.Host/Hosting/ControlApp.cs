@@ -79,10 +79,20 @@ public static class ControlApp
             services.GetRequiredService<ControlDatabase>(),
             services.GetRequiredService<SecretBox>(),
             services.GetRequiredService<TimeProvider>()));
-        builder.Services.AddSingleton(services => new SettingsStore(
-            services.GetRequiredService<ControlDatabase>(),
-            services.GetRequiredService<TimeProvider>(),
-            services.GetRequiredService<Meter>()));
+        builder.Services.AddSingleton(services =>
+        {
+            var store = new SettingsStore(
+                services.GetRequiredService<ControlDatabase>(),
+                services.GetRequiredService<TimeProvider>(),
+                services.GetRequiredService<Meter>());
+            if (store.KeepStoredDays())
+            {
+                ILogger log = services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory);
+                ControlLog.RetentionKeptOnDays(log);
+            }
+
+            return store;
+        });
         builder.Services.AddSingleton(services => new AccountStore(
             services.GetRequiredService<ControlDatabase>(),
             services.GetRequiredService<TimeProvider>(),
@@ -210,6 +220,13 @@ public static class ControlApp
             services.GetRequiredService<TimeProvider>(),
             services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.AdoptionCategory)));
 
+        // A camera stream's encoder over ONVIF (Task 58): through the connector that judges certificates, at most one set per camera every two seconds.
+        builder.Services.AddSingleton(services => new StreamTuning(
+            services.GetRequiredService<OnvifConnector>(),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILoggerFactory>()));
+        builder.Services.AddSingleton(services => new StreamTuneLimit(services.GetRequiredService<TimeProvider>()));
+
         builder.Services.AddProblemDetails(problems => problems.CustomizeProblemDetails = context =>
         {
             // What the framework writes itself (a 500, an empty 404) gets a type of ours too.
@@ -334,6 +351,7 @@ public static class ControlApp
         MediaApi.Map(api);
         DiscoveryApi.Map(api);
         AdoptionApi.Map(api);
+        StreamTuneApi.Map(api);
         SettingsApi.Map(api);
         VideoApi.Map(api);
 

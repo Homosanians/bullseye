@@ -166,6 +166,15 @@ export const PROBLEM_CAMERA_CERTIFICATE_UNTRUSTED =
 export const PROBLEM_CERTIFICATE_NOT_SHOWN = 'urn:bullseye:problem:certificate-not-shown';
 /** 503: the control plane is up and the media core does not answer. Recording may still run. */
 export const PROBLEM_MEDIA_UNAVAILABLE = 'urn:bullseye:problem:media-core-unavailable';
+/**
+ * 422: the camera did not take the stream settings asked of it, or has no ONVIF to set them with. The
+ * `detail` is the box's own words and safe to show.
+ */
+export const PROBLEM_CAMERA_SETTINGS_REFUSED = 'urn:bullseye:problem:camera-settings-refused';
+/** 429: a camera's stream settings were set a moment ago; `Retry-After` says how long to wait. */
+export const PROBLEM_TOO_MANY_CHANGES = 'urn:bullseye:problem:too-many-changes';
+/** 409: a change to this stream's settings is being made now; wait for it and read the settings again. */
+export const PROBLEM_STREAM_BUSY = 'urn:bullseye:problem:stream-busy';
 /** 404: the device, adoption or recording asked for does not exist. */
 export const PROBLEM_NOT_FOUND = 'urn:bullseye:problem:not-found';
 /** 403: the session may not do this. */
@@ -289,6 +298,96 @@ export interface ReplaceLoginRequest {
   /** Null for a camera with one stream. */
   subAddress: string | null;
 }
+
+// ---------- Stream tuning (wizard step 6) ----------
+
+/** The codecs the box records. */
+export const ENCODER_CODECS = ['H264', 'H265'] as const;
+export type EncoderCodec = (typeof ENCODER_CODECS)[number];
+
+export const RATE_CONTROLS = ['cbr', 'vbr'] as const;
+export type RateControl = (typeof RATE_CONTROLS)[number];
+
+/**
+ * What a stream's video encoder is set to, and the body of a change (`PUT …/encoder`), where a member
+ * that is absent or null is left as it is. A member the camera does not carry is null in an answer.
+ */
+export interface EncoderValues {
+  encoding?: string | null;
+  width?: number | null;
+  height?: number | null;
+  /** Frames per second; a camera may take a fraction. */
+  frameRate?: number | null;
+  /** Keyframe interval in frames. */
+  govLength?: number | null;
+  bitrateKbps?: number | null;
+  rateControl?: RateControl | null;
+  quality?: number | null;
+  /** The H.264 or H.265 profile ("Main", "High"). */
+  profile?: string | null;
+}
+
+export interface EncoderRange {
+  min: number;
+  max: number;
+}
+
+/**
+ * What one codec can be set to. A frame rate is one of `frameRates` when that list is not empty,
+ * otherwise inside `frameRateRange` when there is one. An empty `rateControls` or `profiles`: the
+ * camera does not let ONVIF choose.
+ */
+export interface CodecOptions {
+  encoding: string;
+  resolutions: { width: number; height: number }[];
+  frameRates: number[];
+  frameRateRange: EncoderRange | null;
+  govLengthRange: EncoderRange | null;
+  bitrateRangeKbps: EncoderRange | null;
+  qualityRange: EncoderRange | null;
+  profiles: string[];
+  rateControls: RateControl[];
+}
+
+/**
+ * A stream's encoder: what it holds (`current`, null when it was not read), what it offers, and
+ * whether it can be adjusted at all. When `adjustable` is false, `notes[0]` says why. `notes` are
+ * facts of this box about what ONVIF carries ("B-frames are not offered by ONVIF").
+ */
+export interface StreamEncoder {
+  role: StreamRole;
+  current: EncoderValues | null;
+  options: CodecOptions[];
+  adjustable: boolean;
+  notes: string[];
+}
+
+export interface EncoderDifference {
+  field: string;
+  wanted: string;
+  actual: string;
+}
+
+/**
+ * The answer to a change: what was asked (`applied`), what the camera holds now (`readBack`), and
+ * the members it did not take as asked (`differences`; the answer is still 200). `restartExpected`:
+ * the camera starts the stream over, and recording goes on with a new segment at the next keyframe.
+ *
+ * Errors: 422 `PROBLEM_VALIDATION` (path = the member, for a value the camera does not offer),
+ * 422 `PROBLEM_CAMERA_SETTINGS_REFUSED` (the camera refused; the detail says what), 422
+ * `PROBLEM_CAMERA_LOGIN_REFUSED` or `PROBLEM_CAMERA_UNREACHABLE`, 429 `PROBLEM_TOO_MANY_CHANGES`.
+ */
+export interface EncoderApplied {
+  applied: EncoderValues;
+  /** Null when the change went through and the camera could not be read back; `note` says so. */
+  readBack: EncoderValues | null;
+  note?: string | null;
+  differences: EncoderDifference[];
+  restartExpected: boolean;
+}
+
+/** Whose stream: an adopted camera, or one still in the wizard. */
+export type EncoderOwner = { device: string } | { adoption: string };
 
 // ---------- Adoption ----------
 
@@ -681,12 +780,14 @@ export const ALERT_KINDS = [
   'configuration-not-saved',
   'write-queue-budget-too-small',
   'index-incomplete',
+  'retention-short-history',
 ] as const;
 
 export interface HealthAlert {
   /** A stable name from `ALERT_KINDS`, or a newer one this build does not know. */
   kind: string;
-  severity: 'warning' | 'error';
+  /** `info` is worth knowing and needs nothing done now: it does not make the box a warning. */
+  severity: 'info' | 'warning' | 'error';
   message: string;
   cameraId: string | null;
   since: string;
@@ -708,6 +809,29 @@ export interface StorageHealth {
    * for it too, with the figures, whether the limit is a share of the disk or a size.
    */
   limitedByFreeSpace: boolean;
+  /** How the recorder ages footage out now: `space` is the automatic retention, `days` the fixed days. */
+  strategy: RetentionStrategy;
+  /** Under `space`: what each stream is given and how long that holds; empty under `days`. */
+  streams: StreamEstimate[];
+}
+
+export type RetentionStrategy = 'space' | 'days';
+
+/**
+ * The automatic retention's figures for one stream. `estimatedDays` and
+ * `bytesPerDay` are null while the camera has less than an hour of data ("estimating") and for a
+ * `settled` stream, which takes no part in the sharing (its camera is switched off, or wrote
+ * nothing in 24 hours). `oldest` is the start of the oldest footage of the stream on the disk.
+ */
+export interface StreamEstimate {
+  cameraId: string;
+  stream: 'main' | 'sub';
+  budgetBytes: number;
+  usedBytes: number;
+  bytesPerDay: number | null;
+  estimatedDays: number | null;
+  oldest: string | null;
+  settled: boolean;
 }
 
 export interface Health {
@@ -751,6 +875,13 @@ export interface ApiRoutes {
   'PATCH devices/{id}': Route<RenameDeviceRequest, Device>;
   /** Gives the camera its login again (204); the recorder uses it from its next push. 404; 422. */
   'PUT devices/{id}/login': Route<ReplaceLoginRequest, undefined>;
+  /** What a camera stream's encoder holds and offers (admin). 404; 422 when the camera cannot be asked. */
+  'GET devices/{id}/streams/{role}/encoder': Route<undefined, StreamEncoder>;
+  /** Sets the encoder, then reads it back (see `EncoderApplied`). */
+  'PUT devices/{id}/streams/{role}/encoder': Route<EncoderValues, EncoderApplied>;
+  /** The same for a camera in the wizard, with the login the adoption holds. */
+  'GET adoptions/{id}/streams/{role}/encoder': Route<undefined, StreamEncoder>;
+  'PUT adoptions/{id}/streams/{role}/encoder': Route<EncoderValues, EncoderApplied>;
   /**
    * Trusts the certificate the camera presented instead of its trusted one, as the box saw it
    * (200, the device). 404; 409 `PROBLEM_CERTIFICATE_NOT_SHOWN` when it now presents another one
@@ -859,6 +990,10 @@ export const ROUTES = [
   'DELETE devices/{id}',
   'PATCH devices/{id}',
   'PUT devices/{id}/login',
+  'GET devices/{id}/streams/{role}/encoder',
+  'PUT devices/{id}/streams/{role}/encoder',
+  'GET adoptions/{id}/streams/{role}/encoder',
+  'PUT adoptions/{id}/streams/{role}/encoder',
   'POST devices/{id}/certificate',
   'GET devices/{id}/coverage',
   'GET devices/{id}/segments',

@@ -1,0 +1,308 @@
+using System.Diagnostics.Metrics;
+using Bullseye.Media.Domain;
+using Bullseye.Media.Host;
+using Bullseye.Media.Retention;
+using Bullseye.Media.Storage;
+using Bullseye.Tests.Unit.Media;
+using Bullseye.Tests.Unit.Mp4;
+using Bullseye.Tests.Unit.Recording;
+using Bullseye.Tests.Unit.Storage;
+
+namespace Bullseye.Tests.Unit.Host;
+
+/// <summary>
+/// The retention executor under the space strategy, against a real index and a store in memory.
+/// Footage is in segments of ten minutes, so a day is 144 of them; sizes are in units of a thousand bytes.
+/// </summary>
+public sealed class RetentionExecutorSpaceTests : IDisposable
+{
+    private const long U = 1_000;
+    private static readonly DateTimeOffset Now = new(2026, 10, 13, 12, 0, 0, TimeSpan.Zero);
+    private static readonly TimeSpan Ten = TimeSpan.FromMinutes(10);
+
+    private readonly TempDirectory _directory = new();
+    private readonly FaultInjectingSegmentStore _store = new();
+    private readonly ManualTimeProvider _time = new(Now);
+    private readonly RecordedLog _log = new();
+    private readonly Meter _meter = new("Bullseye.Media");
+    private SegmentIndex _index;
+    private CoreConfiguration _configuration;
+    private readonly VolumeFigures? _volume = new(1_000_000 * U, 900_000 * U);
+
+    public RetentionExecutorSpaceTests()
+    {
+        _index = SegmentIndex.OpenOrRebuild(IndexPath, _store.Inner, _time, out _);
+        _configuration = CoreConfiguration.Empty with
+        {
+            Version = 1,
+            SpaceLimitBytes = 1_000 * U,
+            RetentionStrategy = RetentionStrategy.Space,
+            Cameras = [Camera("gate"), Camera("yard")],
+        };
+    }
+
+    private string IndexPath => Path.Combine(_directory.Path, SegmentIndex.FileName);
+
+    public void Dispose()
+    {
+        _meter.Dispose();
+        _index.Dispose();
+        _directory.Dispose();
+    }
+
+    private static CoreCamera Camera(string id, bool recorded = true, CameraRetention? retention = null) =>
+        new(id, null, null, [new CoreStream(StreamRole.Main, new Uri("rtsp://192.0.2.1/main"), TimeSpan.FromSeconds(20), recorded), new CoreStream(StreamRole.Sub, new Uri("rtsp://192.0.2.1/sub"), TimeSpan.FromSeconds(20), recorded)], retention ?? CoreConfiguration.DefaultRetention);
+
+    private RetentionExecutor Executor() => new(
+        _index,
+        _store,
+        work =>
+        {
+            work();
+            return true;
+        },
+        () => _configuration,
+        () => _volume,
+        _time,
+        _log,
+        new RetentionExecutorOptions { MinReserveBytes = 0, ReserveShare = 0 },
+        () => 0,
+        () => RetentionMarks.None,
+        _meter);
+
+    /// <summary>Unbroken footage of one stream: <paramref name="days"/> of ten-minute segments of <paramref name="units"/> each, the newest ending now.</summary>
+    private SegmentId[] Record(string camera, StreamRole stream, double days, long units, double startDaysAgo = 0)
+    {
+        int count = (int)(TimeSpan.FromDays(days) / Ten);
+        var ids = new List<SegmentId>(count);
+        for (int i = count; i >= 1; i--)
+        {
+            DateTimeOffset start = Now - TimeSpan.FromDays(startDaysAgo) - (Ten * i);
+            var id = new SegmentId(camera, stream, DateTimeOffset.FromUnixTimeMilliseconds(start.ToUnixTimeMilliseconds()));
+            using (ISegmentWriter writer = _store.Inner.Begin(id, new byte[units * U]))
+            {
+                writer.Complete();
+            }
+
+            _index.Opened(id, units * U);
+            _index.Grown(id, units * U, (long)(Ten.TotalSeconds * MediaTime.ClockRate), new KeyframeEntry(0, 1));
+            _index.Closed(id);
+            ids.Add(id);
+        }
+
+        return [.. ids];
+    }
+
+    private long Bytes(string camera, StreamRole stream) => _index.AllClosed().Where(s => s.Id.CameraId == camera && s.Id.Stream == stream).Sum(s => s.SizeBytes);
+
+    private IEnumerable<SegmentId> Remaining(string camera, StreamRole stream) => _index.AllClosed().Where(s => s.Id.CameraId == camera && s.Id.Stream == stream).Select(s => s.Id).OrderBy(id => id.StartUtc);
+
+    [Fact]
+    public async Task A_stream_over_its_budget_gives_up_its_oldest_footage_on_disk_and_in_the_index_when_the_limit_is_passed()
+    {
+        // A camera writes 7 200 units a day to its main stream and 720 to its sub stream; four days of it is 31 680 units.
+        SegmentId[] main = Record("gate", StreamRole.Main, 4, 50);
+        SegmentId[] sub = Record("gate", StreamRole.Sub, 4, 5);
+        _configuration = _configuration with { SpaceLimitBytes = 20_000 * U, Cameras = [Camera("gate")] };
+
+        RetentionReport report = await Executor().RunOnceAsync(CancellationToken.None);
+
+        // The sub stream holds 2 880 units of its 14 000: it keeps everything. The main stream holds 28 800 of its 6 000 and gives up.
+        Assert.Equal(sub, Remaining("gate", StreamRole.Sub));
+        Assert.True(_index.Totals().ClosedBytes <= 20_000 * U);
+        Assert.Equal(main.Skip(main.Length - Remaining("gate", StreamRole.Main).Count()), Remaining("gate", StreamRole.Main));
+        Assert.Equal(report.Deleted, main.Length - Remaining("gate", StreamRole.Main).Count());
+        Assert.Equal(RetentionStrategy.Space, report.Strategy);
+        Assert.All(_store.Inner.Segments.Select(s => s.Id), id => Assert.Contains(id, _index.AllClosed().Select(s => s.Id)));
+    }
+
+    [Fact]
+    public async Task Nothing_goes_while_what_is_kept_fits_the_limit_even_when_a_stream_holds_more_than_its_budget()
+    {
+        Record("gate", StreamRole.Main, 4, 50);
+        Record("gate", StreamRole.Sub, 4, 5);
+        _configuration = _configuration with { SpaceLimitBytes = 40_000 * U, Cameras = [Camera("gate")] };
+
+        RetentionReport report = await Executor().RunOnceAsync(CancellationToken.None);
+
+        Assert.Equal(0, report.Deleted);
+        StreamBudget main = report.Streams.Single(budget => budget.Stream == StreamRole.Main);
+        Assert.True(main.UsedBytes > main.BudgetBytes);
+    }
+
+    [Fact]
+    public async Task The_days_of_the_fixed_strategy_are_not_applied_under_the_automatic_one()
+    {
+        // Sixty days old, with thirty asked for under days: under space only the disk and the cap decide.
+        Record("gate", StreamRole.Main, 1, 5, startDaysAgo: 59);
+        Record("gate", StreamRole.Main, 1, 5);
+        _configuration = _configuration with { SpaceLimitBytes = 100_000 * U, Cameras = [Camera("gate")] };
+
+        RetentionReport report = await Executor().RunOnceAsync(CancellationToken.None);
+
+        Assert.Equal(0, report.Deleted);
+        Assert.Equal(288, _index.Totals().Segments);
+    }
+
+    [Fact]
+    public async Task Footage_older_than_the_cap_goes_whatever_the_space_and_the_rest_stays()
+    {
+        Record("gate", StreamRole.Main, 1, 5, startDaysAgo: 19);
+        SegmentId[] young = Record("gate", StreamRole.Main, 1, 5);
+        CameraRetention capped = CoreConfiguration.DefaultRetention with { MaxDays = 10 };
+        _configuration = _configuration with { SpaceLimitBytes = 100_000 * U, GlobalRetention = capped, Cameras = [Camera("gate", retention: capped)] };
+
+        RetentionReport report = await Executor().RunOnceAsync(CancellationToken.None);
+
+        Assert.Equal(144, report.Deleted);
+        Assert.Equal(young, Remaining("gate", StreamRole.Main));
+        Assert.Equal(young.Select(id => id), _store.Inner.Segments.Select(s => s.Id).OrderBy(id => id.StartUtc));
+    }
+
+    [Fact]
+    public async Task A_camera_that_is_switched_off_keeps_its_footage_while_the_camera_that_records_gives_up_its_own()
+    {
+        SegmentId[] off = [.. Record("yard", StreamRole.Main, 2, 20), .. Record("yard", StreamRole.Sub, 2, 2)];
+        Record("gate", StreamRole.Main, 3, 50);
+        Record("gate", StreamRole.Sub, 3, 5);
+        long limit = _index.Totals().ClosedBytes - 5_000 * U;
+        _configuration = _configuration with { SpaceLimitBytes = limit, Cameras = [Camera("gate"), Camera("yard", recorded: false)] };
+
+        RetentionReport report = await Executor().RunOnceAsync(CancellationToken.None);
+
+        Assert.True(report.Deleted > 0);
+        Assert.Equal(off.Length, _index.AllClosed().Count(segment => segment.Id.CameraId == "yard"));
+        Assert.True(_index.Totals().ClosedBytes <= limit);
+    }
+
+    [Fact]
+    public async Task When_the_newest_hour_of_a_sub_stream_holds_the_disk_the_main_stream_gives_up_the_rest_even_within_its_budget()
+    {
+        // The sub stream is 50 minutes old, so all of it is kept; it holds 7 500 of a limit of 10 000. The main stream is within
+        // its budget of ninety percent, and still must give up 4 700 units for the limit to hold: the last resort, main before sub.
+        CameraRetention ninety = CoreConfiguration.DefaultRetention with { HighQualityShare = 90 };
+        SegmentId[] main = Record("gate", StreamRole.Main, 1, 50);
+        Record("gate", StreamRole.Sub, 50.0 / (24 * 60), 1_500);
+        _configuration = _configuration with { SpaceLimitBytes = 10_000 * U, GlobalRetention = ninety, Cameras = [Camera("gate", retention: ninety)] };
+
+        int readsBefore = _index.StreamUsageReads;
+
+        RetentionReport report = await Executor().RunOnceAsync(CancellationToken.None);
+
+        Assert.Equal(5, Remaining("gate", StreamRole.Sub).Count());
+        Assert.True(_index.Totals().ClosedBytes <= 10_000 * U, $"{_index.Totals().ClosedBytes} kept; {report.Deleted} deleted in {report.Rounds} rounds");
+        Assert.Equal(main.Skip(main.Length - Remaining("gate", StreamRole.Main).Count()), Remaining("gate", StreamRole.Main));
+
+        // Several rounds, one read of the streams: what each round deletes is taken off in memory.
+        Assert.True(report.Rounds >= 2, $"{report.Rounds} rounds");
+        Assert.Equal(1, _index.StreamUsageReads - readsBefore);
+        Assert.Equal(_index.Totals().ClosedBytes, report.Streams.Sum(stream => stream.UsedBytes));
+        Assert.Equal(Remaining("gate", StreamRole.Main).First().StartUtc, report.Streams.Single(stream => stream.Stream == StreamRole.Main).OldestUtc);
+    }
+
+    [Fact]
+    public async Task The_last_resort_takes_the_main_stream_of_a_switched_off_camera_before_its_older_sub_footage()
+    {
+        // The yard is switched off and holds 31 680 units against a limit of 20 000: the gate is squeezed to what must stay, and
+        // still 11 000 must go. Main before sub, whatever the age: the yard's sub footage is older, and stays.
+        Record("gate", StreamRole.Main, 0.1, 50);
+        Record("gate", StreamRole.Sub, 0.1, 5);
+        SegmentId[] yardMain = Record("yard", StreamRole.Main, 2, 100);
+        SegmentId[] yardSub = Record("yard", StreamRole.Sub, 2, 10, startDaysAgo: 3);
+        _configuration = _configuration with { SpaceLimitBytes = 20_000 * U, Cameras = [Camera("gate"), Camera("yard", recorded: false)] };
+
+        await Executor().RunOnceAsync(CancellationToken.None);
+
+        Assert.Equal(yardSub, Remaining("yard", StreamRole.Sub));
+        Assert.True(Remaining("yard", StreamRole.Main).Count() < yardMain.Length);
+        Assert.True(_index.Totals().ClosedBytes <= 20_000 * U + (200 * U), $"{_index.Totals().ClosedBytes} kept");
+    }
+
+    [Fact]
+    public async Task Nothing_is_deleted_for_space_while_the_index_does_not_account_for_everything()
+    {
+        Record("gate", StreamRole.Main, 4, 50);
+        _configuration = _configuration with { SpaceLimitBytes = 1_000 * U, Cameras = [Camera("gate")] };
+        _index.Dispose();
+        _index = SegmentIndex.OpenOrRebuild(IndexPath, _store.Inner, _time, out _, fill: false);
+
+        RetentionReport report = await Executor().RunOnceAsync(CancellationToken.None);
+
+        Assert.False(_index.IsComplete);
+        Assert.Equal(0, report.Deleted);
+        Assert.True(report.SpaceSkipped);
+    }
+
+    [Fact]
+    public async Task The_report_gives_every_stream_its_budget_its_estimate_and_its_oldest_footage()
+    {
+        Record("gate", StreamRole.Main, 2, 50);
+        Record("gate", StreamRole.Sub, 2, 5);
+        _configuration = _configuration with { SpaceLimitBytes = 100_000 * U, Cameras = [Camera("gate")] };
+
+        RetentionReport report = await Executor().RunOnceAsync(CancellationToken.None);
+
+        Assert.Equal([StreamRole.Main, StreamRole.Sub], report.Streams.Select(budget => budget.Stream));
+        StreamBudget main = report.Streams[0];
+        Assert.Equal(30_000 * U, main.BudgetBytes);
+        Assert.Equal(7_200 * U, main.BytesPerDay!.Value, 1.0);
+        Assert.Equal(30_000.0 / 7_200, main.EstimatedDays!.Value, 3);
+        Assert.Equal(_index.Extent("gate").Single(extent => extent.Stream == StreamRole.Main).Oldest, main.OldestUtc);
+    }
+
+    [Fact]
+    public async Task Short_history_is_said_under_a_day_and_stays_said_until_the_history_passes_a_day_and_a_half()
+    {
+        // The sub stream writes 720 units a day, and gets 70 percent of the camera's space.
+        Record("gate", StreamRole.Main, 2, 50);
+        Record("gate", StreamRole.Sub, 2, 5);
+        using RetentionExecutor executor = Executor();
+
+        async Task<IReadOnlyList<string>> PassAtAsync(long limitUnits)
+        {
+            _configuration = _configuration with { SpaceLimitBytes = limitUnits * U, Cameras = [Camera("gate")] };
+            return (await executor.RunOnceAsync(CancellationToken.None)).ShortHistoryCameras;
+        }
+
+        // 0.7 × 70 000 / 720: some 68 days.
+        Assert.Empty(await PassAtAsync(70_000));
+
+        // 0.7 × 900 / 720: three quarters of a day.
+        Assert.Equal(["gate"], await PassAtAsync(900));
+
+        // 0.7 × 1 400 / 720: a day and a third, above the day and below the day and a half: still said.
+        Assert.Equal(["gate"], await PassAtAsync(1_400));
+
+        // 0.7 × 1 700 / 720: a day and two thirds.
+        Assert.Empty(await PassAtAsync(1_700));
+
+        // And below a day and a half it is not said again until it falls under a day.
+        Assert.Empty(await PassAtAsync(1_400));
+    }
+
+    [Fact]
+    public async Task The_fixed_days_strategy_reports_no_budgets_and_no_short_history()
+    {
+        Record("gate", StreamRole.Main, 2, 50);
+        _configuration = _configuration with { RetentionStrategy = RetentionStrategy.Days, SpaceLimitBytes = 100_000 * U, Cameras = [Camera("gate")] };
+
+        RetentionReport report = await Executor().RunOnceAsync(CancellationToken.None);
+
+        Assert.Equal(RetentionStrategy.Days, report.Strategy);
+        Assert.Empty(report.Streams);
+        Assert.Empty(report.ShortHistoryCameras);
+    }
+
+    [Fact]
+    public async Task A_share_outside_ten_to_ninety_deletes_nothing_and_says_the_policy_is_invalid()
+    {
+        Record("gate", StreamRole.Main, 4, 50);
+        CameraRetention broken = CoreConfiguration.DefaultRetention with { HighQualityShare = 5 };
+        _configuration = _configuration with { SpaceLimitBytes = 1_000 * U, GlobalRetention = broken, Cameras = [Camera("gate", retention: broken)] };
+
+        RetentionReport report = await Executor().RunOnceAsync(CancellationToken.None);
+
+        Assert.Equal(0, report.Deleted);
+        Assert.Contains(report.Alerts, alert => alert is { Kind: RetentionAlertKind.PolicyInvalid, Field: "retention.high_quality_share" });
+    }
+}

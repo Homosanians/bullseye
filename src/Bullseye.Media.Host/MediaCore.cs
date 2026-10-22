@@ -1910,7 +1910,7 @@ public sealed class MediaCore : IAsyncDisposable
                 || !string.Equals(running.Camera.Password, camera.Password, StringComparison.Ordinal);
             return (address, login) switch
             {
-                (false, false) => null,
+                (false, false) => running.Stream.RestartGeneration != stream.RestartGeneration ? "restart asked" : null,
                 (true, false) => "address",
                 (false, true) => "login",
                 (true, true) => "address and login",

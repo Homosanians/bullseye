@@ -15,7 +15,9 @@ public readonly record struct OnvifReply(int Status, string Body);
 /// in, a reply out. Like a real camera it reads requests by element name, lets anyone read its
 /// clock, and refuses everything else unless the WS-Security digest is right and was made
 /// within half a minute of its own clock. Whatever it is sent, it answers with a reply or a
-/// SOAP fault and never throws.
+/// SOAP fault and never throws. The only thing it remembers is what each profile's video encoder
+/// is set to (SetVideoEncoderConfiguration changes it; the simulated RTSP stream itself does not
+/// change with it, since the clips are fixed).
 /// </summary>
 public sealed class OnvifResponder(SimulatedCamera camera, TimeProvider time)
 {
@@ -29,6 +31,8 @@ public sealed class OnvifResponder(SimulatedCamera camera, TimeProvider time)
     private const string Media2Wsdl = "http://www.onvif.org/ver20/media/wsdl";
 
     private static readonly TimeSpan LoginWindow = TimeSpan.FromSeconds(30);
+
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, Encoder> _encoders = new(StringComparer.Ordinal);
 
     /// <summary>The camera this responder answers for.</summary>
     public SimulatedCamera Camera => camera;
@@ -114,6 +118,12 @@ public sealed class OnvifResponder(SimulatedCamera camera, TimeProvider time)
             "GetVideoEncoderConfigurationOptions" => Find(token) is { } profile
                 ? Ok(media2 ? Media2Options(profile) : MediaOptions(profile))
                 : NoProfile(),
+            "GetVideoEncoderConfigurations" when !media2 || !camera.HasSecondMediaService => NotSupported(name),
+            "GetVideoEncoderConfigurations" => Find(token) is { } profile
+                ? Ok("<tr2:GetVideoEncoderConfigurationsResponse>" + Media2Configuration(profile) + "</tr2:GetVideoEncoderConfigurationsResponse>")
+                : NoProfile(),
+            "SetVideoEncoderConfiguration" when media2 && !camera.HasSecondMediaService => NotSupported(name),
+            "SetVideoEncoderConfiguration" => SetEncoder(call),
             "SetSynchronizationPoint" when media2 && !camera.HasSecondMediaService => NotSupported(name),
             "SetSynchronizationPoint" => camera.Profiles.FirstOrDefault(profile => profile.Token == token) is { } profile
                 ? SynchronizationPoint(profile, media2)
@@ -217,29 +227,122 @@ public sealed class OnvifResponder(SimulatedCamera camera, TimeProvider time)
         $"<tds:Service><tds:Namespace>{serviceNamespace}</tds:Namespace><tds:XAddr>{address}</tds:XAddr>"
         + string.Create(CultureInfo.InvariantCulture, $"<tds:Version><tt:Major>{major}</tt:Major><tt:Minor>60</tt:Minor></tds:Version></tds:Service>");
 
-    private static string Profile(SimulatedProfile profile) =>
-        $"<trt:Profiles token=\"{Escape(profile.Token)}\" fixed=\"true\"><tt:Name>{Escape(profile.Name)}</tt:Name>"
-        + $"<tt:VideoSourceConfiguration token=\"source\"><tt:Name>source</tt:Name><tt:UseCount>{Number(1)}</tt:UseCount><tt:SourceToken>source</tt:SourceToken>"
-        + $"<tt:Bounds x=\"0\" y=\"0\" width=\"{Number(profile.Width)}\" height=\"{Number(profile.Height)}\"/></tt:VideoSourceConfiguration>"
-        + $"<tt:VideoEncoderConfiguration token=\"enc_{Escape(profile.Token)}\"><tt:Name>{Escape(profile.Name)}</tt:Name><tt:UseCount>{Number(1)}</tt:UseCount>"
-        + $"<tt:Encoding>{Escape(profile.Encoding)}</tt:Encoding>"
-        + $"<tt:Resolution><tt:Width>{Number(profile.Width)}</tt:Width><tt:Height>{Number(profile.Height)}</tt:Height></tt:Resolution>"
-        + "<tt:Quality>3</tt:Quality>"
-        + $"<tt:RateControl><tt:FrameRateLimit>{Number(profile.FrameRate)}</tt:FrameRateLimit><tt:EncodingInterval>1</tt:EncodingInterval><tt:BitrateLimit>2048</tt:BitrateLimit></tt:RateControl>"
-        + "</tt:VideoEncoderConfiguration></trt:Profiles>";
+    private string Profile(SimulatedProfile profile)
+    {
+        Encoder encoder = EncoderOf(profile);
+        lock (encoder)
+        {
+            return $"<trt:Profiles token=\"{Escape(profile.Token)}\" fixed=\"true\"><tt:Name>{Escape(profile.Name)}</tt:Name>"
+                + $"<tt:VideoSourceConfiguration token=\"source\"><tt:Name>source</tt:Name><tt:UseCount>{Number(1)}</tt:UseCount><tt:SourceToken>source</tt:SourceToken>"
+                + $"<tt:Bounds x=\"0\" y=\"0\" width=\"{Number(profile.Width)}\" height=\"{Number(profile.Height)}\"/></tt:VideoSourceConfiguration>"
+                + $"<tt:VideoEncoderConfiguration token=\"enc_{Escape(profile.Token)}\"><tt:Name>{Escape(profile.Name)}</tt:Name><tt:UseCount>{Number(1)}</tt:UseCount>"
+                + $"<tt:Encoding>{Escape(encoder.Encoding)}</tt:Encoding>"
+                + $"<tt:Resolution><tt:Width>{Number(encoder.Width)}</tt:Width><tt:Height>{Number(encoder.Height)}</tt:Height></tt:Resolution>"
+                + $"<tt:Quality>{Fraction(encoder.Quality)}</tt:Quality>"
+                + $"<tt:RateControl><tt:FrameRateLimit>{Number(encoder.FrameRate)}</tt:FrameRateLimit><tt:EncodingInterval>1</tt:EncodingInterval><tt:BitrateLimit>{Number(encoder.BitrateKbps)}</tt:BitrateLimit></tt:RateControl>"
+                + (encoder.Encoding == "JPEG" ? string.Empty : $"<tt:H264><tt:GovLength>{Number(encoder.GovLength)}</tt:GovLength><tt:H264Profile>{Escape(encoder.Profile)}</tt:H264Profile></tt:H264>")
+                + "</tt:VideoEncoderConfiguration></trt:Profiles>";
+        }
+    }
+
+    /// <summary>The second media service's view of an encoder: GOP length and profile in attributes, constant bitrate on the rate control.</summary>
+    private string Media2Configuration(SimulatedProfile profile)
+    {
+        Encoder encoder = EncoderOf(profile);
+        lock (encoder)
+        {
+            return $"<tr2:Configurations token=\"enc_{Escape(profile.Token)}\" GovLength=\"{Number(encoder.GovLength)}\" Profile=\"{Escape(encoder.Profile)}\">"
+                + $"<tt:Name>{Escape(profile.Name)}</tt:Name><tt:UseCount>{Number(1)}</tt:UseCount><tt:Encoding>{Escape(encoder.Encoding)}</tt:Encoding>"
+                + $"<tt:Resolution><tt:Width>{Number(encoder.Width)}</tt:Width><tt:Height>{Number(encoder.Height)}</tt:Height></tt:Resolution>"
+                + $"<tt:RateControl ConstantBitRate=\"{(encoder.ConstantBitRate ? "true" : "false")}\"><tt:FrameRateLimit>{Number(encoder.FrameRate)}</tt:FrameRateLimit><tt:BitrateLimit>{Number(encoder.BitrateKbps)}</tt:BitrateLimit></tt:RateControl>"
+                + $"<tt:Quality>{Fraction(encoder.Quality)}</tt:Quality></tr2:Configurations>";
+        }
+    }
+
+    private Encoder EncoderOf(SimulatedProfile profile) =>
+        _encoders.GetOrAdd(profile.Token, _ => new Encoder(profile));
+
+    /// <summary>Sets an encoder as a camera does: the whole configuration is read, and a camera may clamp or refuse a value.</summary>
+    private OnvifReply SetEncoder(XElement call)
+    {
+        XElement? configuration = call.Elements().FirstOrDefault(element => element.Name.LocalName == "Configuration");
+        string? token = configuration?.Attribute("token")?.Value;
+        if (configuration is null || camera.Profiles.FirstOrDefault(profile => $"enc_{profile.Token}" == token) is not { } profile)
+        {
+            return Fault("ter:NoConfig", "The configuration does not exist");
+        }
+
+        static string? Text(XElement? parent, string name) => parent?.Elements().FirstOrDefault(element => element.Name.LocalName == name)?.Value.Trim();
+        static int? Whole(string? text) => int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int value) ? value : null;
+        static double? Fractional(string? text) => double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out double value) ? value : null;
+        XElement? resolution = configuration.Elements().FirstOrDefault(element => element.Name.LocalName == "Resolution");
+        XElement? rate = configuration.Elements().FirstOrDefault(element => element.Name.LocalName == "RateControl");
+        XElement? h264 = configuration.Elements().FirstOrDefault(element => element.Name.LocalName == "H264");
+        int? width = Whole(Text(resolution, "Width"));
+        int? height = Whole(Text(resolution, "Height"));
+        if (camera.RefusedResolution is { } refused && width == refused.Width && height == refused.Height)
+        {
+            return Fault("ter:InvalidArgVal", "The resolution is not supported");
+        }
+
+        Encoder encoder = EncoderOf(profile);
+        lock (encoder)
+        {
+            encoder.Encoding = Text(configuration, "Encoding") ?? encoder.Encoding;
+            encoder.Width = width ?? encoder.Width;
+            encoder.Height = height ?? encoder.Height;
+            encoder.Quality = Fractional(Text(configuration, "Quality")) ?? encoder.Quality;
+            int frameRate = (int)Math.Round(Fractional(Text(rate, "FrameRateLimit")) ?? encoder.FrameRate);
+            encoder.FrameRate = camera.MaxFrameRate is { } cap ? Math.Min(frameRate, cap) : frameRate;
+            encoder.BitrateKbps = Whole(Text(rate, "BitrateLimit")) ?? encoder.BitrateKbps;
+            encoder.GovLength = Whole(configuration.Attribute("GovLength")?.Value) ?? Whole(Text(h264, "GovLength")) ?? encoder.GovLength;
+            encoder.Profile = configuration.Attribute("Profile")?.Value ?? Text(h264, "H264Profile") ?? encoder.Profile;
+            if (rate?.Attribute("ConstantBitRate")?.Value is { } constant && bool.TryParse(constant, out bool isConstant))
+            {
+                encoder.ConstantBitRate = isConstant;
+            }
+        }
+
+        return Ok(call.Name.NamespaceName == Media2Wsdl ? "<tr2:SetVideoEncoderConfigurationResponse/>" : "<trt:SetVideoEncoderConfigurationResponse/>");
+    }
+
+    private static string Fraction(double value) => value.ToString("0.##", CultureInfo.InvariantCulture);
+
+    /// <summary>What an encoder is set to now. Mutable: a set changes it, and the profiles and the options report it.</summary>
+    private sealed class Encoder(SimulatedProfile profile)
+    {
+        public string Encoding { get; set; } = profile.Encoding;
+
+        public int Width { get; set; } = profile.Width;
+
+        public int Height { get; set; } = profile.Height;
+
+        public int FrameRate { get; set; } = profile.FrameRate;
+
+        public int GovLength { get; set; } = 30;
+
+        public int BitrateKbps { get; set; } = 2048;
+
+        public double Quality { get; set; } = 3;
+
+        public bool ConstantBitRate { get; set; }
+
+        public string Profile { get; set; } = "Main";
+    }
 
     /// <summary>
     /// The second media service lists one Options element per codec the encoder can be set to,
     /// with frame rates and GOP length in attributes. Real cameras offer H.264 and H.265 on every
     /// video stream, whichever one the stream is set to; the codec in use comes first here.
     /// </summary>
-    private static string Media2Options(SimulatedProfile profile)
+    private string Media2Options(SimulatedProfile profile)
     {
-        string[] codecs = profile.Encoding switch
+        string current = EncoderOf(profile).Encoding;
+        string[] codecs = current switch
         {
             "H265" => ["H265", "H264"],
             "H264" => ["H264", "H265"],
-            _ => [profile.Encoding],
+            _ => [current],
         };
         string frameRates = string.Join(' ', Enumerable.Range(1, profile.FrameRate).Reverse().Select(Number));
         var reply = new StringBuilder("<tr2:GetVideoEncoderConfigurationOptionsResponse>");
@@ -262,7 +365,7 @@ public sealed class OnvifResponder(SimulatedCamera camera, TimeProvider time)
     /// the bitrate range in an extension. It has no word for H.265, so for an H.265 stream it
     /// lists what the encoder could do in H.264.
     /// </summary>
-    private static string MediaOptions(SimulatedProfile profile)
+    private string MediaOptions(SimulatedProfile profile)
     {
         string frameRate = $"<tt:FrameRateRange><tt:Min>1</tt:Min><tt:Max>{Number(profile.FrameRate)}</tt:Max></tt:FrameRateRange>";
         const string Head = "<trt:GetVideoEncoderConfigurationOptionsResponse><trt:Options><tt:QualityRange><tt:Min>0</tt:Min><tt:Max>5</tt:Max></tt:QualityRange>";
@@ -281,8 +384,8 @@ public sealed class OnvifResponder(SimulatedCamera camera, TimeProvider time)
     }
 
     /// <summary>The size the stream has, and a smaller one. Real lists are not sorted either.</summary>
-    private static string Resolutions(SimulatedProfile profile) =>
-        Resolution(profile.Width, profile.Height) + Resolution(profile.Width / 2, profile.Height / 2);
+    private string Resolutions(SimulatedProfile profile) =>
+        Resolution(profile.Width, profile.Height) + Resolution(profile.Width / 2, profile.Height / 2) + string.Concat(camera.ExtraResolutions.Select(size => Resolution(size.Width, size.Height)));
 
     private static string Resolution(int width, int height) =>
         $"<tt:ResolutionsAvailable><tt:Width>{Number(width)}</tt:Width><tt:Height>{Number(height)}</tt:Height></tt:ResolutionsAvailable>";

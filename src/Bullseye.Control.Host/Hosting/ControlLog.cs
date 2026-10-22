@@ -34,6 +34,9 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Warning, Message = "{Variable} is still set, but an account exists, so it changes nothing. Remove it from the environment: it is a password kept in clear beside the installation")]
     public static partial void AdminPasswordStillSet(ILogger logger, string variable);
 
+    [LoggerMessage(Level = LogLevel.Information, Message = "The stored settings set a number of days for footage and no retention strategy: the strategy is kept at fixed days, so the limit keeps applying (change it in Settings, Retention)")]
+    public static partial void RetentionKeptOnDays(ILogger logger);
+
     [LoggerMessage(Level = LogLevel.Information, Message = "{User} signed in from {Source}")]
     public static partial void SignedIn(ILogger logger, string user, IPAddress? source);
 
@@ -135,6 +138,13 @@ internal static partial class ControlLog
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Camera {Camera} was given a new login by {User}")]
     public static partial void CameraLoginReplaced(ILogger logger, string camera, string user);
+
+    // Stream tuning (Task 58). The changes are the user's numbers and the two codec names, never a camera's words.
+    [LoggerMessage(Level = LogLevel.Information, Message = "Stream {Role} of {Kind} {Id} was tuned by {User}: {Changes}; {Differences} not taken as asked; restart expected: {Restart}")]
+    public static partial void StreamTuned(ILogger logger, string role, string kind, string id, string user, string changes, int differences, bool restart);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Tuning stream {Role} of {Kind} {Id} for {User} did not go through: {Failure}")]
+    public static partial void StreamTuneRefused(ILogger logger, string role, string kind, string id, string user, Bullseye.Control.Host.Adoption.TuneFailure failure);
 
     // The adoption wizard (Task 26). No line takes a name, an address, a user name or a body: names and
     // addresses are free text people paste into, and an address may hold what works like a password.

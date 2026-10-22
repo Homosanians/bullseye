@@ -34,6 +34,20 @@ internal static class OnvifSim
     public static Uri DahuaDeviceService { get; } =
         new UriBuilder(First) { Scheme = Uri.UriSchemeHttps, Port = int.Parse(Setting("BULLSEYE_CAMERASIM_DAHUA_PORT", "8592"), CultureInfo.InvariantCulture), Path = "/onvif/device_service" }.Uri;
 
+    /// <summary>
+    /// The camera whose encoder holds the frame rate down to 15 fps, on the host of <see cref="First"/>, at
+    /// <c>BULLSEYE_CAMERASIM_CLAMP_PORT</c> (default 8593, where compose.yaml publishes it).
+    /// </summary>
+    public static Uri ClampDeviceService { get; } =
+        new UriBuilder(First) { Port = int.Parse(Setting("BULLSEYE_CAMERASIM_CLAMP_PORT", "8593"), CultureInfo.InvariantCulture), Path = "/onvif/device_service" }.Uri;
+
+    /// <summary>
+    /// The camera that lists 2560x1440 and refuses to be set to it, at <c>BULLSEYE_CAMERASIM_PICKY_PORT</c>
+    /// (default 8594, where compose.yaml publishes it).
+    /// </summary>
+    public static Uri PickyDeviceService { get; } =
+        new UriBuilder(First) { Port = int.Parse(Setting("BULLSEYE_CAMERASIM_PICKY_PORT", "8594"), CultureInfo.InvariantCulture), Path = "/onvif/device_service" }.Uri;
+
     private static string Setting(string name, string fallback)
     {
         string? value = Environment.GetEnvironmentVariable(name);

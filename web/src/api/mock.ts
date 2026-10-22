@@ -7,8 +7,10 @@
  * or a route without a handler, does not compile.
  */
 import type { Fetch } from './client';
+import { createMockEncoders } from './mockEncoders';
 import { createMockSettings, type MockSettingsAnswer } from './mockSettings';
 import {
+  PROBLEM_CAMERA_SETTINGS_REFUSED,
   PROBLEM_ADOPTION_NOT_TESTED,
   PROBLEM_CAMERA_EXISTS,
   PROBLEM_CAMERA_LOGIN_REFUSED,
@@ -44,6 +46,7 @@ import {
   type Session,
   type Settings,
   type StreamProfile,
+  type StreamEstimate,
   type StreamRole,
   type StreamTestResult,
 } from './types';
@@ -479,7 +482,18 @@ const ALERT_MESSAGES: Readonly<Record<string, string>> = {
 };
 
 /** Each call returns a fresh, independent box. */
-export function createMockControlPlane(now: number = Date.now()): MockControlPlane {
+export interface MockOptions {
+  /**
+   * How footage ages out when nothing says: the server's default is `space`. A test of the fixed
+   * days starts from `days`.
+   */
+  retentionStrategy?: 'space' | 'days';
+}
+
+export function createMockControlPlane(
+  now: number = Date.now(),
+  options: MockOptions = {},
+): MockControlPlane {
   const devices = seedDevices();
   const adoptions = new Map<string, Adoption>();
   /** The measured streams of each adoption whose current roles passed their test. */
@@ -492,7 +506,10 @@ export function createMockControlPlane(now: number = Date.now()): MockControlPla
    */
   const quirks = new Map<string, 'refused' | 'slow' | 'nokeyframe'>();
   /** The global layer and one per camera. A path that is absent inherits; a null is "unset here". */
-  const settingsStore = createMockSettings((id) => devices.some((device) => device.id === id));
+  const settingsStore = createMockSettings(
+    (id) => devices.some((device) => device.id === id),
+    options.retentionStrategy ? { 'retention.strategy': options.retentionStrategy } : {},
+  );
   let nextAdoption = 1;
   let signedIn = true;
   /** Alerts about cameras, in the order they were raised. */
@@ -557,6 +574,21 @@ export function createMockControlPlane(now: number = Date.now()): MockControlPla
     camera.presents !== undefined && !trustedNew.has(camera.id);
   const missing = () => notFound('The adoption was not found');
   const deviceMissing = () => notFound('The device was not found');
+  /** The cameras' video encoders (wizard step 6). The router puts a route's `{role}` in the query. */
+  const encoders = createMockEncoders();
+  const roleOf = (query: URLSearchParams): 'main' | 'sub' =>
+    query.get('role') === 'sub' ? 'sub' : 'main';
+  const tuned = (outcome: ReturnType<typeof encoders.apply>) => {
+    if (outcome.kind === 'invalid')
+      return invalid('The request cannot be used as it is', outcome.errors);
+    if (outcome.kind === 'refused') {
+      return problem(422, 'The camera did not take these settings', {
+        type: PROBLEM_CAMERA_SETTINGS_REFUSED,
+        detail: outcome.detail,
+      });
+    }
+    return ok(200, outcome.applied);
+  };
 
   const session = (): Session =>
     signedIn ? { state: 'signedIn', userName: 'Admin' } : { state: 'signedOut', userName: null };
@@ -586,6 +618,55 @@ export function createMockControlPlane(now: number = Date.now()): MockControlPla
     return typeof bytes === 'number' ? bytes : (FILESYSTEM_BYTES * share) / 100;
   };
   const limitBytes = () => Math.min(FILESYSTEM_BYTES, configuredLimit());
+
+  /**
+   * The automatic retention's figures for each stream, as the recorder works them
+   * out: the limit shared by the cameras' bitrates, a camera's share to its main stream by its
+   * own high quality share, and the days that holds at the stream's bitrate.
+   */
+  const streamEstimates = (): StreamEstimate[] => {
+    const rated = devices
+      .map((device) => ({
+        id: device.id,
+        streams: device.streams.filter((stream) => stream.bitrateKbps !== null),
+      }))
+      .filter((camera) => camera.streams.length > 0);
+    const perDay = (kbps: number | null) => ((kbps ?? 0) * 1000 * 86_400) / 8;
+    const total = rated.reduce(
+      (sum, camera) =>
+        sum + camera.streams.reduce((s, stream) => s + perDay(stream.bitrateKbps), 0),
+      0,
+    );
+    return rated
+      .toSorted((a, b) => a.id.localeCompare(b.id))
+      .flatMap((camera) => {
+        const cameraRate = camera.streams.reduce((s, stream) => s + perDay(stream.bitrateKbps), 0);
+        const budget = (limitBytes() * cameraRate) / total;
+        const share = Number(
+          settingsStore.cameraValue(camera.id, 'retention.high_quality_share') ?? 30,
+        );
+        return camera.streams
+          .toSorted((a, b) => (a.role === b.role ? 0 : a.role === 'main' ? -1 : 1))
+          .map((stream): StreamEstimate => {
+            const rate = perDay(stream.bitrateKbps);
+            const own =
+              camera.streams.length === 1
+                ? budget
+                : budget * ((stream.role === 'main' ? share : 100 - share) / 100);
+            const days = own / rate;
+            return {
+              cameraId: camera.id,
+              stream: stream.role,
+              budgetBytes: Math.round(own),
+              usedBytes: Math.round(own * 0.92),
+              bytesPerDay: Math.round(rate),
+              estimatedDays: Math.round(days * 100) / 100,
+              oldest: new Date(now - Math.min(days, 12) * 86_400_000).toISOString(),
+              settled: false,
+            };
+          });
+      });
+  };
 
   // Footage for the last six hours, with a gap of almost ten minutes two hours ago. The last
   // segment is still being written: it started twenty seconds ago.
@@ -1268,6 +1349,26 @@ export function createMockControlPlane(now: number = Date.now()): MockControlPla
     'PATCH devices/{id}/settings': (request, id) =>
       settingsAnswer(settingsStore.updateCamera(id, request)),
 
+    'GET devices/{id}/streams/{role}/encoder': (_request, id, query) => {
+      if (!devices.some((candidate) => candidate.id === id)) return deviceMissing();
+      return ok(200, encoders.read(`device:${id}`, roleOf(query)));
+    },
+
+    'PUT devices/{id}/streams/{role}/encoder': (request, id, query) => {
+      if (!devices.some((candidate) => candidate.id === id)) return deviceMissing();
+      return tuned(encoders.apply(`device:${id}`, roleOf(query), request));
+    },
+
+    'GET adoptions/{id}/streams/{role}/encoder': (_request, id, query) => {
+      if (!adoptions.has(id)) return notFound('The adoption was not found');
+      return ok(200, encoders.read(`adoption:${id}`, roleOf(query)));
+    },
+
+    'PUT adoptions/{id}/streams/{role}/encoder': (request, id, query) => {
+      if (!adoptions.has(id)) return notFound('The adoption was not found');
+      return tuned(encoders.apply(`adoption:${id}`, roleOf(query), request));
+    },
+
     'GET health': () =>
       ok(200, {
         status: cameraAlerts.some((alert) => alert.severity === 'error')
@@ -1284,6 +1385,9 @@ export function createMockControlPlane(now: number = Date.now()): MockControlPla
           reachDays: Math.round((limitBytes() / 1.2e12) * 13.7),
           totalDays: Number(settingsStore.globalValue('retention.total_days') ?? 30),
           limitedByFreeSpace: configuredLimit() > FILESYSTEM_BYTES,
+          strategy: settingsStore.globalValue('retention.strategy') === 'days' ? 'days' : 'space',
+          streams:
+            settingsStore.globalValue('retention.strategy') === 'days' ? [] : streamEstimates(),
         },
       }),
   };
@@ -1295,7 +1399,9 @@ export function createMockControlPlane(now: number = Date.now()): MockControlPla
     return {
       key,
       method,
-      pattern: new RegExp(`^${template.replace(/\{(?:id|cameraId)\}/, '([^/]+)')}$`),
+      pattern: new RegExp(
+        `^${template.replace(/\{(?:id|cameraId)\}/, '([^/]+)').replace('{role}', '([^/]+)')}$`,
+      ),
     };
   }).sort((a, b) => Number(a.key.includes('{')) - Number(b.key.includes('{')));
 
@@ -1316,7 +1422,10 @@ export function createMockControlPlane(now: number = Date.now()): MockControlPla
         id: string,
         query: URLSearchParams,
       ) => Answer<unknown>;
-      return handle(body, decodeURIComponent(match[1] ?? ''), new URLSearchParams(search));
+      const query = new URLSearchParams(search);
+      // A route with a role in its path (`…/streams/{role}/encoder`) hands it over in the query.
+      if (match[2] !== undefined) query.set('role', decodeURIComponent(match[2]));
+      return handle(body, decodeURIComponent(match[1] ?? ''), query);
     }
     return problem(404, 'Not found', { type: PROBLEM_NOT_FOUND });
   }

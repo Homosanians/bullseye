@@ -58,6 +58,18 @@ public sealed class StreamRecorderOptions
     /// most once per this much stream time, with the number of failures that were not logged.
     /// </summary>
     public TimeSpan FailureLogInterval { get; init; } = TimeSpan.FromSeconds(60);
+
+    /// <summary>
+    /// How many keyframe groups in a row the writer must refuse because their parameter sets do not parse as the session's codec
+    /// (a camera whose codec was changed without dropping the connection) before the recorder asks for a new session.
+    /// </summary>
+    public int RestartAfterRefusedGroups { get; init; } = 2;
+
+    /// <summary>The least time between two asks for a new session, on the clock of <see cref="Time"/>: a camera that stays wrong is not asked of in a loop.</summary>
+    public TimeSpan RestartCooldown { get; init; } = TimeSpan.FromSeconds(10);
+
+    /// <summary>The clock <see cref="RestartCooldown"/> is measured on.</summary>
+    public TimeProvider Time { get; init; } = TimeProvider.System;
 }
 
 /// <summary>

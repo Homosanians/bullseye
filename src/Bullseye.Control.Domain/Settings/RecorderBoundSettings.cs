@@ -24,6 +24,9 @@ public static class RecorderBoundSettings
         new(SettingPaths.RetentionTiered, "RetentionSettings.tiered"),
         new(SettingPaths.RetentionHighQualityDays, "RetentionSettings.high_quality_days"),
         new(SettingPaths.RetentionEventDays, "RetentionSettings.event_days"),
+        new(SettingPaths.RetentionStrategy, "DesiredConfiguration.retention_strategy"),
+        new(SettingPaths.RetentionHighQualityShare, "RetentionSettings.high_quality_percent"),
+        new(SettingPaths.RetentionMaxDays, "RetentionSettings.max_days"),
         new(SettingPaths.MainSilenceTimeout, "StreamSettings.silence_seconds"),
         new(SettingPaths.SubSilenceTimeout, "StreamSettings.silence_seconds"),
 

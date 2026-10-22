@@ -32,6 +32,29 @@ public sealed class CameraStoreTests : IDisposable
         _directory.Dispose();
     }
 
+    [Fact]
+    public void A_streams_restart_counter_is_raised_one_at_a_time_kept_across_a_reopen_and_nobody_elses_changes()
+    {
+        _store.Add(Camera("gate"), Secret());
+        _store.Add(Camera("yard", "192.0.2.11"), Secret());
+        long version = _database.ConfigVersion;
+
+        Assert.Equal(1UL, _store.BumpRestartGeneration("gate", "main"));
+        Assert.Equal(2UL, _store.BumpRestartGeneration("gate", "main"));
+        Assert.Equal(1UL, _store.BumpRestartGeneration("gate", "sub"));
+        Assert.Null(_store.BumpRestartGeneration("nowhere", "main"));
+        Assert.Throws<ArgumentException>(() => _store.BumpRestartGeneration("gate", "third"));
+
+        // Every raise is a change of configuration: the media core is sent the new number.
+        Assert.Equal(version + 3, _database.ConfigVersion);
+        string path = Path.Combine(_directory.Path, ControlDatabase.FileName);
+        _database.Dispose();
+        using ControlDatabase again = ControlDatabase.Open(path);
+        IReadOnlyDictionary<string, (ulong Main, ulong Sub)> kept = new CameraStore(again, new SecretBox(Key, SecretPurposes.CameraCredential), _time).RestartGenerations();
+        Assert.Equal((2UL, 1UL), kept["gate"]);
+        Assert.Equal((0UL, 0UL), kept["yard"]);
+    }
+
     private static CameraRecord Camera(string id, string host = "192.0.2.10") =>
         new(id, "Gate", "CameraSim", "H264 Dual", host, new Uri($"http://{host}/onvif/device_service"), "main", "sub", Created);
 

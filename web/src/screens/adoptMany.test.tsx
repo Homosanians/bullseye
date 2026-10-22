@@ -236,6 +236,11 @@ test('"Adopt one by one" opens the single flow for each failed camera in turn, t
     await user.type(within(login).getByLabelText('Password'), MOCK_ONVIF_PASSWORD);
     await user.click(within(login).getByRole('button', { name: 'Proceed' }));
     await user.click(await screen.findByRole('button', { name: 'Continue' }));
+    await user.click(
+      within(await screen.findByRole('dialog', { name: 'Tune streams' })).getByRole('button', {
+        name: 'Skip',
+      }),
+    );
     await user.click(await screen.findByRole('button', { name: 'Start recording' }, SLOW));
   }
 

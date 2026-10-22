@@ -32,6 +32,8 @@ const BOTH = ['global', 'camera'] as const;
 const GLOBAL = ['global'] as const;
 
 const MAX_DAYS = 100_000;
+/** The most days `retention.max_days` takes (`RetentionLimits.MaxCapDays`). */
+const MAX_CAP_DAYS = 3650;
 const MIB = 1024 * 1024;
 
 const isInteger = (value: SettingData): value is number =>
@@ -324,6 +326,38 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
         : NETWORK_SCAN_RANGE_RULE,
   },
   {
+    path: 'retention.strategy',
+    levels: GLOBAL,
+    fallback: SETTING_DEFAULTS['retention.strategy'] ?? null,
+    unit: 'strategy',
+    description:
+      "How footage ages out: automatically by space (the box shares the disk by each camera's bitrate), or after a fixed number of days.",
+    check: oneOf(['space', 'days']),
+  },
+  {
+    path: 'retention.high_quality_share',
+    levels: BOTH,
+    fallback: SETTING_DEFAULTS['retention.high_quality_share'] ?? null,
+    unit: 'percent',
+    description:
+      "Automatic retention: the share of a camera's space kept for the main stream, 10 to 90; the rest keeps the sub stream longer.",
+    check: (value) =>
+      isInteger(value) && value >= 10 && value <= 90 ? null : 'Must be between 10 and 90 percent.',
+  },
+  {
+    path: 'retention.max_days',
+    levels: BOTH,
+    fallback: SETTING_DEFAULTS['retention.max_days'] ?? null,
+    optional: true,
+    unit: 'days',
+    description:
+      'Automatic retention: never keep footage longer than this, whatever the space; 1 to 3650, unset means no cap.',
+    check: (value) =>
+      isInteger(value) && value >= 1 && value <= MAX_CAP_DAYS
+        ? null
+        : `Must be between 1 and ${MAX_CAP_DAYS} days.`,
+  },
+  {
     path: 'liveview.seamless_tiles',
     levels: GLOBAL,
     fallback: SETTING_DEFAULTS['liveview.seamless_tiles'] ?? null,
@@ -394,7 +428,11 @@ export interface MockSettingsAnswer {
 }
 
 /** One installation's settings. `hasCamera` says whether a device id exists. */
-export function createMockSettings(hasCamera: (id: string) => boolean) {
+export function createMockSettings(
+  hasCamera: (id: string) => boolean,
+  /** Built-in defaults that differ from the server's, for a test that starts from another state. */
+  defaults: Readonly<Record<string, SettingData | null>> = {},
+) {
   const global: Scope = { layer: new Map(), revision: 1, unreadable: false };
   const cameras = new Map<string, Scope>();
   const cameraScope = (id: string): Scope => {
@@ -414,7 +452,12 @@ export function createMockSettings(hasCamera: (id: string) => boolean) {
     if (globalLayer.has(path)) {
       return { value: globalLayer.get(path) ?? null, source: 'global' as const };
     }
-    return { value: known(path)?.fallback ?? null, source: 'default' as const };
+    return {
+      value: Object.hasOwn(defaults, path)
+        ? (defaults[path] ?? null)
+        : (known(path)?.fallback ?? null),
+      source: 'default' as const,
+    };
   }
 
   function answer(level: Level, cameraId?: string): Settings {

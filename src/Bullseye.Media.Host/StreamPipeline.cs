@@ -96,6 +96,7 @@ public sealed class StreamPipeline
     private bool _waitingForKeyframe;
     private VideoCodec? _sessionCodec;
     private bool _closed;
+    private volatile RtspStreamReceiver? _receiver;
 
     // The session's codec and the picture its first keyframe showed; written on the receive thread, read anywhere, under this lock.
     private readonly Lock _pictureGate = new();
@@ -150,9 +151,18 @@ public sealed class StreamPipeline
             camera.Id,
             stream.Role,
             services.Store,
-            new StreamRecorderOptions { SegmentLength = services.SegmentLength },
+            new StreamRecorderOptions { SegmentLength = services.SegmentLength, Time = services.Time },
             services.Loggers.CreateLogger("Bullseye.Media.Recording"),
             services.Events);
+        // The recorder sees on the writing thread what the camera really sends; a session it cannot follow is ended and read again.
+        // Handed off: cancelling the session runs its teardown inline, and the writing thread must never run that.
+        Recorder.SessionRestartWanted = () =>
+        {
+            if (_receiver is { } receiver)
+            {
+                _ = Task.Run(() => receiver.RestartSession());
+            }
+        };
         Feed = new RecordingFeed(Recorder, services.Writer.Post, services.Budget, _logger);
         string address = SecretRedactor.RedactAddress(stream.Address);
         string login = camera.UserName is null ? "none" : "given";
@@ -408,6 +418,7 @@ public sealed class StreamPipeline
             RtspStreamReceiver receiver = _sessionRunner is null
                 ? new RtspStreamReceiver(_options, new RtspStreamTimelines(_clock), callbacks, _time, _ingestLogger)
                 : new RtspStreamReceiver(_options, _sessionRunner(_options, callbacks), callbacks, _time, _ingestLogger);
+            _receiver = receiver;
             end = await receiver.RunAsync(cancellation).ConfigureAwait(false);
             if (end.Reason != RtspEndReason.Canceled)
             {

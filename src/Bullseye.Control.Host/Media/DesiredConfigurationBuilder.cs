@@ -27,7 +27,8 @@ public static class DesiredConfigurationBuilder
     /// <param name="version">The configuration version, from 1: the media core refuses 0.</param>
     /// <param name="cameras">Every camera, in the order to send them.</param>
     /// <param name="settings">The stored setting layers.</param>
-    public static Wire.DesiredConfiguration Build(long version, IReadOnlyList<StoredCamera> cameras, StoredSettings settings)
+    /// <param name="generations">Each camera's restart counters (<see cref="CameraStore.RestartGenerations"/>); a camera without one has zero.</param>
+    public static Wire.DesiredConfiguration Build(long version, IReadOnlyList<StoredCamera> cameras, StoredSettings settings, IReadOnlyDictionary<string, (ulong Main, ulong Sub)>? generations = null)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(version, 1);
         ArgumentNullException.ThrowIfNull(cameras);
@@ -46,6 +47,7 @@ public static class DesiredConfigurationBuilder
             },
             SpaceLimitPercent = shared.SpaceLimitPercent,
             GlobalRetention = Retention(shared),
+            RetentionStrategy = shared.RetentionStrategy == RetentionStrategy.Days ? Wire.RetentionStrategy.Days : Wire.RetentionStrategy.Space,
         };
         if (shared.SpaceLimitBytes is { } limit)
         {
@@ -68,10 +70,11 @@ public static class DesiredConfigurationBuilder
             EffectiveSettings own = settings.Resolve(stored.Camera.Id).Settings;
             bool records = own.Mode != RecordingMode.Never;
             var camera = new Wire.CameraSettings { Id = stored.Camera.Id, UserName = login.StreamUserName, Password = login.StreamPassword, Retention = Retention(own) };
-            camera.Streams.Add(Stream(Wire.StreamRole.Main, login.MainAddress, own.MainSilenceTimeout, records && own.Streams.Includes(StreamRole.Main)));
+            (ulong mainGeneration, ulong subGeneration) = generations is not null && generations.TryGetValue(stored.Camera.Id, out (ulong Main, ulong Sub) found) ? found : (0UL, 0UL);
+            camera.Streams.Add(Stream(Wire.StreamRole.Main, login.MainAddress, own.MainSilenceTimeout, records && own.Streams.Includes(StreamRole.Main), mainGeneration));
             if (login.SubAddress is { } sub)
             {
-                camera.Streams.Add(Stream(Wire.StreamRole.Sub, sub, own.SubSilenceTimeout, records && own.Streams.Includes(StreamRole.Sub)));
+                camera.Streams.Add(Stream(Wire.StreamRole.Sub, sub, own.SubSilenceTimeout, records && own.Streams.Includes(StreamRole.Sub), subGeneration));
             }
 
             desired.Cameras.Add(camera);
@@ -114,8 +117,17 @@ public static class DesiredConfigurationBuilder
         return Build(version, stored, new StoredSettings(global, cameraLayers, [], new Dictionary<string, long>()));
     }
 
-    private static Wire.StreamSettings Stream(Wire.StreamRole role, Uri address, TimeSpan silence, bool recorded) =>
-        new() { Role = role, Address = address.OriginalString, SilenceSeconds = (int)Math.Round(silence.TotalSeconds), Recorded = recorded };
+    private static Wire.StreamSettings Stream(Wire.StreamRole role, Uri address, TimeSpan silence, bool recorded, ulong generation)
+    {
+        var stream = new Wire.StreamSettings { Role = role, Address = address.OriginalString, SilenceSeconds = (int)Math.Round(silence.TotalSeconds), Recorded = recorded };
+        if (generation > 0)
+        {
+            // Zero is "absent": a camera never tuned sends what it always sent.
+            stream.RestartGeneration = generation;
+        }
+
+        return stream;
+    }
 
     private static Wire.RetentionSettings Retention(EffectiveSettings settings)
     {
@@ -123,6 +135,12 @@ public static class DesiredConfigurationBuilder
         if (settings.RetentionTiered)
         {
             retention.HighQualityDays = settings.RetentionHighQualityDays;
+        }
+
+        retention.HighQualityPercent = settings.RetentionHighQualityShare;
+        if (settings.RetentionMaxDays is { } cap)
+        {
+            retention.MaxDays = cap;
         }
 
         if (settings.RetentionEventDays is { } days)

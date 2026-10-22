@@ -31,6 +31,10 @@ test('adds a Dahua-shaped HTTPS camera by its address: certificate, login, its o
     roles.getByRole('list', { name: 'Stream profiles' }).getByRole('listitem'),
   ).toHaveText([/MediaProfile_Channel1_MainStream.*H\.265, 1280×720, 25 fps/]);
   await roles.getByRole('button', { name: 'Continue' }).click();
+  await page
+    .getByRole('dialog', { name: 'Tune streams' })
+    .getByRole('button', { name: 'Skip' })
+    .click();
 
   const testStep = page.getByRole('dialog', { name: 'Test streams' });
   await expect(testStep.getByRole('table', { name: 'Measured streams' })).toContainText('H.265');

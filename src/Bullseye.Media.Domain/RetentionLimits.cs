@@ -11,4 +11,16 @@ public static class RetentionLimits
 
     /// <summary>About 274 years: far beyond any disk, and well inside the arithmetic the planner does with days.</summary>
     public const int MaxDays = 100_000;
+
+    /// <summary>The most days <c>retention.max_days</c> takes (ten years): the cap that privacy rules ask for.</summary>
+    public const int MaxCapDays = 3650;
+
+    /// <summary>The least <c>retention.high_quality_share</c>, in percent of a camera's space.</summary>
+    public const int MinHighQualityShare = 10;
+
+    /// <summary>The most <c>retention.high_quality_share</c>, in percent of a camera's space.</summary>
+    public const int MaxHighQualityShare = 90;
+
+    /// <summary>The share a camera has when nothing says otherwise.</summary>
+    public const int DefaultHighQualityShare = 30;
 }

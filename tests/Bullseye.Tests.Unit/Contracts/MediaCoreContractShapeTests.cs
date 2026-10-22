@@ -38,6 +38,10 @@ public partial class MediaCoreContractShapeTests
           1 SLOW_DISK_PRIORITY_PROTECT_LOW_QUALITY
           2 SLOW_DISK_PRIORITY_PROTECT_HIGH_QUALITY
           3 SLOW_DISK_PRIORITY_EQUAL
+        enum RetentionStrategy
+          0 RETENTION_STRATEGY_UNSPECIFIED
+          1 RETENTION_STRATEGY_SPACE
+          2 RETENTION_STRATEGY_DAYS
         enum ApplyOutcome
           0 APPLY_OUTCOME_UNSPECIFIED
           1 APPLY_OUTCOME_APPLIED
@@ -53,6 +57,7 @@ public partial class MediaCoreContractShapeTests
           0 ALERT_SEVERITY_UNSPECIFIED
           1 ALERT_SEVERITY_WARNING
           2 ALERT_SEVERITY_ERROR
+          3 ALERT_SEVERITY_INFO
         enum DropCause
           0 DROP_CAUSE_UNSPECIFIED
           1 DROP_CAUSE_STORAGE_FAILURE
@@ -65,11 +70,14 @@ public partial class MediaCoreContractShapeTests
           2 tiered bool
           3 high_quality_days optional int32
           4 event_days optional int32
+          5 high_quality_percent optional int32
+          6 max_days optional int32
         message StreamSettings
           1 role StreamRole
           2 address string
           3 silence_seconds optional int32
           4 recorded bool
+          5 restart_generation optional uint64
         message CameraSettings
           1 id string
           2 user_name string
@@ -87,6 +95,7 @@ public partial class MediaCoreContractShapeTests
           8 cameras repeated CameraSettings
           9 contract_revision int32
           10 kept_cameras repeated string
+          11 retention_strategy RetentionStrategy
         message CameraRefusal
           1 camera_id string
           2 reason string
@@ -129,6 +138,17 @@ public partial class MediaCoreContractShapeTests
           7 margin_capped bool
           8 delete_failures int32
           9 limit_capped bool
+          10 strategy RetentionStrategy
+          11 estimates repeated StreamEstimate
+        message StreamEstimate
+          1 camera_id string
+          2 role StreamRole
+          3 budget_bytes int64
+          4 used_bytes int64
+          5 daily_bytes optional double
+          6 estimated_days optional double
+          7 oldest_unix_ms optional int64
+          8 settled bool
         message CameraState
           1 camera_id string
           2 runs_version optional int64

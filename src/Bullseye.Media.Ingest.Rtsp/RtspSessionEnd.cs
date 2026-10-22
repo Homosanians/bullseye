@@ -29,6 +29,12 @@ public enum RtspEndReason
     /// not, and connecting again would only repeat that, so the receiver stops and reports it.
     /// </summary>
     SinkFailed,
+
+    /// <summary>
+    /// The caller asked for a new session (<see cref="RtspStreamReceiver.RestartSession"/>) because what the camera sends no longer
+    /// fits the session. The receiver connects again at once, without the wait that follows a failure.
+    /// </summary>
+    Restarted,
 }
 
 /// <summary>

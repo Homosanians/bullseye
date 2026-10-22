@@ -1,3 +1,4 @@
+using System.Net;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Bullseye.Control.Host.Api;
@@ -109,6 +110,7 @@ public partial class HealthApiTests
     public async Task Health_carries_the_media_cores_alerts_and_storage_and_the_worst_severity_decides()
     {
         await using ControlHostFixture host = await SignedInAsync();
+        await UseDaysAsync(host);
         MediaLinkTests.AddCamera(host, "gate");
         host.Media.Status.Storage = new Wire.StorageStatus { LimitBytes = 900, UsedBytes = 300, FilesystemBytes = 1000, ReachDays = 12.5 };
         host.Media.Status.Alerts.Add(new Wire.Alert { Kind = "disk-too-slow", Severity = Wire.AlertSeverity.Warning, Message = "Footage was dropped.", CameraId = "gate", SinceUnixMs = 1_791_878_400_000 });
@@ -128,11 +130,68 @@ public partial class HealthApiTests
     public async Task The_retention_target_is_not_said_twice_when_the_media_core_says_it_itself()
     {
         await using ControlHostFixture host = await SignedInAsync();
+        await UseDaysAsync(host);
         host.Media.Status.Storage = new Wire.StorageStatus { LimitBytes = 900, UsedBytes = 300, ReachDays = 12.5 };
         host.Media.Status.Alerts.Add(new Wire.Alert { Kind = AlertKinds.RetentionLimitNotMet, Severity = Wire.AlertSeverity.Warning, Message = "The limit holds 12 days." });
         await host.SyncAsync();
 
         Assert.Equal([AlertKinds.RetentionLimitNotMet], Alerts(await HealthAsync(host)).Select(alert => alert.Kind));
+    }
+
+    private static async Task UseDaysAsync(ControlHostFixture host)
+    {
+        (HttpStatusCode status, _, _) = await AdoptionApiTests.SendAsync(host.Client, HttpMethod.Patch, "settings", new { values = new Dictionary<string, object> { ["retention.strategy"] = "days" } });
+        Assert.Equal(HttpStatusCode.OK, status);
+    }
+
+    [Fact]
+    public async Task Under_the_automatic_retention_the_days_asked_for_are_never_short_of_space()
+    {
+        // The default strategy is the automatic one: the box manages the proportion, so the days cannot be too many for the disk.
+        await using ControlHostFixture host = await SignedInAsync();
+        host.Media.Status.Storage = new Wire.StorageStatus { LimitBytes = 900, UsedBytes = 300, FilesystemBytes = 1000, ReachDays = 0.5, Strategy = Wire.RetentionStrategy.Space };
+        await host.SyncAsync();
+
+        JsonElement health = await HealthAsync(host);
+
+        Assert.Empty(health.GetProperty("alerts").EnumerateArray());
+        Assert.Equal("ok", health.GetProperty("status").GetString());
+        Assert.Equal("space", health.GetProperty("storage").GetProperty("strategy").GetString());
+    }
+
+    [Fact]
+    public async Task Short_recording_history_is_an_info_alert_that_does_not_make_the_box_a_warning()
+    {
+        await using ControlHostFixture host = await SignedInAsync();
+        MediaLinkTests.AddCamera(host, "gate");
+        host.Media.Status.Storage = new Wire.StorageStatus { LimitBytes = 900, UsedBytes = 300, Strategy = Wire.RetentionStrategy.Space };
+        host.Media.Status.Alerts.Add(new Wire.Alert { Kind = AlertKinds.RetentionShortHistory, Severity = Wire.AlertSeverity.Info, Message = "Short.", CameraId = "gate" });
+        await host.SyncAsync();
+
+        JsonElement health = await HealthAsync(host);
+
+        Assert.Equal([(AlertKinds.RetentionShortHistory, "gate", "info")], Alerts(health));
+        Assert.Equal("ok", health.GetProperty("status").GetString());
+    }
+
+    [Fact]
+    public async Task The_estimated_history_of_each_stream_is_given_with_the_storage_figures()
+    {
+        await using ControlHostFixture host = await SignedInAsync();
+        host.Media.Status.Storage = new Wire.StorageStatus { LimitBytes = 900, UsedBytes = 300, Strategy = Wire.RetentionStrategy.Space };
+        host.Media.Status.Storage.Estimates.Add(new Wire.StreamEstimate { CameraId = "gate", Role = Wire.StreamRole.Main, BudgetBytes = 400, UsedBytes = 350, DailyBytes = 100, EstimatedDays = 4, OldestUnixMs = 1_791_878_400_000 });
+        host.Media.Status.Storage.Estimates.Add(new Wire.StreamEstimate { CameraId = "gate", Role = Wire.StreamRole.Sub, BudgetBytes = 500, UsedBytes = 50 });
+        await host.SyncAsync();
+
+        JsonElement streams = (await HealthAsync(host)).GetProperty("storage").GetProperty("streams");
+
+        Assert.Equal(2, streams.GetArrayLength());
+        Assert.Equal(("gate", "main", 400, 100.0, 4.0), (streams[0].GetProperty("cameraId").GetString(), streams[0].GetProperty("stream").GetString(), streams[0].GetProperty("budgetBytes").GetInt64(), streams[0].GetProperty("bytesPerDay").GetDouble(), streams[0].GetProperty("estimatedDays").GetDouble()));
+        Assert.Equal(DateTimeOffset.FromUnixTimeMilliseconds(1_791_878_400_000), streams[0].GetProperty("oldest").GetDateTimeOffset());
+
+        // A stream still being measured has no estimate.
+        Assert.Equal(JsonValueKind.Null, streams[1].GetProperty("estimatedDays").ValueKind);
+        Assert.Equal(JsonValueKind.Null, streams[1].GetProperty("oldest").ValueKind);
     }
 
     [Fact]

@@ -213,17 +213,21 @@ export function ChoiceSetting({
   choices,
   look = 'segmented',
   after,
+  onChoose,
   children,
 }: FieldProps & {
   choices: readonly Choice[];
   look?: 'segmented' | 'radios';
   /** Beside the control: an (i) about a disabled choice. */
   after?: ReactNode;
+  /** Asked before a choice is taken; false keeps the old one (the page asks the user, and sets it itself when told to). */
+  onChoose?: (next: string) => boolean;
 }) {
   const stored = scope.stored(path);
   if (!stored) return null;
   const value = choiceText(current(scope, path));
   const set = (next: string) => {
+    if (onChoose && !onChoose(next)) return;
     scope.setDraft(path, { wire: next, complete: true });
   };
   return (

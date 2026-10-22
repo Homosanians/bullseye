@@ -74,7 +74,7 @@ namespace Bullseye.Media.Retention;
 /// list of deletions.
 /// </para>
 /// </summary>
-public static class RetentionPlanner
+public static partial class RetentionPlanner
 {
     /// <summary>The largest accepted number of days in a policy.</summary>
     public const double MaxDays = RetentionLimits.MaxDays;
@@ -137,15 +137,21 @@ public static class RetentionPlanner
         Segment[] sorted = Index(segments, rows, out int count, out string[] cameraIds, out Int128 total);
 
         long nowTicks = now.UtcTicks;
+        bool spaceStrategy = policy.Strategy == RetentionStrategy.Space;
         var cameraIndex = new Dictionary<string, int>(cameraIds.Length, StringComparer.Ordinal);
         var settings = new Targets[cameraIds.Length];
         bool[] held = new bool[cameraIds.Length];
+        var stats = new StreamStats[spaceStrategy ? cameraIds.Length * 2 : 0];
         for (int i = 0; i < cameraIds.Length; i++)
         {
             cameraIndex.Add(cameraIds[i], i);
-            settings[i] = Targets.Of(overrides.GetValueOrDefault(cameraIds[i], policy.Global));
+            settings[i] = Targets.Of(overrides.GetValueOrDefault(cameraIds[i], policy.Global), policy.Strategy);
             held[i] = holdAll || heldCameras.Contains(cameraIds[i]);
         }
+
+        // Under the space strategy the snapshot may be a window of the footage: what is outside it is kept and counts.
+        long outside = spaceStrategy && snapshot.Streams is not null ? Math.Max(0, snapshot.OutsideBytes) : 0;
+        total += outside;
 
         Ranges lockedRanges = Ranges.Of(LockedRanges(locked, cameraIndex), cameraIds.Length);
         Ranges eventRanges = Ranges.Of(EventRanges(events, cameraIndex), cameraIds.Length);
@@ -175,6 +181,11 @@ public static class RetentionPlanner
                 kept += bytes;
                 unplannable += bytes;
                 lockedBytes += isLocked ? bytes : 0;
+                if (spaceStrategy)
+                {
+                    stats[segment.Meta >> StreamShift].Used += bytes;
+                }
+
                 i = runEnd;
                 continue;
             }
@@ -184,6 +195,11 @@ public static class RetentionPlanner
             total += recorded.SizeBytes;
             kept += recorded.SizeBytes;
             long segmentEnd = AddCapped(segment.Start, recorded.Duration.Ticks);
+            if (spaceStrategy)
+            {
+                stats[segment.Meta >> StreamShift].Observe(segment.Start, segmentEnd, recorded.SizeBytes, nowTicks);
+            }
+
             long end = ExclusiveEnd(segment.Start, segmentEnd);
             if (lockedRanges.Overlap(camera, segment.Start, end))
             {
@@ -215,6 +231,10 @@ public static class RetentionPlanner
                 segment.Meta |= Expired;
                 expiredCount++;
                 kept -= recorded.SizeBytes;
+                if (spaceStrategy)
+                {
+                    stats[segment.Meta >> StreamShift].Expired += recorded.SizeBytes;
+                }
             }
             else if (isEvent)
             {
@@ -257,7 +277,12 @@ public static class RetentionPlanner
         int[] eventFootage = [];
         int regularTaken = 0;
         int eventsTaken = 0;
-        if (kept > limit)
+        SpaceOutcome? spaceOutcome = null;
+        if (spaceStrategy)
+        {
+            spaceOutcome = PlanSpace(new SpaceInput(segments, sorted, count, cameraIds, stats, snapshot.Streams, policy, limit, nowTicks), ref kept);
+        }
+        else if (kept > limit)
         {
             var order = new PressureOrder(segments, sorted, settings, nowTicks);
             regular = order.Of(count, regularCount, 0);
@@ -297,7 +322,7 @@ public static class RetentionPlanner
 
         alerts.AddRange(rows.First());
 
-        var deletions = new Deletion[expiredCount + regularTaken + eventsTaken];
+        var deletions = new Deletion[expiredCount + regularTaken + eventsTaken + (spaceOutcome?.Taken.Count ?? 0)];
         int next = 0;
         for (int i = 0; i < count && next < expiredCount; i++)
         {
@@ -317,6 +342,14 @@ public static class RetentionPlanner
             deletions[next++] = ToDeletion(segments, sorted[eventFootage[i]], DeletionReason.SpacePressure);
         }
 
+        if (spaceOutcome is not null)
+        {
+            foreach ((int index, DeletionReason reason) in spaceOutcome.Taken)
+            {
+                deletions[next++] = ToDeletion(segments, sorted[index], reason);
+            }
+        }
+
         var summary = new RetentionSummary(
             Capped(total),
             Capped(kept),
@@ -324,7 +357,10 @@ public static class RetentionPlanner
             eventCutoff,
             Reach(cameraIds, overrides, policy.Global, cutoff),
             rows.Count,
-            limit);
+            limit)
+        {
+            Streams = spaceOutcome?.Streams ?? [],
+        };
         return new RetentionPlan(deletions, alerts, summary);
     }
 
@@ -402,7 +438,7 @@ public static class RetentionPlanner
             return "retention";
         }
 
-        if (InvalidCameraField(global) is { } globalField)
+        if (InvalidCameraField(global, policy.Strategy) is { } globalField)
         {
             return globalField;
         }
@@ -426,7 +462,7 @@ public static class RetentionPlanner
                 return $"cameras[{id}]";
             }
 
-            if (InvalidCameraField(camera) is { } field)
+            if (InvalidCameraField(camera, policy.Strategy) is { } field)
             {
                 return $"cameras[{id}].{field}";
             }
@@ -435,7 +471,7 @@ public static class RetentionPlanner
         return null;
     }
 
-    private static string? InvalidCameraField(CameraRetention camera)
+    private static string? InvalidCameraField(CameraRetention camera, RetentionStrategy strategy)
     {
         if (!IsDays(camera.TotalDays))
         {
@@ -448,7 +484,26 @@ public static class RetentionPlanner
             return "retention.high_quality_days";
         }
 
-        return camera.EventDays is { } eventDays && !IsDays(eventDays) ? "retention.event_days" : null;
+        if (camera.EventDays is { } eventDays && !IsDays(eventDays))
+        {
+            return "retention.event_days";
+        }
+
+        // Read under the space strategy only, as high_quality_days is read when tiered: otherwise a stale value is harmless.
+        if (strategy == RetentionStrategy.Space)
+        {
+            if (camera.HighQualityShare is < RetentionLimits.MinHighQualityShare or > RetentionLimits.MaxHighQualityShare)
+            {
+                return "retention.high_quality_share";
+            }
+
+            if (camera.MaxDays is { } cap && !(cap >= 1 && cap <= RetentionLimits.MaxCapDays))
+            {
+                return "retention.max_days";
+            }
+        }
+
+        return null;
     }
 
     /// <summary>False for NaN too, which fails every comparison.</summary>
@@ -681,8 +736,15 @@ public static class RetentionPlanner
     /// </summary>
     private readonly record struct Targets(long SubTicks, long MainTicks, long EventTicks, long MainNumerator, long MainDenominator)
     {
-        public static Targets Of(CameraRetention camera)
+        public static Targets Of(CameraRetention camera, RetentionStrategy strategy)
         {
+            if (strategy == RetentionStrategy.Space)
+            {
+                // The only age that matters is the cap, for every stream and every class; none is no age at all.
+                long cap = camera.MaxDays is { } capDays ? Ticks(capDays) : long.MaxValue;
+                return new Targets(cap, cap, cap, 1, 1);
+            }
+
             long total = Ticks(camera.TotalDays);
             long? high = camera.Tiered && camera.HighQualityDays is { } days ? Ticks(days) : null;
             long divisor = high is { } h ? Gcd(total, h) : 1;

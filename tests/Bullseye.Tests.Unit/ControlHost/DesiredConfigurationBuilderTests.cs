@@ -37,6 +37,36 @@ public class DesiredConfigurationBuilderTests
     }
 
     [Fact]
+    public void The_strategy_is_sent_as_set_and_the_automatic_one_is_the_default()
+    {
+        Assert.Equal(Wire.RetentionStrategy.Space, Build(cameras: "gate").RetentionStrategy);
+        Assert.Equal(Wire.RetentionStrategy.Days, Build(new SettingsLayer { RetentionStrategy = RetentionStrategy.Days }, cameras: "gate").RetentionStrategy);
+        Assert.Equal(Wire.RetentionStrategy.Space, Build(new SettingsLayer { RetentionStrategy = RetentionStrategy.Space }, cameras: "gate").RetentionStrategy);
+    }
+
+    [Fact]
+    public void The_share_is_always_sent_and_the_cap_only_when_it_is_set_with_a_cameras_own_beating_the_global_one()
+    {
+        var global = new SettingsLayer { RetentionHighQualityShare = 50, RetentionMaxDays = 90 };
+        var layers = new Dictionary<string, SettingsLayer>
+        {
+            ["gate"] = new() { RetentionHighQualityShare = 80, RetentionMaxDays = OptionalValue.Unset<int>() },
+        };
+
+        Wire.DesiredConfiguration plain = Build(cameras: "gate");
+        Wire.DesiredConfiguration set = Build(global, layers, cameras: ["gate", "yard"]);
+
+        Assert.Equal(30, plain.GlobalRetention.HighQualityPercent);
+        Assert.False(plain.GlobalRetention.HasMaxDays);
+        Assert.Equal((50, 90), (set.GlobalRetention.HighQualityPercent, set.GlobalRetention.MaxDays));
+
+        // The gate sets its own share, and says it has no cap; the yard follows the global ones.
+        Assert.Equal(80, set.Cameras[0].Retention.HighQualityPercent);
+        Assert.False(set.Cameras[0].Retention.HasMaxDays);
+        Assert.Equal((50, 90), (set.Cameras[1].Retention.HighQualityPercent, set.Cameras[1].Retention.MaxDays));
+    }
+
+    [Fact]
     public void A_cameras_layer_beats_the_global_one_for_that_camera_only()
     {
         var global = new SettingsLayer { RetentionTotalDays = 14, SpaceLimitBytes = 500, SlowDiskPriority = SlowDiskPriority.Equal, SegmentLength = TimeSpan.FromSeconds(30) };

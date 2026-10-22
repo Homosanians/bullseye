@@ -77,7 +77,8 @@ public sealed class AppliedConfigurationFile
                 camera.Password,
                 [.. camera.Streams.Select(stream => new StreamModel(stream.Role, stream.Address.OriginalString, stream.SilenceTimeout.Ticks, stream.Recorded))],
                 camera.Retention))],
-            [.. cameras.Select(camera => new CameraStateModel(camera.CameraId, camera.RunsVersion, camera.RefusedReason))]);
+            [.. cameras.Select(camera => new CameraStateModel(camera.CameraId, camera.RunsVersion, camera.RefusedReason))],
+            configuration.RetentionStrategy);
         byte[] plain = JsonSerializer.SerializeToUtf8Bytes(model, Json);
         byte[] sealedBytes;
         try
@@ -231,7 +232,11 @@ public sealed class AppliedConfigurationFile
                 camera.UserName,
                 camera.Password,
                 [.. camera.Streams.Select(stream => new CoreStream(stream.Role, new Uri(stream.Address, UriKind.Absolute), TimeSpan.FromTicks(stream.SilenceTicks), stream.Recorded))],
-                camera.Retention))]);
+                camera.Retention))])
+        {
+            // A file saved before the strategy existed has none: it was deleting by days.
+            RetentionStrategy = model.Strategy ?? RetentionStrategy.Days,
+        };
     }
 
     private sealed record Model(
@@ -245,7 +250,8 @@ public sealed class AppliedConfigurationFile
         long? SpaceLimitBytes,
         CameraRetention GlobalRetention,
         List<CameraModel> Cameras,
-        List<CameraStateModel>? States);
+        List<CameraStateModel>? States,
+        RetentionStrategy? Strategy = null);
 
     private sealed record CameraStateModel(string Id, long? RunsVersion, string? Reason);
 

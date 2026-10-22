@@ -32,6 +32,8 @@ import {
   type CardId,
   type SearchCard,
 } from './catalog';
+import { ActionResults } from './ActionResults';
+import { matchActions } from './actions';
 import { fromRussianLayout, markSegments, parseQuery, type Query } from './match';
 import { rankCards, type CardHit } from './rank';
 
@@ -120,7 +122,7 @@ export function CardView({
     case 'storage.advanced':
       return <StorageAdvancedCard scope={scope} open />;
     case 'retention.kept':
-      return <RetentionCard scope={scope} />;
+      return <RetentionCard scope={scope} health={health} />;
     case 'cameras.finding':
       return <FindingCamerasCard scope={scope} />;
     case 'cameras.certificates':
@@ -192,13 +194,17 @@ export function SearchResults({
   );
   const shown = text.trim();
   const typing = shown.length < MIN_LETTERS;
+  // Things a camera's panel has (its stream settings): found beside the cards, not among them.
+  const actions = useMemo(() => (typing ? [] : matchActions(query)), [typing, query]);
   const status = typing
     ? null
-    : hits.length === 0
-      ? `No settings match “${shown}”.`
-      : `${hits.length} ${hits.length === 1 ? 'section matches' : 'sections match'} “${
-          searchedAs ?? shown
-        }”.`;
+    : hits.length === 0 && actions.length > 0
+      ? `${actions.length} ${actions.length === 1 ? 'camera setting matches' : 'camera settings match'} “${shown}”.`
+      : hits.length === 0
+        ? `No settings match “${shown}”.`
+        : `${hits.length} ${hits.length === 1 ? 'section matches' : 'sections match'} “${
+            searchedAs ?? shown
+          }”.`;
   const [spoken, setSpoken] = useState<string | null>(null);
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -239,7 +245,7 @@ export function SearchResults({
       )}
       {typing ? (
         <p className={styles.noMatchHint}>Keep typing to search the settings.</p>
-      ) : hits.length === 0 ? (
+      ) : hits.length === 0 && actions.length === 0 ? (
         <div className={styles.noMatch}>
           <p className={styles.noMatchTitle}>No settings match “{shown}”</p>
           <p className={styles.noMatchHint}>
@@ -264,39 +270,44 @@ export function SearchResults({
           </p>
         </div>
       ) : (
-        <ul className={styles.resultList} aria-label="Settings found">
-          {hits.map((hit) => {
-            const card = SEARCH_CARDS[hit.card];
-            const highlight: RowHighlight = { rows: highlightKeys(hit.rows), mark };
-            const view = <CardView id={card.id} scope={scope} health={health} />;
-            return (
-              <li key={card.id} className={styles.result}>
-                <a
-                  href={card.href}
-                  className={styles.resultLink}
-                  data-search-result=""
-                  onKeyDown={onLinkKey}
-                  onClick={(event) => {
-                    event.preventDefault();
-                    onJump(card, hit.rows[0] ?? null);
-                  }}
-                >
-                  <span>{cardPlace(card)}</span>
-                  <Icon icon={ArrowRight} size="sm" />
-                </a>
-                <RowHighlightContext value={highlight}>
-                  {card.id === 'general.theme' ? (
-                    view
-                  ) : (
-                    <SectionForm scope={scope} name={cardPlace(card)}>
-                      {view}
-                    </SectionForm>
-                  )}
-                </RowHighlightContext>
-              </li>
-            );
-          })}
-        </ul>
+        <>
+          {hits.length > 0 && (
+            <ul className={styles.resultList} aria-label="Settings found">
+              {hits.map((hit) => {
+                const card = SEARCH_CARDS[hit.card];
+                const highlight: RowHighlight = { rows: highlightKeys(hit.rows), mark };
+                const view = <CardView id={card.id} scope={scope} health={health} />;
+                return (
+                  <li key={card.id} className={styles.result}>
+                    <a
+                      href={card.href}
+                      className={styles.resultLink}
+                      data-search-result=""
+                      onKeyDown={onLinkKey}
+                      onClick={(event) => {
+                        event.preventDefault();
+                        onJump(card, hit.rows[0] ?? null);
+                      }}
+                    >
+                      <span>{cardPlace(card)}</span>
+                      <Icon icon={ArrowRight} size="sm" />
+                    </a>
+                    <RowHighlightContext value={highlight}>
+                      {card.id === 'general.theme' ? (
+                        view
+                      ) : (
+                        <SectionForm scope={scope} name={cardPlace(card)}>
+                          {view}
+                        </SectionForm>
+                      )}
+                    </RowHighlightContext>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          <ActionResults actions={actions} onLinkKey={onLinkKey} />
+        </>
       )}
     </div>
   );

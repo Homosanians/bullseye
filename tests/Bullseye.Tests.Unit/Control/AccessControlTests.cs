@@ -143,7 +143,7 @@ public class AccessControlTests
 
     [Theory]
     [InlineData(-1)]
-    [InlineData(9)]
+    [InlineData(10)]
     [InlineData(99)]
     public void An_action_value_outside_the_enum_is_denied_for_every_role_with_or_without_a_camera(int value)
     {
@@ -378,7 +378,7 @@ public class AccessControlTests
     {
         var who = new Principal(User.Admin("a"), new ApiToken("t", "a", tokenRole, CameraScope.NoneExcept(Camera)));
 
-        foreach (AccessAction action in new[] { AccessAction.ManageUsers, AccessAction.ChangeSystemSettings, AccessAction.DeleteCamera })
+        foreach (AccessAction action in new[] { AccessAction.ManageUsers, AccessAction.ChangeSystemSettings, AccessAction.TuneStream, AccessAction.DeleteCamera })
         {
             AccessDecision decision = AccessControl.Decide(who, action, Camera);
             Assert.Equal(allowed ? Allow(AccessReason.Admin) : Deny(AccessReason.TokenTooNarrow), decision);

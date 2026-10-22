@@ -6,6 +6,7 @@ import {
   DEVICE_KINDS,
   HEALTH_STATUSES,
   PORT_ANSWERS,
+  RATE_CONTROLS,
   LINK_QUALITIES,
   RECORDING_MODES,
   SCAN_KINDS,
@@ -16,10 +17,14 @@ import {
   STREAM_STATES,
   type Adoption,
   type CameraCertificate,
+  type CodecOptions,
   type Coverage,
   type Device,
   type DeviceStream,
   type DiscoveredCamera,
+  type EncoderApplied,
+  type EncoderRange,
+  type EncoderValues,
   type FootageExtent,
   type FieldError,
   type Health,
@@ -35,6 +40,7 @@ import {
   type SettingItem,
   type SettingScalar,
   type Settings,
+  type StreamEncoder,
   type StreamProfile,
   type StreamTest,
   type StreamTestResult,
@@ -329,6 +335,17 @@ export function isSettings(value: unknown): value is Settings {
   );
 }
 
+const isStreamEstimate = (value: unknown): boolean =>
+  isRecord(value) &&
+  isString(value.cameraId) &&
+  (value.stream === 'main' || value.stream === 'sub') &&
+  isNumber(value.budgetBytes) &&
+  isNumber(value.usedBytes) &&
+  isNullable(isNumber)(value.bytesPerDay) &&
+  isNullable(isNumber)(value.estimatedDays) &&
+  isNullable(isIso)(value.oldest) &&
+  typeof value.settled === 'boolean';
+
 export function isHealth(value: unknown): value is Health {
   if (!isRecord(value)) return false;
   const { storage } = value;
@@ -339,7 +356,7 @@ export function isHealth(value: unknown): value is Health {
       (alert) =>
         isRecord(alert) &&
         isString(alert.kind) &&
-        (alert.severity === 'warning' || alert.severity === 'error') &&
+        (alert.severity === 'info' || alert.severity === 'warning' || alert.severity === 'error') &&
         isString(alert.message) &&
         isNullable(isString)(alert.cameraId) &&
         isIso(alert.since),
@@ -351,7 +368,10 @@ export function isHealth(value: unknown): value is Health {
         isNullable(isNumber)(storage.filesystemBytes) &&
         isNullable(isNumber)(storage.reachDays) &&
         isNumber(storage.totalDays) &&
-        typeof storage.limitedByFreeSpace === 'boolean'))
+        typeof storage.limitedByFreeSpace === 'boolean' &&
+        (storage.strategy === 'space' || storage.strategy === 'days') &&
+        Array.isArray(storage.streams) &&
+        storage.streams.every(isStreamEstimate)))
   );
 }
 
@@ -390,4 +410,84 @@ export function toProblem(value: unknown, status: number): ProblemDetails {
   if (typeof body.canTrust === 'boolean') problem.canTrust = body.canTrust;
   if (typeof body.changed === 'boolean') problem.changed = body.changed;
   return problem;
+}
+
+// ---------- Stream tuning ----------
+
+const isOptionalNumber = (value: unknown): boolean =>
+  value === undefined || value === null || isNumber(value);
+
+function isEncoderValues(value: unknown): value is EncoderValues {
+  return (
+    isRecord(value) &&
+    isOptionalString(value.encoding) &&
+    isOptionalNumber(value.width) &&
+    isOptionalNumber(value.height) &&
+    isOptionalNumber(value.frameRate) &&
+    isOptionalNumber(value.govLength) &&
+    isOptionalNumber(value.bitrateKbps) &&
+    (value.rateControl === undefined ||
+      value.rateControl === null ||
+      isOneOf(RATE_CONTROLS, value.rateControl)) &&
+    isOptionalNumber(value.quality) &&
+    isOptionalString(value.profile)
+  );
+}
+
+function isEncoderRange(value: unknown): value is EncoderRange {
+  return isRecord(value) && isNumber(value.min) && isNumber(value.max);
+}
+
+const isNullableRange = isNullable(isEncoderRange);
+
+function isCodecOptions(value: unknown): value is CodecOptions {
+  return (
+    isRecord(value) &&
+    isString(value.encoding) &&
+    Array.isArray(value.resolutions) &&
+    value.resolutions.every(
+      (size) => isRecord(size) && isNumber(size.width) && isNumber(size.height),
+    ) &&
+    Array.isArray(value.frameRates) &&
+    value.frameRates.every(isNumber) &&
+    isNullableRange(value.frameRateRange) &&
+    isNullableRange(value.govLengthRange) &&
+    isNullableRange(value.bitrateRangeKbps) &&
+    isNullableRange(value.qualityRange) &&
+    Array.isArray(value.profiles) &&
+    value.profiles.every(isString) &&
+    Array.isArray(value.rateControls) &&
+    value.rateControls.every((mode) => isOneOf(RATE_CONTROLS, mode))
+  );
+}
+
+export function isStreamEncoder(value: unknown): value is StreamEncoder {
+  return (
+    isRecord(value) &&
+    isOneOf(STREAM_ROLES, value.role) &&
+    (value.current === null || isEncoderValues(value.current)) &&
+    Array.isArray(value.options) &&
+    value.options.every(isCodecOptions) &&
+    typeof value.adjustable === 'boolean' &&
+    Array.isArray(value.notes) &&
+    value.notes.every(isString)
+  );
+}
+
+export function isEncoderApplied(value: unknown): value is EncoderApplied {
+  return (
+    isRecord(value) &&
+    isEncoderValues(value.applied) &&
+    (value.readBack === null || isEncoderValues(value.readBack)) &&
+    (value.note === undefined || value.note === null || isString(value.note)) &&
+    Array.isArray(value.differences) &&
+    value.differences.every(
+      (difference) =>
+        isRecord(difference) &&
+        isString(difference.field) &&
+        isString(difference.wanted) &&
+        isString(difference.actual),
+    ) &&
+    typeof value.restartExpected === 'boolean'
+  );
 }

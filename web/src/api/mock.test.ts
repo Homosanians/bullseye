@@ -582,10 +582,15 @@ test('each scope lists only what may be set there, and a camera inherits until i
   const camera = await client.getCameraSettings('gate');
   const paths = (settings: Settings) => settings.values.map((value) => value.path);
 
-  expect(paths(global)).toHaveLength(29);
+  expect(paths(global)).toHaveLength(32);
   expect(paths(global)).toContain('storage.space_limit_percent');
   expect(paths(global)).not.toContain('alerts.disabled_rules');
   expect(paths(camera)).toContain('retention.total_days');
+  // The strategy is the box's (one disk, one strategy); the share and the age limit are a camera's too.
+  expect(paths(global)).toContain('retention.strategy');
+  expect(paths(camera)).not.toContain('retention.strategy');
+  expect(paths(camera)).toContain('retention.high_quality_share');
+  expect(paths(camera)).toContain('retention.max_days');
   // Certificate trust is global with a per-camera override; how cameras are found is global only.
   expect(paths(camera)).toContain('cameras.tls_trust');
   expect(paths(camera)).not.toContain('discovery.multicast');
