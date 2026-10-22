@@ -258,9 +258,9 @@ public sealed class OnvifCameraReader(OnvifConnector connect, TimeProvider time,
         // becomes the streams' own login. A camera keeps one stream login, so when profiles carry
         // different ones the most common is kept, and the profiles with another are not offered.
         (string User, string Password) onvifLogin = (userName, password);
+        // A profile whose address carries no login is dialled with the ONVIF login, so it counts as having it.
         IGrouping<(string User, string Password), (MediaProfile Profile, Uri Address, (string User, string Password)? Login)>? chosen = found
-            .Where(entry => entry.Login is not null)
-            .GroupBy(entry => entry.Login!.Value)
+            .GroupBy(entry => entry.Login ?? onvifLogin)
             .OrderByDescending(group => group.Count())
             .ThenByDescending(group => group.Key == onvifLogin)
             .FirstOrDefault();
@@ -269,11 +269,11 @@ public sealed class OnvifCameraReader(OnvifConnector connect, TimeProvider time,
             int kept = chosen.Count();
             foreach (var entry in found.ToList())
             {
-                if (entry.Login is not null && entry.Login.Value != chosen.Key)
+                if ((entry.Login ?? onvifLogin) != chosen.Key)
                 {
                     found.Remove(entry);
                     string token = StreamAddressShape.Name(entry.Profile.Token);
-                    skipped.Add(new SkippedProfile(token, ProfileSkip.OtherLogin, $"profile {token} carries a stream login unlike that of {kept} other profile(s), and a camera keeps one stream login"));
+                    skipped.Add(new SkippedProfile(token, ProfileSkip.OtherLogin, $"profile {token} would be dialled with a login unlike that of {kept} other profile(s), and a camera keeps one stream login"));
                 }
             }
         }

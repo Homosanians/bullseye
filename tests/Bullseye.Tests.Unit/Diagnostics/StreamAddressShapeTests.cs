@@ -29,7 +29,6 @@ public class StreamAddressShapeTests
     [InlineData("rtsp://192.0.2.7:554/user=sim-user_password=a_b@c%41_channel=1")]
     [InlineData("rtsp://192.0.2.7:554/live;pwd=sim-password/main")]
     [InlineData("rtsp://192.0.2.7:554/live#password=sim-password")]
-    [InlineData("rtsp://192.0.2.7:554/live/sim-user@sim-password")]
     public void A_shape_never_holds_a_user_a_password_or_the_host(string address)
     {
         string shape = StreamAddressShape.Of(address);
@@ -41,6 +40,19 @@ public class StreamAddressShapeTests
         Assert.DoesNotContain("192.0.2.7", shape, StringComparison.Ordinal);
         Assert.DoesNotContain("2001:db8", shape, StringComparison.Ordinal);
         Assert.StartsWith("rtsp://<camera>:554", shape, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("rtsp://admin:12345/xy@192.0.2.7:554/x", "rtsp://<camera>/x")]
+    [InlineData("rtsp://admin:12345/xy@192.0.2.7/x?a=1", "rtsp://<camera>/x?a=…")]
+    [InlineData("rtsp://192.0.2.7:554/live/sim-user@sim-password", "rtsp://<camera>")]
+    public void A_password_with_a_raw_slash_leaves_no_port_and_none_of_its_start(string address, string shape)
+    {
+        string said = StreamAddressShape.Of(address);
+
+        Assert.Equal(shape, said);
+        Assert.DoesNotContain("12345", said, StringComparison.Ordinal);
+        Assert.DoesNotContain("admin", said, StringComparison.Ordinal);
     }
 
     [Fact]

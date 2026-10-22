@@ -45,13 +45,28 @@ public static partial class StreamAddressShape
                 rest = rest[..fragment];
             }
 
+            // An '@' before the query ends a login. A '/' ahead of it means the login's password held a raw '/'
+            // (what stands ahead is then no host and no port), unless a login written in the path stands there
+            // (user=…_password=a@b), whose '@' belongs to the path.
+            int queryStart = rest.IndexOf('?', StringComparison.Ordinal);
+            string beforeQuery = queryStart < 0 ? rest : rest[..queryStart];
+            int at = beforeQuery.LastIndexOf('@');
+            int firstSlash = beforeQuery.IndexOf('/', StringComparison.Ordinal);
+            bool ambiguous = false;
+            if (at >= 0 && (firstSlash < 0 || at < firstSlash))
+            {
+                rest = rest[(at + 1)..];
+            }
+            else if (at >= 0 && !SecretRedactor.HoldsPasswordParameter(beforeQuery[firstSlash..at]))
+            {
+                rest = rest[(at + 1)..];
+                ambiguous = true;
+            }
+
             int authorityEnd = rest.IndexOfAny(['/', '?']);
             string authority = authorityEnd < 0 ? rest : rest[..authorityEnd];
             string afterAuthority = authorityEnd < 0 ? string.Empty : rest[authorityEnd..];
-
-            // Whatever stands before the last '@' is a login; a raw '@' later in the text is part of the path and is masked there.
-            authority = authority[(authority.LastIndexOf('@') + 1)..];
-            string port = PortOf(authority);
+            string port = ambiguous ? string.Empty : PortOf(authority);
 
             int question = afterAuthority.IndexOf('?', StringComparison.Ordinal);
             string path = question < 0 ? afterAuthority : afterAuthority[..question];

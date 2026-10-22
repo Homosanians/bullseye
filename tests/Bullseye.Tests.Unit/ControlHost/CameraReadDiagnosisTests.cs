@@ -30,6 +30,7 @@ public class CameraReadDiagnosisTests
         ["192.0.2.116"] = SimulatedCamera.Cam1 with { HasSecondMediaService = false, Profiles = [] },
         ["192.0.2.122"] = SimulatedCamera.Cam1 with { Profiles = [] },
         ["192.0.2.123"] = SimulatedCamera.Cam1 with { RefusesFirstMediaService = true },
+        ["192.0.2.125"] = SimulatedCamera.Cam1 with { Profiles = [Profile("a", "H264", "a?user=xuser&pwd=xpass"), Profile("b", "H264", "b"), Profile("c", "H264", "c")] },
         ["192.0.2.124"] = SimulatedCamera.Cam1 with { RefusesFirstMediaService = true, HasSecondMediaService = false },
         ["192.0.2.117"] = SimulatedCamera.Cam1 with { Profiles = [Profile("main", "H264", "a?user=one&pwd=1"), Profile("sub", "H264", "b?user=one&pwd=1"), Profile("third", "H264", "c?user=two&pwd=2")] },
         ["192.0.2.118"] = SimulatedCamera.Cam1 with { Profiles = [Profile("main", string.Empty, "main")] },
@@ -192,7 +193,23 @@ public class CameraReadDiagnosisTests
         Assert.Equal(["main", "sub"], body.GetProperty("profiles").EnumerateArray().Select(profile => profile.GetProperty("token").GetString()));
         PendingAdoption adoption = host.Services.GetRequiredService<AdoptionService>().Find(body.GetProperty("id").GetString()!)!;
         Assert.Equal(("one", "1"), (adoption.StreamUserName, adoption.StreamPassword));
-        Assert.Contains(host.Logs.Lines, line => line.Message.Contains("profile third carries a stream login unlike that of 2 other profile(s)", StringComparison.Ordinal));
+        Assert.Contains(host.Logs.Lines, line => line.Message.Contains("profile third would be dialled with a login unlike that of 2 other profile(s)", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Profiles_without_a_login_count_as_having_the_onvif_login_and_the_one_with_another_is_dropped()
+    {
+        (ControlHostFixture host, HttpStatusCode status, JsonElement body, string text) = await StartAsync("192.0.2.125");
+        await using ControlHostFixture owned = host;
+
+        Assert.Equal(HttpStatusCode.Created, status);
+        Assert.Equal(["b", "c"], body.GetProperty("profiles").EnumerateArray().Select(profile => profile.GetProperty("token").GetString()));
+        PendingAdoption adoption = host.Services.GetRequiredService<AdoptionService>().Find(body.GetProperty("id").GetString()!)!;
+        Assert.Null(adoption.StreamLogin);
+        Assert.Equal(("viewer", Password), (adoption.StreamUserName, adoption.StreamPassword));
+        Assert.Contains(host.Logs.Lines, line => line.Message.Contains("profile a would be dialled with a login unlike that of 2 other profile(s)", StringComparison.Ordinal));
+        Assert.DoesNotContain("xuser", text + host.Logs.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain("xpass", text + host.Logs.Text, StringComparison.Ordinal);
     }
 
     [Fact]
