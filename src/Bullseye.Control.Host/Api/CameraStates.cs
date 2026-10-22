@@ -39,6 +39,7 @@ public sealed class CameraStates(TimeProvider time)
         return DeviceApi.Model(camera, status, settings, InputOf(camera, status, known.NeedsLogin.Contains(camera.Id)));
     }
 
+    // TODO(1b Task 10): read the offline delay from events.offline_after (global, per-camera override) instead of the 60 s default.
     /// <summary>Notes whether the camera is receiving now and says since when it has not been.</summary>
     public CameraStateInput InputOf(CameraRecord camera, Wire.StatusReply? status, bool needsLogin)
     {
