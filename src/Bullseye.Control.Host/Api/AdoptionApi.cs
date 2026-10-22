@@ -370,7 +370,7 @@ public static class AdoptionApi
             outcome.Passed));
     }
 
-    private static async Task<IResult> ConfirmAsync(string id, HttpContext context, AdoptionService adoptions, SettingsStore settings, MediaLink link, CameraCertificateWatch watch)
+    private static async Task<IResult> ConfirmAsync(string id, HttpContext context, AdoptionService adoptions, SettingsStore settings, MediaLink link, CameraStates states, CameraCertificateWatch watch)
     {
         ConfirmOutcome outcome;
         try
@@ -409,7 +409,7 @@ public static class AdoptionApi
         watch.Wake();
 
         // Relative to adoptions/{id}/confirm, so it resolves to devices/{id} under any base path.
-        return Results.Created($"../../devices/{camera.Id}", DeviceApi.Model(camera, known.Reachable ? known.Status : null, settings.Snapshot().Resolve(camera.Id).Settings));
+        return Results.Created($"../../devices/{camera.Id}", states.Model(camera, known, settings.Snapshot().Resolve(camera.Id).Settings));
     }
 
     private static AdoptionModel Model(PendingAdoption adoption)
