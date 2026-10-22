@@ -16,6 +16,13 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+const focusTarget = (visible: boolean) =>
+  ({
+    matches: (selector: string) => selector === ':focus-visible' && visible,
+  }) as unknown as EventTarget;
+const keyboard = focusTarget(true);
+const pointerFocus = focusTarget(false);
+
 const run = (...events: EngagementEvent[]): Engagement =>
   events.reduce<Engagement>(reduceEngagement, IDLE);
 
@@ -49,6 +56,22 @@ describe('what draws attention to a tile', () => {
     });
     expect(isEngaged(result.current.engagement)).toBe(false);
     expect(TAP_SHOW_MS).toBe(3000);
+  });
+
+  test('a tap that also focuses the button does not keep the name up past three seconds', () => {
+    vi.useFakeTimers();
+    const { result } = renderHook(() => useEngagement());
+    act(() => {
+      result.current.handlers.onPointerDown({ pointerType: 'touch' });
+      result.current.handlers.onFocus({ target: pointerFocus });
+    });
+    expect(isEngaged(result.current.engagement)).toBe(true);
+    act(() => {
+      vi.advanceTimersByTime(TAP_SHOW_MS);
+    });
+    expect(isEngaged(result.current.engagement)).toBe(false);
+    // The label of the engagement is hidden again for a live tile on hover.
+    expect(labelView('hover', true, isEngaged(result.current.engagement)).visible).toBe(false);
   });
 
   test('a second tap starts the three seconds again', () => {
@@ -92,7 +115,7 @@ describe('what draws attention to a tile', () => {
     const child = document.createElement('button');
     inside.append(child);
     act(() => {
-      result.current.handlers.onFocus();
+      result.current.handlers.onFocus({ target: keyboard });
     });
     act(() => {
       result.current.handlers.onBlur({ relatedTarget: child, currentTarget: inside });

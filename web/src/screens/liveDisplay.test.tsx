@@ -139,6 +139,12 @@ test('on hover, the keyboard focus on a tile shows its name too', async () => {
     expect(captionOf(gate)).not.toHaveAttribute('data-visible');
   });
 
+  // jsdom does not know which focus came by keyboard: this one did.
+  // eslint-disable-next-line @typescript-eslint/unbound-method
+  const matches = Element.prototype.matches;
+  vi.spyOn(Element.prototype, 'matches').mockImplementation(function (this: Element, selector) {
+    return selector === ':focus-visible' || matches.call(this, selector);
+  });
   act(() => {
     within(gate).getByRole('button', { name: 'Show Gate large' }).focus();
   });
@@ -417,6 +423,10 @@ test('a viewer who may not change global settings sees them read-only, and nothi
 
   // The refusal puts the old value back and turns the controls read-only, with the note.
   expect(await within(dialog).findByText(READ_ONLY_NOTE)).toBeInTheDocument();
+  // The pressed control is disabled now; the focus is on the panel, not dropped to the page.
+  await waitFor(() => {
+    expect(dialog).toHaveFocus();
+  });
   expect(within(dialog).getByRole('radio', { name: 'Always' })).toBeChecked();
   expect(within(dialog).getByRole('radio', { name: 'Off' })).toBeDisabled();
   expect(within(dialog).getByRole('switch', { name: 'Seamless tiles' })).toBeDisabled();

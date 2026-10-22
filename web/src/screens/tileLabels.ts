@@ -84,6 +84,17 @@ export function labelView(mode: LabelMode, live: boolean, engaged: boolean): Lab
   return { visible: false, name: true, status: false, badge: false };
 }
 
+/** True when the focus came by keyboard (`:focus-visible`); a browser without it counts as keyboard. */
+function keyboardFocus(target: EventTarget): boolean {
+  const element = target as Partial<Element>;
+  if (typeof element.matches !== 'function') return true;
+  try {
+    return element.matches(':focus-visible');
+  } catch {
+    return true;
+  }
+}
+
 /**
  * Follows what draws attention to a tile: spread `handlers` on the tile's element. A tap on a
  * touch screen counts for TAP_SHOW_MS. Only a mouse or pen counts as hovering: a touch also
@@ -116,8 +127,10 @@ export function useEngagement() {
     onPointerDown: (event: { pointerType: string }) => {
       if (event.pointerType === 'touch') tap();
     },
-    onFocus: () => {
-      dispatch('focusIn');
+    onFocus: (event: { target: EventTarget }) => {
+      // Only the keyboard's focus engages: a tap or a click focuses the button over the picture
+      // too, and must not keep the label up past the tap's three seconds.
+      if (keyboardFocus(event.target)) dispatch('focusIn');
     },
     onBlur: (event: {
       relatedTarget: EventTarget | null;

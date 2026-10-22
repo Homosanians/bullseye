@@ -1,5 +1,5 @@
 import { SlidersHorizontal } from 'lucide-react';
-import { useId, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode, type Ref } from 'react';
 import { createPortal } from 'react-dom';
 import { PHONE_QUERY, STACKED_QUERY } from '../breakpoints';
 import { BottomSheet } from '../components/BottomSheet';
@@ -50,12 +50,13 @@ interface BodyProps {
   readOnly: boolean;
   onChange: (path: GlobalLivePath, value: boolean | string) => void;
   failed: boolean;
+  bodyRef: Ref<HTMLDivElement>;
 }
 
 /** The controls: the same settings as Settings › General › Live view, read and written the same way. */
-function Body({ settings, readOnly, onChange, failed }: BodyProps) {
+function Body({ settings, readOnly, onChange, failed, bodyRef }: BodyProps) {
   return (
-    <div className={styles.optionsBody}>
+    <div ref={bodyRef} className={styles.optionsBody}>
       <Row label="Labels">
         <SegmentedControl
           label="Labels"
@@ -127,11 +128,14 @@ function Body({ settings, readOnly, onChange, failed }: BodyProps) {
 /** The popover on a wide screen: under its button, over a clear layer that takes a press outside. */
 function Popover({
   anchor,
+  measure,
   titleId,
   onClose,
   children,
 }: {
   anchor: DOMRect | null;
+  /** Where the button is now, for when the window is resized. */
+  measure: () => DOMRect | null;
   titleId: string;
   onClose: () => void;
   children: ReactNode;
@@ -139,10 +143,24 @@ function Popover({
   const layer = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   useFocusTrap(layer, panel, { onEscape: onClose });
-  const rect = anchor;
-  const width = 320;
-  const left = rect ? Math.max(8, Math.min(rect.left, window.innerWidth - width - 8)) : 8;
-  const top = rect ? rect.bottom + 4 : 48;
+  const [rect, setRect] = useState(anchor);
+  const [view, setView] = useState({ width: window.innerWidth, height: window.innerHeight });
+  // A resize moves the button and the edges: the panel is placed again.
+  useEffect(() => {
+    const place = () => {
+      setRect(measure());
+      setView({ width: window.innerWidth, height: window.innerHeight });
+    };
+    window.addEventListener('resize', place);
+    return () => {
+      window.removeEventListener('resize', place);
+    };
+  }, [measure]);
+  const width = Math.min(320, view.width - 16);
+  const left = rect ? Math.max(8, Math.min(rect.left, view.width - width - 8)) : 8;
+  // Under the button, but never lower than leaves room for a scrolling panel of 160 px.
+  const top = Math.max(8, Math.min(rect ? rect.bottom + 4 : 48, view.height - 160));
+  const maxHeight = view.height - top - 8;
   return createPortal(
     // A press outside the panel closes it; Escape does the same for the keyboard.
     // eslint-disable-next-line jsx-a11y/no-static-element-interactions
@@ -160,7 +178,7 @@ function Popover({
         aria-labelledby={titleId}
         tabIndex={-1}
         className={styles.optionsPopover}
-        style={{ left, top, width }}
+        style={{ left, top, width, maxHeight, overflowY: 'auto' }}
       >
         <h2 id={titleId} className={styles.optionsTitle}>
           View options
@@ -207,7 +225,24 @@ export function ViewOptions({ settings, className }: ViewOptionsProps) {
   const close = () => {
     setOpen(false);
   };
-  const body = <Body settings={settings} readOnly={readOnly} onChange={onChange} failed={failed} />;
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const body = (
+    <Body
+      settings={settings}
+      readOnly={readOnly}
+      onChange={onChange}
+      failed={failed}
+      bodyRef={bodyRef}
+    />
+  );
+  // The control that was pressed is disabled now: the focus goes to the panel, never to the page.
+  useEffect(() => {
+    if (!readOnly) return;
+    const panel = bodyRef.current?.closest<HTMLElement>('[role="dialog"]');
+    if (panel && !panel.contains(document.activeElement)) panel.focus();
+    else if (panel && document.activeElement?.matches(':disabled')) panel.focus();
+  }, [readOnly]);
+  const measure = useCallback(() => trigger.current?.getBoundingClientRect() ?? null, []);
 
   return (
     <>
@@ -234,7 +269,7 @@ export function ViewOptions({ settings, className }: ViewOptionsProps) {
               {body}
             </BottomSheet>
           ) : (
-            <Popover anchor={anchor} titleId={titleId} onClose={close}>
+            <Popover anchor={anchor} measure={measure} titleId={titleId} onClose={close}>
               {body}
             </Popover>
           )}

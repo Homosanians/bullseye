@@ -173,7 +173,13 @@ const DEFAULT_GLOBAL: GlobalValues = {
  */
 export function useLiveSettings(deviceIds: readonly string[]): LiveSettings {
   const api = useApi();
-  const [global, setGlobal] = useState<GlobalValues | null>(null);
+  const [global, setGlobalState] = useState<GlobalValues | null>(null);
+  /** The global values as last set, for `change` to read the value it replaces. */
+  const current = useRef<GlobalValues>(DEFAULT_GLOBAL);
+  const setGlobal = useCallback((next: GlobalValues) => {
+    current.current = next;
+    setGlobalState(next);
+  }, []);
   const [globalDone, setGlobalDone] = useState(false);
   const [cameras, setCameras] = useState<Readonly<Record<string, CameraValues>>>({});
   const [done, setDone] = useState<ReadonlySet<string>>(new Set());
@@ -206,7 +212,7 @@ export function useLiveSettings(deviceIds: readonly string[]): LiveSettings {
         if (alive.current) setGlobalDone(true);
       },
     );
-  }, [api]);
+  }, [api, setGlobal]);
 
   const key = deviceIds.join('\n');
   useEffect(() => {
@@ -247,25 +253,20 @@ export function useLiveSettings(deviceIds: readonly string[]): LiveSettings {
       const field = GLOBAL_KEYS[path];
       const ask = ++counter.current;
       latest.current.set(path, ask);
-      let before: GlobalValues[typeof field] | undefined;
-      setGlobal((last) => {
-        const base = last ?? DEFAULT_GLOBAL;
-        before = base[field];
-        return { ...base, [field]: coerce(path, value) };
-      });
+      const before = current.current[field];
+      setGlobal({ ...current.current, [field]: coerce(path, value) });
       try {
         await api.updateSettings({ values: { [path]: value } });
         return 'saved';
       } catch (error) {
         // Put the old value back, unless a newer choice of the same setting was made meanwhile.
-        if (alive.current && latest.current.get(path) === ask && before !== undefined) {
-          const back = before;
-          setGlobal((last) => ({ ...(last ?? DEFAULT_GLOBAL), [field]: back }));
+        if (alive.current && latest.current.get(path) === ask) {
+          setGlobal({ ...current.current, [field]: before });
         }
         return error instanceof ApiError && error.status === 403 ? 'forbidden' : 'failed';
       }
     },
-    [api],
+    [api, setGlobal],
   );
 
   const resolved = key === '' || (globalDone && key.split('\n').every((id) => done.has(id)));
