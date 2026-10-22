@@ -677,7 +677,10 @@ test('choosing a day plays from the start of that day', async () => {
   await waitFor(() => {
     expect(seek).toHaveBeenCalledWith(Date.parse('2026-10-11T00:00:00Z'));
   });
-  expect(window.location.hash).toBe(`#/live/gate?at=${Date.parse('2026-10-11T00:00:00Z')}`);
+  // The address is written after the seek starts; wait for it rather than read it at once.
+  await waitFor(() => {
+    expect(window.location.hash).toBe(`#/live/gate?at=${Date.parse('2026-10-11T00:00:00Z')}`);
+  });
   expect(await within(gate()).findByText('Playback · 12:00:00 AM')).toBeInTheDocument();
 });
 
