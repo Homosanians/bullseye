@@ -36,12 +36,7 @@ export interface Engagement {
 export const IDLE: Engagement = { pointer: false, focus: false, tapped: false };
 
 export type EngagementEvent =
-  | 'pointerEnter'
-  | 'pointerLeave'
-  | 'focusIn'
-  | 'focusOut'
-  | 'tap'
-  | 'tapEnd';
+  'pointerEnter' | 'pointerLeave' | 'focusIn' | 'focusOut' | 'tap' | 'tapEnd';
 
 export function reduceEngagement(state: Engagement, event: EngagementEvent): Engagement {
   switch (event) {

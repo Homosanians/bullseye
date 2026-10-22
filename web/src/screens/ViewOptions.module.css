@@ -1,5 +1,5 @@
 /* The View options button and its popover or sheet (Task 63). */
-.button {
+.optionsButton {
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
@@ -14,35 +14,35 @@
   cursor: pointer;
 }
 
-.button:hover {
+.optionsButton:hover {
   background: var(--color-surface-hover);
 }
 
-.button[aria-expanded='true'] {
+.optionsButton[aria-expanded='true'] {
   background: var(--color-surface-control);
 }
 
 /* On a phone the icon stands for the words, in a target of the touch size. */
 @media (max-width: 599px) {
-  .button {
+  .optionsButton {
     min-width: var(--size-touch);
     height: var(--size-touch);
     justify-content: center;
   }
 
-  .buttonText {
+  .optionsButtonText {
     display: none;
   }
 }
 
 /* Clear, over the page: it takes a press outside the popover. */
-.layer {
+.optionsLayer {
   position: fixed;
   inset: 0;
   z-index: 100;
 }
 
-.popover {
+.optionsPopover {
   position: fixed;
   max-width: calc(100vw - 16px);
   max-height: calc(100vh - 16px);
@@ -55,36 +55,36 @@
   box-shadow: var(--shadow-modal);
 }
 
-.popover:focus-visible {
+.optionsPopover:focus-visible {
   outline: 0;
 }
 
-.title {
+.optionsTitle {
   margin: 0 0 var(--space-3);
   font-size: var(--font-size-md);
   font-weight: var(--font-weight-bold);
 }
 
-.body {
+.optionsBody {
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
   min-width: 0;
 }
 
-.row {
+.optionsRow {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
   min-width: 0;
 }
 
-.rowLabel {
+.optionsRowLabel {
   font-size: var(--font-size-sm);
   color: var(--color-text-secondary);
 }
 
-.note {
+.optionsNote {
   margin: 0;
   font-size: var(--font-size-sm);
   color: var(--color-text-tertiary-small);

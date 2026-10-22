@@ -431,16 +431,20 @@ export function LiveTile({
     store: zoomStore,
     picture: pictureRef,
     layer: layerRef,
-  } = useStageZoom(staged, () => {
-    const video = recording
-      ? (recordedVideo?.current ?? null)
-      : ([first.current, second.current].find((candidate) =>
-          candidate?.hasAttribute('data-front'),
-        ) ?? null);
-    return video && video.videoWidth > 0 && video.videoHeight > 0
-      ? { width: video.videoWidth, height: video.videoHeight }
-      : null;
-  }, fit);
+  } = useStageZoom(
+    staged,
+    () => {
+      const video = recording
+        ? (recordedVideo?.current ?? null)
+        : ([first.current, second.current].find((candidate) =>
+            candidate?.hasAttribute('data-front'),
+          ) ?? null);
+      return video && video.videoWidth > 0 && video.videoHeight > 0
+        ? { width: video.videoWidth, height: video.videoHeight }
+        : null;
+    },
+    fit,
+  );
   const zoomedIn = useZoomedIn(zoomStore);
   const zoomed = useSyncExternalStore(zoomStore.subscribe, () => isZoomed(zoomStore.get()));
   /** The switch to main for a zoom was made (once per zoom): a later LQ is the viewer's. */
@@ -749,7 +753,6 @@ export function LiveTile({
   return (
     // The figure only listens, to know when the pointer, the focus or a tap is on the tile; it
     // is no control (the button over the picture is).
-    // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
     <figure
       ref={figure}
       className={staged ? `${styles.tile} ${styles.tileStaged}` : styles.tile}

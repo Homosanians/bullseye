@@ -23,13 +23,14 @@ const QUALITY_CHOICES = [
 export const READ_ONLY_NOTE = 'Ask an admin to change these.';
 export const SAVE_FAILED_NOTE = 'The change could not be saved.';
 
-const plural = (count: number) => (count === 1 ? '1 camera has its own' : `${count} cameras have their own`);
+const plural = (count: number) =>
+  count === 1 ? '1 camera has its own' : `${count} cameras have their own`;
 
 /** The note under a setting that cameras can override, with the way to the Settings. */
 function OwnNote({ count }: { count: number }) {
   if (count === 0) return null;
   return (
-    <p className={styles.note}>
+    <p className={styles.optionsNote}>
       {plural(count)}. <a href={`${areaHref('settings')}/general`}>Settings</a>
     </p>
   );
@@ -37,8 +38,8 @@ function OwnNote({ count }: { count: number }) {
 
 function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className={styles.row}>
-      <span className={styles.rowLabel}>{label}</span>
+    <div className={styles.optionsRow}>
+      <span className={styles.optionsRowLabel}>{label}</span>
       {children}
     </div>
   );
@@ -54,7 +55,7 @@ interface BodyProps {
 /** The controls: the same settings as Settings › General › Live view, read and written the same way. */
 function Body({ settings, readOnly, onChange, failed }: BodyProps) {
   return (
-    <div className={styles.body}>
+    <div className={styles.optionsBody}>
       <Row label="Labels">
         <SegmentedControl
           label="Labels"
@@ -110,12 +111,12 @@ function Body({ settings, readOnly, onChange, failed }: BodyProps) {
         <OwnNote count={settings.overrides.quality} />
       </Row>
       {readOnly && (
-        <p className={styles.note} role="status">
+        <p className={styles.optionsNote} role="status">
           {READ_ONLY_NOTE}
         </p>
       )}
       {failed && !readOnly && (
-        <p className={styles.note} role="alert">
+        <p className={styles.optionsNote} role="alert">
           {SAVE_FAILED_NOTE}
         </p>
       )}
@@ -130,7 +131,7 @@ function Popover({
   onClose,
   children,
 }: {
-  anchor: HTMLElement | null;
+  anchor: DOMRect | null;
   titleId: string;
   onClose: () => void;
   children: ReactNode;
@@ -138,7 +139,7 @@ function Popover({
   const layer = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   useFocusTrap(layer, panel, { onEscape: onClose });
-  const rect = anchor?.getBoundingClientRect();
+  const rect = anchor;
   const width = 320;
   const left = rect ? Math.max(8, Math.min(rect.left, window.innerWidth - width - 8)) : 8;
   const top = rect ? rect.bottom + 4 : 48;
@@ -147,7 +148,7 @@ function Popover({
     // eslint-disable-next-line jsx-a11y/no-static-element-interactions
     <div
       ref={layer}
-      className={styles.layer}
+      className={styles.optionsLayer}
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}
@@ -158,10 +159,10 @@ function Popover({
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
-        className={styles.popover}
+        className={styles.optionsPopover}
         style={{ left, top, width }}
       >
-        <h2 id={titleId} className={styles.title}>
+        <h2 id={titleId} className={styles.optionsTitle}>
           View options
         </h2>
         {children}
@@ -185,6 +186,8 @@ export interface ViewOptionsProps {
  */
 export function ViewOptions({ settings, className }: ViewOptionsProps) {
   const [open, setOpen] = useState(false);
+  /** Where the button was when it was pressed: the popover opens under it. */
+  const [anchor, setAnchor] = useState<DOMRect | null>(null);
   const [readOnly, setReadOnly] = useState(false);
   const [failed, setFailed] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -211,17 +214,18 @@ export function ViewOptions({ settings, className }: ViewOptionsProps) {
       <button
         ref={trigger}
         type="button"
-        className={className ? `${styles.button} ${className}` : styles.button}
+        className={className ? `${styles.optionsButton} ${className}` : styles.optionsButton}
         aria-label="View options"
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-controls={open ? panelId : undefined}
         onClick={() => {
+          setAnchor(trigger.current?.getBoundingClientRect() ?? null);
           setOpen((was) => !was);
         }}
       >
         <Icon icon={SlidersHorizontal} size="sm" />
-        <span className={styles.buttonText}>View options</span>
+        <span className={styles.optionsButtonText}>View options</span>
       </button>
       {open && (
         <div id={panelId}>
@@ -230,7 +234,7 @@ export function ViewOptions({ settings, className }: ViewOptionsProps) {
               {body}
             </BottomSheet>
           ) : (
-            <Popover anchor={trigger.current} titleId={titleId} onClose={close}>
+            <Popover anchor={anchor} titleId={titleId} onClose={close}>
               {body}
             </Popover>
           )}

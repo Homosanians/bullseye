@@ -293,7 +293,9 @@ export function useLiveSettings(deviceIds: readonly string[]): LiveSettings {
       // the camera's merged answer stands.
       qualityOf: (deviceId) => {
         const camera = cameras[deviceId];
-        return camera?.ownQuality ?? (global ? global.quality : (camera?.quality ?? DEFAULT_QUALITY));
+        return (
+          camera?.ownQuality ?? (global ? global.quality : (camera?.quality ?? DEFAULT_QUALITY))
+        );
       },
       fitOf: (deviceId) => {
         const camera = cameras[deviceId];
@@ -304,7 +306,10 @@ export function useLiveSettings(deviceIds: readonly string[]): LiveSettings {
 }
 
 /** A value as the setting's own type. */
-function coerce(path: GlobalLivePath, value: boolean | string): boolean | LiveQuality | LabelMode | PictureFit {
+function coerce(
+  path: GlobalLivePath,
+  value: boolean | string,
+): boolean | LiveQuality | LabelMode | PictureFit {
   switch (path) {
     case 'liveview.seamless_tiles':
     case 'liveview.dim_when_catching_up':

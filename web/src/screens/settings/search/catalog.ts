@@ -426,7 +426,16 @@ export const CATALOG: readonly CatalogEntry[] = [
     label: 'Labels',
     help: LABELS_INFO,
     options: ['Always', 'On hover', 'Off'],
-    keywords: ['camera name', 'status', 'live', 'catching up', 'badge', 'hover', 'overlay', 'caption'],
+    keywords: [
+      'camera name',
+      'status',
+      'live',
+      'catching up',
+      'badge',
+      'hover',
+      'overlay',
+      'caption',
+    ],
   },
   {
     key: 'liveview.dim_when_catching_up',
