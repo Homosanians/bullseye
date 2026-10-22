@@ -1,4 +1,4 @@
-import { act, render, screen, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { createApiClient } from './api/client';
@@ -127,4 +127,59 @@ test('on a tablet the navigation is still the rail, its names tooltips', () => {
   const rail = screen.getByRole('navigation', { name: 'Main' });
   expect(within(rail).getAllByRole('link')).toHaveLength(7);
   expect(within(rail).getByRole('link', { name: 'Live' })).toHaveAttribute('title', 'Live');
+});
+
+test('the one-camera view in Playback makes Recordings the current item, and Live the view live', async () => {
+  viewportWidth(1280);
+  window.location.hash = '#/live/cam1?at=1700000000000';
+  renderApp();
+
+  const rail = screen.getByRole('navigation', { name: 'Main' });
+  expect(within(rail).getByRole('link', { name: 'Recordings' })).toHaveAttribute(
+    'aria-current',
+    'page',
+  );
+  expect(within(rail).getByRole('link', { name: 'Live' })).not.toHaveAttribute('aria-current');
+
+  act(() => {
+    window.location.hash = '#/live/cam1';
+  });
+  await waitFor(() => {
+    expect(within(rail).getByRole('link', { name: 'Live' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+  });
+  expect(within(rail).getByRole('link', { name: 'Recordings' })).not.toHaveAttribute(
+    'aria-current',
+  );
+
+  act(() => {
+    window.location.hash = '#/live/cam1?at=1700000000000';
+  });
+  await waitFor(() => {
+    expect(within(rail).getByRole('link', { name: 'Recordings' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+  });
+});
+
+test('on a phone the bottom bar follows the mode the same way', async () => {
+  viewportWidth(390);
+  window.location.hash = '#/live/cam1?at=1700000000000';
+  renderApp();
+
+  const nav = screen.getByRole('navigation', { name: 'Main' });
+  expect(within(nav).getByRole('link', { name: 'Recordings' })).toHaveAttribute(
+    'aria-current',
+    'page',
+  );
+  expect(within(nav).getByRole('link', { name: 'Live' })).not.toHaveAttribute('aria-current');
+  act(() => {
+    window.location.hash = '#/live/cam1';
+  });
+  await waitFor(() => {
+    expect(within(nav).getByRole('link', { name: 'Live' })).toHaveAttribute('aria-current', 'page');
+  });
 });

@@ -11,6 +11,7 @@ import { ThemeToggle } from './components/ThemeToggle';
 import { TopBar } from './components/TopBar';
 import type { Session } from './api/types';
 import { AREAS, DEFAULT_AREA_ID, areaHref, type Area } from './screens/areas';
+import { atIn } from './screens/liveAddress';
 import { HealthIndicator } from './screens/HealthIndicator';
 import { isSearchShortcut, requestSearch } from './screens/settings/search/shortcut';
 import { MoreAccount } from './screens/MoreAccount';
@@ -85,6 +86,8 @@ export function App({
     ? undefined
     : (AREAS.find((candidate) => candidate.id === areaId) ??
       AREAS.find((candidate) => candidate.id === DEFAULT_AREA_ID));
+  // The one-camera view in Playback (`?at=`) is the Recordings place, though its address is the live area's.
+  const activeId = area?.id === 'live' && atIn(path) !== null ? 'timeline' : (area?.id ?? null);
   const title = showGallery ? 'Components' : (area?.label ?? '');
   const Screen = area?.screen;
   const main = useRef<HTMLElement>(null);
@@ -127,9 +130,7 @@ export function App({
         {!phone && <ThemeToggle />}
         {!phone && <UserMenu userName={session.userName ?? ''} onSignOut={onSignOut} />}
       </TopBar>
-      {!phone && (
-        <IconRail items={MAIN_ITEMS} footerItems={FOOTER_ITEMS} activeId={area?.id ?? null} />
-      )}
+      {!phone && <IconRail items={MAIN_ITEMS} footerItems={FOOTER_ITEMS} activeId={activeId} />}
       <main ref={main} tabIndex={-1} className={styles.main}>
         <h1 className="sr-only">{title}</h1>
         {/* A screen that throws must not take the shell with it; another area starts clean. */}
@@ -146,7 +147,7 @@ export function App({
         <BottomNav
           items={BAR_ITEMS}
           moreItems={MORE_ITEMS}
-          activeId={area?.id ?? null}
+          activeId={activeId}
           more={<MoreAccount userName={session.userName ?? ''} onSignOut={onSignOut} />}
         />
       )}

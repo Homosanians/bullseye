@@ -112,7 +112,7 @@ test('the tooltip says what exists at the time: both qualities, low only, nothin
   expect(text(25)).toBe('Both qualities');
   expect(text(50)).toBe('Low quality only');
   expect(text(2)).toBe('Nothing recorded');
-  expect(text(29.5, lost)).toBe('Footage lost: the disk was too slow');
+  expect(text(29.5, lost)).toBe('Lost: the disk was too slow');
   expect(describeTrackAt(q, [], TOP + MINUTE, TOP)).toBe('In the future');
   // High quality without low is said too, for a camera that has both streams.
   const mainOnly = qualitiesOf(
@@ -128,7 +128,7 @@ test('a pointer a pixel from a thin tick is on it', () => {
   const moment = TOP - 30 * MINUTE + 25_000;
 
   expect(describeTrackAt(q, lost, moment, TOP)).toBe('Both qualities');
-  expect(describeTrackAt(q, lost, moment, TOP, 30_000)).toBe('Footage lost: the disk was too slow');
+  expect(describeTrackAt(q, lost, moment, TOP, 30_000)).toBe('Lost: the disk was too slow');
 });
 
 test('a camera with one stream is recorded or not', () => {

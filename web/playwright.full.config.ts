@@ -7,6 +7,8 @@ const pin = process.env.BULLSEYE_E2E_CERT_SPKI;
 
 export default defineConfig({
   testDir: 'e2e-full',
+  // BULLSEYE_E2E_GREP runs the tests whose title matches (one file's worth against a running box).
+  grep: process.env.BULLSEYE_E2E_GREP ? new RegExp(process.env.BULLSEYE_E2E_GREP) : undefined,
   fullyParallel: false,
   workers: 1,
   forbidOnly: Boolean(process.env.CI),
