@@ -192,7 +192,7 @@ function useCameraShares(cameraIds: readonly string[]): ReadonlyMap<string, numb
   useEffect(() => {
     if (key === '') return;
     let alive = true;
-    Promise.all(
+    void Promise.all(
       key.split('\n').map((id) =>
         api.getCameraSettings(id).then(
           (settings) => {
