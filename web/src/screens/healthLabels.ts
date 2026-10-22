@@ -33,6 +33,7 @@ export const HEALTH_LABELS: Readonly<Record<string, string>> = {
   'write-queue-budget-too-small': 'Write queue too small for a camera',
   'index-incomplete': 'Recordings cannot all be read',
   'retention-short-history': 'Short recording history',
+  'camera-clock-rate-corrected': 'Camera clock corrected',
 };
 
 export const GENERIC_HEALTH_LABEL = 'Needs attention';

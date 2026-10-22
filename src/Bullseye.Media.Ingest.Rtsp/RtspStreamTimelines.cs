@@ -14,6 +14,7 @@ public sealed class RtspStreamTimelines
     private readonly Lock _gate = new();
     private StreamTimeline? _audio;
     private int _audioClockRate;
+    private TimestampPolicy _policy;
 
     /// <param name="clock">The process-wide clock.</param>
     /// <param name="video">The video timeline to continue, or null to start a new one.</param>
@@ -22,9 +23,57 @@ public sealed class RtspStreamTimelines
         ArgumentNullException.ThrowIfNull(clock);
         _clock = clock;
         Video = video ?? new StreamTimeline(clock);
+        _policy = Video.Policy;
     }
 
     public StreamTimeline Video { get; }
+
+    /// <summary>
+    /// <c>cameras.timestamps</c> for both tracks. May be set from any thread; it takes effect at the next keyframe of the
+    /// stream, and for audio at its next frame.
+    /// </summary>
+    public TimestampPolicy Policy
+    {
+        get => Video.Policy;
+        set
+        {
+            Video.Policy = value;
+            lock (_gate)
+            {
+                _policy = value;
+                if (_audio is not null)
+                {
+                    _audio.Policy = value;
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// What is done about the camera's clock: the video's when that is corrected, else the audio's. May be read from any
+    /// thread. The media rate is that of the track that is named.
+    /// </summary>
+    public ClockCorrection Correction
+    {
+        get
+        {
+            ClockCorrection video = Video.Correction;
+            if (video.IsActive)
+            {
+                return video;
+            }
+
+            lock (_gate)
+            {
+                return _audio?.Correction ?? ClockCorrection.None;
+            }
+        }
+    }
+
+    /// <summary>When the clock of a track was last told of in the log, so that it is told of again every hour and not at every session.</summary>
+    internal LineLimit VideoCorrectionLine;
+
+    internal LineLimit AudioCorrectionLine;
 
     /// <summary>
     /// Called when a new session begins. A camera's RTP timestamps start anywhere in each
@@ -53,7 +102,7 @@ public sealed class RtspStreamTimelines
             {
                 // Never before a time the old timeline handed out: the new one starts at the clock,
                 // which the old one followed.
-                _audio = new StreamTimeline(_clock, clockRate);
+                _audio = new StreamTimeline(_clock, clockRate, policy: _policy);
                 _audioClockRate = clockRate;
             }
 

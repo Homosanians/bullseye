@@ -287,6 +287,17 @@ wrong. Four of its kinds need a word here:
   low quality recording history of a camera, at the rate it writes, is under a day; it clears
   above a day and a half. The disk is small for the cameras: add disk space, lower the cameras'
   bitrate, or move the slider in Settings toward longer history.
+- `camera-clock-rate-corrected`: an information alert naming a camera whose media clock runs at the
+  wrong rate. Cheap firmware often stamps video as if time passed at half the speed (or twice the
+  speed) of real time; footage would then be stored as holes, play back too fast, and live view would
+  never catch up. The recorder measures the rate over the first minute or two and, when it is steadily
+  more than 2 % off, scales the camera's timestamps by it, so a minute of real time is a minute of
+  footage. The footage of that first minute or two stays as it was recorded (one gap or overlap on the
+  timeline, at the moment the correction starts). A camera whose rate keeps changing has its frames
+  stamped by the time they arrive instead. Nothing needs to be done; the alert clears when the camera's
+  clock comes right. The setting `cameras.timestamps` (global, with a camera override) can force
+  `camera` (always trust the camera's timestamps) or `arrival` (always use the arrival time); the
+  default is `auto`.
 - `configuration-not-saved`: the recorder runs the newest settings but could not save them in
   `/data`, so after a restart it would begin with older ones until the control plane connects.
   Check that the `data` volume has free space and belongs to user id 1654.
