@@ -154,7 +154,7 @@
 .toastCorner {
   position: fixed;
   right: var(--space-4);
-  bottom: var(--space-4);
+  bottom: calc(var(--space-4) + var(--shell-bottom));
   z-index: 50;
 }
 
@@ -179,7 +179,7 @@
 }
 
 /* On a phone the filter column sits above the list and the page scrolls as one. */
-@media (max-width: 767px) {
+@media (max-width: 599px) {
   .screen {
     flex-direction: column;
     height: auto;

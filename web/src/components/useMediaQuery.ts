@@ -15,5 +15,4 @@ export function useMediaQuery(query: string): boolean {
   );
 }
 
-/** The phone layout's query: below the 768 px tablet width. */
-export const PHONE_QUERY = '(max-width: 767px)';
+export { PHONE_QUERY } from '../breakpoints';

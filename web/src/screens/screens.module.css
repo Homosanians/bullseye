@@ -51,7 +51,7 @@
 .toastCorner {
   position: fixed;
   right: var(--space-4);
-  bottom: var(--space-4);
+  bottom: calc(var(--space-4) + var(--shell-bottom));
   z-index: 50;
 }
 
@@ -318,6 +318,36 @@
   white-space: nowrap;
 }
 
+/* The icon that stands for the words on a phone; wider screens have the words. */
+.healthIcon {
+  display: none;
+}
+
+.healthIcon[data-tone='warning'] {
+  color: var(--color-text-warning);
+}
+
+.healthIcon[data-tone='danger'] {
+  color: var(--color-text-danger);
+}
+
+@media (max-width: 599px) {
+  /* A tap target of 48 px, the words give way to the icon, the details open across the screen. */
+  .healthButton {
+    min-width: 48px;
+    height: 48px;
+    justify-content: center;
+  }
+
+  .healthReason {
+    display: none;
+  }
+
+  .healthIcon {
+    display: inline-flex;
+  }
+}
+
 .healthReason[data-tone='warning'] {
   color: var(--color-text-warning);
 }
@@ -376,6 +406,18 @@
 .menuItem:hover,
 .menuItem:focus-visible {
   background: var(--color-surface-bar);
+}
+
+/* On a phone the details open across the screen under the top bar, not beside the button. */
+@media (max-width: 599px) {
+  .popup {
+    position: fixed;
+    top: calc(var(--size-topbar) + var(--space-1));
+    right: var(--space-2);
+    left: var(--space-2);
+    width: auto;
+    max-width: none;
+  }
 }
 
 .healthList {
@@ -1652,9 +1694,9 @@
   white-space: nowrap;
 }
 
-/* --- Phones --- */
+/* --- Phones, and the one-camera view stacked --- */
 
-@media (max-width: 767px) {
+@media (max-width: 599px) {
   .livePage {
     flex-direction: column;
     gap: var(--space-2);
@@ -1694,14 +1736,44 @@
     display: flex;
   }
 
-  /*
-   * The picture on top, full width, with its bar under it; then the thumbnails as a strip
-   * that scrolls sideways (the only sideways scroll), then the time scroller.
-   */
+  /* One camera to a row in portrait: a picture the width of the screen. */
+  .liveGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* A phone held sideways has room for two to a row. */
+@media (max-width: 599px) and (orientation: landscape) {
+  .liveGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* A tablet shows two or three to a row, never less than 160 px wide. */
+@media (min-width: 600px) and (max-width: 1023px) {
+  .liveGrid {
+    grid-template-columns: repeat(
+      auto-fill,
+      minmax(max(160px, (100% - 2 * var(--live-tile-gap)) / 3 - 0.5px), 1fr)
+    );
+  }
+}
+
+/*
+ * The one-camera view stacked: on a phone, and on a tablet held upright. The picture on top at
+ * the full width of the screen area with its control bar under it, then the time scroller lying
+ * on its side, then the thumbnails as a strip that scrolls sideways (the only sideways scroll).
+ * The picture and the scroller are fixed, like the stage of the wide layout; the page's top
+ * padding is the room they take.
+ */
+@media (max-width: 599px), (max-width: 1023px) and (orientation: portrait) {
   .liveStagedPage {
     --stage-height: calc((100vw - var(--size-rail)) * 9 / 16 + var(--stage-bar));
+    --scroller-height: 144px;
+    --strip-height: 100px;
     height: auto;
-    padding-top: calc(var(--stage-height) + var(--live-gap));
+    flex-direction: column;
+    padding-top: calc(var(--stage-height) + var(--scroller-height) + 2 * var(--live-gap));
   }
 
   /* The Playback bar has more in it: it takes two rows. */
@@ -1716,6 +1788,7 @@
   }
 
   .liveStagedPage .tileStaged {
+    right: 0;
     bottom: auto;
     left: var(--size-rail);
     height: var(--stage-height);
@@ -1724,7 +1797,7 @@
   /* The strip: the list itself scrolls sideways, not what is around it. */
   .liveStagedPage .liveMain {
     width: auto;
-    height: 100px;
+    height: var(--strip-height);
     overflow: visible;
   }
 
@@ -1740,11 +1813,209 @@
   }
 
   .liveStagedPage .scroller {
-    top: calc(var(--size-topbar) + var(--stage-height) + 2 * var(--live-gap) + 100px);
+    top: calc(var(--size-topbar) + var(--stage-height) + var(--live-gap));
     right: var(--live-gap);
+    bottom: auto;
     left: calc(var(--size-rail) + var(--live-gap));
     width: auto;
+    height: var(--scroller-height);
   }
+}
+
+/*
+ * A phone held sideways: the picture is the screen. It fills the screen area, the control bar
+ * and the time scroller lie over it, and both fade after a few seconds without a touch (Live
+ * sets data-idle); a touch brings them back. The thumbnails are left out: Back to all cameras
+ * is on the picture.
+ */
+@media (orientation: landscape) and (max-height: 500px) {
+  .liveStagedPage {
+    --stage-bar: 48px;
+    --scroller-height: 112px;
+    height: 100%;
+    flex-direction: row;
+    padding-top: var(--live-gap);
+  }
+
+  .liveStagedPage[data-mode='playback'] {
+    --stage-bar: 48px;
+  }
+
+  .liveStagedPage[data-mode='playback'] .stageBar {
+    flex-wrap: nowrap;
+  }
+
+  .liveStagedPage .tileStaged {
+    top: var(--size-topbar);
+    right: 0;
+    bottom: var(--shell-bottom);
+    left: var(--size-rail);
+    height: auto;
+  }
+
+  .liveStagedPage .tileStaged .tileVideo,
+  .liveStagedPage .stageHold {
+    inset: 0;
+    height: 100%;
+  }
+
+  .liveStagedPage .stageHold {
+    height: 100%;
+  }
+
+  .liveStagedPage .liveMain {
+    width: 0;
+    height: 0;
+    overflow: visible;
+  }
+
+  .liveStagedPage .thumbList {
+    height: 0;
+    overflow: visible;
+  }
+
+  .liveStagedPage .thumbList > li:not(.stageSlot) {
+    display: none;
+  }
+
+  .liveStagedPage .thumbCurrent {
+    display: none;
+  }
+
+  .liveStagedPage .scroller {
+    top: auto;
+    right: var(--live-gap);
+    bottom: calc(var(--shell-bottom) + var(--stage-bar) + var(--live-gap));
+    left: calc(var(--size-rail) + var(--live-gap));
+    z-index: 11;
+    background: color-mix(in srgb, var(--color-surface-raised) 88%, transparent);
+  }
+
+  .liveStagedPage .stageBar {
+    background: color-mix(in srgb, var(--color-surface-inverse) 72%, transparent);
+  }
+
+  .liveStagedPage .stageBar,
+  .liveStagedPage .scroller {
+    transition: opacity 160ms ease;
+  }
+
+  .liveStagedPage[data-idle] .stageBar,
+  .liveStagedPage[data-idle] .scroller {
+    opacity: 0;
+    pointer-events: none;
+  }
+}
+
+@media (orientation: landscape) and (max-height: 500px) and (prefers-reduced-motion: reduce) {
+  .liveStagedPage .stageBar,
+  .liveStagedPage .scroller {
+    transition: none;
+  }
+}
+
+/* --- The time scroller on its side (stacked layout, phone landscape) --- */
+
+.scroller[data-horizontal] {
+  --scroller-scale: 72px;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas:
+    'head zoom live'
+    'scale scale scale';
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+  width: auto;
+}
+
+.scroller[data-horizontal] .scrollerHead {
+  grid-area: head;
+}
+
+.scroller[data-horizontal] .scrollerZoom {
+  grid-area: zoom;
+  justify-self: center;
+  width: min(100%, 160px);
+}
+
+.scroller[data-horizontal] .scrollerLive {
+  grid-area: live;
+  align-self: center;
+}
+
+.scroller[data-horizontal] .scrollerScale {
+  grid-area: scale;
+  flex: none;
+  height: var(--scroller-scale);
+  min-height: 0;
+}
+
+/* The pill row at the top, the labels under it, the track and the events lane at the bottom. */
+.scroller[data-horizontal] .scrollerLabel {
+  top: 26px;
+  bottom: auto;
+  left: auto;
+  flex-direction: column;
+  height: auto;
+  margin: 0;
+  transform: translateX(50%);
+}
+
+.scroller[data-horizontal] .scrollerLabel::after {
+  width: 0;
+  height: var(--space-1);
+  border-top: 0;
+  border-left: var(--border-width) solid var(--color-border-control);
+}
+
+.scroller[data-horizontal] .scrollerTrackBar {
+  top: auto;
+  right: auto;
+  bottom: calc(var(--scroller-events) + var(--space-0-5));
+  height: var(--space-1-5);
+}
+
+.scroller[data-horizontal] .scrollerLost {
+  top: auto;
+  bottom: calc(var(--scroller-events) - var(--space-0-5));
+  right: auto;
+  width: 2px;
+  height: calc(var(--space-1-5) + 2 * var(--space-0-5));
+  margin: 0 -1px 0 0;
+}
+
+.scroller[data-horizontal] .scrollerEvents {
+  top: auto;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  width: auto;
+  height: var(--scroller-events);
+}
+
+.scroller[data-horizontal] .scrollerTip {
+  top: 26px;
+  right: auto;
+  left: auto;
+  white-space: nowrap;
+  transform: translateX(50%);
+}
+
+.scroller[data-horizontal] .scrollerPlayhead {
+  top: 0;
+  bottom: 0;
+  left: auto;
+  width: 0;
+  height: auto;
+  border-top: 0;
+  border-right: var(--border-width) solid var(--color-accent);
+}
+
+.scroller[data-horizontal] .scrollerPlayheadPill {
+  top: 0;
+  right: 0;
+  margin-top: 0;
+  transform: translateX(50%);
 }
 
 /* The optional port beside the address: wide enough for five digits. */
@@ -1765,4 +2036,44 @@
   flex: 1;
   min-width: 8rem;
   accent-color: var(--color-accent);
+}
+
+/* ---------- The phone's More sheet: the account (Task 60) ---------- */
+.moreAccount {
+  margin-top: var(--space-2);
+  padding-top: var(--space-2);
+  border-top: var(--border-width) solid var(--color-border);
+}
+
+.moreAccountRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-height: 48px;
+  padding: 0 var(--space-2);
+}
+
+.moreAccountName {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-text-secondary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.moreSignOut {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  min-height: 48px;
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--color-text-primary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
 }

@@ -135,7 +135,7 @@ test('the bare settings address shows General, marked in the menu on a wide scre
 test('on a phone the bare settings address is the menu page, where nothing is current', async () => {
   window.location.hash = '#/settings';
   vi.stubGlobal('matchMedia', (query: string) => ({
-    matches: query === '(max-width: 767px)',
+    matches: query === '(max-width: 599px)',
     media: query,
     addEventListener: () => undefined,
     removeEventListener: () => undefined,

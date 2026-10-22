@@ -28,6 +28,28 @@
   color: var(--color-text-tertiary);
 }
 
+/* A count over the icon's top right corner, as the badge of the design: white on the accent. */
+.item {
+  position: relative;
+}
+
+.badge {
+  position: absolute;
+  top: var(--space-0-5);
+  right: var(--space-1-5);
+  min-width: var(--size-badge-sm);
+  height: var(--size-badge-sm);
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-round);
+  background: var(--color-accent);
+  color: var(--color-text-on-accent);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-bold);
+  line-height: var(--size-badge-sm);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
 /* Active: the icon in the accent colour; no background, no indicator bar. */
 .item[aria-current='page'] {
   color: var(--color-accent);

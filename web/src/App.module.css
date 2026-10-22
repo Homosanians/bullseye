@@ -4,6 +4,9 @@
   grid-template-rows: var(--size-topbar) 1fr;
   height: 100%;
   background: var(--color-surface-page);
+  /* The page reaches under a notch (viewport-fit=cover); the shell keeps its content clear of it. */
+  padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) 0
+    env(safe-area-inset-left, 0px);
   overflow: hidden;
 }
 
@@ -42,4 +45,17 @@
 .main {
   min-width: 0;
   overflow: auto;
+}
+
+/*
+ * Phone: no rail; the bottom bar is the shell's last row, so the page above it ends where the
+ * bar starts and the bar never covers it. The top bar shows the screen's title.
+ */
+.phone {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: var(--size-topbar) minmax(0, 1fr) auto;
+}
+
+.phone .main {
+  grid-column: 1;
 }

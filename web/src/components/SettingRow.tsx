@@ -72,7 +72,7 @@ export interface SettingRowProps {
 /**
  * One setting: a label column of fixed width (with its (i) tip) and a control column. The control
  * sits in a 32 px line centred on the label's line; the note and the error go under it. Rows stack
- * the label over the control below 640 px. The row draws no card; a `SettingGroup` around rows
+ * the label over the control below 600 px. The row draws no card; a `SettingGroup` around rows
  * does, when the page wants one.
  */
 export function SettingRow({

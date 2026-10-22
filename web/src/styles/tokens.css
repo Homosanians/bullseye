@@ -104,6 +104,8 @@
   --size-topbar: 50px;                    /* off the 4 px grid on purpose; see README */
   --size-rail: 50px;                      /* 49 px + 1 px border */
   --size-rail-item: 44px;
+  --size-bottom-nav: 56px;                /* the phone's bottom navigation bar, above the safe-area inset */
+  --shell-bottom: 0px;                    /* what the bar takes of the screen area: 0 where there is a rail */
   --size-control: 32px;                   /* inputs, buttons, selects, segmented controls, nav items */
   --size-control-sm: 28px;                /* selected pill inside a segmented track; compact button (estimate) */
   --size-row: 32px;                       /* table row and header */
@@ -274,4 +276,17 @@
   --shadow-panel: -8px 0 24px rgba(0, 0, 0, 0.5);
   --shadow-popover: 0 4px 16px rgba(0, 0, 0, 0.5);
   color-scheme: dark;
+}
+
+/*
+ * ---------- Phone ----------
+ * Below 600 px (breakpoints.ts) the rail gives way to the bottom navigation bar: the rail's
+ * width is 0 and the bar's height, with the safe-area inset under it, is what the screen area
+ * leaves at the bottom.
+ */
+@media (max-width: 599px) {
+  :root {
+    --size-rail: 0px;
+    --shell-bottom: calc(var(--size-bottom-nav) + env(safe-area-inset-bottom, 0px));
+  }
 }

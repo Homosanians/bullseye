@@ -87,7 +87,7 @@
 }
 
 /* Phone width: every tip starts at its label column's edge. */
-@media (max-width: 640px) {
+@media (max-width: 599px) {
   .wrap {
     position: static;
   }

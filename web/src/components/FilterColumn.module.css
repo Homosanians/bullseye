@@ -136,7 +136,7 @@
 }
 
 /* On a phone the column sits above the list, full width, and folds to a bar. */
-@media (max-width: 767px) {
+@media (max-width: 599px) {
   .column,
   .folded {
     width: 100%;

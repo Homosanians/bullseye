@@ -144,7 +144,7 @@
 }
 
 /* ---------- Phone width: the menu is a page of its own ---------- */
-@media (max-width: 767px) {
+@media (max-width: 599px) {
   .layout {
     grid-template-columns: minmax(0, 1fr);
   }
