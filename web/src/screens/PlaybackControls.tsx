@@ -29,6 +29,8 @@ export interface PlaybackControlsProps {
   onQuality: (role: StreamRole) => void;
   /** Says a change in the grid's polite region. */
   announce?: (text: string) => void;
+  /** The moment the address asks for: the capsule shows it until the picture has a time. */
+  fallbackAt?: number | null;
 }
 
 /**
@@ -44,9 +46,11 @@ export function PlaybackControls({
   streams,
   onQuality,
   announce,
+  fallbackAt = null,
 }: PlaybackControlsProps) {
   const clock = useMemo(() => new ZoneClock(), []);
-  const at = useTime(playback.time);
+  const cellAt = useTime(playback.time);
+  const at = cellAt ?? fallbackAt;
   const { supported: fullscreen, full, toggle: toggleFull } = useFullscreen(figure);
   const q = useMemo(() => qualitiesOf(coverage?.value ?? null, streams), [coverage, streams]);
   const asked = coverage === null ? null : { fromMs: coverage.fromMs, toMs: coverage.toMs };

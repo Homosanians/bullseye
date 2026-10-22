@@ -268,13 +268,13 @@ test('a moment where only low quality exists plays low quality, and says so', as
     return unavailable();
   }, tiered);
   const slide = await screen.findByRole('slider', { name: 'Time on the scale' });
-  // The coverage of the view is in hand before the pick: HQ is the wish, and it is not here.
-  await screen.findAllByTestId('track');
   act(() => {
     window.location.hash = `#/live/gate?at=${NOW - 3 * HOUR}`;
   });
-  await screen.findByRole('button', { name: 'Back to live' });
-  await screen.findAllByTestId('track');
+  // The coverage of the view is in hand before the pick: HQ is the wish, and it is not here.
+  await waitFor(() => {
+    expect(screen.getByRole('radio', { name: /^High quality/ })).toBeDisabled();
+  });
   act(() => {
     slide.focus();
   });
@@ -437,6 +437,36 @@ test('opened from the grid, then into the past, Escape goes back to the grid and
   });
   await waitFor(() => {
     expect(screen.getByRole('button', { name: 'Show Gate large' })).toHaveFocus();
+  });
+});
+
+test('a thumbnail picked in Playback, then Escape, still comes to the grid and the picked camera’s tile', async () => {
+  const user = userEvent.setup();
+  renderRoute();
+  await user.click(await screen.findByRole('button', { name: 'Show Gate large' }));
+  await screen.findByRole('heading', { level: 2, name: 'Gate' });
+  act(() => {
+    slider().focus();
+  });
+  await user.keyboard('{ArrowDown}');
+  await within(gate()).findByText(/^Playback · /);
+
+  // Yard is picked from the thumbnails: it starts live, and the Playback entry of Gate is left
+  // below it in the history.
+  await user.click(screen.getByRole('button', { name: 'Show Yard large' }));
+  await screen.findByRole('toolbar', { name: 'Controls of Yard' });
+  expect(window.location.hash).toBe('#/live/yard');
+
+  await user.keyboard('{Escape}');
+
+  await waitFor(() => {
+    expect(window.location.hash).toBe('#/live');
+  });
+  await waitFor(() => {
+    expect(screen.queryByRole('heading', { level: 2, name: 'Yard' })).not.toBeInTheDocument();
+  });
+  await waitFor(() => {
+    expect(screen.getByRole('button', { name: 'Show Yard large' })).toHaveFocus();
   });
 });
 

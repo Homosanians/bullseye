@@ -82,6 +82,8 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
   }
   /** True when this screen added the address of the Playback to the history: Back leads to live. */
   const playbackPushed = useRef(false);
+  /** True once Playback was entered from live since the view was opened from the grid. */
+  const playbackTouched = useRef(false);
   const grid = useRef<HTMLUListElement>(null);
   /** True when the view was opened from this grid, so that going back is the browser's Back. */
   const openedHere = useRef(false);
@@ -193,6 +195,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
       if (here === null) {
         // From live: a new step in the history, so that Back comes back to live.
         playbackPushed.current = true;
+        playbackTouched.current = true;
         setAnnouncement(`${openedDevice?.name ?? stagedId}: playback.`);
         go(liveHref(stagedId, atMs));
       } else {
@@ -228,6 +231,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
     lastChosen.current = device.id;
     pickedHere.current = null;
     openedHere.current = true;
+    playbackTouched.current = false;
     setPickedId(null);
     go(liveHref(device.id));
   };
@@ -240,13 +244,14 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
   };
   const close = () => {
     setPickedId(null);
-    if (openedHere.current) {
+    if (openedHere.current && !playbackTouched.current) {
       openedHere.current = false;
-      // A Playback entered from live is one more step to go back.
-      const steps = playbackPushed.current ? 2 : 1;
-      playbackPushed.current = false;
-      window.history.go(-steps);
+      window.history.back();
     } else {
+      // A Playback entered from live added entries to the history, and a camera picked since
+      // can have left some of them below the one on screen: going back by a count could land
+      // anywhere. The grid is a new step instead, and Back from it returns to the view.
+      openedHere.current = false;
       go(liveHref());
     }
   };
@@ -525,6 +530,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
                               recordedRef,
                               playback: {
                                 active: addressAt !== null,
+                                at: addressAt,
                                 view: playback,
                                 coverage: held,
                                 onQuality: (next) => {

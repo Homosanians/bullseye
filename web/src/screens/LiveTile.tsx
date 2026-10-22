@@ -83,6 +83,8 @@ export interface LiveTileProps {
 export interface StagePlayback {
   /** True in Playback: the address has a moment, and the recording is what is on screen. */
   active: boolean;
+  /** The moment the address asks for: where the clock stands until the picture has a time. */
+  at: number | null;
   view: PlaybackView;
   /** The coverage on the time scroller, for the choice of quality here. */
   coverage: LoadedCoverage | null;
@@ -371,7 +373,8 @@ export function LiveTile({
   const staged = stage !== undefined;
   const playback = stage?.playback;
   const recording = playback?.active === true;
-  const recordedTime = useTime(recording ? playback.view.time : null);
+  const cellTime = useTime(recording ? playback.view.time : null);
+  const recordedTime = cellTime ?? (recording ? playback.at : null);
   const clock = useMemo(() => new ZoneClock(), []);
   const leaving = useRef<HTMLCanvasElement>(null);
   const focusHeading = useRef(true);
@@ -777,6 +780,7 @@ export function LiveTile({
           figure={figure}
           playback={playback.view}
           coverage={playback.coverage}
+          fallbackAt={playback.at}
           streams={streams ?? []}
           onQuality={playback.onQuality}
           announce={grid?.announce}
