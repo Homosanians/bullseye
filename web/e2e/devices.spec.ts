@@ -391,31 +391,30 @@ test('too narrow for the docked table, a camera opens over the page', async ({ p
   await noSidewaysScroll(page);
 });
 
-test('on a phone the filters fold above the list, and a camera opens over the page', async ({
+test('on a phone the cameras are cards, sort and filter is a sheet, and a camera opens over the page', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 375, height: 812 });
-  const table = await openDevices(page);
-  await expect(page.getByRole('button', { name: 'Show filters' })).toBeVisible();
-  await expect(table.getByRole('columnheader')).toHaveText(['State', 'Name', 'Status']);
+  await page.goto('./#/devices');
+  const cards = page.getByRole('list', { name: 'Devices' });
+  await expect(cards.getByRole('listitem')).toHaveCount(10);
+  await expect(page.getByRole('table', { name: 'Devices' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Sort & filter' })).toBeVisible();
   await noSidewaysScroll(page);
 
-  await table.getByRole('button', { name: 'Gate' }).click();
+  await cards.getByRole('button', { name: 'Gate' }).click();
   const dialog = page.getByRole('dialog', { name: 'Gate' });
   await expect(dialog).toBeVisible();
   await expect(dialog.getByRole('heading', { name: 'Gate' })).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);
-  await expect(table.getByRole('button', { name: 'Gate' })).toBeFocused();
+  await expect(cards.getByRole('button', { name: 'Gate' })).toBeFocused();
 
-  await page.getByRole('button', { name: 'Show filters' }).click();
-  await page
-    .getByRole('region', { name: 'Device filters' })
-    .getByRole('checkbox', {
-      name: /^Unreachable/,
-    })
-    .check();
-  expect(await table.locator('button[data-row-select]').allInnerTexts()).toEqual(['Workshop']);
+  await page.getByRole('button', { name: 'Sort & filter' }).click();
+  const sheet = page.getByRole('dialog', { name: 'Sort & filter' });
+  await sheet.getByRole('checkbox', { name: /^Unreachable/ }).check();
+  await sheet.getByRole('button', { name: 'Show 1 camera' }).click();
+  expect(await cards.locator('button[data-row-select]').allInnerTexts()).toEqual(['Workshop']);
   await noSidewaysScroll(page);
 });
 

@@ -1,0 +1,108 @@
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { createApiClient } from './api/client';
+import { ApiContext } from './api/context';
+import { createMockControlPlane } from './api/mock';
+import { App } from './App';
+
+/** A window of this width, as far as the media queries on width go. */
+function viewportWidth(width: number) {
+  vi.stubGlobal('matchMedia', (query: string) => {
+    const max = /max-width:\s*(\d+)px/.exec(query);
+    return {
+      matches: max ? width <= Number(max[1]) : false,
+      media: query,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    };
+  });
+}
+
+function renderApp(onSignOut = () => undefined) {
+  return render(
+    <ApiContext value={createApiClient({ fetch: createMockControlPlane().fetch })}>
+      <App onSignOut={onSignOut} />
+    </ApiContext>,
+  );
+}
+
+beforeEach(() => {
+  window.location.hash = '#/devices';
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+test('under 600 px the navigation is a bottom bar of four areas and More, not the rail', async () => {
+  viewportWidth(390);
+  renderApp();
+
+  const nav = screen.getByRole('navigation', { name: 'Main' });
+  expect(
+    within(nav)
+      .getAllByRole('link')
+      .map((link) => link.getAttribute('aria-label')),
+  ).toEqual(['Live', 'Recordings', 'Search', 'Devices']);
+  expect(within(nav).getByRole('button', { name: 'More' })).toBeInTheDocument();
+  expect(within(nav).getByRole('link', { name: 'Devices' })).toHaveAttribute(
+    'aria-current',
+    'page',
+  );
+  // One navigation only, and the top bar keeps to the title and the health indicator.
+  expect(screen.getAllByRole('navigation')).toHaveLength(1);
+  expect(within(screen.getByRole('banner')).getByText('Devices')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Dark theme' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Signed in as Admin' })).not.toBeInTheDocument();
+  expect(await screen.findByRole('button', { name: /System health/ })).toBeInTheDocument();
+});
+
+test('on a phone More lists Rules, Settings and Logs, the account and Sign out', async () => {
+  viewportWidth(390);
+  const user = userEvent.setup();
+  const signedOut = vi.fn();
+  renderApp(signedOut);
+
+  await user.click(screen.getByRole('button', { name: 'More' }));
+
+  const sheet = screen.getByRole('dialog', { name: 'More' });
+  expect(
+    within(sheet)
+      .getAllByRole('link')
+      .map((link) => link.textContent),
+  ).toEqual(['Rules', 'Settings', 'Logs']);
+  expect(within(sheet).getByText('Signed in as Admin')).toBeInTheDocument();
+  expect(within(sheet).getByRole('button', { name: 'Dark theme' })).toBeInTheDocument();
+  await user.click(within(sheet).getByRole('button', { name: 'Sign out' }));
+  expect(signedOut).toHaveBeenCalledOnce();
+});
+
+test('on a phone, an area that More holds makes More the current place', () => {
+  viewportWidth(390);
+  window.location.hash = '#/settings';
+  renderApp();
+
+  expect(screen.getByRole('button', { name: 'More' })).toHaveAttribute('data-active');
+});
+
+test('at 1024 px and up the navigation is the icon rail, with the theme and account in the top bar', () => {
+  viewportWidth(1280);
+  renderApp();
+
+  const rail = screen.getByRole('navigation', { name: 'Main' });
+  expect(within(rail).getAllByRole('link')).toHaveLength(7);
+  expect(within(rail).queryByRole('button', { name: 'More' })).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Dark theme' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Signed in as Admin' })).toBeInTheDocument();
+  expect(within(screen.getByRole('banner')).getByText('Home')).toBeInTheDocument();
+});
+
+test('on a tablet the navigation is still the rail, its names tooltips', () => {
+  viewportWidth(768);
+  renderApp();
+
+  const rail = screen.getByRole('navigation', { name: 'Main' });
+  expect(within(rail).getAllByRole('link')).toHaveLength(7);
+  expect(within(rail).getByRole('link', { name: 'Live' })).toHaveAttribute('title', 'Live');
+});
