@@ -95,7 +95,8 @@ public sealed class AppliedConfigurationFileTests : IDisposable
         CoreConfiguration saved = Sample() with
         {
             RetentionStrategy = Bullseye.Media.Retention.RetentionStrategy.Space,
-            GlobalRetention = CoreConfiguration.DefaultRetention with { HighQualityShare = 60, MaxDays = 90 },
+            CameraSharing = Bullseye.Media.Retention.CameraSharing.EqualSpace,
+            GlobalRetention = CoreConfiguration.DefaultRetention with { HighQualityShare = 60, MaxDays = 90, QualitySplit = Bullseye.Media.Retention.QualitySplit.Space },
         };
 
         file.Save(saved);
@@ -104,6 +105,7 @@ public sealed class AppliedConfigurationFileTests : IDisposable
         Assert.False(unreadable);
         Assert.Equal(Bullseye.Media.Retention.RetentionStrategy.Space, loaded.RetentionStrategy);
         Assert.Equal((60, 90), (loaded.GlobalRetention.HighQualityShare, loaded.GlobalRetention.MaxDays));
+        Assert.Equal((Bullseye.Media.Retention.CameraSharing.EqualSpace, Bullseye.Media.Retention.QualitySplit.Space), (loaded.CameraSharing, loaded.GlobalRetention.QualitySplit));
     }
 
     [Fact]
