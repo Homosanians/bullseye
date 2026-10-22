@@ -200,6 +200,13 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Information, Message = "A camera could not be read (adoption not begun): {Failure}")]
     public static partial void CameraNotRead(ILogger logger, Bullseye.Control.Onvif.OnvifFailure failure);
 
+    /// <summary>Names the check that failed. Every argument is box text or made harmless: no value, no host, no reply text.</summary>
+    [LoggerMessage(Level = LogLevel.Information, Message = "A camera could not be read (adoption not begun): {Failure} ({ExceptionType}, fault {FaultCode}, HTTP {HttpStatus}); the check that failed: {Check}")]
+    public static partial void CameraNotReadBecause(ILogger logger, Bullseye.Control.Onvif.OnvifFailure failure, string exceptionType, string faultCode, string httpStatus, string check);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "A camera profile was not offered ({Reason}): {Detail}")]
+    public static partial void ProfileNotOffered(ILogger logger, Bullseye.Control.Onvif.ProfileSkip reason, string detail);
+
     [LoggerMessage(Level = LogLevel.Information, Message = "The global settings were changed by {User} to revision {Revision}: {Settings} (pushed to the media core: {Pushed})")]
     public static partial void GlobalSettingsChanged(ILogger logger, string user, long revision, string settings, bool pushed);
 

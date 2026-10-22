@@ -12,7 +12,7 @@ authInternalUsers:
   - user: any
     permissions:
       - action: read
-        path: '~^(cam[0-9]+|gop15|deaf15|smart)/'
+        path: '~^((cam[0-9]+|gop15|deaf15|smart)/|cam/realmonitor$)'
   - user: viewer
     pass: sim-password
     permissions:
@@ -49,6 +49,14 @@ paths:
     runOnInit: >-
       ffmpeg -hide_banner -loglevel warning -re -stream_loop -1 -i /media/sub265.mkv
       -map 0 -c copy -f rtsp -rtsp_transport tcp rtsp://localhost:8554/cam2/sub
+    runOnInitRestart: yes
+
+  # cam/realmonitor: the Dahua-shaped camera's one stream (H.265, as cam2/main). A Dahua address is
+  # rtsp://host:554/cam/realmonitor?channel=1&subtype=0&unicast=true&proto=Onvif; the query is not part of the path here.
+  cam/realmonitor:
+    runOnInit: >-
+      ffmpeg -hide_banner -loglevel warning -re -stream_loop -1 -i /media/main265.mkv
+      -map 0 -c copy -f rtsp -rtsp_transport tcp rtsp://localhost:8554/cam/realmonitor
     runOnInitRestart: yes
 
   # smart/main: a smart-codec camera. Loops a clip of H.264 frames that come in bursts of ten with 2 to

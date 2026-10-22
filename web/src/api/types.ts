@@ -51,6 +51,20 @@ export interface ProblemDetails {
   canTrust?: boolean;
   /** Extension member of `PROBLEM_CAMERA_CERTIFICATE_UNTRUSTED`: true when it is not the one the user trusted before. */
   changed?: boolean;
+  /** Extension member of `PROBLEM_CAMERA_NO_STREAM` and `PROBLEM_CAMERA_LOGIN_IN_ADDRESS`: each profile left out, and why. */
+  profiles?: ProblemProfile[];
+}
+
+/**
+ * A profile of a camera that was left out, with the check that failed. `detail` is the box's own
+ * words: it names the check and shows an address only by its shape (scheme, port, path, query names),
+ * never a value, a login or a host, so it can be pasted into a bug report.
+ */
+export interface ProblemProfile {
+  token: string;
+  /** `NotRecordableCodec`, `StreamUriRefused`, `StreamUriUnreadable`, `NotRtsp`, `LoginInAddress` or `OtherLogin`. */
+  reason: string;
+  detail: string;
 }
 
 /**
@@ -121,11 +135,17 @@ export const PROBLEM_CAMERA_EXISTS = 'urn:bullseye:problem:camera-exists';
 /** 409: recording starts only after the stream test passed. */
 export const PROBLEM_ADOPTION_NOT_TESTED = 'urn:bullseye:problem:adoption-not-tested';
 /**
- * 422 on `POST adoptions`: the camera puts its login into its stream addresses, where it cannot be
- * cut out. Such a camera cannot be recorded in this version, by hand either: `POST adoptions/manual`
- * refuses an address that holds a login too. The title and detail say so.
+ * 422 on `POST adoptions`: every stream of the camera puts its login where it cannot be taken out (a
+ * secret-named parameter that is no user or password name, a placeholder of the box's own, a raw @
+ * after the host). `profiles` says which check each stream failed. `POST adoptions/manual` refuses
+ * such an address too. The title and detail say so.
  */
 export const PROBLEM_CAMERA_LOGIN_IN_ADDRESS = 'urn:bullseye:problem:camera-login-in-address';
+/**
+ * 422 on `POST adoptions`: the camera answered ONVIF, but none of its profiles can be recorded. The
+ * title and detail say which kind of reason it is; `profiles` lists each profile with its check.
+ */
+export const PROBLEM_CAMERA_NO_STREAM = 'urn:bullseye:problem:camera-no-stream';
 /**
  * 409 on `POST adoptions/{id}/confirm`: the id the camera would get was a deleted camera's whose
  * recordings are still kept. The title and detail say what to do.
