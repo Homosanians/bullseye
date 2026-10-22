@@ -1,0 +1,173 @@
+import type { Locator, Page } from '@playwright/test';
+import { expect, test } from './fixtures';
+
+/*
+ * Task 63 in a real browser, on the mocked box: the View options on the live page, and what
+ * they do to the tiles. The mocked box has no picture (src/video/mockLive.ts), so no tile is
+ * ever "Live": every tile is in a state besides Live, which the labels setting must always
+ * show. That a live tile hides its name until pointed at is tested in liveDisplay.test.tsx,
+ * where a tile can be made live.
+ */
+
+async function openOptions(page: Page) {
+  const button = page.getByRole('button', { name: 'View options' });
+  await button.click();
+  const dialog = page.getByRole('dialog', { name: 'View options' });
+  await expect(dialog).toBeVisible();
+  return dialog;
+}
+
+/** Whether the element is seen: not clipped away the way a screen-reader-only text is. */
+const seen = (locator: Locator) =>
+  locator.evaluate((element) => {
+    const box = element.getBoundingClientRect();
+    return box.width > 2 && box.height > 2 && getComputedStyle(element).opacity !== '0';
+  });
+
+test('Labels set to On hover from the live page: a state besides Live still shows, with the name', async ({
+  page,
+}) => {
+  await page.goto('./#/live');
+  const yard = page.getByRole('list', { name: 'Cameras' }).getByRole('figure', { name: 'Yard' });
+  await expect(yard).toContainText('Waiting for camera');
+
+  const dialog = await openOptions(page);
+  await dialog.getByRole('radio', { name: 'On hover' }).check({ force: true });
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+
+  // Waiting for the camera is not Live: the caption stays, name and state.
+  const caption = yard.locator('figcaption');
+  await expect(caption).toHaveAttribute('data-labels', 'hover');
+  await expect(caption).toHaveAttribute('data-visible', '');
+  expect(await seen(caption)).toBe(true);
+  expect(await seen(caption.getByText('Yard').locator('..'))).toBe(true);
+  expect(await seen(caption.getByText('Waiting for camera'))).toBe(true);
+});
+
+test('Labels set to Off: a state shows as a badge without the name until the tile is pointed at', async ({
+  page,
+}) => {
+  await page.goto('./#/live');
+  const yard = page.getByRole('list', { name: 'Cameras' }).getByRole('figure', { name: 'Yard' });
+  await expect(yard).toContainText('Waiting for camera');
+
+  const dialog = await openOptions(page);
+  await dialog.getByRole('radio', { name: 'Off' }).check({ force: true });
+  await page.keyboard.press('Escape');
+
+  const caption = yard.locator('figcaption');
+  await expect(caption).toHaveAttribute('data-badge', '');
+  expect(await seen(caption.getByText('Waiting for camera'))).toBe(true);
+  // The name is still in the page, for a screen reader, and not seen.
+  await expect(yard).toHaveAccessibleName('Yard');
+  expect(await seen(caption.getByText('Yard').locator('..'))).toBe(false);
+
+  await yard.hover();
+  await expect(caption).not.toHaveAttribute('data-badge');
+  expect(await seen(caption.getByText('Yard').locator('..'))).toBe(true);
+
+  // The caption fades (150 ms) and never moves the picture.
+  const transition = await caption.evaluate((element) => getComputedStyle(element).transition);
+  expect(transition).toContain('0.15s');
+});
+
+test('the options and Settings show the same value', async ({ page }) => {
+  await page.goto('./#/live');
+  const dialog = await openOptions(page);
+  await dialog.getByRole('radio', { name: 'On hover' }).check({ force: true });
+  await dialog.getByRole('radio', { name: 'Fill (crop)' }).check({ force: true });
+  await dialog.getByRole('switch', { name: 'Dim the picture while catching up' }).click();
+  await page.keyboard.press('Escape');
+
+  await page.goto('./#/settings/general');
+  const form = page.getByRole('form', { name: 'General' });
+  await expect(
+    form.getByRole('radiogroup', { name: 'Labels' }).getByRole('radio', { name: 'On hover' }),
+  ).toBeChecked();
+  await expect(
+    form.getByRole('radiogroup', { name: 'Picture' }).getByRole('radio', { name: 'Fill (crop)' }),
+  ).toBeChecked();
+  await expect(
+    form.getByRole('switch', { name: 'Dim the picture while catching up' }),
+  ).toHaveAttribute('aria-checked', 'false');
+});
+
+test('a dimmed picture keeps its brightness when dimming is off', async ({ page }) => {
+  await page.goto('./#/live');
+  const yard = page.getByRole('list', { name: 'Cameras' }).getByRole('figure', { name: 'Yard' });
+  const filter = () =>
+    yard
+      .locator('video')
+      .first()
+      .evaluate((video) => getComputedStyle(video).filter);
+  await expect(yard).toContainText('Waiting for camera');
+  expect(await filter()).toContain('brightness(0.35)');
+
+  const dialog = await openOptions(page);
+  await dialog.getByRole('switch', { name: 'Dim the picture while catching up' }).click();
+  await page.keyboard.press('Escape');
+
+  await expect.poll(filter).toBe('none');
+  await expect(yard).toContainText('Waiting for camera');
+});
+
+test('the picture fit sets object-fit on every layer, in the grid and in the large view', async ({
+  page,
+}) => {
+  await page.goto('./#/live');
+  const objectFits = (tile: Locator) =>
+    tile
+      .locator('video, canvas')
+      .evaluateAll((layers) => layers.map((layer) => getComputedStyle(layer).objectFit));
+  const gate = page.getByRole('list', { name: 'Cameras' }).getByRole('figure', { name: 'Gate' });
+  await expect(gate.locator('video')).toHaveCount(2);
+  expect(new Set(await objectFits(gate))).toEqual(new Set(['contain']));
+
+  const dialog = await openOptions(page);
+  await dialog.getByRole('radio', { name: 'Fill (crop)' }).check({ force: true });
+  await expect.poll(async () => [...new Set(await objectFits(gate))]).toEqual(['cover']);
+  await dialog.getByRole('radio', { name: 'Stretch' }).check({ force: true });
+  await expect.poll(async () => [...new Set(await objectFits(gate))]).toEqual(['fill']);
+  await page.keyboard.press('Escape');
+
+  // The large view: two live videos, the recorded one and both held-frame canvases.
+  await page.goto('./#/live/gate');
+  const stage = page.locator('figure[data-device="gate"]');
+  await expect(stage.getByRole('heading', { level: 2, name: 'Gate' })).toBeVisible();
+  const layers = await stage.locator('video, canvas').count();
+  expect(layers).toBeGreaterThanOrEqual(4);
+  await expect.poll(async () => [...new Set(await objectFits(stage))]).toEqual(['fill']);
+});
+
+test('a camera’s own fit beats the global one', async ({ page }) => {
+  await page.goto('./#/devices/gate');
+  const dialog = page.getByRole('complementary', { name: 'Gate' });
+  await dialog.getByRole('tab', { name: 'Settings' }).click();
+  await dialog
+    .getByRole('radiogroup', { name: 'Picture' })
+    .getByRole('radio', { name: 'Stretch' })
+    .check({ force: true });
+  await dialog.getByRole('button', { name: 'Save' }).click();
+
+  await page.goto('./#/live');
+  const gate = page.getByRole('list', { name: 'Cameras' }).getByRole('figure', { name: 'Gate' });
+  const yard = page.getByRole('list', { name: 'Cameras' }).getByRole('figure', { name: 'Yard' });
+  await expect(gate).toHaveAttribute('data-fit', 'stretch');
+  await expect(yard).toHaveAttribute('data-fit', 'contain');
+});
+
+test('the popover traps the focus and Escape gives it back to the button', async ({ page }) => {
+  await page.goto('./#/live');
+  const button = page.getByRole('button', { name: 'View options' });
+  await expect(button).toHaveAttribute('aria-expanded', 'false');
+  const dialog = await openOptions(page);
+  await expect(button).toHaveAttribute('aria-expanded', 'true');
+
+  for (let step = 0; step < 14; step += 1) {
+    await page.keyboard.press('Tab');
+    expect(await dialog.evaluate((element) => element.contains(document.activeElement))).toBe(true);
+  }
+  await page.keyboard.press('Escape');
+  await expect(button).toBeFocused();
+});
