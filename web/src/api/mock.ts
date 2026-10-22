@@ -8,6 +8,7 @@
  */
 import type { Fetch } from './client';
 import { createMockEncoders } from './mockEncoders';
+import { allocateBudgets } from './retentionShare';
 import { createMockSettings, type MockSettingsAnswer } from './mockSettings';
 import {
   PROBLEM_CAMERA_SETTINGS_REFUSED,
@@ -621,51 +622,64 @@ export function createMockControlPlane(
 
   /**
    * The automatic retention's figures for each stream, as the recorder works them
-   * out: the limit shared by the cameras' bitrates, a camera's share to its main stream by its
-   * own high quality share, and the days that holds at the stream's bitrate.
+   * out: the limit shared between the cameras (the same history, or the same space), each camera's part
+   * split between its streams by its high quality share (of the history, or of the space), and the days
+   * that holds at the stream's bitrate.
    */
   const streamEstimates = (): StreamEstimate[] => {
+    const perDay = (kbps: number | null) => ((kbps ?? 0) * 1000 * 86_400) / 8;
     const rated = devices
       .map((device) => ({
         id: device.id,
         streams: device.streams.filter((stream) => stream.bitrateKbps !== null),
       }))
-      .filter((camera) => camera.streams.length > 0);
-    const perDay = (kbps: number | null) => ((kbps ?? 0) * 1000 * 86_400) / 8;
-    const total = rated.reduce(
-      (sum, camera) =>
-        sum + camera.streams.reduce((s, stream) => s + perDay(stream.bitrateKbps), 0),
-      0,
+      .filter((camera) => camera.streams.length > 0)
+      .toSorted((a, b) => a.id.localeCompare(b.id));
+    const sharing =
+      settingsStore.globalValue('retention.camera_sharing') === 'equal_space'
+        ? 'equal_space'
+        : 'equal_time';
+    const budgets = allocateBudgets(
+      rated.map((camera) => {
+        const rateOf = (role: string) => {
+          const stream = camera.streams.find((s) => s.role === role);
+          return stream ? perDay(stream.bitrateKbps) : null;
+        };
+        return {
+          id: camera.id,
+          main: rateOf('main'),
+          sub: rateOf('sub'),
+          hasRate: true,
+          share: Number(settingsStore.cameraValue(camera.id, 'retention.high_quality_share') ?? 30),
+          split:
+            settingsStore.cameraValue(camera.id, 'retention.quality_split') === 'space'
+              ? 'space'
+              : 'time',
+        };
+      }),
+      limitBytes(),
+      sharing,
     );
-    return rated
-      .toSorted((a, b) => a.id.localeCompare(b.id))
-      .flatMap((camera) => {
-        const cameraRate = camera.streams.reduce((s, stream) => s + perDay(stream.bitrateKbps), 0);
-        const budget = (limitBytes() * cameraRate) / total;
-        const share = Number(
-          settingsStore.cameraValue(camera.id, 'retention.high_quality_share') ?? 30,
-        );
-        return camera.streams
-          .toSorted((a, b) => (a.role === b.role ? 0 : a.role === 'main' ? -1 : 1))
-          .map((stream): StreamEstimate => {
-            const rate = perDay(stream.bitrateKbps);
-            const own =
-              camera.streams.length === 1
-                ? budget
-                : budget * ((stream.role === 'main' ? share : 100 - share) / 100);
-            const days = own / rate;
-            return {
-              cameraId: camera.id,
-              stream: stream.role,
-              budgetBytes: Math.round(own),
-              usedBytes: Math.round(own * 0.92),
-              bytesPerDay: Math.round(rate),
-              estimatedDays: Math.round(days * 100) / 100,
-              oldest: new Date(now - Math.min(days, 12) * 86_400_000).toISOString(),
-              settled: false,
-            };
-          });
-      });
+    return rated.flatMap((camera) =>
+      camera.streams
+        .toSorted((a, b) => (a.role === b.role ? 0 : a.role === 'main' ? -1 : 1))
+        .map((stream): StreamEstimate => {
+          const rate = perDay(stream.bitrateKbps);
+          const given = budgets.get(camera.id);
+          const own = (stream.role === 'main' ? given?.main : given?.sub) ?? 0;
+          const days = own / rate;
+          return {
+            cameraId: camera.id,
+            stream: stream.role,
+            budgetBytes: Math.round(own),
+            usedBytes: Math.round(own * 0.92),
+            bytesPerDay: Math.round(rate),
+            estimatedDays: Math.round(days * 100) / 100,
+            oldest: new Date(now - Math.min(days, 12) * 86_400_000).toISOString(),
+            settled: false,
+          };
+        }),
+    );
   };
 
   // Footage for the last six hours, with a gap of almost ten minutes two hours ago. The last
