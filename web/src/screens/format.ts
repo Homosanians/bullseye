@@ -13,6 +13,13 @@ const DAY = 24 * HOUR;
 // The UI is English only for now, so dates do not follow the browser's locale yet.
 const dateTime = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: 'short' });
 
+const dayOnly = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeZone: 'UTC' });
+
+/** A day as the app writes it, without a time: "Jan 1, 2026". */
+export function formatDay(iso: string): string {
+  return dayOnly.format(new Date(iso));
+}
+
 /** "12 minutes ago" within a day, a date and time after that. */
 export function formatLastEvent(iso: string | null, now: number): string {
   if (iso === null) return 'None';
