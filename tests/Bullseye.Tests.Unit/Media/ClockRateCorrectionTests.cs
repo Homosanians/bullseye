@@ -374,6 +374,79 @@ public class ClockRateCorrectionTests
     }
 
     [Fact]
+    public void Audio_and_video_of_one_slow_camera_are_set_to_the_same_instant_when_correction_starts()
+    {
+        var time = new SteppedTime(DriftingCamera.Start);
+        var clock = new UnifiedClock(time);
+        var video = new StreamTimeline(clock);
+        var audio = new StreamTimeline(clock, clockRate: 16_000);
+        uint videoRtp = 1_000;
+        uint audioRtp = 5_000;
+        TimelineSample lastVideo = default;
+        TimelineSample lastAudio = default;
+        var switches = new List<TimeSpan>();
+
+        // Half speed for both tracks: 25 video frames a second, and 12.5 audio frames of 1,024 samples at 16 kHz.
+        for (int i = 0; i < 25 * 110; i++)
+        {
+            time.Advance(TimeSpan.FromMilliseconds(40));
+            videoRtp += 1_800;
+            lastVideo = video.Map(videoRtp, i % 25 == 0);
+            if (lastVideo.Retimed)
+            {
+                switches.Add(lastVideo.Drift);
+            }
+
+            if (i % 2 == 0)
+            {
+                audioRtp += 1_024;
+                lastAudio = audio.Map(audioRtp);
+                if (lastAudio.Retimed)
+                {
+                    switches.Add(lastAudio.Drift);
+                }
+            }
+        }
+
+        // Each track is set on the fitted line, which is at the clock here: within 100 ms of it, both, and so of each other.
+        Assert.Equal(2, switches.Count);
+        Assert.All(switches, drift => Assert.InRange(drift.TotalMilliseconds, -100, 1));
+        Assert.InRange(Math.Abs(lastVideo.Drift.TotalSeconds - lastAudio.Drift.TotalSeconds), 0, 0.3);
+    }
+
+    [Fact]
+    public void A_track_made_again_for_another_clock_rate_keeps_what_was_learnt_of_the_camera_clock()
+    {
+        var time = new SteppedTime(DriftingCamera.Start);
+        var clock = new UnifiedClock(time);
+        var first = new StreamTimeline(clock, clockRate: 8_000);
+        uint rtp = 100;
+        for (int i = 0; i < 25 * 100; i++)
+        {
+            time.Advance(TimeSpan.FromMilliseconds(40));
+            rtp += 160;
+            first.Map(rtp);
+        }
+
+        Assert.Equal(ClockCorrectionMode.RateCorrected, first.Correction.Mode);
+
+        // The camera's audio changes to 16 kHz; the camera's clock is the same one.
+        var second = new StreamTimeline(clock, clockRate: 16_000);
+        second.InheritCorrection(first.Correction);
+        uint next = 9_000;
+        for (int i = 0; i < 50; i++)
+        {
+            time.Advance(TimeSpan.FromMilliseconds(40));
+            next += 320;
+            second.Map(next);
+        }
+
+        Assert.Equal(ClockCorrectionMode.RateCorrected, second.Correction.Mode);
+        Assert.InRange(second.Correction.MediaRate, 0.49, 0.51);
+        Assert.InRange(Math.Abs(second.Map(next + 320).Drift.TotalSeconds), 0, 1);
+    }
+
+    [Fact]
     public void The_time_of_a_sender_report_follows_the_corrected_mapping()
     {
         var camera = new RateCamera(0.5);

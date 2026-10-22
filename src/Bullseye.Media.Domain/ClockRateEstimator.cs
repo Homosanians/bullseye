@@ -35,10 +35,34 @@ public sealed class ClockRateEstimator
     private double _originArrival;
     private long _newest;
 
+    // The line of the last fit of the whole window: arrival = meanY + slope * (media - meanX), relative to the origins.
+    private bool _lineValid;
+    private double _lineMeanX;
+    private double _lineMeanY;
+    private double _lineSlope;
+
+    /// <summary>
+    /// When a frame of this media time was produced by the line of the last fit: the least late arrival the camera's
+    /// frames show, which is where its clock really is. False before a fit, and after <see cref="Reset"/>.
+    /// Audio and video, each fitted on its own, give the same instant for the same moment of the scene.
+    /// </summary>
+    public bool TryPredictArrival(double mediaSeconds, out double arrivalSeconds)
+    {
+        if (!_lineValid)
+        {
+            arrivalSeconds = 0;
+            return false;
+        }
+
+        arrivalSeconds = _originArrival + _lineMeanY + (_lineSlope * ((mediaSeconds - _originMedia) - _lineMeanX));
+        return double.IsFinite(arrivalSeconds);
+    }
+
     /// <summary>Forgets every pair: the camera's timestamps have broken or started over.</summary>
     public void Reset()
     {
         _started = false;
+        _lineValid = false;
         Array.Clear(_filled);
     }
 
@@ -123,6 +147,18 @@ public sealed class ClockRateEstimator
             return false;
         }
 
+        double meanX = 0;
+        double meanY = 0;
+        for (int i = 0; i < count; i++)
+        {
+            meanX += xs[i];
+            meanY += ys[i];
+        }
+
+        _lineMeanX = meanX / count;
+        _lineMeanY = meanY / count;
+        _lineSlope = all;
+        _lineValid = true;
         fit = new ClockRateFit(all, earlier, later, span, count);
         return true;
     }

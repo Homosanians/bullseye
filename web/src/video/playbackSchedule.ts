@@ -13,7 +13,18 @@ export interface Placed {
   endMs: number;
 }
 
-/** Segments in time order, each cut where the next one begins, so no moment is played twice. */
+/** How far an end may be from the next start for two segments to be taken as written one after the other. */
+const CHAIN_TOLERANCE_MS = 50;
+
+/**
+ * Segments in time order, each cut where the next one begins, so no moment is played twice.
+ *
+ * Where footage overlaps (a camera whose fast clock was found after a first stretch stamped ahead of
+ * the clock; a clock step at a reconnect), the later-written footage is the right one. The index does not
+ * say what was written when, but segments written one after the other join end to start, so they are grouped
+ * into such chains, and a chain that began later was written later: it wins where chains overlap. An earlier
+ * segment that begins inside later footage is left out; one that runs into it is cut where it begins.
+ */
 export function place(segments: RecordedSegment[]): Placed[] {
   const sorted = segments
     .map((segment) => {
@@ -22,8 +33,51 @@ export function place(segments: RecordedSegment[]): Placed[] {
     })
     .filter((item) => Number.isFinite(item.startMs) && item.endMs > item.startMs)
     .sort((a, b) => a.startMs - b.startMs);
-  const placed: Placed[] = [];
+
+  const chains: Placed[][] = [];
+  const chainOf = new Map<Placed, number>();
   for (const item of sorted) {
+    let index = -1;
+    for (let i = chains.length - 1; i >= 0; i -= 1) {
+      const end = chains[i]?.at(-1)?.endMs;
+      if (end !== undefined && Math.abs(end - item.startMs) <= CHAIN_TOLERANCE_MS) {
+        index = i;
+        break;
+      }
+    }
+    if (index < 0) {
+      chains.push([]);
+      index = chains.length - 1;
+    }
+    chains[index]?.push(item);
+    chainOf.set(item, index);
+  }
+
+  // Only neighbours in time can overlap, so each item looks at the few around it, not at all of them.
+  const longest = sorted.reduce((most, item) => Math.max(most, item.endMs - item.startMs), 0);
+  const kept: Placed[] = [];
+  sorted.forEach((item, at) => {
+    const mine = chainOf.get(item) ?? 0;
+    let endMs = item.endMs;
+    let covered = false;
+    for (let i = at - 1; i >= 0; i -= 1) {
+      const other = sorted[i];
+      if (!other || other.startMs < item.startMs - longest) break;
+      if ((chainOf.get(other) ?? 0) > mine && other.endMs > item.startMs) covered = true;
+    }
+    for (let i = at + 1; i < sorted.length; i += 1) {
+      const other = sorted[i];
+      if (!other || other.startMs >= endMs) break;
+      if ((chainOf.get(other) ?? 0) > mine) {
+        if (other.startMs <= item.startMs) covered = true;
+        else endMs = other.startMs;
+      }
+    }
+    if (!covered) kept.push({ ...item, endMs });
+  });
+
+  const placed: Placed[] = [];
+  for (const item of kept) {
     const last = placed.at(-1);
     if (last && item.startMs === last.startMs) continue;
     if (last && item.startMs < last.endMs) last.endMs = item.startMs;

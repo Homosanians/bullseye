@@ -36,6 +36,7 @@ public sealed class ClockRateTracker
     private int _policy;
     private TimestampPolicy _appliedPolicy;
     private double _lastEvaluation = double.NaN;
+    private double _nextTry = double.MinValue;
     private int _offRun;
     private int _unsteadyRun;
     private int _steadyRun;
@@ -76,6 +77,7 @@ public sealed class ClockRateTracker
             ResetRuns();
             _estimator.Reset();
             _lastEvaluation = double.NaN;
+            _nextTry = double.MinValue;
         }
 
         if (policy != TimestampPolicy.Auto)
@@ -89,8 +91,15 @@ public sealed class ClockRateTracker
             return;
         }
 
+        if (arrivalSeconds < _nextTry)
+        {
+            return;
+        }
+
         if (!_estimator.TryFit(out ClockRateFit fit))
         {
+            // Not enough pairs yet (the first minute): ask again in a second, not at every frame.
+            _nextTry = arrivalSeconds + 1;
             return;
         }
 
@@ -99,11 +108,34 @@ public sealed class ClockRateTracker
         Judge(fit);
     }
 
+    /// <summary>
+    /// When a frame of this media time was produced by the line of the last fit (see
+    /// <see cref="ClockRateEstimator.TryPredictArrival"/>), in the seconds <see cref="Observe"/> is given.
+    /// </summary>
+    public bool TryPredictArrival(double mediaSeconds, out double arrivalSeconds) =>
+        _estimator.TryPredictArrival(mediaSeconds, out arrivalSeconds);
+
+    /// <summary>
+    /// Starts out corrected at a rate known already: a track that is made again for another clock rate (the camera's audio
+    /// changed) keeps what was learnt, because the rate is real seconds per media second and does not depend on the clock rate.
+    /// </summary>
+    public void Seed(ClockCorrectionMode mode, double rate)
+    {
+        if (_appliedPolicy != TimestampPolicy.Auto || mode != ClockCorrectionMode.RateCorrected)
+        {
+            return;
+        }
+
+        Mode = mode;
+        Rate = rate;
+    }
+
     /// <summary>The camera's timestamps broke or started over: the pairs so far say nothing about the next ones. What was decided stays.</summary>
     public void Break()
     {
         _estimator.Reset();
         _lastEvaluation = double.NaN;
+        _nextTry = double.MinValue;
     }
 
     private static ClockCorrectionMode PolicyMode(TimestampPolicy policy) =>
@@ -154,17 +186,19 @@ public sealed class ClockRateTracker
                 break;
 
             case ClockCorrectionMode.RateCorrected:
-                if (steady)
+                // Fits near 1 count toward switching off whether or not the window is steady: a clock that comes right
+                // leaves a window of two rates, which is not steady for a minute.
+                _nearOneRun = sensible && Math.Abs(k - 1) <= BackToNormalShare ? _nearOneRun + 1 : 0;
+                if (_nearOneRun >= NearOneFitsToStop)
+                {
+                    Mode = ClockCorrectionMode.None;
+                    Rate = 1;
+                    ResetRuns();
+                }
+                else if (steady)
                 {
                     _unsteadyRun = 0;
                     Rate += (k - Rate) * Smoothing;
-                    _nearOneRun = Math.Abs(k - 1) <= BackToNormalShare ? _nearOneRun + 1 : 0;
-                    if (_nearOneRun >= NearOneFitsToStop)
-                    {
-                        Mode = ClockCorrectionMode.None;
-                        Rate = 1;
-                        ResetRuns();
-                    }
                 }
                 else
                 {

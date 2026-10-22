@@ -141,6 +141,19 @@ public sealed class StreamTimeline
         set => _tracker.Policy = value;
     }
 
+    /// <summary>
+    /// Takes over what an earlier timeline of the same camera learnt of its clock, for a track made again for another clock
+    /// rate: a rate that was corrected stays corrected, at once (from the second frame, at its keyframe). The learnt rate is
+    /// real seconds per media second, so it does not depend on the clock rate of the track.
+    /// </summary>
+    public void InheritCorrection(ClockCorrection earlier)
+    {
+        if (earlier.Mode == ClockCorrectionMode.RateCorrected && earlier.MediaRate > 0)
+        {
+            _tracker.Seed(earlier.Mode, 1 / earlier.MediaRate);
+        }
+    }
+
     /// <summary>What the timeline does about its camera's clock now. May be read from any thread.</summary>
     public ClockCorrection Correction => Volatile.Read(ref _published).Value;
 
@@ -295,9 +308,23 @@ public sealed class StreamTimeline
         }
 
         // Never before a time already handed out, unless the timeline is so far ahead that it would stay ahead.
+        // Set where the fitted line puts this frame (the least late estimate of when the camera produced it), not at the
+        // arrival of this one keyframe, which a burst or a queue may have delayed: audio and video, each fitted on their own,
+        // then land on the same instant. Without a fit, or when it is not plausible, the clock.
+        MediaTime at = now;
+        if (want == ClockCorrectionMode.RateCorrected
+            && _tracker.TryPredictArrival(Seconds(rtp), out double predicted))
+        {
+            long ticks = (long)(predicted * MediaTime.ClockRate);
+            if (ticks <= now.Ticks && ticks >= now.Ticks - (5L * MediaTime.ClockRate))
+            {
+                at = new MediaTime(ticks);
+            }
+        }
+
         MediaTime floor = new(_latest.Ticks + 1);
-        MediaTime target = now;
-        if (now < floor && floor.Ticks - now.Ticks <= BackStepBoundTicks)
+        MediaTime target = at;
+        if (at < floor && floor.Ticks - at.Ticks <= BackStepBoundTicks)
         {
             target = floor;
         }

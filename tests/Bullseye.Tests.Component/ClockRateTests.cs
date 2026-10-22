@@ -39,17 +39,32 @@ public class ClockRateTests(ITestOutputHelper results)
         double expected = name == "slow" ? 0.5 : 2.0;
         Assert.InRange(pipeline.ClockCorrection.MediaRate, expected * 0.97, expected * 1.03);
 
-        DateTimeOffset from = run.ReceivedThrough;
         await Task.Delay(Measured);
-        DateTimeOffset to = run.ReceivedThrough - Slack;
+        DateTimeOffset through = run.ReceivedThrough;
         Assert.True(await run.Core.StopAsync(), run.Log);
 
-        // Continuous footage, with correct wall times, for the whole of the measured stretch.
-        GapReport report = GapScanner.Scan(run.Root, Tolerance, from, to);
+        // The files hold the one documented switch and nothing else: a slow clock leaves one gap (the first window was
+        // stamped at half speed, so it covers half its real time), a fast clock one overlap (it was stamped ahead of
+        // the clock). Both are near the start; after them the footage is continuous, and its end keeps up with the clock.
+        GapReport report = GapScanner.Scan(run.Root, Tolerance);
         results.WriteLine(RecordingRun.Describe(report));
-        Assert.True(report.IsClean, RecordingRun.Describe(report) + "\n" + run.Log);
         Assert.Empty(report.TruncatedFiles);
-        Assert.InRange((to - from).TotalSeconds, Measured.TotalSeconds * 0.9, Measured.TotalSeconds * 1.1);
+        Assert.Empty(report.UnreadableFiles);
+        Coverage covered = Assert.Single(report.Coverage);
+        if (name == "slow")
+        {
+            Gap gap = Assert.Single(report.Gaps);
+            Assert.Empty(report.Overlaps);
+            Assert.True(gap.From - covered.From < TimeSpan.FromSeconds(150), RecordingRun.Describe(report));
+        }
+        else
+        {
+            Overlap overlap = Assert.Single(report.Overlaps);
+            Assert.Empty(report.Gaps);
+            Assert.True(overlap.From - covered.From < TimeSpan.FromSeconds(150), RecordingRun.Describe(report));
+        }
+
+        Assert.InRange((covered.To - through).TotalSeconds, -3, 3);
 
         // The sample durations in the files: the real spacing of 25 frames a second (40 ms), within 5 %, in the segments
         // written after the correction began (the last ones; every file but the one still open).
