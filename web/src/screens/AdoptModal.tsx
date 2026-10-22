@@ -950,7 +950,7 @@ function FindStep({
             <TextInput
               label="Network to scan"
               labelAfter={
-                <InfoTip about="the network to scan" placement="bottom" align="start">
+                <InfoTip about="scanning" placement="bottom" align="start">
                   A private network such as 192.168.1.0/24, at most a /16. Several may be separated
                   by commas.
                 </InfoTip>

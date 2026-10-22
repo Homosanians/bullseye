@@ -181,7 +181,11 @@ test('Tab stays inside the modal, and the page behind it is out of reach', async
   // The list arrives after the dialog opens; the focus goes to its first camera.
   await expect(barn).toBeFocused();
 
-  // Backwards from the first camera: the close button, then around to the last stop.
+  // Backwards from the first camera: its tick, "Select all", the close button, then around to the last stop.
+  await page.keyboard.press('Shift+Tab');
+  await expect(dialog.getByRole('checkbox', { name: 'Select Barn' })).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await expect(dialog.getByRole('checkbox', { name: 'Select all' })).toBeFocused();
   await page.keyboard.press('Shift+Tab');
   await expect(dialog.getByRole('button', { name: 'Close' })).toBeFocused();
   await page.keyboard.press('Shift+Tab');
@@ -191,9 +195,10 @@ test('Tab stays inside the modal, and the page behind it is out of reach', async
   await page.keyboard.press('Tab');
   await expect(dialog.getByRole('button', { name: 'Close' })).toBeFocused();
 
-  // Close, three cameras, the address and port fields, "Scan my network", "Camera without ONVIF"
-  // and Cancel: nine stops come back around. (Find is disabled while the address is empty.)
-  for (let stop = 0; stop < 9; stop++) await page.keyboard.press('Tab');
+  // Close, "Select all", three cameras with their ticks, the address tip and the address and port
+  // fields, "Scan my network", "Camera without ONVIF" and Cancel: fourteen stops come back around.
+  // (Find is disabled while the address is empty.)
+  for (let stop = 0; stop < 14; stop++) await page.keyboard.press('Tab');
   await expect(dialog.getByRole('button', { name: 'Close' })).toBeFocused();
 
   // The page behind is inert and does not scroll.
@@ -387,4 +392,32 @@ test('a test that did not pass with every stream connected says so', async ({ pa
 
   await expect(testStep.getByRole('alert')).toContainText('The test did not pass');
   await expect(testStep.getByRole('button', { name: 'Start recording' })).toBeDisabled();
+});
+
+test('adopts two found cameras with one login and both appear in the table', async ({ page }) => {
+  const table = await openDevices(page);
+  await expect(table.locator('tbody tr')).toHaveCount(10);
+
+  await page.getByRole('button', { name: 'Add camera' }).click();
+  const find = page.getByRole('dialog', { name: 'Add camera' });
+  const found = find.getByRole('list', { name: 'Cameras found' });
+  await expect(found.getByRole('button')).toHaveCount(3);
+
+  await found.getByRole('checkbox', { name: 'Select Barn' }).check();
+  await found.getByRole('checkbox', { name: 'Select Attic' }).check();
+  await find.getByRole('button', { name: 'Adopt 2 cameras' }).click();
+
+  const login = page.getByRole('dialog', { name: 'Adopt 2 cameras' });
+  await login.getByLabel('Username').fill(MOCK_ONVIF_USERNAME);
+  await login.getByLabel('Password', { exact: true }).fill(MOCK_ONVIF_PASSWORD);
+  await login.getByRole('button', { name: 'Adopt', exact: true }).click();
+
+  const batch = page.getByRole('dialog', { name: 'Adopting cameras' });
+  await expect(batch).toContainText('2 of 2 adopted');
+  await batch.getByRole('button', { name: 'Done' }).click();
+
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(table.locator('tbody tr')).toHaveCount(12);
+  await expect(table.getByRole('button', { name: 'Barn' })).toBeVisible();
+  await expect(table.getByRole('button', { name: 'Attic' })).toBeVisible();
 });

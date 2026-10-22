@@ -1,0 +1,207 @@
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { expect, test, vi } from 'vitest';
+import { createApiClient, type ApiClient, type Fetch } from '../api/client';
+import { ApiContext } from '../api/context';
+import { createMockControlPlane } from '../api/mock';
+import type { ScanNetworks } from '../api/types';
+import { AdoptModal, CONTAINER_HINT } from './AdoptModal';
+import { editableRanges, listAddresses, rangesProblem, scanTime } from './scanRanges';
+
+/*
+ * The Add camera window after Task 53: help in tips, the scan range from the box's own network,
+ * and the confirm step above one /24.
+ */
+
+interface Call {
+  method: string;
+  path: string;
+  body: string | null;
+}
+
+const NONE = { listDiscoveredCameras: () => Promise.resolve([]) };
+
+function renderFind(networks: Partial<ScanNetworks>) {
+  const box = createMockControlPlane();
+  const calls: Call[] = [];
+  const recording: Fetch = (input, init) => {
+    calls.push({
+      method: init?.method ?? 'GET',
+      path: input.replace(/^api\/v1\//, ''),
+      body: typeof init?.body === 'string' ? init.body : null,
+    });
+    return box.fetch(input, init);
+  };
+  const real = createApiClient({ fetch: recording });
+  const client: ApiClient = {
+    ...real,
+    ...NONE,
+    getScanNetworks: () =>
+      Promise.resolve({
+        suggested: '10.0.8.0/24',
+        networks: ['10.0.8.0/24'],
+        inContainer: false,
+        ...networks,
+      }),
+  };
+  render(
+    <ApiContext value={client}>
+      <AdoptModal onClose={vi.fn()} onAdopted={vi.fn()} />
+    </ApiContext>,
+  );
+  return { calls };
+}
+
+const scanCalls = (calls: Call[]) =>
+  calls.filter((call) => call.path === 'discovery/scan' && call.method === 'POST');
+
+async function findDialog() {
+  const find = await screen.findByRole('dialog', { name: 'Add camera' });
+  await waitFor(() => {
+    expect(within(find).getByLabelText('Network to scan')).not.toHaveValue('');
+  });
+  return find;
+}
+
+test('the help of the fields is in tips beside their labels, not in paragraphs under them', async () => {
+  renderFind({});
+  const find = await findDialog();
+
+  const tip = within(find).getByRole('button', { name: 'More about the camera address' });
+  const description = tip.getAttribute('aria-describedby');
+  expect(description).not.toBeNull();
+  expect(document.getElementById(description ?? '')).toHaveTextContent(
+    'A port may be given here or as address:port.',
+  );
+  expect(within(find).getByRole('button', { name: 'More about scanning' })).toBeVisible();
+  // Four sections, each with its heading.
+  for (const name of ['Found', 'By address', 'Scan', 'Without ONVIF']) {
+    expect(within(find).getByRole('region', { name })).toBeVisible();
+  }
+});
+
+test('the scan range is the box’s own network, and the container sentence is said only when the box cannot see a LAN', async () => {
+  renderFind({ suggested: '10.0.0.0/16', inContainer: false });
+  const find = await findDialog();
+  expect(within(find).getByLabelText('Network to scan')).toHaveValue('10.0.0.0/16');
+  expect(find).not.toHaveTextContent(CONTAINER_HINT);
+});
+
+test('the container sentence is shown when the box sees no LAN interface', async () => {
+  renderFind({ suggested: '192.168.1.0/24', inContainer: true });
+  const find = await findDialog();
+  await waitFor(() => {
+    expect(find).toHaveTextContent(CONTAINER_HINT);
+  });
+});
+
+test('a scan of up to one /24 starts at once', async () => {
+  const user = userEvent.setup();
+  const { calls } = renderFind({ suggested: '10.0.8.0/24' });
+  const find = await findDialog();
+
+  await user.click(within(find).getByRole('button', { name: 'Scan my network' }));
+
+  await waitFor(() => {
+    expect(scanCalls(calls)).toHaveLength(1);
+  });
+  expect(screen.queryByRole('dialog', { name: 'Scan this network?' })).toBeNull();
+});
+
+test('a scan of more than one /24 shows what it covers and starts only on "Scan all"', async () => {
+  const user = userEvent.setup();
+  const { calls } = renderFind({ suggested: '10.0.0.0/16' });
+  const find = await findDialog();
+
+  await user.click(within(find).getByRole('button', { name: 'Scan my network' }));
+
+  const confirm = await screen.findByRole('dialog', { name: 'Scan this network?' });
+  expect(confirm).toHaveTextContent('65,536 addresses');
+  expect(confirm).toHaveTextContent('about 13 minutes');
+  expect(within(confirm).getByRole('list', { name: 'Ranges to scan' })).toHaveTextContent(
+    '10.0.0.0/16',
+  );
+  expect(scanCalls(calls)).toHaveLength(0);
+
+  await user.click(within(confirm).getByRole('button', { name: 'Scan all' }));
+
+  await waitFor(() => {
+    expect(scanCalls(calls)).toHaveLength(1);
+  });
+  expect(scanCalls(calls)[0]?.body).toBe(JSON.stringify({ kind: 'network', range: '10.0.0.0/16' }));
+});
+
+test('cancelling the confirm scans nothing', async () => {
+  const user = userEvent.setup();
+  const { calls } = renderFind({ suggested: '10.0.0.0/16' });
+  const find = await findDialog();
+  await user.click(within(find).getByRole('button', { name: 'Scan my network' }));
+  const confirm = await screen.findByRole('dialog', { name: 'Scan this network?' });
+
+  await user.click(within(confirm).getByRole('button', { name: 'Cancel' }));
+
+  expect(screen.queryByRole('dialog', { name: 'Scan this network?' })).toBeNull();
+  expect(await screen.findByRole('dialog', { name: 'Add camera' })).toBeVisible();
+  expect(scanCalls(calls)).toHaveLength(0);
+});
+
+test('"Edit ranges" starts from the box’s /24 and the /24s of the cameras found, and scans the list', async () => {
+  const user = userEvent.setup();
+  const { calls } = renderFind({
+    suggested: '10.0.0.0/16',
+    networks: ['10.0.77.0/24'],
+    cameraNetworks: ['10.0.0.0/24', '10.0.50.0/24'],
+  });
+  const find = await findDialog();
+  await user.click(within(find).getByRole('button', { name: 'Scan my network' }));
+  const confirm = await screen.findByRole('dialog', { name: 'Scan this network?' });
+
+  await user.click(within(confirm).getByRole('button', { name: 'Edit ranges' }));
+
+  const edit = await screen.findByRole('dialog', { name: 'Edit ranges' });
+  const field = within(edit).getByLabelText('Ranges to scan');
+  expect(field).toHaveValue('10.0.77.0/24, 10.0.0.0/24, 10.0.50.0/24');
+
+  await user.click(within(edit).getByRole('button', { name: 'Scan' }));
+
+  await waitFor(() => {
+    expect(scanCalls(calls)).toHaveLength(1);
+  });
+  expect(scanCalls(calls)[0]?.body).toBe(
+    JSON.stringify({ kind: 'network', range: '10.0.77.0/24, 10.0.0.0/24, 10.0.50.0/24' }),
+  );
+});
+
+test('a list that is not networks is refused in the field before anything is sent', async () => {
+  const user = userEvent.setup();
+  const { calls } = renderFind({ suggested: '10.0.0.0/16', networks: ['10.0.77.0/24'] });
+  const find = await findDialog();
+  await user.click(within(find).getByRole('button', { name: 'Scan my network' }));
+  await user.click(await screen.findByRole('button', { name: 'Edit ranges' }));
+  const edit = await screen.findByRole('dialog', { name: 'Edit ranges' });
+  const field = within(edit).getByLabelText('Ranges to scan');
+
+  await user.clear(field);
+  await user.type(field, '10.0.0.0/24, cameras');
+  await user.click(within(edit).getByRole('button', { name: 'Scan' }));
+
+  expect(field).toHaveAccessibleDescription(
+    '“cameras” is not a network. Write it as 192.168.1.0/24.',
+  );
+  expect(scanCalls(calls)).toHaveLength(0);
+});
+
+test('the list of ranges is counted, checked and timed', () => {
+  expect(listAddresses('10.0.0.0/24')).toBe(256);
+  expect(listAddresses('10.0.0.0/24, 10.0.50.0/24, 10.0.0.0/24')).toBe(512);
+  expect(listAddresses('10.0.0.0/16')).toBe(65536);
+  expect(listAddresses('nonsense')).toBeNull();
+  expect(rangesProblem('10.0.0.0/16, 10.1.0.0/16')).toMatch(/at most 65536/);
+  expect(rangesProblem('')).toMatch(/at least one/);
+  expect(rangesProblem('10.0.0.0/24, 10.0.50.0/24')).toBeNull();
+  expect(editableRanges(['10.0.77.0/24', '172.18.0.0/24'], ['10.0.77.0/24', '10.0.50.0/24'])).toBe(
+    '10.0.77.0/24, 10.0.50.0/24',
+  );
+  expect(scanTime(256)).toBe('under a minute');
+  expect(scanTime(65536)).toBe('about 13 minutes');
+});
