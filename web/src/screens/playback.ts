@@ -100,6 +100,18 @@ export interface UsePlaybackOptions {
 
 const OTHER: Record<StreamRole, StreamRole> = { sub: 'main', main: 'sub' };
 
+/** Notes a moment among the last few written to the address. */
+function remember(list: number[], atMs: number): void {
+  list.push(atMs);
+  if (list.length > 5) list.shift();
+}
+
+/** What the viewer is told when the quality they want is not kept at the moment. */
+const ONLY_WORDS: Record<StreamRole, string> = {
+  sub: 'Only low quality is kept here.',
+  main: 'Only high quality is kept here.',
+};
+
 export function usePlayback({
   device,
   at,
@@ -129,8 +141,11 @@ export function usePlayback({
   const [speed, setSpeedState] = useState<PlaybackSpeed>(1);
 
   const player = useRef<{ role: StreamRole; player: RecordedPlayer } | null>(null);
-  /** The moment this hook last wrote into the address: a change to it is its own. */
-  const written = useRef<number | null>(null);
+  /** The moments this hook last wrote into the address (a few, as quick picks echo back late): a change to one of them is its own. */
+  const written = useRef<number[]>([]);
+  /** The quality the viewer wants, while the other plays because only it has footage here. */
+  const fellBack = useRef<StreamRole | null>(null);
+  const [fell, setFell] = useState<StreamRole | null>(null);
   const speedRef = useRef<PlaybackSpeed>(1);
   const latest = useRef({ wanted, coverage, clock, onAddress, roles });
   useEffect(() => {
@@ -189,10 +204,38 @@ export function usePlayback({
             setShown({ state, detail, paused: state === 'paused' });
           },
           onTime: (timeMs) => {
-            if (player.current?.player === created) time.set(timeMs);
+            if (player.current?.player !== created) return;
+            time.set(timeMs);
+            // Fallen back to the other quality: the wanted one is back where it has footage again.
+            const wantedRole = fellBack.current;
+            const loaded = latest.current.coverage();
+            if (
+              wantedRole !== null &&
+              wantedRole !== forRole &&
+              loaded &&
+              timeMs >= loaded.fromMs &&
+              timeMs < loaded.toMs &&
+              hasFootageAt(qualitiesOf(loaded.value, latest.current.roles), wantedRole, timeMs)
+            ) {
+              fellBack.current = null;
+              start.current(timeMs, wantedRole);
+            }
           },
           onNote: (told) => {
             if (player.current?.player !== created) return;
+            if (told.kind === 'skipped' && forRole === latest.current.wanted) {
+              // Footage of the other quality exists over the hole: play it, do not skip it.
+              const loaded = latest.current.coverage();
+              const other = OTHER[forRole];
+              if (loaded && latest.current.roles.includes(other)) {
+                const q = qualitiesOf(loaded.value, latest.current.roles);
+                if (!hasFootageAt(q, forRole, told.fromMs) && hasFootageAt(q, other, told.fromMs)) {
+                  fellBack.current ??= forRole;
+                  start.current(told.fromMs, other, ONLY_WORDS[other]);
+                  return;
+                }
+              }
+            }
             if (told.kind === 'later') {
               // The footage asked for may be of the other quality, which the coverage knows now.
               const loaded = latest.current.coverage();
@@ -221,6 +264,7 @@ export function usePlayback({
         player.current = { role: forRole, player: created };
         made = created;
       }
+      setFell(fellBack.current);
       made.setRate(speedRef.current);
       void made.seek(timeMs);
     },
@@ -252,9 +296,11 @@ export function usePlayback({
   useEffect(() => {
     return () => {
       stopPlayer();
-      written.current = null;
+      written.current = [];
+      fellBack.current = null;
       time.set(null);
       setShown({ state: 'idle', paused: false });
+      setFell(null);
       setNote(null);
     };
   }, [deviceId, stopPlayer, time]);
@@ -263,17 +309,20 @@ export function usePlayback({
   useEffect(() => {
     if (deviceId === null) return;
     if (at === null) {
-      if (written.current !== null || player.current !== null) {
+      if (written.current.length > 0 || player.current !== null) {
         stopPlayer();
         time.set(null);
         setShown({ state: 'idle', paused: false });
+        setFell(null);
         setNote(null);
       }
-      written.current = null;
+      written.current = [];
+      fellBack.current = null;
       return;
     }
-    if (written.current === at) return;
-    written.current = at;
+    if (written.current.includes(at)) return;
+    remember(written.current, at);
+    fellBack.current = null;
     const choice = choose(at);
     begin(at, choice.role, choice.said);
   }, [deviceId, at, begin, choose, stopPlayer, time]);
@@ -302,7 +351,8 @@ export function usePlayback({
   const seek = useCallback(
     (timeMs: number) => {
       const target = Math.round(timeMs);
-      written.current = target;
+      remember(written.current, target);
+      fellBack.current = null;
       latest.current.onAddress(target);
       const choice = choose(target);
       begin(target, choice.role, choice.said);
@@ -314,7 +364,9 @@ export function usePlayback({
     time,
     state: shown.state,
     detail: shown.detail,
-    role,
+    // While the other quality plays only because this one has no footage here, the one wanted
+    // is what the bar shows: choosing the other is then a choice that sticks.
+    role: fell ?? role,
     paused: shown.paused,
     speed,
     note,
@@ -336,6 +388,8 @@ export function usePlayback({
       player.current?.player.setRate(next);
     },
     changeRole: (next) => {
+      // A pick by the viewer sticks: it is the wanted quality now.
+      fellBack.current = null;
       const from = time.value ?? at;
       if (from === null) return;
       begin(from, next);

@@ -288,6 +288,164 @@ test('a moment where only low quality exists plays low quality, and says so', as
   ).toBeInTheDocument();
 });
 
+/** The box has no high quality from 50 to 35 minutes ago: those minutes are low quality only. */
+const mainCut = (path: string, body: unknown) => {
+  if (!path.includes('/coverage')) return body;
+  const cutFrom = NOW - 50 * MINUTE;
+  const cutTo = NOW - 35 * MINUTE;
+  const coverage = body as Coverage;
+  return {
+    ...coverage,
+    streams: coverage.streams.map((stream) => {
+      if (stream.role !== 'main') return stream;
+      const ranges = stream.ranges.flatMap((range) => {
+        const start = Date.parse(range.start);
+        const end = Date.parse(range.end);
+        const kept = [];
+        if (start < cutFrom) {
+          kept.push({ start: range.start, end: new Date(Math.min(end, cutFrom)).toISOString() });
+        }
+        if (end > cutTo) {
+          kept.push({ start: new Date(Math.max(start, cutTo)).toISOString(), end: range.end });
+        }
+        return kept;
+      });
+      return { ...stream, ranges };
+    }),
+  };
+};
+
+type PlayerOptions = {
+  onTime: (ms: number) => void;
+  onNote: (note: { kind: 'skipped'; fromMs: number; toMs: number }) => void;
+};
+
+/** HQ playing from 80 minutes ago; the player says it skipped the hole where only LQ exists. */
+async function fallBackToLow() {
+  const asked: string[] = [];
+  const seek = vi.spyOn(RecordedPlayer.prototype, 'seek');
+  window.location.hash = `#/live/gate?at=${NOW - 80 * MINUTE}`;
+  renderRoute((url) => {
+    asked.push(url);
+    return new Promise<ArrayBuffer>(() => undefined);
+  }, mainCut);
+  await waitFor(() => {
+    expect(screen.getAllByTestId('track').some((bar) => bar.dataset.shade === 'low')).toBe(true);
+  });
+  // The scroller has handed its coverage to the view (an effect after the bars are drawn).
+  await act(() => Promise.resolve());
+  const optionsOf = (index: number) =>
+    (seek.mock.contexts[index] as { options: PlayerOptions }).options;
+  act(() => {
+    optionsOf(0).onNote({ kind: 'skipped', fromMs: NOW - 50 * MINUTE, toMs: NOW - 35 * MINUTE });
+  });
+  await waitFor(() => {
+    expect(seek).toHaveBeenLastCalledWith(NOW - 50 * MINUTE);
+  });
+  return { asked, seek, optionsOf };
+}
+
+test('HQ reaching footage that only LQ has plays LQ instead of skipping it, and returns to HQ when main is back', async () => {
+  const { asked, seek, optionsOf } = await fallBackToLow();
+
+  await waitFor(() => {
+    expect(asked.at(-1)).toMatch(/\/recordings\/sub\//);
+  });
+  expect(within(gate()).getByText(/Only low quality is kept here\./)).toBeInTheDocument();
+  expect(seek).toHaveBeenCalledTimes(2);
+
+  // Still inside the hole of the main stream: it plays on in LQ, no new seek.
+  act(() => {
+    optionsOf(1).onTime(NOW - 45 * MINUTE);
+  });
+  expect(seek).toHaveBeenCalledTimes(2);
+
+  // Main is back: HQ again, through the normal start.
+  act(() => {
+    optionsOf(1).onTime(NOW - 34 * MINUTE);
+  });
+  expect(seek).toHaveBeenCalledTimes(3);
+  expect(seek).toHaveBeenLastCalledWith(NOW - 34 * MINUTE);
+  await waitFor(() => {
+    expect(asked.at(-1)).toMatch(/\/recordings\/main\//);
+  });
+});
+
+test('a quality picked by hand during the fallback sticks: the picture does not go back to HQ', async () => {
+  const user = userEvent.setup();
+  const { asked, seek, optionsOf } = await fallBackToLow();
+  await waitFor(() => {
+    expect(asked.at(-1)).toMatch(/\/recordings\/sub\//);
+  });
+
+  // The viewer chooses LQ: it is the wanted quality now.
+  act(() => {
+    optionsOf(1).onTime(NOW - 40 * MINUTE);
+  });
+  await user.click(screen.getByText('LQ'));
+  await waitFor(() => {
+    expect(screen.getByRole('radio', { name: 'Low quality (sub stream)' })).toBeChecked();
+  });
+  const seeks = seek.mock.calls.length;
+
+  // Main is back over the stretch, and the picture stays on LQ.
+  act(() => {
+    (seek.mock.contexts.at(-1) as { options: PlayerOptions }).options.onTime(NOW - 30 * MINUTE);
+  });
+  expect(seek.mock.calls.length).toBe(seeks);
+});
+
+test('picking LQ in Playback does not change the quality of live after Back to live', async () => {
+  const user = userEvent.setup();
+  window.location.hash = '#/live/gate';
+  const { opened } = renderRoute(() => new Promise<ArrayBuffer>(() => undefined));
+  await screen.findByRole('heading', { level: 2, name: 'Gate' });
+  act(() => {
+    slider().focus();
+  });
+  await user.keyboard('{ArrowDown}');
+  await screen.findByRole('button', { name: 'Back to live' });
+  await user.click(screen.getByText('LQ'));
+  await waitFor(() => {
+    expect(screen.getByRole('radio', { name: 'Low quality (sub stream)' })).toBeChecked();
+  });
+  const mains = opened('gate', 'main').length;
+
+  await user.click(screen.getByRole('button', { name: 'Back to live' }));
+  await waitFor(() => {
+    expect(gate()).toHaveAttribute('data-mode', 'live');
+  });
+
+  // The live bar still has HQ chosen, and live asks for the main stream as it did before.
+  expect(screen.getByRole('radio', { name: 'High quality (main stream)' })).toBeChecked();
+  await waitFor(() => {
+    expect(opened('gate', 'main').length).toBeGreaterThan(mains);
+  });
+});
+
+test('quick picks in a row end on the last one: the echoes of the older ones seek nowhere', async () => {
+  const user = userEvent.setup();
+  const seek = vi.spyOn(RecordedPlayer.prototype, 'seek');
+  window.location.hash = '#/live/gate';
+  renderRoute(() => new Promise<ArrayBuffer>(() => undefined));
+  await screen.findByRole('heading', { level: 2, name: 'Gate' });
+  act(() => {
+    slider().focus();
+  });
+
+  await user.keyboard('{ArrowDown}{ArrowDown}{ArrowDown}');
+
+  await waitFor(() => {
+    expect(seek).toHaveBeenCalledTimes(3);
+  });
+  const last = atIn(window.location.hash);
+  expect(seek).toHaveBeenLastCalledWith(last);
+  // The addresses written come back as events; none of them is a seek of its own.
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  expect(seek).toHaveBeenCalledTimes(3);
+  expect(seek).toHaveBeenLastCalledWith(last);
+});
+
 test('the speed goes 1×, 2×, 4× and is kept for the player', async () => {
   const user = userEvent.setup();
   const setRate = vi.spyOn(RecordedPlayer.prototype, 'setRate');
@@ -302,7 +460,9 @@ test('the speed goes 1×, 2×, 4× and is kept for the player', async () => {
   expect(setRate).toHaveBeenLastCalledWith(4);
   await user.click(within(bar).getByRole('button', { name: 'Playback speed, 4×' }));
   expect(setRate).toHaveBeenLastCalledWith(1);
-  expect(screen.getByRole('status')).toHaveTextContent('Gate: speed 1×.');
+  await waitFor(() => {
+    expect(screen.getByRole('status')).toHaveTextContent('Gate: speed 1×.');
+  });
 });
 
 test('the bar skips ten seconds either way and plays and pauses', async () => {

@@ -103,6 +103,8 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
   const [pickedId, setPickedId] = useState<string | null>(null);
   /** The LQ/HQ choice of the one-camera view, by device id. Without one, it shows main. */
   const [quality, setQuality] = useState<Record<string, StreamRole>>({});
+  /** The LQ/HQ choice for recordings, apart from the live choice: Back to live keeps live's own. */
+  const [recordedQuality, setRecordedQuality] = useState<Record<string, StreamRole>>({});
   /** The paused picture of the one-camera view: whose, and since when. Another camera plays. */
   const [paused, setPaused] = useState<{ id: string; at: number } | null>(null);
   /** The time scroller's zoom, kept while another camera is picked. */
@@ -179,7 +181,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
   const heldCoverage = useCallback(() => heldRef.current, []);
   const stagedRoles = openedDevice?.streams.map((stream) => stream.role) ?? [];
   const wantedRole: StreamRole =
-    (stagedId === null ? undefined : quality[stagedId]) ??
+    (stagedId === null ? undefined : recordedQuality[stagedId]) ??
     (stagedRoles.includes('main') ? 'main' : 'sub');
   const { view: playback, videoRef: recordedRef } = usePlayback({
     device: openedDevice,
@@ -534,7 +536,10 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
                                 view: playback,
                                 coverage: held,
                                 onQuality: (next) => {
-                                  setQuality((previous) => ({ ...previous, [device.id]: next }));
+                                  setRecordedQuality((previous) => ({
+                                    ...previous,
+                                    [device.id]: next,
+                                  }));
                                   playback.changeRole(next);
                                 },
                               },
