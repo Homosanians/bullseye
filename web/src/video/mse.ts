@@ -723,6 +723,7 @@ export class MsePlayer {
       this.trim(start, edge, video.currentTime);
       return;
     }
+    let jumped = false;
     const frame = this.frameSeconds();
     if (frame >= (this.stepping ? STEP_LEAVE_SECONDS : STEP_ENTER_SECONDS)) {
       if (!this.stepping) {
@@ -779,8 +780,13 @@ export class MsePlayer {
           this.patientSince = null;
           video.playbackRate = 1;
         }
-        if (!video.seeking && hole !== null) video.currentTime = hole;
-        else if (!video.seeking && lag > this.lagLimitSeconds()) video.currentTime = edge - behind;
+        if (!video.seeking && hole !== null) {
+          video.currentTime = hole;
+          jumped = true;
+        } else if (!video.seeking && lag > this.lagLimitSeconds()) {
+          video.currentTime = edge - behind;
+          jumped = true;
+        }
       }
       if (this.holding && edge - video.currentTime >= behind) {
         this.holding = false;
@@ -789,7 +795,8 @@ export class MsePlayer {
     }
 
     this.trim(start, edge, video.currentTime);
-    if (this.catching && !this.gentle) {
+    // Live again only once the jump (if there was one) has landed: never in the tick of the seek.
+    if (this.catching && !this.gentle && !jumped && !video.seeking) {
       this.catching = false;
       this.options.onCaughtUp?.();
     }

@@ -29,17 +29,17 @@ public sealed class KeyframeRequestsTests : IAsyncDisposable
     }
 
     /// <summary>A control host with one camera, "gate", that is <paramref name="camera"/> of the simulator.</summary>
-    private async Task<KeyframeRequests> StartAsync(SimulatedCamera camera, string password = "sim-password", bool onvif = true, bool unreachable = false, Func<string, string, double?>? gop = null, HttpMessageHandler? handler = null)
+    private async Task<KeyframeRequests> StartAsync(SimulatedCamera camera, string password = "sim-password", bool onvif = true, bool unreachable = false, Func<string, string, double?>? gop = null, HttpMessageHandler? handler = null, Uri? deviceService = null, List<Uri>? seen = null)
     {
         _host = await ControlHostFixture.StartAsync();
         CameraStore cameras = _host.Services.GetRequiredService<CameraStore>();
         cameras.Add(
-            new CameraRecord("gate", "Gate", "CameraSim", camera.Model, "192.0.2.10", onvif ? new Uri("http://192.0.2.10:8589/onvif/device_service") : null, onvif ? "main" : null, onvif ? "sub" : null, _host.Time.GetUtcNow()),
+            new CameraRecord("gate", "Gate", "CameraSim", camera.Model, "192.0.2.10", onvif ? deviceService ?? new Uri("http://192.0.2.10:8589/onvif/device_service") : null, onvif ? "main" : null, onvif ? "sub" : null, _host.Time.GetUtcNow()),
             new CameraSecret("viewer", password, new Uri("rtsp://192.0.2.10:8554/gop15/main"), new Uri("rtsp://192.0.2.10:8554/gop15/sub")));
         var responder = new OnvifResponder(camera, TimeProvider.System) { KeyframeAsked = profile => _asked.Add(profile.RtspPath) };
         _requests = new KeyframeRequests(
             cameras,
-            _ => handler ?? (_last = new SimulatedCameraHandler(responder) { Unreachable = unreachable }),
+            _ => handler ?? Recorded(_last = new SimulatedCameraHandler(responder) { Unreachable = unreachable }, seen),
             _host.Time,
             NullLoggerFactory.Instance,
             gopSeconds: gop);
@@ -249,6 +249,22 @@ public sealed class KeyframeRequestsTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_pinned_https_camera_that_names_plain_http_is_asked_only_over_https_on_its_own_host_and_port()
+    {
+        var seen = new List<Uri>();
+        KeyframeRequests requests = await StartAsync(
+            SimulatedCamera.Elsewhere,
+            deviceService: new Uri("https://192.0.2.10:8443/onvif/device_service"),
+            seen: seen);
+
+        Assert.True(requests.Ask("gate", "main"));
+        await requests.Pending;
+
+        Assert.NotEmpty(seen);
+        Assert.All(seen, uri => Assert.Equal(("https", "192.0.2.10", 8443), (uri.Scheme, uri.Host, uri.Port)));
+        Assert.NotEmpty(_asked);
+    }
+    [Fact]
     public async Task A_request_that_fails_in_a_way_nobody_foresaw_leaves_the_state_free_and_counts_as_no_answer()
     {
         KeyframeRequests requests = await StartAsync(
@@ -263,6 +279,18 @@ public sealed class KeyframeRequestsTests : IAsyncDisposable
         }
 
         Assert.False(requests.Ask("gate", "main"));
+    }
+
+    private static HttpMessageHandler Recorded(SimulatedCameraHandler inner, List<Uri>? seen) =>
+        seen is null ? inner : new RecordingHandler(seen) { InnerHandler = inner };
+
+    private sealed class RecordingHandler(List<Uri> seen) : DelegatingHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            seen.Add(request.RequestUri!);
+            return base.SendAsync(request, cancellationToken);
+        }
     }
 
     private sealed class FailingHandler(Func<Exception> fail) : HttpMessageHandler

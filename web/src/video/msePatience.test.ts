@@ -79,7 +79,12 @@ test('a live player that stays far behind jumps to its edge only after saying th
     buffer.grow(0.04);
 
     expect(video.seeks).toHaveLength(1);
-    expect(said[0]).toBe('catching up');
+    expect(said).toEqual(['catching up']);
+
+    // Caught up only after the jump landed, not in the tick of the seek.
+    mse.append(deltaFrame());
+    buffer.grow(0.04);
+    expect(said).toEqual(['catching up', 'caught up']);
   } finally {
     vi.useRealTimers();
   }
@@ -113,6 +118,7 @@ test('a live player in front of a hole in its buffer says it catches up, then ju
     mse.append(deltaFrame());
     buffer.finish();
     expect(video.seeks).toEqual([2]);
+    expect(said).toEqual(['catching up']);
   } finally {
     vi.useRealTimers();
   }

@@ -837,6 +837,10 @@ test('a patient catch-up still more than ten seconds behind after ten seconds ju
     expect(states).toEqual([true]);
     expect(video.seeks).toHaveLength(1);
     expect(video.seeks[0]).toBeGreaterThan(0.5);
+    // Not live in the tick of the jump; live once it landed.
+    expect(mse.catchingUp).toBe(true);
+    mse.append(deltaFrame());
+    buffer.grow(0.04);
     expect(mse.catchingUp).toBe(false);
   } finally {
     vi.useRealTimers();
