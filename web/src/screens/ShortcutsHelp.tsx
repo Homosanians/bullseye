@@ -1,7 +1,7 @@
 import { useCallback, useId, useRef, useState } from 'react';
 import type { StageMode } from './stageKeys';
 import styles from './screens.module.css';
-import { useDismiss } from './useDismiss';
+import { useDismiss, useEscapeFirst } from './useDismiss';
 
 interface Shortcut {
   keys: readonly string[];
@@ -43,6 +43,7 @@ export function ShortcutsHelp({ mode }: { mode: StageMode }) {
     if (byKeyboard) trigger.current?.focus();
   }, []);
   useDismiss(open, root, close);
+  useEscapeFirst(open, close);
 
   return (
     <span ref={root} className={styles.zoomControl}>

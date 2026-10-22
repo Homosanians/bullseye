@@ -343,6 +343,14 @@ export class RecordedPlayer {
     return this.run === null ? null : this.run.originMs + this.options.video.currentTime * 1000;
   }
 
+  /**
+   * The wall-clock time of the frame on screen, exactly (not as of the last tick), or null until
+   * the first picture of a run is up: before it the playhead says nothing of the moment asked for.
+   */
+  get pictureTimeMs(): number | null {
+    return this.run === null || this.run.targetS !== null ? null : this.timeMs;
+  }
+
   /** Plays from `timeMs`: at once when it is buffered, otherwise after fetching its file. */
   async seek(timeMs: number): Promise<void> {
     this.suspended = null;

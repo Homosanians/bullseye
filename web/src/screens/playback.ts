@@ -450,7 +450,7 @@ export function usePlayback({
       if (current && !current.paused) current.pause();
     },
     step: (deltaMs) => {
-      const from = player.current?.player.timeMs ?? time.value ?? at;
+      const from = player.current?.player.pictureTimeMs ?? time.value ?? at;
       if (from === null) return;
       seek(landing(from, deltaMs));
     },
@@ -458,7 +458,7 @@ export function usePlayback({
       const current = player.current?.player;
       // A frame is looked at, not played through: pause first, then land on it.
       if (current && !current.paused) current.pause();
-      const from = current?.timeMs ?? time.value ?? at;
+      const from = current?.pictureTimeMs ?? time.value ?? at;
       if (from === null) return;
       const frame = frameMs();
       seek(landing(from, direction === 'back' ? -frame : frame));

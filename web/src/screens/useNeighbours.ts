@@ -4,20 +4,30 @@ import type { StreamRole } from '../api/types';
 import { toSpans } from '../video/playbackSchedule';
 import type { LoadedCoverage } from './nextFootage';
 import type { TimeCell } from './playback';
-import { footageOf, MINUTE, neighboursIn, SECOND, type Neighbours } from './stepping';
+import {
+  footageOf,
+  MINUTE,
+  neighboursIn,
+  PREVIOUS_LEAD_MS,
+  SECOND,
+  type Neighbours,
+} from './stepping';
 
-/** What the screen knows of the recordings around the moment, and whether the box must be asked. */
+/** What the screen knows of the recordings around the moment, and what the box is to be asked. */
 export interface NeighbourSnapshot {
   neighbours: Neighbours | null;
   /** Where the box is to be asked for the next footage from; null when the coverage said enough. */
-  ask: number | null;
+  askNext: number | null;
+  /** The moment the box is to be asked for the footage before; null when the coverage said enough. */
+  askPrevious: number | null;
 }
 
-const NONE: NeighbourSnapshot = { neighbours: null, ask: null };
+const NONE: NeighbourSnapshot = { neighbours: null, askNext: null, askPrevious: null };
 
 /**
- * The recordings around a moment from the coverage held, and the sign that the coverage does
- * not reach far enough forward to say there is none (it ends before now).
+ * The recordings around a moment from the coverage held, and the signs that the coverage does
+ * not say enough: it has nothing later though it stops short of now, or nothing earlier than a
+ * gap though it may begin after the oldest footage.
  */
 export function neighbourSnapshot(
   loaded: LoadedCoverage | null,
@@ -28,17 +38,18 @@ export function neighbourSnapshot(
   if (at === null || loaded?.deviceId !== deviceId || at < loaded.fromMs || at >= loaded.toMs) {
     return NONE;
   }
-  const footage = footageOf(loaded.value) ?? [];
-  const neighbours = neighboursIn(footage, at);
-  // Nothing later in the range held, which stops short of now: the box may know of more.
-  const ask = neighbours.next === null && loaded.toMs < nowMs - MINUTE ? neighbours.anchor : null;
-  return { neighbours, ask };
+  const neighbours = neighboursIn(footageOf(loaded.value) ?? [], at);
+  return {
+    neighbours,
+    askNext: neighbours.next === null && loaded.toMs < nowMs - MINUTE ? neighbours.anchor : null,
+    askPrevious: neighbours.inGap && neighbours.previous === null ? at : null,
+  };
 }
 
 function same(a: NeighbourSnapshot, b: NeighbourSnapshot): boolean {
   const x = a.neighbours;
   const y = b.neighbours;
-  if (a.ask !== b.ask) return false;
+  if (a.askNext !== b.askNext || a.askPrevious !== b.askPrevious) return false;
   if (x === null || y === null) return x === y;
   return (
     x.next === y.next &&
@@ -62,12 +73,19 @@ export interface UseNeighboursOptions {
   active: boolean;
 }
 
+interface Answer {
+  key: string;
+  /** The start of the next footage, or the start and end of the footage before. */
+  next: number | null;
+  previous: { start: number; end: number } | null;
+}
+
 /**
  * The recordings before and after the moment of the picture (Task 67: the "Next recording" and
  * "Previous recording" buttons and the N and P keys). Read from the coverage the scroller holds;
- * where that stops short of now and has nothing later, the box's index is asked once for the
- * next footage (`footage/next`, Task 45). The caller draws again only when the answer changes,
- * not at every tick of the picture.
+ * where that has nothing on a side that the box may know of, the box's index is asked once
+ * (`footage/next` and `footage/previous`, Task 45). The caller draws again only when the answer
+ * changes, not at every tick of the picture.
  */
 export function useNeighbours({
   time,
@@ -88,36 +106,67 @@ export function useNeighbours({
     cache.current = made;
     return made;
   }, [active, coverage, deviceId, fallbackAt, time]);
-  const { neighbours, ask } = useSyncExternalStore(time.subscribe, snapshot);
+  const { neighbours, askNext, askPrevious } = useSyncExternalStore(time.subscribe, snapshot);
 
-  // The box's answer, for one place it was asked from.
-  const [answer, setAnswer] = useState<{ key: string; next: number | null } | null>(null);
+  const [answer, setAnswer] = useState<Answer | null>(null);
   const rolesKey = roles.join(',');
-  const key = ask === null || deviceId === null ? null : `${deviceId}:${rolesKey}:${String(ask)}`;
+  const key =
+    deviceId === null || (askNext === null && askPrevious === null)
+      ? null
+      : `${deviceId}:${rolesKey}:${String(askNext)}:${String(askPrevious)}`;
   useEffect(() => {
-    if (key === null || ask === null || deviceId === null) return;
+    if (key === null || deviceId === null) return;
     let current = true;
     const asked = rolesKey.split(',').filter((role): role is StreamRole => role !== '');
-    void Promise.all(
-      asked.map((stream) =>
-        api.nextFootage(deviceId, { stream, after: new Date(ask).toISOString(), count: 2 }).then(
-          (ranges) => toSpans(ranges).find((span) => span.endMs > ask + SECOND)?.startMs ?? null,
-          () => null,
+    const after = async (from: number) => {
+      const starts = await Promise.all(
+        asked.map((stream) =>
+          api.nextFootage(deviceId, { stream, after: new Date(from).toISOString(), count: 2 }).then(
+            (ranges) => toSpans(ranges).find((span) => span.endMs > from + SECOND)?.startMs ?? null,
+            () => null,
+          ),
         ),
-      ),
-    ).then((starts) => {
-      if (!current) return;
+      );
       const found = starts.filter((start): start is number => start !== null);
-      setAnswer({ key, next: found.length > 0 ? Math.max(Math.min(...found), ask) : null });
+      return found.length > 0 ? Math.max(Math.min(...found), from) : null;
+    };
+    const before = async (from: number) => {
+      const spans = await Promise.all(
+        asked.map((stream) =>
+          api
+            .previousFootage(deviceId, { stream, before: new Date(from).toISOString(), count: 1 })
+            .then(
+              (ranges) => toSpans(ranges).at(-1) ?? null,
+              () => null,
+            ),
+        ),
+      );
+      const nearest = spans.filter((span) => span !== null).sort((a, b) => b.endMs - a.endMs)[0];
+      return nearest ? { start: nearest.startMs, end: nearest.endMs } : null;
+    };
+    void Promise.all([
+      askNext === null ? null : after(askNext),
+      askPrevious === null ? null : before(askPrevious),
+    ]).then(([next, previous]) => {
+      if (current) setAnswer({ key, next, previous });
     });
     return () => {
       current = false;
     };
-  }, [api, ask, deviceId, key, rolesKey]);
+  }, [api, askNext, askPrevious, deviceId, key, rolesKey]);
 
   return useMemo(() => {
     if (neighbours === null) return null;
-    if (neighbours.next !== null || key === null || answer?.key !== key) return neighbours;
-    return { ...neighbours, next: answer.next };
+    if (key === null || answer?.key !== key) return neighbours;
+    return {
+      ...neighbours,
+      next: neighbours.next ?? answer.next,
+      ...(neighbours.previous === null && answer.previous
+        ? {
+            previous: Math.max(answer.previous.start, answer.previous.end - PREVIOUS_LEAD_MS),
+            previousEnd: answer.previous.end,
+          }
+        : {}),
+    };
   }, [neighbours, key, answer]);
 }

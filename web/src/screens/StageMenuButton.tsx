@@ -12,7 +12,7 @@ import {
 import { Icon } from '../components/Icon';
 import { ListMenu, type ListMenuOption } from '../components/ListMenu';
 import styles from './screens.module.css';
-import { useDismiss } from './useDismiss';
+import { useDismiss, useEscapeFirst } from './useDismiss';
 
 /** The pointer rests on the button this long before the menu opens. */
 export const HOVER_OPEN_MS = 300;
@@ -94,21 +94,8 @@ export function StageMenuButton({
     [],
   );
 
-  // Escape closes the menu wherever the focus is (a menu the pointer opened has none), and
-  // goes no further: the view around it must not take it as "leave".
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (event: globalThis.KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
-      event.preventDefault();
-      event.stopPropagation();
-      close(true);
-    };
-    document.addEventListener('keydown', onKey, true);
-    return () => {
-      document.removeEventListener('keydown', onKey, true);
-    };
-  }, [open, close]);
+  // Escape closes the menu wherever the focus is (a menu the pointer opened has none).
+  useEscapeFirst(open, close);
 
   const choose = (next: string) => {
     const byKeyboard = openedBy === 'keyboard';

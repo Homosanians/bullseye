@@ -1,0 +1,210 @@
+import { afterEach, expect, test, vi } from 'vitest';
+import type { Span } from '../video/playbackSchedule';
+import {
+  DEFAULT_STEP,
+  FALLBACK_FRAME_MS,
+  FrameMeter,
+  frameDurationMs,
+  neighboursIn,
+  nextSpeed,
+  PREVIOUS_LEAD_MS,
+  readStep,
+  SPEEDS,
+  stepOf,
+  STEPS,
+  stepTarget,
+  writeStep,
+} from './stepping';
+
+const T0 = Date.parse('2026-10-13T08:00:00Z');
+const MIN = 60_000;
+const span = (from: number, to: number): Span => ({
+  startMs: T0 + from * MIN,
+  endMs: T0 + to * MIN,
+});
+// Footage from 0 to 10 minutes and from 20 to 30, a gap between.
+const FOOTAGE = [span(0, 10), span(20, 30)];
+const LOADED = { fromMs: T0 - 60 * MIN, toMs: T0 + 60 * MIN };
+const NOW = T0 + 90 * MIN;
+const FRAME = 40;
+
+afterEach(() => {
+  window.localStorage.clear();
+  vi.restoreAllMocks();
+});
+
+test('the menu lists a frame, 1 s, 5 s, 10 s, 30 s, 1 min and 10 min, and the speeds 0.25× to 16×', () => {
+  expect(STEPS.map((step) => step.label)).toEqual([
+    '1 frame',
+    '1 s',
+    '5 s',
+    '10 s',
+    '30 s',
+    '1 min',
+    '10 min',
+  ]);
+  expect(SPEEDS).toEqual([0.25, 0.5, 1, 2, 4, 8, 16]);
+  expect(stepOf(DEFAULT_STEP).ms).toBe(10_000);
+});
+
+test('each button remembers its own step in the browser, and the default is 10 s', () => {
+  expect(readStep('back')).toBe('10s');
+  writeStep('back', '1m');
+  writeStep('forward', '5s');
+  expect(readStep('back')).toBe('1m');
+  expect(readStep('forward')).toBe('5s');
+  // A value this build does not know is not trusted.
+  window.localStorage.setItem('bullseye.playback.step.back', '3h');
+  expect(readStep('back')).toBe('10s');
+});
+
+test('storage that throws is not an error: the step is the default and writing does nothing', () => {
+  vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+    throw new Error('blocked');
+  });
+  vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+    throw new Error('blocked');
+  });
+  expect(readStep('forward')).toBe('10s');
+  expect(() => {
+    writeStep('forward', '1m');
+  }).not.toThrow();
+});
+
+test('the speed keys go along the list and stop at its ends', () => {
+  expect(nextSpeed(1, 1)).toBe(2);
+  expect(nextSpeed(1, -1)).toBe(0.5);
+  expect(nextSpeed(16, 1)).toBe(16);
+  expect(nextSpeed(0.25, -1)).toBe(0.25);
+});
+
+test('a frame is the stream’s frame rate when known, else what the picture measured, else 40 ms', () => {
+  expect(frameDurationMs(25, 33)).toBe(40);
+  expect(frameDurationMs(30, null)).toBeCloseTo(33.33, 1);
+  // A rate the box has not measured (null, 0, nonsense) leaves it to the picture.
+  expect(frameDurationMs(null, 33)).toBe(33);
+  expect(frameDurationMs(0, 33)).toBe(33);
+  expect(frameDurationMs(Number.NaN, 50)).toBe(50);
+  expect(frameDurationMs(undefined, null)).toBe(FALLBACK_FRAME_MS);
+  expect(FALLBACK_FRAME_MS).toBe(40);
+});
+
+test('the frame meter takes the median of the gaps between frames presented one after another', () => {
+  const meter = new FrameMeter();
+  expect(meter.ms).toBeNull();
+  let presented = 10;
+  let media = 100;
+  for (let frame = 0; frame < 6; frame++) {
+    meter.sample(media, presented);
+    media += 1 / 25;
+    presented += 1;
+  }
+  expect(meter.ms).toBeCloseTo(40, 3);
+
+  // A seek (the count jumps) and a stall are not frames.
+  meter.sample(500, presented + 50);
+  meter.sample(500.04, presented + 51);
+  expect(meter.ms).toBeCloseTo(40, 3);
+  meter.reset();
+  expect(meter.ms).toBeNull();
+});
+
+test('a step inside footage lands exactly where it says', () => {
+  const at = (deltaMs: number, from = T0 + 5 * MIN) =>
+    stepTarget({ from, deltaMs, frameMs: FRAME, footage: FOOTAGE, loaded: LOADED, nowMs: NOW });
+  expect(at(10_000)).toBe(T0 + 5 * MIN + 10_000);
+  expect(at(-FRAME)).toBe(T0 + 5 * MIN - FRAME);
+  expect(at(FRAME)).toBe(T0 + 5 * MIN + FRAME);
+});
+
+test('a step forward into a gap goes to the start of the next footage', () => {
+  const target = stepTarget({
+    from: T0 + 9 * MIN,
+    deltaMs: 5 * MIN,
+    frameMs: FRAME,
+    footage: FOOTAGE,
+    loaded: LOADED,
+    nowMs: NOW,
+  });
+  expect(target).toBe(T0 + 20 * MIN);
+});
+
+test('one frame forward from the last frame of footage goes to the next footage', () => {
+  const target = stepTarget({
+    from: T0 + 10 * MIN - FRAME,
+    deltaMs: FRAME,
+    frameMs: FRAME,
+    footage: FOOTAGE,
+    loaded: LOADED,
+    nowMs: NOW,
+  });
+  expect(target).toBe(T0 + 20 * MIN);
+});
+
+test('a step back into a gap goes to the last frame of the footage before', () => {
+  const back = (from: number, deltaMs: number) =>
+    stepTarget({ from, deltaMs, frameMs: FRAME, footage: FOOTAGE, loaded: LOADED, nowMs: NOW });
+  expect(back(T0 + 22 * MIN, -5 * MIN)).toBe(T0 + 10 * MIN - FRAME);
+  // One frame back from the first frame of the later footage: the end of the earlier.
+  expect(back(T0 + 20 * MIN, -FRAME)).toBe(T0 + 10 * MIN - FRAME);
+});
+
+test('a step the coverage cannot judge is left as asked: outside what is loaded, before all footage, or past the last', () => {
+  const base = { frameMs: FRAME, nowMs: NOW };
+  expect(
+    stepTarget({ ...base, from: T0, deltaMs: -2 * 60 * MIN, footage: FOOTAGE, loaded: LOADED }),
+  ).toBe(T0 - 120 * MIN);
+  expect(
+    stepTarget({ ...base, from: T0 + MIN, deltaMs: -5 * MIN, footage: FOOTAGE, loaded: LOADED }),
+  ).toBe(T0 - 4 * MIN);
+  expect(
+    stepTarget({
+      ...base,
+      from: T0 + 29 * MIN,
+      deltaMs: 10 * MIN,
+      footage: FOOTAGE,
+      loaded: LOADED,
+    }),
+  ).toBe(T0 + 39 * MIN);
+  expect(
+    stepTarget({ ...base, from: T0 + MIN, deltaMs: 5 * MIN, footage: null, loaded: null }),
+  ).toBe(T0 + 6 * MIN);
+});
+
+test('a step forward never goes past now', () => {
+  const target = stepTarget({
+    from: NOW - 1000,
+    deltaMs: 10 * MIN,
+    frameMs: FRAME,
+    footage: null,
+    loaded: null,
+    nowMs: NOW,
+  });
+  expect(target).toBe(NOW);
+});
+
+test('inside footage, the next recording is the footage after this stretch; there is no previous', () => {
+  const near = neighboursIn(FOOTAGE, T0 + 5 * MIN);
+  expect(near).toMatchObject({ next: T0 + 20 * MIN, previous: null, inGap: false });
+  expect(near.anchor).toBe(T0 + 10 * MIN);
+  expect(neighboursIn(FOOTAGE, T0 + 25 * MIN).next).toBeNull();
+});
+
+test('in a gap, the next recording starts after it and the previous ends before it', () => {
+  const near = neighboursIn(FOOTAGE, T0 + 15 * MIN);
+  expect(near).toMatchObject({
+    next: T0 + 20 * MIN,
+    previous: T0 + 10 * MIN - PREVIOUS_LEAD_MS,
+    previousEnd: T0 + 10 * MIN,
+    inGap: true,
+  });
+  // After the last footage: nothing later.
+  expect(neighboursIn(FOOTAGE, T0 + 40 * MIN)).toMatchObject({ next: null, inGap: true });
+  // Before the first: nothing earlier.
+  expect(neighboursIn(FOOTAGE, T0 - 5 * MIN)).toMatchObject({ previous: null, next: T0 });
+});
+
+test('a recording shorter than the lead is entered at its start', () => {
+  const short = [span(0, 0.1), span(5, 6)];
+  expect(neighboursIn(short, T0 + 3 * MIN).previous).toBe(T0);
+});

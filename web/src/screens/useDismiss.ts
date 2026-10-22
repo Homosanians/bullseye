@@ -31,3 +31,24 @@ export function useDismiss(
     };
   }, [open, root, close]);
 }
+
+/**
+ * While `open`, Escape closes the popup and goes no further: the view around it (which leaves
+ * on Escape) never sees the key. Listens before everything else, so it holds wherever the
+ * focus is, in the popup or not.
+ */
+export function useEscapeFirst(open: boolean, close: (byKeyboard: boolean) => void): void {
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopPropagation();
+      close(true);
+    };
+    document.addEventListener('keydown', onKey, true);
+    return () => {
+      document.removeEventListener('keydown', onKey, true);
+    };
+  }, [open, close]);
+}

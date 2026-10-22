@@ -1,0 +1,533 @@
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { useSyncExternalStore } from 'react';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { parseRoute } from '../App';
+import { createApiClient } from '../api/client';
+import { ApiContext } from '../api/context';
+import { createMockControlPlane } from '../api/mock';
+import { FetchBytesContext, LiveSocketContext } from '../video/context';
+import { fakeSockets, fakeSourceClass } from '../video/fakes';
+import { RecordedPlayer } from '../video/recordedPlayer';
+import { Live } from './Live';
+import { HOVER_OPEN_MS, LONG_PRESS_MS } from './StageMenuButton';
+
+/*
+ * The control bar of the one-camera view in Playback (Task 67): the step and speed menus, the
+ * frame steps, the keyboard and the "Next recording" and "Previous recording" buttons. The
+ * mocked box's footage: six hours back to two hours ago, a gap of almost ten minutes, then
+ * footage up to now.
+ */
+
+const NOW = Date.parse('2026-10-13T12:00:00Z');
+const SECOND = 1000;
+const MINUTE = 60 * SECOND;
+const HOUR = 60 * MINUTE;
+/** Gate plays its main stream, which the mocked box makes 20 frames a second. */
+const GATE_FRAME_MS = 50;
+const AT = NOW - 3 * HOUR;
+const GAP = NOW - 2 * HOUR + 5 * MINUTE;
+
+function subscribe(onChange: () => void) {
+  window.addEventListener('hashchange', onChange);
+  return () => {
+    window.removeEventListener('hashchange', onChange);
+  };
+}
+
+function LiveRoute() {
+  const hash = useSyncExternalStore(subscribe, () => window.location.hash);
+  return <Live path={parseRoute(hash).path} />;
+}
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(NOW);
+  window.localStorage.clear();
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  window.localStorage.clear();
+  window.location.hash = '';
+});
+
+/** The box has no files to play: the player is left waiting, as in the other Playback tests. */
+const pending = () => new Promise<ArrayBuffer>(() => undefined);
+
+function renderAt(at: number) {
+  window.location.hash = `#/live/gate?at=${at}`;
+  const sockets = fakeSockets();
+  vi.stubGlobal('MediaSource', fakeSourceClass().Source);
+  const box = createMockControlPlane(NOW);
+  return render(
+    <ApiContext value={createApiClient({ fetch: box.fetch })}>
+      <LiveSocketContext value={sockets.create}>
+        <FetchBytesContext value={pending}>
+          <LiveRoute />
+        </FetchBytesContext>
+      </LiveSocketContext>
+    </ApiContext>,
+  );
+}
+
+async function openBar(at = AT) {
+  renderAt(at);
+  const bar = await screen.findByRole('toolbar', { name: 'Controls of Gate' });
+  // The player has been asked for the moment: its seek is the first.
+  await within(screen.getByRole('figure', { name: 'Gate' })).findByText(/^Playback · /);
+  return bar;
+}
+
+const hashAt = () => Number(new URLSearchParams(window.location.hash.split('?')[1]).get('at'));
+
+test('resting the pointer on a step button opens its menu above it, listing a frame to ten minutes', async () => {
+  const user = userEvent.setup();
+  const bar = await openBar();
+  const back = within(bar).getByRole('button', { name: 'Back 10 seconds' });
+  expect(back).toHaveAttribute('aria-expanded', 'false');
+
+  await user.hover(back);
+  // Not at once: about 300 ms of rest.
+  expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+  const menu = await screen.findByRole('menu', { name: 'Back step' }, { timeout: 2000 });
+
+  expect(menu).toHaveAttribute('data-side', 'above');
+  expect(
+    within(menu)
+      .getAllByRole('menuitemradio')
+      .map((item) => item.textContent),
+  ).toEqual(['1 frame', '1 s', '5 s', '10 s', '30 s', '1 min', '10 min']);
+  expect(within(menu).getByRole('menuitemradio', { name: '10 s' })).toHaveAttribute(
+    'aria-checked',
+    'true',
+  );
+  expect(HOVER_OPEN_MS).toBe(300);
+
+  // The pointer leaving closes it.
+  await user.unhover(back);
+  await waitFor(() => {
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+  });
+});
+
+test('a click on a step button steps and opens no menu', async () => {
+  const user = userEvent.setup();
+  const seek = vi.spyOn(RecordedPlayer.prototype, 'seek');
+  const bar = await openBar();
+  await waitFor(() => {
+    expect(seek).toHaveBeenCalledTimes(1);
+  });
+
+  await user.click(within(bar).getByRole('button', { name: 'Forward 10 seconds' }));
+
+  expect(seek).toHaveBeenLastCalledWith(AT + 10 * SECOND);
+  await new Promise((resolve) => setTimeout(resolve, HOVER_OPEN_MS + 100));
+  expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+});
+
+test('choosing 1 min steps by a minute at once and becomes the button’s step, kept for the next visit', async () => {
+  const user = userEvent.setup();
+  const seek = vi.spyOn(RecordedPlayer.prototype, 'seek');
+  const bar = await openBar();
+  await waitFor(() => {
+    expect(seek).toHaveBeenCalledTimes(1);
+  });
+
+  await user.click(within(bar).getByRole('button', { name: 'Forward step options' }));
+  const menu = await screen.findByRole('menu', { name: 'Forward step' });
+  await user.click(within(menu).getByRole('menuitemradio', { name: '1 min' }));
+
+  expect(seek).toHaveBeenLastCalledWith(AT + MINUTE);
+  expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+  const forward = within(bar).getByRole('button', { name: 'Forward 1 minute' });
+  expect(forward).toHaveTextContent('+1m');
+  expect(forward).toHaveAttribute('title', 'Forward 1 min (→)');
+  // The other button keeps its own.
+  expect(within(bar).getByRole('button', { name: 'Back 10 seconds' })).toHaveTextContent('−10s');
+  expect(window.localStorage.getItem('bullseye.playback.step.forward')).toBe('1m');
+
+  await user.click(forward);
+  expect(seek).toHaveBeenLastCalledWith(AT + 2 * MINUTE);
+});
+
+test('each button starts with the step it remembered', async () => {
+  window.localStorage.setItem('bullseye.playback.step.back', '5s');
+  window.localStorage.setItem('bullseye.playback.step.forward', '30s');
+  const bar = await openBar();
+
+  expect(within(bar).getByRole('button', { name: 'Back 5 seconds' })).toHaveTextContent('−5s');
+  expect(within(bar).getByRole('button', { name: 'Forward 30 seconds' })).toHaveTextContent('+30s');
+});
+
+test('the step menu works from the keyboard: Down opens it on the chosen step, arrows move, Enter picks, Escape closes and stays in the view', async () => {
+  const user = userEvent.setup();
+  const seek = vi.spyOn(RecordedPlayer.prototype, 'seek');
+  const bar = await openBar();
+  await waitFor(() => {
+    expect(seek).toHaveBeenCalledTimes(1);
+  });
+  const back = within(bar).getByRole('button', { name: 'Back 10 seconds' });
+  act(() => {
+    back.focus();
+  });
+
+  await user.keyboard('{ArrowDown}');
+  const menu = await screen.findByRole('menu', { name: 'Back step' });
+  await waitFor(() => {
+    expect(within(menu).getByRole('menuitemradio', { name: '10 s' })).toHaveFocus();
+  });
+  // The arrows work the menu, not the picture: nothing stepped.
+  await user.keyboard('{ArrowDown}{ArrowDown}');
+  expect(within(menu).getByRole('menuitemradio', { name: '1 min' })).toHaveFocus();
+  expect(seek).toHaveBeenCalledTimes(1);
+
+  await user.keyboard('{Escape}');
+  expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+  expect(back).toHaveFocus();
+  // Escape closed the menu only; the view is still open.
+  expect(window.location.hash).toMatch(/^#\/live\/gate\?at=/);
+
+  await user.keyboard('{ArrowDown}{ArrowUp}{Enter}');
+  expect(seek).toHaveBeenLastCalledWith(AT - 5 * SECOND);
+  expect(within(bar).getByRole('button', { name: 'Back 5 seconds' })).toHaveFocus();
+});
+
+test('Escape closes a menu the pointer opened, and does not leave the view', async () => {
+  const user = userEvent.setup();
+  const bar = await openBar();
+  await user.hover(within(bar).getByRole('button', { name: 'Forward 10 seconds' }));
+  await screen.findByRole('menu', { name: 'Forward step' }, { timeout: 2000 });
+
+  await user.keyboard('{Escape}');
+
+  expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+  expect(window.location.hash).toMatch(/^#\/live\/gate\?at=/);
+});
+
+test('a finger held on a step button opens its menu, and lifting it presses nothing', async () => {
+  const seek = vi.spyOn(RecordedPlayer.prototype, 'seek');
+  const bar = await openBar();
+  await waitFor(() => {
+    expect(seek).toHaveBeenCalledTimes(1);
+  });
+  const back = within(bar).getByRole('button', { name: 'Back 10 seconds' });
+
+  act(() => {
+    back.dispatchEvent(
+      new PointerEvent('pointerdown', { bubbles: true, pointerType: 'touch', isPrimary: true }),
+    );
+  });
+  expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+  await screen.findByRole('menu', { name: 'Back step' }, { timeout: LONG_PRESS_MS + 1500 });
+  act(() => {
+    back.dispatchEvent(
+      new PointerEvent('pointerup', { bubbles: true, pointerType: 'touch', isPrimary: true }),
+    );
+    back.click();
+  });
+
+  expect(seek).toHaveBeenCalledTimes(1);
+  expect(screen.getByRole('menu', { name: 'Back step' })).toBeInTheDocument();
+});
+
+test('the speed button opens a menu from 0.25× to 16× with the current speed checked, and a click does not cycle', async () => {
+  const user = userEvent.setup();
+  const setRate = vi.spyOn(RecordedPlayer.prototype, 'setRate');
+  const bar = await openBar();
+  setRate.mockClear();
+
+  await user.click(within(bar).getByRole('button', { name: 'Playback speed, 1×' }));
+
+  const menu = await screen.findByRole('menu', { name: 'Playback speed' });
+  expect(
+    within(menu)
+      .getAllByRole('menuitemradio')
+      .map((item) => item.textContent),
+  ).toEqual(['0.25×', '0.5×', '1×', '2×', '4×', '8×', '16×']);
+  expect(within(menu).getByRole('menuitemradio', { name: '1×' })).toHaveAttribute(
+    'aria-checked',
+    'true',
+  );
+  expect(setRate).not.toHaveBeenCalled();
+  expect(within(bar).getByRole('button', { name: 'Playback speed, 1×' })).toBeInTheDocument();
+
+  // A second click closes the menu; still no speed set.
+  await user.click(within(bar).getByRole('button', { name: 'Playback speed, 1×' }));
+  expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+  expect(setRate).not.toHaveBeenCalled();
+});
+
+test('16× sets the playback rate of the recording to 16, and the speed is said', async () => {
+  const user = userEvent.setup();
+  const setRate = vi.spyOn(RecordedPlayer.prototype, 'setRate');
+  const bar = await openBar();
+
+  await user.click(within(bar).getByRole('button', { name: 'Playback speed, 1×' }));
+  await user.click(await screen.findByRole('menuitemradio', { name: '16×' }));
+
+  expect(setRate).toHaveBeenLastCalledWith(16);
+  expect(screen.getByLabelText('Recording of Gate')).toHaveProperty('playbackRate', 16);
+  const speed = within(bar).getByRole('button', { name: 'Playback speed, 16×' });
+  expect(speed).toHaveTextContent('16×');
+  await waitFor(() => {
+    expect(screen.getByRole('status')).toHaveTextContent('Gate: speed 16×.');
+  });
+  expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+
+  await user.click(speed);
+  await user.click(await screen.findByRole('menuitemradio', { name: '0.25×' }));
+  expect(setRate).toHaveBeenLastCalledWith(0.25);
+});
+
+test('Space plays and pauses the recording', async () => {
+  const user = userEvent.setup();
+  await openBar();
+  const pause = vi.spyOn(RecordedPlayer.prototype, 'pause');
+  const resume = vi.spyOn(RecordedPlayer.prototype, 'resume');
+
+  await user.keyboard(' ');
+  expect(pause).toHaveBeenCalledTimes(1);
+  await user.keyboard(' ');
+  expect(resume).toHaveBeenCalledTimes(1);
+});
+
+test('the arrows step by the button’s step, Shift and the arrows by a minute', async () => {
+  const user = userEvent.setup();
+  const seek = vi.spyOn(RecordedPlayer.prototype, 'seek');
+  window.localStorage.setItem('bullseye.playback.step.forward', '30s');
+  await openBar();
+  await waitFor(() => {
+    expect(seek).toHaveBeenCalledTimes(1);
+  });
+
+  await user.keyboard('{ArrowRight}');
+  expect(seek).toHaveBeenLastCalledWith(AT + 30 * SECOND);
+  await user.keyboard('{ArrowLeft}');
+  expect(seek).toHaveBeenLastCalledWith(AT + 20 * SECOND);
+  await user.keyboard('{Shift>}{ArrowRight}{/Shift}');
+  expect(seek).toHaveBeenLastCalledWith(AT + 80 * SECOND);
+  await user.keyboard('{Shift>}{ArrowLeft}{/Shift}');
+  expect(seek).toHaveBeenLastCalledWith(AT + 20 * SECOND);
+});
+
+test('comma and full stop pause and step one frame, the length of a frame of the stream', async () => {
+  const user = userEvent.setup();
+  const seek = vi.spyOn(RecordedPlayer.prototype, 'seek');
+  const pause = vi.spyOn(RecordedPlayer.prototype, 'pause');
+  await openBar();
+  await waitFor(() => {
+    expect(seek).toHaveBeenCalledTimes(1);
+  });
+
+  await user.keyboard('.');
+  expect(pause).toHaveBeenCalledTimes(1);
+  expect(seek).toHaveBeenLastCalledWith(AT + GATE_FRAME_MS);
+  await user.keyboard('.');
+  expect(seek).toHaveBeenLastCalledWith(AT + 2 * GATE_FRAME_MS);
+  await user.keyboard(',');
+  expect(seek).toHaveBeenLastCalledWith(AT + GATE_FRAME_MS);
+  await waitFor(() => {
+    expect(hashAt()).toBe(AT + GATE_FRAME_MS);
+  });
+});
+
+test('a frame step button is a step that pauses first: choosing 1 frame from the menu', async () => {
+  const user = userEvent.setup();
+  const seek = vi.spyOn(RecordedPlayer.prototype, 'seek');
+  const pause = vi.spyOn(RecordedPlayer.prototype, 'pause');
+  const bar = await openBar();
+  await waitFor(() => {
+    expect(seek).toHaveBeenCalledTimes(1);
+  });
+
+  await user.click(within(bar).getByRole('button', { name: 'Back step options' }));
+  await user.click(await screen.findByRole('menuitemradio', { name: '1 frame' }));
+
+  expect(pause).toHaveBeenCalledTimes(1);
+  expect(seek).toHaveBeenLastCalledWith(AT - GATE_FRAME_MS);
+  const back = within(bar).getByRole('button', { name: 'Back 1 frame' });
+  expect(back).toHaveTextContent('−1f');
+});
+
+test('the brackets go slower and faster along the speeds', async () => {
+  const user = userEvent.setup();
+  const setRate = vi.spyOn(RecordedPlayer.prototype, 'setRate');
+  const bar = await openBar();
+  setRate.mockClear();
+
+  await user.keyboard(']]');
+  expect(setRate).toHaveBeenLastCalledWith(4);
+  // user-event reads a bracket as the start of a key name.
+  for (let press = 0; press < 3; press++) fireEvent.keyDown(document.body, { key: '[' });
+  expect(setRate).toHaveBeenLastCalledWith(0.5);
+  expect(within(bar).getByRole('button', { name: 'Playback speed, 0.5×' })).toBeInTheDocument();
+});
+
+test('the keys leave the scroller’s slider, an open menu, and keys with a modifier alone', async () => {
+  const user = userEvent.setup();
+  const seek = vi.spyOn(RecordedPlayer.prototype, 'seek');
+  const pause = vi.spyOn(RecordedPlayer.prototype, 'pause');
+  const bar = await openBar();
+  await waitFor(() => {
+    expect(seek).toHaveBeenCalledTimes(1);
+  });
+
+  // The slider has the focus: its own arrows (up and down), and the view's keys stay quiet.
+  act(() => {
+    screen.getByRole('slider', { name: 'Time on the scale' }).focus();
+  });
+  await user.keyboard('{ArrowRight}{ArrowLeft}');
+  // One seek for each arrow, by the scroller’s own step: the bar’s step did not add its own.
+  expect(seek).toHaveBeenCalledTimes(3);
+  expect(seek).not.toHaveBeenCalledWith(AT + 10 * SECOND);
+  await user.keyboard('.,');
+  expect(pause).not.toHaveBeenCalled();
+  expect(seek).toHaveBeenCalledTimes(3);
+
+  // A menu the pointer opened: the keys are the menu’s.
+  act(() => {
+    (document.activeElement as HTMLElement).blur();
+  });
+  await user.click(within(bar).getByRole('button', { name: 'Playback speed, 1×' }));
+  await screen.findByRole('menu', { name: 'Playback speed' });
+  await user.keyboard('{ArrowRight}.');
+  expect(pause).not.toHaveBeenCalled();
+  expect(seek).toHaveBeenCalledTimes(3);
+  await user.keyboard('{Escape}');
+
+  // Control or Alt with a key is the browser’s.
+  await user.keyboard('{Control>}{ArrowRight}{/Control}{Alt>}{ArrowLeft}{/Alt}');
+  expect(seek).toHaveBeenCalledTimes(3);
+});
+
+test('the shortcuts popover from the question mark lists the keys, closes with Escape and has a tooltip on each control', async () => {
+  const user = userEvent.setup();
+  const bar = await openBar();
+
+  await user.click(within(bar).getByRole('button', { name: 'Keyboard shortcuts' }));
+
+  const help = screen.getByRole('dialog', { name: 'Keyboard shortcuts' });
+  for (const text of [
+    'Play or pause',
+    'Step back or forward by the button’s step',
+    'Step back or forward 1 min',
+    'One frame back or forward',
+    'Slower or faster',
+    'Next or previous recording',
+    'Back to live',
+  ]) {
+    expect(within(help).getByText(text)).toBeInTheDocument();
+  }
+  await user.keyboard('{Escape}');
+  expect(screen.queryByRole('dialog', { name: 'Keyboard shortcuts' })).not.toBeInTheDocument();
+  expect(window.location.hash).toMatch(/^#\/live\/gate\?at=/);
+
+  expect(within(bar).getByRole('button', { name: 'Back 10 seconds' })).toHaveAttribute(
+    'title',
+    'Back 10 s (←)',
+  );
+  expect(within(bar).getByRole('button', { name: 'Pause' })).toHaveAttribute(
+    'title',
+    'Pause (Space)',
+  );
+});
+
+test('L goes back to live, as the button does', async () => {
+  const user = userEvent.setup();
+  await openBar();
+
+  await user.keyboard('l');
+
+  await waitFor(() => {
+    expect(window.location.hash).toBe('#/live/gate');
+  });
+  expect(screen.getByRole('figure', { name: 'Gate' })).toHaveAttribute('data-mode', 'live');
+});
+
+// ---------- Next and previous recording ----------
+
+test('inside footage with a gap after it, "Next recording" shows the time the next footage starts and seeks there', async () => {
+  const user = userEvent.setup();
+  const seek = vi.spyOn(RecordedPlayer.prototype, 'seek');
+  await openBar();
+  await waitFor(() => {
+    expect(seek).toHaveBeenCalledTimes(1);
+  });
+
+  // 110 minutes and 20 seconds back from now.
+  const next = await screen.findByRole('button', { name: 'Next recording · 10:09 AM' });
+  expect(screen.queryByRole('button', { name: /^Previous recording/ })).not.toBeInTheDocument();
+  await user.click(next);
+
+  expect(seek).toHaveBeenLastCalledWith(NOW - 110 * MINUTE - 20 * SECOND);
+});
+
+test('in a gap both buttons show: the footage before ends at ten, the next starts at nine forty', async () => {
+  const user = userEvent.setup();
+  const seek = vi.spyOn(RecordedPlayer.prototype, 'seek');
+  await openBar(GAP);
+  await waitFor(() => {
+    expect(seek).toHaveBeenCalledTimes(1);
+  });
+
+  expect(await screen.findByRole('button', { name: 'Next recording · 10:09 AM' })).toBeVisible();
+  const previous = await screen.findByRole('button', { name: 'Previous recording · 10:00 AM' });
+
+  await user.click(previous);
+  // The last ten seconds of the footage before the gap, so that it plays a while.
+  expect(seek).toHaveBeenLastCalledWith(NOW - 2 * HOUR - 10 * SECOND);
+});
+
+test('near now nothing is later: only Back to live shows', async () => {
+  await openBar(NOW - 5 * MINUTE);
+
+  expect(screen.getByRole('button', { name: 'Back to live' })).toBeInTheDocument();
+  // The coverage is in; give the buttons the moment they would need.
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  expect(screen.queryByRole('button', { name: /^Next recording/ })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /^Previous recording/ })).not.toBeInTheDocument();
+});
+
+test('N goes to the next recording and P to the previous one in a gap', async () => {
+  const user = userEvent.setup();
+  const seek = vi.spyOn(RecordedPlayer.prototype, 'seek');
+  await openBar(GAP);
+  await waitFor(() => {
+    expect(seek).toHaveBeenCalledTimes(1);
+  });
+  await screen.findByRole('button', { name: 'Previous recording · 10:00 AM' });
+
+  await user.keyboard('n');
+  expect(seek).toHaveBeenLastCalledWith(NOW - 110 * MINUTE - 20 * SECOND);
+
+  await waitFor(() => {
+    expect(hashAt()).toBe(NOW - 110 * MINUTE - 20 * SECOND);
+  });
+});
+
+test('P does nothing inside footage, where there is no previous recording button', async () => {
+  const user = userEvent.setup();
+  const seek = vi.spyOn(RecordedPlayer.prototype, 'seek');
+  await openBar();
+  await waitFor(() => {
+    expect(seek).toHaveBeenCalledTimes(1);
+  });
+  await screen.findByRole('button', { name: /^Next recording/ });
+
+  await user.keyboard('p');
+
+  expect(seek).toHaveBeenCalledTimes(1);
+});
+
+test('a jump while paused plays on from the other recording', async () => {
+  const user = userEvent.setup();
+  const resume = vi.spyOn(RecordedPlayer.prototype, 'resume');
+  await openBar();
+  await user.keyboard(' ');
+  await user.click(await screen.findByRole('button', { name: /^Next recording/ }));
+
+  expect(resume).toHaveBeenCalledTimes(1);
+});
