@@ -33,7 +33,12 @@ public static class StreamAddress
         ArgumentNullException.ThrowIfNull(deviceService);
         if (!fromCamera.IsAbsoluteUri || fromCamera.Scheme is not ("rtsp" or "rtsps") || string.IsNullOrEmpty(fromCamera.Host))
         {
-            throw new OnvifException("The camera handed out a stream address that is not an RTSP address.");
+            throw new OnvifException("The camera handed out a stream address that is not an RTSP address.")
+            {
+                Check = fromCamera.IsAbsoluteUri
+                    ? $"the stream address is not an rtsp:// or rtsps:// address (scheme {StreamAddressShape.Name(fromCamera.Scheme, 12)}, host {(string.IsNullOrEmpty(fromCamera.Host) ? "missing" : "present")})"
+                    : "the stream address is not an absolute address",
+            };
         }
 
         // A placeholder the camera wrote itself would make the box put the login where the camera
@@ -41,11 +46,15 @@ public static class StreamAddress
         bool strayPlaceholder = placeholdersFromTake
             ? StreamLogin.HasStrayPlaceholder(fromCamera.OriginalString)
             : StreamLogin.MentionsPlaceholder(fromCamera.OriginalString);
-        if (strayPlaceholder || SecretRedactor.HoldsPasswordParameter(fromCamera.AbsolutePath))
+        string pathJudged = placeholdersFromTake ? StreamLogin.WithoutPlaceholders(fromCamera.AbsolutePath) : fromCamera.AbsolutePath;
+        if (strayPlaceholder || SecretRedactor.HoldsPasswordParameter(pathJudged))
         {
             throw new OnvifException("The camera puts its login in the stream address. Enter the stream address by hand.")
             {
                 Failure = OnvifFailure.StreamAddressHoldsLogin,
+                Check = strayPlaceholder
+                    ? "the stream address contains the text {username} or {password}, which this box keeps for its own placeholders"
+                    : $"the path of the stream address has a password parameter `{StreamAddressShape.FirstSecretName(pathJudged) ?? "?"}` whose value cannot be taken out",
             };
         }
 

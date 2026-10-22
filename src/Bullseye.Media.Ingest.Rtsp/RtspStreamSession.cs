@@ -93,7 +93,12 @@ internal sealed partial class RtspStreamSession : IDisposable
 
         // A camera that takes its login only in the query has it put back here, for the connection
         // alone; what is logged is the stored address with its placeholders.
-        _address = StreamLogin.Fill(stored, _credentials?.UserName, _credentials?.Password);
+        Uri filled = StreamLogin.Fill(stored, _credentials?.UserName, _credentials?.Password);
+
+        // A login put into the path is written as the camera reads it (an '%' stays a '%'), but the
+        // library writes the address into the request line with ToString(), which the Uri class
+        // normalises ("%41" becomes "A", "50%off" becomes "50%25off"): the text goes out as it stands.
+        _address = StreamLogin.HasPathPlaceholders(stored) ? new RawUri(filled.OriginalString) : filled;
         _sessionControl = _address;
     }
 

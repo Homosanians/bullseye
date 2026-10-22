@@ -16,7 +16,9 @@ test('a profile with every fact is printed in full', () => {
 });
 
 test('a fact the camera did not say is left out', () => {
-  expect(formatProfile({ ...KNOWN, codec: null, frameRate: null })).toBe('3840×2160');
+  expect(formatProfile({ ...KNOWN, codec: null, frameRate: null })).toBe(
+    'codec not reported, 3840×2160',
+  );
   expect(formatProfile({ ...KNOWN, width: null })).toBe('H.265, 20 fps');
 });
 

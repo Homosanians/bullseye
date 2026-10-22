@@ -1,3 +1,4 @@
+using Bullseye.Control.Host.Hosting;
 using Bullseye.Control.Host.Store;
 using Bullseye.Control.Onvif;
 using Bullseye.Diagnostics;
@@ -18,6 +19,9 @@ public sealed class ReadCamera(DeviceInformation information, IReadOnlyList<Medi
 
     /// <summary>The streams' own login: the one the stream addresses carried, when it differs from the ONVIF login; null otherwise.</summary>
     public StreamCredential? StreamLogin { get; init; }
+
+    /// <summary>The profiles that were left out, each with the check it failed.</summary>
+    public IReadOnlyList<SkippedProfile> Skipped { get; init; } = [];
 
     public override string ToString() => nameof(ReadCamera);
 }
@@ -189,69 +193,178 @@ public sealed class OnvifCameraReader(OnvifConnector connect, TimeProvider time,
         client.SetCredentials(userName, password);
         DeviceInformation information = await StepAsync(client.GetDeviceInformationAsync, whole.Token, cancellation).ConfigureAwait(false);
         Uri media = await StepAsync(client.GetMediaServiceAsync, whole.Token, cancellation).ConfigureAwait(false);
-        IReadOnlyList<MediaProfile> profiles = await StepAsync(token => client.GetProfilesAsync(media, token), whole.Token, cancellation).ConfigureAwait(false);
+        IReadOnlyList<MediaProfile> profiles;
+        string? profilesCheck = null;
+        try
+        {
+            profiles = await StepAsync(token => client.GetProfilesAsync(media, token), whole.Token, cancellation).ConfigureAwait(false);
+        }
+        catch (OnvifException error) when (!error.IsLoginRefused && error.Failure != OnvifFailure.Unreachable)
+        {
+            // A camera that keeps its profiles in the second media service may refuse the first; the log names what it answered.
+            profiles = [];
+            profilesCheck = error.Failure switch
+            {
+                OnvifFailure.Fault => $"GetProfiles answered Fault {StreamAddressShape.Code(error.FaultCode)}",
+                OnvifFailure.HttpStatus => $"GetProfiles answered HTTP {error.HttpStatus}",
+                OnvifFailure.UnreadableReply => "the reply to GetProfiles is not XML",
+                _ => $"GetProfiles failed ({error.GetType().Name})",
+            };
+        }
 
-        var addresses = new Dictionary<string, Uri>(StringComparer.Ordinal);
-        var usable = new List<MediaProfile>();
-        var linkLogins = new HashSet<(string User, string Password)>();
+        ILogger log = loggers.CreateLogger(ControlLog.AdoptionCategory);
+        var skipped = new List<SkippedProfile>();
+        var found = new List<(MediaProfile Profile, Uri Address, (string User, string Password)? Login)>();
 
         // A JPEG snapshot profile gets a stream address that looks valid and ties with the sub stream
-        // by pixels, so profiles that cannot be recorded are dropped before they are asked about.
-        foreach (MediaProfile profile in profiles.Where(profile => IsRecordable(profile.Encoding)).DistinctBy(profile => profile.Token, StringComparer.Ordinal).Take(MaxProfiles))
+        // by pixels, so profiles that cannot be recorded are dropped before they are asked about. A
+        // profile that does not say its codec at all is asked about: the stream test shows what it is.
+        foreach (MediaProfile profile in profiles.DistinctBy(profile => profile.Token, StringComparer.Ordinal).Take(MaxProfiles))
         {
+            string token = StreamAddressShape.Name(profile.Token);
+            if (!string.IsNullOrWhiteSpace(profile.Encoding) && !IsRecordable(profile.Encoding))
+            {
+                skipped.Add(new SkippedProfile(token, ProfileSkip.NotRecordableCodec, $"profile {token} reports the video codec {StreamAddressShape.Name(profile.Encoding, 16)}, which is not H.264 or H.265"));
+                continue;
+            }
+
+            Uri? raw = null;
             try
             {
-                Uri raw = await StepAsync(token => client.GetStreamUriAsCameraWroteItAsync(media, profile.Token, token), whole.Token, cancellation).ConfigureAwait(false);
-                (Uri address, (string User, string Password)? linkLogin) = TakeLogin(raw, deviceService);
-                if (linkLogin is { } found)
+                raw = await StepAsync(call => client.GetStreamUriAsCameraWroteItAsync(media, profile.Token, call), whole.Token, cancellation).ConfigureAwait(false);
+                if (raw.Scheme is not ("rtsp" or "rtsps"))
                 {
-                    // A link with a user name alone is dialled with the ONVIF password.
-                    linkLogins.Add((found.User, found.Password.Length == 0 && found.User.Length > 0 ? password : found.Password));
+                    skipped.Add(new SkippedProfile(token, ProfileSkip.NotRtsp, $"the stream address of profile {token} is not an rtsp:// or rtsps:// address: {StreamAddressShape.Of(raw)}"));
+                    continue;
                 }
 
-                addresses[profile.Token] = address;
-                usable.Add(profile);
+                (Uri address, (string User, string Password)? linkLogin) = TakeLogin(raw, deviceService);
+                if (linkLogin is { } taken)
+                {
+                    // A link with a user name alone is dialled with the ONVIF password.
+                    linkLogin = (taken.User, taken.Password.Length == 0 && taken.User.Length > 0 ? password : taken.Password);
+                }
+
+                found.Add((profile, address, linkLogin));
             }
-            catch (OnvifException error) when (!error.IsLoginRefused && error.Failure is not (OnvifFailure.Unreachable or OnvifFailure.StreamAddressHoldsLogin))
+            catch (OnvifException error) when (!error.IsLoginRefused && error.Failure != OnvifFailure.Unreachable)
             {
-                // A profile without a usable stream is not offered.
+                // A profile without a usable stream is not offered, and the log says which check it failed.
+                skipped.Add(Skip(token, error, raw));
             }
         }
 
-        if (usable.Count == 0)
+        // The login the links carried: the ONVIF login needs no second slot; another one
+        // becomes the streams' own login. A camera keeps one stream login, so when profiles carry
+        // different ones the most common is kept, and the profiles with another are not offered.
+        (string User, string Password) onvifLogin = (userName, password);
+        // A profile whose address carries no login is dialled with the ONVIF login, so it counts as having it.
+        IGrouping<(string User, string Password), (MediaProfile Profile, Uri Address, (string User, string Password)? Login)>? chosen = found
+            .GroupBy(entry => entry.Login ?? onvifLogin)
+            .OrderByDescending(group => group.Count())
+            .ThenByDescending(group => group.Key == onvifLogin)
+            .FirstOrDefault();
+        if (chosen is not null)
         {
-            throw new OnvifException("The camera offers no H.264 or H.265 profile with an RTSP stream.");
+            int kept = chosen.Count();
+            foreach (var entry in found.ToList())
+            {
+                if ((entry.Login ?? onvifLogin) != chosen.Key)
+                {
+                    found.Remove(entry);
+                    string token = StreamAddressShape.Name(entry.Profile.Token);
+                    skipped.Add(new SkippedProfile(token, ProfileSkip.OtherLogin, $"profile {token} would be dialled with a login unlike that of {kept} other profile(s), and a camera keeps one stream login"));
+                }
+            }
         }
 
-        // The login the links carried: the ONVIF login needs no second slot; another
-        // one becomes the streams' own login; two different ones cannot be held.
-        linkLogins.Remove((userName, password));
-        if (linkLogins.Count > 1)
+        foreach (SkippedProfile left in skipped)
         {
-            throw new OnvifException("The camera's stream addresses carry different logins.") { Failure = OnvifFailure.StreamAddressHoldsLogin };
+            ControlLog.ProfileNotOffered(log, left.Reason, left.Detail);
         }
 
-        StreamCredential? streamLogin = linkLogins.Count == 1 ? new StreamCredential(linkLogins.First().User, linkLogins.First().Password) : null;
-        return new ReadCamera(information, usable, addresses) { StreamLogin = streamLogin };
+        if (found.Count == 0)
+        {
+            bool media2 = false;
+            if (skipped.All(left => left.Reason == ProfileSkip.NotRecordableCodec))
+            {
+                // Only the codec failed: a camera that keeps its H.265 profiles in the second media service says so.
+                media2 = await StepAsync(client.GetMedia2ServiceAsync, whole.Token, cancellation).ConfigureAwait(false) is not null;
+            }
+
+            throw new OnvifException("The camera offers no H.264 or H.265 profile with an RTSP stream.")
+            {
+                Failure = OnvifFailure.NoUsableStream,
+                Skipped = skipped,
+                Media2Offered = media2,
+                ProfilesRefused = profilesCheck is not null,
+                Check = profilesCheck ?? (profiles.Count == 0 ? "the camera lists no media profiles" : $"none of the camera's {profiles.Count} profile(s) could be used"),
+            };
+        }
+
+        StreamCredential? streamLogin = chosen is not null && chosen.Key != onvifLogin ? new StreamCredential(chosen.Key.User, chosen.Key.Password) : null;
+        return new ReadCamera(
+            information,
+            [.. found.Select(entry => entry.Profile)],
+            found.ToDictionary(entry => entry.Profile.Token, entry => entry.Address, StringComparer.Ordinal))
+        {
+            StreamLogin = streamLogin,
+            Skipped = skipped,
+        };
+    }
+
+    /// <summary>Why a profile's stream address could not be had, in words that quote no address and no value.</summary>
+    private static SkippedProfile Skip(string token, OnvifException error, Uri? raw)
+    {
+        string shape = raw is null ? string.Empty : $" (address {StreamAddressShape.Of(raw)})";
+        return error.Failure switch
+        {
+            OnvifFailure.StreamAddressHoldsLogin => new SkippedProfile(token, ProfileSkip.LoginInAddress, $"profile {token}: {error.Check ?? "the stream address holds a login that cannot be taken out"}{shape}"),
+            OnvifFailure.Fault => new SkippedProfile(token, ProfileSkip.StreamUriRefused, $"GetStreamUri of profile {token} answered Fault {StreamAddressShape.Code(error.FaultCode)}"),
+            OnvifFailure.HttpStatus => new SkippedProfile(token, ProfileSkip.StreamUriRefused, $"GetStreamUri of profile {token} answered HTTP {error.HttpStatus}"),
+            OnvifFailure.LoginRejected => new SkippedProfile(token, ProfileSkip.StreamUriRefused, $"GetStreamUri of profile {token} answered HTTP 401"),
+            OnvifFailure.UnreadableReply => new SkippedProfile(token, ProfileSkip.StreamUriUnreadable, $"the reply to GetStreamUri of profile {token} is not XML"),
+            _ => new SkippedProfile(token, ProfileSkip.StreamUriUnreadable, $"profile {token}: {error.Check ?? "GetStreamUri failed (" + error.GetType().Name + ")"}{shape}"),
+        };
     }
 
     /// <summary>
     /// The camera's stream address with its login taken out: the address to keep,
     /// and the login it carried, or null. A login that cannot be taken out (in the path, cut by
-    /// a raw '/', '?' or '#', or a placeholder in the camera's own text) is refused.
+    /// a raw '/', '?' or '#', or a placeholder in the camera's own text) is refused. A login in the
+    /// path, as Xiongmai-style cameras write it, is taken out like one in the query.
     /// </summary>
-    private static (Uri Address, (string User, string Password)? Login) TakeLogin(Uri raw, Uri deviceService)
+    internal static (Uri Address, (string User, string Password)? Login) TakeLogin(Uri raw, Uri deviceService)
     {
         string written = raw.OriginalString;
         if (StreamLogin.MentionsPlaceholder(written))
         {
-            throw new OnvifException("The camera's stream address names a login placeholder.") { Failure = OnvifFailure.StreamAddressHoldsLogin };
+            throw new OnvifException("The camera's stream address names a login placeholder.")
+            {
+                Failure = OnvifFailure.StreamAddressHoldsLogin,
+                Check = "the stream address contains the text {username} or {password}, which this box keeps for its own placeholders",
+            };
         }
 
         StreamLogin.Taken taken = StreamLogin.Take(written);
-        if (taken.Problem != StreamLogin.TakeProblem.None || !Uri.TryCreate(taken.Address, UriKind.Absolute, out Uri? withoutLogin))
+        if (taken.Problem != StreamLogin.TakeProblem.None)
         {
-            throw new OnvifException("The camera puts its login in the stream address where it cannot be taken out.") { Failure = OnvifFailure.StreamAddressHoldsLogin };
+            throw new OnvifException("The camera puts its login in the stream address where it cannot be taken out.")
+            {
+                Failure = OnvifFailure.StreamAddressHoldsLogin,
+                Check = taken.Problem == StreamLogin.TakeProblem.Conflict
+                    ? "the stream address names two different logins (in its user info, path or query)"
+                    : "an @ stands after the host of the stream address, so a / ? or # in a login was not encoded",
+            };
+        }
+
+        if (!Uri.TryCreate(taken.Address, UriKind.Absolute, out Uri? withoutLogin))
+        {
+            throw new OnvifException("The stream address is not a valid address once its login is taken out.")
+            {
+                Failure = OnvifFailure.StreamAddressHoldsLogin,
+                Check = "the stream address is not a valid address once its login is taken out",
+            };
         }
 
         Uri address = Bullseye.Control.Onvif.StreamAddress.Clean(withoutLogin, deviceService, placeholdersFromTake: true);
@@ -259,15 +372,25 @@ public sealed class OnvifCameraReader(OnvifConnector connect, TimeProvider time,
         // Cleaned, it holds no login; if it still did, the media core would refuse to record it.
         if (SecretRedactor.HoldsLogin(address))
         {
-            throw new OnvifException("The camera puts its login in the stream address.") { Failure = OnvifFailure.StreamAddressHoldsLogin };
+            string? name = StreamAddressShape.FirstSecretName(StreamLogin.WithoutPlaceholders(address.OriginalString));
+            throw new OnvifException("The camera puts its login in the stream address.")
+            {
+                Failure = OnvifFailure.StreamAddressHoldsLogin,
+                Check = name is null
+                    ? "the cleaned stream address still holds a login (user info, or an @ after the host)"
+                    : $"the cleaned stream address still has a password parameter `{name}`",
+            };
         }
 
         return (address, taken.HasLogin ? (taken.UserName ?? string.Empty, taken.Password ?? string.Empty) : null);
     }
 
-    /// <summary>H.264 or H.265, however the camera spells it.</summary>
-    public static bool IsRecordable(string? encoding) =>
-        encoding?.Replace(".", string.Empty, StringComparison.Ordinal).Replace("-", string.Empty, StringComparison.Ordinal).Trim().ToUpperInvariant() is "H264" or "H265" or "HEVC" or "AVC";
+    /// <summary>H.264 or H.265, however the camera spells it: <c>H.264</c>, <c>h265</c>, <c>HEVC</c>, <c>H.264+</c>, <c>H264 High</c>.</summary>
+    public static bool IsRecordable(string? encoding)
+    {
+        string? spelled = encoding is null ? null : string.Concat(encoding.Where(character => character is not ('.' or '-' or '_' or ' ' or '+' or '/'))).ToUpperInvariant();
+        return spelled is not null && (spelled.StartsWith("H264", StringComparison.Ordinal) || spelled.StartsWith("H265", StringComparison.Ordinal) || spelled.StartsWith("HEVC", StringComparison.Ordinal) || spelled == "AVC" || spelled.StartsWith("AVC1", StringComparison.Ordinal));
+    }
 
     /// <summary>One request, bounded by its own limit and by what is left of the whole read.</summary>
     private async Task<T> StepAsync<T>(Func<CancellationToken, Task<T>> step, CancellationToken whole, CancellationToken caller)

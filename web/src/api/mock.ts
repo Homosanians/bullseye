@@ -12,6 +12,7 @@ import {
   PROBLEM_ADOPTION_NOT_TESTED,
   PROBLEM_CAMERA_EXISTS,
   PROBLEM_CAMERA_LOGIN_REFUSED,
+  PROBLEM_CAMERA_NO_STREAM,
   PROBLEM_CAMERA_CERTIFICATE_UNTRUSTED,
   PROBLEM_CAMERA_UNREACHABLE,
   PROBLEM_CERTIFICATE_NOT_SHOWN,
@@ -122,6 +123,8 @@ interface SimulatedCamera extends DiscoveredCamera {
   profiles: StreamProfile[];
   /** The self-signed certificate of a camera served over HTTPS, which the box does not trust by itself. */
   presents?: CameraCertificate;
+  /** A camera that answers ONVIF and lists only a snapshot profile: the login passes, no stream can be had. */
+  noStream?: boolean;
 }
 
 /** The certificate the mock's HTTPS camera presents. Made up. */
@@ -228,7 +231,48 @@ const CAMERAS: SimulatedCamera[] = [
       profile('profile_2', 'Sub stream', 'H.264', 640, 360, 15),
     ],
   },
+  {
+    // A Dahua-shaped camera: ONVIF over HTTPS on 443, one H.265 main profile named as Dahua names it.
+    // Another subnet than the others, so that the scans of 10.0.8.0/24 stay as they were.
+    id: 'found-dahua',
+    name: 'Dahua',
+    model: 'DH-IPC-SIM-H265',
+    address: '10.0.9.10',
+    discoverable: false,
+    port: 443,
+    secure: true,
+    presents: MOCK_CAMERA_CERTIFICATE,
+    profiles: [
+      profile('MediaProfile00000', 'MediaProfile_Channel1_MainStream', 'H.265', 1280, 720, 25),
+    ],
+  },
+  {
+    // Answers ONVIF and takes the login, and lists a snapshot profile only: no stream can be had.
+    id: 'found-snapshot',
+    name: 'Snapshot',
+    model: 'Snap 1',
+    address: '10.0.9.20',
+    discoverable: false,
+    port: 80,
+    noStream: true,
+    profiles: [profile('snap', 'Snapshot', 'JPEG', 640, 360, 1)],
+  },
 ];
+
+/** What the server answers, 422, when the camera lists no stream this box can record. */
+const NO_STREAM_PROBLEM: Partial<ProblemDetails> = {
+  type: PROBLEM_CAMERA_NO_STREAM,
+  title: 'The camera has no H.264 or H.265 stream',
+  detail:
+    "None of the streams it lists is H.264 or H.265, the only video this box records. Change the video format of a stream in the camera's settings, or add the camera by its stream addresses.",
+  profiles: [
+    {
+      token: 'snap',
+      reason: 'NotRecordableCodec',
+      detail: 'profile snap reports the video codec JPEG, which is not H.264 or H.265',
+    },
+  ],
+};
 
 /** What one port of a simulated host answers, in the server's words. */
 function portTried(port: number, onvif: boolean): PortTried {
@@ -1037,6 +1081,9 @@ export function createMockControlPlane(now: number = Date.now()): MockControlPla
             'The camera expects a different authentication mode',
           ],
         });
+      }
+      if (camera.noStream) {
+        return problem(422, 'The camera has no H.264 or H.265 stream', NO_STREAM_PROBLEM);
       }
       const adoption: Adoption = {
         id: `adoption-${nextAdoption++}`,

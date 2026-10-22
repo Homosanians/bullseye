@@ -32,7 +32,7 @@ public static class AdoptionApi
     ];
 
     /// <summary>The detail of <see cref="Problems.CameraLoginInAddress"/>: there is no way round it in this version.</summary>
-    public const string LoginInAddressDetail = "The camera puts its login into its stream address over ONVIF, where this version of Bullseye does not take it out. Add the camera with \"Camera without ONVIF\" instead: a stream link with the login before the host (rtsp://user:password@host/...) or in its query is taken.";
+    public const string LoginInAddressDetail = CameraReadProblem.LoginInAddressDetail;
 
 
     public static void Map(RouteGroupBuilder api)
@@ -171,11 +171,6 @@ public static class AdoptionApi
             ControlLog.CameraLoginRefused(logger, error.Failure);
             return Problems.Of(StatusCodes.Status422UnprocessableEntity, Problems.CameraLoginRefused, "The camera refused the login", "Check the user name and password, then the usual causes:", LoginHints);
         }
-        catch (OnvifException error) when (error.Failure == OnvifFailure.StreamAddressHoldsLogin)
-        {
-            ControlLog.CameraNotRead(logger, error.Failure);
-            return Problems.Of(StatusCodes.Status422UnprocessableEntity, Problems.CameraLoginInAddress, "The camera puts its login in the stream address", LoginInAddressDetail);
-        }
         catch (OnvifException error) when (CameraNetwork.IsRefusal(error))
         {
             LogRefused(logger, context);
@@ -188,9 +183,18 @@ public static class AdoptionApi
         }
         catch (OnvifException error)
         {
-            // Never the exception's message: it names HTTP statuses and the camera's address.
-            ControlLog.CameraNotRead(logger, error.Failure);
-            return Unreachable("The camera could not be read", "It answered, but not with an H.264 or H.265 stream this box can record. Check its stream settings, or add it by its stream addresses.");
+            // Never the exception's message: it names HTTP statuses and the camera's address. The
+            // log and the answer say which check failed, in words made for that.
+            CameraReadProblem.Log(logger, error);
+            CameraReadProblem problem = CameraReadProblem.Describe(error);
+            return Problems.Of(
+                StatusCodes.Status422UnprocessableEntity,
+                problem.Type,
+                problem.Title,
+                problem.Detail,
+                extensions: problem.Profiles.Count == 0
+                    ? null
+                    : new Dictionary<string, object?> { ["profiles"] = problem.Profiles.Select(skipped => new { token = skipped.Token, reason = skipped.Reason.ToString(), detail = skipped.Detail }).ToArray() });
         }
 
         // A camera found by its address has no name of its own yet: what it says it is becomes its name.
