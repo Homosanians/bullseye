@@ -41,9 +41,12 @@ public class SettingsCodecTests
         [SettingPaths.Multicast] = "false",
         [SettingPaths.NetworkScan] = "true",
         [SettingPaths.NetworkScanRange] = "\"192.168.1.0/24\"",
+        [SettingPaths.RetentionStrategy] = "\"days\"",
+        [SettingPaths.RetentionHighQualityShare] = "40",
+        [SettingPaths.RetentionMaxDays] = "365",
     };
 
-    private static readonly string[] OptionalPaths = [SettingPaths.RetentionEventDays, SettingPaths.SpaceLimitBytes, SettingPaths.WriteQueueBudgetBytes];
+    private static readonly string[] OptionalPaths = [SettingPaths.RetentionEventDays, SettingPaths.RetentionMaxDays, SettingPaths.SpaceLimitBytes, SettingPaths.WriteQueueBudgetBytes];
 
     public static TheoryData<string, SettingLayer> EverySettingAtEveryLevelItIsAllowedAt()
     {

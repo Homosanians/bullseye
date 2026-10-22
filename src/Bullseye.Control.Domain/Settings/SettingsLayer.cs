@@ -104,6 +104,18 @@ public sealed record SettingsLayer
     /// scan's own rule, which the host checks before saving.
     /// </summary>
     public string? NetworkScanRange { get; init; }
+
+    /// <summary><c>retention.strategy</c>: how footage ages out. Global only (one disk).</summary>
+    public RetentionStrategy? RetentionStrategy { get; init; }
+
+    /// <summary><c>retention.high_quality_share</c>: the percent of a camera's space kept for its main stream, under the space strategy.</summary>
+    public int? RetentionHighQualityShare { get; init; }
+
+    /// <summary>
+    /// <c>retention.max_days</c>: nothing is kept longer, under the space strategy. Three states at a layer, like
+    /// <see cref="RetentionEventDays"/>: left out (inherit), a value, or <see cref="OptionalValue.Unset{T}"/> (no cap here).
+    /// </summary>
+    public OptionalValue<int>? RetentionMaxDays { get; init; }
 }
 
 /// <summary>
@@ -176,6 +188,15 @@ public sealed record EffectiveSettings
     /// <summary>Empty: the box's own network.</summary>
     public required string NetworkScanRange { get; init; }
 
+    /// <summary>How footage ages out. Under <see cref="RetentionStrategy.Space"/> the total, high-quality and event days are not applied.</summary>
+    public required RetentionStrategy RetentionStrategy { get; init; }
+
+    /// <summary>Used under the space strategy: the percent of a camera's space for its main stream, 10 to 90.</summary>
+    public required int RetentionHighQualityShare { get; init; }
+
+    /// <summary>Used under the space strategy: null is no cap on age.</summary>
+    public int? RetentionMaxDays { get; init; }
+
     /// <summary>How long event footage is kept: its own number, or the total age when unset.</summary>
     public int EventRetentionDays => RetentionEventDays ?? RetentionTotalDays;
 
@@ -227,6 +248,9 @@ public sealed record EffectiveSettings
         Multicast = Multicast,
         NetworkScan = NetworkScan,
         NetworkScanRange = NetworkScanRange,
+        RetentionStrategy = RetentionStrategy,
+        RetentionHighQualityShare = RetentionHighQualityShare,
+        RetentionMaxDays = OptionalValue.From(RetentionMaxDays),
     };
 }
 
@@ -273,5 +297,9 @@ public static class BuiltInDefaults
         Multicast = true,
         NetworkScan = false,
         NetworkScanRange = string.Empty,
+
+        // the box manages the proportion by default; 30 percent of a camera's space for the main stream.
+        RetentionStrategy = RetentionStrategy.Space,
+        RetentionHighQualityShare = 30,
     };
 }

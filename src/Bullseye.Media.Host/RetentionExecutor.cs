@@ -104,6 +104,21 @@ public sealed record RetentionReport(
 
     /// <summary>How many plans the pass made and carried out.</summary>
     public int Rounds { get; init; }
+
+    /// <summary>How footage ages out under the configuration the pass ran on.</summary>
+    public RetentionStrategy Strategy { get; init; }
+
+    /// <summary>
+    /// Under the space strategy: the budget and the estimated history of every stream that has footage, after the pass,
+    /// ordered by camera id and then main before sub. Empty under days, and while the index does not account for everything.
+    /// </summary>
+    public IReadOnlyList<StreamBudget> Streams { get; init; } = [];
+
+    /// <summary>
+    /// Under the space strategy: the cameras whose estimated low quality history is under a day, and has not risen above a
+    /// day and a half since (<c>retention-short-history</c>), ordered by id.
+    /// </summary>
+    public IReadOnlyList<string> ShortHistoryCameras { get; init; } = [];
 }
 
 /// <summary>
@@ -156,6 +171,10 @@ public sealed class RetentionExecutor : IDisposable
     private readonly Func<double> _recordedBitsPerSecond;
     private readonly Func<RetentionMarks> _marks;
     private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly RateSmoother _smoother = new();
+
+    /// <summary>The cameras whose low quality history was last said to be short; one leaves it above a day and a half (hysteresis).</summary>
+    private readonly HashSet<string> _shortHistory = new(StringComparer.Ordinal);
     private readonly Dictionary<SegmentId, DateTimeOffset> _failedAt = [];
 
     private readonly Counter<long> _bytesFreed;
@@ -300,7 +319,15 @@ public sealed class RetentionExecutor : IDisposable
         // Fail closed: a policy or limit that makes no sense deletes nothing at all, before anything is read.
         Dictionary<string, CameraRetention> cameras = CamerasOf(current);
         long? configured = ConfiguredLimit(current, figures?.TotalBytes ?? _lastTotalBytes, out string? limitProblem);
-        var policy = new RetentionPolicy { Global = current.GlobalRetention, Cameras = cameras, SpaceLimitBytes = configured ?? NoLimit };
+        bool spaceStrategy = current.RetentionStrategy == RetentionStrategy.Space;
+        var policy = new RetentionPolicy
+        {
+            Global = current.GlobalRetention,
+            Cameras = cameras,
+            SpaceLimitBytes = configured ?? NoLimit,
+            Strategy = current.RetentionStrategy,
+            RecordingCameras = spaceStrategy ? RecordingCameras(current) : null,
+        };
         RetentionPlan check = RetentionPlanner.Plan(new RetentionSnapshot { Segments = [], Events = [], Locked = [], FilesystemCapacityBytes = null }, policy, now);
         List<RetentionAlert> invalid = [.. check.Alerts.Where(alert => alert.Kind == RetentionAlertKind.PolicyInvalid)];
         if (limitProblem is not null)
@@ -328,6 +355,10 @@ public sealed class RetentionExecutor : IDisposable
         await pass.RunAsync().ConfigureAwait(false);
         return pass.Finish();
     }
+
+    /// <summary>The cameras that write a stream now; any other camera with footage is switched off, or removed.</summary>
+    private static HashSet<string> RecordingCameras(CoreConfiguration configuration) =>
+        [.. configuration.Cameras.Where(camera => camera.Streams.Any(stream => stream.Recorded)).Select(camera => camera.Id)];
 
     private static Dictionary<string, CameraRetention> CamerasOf(CoreConfiguration configuration)
     {
@@ -563,7 +594,7 @@ public sealed class RetentionExecutor : IDisposable
 
             foreach (((string camera, string stream, DeletionReason reason, FootageClass footage), Group group) in _groups)
             {
-                if (reason == DeletionReason.SpacePressure)
+                if (reason != DeletionReason.Expired)
                 {
                     HostLog.RetentionDeletedForSpace(owner._logger, camera, stream, reason, footage, group.Count, group.Bytes, group.From, group.To);
                 }
@@ -600,8 +631,12 @@ public sealed class RetentionExecutor : IDisposable
             }
 
             owner._passes.Add(1, new KeyValuePair<string, object?>("outcome", "done"));
+            (IReadOnlyList<StreamBudget> budgets, IReadOnlyList<string> shortHistory) = SpaceFigures();
             return new RetentionReport(now, _deleted, _deletedBytes, _failures, Limit, used, _capacity, _alerts, _unreadable)
             {
+                Strategy = policy.Strategy,
+                Streams = budgets,
+                ShortHistoryCameras = shortHistory,
                 SpaceSkipped = _spaceSkipped,
                 MarginCapped = _marginCapped,
                 LimitCapped = _limitCapped,
@@ -631,6 +666,11 @@ public sealed class RetentionExecutor : IDisposable
         /// <summary>Reads what one plan is shown and makes the plan.</summary>
         private Round Build()
         {
+            if (policy.Strategy == RetentionStrategy.Space)
+            {
+                return BuildSpace();
+            }
+
             IndexTotals totals = owner._index.Totals();
             bool complete = owner._index.IsComplete;
             IReadOnlyList<(string CameraId, StreamRole Stream)> streams = owner._index.ClosedStreams();
@@ -848,6 +888,219 @@ public sealed class RetentionExecutor : IDisposable
             }
         }
 
+        /// <summary>The figures the space strategy plans on, measured at the start of the pass; its rates are held for an hour.</summary>
+        private IReadOnlyList<StreamFigure>? _figures;
+
+        private StreamFigure Figure(StreamUsage usage) => new(usage.CameraId, usage.Stream)
+        {
+            UsedBytes = usage.Bytes,
+            Bytes24h = usage.WindowBytes,
+            Span24h = usage.WindowFirst is { } first ? TimeSpan.FromTicks(Math.Clamp((now - first).Ticks, 0, SpaceBudgets.RateWindow.Ticks)) : TimeSpan.Zero,
+            OldestUtc = usage.Oldest,
+            NewestEndUtc = usage.NewestEnd,
+        };
+
+        private IReadOnlyList<StreamFigure> Measure() =>
+            owner._smoother.Apply(now, [.. owner._index.StreamUsage(now - SpaceBudgets.RateWindow).Select(Figure)]);
+
+        /// <summary>
+        /// Reads what one plan of the space strategy is shown. The planner is given the figures of every stream, and the
+        /// segments that can matter: what is past the cap on age; the oldest footage of every stream over its budget, as much
+        /// as it holds over it; and the oldest footage across all streams, as many bytes as must be freed. Whatever else is on
+        /// the volume is counted as kept and left outside. A deletion for the limit alone, the last resort, is carried out only
+        /// when it ends before the end of what was read across the streams, so that nothing older is unseen.
+        /// </summary>
+        private Round BuildSpace()
+        {
+            bool complete = owner._index.IsComplete;
+            long? limit = Limit;
+            _spaceSkipped |= !complete && limit is not null;
+            bool space = complete && limit is not null;
+            IReadOnlyList<StreamFigure> figures = Measure();
+            _figures = figures;
+            int max = owner._options.MaxSnapshotSegments;
+            var window = new Dictionary<SegmentId, IndexedSegment>();
+            bool capped = false;
+            long? frontier = null;
+
+            // Past the cap on age (retention.max_days): the planner decides which has really aged out.
+            foreach (StreamFigure stream in figures)
+            {
+                long target = RegularTarget(stream.CameraId, stream.Stream);
+                if (target == long.MaxValue)
+                {
+                    continue;
+                }
+
+                DateTimeOffset before = now - TimeSpan.FromTicks(target) + ExpiryMargin;
+                foreach (IndexedSegment segment in owner._index.ClosedBefore(stream.CameraId, stream.Stream, before))
+                {
+                    if (_excluded.Contains(segment.Id) || owner.Waiting(segment.Id, now) || _marks.Classify(segment) is Mark.Locked or Mark.Held)
+                    {
+                        continue;
+                    }
+
+                    window[segment.Id] = segment;
+                    if (window.Count >= max)
+                    {
+                        capped = true;
+                        break;
+                    }
+                }
+
+                if (capped)
+                {
+                    break;
+                }
+            }
+
+            long closed = figures.Sum(figure => figure.UsedBytes);
+            if (space && !capped && closed > limit!.Value)
+            {
+                SpaceBudgetResult budgets = SpaceBudgets.Compute(figures, policy with { SpaceLimitBytes = _configuredLimit ?? NoLimit }, limit.Value);
+
+                // The oldest footage of each stream over its budget, as much as it holds over it.
+                foreach (StreamBudget budget in budgets.Streams)
+                {
+                    long excess = budget.UsedBytes - budget.BudgetBytes;
+                    long covered = 0;
+                    if (excess <= 0)
+                    {
+                        continue;
+                    }
+
+                    foreach (IndexedSegment segment in owner._index.ClosedBefore(budget.CameraId, budget.Stream, DateTimeOffset.MaxValue))
+                    {
+                        if (_excluded.Contains(segment.Id) || owner.Waiting(segment.Id, now))
+                        {
+                            continue;
+                        }
+
+                        Mark mark = _marks.Classify(segment);
+                        if (mark is Mark.Locked or Mark.Held)
+                        {
+                            continue;
+                        }
+
+                        window[segment.Id] = segment;
+                        covered += mark == Mark.None ? segment.SizeBytes : 0;
+                        if (covered >= excess)
+                        {
+                            break;
+                        }
+
+                        if (window.Count >= max)
+                        {
+                            capped = true;
+                            break;
+                        }
+                    }
+
+                    if (capped)
+                    {
+                        break;
+                    }
+                }
+
+                // The oldest footage across all streams, for the last resort.
+                if (!capped)
+                {
+                    long read = 0;
+                    long lastStart = long.MinValue;
+                    foreach (IndexedSegment segment in owner._index.OldestClosed(maxBytes: closed - limit.Value))
+                    {
+                        read += segment.SizeBytes;
+                        lastStart = segment.Id.StartUtc.UtcTicks;
+                        if (_excluded.Contains(segment.Id) || owner.Waiting(segment.Id, now) || _marks.Classify(segment) is Mark.Locked or Mark.Held)
+                        {
+                            continue;
+                        }
+
+                        window[segment.Id] = segment;
+                        if (window.Count >= max)
+                        {
+                            capped = true;
+                            break;
+                        }
+                    }
+
+                    // Cut short, there is older footage that was not read: nothing newer than what was read is proven to go first.
+                    frontier = read >= closed - limit.Value || capped ? lastStart : null;
+                }
+            }
+
+            long inWindow = window.Values.Sum(segment => segment.SizeBytes);
+            var snapshot = new RetentionSnapshot
+            {
+                Segments = [.. window.Values.Select(segment => new RecordedSegment(segment.Id, TimeSpan.FromTicks(segment.DurationTicks * 1000 / 9), segment.SizeBytes))],
+                Events = marks.Events,
+                Locked = marks.Locked,
+                FilesystemCapacityBytes = space ? _capacityLimit : null,
+                Streams = figures,
+                OutsideBytes = Math.Max(0, closed - inWindow),
+            };
+            RetentionPolicy limited = policy with { SpaceLimitBytes = space && _configuredLimit is { } configured ? configured : NoLimit };
+            RetentionPlan plan = RetentionPlanner.Plan(snapshot, limited, now);
+
+            var deletions = new List<Deletion>(plan.Deletions.Count);
+            foreach (Deletion deletion in plan.Deletions)
+            {
+                if (deletion.Reason == DeletionReason.SpacePressure && frontier is { } cut && window[deletion.Segment].EndUtc.UtcTicks > cut)
+                {
+                    continue;
+                }
+
+                deletions.Add(deletion);
+            }
+
+            bool partial = capped || frontier is not null;
+            IReadOnlyList<RetentionAlert> alerts = space && !partial
+                ? plan.Alerts
+                : [.. plan.Alerts.Where(alert => alert.Kind is not (RetentionAlertKind.LimitNotMet or RetentionAlertKind.LockedExceedsLimit or RetentionAlertKind.LimitUnreachable))];
+            return new Round(deletions, window, alerts, partial);
+        }
+
+        /// <summary>
+        /// The budgets and estimates after the pass, and the cameras whose low quality history is short. A camera enters the
+        /// short list when its estimate falls under one day and leaves it above one and a half (hysteresis), so the alert does not
+        /// flap around the line. Empty under days, with no limit, and while the index does not account for everything.
+        /// </summary>
+        private (IReadOnlyList<StreamBudget> Streams, IReadOnlyList<string> ShortHistory) SpaceFigures()
+        {
+            if (policy.Strategy != RetentionStrategy.Space)
+            {
+                owner._shortHistory.Clear();
+                return ([], []);
+            }
+
+            if (Limit is not { } limit || _figures is null || !owner._index.IsComplete)
+            {
+                return ([], [.. owner._shortHistory.Order(StringComparer.Ordinal)]);
+            }
+
+            StreamBudget[] streams = [.. SpaceBudgets.Compute(_deleted > 0 ? Measure() : _figures, policy with { SpaceLimitBytes = _configuredLimit ?? NoLimit }, limit).Streams];
+            var subs = streams.Where(budget => budget.Stream == StreamRole.Sub).ToDictionary(budget => budget.CameraId, StringComparer.Ordinal);
+            owner._shortHistory.RemoveWhere(camera => !subs.ContainsKey(camera));
+            foreach ((string camera, StreamBudget budget) in subs)
+            {
+                if (budget.Settled || budget.EstimatedDays is not { } days)
+                {
+                    continue;
+                }
+
+                if (days < 1)
+                {
+                    owner._shortHistory.Add(camera);
+                }
+                else if (days > 1.5)
+                {
+                    owner._shortHistory.Remove(camera);
+                }
+            }
+
+            return (streams, [.. owner._shortHistory.Order(StringComparer.Ordinal)]);
+        }
+
         private static double Frontier(PriorityQueue<Source, double> heads) => heads.TryPeek(out Source? head, out _) ? head.Head : double.NegativeInfinity;
 
         private CameraRetention RetentionOf(string camera) => policy.Cameras.TryGetValue(camera, out CameraRetention? retention) ? retention : policy.Global;
@@ -856,6 +1109,12 @@ public sealed class RetentionExecutor : IDisposable
         private long RegularTarget(string camera, StreamRole stream)
         {
             CameraRetention retention = RetentionOf(camera);
+            if (policy.Strategy == RetentionStrategy.Space)
+            {
+                // The only age under the space strategy is the cap; without one there is no age at all.
+                return retention.MaxDays is { } cap ? (long)Math.Round(cap * TimeSpan.TicksPerDay) : long.MaxValue;
+            }
+
             double days = stream == StreamRole.Main && retention.Tiered && retention.HighQualityDays is { } high ? high : retention.TotalDays;
             return (long)Math.Round(days * TimeSpan.TicksPerDay);
         }
@@ -871,7 +1130,7 @@ public sealed class RetentionExecutor : IDisposable
             {
                 case Mark.Locked or Mark.Held:
                     return false;
-                case Mark.Event:
+                case Mark.Event when policy.Strategy == RetentionStrategy.Days:
                     CameraRetention retention = RetentionOf(segment.Id.CameraId);
                     target = Math.Max(target, (long)Math.Round((retention.EventDays ?? retention.TotalDays) * TimeSpan.TicksPerDay));
                     break;
@@ -884,7 +1143,7 @@ public sealed class RetentionExecutor : IDisposable
         private bool HasAgedOut(Deletion deletion, long endTicks)
         {
             long target = RegularTarget(deletion.Segment.CameraId, deletion.Segment.Stream);
-            if (deletion.Class == FootageClass.Event)
+            if (deletion.Class == FootageClass.Event && policy.Strategy == RetentionStrategy.Days)
             {
                 CameraRetention retention = RetentionOf(deletion.Segment.CameraId);
                 target = Math.Max(target, (long)Math.Round((retention.EventDays ?? retention.TotalDays) * TimeSpan.TicksPerDay));
@@ -1061,7 +1320,12 @@ public sealed class RetentionExecutor : IDisposable
             _deletedBytes += deletion.Bytes;
             _excluded.Add(deletion.Segment);
             owner._failedAt.Remove(deletion.Segment);
-            string reason = deletion.Reason == DeletionReason.Expired ? "expired" : "space_pressure";
+            string reason = deletion.Reason switch
+            {
+                DeletionReason.Expired => "expired",
+                DeletionReason.OverBudget => "over_budget",
+                _ => "space_pressure",
+            };
             string footage = deletion.Class == FootageClass.Event ? "event" : "regular";
             TagList tags = new()
             {

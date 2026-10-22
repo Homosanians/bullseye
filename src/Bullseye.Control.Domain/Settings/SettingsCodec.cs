@@ -66,6 +66,9 @@ public static class SettingsCodec
         new Plain<bool>(SettingPaths.Multicast, layer => layer.Multicast, (layer, value) => layer with { Multicast = value }, Kinds.Boolean, settings => settings.Multicast),
         new Plain<bool>(SettingPaths.NetworkScan, layer => layer.NetworkScan, (layer, value) => layer with { NetworkScan = value }, Kinds.Boolean, settings => settings.NetworkScan),
         new Reference<string>(SettingPaths.NetworkScanRange, layer => layer.NetworkScanRange, (layer, value) => layer with { NetworkScanRange = value }, Kinds.Text, settings => settings.NetworkScanRange),
+        new Plain<RetentionStrategy>(SettingPaths.RetentionStrategy, layer => layer.RetentionStrategy, (layer, value) => layer with { RetentionStrategy = value }, Kinds.Strategy, settings => settings.RetentionStrategy),
+        new Plain<int>(SettingPaths.RetentionHighQualityShare, layer => layer.RetentionHighQualityShare, (layer, value) => layer with { RetentionHighQualityShare = value }, Kinds.Int, settings => settings.RetentionHighQualityShare),
+        new Optional<int>(SettingPaths.RetentionMaxDays, layer => layer.RetentionMaxDays, (layer, value) => layer with { RetentionMaxDays = value }, Kinds.Int, settings => settings.RetentionMaxDays),
     ];
 
     private static readonly Dictionary<string, Binding> ByPath = Bindings.ToDictionary(binding => binding.Path, StringComparer.Ordinal);
@@ -104,7 +107,7 @@ public static class SettingsCodec
     }
 
     /// <summary>
-    /// True for the three settings that can have no value at all (<c>retention.event_days</c>,
+    /// True for the four settings that can have no value at all (<c>retention.event_days</c>, <c>retention.max_days</c>,
     /// <c>storage.space_limit_bytes</c>, <c>storage.write_queue_budget_bytes</c>), so that a layer can
     /// say "unset here" with a JSON <c>null</c>. False for every other path, a path that is not a setting included.
     /// </summary>
@@ -314,6 +317,10 @@ public static class SettingsCodec
             ("protect_low_quality", SlowDiskPriority.ProtectLowQuality),
             ("protect_high_quality", SlowDiskPriority.ProtectHighQuality),
             ("equal", SlowDiskPriority.Equal));
+
+        public static readonly Codec<RetentionStrategy> Strategy = Names(
+            ("space", RetentionStrategy.Space),
+            ("days", RetentionStrategy.Days));
 
         public static readonly Codec<CameraTlsTrust> TlsTrust = Names(
             ("trust_on_first_use", CameraTlsTrust.TrustOnFirstUse),

@@ -118,6 +118,21 @@ public enum CameraTlsTrust
     RequireTrusted,
 }
 
+/// <summary>
+/// How footage ages out (<c>retention.strategy</c>). One disk has one strategy, so it is a global setting.
+/// </summary>
+public enum RetentionStrategy
+{
+    /// <summary>
+    /// The box shares the space limit between the cameras by their measured bitrate, and within a camera by
+    /// <c>retention.high_quality_share</c>. The days settings are kept and not applied.
+    /// </summary>
+    Space,
+
+    /// <summary>Footage is kept for <c>retention.total_days</c>, with the high/low quality feature and the event days.</summary>
+    Days,
+}
+
 /// <summary>Which stream keeps its write queue when a slow disk exhausts the shared budget.</summary>
 public enum SlowDiskPriority
 {

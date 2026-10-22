@@ -635,6 +635,7 @@ export const ALERT_KINDS = [
   'configuration-not-saved',
   'write-queue-budget-too-small',
   'index-incomplete',
+  'retention-short-history',
 ] as const;
 
 export interface HealthAlert {

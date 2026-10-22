@@ -606,6 +606,35 @@ public sealed class MediaControl
             storage.ReachDays = limit / bytesPerDay;
         }
 
+        storage.Strategy = report.Strategy == RetentionStrategy.Space ? Wire.RetentionStrategy.Space : Wire.RetentionStrategy.Days;
+        foreach (StreamBudget budget in report.Streams)
+        {
+            var estimate = new Wire.StreamEstimate
+            {
+                CameraId = budget.CameraId,
+                Role = budget.Stream == StreamRole.Main ? Wire.StreamRole.Main : Wire.StreamRole.Sub,
+                BudgetBytes = budget.BudgetBytes,
+                UsedBytes = budget.UsedBytes,
+                Settled = budget.Settled,
+            };
+            if (budget.BytesPerDay is { } perDay && double.IsFinite(perDay))
+            {
+                estimate.DailyBytes = perDay;
+            }
+
+            if (budget.EstimatedDays is { } days && double.IsFinite(days))
+            {
+                estimate.EstimatedDays = days;
+            }
+
+            if (budget.OldestUtc is { } oldest)
+            {
+                estimate.OldestUnixMs = oldest.ToUnixTimeMilliseconds();
+            }
+
+            storage.Estimates.Add(estimate);
+        }
+
         reply.Storage = storage;
         if (report.CamerasWithFootage is { } cameras && index is { IsComplete: true })
         {
@@ -655,6 +684,11 @@ public sealed class MediaControl
         if (filesystem)
         {
             yield return (Alert("filesystem-unreadable", Wire.AlertSeverity.Warning, "The size and free space of the recordings location could not be read; the configured space limit is used alone.", string.Empty), null);
+        }
+
+        foreach (string camera in report.ShortHistoryCameras)
+        {
+            yield return (Alert("retention-short-history", Wire.AlertSeverity.Info, "The low quality recording history of this camera is under a day, because the disk is small for what the cameras record. Add disk space, lower the quality, or move the slider toward longer history.", camera), null);
         }
 
         if (report.DeleteFailures > 0)

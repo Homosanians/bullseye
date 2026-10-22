@@ -45,6 +45,9 @@ public static class SettingPaths
     public const string Multicast = "discovery.multicast";
     public const string NetworkScan = "discovery.network_scan";
     public const string NetworkScanRange = "discovery.network_scan_range";
+    public const string RetentionStrategy = "retention.strategy";
+    public const string RetentionHighQualityShare = "retention.high_quality_share";
+    public const string RetentionMaxDays = "retention.max_days";
 
     /// <summary>The weekly schedule of modes. Not a layered setting; see <see cref="ModeSchedule"/>.</summary>
     public const string ModeSchedule = "modes.schedule";
@@ -164,6 +167,15 @@ public static class SettingCatalog
     public static SettingInfo NetworkScanRange { get; } = new(
         SettingPaths.NetworkScanRange, GlobalOnly, "network", "The private network the scan covers, at most a /22; empty means the box's own network.");
 
+    public static SettingInfo RetentionStrategy { get; } = new(
+        SettingPaths.RetentionStrategy, GlobalOnly, "strategy", "How footage ages out: automatically by space (the box shares the disk by each camera's bitrate), or after a fixed number of days.");
+
+    public static SettingInfo RetentionHighQualityShare { get; } = new(
+        SettingPaths.RetentionHighQualityShare, GlobalAndCamera, "percent", "Automatic retention: the share of a camera's space kept for the main stream, 10 to 90; the rest keeps the sub stream longer.");
+
+    public static SettingInfo RetentionMaxDays { get; } = new(
+        SettingPaths.RetentionMaxDays, GlobalAndCamera, "days", "Automatic retention: never keep footage longer than this, whatever the space; 1 to 3650, unset means no cap.");
+
     public static IReadOnlyList<SettingInfo> All { get; } =
     [
         Mode,
@@ -194,5 +206,8 @@ public static class SettingCatalog
         Multicast,
         NetworkScan,
         NetworkScanRange,
+        RetentionStrategy,
+        RetentionHighQualityShare,
+        RetentionMaxDays,
     ];
 }
