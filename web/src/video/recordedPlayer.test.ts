@@ -189,6 +189,25 @@ test('a click inside the footage plays its file from that moment', async () => {
   expect(box.source()?.mimes).toEqual(['video/mp4; codecs="avc1.64001F"']);
 });
 
+test('the speed set is the speed of every run: a new source starts at 1 and the player sets it again', async () => {
+  const box = setup(HOUR_OF_FOOTAGE);
+  box.player.setRate(2);
+  expect(box.player.speed).toBe(2);
+
+  void box.player.seek(T0 + 90 * SECOND);
+  await box.settle();
+  expect(box.video.playbackRate).toBe(2);
+
+  // A browser puts the speed back to its default when it loads a new source.
+  box.video.playbackRate = 1;
+  void box.player.seek(T0 + 30 * 60 * SECOND);
+  await box.settle();
+
+  expect(box.video.playbackRate).toBe(2);
+  box.player.setRate(4);
+  expect(box.video.playbackRate).toBe(4);
+});
+
 test('the next file is placed by its start and fetched before the playhead needs it, with no jump at the join', async () => {
   const box = setup(HOUR_OF_FOOTAGE);
   void box.player.seek(T0 + 90 * SECOND);

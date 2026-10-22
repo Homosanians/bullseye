@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { useApi } from '../api/context';
 import { sessionLost } from '../api/sessionLost';
 import type { Device, StreamRole } from '../api/types';
@@ -6,14 +6,22 @@ import { Button } from '../components/Button';
 import { Status } from '../components/Status';
 import { LiveGridContext, type LiveGridShared } from '../video/context';
 import { ConnectionSlots, PreparedOne, sharedSessionCheck } from '../video/liveGrid';
+import { parseRoute } from '../navigation';
 import type { ScreenProps } from './areas';
 import { describeError } from './errors';
 import { focusIsFree } from './focusFree';
+import { rememberCamera } from './lastCamera';
+import { atIn, liveHref, openedIn } from './liveAddress';
 import { LiveTile } from './LiveTile';
+import type { LoadedCoverage } from './nextFootage';
+import { usePlayback } from './playback';
 import styles from './screens.module.css';
 import { SystemCards } from './SystemCards';
 import { DEFAULT_ZOOM } from './timeScale';
 import { TimeScroller } from './TimeScroller';
+import { ZoneClock } from './zoneClock';
+
+export { liveHref, openedIn };
 
 /** The list of cameras is read again this often while the tab shows, and whenever it is shown again. */
 export const DEVICES_REFRESH_MS = 30_000;
@@ -21,22 +29,6 @@ export const DEVICES_REFRESH_MS = 30_000;
 /** As many columns as make a wall of the cameras: 1, 2, 3, 4 for up to 1, 4, 9, 16 of them; six at most. */
 export function columnsFor(count: number): number {
   return Math.max(1, Math.min(6, Math.ceil(Math.sqrt(count))));
-}
-
-/** The address of a camera's one-camera view; `#/live` is the grid. */
-export function liveHref(deviceId?: string): string {
-  return deviceId === undefined ? '#/live' : `#/live/${encodeURIComponent(deviceId)}`;
-}
-
-/** The camera a path of the live area opens large, or null for the grid. */
-export function openedIn(path: string): string | null {
-  const [first = ''] = path.split('/');
-  if (first === '') return null;
-  try {
-    return decodeURIComponent(first);
-  } catch {
-    return first;
-  }
 }
 
 /** Goes to another address of the app; the address is the router. */
@@ -77,6 +69,21 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
   const [chosen, setChosen] = useState<Record<string, StreamRole>>({});
   const [announcement, setAnnouncement] = useState<string | null>(null);
   const opened = openedIn(path);
+  const pathAt = atIn(path);
+  /**
+   * The moment the view plays from, or null while it is live. It follows the address, and moves
+   * a step ahead of it when this screen writes the address itself (the event comes after).
+   */
+  const [addressAt, setAddressAt] = useState(pathAt);
+  const [seenPathAt, setSeenPathAt] = useState(pathAt);
+  if (seenPathAt !== pathAt) {
+    setSeenPathAt(pathAt);
+    setAddressAt(pathAt);
+  }
+  /** True when this screen added the address of the Playback to the history: Back leads to live. */
+  const playbackPushed = useRef(false);
+  /** True once Playback was entered from live since the view was opened from the grid. */
+  const playbackTouched = useRef(false);
   const grid = useRef<HTMLUListElement>(null);
   /** True when the view was opened from this grid, so that going back is the browser's Back. */
   const openedHere = useRef(false);
@@ -96,6 +103,8 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
   const [pickedId, setPickedId] = useState<string | null>(null);
   /** The LQ/HQ choice of the one-camera view, by device id. Without one, it shows main. */
   const [quality, setQuality] = useState<Record<string, StreamRole>>({});
+  /** The LQ/HQ choice for recordings, apart from the live choice: Back to live keeps live's own. */
+  const [recordedQuality, setRecordedQuality] = useState<Record<string, StreamRole>>({});
   /** The paused picture of the one-camera view: whose, and since when. Another camera plays. */
   const [paused, setPaused] = useState<{ id: string; at: number } | null>(null);
   /** The time scroller's zoom, kept while another camera is picked. */
@@ -159,6 +168,63 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
     opened === null ? null : (devices.find((device) => device.id === opened) ?? null);
   const unknown = opened !== null && load.status === 'ready' && openedDevice === null;
   const stagedId = openedDevice?.id ?? null;
+  const stagedAt = stagedId === null ? null : addressAt;
+
+  // Playback: the recorded player, driven by the address. The coverage the time scroller holds
+  // is shared with it (the player's jumps over gaps) and with the control bar (HQ or not here).
+  const clock = useMemo(() => new ZoneClock(), []);
+  const [held, setHeld] = useState<LoadedCoverage | null>(null);
+  const heldRef = useRef(held);
+  useEffect(() => {
+    heldRef.current = held;
+  }, [held]);
+  const heldCoverage = useCallback(() => heldRef.current, []);
+  const stagedRoles = openedDevice?.streams.map((stream) => stream.role) ?? [];
+  const wantedRole: StreamRole =
+    (stagedId === null ? undefined : recordedQuality[stagedId]) ??
+    (stagedRoles.includes('main') ? 'main' : 'sub');
+  const { view: playback, videoRef: recordedRef } = usePlayback({
+    device: openedDevice,
+    at: stagedAt,
+    wanted: wantedRole,
+    coverage: heldCoverage,
+    clock,
+    onAddress: (atMs) => {
+      if (stagedId === null) return;
+      const here = atIn(parseRoute(window.location.hash).path);
+      setAddressAt(atMs);
+      setPaused(null);
+      if (here === null) {
+        // From live: a new step in the history, so that Back comes back to live.
+        playbackPushed.current = true;
+        playbackTouched.current = true;
+        setAnnouncement(`${openedDevice?.name ?? stagedId}: playback.`);
+        go(liveHref(stagedId, atMs));
+      } else {
+        window.location.replace(liveHref(stagedId, atMs));
+      }
+    },
+  });
+  useEffect(() => {
+    if (addressAt === null) playbackPushed.current = false;
+  }, [addressAt]);
+  useEffect(() => {
+    if (stagedId !== null) rememberCamera(stagedId);
+  }, [stagedId]);
+
+  /** Back to live: through the live start of the tile, with the history as it was before. */
+  const goLive = () => {
+    setPaused(null);
+    if (stagedId === null || addressAt === null) return;
+    setAddressAt(null);
+    setAnnouncement(`${openedDevice?.name ?? stagedId}: live.`);
+    if (playbackPushed.current) {
+      playbackPushed.current = false;
+      window.history.back();
+    } else {
+      window.location.replace(liveHref(stagedId));
+    }
+  };
 
   const open = (device: Device) => {
     const scroller = scrollerOf(grid.current);
@@ -167,6 +233,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
     lastChosen.current = device.id;
     pickedHere.current = null;
     openedHere.current = true;
+    playbackTouched.current = false;
     setPickedId(null);
     go(liveHref(device.id));
   };
@@ -179,10 +246,14 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
   };
   const close = () => {
     setPickedId(null);
-    if (openedHere.current) {
+    if (openedHere.current && !playbackTouched.current) {
       openedHere.current = false;
       window.history.back();
     } else {
+      // A Playback entered from live added entries to the history, and a camera picked since
+      // can have left some of them below the one on screen: going back by a count could land
+      // anywhere. The grid is a new step instead, and Back from it returns to the view.
+      openedHere.current = false;
       go(liveHref());
     }
   };
@@ -314,7 +385,10 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
   }, [stagedMode]);
 
   return (
-    <div className={stagedMode ? `${styles.livePage} ${styles.liveStagedPage}` : styles.livePage}>
+    <div
+      className={stagedMode ? `${styles.livePage} ${styles.liveStagedPage}` : styles.livePage}
+      data-mode={stagedMode ? (stagedAt === null ? 'live' : 'playback') : undefined}
+    >
       {!stagedMode && <SystemCards devices={devices} />}
       <div className={styles.liveMain}>
         {/* Always mounted, so that its text is a change a screen reader announces. */}
@@ -408,11 +482,15 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
                       // goes as the screen reads: the thumbnails, the time, the picture.
                       <TimeScroller
                         deviceId={device.id}
-                        announce={setAnnouncement}
+                        streams={roles}
+                        clock={clock}
                         heldAt={pausedAt}
-                        onLive={() => {
-                          setPaused(null);
-                        }}
+                        playback={
+                          addressAt === null ? null : { time: playback.time, at: addressAt }
+                        }
+                        onPlayAt={playback.seek}
+                        onLive={goLive}
+                        onCoverage={setHeld}
                         zoom={zoom}
                         onZoom={setZoom}
                       />
@@ -451,6 +529,20 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
                           ? {
                               onClose: close,
                               focusHeading: pickedId !== device.id,
+                              recordedRef,
+                              playback: {
+                                active: addressAt !== null,
+                                at: addressAt,
+                                view: playback,
+                                coverage: held,
+                                onQuality: (next) => {
+                                  setRecordedQuality((previous) => ({
+                                    ...previous,
+                                    [device.id]: next,
+                                  }));
+                                  playback.changeRole(next);
+                                },
+                              },
                               pause: {
                                 at: pausedAt,
                                 onChange: (at) => {

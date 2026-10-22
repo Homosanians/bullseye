@@ -1,0 +1,107 @@
+import { useEffect, useState } from 'react';
+import type { ApiClient } from '../api/client';
+import { useApi } from '../api/context';
+import type { Device } from '../api/types';
+import { Status } from '../components/Status';
+import type { ScreenProps } from './areas';
+import { describeError } from './errors';
+import { lastCamera } from './lastCamera';
+import { atIn, liveHref, openedIn } from './liveAddress';
+import styles from './screens.module.css';
+
+const HOUR = 3_600_000;
+const MINUTE = 60_000;
+
+/**
+ * Where playback opens for a camera that was not given a moment: an hour ago, or at the newest
+ * recording if the camera has nothing in that hour.
+ */
+export async function defaultMoment(
+  api: ApiClient,
+  deviceId: string,
+  now: number,
+): Promise<number> {
+  const anHourAgo = now - HOUR;
+  try {
+    const coverage = await api.getCoverage(deviceId, {
+      from: new Date(anHourAgo).toISOString(),
+      to: new Date(now).toISOString(),
+    });
+    if (coverage.streams.some((stream) => stream.ranges.length > 0)) return anHourAgo;
+    const extent = await api.getFootageExtent(deviceId);
+    const ends = extent.streams.map((stream) => ({
+      start: Date.parse(stream.start),
+      end: Date.parse(stream.end),
+    }));
+    const newest = ends.reduce<{ start: number; end: number } | null>(
+      (best, candidate) => (best === null || candidate.end > best.end ? candidate : best),
+      null,
+    );
+    if (newest === null || !Number.isFinite(newest.end)) return anHourAgo;
+    return Math.max(newest.start, newest.end - MINUTE);
+  } catch {
+    // The index cannot be read: the view says what it finds at that hour.
+    return anHourAgo;
+  }
+}
+
+/** The camera the Recordings item opens: the one asked for, the one last watched, the first. */
+export function cameraToOpen(
+  devices: readonly Device[],
+  asked: string | null,
+  last: string | null,
+): string | null {
+  if (asked !== null) return asked;
+  const remembered = devices.find((device) => device.id === last);
+  return remembered?.id ?? devices[0]?.id ?? null;
+}
+
+/**
+ * The old Recordings address, `#/timeline[/<camera>[?at=<ms>]]`: the one-camera view in
+ * Playback replaced the page. This only sends the address on, keeping the camera and the time;
+ * without a camera, the one last watched, and with no camera at all, the grid. The address is
+ * replaced, not added to, so that Back does not come to this screen again.
+ */
+export function Recordings({ path }: ScreenProps) {
+  const api = useApi();
+  const [failure, setFailure] = useState<string | null>(null);
+
+  useEffect(() => {
+    let current = true;
+    const go = (hash: string) => {
+      if (current) window.location.replace(hash);
+    };
+    (async () => {
+      const asked = openedIn(path);
+      const given = atIn(path);
+      if (asked !== null && given !== null) {
+        go(liveHref(asked, given));
+        return;
+      }
+      const devices = asked === null ? await api.listDevices() : [];
+      const deviceId = cameraToOpen(devices, asked, lastCamera());
+      if (deviceId === null) {
+        go(liveHref());
+        return;
+      }
+      go(liveHref(deviceId, given ?? (await defaultMoment(api, deviceId, Date.now()))));
+    })().catch((error: unknown) => {
+      if (current) setFailure(describeError(error).title);
+    });
+    return () => {
+      current = false;
+    };
+  }, [api, path]);
+
+  return failure === null ? (
+    <div className={styles.page}>
+      <Status className={styles.message}>Opening the recordings…</Status>
+    </div>
+  ) : (
+    <div className={styles.page}>
+      <p role="alert" className={`${styles.message} ${styles.messageError}`}>
+        The recordings could not be opened. {failure}.
+      </p>
+    </div>
+  );
+}
