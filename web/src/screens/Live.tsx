@@ -193,6 +193,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
       if (here === null) {
         // From live: a new step in the history, so that Back comes back to live.
         playbackPushed.current = true;
+        setAnnouncement(`${openedDevice?.name ?? stagedId}: playback.`);
         go(liveHref(stagedId, atMs));
       } else {
         window.location.replace(liveHref(stagedId, atMs));
@@ -211,6 +212,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
     setPaused(null);
     if (stagedId === null || addressAt === null) return;
     setAddressAt(null);
+    setAnnouncement(`${openedDevice?.name ?? stagedId}: live.`);
     if (playbackPushed.current) {
       playbackPushed.current = false;
       window.history.back();
