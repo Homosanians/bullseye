@@ -184,26 +184,25 @@ public static class LiveSession
         }
 
         late.Clear();
+        using var idle = new IdleTimer(leaving);
         while (subscription.End == LiveEnd.None)
         {
             // A camera may have no frame to send for seconds (a smart codec while the picture
             // stands still). The viewer is told the connection is fine, or it cannot tell that
             // from a dead one (see LiveFragmenter.Alive). Only the wait is cancelled, not the channel.
             bool ready;
-            using (var idle = CancellationTokenSource.CreateLinkedTokenSource(leaving))
+            try
             {
-                idle.CancelAfter(aliveInterval);
-                try
-                {
-                    ready = await frames.WaitToReadAsync(idle.Token).ConfigureAwait(false);
-                }
-                catch (OperationCanceledException) when (!leaving.IsCancellationRequested)
-                {
-                    await SendAsync(socket, [LiveFragmenter.Alive], sendLimit, leaving).ConfigureAwait(false);
-                    continue;
-                }
+                ready = await frames.WaitToReadAsync(idle.Arm(aliveInterval)).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (!leaving.IsCancellationRequested)
+            {
+                idle.Disarm();
+                await SendAsync(socket, [LiveFragmenter.Alive], sendLimit, leaving).ConfigureAwait(false);
+                continue;
             }
 
+            idle.Disarm();
             if (!ready)
             {
                 break;
@@ -230,6 +229,68 @@ public static class LiveSession
             LiveEnd.Restarted => (WebSocketCloseStatus)CloseRestarted,
             _ => WebSocketCloseStatus.EndpointUnavailable,
         };
+    }
+
+    /// <summary>
+    /// One timeout source for a whole session, armed for each wait for a frame and reset after it,
+    /// instead of a new linked source and timer per frame. Cancelled as well when the session is.
+    /// </summary>
+    private sealed class IdleTimer : IDisposable
+    {
+        private readonly CancellationToken _leaving;
+        private readonly CancellationTokenRegistration _link;
+        private readonly object _gate = new();
+        private CancellationTokenSource _source = new();
+
+        public IdleTimer(CancellationToken leaving)
+        {
+            _leaving = leaving;
+            _link = leaving.Register(static state => ((IdleTimer)state!).Cancel(), this);
+        }
+
+        public CancellationToken Arm(TimeSpan after)
+        {
+            lock (_gate)
+            {
+                _source.CancelAfter(after);
+                return _source.Token;
+            }
+        }
+
+        public void Disarm()
+        {
+            lock (_gate)
+            {
+                _source.CancelAfter(Timeout.InfiniteTimeSpan);
+                if (!_source.TryReset())
+                {
+                    // It fired (or the session was cancelled): a new one, cancelled at once if the session is.
+                    _source.Dispose();
+                    _source = new CancellationTokenSource();
+                    if (_leaving.IsCancellationRequested)
+                    {
+                        _source.Cancel();
+                    }
+                }
+            }
+        }
+
+        public void Dispose()
+        {
+            _link.Dispose();
+            lock (_gate)
+            {
+                _source.Dispose();
+            }
+        }
+
+        private void Cancel()
+        {
+            lock (_gate)
+            {
+                _source.Cancel();
+            }
+        }
     }
 
     /// <summary>

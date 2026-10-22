@@ -428,11 +428,13 @@ test('one long frame after a pause of the camera does not turn a fast camera int
   playFrames(made, 0.04, 30);
 
   playFrames(made, 3, 1);
+  const stillEnd = edgeOf(made);
   video.seeks.length = 0;
   playFrames(made, 0.04, 30);
 
   // No seek at every frame: it plays. The one seek there is, is the one over the still.
   expect(video.seeks).toHaveLength(1);
+  expect(video.seeks[0]).toBeCloseTo(stillEnd, 2);
   expect(video.paused).toBe(false);
 });
 

@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useSyncExternalStore } from 'react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
@@ -125,4 +125,36 @@ test('seamless tiles close the grid up, and only the grid', async () => {
   await waitFor(() => {
     expect(screen.getByRole('list', { name: 'Cameras' })).not.toHaveAttribute('data-seamless');
   });
+});
+
+test('the first open waits for the settings, but not longer than 300 ms', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    const plane = createMockControlPlane().fetch;
+    // The settings never come.
+    const hung: typeof plane = (input, init) =>
+      /\/settings$/.test(input) ? new Promise(() => undefined) : plane(input, init);
+    const sockets = fakeSockets();
+    vi.stubGlobal('MediaSource', fakeSourceClass().Source);
+    render(
+      <ApiContext value={createApiClient({ fetch: hung })}>
+        <LiveSocketContext value={sockets.create}>
+          <LiveRoute />
+        </LiveSocketContext>
+      </ApiContext>,
+    );
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(200);
+    });
+    expect(screen.queryByRole('list', { name: 'Cameras' })).toBeNull();
+    expect(sockets.opened).toHaveLength(0);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(150);
+    });
+    expect(await screen.findByRole('list', { name: 'Cameras' })).toBeInTheDocument();
+  } finally {
+    vi.useRealTimers();
+  }
 });

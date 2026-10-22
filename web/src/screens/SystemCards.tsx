@@ -5,7 +5,7 @@ import {
   PanelLeftOpen,
   TriangleAlert,
 } from 'lucide-react';
-import { useEffect, useId, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useApi } from '../api/context';
 import type { Device, Health } from '../api/types';
 import { Badge } from '../components/Badge';
@@ -31,6 +31,8 @@ export const HEALTH_REFRESH_MS = 30_000;
 /** The oldest recording is asked for again this often: retention moves it by the hour. */
 export const OLDEST_REFRESH_MS = 5 * 60_000;
 /** Where the column remembers, per browser, whether it is folded. */
+/** How far from the grid's left edge the pointer reveals the folded column's button. */
+const EDGE_PX = 24;
 export const CARDS_STORAGE_KEY = 'bullseye.live.systemCards';
 
 /** Builds made with the mocked box say that what the cards show is made up. */
@@ -150,6 +152,30 @@ export function SystemCards({ devices }: { devices: readonly Device[] }) {
   const hrefs = stateHrefs(devices, health);
   const resolutions = resolutionCounts(devices);
 
+  // Folded, the expand button shows while the pointer is over the left edge of the grid, which
+  // the column (no width of its own) sits at. Tracked here because the strip is no element: the
+  // tiles under it must keep their clicks and their hover.
+  const column = useRef<HTMLDivElement>(null);
+  const [atEdge, setAtEdge] = useState(false);
+  useEffect(() => {
+    if (!folded) return;
+    const onMove = (event: PointerEvent) => {
+      const box = column.current?.getBoundingClientRect();
+      setAtEdge(
+        box !== undefined &&
+          event.clientX >= box.left &&
+          event.clientX <= box.left + EDGE_PX &&
+          event.clientY >= box.top &&
+          event.clientY <= box.bottom,
+      );
+    };
+    document.addEventListener('pointermove', onMove);
+    return () => {
+      document.removeEventListener('pointermove', onMove);
+      setAtEdge(false);
+    };
+  }, [folded]);
+
   const fold = (next: boolean) => {
     setFolded(next);
     writeFolded(next);
@@ -157,7 +183,9 @@ export function SystemCards({ devices }: { devices: readonly Device[] }) {
 
   return (
     <div
+      ref={column}
       className={styles.cardsColumn}
+      data-edge={folded && atEdge ? '' : undefined}
       data-folded={folded ? '' : undefined}
       data-phone-open={phoneOpen ? '' : undefined}
     >

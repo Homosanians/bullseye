@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useApi } from '../api/context';
 import type { Settings, StreamRole } from '../api/types';
 
@@ -69,66 +69,104 @@ export function preparesMain(quality: LiveQuality): boolean {
 export interface LiveSettings {
   /** Live tiles touch, like a video wall (`liveview.seamless_tiles`). */
   seamless: boolean;
-  /** The effective quality of a camera. Auto until the settings are read, or where they cannot be. */
+  /** The effective quality of a camera. Auto where the settings cannot be read. */
   qualityOf: (deviceId: string) => LiveQuality;
+  /**
+   * False while the first open waits for the settings, at most SETTINGS_WAIT_MS, so that a
+   * camera set to high does not open its sub stream first and hand over to main. True for good
+   * once the settings are in, have failed, or the wait is over.
+   */
+  ready: boolean;
 }
+
+/** The longest the first open waits for the live view's settings. */
+export const SETTINGS_WAIT_MS = 300;
 
 function valueOf(settings: Settings, path: string): unknown {
   return settings.values.find((entry) => entry.path === path)?.value;
 }
 
 /**
- * Reads the live view's settings once for the cameras it shows. A reading that fails changes
- * nothing: the live view plays as it did before the settings existed.
+ * Reads the live view's settings for the cameras it shows: the global ones once, and each
+ * camera's own the first time its id is seen (they change on the Settings page, and the Live
+ * screen is opened anew after that). A reading that fails changes nothing: the live view plays
+ * as it did before the settings existed.
  */
 export function useLiveSettings(deviceIds: readonly string[]): LiveSettings {
   const api = useApi();
   const [global, setGlobal] = useState<{ seamless: boolean; quality: LiveQuality } | null>(null);
+  const [globalDone, setGlobalDone] = useState(false);
   const [cameras, setCameras] = useState<Readonly<Record<string, LiveQuality>>>({});
-  const key = deviceIds.join('\n');
+  const [done, setDone] = useState<ReadonlySet<string>>(new Set());
+  const [late, setLate] = useState(false);
+  const [latched, setLatched] = useState(false);
+  const asked = useRef(new Set<string>());
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const alive = useRef(true);
 
   useEffect(() => {
-    let current = true;
+    alive.current = true;
+    return () => {
+      alive.current = false;
+      if (timer.current !== null) clearTimeout(timer.current);
+      timer.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
     api.getSettings().then(
       (settings) => {
-        if (!current) return;
+        if (!alive.current) return;
         setGlobal({
           seamless: valueOf(settings, 'liveview.seamless_tiles') === true,
           quality: asQuality(valueOf(settings, 'liveview.quality')),
         });
+        setGlobalDone(true);
       },
-      () => undefined,
+      () => {
+        if (alive.current) setGlobalDone(true);
+      },
     );
-    return () => {
-      current = false;
-    };
   }, [api]);
 
+  const key = deviceIds.join('\n');
   useEffect(() => {
-    let current = true;
     const ids = key === '' ? [] : key.split('\n');
-    for (const id of ids) {
-      api.getCameraSettings(id).then(
-        (settings) => {
-          if (!current) return;
-          const quality = asQuality(valueOf(settings, 'liveview.quality'));
-          setCameras((last) => (last[id] === quality ? last : { ...last, [id]: quality }));
-        },
-        () => undefined,
-      );
+    // The wait is counted from the first time there is a camera to open.
+    if (ids.length > 0 && timer.current === null) {
+      timer.current = setTimeout(() => {
+        if (alive.current) setLate(true);
+      }, SETTINGS_WAIT_MS);
     }
-    return () => {
-      current = false;
-    };
+    for (const id of ids) {
+      if (asked.current.has(id)) continue;
+      asked.current.add(id);
+      const finish = () => {
+        if (alive.current) setDone((last) => new Set(last).add(id));
+      };
+      api.getCameraSettings(id).then((settings) => {
+        if (!alive.current) return;
+        const quality = asQuality(valueOf(settings, 'liveview.quality'));
+        setCameras((last) => ({ ...last, [id]: quality }));
+        finish();
+      }, finish);
+    }
   }, [api, key]);
+
+  const resolved = key === '' || (globalDone && key.split('\n').every((id) => done.has(id)));
+  const settled = late || resolved;
+  // Once it was ready it stays ready: a camera added later does not hold the screen.
+  if (settled && key !== '' && !latched) setLatched(true);
+  const ready = latched || settled;
 
   return useMemo(
     () => ({
       seamless: global?.seamless ?? false,
+      ready,
       // The camera's own answer is the merged one; before it comes the global value stands.
       qualityOf: (deviceId) =>
         resolveQuality(cameras[deviceId] ?? null, global?.quality ?? DEFAULT_QUALITY),
     }),
-    [global, cameras],
+    [global, cameras, ready],
   );
 }

@@ -987,23 +987,32 @@
   color: var(--color-text-primary);
 }
 
+/*
+ * Only this small button takes the pointer (24 x 32 px, top of the grid's left edge): the strip
+ * round it is not an element at all, so the tiles under it keep their clicks and their hover.
+ * SystemCards sets data-edge while the pointer is over the left edge of the grid.
+ */
+.cardsColumn[data-folded] {
+  pointer-events: none;
+}
+
 .cardsColumn[data-folded] .cardsFold {
   position: absolute;
-  top: 0;
-  bottom: 0;
+  top: var(--space-1);
   left: 0;
-  align-items: flex-start;
-  justify-content: flex-start;
+  align-items: center;
+  justify-content: center;
   width: 24px;
-  height: auto;
-  padding-top: var(--space-1);
-  border-radius: 0;
+  height: 32px;
+  border-radius: 0 var(--radius-control) var(--radius-control) 0;
   background: transparent;
   color: var(--color-text-on-inverse);
   opacity: 0;
+  pointer-events: auto;
   transition: opacity 120ms ease;
 }
 
+.cardsColumn[data-folded][data-edge] .cardsFold,
 .cardsColumn[data-folded] .cardsFold:hover,
 .cardsColumn[data-folded] .cardsFold:focus-visible {
   background: var(--color-surface-inverse);
@@ -1651,6 +1660,7 @@
   .cardsColumn[data-folded] {
     width: auto;
     margin-right: 0;
+    pointer-events: auto;
   }
 
   .cardsFold,

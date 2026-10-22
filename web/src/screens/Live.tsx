@@ -423,7 +423,8 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
             No camera is added yet. <a href="#/devices">Add one under Devices</a>
           </p>
         )}
-        {devices.length > 0 && (
+        {/* Held for the live settings, 300 ms at most: no sub stream opened for a camera set to high. */}
+        {devices.length > 0 && liveSettings.ready && (
           <LiveGridContext value={shared}>
             {/*
               The same list in both layouts, never wrapped anew: its tiles, their sockets and

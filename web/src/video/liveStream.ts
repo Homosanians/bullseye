@@ -247,8 +247,8 @@ export class LiveStream {
   private silenceTimer: ReturnType<typeof setTimeout> | null = null;
   private stallTimer: ReturnType<typeof setTimeout> | null = null;
   private lastMediaAt = 0;
-  /** When the server last said the connection is alive; 0 for never on this connection. */
-  private lastAliveAt = 0;
+  /** When the server last said the connection is alive; null for never on this connection. */
+  private lastAliveAt: number | null = null;
   /** The times between the last three fragments, in milliseconds. */
   private intervals: number[] = [];
 
@@ -322,7 +322,7 @@ export class LiveStream {
     let binaryMessages = 0;
     let firstFragmentAt = 0;
     this.lastMediaAt = Date.now();
-    this.lastAliveAt = 0;
+    this.lastAliveAt = null;
     this.watchSilence(socket);
 
     socket.onopen = () => {
@@ -429,7 +429,7 @@ export class LiveStream {
    */
   private stallLimit(): number {
     const base = Math.max(STALL_MS, 3 * this.frameInterval);
-    const alive = Date.now() - this.lastAliveAt <= ALIVE_FRESH_MS;
+    const alive = this.lastAliveAt !== null && Date.now() - this.lastAliveAt <= ALIVE_FRESH_MS;
     return alive ? Math.max(base, CAMERA_QUIET_MS) : base;
   }
 

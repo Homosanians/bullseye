@@ -50,13 +50,15 @@ test('pressing the LQ/HQ buttons leaves one picture in front, and the tile and i
 test('resting on a grid tile prepares its main stream without moving the tile or its label', async ({
   page,
 }) => {
+  await page.clock.install();
   await page.goto('./');
   const tile = page.getByRole('list', { name: 'Cameras' }).getByRole('figure', { name: 'Gate' });
   await expect(tile).toBeVisible();
   const before = await shape(tile);
 
   await tile.getByRole('button', { name: 'Show Gate large' }).hover();
-  await page.waitForTimeout(600);
+  // The hover is rested on for 300 ms before the main stream is prepared: the page's clock, not ours.
+  await page.clock.runFor(400);
 
   const after = await shape(tile);
   expect(after.fronts).toBe(1);
@@ -85,12 +87,14 @@ test('a folded column takes no width; its strip at the grid’s edge shows the b
   const strip = await expand.boundingBox();
   const edge = await grid.boundingBox();
   expect(strip?.width).toBeCloseTo(24, 0);
+  expect(strip?.height).toBeCloseTo(32, 0);
   expect(strip?.x).toBeCloseTo(edge?.x ?? NaN, 0);
 
   // Seen only on the strip, and on the keyboard's focus; it fades out when the pointer leaves.
   await page.mouse.move(700, 500);
   await expect(expand).toHaveCSS('opacity', '0');
-  await expand.hover();
+  // Over the left edge of the grid, below the button: on a tile.
+  await page.mouse.move((edge?.x ?? 0) + 8, (edge?.y ?? 0) + 120);
   await expect(expand).toHaveCSS('opacity', '0.85');
   await page.mouse.move(700, 500);
   await expect(expand).toHaveCSS('opacity', '0');
@@ -104,6 +108,25 @@ test('a folded column takes no width; its strip at the grid’s edge shows the b
   );
   await expand.click();
   await expect(page.getByRole('complementary', { name: 'System status' })).toBeVisible();
+});
+
+test('with the column folded, the left edge of the first tiles still takes its clicks', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    window.localStorage.setItem('bullseye.live.systemCards', 'folded');
+  });
+  await page.goto('./');
+  const grid = page.getByRole('list', { name: 'Cameras', exact: true });
+  await expect(grid).toBeVisible();
+  const first = await grid.getByRole('figure').first().boundingBox();
+  if (!first) throw new Error('no tile');
+  const name = await grid.getByRole('figure').first().getAttribute('data-device');
+
+  // Three pixels in, half way down: under where the strip would be.
+  await page.mouse.click(first.x + 3, first.y + first.height / 2);
+
+  await expect(page).toHaveURL(new RegExp(`#/live/${name}$`));
 });
 
 for (const width of [1280, 375]) {

@@ -42,8 +42,9 @@
  *   frames are all long, has none, and is stepped instead.
  * - A held picture waits for its cushion of LIVE_EDGE_SECONDS. A burst of frames shorter than
  *   that (ten frames of a camera at 25 a second after a pause) would never give it, and would be
- *   shown only when the next burst came. So when more than a frame is buffered ahead and no
- *   frame has come for HOLD_RELEASE_MS, it plays what there is.
+ *   shown only when the next burst came. So after a still, when more than a frame is buffered
+ *   ahead and no frame has come for HOLD_RELEASE_MS, it plays what there is (a hiccup of an
+ *   ordinary camera does not: it holds for its cushion).
  * - It keeps LIVE_KEEP_SECONDS behind the playhead and removes what is older, in steps of
  *   LIVE_TRIM_SLACK_SECONDS and only up to a keyframe it has seen (see fragment.ts for why).
  *
@@ -234,6 +235,8 @@ export class MsePlayer {
   /** True while a live player waits, paused, for its cushion. */
   private holding = false;
   private releaseTimer: ReturnType<typeof setTimeout> | null = null;
+  /** True from a still until the held picture after it plays: only then does a short burst not wait for the cushion. */
+  private afterStill = false;
   /** True while a live player shows a slow stream frame by frame, paused. */
   private stepping = false;
   /** Where the buffer ended when the append in flight began. */
@@ -514,6 +517,7 @@ export class MsePlayer {
           this.appendedAt !== null
         ) {
           this.stills.push({ start: this.appendedAt, end: this.appendedAt + grown });
+          this.afterStill = true;
         }
         this.growths = [...this.growths.slice(-1), grown];
       }
@@ -636,6 +640,7 @@ export class MsePlayer {
     if (this.releaseTimer !== null) clearTimeout(this.releaseTimer);
     this.releaseTimer = setTimeout(() => {
       this.releaseTimer = null;
+      this.afterStill = false;
       if (this.stopped || this.reason !== null || this.steered || !this.holding) return;
       this.holding = false;
       this.play();
@@ -859,7 +864,11 @@ export class MsePlayer {
       if (this.holding && edge - video.currentTime >= behind) {
         this.holding = false;
         this.play();
-      } else if (this.holding && edge - video.currentTime > Math.max(frame, JUMP_MIN_SECONDS)) {
+      } else if (
+        this.holding &&
+        this.afterStill &&
+        edge - video.currentTime > Math.max(frame, JUMP_MIN_SECONDS)
+      ) {
         this.releaseSoon();
       }
     }
