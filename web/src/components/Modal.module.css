@@ -142,3 +142,8 @@
     align-items: flex-end;
   }
 }
+
+/* The title may take the focus (a progress window); it has no ring, as the dialog itself has none. */
+.heading:focus-visible {
+  outline: 0;
+}

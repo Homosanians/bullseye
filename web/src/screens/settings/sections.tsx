@@ -1,5 +1,5 @@
-import { Search } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { Info, Search } from 'lucide-react';
+import { useContext, useEffect, useMemo, useState } from 'react';
 import { useApi } from '../../api/context';
 import inputStyles from '../../components/TextInput.module.css';
 import type { Health, HealthAlert, RetentionStrategy } from '../../api/types';
@@ -13,16 +13,22 @@ import { areaHref } from '../areas';
 import { RadioGroup } from '../../components/Radio';
 import { SegmentedControl } from '../../components/SegmentedControl';
 import { Select } from '../../components/Select';
-import { SettingGroup, SettingRow, SettingSubheading } from '../../components/SettingRow';
+import {
+  RowHighlightContext,
+  SettingGroup,
+  SettingRow,
+  SettingSubheading,
+} from '../../components/SettingRow';
 import { Severity } from '../../components/Severity';
 import { Table, type TableColumn } from '../../components/Table';
 import { TabPanel } from '../../components/Tabs';
-import { UsageBar } from '../../components/UsageBar';
 import { FlaskConical } from 'lucide-react';
 import { applyThemeChoice, useTheme, type ThemeChoice } from '../../theme';
 import { formatLastEvent } from '../format';
 import { CountedEvents } from './CountedEvents';
 import { AutomaticRetentionRows } from './RetentionAutomatic';
+import { StorageOverview } from './StorageOverview';
+import { formatBytes as formatSize } from '../dashboardFacts';
 import { footageOlderThan } from './retentionPreview';
 import { STRATEGY_INFO } from './retentionText';
 import { settingDefault } from '../../api/settingDefaults';
@@ -293,12 +299,16 @@ export function RetentionRows({
   scope,
   layer,
   strategy = 'days',
+  cameraId,
 }: {
   scope: SettingsScope;
   layer: Layer;
   strategy?: RetentionStrategy;
+  cameraId?: string;
 }) {
-  if (strategy === 'space') return <AutomaticRetentionRows scope={scope} layer={layer} />;
+  if (strategy === 'space') {
+    return <AutomaticRetentionRows scope={scope} layer={layer} cameraId={cameraId} />;
+  }
   return <FixedDaysRows scope={scope} layer={layer} />;
 }
 
@@ -416,7 +426,6 @@ function StorageFigures({ health }: { health: Health | null }) {
     );
   }
   const filesystem = storage.filesystemBytes;
-  const total = filesystem ?? Math.max(storage.limitBytes, storage.usedBytes);
   // "Fewer days than asked for" is true of the fixed days only: the automatic retention asks for none.
   const short =
     storage.strategy === 'days' &&
@@ -432,34 +441,10 @@ function StorageFigures({ health }: { health: Health | null }) {
       <p className={`${styles.headline} ${short ? styles.headlineWarning : styles.headlineOk}`}>
         {short ? 'The space limit holds fewer days than asked for' : 'Storage is within its limit'}
       </p>
-      <UsageBar
-        label="Recordings volume"
+      <StorageOverview
+        storage={storage}
         format={formatBytes}
-        segments={[
-          {
-            key: 'recordings',
-            label: 'Recordings',
-            value: Math.min(storage.usedBytes, total),
-            color: 'var(--color-usage-recordings)',
-          },
-          {
-            key: 'free',
-            label: 'Free under the limit',
-            value: Math.max(0, storage.limitBytes - storage.usedBytes),
-            color: 'var(--color-usage-free)',
-          },
-          ...(filesystem !== null
-            ? [
-                {
-                  key: 'beyond',
-                  label: 'Kept free by the limit',
-                  value: Math.max(0, filesystem - Math.max(storage.limitBytes, storage.usedBytes)),
-                  color: 'var(--color-usage-beyond)',
-                  hatched: true,
-                },
-              ]
-            : []),
-        ]}
+        detailed
         marker={{
           value: storage.limitBytes,
           label: capped ? 'Space limit (limited by free space)' : 'Space limit',
@@ -741,14 +726,14 @@ const RETENTION_STRATEGIES = [
 
 export function RetentionCard({ scope, health = null }: SectionProps & { health?: Health | null }) {
   const [asking, setAsking] = useState<number | null>(null);
+  // A search that found a fixed-days row opens the disclosure that holds it.
+  const highlight = useContext(RowHighlightContext);
+  const searched = FIXED_DAYS_PATHS.some((path) => highlight?.rows.has(path));
   // A choice not yet saved already decides what the card shows.
   const strategy: RetentionStrategy =
     current(scope, 'retention.strategy') === 'days' ? 'days' : 'space';
   return (
-    <SettingGroup
-      title="How long footage is kept"
-      description="Each camera can override these in Cameras."
-    >
+    <SettingGroup title="How long footage is kept">
       <ChoiceSetting
         scope={scope}
         layer="global"
@@ -792,18 +777,35 @@ export function RetentionCard({ scope, health = null }: SectionProps & { health?
           next pass after this is saved.
         </ConfirmDialog>
       )}
+      {health?.storage && (
+        <div className={styles.overviewRow}>
+          <StorageOverview storage={health.storage} format={formatSize} />
+        </div>
+      )}
       {strategy === 'space' ? (
         <>
           <AutomaticRetentionRows scope={scope} layer="global" health={health} />
-          <p className={styles.notAppliedNote}>
-            The fixed days below are kept and are not used while the retention is automatic.
+          <p className={styles.retentionNote}>
+            <Info size={16} aria-hidden="true" />
+            <span>
+              Cameras with their own retention override these.{' '}
+              <a href={`${areaHref('settings')}/cameras`} className={styles.link}>
+                Settings › Cameras
+              </a>
+            </span>
           </p>
-          <fieldset disabled className={styles.notApplied}>
-            <legend className="sr-only">
-              Fixed days, not used while the retention is automatic
-            </legend>
-            <FixedDaysRows scope={scope} layer="global" />
-          </fieldset>
+          <Collapsible
+            title="Show fixed-day settings (not in use)"
+            description="Fixed-day settings are kept for when you switch back."
+            forceOpen={searched}
+          >
+            <fieldset disabled className={styles.notApplied}>
+              <legend className="sr-only">
+                Fixed days, not used while the retention is automatic
+              </legend>
+              <FixedDaysRows scope={scope} layer="global" />
+            </fieldset>
+          </Collapsible>
         </>
       ) : (
         <FixedDaysRows scope={scope} layer="global" />

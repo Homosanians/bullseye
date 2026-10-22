@@ -171,7 +171,12 @@ export function CameraPanel({
           <SectionForm scope={scope} name={`${device.name} settings`}>
             <div className={styles.panelForm}>
               <SettingGroup title="Retention" className={styles.panelSection}>
-                <RetentionRows scope={scope} layer="camera" strategy={strategy} />
+                <RetentionRows
+                  scope={scope}
+                  layer="camera"
+                  strategy={strategy}
+                  cameraId={device.id}
+                />
               </SettingGroup>
               <SettingGroup title="Recording" className={styles.panelSection}>
                 <RecordingRows scope={scope} layer="camera" />

@@ -51,6 +51,11 @@ function renderSettings(box: MockControlPlane = createMockControlPlane()) {
 }
 
 const retention = () => screen.findByRole('form', { name: 'Retention' });
+/** Moves the split handle by arrow keys: the draft follows each press. */
+function nudge(handle: HTMLElement, key: string, times: number) {
+  for (let i = 0; i < times; i++) fireEvent.keyDown(handle, { key });
+}
+const value = (handle: HTMLElement) => handle.getAttribute('aria-valuenow');
 const slider = (form: HTMLElement) =>
   within(form).getByRole('slider', { name: 'History or quality' });
 
@@ -62,19 +67,19 @@ test('the default is the automatic retention, with the slider at thirty percent 
   expect(within(choice).getByRole('radio', { name: 'Automatic (by space)' })).toBeChecked();
   expect(within(choice).getByRole('radio', { name: 'Fixed days' })).not.toBeChecked();
   const share = slider(form);
-  expect(share).toHaveValue('30');
-  expect(share).toHaveAttribute('min', '10');
-  expect(share).toHaveAttribute('max', '90');
-  expect(share).toHaveAttribute('step', '5');
-  expect(within(form).getByText('Longer history')).toBeInTheDocument();
-  expect(within(form).getByText('Higher quality')).toBeInTheDocument();
+  expect(value(share)).toBe('30');
+  expect(share).toHaveAttribute('aria-valuemin', '10');
+  expect(share).toHaveAttribute('aria-valuemax', '90');
 
-  // The days are kept and shown, but cannot be changed, and say so.
-  const days = within(form).getByRole('spinbutton', { name: 'Total days' });
-  expect(days).toBeDisabled();
+  // The days are not shown: a quiet line says they are kept, and a disclosure holds them.
+  expect(within(form).queryByRole('spinbutton', { name: 'Total days' })).toBeNull();
   expect(
-    within(form).getByText(/kept and are not used while the retention is automatic/),
+    within(form).getByText('Fixed-day settings are kept for when you switch back.'),
   ).toBeVisible();
+  expect(
+    within(form).getByRole('button', { name: 'Show fixed-day settings (not in use)' }),
+  ).toHaveAttribute('aria-expanded', 'false');
+  expect(within(form).getByText('Cameras with their own retention override these.')).toBeVisible();
 });
 
 test('the slider reads out its value with the days it gives high quality, and the estimate follows it', async () => {
@@ -82,20 +87,23 @@ test('the slider reads out its value with the days it gives high quality, and th
   const form = await retention();
   const share = slider(form);
   const before = share.getAttribute('aria-valuetext') ?? '';
-  expect(before).toMatch(/^30% high quality, about [\d.]+ days?$/);
-  const preview = () => within(form).getByText(/^High quality ≈/).textContent;
-  const number = (text: string, pattern: RegExp) => Number(pattern.exec(text)?.[1]);
-  const high30 = number(preview(), /High quality ≈ ([\d.]+)/);
-  const low30 = number(preview(), /Low quality ≈ ([\d.]+)/);
+  expect(before).toMatch(/^30% high quality, about [\d.]+ days?; low quality about [\d.]+ days?$/);
+  const preview = () =>
+    within(form)
+      .getAllByText(/^About /)
+      .map((card) => card.textContent);
+  const number = (text: string | null | undefined, pattern: RegExp) =>
+    Number(pattern.exec(text ?? '')?.[1]);
+  const high30 = number(preview()[0], /About ([\d.]+)/);
+  const low30 = number(preview()[1], /About ([\d.]+)/);
   expect(number(before, /about ([\d.]+)/)).toBeCloseTo(high30, 5);
 
-  fireEvent.change(share, { target: { value: '60' } });
+  nudge(share, 'ArrowRight', 6);
 
-  expect(share).toHaveValue('60');
+  expect(value(share)).toBe('60');
   expect(share.getAttribute('aria-valuetext')).toMatch(/^60% high quality, about /);
-  // Twice the share of the space is twice the days of high quality, and less than before of low quality.
-  expect(number(preview(), /High quality ≈ ([\d.]+)/) / high30).toBeCloseTo(2, 0);
-  expect(number(preview(), /Low quality ≈ ([\d.]+)/)).toBeLessThan(low30);
+  expect(number(preview()[0], /About ([\d.]+)/) / high30).toBeCloseTo(2, 0);
+  expect(number(preview()[1], /About ([\d.]+)/)).toBeLessThan(low30);
 });
 
 test('the table gives each camera its high and low quality history and its oldest footage', async () => {
@@ -147,7 +155,7 @@ test('the share is saved with the other settings, and Reset returns it to the de
   const { calls } = renderSettings();
   const form = await retention();
 
-  fireEvent.change(slider(form), { target: { value: '45' } });
+  nudge(slider(form), 'ArrowRight', 3);
   await user.click(screen.getByRole('button', { name: 'Save' }));
 
   expect(calls).toContain(
@@ -158,7 +166,7 @@ test('the share is saved with the other settings, and Reset returns it to the de
       name: /^Reset to default \(.*\): History or quality$/,
     }),
   );
-  expect(slider(form)).toHaveValue('30');
+  expect(value(slider(form))).toBe('30');
   await user.click(screen.getByRole('button', { name: 'Save' }));
   expect(calls).toContain(
     'PATCH api/v1/settings {"inherit":["retention.high_quality_share"],"revision":2}',
@@ -221,10 +229,13 @@ test('a camera overrides the share and the age limit, and the days it does not u
   const { panel, form } = await openGate(user);
   expect(within(form).queryByRole('spinbutton', { name: 'Total days' })).toBeNull();
   const share = slider(form);
-  expect(share).toHaveValue('30');
+  expect(value(share)).toBe('30');
+  expect(
+    await within(form).findByText(/^High quality about .* · Low quality about /),
+  ).toBeVisible();
   expect(share).toHaveAccessibleDescription(expect.stringContaining('Follows the global setting'));
 
-  fireEvent.change(share, { target: { value: '70' } });
+  nudge(share, 'ArrowRight', 8);
   await user.click(within(panel).getByRole('button', { name: 'Save' }));
 
   expect(calls).toContain(
@@ -234,7 +245,7 @@ test('a camera overrides the share and the age limit, and the days it does not u
   await user.click(
     within(form).getByRole('button', { name: /^Inherit \(.*\): History or quality$/ }),
   );
-  expect(slider(form)).toHaveValue('30');
+  expect(value(slider(form))).toBe('30');
 });
 
 test('a camera follows the box when it is on the fixed days: it shows the days, not the slider', async () => {
