@@ -3,7 +3,7 @@ using System.Net;
 namespace Bullseye.Control.Host.Adoption;
 
 /// <summary>An IPv4 interface of the box, with the length of the network prefix it really has.</summary>
-public sealed record OwnInterface(IPAddress Address, int PrefixLength);
+public sealed record OwnInterface(IPAddress Address, int PrefixLength, string? Name = null, bool HasGateway = false, int Order = 0);
 
 /// <summary>
 /// Several ranges written as comma-separated CIDRs, which the network scan and the setting
@@ -50,6 +50,8 @@ public static class ScanRanges
             }
         }
 
-        return ranges.Count <= MaxRanges && ranges.Sum(range => range.Size) <= MaxAddresses ? ranges : null;
+        // A range inside another is already scanned with it: networks never partly overlap, so only containment happens.
+        List<ScanRange> separate = [.. ranges.Where(range => !ranges.Any(other => other != range && other.Prefix <= range.Prefix && ScanRange.Of(range.Network, other.Prefix) == other))];
+        return separate.Count <= MaxRanges && separate.Sum(range => range.Size) <= MaxAddresses ? separate : null;
     }
 }

@@ -128,6 +128,25 @@ public class AdoptionApiTests
 
     private static AdoptionService Adoptions(ControlHostFixture host) => host.Services.GetRequiredService<AdoptionService>();
 
+    [Theory]
+    [InlineData("Front door 2", HttpStatusCode.Created, "Front door 2")]
+    [InlineData("  Front door 3  ", HttpStatusCode.Created, "Front door 3")]
+    [InlineData("", HttpStatusCode.UnprocessableEntity, null)]
+    public async Task A_name_sent_with_the_confirmation_is_the_name_the_camera_is_stored_under(string name, HttpStatusCode expected, string? stored)
+    {
+        await using ControlHostFixture host = await HostAsync();
+        string id = IdOf(await LoggedInAsync(host));
+        Assert.Equal(HttpStatusCode.OK, (await SendAsync(host.Client, HttpMethod.Post, $"adoptions/{id}/test")).Status);
+
+        (HttpStatusCode status, JsonElement device, _) = await SendAsync(host.Client, HttpMethod.Post, $"adoptions/{id}/confirm", new { name });
+
+        Assert.Equal(expected, status);
+        if (stored is not null)
+        {
+            Assert.Equal(stored, device.GetProperty("name").GetString());
+        }
+    }
+
     [Fact]
     public async Task A_camera_is_found_by_address_logged_in_to_tested_and_becomes_a_recording_device()
     {

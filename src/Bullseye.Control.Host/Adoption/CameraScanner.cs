@@ -396,6 +396,7 @@ public sealed class CameraScanner(
         // The range was judged as a whole; each address is judged again, which costs nothing at 1024.
         IPAddress[] hosts = [.. range.Where(CameraNetwork.MayReach)];
         scan.AddTotal(hosts.Length - range.Length);
+        HashSet<IPAddress> inRange = [.. hosts];
         var replied = new HashSet<IPAddress>();
         foreach (DiscoveredDevice device in await unicast(hosts, UnicastWait, cancellation).ConfigureAwait(false))
         {
@@ -405,7 +406,7 @@ public sealed class CameraScanner(
                 continue;
             }
 
-            if (IPAddress.TryParse(device.DeviceService.Host.Trim('[', ']'), out IPAddress? host) && hosts.Contains(host) && replied.Add(host))
+            if (IPAddress.TryParse(device.DeviceService.Host.Trim('[', ']'), out IPAddress? host) && inRange.Contains(host) && replied.Add(host))
             {
                 scan.Advance();
             }

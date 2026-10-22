@@ -171,8 +171,13 @@ public static class DiscoveryApi
     /// </summary>
     internal static ScanNetworksModel Networks(ControlOptions options, ScanNetworkFacts facts, EffectiveSettings strategy, IEnumerable<string> cameraHosts)
     {
-        IReadOnlyList<OwnInterface> interfaces = [.. facts.Interfaces().Where(own => own.Address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork)];
-        IReadOnlyList<OwnInterface> lanInterfaces = [.. interfaces.Where(own => !IsContainerBridge(own.Address))];
+        // Virtual interfaces (Docker, VM, VPN) are no LAN; the one with the default gateway comes first, then the system's own order.
+        IReadOnlyList<OwnInterface> interfaces = [.. facts.Interfaces()
+            .Where(own => own.Address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork && !ScanRange.IsVirtualInterface(own.Name))
+            .OrderByDescending(own => own.HasGateway)
+            .ThenBy(own => own.Order)];
+        // Inside a container, Docker's 172.16.0.0/12 networks are the bridge; outside one a 172.16 network can be the LAN.
+        IReadOnlyList<OwnInterface> lanInterfaces = [.. facts.InContainer ? interfaces.Where(own => !IsContainerBridge(own.Address)) : interfaces];
         IReadOnlyList<ScanRange> own24 = ScanRange.Suggestions([], interfaces.Select(own => own.Address));
         IReadOnlyList<ScanRange> lan24 = ScanRange.Suggestions([], lanInterfaces.Select(own => own.Address));
         IReadOnlyList<ScanRange> fromCertificate = ScanRange.Suggestions(options.CertificateAddresses, []);

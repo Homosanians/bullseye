@@ -489,6 +489,70 @@ public class CameraScanTests
     }
 
     [Fact]
+    public void A_range_inside_another_is_dropped_before_the_addresses_are_summed()
+    {
+        IReadOnlyList<ScanRange>? ranges = ScanRanges.Parse("10.0.50.0/24,10.0.0.0/16,10.0.0.0/16");
+        Assert.NotNull(ranges);
+        Assert.Equal(["10.0.0.0/16"], ranges.Select(range => range.ToString()));
+        // Two /16 that do not overlap are too many; a /16 and a /24 inside it are not.
+        Assert.Null(ScanRanges.Parse("10.0.0.0/16,10.1.0.0/24"));
+    }
+
+    [Theory]
+    [InlineData("docker0", true)]
+    [InlineData("veth1a2b3c", true)]
+    [InlineData("br-4f5e6d", true)]
+    [InlineData("virbr0", true)]
+    [InlineData("cni0", true)]
+    [InlineData("flannel.1", true)]
+    [InlineData("tailscale0", true)]
+    [InlineData("ztabcdef", true)]
+    [InlineData("eth0", false)]
+    [InlineData("enp3s0", false)]
+    [InlineData("Ethernet", false)]
+    public void Docker_vm_cluster_and_vpn_interfaces_are_told_by_their_names(string name, bool isVirtual)
+    {
+        Assert.Equal(isVirtual, ScanRange.IsVirtualInterface(name));
+    }
+
+    private static async Task<string?> SuggestedAsync(bool inContainer, params OwnInterface[] interfaces)
+    {
+        await using ControlHostFixture hosted = await ControlHostFixture.StartAsync(services => services.AddSingleton(
+            new ScanNetworkFacts(() => [], inContainer, () => interfaces)));
+        await hosted.SignInAsync();
+        (_, JsonElement networks, _) = await SendAsync(hosted.Client, HttpMethod.Get, "discovery/networks");
+        return networks.GetProperty("suggested").GetString();
+    }
+
+    [Fact]
+    public async Task A_compose_bridge_on_a_192_168_network_is_not_the_lan()
+    {
+        Assert.Equal("10.0.0.0/16", await SuggestedAsync(false,
+            new OwnInterface(IPAddress.Parse("192.168.208.1"), 20, "br-4f5e6d7a", false, 0),
+            new OwnInterface(IPAddress.Parse("10.0.77.110"), 16, "eth0", true, 1)));
+    }
+
+    [Fact]
+    public async Task A_real_172_16_lan_counts_next_to_docker0()
+    {
+        Assert.Equal("172.16.5.0/24", await SuggestedAsync(false,
+            new OwnInterface(IPAddress.Parse("172.17.0.1"), 16, "docker0", false, 0),
+            new OwnInterface(IPAddress.Parse("172.16.5.9"), 24, "eth0", true, 1)));
+    }
+
+    [Fact]
+    public async Task With_several_interfaces_the_one_with_the_gateway_comes_first_and_then_the_lowest_in_the_systems_order()
+    {
+        Assert.Equal("10.0.0.0/16", await SuggestedAsync(false,
+            new OwnInterface(IPAddress.Parse("192.168.1.5"), 24, "wlan0", false, 0),
+            new OwnInterface(IPAddress.Parse("100.64.0.9"), 10, "tailscale0", true, 1),
+            new OwnInterface(IPAddress.Parse("10.0.77.110"), 16, "eth0", true, 2)));
+        Assert.Equal("192.168.7.0/24", await SuggestedAsync(false,
+            new OwnInterface(IPAddress.Parse("10.9.9.9"), 24, "eth1", false, 5),
+            new OwnInterface(IPAddress.Parse("192.168.7.2"), 24, "eth0", false, 2)));
+    }
+
+    [Fact]
     public async Task A_container_on_the_host_network_is_offered_the_lan_it_sees_and_is_not_said_to_be_cut_off()
     {
         await using ControlHostFixture hosted = await ControlHostFixture.StartAsync(services => services.AddSingleton(

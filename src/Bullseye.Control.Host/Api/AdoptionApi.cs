@@ -372,10 +372,30 @@ public static class AdoptionApi
 
     private static async Task<IResult> ConfirmAsync(string id, HttpContext context, AdoptionService adoptions, SettingsStore settings, MediaLink link, CameraCertificateWatch watch)
     {
+        // The body is optional: without one the camera keeps the name it gave itself.
+        string? chosenName = null;
+        if (context.Request.ContentLength is > 0 || context.Request.HasJsonContentType())
+        {
+            JsonBody.Read<ConfirmAdoptionRequest> body = await JsonBody.ReadAsync<ConfirmAdoptionRequest>(context, MaxBodyBytes).ConfigureAwait(false);
+            if (body.Problem is not null)
+            {
+                return body.Problem;
+            }
+
+            if (body.Value!.Name is { } given)
+            {
+                chosenName = given.Trim();
+                if (chosenName.Length is 0 or > CameraText.MaxLength || chosenName.Any(letter => char.IsControl(letter) || char.GetUnicodeCategory(letter) == System.Globalization.UnicodeCategory.Format))
+                {
+                    return Problems.Invalid(new FieldError("name", $"Give the camera a name of up to {CameraText.MaxLength} characters."));
+                }
+            }
+        }
+
         ConfirmOutcome outcome;
         try
         {
-            outcome = await adoptions.ConfirmAsync(id, context.RequestAborted).ConfigureAwait(false);
+            outcome = await adoptions.ConfirmAsync(id, context.RequestAborted, chosenName).ConfigureAwait(false);
         }
         catch (AdoptionGoneException)
         {

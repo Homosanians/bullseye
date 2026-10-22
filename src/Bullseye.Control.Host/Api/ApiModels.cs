@@ -185,6 +185,9 @@ public sealed record StreamProfileModel(string Token, string Name, string? Codec
 /// <summary>Which profile is recorded as main and which as sub; equal tokens for a camera with one stream.</summary>
 public sealed record StreamRolesModel(string MainProfileToken, string SubProfileToken);
 
+/// <summary>The optional body of <c>POST adoptions/{id}/confirm</c>: the name the camera is stored under, instead of the one it gave itself.</summary>
+public sealed record ConfirmAdoptionRequest(string? Name);
+
 /// <summary>The body of <c>PUT adoptions/{id}/roles</c>.</summary>
 public sealed record AssignRolesModel(string? MainProfileToken, string? SubProfileToken);
 
