@@ -10,6 +10,14 @@
   white-space: nowrap;
 }
 
+/* Touch: a tick box or a radio is reached through a line as tall as a finger. */
+@media (pointer: coarse) {
+  .choice {
+    height: auto;
+    min-height: var(--size-list-row);
+  }
+}
+
 .choice input {
   appearance: none;
   flex: none;

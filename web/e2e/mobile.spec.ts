@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { SCREENS, expectNoSidewaysScroll } from './layout';
+import { SCREENS, expectNoSidewaysScroll, expectScreenFits } from './layout';
 
 /*
  * The phone: 390 x 844, a touch screen (playwright.config.ts, project `mobile`). The navigation
@@ -111,9 +111,7 @@ test('More has the account: the theme, and Sign out', async ({ page }) => {
 
 test('no screen scrolls sideways', async ({ page }) => {
   for (const screen of SCREENS) {
-    await page.goto(`./${screen}`);
-    await page.waitForTimeout(250);
-    await expectNoSidewaysScroll(page, screen);
+    await expectScreenFits(page, screen);
   }
 });
 
@@ -299,4 +297,58 @@ test('a phone held sideways: the picture fills the screen, the controls fade and
   await expect(controls).toHaveCSS('opacity', '0', { timeout: 8000 });
   await page.touchscreen.tap(picture.x + 200, picture.y + 100);
   await expect(controls).toHaveCSS('opacity', '1');
+});
+
+test.describe('on the smallest phone, 360 x 740', () => {
+  test.use({ viewport: { width: 360, height: 740 } });
+
+  test('no screen scrolls sideways', async ({ page }) => {
+    for (const screen of SCREENS) {
+      await expectScreenFits(page, screen);
+    }
+  });
+});
+
+test('on a touch screen every button, link and field on the main screens is at least 44 px', async ({
+  page,
+}) => {
+  const screens: [string, () => ReturnType<typeof page.getByRole>][] = [
+    ['#/live', () => page.getByRole('list', { name: 'Cameras' })],
+    ['#/devices', () => page.getByRole('heading', { name: 'Cameras' })],
+    ['#/settings/recording', () => page.getByRole('heading', { name: 'Recording' }).first()],
+    ['#/live/gate', () => page.getByRole('slider', { name: 'Time on the scale' })],
+  ];
+  for (const [hash, ready] of screens) {
+    await page.goto(`./${hash}`);
+    await expect(ready()).toBeVisible();
+    const small = await page.evaluate(() => {
+      const found: string[] = [];
+      const targets = document.querySelectorAll(
+        'button, a[href], input:not([type="hidden"]), select, [role="slider"]',
+      );
+      for (const element of targets) {
+        const box = element.getBoundingClientRect();
+        if (box.width === 0 || box.height === 0) continue;
+        if (element.closest('.sr-only, [hidden], [inert]')) continue;
+        if (getComputedStyle(element).visibility === 'hidden') continue;
+        // Out of the tab order and drawn at nothing: the day picker the calendar button opens.
+        if (element.getAttribute('tabindex') === '-1' && box.width < 8) continue;
+        // A tick box or a switch is reached through its label, which is the target.
+        const target =
+          element.closest('label') ??
+          (element.hasAttribute('data-row-select') ? element.closest('li') : null) ??
+          element;
+        const reach = target.getBoundingClientRect();
+        // Text links that sit in a sentence are as tall as their line: not a control.
+        if (element instanceof HTMLAnchorElement && !element.closest('nav, li, button')) continue;
+        if (reach.height < 43.5 || (reach.width < 43.5 && element.textContent === '')) {
+          found.push(
+            `${element.tagName.toLowerCase()} "${(element.getAttribute('aria-label') ?? element.textContent).trim().slice(0, 30)}" ${Math.round(reach.width)}x${Math.round(reach.height)}`,
+          );
+        }
+      }
+      return found;
+    });
+    expect(small, `${hash}: targets under 44 px`).toEqual([]);
+  }
 });

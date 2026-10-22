@@ -1,5 +1,5 @@
 import { expect, test } from './fixtures';
-import { SCREENS, expectNoSidewaysScroll } from './layout';
+import { SCREENS, expectScreenFits } from './layout';
 
 /*
  * A tablet held upright, 768 x 1024 (playwright.config.ts, project `tablet`): the icon rail
@@ -19,9 +19,7 @@ test('the navigation is the icon rail, its names tooltips', async ({ page }) => 
 
 test('no screen scrolls sideways', async ({ page }) => {
   for (const screen of SCREENS) {
-    await page.goto(`./${screen}`);
-    await page.waitForTimeout(250);
-    await expectNoSidewaysScroll(page, screen);
+    await expectScreenFits(page, screen);
   }
 });
 
@@ -30,9 +28,7 @@ test.describe('at the narrowest tablet, 600 px', () => {
 
   test('no screen scrolls sideways', async ({ page }) => {
     for (const screen of SCREENS) {
-      await page.goto(`./${screen}`);
-      await page.waitForTimeout(250);
-      await expectNoSidewaysScroll(page, screen);
+      await expectScreenFits(page, screen);
     }
   });
 });

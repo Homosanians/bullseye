@@ -19,16 +19,12 @@
   cursor: help;
 }
 
-/* Touch: the 20 px mark is reached from a 44 px square around it. */
+/* Touch: the mark is drawn at 20 px in a 44 px button, which overlaps its neighbours' space. */
 @media (pointer: coarse) {
   .button {
-    position: relative;
-  }
-
-  .button::after {
-    content: '';
-    position: absolute;
-    inset: -12px;
+    width: var(--size-control);
+    height: var(--size-control);
+    margin: calc((var(--size-icon) - var(--size-control)) / 2);
   }
 }
 

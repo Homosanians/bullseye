@@ -1,21 +1,63 @@
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { expect } from './fixtures';
 
-/** Every screen of the app, by address: the areas, the one-camera view, a camera's panel. */
-export const SCREENS = [
-  '#/live',
-  '#/live/gate',
-  '#/timeline',
-  '#/search',
-  '#/rules',
-  '#/devices',
-  '#/devices/gate',
-  '#/devices?view=grid',
-  '#/settings',
-  '#/settings/recording',
-  '#/settings/cameras',
-  '#/logs',
+export interface Screen {
+  hash: string;
+  /** What shows when the screen is there: waited for before it is measured. */
+  ready: (page: Page) => Locator;
+  /** For a screen that is a dialog: opens it from its area (instead of going to the address). */
+  opens?: (page: Page) => Promise<void>;
+}
+
+const SETTINGS_SECTIONS: readonly (readonly [string, string])[] = [
+  ['general', 'General'],
+  ['recording', 'Recording'],
+  ['storage', 'Storage & Retention'],
+  ['cameras', 'Cameras'],
+  ['notifications', 'Notifications'],
+  ['users', 'Users & Access'],
+  ['system', 'System'],
 ];
+
+/** Every screen of the app: the areas, the one-camera view, a camera's panel, every section of Settings, Add camera. */
+export const SCREENS: readonly Screen[] = [
+  { hash: '#/live', ready: (page) => page.getByRole('list', { name: 'Cameras' }) },
+  {
+    hash: '#/live/gate',
+    ready: (page) => page.getByRole('slider', { name: 'Time on the scale' }),
+  },
+  {
+    hash: '#/timeline',
+    ready: (page) => page.getByRole('slider', { name: 'Time on the scale' }),
+  },
+  { hash: '#/search', ready: (page) => page.getByRole('region', { name: 'Search' }) },
+  { hash: '#/rules', ready: (page) => page.getByRole('region', { name: 'Rules' }) },
+  { hash: '#/devices', ready: (page) => page.getByRole('heading', { name: 'Cameras' }) },
+  { hash: '#/devices/gate', ready: (page) => page.getByRole('dialog', { name: 'Gate' }) },
+  { hash: '#/devices?view=grid', ready: (page) => page.getByRole('list', { name: 'Cameras' }) },
+  {
+    hash: '#/devices (Add camera)',
+    ready: (page) => page.getByRole('dialog', { name: 'Add camera' }),
+    opens: async (page) => {
+      await page.goto('./#/devices');
+      await page.getByRole('button', { name: 'Add camera' }).click();
+    },
+  },
+  { hash: '#/logs', ready: (page) => page.getByRole('region', { name: 'Logs' }) },
+  { hash: '#/settings', ready: (page) => page.getByRole('navigation', { name: 'Settings' }) },
+  ...SETTINGS_SECTIONS.map(([id, label]): Screen => ({
+    hash: `#/settings/${id}`,
+    ready: (page) => page.getByRole('heading', { name: label }).first(),
+  })),
+];
+
+/** Goes to a screen, waits until it shows, and checks it does not scroll sideways. */
+export async function expectScreenFits(page: Page, screen: Screen) {
+  if (screen.opens) await screen.opens(page);
+  else await page.goto(`./${screen.hash}`);
+  await expect(screen.ready(page)).toBeVisible();
+  await expectNoSidewaysScroll(page, screen.hash);
+}
 
 /**
  * The page does not scroll sideways, and nothing is clipped at the right edge: no element that

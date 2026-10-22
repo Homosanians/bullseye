@@ -29,6 +29,13 @@ const Gallery =
 // The route parser lives with the leave guard, which screens use too; it is exported here as well.
 export { parseRoute, type Route } from './navigation';
 
+function subscribeToFullscreen(onChange: () => void) {
+  document.addEventListener('fullscreenchange', onChange);
+  return () => {
+    document.removeEventListener('fullscreenchange', onChange);
+  };
+}
+
 function subscribeToHash(onChange: () => void) {
   window.addEventListener('hashchange', onChange);
   return () => {
@@ -66,6 +73,10 @@ export function App({
   onSignOut?: () => void;
 }) {
   const phone = useMediaQuery(PHONE_QUERY);
+  // Fullscreen video has the whole screen: the bottom bar steps aside.
+  const fullscreen = useSyncExternalStore(subscribeToFullscreen, () =>
+    Boolean(document.fullscreenElement),
+  );
   const hash = useSyncExternalStore(subscribeToHash, () => window.location.hash);
   const { areaId, path } = parseRoute(hash);
   // The gallery has a route but no rail entry.
@@ -131,7 +142,7 @@ export function App({
           {area && Screen && <Screen area={area} path={path} />}
         </ErrorBoundary>
       </main>
-      {phone && (
+      {phone && !fullscreen && (
         <BottomNav
           items={BAR_ITEMS}
           moreItems={MORE_ITEMS}

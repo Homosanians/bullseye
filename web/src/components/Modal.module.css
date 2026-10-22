@@ -66,7 +66,7 @@
  * the content scrolls, and the actions stay at the bottom above the safe area (the home
  * indicator). The sheet's height is in dvh, which follows the on-screen keyboard (the viewport asks for that in index.html).
  */
-@media (max-width: 599px) {
+@media (max-width: 599px), (orientation: landscape) and (max-height: 500px) and (pointer: coarse) {
   .scrim {
     align-items: stretch;
     padding: 0;
@@ -108,9 +108,9 @@
     align-items: center;
     justify-content: center;
     flex: none;
-    height: 56px;
+    height: var(--size-sheet-bar);
     margin: 0 calc(-1 * var(--space-4));
-    padding: 0 56px;
+    padding: 0 var(--size-sheet-bar);
     border-bottom: var(--border-width) solid var(--color-border);
     background: var(--color-surface-raised);
   }
@@ -118,8 +118,8 @@
   .close {
     top: var(--space-1);
     right: var(--space-1);
-    width: 48px;
-    height: 48px;
+    width: var(--size-touch);
+    height: var(--size-touch);
   }
 
   .actions {

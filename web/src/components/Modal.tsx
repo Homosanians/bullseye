@@ -1,5 +1,5 @@
 import { X } from 'lucide-react';
-import { useId, useRef, type FocusEvent, type ReactNode } from 'react';
+import { useEffect, useId, useRef, type FocusEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Icon } from './Icon';
 import { cx } from './cx';
@@ -25,16 +25,6 @@ export interface ModalProps {
  * A field that takes the focus is brought into view, after the on-screen keyboard has had time
  * to open and shrink the viewport (it does not, on a wide screen, where nothing is covered).
  */
-function keepInView(event: FocusEvent<HTMLElement>) {
-  const field = event.target;
-  if (!(field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement)) return;
-  setTimeout(() => {
-    if (document.activeElement === field && typeof field.scrollIntoView === 'function') {
-      field.scrollIntoView({ block: 'center', behavior: 'smooth' });
-    }
-  }, 300);
-}
-
 /**
  * The centered 340 px dialog over a scrim that covers the whole viewport, top bar
  * and rail included. While it is open the page behind it is inert and does not
@@ -49,6 +39,23 @@ export function Modal({
   children,
 }: ModalProps) {
   const titleId = useId();
+  const settle = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const clearSettle = () => {
+    if (settle.current !== null) clearTimeout(settle.current);
+    settle.current = null;
+  };
+  useEffect(() => clearSettle, []);
+  const keepInView = (event: FocusEvent<HTMLElement>) => {
+    const field = event.target;
+    if (!(field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement)) return;
+    clearSettle();
+    settle.current = setTimeout(() => {
+      settle.current = null;
+      if (document.activeElement === field && typeof field.scrollIntoView === 'function') {
+        field.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      }
+    }, 300);
+  };
   const scrim = useRef<HTMLDivElement>(null);
   const dialog = useRef<HTMLDivElement>(null);
   useFocusTrap(scrim, dialog, {
@@ -75,6 +82,7 @@ export function Modal({
         tabIndex={-1}
         className={cx(styles.modal, compact && styles.compact)}
         onFocus={keepInView}
+        onBlur={clearSettle}
       >
         {/* A div, not a header: outside the page layout a header would be a second banner landmark. */}
         <div className={styles.title}>

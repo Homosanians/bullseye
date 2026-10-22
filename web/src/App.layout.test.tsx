@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { createApiClient } from './api/client';
@@ -78,12 +78,34 @@ test('on a phone More lists Rules, Settings and Logs, the account and Sign out',
   expect(signedOut).toHaveBeenCalledOnce();
 });
 
+test('the bottom bar steps aside while a video is fullscreen, and returns after', () => {
+  viewportWidth(390);
+  renderApp();
+  expect(screen.getByRole('navigation', { name: 'Main' })).toBeInTheDocument();
+
+  Object.defineProperty(document, 'fullscreenElement', {
+    configurable: true,
+    value: document.body,
+  });
+  act(() => {
+    document.dispatchEvent(new Event('fullscreenchange'));
+  });
+  expect(screen.queryByRole('navigation', { name: 'Main' })).not.toBeInTheDocument();
+
+  Object.defineProperty(document, 'fullscreenElement', { configurable: true, value: null });
+  act(() => {
+    document.dispatchEvent(new Event('fullscreenchange'));
+  });
+  expect(screen.getByRole('navigation', { name: 'Main' })).toBeInTheDocument();
+});
+
 test('on a phone, an area that More holds makes More the current place', () => {
   viewportWidth(390);
   window.location.hash = '#/settings';
   renderApp();
 
   expect(screen.getByRole('button', { name: 'More' })).toHaveAttribute('data-active');
+  expect(screen.getByRole('button', { name: 'More' })).toHaveAttribute('aria-current', 'true');
 });
 
 test('at 1024 px and up the navigation is the icon rail, with the theme and account in the top bar', () => {

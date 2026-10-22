@@ -729,6 +729,15 @@
   text-decoration: underline;
 }
 
+/* Touch: the camera's name is a link as tall as a finger. */
+@media (pointer: coarse) {
+  .tileLink {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--size-control);
+  }
+}
+
 .timelineControls,
 .timelineNav {
   display: flex;
@@ -1769,7 +1778,7 @@
   .liveGrid {
     grid-template-columns: repeat(
       auto-fill,
-      minmax(max(160px, (100% - 2 * var(--live-tile-gap)) / 3 - 0.5px), 1fr)
+      minmax(max(var(--size-strip-tile), (100% - 2 * var(--live-tile-gap)) / 3 - 0.5px), 1fr)
     );
   }
 }
@@ -1785,8 +1794,8 @@
 @media (max-width: 599px), (max-width: 1023px) and (orientation: portrait) {
   .liveStagedPage {
     --stage-height: calc((100vw - var(--size-rail)) * 9 / 16 + var(--stage-bar));
-    --scroller-height: 144px;
-    --strip-height: 100px;
+    --scroller-height: var(--size-scroller-bar);
+    --strip-height: var(--size-strip);
     position: relative;
     height: auto;
     flex-direction: column;
@@ -1828,7 +1837,7 @@
   }
 
   .liveStagedPage .thumbList > li {
-    flex: 0 0 160px;
+    flex: 0 0 var(--size-strip-tile);
   }
 
   .liveStagedPage .scroller {
@@ -1966,7 +1975,7 @@
 /* --- The time scroller on its side (stacked layout, phone landscape) --- */
 
 .scroller[data-horizontal] {
-  --scroller-scale: 72px;
+  --scroller-scale: var(--size-scroller-scale);
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   grid-template-areas:
@@ -2005,7 +2014,7 @@
 
 /* The pill row at the top, the labels under it, the track and the events lane at the bottom. */
 .scroller[data-horizontal] .scrollerLabel {
-  top: 26px;
+  top: var(--size-scroller-pills);
   bottom: auto;
   left: auto;
   flex-direction: column;
@@ -2047,7 +2056,7 @@
 }
 
 .scroller[data-horizontal] .scrollerTip {
-  top: 26px;
+  top: var(--size-scroller-pills);
   right: auto;
   left: auto;
   white-space: nowrap;
@@ -2103,7 +2112,7 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
-  min-height: 48px;
+  min-height: var(--size-touch);
   padding: 0 var(--space-2);
 }
 
@@ -2120,7 +2129,7 @@
   align-items: center;
   gap: var(--space-3);
   width: 100%;
-  min-height: 48px;
+  min-height: var(--size-touch);
   padding: 0 var(--space-2);
   border: 0;
   border-radius: var(--radius-control);

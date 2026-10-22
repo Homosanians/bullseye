@@ -62,6 +62,7 @@ export function BottomNav({
             aria-haspopup="dialog"
             aria-expanded={open}
             data-active={moreActive ? '' : undefined}
+            aria-current={moreActive ? 'true' : undefined}
             aria-label={moreBadge ? `More, ${String(moreBadge)} alerts` : 'More'}
             onClick={() => {
               setOpen(true);

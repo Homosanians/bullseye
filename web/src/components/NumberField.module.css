@@ -60,3 +60,10 @@
   color: var(--color-text-placeholder);
   cursor: default;
 }
+
+/* Touch: the number is typed on the numeric keyboard; two 22 px steppers are no target. */
+@media (pointer: coarse) {
+  .steppers {
+    display: none;
+  }
+}
