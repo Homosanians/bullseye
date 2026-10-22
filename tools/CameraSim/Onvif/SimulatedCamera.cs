@@ -60,6 +60,18 @@ public sealed record SimulatedCamera(
     /// <summary>When set, the camera puts this login (<c>user:password</c>, as written) before the host of every stream address it hands out.</summary>
     public string? StreamUserInfo { get; init; }
 
+    /// <summary>
+    /// When set, the camera silently holds any frame rate above this one down to it when its encoder is set
+    /// (and lists the higher rates as on offer all the same): a camera that clamps, for the read-back to show.
+    /// </summary>
+    public int? MaxFrameRate { get; init; }
+
+    /// <summary>Resolutions the encoder options list besides the profile's own and its half.</summary>
+    public IReadOnlyList<(int Width, int Height)> ExtraResolutions { get; init; } = [];
+
+    /// <summary>When set, setting the encoder to this resolution is refused with a SOAP fault, though the options list it.</summary>
+    public (int Width, int Height)? RefusedResolution { get; init; }
+
     /// <summary>How long the camera takes to answer each request.</summary>
     public TimeSpan AnswerDelay { get; init; }
 
@@ -238,6 +250,24 @@ public sealed record SimulatedCamera(
         new SimulatedProfile("000", "Main", "H264", 1280, 720, 25, $"user={User}_password={Secret}_channel=1_stream=0.sdp?real_stream"),
         new SimulatedProfile("001", "Sub", "H264", 640, 360, 25, $"user={User}_password={Secret}_channel=1_stream=1.sdp?real_stream"),
     ]);
+
+    /// <summary>The port of <see cref="Clamp"/>. It does not follow the first port.</summary>
+    public const int ClampPort = 8445;
+
+    /// <summary>The port of <see cref="Picky"/>. It does not follow the first port.</summary>
+    public const int PickyPort = 8446;
+
+    /// <summary>Cam1 whose encoder holds the frame rate down to 15 fps whatever it is set to, and says nothing of it.</summary>
+    public static SimulatedCamera Clamp { get; } = Cam1 with { Name = "Sim clamp", Model = "H264 Clamp", MaxFrameRate = 15 };
+
+    /// <summary>Cam1 that lists 2560×1440 among the resolutions of its main stream and refuses to be set to it.</summary>
+    public static SimulatedCamera Picky { get; } = Cam1 with
+    {
+        Name = "Sim picky",
+        Model = "H264 Picky",
+        ExtraResolutions = [(2560, 1440)],
+        RefusedResolution = (2560, 1440),
+    };
 
     /// <summary>Which camera answers on which port of the simulator.</summary>
     public static IReadOnlyDictionary<int, SimulatedCamera> ByPort { get; } = new Dictionary<int, SimulatedCamera>

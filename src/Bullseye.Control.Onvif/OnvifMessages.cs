@@ -573,7 +573,7 @@ public static class OnvifMessages
         return parts.Length == 2 ? $"{parts[0]}-{parts[1]}" : null;
     }
 
-    private static XDocument? TryParse(string xml)
+    internal static XDocument? TryParse(string xml)
     {
         if (string.IsNullOrWhiteSpace(xml))
         {
