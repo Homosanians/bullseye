@@ -214,6 +214,39 @@ public class OnvifResponderTests
     }
 
     [Fact]
+    public async Task A_camera_reached_over_https_is_asked_over_https_on_the_same_host_and_port_even_when_it_names_plain_http()
+    {
+        var seen = new List<Uri>();
+        var recording = new RecordingHandler(seen) { InnerHandler = new SimulatedCameraHandler(new OnvifResponder(SimulatedCamera.Elsewhere, _time)) };
+#pragma warning disable CA2000 // The client lives as long as the test.
+        var client = new OnvifClient(new HttpClient(recording), new Uri("https://192.0.2.10:8443/onvif/device_service"), _time, NullLogger<OnvifClient>.Instance);
+#pragma warning restore CA2000
+        client.SetCredentials("viewer", "sim-password");
+        await client.SyncClockAsync(None);
+
+        Uri media = await client.GetMediaServiceAsync(None);
+        Uri? first = await client.FindMediaServiceAsync(None);
+        Uri? second = await client.GetMedia2ServiceAsync(None);
+        await client.GetProfilesAsync(second!, None);
+
+        // The camera named http://192.0.2.77/onvif/media: its login is signed for the pinned address only.
+        Assert.Equal(new Uri("https://192.0.2.10:8443/onvif/media"), media);
+        Assert.Equal(media, first);
+        Assert.Equal(new Uri("https://192.0.2.10:8443/onvif/media2"), second);
+        Assert.NotEmpty(seen);
+        Assert.All(seen, uri => Assert.Equal(("https", "192.0.2.10", 8443), (uri.Scheme, uri.Host, uri.Port)));
+    }
+
+    private sealed class RecordingHandler(List<Uri> seen) : DelegatingHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            seen.Add(request.RequestUri!);
+            return base.SendAsync(request, cancellationToken);
+        }
+    }
+
+    [Fact]
     public void A_camera_that_names_another_host_does_so_in_every_address()
     {
         var responder = new OnvifResponder(SimulatedCamera.Elsewhere, _time);

@@ -158,8 +158,13 @@ public static class CameraNetwork
     /// another host); and that keeps no cookies and sends no credentials of its own.
     /// </summary>
     /// <param name="resolve">How names are resolved; the system's resolver when null.</param>
-    public static SocketsHttpHandler Handler(HostResolver? resolve = null) => new()
+    /// <param name="certificate">
+    /// Decides on the certificate of an HTTPS camera (the product's is <see cref="CameraCertificates.Judge"/>,
+    /// which holds the pins); the system's validation when null.
+    /// </param>
+    public static SocketsHttpHandler Handler(HostResolver? resolve = null, System.Net.Security.RemoteCertificateValidationCallback? certificate = null) => new()
     {
+        SslOptions = new System.Net.Security.SslClientAuthenticationOptions { RemoteCertificateValidationCallback = certificate },
         AllowAutoRedirect = false,
         UseProxy = false,
         UseCookies = false,

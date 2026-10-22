@@ -20,6 +20,12 @@ using Bullseye.Tools.CameraSim.Onvif;
 //                              the gop15 and deaf15 cameras answer ONVIF and have no streams.
 //   CAMERASIM_SWITCHED_PORT    the first of the four local ports their streams are served on, default
 //                              8600: gop15/main, gop15/sub, deaf15/main, deaf15/sub (see mediamtx.yml).
+//   CAMERASIM_ONVIF_HTTPS_PORT the port of the HTTPS camera (cam1 again, over HTTPS with a self-signed
+//                              certificate made at start), default 8443. It does not follow the first port.
+//   CAMERASIM_ONVIF_HTTPS_CERTIFICATE  "first" (the default) or "second": which of the two certificates
+//                              made at start the HTTPS camera presents. A POST to
+//                              /camerasim/https-certificate/first or /second switches while it runs: a
+//                              camera whose certificate changed, for the case where a pin no longer matches.
 //   CAMERASIM_ONVIF_DISCOVERY  set to 1 to answer WS-Discovery probes on UDP 3702. Off by default.
 //                              When on, a probe is answered with one datagram per camera, sent to the
 //                              probe's source address and nowhere else. A source address can be
@@ -58,6 +64,15 @@ if (!responders.TryAdd(movedPort, new OnvifResponder(SimulatedCamera.Moved, Time
     return 2;
 }
 
+int httpsPort = int.Parse(Setting("CAMERASIM_ONVIF_HTTPS_PORT", SimulatedCamera.HttpsPort.ToString(CultureInfo.InvariantCulture)), CultureInfo.InvariantCulture);
+if (!responders.TryAdd(httpsPort, new OnvifResponder(SimulatedCamera.Https, TimeProvider.System) { RtspPort = rtspPort, Secure = true }))
+{
+    Console.Error.WriteLine($"CAMERASIM_ONVIF_HTTPS_PORT {httpsPort} is one of the other cameras' ports.");
+    return 2;
+}
+
+using var certificates = new SimulatedCertificates(Setting("CAMERASIM_ONVIF_HTTPS_CERTIFICATE", "first") == "second" ? 1 : 0);
+
 if (args is ["--check"])
 {
     return await CheckAsync(bind, responders) ? 0 : 1;
@@ -81,7 +96,14 @@ builder.WebHost.ConfigureKestrel(kestrel =>
     kestrel.Limits.MaxRequestHeadersTotalSize = 8 * 1024;
     foreach (int port in responders.Keys)
     {
-        kestrel.Listen(bind, port);
+        if (port == httpsPort)
+        {
+            kestrel.Listen(bind, port, listen => listen.UseHttps(https => https.ServerCertificateSelector = (_, _) => certificates.Presented));
+        }
+        else
+        {
+            kestrel.Listen(bind, port);
+        }
     }
 });
 builder.Services.Configure<HostOptions>(options => options.ShutdownTimeout = TimeSpan.FromSeconds(2));
@@ -128,7 +150,20 @@ app.MapPost("/onvif/{service}", async (HttpContext context, IHostApplicationLife
     }
 });
 
+// Switches the certificate the HTTPS camera presents; answers with the SHA-256 fingerprint it presents now.
+app.MapPost("/camerasim/https-certificate/{which}", (string which) =>
+{
+    if (which is not ("first" or "second"))
+    {
+        return Results.NotFound();
+    }
+
+    certificates.Choose(which == "second" ? 1 : 0);
+    return Results.Text(certificates.PresentedSha256);
+});
+
 Console.WriteLine($"CameraSim ONVIF on {bind}, stream addresses name RTSP port {rtspPort}, discovery {(discovery ? "on" : "off")}:");
+Console.WriteLine($"  the HTTPS camera on {httpsPort} presents certificate {certificates.PresentedSha256}");
 foreach ((int port, OnvifResponder responder) in responders.OrderBy(pair => pair.Key))
 {
     Console.WriteLine($"  {port}  {responder.Camera.Name}");
@@ -190,7 +225,8 @@ static async Task<bool> CheckAsync(IPAddress bind, Dictionary<int, OnvifResponde
     {
         foreach ((int port, OnvifResponder responder) in responders)
         {
-            if (responder.Camera.NeverAnswers)
+            // The HTTPS camera is only connected to: this check trusts no certificate it was not given.
+            if (responder.Camera.NeverAnswers || responder.Secure)
             {
                 using var tcp = new TcpClient();
                 await tcp.ConnectAsync(target, port);

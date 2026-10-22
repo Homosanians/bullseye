@@ -314,6 +314,11 @@ public sealed class CameraScanner(
                 else if (answer.Kind == PortAnswerKind.UntrustedCertificate)
                 {
                     untrusted.Add(port);
+                    if (answer.OffersCertificate)
+                    {
+                        // HTTPS with a certificate the user may check and trust when adding it.
+                        onvif.Add(answer);
+                    }
                 }
 
                 scan.Advance();
@@ -458,7 +463,8 @@ public sealed class CameraScanner(
         }
 
         PortSearch search = await OnvifPorts.FindAsync(candidates, check, cancellation).ConfigureAwait(false);
-        if (search.Found is { } found && !isAdopted(found.DeviceService))
+        // An HTTPS port with a certificate the box does not trust yet is listed too: adding it shows the certificate.
+        if ((search.Found ?? search.Tried.FirstOrDefault(answer => answer.OffersCertificate)) is { } found && !isAdopted(found.DeviceService))
         {
             await RememberAsync(scan, found, byScan: true, cancellation).ConfigureAwait(false);
         }

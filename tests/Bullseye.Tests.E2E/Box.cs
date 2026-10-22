@@ -45,6 +45,9 @@ internal sealed class Box : IDisposable
     /// <summary>The host of the simulated cameras alone, with no port: the moved camera answers ONVIF on 8899, a port the wizard tries without being told.</summary>
     public static string CameraHost => Environment.GetEnvironmentVariable("BULLSEYE_E2E_CAMERA_HOST") ?? "camera";
 
+    /// <summary>The simulated camera served over HTTPS with a self-signed certificate, as the box reaches it.</summary>
+    public static string HttpsCamera => Environment.GetEnvironmentVariable("BULLSEYE_E2E_HTTPS_CAMERA") ?? "camera:8443";
+
     public HttpClient Http { get; }
 
     public async Task<JsonElement> SendAsync(HttpMethod method, string path, object? body = null, HttpStatusCode expected = HttpStatusCode.OK)

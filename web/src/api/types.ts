@@ -43,6 +43,34 @@ export interface ProblemDetails {
   errors?: FieldError[];
   /** Extension member of `PROBLEM_CAMERA_UNREACHABLE` from a probe: the ports asked and their answers. */
   tried?: PortTried[];
+  /** Extension member of `PROBLEM_CAMERA_CERTIFICATE_UNTRUSTED` and `PROBLEM_CERTIFICATE_NOT_SHOWN`: the certificate the box saw. */
+  certificate?: CameraCertificate | null;
+  /** Extension member of `PROBLEM_CAMERA_CERTIFICATE_UNTRUSTED`: the found camera to trust it for. */
+  cameraId?: string;
+  /** Extension member of `PROBLEM_CAMERA_CERTIFICATE_UNTRUSTED`: true when the user may trust it (trust on first use). */
+  canTrust?: boolean;
+  /** Extension member of `PROBLEM_CAMERA_CERTIFICATE_UNTRUSTED`: true when it is not the one the user trusted before. */
+  changed?: boolean;
+}
+
+/**
+ * A camera's HTTPS certificate as the box saw it. Not a secret: what the camera shows
+ * everyone who connects.
+ */
+export interface CameraCertificate {
+  /** The SHA-256 fingerprint, 64 upper-case hexadecimal digits. */
+  sha256: string;
+  subject: string;
+  notBefore: string;
+  notAfter: string;
+}
+
+/**
+ * The body of the certificate routes: the fingerprint the user was shown. It only names which
+ * certificate is meant; what is trusted is what the box saw.
+ */
+export interface TrustCertificateRequest {
+  sha256: string;
 }
 
 /*
@@ -103,6 +131,19 @@ export const PROBLEM_CAMERA_LOGIN_IN_ADDRESS = 'urn:bullseye:problem:camera-logi
  * recordings are still kept. The title and detail say what to do.
  */
 export const PROBLEM_CAMERA_ID_RETIRED = 'urn:bullseye:problem:camera-id-retired';
+/**
+ * 422 on `POST discovery/probe`, `POST adoptions` and the certificate routes: the camera answers over
+ * HTTPS with a certificate the box does not trust. `certificate` is what the box saw;
+ * with `canTrust` the user may trust it by `cameraId` (`POST discovery/cameras/{cameraId}/certificate`),
+ * otherwise the detail says why it cannot be added and the hints what can be changed.
+ */
+export const PROBLEM_CAMERA_CERTIFICATE_UNTRUSTED =
+  'urn:bullseye:problem:camera-certificate-untrusted';
+/**
+ * 409 on the certificate routes: the certificate shown is not the one the camera presents now, or
+ * none is waiting to be trusted. Nothing was trusted; `certificate`, when set, is the one it presents.
+ */
+export const PROBLEM_CERTIFICATE_NOT_SHOWN = 'urn:bullseye:problem:certificate-not-shown';
 /** 503: the control plane is up and the media core does not answer. Recording may still run. */
 export const PROBLEM_MEDIA_UNAVAILABLE = 'urn:bullseye:problem:media-core-unavailable';
 /** 404: the device, adoption or recording asked for does not exist. */
@@ -181,6 +222,13 @@ export interface Device {
   recordingMode: RecordingMode;
   /** Main first. A camera with one stream has one entry. */
   streams: DeviceStream[];
+  /** The HTTPS certificate trusted for the camera's ONVIF service; null or absent when none is. */
+  certificate?: CameraCertificate | null;
+  /**
+   * A certificate the camera presented instead, not used until a user trusts it
+   * (`POST devices/{id}/certificate`); null or absent when there is none.
+   */
+  offeredCertificate?: CameraCertificate | null;
 }
 
 /**
@@ -246,6 +294,8 @@ export interface DiscoveredCamera {
   secure?: boolean;
   /** Set by a probe: the ports it asked, in order, with what each answered. */
   tried?: PortTried[] | null;
+  /** The HTTPS certificate the user trusted for it; null or absent when none was. */
+  certificate?: CameraCertificate | null;
 }
 
 /**
@@ -300,6 +350,15 @@ export interface ScanNetworks {
   networks: string[];
   /** True in a container, where the box cannot see the host's network. */
   inContainer: boolean;
+  /**
+   * Settings › Finding cameras: false when multicast discovery is off, so the wizard
+   * asks for no discovery. Absent counts as true.
+   */
+  multicast?: boolean;
+  /** True when the network scan of `suggested` starts as soon as Add camera opens. */
+  scanOnOpen?: boolean;
+  /** True when the network scan is switched on in Settings; with no `suggested` range it could not run. */
+  networkScan?: boolean;
 }
 
 /**
@@ -545,7 +604,7 @@ export type HealthStatus = (typeof HEALTH_STATUSES)[number];
 
 /**
  * Every alert kind the server knows, in the server's order (`AlertKinds` in the control host; a
- * server test keeps the two lists the same). The first ten are the control plane's own, the rest
+ * server test keeps the two lists the same). The first eleven are the control plane's own, the rest
  * the media core's. The media core's set grows: a kind not listed here is shown by its message.
  */
 export const ALERT_KINDS = [
@@ -559,6 +618,8 @@ export const ALERT_KINDS = [
   'settings-unreadable',
   'camera-record-damaged',
   'retention-target-not-met',
+  'camera-certificate-changed',
+  'camera-certificate-untrusted',
   'disk-too-slow',
   'storage-failing',
   'stream-stopped',
@@ -645,6 +706,12 @@ export interface ApiRoutes {
   /** Gives the camera its login again (204); the recorder uses it from its next push. 404; 422. */
   'PUT devices/{id}/login': Route<ReplaceLoginRequest, undefined>;
   /**
+   * Trusts the certificate the camera presented instead of its trusted one, as the box saw it
+   * (200, the device). 404; 409 `PROBLEM_CERTIFICATE_NOT_SHOWN` when it now presents another one
+   * or none waits; 422 `PROBLEM_CAMERA_CERTIFICATE_UNTRUSTED` when its setting requires a trusted certificate.
+   */
+  'POST devices/{id}/certificate': Route<TrustCertificateRequest, Device>;
+  /**
    * Query: `from`, `to`, both required ISO 8601. Errors: 404 `PROBLEM_NOT_FOUND` for an unknown
    * device; 422 `PROBLEM_VALIDATION` for a range that is missing, not a time, backwards, longer
    * than 31 days (`COVERAGE_MAX_RANGE_MS`), or starting before the year 2000 (`errors[].path` is
@@ -683,6 +750,12 @@ export interface ApiRoutes {
    * address is a device already; 422 `PROBLEM_VALIDATION` (path `address`) for an empty address.
    */
   'POST discovery/probe': Route<ProbeCameraRequest, DiscoveredCamera>;
+  /**
+   * Trusts, for a camera being added, the certificate it presented as the box saw it (200, the
+   * camera with `certificate`). 404 for a camera no longer known; 409 `PROBLEM_CERTIFICATE_NOT_SHOWN`;
+   * 422 `PROBLEM_CAMERA_CERTIFICATE_UNTRUSTED` (`canTrust` false) when Settings require a trusted certificate.
+   */
+  'POST discovery/cameras/{cameraId}/certificate': Route<TrustCertificateRequest, DiscoveredCamera>;
   /** The networks the box offers to scan. */
   'GET discovery/networks': Route<undefined, ScanNetworks>;
   /**
@@ -740,6 +813,7 @@ export const ROUTES = [
   'DELETE devices/{id}',
   'PATCH devices/{id}',
   'PUT devices/{id}/login',
+  'POST devices/{id}/certificate',
   'GET devices/{id}/coverage',
   'GET devices/{id}/segments',
   'GET devices/{id}/footage/next',
@@ -747,6 +821,7 @@ export const ROUTES = [
   'GET devices/{id}/footage/extent',
   'GET discovery/cameras',
   'POST discovery/probe',
+  'POST discovery/cameras/{cameraId}/certificate',
   'GET discovery/networks',
   'POST discovery/scan',
   'GET discovery/scan',

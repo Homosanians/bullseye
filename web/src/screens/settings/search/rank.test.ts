@@ -86,6 +86,7 @@ describe('realistic searches and typos', () => {
     ['dark', ['general.theme']],
     ['lock', ['storage.space']],
     ['user', []],
+    ['account', []],
     ['time zone', []],
     ['ssd', ['storage.space']],
     ['hard drive', ['storage.space']],

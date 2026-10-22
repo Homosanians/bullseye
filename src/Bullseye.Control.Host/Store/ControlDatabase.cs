@@ -55,7 +55,7 @@ namespace Bullseye.Control.Host.Store;
 public sealed class ControlDatabase : IDisposable
 {
     public const string FileName = "control.sqlite";
-    public const int SchemaVersion = 1;
+    public const int SchemaVersion = 2;
 
     private const string SchemaVersionKey = "schema_version";
     private const string ConfigVersionKey = "config_version";
@@ -127,6 +127,12 @@ public sealed class ControlDatabase : IDisposable
             last_seen_ms INTEGER NOT NULL
         ) WITHOUT ROWID;
         CREATE INDEX known_browsers_by_user ON known_browsers (user_id, last_seen_ms);
+        """,
+
+        // 2: a camera's trusted HTTPS certificate and one it presented instead.
+        """
+        ALTER TABLE cameras ADD COLUMN certificate TEXT;
+        ALTER TABLE cameras ADD COLUMN offered_certificate TEXT;
         """,
     ];
 

@@ -73,6 +73,10 @@ public static class SettingsComparison
         Live(SettingPaths.MainSilenceTimeout, before.MainSilenceTimeout == after.MainSilenceTimeout);
         Live(SettingPaths.SubSilenceTimeout, before.SubSilenceTimeout == after.SubSilenceTimeout);
         Live(SettingPaths.LogRules, (before.LogRules ?? []).SequenceEqual(after.LogRules ?? []));
+        Live(SettingPaths.TlsTrust, before.TlsTrust == after.TlsTrust);
+        Live(SettingPaths.Multicast, before.Multicast == after.Multicast);
+        Live(SettingPaths.NetworkScan, before.NetworkScan == after.NetworkScan);
+        Live(SettingPaths.NetworkScanRange, string.Equals(before.NetworkScanRange, after.NetworkScanRange, StringComparison.Ordinal));
 
         return changes;
 

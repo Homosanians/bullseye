@@ -32,6 +32,10 @@ public class SettingsComparisonTests
         [SettingPaths.FaceRecognition] = s => s with { FaceRecognition = true },
         [SettingPaths.Jurisdiction] = s => s with { Jurisdiction = "eu-gdpr" },
         [SettingPaths.UnknownFaceDays] = s => s with { UnknownFaceRetention = UnknownFaceRetention.Indefinite },
+        [SettingPaths.TlsTrust] = s => s with { TlsTrust = CameraTlsTrust.RequireTrusted },
+        [SettingPaths.Multicast] = s => s with { Multicast = false },
+        [SettingPaths.NetworkScan] = s => s with { NetworkScan = true },
+        [SettingPaths.NetworkScanRange] = s => s with { NetworkScanRange = "192.168.7.0/24" },
     };
 
     public static TheoryData<string> LivePaths => [.. LiveEdits.Keys];

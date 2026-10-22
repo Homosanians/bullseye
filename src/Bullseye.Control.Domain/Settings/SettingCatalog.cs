@@ -41,6 +41,10 @@ public static class SettingPaths
     public const string Jurisdiction = "privacy.jurisdiction";
     public const string FaceRecognition = "analysis.face_recognition";
     public const string UnknownFaceDays = "analysis.unknown_face_days";
+    public const string TlsTrust = "cameras.tls_trust";
+    public const string Multicast = "discovery.multicast";
+    public const string NetworkScan = "discovery.network_scan";
+    public const string NetworkScanRange = "discovery.network_scan_range";
 
     /// <summary>The weekly schedule of modes. Not a layered setting; see <see cref="ModeSchedule"/>.</summary>
     public const string ModeSchedule = "modes.schedule";
@@ -148,6 +152,18 @@ public static class SettingCatalog
     public static SettingInfo UnknownFaceDays { get; } = new(
         SettingPaths.UnknownFaceDays, GlobalAndCamera, "days", "How long faces of unknown people are kept: 0 discards at once, or indefinitely.");
 
+    public static SettingInfo TlsTrust { get; } = new(
+        SettingPaths.TlsTrust, GlobalAndCamera, "trust", "How a camera's HTTPS certificate is trusted: on first use, after you check its fingerprint, or only when the box trusts it already.");
+
+    public static SettingInfo Multicast { get; } = new(
+        SettingPaths.Multicast, GlobalOnly, "on/off", "Look for cameras with WS-Discovery multicast when Add camera opens.");
+
+    public static SettingInfo NetworkScan { get; } = new(
+        SettingPaths.NetworkScan, GlobalOnly, "on/off", "Also scan the network for cameras when Add camera opens.");
+
+    public static SettingInfo NetworkScanRange { get; } = new(
+        SettingPaths.NetworkScanRange, GlobalOnly, "network", "The private network the scan covers, at most a /22; empty means the box's own network.");
+
     public static IReadOnlyList<SettingInfo> All { get; } =
     [
         Mode,
@@ -174,5 +190,9 @@ public static class SettingCatalog
         Jurisdiction,
         FaceRecognition,
         UnknownFaceDays,
+        TlsTrust,
+        Multicast,
+        NetworkScan,
+        NetworkScanRange,
     ];
 }

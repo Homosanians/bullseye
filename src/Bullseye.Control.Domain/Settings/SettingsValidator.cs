@@ -30,6 +30,9 @@ public static class SettingLimits
 
     public const int MaxJurisdictionLength = 64;
 
+    /// <summary>The longest network a scan range is written as; <c>255.255.255.255/32</c> is 18 characters.</summary>
+    public const int MaxNetworkScanRangeLength = 64;
+
     public static TimeSpan MaxRoll { get; } = TimeSpan.FromMinutes(10);
 
     public static TimeSpan MaxHoldWindow { get; } = TimeSpan.FromHours(24);
@@ -138,6 +141,15 @@ public static class SettingsValidator
 
         check.Level(SettingCatalog.LogRules, layer.LogRules is not null);
         check.LogRules(layer.LogRules);
+
+        check.Level(SettingCatalog.TlsTrust, layer.TlsTrust is not null);
+        check.Defined(SettingPaths.TlsTrust, layer.TlsTrust);
+
+        check.Level(SettingCatalog.Multicast, layer.Multicast is not null);
+        check.Level(SettingCatalog.NetworkScan, layer.NetworkScan is not null);
+
+        check.Level(SettingCatalog.NetworkScanRange, layer.NetworkScanRange is not null);
+        check.NetworkScanRange(layer.NetworkScanRange);
 
         return check.Problems;
     }
@@ -301,6 +313,9 @@ public static class SettingsValidator
         return problems;
     }
 
+    /// <summary>What <c>discovery.network_scan_range</c> must be, in words for the person who typed it.</summary>
+    public const string NetworkScanRangeRule = "Give a private IPv4 network such as 192.168.1.0/24, at most a /22 (1024 addresses), or leave it empty for the box's own network.";
+
     private static SettingSource SourceOf(ResolvedSettings resolved, string path) =>
         resolved.Sources is not null && resolved.Sources.TryGetValue(path, out SettingSource source)
             ? source
@@ -434,6 +449,19 @@ public static class SettingsValidator
                 Add(SettingPaths.Jurisdiction, string.Create(
                     CultureInfo.InvariantCulture,
                     $"Must be a preset's name of at most {SettingLimits.MaxJurisdictionLength} characters, without surrounding whitespace; \"none\" for no preset."));
+            }
+        }
+
+        /// <summary>
+        /// The shape only: empty, or a network written without surrounding whitespace. Which
+        /// networks may be scanned (private, at most a /22) is the scan's own rule, in the host,
+        /// which checks it before a save so that the setting and the scan cannot disagree.
+        /// </summary>
+        public void NetworkScanRange(string? range)
+        {
+            if (range is { Length: > 0 } && (!IsTrimmedName(range) || range.Length > SettingLimits.MaxNetworkScanRangeLength))
+            {
+                Add(SettingPaths.NetworkScanRange, NetworkScanRangeRule);
             }
         }
 

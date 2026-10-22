@@ -149,6 +149,24 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Information, Message = "Adoption {Adoption} was tested: {Connected} of {Streams} stream(s) delivered a picture, passed {Passed}")]
     public static partial void AdoptionTested(ILogger logger, string adoption, bool passed, int connected, int streams);
 
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Camera {Camera} presented the HTTPS certificate {Presented}, not the trusted {Trusted}; it is not used until a user trusts the new one")]
+    public static partial void CameraCertificateChanged(ILogger logger, string camera, string presented, string trusted);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Camera {Camera} presented the HTTPS certificate {Presented}, which this box does not trust (certificate trust: {Trust})")]
+    public static partial void CameraCertificateUntrusted(ILogger logger, string camera, string presented, Bullseye.Control.Domain.Settings.CameraTlsTrust trust);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "A camera being added presented the HTTPS certificate {Presented}, which this box does not trust yet (certificate trust: {Trust})")]
+    public static partial void NewCameraCertificateUntrusted(ILogger logger, string presented, Bullseye.Control.Domain.Settings.CameraTlsTrust trust);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "{User} trusted the HTTPS certificate {Fingerprint} of {Camera}")]
+    public static partial void CertificateTrusted(ILogger logger, string user, string fingerprint, string camera);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Camera {Camera} presents its trusted HTTPS certificate {Fingerprint} again")]
+    public static partial void CameraCertificateBack(ILogger logger, string camera, string fingerprint);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The certificates of the HTTPS cameras could not be checked: {Problem}")]
+    public static partial void CertificateWatchFailed(ILogger logger, string problem);
+
     [LoggerMessage(Level = LogLevel.Information, Message = "Camera {Camera} was adopted (adoption {Adoption}); recording starts")]
     public static partial void CameraAdopted(ILogger logger, string camera, string adoption);
 

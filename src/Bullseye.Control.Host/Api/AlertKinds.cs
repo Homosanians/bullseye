@@ -45,6 +45,21 @@ public static class AlertKinds
     /// <summary>Warning: the space limit holds fewer days of footage than the retention asks for (when the media core does not say so itself).</summary>
     public const string RetentionTargetNotMet = "retention-target-not-met";
 
+    /// <summary>
+    /// Warning, for a camera: its HTTPS certificate is not the one a user trusted (or not one the box
+    /// trusts), so its ONVIF service is not connected to until a user trusts the new one.
+    /// Recording over RTSP goes on.
+    /// </summary>
+    public const string CameraCertificateChanged = "camera-certificate-changed";
+
+    /// <summary>
+    /// Warning, for a camera: its certificate is refused because of the setting, not because it changed:
+    /// "Require a trusted certificate" accepts only one from an authority this box trusts, and the camera
+    /// presents another (its own pinned one, or one never trusted). Fixed by switching the setting or
+    /// giving the camera a trusted certificate; trusting the certificate again would change nothing.
+    /// </summary>
+    public const string CameraCertificateUntrusted = "camera-certificate-untrusted";
+
     // ----- Raised by the media core (media_core.proto, Alert.kind) and passed on -----
 
     public const string DiskTooSlow = "disk-too-slow";
@@ -94,7 +109,7 @@ public static class AlertKinds
     public static IReadOnlyList<string> All { get; } =
     [
         MediaCoreUnreachable, CameraNeedsLogin, CameraRefused, CameraNotRecorded, ConfigurationRefused, ConfigurationReplacementHeld,
-        DatabaseBehindMediaCore, SettingsUnreadable, CameraRecordDamaged, RetentionTargetNotMet,
+        DatabaseBehindMediaCore, SettingsUnreadable, CameraRecordDamaged, RetentionTargetNotMet, CameraCertificateChanged, CameraCertificateUntrusted,
         DiskTooSlow, StorageFailing, StreamStopped, FilesystemUnreadable, IndexRebuilt, RetentionPolicyInvalid,
         RetentionLimitNotMet, RetentionLockedExceedsLimit, RetentionLimitUnreachable, RetentionDeleteFailed,
         SavedConfigurationUnreadable, IndexRowInvalid, ConfigurationNotSaved, WriteQueueBudgetTooSmall, IndexIncomplete,

@@ -30,6 +30,10 @@ export const SETTING_DEFAULTS: Readonly<Record<string, SettingData | null>> = {
   'privacy.jurisdiction': 'none',
   'analysis.face_recognition': false,
   'analysis.unknown_face_days': 14,
+  'cameras.tls_trust': 'trust_on_first_use',
+  'discovery.multicast': true,
+  'discovery.network_scan': false,
+  'discovery.network_scan_range': '',
 };
 
 /** The default of a setting, or undefined for a setting this copy does not know. */

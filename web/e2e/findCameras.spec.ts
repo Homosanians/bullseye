@@ -52,9 +52,15 @@ test('a scan of the network lists what it finds with the discovered cameras', as
   await expect(range).toHaveValue('10.0.8.0/24');
   await find.getByRole('button', { name: 'Scan my network' }).click();
 
-  await expect(find).toContainText('Found 2 cameras.');
+  await expect(find).toContainText('Found 3 cameras.');
   await expect(find.getByRole('list', { name: 'Cameras found' }).getByRole('button')).toHaveCount(
-    5,
+    6,
   );
   await expect(find.getByRole('button', { name: /Gate/ })).toContainText('10.0.8.20:8899');
+  // The HTTPS camera: its certificate is shown to trust before its login is asked for.
+  await find.getByRole('button', { name: /Loft/ }).click();
+  const trust = page.getByRole('dialog', { name: "Check the camera's certificate" });
+  await expect(trust).toContainText('3F:1A:9C:0B:7D:2E:4F:60');
+  await trust.getByRole('button', { name: 'Trust this certificate' }).click();
+  await expect(page.getByRole('dialog', { name: 'New camera found' })).toContainText('10.0.8.40');
 });

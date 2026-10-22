@@ -37,7 +37,7 @@ public sealed class ControlDatabaseTests : IDisposable
         using ControlDatabase database = ControlDatabase.Open(DatabasePath);
 
         Assert.Equal("6", Scalar(database, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN ('meta', 'cameras', 'retired_camera_ids', 'settings', 'users', 'sessions');"));
-        Assert.Equal("1", Scalar(database, "SELECT value FROM meta WHERE key = 'schema_version';"));
+        Assert.Equal(ControlDatabase.SchemaVersion.ToString(System.Globalization.CultureInfo.InvariantCulture), Scalar(database, "SELECT value FROM meta WHERE key = 'schema_version';"));
         Assert.Equal("wal", Scalar(database, "PRAGMA journal_mode;"));
         Assert.Equal("1", Scalar(database, "PRAGMA foreign_keys;"));
         Assert.Equal(0, database.ConfigVersion);
@@ -294,7 +294,7 @@ public sealed class ControlDatabaseTests : IDisposable
         const UnixFileMode OwnerOnly = UnixFileMode.UserRead | UnixFileMode.UserWrite;
         Assert.Equal(OwnerOnly, File.GetUnixFileMode(DatabasePath));
         Assert.Equal(OwnerOnly, File.GetUnixFileMode(DatabasePath + ".lock"));
-        Assert.Equal(OwnerOnly, File.GetUnixFileMode(DatabasePath + ".v1.bak"));
+        Assert.Equal(OwnerOnly, File.GetUnixFileMode(DatabasePath + $".v{ControlDatabase.SchemaVersion}.bak"));
     }
 
     [Fact]
@@ -410,19 +410,19 @@ public sealed class ControlDatabaseTests : IDisposable
 
         using (ControlDatabase database = ControlDatabase.Open(DatabasePath, [.. ControlDatabase.Migrations, SecondMigration]))
         {
-            Assert.Equal("2", Scalar(database, "SELECT value FROM meta WHERE key = 'schema_version';"));
+            Assert.Equal((ControlDatabase.SchemaVersion + 1).ToString(System.Globalization.CultureInfo.InvariantCulture), Scalar(database, "SELECT value FROM meta WHERE key = 'schema_version';"));
             Assert.Equal("1", Scalar(database, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'notes';"));
             Assert.Equal("{\"before\":true}", Scalar(database, "SELECT json FROM settings WHERE scope = 'global';"));
         }
 
         // The copy is a whole database of the old version, as it was before the migration.
-        string backup = DatabasePath + ".v1.bak";
+        string backup = DatabasePath + $".v{ControlDatabase.SchemaVersion}.bak";
         Assert.Equal([backup], Directory.GetFiles(_directory.Path, "*.bak*"));
         string restored = Path.Combine(_directory.Path, "restored", ControlDatabase.FileName);
         Directory.CreateDirectory(Path.GetDirectoryName(restored)!);
         File.Copy(backup, restored);
         using ControlDatabase asItWas = ControlDatabase.Open(restored);
-        Assert.Equal("1", Scalar(asItWas, "SELECT value FROM meta WHERE key = 'schema_version';"));
+        Assert.Equal(ControlDatabase.SchemaVersion.ToString(System.Globalization.CultureInfo.InvariantCulture), Scalar(asItWas, "SELECT value FROM meta WHERE key = 'schema_version';"));
         Assert.Equal("0", Scalar(asItWas, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'notes';"));
         Assert.Equal("{\"before\":true}", Scalar(asItWas, "SELECT json FROM settings WHERE scope = 'global';"));
     }
@@ -440,7 +440,7 @@ public sealed class ControlDatabaseTests : IDisposable
         Assert.Throws<SqliteException>(() => ControlDatabase.Open(DatabasePath, [.. ControlDatabase.Migrations, broken]));
 
         using ControlDatabase database = ControlDatabase.Open(DatabasePath);
-        Assert.Equal("1", Scalar(database, "SELECT value FROM meta WHERE key = 'schema_version';"));
+        Assert.Equal(ControlDatabase.SchemaVersion.ToString(System.Globalization.CultureInfo.InvariantCulture), Scalar(database, "SELECT value FROM meta WHERE key = 'schema_version';"));
         Assert.Equal("0", Scalar(database, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'notes';"));
         Assert.Equal("1", Scalar(database, "SELECT COUNT(*) FROM settings;"));
     }

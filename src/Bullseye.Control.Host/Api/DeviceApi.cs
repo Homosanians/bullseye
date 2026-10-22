@@ -1,5 +1,6 @@
 using Bullseye.Control.Domain.Access;
 using Bullseye.Control.Domain.Settings;
+using Bullseye.Control.Host.Adoption;
 using Bullseye.Control.Host.Hosting;
 using Bullseye.Control.Host.Media;
 using Bullseye.Control.Host.Store;
@@ -76,6 +77,71 @@ public static class DeviceApi
         .ProducesProblem(StatusCodes.Status413PayloadTooLarge)
         .ProducesProblem(StatusCodes.Status415UnsupportedMediaType)
         .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        api.MapPost("devices/{id}/certificate", TrustCertificateAsync)
+        .WithName("TrustDeviceCertificate").WithTags("Devices")
+        .RequireAccess(AccessAction.EditCamera)
+        .TakesJson<TrustCertificateRequest>()
+        .Produces<DeviceModel>()
+        .ProducesProblem(StatusCodes.Status400BadRequest)
+        .ProducesProblem(StatusCodes.Status404NotFound)
+        .ProducesProblem(StatusCodes.Status409Conflict)
+        .ProducesProblem(StatusCodes.Status413PayloadTooLarge)
+        .ProducesProblem(StatusCodes.Status415UnsupportedMediaType)
+        .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+    }
+
+    /// <summary>
+    /// Trusts the certificate the camera presented instead of its trusted one: the one
+    /// the box saw, when it is the one the user was shown. The body's fingerprint only names which.
+    /// </summary>
+    private static async Task<IResult> TrustCertificateAsync(string id, HttpContext context, CameraStore cameras, CameraCertificates certificates, SettingsStore settings, MediaLink link, KeyframeRequests keyframes, ILoggerFactory loggers)
+    {
+        JsonBody.Read<TrustCertificateRequest> body = await JsonBody.ReadAsync<TrustCertificateRequest>(context, MaxBodyBytes).ConfigureAwait(false);
+        if (body.Problem is not null)
+        {
+            return body.Problem;
+        }
+
+        CertificateTrustOutcome outcome = certificates.TrustForCamera(id, body.Value!.Sha256);
+        switch (outcome.Result)
+        {
+            case CertificateTrustResult.NoSuchCamera:
+                return Problems.Missing("The device");
+            case CertificateTrustResult.TrustRequired:
+                return Problems.Of(
+                    StatusCodes.Status422UnprocessableEntity,
+                    Problems.CameraCertificateUntrusted,
+                    "This camera needs a certificate the box trusts",
+                    "Its certificate trust setting requires a certificate from an authority this box trusts, so a fingerprint cannot be trusted instead.",
+                    hints: ["Give the camera a certificate the box trusts.", "Or set its certificate trust to \"Trust on first use\" in the camera's settings."],
+                    extensions: new Dictionary<string, object?> { ["canTrust"] = false });
+            case CertificateTrustResult.NothingOffered:
+            case CertificateTrustResult.NotTheOneShown:
+                return Problems.Of(
+                    StatusCodes.Status409Conflict,
+                    Problems.CertificateNotShown,
+                    "That is not the certificate the camera presents",
+                    "Nothing was trusted. Check the fingerprint shown now and trust it if it is the camera's.",
+                    extensions: new Dictionary<string, object?> { ["certificate"] = CertificateModel.Of(outcome.Certificate) });
+            case CertificateTrustResult.Trusted:
+            default:
+                break;
+        }
+
+        ILogger logger = loggers.CreateLogger(ControlLog.ApiCategory);
+        string user = UserOf(context);
+        ControlLog.CertificateTrusted(logger, user, outcome.Certificate!.Sha256, id);
+        // A camera turned off for keyframes because its certificate was refused is asked again.
+        keyframes.Forget(id);
+        MediaLinkSnapshot known = link.Snapshot;
+        if (cameras.Find(id) is not { } camera)
+        {
+            // Deleted meanwhile.
+            return Problems.Missing("The device");
+        }
+
+        return Results.Ok(Model(camera, known.Reachable ? known.Status : null, settings.Resolve(id).Settings));
     }
 
     /// <summary>One device as the API shows it. Also what confirming an adoption answers with (Task 26).</summary>
@@ -112,7 +178,9 @@ public static class DeviceApi
             null,
             null,
             settings.Mode switch { RecordingMode.Never => "never", RecordingMode.EventsOnly => "events", _ => "always" },
-            [.. streams.Select(Stream)]);
+            [.. streams.Select(Stream)],
+            CertificateModel.Of(camera.Certificate),
+            CertificateModel.Of(camera.OfferedCertificate));
     }
 
     private static DeviceStreamModel Stream(Wire.StreamStatus stream) => new(
@@ -176,7 +244,7 @@ public static class DeviceApi
         return Results.Ok(Model(camera, known.Reachable ? known.Status : null, settings.Snapshot().Resolve(id).Settings));
     }
 
-    private static async Task<IResult> ReplaceLoginAsync(string id, HttpContext context, CameraStore cameras, MediaLink link, ILoggerFactory loggers)
+    private static async Task<IResult> ReplaceLoginAsync(string id, HttpContext context, CameraStore cameras, MediaLink link, KeyframeRequests keyframes, ILoggerFactory loggers)
     {
         JsonBody.Read<DeviceLoginModel> body = await JsonBody.ReadAsync<DeviceLoginModel>(context, MaxBodyBytes).ConfigureAwait(false);
         if (body.Problem is not null)
@@ -235,6 +303,7 @@ public static class DeviceApi
         ILogger logger = loggers.CreateLogger(ControlLog.ApiCategory);
         string user = UserOf(context);
         ControlLog.CameraLoginReplaced(logger, id, user);
+        keyframes.Forget(id);
         link.Changed();
         return Results.NoContent();
     }

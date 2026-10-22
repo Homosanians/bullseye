@@ -44,6 +44,15 @@ public sealed record PortAnswer(Uri DeviceService, PortAnswerKind Kind, int? Htt
 
     /// <summary>True when the port is an ONVIF device service for certain.</summary>
     public bool IsOnvif => Kind is PortAnswerKind.Onvif or PortAnswerKind.OnvifLoginRefused;
+
+    /// <summary>
+    /// For <see cref="PortAnswerKind.UntrustedCertificate"/>: the certificate the port presented, which
+    /// the box refused, and why. Null when TLS failed before a certificate came.
+    /// </summary>
+    public SeenCertificate? Certificate { get; init; }
+
+    /// <summary>True when the port presented a certificate the user could trust: what may well be a camera's ONVIF over HTTPS.</summary>
+    public bool OffersCertificate => Kind == PortAnswerKind.UntrustedCertificate && Certificate is not null;
 }
 
 /// <summary>Asks one device service address whether it is ONVIF. The product's is <see cref="OnvifCameraReader.CheckPortAsync"/>; a test's answers what the test set.</summary>
@@ -267,7 +276,8 @@ public static class OnvifPorts
             PortAnswerKind.HttpStatus => $"Port {port} answers, but not as ONVIF (HTTP {answer.HttpStatus?.ToString(CultureInfo.InvariantCulture) ?? "error"}).",
             PortAnswerKind.SoapFault => $"Port {port} answers SOAP, but refused the ONVIF clock request.",
             PortAnswerKind.NotOnvif => $"Port {port} answers, but not as ONVIF.",
-            PortAnswerKind.UntrustedCertificate => $"Port {port} answers HTTPS, but its certificate is not trusted (or TLS failed).",
+            PortAnswerKind.UntrustedCertificate when answer.Certificate is not null => $"Port {port} answers HTTPS with a certificate this box does not trust yet.",
+            PortAnswerKind.UntrustedCertificate => $"Port {port} answers, but its HTTPS could not be opened.",
             PortAnswerKind.NoSuchName => "The name does not resolve on this box.",
             _ => $"Port {port} answers, but not as ONVIF.",
         };

@@ -62,6 +62,10 @@ public static class SettingsCodec
         new Reference<string>(SettingPaths.Jurisdiction, layer => layer.Jurisdiction, (layer, value) => layer with { Jurisdiction = value }, Kinds.Text, settings => settings.Jurisdiction),
         new Plain<bool>(SettingPaths.FaceRecognition, layer => layer.FaceRecognition, (layer, value) => layer with { FaceRecognition = value }, Kinds.Boolean, settings => settings.FaceRecognition),
         new Plain<UnknownFaceRetention>(SettingPaths.UnknownFaceDays, layer => layer.UnknownFaceRetention, (layer, value) => layer with { UnknownFaceRetention = value }, Kinds.UnknownFaces, settings => settings.UnknownFaceRetention),
+        new Plain<CameraTlsTrust>(SettingPaths.TlsTrust, layer => layer.TlsTrust, (layer, value) => layer with { TlsTrust = value }, Kinds.TlsTrust, settings => settings.TlsTrust),
+        new Plain<bool>(SettingPaths.Multicast, layer => layer.Multicast, (layer, value) => layer with { Multicast = value }, Kinds.Boolean, settings => settings.Multicast),
+        new Plain<bool>(SettingPaths.NetworkScan, layer => layer.NetworkScan, (layer, value) => layer with { NetworkScan = value }, Kinds.Boolean, settings => settings.NetworkScan),
+        new Reference<string>(SettingPaths.NetworkScanRange, layer => layer.NetworkScanRange, (layer, value) => layer with { NetworkScanRange = value }, Kinds.Text, settings => settings.NetworkScanRange),
     ];
 
     private static readonly Dictionary<string, Binding> ByPath = Bindings.ToDictionary(binding => binding.Path, StringComparer.Ordinal);
@@ -310,6 +314,10 @@ public static class SettingsCodec
             ("protect_low_quality", SlowDiskPriority.ProtectLowQuality),
             ("protect_high_quality", SlowDiskPriority.ProtectHighQuality),
             ("equal", SlowDiskPriority.Equal));
+
+        public static readonly Codec<CameraTlsTrust> TlsTrust = Names(
+            ("trust_on_first_use", CameraTlsTrust.TrustOnFirstUse),
+            ("require_trusted", CameraTlsTrust.RequireTrusted));
 
         public static readonly Codec<EventSource> EventSources = Names(
             ("onvif_profile_t", EventSource.OnvifProfileT),
