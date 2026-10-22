@@ -1,5 +1,14 @@
-import { ChevronDown, type LucideIcon } from 'lucide-react';
-import { useId, type SelectHTMLAttributes } from 'react';
+import { Check, ChevronDown, type LucideIcon } from 'lucide-react';
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent,
+} from 'react';
 import { cx } from './cx';
 import { Icon } from './Icon';
 import styles from './Select.module.css';
@@ -8,9 +17,17 @@ import fieldStyles from './TextInput.module.css';
 export interface SelectOption {
   value: string;
   label: string;
+  /** Shown greyed and skipped by the keys. */
+  disabled?: boolean;
 }
 
-export interface SelectProps extends SelectHTMLAttributes<HTMLSelectElement> {
+/** What `onChange` receives: the part of a change event that call sites read. */
+export interface SelectChangeEvent {
+  target: { value: string; name: string };
+  currentTarget: { value: string; name: string };
+}
+
+export interface SelectProps {
   label: string;
   hideLabel?: boolean;
   options: readonly SelectOption[];
@@ -22,11 +39,40 @@ export interface SelectProps extends SelectHTMLAttributes<HTMLSelectElement> {
   invalid?: boolean;
   /** Ids of the texts that describe the select: a row's note and error. */
   describedBy?: string;
+  value?: string;
+  defaultValue?: string;
+  onChange?: (event: SelectChangeEvent) => void;
+  disabled?: boolean;
+  /** Carried, with the value, by a hidden input so that a form submit still works. */
+  name?: string;
+  form?: string;
+  id?: string;
+  className?: string;
+  /**
+   * Starts with the list open; a click elsewhere closes it.
+   * @internal For the gallery only.
+   */
+  defaultOpen?: boolean;
 }
 
+interface Placement {
+  left: number;
+  minWidth: number;
+  top?: number;
+  bottom?: number;
+  maxHeight: number;
+}
+
+/** Pixels kept between the list and the viewport edge, and between the list and the field. */
+const MARGIN = 8;
+const GAP = 4;
+const TYPEAHEAD_MS = 500;
+
 /**
- * A native select with the design system's closed state. The open list is not
- * visible in any reference frame, so it is left to the browser.
+ * A select-only combobox (WAI-ARIA authoring practices): the closed state is the design
+ * system's field, the open list is a popover in the same surface tokens as the other
+ * popovers. The list stays inside the select's own box in the DOM, so it works inside a
+ * dialog that makes the rest of the page inert.
  */
 export function Select({
   label,
@@ -36,19 +82,236 @@ export function Select({
   leadingIcon,
   invalid = false,
   describedBy,
-  className,
+  value,
+  defaultValue,
+  onChange,
+  disabled = false,
+  name,
+  form,
   id,
-  ...rest
+  className,
+  defaultOpen = false,
 }: SelectProps) {
   const generatedId = useId();
-  const selectId = id ?? generatedId;
+  const triggerId = id ?? generatedId;
+  const listId = `${generatedId}-list`;
+  const labelId = `${generatedId}-label`;
+  const optionId = (index: number) => `${generatedId}-option-${String(index)}`;
+
+  const [inner, setInner] = useState(defaultValue ?? options[0]?.value ?? '');
+  const current = value ?? inner;
+  const selectedIndex = options.findIndex((option) => option.value === current);
+
+  const [open, setOpen] = useState(defaultOpen);
+  const [active, setActive] = useState(defaultOpen ? Math.max(selectedIndex, 0) : -1);
+  const [placement, setPlacement] = useState<Placement | null>(null);
+
+  const box = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const list = useRef<HTMLUListElement>(null);
+  const typed = useRef({ text: '', timer: 0 });
+
+  const enabled = (index: number) => !options[index]?.disabled;
+  const step = (from: number, direction: 1 | -1) => {
+    for (let index = from + direction; index >= 0 && index < options.length; index += direction) {
+      if (enabled(index)) return index;
+    }
+    return from;
+  };
+  const edge = (direction: 1 | -1) => (direction === 1 ? step(-1, 1) : step(options.length, -1));
+
+  const openAt = (index: number) => {
+    setActive(index);
+    setOpen(true);
+  };
+  const openList = () => {
+    openAt(selectedIndex >= 0 && enabled(selectedIndex) ? selectedIndex : edge(1));
+  };
+
+  const close = () => {
+    setOpen(false);
+    window.clearTimeout(typed.current.timer);
+    typed.current.text = '';
+  };
+
+  const choose = (index: number) => {
+    const option = options[index];
+    close();
+    trigger.current?.focus();
+    if (!option || option.disabled || option.value === current) return;
+    if (value === undefined) setInner(option.value);
+    const field = { value: option.value, name: name ?? '' };
+    onChange?.({ target: field, currentTarget: field });
+  };
+
+  const place = useCallback(() => {
+    const anchor = box.current?.getBoundingClientRect();
+    if (!anchor) return;
+    const viewWidth = document.documentElement.clientWidth;
+    const viewHeight = window.innerHeight;
+    const below = viewHeight - anchor.bottom - GAP - MARGIN;
+    const above = anchor.top - GAP - MARGIN;
+    const wanted = list.current?.scrollHeight ?? 0;
+    const flip = wanted > below && above > below;
+    const width = Math.max(list.current?.offsetWidth ?? 0, anchor.width);
+    const left = Math.max(MARGIN, Math.min(anchor.left, viewWidth - width - MARGIN));
+    setPlacement({
+      left,
+      minWidth: Math.min(anchor.width, viewWidth - 2 * MARGIN),
+      ...(flip ? { bottom: viewHeight - anchor.top + GAP } : { top: anchor.bottom + GAP }),
+      maxHeight: Math.max(flip ? above : below, 0),
+    });
+  }, []);
+
+  useLayoutEffect(() => {
+    if (open) place();
+  }, [open, place, options]);
+
+  useEffect(() => {
+    if (!open) return;
+    const outside = (event: Event) => {
+      if (!box.current?.contains(event.target as Node)) setOpen(false);
+    };
+    const scrolled = (event: Event) => {
+      // The list scrolling inside itself moves nothing.
+      if (list.current?.contains(event.target as Node)) return;
+      const anchor = box.current?.getBoundingClientRect();
+      if (anchor && (anchor.bottom < 0 || anchor.top > window.innerHeight)) {
+        // The field has been scrolled out of sight: the list has nothing to hang from.
+        setOpen(false);
+        return;
+      }
+      place();
+    };
+    document.addEventListener('pointerdown', outside);
+    window.addEventListener('resize', place);
+    window.addEventListener('scroll', scrolled, true);
+    return () => {
+      document.removeEventListener('pointerdown', outside);
+      window.removeEventListener('resize', place);
+      window.removeEventListener('scroll', scrolled, true);
+    };
+  }, [open, place]);
+
+  useEffect(() => {
+    if (!open || active < 0) return;
+    const option = document.getElementById(`${generatedId}-option-${String(active)}`);
+    // jsdom has no scrollIntoView.
+    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
+    option?.scrollIntoView?.({ block: 'nearest' });
+  }, [open, active, generatedId]);
+
+  useEffect(() => {
+    const pending = typed.current;
+    return () => {
+      window.clearTimeout(pending.timer);
+    };
+  }, []);
+
+  const typeahead = (key: string) => {
+    const state = typed.current;
+    window.clearTimeout(state.timer);
+    state.text += key.toLowerCase();
+    state.timer = window.setTimeout(() => {
+      state.text = '';
+    }, TYPEAHEAD_MS);
+    // One letter typed again and again walks through the options that start with it.
+    const repeated = state.text.split('').every((letter) => letter === state.text[0]);
+    const search = repeated ? (state.text[0] ?? '') : state.text;
+    const from = open ? active : selectedIndex;
+    const order = options.map((_, index) => index);
+    const rotated = [...order.slice(from + (repeated ? 1 : 0)), ...order.slice(0, from + 1)];
+    const hit = rotated.find(
+      (index) => enabled(index) && options[index]?.label.toLowerCase().startsWith(search),
+    );
+    if (hit === undefined) return;
+    if (open) setActive(hit);
+    else openAt(hit);
+  };
+
+  const printable = (event: KeyboardEvent) =>
+    event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey;
+
+  const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
+    const { key } = event;
+    if (!open) {
+      if (['Enter', ' ', 'ArrowDown', 'ArrowUp', 'Home', 'End'].includes(key)) {
+        event.preventDefault();
+        if (key === 'Home') openAt(edge(1));
+        else if (key === 'End') openAt(edge(-1));
+        else openList();
+      } else if (printable(event)) {
+        event.preventDefault();
+        typeahead(key);
+      }
+      return;
+    }
+    switch (key) {
+      case 'ArrowDown':
+        event.preventDefault();
+        if (event.altKey) close();
+        else setActive(step(active, 1));
+        break;
+      case 'ArrowUp':
+        event.preventDefault();
+        if (event.altKey) {
+          if (enabled(active)) choose(active);
+          else close();
+        } else setActive(step(active, -1));
+        break;
+      case 'Home':
+        event.preventDefault();
+        setActive(edge(1));
+        break;
+      case 'End':
+        event.preventDefault();
+        setActive(edge(-1));
+        break;
+      case 'Enter':
+        event.preventDefault();
+        choose(active);
+        break;
+      case ' ':
+        event.preventDefault();
+        if (typed.current.text) typeahead(' ');
+        else choose(active);
+        break;
+      case 'Escape':
+        // The Escape that closes the list goes no further (not to a dialog around it).
+        event.preventDefault();
+        event.stopPropagation();
+        close();
+        break;
+      case 'Tab':
+        if (active >= 0 && enabled(active)) choose(active);
+        else close();
+        break;
+      default:
+        if (printable(event)) {
+          event.preventDefault();
+          typeahead(key);
+        }
+    }
+  };
+
+  const shown = options[selectedIndex]?.label ?? '';
+  const listStyle: CSSProperties | undefined = placement
+    ? {
+        left: placement.left,
+        top: placement.top,
+        bottom: placement.bottom,
+        minWidth: placement.minWidth,
+        ['--select-room' as string]: `${String(placement.maxHeight)}px`,
+      }
+    : undefined;
 
   return (
     <div className={cx(fieldStyles.field, className)}>
-      <label htmlFor={selectId} className={hideLabel ? 'sr-only' : fieldStyles.label}>
+      <label id={labelId} htmlFor={triggerId} className={hideLabel ? 'sr-only' : fieldStyles.label}>
         {label}
       </label>
       <div
+        ref={box}
         className={cx(
           styles.select,
           variant === 'filled' && styles.filled,
@@ -57,19 +320,72 @@ export function Select({
         )}
       >
         {leadingIcon && <Icon icon={leadingIcon} size="sm" className={styles.leading} />}
-        <select
-          id={selectId}
+        <button
+          ref={trigger}
+          id={triggerId}
+          type="button"
+          value={current}
+          role="combobox"
+          className={styles.trigger}
+          aria-labelledby={labelId}
+          aria-haspopup="listbox"
+          aria-expanded={open}
+          aria-controls={listId}
+          aria-activedescendant={open && active >= 0 ? optionId(active) : undefined}
           aria-invalid={invalid ? true : undefined}
           aria-describedby={describedBy}
-          {...rest}
+          disabled={disabled}
+          onClick={() => {
+            if (open) close();
+            else openList();
+          }}
+          onKeyDown={onKeyDown}
+          onBlur={() => {
+            if (open) close();
+          }}
         >
-          {options.map((option) => (
-            <option key={option.value} value={option.value}>
-              {option.label}
-            </option>
-          ))}
-        </select>
+          <span className={styles.value}>{shown}</span>
+        </button>
         <Icon icon={ChevronDown} size="sm" className={styles.chevron} />
+        {name !== undefined && (
+          <input type="hidden" name={name} value={current} form={form} disabled={disabled} />
+        )}
+        {open && (
+          <ul
+            ref={list}
+            id={listId}
+            role="listbox"
+            aria-labelledby={labelId}
+            className={styles.list}
+            style={listStyle}
+            onMouseDown={(event) => {
+              // Keep the focus on the combobox while the pointer works the list.
+              event.preventDefault();
+            }}
+          >
+            {options.map((option, index) => (
+              // eslint-disable-next-line jsx-a11y/click-events-have-key-events -- the keys work the combobox that owns the list
+              <li
+                key={option.value}
+                id={optionId(index)}
+                role="option"
+                aria-selected={index === selectedIndex}
+                aria-disabled={option.disabled ? true : undefined}
+                data-active={index === active ? '' : undefined}
+                className={styles.option}
+                onMouseMove={() => {
+                  if (!option.disabled && index !== active) setActive(index);
+                }}
+                onClick={() => {
+                  if (!option.disabled) choose(index);
+                }}
+              >
+                <span className={styles.optionText}>{option.label}</span>
+                {index === selectedIndex && <Icon icon={Check} size="sm" />}
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
     </div>
   );
