@@ -8,6 +8,8 @@ import { SidePanel } from '../../components/SidePanel';
 import { ChoiceSetting, OnOffSetting } from './fields';
 import { SaveBar, ScopeLoading, SectionForm } from './SectionForm';
 import {
+  LIVE_QUALITY_CHOICES,
+  LIVE_QUALITY_INFO,
   RECORDING_PATHS,
   RecordingRows,
   RETENTION_PATHS,
@@ -24,6 +26,7 @@ export const CAMERA_PANEL_PATHS = [
   ...RETENTION_PATHS,
   'analysis.face_recognition',
   'cameras.tls_trust',
+  'liveview.quality',
 ] as const;
 
 export type CameraPanelTab = 'overview' | 'settings';
@@ -136,6 +139,16 @@ export function CameraPanel({
               </SettingGroup>
               <SettingGroup title="Recording" className={styles.panelSection}>
                 <RecordingRows scope={scope} layer="camera" />
+              </SettingGroup>
+              <SettingGroup title="Live view" className={styles.panelSection}>
+                <ChoiceSetting
+                  scope={scope}
+                  layer="camera"
+                  path="liveview.quality"
+                  label="Live quality"
+                  info={LIVE_QUALITY_INFO}
+                  choices={LIVE_QUALITY_CHOICES}
+                />
               </SettingGroup>
               <div className={styles.panelSection}>
                 <Collapsible

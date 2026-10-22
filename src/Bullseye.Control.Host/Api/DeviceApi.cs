@@ -23,14 +23,13 @@ public static class DeviceApi
     {
         ArgumentNullException.ThrowIfNull(api);
 
-        api.MapGet("devices", (CameraStore cameras, SettingsStore settings, MediaLink link) =>
+        api.MapGet("devices", (CameraStore cameras, SettingsStore settings, MediaLink link, CameraStates states) =>
         {
             MediaLinkSnapshot known = link.Snapshot;
-            Wire.StatusReply? status = known.Reachable ? known.Status : null;
             StoredSettings stored = settings.Snapshot();
 
             // Phase 5: filter by AccessControl.Decide(principal, ViewLive, camera.Id). The one user of Phase 1 sees all.
-            return new ListModel<DeviceModel>([.. cameras.List().Select(camera => Model(camera, status, stored.Resolve(camera.Id).Settings))]);
+            return new ListModel<DeviceModel>([.. cameras.List().Select(camera => states.Model(camera, known, stored.Resolve(camera.Id).Settings))]);
         })
         .WithName("ListDevices").WithTags("Devices")
 
@@ -38,12 +37,14 @@ public static class DeviceApi
         .RequireAccess(AccessAction.AddCamera)
         .Produces<ListModel<DeviceModel>>();
 
-        api.MapDelete("devices/{id}", (string id, HttpContext context, CameraStore cameras, MediaLink link, ILoggerFactory loggers) =>
+        api.MapDelete("devices/{id}", (string id, HttpContext context, CameraStore cameras, MediaLink link, CameraStates states, ILoggerFactory loggers) =>
         {
             if (cameras.Delete(id) is null)
             {
                 return Problems.Missing("The device");
             }
+
+            states.Forget(id);
 
             ILogger logger = loggers.CreateLogger(ControlLog.ApiCategory);
             string user = UserOf(context);
@@ -95,7 +96,7 @@ public static class DeviceApi
     /// Trusts the certificate the camera presented instead of its trusted one: the one
     /// the box saw, when it is the one the user was shown. The body's fingerprint only names which.
     /// </summary>
-    private static async Task<IResult> TrustCertificateAsync(string id, HttpContext context, CameraStore cameras, CameraCertificates certificates, SettingsStore settings, MediaLink link, KeyframeRequests keyframes, ILoggerFactory loggers)
+    private static async Task<IResult> TrustCertificateAsync(string id, HttpContext context, CameraStore cameras, CameraCertificates certificates, SettingsStore settings, MediaLink link, KeyframeRequests keyframes, CameraStates states, ILoggerFactory loggers)
     {
         JsonBody.Read<TrustCertificateRequest> body = await JsonBody.ReadAsync<TrustCertificateRequest>(context, MaxBodyBytes).ConfigureAwait(false);
         if (body.Problem is not null)
@@ -141,7 +142,7 @@ public static class DeviceApi
             return Problems.Missing("The device");
         }
 
-        return Results.Ok(Model(camera, known.Reachable ? known.Status : null, settings.Resolve(id).Settings));
+        return Results.Ok(states.Model(camera, known, settings.Resolve(id).Settings));
     }
 
     /// <summary>One device as the API shows it. Also what confirming an adoption answers with (Task 26).</summary>
@@ -152,10 +153,11 @@ public static class DeviceApi
     /// A camera whose login cannot be opened shows what the media core runs for it, since it is kept
     /// as it runs; the alert <c>camera-needs-login</c> of <c>GET health</c> says what needs doing.
     /// </remarks>
-    public static DeviceModel Model(CameraRecord camera, Wire.StatusReply? status, EffectiveSettings settings)
+    public static DeviceModel Model(CameraRecord camera, Wire.StatusReply? status, EffectiveSettings settings, CameraStateInput input)
     {
         ArgumentNullException.ThrowIfNull(camera);
         ArgumentNullException.ThrowIfNull(settings);
+        ArgumentNullException.ThrowIfNull(input);
 
         // An entry without a role is skipped, as the contract says; main first.
         Wire.StreamStatus[] streams =
@@ -164,10 +166,36 @@ public static class DeviceApi
                 .Where(stream => stream.CameraId == camera.Id && stream.Role is Wire.StreamRole.Main or Wire.StreamRole.Sub)
                 .OrderBy(stream => stream.Role == Wire.StreamRole.Main ? 0 : 1),
         ];
-        string state = status is null || streams.Length == 0 ? "offline"
-            : streams.Any(stream => stream.State == Wire.StreamStatusState.Receiving) ? "online"
-            : streams.All(stream => stream.State == Wire.StreamStatusState.Stopped) ? "offline"
-            : "connecting";
+        bool receiving = streams.Any(stream => stream.State == Wire.StreamStatusState.Receiving);
+        bool certificateChanged = camera.OfferedCertificate is not null;
+        string? reason = null;
+        string state;
+        if (status is null)
+        {
+            state = "unknown";
+        }
+        else if (settings.Mode == RecordingMode.Never)
+        {
+            state = "disabled";
+        }
+        else if (!receiving && (input.NeedsLogin || certificateChanged))
+        {
+            // What a user has to do; the words are the alerts'. A camera that still receives needs nothing now.
+            state = "needs-attention";
+            reason = input.NeedsLogin
+                ? CameraAttention.LoginMessage(streams.Length > 0)
+                : CameraAttention.CertificateMessage(camera.Certificate is not null);
+        }
+        else if (receiving)
+        {
+            state = "online";
+        }
+        else
+        {
+            // Nothing receives: connecting until it has been so for the offline delay, then unreachable.
+            state = input.NotReceivingSince is { } since && input.Now - since >= input.OfflineAfter ? "unreachable" : "connecting";
+        }
+
         return new DeviceModel(
             camera.Id,
             "camera",
@@ -180,7 +208,8 @@ public static class DeviceApi
             settings.Mode switch { RecordingMode.Never => "never", RecordingMode.EventsOnly => "events", _ => "always" },
             [.. streams.Select(Stream)],
             CertificateModel.Of(camera.Certificate),
-            CertificateModel.Of(camera.OfferedCertificate));
+            CertificateModel.Of(camera.OfferedCertificate),
+            reason);
     }
 
     private static DeviceStreamModel Stream(Wire.StreamStatus stream) => new(
@@ -201,7 +230,7 @@ public static class DeviceApi
         stream.HasGopSeconds ? Math.Round(stream.GopSeconds, 2) : null,
         stream.HasBitsPerSecond ? Math.Round(stream.BitsPerSecond / 1000, 0) : null);
 
-    private static async Task<IResult> RenameAsync(string id, HttpContext context, CameraStore cameras, SettingsStore settings, MediaLink link, ILoggerFactory loggers)
+    private static async Task<IResult> RenameAsync(string id, HttpContext context, CameraStore cameras, SettingsStore settings, MediaLink link, CameraStates states, ILoggerFactory loggers)
     {
         JsonBody.Read<RenameDeviceModel> body = await JsonBody.ReadAsync<RenameDeviceModel>(context, MaxBodyBytes).ConfigureAwait(false);
         if (body.Problem is not null)
@@ -241,7 +270,7 @@ public static class DeviceApi
         // The media core does not know names; the push is harmless and keeps one rule: every change is followed by one.
         link.Changed();
         MediaLinkSnapshot known = link.Snapshot;
-        return Results.Ok(Model(camera, known.Reachable ? known.Status : null, settings.Snapshot().Resolve(id).Settings));
+        return Results.Ok(states.Model(camera, known, settings.Snapshot().Resolve(id).Settings));
     }
 
     private static async Task<IResult> ReplaceLoginAsync(string id, HttpContext context, CameraStore cameras, MediaLink link, KeyframeRequests keyframes, ILoggerFactory loggers)

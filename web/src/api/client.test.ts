@@ -559,8 +559,16 @@ test('a device kind this build does not know is shown as a camera, not refused',
   expect((await client.listDevices()).map((device) => device.kind)).toEqual(['camera']);
 });
 
+test('a status this build does not know is passed on as it came, to be shown grey', async () => {
+  const client = createApiClient({
+    fetch: serving(200, { items: [{ ...DEVICE, status: 'asleep' }] }).fetch,
+  });
+
+  expect((await client.listDevices()).map((device) => device.status)).toEqual(['asleep']);
+});
+
 test('any other unknown enum value is not what the API promises', async () => {
-  for (const change of [{ status: 'asleep' }, { recordingMode: 'sometimes' }]) {
+  for (const change of [{ recordingMode: 'sometimes' }, { statusReason: 7 }]) {
     const client = createApiClient({
       fetch: serving(200, { items: [{ ...DEVICE, ...change }] }).fetch,
     });

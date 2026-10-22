@@ -149,12 +149,12 @@ test('a camera the box has as offline says so, and still plays as soon as its st
   const { socketOf, tile } = renderLive();
 
   const workshop = await socketOf('workshop');
-  expect(within(await tile('Workshop')).getByText('Offline')).toBeInTheDocument();
+  expect(within(await tile('Workshop')).getByText('Unreachable')).toBeInTheDocument();
   act(() => {
     workshop.open();
     workshop.serverCloses(4004);
   });
-  expect(within(await tile('Workshop')).getByText('Offline')).toBeInTheDocument();
+  expect(within(await tile('Workshop')).getByText('Unreachable')).toBeInTheDocument();
   expect(within(await tile('Workshop')).queryByText('Waiting for camera')).not.toBeInTheDocument();
   expect(OFFLINE_RETRY_MS).toBe(30_000);
 
@@ -698,3 +698,23 @@ test('the grid has as many columns as make a wall of the cameras, six at most', 
   ]);
   expect(columnsFor(0)).toBe(1);
 });
+
+test.each([
+  ['needs-attention', 'Needs attention', 'danger'],
+  ['unreachable', 'Unreachable', 'neutral'],
+] as const)(
+  'an offline tile of a camera that is %s says %s, in the device list’s own tone',
+  async (status, words, tone) => {
+    vi.stubGlobal('MediaSource', fakeSourceClass().Source);
+    render(
+      <ApiContext value={createApiClient({ fetch: createMockControlPlane().fetch })}>
+        <LiveSocketContext value={fakeSockets().create}>
+          <LiveTile deviceId="shed" name="Shed" stream="sub" offline deviceStatus={status} />
+        </LiveSocketContext>
+      </ApiContext>,
+    );
+
+    const label = await screen.findByText(words);
+    expect(label.previousElementSibling?.className).toContain(tone);
+  },
+);

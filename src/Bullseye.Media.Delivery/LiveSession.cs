@@ -41,6 +41,13 @@ public static class LiveSession
 
     private static readonly TimeSpan CloseTimeout = TimeSpan.FromSeconds(2);
 
+    /// <summary>
+    /// A viewer that has been sent nothing for this long is sent <see cref="LiveFragmenter.Alive"/>:
+    /// the connection is fine, the camera just has no frame (a smart codec sends none while the
+    /// picture stands still). Shorter than the browser's shortest stall limit.
+    /// </summary>
+    public static readonly TimeSpan DefaultAliveInterval = TimeSpan.FromSeconds(1);
+
     /// <summary>A move of the camera's clock smaller than this is not worth a message.</summary>
     private static readonly TimeSpan ClockStep = TimeSpan.FromMilliseconds(1);
 
@@ -54,13 +61,16 @@ public static class LiveSession
     /// <param name="cancellation">The host stops: the viewer is closed with 1001.</param>
     /// <param name="sendTimeout">How long one message may take to send; <see cref="DefaultSendTimeout"/> when null.</param>
     /// <param name="start">How the viewer starts: null to start from the cached group at once (see <see cref="LiveStart"/>).</param>
+    /// <param name="aliveInterval">How long the viewer may be sent nothing before it is told the connection is alive; <see cref="DefaultAliveInterval"/> when null.</param>
     /// <returns>How the session ended: the code it closed with, or would have closed with had the socket still been open, and what failed if something did.</returns>
-    public static async Task<LiveSessionOutcome> RunAsync(WebSocket socket, LiveSubscription subscription, CancellationToken cancellation, TimeSpan? sendTimeout = null, LiveStart? start = null)
+    public static async Task<LiveSessionOutcome> RunAsync(WebSocket socket, LiveSubscription subscription, CancellationToken cancellation, TimeSpan? sendTimeout = null, LiveStart? start = null, TimeSpan? aliveInterval = null)
     {
         ArgumentNullException.ThrowIfNull(socket);
         ArgumentNullException.ThrowIfNull(subscription);
         TimeSpan sendLimit = sendTimeout ?? DefaultSendTimeout;
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(sendLimit, TimeSpan.Zero, nameof(sendTimeout));
+        TimeSpan alive = aliveInterval ?? DefaultAliveInterval;
+        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(alive, TimeSpan.Zero, nameof(aliveInterval));
 
         // Two tokens, because cancelling a socket operation in flight aborts the socket, and an
         // aborted socket cannot be closed with a code. "leaving" stops the sending, which mostly
@@ -74,7 +84,7 @@ public static class LiveSession
         bool viewerGone = false;
         try
         {
-            code = await PumpAsync(socket, subscription, sendLimit, start, leaving.Token).ConfigureAwait(false);
+            code = await PumpAsync(socket, subscription, sendLimit, start, alive, leaving.Token).ConfigureAwait(false);
         }
         catch (Exception error) when (error is ArgumentException or InvalidDataException or CodecConfigurationChangedException)
         {
@@ -116,7 +126,7 @@ public static class LiveSession
     }
 
     /// <summary>Sends until the subscription ends. Returns the code to close with.</summary>
-    private static async Task<WebSocketCloseStatus> PumpAsync(WebSocket socket, LiveSubscription subscription, TimeSpan sendLimit, LiveStart? start, CancellationToken leaving)
+    private static async Task<WebSocketCloseStatus> PumpAsync(WebSocket socket, LiveSubscription subscription, TimeSpan sendLimit, LiveStart? start, TimeSpan aliveInterval, CancellationToken leaving)
     {
         IReadOnlyList<AccessUnit> backlog = subscription.Backlog;
         ChannelReader<AccessUnit> frames = subscription.Frames;
@@ -174,8 +184,30 @@ public static class LiveSession
         }
 
         late.Clear();
-        while (subscription.End == LiveEnd.None && await frames.WaitToReadAsync(leaving).ConfigureAwait(false))
+        using var idle = new IdleTimer(leaving);
+        while (subscription.End == LiveEnd.None)
         {
+            // A camera may have no frame to send for seconds (a smart codec while the picture
+            // stands still). The viewer is told the connection is fine, or it cannot tell that
+            // from a dead one (see LiveFragmenter.Alive). Only the wait is cancelled, not the channel.
+            bool ready;
+            try
+            {
+                ready = await frames.WaitToReadAsync(idle.Arm(aliveInterval)).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (!leaving.IsCancellationRequested)
+            {
+                idle.Disarm();
+                await SendAsync(socket, [LiveFragmenter.Alive], sendLimit, leaving).ConfigureAwait(false);
+                continue;
+            }
+
+            idle.Disarm();
+            if (!ready)
+            {
+                break;
+            }
+
             while (subscription.End == LiveEnd.None && frames.TryRead(out AccessUnit? unit))
             {
                 subscription.Taken(unit);
@@ -197,6 +229,68 @@ public static class LiveSession
             LiveEnd.Restarted => (WebSocketCloseStatus)CloseRestarted,
             _ => WebSocketCloseStatus.EndpointUnavailable,
         };
+    }
+
+    /// <summary>
+    /// One timeout source for a whole session, armed for each wait for a frame and reset after it,
+    /// instead of a new linked source and timer per frame. Cancelled as well when the session is.
+    /// </summary>
+    private sealed class IdleTimer : IDisposable
+    {
+        private readonly CancellationToken _leaving;
+        private readonly CancellationTokenRegistration _link;
+        private readonly object _gate = new();
+        private CancellationTokenSource _source = new();
+
+        public IdleTimer(CancellationToken leaving)
+        {
+            _leaving = leaving;
+            _link = leaving.Register(static state => ((IdleTimer)state!).Cancel(), this);
+        }
+
+        public CancellationToken Arm(TimeSpan after)
+        {
+            lock (_gate)
+            {
+                _source.CancelAfter(after);
+                return _source.Token;
+            }
+        }
+
+        public void Disarm()
+        {
+            lock (_gate)
+            {
+                _source.CancelAfter(Timeout.InfiniteTimeSpan);
+                if (!_source.TryReset())
+                {
+                    // It fired (or the session was cancelled): a new one, cancelled at once if the session is.
+                    _source.Dispose();
+                    _source = new CancellationTokenSource();
+                    if (_leaving.IsCancellationRequested)
+                    {
+                        _source.Cancel();
+                    }
+                }
+            }
+        }
+
+        public void Dispose()
+        {
+            _link.Dispose();
+            lock (_gate)
+            {
+                _source.Dispose();
+            }
+        }
+
+        private void Cancel()
+        {
+            lock (_gate)
+            {
+                _source.Cancel();
+            }
+        }
     }
 
     /// <summary>

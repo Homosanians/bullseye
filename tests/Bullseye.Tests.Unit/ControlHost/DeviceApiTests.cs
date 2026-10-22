@@ -63,9 +63,9 @@ public class DeviceApiTests
     [InlineData(new[] { Wire.StreamStatusState.Receiving, Wire.StreamStatusState.Stopped }, "online")]
     [InlineData(new[] { Wire.StreamStatusState.Connecting, Wire.StreamStatusState.Reconnecting }, "connecting")]
     [InlineData(new[] { Wire.StreamStatusState.Unspecified }, "connecting")]
-    [InlineData(new[] { Wire.StreamStatusState.Stopped, Wire.StreamStatusState.Stopped }, "offline")]
-    [InlineData(new Wire.StreamStatusState[0], "offline")]
-    public async Task A_device_is_online_while_a_stream_is_received_and_offline_when_none_runs(Wire.StreamStatusState[] states, string expected)
+    [InlineData(new[] { Wire.StreamStatusState.Stopped, Wire.StreamStatusState.Stopped }, "connecting")]
+    [InlineData(new Wire.StreamStatusState[0], "connecting")]
+    public async Task A_device_is_online_while_a_stream_is_received_and_connecting_when_none_is_yet(Wire.StreamStatusState[] states, string expected)
     {
         await using ControlHostFixture host = await HostWithGateAsync();
         Wire.StreamRole[] roles = [Wire.StreamRole.Main, Wire.StreamRole.Sub];
@@ -118,7 +118,7 @@ public class DeviceApiTests
     }
 
     [Fact]
-    public async Task While_the_media_core_is_down_the_devices_are_still_listed_as_offline_and_health_says_why()
+    public async Task While_the_media_core_is_down_the_devices_are_still_listed_as_unknown_and_health_says_why()
     {
         await using ControlHostFixture host = await HostWithGateAsync();
         host.Media.Down = true;
@@ -127,7 +127,7 @@ public class DeviceApiTests
         JsonElement devices = await JsonAsync(await host.Client.GetAsync("api/v1/devices"));
         JsonElement health = await JsonAsync(await host.Client.GetAsync("api/v1/health"));
 
-        Assert.Equal("offline", devices.GetProperty("items")[0].GetProperty("status").GetString());
+        Assert.Equal("unknown", devices.GetProperty("items")[0].GetProperty("status").GetString());
         Assert.Equal("error", health.GetProperty("status").GetString());
         Assert.Equal("media-core-unreachable", health.GetProperty("alerts")[0].GetProperty("kind").GetString());
         Assert.Equal(JsonValueKind.Null, health.GetProperty("storage").ValueKind);

@@ -1,4 +1,10 @@
-import type { DeviceStatus, LinkQuality, RecordingMode, StreamProfile } from '../api/types';
+import type {
+  DeviceStatus,
+  KnownDeviceStatus,
+  LinkQuality,
+  RecordingMode,
+  StreamProfile,
+} from '../api/types';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -21,11 +27,19 @@ function plural(count: number, unit: string): string {
   return `${count} ${unit}${count === 1 ? '' : 's'} ago`;
 }
 
-export const STATUS_LABEL: Record<DeviceStatus, string> = {
+export const STATUS_LABEL: Record<KnownDeviceStatus, string> = {
   online: 'Online',
   connecting: 'Connecting',
-  offline: 'Offline',
+  unreachable: 'Unreachable',
+  'needs-attention': 'Needs attention',
+  disabled: 'Off',
+  unknown: 'Unknown',
 };
+
+/** The word for a status; one this build does not know is shown as the box sent it. */
+export function statusLabel(status: DeviceStatus): string {
+  return Object.hasOwn(STATUS_LABEL, status) ? STATUS_LABEL[status as KnownDeviceStatus] : status;
+}
 
 export const LINK_QUALITY_LABEL: Record<LinkQuality, string> = {
   excellent: 'Excellent',

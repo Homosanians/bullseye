@@ -59,6 +59,29 @@ public class LiveSessionTests
     }
 
     [Fact]
+    public async Task A_viewer_of_a_camera_that_sends_no_frame_is_told_the_connection_is_alive_and_gets_its_frames_all_the_same()
+    {
+        LiveHub hub = Started(Key(0), Delta(F));
+        await using LiveViewer viewer = await LiveViewer.ConnectAsync();
+        Task<LiveSessionOutcome> session = LiveSession.RunAsync(viewer.Server, hub.Subscribe()!, CancellationToken.None, aliveInterval: TimeSpan.FromMilliseconds(40))
+            .WaitAsync(LiveViewer.Patience, CancellationToken.None);
+
+        // The description, the init segment, the first fragment, then silence from the camera.
+        await viewer.UntilAsync(5);
+        hub.Publish(Delta(2 * F));
+        await viewer.UntilAsync(7);
+        hub.Close();
+        await viewer.ClosedAsync();
+        await session;
+
+        IReadOnlyList<ReceivedMessage> texts = [.. viewer.Messages.Skip(1).Where(message => message.IsText)];
+        Assert.True(texts.Count >= 2);
+        Assert.All(texts, message => Assert.Equal("{\"type\":\"alive\"}", message.Text));
+        // Nothing of the picture was touched: a fragment per frame but the newest, as without it.
+        Assert.Equal([Fragment(0, F, 1), Fragment(F, F, 1)], viewer.Scan().Fragments);
+    }
+
+    [Fact]
     public async Task A_viewer_is_told_when_the_cameras_clock_is_learnt_or_moves_and_not_otherwise()
     {
         LiveHub hub = Started(Key(0), Delta(F));

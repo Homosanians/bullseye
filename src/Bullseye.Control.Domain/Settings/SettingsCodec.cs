@@ -66,6 +66,8 @@ public static class SettingsCodec
         new Plain<bool>(SettingPaths.Multicast, layer => layer.Multicast, (layer, value) => layer with { Multicast = value }, Kinds.Boolean, settings => settings.Multicast),
         new Plain<bool>(SettingPaths.NetworkScan, layer => layer.NetworkScan, (layer, value) => layer with { NetworkScan = value }, Kinds.Boolean, settings => settings.NetworkScan),
         new Reference<string>(SettingPaths.NetworkScanRange, layer => layer.NetworkScanRange, (layer, value) => layer with { NetworkScanRange = value }, Kinds.Text, settings => settings.NetworkScanRange),
+        new Plain<bool>(SettingPaths.SeamlessTiles, layer => layer.SeamlessTiles, (layer, value) => layer with { SeamlessTiles = value }, Kinds.Boolean, settings => settings.SeamlessTiles),
+        new Plain<LiveQuality>(SettingPaths.LiveQuality, layer => layer.LiveQuality, (layer, value) => layer with { LiveQuality = value }, Kinds.LiveQuality, settings => settings.LiveQuality),
     ];
 
     private static readonly Dictionary<string, Binding> ByPath = Bindings.ToDictionary(binding => binding.Path, StringComparer.Ordinal);
@@ -314,6 +316,11 @@ public static class SettingsCodec
             ("protect_low_quality", SlowDiskPriority.ProtectLowQuality),
             ("protect_high_quality", SlowDiskPriority.ProtectHighQuality),
             ("equal", SlowDiskPriority.Equal));
+
+        public static readonly Codec<LiveQuality> LiveQuality = Names(
+            ("auto", Settings.LiveQuality.Auto),
+            ("high", Settings.LiveQuality.High),
+            ("low", Settings.LiveQuality.Low));
 
         public static readonly Codec<CameraTlsTrust> TlsTrust = Names(
             ("trust_on_first_use", CameraTlsTrust.TrustOnFirstUse),

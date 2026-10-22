@@ -77,6 +77,8 @@ public static class SettingsComparison
         Live(SettingPaths.Multicast, before.Multicast == after.Multicast);
         Live(SettingPaths.NetworkScan, before.NetworkScan == after.NetworkScan);
         Live(SettingPaths.NetworkScanRange, string.Equals(before.NetworkScanRange, after.NetworkScanRange, StringComparison.Ordinal));
+        Live(SettingPaths.SeamlessTiles, before.SeamlessTiles == after.SeamlessTiles);
+        Live(SettingPaths.LiveQuality, before.LiveQuality == after.LiveQuality);
 
         return changes;
 

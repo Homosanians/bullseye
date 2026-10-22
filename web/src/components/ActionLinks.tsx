@@ -35,7 +35,7 @@ export function ActionLinks({
   );
 }
 
-export type StatusWordTone = 'success' | 'warning' | 'danger' | 'muted';
+export type StatusWordTone = 'success' | 'info' | 'warning' | 'danger' | 'muted';
 
 /**
  * A status said in words, coloured where the colour carries meaning ("Online", "Offline",

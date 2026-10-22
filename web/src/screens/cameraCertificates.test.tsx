@@ -469,7 +469,7 @@ test('Settings › Cameras has the Finding cameras and Certificates cards, saved
   });
 });
 
-test('a scan range that is not private or wider than a /22 is refused at its field', async () => {
+test('a scan range that is not private or wider than a /16 is refused at its field', async () => {
   const user = userEvent.setup();
   renderCamerasSettings();
   const form = await screen.findByRole('form', { name: 'Cameras' });

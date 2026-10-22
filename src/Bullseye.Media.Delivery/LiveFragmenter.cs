@@ -15,6 +15,19 @@ public readonly record struct LiveMessage(bool IsText, ReadOnlyMemory<byte> Payl
 /// with a length that was guessed: a browser treats a fragment that ends before the next begins
 /// as a hole in the video, and stalls at it. So the newest frame is always held back, and the
 /// last frame before the stream ends or breaks is never sent.
+/// <para>
+/// Task 52, smart codecs: a camera whose picture stands still sends nothing for 2 to 4 seconds, so
+/// the last frame before the pause is held all that time and then sent with the pause as its
+/// length. That is kept. Sending it early with a guessed length (one frame) was weighed and
+/// rejected: the next frame would then start after a hole of the pause's length, and a browser's
+/// source buffer treats a step of more than two frame lengths as a break in the stream and drops
+/// every frame that is not a keyframe until the next keyframe (several seconds of picture lost),
+/// and closing the hole by moving the timeline would put this stream's time out of line with the
+/// camera's other stream, which the seamless switch between them relies on. What the browser
+/// sees instead is a long frame, which it knows for a still (web/src/video/mse.ts) and skips
+/// without catching up; while nothing is sent, <see cref="Alive"/> tells it the connection is fine.
+/// The recorder is not affected: it writes real durations.
+/// </para>
 /// The viewer's timeline starts at zero at its first frame. The description says where that is
 /// on the server's clock (<c>startMs</c>, Unix milliseconds of the unified timeline), so that a
 /// browser holding two streams of one camera, each joined at its own keyframe, can tell which
@@ -94,6 +107,13 @@ public sealed class LiveFragmenter
     /// </summary>
     public static LiveMessage Clock(TimeSpan cameraOffset) =>
         new(true, Encoding.UTF8.GetBytes(string.Create(CultureInfo.InvariantCulture, $"{{\"type\":\"clock\",\"cameraOffsetMs\":{Milliseconds(cameraOffset):0.###}}}")));
+
+    /// <summary>
+    /// <c>{"type":"alive"}</c>: sent while the camera has no frame, so that a browser can tell a
+    /// camera that sends nothing (a smart codec while the picture stands still) from a connection
+    /// that does not deliver. It changes no picture and no time.
+    /// </summary>
+    public static LiveMessage Alive { get; } = new(true, Encoding.UTF8.GetBytes("{\"type\":\"alive\"}"));
 
     private static decimal Milliseconds(TimeSpan span) => span.Ticks / (decimal)TimeSpan.TicksPerMillisecond;
 
