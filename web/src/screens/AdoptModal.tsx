@@ -51,6 +51,7 @@ import {
   splitRanges,
 } from './scanRanges';
 import { takeLinkLogin } from './streamLogin';
+import { AdoptProblem } from './AdoptProblem';
 import styles from './screens.module.css';
 
 /**
@@ -1178,7 +1179,7 @@ function LoginStep({
           />
           {emptied && <PasswordGone id={emptiedId} />}
         </div>
-        {failure && <Problem id={alertId} message={failure} />}
+        {failure && <AdoptProblem id={alertId} message={failure} />}
         <ModalActions>
           <Button block onClick={onClose}>
             Cancel
