@@ -1,0 +1,65 @@
+import { ChevronRight, KeyRound } from 'lucide-react';
+import type { Device } from '../../api/types';
+import { StatusText } from '../../components/ActionLinks';
+import { Icon } from '../../components/Icon';
+import { StatusDot } from '../../components/StatusDot';
+import { DEVICE_KIND, statusDot, statusWord } from '../deviceLook';
+import { statusLabel } from '../format';
+import styles from './devices.module.css';
+
+export interface DeviceCardsProps {
+  devices: readonly Device[];
+  /** The camera whose panel is open, if any. */
+  selectedId: string | null;
+  /** Cameras that need their login entered again. */
+  needsLogin: ReadonlySet<string>;
+  onSelect: (id: string) => void;
+}
+
+/**
+ * The cameras as cards, for a phone, where a table has no room: the name, the status as a dot
+ * and a word, the model, and a chevron to the detail. The whole card is the target: the name's
+ * button is stretched over it.
+ */
+export function DeviceCards({ devices, selectedId, needsLogin, onSelect }: DeviceCardsProps) {
+  return (
+    <ul className={styles.cards} aria-label="Devices">
+      {devices.map((device) => (
+        <li
+          key={device.id}
+          className={styles.card}
+          data-selected={device.id === selectedId ? '' : undefined}
+        >
+          <span className={styles.cardKind} aria-hidden="true">
+            <Icon icon={DEVICE_KIND[device.kind].icon} />
+          </span>
+          <div className={styles.cardBody}>
+            <button
+              type="button"
+              className={styles.cardName}
+              data-row-select=""
+              aria-pressed={device.id === selectedId}
+              onClick={() => {
+                onSelect(device.id);
+              }}
+            >
+              {device.name}
+            </button>
+            <span className={styles.cardStatus}>
+              <StatusDot tone={statusDot(device.status)} />
+              <StatusText tone={statusWord(device.status)}>{statusLabel(device.status)}</StatusText>
+              {needsLogin.has(device.id) && (
+                <span className={styles.loginMark} title="Needs its login">
+                  <Icon icon={KeyRound} size="sm" />
+                  <span className="sr-only">, needs its login</span>
+                </span>
+              )}
+            </span>
+            <span className={styles.cardModel}>{device.model}</span>
+          </div>
+          <Icon icon={ChevronRight} className={styles.cardChevron} />
+        </li>
+      ))}
+    </ul>
+  );
+}

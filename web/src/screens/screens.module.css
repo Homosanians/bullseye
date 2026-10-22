@@ -74,6 +74,19 @@
   list-style: none;
 }
 
+/* A found camera: its tick box and its row on one line (the row takes what the box leaves). */
+.cameraItem {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.cameraItem > .cameraRow {
+  flex: 1;
+  min-width: 0;
+  width: auto;
+}
+
 .cameraRow {
   display: flex;
   align-items: center;
@@ -222,6 +235,7 @@
   justify-content: center;
   gap: var(--space-4);
   min-height: 100vh;
+  min-height: 100dvh;
   padding: var(--space-4);
   background: var(--color-surface-page);
 }
@@ -241,6 +255,14 @@
   border: var(--border-width) solid var(--color-border);
   border-radius: var(--radius-control);
   background: var(--color-surface-raised);
+}
+
+/* On a phone the form takes the width of the screen, inputs and all. */
+@media (max-width: 599px) {
+  .signIn {
+    width: 100%;
+    max-width: 480px;
+  }
 }
 
 .signInTitle {
@@ -1911,6 +1933,24 @@
   .liveStagedPage .stageBar,
   .liveStagedPage .scroller {
     transition: none;
+  }
+}
+
+/* Touch: the scroller's small buttons and the bar's icon buttons are 44 px. */
+@media (pointer: coarse) {
+  .scrollerZoomButton {
+    width: var(--size-control);
+    height: var(--size-control);
+  }
+
+  .scrollerLive {
+    min-width: var(--size-control);
+    height: var(--size-control);
+  }
+
+  .stageButton {
+    width: var(--size-control);
+    height: var(--size-control);
   }
 }
 

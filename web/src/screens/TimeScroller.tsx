@@ -213,9 +213,7 @@ export function TimeScroller({
   /** How far along the scale from its now end a pointer is. */
   const alongOf = (event: PointerEvent<HTMLDivElement>) => {
     const box = event.currentTarget.getBoundingClientRect();
-    return horizontal
-      ? box.right - event.clientX - inset
-      : event.clientY - box.top - inset;
+    return horizontal ? box.right - event.clientX - inset : event.clientY - box.top - inset;
   };
   const [ownZoom, setOwnZoom] = useState(DEFAULT_ZOOM);
   const zoom = givenZoom ?? ownZoom;

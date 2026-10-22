@@ -98,8 +98,7 @@ export function scaleLabels(
   }
   const y = (timeMs: number) => positionOf(timeMs, view, heightPx);
   const times = ticks.filter(
-    (timeMs) =>
-      days.includes(timeMs) || days.every((day) => Math.abs(y(day) - y(timeMs)) >= minPx),
+    (timeMs) => days.includes(timeMs) || days.every((day) => Math.abs(y(day) - y(timeMs)) >= minPx),
   );
   return [...new Set([...times, ...days])]
     .sort((a, b) => b - a)
