@@ -276,7 +276,7 @@ export function TimeScroller({
   const [drag, setDrag] = useState<number | 'live' | null>(null);
   const dragging = useRef<number | 'live' | null>(null);
   /** The pointer resting on the track: where, and the moment there. */
-  const [hover, setHover] = useState<{ y: number; timeMs: number } | null>(null);
+  const [hover, setHover] = useState<{ y: number } | null>(null);
   /** The pointer has rested on one spot long enough (or a touch has been held): the pill says more. */
   const [dwelled, setDwelled] = useState(false);
   /** A finger held on the track: the pill shows while it is down. */
@@ -462,7 +462,9 @@ export function TimeScroller({
   // The hover pill: the time, and after a rest what the track says there. It keeps clear of the
   // playhead's pill by going to the other side of its line.
   const shown = hover !== null && (drag === null || held);
-  const dwellWords = hover !== null && dwelled ? wordsAt(hover.timeMs) : null;
+  // The time under the pointer now: the view may have moved (the wheel, a tick of now) since it did.
+  const hoverMs = hover === null ? null : timeAt(hover.y, view, height);
+  const dwellWords = hoverMs !== null && dwelled ? wordsAt(hoverMs) : null;
   const pillAlong = horizontal ? HOVER_PILL_ALONG_PX : dwellWords === null ? 20 : 40;
   const side =
     hover === null
@@ -472,8 +474,9 @@ export function TimeScroller({
           onScale && drag === null ? playheadY : null,
           pillAlong,
           horizontal ? 84 : 20,
+          { from: -inset, to: height + inset },
         );
-  const hovered = hover === null || !shown ? null : barAt(bars, hover.timeMs);
+  const hovered = hoverMs === null || !shown ? null : barAt(bars, hoverMs);
   const settled = live || (loaded !== null && !loadingAt(unloaded, at)) ? wordsAt(at) : null;
   const quality = settled === null ? '' : `, ${settled.charAt(0).toLowerCase()}${settled.slice(1)}`;
   const valueText = live
@@ -596,7 +599,7 @@ export function TimeScroller({
             // A press held on the spot shows the pill, as a rest of the mouse does.
             const along = alongOf(event);
             startRest(along, () => {
-              setHover({ y: rest.current.along, timeMs: timeAt(rest.current.along, view, height) });
+              setHover({ y: rest.current.along });
               setHeld(true);
               setDwelled(true);
             });
@@ -610,7 +613,7 @@ export function TimeScroller({
             if (event.pointerType === 'touch') {
               const along = alongOf(event);
               if (held) {
-                setHover({ y: along, timeMs: timeAt(along, view, height) });
+                setHover({ y: along });
               } else if (Math.abs(along - rest.current.along) > HOVER_SLOP_PX) {
                 // Moving is a drag, not a hold.
                 endRest();
@@ -620,7 +623,7 @@ export function TimeScroller({
           }
           if (event.pointerType === 'touch') return;
           const y = alongOf(event);
-          setHover({ y, timeMs: timeAt(y, view, height) });
+          setHover({ y });
           // Resting on one spot (within a few pixels) for a moment says more.
           if (rest.current.timer === null || Math.abs(y - rest.current.along) > HOVER_SLOP_PX) {
             setDwelled(false);
@@ -635,8 +638,10 @@ export function TimeScroller({
           setDrag(null);
           endRest();
           if (held) {
+            // A press held to look is for looking: letting go does not seek.
             setHeld(false);
             setHover(null);
+            return;
           }
           if (target === null) return;
           if (target === 'live') goLive();
@@ -707,15 +712,20 @@ export function TimeScroller({
           data-events={events?.length ?? 0}
           aria-hidden="true"
         />
-        {hover !== null && shown && side !== 'hidden' && (
+        {hover !== null && hoverMs !== null && shown && side !== 'hidden' && (
           <span className={styles.scrollerHover} data-testid="hover-line" style={place(hover.y)}>
             <span
               className={styles.scrollerHoverPill}
               data-testid="hover-pill"
               data-side={side}
               data-detail={dwellWords === null ? undefined : ''}
+              title={
+                dwellWords === null
+                  ? clock.clock(hoverMs)
+                  : `${clock.clock(hoverMs)}, ${dwellWords}`
+              }
             >
-              <span>{clock.clock(hover.timeMs)}</span>
+              <span className={styles.scrollerHoverTime}>{clock.clock(hoverMs)}</span>
               {dwellWords !== null && (
                 <span className={styles.scrollerHoverWords}>{dwellWords}</span>
               )}

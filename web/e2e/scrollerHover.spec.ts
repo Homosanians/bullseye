@@ -23,10 +23,8 @@ test('the pointer shows the time on a line, a rest adds what the track holds, an
   await expect(page.getByTestId('hover-line')).toBeVisible();
   await expect(pill).toContainText(/\d{1,2}:\d{2}:\d{2} [AP]M/);
   await expect(page.getByRole('tooltip')).toHaveCount(0);
-  // At once it says the time only.
-  await expect(pill).not.toContainText(/qualit|Nothing recorded|Lost|Loading/);
 
-  // Still, for about 700 ms: what the track holds there.
+  // Left still, the pill adds what the track holds there (the order in time is a unit test).
   await expect(pill).toContainText(/Both qualities|Low quality only|Nothing recorded|Lost|Loading/);
 
   await page.mouse.move(box.x - 60, box.y + box.height / 3);

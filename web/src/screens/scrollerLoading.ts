@@ -115,21 +115,30 @@ export function barAt(bars: readonly TrackBar[], ms: number): TrackBar | null {
 
 /**
  * Which side of the hover line the hover pill sits on, so that it never covers the playhead's
- * pill: `before` (smaller along the scale: above a vertical scale's line) unless that meets the
- * playhead, then `after`; `hidden` when both would (the pointer is on the playhead). Sizes are
- * in pixels along the scale; the playhead's pill is centred on its line.
+ * pill and stays inside the scale: `before` (smaller along the scale: above a vertical scale's
+ * line) when that is clear, else `after`; where both leave the scale, the one with more room;
+ * `hidden` when the playhead is in the way on both sides (the pointer is on it). Sizes are in
+ * pixels along the scale; the playhead's pill is centred on its line; `bounds` is the scale's
+ * extent along itself.
  */
 export function pillSide(
   pointerAlong: number,
   playheadAlong: number | null,
   pillSize: number,
   playheadSize: number,
+  bounds: { from: number; to: number } | null = null,
 ): 'before' | 'after' | 'hidden' {
-  if (playheadAlong === null) return 'before';
-  const lo = playheadAlong - playheadSize / 2;
-  const hi = playheadAlong + playheadSize / 2;
-  const meets = (from: number, to: number) => from < hi && to > lo;
-  if (!meets(pointerAlong - pillSize, pointerAlong)) return 'before';
-  if (!meets(pointerAlong, pointerAlong + pillSize)) return 'after';
-  return 'hidden';
+  const lo = playheadAlong === null ? 0 : playheadAlong - playheadSize / 2;
+  const hiEdge = playheadAlong === null ? 0 : playheadAlong + playheadSize / 2;
+  const meets = (from: number, to: number) => playheadAlong !== null && from < hiEdge && to > lo;
+  const outside = (from: number, to: number) =>
+    bounds === null ? 0 : Math.max(0, bounds.from - from) + Math.max(0, to - bounds.to);
+  const sides = [
+    { side: 'before' as const, from: pointerAlong - pillSize, to: pointerAlong },
+    { side: 'after' as const, from: pointerAlong, to: pointerAlong + pillSize },
+  ].filter((candidate) => !meets(candidate.from, candidate.to));
+  if (sides.length === 0) return 'hidden';
+  // The first that stays inside the scale; else the one that leaves it least.
+  const best = sides.reduce((a, b) => (outside(b.from, b.to) < outside(a.from, a.to) ? b : a));
+  return best.side;
 }

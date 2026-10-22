@@ -144,11 +144,77 @@ async function check(page: Page, label: string) {
   expect(m.mainOverflow, `${label}: the screen scrolls sideways`).toBeLessThanOrEqual(0);
 }
 
+/** The large picture's visible video, as it is now: how wide its stream is, and its clock. */
+function sample(page: Page) {
+  return page.evaluate(() => {
+    const video = [...document.querySelectorAll<HTMLVideoElement>('figure[data-mode] video')].find(
+      (candidate) => {
+        const style = getComputedStyle(candidate);
+        return (
+          style.display !== 'none' &&
+          style.visibility !== 'hidden' &&
+          !candidate.hasAttribute('data-hidden') &&
+          candidate.videoWidth > 0 &&
+          candidate.readyState >= 2
+        );
+      },
+    );
+    return video ? { width: video.videoWidth, at: video.currentTime } : null;
+  });
+}
+
+/** Waits until the stage plays a picture (of `width` when given): its clock moves on within 400 ms. */
+async function playing(page: Page, label: string, width?: number) {
+  await expect
+    .poll(
+      async () => {
+        const before = await sample(page);
+        if (before === null || (width !== undefined && before.width !== width)) return false;
+        await new Promise((resolve) => setTimeout(resolve, 400));
+        const after = await sample(page);
+        return after !== null && after.width === before.width && after.at > before.at;
+      },
+      { timeout: 30_000, message: `${label}: a picture that plays` },
+    )
+    .toBe(true);
+}
+
+/** Waits until the box has recorded the moment `agoMs` ago (the main stream, where Playback starts). */
+async function recorded(page: Page, agoMs: number) {
+  await expect
+    .poll(
+      () =>
+        page.evaluate(async (ago) => {
+          const list = (await (await fetch('api/v1/devices')).json()) as {
+            items: { id: string }[];
+          };
+          const id = list.items[0]?.id ?? '';
+          const now = Date.now();
+          const query = new URLSearchParams({
+            from: new Date(now - 300_000).toISOString(),
+            to: new Date(now).toISOString(),
+          });
+          const answer = (await (
+            await fetch(`api/v1/devices/${id}/coverage?${query.toString()}`)
+          ).json()) as {
+            streams: { ranges: { start: string; end: string }[] }[];
+          };
+          return answer.streams.every((stream) =>
+            stream.ranges.some(
+              (range) => Date.parse(range.start) <= now - ago && Date.parse(range.end) >= now - ago,
+            ),
+          );
+        }, agoMs),
+      { timeout: 120_000, message: 'the box has recorded the moment Playback starts at' },
+    )
+    .toBe(true);
+}
+
 test('the picture stays inside the stage at every window size, through every switch', async ({
   browser,
   baseURL,
 }) => {
-  test.setTimeout(900_000);
+  test.setTimeout(480_000);
   const context = await browser.newContext({
     baseURL,
     ignoreHTTPSErrors: true,
@@ -157,7 +223,7 @@ test('the picture stays inside the stage at every window size, through every swi
   const page = await context.newPage();
   await signIn(page);
   await addCamera(page);
-  await page.waitForTimeout(25_000);
+  await recorded(page, 25_000);
   let id = '';
 
   for (const size of SIZES) {
@@ -167,40 +233,39 @@ test('the picture stays inside the stage at every window size, through every swi
       const tile = page.getByRole('list', { name: 'Cameras' }).getByRole('listitem').first();
       await tile.getByRole('button', { name: /^Show .* large$/ }).click();
       id = new URL(page.url()).hash.split('/')[2]?.split('?')[0] ?? id;
-      await page.waitForTimeout(4_000);
+      await playing(page, 'live');
       await check(page, 'live');
       await page.getByText('HQ', { exact: true }).click();
-      await page.waitForTimeout(4_000);
+      await playing(page, 'live HQ', 2560);
       await check(page, 'live HQ');
       await page.getByText('LQ', { exact: true }).click();
-      await page.waitForTimeout(4_000);
+      await playing(page, 'live LQ', 640);
       await check(page, 'live LQ');
       await page.getByRole('button', { name: 'Pause' }).click();
-      await page.waitForTimeout(1_000);
+      await expect(page.getByRole('button', { name: 'Play' })).toBeVisible();
       await check(page, 'paused');
       await page.getByText('HQ', { exact: true }).click();
-      await page.waitForTimeout(3_000);
+      await playing(page, 'paused, switched to HQ', 2560);
       await check(page, 'paused, switched to HQ');
       await page.getByRole('button', { name: 'Play' }).click();
-      await page.waitForTimeout(2_000);
+      await expect(page.getByRole('button', { name: 'Pause' })).toBeVisible();
       await page.evaluate(
         ([device, at]) => {
           window.location.hash = `#/live/${String(device)}?at=${String(at)}`;
         },
         [id, Date.now() - 20_000],
       );
-      await page.waitForTimeout(5_000);
+      await playing(page, 'playback', 2560);
       await check(page, 'playback');
       await page.getByText('LQ', { exact: true }).click();
-      await page.waitForTimeout(3_000);
+      await playing(page, 'playback LQ', 640);
       await check(page, 'playback LQ');
       await page.getByText('HQ', { exact: true }).click();
-      await page.waitForTimeout(3_000);
+      await playing(page, 'playback HQ', 2560);
       await check(page, 'playback HQ');
       await page.getByRole('button', { name: 'Back to live' }).click();
-      await page.waitForTimeout(150);
       await check(page, 'back to live, at once');
-      await page.waitForTimeout(4_000);
+      await playing(page, 'back to live');
       await check(page, 'back to live');
     });
   }

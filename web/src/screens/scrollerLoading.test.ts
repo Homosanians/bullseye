@@ -146,3 +146,20 @@ test('while loading the track breathes for 1.2 s and never in the accent; reduce
     'animation: scroller-fade-in 150ms ease-out',
   );
 });
+
+test('the pill also keeps inside the scale: it flips at an end, and takes the roomier side when neither fits', () => {
+  const bounds = { from: -12, to: 612 };
+  expect(pillSide(300, null, 20, 20, bounds)).toBe('before');
+  expect(pillSide(5, null, 20, 20, bounds)).toBe('after');
+  expect(pillSide(605, null, 20, 20, bounds)).toBe('before');
+  // A pill taller than the room either side goes where less of it is outside.
+  expect(pillSide(5, null, 40, 20, { from: 0, to: 30 })).toBe('after');
+  // The playhead still wins over the end: it is never covered.
+  expect(pillSide(5, 15, 20, 20, bounds)).toBe('before');
+});
+
+test('the hover pill is cut with an ellipsis inside the scroller', () => {
+  const from = css.indexOf('A long line is cut');
+  expect(rule('.scrollerHoverPill', from)).toContain('max-width');
+  expect(rule('.scrollerHoverWords', from)).toContain('text-overflow: ellipsis');
+});

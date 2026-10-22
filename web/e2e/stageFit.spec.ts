@@ -1,7 +1,9 @@
-import { expect, test, type Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
+import { expect, test } from './fixtures';
 
-// Not the shared fixtures: giving the app's videos a stream of their own makes the app's media
-// source go away under it, which it logs. That is this test's doing, not a fault it looks for.
+// Giving the app's videos a stream of their own makes the app's media source go away under it,
+// which it logs. That is this test's doing, not a fault it looks for: only that message is allowed.
+test.use({ allowedErrors: [/SourceBuffer.*removed from the parent media source/] });
 
 /*
  * The one-camera view's picture stays inside the stage (Task 61). The mocked box has no picture,

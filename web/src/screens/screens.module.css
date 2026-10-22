@@ -1883,6 +1883,18 @@
   top: var(--space-0-5);
 }
 
+/* A long line is cut with an ellipsis, inside the scroller; the whole of it is the pill's title. */
+.scrollerHoverPill {
+  box-sizing: border-box;
+  max-width: calc(100% - 2 * var(--space-1));
+}
+
+.scrollerHoverTime,
+.scrollerHoverWords {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .scrollerHoverWords {
   color: var(--color-text-secondary);
 }
@@ -2285,6 +2297,11 @@
 .scroller[data-horizontal] .scrollerHoverPill[data-side='after'] {
   right: var(--space-0-5);
   left: auto;
+}
+
+/* The line has no width on a horizontal scale: the pill's own limit is a length. */
+.scroller[data-horizontal] .scrollerHoverPill {
+  max-width: 12rem;
 }
 
 .scroller[data-horizontal] .scrollerSkeleton {

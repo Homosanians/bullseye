@@ -252,6 +252,73 @@ test('a press held on the track for 700 ms shows the same pill on touch', async 
   expect(screen.queryByTestId('hover-pill')).toBeNull();
 });
 
+test('a press held to look does not seek when it is let go; a quick tap does', async () => {
+  measure();
+  const { onPlayAt } = scroller({ zoom: 4 });
+  await screen.findAllByTestId('track');
+  fakeTimers();
+
+  fireEvent.pointerDown(slider(), { pointerId: 2, clientY: 112, pointerType: 'touch' });
+  act(() => {
+    vi.advanceTimersByTime(700);
+  });
+  fireEvent.pointerUp(slider(), { pointerId: 2, pointerType: 'touch' });
+  expect(onPlayAt).not.toHaveBeenCalled();
+
+  fireEvent.pointerDown(slider(), { pointerId: 3, clientY: 112, pointerType: 'touch' });
+  fireEvent.pointerUp(slider(), { pointerId: 3, pointerType: 'touch' });
+  expect(onPlayAt).toHaveBeenCalledTimes(1);
+});
+
+test('the pill, its words and the lit bar follow the view when the wheel moves it under a resting pointer', async () => {
+  measure();
+  scroller({ zoom: 4 });
+  await screen.findAllByTestId('track');
+  fakeTimers();
+
+  move(100);
+  act(() => {
+    vi.advanceTimersByTime(700);
+  });
+  expect(pill()).toHaveTextContent('11:30:00 AM');
+  expect(pill()).toHaveTextContent('Both qualities');
+
+  // 180 pixels down the scale is 54 minutes into the past: the pointer has not moved.
+  fireEvent.wheel(slider(), { deltaY: 180 });
+  expect(pill()).toHaveTextContent('10:36:00 AM');
+  expect(pill()).not.toHaveTextContent('11:30:00 AM');
+});
+
+test('the pill goes to the other side of its line at the ends of the scale', async () => {
+  measure();
+  const time = new TimeCell();
+  time.set(NOW - 30 * MINUTE);
+  scroller({ zoom: 4, playback: { time, at: NOW - 30 * MINUTE } });
+  await screen.findAllByTestId('track');
+  fakeTimers();
+
+  // Above the line there is no room at the top of the scale; below the line there is none at the bottom.
+  move(2);
+  expect(pill()).toHaveAttribute('data-side', 'after');
+  move(598);
+  expect(pill()).toHaveAttribute('data-side', 'before');
+  move(300);
+  expect(pill()).toHaveAttribute('data-side', 'before');
+});
+
+test('the pill carries its whole text as its title', async () => {
+  measure();
+  scroller({ zoom: 4 });
+  await screen.findAllByTestId('track');
+  fakeTimers();
+
+  move(100);
+  act(() => {
+    vi.advanceTimersByTime(700);
+  });
+  expect(pill()).toHaveAttribute('title', '11:30:00 AM, Both qualities');
+});
+
 test('the segment under the pointer brightens, and the pill goes to the other side of the playhead', async () => {
   measure();
   const time = new TimeCell();
