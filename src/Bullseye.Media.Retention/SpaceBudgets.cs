@@ -204,7 +204,8 @@ public static class SpaceBudgets
         var slots = new List<(string Id, bool IsMain, decimal Bytes)>(wants.Count * 2);
         foreach ((Camera camera, decimal main, decimal sub) in wants)
         {
-            decimal scale = policy.CameraSharing == CameraSharing.EqualSpace ? each / (main + sub) : perDay;
+            decimal cost = main + sub;
+            decimal scale = policy.CameraSharing == CameraSharing.EqualSpace ? (cost > 0 ? each / cost : 0) : perDay;
             slots.Add((camera.Id, true, Math.Floor(main * scale)));
             slots.Add((camera.Id, false, Math.Floor(sub * scale)));
         }

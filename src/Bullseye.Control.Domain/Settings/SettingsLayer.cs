@@ -122,6 +122,7 @@ public sealed record SettingsLayer
 
     /// <summary><c>retention.quality_split</c>: whether the high quality share divides the history or the space.</summary>
     public RetentionQualitySplit? RetentionQualitySplit { get; init; }
+
     /// <summary><c>liveview.seamless_tiles</c>: live tiles touch, like a video wall. Global only.</summary>
     public bool? SeamlessTiles { get; init; }
 
@@ -213,6 +214,7 @@ public sealed record EffectiveSettings
 
     /// <summary>Used under the space strategy: what the high quality share divides.</summary>
     public required RetentionQualitySplit RetentionQualitySplit { get; init; }
+
     public required bool SeamlessTiles { get; init; }
 
     public required LiveQuality LiveQuality { get; init; }

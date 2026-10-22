@@ -37,6 +37,27 @@ function sharingOf(scope: SettingsScope): CameraSharing {
   return current(scope, SHARING_PATH) === 'equal_space' ? 'equal_space' : 'equal_time';
 }
 
+/** The box's sharing, for a camera's estimate: the sharing is global only, so a camera's own scope does not list it. */
+function useGlobalSharing(scope: SettingsScope, layer: Layer): CameraSharing {
+  const api = useApi();
+  const [global, setGlobal] = useState<CameraSharing>('equal_time');
+  useEffect(() => {
+    if (layer === 'global') return;
+    let alive = true;
+    api.getSettings().then(
+      (settings) => {
+        const value = settings.values.find((entry) => entry.path === SHARING_PATH)?.value;
+        if (alive) setGlobal(value === 'equal_space' ? 'equal_space' : 'equal_time');
+      },
+      () => undefined,
+    );
+    return () => {
+      alive = false;
+    };
+  }, [api, layer]);
+  return layer === 'global' ? sharingOf(scope) : global;
+}
+
 function splitOf(scope: SettingsScope): QualitySplit {
   return current(scope, SPLIT_PATH) === 'space' ? 'space' : 'time';
 }
@@ -132,6 +153,7 @@ function BalanceSetting({
   shareOf?: (cameraId: string) => number | undefined;
   ownSplitOf?: (cameraId: string) => QualitySplit | undefined;
 }) {
+  const sharing = useGlobalSharing(scope, layer);
   const stored = scope.stored(SHARE_PATH);
   if (!stored) return null;
   const value = current(scope, SHARE_PATH);
@@ -140,7 +162,7 @@ function BalanceSetting({
   const preview = streams
     ? previewHistory(streams, {
         share,
-        sharing: sharingOf(scope),
+        sharing,
         split,
         shareOf,
         splitOf: ownSplitOf,
