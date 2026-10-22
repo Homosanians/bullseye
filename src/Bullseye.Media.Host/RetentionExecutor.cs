@@ -958,6 +958,9 @@ public sealed class RetentionExecutor : IDisposable
             if (space && !capped && closed > limit!.Value)
             {
                 SpaceBudgetResult budgets = SpaceBudgets.Compute(figures, policy with { SpaceLimitBytes = _configuredLimit ?? NoLimit }, limit.Value);
+                Dictionary<string, DateTimeOffset> protectedFrom = figures
+                    .Where(figure => figure.Stream == StreamRole.Sub && figure.NewestEndUtc is not null)
+                    .ToDictionary(figure => figure.CameraId, figure => figure.NewestEndUtc!.Value - RetentionPlanner.SubMinimum, StringComparer.Ordinal);
 
                 // The oldest footage of each stream over its budget, as much as it holds over it.
                 foreach (StreamBudget budget in budgets.Streams)
@@ -971,6 +974,12 @@ public sealed class RetentionExecutor : IDisposable
 
                     foreach (IndexedSegment segment in owner._index.ClosedBefore(budget.CameraId, budget.Stream, DateTimeOffset.MaxValue))
                     {
+                        if (IsKeptAsNewestHour(segment, protectedFrom))
+                        {
+                            // Rows are read oldest first, so everything after this one is in the newest hour too.
+                            break;
+                        }
+
                         if (_excluded.Contains(segment.Id) || owner.Waiting(segment.Id, now))
                         {
                             continue;
@@ -1005,27 +1014,42 @@ public sealed class RetentionExecutor : IDisposable
                 // The oldest footage across all streams, for the last resort.
                 if (!capped)
                 {
-                    long read = 0;
+                    // Read until the footage that may go holds the bytes to free: the newest hour of a sub stream may not, so it
+                    // does not count, or the read would end among rows nothing can be taken from.
+                    long needed = closed - limit.Value;
+                    long covered = 0;
                     long lastStart = long.MinValue;
-                    foreach (IndexedSegment segment in owner._index.OldestClosed(maxBytes: closed - limit.Value))
+                    bool enough = false;
+                    foreach (IndexedSegment segment in owner._index.OldestClosed())
                     {
-                        read += segment.SizeBytes;
                         lastStart = segment.Id.StartUtc.UtcTicks;
-                        if (_excluded.Contains(segment.Id) || owner.Waiting(segment.Id, now) || _marks.Classify(segment) is Mark.Locked or Mark.Held)
+                        if (!IsKeptAsNewestHour(segment, protectedFrom))
                         {
-                            continue;
+                            covered += segment.SizeBytes;
                         }
 
-                        window[segment.Id] = segment;
+                        if (!(_excluded.Contains(segment.Id) || owner.Waiting(segment.Id, now) || _marks.Classify(segment) is Mark.Locked or Mark.Held))
+                        {
+                            window[segment.Id] = segment;
+                        }
+
                         if (window.Count >= max)
                         {
                             capped = true;
                             break;
                         }
+
+                        // One row is read past the bytes that were needed, so that the last one counted ends before the frontier.
+                        if (enough)
+                        {
+                            break;
+                        }
+
+                        enough = covered >= needed;
                     }
 
                     // Cut short, there is older footage that was not read: nothing newer than what was read is proven to go first.
-                    frontier = read >= closed - limit.Value || capped ? lastStart : null;
+                    frontier = enough || capped ? lastStart : null;
                 }
             }
 
@@ -1045,7 +1069,8 @@ public sealed class RetentionExecutor : IDisposable
             var deletions = new List<Deletion>(plan.Deletions.Count);
             foreach (Deletion deletion in plan.Deletions)
             {
-                if (deletion.Reason == DeletionReason.SpacePressure && frontier is { } cut && window[deletion.Segment].EndUtc.UtcTicks > cut)
+                // A second of leeway: a segment ends where the next begins, to the millisecond its start is rounded to.
+                if (deletion.Reason == DeletionReason.SpacePressure && frontier is { } cut && window[deletion.Segment].EndUtc.UtcTicks > cut + TimeSpan.TicksPerSecond)
                 {
                     continue;
                 }
@@ -1059,6 +1084,10 @@ public sealed class RetentionExecutor : IDisposable
                 : [.. plan.Alerts.Where(alert => alert.Kind is not (RetentionAlertKind.LimitNotMet or RetentionAlertKind.LockedExceedsLimit or RetentionAlertKind.LimitUnreachable))];
             return new Round(deletions, window, alerts, partial);
         }
+
+        /// <summary>Whether a segment is in the newest hour of its sub stream, which space never takes: it ends after <paramref name="protectedFrom"/> of its camera.</summary>
+        private static bool IsKeptAsNewestHour(IndexedSegment segment, Dictionary<string, DateTimeOffset> protectedFrom) =>
+            segment.Id.Stream == StreamRole.Sub && protectedFrom.TryGetValue(segment.Id.CameraId, out DateTimeOffset from) && segment.EndUtc > from;
 
         /// <summary>
         /// The budgets and estimates after the pass, and the cameras whose low quality history is short. A camera enters the

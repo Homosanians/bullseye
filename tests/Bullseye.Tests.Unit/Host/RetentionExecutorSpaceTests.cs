@@ -176,6 +176,23 @@ public sealed class RetentionExecutorSpaceTests : IDisposable
     }
 
     [Fact]
+    public async Task When_the_newest_hour_of_a_sub_stream_holds_the_disk_the_main_stream_gives_up_the_rest_even_within_its_budget()
+    {
+        // The sub stream is 50 minutes old, so all of it is kept; it holds 7 500 of a limit of 10 000. The main stream is within
+        // its budget of ninety percent, and still must give up 4 700 units for the limit to hold: the last resort, main before sub.
+        CameraRetention ninety = CoreConfiguration.DefaultRetention with { HighQualityShare = 90 };
+        SegmentId[] main = Record("gate", StreamRole.Main, 1, 50);
+        Record("gate", StreamRole.Sub, 50.0 / (24 * 60), 1_500);
+        _configuration = _configuration with { SpaceLimitBytes = 10_000 * U, GlobalRetention = ninety, Cameras = [Camera("gate", retention: ninety)] };
+
+        RetentionReport report = await Executor().RunOnceAsync(CancellationToken.None);
+
+        Assert.Equal(5, Remaining("gate", StreamRole.Sub).Count());
+        Assert.True(_index.Totals().ClosedBytes <= 10_000 * U, $"{_index.Totals().ClosedBytes} kept; {report.Deleted} deleted in {report.Rounds} rounds");
+        Assert.Equal(main.Skip(main.Length - Remaining("gate", StreamRole.Main).Count()), Remaining("gate", StreamRole.Main));
+    }
+
+    [Fact]
     public async Task Nothing_is_deleted_for_space_while_the_index_does_not_account_for_everything()
     {
         Record("gate", StreamRole.Main, 4, 50);
