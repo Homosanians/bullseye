@@ -157,8 +157,9 @@ test('the zoomed picture keeps its arrows for panning: they do not step the play
   await page.keyboard.press('ArrowLeft');
   await page.keyboard.press('ArrowRight');
 
-  await page.waitForTimeout(200);
-  expect(atOf(page)).toBe(before);
+  // A frame step after them is the one thing that moved the address: the arrows did not step.
+  await page.keyboard.press('.');
+  await expect.poll(() => atOf(page)).toBe(before + 50);
 });
 
 test('Space after a click on a bar button is not that button pressed again', async ({ page }) => {
@@ -169,8 +170,9 @@ test('Space after a click on a bar button is not that button pressed again', asy
 
   await page.keyboard.press('Space');
 
-  await page.waitForTimeout(200);
-  expect(atOf(page)).toBe(stepped);
+  // The frame step that follows is the only move: Space did not press the button again.
+  await page.keyboard.press('.');
+  await expect.poll(() => atOf(page)).toBe(stepped + 50);
 });
 
 test('the keys leave the scroller’s slider alone', async ({ page }) => {
@@ -249,6 +251,7 @@ test('near now only Back to live shows', async ({ page }) => {
   await page.goto(`./#/live/gate?at=${Date.now() - 5 * 60_000}`);
   const scroller = page.getByRole('region', { name: 'Time' });
   await expect(scroller.getByRole('button', { name: 'Back to live' })).toBeVisible();
-  await page.waitForTimeout(500);
+  // The track is drawn from the coverage: once it is there, the buttons have had their answer.
+  await expect(page.getByTestId('track').first()).toBeVisible();
   await expect(scroller.getByRole('button', { name: /^(Next|Previous) recording/ })).toHaveCount(0);
 });

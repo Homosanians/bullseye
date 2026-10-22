@@ -2499,6 +2499,8 @@
   }
 
   .liveStagedPage .stageBar {
+    /* Above the scroller (11), so that the menus that open from the bar are not under it. */
+    z-index: 12;
     background: color-mix(in srgb, var(--color-surface-inverse) 72%, transparent);
   }
 

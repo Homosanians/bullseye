@@ -431,3 +431,28 @@ test('in Playback a long press on a step or the speed opens its menu above, and 
   await speeds.getByRole('menuitemradio', { name: '8×' }).tap();
   await expect(bar.getByRole('button', { name: 'Playback speed, 8×' })).toBeVisible();
 });
+
+test.describe('a phone held sideways', () => {
+  test.use({ viewport: { width: 844, height: 390 } });
+
+  test('the speed menu opens above the scroller and a tap on 2× picks it', async ({ page }) => {
+    await page.goto(`./#/live/gate?at=${Date.now() - 3 * 3_600_000}`);
+    const bar = page.getByRole('toolbar', { name: 'Controls of Gate' });
+    await expect(bar).toBeVisible();
+    await bar.getByRole('button', { name: 'Playback speed, 1×' }).tap();
+    const menu = page.getByRole('menu', { name: 'Playback speed' });
+    await expect(menu).toBeVisible();
+
+    // The row is the top thing at its own centre: nothing (the scroller) is drawn over it.
+    const two = menu.getByRole('menuitemradio', { name: '2×' });
+    const covered = await two.evaluate((row) => {
+      const box = row.getBoundingClientRect();
+      const top = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+      return !row.contains(top);
+    });
+    expect(covered).toBe(false);
+
+    await two.tap();
+    await expect(bar.getByRole('button', { name: 'Playback speed, 2×' })).toBeVisible();
+  });
+});

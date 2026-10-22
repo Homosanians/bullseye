@@ -24,6 +24,8 @@ export interface ListMenuProps {
   align?: 'start' | 'end';
   /** Takes the focus into the menu, as a menu opened from the keyboard does. */
   takeFocus?: boolean;
+  /** Opened by the pointer resting on its control: it holds no focus and the keys of the view still work. */
+  hover?: boolean;
   className?: string;
 }
 
@@ -42,6 +44,7 @@ export function ListMenu({
   side = 'above',
   align = 'start',
   takeFocus = false,
+  hover = false,
   className,
 }: ListMenuProps) {
   const id = useId();
@@ -109,6 +112,7 @@ export function ListMenu({
       role="menu"
       aria-label={label}
       data-stage-menu=""
+      data-hover={hover ? '' : undefined}
       data-side={side}
       data-align={align}
       className={cx(styles.menu, className)}

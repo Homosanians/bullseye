@@ -12,7 +12,7 @@ import {
 import { Icon } from '../components/Icon';
 import { ListMenu, type ListMenuOption } from '../components/ListMenu';
 import styles from './screens.module.css';
-import { useDismiss, useEscapeFirst } from './useDismiss';
+import { useDismiss } from './useDismiss';
 
 /** The pointer rests on the button this long before the menu opens. */
 export const HOVER_OPEN_MS = 300;
@@ -93,9 +93,6 @@ export function StageMenuButton({
     },
     [],
   );
-
-  // Escape closes the menu wherever the focus is (a menu the pointer opened has none).
-  useEscapeFirst(open, close);
 
   const choose = (next: string) => {
     const byKeyboard = openedBy === 'keyboard';
@@ -217,6 +214,7 @@ export function StageMenuButton({
           options={options}
           value={value}
           takeFocus={openedBy === 'keyboard'}
+          hover={openedBy === 'hover'}
           onChoose={choose}
           onClose={close}
         />

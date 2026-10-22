@@ -43,7 +43,9 @@ const PRESSED_BY_SPACE = 'button, a[href], summary, [role="button"], [role="swit
 
 /** True when a menu of the controls is open anywhere (one opened by the pointer keeps no focus). */
 export function aMenuIsOpen(root: ParentNode = document): boolean {
-  return root.querySelector('[data-stage-menu]') !== null;
+  // A menu the pointer opened by resting on its button does not count: it holds no focus and
+  // closes when the pointer leaves, and Space must still play or pause.
+  return root.querySelector('[data-stage-menu]:not([data-hover])') !== null;
 }
 
 function elementOf(target: EventTarget | null): Element | null {
@@ -59,6 +61,8 @@ export function stageKeyAction(
   if (event.defaultPrevented || event.isComposing === true || menuOpen) return null;
   // Any modifier but Shift is a browser or system shortcut.
   if (event.ctrlKey || event.altKey || event.metaKey) return null;
+  // Behind a modal dialog the view is inert.
+  if (document.querySelector('[aria-modal="true"]')) return null;
   const element = elementOf(event.target);
   if (element?.closest(OWN_KEYS)) return null;
 

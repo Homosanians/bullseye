@@ -9,6 +9,7 @@ import { createMockControlPlane } from '../api/mock';
 import { FetchBytesContext, LiveSocketContext } from '../video/context';
 import { fakeSockets, fakeSourceClass } from '../video/fakes';
 import { RecordedPlayer } from '../video/recordedPlayer';
+import { HealthIndicator } from './HealthIndicator';
 import { Live } from './Live';
 import { HOVER_OPEN_MS, LONG_PRESS_MS } from './StageMenuButton';
 
@@ -66,6 +67,7 @@ function renderAt(at: number) {
     <ApiContext value={createApiClient({ fetch: box.fetch })}>
       <LiveSocketContext value={sockets.create}>
         <FetchBytesContext value={pending}>
+          <HealthIndicator />
           <LiveRoute />
         </FetchBytesContext>
       </LiveSocketContext>
@@ -599,4 +601,51 @@ test('with the picture focused and not zoomed, the arrows step (zoomed they pan:
   await user.keyboard('{ArrowRight}');
 
   expect(seek).toHaveBeenLastCalledWith(AT + 10 * SECOND);
+});
+
+test('Escape in the Zoom popover and in the health popover closes only that popover', async () => {
+  const user = userEvent.setup();
+  const bar = await openBar();
+
+  await user.click(within(bar).getByRole('button', { name: 'Zoom' }));
+  expect(screen.getByRole('region', { name: 'Zoom' })).toBeInTheDocument();
+  await user.keyboard('{Escape}');
+  expect(screen.queryByRole('region', { name: 'Zoom' })).not.toBeInTheDocument();
+  expect(window.location.hash).toMatch(/^#\/live\/gate\?at=/);
+
+  await user.click(await screen.findByRole('button', { name: /^System health/ }));
+  expect(screen.getByRole('region', { name: 'System health' })).toBeInTheDocument();
+  await user.keyboard('{Escape}');
+  expect(screen.queryByRole('region', { name: 'System health' })).not.toBeInTheDocument();
+  expect(window.location.hash).toMatch(/^#\/live\/gate\?at=/);
+});
+
+test('behind a modal dialog the keys of the view do nothing', async () => {
+  const user = userEvent.setup();
+  const seek = vi.spyOn(RecordedPlayer.prototype, 'seek');
+  await openBar();
+  await waitFor(() => {
+    expect(seek).toHaveBeenCalledTimes(1);
+  });
+  const modal = document.createElement('div');
+  modal.setAttribute('aria-modal', 'true');
+  document.body.append(modal);
+
+  await user.keyboard('{ArrowRight}.');
+  expect(seek).toHaveBeenCalledTimes(1);
+  modal.remove();
+  await user.keyboard('{ArrowRight}');
+  expect(seek).toHaveBeenCalledTimes(2);
+});
+
+test('a menu the pointer opened by resting does not stop Space', async () => {
+  const user = userEvent.setup();
+  const pause = vi.spyOn(RecordedPlayer.prototype, 'pause');
+  const bar = await openBar();
+  await user.hover(within(bar).getByRole('button', { name: 'Forward 10 seconds' }));
+  await screen.findByRole('menu', { name: 'Forward step' }, { timeout: 2000 });
+
+  await user.keyboard(' ');
+
+  expect(pause).toHaveBeenCalledTimes(1);
 });

@@ -126,3 +126,16 @@ test('Space on a focused button or link is that control’s own press, and a hel
   expect(playback(press('ArrowLeft', {}, button))).toEqual({ type: 'step', direction: 'back' });
   expect(playback(press(' ', { repeat: true }))).toBeNull();
 });
+
+test('behind a modal dialog every key is left alone', () => {
+  element('<div aria-modal="true"></div>');
+  expect(playback(press('ArrowLeft'))).toBeNull();
+  expect(live(press(' '))).toBeNull();
+});
+
+test('a menu opened by hover does not count as open; one opened any other way does', () => {
+  element('<ul role="menu" data-stage-menu data-hover></ul>');
+  expect(aMenuIsOpen()).toBe(false);
+  element('<ul role="menu" data-stage-menu></ul>');
+  expect(aMenuIsOpen()).toBe(true);
+});
