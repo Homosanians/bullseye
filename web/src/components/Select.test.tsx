@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
 import { expect, test, vi } from 'vitest';
@@ -160,21 +160,30 @@ test('Enter and Space choose the active option', async () => {
 });
 
 test('typing letters jumps to the matching option, and a repeated letter goes on to the next', async () => {
-  const user = userEvent.setup();
-  render(<Select label="Tag" options={OPTIONS} defaultValue="outdoor" />);
-  await user.tab();
-  await user.keyboard('{Enter}');
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    render(<Select label="Tag" options={OPTIONS} defaultValue="outdoor" />);
+    await user.tab();
+    await user.keyboard('{Enter}');
 
-  await user.keyboard('y');
-  expect(activeText()).toBe('Yard');
+    await user.keyboard('y');
+    expect(activeText()).toBe('Yard');
 
-  await new Promise((resolve) => setTimeout(resolve, 600));
-  await user.keyboard('in');
-  expect(activeText()).toBe('Indoor');
+    act(() => {
+      vi.advanceTimersByTime(600);
+    });
+    await user.keyboard('in');
+    expect(activeText()).toBe('Indoor');
 
-  await new Promise((resolve) => setTimeout(resolve, 600));
-  await user.keyboard('g');
-  expect(activeText()).toBe('Gate');
+    act(() => {
+      vi.advanceTimersByTime(600);
+    });
+    await user.keyboard('g');
+    expect(activeText()).toBe('Gate');
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 test('typing a letter on the closed select opens the list at the match', async () => {

@@ -103,6 +103,13 @@
   cursor: pointer;
 }
 
+/* A finger needs a taller row than a pointer. */
+@media (pointer: coarse) {
+  .option {
+    min-height: calc(var(--size-control) + var(--space-1));
+  }
+}
+
 .optionText {
   min-width: 0;
   overflow-wrap: anywhere;

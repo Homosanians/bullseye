@@ -48,7 +48,10 @@ export interface SelectProps {
   form?: string;
   id?: string;
   className?: string;
-  /** Starts with the list open, for the gallery; a click elsewhere closes it. */
+  /**
+   * Starts with the list open; a click elsewhere closes it.
+   * @internal For the gallery only.
+   */
   defaultOpen?: boolean;
 }
 
@@ -127,6 +130,7 @@ export function Select({
 
   const close = () => {
     setOpen(false);
+    window.clearTimeout(typed.current.timer);
     typed.current.text = '';
   };
 
@@ -168,13 +172,24 @@ export function Select({
     const outside = (event: Event) => {
       if (!box.current?.contains(event.target as Node)) setOpen(false);
     };
+    const scrolled = (event: Event) => {
+      // The list scrolling inside itself moves nothing.
+      if (list.current?.contains(event.target as Node)) return;
+      const anchor = box.current?.getBoundingClientRect();
+      if (anchor && (anchor.bottom < 0 || anchor.top > window.innerHeight)) {
+        // The field has been scrolled out of sight: the list has nothing to hang from.
+        setOpen(false);
+        return;
+      }
+      place();
+    };
     document.addEventListener('pointerdown', outside);
     window.addEventListener('resize', place);
-    window.addEventListener('scroll', place, true);
+    window.addEventListener('scroll', scrolled, true);
     return () => {
       document.removeEventListener('pointerdown', outside);
       window.removeEventListener('resize', place);
-      window.removeEventListener('scroll', place, true);
+      window.removeEventListener('scroll', scrolled, true);
     };
   }, [open, place]);
 
