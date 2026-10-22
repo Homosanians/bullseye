@@ -175,7 +175,8 @@ public static class ControlApp
         builder.Services.AddSingleton<UnicastDiscovery>(services => services.GetRequiredService<WsDiscoveryClient>().ProbeUnicastAsync);
         builder.Services.AddSingleton(_ => new ScanNetworkFacts(
             ScanRange.OwnAddresses,
-            string.Equals(Environment.GetEnvironmentVariable("DOTNET_RUNNING_IN_CONTAINER"), "true", StringComparison.OrdinalIgnoreCase)));
+            string.Equals(Environment.GetEnvironmentVariable("DOTNET_RUNNING_IN_CONTAINER"), "true", StringComparison.OrdinalIgnoreCase),
+            ScanRange.OwnInterfaces));
         builder.Services.AddSingleton(services =>
         {
             OnvifCameraReader reader = services.GetRequiredService<OnvifCameraReader>();

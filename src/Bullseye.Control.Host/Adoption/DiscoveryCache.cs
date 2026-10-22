@@ -48,6 +48,16 @@ public sealed class DiscoveryCache(TimeProvider time)
         }
     }
 
+    /// <summary>Every camera still kept, found by discovery, a probe or a scan.</summary>
+    public IReadOnlyList<FoundCamera> Cameras()
+    {
+        DateTimeOffset now = time.GetUtcNow();
+        lock (_gate)
+        {
+            return [.. _found.Values.Where(found => now - found.At <= Kept).Select(found => found.Camera)];
+        }
+    }
+
     /// <param name="deviceService">An address <see cref="DeviceServices.IsUsable"/> accepts.</param>
     /// <param name="name">The camera's own name, or null.</param>
     /// <param name="model">What the camera says it is, or null.</param>

@@ -3771,6 +3771,15 @@
           "networkScan": {
             "type": "boolean",
             "default": false
+          },
+          "cameraNetworks": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
           }
         }
       },

@@ -132,7 +132,7 @@ public sealed record ProbeRequest(string? Address, int? Port = null)
 /// <summary>
 /// The body of <c>POST discovery/scan</c>. <paramref name="Kind"/> is <c>ports</c> (every TCP
 /// port of the camera at <paramref name="Address"/>) or <c>network</c> (the cameras of
-/// <paramref name="Range"/>, a private IPv4 network such as <c>192.168.1.0/24</c>, at most a /22).
+/// <paramref name="Range"/>, a private IPv4 network such as <c>192.168.1.0/24</c>, at most a /16, or several separated by commas).
 /// </summary>
 public sealed record ScanRequest(string? Kind, string? Address = null, string? Range = null)
 {
@@ -149,8 +149,8 @@ public sealed record ScanModel(string Kind, string State, long Done, long Total,
 
 /// <summary>
 /// What the wizard knows of the networks it can scan. <paramref name="Suggested"/> is the range
-/// to offer (the box's address from <c>BULLSEYE_CERT_ADDRESSES</c> first, else the box's own
-/// private network, as a /24), or null; <paramref name="Networks"/> are the box's own private
+/// to offer (the network the box is on, with its real prefix length; the address from <c>BULLSEYE_CERT_ADDRESSES</c> as a /24 only when no LAN interface is visible; the box's own
+/// private /24 when that network is wider than a /16), or null; <paramref name="CameraNetworks"/> are the /24s of cameras found or adopted; <paramref name="Networks"/> are the box's own private
 /// IPv4 networks as /24s; <paramref name="InContainer"/> is true when the box runs in a container,
 /// where it cannot see the host's network.
 /// <para>
@@ -160,7 +160,7 @@ public sealed record ScanModel(string Kind, string State, long Done, long Total,
 /// of <paramref name="Suggested"/> at once. A range set there is the one suggested.
 /// </para>
 /// </summary>
-public sealed record ScanNetworksModel(string? Suggested, IReadOnlyList<string> Networks, bool InContainer, bool Multicast = true, bool ScanOnOpen = false, bool NetworkScan = false);
+public sealed record ScanNetworksModel(string? Suggested, IReadOnlyList<string> Networks, bool InContainer, bool Multicast = true, bool ScanOnOpen = false, bool NetworkScan = false, IReadOnlyList<string>? CameraNetworks = null);
 
 /// <summary>The body of <c>POST adoptions</c>: a camera found by discovery or a probe, and its ONVIF login.</summary>
 public sealed record StartAdoptionRequest(string? CameraId, string? Username, string? Password)

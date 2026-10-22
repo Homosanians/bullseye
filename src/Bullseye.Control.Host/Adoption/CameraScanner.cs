@@ -60,7 +60,7 @@ public sealed class CameraScanner(
     public const int PortScanParallel = 512;
 
     /// <summary>The TCP connections a network scan has in flight at most.</summary>
-    public const int NetworkParallel = 64;
+    public const int NetworkParallel = 256;
 
     /// <summary>The ONVIF checks of open ports in flight at most.</summary>
     public const int OnvifParallel = OnvifPorts.Parallel;
@@ -75,7 +75,7 @@ public sealed class CameraScanner(
     public const int LastPort = 65535;
 
     /// <summary>How long the product's opener waits for a connection; with <see cref="PortScanParallel"/> a port scan of a host that drops everything takes under a minute.</summary>
-    public static readonly TimeSpan ConnectWait = TimeSpan.FromMilliseconds(400);
+    public static readonly TimeSpan ConnectWait = TimeSpan.FromMilliseconds(300);
 
     /// <summary>How long a network scan listens for unicast discovery replies.</summary>
     public static readonly TimeSpan UnicastWait = TimeSpan.FromSeconds(2);
@@ -149,6 +149,14 @@ public sealed class CameraScanner(
     {
         ArgumentNullException.ThrowIfNull(range);
         IPAddress[] hosts = [.. range.Hosts()];
+        return Start(ScanKind.Network, hosts.Length, (scan, cancellation) => RunNetworkAsync(scan, hosts, cancellation));
+    }
+
+    /// <summary>Starts a scan of the addresses of several ranges, one after the other, each address once. Null when a scan is running already.</summary>
+    public ScanSnapshot? StartNetwork(IReadOnlyList<ScanRange> ranges)
+    {
+        ArgumentNullException.ThrowIfNull(ranges);
+        IPAddress[] hosts = [.. ranges.SelectMany(range => range.Hosts()).Distinct()];
         return Start(ScanKind.Network, hosts.Length, (scan, cancellation) => RunNetworkAsync(scan, hosts, cancellation));
     }
 

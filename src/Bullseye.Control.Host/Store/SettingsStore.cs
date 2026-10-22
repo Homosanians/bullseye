@@ -408,7 +408,7 @@ public sealed class SettingsStore
         //, so a range saved here is one the scan then takes.
         if (next.NetworkScanRange is { Length: > 0 } range
             && !problems.Any(problem => problem.Problem.Path == SettingPaths.NetworkScanRange)
-            && Adoption.ScanRange.Parse(range) is null)
+            && Adoption.ScanRanges.Parse(range) is null)
         {
             problems.Add(new InstallationProblem(cameraId, new SettingProblem(SettingPaths.NetworkScanRange, SettingsValidator.NetworkScanRangeRule)));
         }

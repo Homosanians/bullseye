@@ -162,7 +162,7 @@ public static class SettingCatalog
         SettingPaths.NetworkScan, GlobalOnly, "on/off", "Also scan the network for cameras when Add camera opens.");
 
     public static SettingInfo NetworkScanRange { get; } = new(
-        SettingPaths.NetworkScanRange, GlobalOnly, "network", "The private network the scan covers, at most a /22; empty means the box's own network.");
+        SettingPaths.NetworkScanRange, GlobalOnly, "network", "The private network the scan covers, at most a /16, or a list of them; empty means the box's own network.");
 
     public static IReadOnlyList<SettingInfo> All { get; } =
     [

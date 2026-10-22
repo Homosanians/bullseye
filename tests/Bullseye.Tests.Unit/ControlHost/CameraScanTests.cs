@@ -261,6 +261,77 @@ public class CameraScanTests
     }
 
     [Fact]
+    public async Task A_cancelled_network_scan_of_several_ranges_stops_asking_the_network()
+    {
+        (ControlHostFixture host, Network network) = await HostAsync();
+        await using ControlHostFixture owned = host;
+        network.HoldConnects = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        (HttpStatusCode started, JsonElement scan, _) = await SendAsync(host.Client, HttpMethod.Post, "discovery/scan", new { kind = "network", range = "192.0.2.0/24, 192.168.9.0/24,192.0.2.0/24" });
+        Assert.Equal(HttpStatusCode.Accepted, started);
+        // Two ranges of 254 hosts, the one named twice once.
+        Assert.Equal(508, scan.GetProperty("total").GetInt64());
+
+        Assert.Equal(HttpStatusCode.NoContent, (await SendAsync(host.Client, HttpMethod.Delete, "discovery/scan")).Status);
+        Assert.Equal("cancelled", (await FinishedScanAsync(host)).GetProperty("state").GetString());
+        Assert.InRange(network.MostInFlight, 0, CameraScanner.NetworkParallel);
+        int asked = network.MostInFlight;
+        network.HoldConnects.TrySetResult();
+        await Scanner(host).Running();
+        Assert.Equal(asked, network.MostInFlight);
+    }
+
+    [Theory]
+    [InlineData("192.0.2.0/24", 1)]
+    [InlineData("192.0.2.0/24,192.168.9.0/24", 2)]
+    [InlineData(" 10.0.0.0/17 ,192.168.1.0/24", 2)]
+    [InlineData("192.0.2.0/24,192.0.2.0/24", 1)]
+    public void A_list_of_ranges_is_parsed_in_order_each_once(string typed, int count)
+    {
+        IReadOnlyList<ScanRange>? ranges = ScanRanges.Parse(typed);
+        Assert.NotNull(ranges);
+        Assert.Equal(count, ranges.Count);
+        Assert.Equal(typed.Split(',')[0].Trim(), ranges[0].ToString());
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("192.0.2.0/24,")]
+    [InlineData("192.0.2.0/24;192.168.9.0/24")]
+    [InlineData("10.0.0.0/16,10.1.0.0/16")]
+    [InlineData("10.0.0.0/15")]
+    [InlineData("8.8.8.0/24")]
+    public void A_list_that_is_empty_public_too_wide_or_too_large_in_all_is_refused(string? typed)
+    {
+        Assert.Null(ScanRanges.Parse(typed));
+    }
+
+    [Fact]
+    public void A_list_of_more_than_sixteen_ranges_is_refused()
+    {
+        string seventeen = string.Join(',', Enumerable.Range(0, 17).Select(index => $"10.0.{index}.0/24"));
+        Assert.Null(ScanRanges.Parse(seventeen));
+        Assert.NotNull(ScanRanges.Parse(string.Join(',', Enumerable.Range(0, 16).Select(index => $"10.0.{index}.0/24"))));
+    }
+
+    [Fact]
+    public async Task A_network_scan_asks_the_network_with_a_bounded_number_of_connections_even_for_a_wide_network()
+    {
+        (ControlHostFixture host, Network network) = await HostAsync();
+        await using ControlHostFixture owned = host;
+        network.HoldConnects = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        (_, JsonElement scan, _) = await SendAsync(host.Client, HttpMethod.Post, "discovery/scan", new { kind = "network", range = "192.168.0.0/16" });
+        Assert.Equal(65534, scan.GetProperty("total").GetInt64());
+
+        await SendAsync(host.Client, HttpMethod.Delete, "discovery/scan");
+        network.HoldConnects.TrySetResult();
+        await FinishedScanAsync(host);
+        Assert.InRange(network.MostInFlight, 0, CameraScanner.NetworkParallel);
+    }
+
+    [Fact]
     public async Task A_finished_scan_is_forgotten_after_a_while()
     {
         (ControlHostFixture host, _) = await HostAsync();
@@ -280,11 +351,14 @@ public class CameraScanTests
     [InlineData("ports", "192.0.2.70:80", null, "address")]
     [InlineData("ports", "localhost", null, "address")]
     [InlineData("network", null, "8.8.8.0/24", "range")]
-    [InlineData("network", null, "192.168.0.0/16", "range")]
+    [InlineData("network", null, "192.168.0.0/15", "range")]
+    [InlineData("network", null, "10.0.0.0/16,192.168.0.0/16", "range")]
+    [InlineData("network", null, "192.0.2.0/24,8.8.8.0/24", "range")]
+    [InlineData("network", null, "192.0.2.0/24,,192.0.2.0/25", "range")]
     [InlineData("network", null, "127.0.0.0/24", "range")]
     [InlineData("network", null, null, "range")]
     [InlineData("everything", null, null, "kind")]
-    public async Task Only_a_private_address_or_a_private_network_up_to_a_22_is_scanned(string kind, string? address, string? range, string path)
+    public async Task Only_a_private_address_or_private_networks_up_to_a_16_in_all_are_scanned(string kind, string? address, string? range, string path)
     {
         (ControlHostFixture host, Network network) = await HostAsync();
         await using ControlHostFixture owned = host;
@@ -363,6 +437,66 @@ public class CameraScanTests
             (_, JsonElement networks, _) = await SendAsync(certified.Client, HttpMethod.Get, "discovery/networks");
             Assert.Equal("192.168.40.0/24", networks.GetProperty("suggested").GetString());
         }
+    }
+
+    [Fact]
+    public async Task A_box_on_a_16_is_offered_its_whole_network_and_the_24s_of_the_cameras_found_and_adopted()
+    {
+        await using ControlHostFixture hosted = await ControlHostFixture.StartAsync(services => services.AddSingleton(
+            new ScanNetworkFacts(() => [], InContainer: false, () => [new OwnInterface(IPAddress.Parse("10.0.77.110"), 16)])));
+        await hosted.SignInAsync();
+        hosted.Services.GetRequiredService<DiscoveryCache>().Remember(new Uri("http://10.0.50.40/onvif/device_service"), "Gate", null);
+        hosted.Services.GetRequiredService<DiscoveryCache>().Remember(new Uri("http://10.0.0.9:8899/onvif/device_service"), "Pier", null);
+        hosted.Services.GetRequiredService<DiscoveryCache>().Remember(new Uri("http://10.0.50.41/onvif/device_service"), "Loft", null);
+
+        (_, JsonElement networks, _) = await SendAsync(hosted.Client, HttpMethod.Get, "discovery/networks");
+
+        Assert.Equal("10.0.0.0/16", networks.GetProperty("suggested").GetString());
+        Assert.Equal(["10.0.77.0/24"], networks.GetProperty("networks").EnumerateArray().Select(range => range.GetString()));
+        Assert.Equal(["10.0.0.0/24", "10.0.50.0/24"], networks.GetProperty("cameraNetworks").EnumerateArray().Select(range => range.GetString()).Order(StringComparer.Ordinal));
+        Assert.False(networks.GetProperty("inContainer").GetBoolean());
+    }
+
+    [Theory]
+    [InlineData("10.0.77.110", 8, "10.0.77.0/24")]
+    [InlineData("192.168.2.9", 23, "192.168.2.0/23")]
+    [InlineData("192.0.2.9", 32, "192.0.2.0/24")]
+    public async Task The_prefix_of_the_interface_is_used_unless_it_is_wider_than_a_16_or_no_network(string address, int prefix, string expected)
+    {
+        await using ControlHostFixture hosted = await ControlHostFixture.StartAsync(services => services.AddSingleton(
+            new ScanNetworkFacts(() => [], InContainer: false, () => [new OwnInterface(IPAddress.Parse(address), prefix)])));
+        await hosted.SignInAsync();
+        (_, JsonElement networks, _) = await SendAsync(hosted.Client, HttpMethod.Get, "discovery/networks");
+        Assert.Equal(expected, networks.GetProperty("suggested").GetString());
+    }
+
+    [Fact]
+    public async Task The_certificate_address_as_a_24_is_offered_only_when_no_lan_interface_is_visible()
+    {
+        await using ControlHostFixture seen = await ControlHostFixture.StartAsync(
+            services => services.AddSingleton(new ScanNetworkFacts(() => [], InContainer: true, () => [new OwnInterface(IPAddress.Parse("10.0.77.110"), 16)])),
+            options: options => options with { CertificateAddresses = [IPAddress.Parse("10.0.77.110")] });
+        await seen.SignInAsync();
+        (_, JsonElement networks, _) = await SendAsync(seen.Client, HttpMethod.Get, "discovery/networks");
+        Assert.Equal(("10.0.0.0/16", false), (networks.GetProperty("suggested").GetString(), networks.GetProperty("inContainer").GetBoolean()));
+
+        await using ControlHostFixture blind = await ControlHostFixture.StartAsync(
+            services => services.AddSingleton(new ScanNetworkFacts(() => [], InContainer: true, () => [new OwnInterface(IPAddress.Parse("172.18.0.3"), 16)])),
+            options: options => options with { CertificateAddresses = [IPAddress.Parse("10.0.77.110")] });
+        await blind.SignInAsync();
+        (_, JsonElement fallback, _) = await SendAsync(blind.Client, HttpMethod.Get, "discovery/networks");
+        Assert.Equal(("10.0.77.0/24", true), (fallback.GetProperty("suggested").GetString(), fallback.GetProperty("inContainer").GetBoolean()));
+    }
+
+    [Fact]
+    public async Task A_container_on_the_host_network_is_offered_the_lan_it_sees_and_is_not_said_to_be_cut_off()
+    {
+        await using ControlHostFixture hosted = await ControlHostFixture.StartAsync(services => services.AddSingleton(
+            new ScanNetworkFacts(() => [IPAddress.Parse("172.17.0.1"), IPAddress.Parse("192.0.2.9")], InContainer: true)));
+        await hosted.SignInAsync();
+        (_, JsonElement networks, _) = await SendAsync(hosted.Client, HttpMethod.Get, "discovery/networks");
+        Assert.Equal(("192.0.2.0/24", false), (networks.GetProperty("suggested").GetString(), networks.GetProperty("inContainer").GetBoolean()));
+        Assert.Equal(["192.0.2.0/24", "172.17.0.0/24"], networks.GetProperty("networks").EnumerateArray().Select(range => range.GetString()));
     }
 
     [Fact]
