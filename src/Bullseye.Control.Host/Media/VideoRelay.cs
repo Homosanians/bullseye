@@ -45,7 +45,8 @@ public enum CopyEnd
 }
 
 /// <summary>
-/// Pipes video from the media core to a browser without looking at it. One hop on the loopback
+/// Pipes video from the media core to a browser without looking at it (but for a look at a live
+/// stream's description, its first message, when the caller asks for one). One hop on the loopback
 /// interface: the cost is a copy per message, the gain is that the browser has one origin and
 /// the media core never sees a user (decision D6).
 /// <para>
@@ -93,12 +94,20 @@ public static class VideoRelay
     /// <paramref name="sessionEnded"/> ends it because the browser's session ended: the browser is told
     /// <see cref="SessionEndedCode"/>, the media core a normal close.
     /// </summary>
-    public static async Task<RelayOutcome> PumpAsync(WebSocket browser, WebSocket upstream, TimeProvider time, CancellationToken aborted, CancellationToken ending, CancellationToken sessionEnded = default)
+    public static Task<RelayOutcome> PumpAsync(WebSocket browser, WebSocket upstream, TimeProvider time, CancellationToken aborted, CancellationToken ending, CancellationToken sessionEnded = default) =>
+        PumpAsync(browser, upstream, time, null, aborted, ending, sessionEnded);
+
+    /// <summary>As the other overload, and shows <paramref name="described"/> the stream's description as it passes.</summary>
+    /// <param name="described">
+    /// Shown the media core's first message, when it is text that fits in one read: a live
+    /// stream's description. It is passed on unchanged; this only looks.
+    /// </param>
+    public static async Task<RelayOutcome> PumpAsync(WebSocket browser, WebSocket upstream, TimeProvider time, Described? described, CancellationToken aborted, CancellationToken ending, CancellationToken sessionEnded)
     {
         ArgumentNullException.ThrowIfNull(browser);
         ArgumentNullException.ThrowIfNull(upstream);
         ArgumentNullException.ThrowIfNull(time);
-        using var pair = new SocketPair(browser, upstream, time);
+        using var pair = new SocketPair(browser, upstream, time) { OnDescribed = described };
         return await pair.RunAsync(aborted, ending, sessionEnded).ConfigureAwait(false);
     }
 
@@ -233,9 +242,15 @@ public static class VideoRelay
         }
     }
 
+    /// <summary>Looks at a live stream's description as it passes (see <see cref="PumpAsync"/>).</summary>
+    public delegate void Described(ReadOnlySpan<byte> description);
+
     /// <summary>One relay: the two sockets, one sender at a time on each, and how it ended.</summary>
     private sealed class SocketPair(WebSocket browser, WebSocket upstream, TimeProvider time) : IDisposable
     {
+        /// <summary>Shown the media core's first message if it is a whole text message; then forgotten.</summary>
+        public Described? OnDescribed { get; set; }
+
         private readonly SemaphoreSlim _browserSend = new(1, 1);
         private readonly SemaphoreSlim _upstreamSend = new(1, 1);
         private readonly Lock _gate = new();
@@ -337,6 +352,16 @@ public static class VideoRelay
                         return;
                     }
 
+                    if (fromUpstream && OnDescribed is { } described)
+                    {
+                        // The first message only, and only a whole text one: the description.
+                        OnDescribed = null;
+                        if (received.MessageType == WebSocketMessageType.Text && received.EndOfMessage)
+                        {
+                            Look(described, buffer.AsSpan(0, received.Count));
+                        }
+                    }
+
                     if (!await SendAsync(toUpstream: !fromUpstream, buffer.AsMemory(0, received.Count), received.MessageType, received.EndOfMessage, limit).ConfigureAwait(false))
                     {
                         await LostAsync(!fromUpstream).ConfigureAwait(false);
@@ -355,6 +380,20 @@ public static class VideoRelay
             finally
             {
                 ArrayPool<byte>.Shared.Return(buffer);
+            }
+        }
+
+        /// <summary>Whatever the look does, the relay goes on.</summary>
+        private static void Look(Described described, ReadOnlySpan<byte> message)
+        {
+            try
+            {
+                described(message);
+            }
+#pragma warning disable CA1031 // A look at the description is never worth a viewer's video.
+            catch (Exception)
+#pragma warning restore CA1031
+            {
             }
         }
 

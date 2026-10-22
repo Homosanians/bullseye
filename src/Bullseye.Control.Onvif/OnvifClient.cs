@@ -69,19 +69,27 @@ public sealed partial class OnvifClient
             return _deviceService;
         }
 
-        // A camera reached over HTTPS is asked everything over the same HTTPS, whose certificate was
-        // judged: a media service named on plain HTTP would carry the signed login
-        // past that check.
-        if (_deviceService.Scheme == Uri.UriSchemeHttps
-            && !(media.Scheme == Uri.UriSchemeHttps && media.Host == _deviceService.Host && media.Port == _deviceService.Port))
+        return OnDeviceService(media);
+    }
+
+    /// <summary>
+    /// A service address the camera named, as this client may use it. A camera reached over HTTPS is
+    /// asked everything over the same HTTPS, host and port, whose certificate was judged:
+    /// a service named on plain HTTP would carry the signed login past that check. Otherwise cameras
+    /// behind NAT, or badly configured ones, name a host we cannot reach: our host is kept.
+    /// </summary>
+    private Uri OnDeviceService(Uri named)
+    {
+        if (_deviceService.Scheme == Uri.UriSchemeHttps)
         {
-            return new UriBuilder(media) { Scheme = Uri.UriSchemeHttps, Host = _deviceService.Host, Port = _deviceService.Port }.Uri;
+            return named.Scheme == Uri.UriSchemeHttps && named.Host == _deviceService.Host && named.Port == _deviceService.Port
+                ? named
+                : new UriBuilder(named) { Scheme = Uri.UriSchemeHttps, Host = _deviceService.Host, Port = _deviceService.Port }.Uri;
         }
 
-        // Cameras behind NAT, or badly configured ones, name a host we cannot reach. Keep our host.
-        return media.Host == _deviceService.Host
-            ? media
-            : new UriBuilder(media) { Host = _deviceService.Host, Port = _deviceService.Port }.Uri;
+        return named.Host == _deviceService.Host
+            ? named
+            : new UriBuilder(named) { Host = _deviceService.Host, Port = _deviceService.Port }.Uri;
     }
 
     public async Task<IReadOnlyList<MediaProfile>> GetProfilesAsync(Uri mediaService, CancellationToken cancellationToken) =>
@@ -112,9 +120,7 @@ public sealed partial class OnvifClient
         {
             string reply = await PostAsync(_deviceService, OnvifMessages.GetServices, signed: true, cancellationToken).ConfigureAwait(false);
             Uri? media2 = OnvifMessages.ParseServiceAddress(reply, OnvifMessages.Media2Wsdl);
-            return media2 is null || media2.Host == _deviceService.Host
-                ? media2
-                : new UriBuilder(media2) { Host = _deviceService.Host, Port = _deviceService.Port }.Uri;
+            return media2 is null ? null : OnDeviceService(media2);
         }
         catch (OnvifException)
         {
@@ -169,12 +175,31 @@ public sealed partial class OnvifClient
         }
     }
 
+    /// <summary>
+    /// The address of the camera's first media service, or null when it names none (a camera that
+    /// has only the second, or an old one that serves media on its device service).
+    /// </summary>
+    public async Task<Uri?> FindMediaServiceAsync(CancellationToken cancellationToken)
+    {
+        string reply = await PostAsync(_deviceService, OnvifMessages.GetMediaCapabilities, signed: true, cancellationToken).ConfigureAwait(false);
+        Uri? media = OnvifMessages.ParseMediaServiceAddress(reply);
+        return media is null ? null : OnDeviceService(media);
+    }
+
+    /// <summary>
+    /// Asks the camera for a keyframe now on the streams of one profile (SetSynchronizationPoint),
+    /// on the first media service or, with <paramref name="media2"/>, on the second. Throws
+    /// <see cref="OnvifException"/> when the camera refuses, or does not answer.
+    /// </summary>
+    public async Task SetSynchronizationPointAsync(Uri service, string profileToken, bool media2, CancellationToken cancellationToken) =>
+        await PostAsync(service, OnvifMessages.SetSynchronizationPoint(profileToken, media2), signed: true, cancellationToken).ConfigureAwait(false);
+
     /// <summary>Asks the camera for a keyframe now. Returns false when the camera refuses.</summary>
     public async Task<bool> RequestKeyframeAsync(Uri mediaService, string profileToken, CancellationToken cancellationToken)
     {
         try
         {
-            await PostAsync(mediaService, OnvifMessages.SetSynchronizationPoint(profileToken), signed: true, cancellationToken).ConfigureAwait(false);
+            await SetSynchronizationPointAsync(mediaService, profileToken, media2: false, cancellationToken).ConfigureAwait(false);
             return true;
         }
         catch (OnvifException exception)

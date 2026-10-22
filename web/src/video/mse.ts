@@ -41,7 +41,14 @@
  * its newest frame (or its playhead, if that is later). `steer(false)` lets it go: from then
  * on it plays and follows the rules above. Let go `gently` (after a hand-over, whose picture
  * must not skip), a player further behind than the limit catches up by playing at GENTLE_RATE
- * instead of jumping, unless it is more than GENTLE_MAX_SECONDS behind.
+ * instead of jumping; more than GENTLE_MAX_SECONDS behind, it catches up patiently (below).
+ *
+ * Patiently (`steer` with `patiently`, a gentle let-go too far behind, or a player kept patient
+ * and every live player on a stall or a lag past the limit): it plays at
+ * PATIENT_RATE however far behind, is said to be catching up (`onCatchingUp`, `catchingUp`)
+ * until it is at its edge (`onCaughtUp`), and never jumps meanwhile, but after PATIENT_MAX_MS
+ * still more than PATIENT_MAX_SECONDS behind. A player kept patient catches up so after a stall
+ * with video ahead and past the lag limit too, instead of jumping.
  */
 import type { MediaSourceLike } from './codecs';
 import { startsWithKeyframe } from './fragment';
@@ -71,7 +78,11 @@ export const STEP_ENTER_SECONDS = 0.4;
 export const STEP_LEAVE_SECONDS = 0.3;
 /** How fast a player let go gently after a hand-over plays until it is at its edge again. */
 export const GENTLE_RATE = 1.25;
-/** Further behind than this, even a player let go gently jumps. */
+/**
+ * Further behind than this, a player let go gently catches up patiently instead (PATIENT_RATE,
+ * said as catching up). It used to jump; a jump of seconds while live is what a project decision rules
+ * out (Task 49, measured after hand-overs under load).
+ */
 export const GENTLE_MAX_SECONDS = 3;
 /**
  * A picture let go patiently (a hand-over that held it as long as a picture may stand still)
@@ -85,6 +96,11 @@ export const PATIENT_RATE = 1.5;
  */
 export const PATIENT_MAX_SECONDS = 10;
 export const PATIENT_MAX_MS = 10_000;
+/**
+ * A catching-up picture that stands in front of a hole in its buffer (speed cannot cross one)
+ * jumps over it after this long, while it is still said to be catching up.
+ */
+export const HOLE_MAX_MS = 1500;
 /** How much a player of recordings keeps behind the playhead when the buffer is full. */
 const KEEP_BEHIND_SECONDS = 5;
 /** A removal ends this far before a keyframe, so that rounding can never take the keyframe with it. */
@@ -162,10 +178,16 @@ export interface MsePlayerOptions {
    */
   startAt?: number;
   /**
-   * For a live player started at `startAt`: called once, when its picture is at its edge (decoded
-   * there and, if the decoding left it behind, caught up by speed or by a jump).
+   * For a live player started at `startAt`, or one that began catching up (`onCatchingUp`):
+   * called when its picture is at its edge again (decoded there and, if the decoding left it
+   * behind, caught up by speed or by a jump).
    */
   onCaughtUp?: () => void;
+  /**
+   * For a live player: called when a stall or a lag past the limit
+   * made it catch up by speed instead of jumping. `onCaughtUp` follows once it is at its edge.
+   */
+  onCatchingUp?: () => void;
   /** Called once, when the player gives up. Its owner shows why and starts over. */
   onFailed?: (reason: string) => void;
   /**
@@ -211,6 +233,12 @@ export class MsePlayer {
   private startAt: number | null;
   /** True from the init segment's end until the playhead is moved to `startAt`: no frame goes in meanwhile. */
   private awaitingStart = false;
+  /**
+   * True for every live player: a stall or a lag catches up by speed (PATIENT_RATE), said as
+   * catching up (`onCatchingUp`), never by a jump while the tile says live. A jump
+   * comes only after that was said: out of patience (PATIENT_MAX_MS) or at a hole (HOLE_MAX_MS).
+   */
+  private readonly patience: boolean;
 
   constructor(
     private readonly video: VideoLike,
@@ -220,6 +248,7 @@ export class MsePlayer {
     // A new media source for every player: a connection's MP4 timeline starts over at zero.
     this.source = new Source();
     this.steered = options.live === true && options.steered === true;
+    this.patience = options.live === true;
     const startAt = options.startAt;
     this.startAt =
       options.live === true && !this.steered && startAt !== undefined && startAt > 0
@@ -272,6 +301,11 @@ export class MsePlayer {
   keyframeBefore(seconds: number): number | null {
     const index = this.keyframes.findLastIndex((time) => time <= seconds + 1e-6);
     return index < 0 ? null : (this.keyframes[index] ?? null);
+  }
+
+  /** For a live player: where the oldest keyframe at or after `seconds` starts, or null. */
+  keyframeAfter(seconds: number): number | null {
+    return this.keyframes.find((time) => time >= seconds - 1e-6) ?? null;
   }
 
   /** Why the player gave up, or null while it works. */
@@ -515,6 +549,12 @@ export class MsePlayer {
     if (edge === null || this.stepping) return;
     const behind = this.edgeSeconds();
     if (edge - behind > this.video.currentTime + JUMP_MIN_SECONDS) {
+      if (this.patience) {
+        // By speed, said as catching up, never a jump while live. In front of a hole speed does
+        // not help: the tick jumps after HOLE_MAX_MS, once it was said.
+        this.beginPatient();
+        return;
+      }
       this.video.currentTime = edge - behind;
       return;
     }
@@ -523,6 +563,35 @@ export class MsePlayer {
     this.holding = true;
     this.video.pause();
   };
+
+  /** Where the buffer goes on, when the playhead stands at the end of a buffered range with another after it; null otherwise. */
+  private holeEnd(): number | null {
+    const ranges = this.buffer?.buffered;
+    if (!ranges) return null;
+    const at = this.video.currentTime;
+    for (let index = 0; index < ranges.length - 1; index++) {
+      if (
+        ranges.start(index) <= at + JUMP_MIN_SECONDS &&
+        at >= ranges.end(index) - JUMP_MIN_SECONDS
+      ) {
+        return ranges.start(index + 1);
+      }
+    }
+    return null;
+  }
+
+  /** Catches up by speed from here, patiently, and says so (see `patience`). */
+  private beginPatient(): void {
+    this.gentle = true;
+    this.patientSince ??= Date.now();
+    this.holding = false;
+    if (this.video.playbackRate !== PATIENT_RATE) this.video.playbackRate = PATIENT_RATE;
+    if (!this.catching) {
+      this.catching = true;
+      this.options.onCatchingUp?.();
+    }
+    this.play();
+  }
 
   private play(): void {
     this.video.play().catch(() => {
@@ -654,6 +723,7 @@ export class MsePlayer {
       this.trim(start, edge, video.currentTime);
       return;
     }
+    let jumped = false;
     const frame = this.frameSeconds();
     if (frame >= (this.stepping ? STEP_LEAVE_SECONDS : STEP_ENTER_SECONDS)) {
       if (!this.stepping) {
@@ -681,10 +751,11 @@ export class MsePlayer {
       const behind = this.edgeSeconds();
       const lag = edge - video.currentTime;
       const patient = this.patientSince !== null;
+      const patientFor = Date.now() - (this.patientSince ?? 0);
+      // Speed cannot cross a hole: after a short while, and once catching up was said, it jumps.
+      const hole = patient && patientFor > HOLE_MAX_MS ? this.holeEnd() : null;
       const outOfPatience =
-        patient &&
-        Date.now() - (this.patientSince ?? 0) > PATIENT_MAX_MS &&
-        lag > PATIENT_MAX_SECONDS;
+        patient && (hole !== null || (patientFor > PATIENT_MAX_MS && lag > PATIENT_MAX_SECONDS));
       if (this.gentle && (patient ? !outOfPatience : lag < GENTLE_MAX_SECONDS)) {
         // Faster until it is where it should be, then its own pace: no skip after a hand-over.
         const fast = patient ? PATIENT_RATE : GENTLE_RATE;
@@ -694,13 +765,28 @@ export class MsePlayer {
           this.gentle = false;
           this.patientSince = null;
         }
+      } else if (
+        !video.seeking &&
+        lag > this.lagLimitSeconds() &&
+        ((this.gentle && !patient) || (this.patience && !outOfPatience))
+      ) {
+        // Let go gently (a hand-over, a first picture) but further behind than that catches up
+        // by, or kept patient and too far behind: by speed, said as catching up, never a jump
+        // while said to be live (owner ruling 2026-10-16).
+        this.beginPatient();
       } else {
         if (this.gentle) {
           this.gentle = false;
           this.patientSince = null;
           video.playbackRate = 1;
         }
-        if (!video.seeking && lag > this.lagLimitSeconds()) video.currentTime = edge - behind;
+        if (!video.seeking && hole !== null) {
+          video.currentTime = hole;
+          jumped = true;
+        } else if (!video.seeking && lag > this.lagLimitSeconds()) {
+          video.currentTime = edge - behind;
+          jumped = true;
+        }
       }
       if (this.holding && edge - video.currentTime >= behind) {
         this.holding = false;
@@ -709,7 +795,8 @@ export class MsePlayer {
     }
 
     this.trim(start, edge, video.currentTime);
-    if (this.catching && !this.gentle) {
+    // Live again only once the jump (if there was one) has landed: never in the tick of the seek.
+    if (this.catching && !this.gentle && !jumped && !video.seeking) {
       this.catching = false;
       this.options.onCaughtUp?.();
     }

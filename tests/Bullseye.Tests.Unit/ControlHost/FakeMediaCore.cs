@@ -337,9 +337,13 @@ internal sealed class FakeMediaCore : IMediaCore
         }
     }
 
-    public Task<WebSocket> OpenLiveAsync(string camera, string stream, string ticket, CancellationToken cancellation) => Task.FromResult(Up(() =>
+    /// <summary>Whether the last live socket was opened with the camera asked for a keyframe.</summary>
+    public bool LastKeyframeAsked { get; private set; }
+
+    public Task<WebSocket> OpenLiveAsync(string camera, string stream, string ticket, bool keyframeAsked, CancellationToken cancellation) => Task.FromResult(Up(() =>
     {
         LastTicket = ticket;
+        LastKeyframeAsked = keyframeAsked;
         return Live(camera, stream, ticket);
     }));
 

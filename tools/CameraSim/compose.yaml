@@ -3,6 +3,8 @@
 #   cam1/main, cam1/sub   H.264, 25 fps, a keyframe every second; main has G.711 A-law audio.
 #                         Both are cut from one source, so both show the same frame counter.
 #   cam2/main, cam2/sub   H.265, 25 fps, a keyframe every second; main has AAC audio at 16 kHz.
+#   gop15/main, gop15/sub H.264, 25 fps, a keyframe every 15 s, 1280x720 and 640x360, played by the
+#   deaf15/main, deaf15/sub  ONVIF simulator from clips; gop15 sends a keyframe when asked over ONVIF.
 #   secure/main           cam1/sub again, but only for user "viewer", password "sim-password".
 #                         Port 8554 asks for it with digest authentication, port 8555 with basic.
 #
@@ -19,6 +21,10 @@
 #     8586  elsewhere  names the host 192.0.2.77 in every address it hands out
 #     8587  slow       takes two seconds over every answer
 #     8588  silent     takes the request and never answers
+#     8589  gop15      main and sub, H.264 with a keyframe every 15 s; honours a keyframe request
+#                      (SetSynchronizationPoint) with a keyframe within 0.6 s
+#     8590  deaf15     the same streams; says it took a keyframe request on main and sends none,
+#                      refuses it on sub
 #     8443  https      cam1 again, over HTTPS with a self-signed certificate made at start; published
 #                      on 8591 (CAMERASIM_ONVIF_HTTPS_PUBLISH) so as not to meet a box on 8443.
 #                      CAMERASIM_ONVIF_HTTPS_CERTIFICATE=second presents another one, as does a POST
@@ -31,7 +37,7 @@
 # cameras. Set CAMERASIM_BIND to another address of the host (or 0.0.0.0 for all of them) to
 # let other machines in. Containers in the Compose network reach "camera" either way.
 # Set CAMERASIM_PORT and CAMERASIM_BASIC_PORT to move the RTSP host ports, and
-# CAMERASIM_ONVIF_PORTS (a range of eight, default 8581-8588) to move the ONVIF ones.
+# CAMERASIM_ONVIF_PORTS (a range of ten, default 8581-8590) to move the ONVIF ones.
 # The simulated cameras name RTSP port 8554 in their stream addresses, which is right inside
 # the Compose network and on the host with the default ports. A host that reaches RTSP on
 # another port says so with CAMERASIM_ONVIF_RTSP_PORT.
@@ -54,7 +60,7 @@ services:
     ports:
       - "${CAMERASIM_BIND:-127.0.0.1}:${CAMERASIM_PORT:-8554}:8554"
       # The ONVIF responder below listens in this container's network namespace.
-      - "${CAMERASIM_BIND:-127.0.0.1}:${CAMERASIM_ONVIF_PORTS:-8581-8588}:8581-8588"
+      - "${CAMERASIM_BIND:-127.0.0.1}:${CAMERASIM_ONVIF_PORTS:-8581-8590}:8581-8590"
       - "${CAMERASIM_BIND:-127.0.0.1}:${CAMERASIM_ONVIF_MOVED_PUBLISH:-8899}:8899"
       - "${CAMERASIM_BIND:-127.0.0.1}:${CAMERASIM_ONVIF_HTTPS_PUBLISH:-8591}:8443"
     volumes:
@@ -100,6 +106,9 @@ services:
     environment:
       CAMERASIM_ONVIF_RTSP_PORT: "${CAMERASIM_ONVIF_RTSP_PORT:-8554}"
       CAMERASIM_ONVIF_HTTPS_CERTIFICATE: "${CAMERASIM_ONVIF_HTTPS_CERTIFICATE:-first}"
+    # The GOP-15 clips, which it plays as the gop15 and deaf15 streams.
+    volumes:
+      - media:/media:ro
     depends_on:
       camera:
         condition: service_healthy

@@ -123,6 +123,22 @@ export interface LivePlayerOptions {
   onHidden?: (index: 0 | 1, hidden: boolean) => void;
 }
 
+/**
+ * Added to a stream's address when the camera is to be asked for a keyframe for this connection
+ * (ONVIF SetSynchronizationPoint, sent by the control host where the camera takes it). The media
+ * core then starts the connection at that keyframe if it comes within a second, instead of at the
+ * cached one, which may be a whole group of pictures old and takes that long to decode. Asked for
+ * every other stream a picture hands over to (a switch, a prepared stream, and that stream's own
+ * reconnects): decoded out of sight while another picture plays, the wait costs nothing on
+ * screen. Not asked for a start with nothing on screen: there the wait would be the first picture's.
+ */
+export const KEYFRAME_QUERY = 'keyframe=1';
+
+/** `url` with KEYFRAME_QUERY. */
+export function askingKeyframe(url: string): string {
+  return url + (url.includes('?') ? '&' : '?') + KEYFRAME_QUERY;
+}
+
 /** One stream: its address and its connection, which reconnects by itself. */
 interface Line {
   url: string;
@@ -219,7 +235,9 @@ export class LivePlayer {
         this.startWith(false);
       }, LEAD_IN_LIMIT_MS);
     }
-    this.shown = this.line(first);
+    // Not asked for a keyframe: a cached group decodes to a first picture in about 0.1 s for one
+    // tile, and a wait for the camera would take 0.3-0.5 s (Task 49).
+    this.shown = this.line(first, false);
     this.options.onShowing?.(first);
     this.shown.stream.start();
   }
@@ -283,12 +301,13 @@ export class LivePlayer {
     if (this.incoming !== null && !this.committed) this.dropIncoming();
   }
 
-  private line(url: string): Line {
+  /** A stream to connect to; `ask`: with the camera asked for a keyframe (`KEYFRAME_QUERY`). */
+  private line(url: string, ask: boolean): Line {
     const line: Line = {
       url,
       state: null,
       stream: new LiveStream({
-        url,
+        url: ask ? askingKeyframe(url) : url,
         createSocket: this.options.createSocket,
         checkSession: this.options.checkSession,
         waitForStreamMs: this.options.waitForStreamMs,
@@ -327,7 +346,7 @@ export class LivePlayer {
       this.dropNext();
       this.haltShown();
     }
-    this.incoming = this.line(url);
+    this.incoming = this.line(url, true);
     this.committed = false;
     if (committed) this.commit();
     else {
@@ -455,6 +474,14 @@ export class LivePlayer {
       onCaughtUp: () => {
         attached.caughtUp = true;
         this.settleCatchUp(attached);
+      },
+      // A picture kept patient during a slow switch fell behind: not live until it caught up.
+      onCatchingUp: () => {
+        attached.catchingUp = true;
+        attached.caughtUp = false;
+        if (this.current === attached && attached.line.state?.[0] === 'playing') {
+          this.options.onState('catchingUp');
+        }
       },
       onFailed: (reason) => {
         // Only the player being fed can fail the stream; an old picture left standing cannot.

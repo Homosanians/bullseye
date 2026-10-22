@@ -17,6 +17,7 @@ public sealed class VideoMeasurements
     private readonly Counter<long> _refusals;
     private readonly Counter<long> _bytes;
     private readonly Counter<long> _keyReloads;
+    private readonly Counter<long> _keyframes;
 
     public VideoMeasurements(Meter meter)
     {
@@ -28,6 +29,7 @@ public sealed class VideoMeasurements
         _refusals = meter.CreateCounter<long>("bullseye.video.relay.refusals", "{request}", "Video requests the relay could not serve, by kind and reason: core_unavailable, ticket_refused, core_status, too_many_recordings.");
         _bytes = meter.CreateCounter<long>("bullseye.video.relay.bytes", "By", "Bytes of live and preview video relayed to browsers, by kind, counted when a socket ends.");
         _keyReloads = meter.CreateCounter<long>("bullseye.video.relay.ticket_key_reloads", "{reload}", "Times the media ticket key was read again after the media core refused a ticket.");
+        _keyframes = meter.CreateCounter<long>("bullseye.video.keyframe_requests", "{event}", "Keyframe requests to cameras (ONVIF SetSynchronizationPoint) and what came of them, by stream and outcome: asked, limited, answered, refused, login_refused, unreachable, fresh, missed, off.");
     }
 
     public void SocketOpened(string kind, string stream, string? camera) => _sockets.Add(1, Tags(kind, stream, camera));
@@ -48,6 +50,12 @@ public sealed class VideoMeasurements
     public void Refused(string kind, string reason) => _refusals.Add(1, new("kind", kind), new("reason", reason));
 
     public void KeyReloaded() => _keyReloads.Add(1);
+
+    /// <summary>
+    /// A step of a keyframe request (<see cref="KeyframeRequests"/>), by stream: asked, limited,
+    /// answered, refused, login_refused, unreachable, fresh, missed, off.
+    /// </summary>
+    public void Keyframe(string stream, string outcome) => _keyframes.Add(1, new("stream", stream), new("outcome", outcome));
 
     private static string EndName(RelayEnd end) => end switch
     {

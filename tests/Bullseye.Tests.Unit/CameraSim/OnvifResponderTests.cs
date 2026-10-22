@@ -214,6 +214,39 @@ public class OnvifResponderTests
     }
 
     [Fact]
+    public async Task A_camera_reached_over_https_is_asked_over_https_on_the_same_host_and_port_even_when_it_names_plain_http()
+    {
+        var seen = new List<Uri>();
+        var recording = new RecordingHandler(seen) { InnerHandler = new SimulatedCameraHandler(new OnvifResponder(SimulatedCamera.Elsewhere, _time)) };
+#pragma warning disable CA2000 // The client lives as long as the test.
+        var client = new OnvifClient(new HttpClient(recording), new Uri("https://192.0.2.10:8443/onvif/device_service"), _time, NullLogger<OnvifClient>.Instance);
+#pragma warning restore CA2000
+        client.SetCredentials("viewer", "sim-password");
+        await client.SyncClockAsync(None);
+
+        Uri media = await client.GetMediaServiceAsync(None);
+        Uri? first = await client.FindMediaServiceAsync(None);
+        Uri? second = await client.GetMedia2ServiceAsync(None);
+        await client.GetProfilesAsync(second!, None);
+
+        // The camera named http://192.0.2.77/onvif/media: its login is signed for the pinned address only.
+        Assert.Equal(new Uri("https://192.0.2.10:8443/onvif/media"), media);
+        Assert.Equal(media, first);
+        Assert.Equal(new Uri("https://192.0.2.10:8443/onvif/media2"), second);
+        Assert.NotEmpty(seen);
+        Assert.All(seen, uri => Assert.Equal(("https", "192.0.2.10", 8443), (uri.Scheme, uri.Host, uri.Port)));
+    }
+
+    private sealed class RecordingHandler(List<Uri> seen) : DelegatingHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            seen.Add(request.RequestUri!);
+            return base.SendAsync(request, cancellationToken);
+        }
+    }
+
+    [Fact]
     public void A_camera_that_names_another_host_does_so_in_every_address()
     {
         var responder = new OnvifResponder(SimulatedCamera.Elsewhere, _time);
@@ -289,6 +322,47 @@ public class OnvifResponderTests
         Assert.Contains("NotAuthorized", OnvifMessages.ParseFault(reply.Body), StringComparison.Ordinal);
     }
 
+    [Fact]
+    public async Task The_gop15_camera_takes_a_keyframe_request_on_both_streams_and_its_streams_are_told()
+    {
+        var asked = new List<string>();
+        OnvifClient client = ClientFor(new OnvifResponder(SimulatedCamera.Gop15, _time) { KeyframeAsked = profile => asked.Add(profile.RtspPath) });
+        await client.SyncClockAsync(None);
+        Uri media = await client.GetMediaServiceAsync(None);
+        Uri media2 = (await client.GetMedia2ServiceAsync(None))!;
+
+        await client.SetSynchronizationPointAsync(media, "main", media2: false, None);
+        await client.SetSynchronizationPointAsync(media2, "sub", media2: true, None);
+
+        Assert.Equal(["gop15/main", "gop15/sub"], asked);
+    }
+
+    [Fact]
+    public async Task The_deaf15_camera_says_it_took_the_request_on_main_and_sends_nothing_and_refuses_it_on_sub()
+    {
+        var asked = new List<string>();
+        OnvifClient client = ClientFor(new OnvifResponder(SimulatedCamera.Deaf15, _time) { KeyframeAsked = profile => asked.Add(profile.RtspPath) });
+        await client.SyncClockAsync(None);
+        Uri media = await client.GetMediaServiceAsync(None);
+
+        Assert.True(await client.RequestKeyframeAsync(media, "main", None));
+        OnvifException refused = await Assert.ThrowsAsync<OnvifException>(() => client.SetSynchronizationPointAsync(media, "sub", media2: false, None));
+
+        Assert.Equal(OnvifFailure.Fault, refused.Failure);
+        Assert.False(refused.IsLoginRefused);
+        Assert.Empty(asked);
+    }
+
+    [Fact]
+    public async Task A_camera_without_a_second_media_service_refuses_the_request_there()
+    {
+        OnvifClient client = ClientFor(new OnvifResponder(SimulatedCamera.Open, _time), password: null);
+        await client.SyncClockAsync(None);
+
+        await Assert.ThrowsAsync<OnvifException>(() => client.SetSynchronizationPointAsync(new Uri("http://192.0.2.10:8581/onvif/media2"), "main", media2: true, None));
+        Assert.Equal(new Uri("http://192.0.2.10:8581/onvif/media"), await client.FindMediaServiceAsync(None));
+    }
+
     [Theory]
     [InlineData("GetStreamUri")]
     [InlineData("SetSynchronizationPoint")]
@@ -346,10 +420,12 @@ public class OnvifResponderTests
     [Fact]
     public void Every_port_has_its_camera()
     {
-        Assert.Equal([8581, 8582, 8583, 8584, 8585, 8586, 8587, 8588], SimulatedCamera.ByPort.Keys.Order());
+        Assert.Equal([8581, 8582, 8583, 8584, 8585, 8586, 8587, 8588, 8589, 8590], SimulatedCamera.ByPort.Keys.Order());
         Assert.Same(SimulatedCamera.Cam1, SimulatedCamera.ByPort[8581]);
         Assert.Same(SimulatedCamera.Cam2, SimulatedCamera.ByPort[8582]);
         Assert.Same(SimulatedCamera.Secure, SimulatedCamera.ByPort[8583]);
+        Assert.Same(SimulatedCamera.Gop15, SimulatedCamera.ByPort[8589]);
+        Assert.Same(SimulatedCamera.Deaf15, SimulatedCamera.ByPort[8590]);
     }
 
     [Fact]

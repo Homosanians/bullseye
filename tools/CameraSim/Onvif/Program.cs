@@ -16,6 +16,10 @@ using Bullseye.Tools.CameraSim.Onvif;
 //   CAMERASIM_ONVIF_RTSP_PORT  the RTSP port named in stream addresses, default 8554.
 //   CAMERASIM_ONVIF_MOVED_PORT the port of the moved camera (cam1 again, on a port cameras use other
 //                              than 80), default 8899. It does not follow the first port.
+//   CAMERASIM_SWITCHED_CLIPS   where encode.sh put the GOP-15 clips, default /media/gop15. Without them
+//                              the gop15 and deaf15 cameras answer ONVIF and have no streams.
+//   CAMERASIM_SWITCHED_PORT    the first of the four local ports their streams are served on, default
+//                              8600: gop15/main, gop15/sub, deaf15/main, deaf15/sub (see mediamtx.yml).
 //   CAMERASIM_ONVIF_HTTPS_PORT the port of the HTTPS camera (cam1 again, over HTTPS with a self-signed
 //                              certificate made at start), default 8443. It does not follow the first port.
 //   CAMERASIM_ONVIF_HTTPS_CERTIFICATE  "first" (the default) or "second": which of the two certificates
@@ -34,9 +38,26 @@ int rtspPort = int.Parse(Setting("CAMERASIM_ONVIF_RTSP_PORT", "8554"), CultureIn
 int movedPort = int.Parse(Setting("CAMERASIM_ONVIF_MOVED_PORT", SimulatedCamera.MovedPort.ToString(CultureInfo.InvariantCulture)), CultureInfo.InvariantCulture);
 bool discovery = Setting("CAMERASIM_ONVIF_DISCOVERY", "0") is "1" or "true";
 
+// The streams of the GOP-15 cameras (gop15, deaf15), cut from the clips encode.sh made, each
+// served on its own local port for the camera container's ffmpeg to publish. Only where the clips are.
+string switchedClips = Setting("CAMERASIM_SWITCHED_CLIPS", "/media/gop15");
+int switchedPort = int.Parse(Setting("CAMERASIM_SWITCHED_PORT", "8600"), CultureInfo.InvariantCulture);
+var switched = new Dictionary<string, SwitchedFeed>(StringComparer.Ordinal);
+if (args is not ["--check"] && Directory.Exists(switchedClips))
+{
+    foreach (string path in (string[])["gop15/main", "gop15/sub", "deaf15/main", "deaf15/sub"])
+    {
+        switched[path] = new SwitchedFeed(path, SwitchedFeed.Load(switchedClips, path.Split('/')[1]));
+    }
+}
+
 Dictionary<int, OnvifResponder> responders = SimulatedCamera.ByPort.ToDictionary(
     pair => firstPort + pair.Key - SimulatedCamera.FirstPort,
-    pair => new OnvifResponder(pair.Value, TimeProvider.System) { RtspPort = rtspPort });
+    pair => new OnvifResponder(pair.Value, TimeProvider.System)
+    {
+        RtspPort = rtspPort,
+        KeyframeAsked = profile => switched.GetValueOrDefault(profile.RtspPath)?.RequestKeyframe(),
+    });
 if (!responders.TryAdd(movedPort, new OnvifResponder(SimulatedCamera.Moved, TimeProvider.System) { RtspPort = rtspPort }))
 {
     Console.Error.WriteLine($"CAMERASIM_ONVIF_MOVED_PORT {movedPort} is one of the other cameras' ports.");
@@ -150,9 +171,16 @@ foreach ((int port, OnvifResponder responder) in responders.OrderBy(pair => pair
 
 using var stop = new CancellationTokenSource();
 Task probes = discovery ? AnswerProbesAsync(responders, stop.Token) : Task.CompletedTask;
+Task[] streams = [.. switched.Values.Select((stream, i) => stream.ServeAsync(new IPEndPoint(IPAddress.Loopback, switchedPort + i), stop.Token))];
+foreach ((SwitchedFeed stream, int i) in switched.Values.Select((stream, i) => (stream, i)))
+{
+    Console.WriteLine($"  {stream.Name} on 127.0.0.1:{switchedPort + i}");
+}
+
 await app.RunAsync();
 await stop.CancelAsync();
 await probes;
+await Task.WhenAll(streams);
 return 0;
 
 // The request as text, or null when it is larger than a camera would take. A SOAP request of the

@@ -1,4 +1,4 @@
-# Cameras on port 8554. Anyone may read cam1 and cam2; secure/ needs the test user,
+# Cameras on port 8554. Anyone may read cam1, cam2, gop15 and deaf15; secure/ needs the test user,
 # asked for with digest authentication. Publishing is for the ffmpeg processes below only.
 rtspAuthMethods: [digest]
 authMethod: internal
@@ -12,7 +12,7 @@ authInternalUsers:
   - user: any
     permissions:
       - action: read
-        path: '~^cam[0-9]+/'
+        path: '~^(cam[0-9]+|gop15|deaf15)/'
   - user: viewer
     pass: sim-password
     permissions:
@@ -49,6 +49,30 @@ paths:
     runOnInit: >-
       ffmpeg -hide_banner -loglevel warning -re -stream_loop -1 -i /media/sub265.mkv
       -map 0 -c copy -f rtsp -rtsp_transport tcp rtsp://localhost:8554/cam2/sub
+    runOnInitRestart: yes
+
+  # The GOP-15 cameras: one keyframe in 15 s. The ONVIF simulator plays their streams from the
+  # clips encode.sh made and sends a keyframe when gop15 is asked for one (SetSynchronizationPoint);
+  # deaf15's are never asked. Read from its local ports and published without re-encoding.
+  gop15/main:
+    runOnInit: >-
+      ffmpeg -hide_banner -loglevel warning -use_wallclock_as_timestamps 1
+      -f h264 -i tcp://127.0.0.1:8600 -c copy -f rtsp -rtsp_transport tcp rtsp://localhost:8554/gop15/main
+    runOnInitRestart: yes
+  gop15/sub:
+    runOnInit: >-
+      ffmpeg -hide_banner -loglevel warning -use_wallclock_as_timestamps 1
+      -f h264 -i tcp://127.0.0.1:8601 -c copy -f rtsp -rtsp_transport tcp rtsp://localhost:8554/gop15/sub
+    runOnInitRestart: yes
+  deaf15/main:
+    runOnInit: >-
+      ffmpeg -hide_banner -loglevel warning -use_wallclock_as_timestamps 1
+      -f h264 -i tcp://127.0.0.1:8602 -c copy -f rtsp -rtsp_transport tcp rtsp://localhost:8554/deaf15/main
+    runOnInitRestart: yes
+  deaf15/sub:
+    runOnInit: >-
+      ffmpeg -hide_banner -loglevel warning -use_wallclock_as_timestamps 1
+      -f h264 -i tcp://127.0.0.1:8603 -c copy -f rtsp -rtsp_transport tcp rtsp://localhost:8554/deaf15/sub
     runOnInitRestart: yes
 
   # cam1/sub again, behind a login.

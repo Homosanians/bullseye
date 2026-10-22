@@ -95,7 +95,7 @@ public static class DeviceApi
     /// Trusts the certificate the camera presented instead of its trusted one: the one
     /// the box saw, when it is the one the user was shown. The body's fingerprint only names which.
     /// </summary>
-    private static async Task<IResult> TrustCertificateAsync(string id, HttpContext context, CameraStore cameras, CameraCertificates certificates, SettingsStore settings, MediaLink link, ILoggerFactory loggers)
+    private static async Task<IResult> TrustCertificateAsync(string id, HttpContext context, CameraStore cameras, CameraCertificates certificates, SettingsStore settings, MediaLink link, KeyframeRequests keyframes, ILoggerFactory loggers)
     {
         JsonBody.Read<TrustCertificateRequest> body = await JsonBody.ReadAsync<TrustCertificateRequest>(context, MaxBodyBytes).ConfigureAwait(false);
         if (body.Problem is not null)
@@ -132,6 +132,8 @@ public static class DeviceApi
         ILogger logger = loggers.CreateLogger(ControlLog.ApiCategory);
         string user = UserOf(context);
         ControlLog.CertificateTrusted(logger, user, outcome.Certificate!.Sha256, id);
+        // A camera turned off for keyframes because its certificate was refused is asked again.
+        keyframes.Forget(id);
         MediaLinkSnapshot known = link.Snapshot;
         if (cameras.Find(id) is not { } camera)
         {
@@ -242,7 +244,7 @@ public static class DeviceApi
         return Results.Ok(Model(camera, known.Reachable ? known.Status : null, settings.Snapshot().Resolve(id).Settings));
     }
 
-    private static async Task<IResult> ReplaceLoginAsync(string id, HttpContext context, CameraStore cameras, MediaLink link, ILoggerFactory loggers)
+    private static async Task<IResult> ReplaceLoginAsync(string id, HttpContext context, CameraStore cameras, MediaLink link, KeyframeRequests keyframes, ILoggerFactory loggers)
     {
         JsonBody.Read<DeviceLoginModel> body = await JsonBody.ReadAsync<DeviceLoginModel>(context, MaxBodyBytes).ConfigureAwait(false);
         if (body.Problem is not null)
@@ -301,6 +303,7 @@ public static class DeviceApi
         ILogger logger = loggers.CreateLogger(ControlLog.ApiCategory);
         string user = UserOf(context);
         ControlLog.CameraLoginReplaced(logger, id, user);
+        keyframes.Forget(id);
         link.Changed();
         return Results.NoContent();
     }

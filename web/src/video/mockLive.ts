@@ -41,7 +41,8 @@ const DESCRIBED_DEVICE = 'gate';
 
 /** What the mocked box does with a socket to this address. */
 export function mockLiveScript(url: string): MockLiveScript {
-  const match = /\/devices\/([^/]+)\/live\/(main|sub)$/.exec(url);
+  // A stream switched to asks for a keyframe (`?keyframe=1`): the query changes nothing here.
+  const match = /\/devices\/([^/]+)\/live\/(main|sub)(?:\?[^/]*)?$/.exec(url);
   const init = STREAMS[match?.[2] ?? ''];
   if (!match || !init || decodeURIComponent(match[1] ?? '') !== DESCRIBED_DEVICE) {
     return { kind: 'no-stream' };

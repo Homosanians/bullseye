@@ -19,6 +19,8 @@ import { HOVER_PREPARE_MS } from './LiveTile';
  */
 
 const LIVE = 'ws://localhost:3000/api/v1/devices';
+/** A socket's address without its query: a stream switched to asks for a keyframe (`?keyframe=1`). */
+const bare = (url: string) => url.split('?')[0] ?? url;
 const INIT = { type: 'init', codec: 'avc1.64001E', width: 640, height: 360, startMs: 1_000_000 };
 
 function subscribe(onChange: () => void) {
@@ -70,7 +72,7 @@ function renderRoute() {
   const socketOf = (device: string, stream = 'sub') =>
     waitFor(() => {
       const url = `${LIVE}/${device}/live/${stream}`;
-      const socket = sockets.opened.findLast((candidate) => candidate.url === url);
+      const socket = sockets.opened.findLast((candidate) => bare(candidate.url) === url);
       if (!socket) throw new Error(`no socket to ${url}`);
       return socket;
     });
@@ -180,7 +182,7 @@ test('tabbing across the grid opens no main stream for the tiles it passes', asy
   });
   await later(HOVER_PREPARE_MS + 100);
 
-  expect(sockets.opened.filter((socket) => socket.url.endsWith('/live/main'))).toEqual([]);
+  expect(sockets.opened.filter((socket) => bare(socket.url).endsWith('/live/main'))).toEqual([]);
 });
 
 test('a tile opens large on main, with its name as the heading, and Escape takes the focus back to it', async () => {
@@ -262,7 +264,8 @@ test('the focus given back on the way out opens no main stream again', async () 
   await waitFor(() => {
     expect(screen.getByRole('button', { name: 'Show Gate large' })).toHaveFocus();
   });
-  const mains = () => sockets.opened.filter((socket) => socket.url.endsWith('/gate/live/main'));
+  const mains = () =>
+    sockets.opened.filter((socket) => bare(socket.url).endsWith('/gate/live/main'));
 
   const before = mains().length;
   await later(HOVER_PREPARE_MS + 100);
@@ -304,12 +307,12 @@ test('the view can be linked to: a reload opens the camera on main, and the thum
   // Long enough for every tile on screen to have connected. This environment has no layout,
   // so every thumbnail counts as on screen (a browser connects only the ones in view).
   await later(SHOW_DELAY_MS + 500);
-  const urls = sockets.opened.map((socket) => socket.url);
+  const urls = sockets.opened.map((socket) => bare(socket.url));
   expect(urls.filter((url) => url.endsWith('/live/main'))).toEqual([`${LIVE}/gate/live/main`]);
   // The camera shown large was asked for its sub stream first, to show at once (Task 37's
   // lead-in); the mocked box sends it no picture, so it was given up for main.
   expect(urls.filter((url) => url.endsWith('/live/sub'))).toHaveLength(10);
-  const lead = sockets.opened.filter((socket) => socket.url === `${LIVE}/gate/live/sub`);
+  const lead = sockets.opened.filter((socket) => bare(socket.url) === `${LIVE}/gate/live/sub`);
   expect(lead).toHaveLength(1);
   expect(lead[0]?.closed).toBe(true);
 });
@@ -337,7 +340,9 @@ test('the thumbnails beside the view keep their streams, and keep them on the wa
   await user.keyboard('{Escape}');
   await later(HIDE_DELAY_MS + 100);
   expect(yard.closed).toBe(false);
-  expect(sockets.opened.filter((socket) => socket.url === `${LIVE}/yard/live/sub`)).toHaveLength(1);
+  expect(
+    sockets.opened.filter((socket) => bare(socket.url) === `${LIVE}/yard/live/sub`),
+  ).toHaveLength(1);
 });
 
 // ---------- The frame of the one-camera view (Task 44) ----------
@@ -450,7 +455,7 @@ test('the control bar works from the keyboard: pause, LQ/HQ and full screen', as
     // HQ again: main is asked for anew, through the same hand-over.
     await waitFor(() => {
       expect(
-        sockets.opened.filter((socket) => socket.url === `${LIVE}/gate/live/main`),
+        sockets.opened.filter((socket) => bare(socket.url) === `${LIVE}/gate/live/main`),
       ).toHaveLength(2);
     });
 
@@ -623,7 +628,7 @@ test('beside the view, thumbnails play the sub stream whatever the grid chose, a
   await waitFor(() => {
     expect(
       sockets.opened
-        .filter((socket) => socket.url === `${LIVE}/yard/live/main`)
+        .filter((socket) => bare(socket.url) === `${LIVE}/yard/live/main`)
         .every((socket) => socket.closed),
     ).toBe(true);
   });

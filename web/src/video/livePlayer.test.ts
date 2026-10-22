@@ -9,6 +9,7 @@ import {
 } from './fakes';
 import {
   LivePlayer,
+  askingKeyframe,
   CLOCK_AGREEMENT_MS,
   LEAD_IN_LIMIT_MS,
   PREPARE_IDLE_MS,
@@ -144,10 +145,12 @@ test('the server’s burst goes through the queue into a media source of the str
     ...frames.map((frame) => frame.byteLength),
   ]);
   expect(source.buffer.overlapping).toBe(0);
-  expect(names()).toEqual(['connecting', 'playing']);
+  // The test's playhead stays at 0 while 2 s are buffered: the picture catches up by speed, said so, no jump.
+  expect(names()).toEqual(['connecting', 'playing', 'catchingUp']);
+  expect(videos[0].seeks).toEqual([]);
   expect(fronts).toEqual([0]);
   expect(videos[0].src).toBe('blob:1');
-  expect(videos[0].plays).toBe(1);
+  expect(videos[0].plays).toBeGreaterThanOrEqual(1);
   expect(videos[1].src).toBe('');
 });
 
@@ -420,7 +423,7 @@ test('a switch to main keeps the sub picture on screen, playing, until main is l
 
   player.switchTo(MAIN);
   expect(opened).toHaveLength(2);
-  expect(at(1).url).toBe(MAIN);
+  expect(at(1).url).toBe(askingKeyframe(MAIN));
   // Main joined at its keyframe 1.52 s before the moment on screen; its cached group arrives.
   const main = describesAt(made, 1, 1_008_000);
   feed(main, 50, 50);
@@ -448,7 +451,13 @@ test('a switch to main keeps the sub picture on screen, playing, until main is l
   vi.advanceTimersByTime(RETIRE_MS);
   expect(videos[0].src).toBe('');
   expect(revoke).toHaveBeenCalledExactlyOnceWith('blob:1');
-  expect(states.map(([state]) => state)).toEqual(['connecting', 'playing', 'playing']);
+  // The sub picture fell behind its edge while the test fed it: it said so, rather than jump.
+  expect(states.map(([state]) => state)).toEqual([
+    'connecting',
+    'playing',
+    'catchingUp',
+    'playing',
+  ]);
 });
 
 test('main that this device cannot play leaves the sub picture as it is, and says why', () => {
@@ -563,7 +572,7 @@ test('back to sub is the same hand-over the other way', () => {
   videos[1].present(1.64);
 
   player.switchTo(SUB);
-  expect(at(2).url).toBe(SUB);
+  expect(at(2).url).toBe(askingKeyframe(SUB));
   // Sub's newest keyframe was at 1 008 000 too; its group arrives into the element behind.
   feed(describesAt({ at, sources }, 2, 1_008_000), 50, 50);
   const sentTo = videos[0].seeks.at(-1) ?? NaN;
@@ -587,7 +596,7 @@ test('a switch asked for during a reconnect of the sub stream takes the element 
   expect(at(1).closed).toBe(true);
   expect(revoke).toHaveBeenCalledWith('blob:2');
   expect(videos[0].src).toBe('blob:1');
-  expect(at(2).url).toBe(MAIN);
+  expect(at(2).url).toBe(askingKeyframe(MAIN));
   feed(describesAt({ at, sources }, 2, 1_009_000), 50, 50);
   videos[1].seeked(1.6);
   // The front is fed no longer and its buffer ends at 1 010 000: main is shown once decoded.
@@ -891,7 +900,7 @@ test('a camera opened on main shows its sub stream first, and main takes over fr
   made.videos[0].seeked(0.5);
 
   // The sub picture is there: main is opened behind it, for the hand-over.
-  expect(made.opened.map((socket) => socket.url)).toEqual([SUB, MAIN]);
+  expect(made.opened.map((socket) => socket.url)).toEqual([SUB, askingKeyframe(MAIN)]);
   expect(sub.socket.closed).toBe(false);
   expect(made.fronts).toEqual([0]);
 });
@@ -934,7 +943,7 @@ test('a lead-in whose media flows is kept past the second until its picture, how
 
   made.videos[0].readyState = 2;
   made.videos[0].seeked(14.5);
-  expect(made.opened.map((socket) => socket.url)).toEqual([SUB, MAIN]);
+  expect(made.opened.map((socket) => socket.url)).toEqual([SUB, askingKeyframe(MAIN)]);
 });
 
 test('a lead-in this device cannot play is skipped, and so is one for another stream asked for meanwhile', () => {
@@ -952,4 +961,76 @@ test('a lead-in this device cannot play is skipped, and so is one for another st
   elsewhere.videos[0].readyState = 2;
   elsewhere.videos[0].seeked(0.5);
   expect(elsewhere.opened.every((socket) => socket.url === SUB)).toBe(true);
+});
+
+// ---------- Long groups of pictures (Task 49) ----------
+
+test('a start with nothing on screen does not ask for a keyframe; a stream switched to does', () => {
+  const plain = tile();
+  plain.player.start();
+
+  expect(plain.opened.map((socket) => socket.url)).toEqual([SUB]);
+  expect(askingKeyframe('ws://box/live/sub?ticket=1')).toBe(
+    'ws://box/live/sub?ticket=1&keyframe=1',
+  );
+});
+
+test('while a slow switch goes on, the sub picture that falls behind catches up by speed and says so, never by a jump', () => {
+  const made = onSub();
+  const { player, videos, names, sub } = made;
+  player.switchTo(MAIN);
+  // Main joined at its keyframe eight seconds before the moment on screen, and takes long to decode.
+  const main = describesAt(made, 1, 1_001_520);
+  feed(main, 200, 400);
+  // The sub picture plays up to the moment main was sent to, is held there as long as it may
+  // be, and plays on by itself.
+  for (const at of [9.56, 9.6, 9.64, 9.68, 9.72, 9.76]) {
+    videos[0].present(at);
+    vi.advanceTimersByTime(40);
+  }
+  vi.advanceTimersByTime(HOLD_LIMIT_MS + 80);
+  expect(made.failures.at(-1)?.[1]).toBe('slow');
+  expect(names().at(-1)).toBe('playing');
+  const seeksOfSub = videos[0].seeks.length;
+
+  // The sub picture stalls (the decoder is busy with main) while two seconds of it come in.
+  feed(sub, 50, 400, 250);
+  videos[0].emit('waiting');
+
+  expect(videos[0].seeks).toHaveLength(seeksOfSub);
+  expect(videos[0].playbackRate).toBe(PATIENT_RATE);
+  expect(names().at(-1)).toBe('catchingUp');
+
+  // Played faster to its edge: live again, without a jump.
+  videos[0].playTo(12 - 0.5);
+  feed(sub, 1, 400, 300);
+  expect(videos[0].seeks).toHaveLength(seeksOfSub);
+  expect(names().at(-1)).toBe('playing');
+});
+
+test('main that took over is patient: a stall, and a lag later too, catch up by speed and say so, never by a jump', () => {
+  const made = onSub();
+  const { player, videos, fronts, names } = made;
+  player.switchTo(MAIN);
+  const main = describesAt(made, 1, 1_008_000);
+  feed(main, 50, 50);
+  videos[1].seeked(1.64);
+  videos[0].present(9.56);
+  expect(fronts).toEqual([0, 1]);
+  videos[1].playTo(1.64);
+
+  // Main stalls right after it took over while two seconds come in: by speed, said as catching up.
+  feed(main, 50, 50, 50);
+  videos[1].emit('waiting');
+  expect(videos[1].seeks).toHaveLength(1);
+  expect(names().at(-1)).toBe('catchingUp');
+  videos[1].playTo(4 - 0.5);
+  feed(main, 1, 50, 100);
+  expect(names().at(-1)).toBe('playing');
+
+  // Later, a picture seconds behind catches up by speed again: no live picture jumps while it says live.
+  vi.advanceTimersByTime(60_000);
+  feed(main, 25, 50, 101);
+  expect(videos[1].seeks).toHaveLength(1);
+  expect(names().at(-1)).not.toBe('playing');
 });

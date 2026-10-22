@@ -153,12 +153,12 @@ public sealed class GrpcMediaCore : IMediaCore, IDisposable
         await CallAsync(options => _client.StopPreviewAsync(new Wire.StopPreviewRequest { PreviewId = previewId }, options), CallTimeout, cancellation).ConfigureAwait(false);
     }
 
-    public Task<WebSocket> OpenLiveAsync(string camera, string stream, string ticket, CancellationToken cancellation)
+    public Task<WebSocket> OpenLiveAsync(string camera, string stream, string ticket, bool keyframeAsked, CancellationToken cancellation)
     {
         RequireId(camera, nameof(camera));
         RequireStream(stream);
         ArgumentNullException.ThrowIfNull(ticket);
-        return OpenSocketAsync("live", camera, stream, ticket, cancellation);
+        return OpenSocketAsync("live", camera, stream, ticket, keyframeAsked ? "keyframe=asked" : null, cancellation);
     }
 
     public Task<WebSocket> OpenPreviewAsync(string previewId, string stream, string ticket, CancellationToken cancellation)
@@ -166,7 +166,7 @@ public sealed class GrpcMediaCore : IMediaCore, IDisposable
         RequireId(previewId, nameof(previewId));
         RequireStream(stream);
         ArgumentNullException.ThrowIfNull(ticket);
-        return OpenSocketAsync("preview", previewId, stream, ticket, cancellation);
+        return OpenSocketAsync("preview", previewId, stream, ticket, query: null, cancellation);
     }
 
     /// <remarks>
@@ -241,14 +241,14 @@ public sealed class GrpcMediaCore : IMediaCore, IDisposable
     /// and the same check of the server as the control calls. Nothing of the browser's request
     /// (its cookies, its <c>Origin</c>, any <c>X-Forwarded-*</c>) is in it: this request is made here.
     /// </summary>
-    private async Task<WebSocket> OpenSocketAsync(string route, string id, string stream, string ticket, CancellationToken cancellation)
+    private async Task<WebSocket> OpenSocketAsync(string route, string id, string stream, string ticket, string? query, CancellationToken cancellation)
     {
         var socket = new ClientWebSocket();
         socket.Options.HttpVersion = HttpVersion.Version11;
         socket.Options.HttpVersionPolicy = HttpVersionPolicy.RequestVersionExact;
         socket.Options.CollectHttpResponseDetails = true;
         socket.Options.SetRequestHeader("Authorization", "Bearer " + ticket);
-        var address = new UriBuilder(_address) { Scheme = "wss", Path = $"/{route}/{Uri.EscapeDataString(id)}/{Uri.EscapeDataString(stream)}" }.Uri;
+        var address = new UriBuilder(_address) { Scheme = "wss", Path = $"/{route}/{Uri.EscapeDataString(id)}/{Uri.EscapeDataString(stream)}", Query = query ?? string.Empty }.Uri;
         using var timeout = new CancellationTokenSource(CallTimeout, _time);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellation, timeout.Token);
         try

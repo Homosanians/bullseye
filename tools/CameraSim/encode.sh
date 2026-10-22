@@ -29,4 +29,42 @@ encode() {
 
 encode /media/main265.mkv 1280x720 2M -map 1:a -c:a aac -ar 16000 -ac 1 -b:a 32k
 encode /media/sub265.mkv 640x360 300k
+
+# The GOP-15 cameras (gop15, deaf15): H.264, 25 fps, one keyframe in 15 s, no B-frames. One
+# 15 s clip, encoded 25 times with its keyframe 15 frames (0.6 s) further on each time, the
+# pictures at the same frames: the simulator plays one and, asked for a keyframe, changes to
+# the one whose keyframe comes first (tools/CameraSim/Onvif/SwitchedFeed.cs). Annex-B with
+# access unit delimiters, which is where the simulator cuts frames.
+mkdir -p /media/gop15
+if [ ! -s /media/gop15/source.mkv ]; then
+  ffmpeg -hide_banner -loglevel warning -y -f lavfi -i "testsrc2=size=1280x720:rate=25" -frames:v 375 \
+    -c:v libx264 -qp 0 -preset ultrafast -pix_fmt yuv420p -f matroska /media/gop15/source.part
+  mv /media/gop15/source.part /media/gop15/source.mkv
+fi
+gop15() {
+  role="$1"
+  size="$2"
+  rate="$3"
+  off="$4"
+  out="/media/gop15/$role-o$off.h264"
+  if [ -s "$out" ]; then
+    return
+  fi
+
+  if [ "$off" -eq 0 ]; then
+    graph="[0:v]scale=$size,setpts=N/25/TB[v]"
+  else
+    graph="[0:v]split[a][b];[a]trim=start_frame=$off,setpts=PTS-STARTPTS[x];[b]trim=end_frame=$off,setpts=PTS-STARTPTS[y];[x][y]concat=n=2:v=1:a=0,scale=$size,setpts=N/25/TB[v]"
+  fi
+  ffmpeg -hide_banner -loglevel warning -y -i /media/gop15/source.mkv -filter_complex "$graph" -map "[v]" -frames:v 375 \
+    -c:v libx264 -preset ultrafast -bf 0 -g 375 -keyint_min 375 -sc_threshold 0 -b:v "$rate" -pix_fmt yuv420p \
+    -x264-params aud=1:repeat-headers=1 -f h264 "$out.part"
+  mv "$out.part" "$out"
+}
+off=0
+while [ "$off" -lt 375 ]; do
+  gop15 main 1280:720 2M "$off"
+  gop15 sub 640:360 300k "$off"
+  off=$((off + 15))
+done
 echo "CameraSim clips ready"

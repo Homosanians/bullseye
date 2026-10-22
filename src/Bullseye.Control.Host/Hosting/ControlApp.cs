@@ -115,6 +115,15 @@ public static class ControlApp
             services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory)));
         builder.Services.AddSingleton(services => new VideoMeasurements(services.GetRequiredService<Meter>()));
         builder.Services.AddSingleton(_ => new RecordingRelayLimit());
+        // Keyframe requests to cameras when a picture hands over to a stream (Task 49).
+        builder.Services.AddSingleton(services => new KeyframeRequests(
+            services.GetRequiredService<CameraStore>(),
+            services.GetRequiredService<OnvifConnector>(),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILoggerFactory>(),
+            services.GetRequiredService<VideoMeasurements>(),
+            // The stream's measured group of pictures, from the media core's last status: a short one is never asked.
+            (camera, stream) => KeyframeRequests.GopSecondsOf(services.GetRequiredService<MediaLink>().LastStatus, camera, stream)));
         builder.Services.AddSingleton(services => new HealthReport(
             services.GetRequiredService<MediaLink>(),
             services.GetRequiredService<CameraStore>(),

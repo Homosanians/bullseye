@@ -224,12 +224,33 @@ public sealed class GrpcMediaCoreTests : IDisposable
         await using MediaCoreTestServer server = await MediaCoreTestServer.StartAsync(IdentityFile);
         using GrpcMediaCore media = Client(server.Address);
 
-        using WebSocket socket = await media.OpenLiveAsync("gate", "sub", "ticket-2", CancellationToken.None);
+        using WebSocket socket = await media.OpenLiveAsync("gate", "sub", "ticket-2", false, CancellationToken.None);
         byte[] buffer = new byte[256];
         WebSocketReceiveResult received = await socket.ReceiveAsync(buffer, CancellationToken.None);
 
         Assert.Equal("gate/sub Bearer ticket-2", Encoding.UTF8.GetString(buffer, 0, received.Count));
         Assert.All(server.Calls.ClientCertificates, hash => Assert.Equal(OwnHash(), hash));
+    }
+
+    [Theory]
+    [InlineData(true, "?keyframe=asked")]
+    [InlineData(false, "")]
+    public async Task A_live_stream_for_which_the_camera_was_asked_for_a_keyframe_says_so_to_the_media_core(bool asked, string query)
+    {
+        await using MediaCoreTestServer server = await MediaCoreTestServer.StartAsync(IdentityFile);
+        string? seen = null;
+        server.Calls.Live = async (context, _, _) =>
+        {
+            seen = context.Request.QueryString.Value;
+            using WebSocket core = await context.WebSockets.AcceptWebSocketAsync();
+            await core.CloseAsync(WebSocketCloseStatus.NormalClosure, null, CancellationToken.None);
+        };
+        using GrpcMediaCore media = Client(server.Address);
+
+        using WebSocket socket = await media.OpenLiveAsync("gate", "main", "ticket-3", asked, CancellationToken.None);
+        await socket.ReceiveAsync(new byte[16], CancellationToken.None);
+
+        Assert.Equal(query, seen);
     }
 
     [Theory]
@@ -249,7 +270,7 @@ public sealed class GrpcMediaCoreTests : IDisposable
         await Assert.ThrowsAsync<ArgumentException>(() => media.GetExtentAsync(new Wire.ExtentRequest { CameraId = id }, CancellationToken.None));
         await Assert.ThrowsAsync<ArgumentException>(() => media.StartPreviewAsync(new Wire.PreviewRequest { PreviewId = id, WaitSeconds = 1 }, CancellationToken.None));
         await Assert.ThrowsAsync<ArgumentException>(() => media.StopPreviewAsync(id, CancellationToken.None));
-        await Assert.ThrowsAsync<ArgumentException>(() => media.OpenLiveAsync(id, "main", "ticket", CancellationToken.None));
+        await Assert.ThrowsAsync<ArgumentException>(() => media.OpenLiveAsync(id, "main", "ticket", false, CancellationToken.None));
         await Assert.ThrowsAsync<ArgumentException>(() => media.GetSegmentAsync(id, "main", 1, "ticket", null, CancellationToken.None));
 
         Assert.Equal(0, server.Calls.Requests);
@@ -264,7 +285,7 @@ public sealed class GrpcMediaCoreTests : IDisposable
         await using MediaCoreTestServer server = await MediaCoreTestServer.StartAsync(IdentityFile);
         using GrpcMediaCore media = Client(server.Address);
 
-        await Assert.ThrowsAsync<ArgumentException>(() => media.OpenLiveAsync("gate", stream, "ticket", CancellationToken.None));
+        await Assert.ThrowsAsync<ArgumentException>(() => media.OpenLiveAsync("gate", stream, "ticket", false, CancellationToken.None));
         await Assert.ThrowsAsync<ArgumentException>(() => media.GetSegmentAsync("gate", stream, 1, "ticket", null, CancellationToken.None));
 
         Assert.Equal(0, server.Calls.Requests);
