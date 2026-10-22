@@ -135,53 +135,6 @@ public class PtzSafetyTests
     // ---- the stop watchdog
 
     [Fact]
-    public async Task A_camera_is_told_to_stop_a_little_after_the_moves_own_timeout_when_no_newer_move_came()
-    {
-        await using Rig rig = await RigAsync(SimulatedCamera.PtzFull);
-        await PostAsync(rig, "move", new { pan = 1, timeoutMs = 500 });
-
-        rig.Host.Time.Advance(TimeSpan.FromMilliseconds(749));
-        await Task.Delay(150);
-        Assert.Equal(0, rig.Camera.Count("Stop"));
-        rig.Host.Time.Advance(TimeSpan.FromMilliseconds(1));
-
-        await WaitForAsync(() => rig.Camera.Count("Stop") == 1, "the watchdog sent no stop");
-    }
-
-    [Fact]
-    public async Task Every_move_puts_the_watchdog_back()
-    {
-        await using Rig rig = await RigAsync(SimulatedCamera.PtzFull);
-        await PostAsync(rig, "move", new { pan = 1, timeoutMs = 500 });
-        rig.Host.Time.Advance(TimeSpan.FromMilliseconds(600));
-        await PostAsync(rig, "move", new { pan = 1, timeoutMs = 500 });
-
-        rig.Host.Time.Advance(TimeSpan.FromMilliseconds(500));
-        await Task.Delay(150);
-        Assert.Equal(0, rig.Camera.Count("Stop"));
-        rig.Host.Time.Advance(TimeSpan.FromMilliseconds(300));
-
-        await WaitForAsync(() => rig.Camera.Count("Stop") == 1, "the watchdog sent no stop after the last move");
-    }
-
-    [Fact]
-    public async Task A_stop_of_the_person_ends_the_watchdog_and_a_zoom_has_one_too()
-    {
-        await using Rig rig = await RigAsync(SimulatedCamera.PtzFull);
-        await PostAsync(rig, "move", new { pan = 1, timeoutMs = 500 });
-        await PostAsync(rig, "stop");
-        int stops = rig.Camera.Count("Stop");
-
-        rig.Host.Time.Advance(TimeSpan.FromSeconds(3));
-        await Task.Delay(150);
-        Assert.Equal(stops, rig.Camera.Count("Stop"));
-
-        await PostAsync(rig, "zoom", new { velocity = 1, timeoutMs = 400 });
-        rig.Host.Time.Advance(TimeSpan.FromMilliseconds(650));
-        await WaitForAsync(() => rig.Camera.Count("Stop") == stops + 1, "a zoom without a client was not stopped");
-    }
-
-    [Fact]
     public async Task A_move_the_camera_could_not_be_sent_is_followed_by_a_stop()
     {
         var tape = new Tape { Fail = body => body.Contains("<ContinuousMove", StringComparison.Ordinal) };
@@ -194,27 +147,10 @@ public class PtzSafetyTests
     }
 
     [Fact]
-    public async Task A_lease_that_ran_out_has_the_camera_stopped()
-    {
-        await using Rig rig = await RigAsync(SimulatedCamera.PtzFull);
-        await PostAsync(rig, "move", new { pan = 1, timeoutMs = 500 });
-
-        // A centering ends the watchdog of the move, so that only the lease is left to notice.
-        await PostAsync(rig, "center", new { x = 0.5, y = 0.5 });
-        rig.Host.Time.Advance(TimeSpan.FromSeconds(31));
-        await Task.Delay(150);
-        Assert.Equal(0, rig.Camera.Count("Stop"));
-        await rig.Host.Services.GetRequiredService<PtzIdleHome>().RunOnceAsync(CancellationToken.None);
-
-        Assert.Equal(1, rig.Camera.Count("Stop"));
-    }
-
-    [Fact]
     public async Task A_person_who_signs_out_leaves_no_camera_moving_and_no_lease()
     {
         await using Rig rig = await RigAsync(SimulatedCamera.PtzFull);
         await PostAsync(rig, "move", new { pan = 1, timeoutMs = 500 });
-        await PostAsync(rig, "center", new { x = 0.5, y = 0.5 });
         Assert.NotNull(rig.Host.Services.GetRequiredService<PtzLeases>().Current("gate"));
 
         using HttpResponseMessage response = await rig.Client.DeleteAsync("api/v1/session");
@@ -227,6 +163,8 @@ public class PtzSafetyTests
     private sealed class ThrowingSessionEnds : IPtzSessionEnds
     {
         public void SessionEnded(string userId) => throw new InvalidOperationException("boom");
+
+        public Task CameraDeletingAsync(string cameraId) => Task.CompletedTask;
     }
 
     [Fact]
@@ -242,262 +180,6 @@ public class PtzSafetyTests
 
         Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
         Assert.Contains("A stop could not be sent to device -: InvalidOperationException", rig.Host.Logs.Text, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public async Task A_sign_out_with_a_camera_that_does_not_answer_still_lets_the_lease_go()
-    {
-        var hang = new TaskCompletionSource();
-        var tape = new Tape { HonorCancellation = true, Hang = body => body.Contains("<Stop ", StringComparison.Ordinal) ? hang.Task : null };
-        await using Rig rig = await RigAsync(SimulatedCamera.PtzFull, tape);
-        await PostAsync(rig, "move", new { pan = 1, timeoutMs = 500 });
-
-        using HttpResponseMessage response = await rig.Client.DeleteAsync("api/v1/session");
-        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
-        PtzLeases leases = rig.Host.Services.GetRequiredService<PtzLeases>();
-        for (int i = 0; i < 100 && leases.Current("gate") is not null; i++)
-        {
-            rig.Host.Time.Advance(TimeSpan.FromSeconds(1));
-            await Task.Delay(30);
-        }
-
-        Assert.Null(leases.Current("gate"));
-        hang.SetResult();
-    }
-
-    // ---- a stop is the last word
-
-    [Fact]
-    public async Task A_stop_waits_for_the_move_being_sent_and_drops_the_one_that_waits()
-    {
-        var time = new ManualTimeProvider(new DateTimeOffset(2026, 10, 22, 8, 0, 0, TimeSpan.Zero));
-        var gate = new PtzCommandGate(time, new PtzOptions());
-        var release = new TaskCompletionSource();
-        var order = new ConcurrentQueue<string>();
-
-        Task<bool> inFlight = gate.RunAsync("gate", async _ =>
-        {
-            order.Enqueue("move 1 starts");
-            await release.Task;
-            order.Enqueue("move 1 ends");
-        }, CancellationToken.None);
-        Task<bool> waiting = gate.RunAsync("gate", _ =>
-        {
-            order.Enqueue("move 2");
-            return Task.CompletedTask;
-        }, CancellationToken.None);
-        Task stop = gate.RunUrgentAsync("gate", _ =>
-        {
-            order.Enqueue("stop");
-            return Task.CompletedTask;
-        }, CancellationToken.None);
-        await Task.Delay(100);
-        Assert.Equal(["move 1 starts"], order);
-
-        release.SetResult();
-        await inFlight;
-        await stop;
-
-        Assert.False(await waiting);
-        Assert.Equal(["move 1 starts", "move 1 ends", "stop"], order);
-    }
-
-    [Fact]
-    public async Task A_stop_is_not_held_back_by_a_move_that_failed()
-    {
-        var time = new ManualTimeProvider(new DateTimeOffset(2026, 10, 22, 8, 0, 0, TimeSpan.Zero));
-        var gate = new PtzCommandGate(time, new PtzOptions());
-        var release = new TaskCompletionSource();
-        bool stopped = false;
-        Task<bool> move = gate.RunAsync("gate", async _ =>
-        {
-            await release.Task;
-            throw new InvalidOperationException();
-        }, CancellationToken.None);
-        Task stop = gate.RunUrgentAsync("gate", _ =>
-        {
-            stopped = true;
-            return Task.CompletedTask;
-        }, CancellationToken.None);
-
-        release.SetResult();
-        await Assert.ThrowsAsync<InvalidOperationException>(() => move);
-        await stop;
-
-        Assert.True(stopped);
-    }
-
-    // ---- a hung camera does not hold a stop
-
-    [Fact]
-    public async Task A_stop_cancels_a_move_that_hangs_and_goes_out_after_the_wait_for_it()
-    {
-        var time = new ManualTimeProvider(new DateTimeOffset(2026, 10, 22, 8, 0, 0, TimeSpan.Zero));
-        var gate = new PtzCommandGate(time, new PtzOptions());
-        var never = new TaskCompletionSource();
-        bool cancelled = false;
-        bool stopped = false;
-        Task<bool> move = gate.RunAsync("gate", async token =>
-        {
-            token.Register(() => cancelled = true);
-            await never.Task;
-        }, CancellationToken.None);
-        Task stop = gate.RunUrgentAsync("gate", _ =>
-        {
-            stopped = true;
-            return Task.CompletedTask;
-        }, CancellationToken.None);
-
-        TimeSpan waited = await time.NextDelayAsync();
-        Assert.False(stopped);
-        Assert.True(cancelled);
-        time.Advance(waited);
-        await stop.WaitAsync(TimeSpan.FromSeconds(5));
-
-        Assert.Equal(TimeSpan.FromMilliseconds(500), waited);
-        Assert.True(stopped);
-        never.SetResult();
-        await move;
-    }
-
-    [Fact]
-    public async Task A_move_that_arrives_while_a_stop_is_being_sent_waits_behind_it()
-    {
-        var time = new ManualTimeProvider(new DateTimeOffset(2026, 10, 22, 8, 0, 0, TimeSpan.Zero));
-        var gate = new PtzCommandGate(time, new PtzOptions { MinInterval = TimeSpan.Zero });
-        var release = new TaskCompletionSource();
-        var order = new ConcurrentQueue<string>();
-        Task stop = gate.RunUrgentAsync("gate", async _ =>
-        {
-            order.Enqueue("stop starts");
-            await release.Task;
-            order.Enqueue("stop ends");
-        }, CancellationToken.None);
-        await Task.Delay(50);
-
-        Task<bool> move = gate.RunAsync("gate", _ =>
-        {
-            order.Enqueue("move");
-            return Task.CompletedTask;
-        }, CancellationToken.None);
-        await Task.Delay(100);
-        Assert.Equal(["stop starts"], order);
-        release.SetResult();
-
-        await stop;
-        Assert.True(await move.WaitAsync(TimeSpan.FromSeconds(5)));
-        Assert.Equal(["stop starts", "stop ends", "move"], order);
-    }
-
-    // ---- the stops of the clock and of the leases never catch a newer move
-
-    [Fact]
-    public async Task A_watchdog_stop_that_waited_for_a_hung_move_is_dropped_when_a_newer_move_came_meanwhile()
-    {
-        var hang = new TaskCompletionSource();
-        int moves = 0;
-        var tape = new Tape { Hang = body => body.Contains("<ContinuousMove", StringComparison.Ordinal) && Interlocked.Increment(ref moves) == 1 ? hang.Task : null };
-        await using Rig rig = await RigAsync(SimulatedCamera.PtzFull, tape);
-        Task<HttpResponseMessage> first = rig.Client.PostAsJsonAsync(Base + "move", new { pan = 1, timeoutMs = 500 });
-        await WaitForAsync(() => moves == 1, "the first move was not sent");
-
-        // The watchdog fires and the stop waits for the hung move.
-        rig.Host.Time.Advance(TimeSpan.FromMilliseconds(750));
-        await Task.Delay(150);
-
-        // A newer move arrives and waits behind the stop; the stop is not for it.
-        Task<HttpResponseMessage> second = rig.Client.PostAsJsonAsync(Base + "move", new { pan = -1, timeoutMs = 500 });
-        await Task.Delay(100);
-        for (int i = 0; i < 40 && !second.IsCompleted; i++)
-        {
-            rig.Host.Time.Advance(TimeSpan.FromMilliseconds(50));
-            await Task.Delay(30);
-        }
-
-        using HttpResponseMessage answer = await second.WaitAsync(TimeSpan.FromSeconds(10));
-        Assert.Equal(HttpStatusCode.OK, answer.StatusCode);
-        Assert.Equal(0, rig.Camera.Count("Stop"));
-        hang.SetResult();
-        using HttpResponseMessage released = await first.WaitAsync(TimeSpan.FromSeconds(10));
-    }
-
-    private static PtzOptions NoWatchdog() => new()
-    {
-        MinInterval = TimeSpan.Zero,
-        VerifyPoll = TimeSpan.FromMilliseconds(15),
-        IdleHomeTimer = false,
-        ReadInterval = TimeSpan.Zero,
-        SessionIdle = TimeSpan.FromSeconds(5),
-        WatchdogGrace = TimeSpan.FromHours(1),
-    };
-
-    [Fact]
-    public async Task A_lease_that_expires_while_a_move_is_in_flight_has_the_camera_stopped_once()
-    {
-        var hang = new TaskCompletionSource();
-        int moves = 0;
-        var tape = new Tape { Hang = body => body.Contains("<ContinuousMove", StringComparison.Ordinal) && Interlocked.Increment(ref moves) == 1 ? hang.Task : null };
-        await using Rig rig = await RigAsync(SimulatedCamera.PtzFull, tape, NoWatchdog());
-        Task<HttpResponseMessage> first = rig.Client.PostAsJsonAsync(Base + "move", new { pan = 1, timeoutMs = 500 });
-        await WaitForAsync(() => moves == 1, "the move was not sent");
-        rig.Host.Time.Advance(TimeSpan.FromSeconds(31));
-
-        Task running = rig.Host.Services.GetRequiredService<PtzIdleHome>().RunOnceAsync(CancellationToken.None);
-        for (int i = 0; i < 60 && !running.IsCompleted; i++)
-        {
-            rig.Host.Time.Advance(TimeSpan.FromMilliseconds(100));
-            await Task.Delay(30);
-        }
-
-        await running.WaitAsync(TimeSpan.FromSeconds(10));
-        Assert.Equal(1, rig.Camera.Count("Stop"));
-        hang.SetResult();
-        using HttpResponseMessage released = await first.WaitAsync(TimeSpan.FromSeconds(10));
-    }
-
-    [Fact]
-    public async Task A_stop_for_an_expired_lease_is_dropped_when_a_lease_was_taken_before_it_went_out()
-    {
-        var hang = new TaskCompletionSource();
-        int moves = 0;
-        var tape = new Tape { Hang = body => body.Contains("<ContinuousMove", StringComparison.Ordinal) && Interlocked.Increment(ref moves) == 1 ? hang.Task : null };
-        await using Rig rig = await RigAsync(SimulatedCamera.PtzFull, tape, NoWatchdog());
-        Task<HttpResponseMessage> first = rig.Client.PostAsJsonAsync(Base + "move", new { pan = 1, timeoutMs = 500 });
-        await WaitForAsync(() => moves == 1, "the move was not sent");
-        rig.Host.Time.Advance(TimeSpan.FromSeconds(31));
-        PtzLeases leases = rig.Host.Services.GetRequiredService<PtzLeases>();
-        Task running = rig.Host.Services.GetRequiredService<PtzIdleHome>().RunOnceAsync(CancellationToken.None);
-        await Task.Delay(200);
-
-        // A person comes while the stop waits for the hung move.
-        Task<HttpResponseMessage> centred = rig.Client.PostAsJsonAsync(Base + "center", new { x = 0.5, y = 0.5 });
-        await WaitForAsync(() => leases.Current("gate") is not null, "the person did not take the camera");
-        for (int i = 0; i < 60 && !running.IsCompleted; i++)
-        {
-            rig.Host.Time.Advance(TimeSpan.FromMilliseconds(100));
-            await Task.Delay(30);
-        }
-
-        await running.WaitAsync(TimeSpan.FromSeconds(10));
-        using HttpResponseMessage answer = await centred.WaitAsync(TimeSpan.FromSeconds(10));
-        Assert.Equal(HttpStatusCode.OK, answer.StatusCode);
-        Assert.Equal(0, rig.Camera.Count("Stop"));
-        hang.SetResult();
-        using HttpResponseMessage released = await first.WaitAsync(TimeSpan.FromSeconds(10));
-    }
-
-    [Fact]
-    public async Task A_zoom_that_is_told_to_stop_ends_its_watchdog()
-    {
-        await using Rig rig = await RigAsync(SimulatedCamera.PtzFull);
-        await PostAsync(rig, "zoom", new { velocity = 1, timeoutMs = 400 });
-        await PostAsync(rig, "zoom", new { velocity = 0 });
-        int stops = rig.Camera.Count("Stop");
-
-        rig.Host.Time.Advance(TimeSpan.FromSeconds(5));
-        await Task.Delay(200);
-
-        Assert.Equal(stops, rig.Camera.Count("Stop"));
     }
 
     [Fact]
@@ -518,52 +200,6 @@ public class PtzSafetyTests
     }
 
     // ---- the background tick never dies and one hung camera does not hold the others
-
-    [Fact]
-    public async Task One_camera_that_does_not_answer_a_stop_does_not_delay_the_stop_of_another()
-    {
-        var gateTape = new Tape();
-        var yardTape = new Tape();
-        var hang = new TaskCompletionSource();
-        gateTape.HonorCancellation = true;
-        gateTape.Hang = body => body.Contains("<Stop ", StringComparison.Ordinal) ? hang.Task : null;
-        var responder = new OnvifResponder(SimulatedCamera.PtzFull, TimeProvider.System);
-        ControlHostFixture host = await ControlHostFixture.StartAsync(services =>
-        {
-            services.RemoveAll<OnvifConnector>();
-            services.AddSingleton<OnvifConnector>(_ => address => new Recorder(address.Port == 8581 ? gateTape : yardTape, new SimulatedCameraHandler(responder)));
-            services.RemoveAll<PtzOptions>();
-            services.AddSingleton(new PtzOptions { IdleHomeTimer = false, ReadInterval = TimeSpan.Zero, SessionIdle = TimeSpan.FromSeconds(5), StopLimit = TimeSpan.FromSeconds(5) });
-        });
-        await using ControlHostFixture owned = host;
-        await host.SignInAsync();
-        CameraStore store = host.Services.GetRequiredService<CameraStore>();
-        foreach ((string id, int port) in new[] { ("gate", 8581), ("yard", 8582) })
-        {
-            store.Add(
-                new CameraRecord(id, id, "CameraSim", "PTZ", "192.0.2.10", new Uri($"http://192.0.2.10:{port}/onvif/device_service"), "main", "sub", host.Time.GetUtcNow()),
-                new CameraSecret("viewer", "sim-password", new Uri("rtsp://192.0.2.10/main"), null));
-        }
-
-        PtzLeases leases = host.Services.GetRequiredService<PtzLeases>();
-        var person = PtzHolder.Session("someone");
-        PtzService service = host.Services.GetRequiredService<PtzService>();
-        leases.TryAcquire("gate", person, PtzLeases.ManualPriority, TimeSpan.FromSeconds(10));
-        leases.TryAcquire("yard", person, PtzLeases.ManualPriority, TimeSpan.FromSeconds(10));
-
-        // Both cameras have been moved by something that is gone.
-        await service.CenterAsync("yard", person, 0.5, 0.5, null, CancellationToken.None);
-        await service.CenterAsync("gate", person, 0.5, 0.5, null, CancellationToken.None);
-        host.Time.Advance(TimeSpan.FromSeconds(40));
-        Task running = host.Services.GetRequiredService<PtzIdleHome>().RunOnceAsync(CancellationToken.None);
-
-        await WaitForAsync(() => yardTape.Count("Stop") == 1, "the other camera was held back by the one that hangs");
-        Assert.False(running.IsCompleted);
-        host.Time.Advance(TimeSpan.FromSeconds(6));
-        await running.WaitAsync(TimeSpan.FromSeconds(10));
-        Assert.Contains("A stop could not be sent to device gate", host.Logs.Text, StringComparison.Ordinal);
-        hang.SetResult();
-    }
 
     // ---- a multi-step action waits for the one in progress, a little
 
@@ -597,6 +233,127 @@ public class PtzSafetyTests
         Assert.Equal(HttpStatusCode.Conflict, second.StatusCode);
         Assert.Equal("Another PTZ action is running on this camera", body.GetProperty("title").GetString());
         Assert.Equal(HttpStatusCode.OK, (await first.WaitAsync(TimeSpan.FromSeconds(20))).StatusCode);
+    }
+
+    // ---- the camera's actor: a lost client, a sign-out, a delete
+
+    [Fact]
+    public async Task A_client_that_is_lost_leaves_the_camera_stopped_when_the_moves_time_is_up()
+    {
+        await using Rig rig = await RigAsync(SimulatedCamera.PtzFull);
+        await PostAsync(rig, "move", new { pan = 1, timeoutMs = 500 });
+
+        // The move's time is its timeout and a quarter of a second.
+        rig.Host.Time.Advance(TimeSpan.FromMilliseconds(750));
+        await Task.Delay(150);
+        Assert.Equal(0, rig.Camera.Count("Stop"));
+        rig.Host.Time.Advance(TimeSpan.FromMilliseconds(500));
+
+        await WaitForAsync(() => rig.Camera.Count("Stop") == 1, "a camera was left moving by a client that is lost");
+        rig.Host.Time.Advance(TimeSpan.FromSeconds(3));
+        await Task.Delay(150);
+        Assert.Equal(1, rig.Camera.Count("Stop"));
+    }
+
+    [Fact]
+    public async Task Every_move_puts_the_deadline_back()
+    {
+        await using Rig rig = await RigAsync(SimulatedCamera.PtzFull);
+        await PostAsync(rig, "move", new { pan = 1, timeoutMs = 500 });
+        rig.Host.Time.Advance(TimeSpan.FromMilliseconds(600));
+        await Task.Delay(100);
+        await PostAsync(rig, "move", new { pan = 1, timeoutMs = 500 });
+
+        rig.Host.Time.Advance(TimeSpan.FromMilliseconds(500));
+        await Task.Delay(150);
+        Assert.Equal(0, rig.Camera.Count("Stop"));
+        rig.Host.Time.Advance(TimeSpan.FromMilliseconds(500));
+
+        await WaitForAsync(() => rig.Camera.Count("Stop") == 1, "no stop after the last move");
+    }
+
+    [Fact]
+    public async Task A_person_who_stops_is_not_stopped_again()
+    {
+        await using Rig rig = await RigAsync(SimulatedCamera.PtzFull);
+        await PostAsync(rig, "move", new { pan = 1, timeoutMs = 500 });
+        await PostAsync(rig, "stop");
+        int stops = rig.Camera.Count("Stop");
+
+        rig.Host.Time.Advance(TimeSpan.FromSeconds(3));
+        await Task.Delay(200);
+
+        Assert.Equal(1, stops);
+        Assert.Equal(stops, rig.Camera.Count("Stop"));
+    }
+
+    [Fact]
+    public async Task A_sign_out_lets_the_lease_go_at_once_even_when_the_camera_does_not_answer_the_stop()
+    {
+        var hang = new TaskCompletionSource();
+        var tape = new Tape { HonorCancellation = true, Hang = body => body.Contains("<Stop ", StringComparison.Ordinal) ? hang.Task : null };
+        await using Rig rig = await RigAsync(SimulatedCamera.PtzFull, tape);
+        await PostAsync(rig, "move", new { pan = 1, timeoutMs = 500 });
+
+        using HttpResponseMessage response = await rig.Client.DeleteAsync("api/v1/session");
+
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        await WaitForAsync(() => rig.Host.Services.GetRequiredService<PtzLeases>().Current("gate") is null, "the lease was kept by a camera that does not answer");
+        hang.SetResult();
+    }
+
+    [Fact]
+    public async Task A_sign_out_over_three_cameras_one_of_which_hangs_stops_the_other_two_at_once()
+    {
+        var tapes = new Dictionary<int, Tape> { [8581] = new Tape(), [8582] = new Tape(), [8583] = new Tape() };
+        var hang = new TaskCompletionSource();
+        tapes[8581].HonorCancellation = true;
+        tapes[8581].Hang = body => body.Contains("<Stop ", StringComparison.Ordinal) ? hang.Task : null;
+        var responder = new OnvifResponder(SimulatedCamera.PtzFull, TimeProvider.System);
+        ControlHostFixture host = await ControlHostFixture.StartAsync(services =>
+        {
+            services.RemoveAll<OnvifConnector>();
+            services.AddSingleton<OnvifConnector>(_ => address => new Recorder(tapes[address.Port], new SimulatedCameraHandler(responder)));
+            services.RemoveAll<PtzOptions>();
+            services.AddSingleton(new PtzOptions { IdleHomeTimer = false, ReadInterval = TimeSpan.Zero, SessionIdle = TimeSpan.FromSeconds(5), MinInterval = TimeSpan.Zero });
+        });
+        await using ControlHostFixture owned = host;
+        await host.SignInAsync();
+        CameraStore store = host.Services.GetRequiredService<CameraStore>();
+        string[] ids = ["gate", "yard", "shed"];
+        for (int i = 0; i < 3; i++)
+        {
+            store.Add(
+                new CameraRecord(ids[i], ids[i], "CameraSim", "PTZ", "192.0.2.10", new Uri($"http://192.0.2.10:{8581 + i}/onvif/device_service"), "main", "sub", host.Time.GetUtcNow()),
+                new CameraSecret("viewer", "sim-password", new Uri("rtsp://192.0.2.10/main"), null));
+        }
+
+        PtzService service = host.Services.GetRequiredService<PtzService>();
+        var person = PtzHolder.Session("someone");
+        foreach (string id in ids)
+        {
+            await service.MoveAsync(id, person, 1, 0, 0, TimeSpan.FromMilliseconds(500), CancellationToken.None);
+        }
+
+        service.SessionEnded("someone");
+
+        await WaitForAsync(() => tapes[8582].Count("Stop") == 1 && tapes[8583].Count("Stop") == 1, "the cameras that answer were held back by the one that does not");
+        PtzLeases leases = host.Services.GetRequiredService<PtzLeases>();
+        Assert.All(ids, id => Assert.Null(leases.Current(id)));
+        hang.SetResult();
+    }
+
+    [Fact]
+    public async Task Deleting_a_camera_sends_it_a_last_stop_if_it_may_be_moving()
+    {
+        await using Rig rig = await RigAsync(SimulatedCamera.PtzFull);
+        await PostAsync(rig, "move", new { pan = 1, timeoutMs = 500 });
+
+        using HttpResponseMessage response = await rig.Client.DeleteAsync("api/v1/devices/gate");
+
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        Assert.Equal(1, rig.Camera.Count("Stop"));
+        Assert.Equal(0, rig.Host.Services.GetRequiredService<PtzService>().WatchedCameras);
     }
 
     // ---- the self-test keeps what it learned

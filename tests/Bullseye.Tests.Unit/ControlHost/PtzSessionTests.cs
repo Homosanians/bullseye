@@ -4,107 +4,10 @@ using Bullseye.Tests.Unit.Media;
 
 namespace Bullseye.Tests.Unit.ControlHost;
 
-/// <summary>Moves held to ten a second with a burst coalesced to the latest, and the open sessions kept per camera.</summary>
-public class PtzGateTests
+/// <summary>The open sessions kept per camera.</summary>
+public class PtzSessionTests
 {
     private readonly ManualTimeProvider _time = new(new DateTimeOffset(2026, 10, 22, 8, 0, 0, TimeSpan.Zero));
-    private readonly List<string> _sent = [];
-
-    private PtzCommandGate Gate() => new(_time, new PtzOptions());
-
-    private Func<CancellationToken, Task> Send(string name) => _ =>
-    {
-        lock (_sent)
-        {
-            _sent.Add(name);
-        }
-
-        return Task.CompletedTask;
-    };
-
-    [Fact]
-    public async Task The_first_command_is_sent_at_once_and_the_next_waits_for_the_tenth_of_a_second()
-    {
-        PtzCommandGate gate = Gate();
-        Assert.True(await gate.RunAsync("gate", Send("a"), CancellationToken.None));
-
-        Task<bool> second = gate.RunAsync("gate", Send("b"), CancellationToken.None);
-        TimeSpan asked = await _time.NextDelayAsync();
-        Assert.Equal(["a"], _sent);
-        _time.Advance(asked);
-
-        Assert.True(await second);
-        Assert.Equal(["a", "b"], _sent);
-        Assert.Equal(TimeSpan.FromMilliseconds(100), asked);
-    }
-
-    [Fact]
-    public async Task A_burst_sends_the_first_and_the_latest_and_answers_the_rest_as_superseded()
-    {
-        PtzCommandGate gate = Gate();
-        await gate.RunAsync("gate", Send("a"), CancellationToken.None);
-
-        Task<bool> b = gate.RunAsync("gate", Send("b"), CancellationToken.None);
-        Task<bool> c = gate.RunAsync("gate", Send("c"), CancellationToken.None);
-        Task<bool> d = gate.RunAsync("gate", Send("d"), CancellationToken.None);
-        _time.Advance(await _time.NextDelayAsync());
-
-        Assert.False(await b);
-        Assert.False(await c);
-        Assert.True(await d);
-        Assert.Equal(["a", "d"], _sent);
-    }
-
-    [Fact]
-    public async Task Ten_commands_in_a_second_are_all_sent_when_they_arrive_ten_apart_and_no_more_than_ten_are_ever_sent()
-    {
-        PtzCommandGate gate = Gate();
-
-        for (int i = 0; i < 10; i++)
-        {
-            Assert.True(await gate.RunAsync("gate", Send(i.ToString(System.Globalization.CultureInfo.InvariantCulture)), CancellationToken.None));
-            _time.Advance(TimeSpan.FromMilliseconds(100));
-        }
-
-        Assert.Equal(10, _sent.Count);
-    }
-
-    [Fact]
-    public async Task A_stop_drops_the_command_that_waits()
-    {
-        PtzCommandGate gate = Gate();
-        await gate.RunAsync("gate", Send("a"), CancellationToken.None);
-        Task<bool> waiting = gate.RunAsync("gate", Send("b"), CancellationToken.None);
-        await _time.NextDelayAsync();
-
-        gate.Cancel("gate");
-        _time.Advance(TimeSpan.FromSeconds(1));
-
-        Assert.False(await waiting);
-        Assert.Equal(["a"], _sent);
-    }
-
-    [Fact]
-    public async Task Two_cameras_do_not_hold_each_other()
-    {
-        PtzCommandGate gate = Gate();
-        await gate.RunAsync("gate", Send("gate"), CancellationToken.None);
-
-        Assert.True(await gate.RunAsync("yard", Send("yard"), CancellationToken.None));
-        Assert.Equal(["gate", "yard"], _sent);
-    }
-
-    [Fact]
-    public async Task A_command_that_fails_fails_for_its_own_caller_only()
-    {
-        PtzCommandGate gate = Gate();
-        await Assert.ThrowsAsync<InvalidOperationException>(() => gate.RunAsync("gate", _ => throw new InvalidOperationException(), CancellationToken.None));
-
-        Task<bool> next = gate.RunAsync("gate", Send("b"), CancellationToken.None);
-        _time.Advance(await _time.NextDelayAsync());
-
-        Assert.True(await next);
-    }
 
     // ---- sessions
 

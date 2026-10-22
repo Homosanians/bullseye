@@ -32,39 +32,24 @@ public sealed class PtzIdleHome(PtzLeases leases, PtzService service, PtzSession
             ControlLog.PtzReturnHomeFailed(_logger, "-", kind);
         }
 
-        await StopExpiredAsync(cancellationToken).ConfigureAwait(false);
+        StopExpired();
         await ReturnHomeAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>
-    /// A lease of a person or a rule that ran out: whoever held it may be gone with the camera still moving. The stops go out four at a time, each with a limit
-    /// of its own, so one hung camera does not hold the others back.
-    /// </summary>
-    private async Task StopExpiredAsync(CancellationToken cancellationToken)
+    /// <summary>A lease of a person or a rule that ran out: whoever held it may be gone with the camera still moving. Each camera's actor is told and does the rest.</summary>
+    private void StopExpired()
     {
-        try
+        foreach ((string camera, long epoch) in leases.TakeExpired())
         {
-            await Parallel.ForEachAsync(
-                leases.TakeExpired(),
-                new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = cancellationToken },
-                async (expired, token) =>
-                {
-                    using var limit = new CancellationTokenSource(options.StopLimit, time);
-                    using var linked = CancellationTokenSource.CreateLinkedTokenSource(limit.Token, token);
-                    try
-                    {
-                        await service.StopExpiredAsync(expired.Camera, expired.Epoch, linked.Token).ConfigureAwait(false);
-                    }
-                    catch (Exception error) when (error is not OperationCanceledException || !token.IsCancellationRequested)
-                    {
-                        string kind = error.GetType().Name;
-                        ControlLog.PtzStopFailed(_logger, expired.Camera, kind);
-                    }
-                }).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            // Stopping.
+            try
+            {
+                service.StopExpired(camera, epoch);
+            }
+            catch (Exception error) when (error is not OperationCanceledException)
+            {
+                string kind = error.GetType().Name;
+                ControlLog.PtzStopFailed(_logger, camera, kind);
+            }
         }
     }
 

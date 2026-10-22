@@ -24,7 +24,11 @@ public readonly record struct PtzHolder(PtzHolderKind Kind, string Id)
 }
 
 /// <summary>One lease: control of a camera's PTZ for a while.</summary>
-public sealed record PtzLease(PtzHolder Holder, int Priority, DateTimeOffset ExpiresAt);
+public sealed record PtzLease(PtzHolder Holder, int Priority, DateTimeOffset ExpiresAt)
+{
+    /// <summary>How many leases the camera had had when this one was taken: a move made under it is stopped by its expiry only if no newer lease made a newer move.</summary>
+    public long Epoch { get; init; }
+}
 
 /// <summary>The answer to a request for a lease. <see cref="Held"/> is the lease that stands in the way when the request was refused; <see cref="Replaced"/> is the live lease of another holder that a granted request took over.</summary>
 public readonly record struct PtzLeaseResult(bool Granted, PtzLease? Held, PtzLease? Lease, PtzLease? Replaced = null);
@@ -75,12 +79,13 @@ public sealed class PtzLeases(TimeProvider time)
                 return new PtzLeaseResult(false, held, null);
             }
 
-            var lease = new PtzLease(holder, priority, now + timeToLive);
+            long epoch = _epochs.GetValueOrDefault(camera) + 1;
+            var lease = new PtzLease(holder, priority, now + timeToLive) { Epoch = epoch };
             PtzLease? replaced = held is not null && held.Holder != holder ? held : null;
             _leases[camera] = lease;
             _idleSince.Remove(camera);
             _expired.Remove(camera);
-            _epochs[camera] = _epochs.GetValueOrDefault(camera) + 1;
+            _epochs[camera] = epoch;
             return new PtzLeaseResult(true, null, lease, replaced);
         }
     }

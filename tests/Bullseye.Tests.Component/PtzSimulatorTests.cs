@@ -80,7 +80,6 @@ public sealed class PtzSimulatorTests : IDisposable
             store,
             sessions,
             new PtzLeases(TimeProvider.System),
-            new PtzCommandGate(TimeProvider.System, options),
             new PtzReadGate(TimeProvider.System, new PtzOptions { ReadInterval = TimeSpan.Zero }),
             [new HomePresetUsers(settings)],
             new NoPtzQuirkProfiles(),
