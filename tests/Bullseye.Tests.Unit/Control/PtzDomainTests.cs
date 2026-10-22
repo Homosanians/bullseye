@@ -199,6 +199,22 @@ public class PtzDomainTests
         Assert.Empty(merge.Presets);
     }
 
+    [Fact]
+    public void A_name_the_camera_gave_is_cleaned_of_control_characters_and_cut_to_length()
+    {
+        PresetMerge merge = PtzPresetMerge.Merge(
+            [],
+            [
+                new CameraPreset("1", "Door\u0001\u0007 \n", null),
+                new CameraPreset("2", new string('x', 200), null),
+                new CameraPreset("3", "\u0001\u0002", null),
+            ],
+            Now);
+
+        Assert.Equal(["Door", new string('x', 80), "Preset 3"], merge.Presets.OrderBy(preset => preset.Key, StringComparer.Ordinal).Select(preset => preset.Name));
+        Assert.All(merge.Presets, preset => Assert.DoesNotContain(preset.CameraName!, char.IsControl));
+    }
+
     [Theory]
     [InlineData("Front gate", "Preset003", true)]
     [InlineData("Front gate", "Front gate", false)]

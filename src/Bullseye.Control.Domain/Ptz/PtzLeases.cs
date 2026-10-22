@@ -26,8 +26,8 @@ public readonly record struct PtzHolder(PtzHolderKind Kind, string Id)
 /// <summary>One lease: control of a camera's PTZ for a while.</summary>
 public sealed record PtzLease(PtzHolder Holder, int Priority, DateTimeOffset ExpiresAt);
 
-/// <summary>The answer to a request for a lease. <see cref="Held"/> is the lease that stands in the way when the request was refused.</summary>
-public readonly record struct PtzLeaseResult(bool Granted, PtzLease? Held, PtzLease? Lease);
+/// <summary>The answer to a request for a lease. <see cref="Held"/> is the lease that stands in the way when the request was refused; <see cref="Replaced"/> is the live lease of another holder that a granted request took over.</summary>
+public readonly record struct PtzLeaseResult(bool Granted, PtzLease? Held, PtzLease? Lease, PtzLease? Replaced = null);
 
 /// <summary>
 /// Who may move a camera's PTZ now (spec, "PTZ lock"). A lease has a holder, a priority and a time to live; a request of a lower
@@ -59,6 +59,7 @@ public sealed class PtzLeases(TimeProvider time)
     private readonly Lock _gate = new();
     private readonly Dictionary<string, PtzLease> _leases = new(StringComparer.Ordinal);
     private readonly Dictionary<string, DateTimeOffset> _idleSince = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _expired = new(StringComparer.Ordinal);
 
     /// <summary>Takes or renews a lease on <paramref name="camera"/>.</summary>
     public PtzLeaseResult TryAcquire(string camera, PtzHolder holder, int priority, TimeSpan timeToLive)
@@ -74,9 +75,11 @@ public sealed class PtzLeases(TimeProvider time)
             }
 
             var lease = new PtzLease(holder, priority, now + timeToLive);
+            PtzLease? replaced = held is not null && held.Holder != holder ? held : null;
             _leases[camera] = lease;
             _idleSince.Remove(camera);
-            return new PtzLeaseResult(true, null, lease);
+            _expired.Remove(camera);
+            return new PtzLeaseResult(true, null, lease, replaced);
         }
     }
 
@@ -143,11 +146,41 @@ public sealed class PtzLeases(TimeProvider time)
         }
     }
 
+    /// <summary>
+    /// The cameras whose leases of a person or a rule ran out since the last call. A camera whose holder was lost may still be moving, so
+    /// the caller sends it a stop.
+    /// </summary>
+    public IReadOnlyList<string> TakeExpired()
+    {
+        lock (_gate)
+        {
+            Sweep(time.GetUtcNow());
+            string[] cameras = [.. _expired];
+            _expired.Clear();
+            return cameras;
+        }
+    }
+
+    /// <summary>The cameras a holder holds a live lease on.</summary>
+    public IReadOnlyList<string> HeldBy(PtzHolder holder)
+    {
+        lock (_gate)
+        {
+            Sweep(time.GetUtcNow());
+            return [.. _leases.Where(pair => pair.Value.Holder == holder).Select(pair => pair.Key)];
+        }
+    }
+
     private void Sweep(DateTimeOffset now)
     {
         foreach ((string camera, PtzLease lease) in _leases.Where(pair => pair.Value.ExpiresAt <= now).ToList())
         {
             _leases.Remove(camera);
+            if (lease.Holder.Kind != PtzHolderKind.System)
+            {
+                _expired.Add(camera);
+            }
+
             Ended(camera, lease, lease.ExpiresAt);
         }
     }

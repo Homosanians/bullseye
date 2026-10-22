@@ -52,6 +52,15 @@ public sealed class PtzOptions
     /// <summary>How long one call to a camera may take.</summary>
     public TimeSpan CallLimit { get; init; } = TimeSpan.FromSeconds(15);
 
+    /// <summary>How long after a move's own timeout the camera is told to stop if no newer move came: a lost client must never leave a camera moving.</summary>
+    public TimeSpan WatchdogGrace { get; init; } = TimeSpan.FromMilliseconds(250);
+
+    /// <summary>
+    /// Reads of one camera's capabilities or presets are coalesced to this: a read that comes while one is being made shares it, and one that comes
+    /// within this time of the last shares its answer (two a second). Zero joins reads in flight only.
+    /// </summary>
+    public TimeSpan ReadInterval { get; init; } = TimeSpan.FromMilliseconds(500);
+
     /// <summary>False keeps the timer of the move home after idle time from running, for a test that calls it by hand.</summary>
     public bool IdleHomeTimer { get; init; } = true;
 
@@ -179,6 +188,43 @@ public sealed class PtzSessions(PtzConnect connect, TimeProvider time, PtzOption
         }
     }
 
+    /// <summary>Closes the sessions that have been idle too long. Called on a tick, so a camera nobody drives any more does not keep a connection.</summary>
+    public int Sweep()
+    {
+        var expired = new List<Entry>();
+        DateTimeOffset now = time.GetUtcNow();
+        lock (_gate)
+        {
+            foreach ((string id, Entry entry) in _sessions.ToList())
+            {
+                if (now - entry.LastUsed > options.SessionIdle)
+                {
+                    _sessions.Remove(id);
+                    expired.Add(entry);
+                }
+            }
+        }
+
+        foreach (Entry entry in expired)
+        {
+            entry.Opened.Dispose();
+        }
+
+        return expired.Count;
+    }
+
+    /// <summary>The number of sessions open now.</summary>
+    public int Open
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _sessions.Count;
+            }
+        }
+    }
+
     /// <summary>Forgets the session of a camera: the next use opens a new one.</summary>
     public void Invalidate(string cameraId)
     {
@@ -241,7 +287,8 @@ public sealed class PtzSessions(PtzConnect connect, TimeProvider time, PtzOption
 /// <summary>
 /// Holds moves of one camera to ten a second. A command that arrives while one is being sent, or too soon after one, waits; of
 /// several that wait only the latest is sent and the others are answered as superseded (a held joystick resends, so the
-/// latest says all there is to say). A stop is never held: <see cref="Cancel"/> drops what waits.
+/// latest says all there is to say). A stop is never held back by the interval, but it never overtakes a move that is being sent:
+/// <see cref="RunUrgentAsync"/> drops what waits, lets the send in flight finish, and only then sends, so the camera's last word is the stop.
 /// </summary>
 public sealed class PtzCommandGate(TimeProvider time, PtzOptions options)
 {
@@ -255,6 +302,9 @@ public sealed class PtzCommandGate(TimeProvider time, PtzOptions options)
         public DateTimeOffset NextAllowed { get; set; }
 
         public Pending? Waiting { get; set; }
+
+        /// <summary>Completes when the send in flight is over, however it ended; null when none is.</summary>
+        public TaskCompletionSource? InFlight { get; set; }
     }
 
     private sealed record Pending(Func<CancellationToken, Task> Send, TaskCompletionSource<bool> Done, CancellationToken Token);
@@ -264,14 +314,14 @@ public sealed class PtzCommandGate(TimeProvider time, PtzOptions options)
     {
         State state;
         TaskCompletionSource<bool>? done = null;
-        bool now;
+        TaskCompletionSource? mine = null;
         lock (_gate)
         {
             state = _cameras.TryGetValue(camera, out State? known) ? known : _cameras[camera] = new State();
-            now = !state.Draining && time.GetUtcNow() >= state.NextAllowed;
-            if (now)
+            if (!state.Draining && time.GetUtcNow() >= state.NextAllowed)
             {
                 state.Draining = true;
+                mine = state.InFlight = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             }
             else
             {
@@ -286,7 +336,7 @@ public sealed class PtzCommandGate(TimeProvider time, PtzOptions options)
             }
         }
 
-        if (!now)
+        if (mine is null)
         {
             return await done!.Task.ConfigureAwait(false);
         }
@@ -300,6 +350,7 @@ public sealed class PtzCommandGate(TimeProvider time, PtzOptions options)
         {
             lock (_gate)
             {
+                state.InFlight = null;
                 state.NextAllowed = time.GetUtcNow() + options.MinInterval;
                 if (state.Waiting is null)
                 {
@@ -310,7 +361,38 @@ public sealed class PtzCommandGate(TimeProvider time, PtzOptions options)
                     _ = Task.Run(() => DrainAsync(state), CancellationToken.None);
                 }
             }
+
+            mine.TrySetResult();
         }
+    }
+
+    /// <summary>
+    /// Sends a stop (or anything else that must come last): what waits is dropped, the send in flight is waited for, then this is sent at once.
+    /// A move that failed does not hold it back.
+    /// </summary>
+    public async Task RunUrgentAsync(string camera, Func<CancellationToken, Task> send, CancellationToken cancellationToken)
+    {
+        Task? inFlight = null;
+        lock (_gate)
+        {
+            if (_cameras.TryGetValue(camera, out State? state))
+            {
+                if (state.Waiting is { } waiting)
+                {
+                    state.Waiting = null;
+                    waiting.Done.TrySetResult(false);
+                }
+
+                inFlight = state.InFlight?.Task;
+            }
+        }
+
+        if (inFlight is not null)
+        {
+            await inFlight.WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        await send(cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>Drops the command that waits for its turn, if there is one.</summary>
@@ -349,6 +431,7 @@ public sealed class PtzCommandGate(TimeProvider time, PtzOptions options)
                 await Task.Delay(wait, time).ConfigureAwait(false);
             }
 
+            TaskCompletionSource flight;
             lock (_gate)
             {
                 if (!ReferenceEquals(state.Waiting, next))
@@ -357,6 +440,7 @@ public sealed class PtzCommandGate(TimeProvider time, PtzOptions options)
                 }
 
                 state.Waiting = null;
+                flight = state.InFlight = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             }
 
             try
@@ -372,7 +456,100 @@ public sealed class PtzCommandGate(TimeProvider time, PtzOptions options)
 
             lock (_gate)
             {
+                state.InFlight = null;
                 state.NextAllowed = time.GetUtcNow() + options.MinInterval;
+            }
+
+            flight.TrySetResult();
+        }
+    }
+}
+
+/// <summary>
+/// Coalesces the reads of one camera that ask the camera something (its capabilities, its presets): at most two a second. A read that comes
+/// while one is in flight shares it; one that comes within <see cref="PtzOptions.ReadInterval"/> of the last shares its answer. A write
+/// to the camera calls <see cref="Invalidate"/>, so what follows it is read afresh. An answer that failed is shared by those who waited for
+/// it and kept by none.
+/// </summary>
+public sealed class PtzReadGate(TimeProvider time, PtzOptions options)
+{
+    private readonly Lock _gate = new();
+    private readonly Dictionary<string, Entry> _entries = new(StringComparer.Ordinal);
+
+    private sealed class Entry
+    {
+        public Task? InFlight { get; set; }
+
+        public object? Value { get; set; }
+
+        public DateTimeOffset At { get; set; }
+
+        public bool Has { get; set; }
+    }
+
+    public Task<T> ReadAsync<T>(string kind, string camera, Func<Task<T>> read)
+    {
+        string key = kind + "|" + camera;
+        lock (_gate)
+        {
+            if (!_entries.TryGetValue(key, out Entry? entry))
+            {
+                _entries[key] = entry = new Entry();
+            }
+
+            if (entry.InFlight is Task<T> shared)
+            {
+                return shared;
+            }
+
+            if (entry.Has && entry.Value is T cached && time.GetUtcNow() - entry.At < options.ReadInterval)
+            {
+                return Task.FromResult(cached);
+            }
+
+            Task<T> started = Track(entry, read);
+            entry.InFlight = started;
+            return started;
+        }
+    }
+
+    /// <summary>Forgets what was read of a camera, so that the next read goes to the camera.</summary>
+    public void Invalidate(string camera)
+    {
+        lock (_gate)
+        {
+            foreach ((string key, Entry entry) in _entries)
+            {
+                if (key.EndsWith("|" + camera, StringComparison.Ordinal))
+                {
+                    entry.Has = false;
+                    entry.Value = null;
+                }
+            }
+        }
+    }
+
+    private async Task<T> Track<T>(Entry entry, Func<Task<T>> read)
+    {
+        // Never inline: the caller sets the in-flight marker after this returns.
+        await Task.Yield();
+        try
+        {
+            T value = await read().ConfigureAwait(false);
+            lock (_gate)
+            {
+                entry.Value = value;
+                entry.Has = true;
+                entry.At = time.GetUtcNow();
+            }
+
+            return value;
+        }
+        finally
+        {
+            lock (_gate)
+            {
+                entry.InFlight = null;
             }
         }
     }

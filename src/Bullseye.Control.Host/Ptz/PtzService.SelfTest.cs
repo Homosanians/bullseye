@@ -26,21 +26,19 @@ public sealed partial class PtzService
     public async Task<PtzSelfTestReport> SelfTestAsync(string cameraId, string userId, CancellationToken cancellationToken)
     {
         CameraRecord camera = Camera(cameraId);
-        using IDisposable script = Script(cameraId);
         PtzHolder holder = PtzHolder.Session(userId + ":ptz-test");
-        PtzLeaseResult leased = leases.TryAcquire(cameraId, holder, SelfTestPriority, TimeSpan.FromSeconds(60));
-        if (!leased.Granted)
-        {
-            Lease(cameraId, holder, SelfTestPriority);
-        }
-
+        await LeaseAsync(cameraId, holder, SelfTestPriority, cancellationToken, TimeSpan.FromSeconds(60)).ConfigureAwait(false);
         try
         {
+            using IDisposable script = await ScriptAsync(cameraId, cancellationToken).ConfigureAwait(false);
+            DisarmWatchdog(cameraId);
+            reads.Invalidate(cameraId);
             IPtz ptz = await OpenAsync(camera, PtzOperation.SelfTest, cancellationToken).ConfigureAwait(false);
             return await RunSelfTestAsync(camera, ptz, cancellationToken).ConfigureAwait(false);
         }
         finally
         {
+            reads.Invalidate(cameraId);
             leases.Release(cameraId, holder);
         }
     }
@@ -63,6 +61,11 @@ public sealed partial class PtzService
         {
             notes.Add("The test ran out of time and stopped. What it had not reached is not offered.");
         }
+        catch (PtzProblemException failure) when (facts.HasLearned)
+        {
+            // Whatever stopped it, what was learned is kept, and nothing it had not reached is offered.
+            notes.Add($"The test stopped early: {failure.Title}. What it had not reached is not offered.");
+        }
         finally
         {
             // Put things back, whatever happened, with a little time of their own.
@@ -74,6 +77,11 @@ public sealed partial class PtzService
         if (facts.Overwrote)
         {
             notes.Add("The camera saved the test preset over one that was already there, and that preset now points at the place the test used. Nothing else of yours was touched. Do not save presets on this camera from Bullseye.");
+        }
+
+        if (facts.SetPresetAccepted == true && facts.SavedPresetListed != true && facts.TestPresetToken is null)
+        {
+            notes.Add("The camera took the test preset but its list could not be read afterwards, so a preset called 'Bullseye test' may remain on it.");
         }
 
         if (decided.LeftoverTestPreset is { } left)
@@ -193,6 +201,7 @@ public sealed partial class PtzService
         }
 
         facts.FreeSlotAvailable = true;
+        var known = before.Select(preset => preset.Token).ToHashSet(StringComparer.Ordinal);
         PtzStatus? here = await SettleAsync(id, ptz, token).ConfigureAwait(false);
         string? returned = null;
         bool saved = await Try(async () =>
@@ -205,8 +214,19 @@ public sealed partial class PtzService
         }
 
         facts.SetPresetAccepted = true;
-        IReadOnlyList<PtzPreset> after = await CallAsync(id, PtzOperation.ReadPresets, ptz.GetPresetsAsync, token).ConfigureAwait(false);
-        var known = before.Select(preset => preset.Token).ToHashSet(StringComparer.Ordinal);
+
+        // The token the camera named, if it is a new one, is the test preset's, whatever happens to the read-back.
+        if (returned is not null && !known.Contains(returned))
+        {
+            facts.TestPresetToken = returned;
+        }
+
+        IReadOnlyList<PtzPreset>? after = null;
+        if (!await Try(async () => after = await CallAsync(id, PtzOperation.ReadPresets, ptz.GetPresetsAsync, token).ConfigureAwait(false), () => { }).ConfigureAwait(false) || after is null)
+        {
+            return;
+        }
+
         PtzPreset[] added = [.. after.Where(preset => !known.Contains(preset.Token))];
         facts.SaveOverwroteExisting = returned is not null && known.Contains(returned);
         PtzPreset? created = returned is not null ? added.FirstOrDefault(preset => preset.Token == returned) : added.Length == 1 ? added[0] : null;
@@ -240,22 +260,21 @@ public sealed partial class PtzService
         if (removed)
         {
             facts.RemoveAccepted = true;
-            IReadOnlyList<PtzPreset> last = await CallAsync(id, PtzOperation.ReadPresets, ptz.GetPresetsAsync, token).ConfigureAwait(false);
-            facts.RemovedPresetGone = last.All(preset => preset.Token != created.Token);
-            if (facts.RemovedPresetGone == true)
+            IReadOnlyList<PtzPreset>? last = null;
+            if (await Try(async () => last = await CallAsync(id, PtzOperation.ReadPresets, ptz.GetPresetsAsync, token).ConfigureAwait(false), () => { }).ConfigureAwait(false) && last is not null)
             {
-                facts.TestPresetToken = null;
+                facts.RemovedPresetGone = last.All(preset => preset.Token != created.Token);
+                if (facts.RemovedPresetGone == true)
+                {
+                    facts.TestPresetToken = null;
+                }
             }
         }
     }
 
     private async Task HomeStepsAsync(string id, IPtz ptz, PtzNode node, SelfTestState facts, List<string> notes, CancellationToken token)
     {
-        if (!node.HomeSupported)
-        {
-            return;
-        }
-
+        // Tried whatever the node claims: a camera may do what it does not say, and one that says it does may not.
         if (facts.StatusReadable != true || facts.PositionChanged != true)
         {
             // Home can only be seen to work by seeing the camera move there.
@@ -330,10 +349,12 @@ public sealed partial class PtzService
         return away?.Position is { } there ? Point(there) : null;
     }
 
-    private async Task CleanUpAsync(string id, IPtz ptz, SelfTestState facts, List<string> notes, CancellationToken token)
+    private async Task CleanUpAsync(string id, IPtz opened, SelfTestState facts, List<string> notes, CancellationToken token)
     {
         try
         {
+            // A call that failed dropped the session it used: clean up through a fresh one.
+            IPtz ptz = await OpenOrNullAsync(Camera(id), PtzOperation.SelfTest, token).ConfigureAwait(false) ?? opened;
             await Try(() => CallAsync(id, PtzOperation.Stop, call => ptz.StopAsync(true, true, call), token), () => { }).ConfigureAwait(false);
 
             // A test preset that was made and not yet removed (the test was cut short) is taken away, and only that one.
@@ -343,11 +364,14 @@ public sealed partial class PtzService
                 if (removed)
                 {
                     facts.RemoveAccepted = true;
-                    IReadOnlyList<PtzPreset> last = await CallAsync(id, PtzOperation.ReadPresets, ptz.GetPresetsAsync, token).ConfigureAwait(false);
-                    facts.RemovedPresetGone = last.All(preset => preset.Token != leftover);
-                    if (facts.RemovedPresetGone == true)
+                    IReadOnlyList<PtzPreset>? last = null;
+                    if (await Try(async () => last = await CallAsync(id, PtzOperation.ReadPresets, ptz.GetPresetsAsync, token).ConfigureAwait(false), () => { }).ConfigureAwait(false) && last is not null)
                     {
-                        facts.TestPresetToken = null;
+                        facts.RemovedPresetGone = last.All(preset => preset.Token != leftover);
+                        if (facts.RemovedPresetGone == true)
+                        {
+                            facts.TestPresetToken = null;
+                        }
                     }
                 }
             }
@@ -368,6 +392,10 @@ public sealed partial class PtzService
         catch (OperationCanceledException)
         {
             notes.Add("Putting the camera back ran out of time.");
+        }
+        catch (PtzProblemException)
+        {
+            notes.Add("The camera could not be put back, because it stopped answering.");
         }
     }
 
@@ -390,6 +418,9 @@ public sealed partial class PtzService
     private sealed class SelfTestState
     {
         public PtzPoint? Start { get; set; }
+
+        /// <summary>Something about the camera was seen, so an abort has something to keep.</summary>
+        public bool HasLearned => StatusReadable is not null || ContinuousAccepted is not null;
 
         public bool? StatusReadable { get; set; }
 

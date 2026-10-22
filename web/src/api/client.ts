@@ -200,7 +200,8 @@ export interface ApiClient {
   deletePtzPreset(deviceId: string, key: string, force?: boolean): Promise<PtzDeleted>;
   goToPtzPreset(deviceId: string, key: string): Promise<PtzAction>;
   goPtzHome(deviceId: string): Promise<PtzAction>;
-  setPtzHome(deviceId: string): Promise<PtzAction>;
+  /** Sets home where the camera points; replacing a home that something uses (the move home after idle time) is a 409 `PROBLEM_PTZ_PRESET_IN_USE` unless `force`. */
+  setPtzHome(deviceId: string, force?: boolean): Promise<PtzAction>;
   /** The PTZ self-test (admin): moves the camera and saves a test preset on it. Needs `consent: true`. */
   testPtz(deviceId: string, consent: boolean): Promise<PtzSelfTest>;
   /** The WebSocket address of a device's live stream, on this page's origin. */
@@ -510,8 +511,13 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     goPtzHome(deviceId) {
       return call('POST devices/{id}/ptz/home/go', deviceId, undefined);
     },
-    setPtzHome(deviceId) {
-      return call('POST devices/{id}/ptz/home/set', deviceId, undefined);
+    setPtzHome(deviceId, force = false) {
+      return call(
+        'POST devices/{id}/ptz/home/set',
+        deviceId,
+        undefined,
+        force ? { force: 'true' } : undefined,
+      );
     },
     testPtz(deviceId, consent) {
       return call('POST devices/{id}/ptz/self-test', deviceId, { consent });

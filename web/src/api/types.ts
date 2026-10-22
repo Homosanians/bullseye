@@ -1177,6 +1177,7 @@ export interface ApiRoutes {
   'DELETE devices/{id}/ptz/presets/{key}': Route<undefined, PtzDeleted>;
   'POST devices/{id}/ptz/presets/{key}/go': Route<undefined, PtzAction>;
   'POST devices/{id}/ptz/home/go': Route<undefined, PtzAction>;
+  /** Sets home where the camera points. Query `force=true` to replace a home that something uses; without it 409 `PROBLEM_PTZ_PRESET_IN_USE` lists the uses. */
   'POST devices/{id}/ptz/home/set': Route<undefined, PtzAction>;
   /** Admin only. Moves the camera and writes a test preset to it; 422 `PROBLEM_VALIDATION` (path `consent`) without consent. About ten seconds. */
   'POST devices/{id}/ptz/self-test': Route<PtzSelfTestRequest, PtzSelfTest>;

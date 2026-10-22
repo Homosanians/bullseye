@@ -81,6 +81,7 @@ public sealed class PtzSimulatorTests : IDisposable
             sessions,
             new PtzLeases(TimeProvider.System),
             new PtzCommandGate(TimeProvider.System, options),
+            new PtzReadGate(TimeProvider.System, new PtzOptions { ReadInterval = TimeSpan.Zero }),
             [new HomePresetUsers(settings)],
             new NoPtzQuirkProfiles(),
             options,
@@ -188,7 +189,7 @@ public sealed class PtzSimulatorTests : IDisposable
 
         await rig.Service.CenterAsync(CameraId, Person, 0.0, 0.5, null, CancellationToken.None);
         await Task.Delay(400);
-        PtzActionResult set = await rig.Service.SetHomeAsync(CameraId, Person, CancellationToken.None);
+        PtzActionResult set = await rig.Service.SetHomeAsync(CameraId, Person, force: false, CancellationToken.None);
         await rig.Service.MoveAsync(CameraId, Person, 1, 0, 0, TimeSpan.FromMilliseconds(800), CancellationToken.None);
         await Task.Delay(700);
         PtzActionResult home = await rig.Service.GoHomeAsync(CameraId, Person, PtzLeases.ManualPriority, CancellationToken.None);

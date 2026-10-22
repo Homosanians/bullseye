@@ -263,6 +263,7 @@ public static class ControlApp
         });
         builder.Services.AddSingleton(services => new PtzSessions(services.GetRequiredService<PtzConnect>(), services.GetRequiredService<TimeProvider>(), services.GetRequiredService<PtzOptions>()));
         builder.Services.AddSingleton(services => new PtzCommandGate(services.GetRequiredService<TimeProvider>(), services.GetRequiredService<PtzOptions>()));
+        builder.Services.AddSingleton(services => new PtzReadGate(services.GetRequiredService<TimeProvider>(), services.GetRequiredService<PtzOptions>()));
         builder.Services.AddSingleton(services => new PtzStore(services.GetRequiredService<ControlDatabase>()));
         builder.Services.AddSingleton<IPtzPresetUsers>(services => new HomePresetUsers(services.GetRequiredService<SettingsStore>()));
         builder.Services.AddSingleton<IPtzQuirkProfiles, NoPtzQuirkProfiles>();

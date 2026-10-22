@@ -147,7 +147,7 @@ export interface MockPtz {
   remove: (deviceId: string, key: string, force: boolean) => PtzOutcome<PtzDeleted>;
   go: (deviceId: string, key: string) => PtzOutcome<PtzAction>;
   goHome: (deviceId: string) => PtzOutcome<PtzAction>;
-  setHome: (deviceId: string) => PtzOutcome<PtzAction>;
+  setHome: (deviceId: string, force: boolean) => PtzOutcome<PtzAction>;
   selfTest: (deviceId: string, consent: unknown) => PtzOutcome<PtzSelfTest>;
 }
 
@@ -584,7 +584,7 @@ export function createMockPtz(now: () => number = () => Date.now()): MockPtz {
         },
         true,
       ),
-    setHome: (deviceId) =>
+    setHome: (deviceId, force) =>
       withCamera(
         deviceId,
         (state) => {
@@ -596,6 +596,26 @@ export function createMockPtz(now: () => number = () => Date.now()): MockPtz {
               state.tested
                 ? 'Its own home did not pass the test, and Bullseye can keep one only for a camera that reports where it points.'
                 : 'Run the PTZ test first, which finds out whether home works on this camera.',
+            );
+          }
+          if (
+            (caps(state).homeWorks || state.home !== null) &&
+            state.returnHomeAfter > 0 &&
+            !force
+          ) {
+            return refuse(
+              409,
+              PROBLEM_PTZ_PRESET_IN_USE,
+              "Something uses this camera's home position",
+              'Set it anyway only if you mean to; the things listed will then go to the new place.',
+              {
+                uses: [
+                  {
+                    kind: 'return-home',
+                    description: `The camera goes home after ${state.returnHomeAfter} seconds without control, and goes here.`,
+                  },
+                ],
+              },
             );
           }
           state.home = point(state.position, true);

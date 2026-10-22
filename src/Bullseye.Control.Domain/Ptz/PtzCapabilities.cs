@@ -193,20 +193,21 @@ public static class PtzSelfTestDecision
                     : "The camera said it removed the preset, but the preset is still in its list.";
         }
 
-        bool homeWorks = facts.HomeClaimed && facts.HomeAccepted == true && facts.HomeReached == true;
+        // The claim of the node does not decide whether home is tried, nor whether it works: only what was seen does.
+        bool homeWorks = facts.HomeAccepted == true && facts.HomeReached == true;
         if (!homeWorks)
         {
-            reasons["homeWorks"] = !facts.HomeClaimed
-                ? "The camera has no home position."
-                : facts.HomeAccepted != true
-                    ? "The camera did not go home."
-                    : facts.HomeReached == null
-                        ? "Going home can only be checked on a camera that reports where it points."
-                        : "The camera says it went home but did not move.";
+            reasons["homeWorks"] = facts.HomeAccepted != true
+                ? facts.HomeClaimed ? "The camera did not go home." : "The camera has no home position."
+                : facts.HomeReached == null
+                    ? "Going home can only be checked on a camera that reports where it points."
+                    : "The camera says it went home but did not move.";
         }
 
         // A preset the camera would not take back is still on it, and so is one that could not be told apart from the user's own.
-        string? leftover = testPresetThere && !removed ? facts.TestPresetToken : null;
+        // A test preset that is still on the camera: one the list showed and the camera would not remove, or one a cut-short test made and
+        // could not take away (its token is kept until the removal is seen).
+        string? leftover = removed || facts.SetPresetAccepted != true || facts.SaveOverwroteExisting == true ? null : facts.TestPresetToken;
 
         return new PtzCapabilities
         {

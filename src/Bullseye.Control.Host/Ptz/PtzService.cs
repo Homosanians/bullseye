@@ -67,20 +67,30 @@ public sealed partial class PtzService(
     PtzSessions sessions,
     PtzLeases leases,
     PtzCommandGate gate,
+    PtzReadGate reads,
     IEnumerable<IPtzPresetUsers> presetUsers,
     IPtzQuirkProfiles quirks,
     PtzOptions options,
     TimeProvider time,
-    ILoggerFactory loggers)
+    ILoggerFactory loggers) : IDisposable
 {
     private readonly ConcurrentDictionary<string, SemaphoreSlim> _scripts = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, ITimer> _watchdogs = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, CancellationTokenSource> _homeMoves = new(StringComparer.Ordinal);
     private readonly ILogger _logger = loggers.CreateLogger(ControlLog.ApiCategory);
 
     // ---- what the camera is and does
 
     /// <summary>What is offered for the camera. An untested camera is looked at live; a tested one is answered from its record.</summary>
-    public async Task<PtzCapabilitiesView> CapabilitiesAsync(string cameraId, CancellationToken cancellationToken)
+    public Task<PtzCapabilitiesView> CapabilitiesAsync(string cameraId, CancellationToken cancellationToken)
     {
+        _ = Camera(cameraId);
+        return reads.ReadAsync("capabilities", cameraId, () => ReadCapabilitiesAsync(cameraId));
+    }
+
+    private async Task<PtzCapabilitiesView> ReadCapabilitiesAsync(string cameraId)
+    {
+        CancellationToken cancellationToken = CancellationToken.None;
         CameraRecord camera = Camera(cameraId);
         PtzCapabilities? stored = store.Capabilities(cameraId);
         if (stored is { Node: not null })
@@ -138,7 +148,7 @@ public sealed partial class PtzService(
         CameraRecord camera = Camera(cameraId);
         PtzCapabilities caps = Effective(camera, store.Capabilities(cameraId) ?? PtzCapabilities.Untested);
         RequireCanMove(caps);
-        Lease(cameraId, holder);
+        await LeaseAsync(cameraId, holder, PtzLeases.ManualPriority, cancellationToken).ConfigureAwait(false);
         IPtz ptz = await OpenAsync(camera, PtzOperation.Move, cancellationToken).ConfigureAwait(false);
         PtzNode node = ptz.Node;
         if ((pan != 0 || tilt != 0) && node.ContinuousPan is null)
@@ -154,9 +164,10 @@ public sealed partial class PtzService(
         double scaledPan = Scale(pan, node.ContinuousPan);
         double scaledTilt = Scale(tilt, node.ContinuousTilt ?? node.ContinuousPan);
         double scaledZoom = Scale(zoom, node.ContinuousZoom);
-        bool sent = await SendThroughGateAsync(
+        bool sent = await SendMoveAsync(
             cameraId,
             PtzOperation.Move,
+            timeout,
             token => ptz.ContinuousMoveAsync(scaledPan, scaledTilt, scaledZoom, timeout, token),
             cancellationToken).ConfigureAwait(false);
         return new PtzActionResult(true, false, sent ? "The camera was told to move. It stops by itself when the commands stop." : "A newer move took the place of this one.", Superseded: !sent);
@@ -165,10 +176,10 @@ public sealed partial class PtzService(
     public async Task<PtzActionResult> StopAsync(string cameraId, PtzHolder holder, CancellationToken cancellationToken)
     {
         CameraRecord camera = Camera(cameraId);
-        Lease(cameraId, holder);
-        gate.Cancel(cameraId);
+        await LeaseAsync(cameraId, holder, PtzLeases.ManualPriority, cancellationToken).ConfigureAwait(false);
         IPtz ptz = await OpenAsync(camera, PtzOperation.Stop, cancellationToken).ConfigureAwait(false);
-        await CallAsync(cameraId, PtzOperation.Stop, token => ptz.StopAsync(true, true, token), cancellationToken).ConfigureAwait(false);
+        DisarmWatchdog(cameraId);
+        await SendStopAsync(cameraId, ptz, panTilt: true, zoom: true, PtzOperation.Stop, cancellationToken).ConfigureAwait(false);
         leases.Stop(cameraId, holder);
         return new PtzActionResult(true, false, "The camera was told to stop.");
     }
@@ -178,16 +189,15 @@ public sealed partial class PtzService(
         if (velocity == 0)
         {
             CameraRecord stopping = Camera(cameraId);
-            Lease(cameraId, holder);
-            gate.Cancel(cameraId);
+            await LeaseAsync(cameraId, holder, PtzLeases.ManualPriority, cancellationToken).ConfigureAwait(false);
             IPtz stoppable = await OpenAsync(stopping, PtzOperation.Zoom, cancellationToken).ConfigureAwait(false);
-            await CallAsync(cameraId, PtzOperation.Zoom, token => stoppable.StopAsync(false, true, token), cancellationToken).ConfigureAwait(false);
+            await SendStopAsync(cameraId, stoppable, panTilt: false, zoom: true, PtzOperation.Zoom, cancellationToken).ConfigureAwait(false);
             return new PtzActionResult(true, false, "The zoom was told to stop.");
         }
 
         CameraRecord camera = Camera(cameraId);
         RequireCanMove(Effective(camera, store.Capabilities(cameraId) ?? PtzCapabilities.Untested));
-        Lease(cameraId, holder);
+        await LeaseAsync(cameraId, holder, PtzLeases.ManualPriority, cancellationToken).ConfigureAwait(false);
         IPtz ptz = await OpenAsync(camera, PtzOperation.Zoom, cancellationToken).ConfigureAwait(false);
         if (ptz.Node.ContinuousZoom is null)
         {
@@ -195,7 +205,7 @@ public sealed partial class PtzService(
         }
 
         double scaled = Scale(velocity, ptz.Node.ContinuousZoom);
-        bool sent = await SendThroughGateAsync(cameraId, PtzOperation.Zoom, token => ptz.ContinuousMoveAsync(0, 0, scaled, timeout, token), cancellationToken).ConfigureAwait(false);
+        bool sent = await SendMoveAsync(cameraId, PtzOperation.Zoom, timeout, token => ptz.ContinuousMoveAsync(0, 0, scaled, timeout, token), cancellationToken).ConfigureAwait(false);
         return new PtzActionResult(true, false, sent ? "The camera was told to zoom." : "A newer move took the place of this one.", Superseded: !sent);
     }
 
@@ -205,7 +215,8 @@ public sealed partial class PtzService(
         CameraRecord camera = Camera(cameraId);
         PtzCapabilities caps = Effective(camera, store.Capabilities(cameraId) ?? PtzCapabilities.Untested);
         RequireCanMove(caps);
-        Lease(cameraId, holder);
+        await LeaseAsync(cameraId, holder, PtzLeases.ManualPriority, cancellationToken).ConfigureAwait(false);
+        DisarmWatchdog(cameraId);
         IPtz ptz = await OpenAsync(camera, PtzOperation.Center, cancellationToken).ConfigureAwait(false);
         PtzNode node = ptz.Node;
         double? zoomLevel = null;
@@ -245,8 +256,15 @@ public sealed partial class PtzService(
     // ---- presets
 
     /// <summary>Reads the camera's presets now, merges them with Bullseye's names and keeps the result (spec rules 2 and 7).</summary>
-    public async Task<PtzPresetList> PresetsAsync(string cameraId, CancellationToken cancellationToken)
+    public Task<PtzPresetList> PresetsAsync(string cameraId, CancellationToken cancellationToken)
     {
+        _ = Camera(cameraId);
+        return reads.ReadAsync("presets", cameraId, () => ReadPresetsAsync(cameraId));
+    }
+
+    private async Task<PtzPresetList> ReadPresetsAsync(string cameraId)
+    {
+        CancellationToken cancellationToken = CancellationToken.None;
         CameraRecord camera = Camera(cameraId);
         IPtz ptz = await OpenAsync(camera, PtzOperation.ReadPresets, cancellationToken).ConfigureAwait(false);
         IReadOnlyList<PtzPreset> listed = await CallAsync(cameraId, PtzOperation.ReadPresets, ptz.GetPresetsAsync, cancellationToken).ConfigureAwait(false);
@@ -265,8 +283,9 @@ public sealed partial class PtzService(
             throw NotSaveable(caps);
         }
 
-        using IDisposable script = Script(cameraId);
-        Lease(cameraId, holder);
+        await LeaseAsync(cameraId, holder, PtzLeases.ManualPriority, cancellationToken).ConfigureAwait(false);
+        using IDisposable script = await ScriptAsync(cameraId, cancellationToken).ConfigureAwait(false);
+        reads.Invalidate(cameraId);
         IPtz ptz = await OpenAsync(camera, PtzOperation.SavePreset, cancellationToken).ConfigureAwait(false);
         return caps.CanKeepPositions
             ? await SavePositionAsync(cameraId, ptz, clean, cancellationToken).ConfigureAwait(false)
@@ -328,7 +347,9 @@ public sealed partial class PtzService(
     {
         _ = Camera(cameraId);
         RequireKey(key);
-        return store.Rename(cameraId, key, CleanName(name));
+        bool renamed = store.Rename(cameraId, key, CleanName(name));
+        reads.Invalidate(cameraId);
+        return renamed;
     }
 
     public async Task<PtzDeleteResult> DeletePresetAsync(string cameraId, PtzHolder holder, string key, bool force, CancellationToken cancellationToken)
@@ -342,7 +363,8 @@ public sealed partial class PtzService(
             return new PtzDeleteResult(null, uses);
         }
 
-        using IDisposable script = Script(cameraId);
+        using IDisposable script = await ScriptAsync(cameraId, cancellationToken).ConfigureAwait(false);
+        reads.Invalidate(cameraId);
         if (preset.Kind == PtzPresetKind.Position || preset.Missing)
         {
             store.Delete(cameraId, key);
@@ -355,7 +377,7 @@ public sealed partial class PtzService(
             throw PtzProblemException.Of(PtzFaults.For(PtzOperation.RemovePreset, PtzFaultKind.Unsupported));
         }
 
-        Lease(cameraId, holder);
+        await LeaseAsync(cameraId, holder, PtzLeases.ManualPriority, cancellationToken).ConfigureAwait(false);
         IPtz ptz = await OpenAsync(camera, PtzOperation.RemovePreset, cancellationToken).ConfigureAwait(false);
         string token = PtzKeys.TokenOf(key)!;
         await CallAsync(cameraId, PtzOperation.RemovePreset, call => ptz.RemovePresetAsync(token, call), cancellationToken).ConfigureAwait(false);
@@ -374,8 +396,9 @@ public sealed partial class PtzService(
         CameraRecord camera = Camera(cameraId);
         RequireKey(key);
         PtzCapabilities caps = Effective(camera, store.Capabilities(cameraId) ?? PtzCapabilities.Untested);
-        using IDisposable script = Script(cameraId);
-        Lease(cameraId, holder);
+        await LeaseAsync(cameraId, holder, PtzLeases.ManualPriority, cancellationToken).ConfigureAwait(false);
+        using IDisposable script = await ScriptAsync(cameraId, cancellationToken).ConfigureAwait(false);
+        DisarmWatchdog(cameraId);
         IPtz ptz = await OpenAsync(camera, PtzOperation.GoToPreset, cancellationToken).ConfigureAwait(false);
 
         if (PtzKeys.TokenOf(key) is { } token)
@@ -405,8 +428,9 @@ public sealed partial class PtzService(
     {
         CameraRecord camera = Camera(cameraId);
         PtzCapabilities caps = Effective(camera, store.Capabilities(cameraId) ?? PtzCapabilities.Untested);
-        using IDisposable script = Script(cameraId);
-        Lease(cameraId, holder, priority);
+        await LeaseAsync(cameraId, holder, priority, cancellationToken).ConfigureAwait(false);
+        using IDisposable script = await ScriptAsync(cameraId, cancellationToken).ConfigureAwait(false);
+        DisarmWatchdog(cameraId);
         IPtz ptz = await OpenAsync(camera, PtzOperation.GoHome, cancellationToken).ConfigureAwait(false);
         return await GoHomeCoreAsync(cameraId, ptz, caps, cancellationToken).ConfigureAwait(false);
     }
@@ -437,7 +461,11 @@ public sealed partial class PtzService(
             caps.CanKeepPositions ? "Set a home position first; Bullseye will keep it." : caps.Tested ? "Its own home did not pass the test, and Bullseye can keep one only for a camera that reports where it points." : "Run the PTZ test first, which finds out whether its home works.");
     }
 
-    public async Task<PtzActionResult> SetHomeAsync(string cameraId, PtzHolder holder, CancellationToken cancellationToken)
+    /// <summary>
+    /// Sets home where the camera points. Replacing a home that something depends on (the move home after idle time; later patrols and
+    /// rules) needs <paramref name="force"/>, as overwriting a preset does (spec rule 6); the first home, which nothing depends on yet, does not.
+    /// </summary>
+    public async Task<PtzActionResult> SetHomeAsync(string cameraId, PtzHolder holder, bool force, CancellationToken cancellationToken)
     {
         CameraRecord camera = Camera(cameraId);
         PtzCapabilities caps = Effective(camera, store.Capabilities(cameraId) ?? PtzCapabilities.Untested);
@@ -448,8 +476,23 @@ public sealed partial class PtzService(
                 caps.Tested ? "Its own home did not pass the test, and Bullseye can keep one only for a camera that reports where it points." : "Run the PTZ test first, which finds out whether home works on this camera.");
         }
 
-        using IDisposable script = Script(cameraId);
-        Lease(cameraId, holder);
+        if (caps.HomeWorks || store.Find(cameraId, PtzKeys.Home) is not null)
+        {
+            PtzPresetUse[] uses = [.. presetUsers.SelectMany(source => source.UsesOf(cameraId, PtzKeys.Home)).Where(use => use.Kind != "home")];
+            if (uses.Length > 0 && !force)
+            {
+                throw new PtzProblemException(
+                    StatusCodes.Status409Conflict,
+                    Problems.PtzPresetInUse,
+                    "Something uses this camera's home position",
+                    "Set it anyway only if you mean to; the things listed will then go to the new place.",
+                    new Dictionary<string, object?> { ["uses"] = uses.Select(use => new { kind = use.Kind, description = use.Description }).ToList() });
+            }
+        }
+
+        await LeaseAsync(cameraId, holder, PtzLeases.ManualPriority, cancellationToken).ConfigureAwait(false);
+        using IDisposable script = await ScriptAsync(cameraId, cancellationToken).ConfigureAwait(false);
+        reads.Invalidate(cameraId);
         IPtz ptz = await OpenAsync(camera, PtzOperation.SetHome, cancellationToken).ConfigureAwait(false);
         PtzStatus? settled = await SettleAsync(cameraId, ptz, cancellationToken).ConfigureAwait(false);
         PtzPoint? here = settled?.Position is { } position ? Point(position) : null;
@@ -479,9 +522,13 @@ public sealed partial class PtzService(
     public async Task<PtzActionResult?> ReturnHomeAsync(string cameraId, CancellationToken cancellationToken)
     {
         PtzHolder holder = PtzHolder.System("return-home");
+
+        // Whoever takes the camera meanwhile cancels this (see LeaseAsync), so that their command runs at once.
+        using var yielding = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        _homeMoves[cameraId] = yielding;
         try
         {
-            PtzActionResult result = await GoHomeAsync(cameraId, holder, PtzLeases.SystemPriority, cancellationToken).ConfigureAwait(false);
+            PtzActionResult result = await GoHomeAsync(cameraId, holder, PtzLeases.SystemPriority, yielding.Token).ConfigureAwait(false);
             ControlLog.PtzReturnedHome(_logger, cameraId, result.Ok, result.Verified);
             return result;
         }
@@ -490,8 +537,14 @@ public sealed partial class PtzService(
             ControlLog.PtzReturnHomeFailed(_logger, cameraId, failure.Type);
             return null;
         }
+        catch (OperationCanceledException) when (yielding.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+        {
+            ControlLog.PtzReturnHomeFailed(_logger, cameraId, "someone took the camera");
+            return null;
+        }
         finally
         {
+            _homeMoves.TryRemove(new KeyValuePair<string, CancellationTokenSource>(cameraId, yielding));
             leases.Release(cameraId, holder);
         }
     }
@@ -652,17 +705,99 @@ public sealed partial class PtzService(
             sessions.Invalidate(cameraId);
             throw Map(new TimeoutException(), operation);
         }
+        catch (ObjectDisposedException)
+        {
+            // The session was dropped under this call (another call found the camera gone): the camera is as unreachable as it was for that one.
+            throw Map(new TimeoutException(), operation);
+        }
     }
 
-    private async Task<bool> SendThroughGateAsync(string cameraId, PtzOperation operation, Func<CancellationToken, Task> send, CancellationToken cancellationToken)
+    private Task<bool> SendThroughGateAsync(string cameraId, PtzOperation operation, Func<CancellationToken, Task> send, CancellationToken cancellationToken) =>
+        gate.RunAsync(cameraId, token => CallAsync(cameraId, operation, send, token), cancellationToken);
+
+    /// <summary>
+    /// Sends a continuous move. A watchdog on the clock stops the camera a little after the move's own timeout unless a newer move came, so
+    /// that a lost client never leaves it moving; and a move that failed or was cancelled is followed by a stop, since the camera may have taken it.
+    /// </summary>
+    private async Task<bool> SendMoveAsync(string cameraId, PtzOperation operation, TimeSpan timeout, Func<CancellationToken, Task> send, CancellationToken cancellationToken)
+    {
+        ArmWatchdog(cameraId, timeout + options.WatchdogGrace);
+        try
+        {
+            return await SendThroughGateAsync(cameraId, operation, send, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception)
+        {
+            _ = StopQuietlyAsync(cameraId, CancellationToken.None);
+            throw;
+        }
+    }
+
+    /// <summary>A stop that waits for the move in flight, so that it is the camera's last word.</summary>
+    private Task SendStopAsync(string cameraId, IPtz ptz, bool panTilt, bool zoom, PtzOperation operation, CancellationToken cancellationToken) =>
+        gate.RunUrgentAsync(cameraId, token => CallAsync(cameraId, operation, call => ptz.StopAsync(panTilt, zoom, call), token), cancellationToken);
+
+    /// <summary>
+    /// Stops a camera and says nothing if it cannot: for the watchdog, for a lost lease or session, and for a move that failed. A failure is logged.
+    /// </summary>
+    public async Task StopQuietlyAsync(string cameraId, CancellationToken cancellationToken = default)
     {
         try
         {
-            return await gate.RunAsync(cameraId, token => CallAsync(cameraId, operation, send, token), cancellationToken).ConfigureAwait(false);
+            if (cameras.Find(cameraId) is not { } camera)
+            {
+                return;
+            }
+
+            IPtz? ptz = await OpenOrNullAsync(camera, PtzOperation.Stop, cancellationToken).ConfigureAwait(false);
+            if (ptz is not null)
+            {
+                await SendStopAsync(cameraId, ptz, panTilt: true, zoom: true, PtzOperation.Stop, cancellationToken).ConfigureAwait(false);
+            }
         }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        catch (Exception error) when (error is PtzProblemException or OperationCanceledException)
         {
-            throw;
+            string problem = error is PtzProblemException failure ? failure.Type : "cancelled";
+            ControlLog.PtzStopFailed(_logger, cameraId, problem);
+        }
+    }
+
+    /// <summary>The person's session ended (they signed out): the cameras they hold are stopped and let go.</summary>
+    public async Task SessionEndedAsync(string userId)
+    {
+        PtzHolder holder = PtzHolder.Session(userId);
+        foreach (string cameraId in leases.HeldBy(holder))
+        {
+            DisarmWatchdog(cameraId);
+            await StopQuietlyAsync(cameraId).ConfigureAwait(false);
+            leases.Release(cameraId, holder);
+        }
+    }
+
+    private void ArmWatchdog(string cameraId, TimeSpan after)
+    {
+        ITimer timer = _watchdogs.GetOrAdd(cameraId, id => time.CreateTimer(_ => _ = StopQuietlyAsync(id), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan));
+        timer.Change(after, Timeout.InfiniteTimeSpan);
+    }
+
+    private void DisarmWatchdog(string cameraId)
+    {
+        if (_watchdogs.TryGetValue(cameraId, out ITimer? timer))
+        {
+            timer.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+        }
+    }
+
+    public void Dispose()
+    {
+        foreach (ITimer timer in _watchdogs.Values)
+        {
+            timer.Dispose();
+        }
+
+        foreach (CancellationTokenSource moving in _homeMoves.Values)
+        {
+            moving.Cancel();
         }
     }
 
@@ -694,11 +829,25 @@ public sealed partial class PtzService(
         return name.Equals("ActionNotSupported", StringComparison.OrdinalIgnoreCase) || name.Equals("UnknownAction", StringComparison.OrdinalIgnoreCase);
     }
 
-    private PtzLease Lease(string cameraId, PtzHolder holder, int priority = PtzLeases.ManualPriority)
+    /// <summary>
+    /// Takes or renews the lease. A person who takes the camera from the box's own move home cancels that move and has the camera stopped
+    /// before their command goes on, so that the stop cannot catch their move.
+    /// </summary>
+    private async Task<PtzLease> LeaseAsync(string cameraId, PtzHolder holder, int priority, CancellationToken cancellationToken, TimeSpan? timeToLive = null)
     {
-        PtzLeaseResult result = leases.TryAcquire(cameraId, holder, priority, PtzLeases.ManualTimeToLive);
+        PtzLeaseResult result = leases.TryAcquire(cameraId, holder, priority, timeToLive ?? PtzLeases.ManualTimeToLive);
         if (result.Granted)
         {
+            if (result.Replaced is { Holder.Kind: PtzHolderKind.System } && holder.Kind != PtzHolderKind.System)
+            {
+                if (_homeMoves.TryGetValue(cameraId, out CancellationTokenSource? moving))
+                {
+                    await moving.CancelAsync().ConfigureAwait(false);
+                }
+
+                await StopQuietlyAsync(cameraId, cancellationToken).ConfigureAwait(false);
+            }
+
             return result.Lease!;
         }
 
@@ -724,10 +873,11 @@ public sealed partial class PtzService(
             new Dictionary<string, object?> { ["heldBy"] = by, ["retryAfterSeconds"] = seconds });
     }
 
-    private Releaser Script(string cameraId)
+    /// <summary>One multi-step action at a time on a camera. A new one waits a few seconds for the one in progress (the box's own move home gives way to it).</summary>
+    private async Task<Releaser> ScriptAsync(string cameraId, CancellationToken cancellationToken)
     {
         SemaphoreSlim semaphore = _scripts.GetOrAdd(cameraId, _ => new SemaphoreSlim(1, 1));
-        if (!semaphore.Wait(0))
+        if (!await semaphore.WaitAsync(TimeSpan.FromSeconds(3), cancellationToken).ConfigureAwait(false))
         {
             throw new PtzProblemException(StatusCodes.Status409Conflict, Problems.PtzBusy, "Another PTZ action is running on this camera", "Wait for it to finish, then try again.", new Dictionary<string, object?> { ["heldBy"] = "system", ["retryAfterSeconds"] = 5 });
         }

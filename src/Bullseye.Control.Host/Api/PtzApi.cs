@@ -359,9 +359,9 @@ public static class PtzApi
         return Results.Ok(Model(result));
     });
 
-    private static Task<IResult> SetHomeAsync(string id, HttpContext context, PtzService service) => Run(async () =>
+    private static Task<IResult> SetHomeAsync(string id, bool? force, HttpContext context, PtzService service) => Run(async () =>
     {
-        PtzActionResult result = await service.SetHomeAsync(id, Holder(context), context.RequestAborted).ConfigureAwait(false);
+        PtzActionResult result = await service.SetHomeAsync(id, Holder(context), force == true, context.RequestAborted).ConfigureAwait(false);
         Audit(context, "set-home", id, Outcome(result));
         return Results.Ok(Model(result));
     });

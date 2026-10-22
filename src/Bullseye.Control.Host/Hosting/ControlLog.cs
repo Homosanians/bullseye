@@ -149,6 +149,9 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Information, Message = "Device {Id} was sent home after idle time (took it: {Ok}, seen there: {Verified})")]
     public static partial void PtzReturnedHome(ILogger logger, string id, bool ok, bool verified);
 
+    [LoggerMessage(Level = LogLevel.Warning, Message = "A stop could not be sent to device {Id}: {Problem}")]
+    public static partial void PtzStopFailed(ILogger logger, string id, string problem);
+
     [LoggerMessage(Level = LogLevel.Information, Message = "Device {Id} was not sent home after idle time: {Problem}")]
     public static partial void PtzReturnHomeFailed(ILogger logger, string id, string problem);
 

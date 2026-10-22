@@ -84,7 +84,7 @@ public static class PtzPresetMerge
                 continue;
             }
 
-            string cameraName = string.IsNullOrWhiteSpace(listed.Name) ? $"Preset {listed.Token}" : listed.Name.Trim();
+            string cameraName = CleanName(listed.Name) ?? $"Preset {listed.Token}";
             if (byKey.TryGetValue(key, out StoredPreset? known))
             {
                 StoredPreset updated = known with { CameraName = cameraName, Position = listed.Position ?? known.Position, LastSeen = now, Missing = false };
@@ -122,6 +122,30 @@ public static class PtzPresetMerge
         }
 
         return new PresetMerge([.. result.OrderBy(preset => preset.Kind).ThenBy(preset => preset.Name, StringComparer.CurrentCultureIgnoreCase).ThenBy(preset => preset.Key, StringComparer.Ordinal)], changed, imported, vanished);
+    }
+
+    /// <summary>The longest name Bullseye keeps for a preset.</summary>
+    public const int MaxNameLength = 80;
+
+    /// <summary>
+    /// A name a camera gave, made safe to keep and show: control characters out, white space trimmed, at most <see cref="MaxNameLength"/> characters.
+    /// Null when nothing is left. A camera's words are untrusted.
+    /// </summary>
+    public static string? CleanName(string? name)
+    {
+        if (name is null)
+        {
+            return null;
+        }
+
+        string clean = new([.. name.Where(character => !char.IsControl(character))]);
+        clean = clean.Trim();
+        if (clean.Length > MaxNameLength)
+        {
+            clean = clean[..MaxNameLength].TrimEnd();
+        }
+
+        return clean.Length == 0 ? null : clean;
     }
 
     /// <summary>

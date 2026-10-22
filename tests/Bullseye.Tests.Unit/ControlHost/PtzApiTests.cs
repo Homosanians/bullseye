@@ -39,6 +39,7 @@ public class PtzApiTests
         Nudge = TimeSpan.FromMilliseconds(200),
         VerifyAttempts = 40,
         IdleHomeTimer = false,
+        ReadInterval = TimeSpan.Zero,
 
         // The simulated camera keeps real time and the host a clock the tests move: a session older than the camera allows for would sign with a stale offset.
         SessionIdle = TimeSpan.FromSeconds(5),
