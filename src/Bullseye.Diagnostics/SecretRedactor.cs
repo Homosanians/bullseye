@@ -186,18 +186,20 @@ public static partial class SecretRedactor
                 end++;
             }
 
-            int last = end > start ? text.LastIndexOf('@', end - 1, end - start) : -1;
-            if (last >= 0 && HoldsPathLogin(text.AsSpan(start, last - start)))
+            // The user info ends at the last '@' ahead of the first login key of a path or query (user=, password=
+            // ...), or at the last '@' of the word when there is none. An '@' after that key belongs to the login
+            // written there, whose value is masked in place. Over-redacting is fine; leaking is not.
+            int last = -1;
+            if (end > start)
             {
-                // A parameter ahead of the '@' in the path (user=admin_password=a@b_channel=1): a login
-                // written in the path whose password holds an '@', not a user info. The parameter's own
-                // value is masked in place, which takes the '@' with it; cutting here would leave the rest of the password.
-                // A real user info ahead of the host (admin:pw@host/user=…) is still cut first.
-                // The user info ends at the last '@' ahead of the path login's first secret value, wherever the
-                // slashes of its own password fall.
-                Scan ahead = Find(text.Substring(start, last - start));
-                int secret = ahead.Secrets.Count > 0 ? start + ahead.Secrets[0].Start : -1;
-                last = secret > start ? text.LastIndexOf('@', secret - 1, secret - start) : -1;
+                string word = text.Substring(start, end - start);
+                int key = FirstLoginKey(word);
+                int limit = key >= 0 ? key : word.Length;
+                last = limit > 0 ? word.LastIndexOf('@', limit - 1) : -1;
+                if (last >= 0)
+                {
+                    last += start;
+                }
             }
 
             if (last >= 0)
@@ -213,33 +215,53 @@ public static partial class SecretRedactor
         return result.Append(text, copied, text.Length - copied).ToString();
     }
 
+    [GeneratedRegex("(?<![A-Za-z0-9])(user|username|usr|login|loginuse|account|password|passwd|pwd|pass|psw|pswd|loginpas)\\s*[=:]", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, 1000)]
+    private static partial Regex LoginKeyPattern();
+
     /// <summary>
-    /// True when the text, from its first '/', holds a parameter named like a secret (<c>/user=admin_password=a</c>): a
-    /// login written in a path. A '/' and a '=' alone are not enough: a base64 password (<c>Ab/c9=</c>) has both.
+    /// Where the first login key of a path or query begins in a word (an address up to white space): <c>user=</c>, <c>password=</c> ...
+    /// or an <c>authbasic</c> whose value is no flag; -1 when there is none. A key counts only where a path or query login
+    /// can stand: right after a '/', or after '?', '&amp;', ';' or '_' once a '/' has been seen. So a user name that is
+    /// itself called like a key (<c>rtsp://my_password=x:pw@host</c>) does not end the user info early.
     /// </summary>
-    private static bool HoldsPathLogin(ReadOnlySpan<char> beforeAt)
+    internal static int FirstLoginKey(string word)
     {
-        int slash = beforeAt.IndexOf('/');
-        return slash >= 0 && HoldsPasswordParameter(beforeAt[slash..].ToString());
+        ArgumentNullException.ThrowIfNull(word);
+        int first = -1;
+        try
+        {
+            foreach (Match match in LoginKeyPattern().Matches(word))
+            {
+                if (CanStartLogin(word, match.Index))
+                {
+                    first = match.Index;
+                    break;
+                }
+            }
+
+            int basic = StreamLogin.FirstAuthBasicValue(word);
+            if (basic >= 0 && CanStartLogin(word, basic) && (first < 0 || basic < first))
+            {
+                first = basic;
+            }
+        }
+        catch (RegexMatchTimeoutException)
+        {
+            // Better to cut too little here than to hang; the masks that follow still take every key.
+        }
+
+        return first;
     }
 
-    /// <summary>True when the value after <c>authbasic=</c> (at <paramref name="nameEnd"/>) is all digits (the flag form) or the box's placeholder.</summary>
-    private static bool IsAuthBasicFlag(char[] d, int nameEnd)
+    private static bool CanStartLogin(string word, int index)
     {
-        if (nameEnd >= d.Length || d[nameEnd] != '=')
+        if (index == 0)
         {
-            return true;
+            return false;
         }
 
-        int end = nameEnd + 1;
-        while (end < d.Length && !char.IsWhiteSpace(d[end]) && d[end] is not ('&' or ';' or '#' or '"' or '\''))
-        {
-            end++;
-        }
-
-        ReadOnlySpan<char> value = d.AsSpan(nameEnd + 1, end - nameEnd - 1);
-        bool digits = value.Length > 0 && value.ToString().All(char.IsAsciiDigit);
-        return digits || value.Equals("%7Bauthbasic%7D", StringComparison.OrdinalIgnoreCase) || value.Equals("{authbasic}", StringComparison.OrdinalIgnoreCase);
+        char before = word[index - 1];
+        return before == '/' || (before is '?' or '&' or ';' or '_' && word.AsSpan(0, index).Contains('/'));
     }
 
     private sealed record Scan(List<(int Start, int End)> Secrets, List<(int Start, int End)> Users);
@@ -270,7 +292,7 @@ public static partial class SecretRedactor
 
             int next = j;
             NameKind kind = Classify(d.AsSpan(i, j - i), out bool authName, out bool userName);
-            if (kind == NameKind.None && d.AsSpan(i, j - i).Equals("authbasic", StringComparison.OrdinalIgnoreCase) && !IsAuthBasicFlag(d, j))
+            if (kind == NameKind.None && d.AsSpan(i, j - i).Equals("authbasic", StringComparison.OrdinalIgnoreCase) && StreamLogin.FirstAuthBasicValue(new string(d, i, Math.Min(n - i, 600))) == 0)
             {
                 // Dahua's authbasic may hold Base64(user:password); only its flag form (64) and the box's placeholder are harmless.
                 kind = NameKind.Plain;
@@ -310,7 +332,7 @@ public static partial class SecretRedactor
                 if (sep < n && d[sep] is '=' or ':')
                 {
                     next = kind == NameKind.None
-                        ? FindUser(d, origin, users, j, sep)
+                        ? FindUser(d, origin, users, j, sep, region[i])
                         : FindSecret(d, origin, region, secrets, i, j, sep, p, kind, authName);
                 }
             }
@@ -322,7 +344,7 @@ public static partial class SecretRedactor
     }
 
     /// <summary>Records the user name that follows the separator, if it is written directly after the name. Returns where to go on.</summary>
-    private static int FindUser(char[] d, int[] origin, List<(int Start, int End)> users, int nameEnd, int sep)
+    private static int FindUser(char[] d, int[] origin, List<(int Start, int End)> users, int nameEnd, int sep, byte nameRegion)
     {
         if (d[sep] != '=' || sep != nameEnd)
         {
@@ -334,7 +356,8 @@ public static partial class SecretRedactor
         while (p < d.Length)
         {
             char c = d[p];
-            if (char.IsWhiteSpace(c) || (c == '"' && EndsString(d, p)) || c is '&' or ';' or '/' or '?' or '#' || (c == '_' && StartsParameter(d, p + 1, allowDigits: false)))
+            bool inQuery = nameRegion == Query;
+            if (char.IsWhiteSpace(c) || (c == '"' && EndsString(d, p)) || c is '/' or '?' or '#' || (inQuery && c is '&' or ';') || (!inQuery && c is '&' or ';' && StartsKnownParameter(d, p + 1, allowDigits: true)) || (c == '_' && (inQuery ? StartsParameter(d, p + 1, allowDigits: false) : StartsKnownParameter(d, p + 1, allowDigits: false))))
             {
                 break;
             }
@@ -454,8 +477,8 @@ public static partial class SecretRedactor
                 }
             }
             else if (c is '/' or '?' or '#'
-                || (c is '&' or ';' && StartsParameter(d, p + 1, allowDigits: true))
-                || (c == '_' && StartsParameter(d, p + 1, allowDigits: false)))
+                || (c is '&' or ';' && StartsKnownParameter(d, p + 1, allowDigits: true))
+                || (c == '_' && StartsKnownParameter(d, p + 1, allowDigits: false)))
             {
                 return p;
             }
@@ -504,6 +527,20 @@ public static partial class SecretRedactor
         }
 
         return -1;
+    }
+
+    /// <summary>True when "name=" begins at <paramref name="from"/> and the name is a login name or a parameter a stream path is known to carry (<see cref="StreamLogin.IsPathKey"/>): where a value in a path ends, as <see cref="StreamLogin.Take"/> reads it.</summary>
+    private static bool StartsKnownParameter(char[] d, int from, bool allowDigits)
+    {
+        int p = from;
+        while (p < d.Length && (char.IsAsciiLetter(d[p]) || (allowDigits && (char.IsAsciiDigit(d[p]) || d[p] is '_' or '-' or '.'))))
+        {
+            p++;
+        }
+
+        // A name that is itself a secret ends the value too, so that it is found as a secret of its own and not swallowed into this one.
+        return p > from && p < d.Length && d[p] == '='
+            && (StreamLogin.IsPathKey(new string(d, from, p - from)) || Classify(d.AsSpan(from, p - from), out _, out _) != NameKind.None);
     }
 
     /// <summary>True when "name=" begins at <paramref name="from"/>.</summary>

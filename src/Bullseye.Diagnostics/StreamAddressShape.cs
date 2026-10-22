@@ -39,6 +39,12 @@ public static partial class StreamAddressShape
 
             string scheme = address[..schemeEnd].ToLowerInvariant();
             string rest = address[(schemeEnd + 3)..];
+            // Anything that may hold a login: the real authority is not worth the risk of printing a piece of it.
+            if (MayHoldLogin(rest))
+            {
+                return Clean(ConservativeShape(scheme, rest));
+            }
+
             // The last '@' of the whole text ends a login. One that stands after the first '/', '?' or '#' means the login's
             // password held a raw '/', '?' or '#': what stands ahead of it is then no host, no port and no query, so
             // none is printed. Unless a login written in the path stands there (user=…_password=a@b), whose '@'
@@ -77,13 +83,66 @@ public static partial class StreamAddressShape
                 shape.Append('?').Append(string.Join('&', query.Split('&', StringSplitOptions.RemoveEmptyEntries).Select(KeyShape)));
             }
 
-            return shape.Length > MaxLength ? shape.ToString(0, MaxLength) + "…" : shape.ToString();
+            return Clean(shape.Length > MaxLength ? shape.ToString(0, MaxLength) + "…" : shape.ToString());
         }
         catch (RegexMatchTimeoutException)
         {
             return Unreadable;
         }
     }
+
+    /// <summary>A line break or any control character would let one address pass as several lines of a log.</summary>
+    private static string Clean(string shape) => new([.. shape.Select(character => character <= ' ' || character == '\u007F' ? '?' : character)]);
+
+    /// <summary>
+    /// True when the text holds an '@' (or its escape), a login key (<c>user=</c>, <c>password=</c> ... anywhere, query included), a
+    /// parameter named like a secret, or an <c>authbasic</c> with a value that is no flag.
+    /// </summary>
+    private static bool MayHoldLogin(string rest) =>
+        rest.Contains('@', StringComparison.Ordinal)
+        || rest.Contains("%40", StringComparison.OrdinalIgnoreCase)
+        || LoginKey().IsMatch(rest)
+        || SecretRedactor.HoldsPasswordParameter(rest)
+        || StreamLogin.HoldsAuthBasicValue(rest);
+
+    /// <summary>
+    /// The shape when a login may be in the address: <c>scheme://&lt;camera&gt;</c> and the path, where the value of every
+    /// <c>key=value</c> is <c>…</c>. No port, no query, no name of any parameter in it.
+    /// </summary>
+    private static string ConservativeShape(string scheme, string rest)
+    {
+        // User info ends at the last '@' ahead of the first login key; with no key, at the last '@'.
+        int firstKey = SecretRedactor.FirstLoginKey(rest);
+        int at = firstKey >= 0 ? rest.LastIndexOf('@', firstKey) : rest.LastIndexOf('@');
+        string tail = at >= 0 ? rest[(at + 1)..] : rest;
+
+        int slash = tail.IndexOf('/', StringComparison.Ordinal);
+        string path = slash < 0 ? string.Empty : tail[slash..];
+        path = StreamLogin.MaskPathLogins(path, Value);
+
+        // What is left of a query is no business of a shape; a login may have been written there.
+        int cut = path.IndexOfAny(['?', '#']);
+        if (cut >= 0)
+        {
+            path = path[..cut];
+        }
+
+        path = SecretRedactor.RedactAddress(path).Replace("***", Value, StringComparison.Ordinal);
+        int stray = path.IndexOf('@', StringComparison.Ordinal);
+        if (stray >= 0)
+        {
+            path = path[..(path.LastIndexOf('/', stray) + 1)] + Value;
+        }
+
+        path = PathValue().Replace(path, "$1=" + Value);
+        return $"{scheme}://<camera>{(path.StartsWith('/') ? path : "/" + path)}";
+    }
+
+    [GeneratedRegex("(?<![A-Za-z0-9])(user|username|usr|login|loginuse|account|password|passwd|pwd|pass|psw|pswd|loginpas)\\s*[=:]", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, 1000)]
+    private static partial Regex LoginKey();
+
+    [GeneratedRegex("([A-Za-z0-9.-]+)=[^/_&;]*", RegexOptions.CultureInvariant, 1000)]
+    private static partial Regex PathValue();
 
     /// <summary>The shape of an address; see <see cref="Of(string?)"/>.</summary>
     public static string Of(Uri? address) => address is null ? Unreadable : Of(address.OriginalString);

@@ -42,7 +42,7 @@ public class StreamAddressShapeTests
         Assert.DoesNotContain("c%41", shape, StringComparison.Ordinal);
         Assert.DoesNotContain("192.0.2.7", shape, StringComparison.Ordinal);
         Assert.DoesNotContain("2001:db8", shape, StringComparison.Ordinal);
-        Assert.StartsWith("rtsp://<camera>:554", shape, StringComparison.Ordinal);
+        Assert.StartsWith("rtsp://<camera>", shape, StringComparison.Ordinal);
     }
 
     [Theory]
@@ -52,7 +52,7 @@ public class StreamAddressShapeTests
     [InlineData("rtsp://admin:12345?x@192.0.2.7:554/y", "rtsp://<camera>/y")]
     [InlineData("rtsp://admin:12?ab=cd@192.0.2.7/y?q=1", "rtsp://<camera>/y")]
     [InlineData("rtsp://admin:12#ab=cd@192.0.2.7/y", "rtsp://<camera>/y")]
-    [InlineData("rtsp://192.0.2.7:554/live/sim-user@sim-password", "rtsp://<camera>")]
+    [InlineData("rtsp://192.0.2.7:554/live/sim-user@sim-password", "rtsp://<camera>/")]
     public void A_password_with_a_raw_slash_leaves_no_port_and_none_of_its_start(string address, string shape)
     {
         string said = StreamAddressShape.Of(address);
@@ -65,10 +65,28 @@ public class StreamAddressShapeTests
     }
 
     [Fact]
+    public void User_info_beside_a_path_login_with_an_at_sign_prints_no_port_and_no_secret()
+    {
+        string shape = StreamAddressShape.Of("rtsp://admin:12345/x@192.0.2.1:554/user=front_password=y@z_channel=1");
+
+        Assert.Equal("rtsp://<camera>/user=…_password=…_channel=…", shape);
+    }
+
+    [Theory]
+    [InlineData("rtsp://192.0.2.7:554/cam/realmonitor?channel=1&user=a&password=b", "rtsp://<camera>/cam/realmonitor")]
+    [InlineData("rtsp://192.0.2.7:554/cam/realmonitor?channel=1&authbasic=YWI6Y2Q", "rtsp://<camera>/cam/realmonitor")]
+    [InlineData("rtsp://192.0.2.7:554/cam/realmonitor?channel=1&authbasic=64", "rtsp://<camera>:554/cam/realmonitor?channel=…&authbasic=…")]
+    [InlineData("rtsp://192.0.2.7:554/cam/realmonitor?authbasic=", "rtsp://<camera>:554/cam/realmonitor?authbasic=…")]
+    public void A_login_key_anywhere_drops_the_port_and_the_query_but_a_flag_does_not(string address, string shape)
+    {
+        Assert.Equal(shape, StreamAddressShape.Of(address));
+    }
+
+    [Fact]
     public void The_path_login_values_are_replaced_and_the_rest_of_the_path_stays()
     {
         Assert.Equal(
-            "rtsp://<camera>:554/user=…_password=…_channel=1_stream=0.sdp?…",
+            "rtsp://<camera>/user=…_password=…_channel=…_stream=…",
             StreamAddressShape.Of("rtsp://192.0.2.7:554/user=sim-user_password=sim-password_channel=1_stream=0.sdp?real_stream"));
     }
 

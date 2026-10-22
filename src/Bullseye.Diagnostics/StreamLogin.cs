@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace Bullseye.Diagnostics;
 
@@ -24,7 +25,7 @@ namespace Bullseye.Diagnostics;
 /// password). Anywhere else (the path, another parameter, part of a value) it is a login that cannot
 /// be taken out, and <see cref="SecretRedactor.HoldsLogin"/> refuses the address.
 /// </summary>
-public static class StreamLogin
+public static partial class StreamLogin
 {
     /// <summary>Where the user name was in a query, as stored: <c>{username}</c>, percent-encoded.</summary>
     public const string UserPlaceholder = "%7Busername%7D";
@@ -530,6 +531,32 @@ public static class StreamLogin
             return name == AuthBasicName && TryAuthBasic(value, out _, out _);
         });
     }
+
+    /// <summary>
+    /// Where an <c>authbasic</c> with a value that is no flag begins in the text, in any spelling (<c>authbasic=x</c>,
+    /// <c>"authbasic":"x"</c>, <c>authbasic: x</c>); -1 when there is none. An empty value, an all-digit one (the flag form,
+    /// <c>64</c>) and the box's placeholder are harmless. Whatever else may be Base64 of a login in any spelling, so it counts.
+    /// </summary>
+    internal static int FirstAuthBasicValue(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        foreach (Match match in AuthBasicPair().Matches(text))
+        {
+            string value = match.Groups[1].Value;
+            if (value.Length > 0 && !value.All(char.IsAsciiDigit) && !value.Equals(AuthBasicPlaceholder, StringComparison.OrdinalIgnoreCase) && !value.Equals(RawAuthBasic, StringComparison.OrdinalIgnoreCase))
+            {
+                return match.Index;
+            }
+        }
+
+        return -1;
+    }
+
+    /// <summary>True when the text has an <c>authbasic</c> with a value that is no flag; see <see cref="FirstAuthBasicValue"/>.</summary>
+    internal static bool HoldsAuthBasicValue(string text) => FirstAuthBasicValue(text) >= 0;
+
+    [GeneratedRegex("authbasic[\"']?\\s*[=:]\\s*[\"']?([^&;#\\s\"',}]*)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, 1000)]
+    private static partial Regex AuthBasicPair();
 
     /// <summary>The user name and password in a Base64 <c>user:password</c>; false for anything else (a flag such as 64, binary, no colon).</summary>
     private static bool TryAuthBasic(string value, out string user, out string password)

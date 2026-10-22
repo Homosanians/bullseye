@@ -138,7 +138,7 @@ public class CameraReadDiagnosisTests
         Assert.Equal(["main"], body.GetProperty("profiles").EnumerateArray().Select(profile => profile.GetProperty("token").GetString()));
         string left = Assert.Single(host.Logs.Lines, line => line.Message.Contains("was not offered", StringComparison.Ordinal)).Message;
         Assert.Contains("profile odd: the path of the stream address has a password parameter `secret`", left, StringComparison.Ordinal);
-        Assert.Contains("rtsp://<camera>:8554/live;secret=…/odd", left, StringComparison.Ordinal);
+        Assert.Contains("rtsp://<camera>/live;secret=…/odd", left, StringComparison.Ordinal);
         Assert.DoesNotContain(Password, left, StringComparison.Ordinal);
         Assert.DoesNotContain("192.0.2.115", left, StringComparison.Ordinal);
     }

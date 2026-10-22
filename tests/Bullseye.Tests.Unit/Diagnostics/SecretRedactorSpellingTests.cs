@@ -45,7 +45,7 @@ public class SecretRedactorSpellingTests
     [Theory]
     [InlineData("rtsp://h/live?pwd=pa;ss=word", "rtsp://h/live?pwd=***")]
     [InlineData("rtsp://h/live?token=a;b=c&d=e", "rtsp://h/live?token=***")]
-    [InlineData("rtsp://h/pwd=a;b=c/live", "rtsp://h/pwd=***;b=c/live")]
+    [InlineData("rtsp://h/pwd=a;b=c/live", "rtsp://h/pwd=***/live")]
     public void A_semicolon_does_not_end_a_value_in_a_query_but_does_in_a_path(string address, string expected)
     {
         Assert.Equal(expected, SecretRedactor.RedactAddress(address));

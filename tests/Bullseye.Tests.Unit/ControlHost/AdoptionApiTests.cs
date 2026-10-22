@@ -668,7 +668,7 @@ public class AdoptionApiTests
         JsonElement profile = problem.GetProperty("profiles")[0];
         Assert.Equal(("main", "LoginInAddress"), (profile.GetProperty("token").GetString(), profile.GetProperty("reason").GetString()));
         Assert.Contains("password parameter `secret`", profile.GetProperty("detail").GetString(), StringComparison.Ordinal);
-        Assert.Contains("rtsp://<camera>:8554/live;secret=…/main", profile.GetProperty("detail").GetString(), StringComparison.Ordinal);
+        Assert.Contains("rtsp://<camera>/live;secret=…/main", profile.GetProperty("detail").GetString(), StringComparison.Ordinal);
         Assert.DoesNotContain(Password, text, StringComparison.Ordinal);
         Assert.Equal(0, Adoptions(host).Open);
     }
