@@ -100,6 +100,23 @@ function BaseGallery() {
           </div>
         </Card>
 
+        <Card title="Select, open" icon={SlidersHorizontal}>
+          <div className={styles.selectDemo}>
+            <Select
+              label="Stream"
+              defaultOpen
+              defaultValue="third"
+              options={[
+                { value: 'main', label: 'Main stream (3840×2160)' },
+                { value: 'sub', label: 'Sub stream (640×360)' },
+                { value: 'third', label: 'Third stream (1280×720)' },
+                { value: 'fourth', label: 'Fourth stream (not offered)', disabled: true },
+                { value: 'fifth', label: 'Fifth stream (320×180)' },
+              ]}
+            />
+          </div>
+        </Card>
+
         <Card title="Choices" icon={SlidersHorizontal} focused>
           <div className={styles.stack}>
             <Checkbox label="Person" defaultChecked />
