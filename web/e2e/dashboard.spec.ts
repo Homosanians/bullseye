@@ -200,21 +200,28 @@ test('the control bar and the time scroller work from the keyboard', async ({ pa
   await expect(slider).toBeFocused();
   await expect(slider).toHaveAttribute('aria-valuetext', /^Live, /);
   await page.keyboard.press('ArrowDown');
-  await expect(scroller.getByText('Playback comes in a later version.')).toBeVisible();
-  await expect(slider).not.toHaveAttribute('aria-valuetext', /^Live/);
-  await page.keyboard.press('End');
+  // The past is Playback: the address says so, and the pill is the way back.
+  await expect(page).toHaveURL(/#\/live\/gate\?at=\d+$/);
+  await expect(slider).toHaveAttribute('aria-valuetext', /^Playback, /);
+  await expect(scroller.getByRole('button', { name: 'Back to live' })).toBeVisible();
+  await page.keyboard.press('Home');
   await expect(slider).toHaveAttribute('aria-valuetext', /^Live, /);
+  await expect(page).toHaveURL(/#\/live\/gate$/);
   await scroller.getByRole('button', { name: 'Zoom in' }).click();
   await scroller.getByRole('button', { name: 'Zoom out' }).click();
-  // The mocked box serves the recordings index: the footage is a bar on the scale.
-  await expect(scroller.getByTestId('footage').first()).toBeVisible();
+  // The mocked box serves the recordings index: the footage is a track on the scale.
+  await expect(scroller.getByTestId('track').first()).toBeVisible();
 
-  // A click in the past shows its time on the playhead and the note.
+  // A click in the past plays from there and shows its time on the marker.
   const box = await slider.boundingBox();
   await page.mouse.click((box?.x ?? 0) + 40, (box?.y ?? 0) + (box?.height ?? 0) / 2);
-  await expect(scroller.getByText('Playback comes in a later version.')).toBeVisible();
-  await scroller.getByRole('button', { name: 'LIVE' }).click();
-  await expect(scroller.getByText('Playback comes in a later version.')).toHaveCount(0);
+  await expect(page).toHaveURL(/#\/live\/gate\?at=\d+$/);
+  await expect(scroller.getByRole('button', { name: 'Back to live' })).toBeVisible();
+  await scroller.getByRole('button', { name: 'Back to live' }).click();
+  await expect(scroller.getByRole('button', { name: 'LIVE' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
 });
 
 test('Tab goes as the screen reads: the thumbnails, the time scroller, then the picture and its bar', async ({
@@ -231,7 +238,7 @@ test('Tab goes as the screen reads: the thumbnails, the time scroller, then the 
   // Each thumbnail is one target: no name link of its own (only the large picture's heading).
   await expect(list.getByRole('link')).toHaveCount(1);
   const order: string[] = [];
-  for (let step = 0; step < 8; step++) {
+  for (let step = 0; step < 9; step++) {
     await page.keyboard.press('Tab');
     order.push(
       await page.evaluate(() => {
@@ -241,6 +248,7 @@ test('Tab goes as the screen reads: the thumbnails, the time scroller, then the 
     );
   }
   expect(order).toEqual([
+    'Choose a day',
     'Zoom out',
     'Zoom in',
     'LIVE',
