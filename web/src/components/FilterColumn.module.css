@@ -120,6 +120,31 @@
   min-height: var(--size-list-row-dense);
 }
 
+/* A long option name ends in an ellipsis; the count after it always shows. */
+.options li > label,
+.options li > span {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.options li label > span {
+  min-width: 0;
+}
+
+.optionLabel {
+  display: flex;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.optionLabel > :first-child {
+  flex: 0 1 auto;
+}
+
+.optionLabel .count {
+  flex: none;
+}
+
 /* Small text takes the darker tertiary (5.35:1 in light); the lighter one is for icons. */
 .count {
   color: var(--color-text-tertiary-small);

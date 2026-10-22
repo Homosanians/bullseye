@@ -75,10 +75,12 @@ test('the help of the fields is in tips beside their labels, not in paragraphs u
     'A port may be given here or as address:port.',
   );
   expect(within(find).getByRole('button', { name: 'More about scanning' })).toBeVisible();
-  // Four sections, each with its heading.
-  for (const name of ['Found', 'By address', 'Scan', 'Without ONVIF']) {
+  // Two sections with a heading; adding without ONVIF is a small action, not a section.
+  for (const name of ['Found', 'By address']) {
     expect(within(find).getByRole('region', { name })).toBeVisible();
   }
+  expect(within(find).queryByRole('region', { name: 'Without ONVIF' })).toBeNull();
+  expect(within(find).getByRole('button', { name: 'Add without ONVIF' })).toBeVisible();
 });
 
 test('the scan range is the box’s own network, and the container sentence is said only when the box cannot see a LAN', async () => {
