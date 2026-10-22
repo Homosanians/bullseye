@@ -23,7 +23,7 @@ const SHARE_PATH = 'retention.high_quality_share';
 const MAX_DAYS_PATH = 'retention.max_days';
 /** The split bar's height and an estimate card's, in px: the connectors are drawn from them. */
 const BAR_HEIGHT = 200;
-const CARD_HEIGHT = 56;
+const CARD_HEIGHT = 72;
 
 /** "30% high quality, about 4 days; low quality about 38 days": the handle's value, read out. */
 export function shareText(share: number, preview: HistoryPreview | null): string {

@@ -406,11 +406,11 @@
   position: absolute;
   left: 0;
   right: 0;
-  top: calc(var(--card-center) - 28px);
+  top: calc(var(--card-center) - 36px);
   display: flex;
   flex-direction: column;
   justify-content: center;
-  height: 56px;
+  height: 72px;
   padding: 0 var(--space-3);
   border: var(--border-width) solid var(--color-border);
   border-radius: var(--radius-card);
@@ -487,14 +487,6 @@
 
 .retentionNote svg {
   flex: none;
-}
-
-/* Under the card's rows, quiet: nothing to do with it while the retention is automatic. */
-.retentionQuiet {
-  margin: 0;
-  padding: 0 0 var(--space-3);
-  color: var(--color-text-tertiary-small);
-  font-size: var(--font-size-sm);
 }
 
 .historyTable {
