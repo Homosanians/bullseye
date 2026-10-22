@@ -3,6 +3,7 @@ import type { Device } from '../../api/types';
 import { StatusText } from '../../components/ActionLinks';
 import { Icon } from '../../components/Icon';
 import { StatusDot } from '../../components/StatusDot';
+import { Truncate } from '../../components/Truncate';
 import { DEVICE_KIND, statusDot, statusWord } from '../deviceLook';
 import { statusLabel } from '../format';
 import styles from './devices.module.css';
@@ -51,7 +52,7 @@ export function DeviceCards({
                 onSelect(device.id);
               }}
             >
-              {device.name}
+              <Truncate>{device.name}</Truncate>
             </button>
             <span className={styles.cardStatus}>
               <StatusDot tone={statusDot(device.status)} />
@@ -63,7 +64,7 @@ export function DeviceCards({
                 </span>
               )}
             </span>
-            <span className={styles.cardModel}>{device.model}</span>
+            <Truncate className={styles.cardModel}>{device.model}</Truncate>
           </div>
           <Icon icon={ChevronRight} className={styles.cardChevron} />
         </li>

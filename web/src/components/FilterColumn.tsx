@@ -4,6 +4,7 @@ import { Checkbox } from './Checkbox';
 import { Collapsible } from './Collapsible';
 import { cx } from './cx';
 import { Icon } from './Icon';
+import { Truncate } from './Truncate';
 import styles from './FilterColumn.module.css';
 
 export interface FilterColumnProps {
@@ -137,9 +138,10 @@ export function FilterGroup({
             <li key={option.value}>
               <Checkbox
                 label={
-                  <>
-                    {option.label} <span className={styles.count}>({option.count})</span>
-                  </>
+                  <span className={styles.optionLabel}>
+                    <Truncate>{option.label}</Truncate>{' '}
+                    <span className={styles.count}>({option.count})</span>
+                  </span>
                 }
                 checked={option.checked}
                 onChange={() => {

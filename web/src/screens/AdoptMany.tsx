@@ -1,4 +1,4 @@
-import { Eye, EyeOff } from 'lucide-react';
+import { Cctv, Eye, EyeOff } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, type SubmitEvent } from 'react';
 import { useApi } from '../api/context';
 import type { CameraCertificate, Device, DiscoveredCamera, StreamTest } from '../api/types';
@@ -8,12 +8,14 @@ import { ConfirmDialog } from '../components/ConfirmDialog';
 import { Icon } from '../components/Icon';
 import { InfoTip } from '../components/InfoTip';
 import { Modal, ModalActions } from '../components/Modal';
+import { StatusText, type StatusWordTone } from '../components/ActionLinks';
 import { Status } from '../components/Status';
 import { TextInput } from '../components/TextInput';
 import inputStyles from '../components/TextInput.module.css';
 import { trustable } from './AdoptModal';
 import { CertificateFacts } from './CertificateFacts';
 import { MACHINE_TEXT } from './CameraLoginFields';
+import { chooseNames } from './cameraName';
 import { describeError, type ErrorMessage } from './errors';
 import styles from './screens.module.css';
 
@@ -40,12 +42,23 @@ interface Row {
 
 const WORDS: Record<RowStatus, string> = {
   waiting: 'Waiting',
-  checking: 'Checking the certificate…',
+  checking: 'Checking…',
   trust: 'Certificate to trust',
   connecting: 'Connecting…',
   adopted: 'Adopted',
   failed: 'Failed',
   stopped: 'Stopped',
+};
+
+/** The tone of each status word: waiting is neutral, connecting is info, a certificate to trust warns. */
+const TONES: Record<RowStatus, StatusWordTone> = {
+  waiting: 'muted',
+  checking: 'info',
+  trust: 'warning',
+  connecting: 'info',
+  adopted: 'success',
+  failed: 'danger',
+  stopped: 'muted',
 };
 
 /** Reads a flag the compiler would otherwise take as unchanged across an await. */
@@ -69,21 +82,7 @@ function testFailure(test: StreamTest): ErrorMessage {
   };
 }
 
-/**
- * The name to store each camera under, or null to keep the one it gave itself: a name that is
- * taken, by a device or by an earlier camera of the batch, gets " 2", " 3" and so on.
- */
-export function chooseNames(names: string[], existing: string[]): (string | null)[] {
-  const taken = new Set(existing.map((name) => name.toLowerCase()));
-  return names.map((base) => {
-    let name = base;
-    for (let number = 2; taken.has(name.toLowerCase()); number += 1) {
-      name = `${base} ${String(number)}`;
-    }
-    taken.add(name.toLowerCase());
-    return name === base ? null : name;
-  });
-}
+export { chooseNames };
 
 const address = (camera: DiscoveredCamera) =>
   camera.port != null && camera.port !== 80
@@ -99,11 +98,14 @@ const address = (camera: DiscoveredCamera) =>
  */
 export function ManyStep({
   cameras,
+  names: chosenNames,
   onClose,
   onAdopted,
   onOneByOne,
 }: {
   cameras: DiscoveredCamera[];
+  /** The name chosen for each camera, by id; a camera without one keeps the name it gave itself. */
+  names?: Readonly<Record<string, string>>;
   onClose: () => void;
   /** Tells the page which devices exist now, each once. */
   onAdopted: (devices: Device[]) => void;
@@ -279,28 +281,13 @@ export function ManyStep({
     );
     setRows(rowsRef.current);
     setPhase('run');
-    // Two cameras that would be named alike are told apart before any is stored: against the
-    // devices there are and against each other, in list order.
-    void api
-      .listDevices()
-      .then(
-        (devices) => devices.map((device) => device.name),
-        () => [] as string[],
-      )
-      .then((existing) => {
-        const chosen = chooseNames(
-          rowsRef.current.filter((row) => targets.has(row.camera.id)).map((row) => row.camera.name),
-          existing,
-        );
-        rowsRef.current = rowsRef.current.map((row) => {
-          const index = rowsRef.current
-            .filter((one) => targets.has(one.camera.id))
-            .findIndex((one) => one.camera.id === row.camera.id);
-          return index < 0 ? row : { ...row, name: chosen[index] ?? null };
-        });
-        if (mounted.current) setRows(rowsRef.current);
-        pump();
-      });
+    // The names were chosen, and checked against each other and the devices, before this step.
+    rowsRef.current = rowsRef.current.map((row) => {
+      const chosen = chosenNames?.[row.camera.id]?.trim();
+      return { ...row, name: chosen === undefined || chosen === row.camera.name ? null : chosen };
+    });
+    setRows(rowsRef.current);
+    pump();
   }
 
   // The user's answer to the certificates listed: the ticked ones are trusted, then wait for a slot.
@@ -406,10 +393,15 @@ export function ManyStep({
           <p className={`${styles.intro} ${styles.textSm}`}>
             One ONVIF login for all of them. It is used for this batch only and is not kept.
           </p>
-          <ul className={`${styles.manyNames} ${styles.textSm}`} aria-label="Cameras to adopt">
+          <ul className={`${styles.batchList} ${styles.textSm}`} aria-label="Cameras to adopt">
             {names.map((row) => (
-              <li key={row.camera.id}>
-                {row.camera.name}
+              <li key={row.camera.id} className={styles.batchRow}>
+                <Icon icon={Cctv} />
+                <span className={styles.batchText}>
+                  <span className={styles.batchName} title={row.camera.name}>
+                    {row.camera.name}
+                  </span>
+                </span>
                 <span className={styles.cameraRowEnd}>{address(row.camera)}</span>
               </li>
             ))}
@@ -492,21 +484,31 @@ export function ManyStep({
 
   return (
     <Modal title="Adopting cameras" onClose={close} initialFocus="dialog">
-      <Status className={`${styles.message} ${styles.wizardStatus}`}>{summary}</Status>
+      <Status className={`${styles.message} ${styles.batchSummary}`}>{summary}</Status>
       {trusting.length > 0 && (
-        <section className={styles.manyTrust} aria-label="Trust these certificates">
-          <h3 className={styles.manyHeading}>Trust these certificates</h3>
+        <section className={styles.batchSection} aria-label="Trust these certificates">
+          <h3 className={styles.certificateHeading}>Trust these certificates</h3>
           <p className={`${styles.wizardHint} ${styles.textSm}`}>
             These cameras answer over HTTPS with a certificate this box does not know. Compare each
             fingerprint with the one on the camera’s own web page or label. Once trusted, Bullseye
             accepts only that certificate from the camera.
           </p>
-          <ul className={styles.manyList}>
+          <ul className={styles.batchList}>
             {trusting.map((row) =>
               row.certificate ? (
-                <li key={row.camera.id}>
+                <li key={row.camera.id} className={styles.batchTrustItem}>
                   <Checkbox
-                    label={`${row.camera.name} (${address(row.camera)})`}
+                    label={
+                      <span className={styles.batchRow}>
+                        <Icon icon={Cctv} />
+                        <span className={styles.batchText}>
+                          <span className={styles.batchName} title={row.camera.name}>
+                            {row.camera.name}
+                          </span>
+                          <span className={styles.batchDetail}>{address(row.camera)}</span>
+                        </span>
+                      </span>
+                    }
                     checked={row.ticked}
                     onChange={(event) => {
                       change(row.camera.id, { ticked: event.target.checked });
@@ -522,27 +524,39 @@ export function ManyStep({
               ) : null,
             )}
           </ul>
-          <Button variant="primary" block onClick={trustListed}>
-            Trust all listed
-          </Button>
+          <div className={styles.batchSection}>
+            <Button variant="primary" block onClick={trustListed}>
+              Trust all listed
+            </Button>
+          </div>
         </section>
       )}
-      <ul className={styles.manyList} aria-label="Cameras">
+      <ul className={styles.batchList} aria-label="Cameras">
         {rows
           .filter((row) => targets.has(row.camera.id) || row.status === 'adopted')
-          .map((row) => (
-            <li key={row.camera.id} className={styles.manyRow} data-status={row.status}>
-              <span>{row.device?.name ?? row.camera.name}</span>
-              <span className={`${styles.cameraRowEnd} ${styles.textSm}`}>
-                {row.status === 'failed' && row.failure ? row.failure.title : WORDS[row.status]}
-              </span>
-              {row.status === 'failed' && row.failure?.detail && (
-                <span className={`${styles.manyDetail} ${styles.textSm}`}>
-                  {row.failure.detail}
+          .map((row) => {
+            const name = row.device?.name ?? row.camera.name;
+            const reason = row.status === 'failed' ? row.failure : null;
+            return (
+              <li key={row.camera.id} className={styles.batchRow} data-status={row.status}>
+                <Icon icon={Cctv} />
+                <span className={styles.batchText}>
+                  <span className={styles.batchName} title={name}>
+                    {name}
+                  </span>
+                  {reason && (
+                    <span className={styles.batchDetail}>
+                      {reason.title}
+                      {reason.detail ? ` ${reason.detail}` : ''}
+                    </span>
+                  )}
                 </span>
-              )}
-            </li>
-          ))}
+                <StatusText tone={TONES[row.status]} className={styles.batchStatus}>
+                  {WORDS[row.status]}
+                </StatusText>
+              </li>
+            );
+          })}
       </ul>
       <ModalActions>
         {!running && failed.length > 0 && (

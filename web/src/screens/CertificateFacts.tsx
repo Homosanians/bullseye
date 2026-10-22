@@ -1,4 +1,6 @@
+import { Copy } from 'lucide-react';
 import type { CameraCertificate } from '../api/types';
+import { Icon } from '../components/Icon';
 import styles from './screens.module.css';
 
 /** "3F:1A:9C:…", in lines of eight pairs, as browsers show a fingerprint. */
@@ -9,13 +11,22 @@ export function fingerprintLines(sha256: string): string[] {
   return lines;
 }
 
-/** A day as read anywhere: 2026-01-01. */
-const day = (iso: string) => new Date(iso).toISOString().slice(0, 10);
+// The UI is English only for now, so a day does not follow the browser's locale yet.
+const dayFormat = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeZone: 'UTC' });
+
+/** A day as the app writes it: 28 May 2026. */
+const day = (iso: string) => dayFormat.format(new Date(iso));
+
+/** Puts text on the clipboard where the browser allows it; a refusal changes nothing. */
+function copyText(text: string) {
+  navigator.clipboard.writeText(text).catch(() => undefined);
+}
 
 /**
- * A camera's HTTPS certificate as the box saw it: the SHA-256 fingerprint, grouped,
- * then its subject and the days it is valid between. What a person compares with the fingerprint
- * the camera's own web page or label shows.
+ * A camera's HTTPS certificate as the box saw it: the SHA-256 fingerprint, grouped
+ * in lines of eight pairs that never break inside a pair, then its subject and the days it is
+ * valid between. What a person compares with the fingerprint the camera's own web page or label
+ * shows.
  */
 export function CertificateFacts({
   certificate,
@@ -25,21 +36,35 @@ export function CertificateFacts({
   label?: string;
 }) {
   const lines = fingerprintLines(certificate.sha256);
+  const whole = lines.join(':');
   return (
     <dl className={`${styles.certificate} ${styles.textSm}`}>
-      <dt>{label}</dt>
-      <dd className={styles.fingerprint} aria-label={`${label}: ${lines.join(':')}`}>
-        {lines.map((line) => (
-          <span key={line} aria-hidden="true">
-            {line}
-          </span>
-        ))}
+      <dt className={styles.certificateWide}>{label}</dt>
+      <dd className={`${styles.certificateWide} ${styles.fingerprintRow}`}>
+        <span className={styles.fingerprint} role="img" aria-label={`${label}: ${whole}`}>
+          {lines.map((line) => (
+            <span key={line} className={styles.fingerprintLine} aria-hidden="true">
+              {line}
+            </span>
+          ))}
+        </span>
+        <button
+          type="button"
+          className={styles.copyButton}
+          aria-label={`Copy ${label}`}
+          title="Copy"
+          onClick={() => {
+            copyText(whole);
+          }}
+        >
+          <Icon icon={Copy} />
+        </button>
       </dd>
       <dt>Subject</dt>
       <dd>{certificate.subject === '' ? 'None given' : certificate.subject}</dd>
       <dt>Valid</dt>
-      <dd>
-        {day(certificate.notBefore)} to {day(certificate.notAfter)}
+      <dd className={styles.certificateDays}>
+        {day(certificate.notBefore)} – {day(certificate.notAfter)}
       </dd>
     </dl>
   );
