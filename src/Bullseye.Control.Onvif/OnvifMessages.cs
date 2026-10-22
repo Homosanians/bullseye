@@ -56,7 +56,39 @@ public enum OnvifFailure
     /// The message tells the user what to do; a caller must show it, not skip the profile.
     /// </summary>
     StreamAddressHoldsLogin,
+
+    /// <summary>The camera answered, but none of its profiles can be recorded; <see cref="OnvifException.Skipped"/> says why each was left out.</summary>
+    NoUsableStream,
 }
+
+/// <summary>Why one profile of a camera is not offered for recording.</summary>
+public enum ProfileSkip
+{
+    /// <summary>The profile's video is not H.264 or H.265 (a JPEG snapshot profile, or a codec this box does not record).</summary>
+    NotRecordableCodec,
+
+    /// <summary>GetStreamUri of the profile was refused or answered with an error.</summary>
+    StreamUriRefused,
+
+    /// <summary>GetStreamUri of the profile answered with something that is not a stream address.</summary>
+    StreamUriUnreadable,
+
+    /// <summary>The stream address is not an rtsp:// or rtsps:// address.</summary>
+    NotRtsp,
+
+    /// <summary>The login is in the address where it cannot be taken out.</summary>
+    LoginInAddress,
+
+    /// <summary>The stream address carries a login unlike that of the other profiles, and only one stream login is kept.</summary>
+    OtherLogin,
+}
+
+/// <summary>
+/// One profile that was not offered, with the check that failed. <paramref name="Detail"/> is words of
+/// this box for a log or a screen: it names the check and shows an address only as
+/// <see cref="Bullseye.Diagnostics.StreamAddressShape"/> does, never a value, a login or a host.
+/// </summary>
+public sealed record SkippedProfile(string Token, ProfileSkip Reason, string Detail);
 
 /// <summary>An ONVIF request that the camera refused or answered unreadably.</summary>
 public sealed class OnvifException : Exception
@@ -81,6 +113,19 @@ public sealed class OnvifException : Exception
     /// other eyes words the failure from these members instead.
     /// </summary>
     public OnvifFailure Failure { get; init; }
+
+    /// <summary>
+    /// The check that failed, in this box's words: fixed text, with a camera's parameter name or fault
+    /// code only after being cut down to harmless characters, and an address only as
+    /// <see cref="Bullseye.Diagnostics.StreamAddressShape"/> shows it. Safe for a log and a screen.
+    /// </summary>
+    public string? Check { get; init; }
+
+    /// <summary>For <see cref="OnvifFailure.NoUsableStream"/>: every profile left out and why.</summary>
+    public IReadOnlyList<SkippedProfile> Skipped { get; init; } = [];
+
+    /// <summary>For <see cref="OnvifFailure.NoUsableStream"/>: the camera also offers ONVIF Media2, which this box does not read.</summary>
+    public bool Media2Offered { get; init; }
 
     /// <summary>The HTTP status of the camera's answer, when there was an answer.</summary>
     public int? HttpStatus { get; init; }
@@ -304,7 +349,10 @@ public static class OnvifMessages
         string? text = Descendant(ParseOrThrow(xml), "Uri");
         return Uri.TryCreate(text?.Trim(), UriKind.Absolute, out Uri? uri)
             ? uri
-            : throw new OnvifException("The camera's reply to GetStreamUri holds no stream address.");
+            : throw new OnvifException("The camera's reply to GetStreamUri holds no stream address.")
+            {
+                Check = text is null ? "the reply to GetStreamUri has no Uri element" : "the Uri in the reply to GetStreamUri is not an absolute address",
+            };
     }
 
     /// <summary>The fault text of a SOAP fault, or null when the reply is not a fault.</summary>

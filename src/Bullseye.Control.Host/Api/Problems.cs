@@ -50,6 +50,14 @@ public static class Problems
     public const string CameraLoginInAddress = "urn:bullseye:problem:camera-login-in-address";
 
     /// <summary>
+    /// 422: the camera answered ONVIF, but none of its profiles can be recorded. The answer's
+    /// <c>profiles</c> lists each profile left out, with <c>token</c>, <c>reason</c> and a <c>detail</c> that
+    /// names the check that failed and shows an address only by its shape (no value, no host); the page
+    /// puts them under a "Details" disclosure.
+    /// </summary>
+    public const string CameraNoStream = "urn:bullseye:problem:camera-no-stream";
+
+    /// <summary>
     /// 409: the camera's id was a deleted camera's whose recordings are still kept, and another
     /// confirmation took the next free id meanwhile, or a name given by hand makes that id.
     /// </summary>

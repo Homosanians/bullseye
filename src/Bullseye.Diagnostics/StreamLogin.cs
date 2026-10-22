@@ -56,6 +56,9 @@ public static class StreamLogin
     /// <param name="Problem">Why the link cannot be used, if it cannot.</param>
     public sealed record Taken(string Address, string? UserName, string? Password, bool FromUserInfo, bool FromQuery, TakeProblem Problem)
     {
+        /// <summary>True when a login in the path (<c>/user=admin_password=…_channel=1</c>) was replaced by placeholders.</summary>
+        public bool FromPath { get; init; }
+
         /// <summary>True when the link held a login.</summary>
         public bool HasLogin => UserName is not null || Password is not null;
 
@@ -94,6 +97,54 @@ public static class StreamLogin
             password = colon < 0 ? string.Empty : Decode(login[(colon + 1)..]);
             rest = rest[(at + 1)..];
             fromUserInfo = true;
+        }
+
+        // A login in the path (cheap cameras of the Xiongmai kind): its values are taken as written, since
+        // the camera reads them as written, and replaced by the same placeholders as in a query.
+        bool fromPath = false;
+        string? pathUser = null;
+        string? pathPassword = null;
+        int pathBegin = rest.IndexOfAny(['/', '?', '#']);
+        if (pathBegin >= 0 && rest[pathBegin] == '/')
+        {
+            int pathStop = rest.IndexOfAny(['?', '#'], pathBegin);
+            if (pathStop < 0)
+            {
+                pathStop = rest.Length;
+            }
+
+            List<PathToken> tokens = FindPathTokens(rest, pathBegin, pathStop);
+            for (int index = tokens.Count - 1; index >= 0; index--)
+            {
+                PathToken token = tokens[index];
+                string value = rest[token.ValueStart..token.ValueEnd];
+                string raw = token.IsPassword ? RawPassword : RawUser;
+                if (Decode(value) == raw)
+                {
+                    continue;
+                }
+
+                ref string? slot = ref token.IsPassword ? ref pathPassword : ref pathUser;
+                if (slot is not null && slot != value)
+                {
+                    return new Taken(text, null, null, false, false, TakeProblem.Conflict);
+                }
+
+                slot = value;
+                rest = rest[..token.ValueStart] + (token.IsPassword ? PasswordPlaceholder : UserPlaceholder) + rest[token.ValueEnd..];
+                fromPath = true;
+            }
+
+            if (fromPath)
+            {
+                if (fromUserInfo && ((pathUser is not null && pathUser != user) || (pathPassword is not null && pathPassword != password)))
+                {
+                    return new Taken(text, null, null, false, false, TakeProblem.Conflict);
+                }
+
+                user ??= pathUser;
+                password ??= pathPassword;
+            }
         }
 
         // Past the host an '@' is a login cut short by a raw '/', '?' or '#', or something the box will not guess at.
@@ -140,7 +191,7 @@ public static class StreamLogin
 
             if (fromQuery)
             {
-                if (fromUserInfo && ((queryUser is not null && queryUser != user) || (queryPassword is not null && queryPassword != password)))
+                if ((fromUserInfo || fromPath) && ((queryUser is not null && queryUser != user) || (queryPassword is not null && queryPassword != password)))
                 {
                     return new Taken(text, null, null, false, false, TakeProblem.Conflict);
                 }
@@ -162,14 +213,107 @@ public static class StreamLogin
             password = string.Empty;
         }
 
-        return new Taken($"{scheme}://{rest}", user, password, fromUserInfo, fromQuery, TakeProblem.None);
+        return new Taken($"{scheme}://{rest}", user, password, fromUserInfo, fromQuery, TakeProblem.None) { FromPath = fromPath };
     }
 
     /// <summary>True when the address keeps a login's place with a placeholder of <see cref="Take"/>, in a query pair named for it.</summary>
     public static bool HasPlaceholders(Uri address)
     {
         ArgumentNullException.ThrowIfNull(address);
-        return Pairs(address.OriginalString).Any(pair => pair.Placeholder is not null);
+        return Pairs(address.OriginalString).Any(pair => pair.Placeholder is not null) || PathPlaceholders(address.OriginalString).Count > 0;
+    }
+
+    /// <summary>The login tokens of the path that hold a placeholder of their own kind, in order.</summary>
+    private static List<PathToken> PathPlaceholders(string address)
+    {
+        (int start, int end) = PathRange(address);
+        return start < 0 ? [] : [.. FindPathTokens(address, start, end).Where(token => Decode(address[token.ValueStart..token.ValueEnd]) == (token.IsPassword ? RawPassword : RawUser))];
+    }
+
+    /// <summary>A recognised login in a path: <c>user=…</c> or <c>password=…</c>, in text positions.</summary>
+    private readonly record struct PathToken(int NameStart, int ValueStart, int ValueEnd, bool IsPassword);
+
+    /// <summary>Where the path of an address is (from its '/' to its '?' or '#'), or (-1, -1). A text with no "://" is a bare path.</summary>
+    private static (int Start, int End) PathRange(string address)
+    {
+        int scheme = address.IndexOf("://", StringComparison.Ordinal);
+        int start = scheme < 0 ? 0 : address.IndexOfAny(['/', '?', '#'], scheme + 3);
+        if (start < 0 || address[start] != '/')
+        {
+            return (-1, -1);
+        }
+
+        int end = address.IndexOfAny(['?', '#'], start);
+        return (start, end < 0 ? address.Length : end);
+    }
+
+    /// <summary>
+    /// The user name and password tokens in a path: a name of <see cref="UserNames"/> or
+    /// <see cref="PasswordNames"/>, an '=', then a value that ends at a '/', or before a '_', '&amp;' or ';'
+    /// that begins the next <c>name=</c> (the shape of <c>/user=admin_password=x_channel=1_stream=0.sdp</c>).
+    /// A path without a password token yields none: a lone <c>user=1</c> is not known to be a login.
+    /// </summary>
+    private static List<PathToken> FindPathTokens(string text, int start, int end)
+    {
+        var tokens = new List<PathToken>();
+        int i = start;
+        while (i < end)
+        {
+            if (!char.IsAsciiLetter(text[i]))
+            {
+                i++;
+                continue;
+            }
+
+            bool boundary = i == start || text[i - 1] is '/' or '_' or '&' or ';';
+            int j = i;
+            while (j < end && char.IsAsciiLetter(text[j]))
+            {
+                j++;
+            }
+
+            if (boundary && j < end && text[j] == '=')
+            {
+                string name = text[i..j].ToLowerInvariant();
+                bool isPassword = PasswordNames.Contains(name);
+                if (isPassword || UserNames.Contains(name))
+                {
+                    int valueEnd = PathValueEnd(text, j + 1, end);
+                    tokens.Add(new PathToken(i, j + 1, valueEnd, isPassword));
+                    i = Math.Max(valueEnd, j + 1);
+                    continue;
+                }
+            }
+
+            i = j;
+        }
+
+        return tokens.Any(token => token.IsPassword) ? tokens : [];
+    }
+
+    private static int PathValueEnd(string text, int from, int end)
+    {
+        for (int p = from; p < end; p++)
+        {
+            char c = text[p];
+            if (c == '/' || (c is '&' or ';' && NamesNext(text, p + 1, end, allowDigits: true)) || (c == '_' && NamesNext(text, p + 1, end, allowDigits: false)))
+            {
+                return p;
+            }
+        }
+
+        return end;
+    }
+
+    private static bool NamesNext(string text, int from, int end, bool allowDigits)
+    {
+        int p = from;
+        while (p < end && (char.IsAsciiLetter(text[p]) || (allowDigits && (char.IsAsciiDigit(text[p]) || text[p] is '_' or '-' or '.'))))
+        {
+            p++;
+        }
+
+        return p > from && p < end && text[p] == '=';
     }
 
     /// <summary>
@@ -187,6 +331,12 @@ public static class StreamLogin
     public static string WithoutPlaceholders(string address)
     {
         ArgumentNullException.ThrowIfNull(address);
+        List<PathToken> inPath = PathPlaceholders(address);
+        for (int index = inPath.Count - 1; index >= 0; index--)
+        {
+            address = address.Remove(inPath[index].NameStart, inPath[index].ValueEnd - inPath[index].NameStart);
+        }
+
         (int question, int end) = QueryOf(address);
         if (question < 0)
         {
@@ -208,10 +358,23 @@ public static class StreamLogin
     {
         ArgumentNullException.ThrowIfNull(address);
         string text = address.OriginalString;
-        (int question, int end) = QueryOf(text);
-        if (question < 0 || !HasPlaceholders(address))
+        if (!HasPlaceholders(address))
         {
             return address;
+        }
+
+        // The path first: its values go in as written, apart from what would end the path.
+        List<PathToken> inPath = PathPlaceholders(text);
+        for (int index = inPath.Count - 1; index >= 0; index--)
+        {
+            PathToken token = inPath[index];
+            text = text[..token.ValueStart] + EncodePathValue(token.IsPassword ? password ?? string.Empty : userName ?? string.Empty) + text[token.ValueEnd..];
+        }
+
+        (int question, int end) = QueryOf(text);
+        if (question < 0 || !Pairs(text).Any(pair => pair.Placeholder is not null))
+        {
+            return new Uri(text, UriKind.Absolute);
         }
 
         string[] pairs = text[(question + 1)..end].Split('&');
@@ -228,6 +391,34 @@ public static class StreamLogin
         }
 
         return new Uri(text[..(question + 1)] + string.Join('&', pairs) + text[end..], UriKind.Absolute);
+    }
+
+    /// <summary>
+    /// A login value made safe to put back into a path, for the cameras that read it as written:
+    /// only what would end the path or break the address is encoded (<c>/</c>, <c>?</c>, <c>#</c>,
+    /// spaces, controls and non-ASCII). An <c>@</c>, <c>%</c> or <c>_</c> stays as typed.
+    /// </summary>
+    public static string EncodePathValue(string value)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        var encoded = new StringBuilder(value.Length);
+        Span<byte> bytes = stackalloc byte[4];
+        foreach (Rune rune in value.EnumerateRunes())
+        {
+            if (rune.Value is > 0x20 and < 0x7F && rune.Value is not ('/' or '?' or '#'))
+            {
+                encoded.Append((char)rune.Value);
+                continue;
+            }
+
+            int length = rune.EncodeToUtf8(bytes);
+            foreach (byte part in bytes[..length])
+            {
+                encoded.Append('%').Append(part.ToString("X2", System.Globalization.CultureInfo.InvariantCulture));
+            }
+        }
+
+        return encoded.ToString();
     }
 
     /// <summary>A query value made safe to put back: only what would end or change the value is encoded.</summary>
