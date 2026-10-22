@@ -103,6 +103,23 @@ public class StreamRecorderCodecChangeTests
     }
 
     [Fact]
+    public void A_group_refused_for_another_reason_between_codec_refusals_starts_the_count_over()
+    {
+        RecorderHarness h = Started(out Func<int> asked);
+
+        // No group is ever written, so a keyframe without parameter sets is refused too, and not for its codec.
+        h.Feed(
+            BareKey(0), Delta(F),
+            Key(2 * S, VideoCodec.H265), Delta((2 * S) + F, VideoCodec.H265),
+            BareKey(4 * S), Delta((4 * S) + F),
+            Key(6 * S, VideoCodec.H265), Delta((6 * S) + F, VideoCodec.H265),
+            BareKey(8 * S), Delta((8 * S) + F),
+            Key(10 * S, VideoCodec.H265));
+
+        Assert.Equal(0, asked());
+    }
+
+    [Fact]
     public void A_good_group_between_refused_ones_starts_the_count_over()
     {
         RecorderHarness h = Started(out Func<int> asked);

@@ -155,7 +155,14 @@ public sealed class StreamPipeline
             services.Loggers.CreateLogger("Bullseye.Media.Recording"),
             services.Events);
         // The recorder sees on the writing thread what the camera really sends; a session it cannot follow is ended and read again.
-        Recorder.SessionRestartWanted = () => _receiver?.RestartSession();
+        // Handed off: cancelling the session runs its teardown inline, and the writing thread must never run that.
+        Recorder.SessionRestartWanted = () =>
+        {
+            if (_receiver is { } receiver)
+            {
+                _ = Task.Run(() => receiver.RestartSession());
+            }
+        };
         Feed = new RecordingFeed(Recorder, services.Writer.Post, services.Budget, _logger);
         string address = SecretRedactor.RedactAddress(stream.Address);
         string login = camera.UserName is null ? "none" : "given";

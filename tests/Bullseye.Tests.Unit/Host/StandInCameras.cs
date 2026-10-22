@@ -71,6 +71,9 @@ internal sealed class StandInSession(string stream, RtspStreamOptions options, R
     /// <summary>The codec the session's description names, and the one <see cref="Deliver"/> sends unless told otherwise.</summary>
     public VideoCodec Codec { get; set; } = VideoCodec.H264;
 
+    /// <summary>The name of the thread that told the session to stop, as it heard it: a cancellation's callbacks run on the thread that cancels.</summary>
+    public string? StopHeardOn { get; set; }
+
     public void Begin() => callbacks.Tracks(new RtspStreamTracks(Codec, null));
 
     /// <summary>Delivers whole groups of pictures, as the receive thread of a session would: one frame at a time.</summary>
@@ -243,7 +246,11 @@ internal sealed class StandInCameras : IDisposable
             _mostAtOnce[stream] = Math.Max(_mostAtOnce.GetValueOrDefault(stream), live);
         }
 
-        using CancellationTokenRegistration told = cancellation.Register(() => session.ToldToStop = true);
+        using CancellationTokenRegistration told = cancellation.Register(() =>
+        {
+            session.StopHeardOn = Thread.CurrentThread.Name ?? "unnamed";
+            session.ToldToStop = true;
+        });
         if (behaviour == StandInBehaviour.BlocksWhoeverStopsIt)
         {
             // What is registered last is told first. The session listens with the first registration and the

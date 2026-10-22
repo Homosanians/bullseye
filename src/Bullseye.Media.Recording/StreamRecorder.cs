@@ -568,6 +568,8 @@ public sealed class StreamRecorder
     {
         if (units.Count == 0 || !units[0].IsKeyframe || !SaysAnotherCodec(units[0].Data))
         {
+            // A refusal for any other reason breaks the run: "in a row" means in a row.
+            _codecRefusals = 0;
             return;
         }
 

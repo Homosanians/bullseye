@@ -264,6 +264,19 @@ public sealed class MediaCoreApplyTests : IDisposable
     }
 
     [Fact]
+    public async Task The_recorder_asking_for_a_new_session_never_has_the_writing_thread_run_the_sessions_teardown()
+    {
+        await using MediaCore core = Started(NewCore(Config(1, Camera("gate"))));
+        StandInSession first = _cameras.Last("gate/main");
+
+        _cameras.Names("gate", Bullseye.Media.Domain.VideoCodec.H265);
+        first.Deliver(groups: 5, Bullseye.Media.Domain.VideoCodec.H265);
+        Until(() => first.StopHeardOn is not null, "the session was not told to stop");
+
+        Assert.DoesNotContain("volume-writer", first.StopHeardOn, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task A_raised_restart_generation_restarts_that_stream_alone_and_the_same_one_pushed_again_does_not()
     {
         await using MediaCore core = Started(NewCore(Config(1, Camera("gate"), Camera("yard"))));
