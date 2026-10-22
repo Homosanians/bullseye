@@ -7,8 +7,10 @@
  * or a route without a handler, does not compile.
  */
 import type { Fetch } from './client';
+import { createMockEncoders } from './mockEncoders';
 import { createMockSettings, type MockSettingsAnswer } from './mockSettings';
 import {
+  PROBLEM_CAMERA_SETTINGS_REFUSED,
   PROBLEM_ADOPTION_NOT_TESTED,
   PROBLEM_CAMERA_EXISTS,
   PROBLEM_CAMERA_LOGIN_REFUSED,
@@ -572,6 +574,21 @@ export function createMockControlPlane(
     camera.presents !== undefined && !trustedNew.has(camera.id);
   const missing = () => notFound('The adoption was not found');
   const deviceMissing = () => notFound('The device was not found');
+  /** The cameras' video encoders (wizard step 6). The router puts a route's `{role}` in the query. */
+  const encoders = createMockEncoders();
+  const roleOf = (query: URLSearchParams): 'main' | 'sub' =>
+    query.get('role') === 'sub' ? 'sub' : 'main';
+  const tuned = (outcome: ReturnType<typeof encoders.apply>) => {
+    if (outcome.kind === 'invalid')
+      return invalid('The request cannot be used as it is', outcome.errors);
+    if (outcome.kind === 'refused') {
+      return problem(422, 'The camera did not take these settings', {
+        type: PROBLEM_CAMERA_SETTINGS_REFUSED,
+        detail: outcome.detail,
+      });
+    }
+    return ok(200, outcome.applied);
+  };
 
   const session = (): Session =>
     signedIn ? { state: 'signedIn', userName: 'Admin' } : { state: 'signedOut', userName: null };
@@ -1332,6 +1349,26 @@ export function createMockControlPlane(
     'PATCH devices/{id}/settings': (request, id) =>
       settingsAnswer(settingsStore.updateCamera(id, request)),
 
+    'GET devices/{id}/streams/{role}/encoder': (_request, id, query) => {
+      if (!devices.some((candidate) => candidate.id === id)) return deviceMissing();
+      return ok(200, encoders.read(`device:${id}`, roleOf(query)));
+    },
+
+    'PUT devices/{id}/streams/{role}/encoder': (request, id, query) => {
+      if (!devices.some((candidate) => candidate.id === id)) return deviceMissing();
+      return tuned(encoders.apply(`device:${id}`, roleOf(query), request));
+    },
+
+    'GET adoptions/{id}/streams/{role}/encoder': (_request, id, query) => {
+      if (!adoptions.has(id)) return notFound('The adoption was not found');
+      return ok(200, encoders.read(`adoption:${id}`, roleOf(query)));
+    },
+
+    'PUT adoptions/{id}/streams/{role}/encoder': (request, id, query) => {
+      if (!adoptions.has(id)) return notFound('The adoption was not found');
+      return tuned(encoders.apply(`adoption:${id}`, roleOf(query), request));
+    },
+
     'GET health': () =>
       ok(200, {
         status: cameraAlerts.some((alert) => alert.severity === 'error')
@@ -1362,7 +1399,9 @@ export function createMockControlPlane(
     return {
       key,
       method,
-      pattern: new RegExp(`^${template.replace(/\{(?:id|cameraId)\}/, '([^/]+)')}$`),
+      pattern: new RegExp(
+        `^${template.replace(/\{(?:id|cameraId)\}/, '([^/]+)').replace('{role}', '([^/]+)')}$`,
+      ),
     };
   }).sort((a, b) => Number(a.key.includes('{')) - Number(b.key.includes('{')));
 
@@ -1383,7 +1422,10 @@ export function createMockControlPlane(
         id: string,
         query: URLSearchParams,
       ) => Answer<unknown>;
-      return handle(body, decodeURIComponent(match[1] ?? ''), new URLSearchParams(search));
+      const query = new URLSearchParams(search);
+      // A route with a role in its path (`…/streams/{role}/encoder`) hands it over in the query.
+      if (match[2] !== undefined) query.set('role', decodeURIComponent(match[2]));
+      return handle(body, decodeURIComponent(match[1] ?? ''), query);
     }
     return problem(404, 'Not found', { type: PROBLEM_NOT_FOUND });
   }

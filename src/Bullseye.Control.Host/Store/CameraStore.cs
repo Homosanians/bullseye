@@ -426,6 +426,54 @@ public sealed class CameraStore(ControlDatabase database, SecretBox box, TimePro
     }
 
     /// <summary>
+    /// Raises the restart counter of one stream of a camera (<c>main</c> or <c>sub</c>): the media core connects to that stream
+    /// again when it sees a number it does not run (<c>StreamSettings.restart_generation</c>). Kept with the camera, so a restart
+    /// of the control plane does not look like a new request.
+    /// </summary>
+    /// <returns>The new counter, or null when there is no such camera.</returns>
+    public ulong? BumpRestartGeneration(string id, string role)
+    {
+        ArgumentNullException.ThrowIfNull(id);
+        string column = role switch
+        {
+            "main" => "main_generation",
+            "sub" => "sub_generation",
+            _ => throw new ArgumentException("A stream is main or sub.", nameof(role)),
+        };
+        return database.Write<ulong?>((connection, transaction) =>
+        {
+            using SqliteCommand command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = $"UPDATE cameras SET {column} = {column} + 1 WHERE id = $id RETURNING {column};";
+            command.Parameters.AddWithValue("$id", id);
+            object? raised = command.ExecuteScalar();
+            if (raised is not long value)
+            {
+                return null;
+            }
+
+            database.NextConfigVersion(connection, transaction);
+            return (ulong)value;
+        });
+    }
+
+    /// <summary>The restart counters of every camera's main and sub stream; a camera not in the answer has none (zero).</summary>
+    public IReadOnlyDictionary<string, (ulong Main, ulong Sub)> RestartGenerations()
+    {
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = "SELECT id, main_generation, sub_generation FROM cameras;";
+        using SqliteDataReader reader = command.ExecuteReader();
+        var found = new Dictionary<string, (ulong, ulong)>(StringComparer.Ordinal);
+        while (reader.Read())
+        {
+            found[reader.GetString(0)] = ((ulong)Math.Max(0, reader.GetInt64(1)), (ulong)Math.Max(0, reader.GetInt64(2)));
+        }
+
+        return found;
+    }
+
+    /// <summary>
     /// Changes the name a camera is shown under. Its id stays, and with it the directory its footage
     /// is in and the secret sealed to it.
     /// </summary>

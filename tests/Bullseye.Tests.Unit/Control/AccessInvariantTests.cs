@@ -28,6 +28,7 @@ public class AccessInvariantTests
         AccessAction.DeleteCamera,
         AccessAction.ManageUsers,
         AccessAction.ChangeSystemSettings,
+        AccessAction.TuneStream,
     ];
 
     public static TheoryData<int> Seeds => [1, 2, 3, 5, 8, 13, 21, 34];
@@ -236,7 +237,7 @@ public class AccessInvariantTests
 
                 allowedByToken++;
                 Assert.True(Allowed(roleAlone, request), $"token {token.Role}, owner {Describe(user, request)}");
-                if (request.Action is AccessAction.ManageUsers or AccessAction.ChangeSystemSettings or AccessAction.DeleteCamera)
+                if (request.Action is AccessAction.ManageUsers or AccessAction.ChangeSystemSettings or AccessAction.TuneStream or AccessAction.DeleteCamera)
                 {
                     Assert.Equal(Role.Admin, token.Role);
                     Assert.Equal(Role.Admin, user.Role);

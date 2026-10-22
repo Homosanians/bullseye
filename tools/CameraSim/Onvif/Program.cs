@@ -80,6 +80,16 @@ if (!responders.TryAdd(dahuaPort, new OnvifResponder(SimulatedCamera.Dahua, Time
     return 2;
 }
 
+// The cameras of the stream tuning tests: one that clamps the frame rate, one that refuses a resolution it lists.
+int clampPort = int.Parse(Setting("CAMERASIM_ONVIF_CLAMP_PORT", SimulatedCamera.ClampPort.ToString(CultureInfo.InvariantCulture)), CultureInfo.InvariantCulture);
+int pickyPort = int.Parse(Setting("CAMERASIM_ONVIF_PICKY_PORT", SimulatedCamera.PickyPort.ToString(CultureInfo.InvariantCulture)), CultureInfo.InvariantCulture);
+if (!responders.TryAdd(clampPort, new OnvifResponder(SimulatedCamera.Clamp, TimeProvider.System) { RtspPort = rtspPort })
+    || !responders.TryAdd(pickyPort, new OnvifResponder(SimulatedCamera.Picky, TimeProvider.System) { RtspPort = rtspPort }))
+{
+    Console.Error.WriteLine($"CAMERASIM_ONVIF_CLAMP_PORT {clampPort} or CAMERASIM_ONVIF_PICKY_PORT {pickyPort} is one of the other cameras' ports.");
+    return 2;
+}
+
 using var certificates = new SimulatedCertificates(Setting("CAMERASIM_ONVIF_HTTPS_CERTIFICATE", "first") == "second" ? 1 : 0);
 
 if (args is ["--check"])

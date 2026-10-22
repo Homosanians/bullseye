@@ -72,6 +72,12 @@ const problemResponse = (status: number, body: object) =>
 
 const VALIDATION = 'urn:bullseye:problem:validation';
 
+/** Past the optional Tune step, the way most users go. */
+async function skipTuning(user: User) {
+  const tune = await screen.findByRole('dialog', { name: 'Tune streams' });
+  await user.click(within(tune).getByRole('button', { name: 'Skip' }));
+}
+
 async function toTestStep(user: User) {
   const find = await screen.findByRole('dialog', { name: 'Add camera' });
   await user.click(await within(find).findByRole('button', { name: /Barn/ }));
@@ -84,6 +90,7 @@ async function toTestStep(user: User) {
       name: 'Continue',
     }),
   );
+  await skipTuning(user);
   return screen.findByRole('dialog', { name: 'Test streams' });
 }
 
@@ -298,6 +305,7 @@ test('the preview socket is closed when the test runs again, on Back, on every w
       name: 'Continue',
     }),
   );
+  await skipTuning(user);
   const third = await waitFor(() => {
     const socket = live.opened.findLast((candidate) => candidate.url.endsWith('/preview/sub'));
     if (!socket || socket === second) throw new Error('no new socket');

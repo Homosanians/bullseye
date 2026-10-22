@@ -34,6 +34,10 @@
 #     8444  dahua      a Dahua-shaped camera over HTTPS (the https camera's certificates): one H.265 main
 #                      profile, stream address cam/realmonitor?channel=1&subtype=0&unicast=true&proto=Onvif;
 #                      published on 8592 (CAMERASIM_ONVIF_DAHUA_PUBLISH)
+#     8445  clamp      cam1 again; its encoder holds the frame rate down to 15 fps whatever it is set to,
+#                      so a read-back differs (published on 8593, CAMERASIM_ONVIF_CLAMP_PUBLISH)
+#     8446  picky      cam1 again; lists 2560x1440 for its main stream and refuses to be set to it
+#                      (published on 8594, CAMERASIM_ONVIF_PICKY_PUBLISH)
 #     8899  moved      cam1 again, on a port cameras use other than 80 (not in the range above;
 #                      CAMERASIM_ONVIF_MOVED_PUBLISH moves where it is published on the host)
 #
@@ -69,6 +73,8 @@ services:
       - "${CAMERASIM_BIND:-127.0.0.1}:${CAMERASIM_ONVIF_MOVED_PUBLISH:-8899}:8899"
       - "${CAMERASIM_BIND:-127.0.0.1}:${CAMERASIM_ONVIF_HTTPS_PUBLISH:-8591}:8443"
       - "${CAMERASIM_BIND:-127.0.0.1}:${CAMERASIM_ONVIF_DAHUA_PUBLISH:-8592}:8444"
+      - "${CAMERASIM_BIND:-127.0.0.1}:${CAMERASIM_ONVIF_CLAMP_PUBLISH:-8593}:8445"
+      - "${CAMERASIM_BIND:-127.0.0.1}:${CAMERASIM_ONVIF_PICKY_PUBLISH:-8594}:8446"
     volumes:
       - ./mediamtx.yml:/mediamtx.yml:ro
       - media:/media:ro

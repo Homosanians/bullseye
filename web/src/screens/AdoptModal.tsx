@@ -42,6 +42,7 @@ import { formatProfile, formatResolution } from './format';
 import { CertificateFacts } from './CertificateFacts';
 import { ManyStep } from './AdoptMany';
 import { LiveTile } from './LiveTile';
+import { TuneStep } from './StreamTune';
 import {
   editableRanges,
   listAddresses,
@@ -68,6 +69,8 @@ type Step =
   // Several found cameras adopted with one login (Task 53).
   | { name: 'many'; cameras: DiscoveredCamera[] }
   | { name: 'roles'; adoption: Adoption; manual: boolean }
+  // Optional: the streams' codec, resolution, frame rate and bitrate, as the camera offers them (Task 58).
+  | { name: 'tune'; adoption: Adoption }
   // `from` is where Back goes: a camera added by address with one stream has no roles to assign.
   | { name: 'test'; adoption: Adoption; from: 'roles' | 'manual'; manual: boolean };
 
@@ -321,7 +324,25 @@ export function AdoptModal({ onClose, onAdopted, onAdoptedMany }: AdoptModalProp
               : undefined
           }
           onAssigned={(adoption) => {
-            setStep({ name: 'test', adoption, from: 'roles', manual: step.manual });
+            // A camera added by its stream addresses has no ONVIF to tune with.
+            setStep(
+              step.manual
+                ? { name: 'test', adoption, from: 'roles', manual: step.manual }
+                : { name: 'tune', adoption },
+            );
+          }}
+        />
+      );
+    case 'tune':
+      return (
+        <TuneStep
+          adoption={step.adoption}
+          onClose={onClose}
+          onSkip={() => {
+            setStep({ name: 'test', adoption: step.adoption, from: 'roles', manual: false });
+          }}
+          onDone={() => {
+            setStep({ name: 'test', adoption: step.adoption, from: 'roles', manual: false });
           }}
         />
       );

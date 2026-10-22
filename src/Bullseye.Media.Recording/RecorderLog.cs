@@ -18,6 +18,9 @@ internal static partial class RecorderLog
     [LoggerMessage(Level = LogLevel.Warning, Message = "Dropped {Frames} frame(s) of {Camera}/{Stream} that cannot be written: {Reason}. The segment ends before them. {Suppressed} such line(s) since the last one were not logged")]
     public static partial void GroupDropped(ILogger logger, string camera, string stream, int frames, string reason, long suppressed);
 
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The camera of {Camera}/{Stream} sends pictures that are not those of the session's codec ({Groups} groups of pictures refused in a row). A new session is asked for, which reads the codec again")]
+    public static partial void SessionRestartAsked(ILogger logger, string camera, string stream, int groups);
+
     [LoggerMessage(Level = LogLevel.Error, Message = "Storing a segment of {Camera}/{Stream} failed ({Failure}); its frames are dropped until the next keyframe, which starts a new segment. {Suppressed} failure(s) since the last such line were not logged")]
     public static partial void StorageFailed(ILogger logger, Exception error, string camera, string stream, SegmentStoreFailure failure, long suppressed);
 

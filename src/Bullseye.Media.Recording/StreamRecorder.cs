@@ -116,6 +116,14 @@ public sealed class StreamRecorder
     private long _gop;
     private MediaTime? _lastKeyframe;
 
+    // Keyframe groups in a row the writer refused because their parameter sets do not parse as the session's codec, and when a new session was last asked for.
+    private int _codecRefusals;
+    private long _lastRestartAskedAt;
+    private bool _restartEverAsked;
+    private readonly int _restartAfter;
+    private readonly TimeSpan _restartCooldown;
+    private readonly TimeProvider _time;
+
     private LogLimit _storageFailureLog;
     private LogLimit _groupDroppedLog;
 
@@ -170,8 +178,18 @@ public sealed class StreamRecorder
         _jumpGopCapTicks = Ticks(options.JumpGopCap);
         _maxGopBytes = options.MaxGopBytes;
         _logIntervalTicks = Ticks(options.FailureLogInterval);
+        _restartAfter = Math.Max(1, options.RestartAfterRefusedGroups);
+        _restartCooldown = options.RestartCooldown;
+        _time = options.Time;
         _report = events is null ? null : new SegmentReporter(events, logger, cameraId, stream);
     }
+
+    /// <summary>
+    /// Called, from the thread that feeds the recorder, when the camera evidently sends another codec than the session was
+    /// started with: the parameter sets of consecutive keyframe groups do not parse as the session's codec. The caller has the
+    /// ingest connect again (a new session reads the codec again); at most once per <see cref="StreamRecorderOptions.RestartCooldown"/>.
+    /// </summary>
+    public Action? SessionRestartWanted { get; set; }
 
     public string CameraId { get; }
 
@@ -511,8 +529,11 @@ public sealed class StreamRecorder
 
                 CompleteSegment();
                 _awaitingKeyframe = true;
+                CodecRefused(units);
                 return;
             }
+
+            _codecRefusals = 0;
 
             // Outside every catch for the writer's exceptions: what the store throws is the store's.
             try
@@ -540,6 +561,56 @@ public sealed class StreamRecorder
     }
 
     /// <summary>
+    /// A keyframe group was refused. When its parameter sets do not parse as the session's codec but do as the
+    /// other one, the camera has changed its codec under the session; after a few groups in a row a new session is asked for.
+    /// </summary>
+    private void CodecRefused(List<AccessUnit> units)
+    {
+        if (units.Count == 0 || !units[0].IsKeyframe || !SaysAnotherCodec(units[0].Data))
+        {
+            // A refusal for any other reason breaks the run: "in a row" means in a row.
+            _codecRefusals = 0;
+            return;
+        }
+
+        if (++_codecRefusals < _restartAfter || SessionRestartWanted is not { } ask)
+        {
+            return;
+        }
+
+        long now = _time.GetTimestamp();
+        if (_restartEverAsked && _time.GetElapsedTime(_lastRestartAskedAt, now) < _restartCooldown)
+        {
+            return;
+        }
+
+        _restartEverAsked = true;
+        _lastRestartAskedAt = now;
+        RecorderLog.SessionRestartAsked(_logger, CameraId, _streamName, _codecRefusals);
+        _codecRefusals = 0;
+        ask();
+    }
+
+    /// <summary>True when the parameter sets in <paramref name="data"/> parse as the codec the session is not.</summary>
+    private bool SaysAnotherCodec(ReadOnlyMemory<byte> data)
+    {
+        if (_codec is not { } codec)
+        {
+            return false;
+        }
+
+        try
+        {
+            _ = CodecConfiguration.FromAnnexB(codec == VideoCodec.H264 ? VideoCodec.H265 : VideoCodec.H264, data);
+            return true;
+        }
+        catch (ArgumentException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
     /// Has the writer make the fragment. Returns what the writer refused the frames with, or null.
     /// A parameter-set change against a segment that already holds fragments is reported apart: it is not a refusal.
     /// </summary>
@@ -560,7 +631,7 @@ public sealed class StreamRecorder
                 {
                     configuration = CodecConfiguration.FromAnnexB(_codec!.Value, units[0].Data);
                 }
-                catch (ArgumentException) when (_configuration is not null)
+                catch (ArgumentException) when (_configuration is not null && !SaysAnotherCodec(units[0].Data))
                 {
                     // A keyframe without its parameter sets: the ones this session already showed still hold.
                     configuration = _configuration;

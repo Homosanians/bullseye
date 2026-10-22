@@ -405,6 +405,11 @@ test('confirm: an error stays in the modal and can be tried again', async () => 
   );
   await logIn(user);
   await user.click(await screen.findByRole('button', { name: 'Continue' }));
+  await user.click(
+    within(await screen.findByRole('dialog', { name: 'Tune streams' })).getByRole('button', {
+      name: 'Skip',
+    }),
+  );
   const testStep = await screen.findByRole('dialog', { name: 'Test streams' });
   const start = within(testStep).getByRole('button', { name: 'Start recording' });
   // Recording can start once the test has passed.
@@ -442,6 +447,11 @@ test('confirm: the new camera is announced in a region that was there before, an
 
   await logIn(user);
   await user.click(await screen.findByRole('button', { name: 'Continue' }));
+  await user.click(
+    within(await screen.findByRole('dialog', { name: 'Tune streams' })).getByRole('button', {
+      name: 'Skip',
+    }),
+  );
   const start = await screen.findByRole('button', { name: 'Start recording' });
   await waitFor(() => {
     expect(start).toBeEnabled();
@@ -494,6 +504,11 @@ test('leaving the screen deletes the adoption too', async () => {
   const { unmount } = renderApp(box.fetch);
   await logIn(user);
   await user.click(await screen.findByRole('button', { name: 'Continue' }));
+  await user.click(
+    within(await screen.findByRole('dialog', { name: 'Tune streams' })).getByRole('button', {
+      name: 'Skip',
+    }),
+  );
   await screen.findByRole('dialog', { name: 'Test streams' });
 
   unmount();
