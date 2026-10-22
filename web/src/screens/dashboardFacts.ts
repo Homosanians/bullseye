@@ -21,13 +21,17 @@ const DAY = 24 * HOUR;
 /** The cameras by state, as the Devices list and the top bar name them. */
 export interface CameraStates {
   online: number;
-  offline: number;
+  /** Adopted and on, but no frames for the offline delay. Not an alert; nothing a user must do. */
+  unreachable: number;
+  /** Cameras that cannot work until a user acts: a login refused, a certificate changed. */
+  needsAttention: number;
   /**
    * The cameras the health report raises an alert about: a login that cannot be opened, a
    * camera the recorder refused or does not record, a stream that stopped. These are the
-   * alerts the top bar names. A camera that is only connecting does not count.
+   * alerts the top bar names. A camera that is only connecting does not count. Kept apart
+   * from the states above: an alert is another source than a state.
    */
-  attention: number;
+  alerts: number;
 }
 
 /** The ids of the cameras the health report has an alert about. */
@@ -41,8 +45,9 @@ export function cameraStates(devices: readonly Device[], health: Health | null):
   const alerted = camerasWithAlerts(health);
   return {
     online: devices.filter((device) => device.status === 'online').length,
-    offline: devices.filter((device) => device.status === 'offline').length,
-    attention: devices.filter((device) => alerted.has(device.id)).length,
+    unreachable: devices.filter((device) => device.status === 'unreachable').length,
+    needsAttention: devices.filter((device) => device.status === 'needs-attention').length,
+    alerts: devices.filter((device) => alerted.has(device.id)).length,
   };
 }
 
@@ -68,8 +73,9 @@ export function stateHrefs(
   const login = needingLogin(health);
   return {
     online: listOf({ status: ['online'] }),
-    offline: listOf({ status: ['offline'] }),
-    attention:
+    unreachable: listOf({ status: ['unreachable'] }),
+    needsAttention: listOf({ status: ['needs-attention'] }),
+    alerts:
       alerted.length > 0 && alerted.every((id) => login.has(id))
         ? listOf({ needsLogin: true })
         : listOf({}),

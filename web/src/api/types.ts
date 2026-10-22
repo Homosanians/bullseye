@@ -180,14 +180,26 @@ export interface Credentials {
  * unknown value makes the answer a `MalformedResponseError`.
  */
 export const DEVICE_KINDS = ['camera', 'bullet', 'dome', 'turret', 'doorbell'] as const;
-export const DEVICE_STATUSES = ['online', 'offline', 'connecting'] as const;
+export const DEVICE_STATUSES = [
+  'online',
+  'connecting',
+  'unreachable',
+  'needs-attention',
+  'disabled',
+  'unknown',
+] as const;
 export const LINK_QUALITIES = ['excellent', 'good', 'poor'] as const;
 export const RECORDING_MODES = ['always', 'events', 'never'] as const;
 export const STREAM_ROLES = ['main', 'sub'] as const;
 export const STREAM_STATES = ['connecting', 'receiving', 'reconnecting', 'stopped'] as const;
 
 export type DeviceKind = (typeof DEVICE_KINDS)[number];
-export type DeviceStatus = (typeof DEVICE_STATUSES)[number];
+export type KnownDeviceStatus = (typeof DEVICE_STATUSES)[number];
+/**
+ * A state this build knows, or one a newer box sends: that is shown grey with its raw word, so a
+ * reader never has to fail on it.
+ */
+export type DeviceStatus = KnownDeviceStatus | (string & {});
 export type LinkQuality = (typeof LINK_QUALITIES)[number];
 export type RecordingMode = (typeof RECORDING_MODES)[number];
 export type StreamRole = (typeof STREAM_ROLES)[number];
@@ -211,7 +223,10 @@ export interface Device {
   id: string;
   kind: DeviceKind;
   name: string;
+  /** What the camera is doing; a value this build does not know is shown grey, as sent. */
   status: DeviceStatus;
+  /** Why the camera needs attention, in the words of the matching health alert; null or absent otherwise. */
+  statusReason?: string | null;
   model: string;
   /** IP address or host name on the LAN. */
   address: string;

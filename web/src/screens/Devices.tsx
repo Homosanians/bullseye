@@ -27,7 +27,7 @@ import { LiveGridContext, type LiveGridShared } from '../video/context';
 import { ConnectionSlots, sharedSessionCheck } from '../video/liveGrid';
 import { AdoptModal } from './AdoptModal';
 import type { ScreenProps } from './areas';
-import { DEVICE_KIND, STATUS_DOT, STATUS_WORD } from './deviceLook';
+import { DEVICE_KIND, isUnreachable, statusDot, statusWord } from './deviceLook';
 import {
   DEFAULT_SORT,
   EMPTY_FILTERS,
@@ -49,7 +49,7 @@ import { DeviceOverview } from './devices/DeviceOverview';
 import styles from './devices/devices.module.css';
 import { RelativeTime } from './devices/RelativeTime';
 import { describeError } from './errors';
-import { RECORDING_MODE_LABEL, STATUS_LABEL } from './format';
+import { RECORDING_MODE_LABEL, statusLabel } from './format';
 import { LiveTile } from './LiveTile';
 import { CameraPanel } from './settings/CameraPanel';
 import { useSettingsScope } from './settings/useSettingsScope';
@@ -89,7 +89,7 @@ function buildColumns(needsLogin: ReadonlySet<string>, layout: 'full' | 'docked'
       hideHeader: true,
       kind: 'dot',
       width: 24,
-      render: (device) => <StatusDot tone={STATUS_DOT[device.status]} />,
+      render: (device) => <StatusDot tone={statusDot(device.status)} />,
     },
     {
       key: 'type',
@@ -111,7 +111,9 @@ function buildColumns(needsLogin: ReadonlySet<string>, layout: 'full' | 'docked'
       sortable: true,
       render: (device) => (
         <span className={styles.statusCell}>
-          <StatusText tone={STATUS_WORD[device.status]}>{STATUS_LABEL[device.status]}</StatusText>
+          <StatusText tone={statusWord(device.status)}>
+            <span title={device.statusReason ?? undefined}>{statusLabel(device.status)}</span>
+          </StatusText>
           {needsLogin.has(device.id) && (
             <span className={styles.loginMark} title="Needs its login">
               <Icon icon={KeyRound} size="sm" />
@@ -516,7 +518,7 @@ export function Devices({
             title="Status"
             options={groups.status}
             onToggle={(value) => {
-              setFilters({ status: toggled(shown.filters.status, value as Device['status']) });
+              setFilters({ status: toggled(shown.filters.status, value) });
             }}
           />
           <FilterGroup
@@ -669,7 +671,7 @@ export function Devices({
                         stream={playing?.role ?? 'sub'}
                         codec={playing?.codec}
                         frameRate={playing?.frameRate}
-                        offline={device.status === 'offline'}
+                        offline={isUnreachable(device.status)}
                         order={index}
                         href={hrefOf(device.id)}
                         linkTitle={`Details of ${device.name}`}

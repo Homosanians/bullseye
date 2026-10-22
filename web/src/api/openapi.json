@@ -3276,6 +3276,12 @@
                 "$ref": "#/components/schemas/CertificateModel"
               }
             ]
+          },
+          "statusReason": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },

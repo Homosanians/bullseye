@@ -36,9 +36,9 @@ test('the system cards show what the box serves, say it is demo data, and leave 
     'href',
     '#/devices?status=online',
   );
-  await expect(cards.getByRole('link', { name: '1 Offline' })).toBeVisible();
+  await expect(cards.getByRole('link', { name: '1 Unreachable' })).toBeVisible();
   // The demo box has one camera whose login cannot be opened (the top bar says so too).
-  await expect(cards.getByRole('link', { name: '1 Needs attention' })).toHaveAttribute(
+  await expect(cards.getByRole('link', { name: '1 With alerts' })).toHaveAttribute(
     'href',
     '#/devices?login=needs',
   );
@@ -49,8 +49,8 @@ test('the system cards show what the box serves, say it is demo data, and leave 
   await expect(cards.getByText(/version/i)).toHaveCount(0);
 
   // A count leads to Devices.
-  await cards.getByRole('link', { name: '1 Offline' }).click();
-  await expect(page).toHaveURL(/#\/devices\?status=offline$/);
+  await cards.getByRole('link', { name: '1 Unreachable' }).click();
+  await expect(page).toHaveURL(/#\/devices\?status=unreachable$/);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Devices');
 });
 

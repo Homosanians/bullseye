@@ -209,6 +209,11 @@
   align-self: stretch;
 }
 
+/* Room under the field for the list that the gallery shows open. */
+.selectDemo {
+  min-height: calc(var(--size-control) + 5 * var(--size-list-row) + 6 * var(--space-2));
+}
+
 /* ---------- Session gate and sign-in ---------- */
 .gate {
   display: flex;
@@ -1094,11 +1099,15 @@
   color: var(--color-text-success);
 }
 
-.cardState[data-state='offline'] .cardStateCount {
+.cardState[data-state='unreachable'] .cardStateCount {
+  color: var(--color-text-tertiary-small);
+}
+
+.cardState[data-state='needsAttention'] .cardStateCount {
   color: var(--color-text-danger);
 }
 
-.cardState[data-state='attention'] .cardStateCount {
+.cardState[data-state='alerts'] .cardStateCount {
   color: var(--color-text-warning);
 }
 

@@ -45,7 +45,7 @@ function device(id: string, overrides: Partial<Device> = {}): Device {
 
 const GATE = device('gate', { model: 'Bullet 4K', streams: [stream('main', 3840, 2160)] });
 const YARD = device('yard');
-const HALL = device('hall', { status: 'offline', model: 'Turret HD', recordingMode: 'never' });
+const HALL = device('hall', { status: 'unreachable', model: 'Turret HD', recordingMode: 'never' });
 const CELLAR = device('cellar', {
   status: 'connecting',
   model: 'Turret HD',
@@ -69,7 +69,7 @@ test('every filter, the view, the sort and the open camera survive a trip throug
   const address: DevicesAddress = {
     filters: {
       query: 'gate & yard',
-      status: ['online', 'offline'],
+      status: ['online', 'unreachable'],
       model: ['Dome 2K', 'Odd, 50% + more'],
       mode: ['never'],
       resolution: ['4K'],
@@ -92,13 +92,13 @@ test('the address holds only what differs from the plain list, in a fixed order'
   );
   expect(
     devicesHref({
-      filters: { ...EMPTY_FILTERS, status: ['offline'], query: 'x' },
+      filters: { ...EMPTY_FILTERS, status: ['unreachable'], query: 'x' },
       view: 'list',
       // The default order, by name A to Z, is not written.
       sort: { key: 'name', direction: 'ascending' },
       openId: null,
     }),
-  ).toBe('#/devices?q=x&status=offline');
+  ).toBe('#/devices?q=x&status=unreachable');
   // One key per value, encoded once, so the address reads as what it filters.
   expect(
     devicesHref({
@@ -133,8 +133,8 @@ test('the search looks in the name, the model and the address, ignoring case', (
 test('values of one group widen the list, and groups narrow it', () => {
   const shown = (filters: Partial<typeof EMPTY_FILTERS>) =>
     applyFilters(ALL, { ...EMPTY_FILTERS, ...filters }, NO_LOGIN).map((d) => d.id);
-  expect(shown({ status: ['online', 'offline'] })).toEqual(['gate', 'yard', 'hall']);
-  expect(shown({ status: ['online', 'offline'], model: ['Turret HD'] })).toEqual(['hall']);
+  expect(shown({ status: ['online', 'unreachable'] })).toEqual(['gate', 'yard', 'hall']);
+  expect(shown({ status: ['online', 'unreachable'], model: ['Turret HD'] })).toEqual(['hall']);
   expect(shown({ mode: ['never'] })).toEqual(['hall']);
   expect(shown({ resolution: ['4K', 'unknown'] })).toEqual(['gate', 'cellar']);
 });
@@ -152,8 +152,9 @@ test('a facet counts what checking it would show, given the other groups and the
   // The search keeps gate, hall and cellar ("u" is in their models).
   expect(groups.status).toEqual([
     { value: 'online', label: 'Online', count: 1, checked: true },
-    { value: 'offline', label: 'Offline', count: 1, checked: false },
     { value: 'connecting', label: 'Connecting', count: 1, checked: false },
+    { value: 'unreachable', label: 'Unreachable', count: 1, checked: false },
+    { value: 'needs-attention', label: 'Needs attention', count: 0, checked: false },
   ]);
   // The models count within the online cameras the search keeps: only Gate.
   expect(groups.model).toEqual([
@@ -192,7 +193,7 @@ test('sorting by a column orders the cameras and flips, unknown resolutions last
   expect(ids('name')).toEqual(['cellar', 'gate', 'hall', 'yard']);
   expect(ids('name', 'descending')).toEqual(['yard', 'hall', 'gate', 'cellar']);
   expect(ids('resolution', 'descending')).toEqual(['gate', 'yard', 'hall', 'cellar']);
-  expect(ids('status')).toEqual(['cellar', 'hall', 'gate', 'yard']);
+  expect(ids('status')).toEqual(['cellar', 'gate', 'yard', 'hall']);
   expect(sortDevices(ALL, null)).toBe(ALL);
 });
 
@@ -203,7 +204,7 @@ test('a refresh keeps the objects of devices that did not change, and the list w
   const same = [structuredClone(GATE), structuredClone(YARD)];
   expect(reconcile(previous, same)).toBe(previous);
 
-  const moved = { ...structuredClone(YARD), status: 'offline' as const };
+  const moved = { ...structuredClone(YARD), status: 'unreachable' as const };
   const next = reconcile(previous, [structuredClone(GATE), moved]);
   expect(next).not.toBe(previous);
   expect(next[0]).toBe(GATE);
@@ -214,8 +215,8 @@ test('a refresh keeps the objects of devices that did not change, and the list w
 });
 
 test('a change of the selected camera status is said in words, and nothing else is', () => {
-  const offline = { ...GATE, status: 'offline' as const };
-  expect(statusChange(GATE, offline)).toBe('Gate is now offline.');
+  const unreachable = { ...GATE, status: 'unreachable' as const };
+  expect(statusChange(GATE, unreachable)).toBe('Gate is now unreachable.');
   expect(statusChange(GATE, { ...GATE, model: 'Other' })).toBeNull();
   expect(statusChange(undefined, GATE)).toBeNull();
   expect(statusChange(GATE, undefined)).toBe('Gate is no longer in the list.');

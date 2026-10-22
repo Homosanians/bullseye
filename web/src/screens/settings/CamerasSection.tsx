@@ -8,8 +8,8 @@ import { Table, type TableColumn } from '../../components/Table';
 import { PHONE_QUERY, useMediaQuery } from '../../components/useMediaQuery';
 import { navigate } from '../../navigation';
 import { areaHref } from '../areas';
-import { DEVICE_KIND, STATUS_DOT, STATUS_WORD } from '../deviceLook';
-import { RECORDING_MODE_LABEL, STATUS_LABEL } from '../format';
+import { DEVICE_KIND, statusDot, statusWord } from '../deviceLook';
+import { RECORDING_MODE_LABEL, statusLabel } from '../format';
 import { CameraPanel } from './CameraPanel';
 import { SectionForm } from './SectionForm';
 import { CertificatesCard, FindingCamerasCard } from './sections';
@@ -26,7 +26,7 @@ const COLUMNS: readonly TableColumn<Device>[] = [
     hideHeader: true,
     kind: 'dot',
     width: 24,
-    render: (device) => <StatusDot tone={STATUS_DOT[device.status]} />,
+    render: (device) => <StatusDot tone={statusDot(device.status)} />,
   },
   {
     key: 'type',
@@ -46,7 +46,7 @@ const COLUMNS: readonly TableColumn<Device>[] = [
     header: 'Status',
     width: 104,
     render: (device) => (
-      <StatusText tone={STATUS_WORD[device.status]}>{STATUS_LABEL[device.status]}</StatusText>
+      <StatusText tone={statusWord(device.status)}>{statusLabel(device.status)}</StatusText>
     ),
   },
   { key: 'model', header: 'Model', width: 120, render: (device) => device.model },
@@ -72,7 +72,7 @@ function CameraFacts({ device }: { device: Device }) {
           key: 'status',
           label: 'Status',
           value: (
-            <StatusText tone={STATUS_WORD[device.status]}>{STATUS_LABEL[device.status]}</StatusText>
+            <StatusText tone={statusWord(device.status)}>{statusLabel(device.status)}</StatusText>
           ),
         },
         { key: 'model', label: 'Model', value: device.model },

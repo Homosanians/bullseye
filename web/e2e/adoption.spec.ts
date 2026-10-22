@@ -67,9 +67,10 @@ test('adopts a camera through the modal, after a wrong password', async ({ page 
     /Sub stream.*H\.264, 640×360, 15 fps/,
     /Third stream.*H\.264, 1280×720, 20 fps/,
   ]);
-  await expect(roles.getByLabel('Main stream')).toHaveValue('profile_1');
-  await expect(roles.getByLabel('Sub stream')).toHaveValue('profile_2');
-  await roles.getByLabel('Sub stream').selectOption({ label: 'Third stream (1280×720)' });
+  await expect(roles.getByLabel('Main stream')).toHaveAttribute('value', 'profile_1');
+  await expect(roles.getByLabel('Sub stream')).toHaveAttribute('value', 'profile_2');
+  await roles.getByRole('combobox', { name: 'Sub stream' }).click();
+  await roles.getByRole('option', { name: 'Third stream (1280×720)' }).click();
   await roles.getByRole('button', { name: 'Continue' }).click();
 
   // Test: both streams are measured, with the storage they will take.
@@ -88,7 +89,22 @@ test('adopts a camera through the modal, after a wrong password', async ({ page 
 
   // Back keeps the choice, and the test runs again when the step is opened again.
   await testStep.getByRole('button', { name: 'Back' }).click();
-  await expect(roles.getByLabel('Sub stream')).toHaveValue('profile_3');
+  await expect(roles.getByLabel('Sub stream')).toHaveAttribute('value', 'profile_3');
+  // The keyboard works the list, and the dialog stays open on the Escape that closes it.
+  await roles.getByRole('combobox', { name: 'Sub stream' }).focus();
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('Escape');
+  await expect(roles.getByLabel('Sub stream')).toHaveAttribute('value', 'profile_3');
+  await expect(roles).toBeVisible();
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('Enter');
+  await expect(roles.getByLabel('Sub stream')).toHaveAttribute('value', 'profile_2');
+  await page.keyboard.press('Space');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await expect(roles.getByLabel('Sub stream')).toHaveAttribute('value', 'profile_3');
   await roles.getByRole('button', { name: 'Continue' }).click();
   await expect(measured.getByRole('row')).toHaveCount(3);
 
@@ -107,13 +123,22 @@ test('adopts a camera through the modal, after a wrong password', async ({ page 
     '',
     'Camera',
     'Barn',
-    'Online',
+    'Connecting',
     'Bullet 4K',
     '192.168.1.61',
     '–',
     'Always',
     '4K',
   ]);
+
+  // A camera just added is connecting, in blue; it becomes online (green) when it receives.
+  const barn = table.getByRole('row', { name: /Barn/ });
+  await expect(barn.locator('[data-tone="info"]')).toHaveCount(1);
+  await expect(barn.getByText('Connecting')).toHaveCSS('color', 'rgb(0, 98, 224)');
+  await expect(barn.getByText('Online')).toHaveCSS('color', 'rgb(42, 122, 63)', {
+    timeout: 20_000,
+  });
+  await expect(barn.locator('[data-tone="success"]')).toHaveCount(1);
 
   // And discovery no longer offers it.
   await page.getByRole('button', { name: 'Add camera' }).click();

@@ -40,16 +40,18 @@ public sealed record DeviceStreamModel(string Role, string State, string? Codec,
 
 /// <summary>
 /// One row of the Devices table: what is stored about a camera, joined with what the media core
-/// measures. <paramref name="Status"/> is <c>online</c>, <c>offline</c> or <c>connecting</c>; why a
-/// camera is offline (its login, a refusal, the media core away) is said by an alert of
-/// <c>GET health</c> with its <c>cameraId</c>. <paramref name="Kind"/> is <c>camera</c>.
+/// measures. <paramref name="Status"/> is <c>online</c> (a stream receives), <c>connecting</c> (none yet,
+/// for less than the offline delay), <c>unreachable</c> (none for the delay or longer),
+/// <c>needs-attention</c> (a refused login or a changed certificate; <paramref name="StatusReason"/> says
+/// which, in the alerts' words), <c>disabled</c> (recording mode Never) or <c>unknown</c> (the media core
+/// does not answer). A reader that meets another value shows it grey. <paramref name="Kind"/> is <c>camera</c>.
 /// <paramref name="LinkQuality"/> and <paramref name="LastEventAt"/> are always null in Phase 1; they
 /// are in the contract so the table's columns exist (decision D23).
 /// <paramref name="Certificate"/> is the HTTPS certificate trusted for the camera's ONVIF service,
 /// null when there is none; <paramref name="OfferedCertificate"/> is one the camera presented instead,
 /// which is not used until a user trusts it (<c>POST devices/{id}/certificate</c>).
 /// </summary>
-public sealed record DeviceModel(string Id, string Kind, string Name, string Status, string Model, string Address, string? LinkQuality, DateTimeOffset? LastEventAt, string RecordingMode, IReadOnlyList<DeviceStreamModel> Streams, CertificateModel? Certificate = null, CertificateModel? OfferedCertificate = null);
+public sealed record DeviceModel(string Id, string Kind, string Name, string Status, string Model, string Address, string? LinkQuality, DateTimeOffset? LastEventAt, string RecordingMode, IReadOnlyList<DeviceStreamModel> Streams, CertificateModel? Certificate = null, CertificateModel? OfferedCertificate = null, string? StatusReason = null);
 
 /// <summary>
 /// A camera's HTTPS certificate as the box saw it: its SHA-256 fingerprint in 64
