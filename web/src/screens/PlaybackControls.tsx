@@ -3,6 +3,7 @@ import { useMemo, type RefObject } from 'react';
 import type { StreamRole } from '../api/types';
 import { Icon } from '../components/Icon';
 import { SegmentedControl } from '../components/SegmentedControl';
+import type { ZoomStore } from '../video/zoomStore';
 import type { PlaybackState } from '../video/recordedPlayer';
 import type { LoadedCoverage } from './nextFootage';
 import { SKIP_MS, SPEEDS, useTime, type PlaybackView } from './playback';
@@ -10,6 +11,7 @@ import styles from './screens.module.css';
 import { highQualityAt, lowQualityAt, qualitiesOf } from './scrollerTrack';
 import { useFullscreen } from './useFullscreen';
 import { ZoneClock } from './zoneClock';
+import { ZoomControl } from './ZoomControl';
 
 /** The states in which there is a picture to pause or play. */
 const PAUSABLE = new Set<PlaybackState>(['playing', 'paused', 'caughtUp', 'loading', 'ended']);
@@ -23,6 +25,8 @@ export interface PlaybackControlsProps {
   playback: PlaybackView;
   /** The coverage on the scale: where it says low quality only, high quality is not offered. */
   coverage: LoadedCoverage | null;
+  /** The picture's zoom. */
+  zoom: ZoomStore;
   /** The streams the camera has; both, and the control offers the choice. */
   streams: readonly StreamRole[];
   /** The viewer chose a stream. */
@@ -43,6 +47,7 @@ export function PlaybackControls({
   figure,
   playback,
   coverage,
+  zoom,
   streams,
   onQuality,
   announce,
@@ -115,6 +120,7 @@ export function PlaybackControls({
       </button>
       {/* "Download a clip" goes here. */}
       <span className={styles.stageBarEnd}>
+        <ZoomControl name={name} store={zoom} announce={announce} />
         {streams.includes('main') && streams.includes('sub') && (
           <SegmentedControl
             label="Picture quality"
