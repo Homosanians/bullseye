@@ -12,6 +12,7 @@ import { describeError } from './errors';
 import { focusIsFree } from './focusFree';
 import { rememberCamera } from './lastCamera';
 import { atIn, liveHref, openedIn } from './liveAddress';
+import { preparesMain, streamFor, useLiveSettings } from './liveQuality';
 import { LiveTile } from './LiveTile';
 import type { LoadedCoverage } from './nextFootage';
 import { usePlayback } from './playback';
@@ -165,6 +166,11 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
   );
 
   const devices = load.status === 'ready' ? load.devices : [];
+  const deviceIds = useMemo(
+    () => (load.status === 'ready' ? load.devices.map((device) => device.id) : []),
+    [load],
+  );
+  const liveSettings = useLiveSettings(deviceIds);
   const openedDevice =
     opened === null ? null : (devices.find((device) => device.id === opened) ?? null);
   const unknown = opened !== null && load.status === 'ready' && openedDevice === null;
@@ -284,13 +290,12 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
     setPaused(null);
     if (stagedId !== null) {
       const roles = openedDevice?.streams.map((stream) => stream.role) ?? [];
-      const picked = quality[stagedId];
-      const shownRole =
-        picked !== undefined && roles.includes(picked)
-          ? picked
-          : roles.includes('main')
-            ? 'main'
-            : 'sub';
+      const shownRole = streamFor(
+        liveSettings.qualityOf(stagedId),
+        'stage',
+        roles,
+        quality[stagedId],
+      );
       setAnnouncement(`${openedDevice?.name ?? stagedId}, shown large on the ${shownRole} stream.`);
     } else if (announced !== null) {
       setAnnouncement('All cameras.');
@@ -428,30 +433,26 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
             <ul
               ref={grid}
               className={stagedMode ? `${styles.liveGrid} ${styles.thumbList}` : styles.liveGrid}
+              data-seamless={!stagedMode && liveSettings.seamless ? '' : undefined}
               aria-label="Cameras"
               style={{ '--live-columns': columnsFor(devices.length) } as CSSProperties}
             >
               {devices.map((device, index) => {
                 const roles = device.streams.map((stream) => stream.role);
-                // A camera with one stream has only "main"; the tile plays what there is.
-                const fallback = roles.includes('sub') ? 'sub' : 'main';
-                const wanted = chosen[device.id];
-                // A thumbnail beside the view plays the sub stream, whatever the grid's choice
+                // The live quality setting decides, and the viewer's own choice for the moment
+                // wins (liveQuality.ts). A camera with one stream plays what there is. A
+                // thumbnail beside the view plays the sub stream whatever the grid's choice
                 // (which comes back on the way out): main streams at thumbnail size cost the
                 // box and the browser for nothing.
-                const gridRole = stagedMode
-                  ? fallback
-                  : wanted !== undefined && roles.includes(wanted)
-                    ? wanted
-                    : fallback;
+                const setting = liveSettings.qualityOf(device.id);
+                const gridRole = streamFor(
+                  setting,
+                  stagedMode ? 'thumbnail' : 'grid',
+                  roles,
+                  chosen[device.id],
+                );
                 const staged = device.id === stagedId;
-                const picked = quality[device.id];
-                const stageRole =
-                  picked !== undefined && roles.includes(picked)
-                    ? picked
-                    : roles.includes('main')
-                      ? 'main'
-                      : gridRole;
+                const stageRole = streamFor(setting, 'stage', roles, quality[device.id]);
                 const role = staged ? stageRole : gridRole;
                 const playing = device.streams.find((stream) => stream.role === role);
                 const codecs = Object.fromEntries(
@@ -504,7 +505,12 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
                       codecs={codecs}
                       frameRate={playing?.frameRate}
                       offline={isUnreachable(device.status)}
+                      deviceStatus={device.status}
                       order={index}
+                      prepareMain={preparesMain(setting)}
+                      // The first open waits for the live settings, 300 ms at most: no sub
+                      // stream opened for a camera set to high, then handed over to main.
+                      hold={!liveSettings.ready}
                       streams={roles}
                       // A thumbnail is one target, which shows its camera large; its name leads
                       // nowhere else.

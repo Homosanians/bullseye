@@ -1,6 +1,6 @@
 import { useContext, useEffect, useId, useMemo, useRef, useState, type RefObject } from 'react';
 import { useApi } from '../api/context';
-import type { StreamRole } from '../api/types';
+import type { DeviceStatus, StreamRole } from '../api/types';
 import { Button } from '../components/Button';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { StatusDot, type StatusTone } from '../components/StatusDot';
@@ -9,6 +9,7 @@ import { LiveGridContext, LiveSocketContext } from '../video/context';
 import { Lingering, OFFLINE_RETRY_MS, type ConnectionSlots } from '../video/liveGrid';
 import { LivePlayer, type SwitchFailure } from '../video/livePlayer';
 import type { LiveState } from '../video/liveStream';
+import { statusDot } from './deviceLook';
 import { focusIsFree } from './focusFree';
 import styles from './screens.module.css';
 import type { LoadedCoverage } from './nextFootage';
@@ -45,6 +46,8 @@ export interface LiveTileProps {
    * a picture comes it says "Offline".
    */
   offline?: boolean;
+  /** The device's status where the list knows it: tells "Needs attention" from "Unreachable" for an `offline` tile. */
+  deviceStatus?: DeviceStatus;
   /**
    * The stream's frames per second where the device list knows them, so that a slow camera
    * is not called stalled between two of its frames.
@@ -52,6 +55,13 @@ export interface LiveTileProps {
   frameRate?: number | null;
   /** The tile's place in the grid. When there are more tiles than places, the first ones play. */
   order?: number;
+  /**
+   * False when opening the one-camera view would not play the main stream (the live quality
+   * setting is low): hovering or pressing the tile then prepares nothing.
+   */
+  prepareMain?: boolean;
+  /** True while the screen waits for the live settings: the tile connects when this ends, saying "Connecting…" meanwhile. */
+  hold?: boolean;
   /** The streams the camera has. With two, and `onStreamChange`, the tile has a switch. */
   streams?: readonly StreamRole[];
   onStreamChange?: (stream: StreamRole) => void;
@@ -169,9 +179,13 @@ function describe(
   detail: string | undefined,
   places: number,
   offline: boolean,
+  status?: DeviceStatus,
 ): Words {
   if (offline && (state === 'connecting' || state === 'waiting' || state === 'reconnecting')) {
-    return { label: 'Unreachable', tone: 'neutral' };
+    // The colour is the device list's own (deviceLook): red only for what a user has to fix.
+    return status === 'needs-attention'
+      ? { label: 'Needs attention', tone: statusDot(status) }
+      : { label: 'Unreachable', tone: 'neutral' };
   }
   switch (state) {
     case 'playing':
@@ -345,8 +359,11 @@ export function LiveTile({
   codec = null,
   codecs,
   offline = false,
+  deviceStatus,
   frameRate = null,
   order = 0,
+  prepareMain = true,
+  hold = false,
   streams,
   onStreamChange,
   href,
@@ -410,7 +427,7 @@ export function LiveTile({
   // In Playback the live stream is let go, and its place with it: Back to live starts it anew,
   // through the same start as ever (a sub picture first, then main, "Catching up…" until live).
   const place = usePlace(
-    onScreen === true && playable && !ended && !held && !recording,
+    onScreen === true && playable && !ended && !held && !recording && !hold,
     grid?.slots,
     order,
   );
@@ -509,7 +526,7 @@ export function LiveTile({
 
   // Opening the main stream out of sight while the user is about to ask for it.
   const mainAddress =
-    url === undefined && streams?.includes('main') && stream !== 'main'
+    prepareMain && url === undefined && streams?.includes('main') && stream !== 'main'
       ? api.liveUrl(deviceId, 'main')
       : null;
   const intent = useRef({ pressed: false, focused: false, hovered: false });
@@ -587,6 +604,7 @@ export function LiveTile({
         playable ? shown?.detail : mediaSourceClass() === null ? undefined : (codec ?? undefined),
         grid?.slots.max ?? 0,
         offline,
+        deviceStatus,
       );
 
   // Back to live: the last picture of the recording stays up, held as a still frame, until the

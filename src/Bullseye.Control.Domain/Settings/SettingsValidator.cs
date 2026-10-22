@@ -151,6 +151,11 @@ public static class SettingsValidator
         check.Level(SettingCatalog.NetworkScanRange, layer.NetworkScanRange is not null);
         check.NetworkScanRange(layer.NetworkScanRange);
 
+        check.Level(SettingCatalog.SeamlessTiles, layer.SeamlessTiles is not null);
+
+        check.Level(SettingCatalog.LiveQuality, layer.LiveQuality is not null);
+        check.Defined(SettingPaths.LiveQuality, layer.LiveQuality);
+
         return check.Problems;
     }
 

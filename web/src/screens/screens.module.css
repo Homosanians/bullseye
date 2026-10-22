@@ -400,18 +400,31 @@
  * from pushing the last column of a row to the next one.
  */
 .liveGrid {
+  --live-tile-gap: var(--space-2);
   display: grid;
   grid-template-columns: repeat(
     auto-fill,
     minmax(
-      max(200px, (100% - (var(--live-columns) - 1) * var(--space-2)) / var(--live-columns) - 0.5px),
+      max(
+        200px,
+        (100% - (var(--live-columns) - 1) * var(--live-tile-gap)) / var(--live-columns) - 0.5px
+      ),
       1fr
     )
   );
-  gap: var(--space-2);
+  gap: var(--live-tile-gap);
   margin: 0;
   padding: 0;
   list-style: none;
+}
+
+/* Seamless tiles (liveview.seamless_tiles): the pictures touch, like a video wall. */
+.liveGrid[data-seamless] {
+  --live-tile-gap: 0px;
+}
+
+.liveGrid[data-seamless] .tile {
+  border-radius: 0;
 }
 
 /*
@@ -440,11 +453,21 @@
 /* The video that holds the picture; the other one is behind it, getting the next picture ready. */
 .tileVideo[data-front] {
   z-index: 1;
+  /*
+   * The picture in front fills its whole box with the tile's own colour, so what is round it
+   * (the bars of a stream of another shape) is the tile, never the picture behind: that one is
+   * the stream just left, of another shape perhaps, and shows through anything transparent.
+   * Both pictures are fitted (contain) into the same box, so only the front one is ever seen.
+   */
+  background: var(--color-surface-inverse);
 }
 
-/* Estimate: a picture that is not live is dimmed, so that a frozen frame is not taken for the present. */
+/*
+ * Estimate: a picture that is not live is dimmed, so that a frozen frame is not taken for the
+ * present. By brightness, not opacity: opacity would let the picture behind show through.
+ */
 .tile:not([data-state='playing']) .tileVideo {
-  opacity: 0.35;
+  filter: brightness(0.35);
 }
 
 /* A first picture still being decoded up to the live moment (livePlayer.ts): not to be seen yet. */
@@ -928,8 +951,16 @@
   width: var(--live-cards);
 }
 
+/*
+ * Folded, the column takes no width at all (the gap before the grid is given back too): the
+ * grid grows into it. Its button becomes a strip along the grid's left edge, over the pictures,
+ * seen only while the pointer is on the strip or the keyboard's focus is on the button.
+ */
 .cardsColumn[data-folded] {
-  width: var(--size-control);
+  position: relative;
+  z-index: 3;
+  width: 0;
+  margin-right: calc(-1 * var(--space-4));
 }
 
 .cardsColumn[data-folded] .cards {
@@ -954,6 +985,49 @@
 .cardsFold:hover {
   background: var(--color-surface-hover);
   color: var(--color-text-primary);
+}
+
+/*
+ * Only this small button takes the pointer (24 x 32 px, top of the grid's left edge): the strip
+ * round it is not an element at all, so the tiles under it keep their clicks and their hover.
+ * SystemCards sets data-edge while the pointer is over the left edge of the grid.
+ */
+.cardsColumn[data-folded] {
+  pointer-events: none;
+}
+
+.cardsColumn[data-folded] .cardsFold {
+  position: absolute;
+  top: var(--space-1);
+  left: 0;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 32px;
+  border-radius: 0 var(--radius-control) var(--radius-control) 0;
+  background: transparent;
+  color: var(--color-text-on-inverse);
+  opacity: 0;
+  pointer-events: auto;
+  transition: opacity 120ms ease;
+}
+
+.cardsColumn[data-folded][data-edge] .cardsFold,
+.cardsColumn[data-folded] .cardsFold:hover,
+.cardsColumn[data-folded] .cardsFold:focus-visible {
+  background: var(--color-surface-inverse);
+  opacity: 0.85;
+}
+
+.cardsColumn[data-folded] .cardsFold:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: -2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cardsColumn[data-folded] .cardsFold {
+    transition: none;
+  }
 }
 
 .cardsPhoneToggle {
@@ -1589,9 +1663,12 @@
   .cardsColumn,
   .cardsColumn[data-folded] {
     width: auto;
+    margin-right: 0;
+    pointer-events: auto;
   }
 
-  .cardsFold {
+  .cardsFold,
+  .cardsColumn[data-folded] .cardsFold {
     display: none;
   }
 
