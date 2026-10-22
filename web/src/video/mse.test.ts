@@ -112,7 +112,7 @@ test('a live player starts to play by itself', async () => {
 
 // ---------- The live edge ----------
 
-test('a live player further behind than the limit jumps to the edge, once the burst is in', async () => {
+test('a live player further behind than the limit catches up by speed, once the burst is in, and never jumps', async () => {
   const { mse, video, buffer } = await opened();
 
   for (let index = 0; index < 40; index++) mse.append(bytes(1));
@@ -121,8 +121,9 @@ test('a live player further behind than the limit jumps to the edge, once the bu
   expect(video.seeks).toEqual([]);
   buffer().grow(0.04);
 
-  expect(video.seeks).toHaveLength(1);
-  expect(video.currentTime).toBeCloseTo(1.6 - LIVE_EDGE_SECONDS, 6);
+  expect(video.seeks).toEqual([]);
+  expect(video.playbackRate).toBe(PATIENT_RATE);
+  expect(mse.catchingUp).toBe(true);
 });
 
 test('a live player within the limit is left alone', async () => {
@@ -140,7 +141,7 @@ test('the limit is the edge plus half a second', () => {
   expect(LIVE_EDGE_SECONDS).toBeGreaterThanOrEqual(0.3);
 });
 
-test('a camera that paused does not leave the player behind for good', async () => {
+test('a camera that paused does not leave the player behind for good: it catches up by speed', async () => {
   const { mse, video, buffer } = await opened();
   mse.append(bytes(1));
   buffer().finish([0, 19.96]);
@@ -153,10 +154,12 @@ test('a camera that paused does not leave the player behind for good', async () 
   mse.append(bytes(1));
   buffer().finish([0, 23]);
 
-  expect(video.seeks).toEqual([23 - LIVE_EDGE_SECONDS]);
+  expect(video.seeks).toEqual([]);
+  expect(video.playbackRate).toBe(PATIENT_RATE);
+  expect(mse.catchingUp).toBe(true);
 });
 
-test('a stall with video ahead jumps to the edge', async () => {
+test('a stall with video ahead catches up by speed, never a jump', async () => {
   const { mse, video, buffer } = await opened();
   mse.append(bytes(1));
   buffer().finish([0, 10]);
@@ -165,7 +168,9 @@ test('a stall with video ahead jumps to the edge', async () => {
 
   video.emit('waiting');
 
-  expect(video.seeks).toEqual([10 - LIVE_EDGE_SECONDS]);
+  expect(video.seeks).toEqual([]);
+  expect(video.playbackRate).toBe(PATIENT_RATE);
+  expect(mse.catchingUp).toBe(true);
   expect(video.paused).toBe(false);
 });
 
@@ -750,11 +755,11 @@ test('a steered player that is let go plays and follows the edge as any live pla
 
   mse.steer(false);
 
-  // 2 s buffered and the playhead at 0.4: more than the limit behind, so it jumps at once.
-  expect(video.plays).toBe(1);
-  expect(video.seeks).toHaveLength(1);
-  expect(video.currentTime).toBeCloseTo(2 - LIVE_EDGE_SECONDS, 6);
-  video.seeks.length = 0;
+  // 2 s buffered and the playhead at 0.4: more than the limit behind, so it plays faster, no jump.
+  expect(video.plays).toBeGreaterThanOrEqual(1);
+  expect(video.seeks).toEqual([]);
+  expect(video.playbackRate).toBe(PATIENT_RATE);
+  expect(mse.catchingUp).toBe(true);
   mse.append(deltaFrame());
   buffer().grow(0.04);
   expect(video.seeks).toEqual([]);

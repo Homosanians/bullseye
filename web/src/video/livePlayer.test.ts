@@ -14,7 +14,6 @@ import {
   LEAD_IN_LIMIT_MS,
   PREPARE_IDLE_MS,
   RETIRE_MS,
-  SETTLE_MS,
   SWITCH_LIMIT_MS,
   SWITCH_START_MS,
   type LivePlayerOptions,
@@ -146,10 +145,12 @@ test('the server’s burst goes through the queue into a media source of the str
     ...frames.map((frame) => frame.byteLength),
   ]);
   expect(source.buffer.overlapping).toBe(0);
-  expect(names()).toEqual(['connecting', 'playing']);
+  // The test's playhead stays at 0 while 2 s are buffered: the picture catches up by speed, said so, no jump.
+  expect(names()).toEqual(['connecting', 'playing', 'catchingUp']);
+  expect(videos[0].seeks).toEqual([]);
   expect(fronts).toEqual([0]);
   expect(videos[0].src).toBe('blob:1');
-  expect(videos[0].plays).toBe(1);
+  expect(videos[0].plays).toBeGreaterThanOrEqual(1);
   expect(videos[1].src).toBe('');
 });
 
@@ -450,7 +451,13 @@ test('a switch to main keeps the sub picture on screen, playing, until main is l
   vi.advanceTimersByTime(RETIRE_MS);
   expect(videos[0].src).toBe('');
   expect(revoke).toHaveBeenCalledExactlyOnceWith('blob:1');
-  expect(states.map(([state]) => state)).toEqual(['connecting', 'playing', 'playing']);
+  // The sub picture fell behind its edge while the test fed it: it said so, rather than jump.
+  expect(states.map(([state]) => state)).toEqual([
+    'connecting',
+    'playing',
+    'catchingUp',
+    'playing',
+  ]);
 });
 
 test('main that this device cannot play leaves the sub picture as it is, and says why', () => {
@@ -1001,7 +1008,7 @@ test('while a slow switch goes on, the sub picture that falls behind catches up 
   expect(names().at(-1)).toBe('playing');
 });
 
-test('main that took over stays patient for a while: a stall then catches up by speed, and later ones jump as before', () => {
+test('main that took over is patient: a stall, and a lag later too, catch up by speed and say so, never by a jump', () => {
   const made = onSub();
   const { player, videos, fronts, names } = made;
   player.switchTo(MAIN);
@@ -1021,8 +1028,9 @@ test('main that took over stays patient for a while: a stall then catches up by 
   feed(main, 1, 50, 100);
   expect(names().at(-1)).toBe('playing');
 
-  // Settled: a picture seconds behind jumps to its edge again, as any live picture does.
-  vi.advanceTimersByTime(SETTLE_MS);
+  // Later, a picture seconds behind catches up by speed again: no live picture jumps while it says live.
+  vi.advanceTimersByTime(60_000);
   feed(main, 25, 50, 101);
-  expect(videos[1].seeks.length).toBeGreaterThan(1);
+  expect(videos[1].seeks).toHaveLength(1);
+  expect(names().at(-1)).not.toBe('playing');
 });

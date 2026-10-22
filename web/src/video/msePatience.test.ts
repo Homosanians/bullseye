@@ -1,5 +1,6 @@
 /*
- * MsePlayer kept patient during a slow switch, and its keyframes after a moment (Task 49).
+ * MsePlayer patience (every live player: by speed, never by a jump while live), and
+ * its keyframes after a moment (Task 49).
  */
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { FakeVideo, deltaFrame, fakeSourceClass, keyframe } from './fakes';
@@ -35,9 +36,8 @@ async function live(options: MsePlayerOptions = {}) {
   return { mse, video, source, buffer: source.buffer, said };
 }
 
-test('a player kept patient that falls behind its edge catches up by speed and says so, never by a jump', async () => {
+test('a live player that falls behind its edge catches up by speed and says so, never by a jump', async () => {
   const { mse, video, buffer, said } = await live();
-  mse.keepPatient(true);
 
   // The picture stood still (the decoder shared with another stream) while 2 s came in.
   for (let index = 0; index < 50; index++) {
@@ -60,43 +60,79 @@ test('a player kept patient that falls behind its edge catches up by speed and s
   expect(said).toEqual(['catching up', 'caught up']);
 });
 
-test('the same player not kept patient jumps to its edge', async () => {
-  const { mse, video, buffer, said } = await live();
+test('a live player that stays far behind jumps to its edge only after saying that it catches up, and ten seconds', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  try {
+    const { mse, video, buffer, said } = await live();
+    // 12 s came in while the picture stood still.
+    for (let index = 0; index < 300; index++) {
+      mse.append(index % 25 === 0 ? keyframe() : deltaFrame());
+      buffer.grow(0.04);
+    }
+    video.emit('waiting');
+    expect(said).toEqual(['catching up']);
+    expect(video.seeks).toEqual([]);
 
-  for (let index = 0; index < 50; index++) {
+    // Not caught up within the time it is given: the way out, still said to be catching up.
+    vi.advanceTimersByTime(10_500);
+    mse.append(deltaFrame());
+    buffer.grow(0.04);
+
+    expect(video.seeks).toHaveLength(1);
+    expect(said[0]).toBe('catching up');
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test('a live player in front of a hole in its buffer says it catches up, then jumps over the hole after a short while', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  try {
+    const { mse, video, buffer, said } = await live();
+    for (let index = 0; index < 100; index++) {
+      mse.append(index % 25 === 0 ? keyframe() : deltaFrame());
+      buffer.grow(0.04);
+    }
+    // The buffer has a hole from 1 s to 2 s; the playhead stands at its start.
+    buffer.ranges = [
+      [0, 1],
+      [2, 4],
+    ];
+    video.currentTime = 1;
+    video.seeks.length = 0;
+    video.emit('waiting');
+    expect(said).toEqual(['catching up']);
+    expect(video.seeks).toEqual([]);
+
+    vi.advanceTimersByTime(1000);
+    mse.append(deltaFrame());
+    buffer.finish();
+    expect(video.seeks).toEqual([]);
+
+    vi.advanceTimersByTime(700);
+    mse.append(deltaFrame());
+    buffer.finish();
+    expect(video.seeks).toEqual([2]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test('a stall with video ahead catches up by speed and says so, never a jump', async () => {
+  const { mse, video, buffer, said } = await live();
+  for (let index = 0; index < 23; index++) {
     mse.append(index === 0 ? keyframe() : deltaFrame());
     buffer.grow(0.04);
   }
+  // 0.92 s buffered and the playhead at 0: less than the limit behind, so nothing yet.
+  expect(video.seeks).toEqual([]);
 
-  expect(video.seeks.length).toBeGreaterThan(0);
-  expect(said).toEqual([]);
+  video.emit('waiting');
+
+  expect(video.seeks).toEqual([]);
+  expect(video.playbackRate).toBe(PATIENT_RATE);
+  expect(said).toEqual(['catching up']);
 });
-
-test('a stall with video ahead jumps to the edge, unless the player is kept patient', async () => {
-  for (const patient of [false, true]) {
-    const { mse, video, buffer, said } = await live();
-    for (let index = 0; index < 23; index++) {
-      mse.append(index === 0 ? keyframe() : deltaFrame());
-      buffer.grow(0.04);
-    }
-    // 0.92 s buffered and the playhead at 0: less than the limit behind, so nothing yet.
-    expect(video.seeks).toEqual([]);
-    mse.keepPatient(patient);
-
-    video.emit('waiting');
-
-    if (patient) {
-      expect(video.seeks).toEqual([]);
-      expect(video.playbackRate).toBe(PATIENT_RATE);
-      expect(said).toEqual(['catching up']);
-    } else {
-      expect(video.seeks).toHaveLength(1);
-      expect(video.seeks[0]).toBeCloseTo(0.92 - LIVE_EDGE_SECONDS, 6);
-      expect(said).toEqual([]);
-    }
-  }
-});
-
 test('a player let go gently more than three seconds behind catches up patiently, never by a jump', async () => {
   const said: string[] = [];
   const video = new FakeVideo();
