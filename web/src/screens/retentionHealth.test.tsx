@@ -48,6 +48,13 @@ test('short recording history is a known kind with its own words', () => {
   expect(healthLabel('retention-short-history')).toBe('Short recording history');
 });
 
+test('the limit alert the recorder can raise under either strategy names no days', () => {
+  // The automatic retention asks for no days, so "not enough space for the days asked" is never true of it.
+  expect(healthLabel('retention-limit-not-met')).toBe('Footage is over the space limit');
+  expect(healthLabel('retention-limit-not-met')).not.toMatch(/days/);
+  expect(healthLabel('retention-target-not-met')).toBe('Not enough space for the days asked');
+});
+
 test('an info alert leaves the top bar quiet and is listed, by camera name, in the details', async () => {
   const user = userEvent.setup();
   renderHealth({ status: 'ok', alerts: [shortHistory], storage });

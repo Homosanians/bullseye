@@ -146,6 +146,40 @@ test('a storage alert turns the storage mark to a warning', async () => {
   ).toBeInTheDocument();
 });
 
+test('an info alert about the recording history does not turn the storage card to a warning', async () => {
+  const cards = await renderCards(
+    boxWith({
+      health: () =>
+        json(200, {
+          status: 'ok',
+          alerts: [
+            {
+              kind: 'retention-short-history',
+              severity: 'info',
+              message: 'The low quality history is under a day.',
+              cameraId: 'gate',
+              since: new Date(NOW).toISOString(),
+            },
+          ],
+          storage: {
+            limitBytes: 3.6e12,
+            usedBytes: 1.2e12,
+            filesystemBytes: 4e12,
+            reachDays: 41,
+            totalDays: 30,
+            limitedByFreeSpace: false,
+            strategy: 'space',
+            streams: [],
+          },
+        }),
+    }),
+  );
+
+  expect(
+    await within(cards).findByRole('link', { name: /^Storage working\. / }),
+  ).toBeInTheDocument();
+});
+
 test('a limit capped by free space is labelled on the storage card', async () => {
   const cards = await renderCards(
     boxWith({

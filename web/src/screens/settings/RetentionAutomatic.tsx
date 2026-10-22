@@ -27,7 +27,7 @@ function shareText(share: number, streams: readonly StreamEstimate[] | null): st
 /**
  * The slider between "Longer history" and "Higher quality": the share of a camera's space kept for
  * its main stream. While it moves, the estimate under it is worked out again from what the cameras
- * write (the totals across cameras; a camera set apart keeps its own share).
+ * write (the totals across cameras, every camera taken at the share asked).
  */
 function BalanceSetting({
   scope,

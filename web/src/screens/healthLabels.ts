@@ -22,7 +22,8 @@ export const HEALTH_LABELS: Readonly<Record<string, string>> = {
   'filesystem-unreadable': 'Recordings cannot be read',
   'index-rebuilt': 'Recordings index rebuilt',
   'retention-policy-invalid': 'Retention cannot be applied',
-  'retention-limit-not-met': 'Not enough space for the days asked',
+  // Said under both strategies, so it names no days: the automatic retention asks for none.
+  'retention-limit-not-met': 'Footage is over the space limit',
   'retention-locked-exceeds-limit': 'Locked footage fills the space',
   'retention-limit-unreachable': 'Space limit cannot be kept',
   'retention-delete-failed': 'Old footage cannot be deleted',
