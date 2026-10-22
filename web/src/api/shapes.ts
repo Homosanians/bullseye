@@ -182,7 +182,9 @@ export function isScanNetworks(value: unknown): value is ScanNetworks {
     typeof value.inContainer === 'boolean' &&
     (value.multicast === undefined || typeof value.multicast === 'boolean') &&
     (value.scanOnOpen === undefined || typeof value.scanOnOpen === 'boolean') &&
-    (value.networkScan === undefined || typeof value.networkScan === 'boolean')
+    (value.networkScan === undefined || typeof value.networkScan === 'boolean') &&
+    (value.cameraNetworks === undefined ||
+      (Array.isArray(value.cameraNetworks) && value.cameraNetworks.every(isString)))
   );
 }
 

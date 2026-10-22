@@ -222,9 +222,10 @@ public class OnvifPortsTests
     [InlineData("192.168.1.77/24", "192.168.1.0/24", 254)]
     [InlineData("192.168.1.77", "192.168.1.0/24", 254)]
     [InlineData("10.20.0.0/22", "10.20.0.0/22", 1022)]
+    [InlineData("192.168.0.0/16", "192.168.0.0/16", 65534)]
     [InlineData("172.16.5.9/32", "172.16.5.9/32", 1)]
     [InlineData("192.0.2.0/24", "192.0.2.0/24", 254)]
-    public void A_private_network_up_to_a_22_can_be_scanned(string typed, string range, int hosts)
+    public void A_private_network_up_to_a_16_can_be_scanned(string typed, string range, int hosts)
     {
         ScanRange? parsed = ScanRange.Parse(typed);
         Assert.NotNull(parsed);
@@ -233,8 +234,8 @@ public class OnvifPortsTests
 
     [Theory]
     [InlineData("")]
-    [InlineData("192.168.0.0/16")]
-    [InlineData("10.0.0.0/21")]
+    [InlineData("10.0.0.0/15")]
+    [InlineData("192.168.0.0/15")]
     [InlineData("8.8.8.0/24")]
     [InlineData("100.64.0.0/24")]
     [InlineData("127.0.0.0/24")]

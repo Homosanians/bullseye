@@ -22,6 +22,9 @@ test('a camera on a usual ONVIF port other than 80 is found by its address alone
   );
 });
 
+/** The scan polls once a second: a loaded machine needs more than the default 5 s to see it end. */
+const LOADED = 20_000;
+
 test('a camera on an unusual port is found by a scan of its ports', async ({ page }) => {
   await openDevices(page);
   await page.getByRole('button', { name: 'Add camera' }).click();
@@ -33,8 +36,10 @@ test('a camera on an unusual port is found by a scan of its ports', async ({ pag
   await expect(find).toContainText('Takes up to about 2 minutes.');
 
   await find.getByRole('button', { name: 'Scan this camera’s ports' }).click();
-  await expect(find.getByRole('progressbar', { name: 'Scan progress' })).toBeVisible();
-  await expect(find).toContainText('Found ONVIF on port 34567.');
+  await expect(find.getByRole('progressbar', { name: 'Scan progress' })).toBeVisible({
+    timeout: LOADED,
+  });
+  await expect(find).toContainText('Found ONVIF on port 34567.', { timeout: LOADED });
   await find.getByRole('button', { name: /Pier/ }).click();
   await expect(page.getByRole('dialog', { name: 'New camera found' })).toContainText(
     'Turret HD at 10.0.8.30',
@@ -52,7 +57,7 @@ test('a scan of the network lists what it finds with the discovered cameras', as
   await expect(range).toHaveValue('10.0.8.0/24');
   await find.getByRole('button', { name: 'Scan my network' }).click();
 
-  await expect(find).toContainText('Found 3 cameras.');
+  await expect(find).toContainText('Found 3 cameras.', { timeout: LOADED });
   await expect(find.getByRole('list', { name: 'Cameras found' }).getByRole('button')).toHaveCount(
     6,
   );

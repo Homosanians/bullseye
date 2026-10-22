@@ -31,7 +31,7 @@ public static class SettingLimits
     public const int MaxJurisdictionLength = 64;
 
     /// <summary>The longest network a scan range is written as; <c>255.255.255.255/32</c> is 18 characters.</summary>
-    public const int MaxNetworkScanRangeLength = 64;
+    public const int MaxNetworkScanRangeLength = 256;
 
     public static TimeSpan MaxRoll { get; } = TimeSpan.FromMinutes(10);
 
@@ -314,7 +314,7 @@ public static class SettingsValidator
     }
 
     /// <summary>What <c>discovery.network_scan_range</c> must be, in words for the person who typed it.</summary>
-    public const string NetworkScanRangeRule = "Give a private IPv4 network such as 192.168.1.0/24, at most a /22 (1024 addresses), or leave it empty for the box's own network.";
+    public const string NetworkScanRangeRule = "Give a private IPv4 network such as 192.168.1.0/24 (at most a /16), or several separated by commas, together at most 65536 addresses; or leave it empty for the box's own network.";
 
     private static SettingSource SourceOf(ResolvedSettings resolved, string path) =>
         resolved.Sources is not null && resolved.Sources.TryGetValue(path, out SettingSource source)

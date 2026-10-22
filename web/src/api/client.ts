@@ -19,6 +19,7 @@ import {
 } from './shapes';
 import type {
   Adoption,
+  ConfirmAdoptionRequest,
   ApiRoutes,
   AssignRolesRequest,
   Coverage,
@@ -145,7 +146,7 @@ export interface ApiClient {
   /** Connects and measures both assigned streams. Takes up to twenty seconds. */
   testAdoption(adoptionId: string): Promise<StreamTest>;
   /** Ends the adoption: the camera becomes a device and recording starts. Needs a passed test. */
-  confirmAdoption(adoptionId: string): Promise<Device>;
+  confirmAdoption(adoptionId: string, request?: ConfirmAdoptionRequest): Promise<Device>;
   /** Abandons the adoption, so the server forgets the camera's credential. */
   cancelAdoption(adoptionId: string): Promise<void>;
   getSettings(): Promise<Settings>;
@@ -357,8 +358,8 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     testAdoption(adoptionId) {
       return call('POST adoptions/{id}/test', adoptionId, undefined);
     },
-    confirmAdoption(adoptionId) {
-      return call('POST adoptions/{id}/confirm', adoptionId, undefined).then(knownKind);
+    confirmAdoption(adoptionId, request) {
+      return call('POST adoptions/{id}/confirm', adoptionId, request).then(knownKind);
     },
     cancelAdoption(adoptionId) {
       return call('DELETE adoptions/{id}', adoptionId, undefined);

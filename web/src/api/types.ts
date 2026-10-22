@@ -334,7 +334,7 @@ export type ScanState = (typeof SCAN_STATES)[number];
 
 /**
  * Starts a scan: `ports` scans every TCP port of the camera at `address` (up to about 2 minutes);
- * `network` scans every address of `range`, a private IPv4 network up to a /22.
+ * `network` scans every address of `range`: a private IPv4 network up to a /16, or several separated by commas (together at most 65536 addresses).
  */
 export interface StartScanRequest {
   kind: ScanKind;
@@ -374,6 +374,8 @@ export interface ScanNetworks {
   scanOnOpen?: boolean;
   /** True when the network scan is switched on in Settings; with no `suggested` range it could not run. */
   networkScan?: boolean;
+  /** The /24s that hold cameras already found or adopted, for a box on a network too wide to scan at once. */
+  cameraNetworks?: string[];
 }
 
 /**
@@ -436,6 +438,15 @@ export interface Adoption {
 }
 
 export type AssignRolesRequest = StreamRoles;
+
+/**
+ * The optional body of the confirmation: the name the camera is stored under, instead of the one
+ * it gave itself. Adopting several cameras sends each its own, so that no two are named alike.
+ * Fails with 422 `PROBLEM_VALIDATION` (path `name`) for a name that is empty or over 64 characters.
+ */
+export interface ConfirmAdoptionRequest {
+  name?: string;
+}
 
 export interface StreamTestResult {
   role: StreamRole;
@@ -776,7 +787,7 @@ export interface ApiRoutes {
   /**
    * Starts a scan (202). One runs at a time: 409 `PROBLEM_SCAN_RUNNING`. 422
    * `PROBLEM_VALIDATION` with path `address` (not a private address), `range` (not a private
-   * IPv4 network up to a /22) or `kind`.
+   * IPv4 network or list, up to a /16 in all) or `kind`.
    */
   'POST discovery/scan': Route<StartScanRequest, Scan>;
   /** The scan running, or the last one for a quarter of an hour after it ended. 404 when none. */
@@ -799,7 +810,7 @@ export interface ApiRoutes {
    * 409 `PROBLEM_ADOPTION_NOT_TESTED` unless the current roles were tested and passed;
    * 409 `PROBLEM_CAMERA_EXISTS` when the camera became a device meanwhile; 404; 503.
    */
-  'POST adoptions/{id}/confirm': Route<undefined, Device>;
+  'POST adoptions/{id}/confirm': Route<ConfirmAdoptionRequest | undefined, Device>;
   /** Abandons the adoption and forgets the credential. */
   'DELETE adoptions/{id}': Route<undefined, undefined>;
   /** The global layer: each setting that may be set globally (log rules listed, not changeable). */
