@@ -536,39 +536,58 @@ test('a view or a pick that is drawn after the user went on to another control d
   }
 });
 
-test('a pause ends when the view closes or another camera is picked', async () => {
-  frameToCopy();
-  try {
-    const user = userEvent.setup();
-    const { gatePlays } = renderRoute();
-    await gatePlays();
-    const pauseGate = async () => {
-      const bar = await screen.findByRole('toolbar', { name: 'Controls of Gate' });
-      await user.click(within(bar).getByRole('button', { name: 'Pause' }));
-      expect(within(bar).getByText('Paused')).toBeInTheDocument();
-    };
-    /** Gate's view plays: no held frame over the picture, and the scroller is live. */
-    const expectGatePlays = async () => {
-      const bar = await screen.findByRole('toolbar', { name: 'Controls of Gate' });
-      expect(within(bar).getByRole('button', { name: 'Pause' })).toBeInTheDocument();
-      expect(within(bar).queryByText('Paused')).not.toBeInTheDocument();
-      const figure = screen.getByRole('figure', { name: 'Gate' });
-      expect(figure.querySelector('canvas[data-held]')).toBeNull();
-      expect(screen.getByRole('slider').getAttribute('aria-valuetext')).toMatch(/^Live, /);
-    };
+/**
+ * These two tests do a dozen renders of a ten-camera grid; on a machine under load that takes
+ * more than the default 5 s. Their steps are all awaited conditions, so only the budget is long.
+ */
+const SLOW_TEST_MS = 30_000;
 
-    // Closed and opened again.
-    await user.click(screen.getByRole('button', { name: 'Show Gate large' }));
-    await pauseGate();
+/**
+ * Gate paused in its large view, for the two tests below. No typing delay: the user-event
+ * default waits a macrotask between steps, which under load made this one test slower than
+ * the test timeout. Nothing here depends on that wait.
+ */
+async function pausedGate() {
+  frameToCopy();
+  const user = userEvent.setup({ delay: null });
+  const { gatePlays } = renderRoute();
+  await gatePlays();
+  const pauseGate = async () => {
+    const bar = await screen.findByRole('toolbar', { name: 'Controls of Gate' });
+    await user.click(within(bar).getByRole('button', { name: 'Pause' }));
+    expect(within(bar).getByText('Paused')).toBeInTheDocument();
+  };
+  /** Gate's view plays: no held frame over the picture, and the scroller is live. */
+  const expectGatePlays = async () => {
+    const bar = await screen.findByRole('toolbar', { name: 'Controls of Gate' });
+    expect(within(bar).getByRole('button', { name: 'Pause' })).toBeInTheDocument();
+    expect(within(bar).queryByText('Paused')).not.toBeInTheDocument();
+    const figure = screen.getByRole('figure', { name: 'Gate' });
+    expect(figure.querySelector('canvas[data-held]')).toBeNull();
+    expect(screen.getByRole('slider').getAttribute('aria-valuetext')).toMatch(/^Live, /);
+  };
+  await user.click(screen.getByRole('button', { name: 'Show Gate large' }));
+  await pauseGate();
+  return { user, expectGatePlays };
+}
+
+test('a pause ends when the view closes', { timeout: SLOW_TEST_MS }, async () => {
+  try {
+    const { user, expectGatePlays } = await pausedGate();
     await user.keyboard('{Escape}');
     await waitFor(() => {
       expect(window.location.hash).toBe('#/live');
     });
     await user.click(screen.getByRole('button', { name: 'Show Gate large' }));
     await expectGatePlays();
+  } finally {
+    forgetFrames();
+  }
+});
 
-    // Another camera picked, then Gate again.
-    await pauseGate();
+test('a pause ends when another camera is picked', { timeout: SLOW_TEST_MS }, async () => {
+  try {
+    const { user, expectGatePlays } = await pausedGate();
     await user.click(screen.getByRole('button', { name: 'Show Yard large' }));
     await screen.findByRole('toolbar', { name: 'Controls of Yard' });
     await user.click(screen.getByRole('button', { name: 'Show Gate large' }));
