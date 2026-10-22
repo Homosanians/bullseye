@@ -64,7 +64,7 @@ public static class Problems
     /// <summary>The type URI of a problem named by its last part.</summary>
     public static string Urn(string code) => "urn:bullseye:problem:" + code;
 
-    public const string SettingsChanged ="urn:bullseye:problem:settings-changed";
+    public const string SettingsChanged = "urn:bullseye:problem:settings-changed";
     public const string SettingsUnreadable = "urn:bullseye:problem:settings-unreadable";
 
     /// <summary>

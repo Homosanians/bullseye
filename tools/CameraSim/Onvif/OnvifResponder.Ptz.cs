@@ -44,64 +44,64 @@ public sealed partial class OnvifResponder
                 return Ok("<tptz:GetConfigurationsResponse><tptz:PTZConfiguration token=\"ptz_cfg\"><tt:Name>PTZ</tt:Name><tt:NodeToken>ptz_node</tt:NodeToken></tptz:PTZConfiguration></tptz:GetConfigurationsResponse>");
 
             case "ContinuousMove":
-            {
-                XElement? velocity = call.Elements().FirstOrDefault(element => element.Name.LocalName == "Velocity");
-                TimeSpan timeout = Seconds(Direct(call, "Timeout")) ?? TimeSpan.FromSeconds(10);
-                state.MoveContinuous(new SimulatedPosition(Axis(velocity, "PanTilt", "x"), Axis(velocity, "PanTilt", "y"), Axis(velocity, "Zoom", "x")), timeout);
-                return Ok("<tptz:ContinuousMoveResponse/>");
-            }
+                {
+                    XElement? velocity = call.Elements().FirstOrDefault(element => element.Name.LocalName == "Velocity");
+                    TimeSpan timeout = Seconds(Direct(call, "Timeout")) ?? TimeSpan.FromSeconds(10);
+                    state.MoveContinuous(new SimulatedPosition(Axis(velocity, "PanTilt", "x"), Axis(velocity, "PanTilt", "y"), Axis(velocity, "Zoom", "x")), timeout);
+                    return Ok("<tptz:ContinuousMoveResponse/>");
+                }
 
             case "Stop":
                 state.Stop();
                 return Ok("<tptz:StopResponse/>");
 
             case "RelativeMove":
-            {
-                XElement? translation = call.Elements().FirstOrDefault(element => element.Name.LocalName == "Translation");
-                bool fov = translation?.Elements().FirstOrDefault(element => element.Name.LocalName == "PanTilt")?.Attribute("space")?.Value.Contains("Fov", StringComparison.Ordinal) == true;
-                double pan = Axis(translation, "PanTilt", "x");
-                double tilt = Axis(translation, "PanTilt", "y");
-                double zoom = Axis(translation, "Zoom", "x");
-                if (fov)
                 {
-                    if (!behaviour.FovTranslation)
+                    XElement? translation = call.Elements().FirstOrDefault(element => element.Name.LocalName == "Translation");
+                    bool fov = translation?.Elements().FirstOrDefault(element => element.Name.LocalName == "PanTilt")?.Attribute("space")?.Value.Contains("Fov", StringComparison.Ordinal) == true;
+                    double pan = Axis(translation, "PanTilt", "x");
+                    double tilt = Axis(translation, "PanTilt", "y");
+                    double zoom = Axis(translation, "Zoom", "x");
+                    if (fov)
                     {
-                        return Fault("ter:InvalidArgVal", "The translation space is not supported");
+                        if (!behaviour.FovTranslation)
+                        {
+                            return Fault("ter:InvalidArgVal", "The translation space is not supported");
+                        }
+
+                        // Percent of the picture. At full zoom the picture spans an eighth of what it does wide.
+                        double scale = 1 / (1 + (7 * state.Position.Zoom));
+                        pan = pan / 100 * 0.5 * scale;
+                        tilt = tilt / 100 * 0.3 * scale;
+                        zoom = zoom / 100;
                     }
 
-                    // Percent of the picture. At full zoom the picture spans an eighth of what it does wide.
-                    double scale = 1 / (1 + (7 * state.Position.Zoom));
-                    pan = pan / 100 * 0.5 * scale;
-                    tilt = tilt / 100 * 0.3 * scale;
-                    zoom = zoom / 100;
+                    state.MoveBy(new SimulatedPosition(pan, tilt, zoom));
+                    return Ok("<tptz:RelativeMoveResponse/>");
                 }
-
-                state.MoveBy(new SimulatedPosition(pan, tilt, zoom));
-                return Ok("<tptz:RelativeMoveResponse/>");
-            }
 
             case "AbsoluteMove":
-            {
-                if (!behaviour.SupportsAbsolute)
                 {
-                    return Fault("ter:ActionNotSupported", "AbsoluteMove is not supported");
+                    if (!behaviour.SupportsAbsolute)
+                    {
+                        return Fault("ter:ActionNotSupported", "AbsoluteMove is not supported");
+                    }
+
+                    XElement? position = call.Elements().FirstOrDefault(element => element.Name.LocalName == "Position");
+                    SimulatedPosition here = state.Position;
+                    state.MoveTo(new SimulatedPosition(
+                        Has(position, "PanTilt") ? Axis(position, "PanTilt", "x") : here.Pan,
+                        Has(position, "PanTilt") ? Axis(position, "PanTilt", "y") : here.Tilt,
+                        Has(position, "Zoom") ? Axis(position, "Zoom", "x") : here.Zoom));
+                    return Ok("<tptz:AbsoluteMoveResponse/>");
                 }
 
-                XElement? position = call.Elements().FirstOrDefault(element => element.Name.LocalName == "Position");
-                SimulatedPosition here = state.Position;
-                state.MoveTo(new SimulatedPosition(
-                    Has(position, "PanTilt") ? Axis(position, "PanTilt", "x") : here.Pan,
-                    Has(position, "PanTilt") ? Axis(position, "PanTilt", "y") : here.Tilt,
-                    Has(position, "Zoom") ? Axis(position, "Zoom", "x") : here.Zoom));
-                return Ok("<tptz:AbsoluteMoveResponse/>");
-            }
-
             case "GetStatus":
-            {
-                string at = behaviour.ReportsPosition ? $"<tt:Position>{PositionXml(state.Position)}</tt:Position>" : string.Empty;
-                string moving = state.Moving ? "MOVING" : "IDLE";
-                return Ok($"<tptz:GetStatusResponse><tptz:PTZStatus>{at}<tt:MoveStatus><tt:PanTilt>{moving}</tt:PanTilt><tt:Zoom>{moving}</tt:Zoom></tt:MoveStatus></tptz:PTZStatus></tptz:GetStatusResponse>");
-            }
+                {
+                    string at = behaviour.ReportsPosition ? $"<tt:Position>{PositionXml(state.Position)}</tt:Position>" : string.Empty;
+                    string moving = state.Moving ? "MOVING" : "IDLE";
+                    return Ok($"<tptz:GetStatusResponse><tptz:PTZStatus>{at}<tt:MoveStatus><tt:PanTilt>{moving}</tt:PanTilt><tt:Zoom>{moving}</tt:Zoom></tt:MoveStatus></tptz:PTZStatus></tptz:GetStatusResponse>");
+                }
 
             case "GetPresets":
                 return Ok("<tptz:GetPresetsResponse>"
@@ -112,29 +112,29 @@ public sealed partial class OnvifResponder
                     + "</tptz:GetPresetsResponse>");
 
             case "GotoPreset":
-            {
-                string? token = Direct(call, "PresetToken");
-                if (token is null || !state.TryGetPreset(token, out SimulatedPosition position))
                 {
-                    return Fault("ter:NoToken", "The preset does not exist");
-                }
+                    string? token = Direct(call, "PresetToken");
+                    if (token is null || !state.TryGetPreset(token, out SimulatedPosition position))
+                    {
+                        return Fault("ter:NoToken", "The preset does not exist");
+                    }
 
-                state.MoveTo(position);
-                return Ok("<tptz:GotoPresetResponse/>");
-            }
+                    state.MoveTo(position);
+                    return Ok("<tptz:GotoPresetResponse/>");
+                }
 
             case "SetPreset":
-            {
-                if (behaviour.RefusesPresetWrites)
                 {
-                    return Fault("ter:OperationProhibited", "Presets cannot be saved");
-                }
+                    if (behaviour.RefusesPresetWrites)
+                    {
+                        return Fault("ter:OperationProhibited", "Presets cannot be saved");
+                    }
 
-                string? saved = state.SetPreset(Direct(call, "PresetName"), Direct(call, "PresetToken"));
-                return saved is null
-                    ? Fault("ter:TooManyPresets", "There is no free preset slot")
-                    : Ok($"<tptz:SetPresetResponse><tptz:PresetToken>{Escape(saved)}</tptz:PresetToken></tptz:SetPresetResponse>");
-            }
+                    string? saved = state.SetPreset(Direct(call, "PresetName"), Direct(call, "PresetToken"));
+                    return saved is null
+                        ? Fault("ter:TooManyPresets", "There is no free preset slot")
+                        : Ok($"<tptz:SetPresetResponse><tptz:PresetToken>{Escape(saved)}</tptz:PresetToken></tptz:SetPresetResponse>");
+                }
 
             case "RemovePreset":
                 if (behaviour.RefusesPresetWrites)

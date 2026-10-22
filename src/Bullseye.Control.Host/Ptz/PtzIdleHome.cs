@@ -64,7 +64,8 @@ public sealed class PtzIdleHome(PtzLeases leases, PtzService service, SettingsSt
             return;
         }
 
-        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1), time);
+        // The tick is the wall clock's: it only decides when to look. What it looks at is read from the injected clock.
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1), TimeProvider.System);
         try
         {
             while (await timer.WaitForNextTickAsync(stoppingToken).ConfigureAwait(false))
