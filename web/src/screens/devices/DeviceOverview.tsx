@@ -27,10 +27,10 @@ import {
   type StreamLoginDraft,
   type StreamLoginField,
 } from '../CameraLoginFields';
-import { STATUS_WORD } from '../deviceLook';
+import { isUnreachable, statusWord } from '../deviceLook';
 import { takeLinkLogin } from '../streamLogin';
 import { describeError, type ErrorMessage } from '../errors';
-import { RECORDING_MODE_LABEL, STATUS_LABEL } from '../format';
+import { RECORDING_MODE_LABEL, statusLabel } from '../format';
 import { LiveTile } from '../LiveTile';
 import screenStyles from '../screens.module.css';
 import { RelativeTime } from './RelativeTime';
@@ -98,9 +98,8 @@ export function DeviceOverview({
   const readings: Reading[] = [
     {
       key: 'status',
-      text: STATUS_LABEL[device.status],
-      tone:
-        device.status === 'online' ? 'success' : device.status === 'offline' ? 'danger' : 'warning',
+      text: statusLabel(device.status),
+      tone: statusWord(device.status),
     },
     { key: 'mode', icon: Video, text: RECORDS[device.recordingMode] },
     {
@@ -136,7 +135,10 @@ export function DeviceOverview({
       key: 'status',
       label: 'Status',
       value: (
-        <StatusText tone={STATUS_WORD[device.status]}>{STATUS_LABEL[device.status]}</StatusText>
+        <>
+          <StatusText tone={statusWord(device.status)}>{statusLabel(device.status)}</StatusText>
+          {device.statusReason ? `: ${device.statusReason}` : null}
+        </>
       ),
     },
     { key: 'model', label: 'Model', value: device.model },
@@ -183,7 +185,7 @@ export function DeviceOverview({
           stream={shown?.role ?? 'sub'}
           codec={shown?.codec}
           frameRate={shown?.frameRate}
-          offline={device.status === 'offline'}
+          offline={isUnreachable(device.status)}
           // The panel's title names the camera; over the picture only its state.
           showName={false}
         />

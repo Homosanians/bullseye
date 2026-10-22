@@ -78,9 +78,10 @@ test('with everything served: the clock, storage, the oldest recording, cameras 
     .filter((link) => link !== storage);
   expect(states.map((link) => [link.textContent, link.getAttribute('href')])).toEqual([
     ['8Online', '#/devices?status=online'],
-    ['1Offline', '#/devices?status=offline'],
+    ['1Unreachable', '#/devices?status=unreachable'],
     // Cellar is connecting, which needs nothing of anyone; no camera has an alert.
-    ['0Needs attention', '#/devices'],
+    ['0Needs attention', '#/devices?status=needs-attention'],
+    ['0With alerts', '#/devices'],
   ]);
   const chips = within(cards).getByRole('list', { name: 'By resolution' });
   expect(
@@ -189,7 +190,7 @@ test('the cameras the health report has an alert about need attention, and lead 
       ]),
     }),
   );
-  expect(await within(login).findByRole('link', { name: '2 Needs attention' })).toHaveAttribute(
+  expect(await within(login).findByRole('link', { name: '2 With alerts' })).toHaveAttribute(
     'href',
     '#/devices?login=needs',
   );
@@ -201,7 +202,7 @@ test('the cameras the health report has an alert about need attention, and lead 
       health: health([alert('workshop', 'camera-needs-login'), alert('yard', 'camera-refused')]),
     }),
   );
-  expect(await within(mixed).findByRole('link', { name: '2 Needs attention' })).toHaveAttribute(
+  expect(await within(mixed).findByRole('link', { name: '2 With alerts' })).toHaveAttribute(
     'href',
     '#/devices',
   );
@@ -312,12 +313,17 @@ test('cameras by state, and by the class of their main stream', () => {
   const devices = [
     camera('online', 2160),
     camera('online', 3000),
-    camera('offline', 1080),
+    camera('unreachable', 1080),
     camera('connecting', null),
     camera('online', 480),
   ];
   // Connecting is no state that needs anyone; an alert about a camera is.
-  expect(cameraStates(devices, null)).toEqual({ online: 3, offline: 1, attention: 0 });
+  expect(cameraStates(devices, null)).toEqual({
+    online: 3,
+    unreachable: 1,
+    needsAttention: 0,
+    alerts: 0,
+  });
   const health = {
     status: 'error' as const,
     storage: null,
@@ -326,13 +332,30 @@ test('cameras by state, and by the class of their main stream', () => {
         kind: 'camera-refused',
         severity: 'error' as const,
         message: 'Refused.',
-        cameraId: 'offline-1080',
+        cameraId: 'unreachable-1080',
         since: new Date(NOW).toISOString(),
       },
     ],
   };
-  expect(cameraStates(devices, health)).toEqual({ online: 3, offline: 1, attention: 1 });
-  expect(stateHrefs(devices, health).attention).toBe('#/devices');
+  expect(cameraStates(devices, health)).toEqual({
+    online: 3,
+    unreachable: 1,
+    needsAttention: 0,
+    alerts: 1,
+  });
+  expect(stateHrefs(devices, health).alerts).toBe('#/devices');
+  // Unreachable and needs-attention are counted apart, never as one.
+  const mixed = [
+    camera('unreachable', 1080),
+    camera('needs-attention', 1080),
+    camera('needs-attention', 1080),
+  ];
+  expect(cameraStates(mixed, null)).toEqual({
+    online: 0,
+    unreachable: 1,
+    needsAttention: 2,
+    alerts: 0,
+  });
   expect(resolutionCounts(devices)).toEqual({
     classes: [
       { name: 'SD', count: 1 },

@@ -27,6 +27,10 @@
   color: var(--color-text-success);
 }
 
+.info {
+  color: var(--color-text-accent);
+}
+
 .warning {
   color: var(--color-text-warning);
 }
