@@ -1764,13 +1764,6 @@
   }
 }
 
-/* A phone held sideways has room for two to a row. */
-@media (max-width: 599px) and (orientation: landscape) {
-  .liveGrid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
 /* A tablet shows two or three to a row, never less than 160 px wide. */
 @media (min-width: 600px) and (max-width: 1023px) {
   .liveGrid {
@@ -1785,14 +1778,16 @@
  * The one-camera view stacked: on a phone, and on a tablet held upright. The picture on top at
  * the full width of the screen area with its control bar under it, then the time scroller lying
  * on its side, then the thumbnails as a strip that scrolls sideways (the only sideways scroll).
- * The picture and the scroller are fixed, like the stage of the wide layout; the page's top
- * padding is the room they take.
+ * The picture and the scroller lie in the page, not over it (the wide layout fixes them): on a
+ * short screen the page scrolls as a whole, down to the strip. The page's top padding is the room
+ * they take.
  */
 @media (max-width: 599px), (max-width: 1023px) and (orientation: portrait) {
   .liveStagedPage {
     --stage-height: calc((100vw - var(--size-rail)) * 9 / 16 + var(--stage-bar));
     --scroller-height: 144px;
     --strip-height: 100px;
+    position: relative;
     height: auto;
     flex-direction: column;
     padding-top: calc(var(--stage-height) + var(--scroller-height) + 2 * var(--live-gap));
@@ -1810,9 +1805,11 @@
   }
 
   .liveStagedPage .tileStaged {
+    position: absolute;
+    top: 0;
     right: 0;
     bottom: auto;
-    left: var(--size-rail);
+    left: 0;
     height: var(--stage-height);
   }
 
@@ -1835,10 +1832,11 @@
   }
 
   .liveStagedPage .scroller {
-    top: calc(var(--size-topbar) + var(--stage-height) + var(--live-gap));
+    position: absolute;
+    top: calc(var(--stage-height) + var(--live-gap));
     right: var(--live-gap);
     bottom: auto;
-    left: calc(var(--size-rail) + var(--live-gap));
+    left: var(--live-gap);
     width: auto;
     height: var(--scroller-height);
   }
@@ -1850,7 +1848,12 @@
  * sets data-idle); a touch brings them back. The thumbnails are left out: Back to all cameras
  * is on the picture.
  */
-@media (orientation: landscape) and (max-height: 500px) {
+@media (orientation: landscape) and (max-height: 500px) and (pointer: coarse) {
+  /* The grid of a phone held sideways has room for two to a row, whatever the width. */
+  .liveGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
   .liveStagedPage {
     --stage-bar: 48px;
     --scroller-height: 112px;
@@ -1867,7 +1870,12 @@
     flex-wrap: nowrap;
   }
 
+  .liveStagedPage {
+    position: static;
+  }
+
   .liveStagedPage .tileStaged {
+    position: fixed;
     top: var(--size-topbar);
     right: 0;
     bottom: var(--shell-bottom);
@@ -1905,6 +1913,7 @@
   }
 
   .liveStagedPage .scroller {
+    position: fixed;
     top: auto;
     right: var(--live-gap);
     bottom: calc(var(--shell-bottom) + var(--stage-bar) + var(--live-gap));
@@ -1929,7 +1938,7 @@
   }
 }
 
-@media (orientation: landscape) and (max-height: 500px) and (prefers-reduced-motion: reduce) {
+@media (orientation: landscape) and (max-height: 500px) and (pointer: coarse) and (prefers-reduced-motion: reduce) {
   .liveStagedPage .stageBar,
   .liveStagedPage .scroller {
     transition: none;

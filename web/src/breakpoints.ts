@@ -21,7 +21,8 @@ export const DESKTOP_QUERY = `(min-width: ${String(DESKTOP_MIN_PX)}px)`;
  * A phone held sideways: low as well as narrow-ish. A tablet in landscape is not one (it is over
  * 500 px high), and neither is a desktop window.
  */
-export const PHONE_LANDSCAPE_QUERY = '(orientation: landscape) and (max-height: 500px)';
+export const PHONE_LANDSCAPE_QUERY =
+  '(orientation: landscape) and (max-height: 500px) and (pointer: coarse)';
 
 /**
  * Where the one-camera view stacks its parts (picture on top, the time scroller lying on its

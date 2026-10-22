@@ -14,6 +14,8 @@ export interface DeviceCardsProps {
   /** Cameras that need their login entered again. */
   needsLogin: ReadonlySet<string>;
   onSelect: (id: string) => void;
+  /** Names the list; "Devices" unless another screen says otherwise. */
+  label?: string;
 }
 
 /**
@@ -21,9 +23,15 @@ export interface DeviceCardsProps {
  * and a word, the model, and a chevron to the detail. The whole card is the target: the name's
  * button is stretched over it.
  */
-export function DeviceCards({ devices, selectedId, needsLogin, onSelect }: DeviceCardsProps) {
+export function DeviceCards({
+  devices,
+  selectedId,
+  needsLogin,
+  onSelect,
+  label = 'Devices',
+}: DeviceCardsProps) {
   return (
-    <ul className={styles.cards} aria-label="Devices">
+    <ul className={styles.cards} aria-label={label}>
       {devices.map((device) => (
         <li
           key={device.id}

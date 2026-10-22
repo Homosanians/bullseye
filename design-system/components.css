@@ -332,7 +332,7 @@ button, input, select { font: inherit; letter-spacing: inherit; color: inherit; 
   font-weight: var(--font-weight-bold); color: var(--color-text-primary); }
 .setting-group__title .link { margin-left: auto; font-weight: var(--font-weight-regular); }
 .setting-subheading { margin: var(--space-6) 0 var(--space-2); font-size: var(--font-size-md); font-weight: var(--font-weight-bold); color: var(--color-text-primary); }
-@media (max-width: 640px) { .setting-row { grid-template-columns: minmax(0, 1fr); row-gap: var(--space-1); } .setting-row__label { min-height: 0; } }
+@media (max-width: 1023px) { .setting-row { grid-template-columns: minmax(0, 1fr); row-gap: var(--space-1); } .setting-row__label { min-height: 0; } }
 
 /* ---------- Text links, action links, status words ---------- */
 .link { padding: 0; border: 0; background: none; color: var(--color-text-accent); text-decoration: none; cursor: pointer; }

@@ -36,7 +36,11 @@ test('every media query on width in the style sheets uses a breakpoint, or one o
     ...panelWidths,
   ]);
   const stray: string[] = [];
-  for (const file of [...styleSheets('src'), '../design-system/tokens.css']) {
+  for (const file of [
+    ...styleSheets('src'),
+    '../design-system/tokens.css',
+    '../design-system/components.css',
+  ]) {
     const css = readFileSync(file, 'utf8');
     for (const match of css.matchAll(/\((?:min|max)-width:\s*(\d+)px\)/g)) {
       if (!allowed.has(Number(match[1]))) stray.push(`${file}: ${match[0]}`);

@@ -25,6 +25,18 @@ test('no screen scrolls sideways', async ({ page }) => {
   }
 });
 
+test.describe('at the narrowest tablet, 600 px', () => {
+  test.use({ viewport: { width: 600, height: 960 } });
+
+  test('no screen scrolls sideways', async ({ page }) => {
+    for (const screen of SCREENS) {
+      await page.goto(`./${screen}`);
+      await page.waitForTimeout(250);
+      await expectNoSidewaysScroll(page, screen);
+    }
+  });
+});
+
 test('held upright the one-camera view stacks, with the scroller on its side', async ({ page }) => {
   await page.goto('./#/live/gate');
 

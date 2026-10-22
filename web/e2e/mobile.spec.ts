@@ -149,6 +149,16 @@ test('the Devices list is cards, and Sort & filter is a sheet', async ({ page })
   await expect(page.getByRole('dialog')).toBeVisible();
 });
 
+test('the cameras of Settings are cards too', async ({ page }) => {
+  await page.goto('./#/settings/cameras');
+  const cards = page.getByRole('list', { name: 'Cameras' });
+  await expect(cards.getByRole('listitem').first()).toBeVisible();
+  await expect(page.getByRole('table', { name: 'Cameras' })).toHaveCount(0);
+  await expectNoSidewaysScroll(page, 'Settings, cameras');
+  await cards.getByRole('button', { name: 'Yard' }).tap();
+  await expect(page.getByRole('dialog', { name: 'Yard' })).toBeVisible();
+});
+
 test('Add camera is a full-screen sheet with its action at the bottom', async ({ page }) => {
   await page.goto('./#/devices');
   await page.getByRole('button', { name: 'Add camera' }).tap();
@@ -273,6 +283,16 @@ test('a phone held sideways: the picture fills the screen, the controls fade and
   expect(picture.height).toBeGreaterThan(300);
   expect(picture.width).toBeGreaterThan(700);
   await expectNoSidewaysScroll(page, 'landscape, one camera');
+
+  // The grid of a phone held sideways has two to a row.
+  await page.goto('./#/live');
+  const tiles = page.getByRole('list', { name: 'Cameras' }).locator('figure');
+  await expect(tiles.first()).toBeVisible();
+  const tops = await tiles.evaluateAll((all) =>
+    all.slice(0, 6).map((tile) => Math.round(tile.getBoundingClientRect().y)),
+  );
+  expect(tops.filter((top) => top === tops[0])).toHaveLength(2);
+  await page.goto('./#/live/gate');
 
   const controls = page.getByRole('toolbar', { name: /^Controls of/ });
   await expect(controls).toBeVisible();
