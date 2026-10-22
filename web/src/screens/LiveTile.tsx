@@ -8,7 +8,7 @@ import {
   useSyncExternalStore,
   type RefObject,
 } from 'react';
-import { isZoomed } from '../video/zoom';
+import { DEFAULT_FIT, isZoomed, type PictureFit } from '../video/zoom';
 import { useApi } from '../api/context';
 import type { DeviceStatus, StreamRole } from '../api/types';
 import { Button } from '../components/Button';
@@ -29,6 +29,7 @@ import { holdFrame, StageControls, type StagePause, type StageQuality } from './
 import { ZoneClock } from './zoneClock';
 import { pictureLabel, useStageZoom, useZoomedIn } from './useStageZoom';
 import { ZoomMinimap } from './ZoomControl';
+import { DEFAULT_LABELS, isEngaged, labelView, useEngagement, type LabelMode } from './tileLabels';
 
 /**
  * A pointer resting on a tile, or the keyboard's focus staying on it, this long starts opening
@@ -99,6 +100,12 @@ export interface LiveTileProps {
    * keyboard, whose arrow keys move between its items (the one-camera view's thumbnails).
    */
   openTabIndex?: number;
+  /** When the tile shows its name and state (`liveview.labels`); always where not given. */
+  labels?: LabelMode;
+  /** False: the picture keeps its brightness when it is not live (`liveview.dim_when_catching_up`). */
+  dim?: boolean;
+  /** How the picture fills the tile (`liveview.fit`), every layer the same; contain where not given. */
+  fit?: PictureFit;
 }
 
 /** The one-camera view's playback, always present on the tile shown large. */
@@ -391,11 +398,15 @@ export function LiveTile({
   stage,
   suspended = false,
   openTabIndex,
+  labels = DEFAULT_LABELS,
+  dim = true,
+  fit = DEFAULT_FIT,
 }: LiveTileProps) {
   const api = useApi();
   const createSocket = useContext(LiveSocketContext);
   const grid = useContext(LiveGridContext);
   const figure = useRef<HTMLElement>(null);
+  const { engagement, handlers: engage } = useEngagement();
   const first = useRef<HTMLVideoElement>(null);
   const second = useRef<HTMLVideoElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -429,7 +440,7 @@ export function LiveTile({
     return video && video.videoWidth > 0 && video.videoHeight > 0
       ? { width: video.videoWidth, height: video.videoHeight }
       : null;
-  });
+  }, fit);
   const zoomedIn = useZoomedIn(zoomStore);
   const zoomed = useSyncExternalStore(zoomStore.subscribe, () => isZoomed(zoomStore.get()));
   /** The switch to main for a zoom was made (once per zoom): a later LQ is the viewer's. */
@@ -718,6 +729,14 @@ export function LiveTile({
   const shownNote = recording
     ? [playback.view.note, recordingNote].filter(Boolean).join(' ') || null
     : noteText;
+  // What of the label is seen (tileLabels.ts). Only the live picture is "Live": a recording, a
+  // catch-up, a wait, a problem, or a stream that could not be switched to all show whatever
+  // the setting.
+  const labelShown = labelView(
+    labels,
+    state === 'playing' && !recording && shownNote === null,
+    isEngaged(engagement),
+  );
   const nameText =
     href === undefined ? (
       name
@@ -728,9 +747,15 @@ export function LiveTile({
     );
 
   return (
+    // The figure only listens, to know when the pointer, the focus or a tap is on the tile; it
+    // is no control (the button over the picture is).
+    // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
     <figure
       ref={figure}
       className={staged ? `${styles.tile} ${styles.tileStaged}` : styles.tile}
+      {...engage}
+      data-fit={fit}
+      data-dim={dim ? undefined : 'off'}
       data-state={state}
       data-mode={staged ? (recording ? 'playback' : 'live') : undefined}
       data-showing={showingRole ?? undefined}
@@ -829,17 +854,29 @@ export function LiveTile({
       )}
       <figcaption
         className={staged ? `${styles.tileCaption} ${styles.stageCaption}` : styles.tileCaption}
+        // Faded, never removed: the text stays in the page for a screen reader (liveview.labels).
+        data-labels={labels}
+        data-visible={labelShown.visible ? '' : undefined}
+        data-badge={labelShown.badge ? '' : undefined}
       >
         {staged ? (
-          <h2 ref={heading} id={captionId} tabIndex={-1} className={styles.stageHeading}>
+          <h2
+            ref={heading}
+            id={captionId}
+            tabIndex={-1}
+            className={labelShown.name ? styles.stageHeading : `${styles.stageHeading} sr-only`}
+          >
             {nameText}
           </h2>
         ) : (
-          <span id={captionId} className={showName ? styles.tileName : 'sr-only'}>
+          <span
+            id={captionId}
+            className={showName && labelShown.name ? styles.tileName : 'sr-only'}
+          >
             {nameText}
           </span>
         )}
-        <span className={styles.tileState}>
+        <span className={labelShown.status ? styles.tileState : `${styles.tileState} sr-only`}>
           <StatusDot tone={tone} />
           <span>{label}</span>
         </span>

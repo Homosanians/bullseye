@@ -375,6 +375,33 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
       'Which stream the live view plays: auto (sub in the grid, main in the large view), high (main everywhere) or low (sub everywhere).',
     check: oneOf(['auto', 'high', 'low']),
   },
+  {
+    path: 'liveview.labels',
+    levels: GLOBAL,
+    fallback: SETTING_DEFAULTS['liveview.labels'] ?? null,
+    unit: 'labels',
+    description:
+      'When a live picture shows the camera name and status: always, on hover (any status besides live always shows) or off (a problem still shows as a badge).',
+    check: oneOf(['always', 'hover', 'off']),
+  },
+  {
+    path: 'liveview.dim_when_catching_up',
+    levels: GLOBAL,
+    fallback: SETTING_DEFAULTS['liveview.dim_when_catching_up'] ?? null,
+    unit: 'on/off',
+    description:
+      'Dim the picture while a live picture is catching up or holding a frame; when off only the status label says so.',
+    check: onOff,
+  },
+  {
+    path: 'liveview.fit',
+    levels: BOTH,
+    fallback: SETTING_DEFAULTS['liveview.fit'] ?? null,
+    unit: 'fit',
+    description:
+      'How a picture fills its frame: contain (the whole picture, with bars), cover (fills the frame, cropped) or stretch (fills the frame, distorted).',
+    check: oneOf(['contain', 'cover', 'stretch']),
+  },
 ];
 
 /** The server's words for a scan range it would not scan (`SettingsValidator.NetworkScanRangeRule`). */

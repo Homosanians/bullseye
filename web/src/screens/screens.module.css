@@ -2584,3 +2584,47 @@
   text-align: left;
   cursor: pointer;
 }
+
+/* ---------- Tile labels, dimming and fit (Task 63) ---------- */
+/*
+ * liveview.labels: a label that is not to be seen fades out and stays in the page for a screen
+ * reader. It is laid over the picture, so showing or hiding it never moves the picture.
+ */
+.tileCaption {
+  transition: opacity 150ms ease;
+}
+
+.tileCaption:not([data-visible]) {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* liveview.dim_when_catching_up off: a picture that is not live keeps its brightness. */
+.tile[data-dim='off'] .tileVideo {
+  filter: none;
+}
+
+/*
+ * liveview.fit: every layer of a tile fills it the same way (the two live videos, the recording,
+ * the held frame and the frame left behind), so that no switch between them jumps.
+ */
+.tile[data-fit='cover'] .tileVideo,
+.tile[data-fit='cover'] .stageHold {
+  object-fit: cover;
+}
+
+.tile[data-fit='stretch'] .tileVideo,
+.tile[data-fit='stretch'] .stageHold {
+  object-fit: fill;
+}
+
+/* The grid header: the View options button, at the right of the grid (the left of the thumbnails). */
+.liveToolbar {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: var(--space-2);
+}
+
+.liveStagedPage .liveToolbar {
+  justify-content: flex-start;
+}

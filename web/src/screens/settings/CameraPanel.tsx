@@ -6,6 +6,7 @@ import { Button } from '../../components/Button';
 import { Collapsible } from '../../components/Collapsible';
 import { SettingGroup, StackedRows } from '../../components/SettingRow';
 import { SidePanel } from '../../components/SidePanel';
+import { FIT_CHOICES, FIT_INFO } from '../liveOptions';
 import { StreamTunePanel } from '../StreamTune';
 import { ChoiceSetting, OnOffSetting } from './fields';
 import { SaveBar, ScopeLoading, SectionForm } from './SectionForm';
@@ -30,6 +31,7 @@ export const CAMERA_PANEL_PATHS = [
   'analysis.face_recognition',
   'cameras.tls_trust',
   'liveview.quality',
+  'liveview.fit',
 ] as const;
 
 export type CameraPanelTab = 'overview' | 'settings' | 'streams';
@@ -187,6 +189,14 @@ export function CameraPanel({
                   label="Live quality"
                   info={LIVE_QUALITY_INFO}
                   choices={LIVE_QUALITY_CHOICES}
+                />
+                <ChoiceSetting
+                  scope={scope}
+                  layer="camera"
+                  path="liveview.fit"
+                  label="Picture"
+                  info={FIT_INFO}
+                  choices={FIT_CHOICES}
                 />
               </SettingGroup>
               <div className={styles.panelSection}>

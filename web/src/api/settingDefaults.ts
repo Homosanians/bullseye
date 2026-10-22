@@ -39,6 +39,9 @@ export const SETTING_DEFAULTS: Readonly<Record<string, SettingData | null>> = {
   'retention.max_days': null,
   'liveview.seamless_tiles': false,
   'liveview.quality': 'auto',
+  'liveview.labels': 'always',
+  'liveview.dim_when_catching_up': true,
+  'liveview.fit': 'contain',
 };
 
 /** The default of a setting, or undefined for a setting this copy does not know. */
