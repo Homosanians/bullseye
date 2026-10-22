@@ -52,6 +52,11 @@ export interface LiveTileProps {
   frameRate?: number | null;
   /** The tile's place in the grid. When there are more tiles than places, the first ones play. */
   order?: number;
+  /**
+   * False when opening the one-camera view would not play the main stream (the live quality
+   * setting is low): hovering or pressing the tile then prepares nothing.
+   */
+  prepareMain?: boolean;
   /** The streams the camera has. With two, and `onStreamChange`, the tile has a switch. */
   streams?: readonly StreamRole[];
   onStreamChange?: (stream: StreamRole) => void;
@@ -347,6 +352,7 @@ export function LiveTile({
   offline = false,
   frameRate = null,
   order = 0,
+  prepareMain = true,
   streams,
   onStreamChange,
   href,
@@ -509,7 +515,7 @@ export function LiveTile({
 
   // Opening the main stream out of sight while the user is about to ask for it.
   const mainAddress =
-    url === undefined && streams?.includes('main') && stream !== 'main'
+    prepareMain && url === undefined && streams?.includes('main') && stream !== 'main'
       ? api.liveUrl(deviceId, 'main')
       : null;
   const intent = useRef({ pressed: false, focused: false, hovered: false });

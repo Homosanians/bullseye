@@ -323,6 +323,24 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
         ? null
         : NETWORK_SCAN_RANGE_RULE,
   },
+  {
+    path: 'liveview.seamless_tiles',
+    levels: GLOBAL,
+    fallback: SETTING_DEFAULTS['liveview.seamless_tiles'] ?? null,
+    unit: 'on/off',
+    description:
+      'Live view tiles touch, with no gaps, rounded corners or padding, like a video wall.',
+    check: onOff,
+  },
+  {
+    path: 'liveview.quality',
+    levels: BOTH,
+    fallback: SETTING_DEFAULTS['liveview.quality'] ?? null,
+    unit: 'quality',
+    description:
+      'Which stream the live view plays: auto (sub in the grid, main in the large view), high (main everywhere) or low (sub everywhere).',
+    check: oneOf(['auto', 'high', 'low']),
+  },
 ];
 
 /** The server's words for a scan range it would not scan (`SettingsValidator.NetworkScanRangeRule`). */

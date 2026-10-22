@@ -18,6 +18,7 @@ export type SavedSettings = Pick<SettingsScope, 'stored'>;
 /** The cards the search can show, in the order of the pages. */
 export const CARD_IDS = [
   'general.theme',
+  'general.liveview',
   'general.privacy',
   'recording.main',
   'recording.events',
@@ -49,6 +50,12 @@ export const SEARCH_CARDS: Readonly<Record<CardId, SearchCard>> = {
     id: 'general.theme',
     page: ['General'],
     title: null,
+    href: `${settings}/general`,
+  },
+  'general.liveview': {
+    id: 'general.liveview',
+    page: ['General'],
+    title: 'Live view',
     href: `${settings}/general`,
   },
   'general.privacy': {
@@ -343,6 +350,31 @@ export const CATALOG: readonly CatalogEntry[] = [
     help: 'Footage around counted events can be kept longer (or shorter) than everything else. It stays in high quality.',
     options: ['Same as total days', 'Its own number of days'],
     keywords: ['event retention', 'keep events longer', 'clips', 'event days'],
+  },
+  // ---------- Live view ----------
+  {
+    key: 'liveview.seamless_tiles',
+    card: 'general.liveview',
+    label: 'Seamless tiles',
+    help: 'The live grid has no gaps, rounded corners or padding: the pictures touch, like a video wall. Names and states still sit over each picture.',
+    keywords: ['video wall', 'gaps', 'padding', 'rounded corners', 'grid', 'tiles', 'borders'],
+  },
+  {
+    key: 'liveview.quality',
+    card: 'general.liveview',
+    label: 'Live quality',
+    help: 'Which stream the live view plays. Auto: the sub stream in the grid and the main stream in the large view. High: the main stream everywhere, the grid included; many cameras at once may be more than the browser can decode. Low: the sub stream everywhere, the large view included; the LQ and HQ buttons still switch for the moment. Thumbnails beside the large view always play the sub stream. A camera with one stream plays what it has.',
+    options: ['Auto', 'High', 'Low'],
+    keywords: [
+      'main',
+      'sub',
+      'hq',
+      'lq',
+      'resolution',
+      'stream',
+      'load main by default',
+      'bandwidth',
+    ],
   },
   // ---------- Cameras ----------
   {

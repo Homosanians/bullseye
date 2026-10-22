@@ -41,6 +41,8 @@ public class SettingsCodecTests
         [SettingPaths.Multicast] = "false",
         [SettingPaths.NetworkScan] = "true",
         [SettingPaths.NetworkScanRange] = "\"192.168.1.0/24\"",
+        [SettingPaths.SeamlessTiles] = "true",
+        [SettingPaths.LiveQuality] = "\"high\"",
     };
 
     private static readonly string[] OptionalPaths = [SettingPaths.RetentionEventDays, SettingPaths.SpaceLimitBytes, SettingPaths.WriteQueueBudgetBytes];

@@ -104,6 +104,12 @@ public sealed record SettingsLayer
     /// scan's own rule, which the host checks before saving.
     /// </summary>
     public string? NetworkScanRange { get; init; }
+
+    /// <summary><c>liveview.seamless_tiles</c>: live tiles touch, like a video wall. Global only.</summary>
+    public bool? SeamlessTiles { get; init; }
+
+    /// <summary><c>liveview.quality</c>: which stream the live view plays.</summary>
+    public LiveQuality? LiveQuality { get; init; }
 }
 
 /// <summary>
@@ -176,6 +182,10 @@ public sealed record EffectiveSettings
     /// <summary>Empty: the box's own network.</summary>
     public required string NetworkScanRange { get; init; }
 
+    public required bool SeamlessTiles { get; init; }
+
+    public required LiveQuality LiveQuality { get; init; }
+
     /// <summary>How long event footage is kept: its own number, or the total age when unset.</summary>
     public int EventRetentionDays => RetentionEventDays ?? RetentionTotalDays;
 
@@ -227,6 +237,8 @@ public sealed record EffectiveSettings
         Multicast = Multicast,
         NetworkScan = NetworkScan,
         NetworkScanRange = NetworkScanRange,
+        SeamlessTiles = SeamlessTiles,
+        LiveQuality = LiveQuality,
     };
 }
 
@@ -273,5 +285,9 @@ public static class BuiltInDefaults
         Multicast = true,
         NetworkScan = false,
         NetworkScanRange = string.Empty,
+
+        // Task 52: the live view as it was before the settings: sub in the grid, main in the large view, tiles apart.
+        SeamlessTiles = false,
+        LiveQuality = LiveQuality.Auto,
     };
 }

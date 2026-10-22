@@ -34,6 +34,8 @@ export const SETTING_DEFAULTS: Readonly<Record<string, SettingData | null>> = {
   'discovery.multicast': true,
   'discovery.network_scan': false,
   'discovery.network_scan_range': '',
+  'liveview.seamless_tiles': false,
+  'liveview.quality': 'auto',
 };
 
 /** The default of a setting, or undefined for a setting this copy does not know. */
