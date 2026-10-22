@@ -899,6 +899,8 @@
   --live-cards: 280px;
   --live-thumbs: 184px;
   --live-scroller: 128px;
+  /* The lane beside the scroller's track that events (Phase 2) will use. */
+  --scroller-events: 12px;
   --live-gap: var(--space-2);
   --stage-bar: 48px;
   display: flex;
@@ -1305,6 +1307,30 @@
   background: var(--color-surface-inverse-soft);
 }
 
+.stageButton > span {
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-bold);
+  font-variant-numeric: tabular-nums;
+}
+
+/* The recording's picture: there on the large tile, seen only in Playback. */
+.tileRecorded {
+  display: none;
+}
+
+.tile[data-mode='playback'] .tileRecorded {
+  display: block;
+}
+
+.tile[data-mode='playback'] .tileVideo:not(.tileRecorded) {
+  visibility: hidden;
+}
+
+/* HQ or LQ where the recording has only the other: said by its tooltip, drawn as unavailable. */
+.stageBar [data-only] {
+  cursor: default;
+}
+
 .stageButton:focus-visible {
   outline: 2px solid var(--color-focus-ring);
   outline-offset: -2px;
@@ -1444,12 +1470,77 @@
   font-weight: var(--font-weight-bold);
 }
 
-.scrollerFootage {
+/*
+ * The one track, 6 px wide, beside the time labels: solid accent where both qualities are
+ * recorded, the accent at about 35 % where only low quality is, and nothing where nothing is.
+ */
+.scrollerTrackBar {
   position: absolute;
-  right: var(--space-1);
+  right: calc(var(--space-1) + var(--scroller-events) + var(--space-0-5));
   width: var(--space-1-5);
   border-radius: var(--radius-round);
-  background: var(--color-accent-line);
+  background: var(--color-accent);
+  pointer-events: none;
+}
+
+.scrollerTrackBar[data-shade='low'] {
+  opacity: 0.35;
+}
+
+/* Lost footage: a short red tick across the track, not a band. */
+.scrollerLost {
+  position: absolute;
+  right: calc(var(--space-1) + var(--scroller-events));
+  width: calc(var(--space-1-5) + 2 * var(--space-0-5));
+  height: 2px;
+  margin-top: -1px;
+  border-radius: var(--radius-round);
+  background: var(--color-status-danger);
+  pointer-events: none;
+}
+
+/* Kept free for the dots of events (Phase 2), which become thumbnails at close zoom. */
+.scrollerEvents {
+  position: absolute;
+  top: 0;
+  right: var(--space-1);
+  bottom: 0;
+  width: var(--scroller-events);
+  pointer-events: none;
+}
+
+/* What the pointer on the track is told: the time, and what exists there. */
+.scrollerTip {
+  position: absolute;
+  z-index: 2;
+  right: var(--space-1);
+  left: var(--space-1);
+  padding: var(--space-0-5) var(--space-1);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-inverse);
+  color: var(--color-text-on-inverse);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+.scrollerHead {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1);
+}
+
+/* The date input is the calendar button's picker: it takes no room and is not seen. */
+.scrollerDayInput {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
   pointer-events: none;
 }
 
@@ -1476,12 +1567,6 @@
   line-height: var(--size-badge);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
-}
-
-.scrollerNote {
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-sm);
-  line-height: var(--line-height-sm);
 }
 
 /* --- Phones --- */
@@ -1531,6 +1616,17 @@
     --stage-height: calc((100vw - var(--size-rail)) * 9 / 16 + var(--stage-bar));
     height: auto;
     padding-top: calc(var(--stage-height) + var(--live-gap));
+  }
+
+  /* The Playback bar has more in it: it takes two rows. */
+  .liveStagedPage[data-mode='playback'] {
+    --stage-bar: 96px;
+  }
+
+  .liveStagedPage[data-mode='playback'] .stageBar {
+    flex-wrap: wrap;
+    align-content: center;
+    row-gap: var(--space-1);
   }
 
   .liveStagedPage .tileStaged {

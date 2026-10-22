@@ -11,7 +11,11 @@ import { LivePlayer, type SwitchFailure } from '../video/livePlayer';
 import type { LiveState } from '../video/liveStream';
 import { focusIsFree } from './focusFree';
 import styles from './screens.module.css';
-import { StageControls, type StagePause, type StageQuality } from './StageControls';
+import type { LoadedCoverage } from './nextFootage';
+import { PlaybackControls } from './PlaybackControls';
+import { useTime, type PlaybackView } from './playback';
+import { holdFrame, StageControls, type StagePause, type StageQuality } from './StageControls';
+import { ZoneClock } from './zoneClock';
 
 /**
  * A pointer resting on a tile, or the keyboard's focus staying on it, this long starts opening
@@ -75,6 +79,19 @@ export interface LiveTileProps {
   openTabIndex?: number;
 }
 
+/** The one-camera view's playback, always present on the tile shown large. */
+export interface StagePlayback {
+  /** True in Playback: the address has a moment, and the recording is what is on screen. */
+  active: boolean;
+  /** The moment the address asks for: where the clock stands until the picture has a time. */
+  at: number | null;
+  view: PlaybackView;
+  /** The coverage on the time scroller, for the choice of quality here. */
+  coverage: LoadedCoverage | null;
+  /** The viewer chose LQ or HQ for the recording. */
+  onQuality: (role: StreamRole) => void;
+}
+
 export interface TileStage {
   onClose: () => void;
   /**
@@ -86,6 +103,10 @@ export interface TileStage {
   quality?: StageQuality;
   /** The pause of the control bar, which the view shares with its time scroller. */
   pause?: StagePause;
+  /** The recording's video element, drawn by the tile; kept apart from `playback`, which is read in render. */
+  recordedRef?: RefObject<HTMLVideoElement | null>;
+  /** Playback: a recording instead of the live picture, with a control bar of its own. */
+  playback?: StagePlayback;
 }
 
 /** What a tile can be doing: the stream's states, or not playing because of where the tile is. */
@@ -106,6 +127,42 @@ const STREAM_NAME: Record<StreamRole, string> = { sub: 'Sub stream', main: 'Main
 function isFinal(state: LiveState): boolean {
   return state === 'unsupported' || state === 'signedOut';
 }
+
+/** What the tile says of a recording: the time is always in the label, never the word "Live". */
+function describePlayback(
+  state: PlaybackView['state'],
+  detail: string | undefined,
+  timeLabel: string | null,
+): Words {
+  const label = timeLabel === null ? 'Playback' : `Playback · ${timeLabel}`;
+  switch (state) {
+    case 'nothing':
+      return { label, explanation: 'There is no footage after that moment.', tone: 'warning' };
+    case 'unsupported':
+      return {
+        label,
+        explanation: detail?.includes('.')
+          ? `This device cannot play this camera's video (${codecName(detail)}).`
+          : 'This browser cannot play video here.',
+        tone: 'danger',
+      };
+    case 'failed':
+      return {
+        label,
+        explanation: detail ?? 'The recording could not be played.',
+        tone: 'danger',
+      };
+    case 'loading':
+      return { label, tone: 'warning' };
+    default:
+      return { label, tone: 'neutral' };
+  }
+}
+
+/** How long the last recorded picture stays up while live catches up, at most. */
+const LEAVING_MS = 10_000;
+/** The recording's states in which a picture is on screen. */
+const PICTURE_STATES = new Set<PlaybackView['state']>(['playing', 'paused', 'caughtUp', 'ended']);
 
 function describe(
   state: TileState,
@@ -314,6 +371,12 @@ export function LiveTile({
   const captionId = useId();
   const address = url ?? api.liveUrl(deviceId, stream);
   const staged = stage !== undefined;
+  const playback = stage?.playback;
+  const recording = playback?.active === true;
+  const cellTime = useTime(recording ? playback.view.time : null);
+  const recordedTime = cellTime ?? (recording ? playback.at : null);
+  const clock = useMemo(() => new ZoneClock(), []);
+  const leaving = useRef<HTMLCanvasElement>(null);
   const focusHeading = useRef(true);
   const wantsHeading = stage?.focusHeading !== false;
 
@@ -344,7 +407,13 @@ export function LiveTile({
   }, [codec, onOther]);
   const ended = shown !== null && isFinal(shown.state);
   const onScreen = useOnScreen(figure, suspended);
-  const place = usePlace(onScreen === true && playable && !ended && !held, grid?.slots, order);
+  // In Playback the live stream is let go, and its place with it: Back to live starts it anew,
+  // through the same start as ever (a sub picture first, then main, "Catching up…" until live).
+  const place = usePlace(
+    onScreen === true && playable && !ended && !held && !recording,
+    grid?.slots,
+    order,
+  );
   const plays = onScreen === true && place === true;
   const checkSession = grid?.checkSession;
 
@@ -502,13 +571,50 @@ export function LiveTile({
   // Only a grid has a limit; a tile on its own waits only for its short delay on screen.
   else if (place === false && grid !== null) state = 'limit';
   else if (shown !== null) state = shown.state;
-  const { label, explanation, tone } = describe(
-    state,
-    // Without a media source there is no codec to name: no browser on this device plays any.
-    playable ? shown?.detail : mediaSourceClass() === null ? undefined : (codec ?? undefined),
-    grid?.slots.max ?? 0,
-    offline,
-  );
+  if (recording) {
+    // The recording's picture counts as playing; it is never called live (see describePlayback).
+    state = PICTURE_STATES.has(playback.view.state) ? 'playing' : 'connecting';
+  }
+  const { label, explanation, tone } = recording
+    ? describePlayback(
+        playback.view.state,
+        playback.view.detail,
+        recordedTime === null ? null : clock.clock(recordedTime),
+      )
+    : describe(
+        state,
+        // Without a media source there is no codec to name: no browser on this device plays any.
+        playable ? shown?.detail : mediaSourceClass() === null ? undefined : (codec ?? undefined),
+        grid?.slots.max ?? 0,
+        offline,
+      );
+
+  // Back to live: the last picture of the recording stays up, held as a still frame, until the
+  // live picture is there to take over, so that the screen is never blank in between.
+  const [leavingShown, setLeavingShown] = useState(false);
+  const wasRecording = useRef(false);
+  const recordedRef = stage?.recordedRef;
+  useEffect(() => {
+    if (wasRecording.current && !recording) {
+      if (holdFrame(recordedRef?.current ?? null, leaving.current)) {
+        setLeavingShown(true);
+      }
+    }
+    wasRecording.current = recording;
+  }, [recording, recordedRef]);
+  // The live picture is there: the held frame goes, and stays gone.
+  if (leavingShown && (state === 'playing' || state === 'unsupported' || state === 'signedOut')) {
+    setLeavingShown(false);
+  }
+  useEffect(() => {
+    if (!leavingShown) return;
+    const timer = setTimeout(() => {
+      setLeavingShown(false);
+    }, LEAVING_MS);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [leavingShown]);
   const showingRole = roleOf(showing);
   const noteText =
     note !== null && note.url === address && showingRole !== null && showingRole !== stream
@@ -517,20 +623,33 @@ export function LiveTile({
 
   // One polite region for the whole grid says what changed, and only for the tile in use.
   const announce = grid?.announce;
+  // A recording's label carries the time, which ticks: only the word is said.
+  const spoken = recording ? (label.startsWith('Playback') ? 'Playback' : label) : label;
   useEffect(() => {
     if (Date.now() < quietUntil.current) return;
     if (announce && figure.current?.contains(document.activeElement)) {
-      announce(noteText === null ? `${name}: ${label}` : `${name}: ${label}. ${noteText}`);
+      announce(noteText === null ? `${name}: ${spoken}` : `${name}: ${spoken}. ${noteText}`);
     }
-  }, [announce, name, label, noteText]);
+  }, [announce, name, spoken, noteText]);
 
   const roles = !staged && streams && onStreamChange && streams.length > 1 ? streams : null;
   const videoProps = (index: 0 | 1) => ({
     className: styles.tileVideo,
     'data-front': index === front ? '' : undefined,
-    'aria-label': index === front ? `Live view of ${name}` : undefined,
-    'aria-hidden': index === front ? undefined : true,
+    'aria-label': index === front && !recording ? `Live view of ${name}` : undefined,
+    'aria-hidden': index === front && !recording ? undefined : true,
   });
+  // Said beside the name: why the picture is not what was asked for (a stream that is not
+  // there, or a recording that skipped footage).
+  const recordingNote =
+    recording && playback.view.state === 'ended'
+      ? 'The recording ends here.'
+      : recording && playback.view.state === 'caughtUp'
+        ? 'Caught up with the recording: waiting for more.'
+        : null;
+  const shownNote = recording
+    ? [playback.view.note, recordingNote].filter(Boolean).join(' ') || null
+    : noteText;
   const nameText =
     href === undefined ? (
       name
@@ -545,6 +664,7 @@ export function LiveTile({
       ref={figure}
       className={staged ? `${styles.tile} ${styles.tileStaged}` : styles.tile}
       data-state={state}
+      data-mode={staged ? (recording ? 'playback' : 'live') : undefined}
       data-showing={showingRole ?? undefined}
       data-device={deviceId}
       aria-labelledby={captionId}
@@ -556,6 +676,27 @@ export function LiveTile({
       */}
       <video ref={first} {...videoProps(0)} muted playsInline disableRemotePlayback />
       <video ref={second} {...videoProps(1)} muted playsInline disableRemotePlayback />
+      {playback && (
+        // The recording's picture: always there on the large tile (the player needs an element
+        // to start on), and seen only in Playback.
+        <video
+          ref={recordedRef}
+          className={`${styles.tileVideo} ${styles.tileRecorded}`}
+          aria-label={recording ? `Recording of ${name}` : undefined}
+          aria-hidden={recording ? undefined : true}
+          muted
+          playsInline
+          disableRemotePlayback
+        />
+      )}
+      {playback && (
+        <canvas
+          ref={leaving}
+          className={styles.stageHold}
+          data-held={leavingShown ? '' : undefined}
+          aria-hidden="true"
+        />
+      )}
       {onOpen && !staged && (
         <button
           type="button"
@@ -613,8 +754,8 @@ export function LiveTile({
           <StatusDot tone={tone} />
           <span>{label}</span>
         </span>
-        {noteText !== null && <span className={styles.tileNote}>{noteText}</span>}
-        {noteText !== null && note?.reason === 'timeout' && (
+        {shownNote !== null && <span className={styles.tileNote}>{shownNote}</span>}
+        {!recording && noteText !== null && note?.reason === 'timeout' && (
           // Given up after SWITCH_LIMIT_MS: asked again only on the user's word. A new switch
           // lets go of everything the one before held (livePlayer.ts, `begin`).
           <Button
@@ -633,7 +774,19 @@ export function LiveTile({
           Back to all cameras
         </Button>
       )}
-      {stage && (
+      {recording && (
+        <PlaybackControls
+          name={name}
+          figure={figure}
+          playback={playback.view}
+          coverage={playback.coverage}
+          fallbackAt={playback.at}
+          streams={streams ?? []}
+          onQuality={playback.onQuality}
+          announce={grid?.announce}
+        />
+      )}
+      {stage && !recording && (
         <StageControls
           name={name}
           figure={figure}
