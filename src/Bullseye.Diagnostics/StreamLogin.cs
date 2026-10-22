@@ -15,6 +15,10 @@ namespace Bullseye.Diagnostics;
 /// replaced by the placeholders <see cref="UserPlaceholder"/> and <see cref="PasswordPlaceholder"/>.
 /// The address is stored with them, and <see cref="Fill"/> puts the login back only when the stream
 /// is dialled.</item>
+/// <item>A login in the path (<c>/user=admin_password=abc123_channel=1_stream=0.sdp</c>, with <c>_</c>,
+/// <c>&amp;</c> or <c>;</c> between the tokens), as cheap cameras write it, is taken out the same way. Its values are
+/// kept as written (an <c>@</c>, <c>%</c> or <c>_</c> stays), and <see cref="Fill"/> puts them back as written, encoding
+/// only what would end the path (<see cref="EncodePathValue"/>). A user name alone in the path is not taken.</item>
 /// </list>
 /// A placeholder counts only as the whole value of a query pair named for its kind (a user name or a
 /// password). Anywhere else (the path, another parameter, part of a value) it is a login that cannot

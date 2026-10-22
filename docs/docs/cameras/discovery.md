@@ -31,11 +31,16 @@ Only private addresses (10/8, 172.16/12, 192.168/16, fc00::/7) are asked, and th
 A stream link typed for "Camera without ONVIF" or for "Replace login" may have the login in it:
 
 - **Before the host**, as `rtsp://user:password@192.0.2.10:554/main`: the login is taken out of the link and handled as if you had typed it into the login fields. An `@` or a `:` in the password may stay as typed; a `/`, `?` or `#` in it must be percent-encoded (`%2F`, `%3F`, `%23`). An `@` after the host is refused, so such a password is never misread.
-- **In the query**, as `?user=…&password=…`, `?username=…&pwd=…` or a user name alone: the values give way to `{username}` and `{password}` in the stored link, the login is kept like a typed one, and the recorder puts it back only when it connects. A placeholder anywhere else in a link (the path, another parameter, part of a value) is refused.
+- **In the query**, as `?user=…&password=…`, `?username=…&pwd=…` or a user name alone: the values give way to `{username}` and `{password}` in the stored link, the login is kept like a typed one, and the recorder puts it back only when it connects. A placeholder anywhere else in a link (another parameter, part of a value) is refused.
+- **In the path**, as cheap cameras of the Xiongmai kind write it: `rtsp://192.0.2.10:554/user=admin_password=abc123_channel=1_stream=0.sdp?real_stream`. The tokens `user=`, `username=`, `usr=` and `password=`, `pwd=`, `pass=` are taken out, whether they are separated by `_`, `&` or `;`, and the same placeholders stand in their place. The values are read as written (an `@`, a `%` or a `_` in the password stays as typed; a `_` ends it only where another `name=` follows) and put back as written when the recorder connects. A user name alone in the path is not taken.
 
-A camera found over ONVIF may hand out stream addresses with a login in them too. It is taken out the same way: when it is the ONVIF login nothing more is kept; when it differs it is kept, sealed, as the streams' own login.
+A camera found over ONVIF may hand out stream addresses with a login in them too. It is taken out the same way: when it is the ONVIF login nothing more is kept; when it differs it is kept, sealed, as the streams' own login. When the streams of one camera carry different logins, the most common is kept and the streams with another are not offered (the camera keeps one stream login); the log names them.
 
-Either way the login is stored encrypted, and never logged, shown or sent back by the API. A login anywhere else in the link (in the path, after a `#`) is refused.
+Either way the login is stored encrypted, and never logged, shown or sent back by the API. A login anywhere else in the link (after a `#`, or a secret-named parameter that is no user or password name) is refused.
+
+## When a camera cannot be read
+
+When a camera answers ONVIF and still cannot be added, the window says why, and the log (`bash deploy/lan.sh logs`) names the check that failed: for example "the path of the stream address has a password parameter `secret`", "profile X reports the video codec JPEG", "GetStreamUri of profile X answered Fault ter:…". An address is only ever shown by its shape, `rtsp://<camera>:554/cam/realmonitor?channel=…&subtype=…`: the scheme, the port, the path and the names of the query parameters, never a value, a login or a host. A camera with at least one usable stream is offered with that one; when none is usable the window has a "Details" disclosure that lists each stream and its check, safe to send to us.
 
 ## What the ONVIF client reads
 
