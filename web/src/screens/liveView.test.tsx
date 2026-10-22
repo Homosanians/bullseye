@@ -673,7 +673,7 @@ test('the thumbnails are one stop for the keyboard, and the arrow keys move in t
   });
 });
 
-test('the time scroller is a slider: live at the top, the past by the arrow keys with an honest note, End back to live', async () => {
+test('the time scroller is a slider: live at the top, the past by the arrow keys plays the recording, Home is back to live', async () => {
   const user = userEvent.setup();
   const { gatePlays } = renderRoute();
   await gatePlays();
@@ -686,9 +686,9 @@ test('the time scroller is a slider: live at the top, the past by the arrow keys
     'aria-pressed',
     'true',
   );
-  // The mocked box serves the recordings index: the footage is drawn on the scale.
+  // The mocked box serves the recordings index: the footage is drawn on the track.
   await waitFor(() => {
-    expect(within(scroller).getAllByTestId('footage').length).toBeGreaterThan(0);
+    expect(within(scroller).getAllByTestId('track').length).toBeGreaterThan(0);
   });
 
   act(() => {
@@ -699,15 +699,13 @@ test('the time scroller is a slider: live at the top, the past by the arrow keys
   // One label step back: five minutes, at an hour on the scale.
   expect(now - Number(slider.getAttribute('aria-valuenow'))).toBeGreaterThan(4 * 60_000);
   expect(now - Number(slider.getAttribute('aria-valuenow'))).toBeLessThan(6 * 60_000);
-  expect(slider.getAttribute('aria-valuetext')).not.toMatch(/^Live/);
-  expect(within(scroller).getByText('Playback comes in a later version.')).toBeInTheDocument();
-  expect(screen.getByRole('status')).toHaveTextContent('Playback comes in a later version.');
-  expect(within(scroller).getByRole('button', { name: 'LIVE' })).toHaveAttribute(
-    'aria-pressed',
-    'false',
-  );
-  // The picture stays live.
-  expect(screen.getByRole('figure', { name: 'Gate' })).toHaveAttribute('data-state', 'playing');
+  expect(slider.getAttribute('aria-valuetext')).toMatch(/^Playback, /);
+  // The picture is the recording now, not the live one.
+  const gate = screen.getByRole('figure', { name: 'Gate' });
+  expect(gate).toHaveAttribute('data-mode', 'playback');
+  expect(within(gate).getByText(/^Playback · /)).toBeInTheDocument();
+  expect(within(gate).queryByText('Live')).not.toBeInTheDocument();
+  expect(within(scroller).getByRole('button', { name: 'Back to live' })).toBeInTheDocument();
 
   // Zoom in and out are buttons.
   await user.click(within(scroller).getByRole('button', { name: 'Zoom in' }));
@@ -715,9 +713,10 @@ test('the time scroller is a slider: live at the top, the past by the arrow keys
   act(() => {
     slider.focus();
   });
-  await user.keyboard('{End}');
-  expect(slider.getAttribute('aria-valuetext')).toMatch(/^Live, /);
-  expect(
-    within(scroller).queryByText('Playback comes in a later version.'),
-  ).not.toBeInTheDocument();
+  await user.keyboard('{Home}');
+  await waitFor(() => {
+    expect(slider.getAttribute('aria-valuetext')).toMatch(/^Live, /);
+  });
+  expect(within(scroller).getByRole('button', { name: 'LIVE' })).toBeInTheDocument();
+  expect(gate).toHaveAttribute('data-mode', 'live');
 });

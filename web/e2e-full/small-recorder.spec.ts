@@ -3,7 +3,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 /*
  * The small recorder through a real browser, against the running box and CameraSim
  * (`bash deploy/e2e.sh <image> --browser`): a camera is adopted in the wizard, its tile shows
- * moving live video, a click on the timeline plays the recording, high quality plays the main
+ * moving live video, a click on the time scroller plays the recording in the same view, high quality plays the main
  * stream, and the settings save against the real server. Media Source Extensions against the
  * box's own fMP4, the only place where they meet outside a person's browser.
  */
@@ -92,19 +92,23 @@ async function signIn(page: Page) {
  */
 const PLAY_AGO_MS = 20_000;
 
-/** Clicks the timeline bar `agoMs` before now, wherever its view is (it zooms and pans). */
-async function clickAgo(bar: Locator, agoMs: number) {
-  const box = await bar.boundingBox();
-  if (!box) throw new Error('the timeline bar has no box');
-  const min = Number(await bar.getAttribute('aria-valuemin'));
-  const max = Number(await bar.getAttribute('aria-valuemax'));
+/** Room above and below the time scroller's scale, in pixels (TimeScroller.tsx, SCALE_INSET_PX). */
+const SCALE_INSET_PX = 12;
+
+/** Clicks the time scroller's scale `agoMs` before now, wherever its view is (it zooms and pans). */
+async function clickAgo(scale: Locator, agoMs: number) {
+  const box = await scale.boundingBox();
+  if (!box) throw new Error('the time scroller has no box');
+  const min = Number(await scale.getAttribute('aria-valuemin'));
+  const max = Number(await scale.getAttribute('aria-valuemax'));
   const at = Date.now() - agoMs;
-  expect(at, 'the moment is in the bar’s view').toBeGreaterThan(min);
-  const x = Math.min(box.width - 1, (box.width * (at - min)) / (max - min));
-  await bar.click({ position: { x, y: box.height / 2 } });
+  expect(at, 'the moment is in the scale’s view').toBeGreaterThan(min);
+  // The top of the scale is now (live), and time runs down it.
+  const y = SCALE_INSET_PX + ((max - at) / (max - min)) * (box.height - 2 * SCALE_INSET_PX);
+  await scale.click({ position: { x: 40, y } });
 }
 
-test('a camera is added in the browser, shows live, and a click on the timeline plays the recording', async ({
+test('a camera is added in the browser, shows live, and a click on the time scroller plays the recording', async ({
   page,
   baseURL,
 }) => {
@@ -204,9 +208,11 @@ test('a camera is added in the browser, shows live, and a click on the timeline 
     await expect(tile.getByRole('figure')).toHaveAttribute('data-state', 'playing');
   });
 
-  const bar = page.getByRole('slider', { name: /^Recordings of / });
+  const scroller = page.getByRole('region', { name: 'Time' });
+  const scale = scroller.getByRole('slider', { name: 'Time on the scale' });
+  const track = scroller.getByTestId('track');
   const recording = page.locator('video[aria-label^="Recording of"]');
-  await test.step('the timeline: a click plays the recording', async () => {
+  await test.step('the one-camera view: a click in the past plays the recording', async () => {
     // Let it record half a minute: the first segment is still being written. So only the open
     // segment is listed and probed below; a closed one is served by the same route and is
     // checked by the API e2e (tests/Bullseye.Tests.E2E, whole and by range) and the unit tests,
@@ -246,36 +252,70 @@ test('a camera is added in the browser, shows live, and a click on the timeline 
       'segments the box lists and does not serve',
     ).toEqual([]);
 
-    await tile.getByRole('link').click();
-    await expect(bar.getByTestId('coverage')).not.toHaveCount(0);
+    // The one-camera view, live: the same view plays the recording.
+    await tile.getByRole('button', { name: /^Show .* large$/ }).click();
+    await expect(page).toHaveURL(/#\/live\/[^/?]+$/);
+    await expect(track).not.toHaveCount(0);
     console.log(
-      `MEASURED recording visible on the timeline ${Date.now() - addedAt} ms after the camera was added`,
+      `MEASURED recording visible on the scroller ${Date.now() - addedAt} ms after the camera was added`,
     );
-    // A day is the bar's width at first: the last minute is its last pixel or two, under the
-    // edge of the page. Zoomed in about now, to under three minutes, it is well inside.
-    await bar.focus();
-    for (let step = 0; step < 9; step++) await page.keyboard.press('+');
+    // An hour is the scale at first: the last minute is a few pixels. Zoomed in about now, to
+    // five minutes, it is well inside.
+    await scale.focus();
+    for (let step = 0; step < 3; step++) await page.keyboard.press('+');
     const clicked = Date.now();
-    await clickAgo(bar, PLAY_AGO_MS);
+    await clickAgo(scale, PLAY_AGO_MS);
+    await expect(page).toHaveURL(/#\/live\/[^/?]+\?at=\d+$/);
+    // High quality is the default for a camera that has it: the main stream plays.
     await expect
-      .poll(() => showsPicture(recording, 640), {
+      .poll(() => showsPicture(recording, 1280), {
         timeout: 20_000,
-        message: 'playback sub: a picture shown',
+        message: 'playback main: a picture shown',
       })
       .toBe(true);
     console.log(`MEASURED playback started ${Date.now() - clicked} ms after the click`);
-    await expectMoving(recording, 640, 'playback sub');
-    await expect(page.getByRole('status', { name: 'Playback' })).not.toContainText(
-      /could not|failed|no footage/i,
-    );
+    await expectMoving(recording, 1280, 'playback main');
+    const stage = page.locator('figure[data-mode="playback"]');
+    await expect(stage.getByText(/^Playback · /)).toBeVisible();
+    await expect(stage.getByText('Live', { exact: true })).toHaveCount(0);
+    await expect(stage).not.toContainText(/could not|failed|no footage|Cannot play/i);
+    // The marker goes with the picture, a second of it for a second of the clock.
+    const marker = async () => Number(await scale.getAttribute('aria-valuenow'));
+    const before = await marker();
+    await page.waitForTimeout(2000);
+    const moved = (await marker()) - before;
+    expect(moved, 'the marker moved with the picture over 2 s').toBeGreaterThan(1500);
+    expect(moved).toBeLessThan(3500);
   });
 
-  await test.step('high quality plays the main stream', async () => {
+  await test.step('low quality plays the sub stream from the moment on screen', async () => {
     // The segmented control's radio is drawn under its label: the label is what a user clicks.
-    // Changing the quality plays the main stream from the moment on screen by itself.
-    await page.getByText('High quality', { exact: true }).click();
-    await expect(page.getByRole('radio', { name: 'High quality' })).toBeChecked();
-    await expectMoving(recording, 1280, 'playback main');
+    await page.getByText('LQ', { exact: true }).click();
+    await expect(page.getByRole('radio', { name: 'Low quality (sub stream)' })).toBeChecked();
+    await expectMoving(recording, 640, 'playback sub');
+  });
+
+  await test.step('back to live: the live picture takes over', async () => {
+    await scroller.getByRole('button', { name: 'Back to live' }).click();
+    await expect(page).toHaveURL(/#\/live\/[^/?]+$/);
+    const live = page.locator('figure[data-mode="live"]');
+    await expect
+      .poll(() => showsPicture(frontVideo(live), 640), {
+        timeout: 30_000,
+        message: 'live again: a picture shown',
+      })
+      .toBe(true);
+    await expect(live.getByText('Live', { exact: true })).toBeVisible();
+    await expect(live.getByText(/^Playback/)).toHaveCount(0);
+  });
+
+  await test.step('the Recordings item of the rail opens Playback', async () => {
+    await page
+      .getByRole('navigation', { name: 'Main' })
+      .getByRole('link', { name: 'Recordings' })
+      .click();
+    await expect(page).toHaveURL(/#\/live\/[^/?]+\?at=\d+$/);
+    await expect(page.locator('figure[data-mode="playback"]')).toBeVisible();
   });
 
   await test.step('the settings save against the real server and survive a reload', async () => {

@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useSyncExternalStore, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
@@ -560,6 +560,17 @@ describe('the index covers every row', () => {
     return rows;
   }
 
+  /** Every option of a select, read by opening its list and closing it again. */
+  function optionsOf(box: Element): string[] {
+    fireEvent.click(box);
+    const list = document.getElementById(box.getAttribute('aria-controls') ?? '');
+    const texts = Array.from(list?.querySelectorAll('[role="option"]') ?? [], (option) =>
+      option.textContent.trim(),
+    );
+    fireEvent.click(box);
+    return texts;
+  }
+
   function check(row: HTMLElement, seen: Set<string>) {
     const key = row.getAttribute('data-setting-row') ?? '';
     const entry = entryOf(key);
@@ -589,7 +600,7 @@ describe('the index covers every row', () => {
       ...Array.from(controlColumn?.querySelectorAll('label') ?? [])
         .filter((choice) => choice.querySelector('input[type="radio"], input[type="checkbox"]'))
         .map((choice) => choice.textContent),
-      ...Array.from(controlColumn?.querySelectorAll('option') ?? [], (option) => option.text),
+      ...Array.from(controlColumn?.querySelectorAll('[role="combobox"]') ?? []).flatMap(optionsOf),
     ].filter((text) => text.trim() !== '');
     for (const choice of choices) {
       expect(

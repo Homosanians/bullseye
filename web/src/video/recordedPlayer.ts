@@ -322,6 +322,7 @@ export class RecordedPlayer {
   /** Held by `hold`: paused, but not by the viewer. */
   private held = false;
   private suspended: { timeMs: number } | null = null;
+  private rate = 1;
 
   constructor(private readonly options: RecordedPlayerOptions) {}
 
@@ -425,7 +426,18 @@ export class RecordedPlayer {
     this.mime = null;
   }
 
+  /** How fast the picture plays, 1 for real time. Kept across seeks: a new source starts at 1. */
+  setRate(rate: number): void {
+    this.rate = rate;
+    this.options.video.playbackRate = rate;
+  }
+
+  get speed(): number {
+    return this.rate;
+  }
+
   private play(): void {
+    if (this.options.video.playbackRate !== this.rate) this.options.video.playbackRate = this.rate;
     this.options.video.play().catch(() => undefined);
   }
 

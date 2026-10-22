@@ -28,7 +28,7 @@ test('the rail navigates between the areas', async ({ page }) => {
   const rail = page.getByRole('navigation', { name: 'Main' });
 
   expect(PLACEHOLDER_AREAS.size).toBeGreaterThan(0);
-  for (const area of ['Timeline', 'Search', 'Rules', 'Settings', 'Logs']) {
+  for (const area of ['Search', 'Rules', 'Settings', 'Logs']) {
     await rail.getByRole('link', { name: area }).click();
 
     await expect(page).toHaveURL(new RegExp(`#/${area.toLowerCase()}$`));
@@ -42,9 +42,11 @@ test('the rail navigates between the areas', async ({ page }) => {
     await expect(page).toHaveTitle(`${area} · Bullseye`);
   }
 
-  await rail.getByRole('link', { name: 'Timeline' }).click();
-  await expect(page.getByRole('slider', { name: /^Recordings of / })).toBeVisible();
-  await expect(page).toHaveTitle('Timeline · Bullseye');
+  // Recordings opens the one-camera view in Playback, where the rail shows Live as the place.
+  await rail.getByRole('link', { name: 'Recordings' }).click();
+  await expect(page).toHaveURL(/#\/live\/[^/?]+\?at=\d+$/);
+  await expect(page.getByRole('slider', { name: 'Time on the scale' })).toBeVisible();
+  await expect(page).toHaveTitle('Live · Bullseye');
 
   await rail.getByRole('link', { name: 'Devices' }).click();
   await expect(page.getByRole('table', { name: 'Devices' })).toBeVisible();

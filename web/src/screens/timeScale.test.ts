@@ -6,11 +6,9 @@ import {
   keyStepMs,
   labelStepMinutes,
   positionOf,
-  rangeSpans,
   scaleLabels,
   showMoment,
   spanOf,
-  streamFootage,
   timeAt,
   zoomBy,
   type ScaleView,
@@ -147,23 +145,6 @@ test('a moment off the view moves the view to it, and one on it moves nothing', 
   expect(showMoment(earlier, NOW - MINUTE, NOW).topMs).toBe(NOW);
 });
 
-test('footage is drawn where it lies on the view, cut at its edges', () => {
-  const view: ScaleView = { topMs: NOW, zoom: DEFAULT_ZOOM };
-  const spans = rangeSpans(
-    [
-      { fromMs: NOW - 3 * HOUR, toMs: NOW - 45 * MINUTE },
-      { fromMs: NOW - 30 * MINUTE, toMs: NOW },
-      { fromMs: NOW - 5 * HOUR, toMs: NOW - 4 * HOUR },
-    ],
-    view,
-    600,
-  );
-  expect(spans).toEqual([
-    { top: 450, height: 150 },
-    { top: 0, height: 300 },
-  ]);
-});
-
 test('a day that begins at 1 AM, between two label times, still gets its date label', () => {
   // Santiago, 2026-09-06: the clocks go from midnight to 1 AM, so the day begins at 1 AM
   // (04:00 UTC), and a day on 600 px has a label every two hours, on the even hours.
@@ -181,35 +162,4 @@ test('a day that begins at 1 AM, between two label times, still gets its date la
   expect(labels.map((label) => label.timeMs)).toEqual(
     [...labels.map((label) => label.timeMs)].sort((a, b) => b - a),
   );
-});
-
-test('the footage bar draws one stream: main where the camera has it, sub otherwise', () => {
-  const day = { start: '2026-10-13T00:00:00Z', end: '2026-10-13T06:00:00Z' };
-  const gap = [
-    { start: '2026-10-13T00:00:00Z', end: '2026-10-13T02:00:00Z' },
-    { start: '2026-10-13T03:00:00Z', end: '2026-10-13T06:00:00Z' },
-  ];
-  // Main and sub cover the same time: one bar, not two on top of each other.
-  expect(
-    streamFootage({
-      streams: [
-        { role: 'main', ranges: [day] },
-        { role: 'sub', ranges: [day] },
-      ],
-      drops: [],
-    }),
-  ).toEqual([{ fromMs: Date.parse(day.start), toMs: Date.parse(day.end) }]);
-  // A gap of main is not hidden by sub.
-  expect(
-    streamFootage({
-      streams: [
-        { role: 'sub', ranges: [day] },
-        { role: 'main', ranges: gap },
-      ],
-      drops: [],
-    }),
-  ).toHaveLength(2);
-  // A camera with a sub stream only.
-  expect(streamFootage({ streams: [{ role: 'sub', ranges: [day] }], drops: [] })).toHaveLength(1);
-  expect(streamFootage({ streams: [], drops: [] })).toEqual([]);
 });
