@@ -342,6 +342,10 @@ async function fallBackToLow() {
   await waitFor(() => {
     expect(seek).toHaveBeenLastCalledWith(NOW - 50 * MINUTE);
   });
+  // Fallen back, the bar still shows the quality wanted: that is what a pick can then change.
+  await waitFor(() => {
+    expect(screen.getByRole('radio', { name: /^High quality/ })).toBeChecked();
+  });
   return { asked, seek, optionsOf };
 }
 
@@ -421,6 +425,37 @@ test('picking LQ in Playback does not change the quality of live after Back to l
   await waitFor(() => {
     expect(opened('gate', 'main').length).toBeGreaterThan(mains);
   });
+});
+
+test('going back to an earlier pick seeks to it, after the later ones were echoed', async () => {
+  const user = userEvent.setup();
+  const seek = vi.spyOn(RecordedPlayer.prototype, 'seek');
+  window.location.hash = '#/live/gate';
+  renderRoute(() => new Promise<ArrayBuffer>(() => undefined));
+  await screen.findByRole('heading', { level: 2, name: 'Gate' });
+  act(() => {
+    slider().focus();
+  });
+  await user.keyboard('{ArrowDown}');
+  await waitFor(() => {
+    expect(window.location.hash).toMatch(/\?at=\d+$/);
+  });
+  const a = atIn(window.location.hash);
+  await user.keyboard('{ArrowDown}');
+  await waitFor(() => {
+    expect(atIn(window.location.hash)).toBeLessThan(a);
+  });
+  const calls = seek.mock.calls.length;
+
+  // The address goes back to the first pick (a link, or Forward and Back).
+  act(() => {
+    window.location.hash = `#/live/gate?at=${a}`;
+  });
+
+  await waitFor(() => {
+    expect(seek.mock.calls.length).toBeGreaterThan(calls);
+  });
+  expect(seek).toHaveBeenLastCalledWith(a);
 });
 
 test('quick picks in a row end on the last one: the echoes of the older ones seek nowhere', async () => {

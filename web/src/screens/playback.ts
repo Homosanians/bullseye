@@ -246,6 +246,7 @@ export function usePlayback({
                   !hasFootageAt(q, forRole, told.askedMs) &&
                   hasFootageAt(q, other, told.askedMs)
                 ) {
+                  fellBack.current ??= forRole;
                   start.current(
                     told.askedMs,
                     other,
@@ -275,22 +276,33 @@ export function usePlayback({
   }, [begin]);
 
   /** The stream to play at a moment: the wanted one, or the other where only it has footage. */
-  const choose = useCallback((timeMs: number): { role: StreamRole; said?: string } => {
-    const { wanted: want, coverage: held, roles: have } = latest.current;
-    const forRole: StreamRole = have.includes(want) ? want : (have[0] ?? want);
-    const loaded = held();
-    const other = OTHER[forRole];
-    if (loaded && have.includes(other) && timeMs >= loaded.fromMs && timeMs < loaded.toMs) {
-      const q = qualitiesOf(loaded.value, have);
-      if (!hasFootageAt(q, forRole, timeMs) && hasFootageAt(q, other, timeMs)) {
-        return {
-          role: other,
-          said: `Only ${QUALITY_WORDS[other]} quality is kept for this moment.`,
-        };
+  const choose = useCallback(
+    (
+      timeMs: number,
+    ): {
+      role: StreamRole;
+      said?: string;
+      /** Set when the other quality plays only because the wanted one has no footage here. */
+      fellFrom?: StreamRole;
+    } => {
+      const { wanted: want, coverage: held, roles: have } = latest.current;
+      const forRole: StreamRole = have.includes(want) ? want : (have[0] ?? want);
+      const loaded = held();
+      const other = OTHER[forRole];
+      if (loaded && have.includes(other) && timeMs >= loaded.fromMs && timeMs < loaded.toMs) {
+        const q = qualitiesOf(loaded.value, have);
+        if (!hasFootageAt(q, forRole, timeMs) && hasFootageAt(q, other, timeMs)) {
+          return {
+            role: other,
+            said: `Only ${QUALITY_WORDS[other]} quality is kept for this moment.`,
+            fellFrom: forRole,
+          };
+        }
       }
-    }
-    return { role: forRole };
-  }, []);
+      return { role: forRole };
+    },
+    [],
+  );
 
   // Another camera, or leaving the view: what was playing or said was about the one before.
   useEffect(() => {
@@ -320,10 +332,16 @@ export function usePlayback({
       fellBack.current = null;
       return;
     }
-    if (written.current.includes(at)) return;
-    remember(written.current, at);
-    fellBack.current = null;
+    // An echo of a moment this hook wrote: it and the older ones are done with. Any other moment
+    // is the address changing under it (Back, a link): nothing written is still waiting.
+    const echo = written.current.indexOf(at);
+    if (echo >= 0) {
+      written.current.splice(0, echo + 1);
+      return;
+    }
+    written.current = [];
     const choice = choose(at);
+    fellBack.current = choice.fellFrom ?? null;
     begin(at, choice.role, choice.said);
   }, [deviceId, at, begin, choose, stopPlayer, time]);
 
@@ -352,9 +370,9 @@ export function usePlayback({
     (timeMs: number) => {
       const target = Math.round(timeMs);
       remember(written.current, target);
-      fellBack.current = null;
       latest.current.onAddress(target);
       const choice = choose(target);
+      fellBack.current = choice.fellFrom ?? null;
       begin(target, choice.role, choice.said);
     },
     [begin, choose],
