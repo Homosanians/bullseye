@@ -95,6 +95,13 @@ public sealed class LiveFragmenter
     public static LiveMessage Clock(TimeSpan cameraOffset) =>
         new(true, Encoding.UTF8.GetBytes(string.Create(CultureInfo.InvariantCulture, $"{{\"type\":\"clock\",\"cameraOffsetMs\":{Milliseconds(cameraOffset):0.###}}}")));
 
+    /// <summary>
+    /// <c>{"type":"alive"}</c>: sent while the camera has no frame, so that a browser can tell a
+    /// camera that sends nothing (a smart codec while the picture stands still) from a connection
+    /// that does not deliver. It changes no picture and no time.
+    /// </summary>
+    public static LiveMessage Alive { get; } = new(true, Encoding.UTF8.GetBytes("{\"type\":\"alive\"}"));
+
     private static decimal Milliseconds(TimeSpan span) => span.Ticks / (decimal)TimeSpan.TicksPerMillisecond;
 
     /// <summary>
