@@ -1,0 +1,360 @@
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, expect, test, vi } from 'vitest';
+import { createApiClient, type Fetch } from '../api/client';
+import { ApiContext } from '../api/context';
+import { createMockControlPlane, MOCK_ONVIF_PASSWORD, MOCK_ONVIF_USERNAME } from '../api/mock';
+import type { Device } from '../api/types';
+import { chooseOption } from '../test/chooseOption';
+import { fakeSourceClass } from '../video/fakes';
+import { StreamTunePanel, StreamTuneStep } from './StreamTune';
+
+/*
+ * Stream tuning (Task 58): the cards of a camera's streams, read from the camera over ONVIF, and the
+ * wizard's Tune step. The mock's cameras hold a frame rate above 20 fps down to 20 without a word, and
+ * refuse 2560×1440 though they list it.
+ */
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+interface Call {
+  method: string;
+  path: string;
+  body: string | null;
+}
+
+function setUp() {
+  const box = createMockControlPlane();
+  const calls: Call[] = [];
+  const fetch: Fetch = (input, init) => {
+    calls.push({
+      method: init?.method ?? 'GET',
+      path: input.replace(/^api\/v1\//, ''),
+      body: typeof init?.body === 'string' ? init.body : null,
+    });
+    return box.fetch(input, init);
+  };
+  return { box, calls, client: createApiClient({ fetch }) };
+}
+
+async function renderPanel(measured?: Device['streams']) {
+  const { client, calls } = setUp();
+  const [device] = await client.listDevices();
+  if (!device) throw new Error('The mock has no device');
+  render(
+    <ApiContext value={client}>
+      <StreamTunePanel owner={{ device: device.id }} roles={['main', 'sub']} measured={measured} />
+    </ApiContext>,
+  );
+  await screen.findByRole('combobox', { name: 'Main stream codec' });
+  return { calls, device };
+}
+
+/** The Apply button of the first card: the main stream's. */
+function mainApply(): HTMLElement {
+  const button = screen.getAllByRole('button', { name: 'Apply' })[0];
+  if (!button) throw new Error('The main stream card has no Apply button');
+  return button;
+}
+
+const puts = (calls: Call[]) => calls.filter((call) => call.method === 'PUT');
+
+test('a card per stream shows what the camera offers: codec, resolution, frame rate, keyframe interval and bitrate', async () => {
+  await renderPanel();
+
+  expect(screen.getByRole('combobox', { name: 'Main stream codec' })).toHaveTextContent('H.264');
+  expect(screen.getByRole('combobox', { name: 'Main stream resolution' })).toHaveTextContent(
+    '1920×1080',
+  );
+  expect(screen.getByRole('combobox', { name: 'Main stream frame rate' })).toHaveTextContent(
+    '20 fps',
+  );
+  expect(screen.getByRole('spinbutton', { name: 'Main stream keyframe interval' })).toHaveValue(50);
+  expect(screen.getByRole('spinbutton', { name: 'Main stream bitrate' })).toHaveValue(4096);
+  expect(screen.getAllByRole('radio', { name: 'CBR' })).toHaveLength(2);
+  expect(await screen.findByRole('combobox', { name: 'Sub stream codec' })).toBeInTheDocument();
+  expect(screen.getByRole('combobox', { name: 'Sub stream resolution' })).toHaveTextContent(
+    '640×360',
+  );
+  // What ONVIF does not carry is said, not hidden.
+  expect(screen.getAllByText(/Not adjustable over ONVIF/)).toHaveLength(2);
+  expect(screen.getAllByText('B-frames are not offered by ONVIF.')).toHaveLength(2);
+});
+
+test('the media core measured values are shown beside the settings', async () => {
+  await renderPanel([
+    {
+      role: 'main',
+      state: 'receiving',
+      codec: 'avc1.64001E',
+      width: 1920,
+      height: 1080,
+      frameRate: 19.9,
+      gopSeconds: 2,
+      bitrateKbps: 3980,
+    },
+  ]);
+
+  expect(
+    screen.getByText(/Measured now: 1920×1080, 19.9 fps, 3980 kbit\/s, a keyframe every 2 s/),
+  ).toBeVisible();
+});
+
+test('Apply is disabled until something changes, and Revert puts the camera values back', async () => {
+  const user = userEvent.setup();
+  const { calls } = await renderPanel();
+  const apply = screen.getAllByRole('button', { name: 'Apply' })[0];
+  const revert = screen.getAllByRole('button', { name: 'Revert' })[0];
+  if (!apply || !revert) throw new Error('A card has no buttons');
+  const bitrate = screen.getByRole('spinbutton', { name: 'Main stream bitrate' });
+  expect(apply).toBeDisabled();
+  expect(revert).toBeDisabled();
+
+  await user.clear(bitrate);
+  await user.type(bitrate, '2000');
+  expect(apply).toBeEnabled();
+  await user.click(revert);
+
+  expect(bitrate).toHaveValue(4096);
+  expect(apply).toBeDisabled();
+  expect(puts(calls)).toHaveLength(0);
+});
+
+test('only the members that changed are sent, and the camera values read back are shown', async () => {
+  const user = userEvent.setup();
+  const { calls } = await renderPanel();
+  const bitrate = screen.getByRole('spinbutton', { name: 'Main stream bitrate' });
+
+  await user.clear(bitrate);
+  await user.type(bitrate, '2000');
+  await user.click(mainApply());
+
+  await waitFor(() => {
+    expect(screen.getByText(/Applied\. The camera holds the new settings\./)).toBeVisible();
+  });
+  const put = puts(calls)[0];
+  expect(put?.path).toMatch(/^devices\/[^/]+\/streams\/main\/encoder$/);
+  expect(JSON.parse(put?.body ?? '{}')).toEqual({ bitrateKbps: 2000 });
+  expect(bitrate).toHaveValue(2000);
+  // A change of bitrate alone does not restart the stream.
+  expect(screen.queryByText(/The stream restarts/)).not.toBeInTheDocument();
+});
+
+test('a value the camera held down is shown with what the camera actually holds', async () => {
+  const user = userEvent.setup();
+  await renderPanel();
+
+  await chooseOption('Main stream frame rate', '30 fps', user);
+  await user.click(mainApply());
+
+  expect(
+    await screen.findByText('The camera holds 20 fps for the frame rate, not 30 fps.'),
+  ).toBeVisible();
+  expect(screen.getByRole('combobox', { name: 'Main stream frame rate' })).toHaveTextContent(
+    '20 fps',
+  );
+  expect(screen.getByText(/The camera did not take everything as asked/)).toBeVisible();
+});
+
+test('a change of frame rate says the stream restarts and recording goes on', async () => {
+  const user = userEvent.setup();
+  await renderPanel();
+
+  await chooseOption('Main stream frame rate', '10 fps', user);
+  await user.click(mainApply());
+
+  expect(await screen.findByText(/The stream restarts\. Recording goes on/)).toBeVisible();
+});
+
+test('a resolution the camera refuses is said in words of the box, and the card keeps its values', async () => {
+  const user = userEvent.setup();
+  await renderPanel();
+
+  await chooseOption('Main stream resolution', '2560×1440', user);
+  await user.click(mainApply());
+
+  const card = screen.getByRole('region', { name: 'Main stream' });
+  await waitFor(() => {
+    expect(within(card).getByRole('alert')).toHaveTextContent(
+      'The camera did not take these settings. The camera refused 2560×1440 at 20 fps for H.264.',
+    );
+  });
+  expect(screen.getByRole('combobox', { name: 'Main stream resolution' })).toHaveTextContent(
+    '2560×1440',
+  );
+  expect(screen.getAllByRole('button', { name: 'Apply' })[0]).toBeEnabled();
+});
+
+test('a value outside the range is flagged and cannot be applied', async () => {
+  const user = userEvent.setup();
+  const { calls } = await renderPanel();
+  const gov = screen.getByRole('spinbutton', { name: 'Main stream keyframe interval' });
+
+  await user.clear(gov);
+  await user.type(gov, '999');
+
+  expect(screen.getByText('1 to 300 frames.')).toBeVisible();
+  expect(screen.getAllByRole('button', { name: 'Apply' })[0]).toBeDisabled();
+  expect(puts(calls)).toHaveLength(0);
+});
+
+test('the keyframe interval is shown in seconds beside the frames', async () => {
+  const user = userEvent.setup();
+  await renderPanel();
+  const gov = screen.getByRole('spinbutton', { name: 'Main stream keyframe interval' });
+
+  await user.clear(gov);
+  await user.type(gov, '20');
+
+  expect(screen.getByText(/A keyframe every 1 s at 20 fps\./)).toBeVisible();
+});
+
+test('the fact beside the codec comes from what this browser says it can play, and the choice stays the users', async () => {
+  vi.stubGlobal('MediaSource', fakeSourceClass((type) => type.includes('avc1')).Source);
+  const user = userEvent.setup();
+  const { calls } = await renderPanel();
+
+  expect(
+    screen.getAllByText('This browser can play H.264 without the server transcoding it.')[0],
+  ).toBeVisible();
+  await chooseOption('Main stream codec', 'H.265', user);
+
+  expect(
+    screen.getAllByText('This browser cannot play H.265 without the server transcoding it.')[0],
+  ).toBeVisible();
+  // Nothing was applied, and nothing says that a codec is required.
+  expect(puts(calls)).toHaveLength(0);
+  expect(screen.queryByText(/required|must|recommended/i)).not.toBeInTheDocument();
+});
+
+test('without a media source the browser is said to need the server to transcode', async () => {
+  await renderPanel();
+
+  expect(
+    screen.getAllByText('This browser cannot play H.264 without the server transcoding it.')[0],
+  ).toBeVisible();
+});
+
+// ---------- The wizard's step ----------
+
+async function adoption() {
+  const { client, calls } = setUp();
+  const found = await client.listDiscoveredCameras();
+  const barn = found.find((camera) => camera.name.includes('Barn'));
+  if (!barn) throw new Error('The mock has no Barn camera');
+  const started = await client.startAdoption({
+    cameraId: barn.id,
+    username: MOCK_ONVIF_USERNAME,
+    password: MOCK_ONVIF_PASSWORD,
+  });
+  return { client, calls, id: started.id };
+}
+
+test('the Tune step prefills both cards from the camera and Skip goes on at once, applying nothing', async () => {
+  const user = userEvent.setup();
+  const { client, calls, id } = await adoption();
+  const onSkip = vi.fn();
+  const onDone = vi.fn();
+  render(
+    <ApiContext value={client}>
+      <StreamTuneStep
+        owner={{ adoption: id }}
+        roles={['main', 'sub']}
+        onSkip={onSkip}
+        onDone={onDone}
+      />
+    </ApiContext>,
+  );
+  await screen.findByRole('combobox', { name: 'Sub stream codec' });
+  expect(screen.getByRole('spinbutton', { name: 'Main stream bitrate' })).toHaveValue(4096);
+  expect(screen.getByRole('button', { name: 'Apply and continue' })).toBeDisabled();
+
+  await user.click(screen.getByRole('button', { name: 'Skip' }));
+
+  expect(onSkip).toHaveBeenCalledTimes(1);
+  expect(onDone).not.toHaveBeenCalled();
+  expect(puts(calls)).toHaveLength(0);
+});
+
+test('Apply and continue applies the changed streams and goes on when the camera took them as asked', async () => {
+  const user = userEvent.setup();
+  const { client, calls, id } = await adoption();
+  const onDone = vi.fn();
+  render(
+    <ApiContext value={client}>
+      <StreamTuneStep
+        owner={{ adoption: id }}
+        roles={['main', 'sub']}
+        onSkip={vi.fn()}
+        onDone={onDone}
+      />
+    </ApiContext>,
+  );
+  const bitrate = await screen.findByRole('spinbutton', { name: 'Sub stream bitrate' });
+  await screen.findByRole('spinbutton', { name: 'Main stream bitrate' });
+
+  await user.clear(bitrate);
+  await user.type(bitrate, '256');
+  await user.click(screen.getByRole('button', { name: 'Apply and continue' }));
+
+  await waitFor(() => {
+    expect(puts(calls)).toHaveLength(1);
+  });
+  await waitFor(() => {
+    expect(onDone).toHaveBeenCalledTimes(1);
+  });
+  expect(puts(calls)[0]?.path).toBe(`adoptions/${id}/streams/sub/encoder`);
+});
+
+test('when the camera held a value down the step stays to show it, and Continue goes on', async () => {
+  const user = userEvent.setup();
+  const { client, id } = await adoption();
+  const onDone = vi.fn();
+  render(
+    <ApiContext value={client}>
+      <StreamTuneStep owner={{ adoption: id }} roles={['main']} onSkip={vi.fn()} onDone={onDone} />
+    </ApiContext>,
+  );
+  await screen.findByRole('combobox', { name: 'Main stream codec' });
+  expect(screen.queryByRole('combobox', { name: 'Sub stream codec' })).not.toBeInTheDocument();
+
+  await chooseOption('Main stream frame rate', '25 fps', user);
+  await user.click(screen.getByRole('button', { name: 'Apply and continue' }));
+
+  expect(
+    await screen.findByText('The camera holds 20 fps for the frame rate, not 25 fps.'),
+  ).toBeVisible();
+  expect(onDone).not.toHaveBeenCalled();
+  await user.click(screen.getByRole('button', { name: 'Continue' }));
+  expect(onDone).toHaveBeenCalledTimes(1);
+});
+
+test('a stream that cannot be read is said, not left empty', async () => {
+  const { client } = setUp();
+  const [device] = await client.listDevices();
+  const failing = createApiClient({
+    fetch: (input, init) =>
+      input.includes('/encoder')
+        ? Promise.resolve(
+            new Response(
+              JSON.stringify({
+                type: 'urn:bullseye:problem:camera-unreachable',
+                title: 'The camera does not answer',
+                status: 422,
+              }),
+              { status: 422, headers: { 'Content-Type': 'application/problem+json' } },
+            ),
+          )
+        : createMockControlPlane().fetch(input, init),
+  });
+  render(
+    <ApiContext value={failing}>
+      <StreamTunePanel owner={{ device: device?.id ?? 'x' }} roles={['main']} />
+    </ApiContext>,
+  );
+
+  const card = await screen.findByRole('region', { name: 'Main stream' });
+  expect(within(card).getByText('The camera does not answer')).toBeVisible();
+});

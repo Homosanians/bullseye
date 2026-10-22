@@ -1,10 +1,11 @@
-import { Info, SlidersHorizontal } from 'lucide-react';
+import { Info, SlidersHorizontal, Video } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useApi } from '../../api/context';
 import type { Device } from '../../api/types';
 import { Collapsible } from '../../components/Collapsible';
 import { SettingGroup, StackedRows } from '../../components/SettingRow';
 import { SidePanel } from '../../components/SidePanel';
+import { StreamTunePanel } from '../StreamTune';
 import { ChoiceSetting, OnOffSetting } from './fields';
 import { SaveBar, ScopeLoading, SectionForm } from './SectionForm';
 import {
@@ -29,7 +30,7 @@ export const CAMERA_PANEL_PATHS = [
   'liveview.quality',
 ] as const;
 
-export type CameraPanelTab = 'overview' | 'settings';
+export type CameraPanelTab = 'overview' | 'settings' | 'streams';
 
 export interface CameraPanelProps {
   device: Device;
@@ -113,6 +114,7 @@ export function CameraPanel({
       tabs={[
         { value: 'overview', label: 'Overview', icon: Info },
         { value: 'settings', label: 'Settings', icon: SlidersHorizontal },
+        { value: 'streams', label: 'Streams', icon: Video },
       ]}
       tab={tab}
       onTabChange={setTab}
@@ -124,6 +126,13 @@ export function CameraPanel({
     >
       {tab === 'overview' ? (
         overview
+      ) : tab === 'streams' ? (
+        // Its own Apply and Revert per stream: nothing here is part of the settings' save bar.
+        <StreamTunePanel
+          owner={{ device: device.id }}
+          roles={['main', 'sub']}
+          measured={device.streams}
+        />
       ) : scope.settings === null ? (
         <ScopeLoading scope={scope} />
       ) : (

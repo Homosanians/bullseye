@@ -3,6 +3,8 @@ import {
   isCoverage,
   isDevice,
   isDiscoveredCamera,
+  isEncoderApplied,
+  isStreamEncoder,
   isScan,
   isScanNetworks,
   isFootageExtent,
@@ -26,6 +28,9 @@ import type {
   Credentials,
   Device,
   DiscoveredCamera,
+  EncoderApplied,
+  EncoderOwner,
+  EncoderValues,
   FootageExtent,
   Health,
   ManualAdoptionRequest,
@@ -42,6 +47,7 @@ import type {
   Session,
   Settings,
   StartAdoptionRequest,
+  StreamEncoder,
   StreamRole,
   StreamTest,
   TimeRange,
@@ -155,6 +161,14 @@ export interface ApiClient {
   getCameraSettings(deviceId: string): Promise<Settings>;
   updateCameraSettings(deviceId: string, request: UpdateSettingsRequest): Promise<Settings>;
   getHealth(): Promise<Health>;
+  /** What a camera stream's video encoder holds and offers, over ONVIF (admin). */
+  getStreamEncoder(owner: EncoderOwner, role: StreamRole): Promise<StreamEncoder>;
+  /** Sets the encoder and reads it back; the answer lists what the camera did not take as asked. */
+  setStreamEncoder(
+    owner: EncoderOwner,
+    role: StreamRole,
+    change: EncoderValues,
+  ): Promise<EncoderApplied>;
   /** The WebSocket address of a device's live stream, on this page's origin. */
   liveUrl(deviceId: string, stream: StreamRole): string;
   /** The WebSocket address of an adoption's preview while its test is open. */
@@ -184,6 +198,10 @@ const SHAPES: { [Key in RouteKey]: Guard<ApiRoutes[Key]['response']> | null } = 
   'DELETE devices/{id}': null,
   'PATCH devices/{id}': isDevice,
   'PUT devices/{id}/login': null,
+  'GET devices/{id}/streams/{role}/encoder': isStreamEncoder,
+  'PUT devices/{id}/streams/{role}/encoder': isEncoderApplied,
+  'GET adoptions/{id}/streams/{role}/encoder': isStreamEncoder,
+  'PUT adoptions/{id}/streams/{role}/encoder': isEncoderApplied,
   'POST devices/{id}/certificate': isDevice,
   'GET devices/{id}/coverage': isCoverage,
   'GET devices/{id}/segments': isListOf(isRecordedSegment),
@@ -231,9 +249,12 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     id: string | null,
     body: ApiRoutes[Key]['request'],
     query?: Record<string, string>,
+    role?: StreamRole,
   ): Promise<ApiRoutes[Key]['response']> {
     const [method = 'GET', template = ''] = route.split(' ');
-    const path = template.replace(/\{(?:id|cameraId)\}/, encodeURIComponent(id ?? ''));
+    const path = template
+      .replace(/\{(?:id|cameraId)\}/, encodeURIComponent(id ?? ''))
+      .replace('{role}', encodeURIComponent(role ?? ''));
     const search = query ? `?${new URLSearchParams(query).toString()}` : '';
 
     let response: Response;
@@ -378,6 +399,28 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     },
     getHealth() {
       return call('GET health', null, undefined);
+    },
+    getStreamEncoder(owner, role) {
+      return 'device' in owner
+        ? call('GET devices/{id}/streams/{role}/encoder', owner.device, undefined, undefined, role)
+        : call(
+            'GET adoptions/{id}/streams/{role}/encoder',
+            owner.adoption,
+            undefined,
+            undefined,
+            role,
+          );
+    },
+    setStreamEncoder(owner, role, change) {
+      return 'device' in owner
+        ? call('PUT devices/{id}/streams/{role}/encoder', owner.device, change, undefined, role)
+        : call(
+            'PUT adoptions/{id}/streams/{role}/encoder',
+            owner.adoption,
+            change,
+            undefined,
+            role,
+          );
     },
     liveUrl(deviceId, stream) {
       return socketUrl(`${baseUrl}/devices/${encodeURIComponent(deviceId)}/live/${stream}`);

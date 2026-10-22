@@ -173,9 +173,15 @@ public static class StreamTuneApi
         }
 
         string? token = role == "main" ? camera.MainProfile : camera.SubProfile;
-        if (camera.DeviceService is not { } deviceService || string.IsNullOrEmpty(token))
+        if (camera.DeviceService is not { } deviceService)
         {
             return new Resolved("device", id, role, null, "This camera was added by its stream addresses, so there is no ONVIF to adjust it with.", null);
+        }
+
+        if (string.IsNullOrEmpty(token))
+        {
+            // A camera with one stream has no sub stream.
+            return Gone("device", id, role, "The stream");
         }
 
         try
@@ -290,10 +296,10 @@ public static class StreamTuneApi
             return invalid!;
         }
 
-        if (!limit.TryEnter($"{resolved.Kind}:{resolved.Id}", out TimeSpan wait))
+        if (!limit.TryEnter($"{resolved.Kind}:{resolved.Id}:{resolved.Role}", out TimeSpan wait))
         {
             context.Response.Headers.RetryAfter = Math.Max(1, (int)Math.Ceiling(wait.TotalSeconds)).ToString(CultureInfo.InvariantCulture);
-            return Problems.Of(StatusCodes.Status429TooManyRequests, Problems.TooManyChanges, "Wait a moment", "A camera's streams are set once every two seconds at most.");
+            return Problems.Of(StatusCodes.Status429TooManyRequests, Problems.TooManyChanges, "Wait a moment", "A camera's stream is set once every two seconds at most.");
         }
 
         ILogger logger = loggers.CreateLogger(ControlLog.ApiCategory);
