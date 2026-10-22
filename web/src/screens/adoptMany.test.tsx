@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, test, vi } from 'vitest';
 import { ApiError, createApiClient, type ApiClient, type Fetch } from '../api/client';
@@ -16,7 +16,7 @@ import {
   type StartAdoptionRequest,
 } from '../api/types';
 import { AdoptModal } from './AdoptModal';
-import { BATCH_CONCURRENCY } from './AdoptMany';
+import { BATCH_CONCURRENCY, chooseNames } from './AdoptMany';
 import { fingerprintLines } from './CertificateFacts';
 
 /*
@@ -175,10 +175,15 @@ test('no more than three cameras are adopted at the same time', async () => {
   expect(most).toBe(3);
 });
 
-test('two cameras that would be named alike get a number, in list order', async () => {
+test('cameras named alike, or like a device there is, are told apart before they are stored, in list order', async () => {
   const user = userEvent.setup();
-  const { calls, onAdoptedMany } = setup((real) => ({
-    confirmAdoption: async (id: string) => ({ ...(await real.confirmAdoption(id)), name: 'Dome' }),
+  const { calls, onAdoptedMany } = setup(() => ({
+    listDiscoveredCameras: () =>
+      Promise.resolve([
+        found('found-barn', 'Dome', '192.168.1.61'),
+        found('found-attic', 'Dome', '192.168.1.62'),
+        found('found-shed', 'Gate', '192.168.1.63'),
+      ]),
   }));
 
   await selectAll(user, 'Adopt 3 cameras');
@@ -186,16 +191,89 @@ test('two cameras that would be named alike get a number, in list order', async 
   const dialog = await screen.findByRole('dialog', { name: 'Adopting cameras' });
   await within(dialog).findByText('3 of 3 adopted', undefined, SLOW);
 
-  await waitFor(() => {
-    expect(
-      onAdoptedMany.mock.calls.flatMap((call) => call[0]).map((device) => device.name),
-    ).toEqual(['Dome', 'Dome 2', 'Dome 3']);
-  });
-  const renames = calls
-    .filter((call) => call.method === 'PATCH')
-    .map((call) => call.body)
-    .sort();
-  expect(renames).toEqual([JSON.stringify({ name: 'Dome 2' }), JSON.stringify({ name: 'Dome 3' })]);
+  // The names go with the confirmation: the first Dome keeps the camera's own name, and there is
+  // a Gate already (the mock's), so that one is the second.
+  const confirms = calls.filter((call) => call.path.endsWith('/confirm'));
+  expect(confirms.map((call) => call.body).sort()).toEqual(
+    [null, JSON.stringify({ name: 'Dome 2' }), JSON.stringify({ name: 'Gate 2' })].sort(),
+  );
+  expect(calls.some((call) => call.method === 'PATCH')).toBe(false);
+  expect(onAdoptedMany).toHaveBeenCalledTimes(1);
+});
+
+test('the names to store are worked out against the devices and the batch', () => {
+  expect(chooseNames(['Dome', 'Dome', 'Dome'], [])).toEqual([null, 'Dome 2', 'Dome 3']);
+  expect(chooseNames(['Dome', 'Dome'], ['dome', 'Dome 2'])).toEqual(['Dome 3', 'Dome 4']);
+  expect(chooseNames(['Barn', 'Attic'], ['Gate'])).toEqual([null, null]);
+});
+
+test('"Adopt one by one" opens the single flow for each failed camera in turn, then the list', async () => {
+  const user = userEvent.setup();
+  const refusedOnce = new Set<string>();
+  const { onAdoptedMany } = setup((real) => ({
+    startAdoption: (request: StartAdoptionRequest) => {
+      if (
+        (request.cameraId === 'found-barn' || request.cameraId === 'found-attic') &&
+        !refusedOnce.has(request.cameraId)
+      ) {
+        refusedOnce.add(request.cameraId);
+        return Promise.reject(refused());
+      }
+      return real.startAdoption(request);
+    },
+  }));
+  await selectAll(user, 'Adopt 3 cameras');
+  await signIn(user);
+  const batch = await screen.findByRole('dialog', { name: 'Adopting cameras' });
+  await within(batch).findByText('1 of 3 adopted, 2 failed', undefined, SLOW);
+  await user.click(within(batch).getByRole('button', { name: 'Adopt one by one' }));
+
+  // Wrong for the batch, right for each by itself: login, streams, test, then the next.
+  for (const camera of ['Barn', 'Attic']) {
+    const login = await screen.findByRole('dialog', { name: 'New camera found' });
+    expect(login).toHaveTextContent(camera);
+    await user.type(within(login).getByLabelText('Username'), MOCK_ONVIF_USERNAME);
+    await user.type(within(login).getByLabelText('Password'), MOCK_ONVIF_PASSWORD);
+    await user.click(within(login).getByRole('button', { name: 'Proceed' }));
+    await user.click(await screen.findByRole('button', { name: 'Continue' }));
+    await user.click(await screen.findByRole('button', { name: 'Start recording' }, SLOW));
+  }
+
+  // After the last one: the list again, with the window still open.
+  expect(await screen.findByRole('dialog', { name: 'Add camera' })).toBeVisible();
+  expect(
+    onAdoptedMany.mock.calls
+      .flatMap((call) => call[0])
+      .map((device) => device.name)
+      .sort(),
+  ).toEqual(['Attic', 'Barn', 'Shed']);
+});
+
+test('a batch that is stopped adopts nothing more', async () => {
+  const user = userEvent.setup();
+  let release: () => void = () => undefined;
+  const { onClose, onAdoptedMany } = setup((real) => ({
+    testAdoption: async (id: string) => {
+      await new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      return real.testAdoption(id);
+    },
+  }));
+  await selectAll(user, 'Adopt 3 cameras');
+  await signIn(user);
+  const dialog = await screen.findByRole('dialog', { name: 'Adopting cameras' });
+  await within(dialog).findByText('0 of 3 adopted', undefined, SLOW);
+
+  await user.click(within(dialog).getByRole('button', { name: 'Close' }));
+  const ask = await screen.findByRole('dialog', { name: 'Stop adopting the rest?' });
+  expect(ask).toHaveTextContent('Cameras being added right now may still finish');
+  await user.click(within(ask).getByRole('button', { name: 'Stop' }));
+  expect(onClose).toHaveBeenCalledTimes(1);
+
+  release();
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  expect(onAdoptedMany).not.toHaveBeenCalled();
 });
 
 test('an HTTPS camera whose certificate is not trusted waits for the user, who trusts what the box saw', async () => {

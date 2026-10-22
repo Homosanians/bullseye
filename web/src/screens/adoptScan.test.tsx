@@ -4,7 +4,7 @@ import { expect, test, vi } from 'vitest';
 import { createApiClient, type ApiClient, type Fetch } from '../api/client';
 import { ApiContext } from '../api/context';
 import { createMockControlPlane } from '../api/mock';
-import type { ScanNetworks } from '../api/types';
+import type { Scan, ScanNetworks } from '../api/types';
 import { AdoptModal, CONTAINER_HINT } from './AdoptModal';
 import { editableRanges, listAddresses, rangesProblem, scanTime } from './scanRanges';
 
@@ -21,7 +21,7 @@ interface Call {
 
 const NONE = { listDiscoveredCameras: () => Promise.resolve([]) };
 
-function renderFind(networks: Partial<ScanNetworks>) {
+function renderFind(networks: Partial<ScanNetworks>, override: Partial<ApiClient> = {}) {
   const box = createMockControlPlane();
   const calls: Call[] = [];
   const recording: Fetch = (input, init) => {
@@ -43,13 +43,14 @@ function renderFind(networks: Partial<ScanNetworks>) {
         inContainer: false,
         ...networks,
       }),
+    ...override,
   };
-  render(
+  const view = render(
     <ApiContext value={client}>
       <AdoptModal onClose={vi.fn()} onAdopted={vi.fn()} />
     </ApiContext>,
   );
-  return { calls };
+  return { calls, view };
 }
 
 const scanCalls = (calls: Call[]) =>
@@ -189,6 +190,56 @@ test('a list that is not networks is refused in the field before anything is sen
     '“cameras” is not a network. Write it as 192.168.1.0/24.',
   );
   expect(scanCalls(calls)).toHaveLength(0);
+});
+
+test('a scan on open of more than one /24 asks first, as a typed one does', async () => {
+  const { calls } = renderFind({ suggested: '10.0.0.0/16', scanOnOpen: true, networkScan: true });
+
+  const confirm = await screen.findByRole('dialog', { name: 'Scan this network?' });
+
+  expect(confirm).toHaveTextContent('65,536 addresses');
+  expect(scanCalls(calls)).toHaveLength(0);
+});
+
+test('a scan on open of up to one /24 starts at once', async () => {
+  const { calls } = renderFind({ suggested: '10.0.8.0/24', scanOnOpen: true, networkScan: true });
+
+  await waitFor(() => {
+    expect(scanCalls(calls)).toHaveLength(1);
+  });
+  expect(screen.queryByRole('dialog', { name: 'Scan this network?' })).toBeNull();
+});
+
+test('a scan whose start is answered after the window was closed is cancelled', async () => {
+  const user = userEvent.setup();
+  let answer: (scan: Scan) => void = () => undefined;
+  const cancelScan = vi.fn(() => Promise.resolve());
+  const { view } = renderFind(
+    { suggested: '10.0.8.0/24' },
+    {
+      startScan: () =>
+        new Promise<Scan>((resolve) => {
+          answer = resolve;
+        }),
+      cancelScan,
+    },
+  );
+  const find = await findDialog();
+  await user.click(within(find).getByRole('button', { name: 'Scan my network' }));
+
+  view.unmount();
+  answer({
+    kind: 'network',
+    state: 'running',
+    done: 0,
+    total: 254,
+    cameras: [],
+    message: null,
+  });
+
+  await waitFor(() => {
+    expect(cancelScan).toHaveBeenCalledTimes(1);
+  });
 });
 
 test('the list of ranges is counted, checked and timed', () => {

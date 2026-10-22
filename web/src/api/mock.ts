@@ -1149,7 +1149,7 @@ export function createMockControlPlane(now: number = Date.now()): MockControlPla
       });
     },
 
-    'POST adoptions/{id}/confirm': (_request, id) => {
+    'POST adoptions/{id}/confirm': (request, id) => {
       const adoption = adoptions.get(id);
       if (!adoption) return missing();
       const measured = tested.get(id);
@@ -1164,8 +1164,9 @@ export function createMockControlPlane(now: number = Date.now()): MockControlPla
         return problem(409, 'The camera is a device already', { type: PROBLEM_CAMERA_EXISTS });
       }
       // The device id is a slug of the name, numbered on collision (D17), for both ways in.
-      const deviceId = uniqueId(camera.name, (taken) => devices.some((d) => d.id === taken));
-      const created = device(deviceId, camera.name, camera.model, camera.address, {
+      const storedName = request?.name?.trim() || camera.name;
+      const deviceId = uniqueId(storedName, (taken) => devices.some((d) => d.id === taken));
+      const created = device(deviceId, storedName, camera.model, camera.address, {
         streams: measured.map((result) => ({
           role: result.role,
           state: 'receiving',

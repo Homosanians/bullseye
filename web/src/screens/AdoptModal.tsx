@@ -120,6 +120,10 @@ export function AdoptModal({ onClose, onAdopted, onAdoptedMany }: AdoptModalProp
   const openAdoption = useRef<string | null>(null);
   // True once the modal is gone, for a login whose answer arrives after that.
   const closed = useRef(false);
+  // Cameras that failed in a batch and are adopted one by one: the ones after the camera in the flow.
+  const oneByOne = useRef<DiscoveredCamera[]>([]);
+  // True while those are being adopted, also for the last of them.
+  const fromBatch = useRef(false);
   // What was typed in the manual form, for coming back to it from the test. Never the password.
   const [manualDraft, setManualDraft] = useState<ManualDraft>(NO_DRAFT);
   // True when the form is shown again after a send: its password field is empty.
@@ -156,6 +160,13 @@ export function AdoptModal({ onClose, onAdopted, onAdoptedMany }: AdoptModalProp
     setStep({ name: 'manual' });
   }
 
+  // The list again; cameras still waiting to be adopted one by one are forgotten.
+  function goFind() {
+    oneByOne.current = [];
+    fromBatch.current = false;
+    setStep({ name: 'find' });
+  }
+
   // An HTTPS camera's certificate to check: shown before any login is sent to it.
   function toTrust(problem: TrustableProblem) {
     setStep({
@@ -166,44 +177,47 @@ export function AdoptModal({ onClose, onAdopted, onAdoptedMany }: AdoptModalProp
     });
   }
 
+  // A camera of the list, or the next of those adopted one by one.
+  function pick(camera: DiscoveredCamera) {
+    // A second pick while the first is checked would start a second probe.
+    if (checking !== null) return;
+    if (camera.secure !== true || camera.certificate) {
+      setStep({ name: 'login', camera });
+      return;
+    }
+    // An HTTPS camera found by discovery or a scan: its certificate is checked first,
+    // so that it is shown to trust before a login is typed for the camera.
+    setChecking(camera.id);
+    api
+      .probeCamera(
+        camera.port == null
+          ? { address: camera.address }
+          : { address: camera.address, port: camera.port },
+      )
+      .then(
+        (probed) => {
+          if (closed.current) return;
+          setChecking(null);
+          setStep({ name: 'login', camera: probed });
+        },
+        (error: unknown) => {
+          if (closed.current) return;
+          setChecking(null);
+          const certificate = trustable(error);
+          // Anything else is said by the login step, whose adoption meets it again.
+          if (certificate) toTrust(certificate);
+          else setStep({ name: 'login', camera });
+        },
+      );
+  }
+
   switch (step.name) {
     case 'find':
       return (
         <FindStep
           onClose={onClose}
           checking={checking}
-          onPick={(camera) => {
-            // A second pick while the first is checked would start a second probe.
-            if (checking !== null) return;
-            if (camera.secure !== true || camera.certificate) {
-              setStep({ name: 'login', camera });
-              return;
-            }
-            // An HTTPS camera found by discovery or a scan: its certificate is checked first,
-            // so that it is shown to trust before a login is typed for the camera.
-            setChecking(camera.id);
-            api
-              .probeCamera(
-                camera.port == null
-                  ? { address: camera.address }
-                  : { address: camera.address, port: camera.port },
-              )
-              .then(
-                (probed) => {
-                  if (closed.current) return;
-                  setChecking(null);
-                  setStep({ name: 'login', camera: probed });
-                },
-                (error: unknown) => {
-                  if (closed.current) return;
-                  setChecking(null);
-                  const certificate = trustable(error);
-                  // Anything else is said by the login step, whose adoption meets it again.
-                  if (certificate) toTrust(certificate);
-                  else setStep({ name: 'login', camera });
-                },
-              );
-          }}
+          onPick={pick}
           onCertificate={toTrust}
           onMany={(selected) => {
             setStep({ name: 'many', cameras: selected });
@@ -221,8 +235,15 @@ export function AdoptModal({ onClose, onAdopted, onAdoptedMany }: AdoptModalProp
           onAdopted={(devices) => {
             onAdoptedMany?.(devices);
           }}
-          onOneByOne={() => {
-            setStep({ name: 'find' });
+          onOneByOne={(failed) => {
+            const [first, ...rest] = failed;
+            if (!first) {
+              goFind();
+              return;
+            }
+            oneByOne.current = rest;
+            fromBatch.current = true;
+            pick(first);
           }}
         />
       );
@@ -233,7 +254,7 @@ export function AdoptModal({ onClose, onAdopted, onAdoptedMany }: AdoptModalProp
           passwordGone={passwordGone}
           onClose={onClose}
           onBack={() => {
-            setStep({ name: 'find' });
+            goFind();
           }}
           onStarted={(adoption, draft) => {
             // As for a login that was answered after the modal closed.
@@ -278,7 +299,7 @@ export function AdoptModal({ onClose, onAdopted, onAdoptedMany }: AdoptModalProp
           changed={step.changed}
           onClose={onClose}
           onBack={() => {
-            setStep({ name: 'find' });
+            goFind();
           }}
           onTrusted={(camera) => {
             setStep({ name: 'login', camera });
@@ -318,6 +339,16 @@ export function AdoptModal({ onClose, onAdopted, onAdoptedMany }: AdoptModalProp
           }}
           onConfirmed={(device) => {
             openAdoption.current = null;
+            // Adopting a batch's failures one by one: on to the next of them, and back to the list after the last.
+            if (onAdoptedMany && (oneByOne.current.length > 0 || fromBatch.current)) {
+              onAdoptedMany([device]);
+              const next = oneByOne.current.shift();
+              if (next) pick(next);
+              else {
+                goFind();
+              }
+              return;
+            }
             onAdopted(device);
           }}
         />
@@ -510,6 +541,8 @@ function FindStep({
   const addressField = useRef<HTMLInputElement>(null);
   // True while a scan this step started runs: leaving cancels it.
   const ownScan = useRef(false);
+  // False once the step is gone, for a scan whose start is answered after that.
+  const alive = useRef(true);
 
   // Settings › Finding cameras first: multicast discovery only when it is on, and
   // the network scan at once when that is on. The range offered is the one set there, else the
@@ -538,7 +571,7 @@ function FindStep({
         else discover();
         if (known.scanOnOpen === true && known.suggested) {
           setNetworkOpen(true);
-          startScan({ kind: 'network', range: known.suggested });
+          requestScan(known.suggested);
         }
       },
       () => {
@@ -582,15 +615,16 @@ function FindStep({
   }, [api, scan, scanning]);
 
   // Leaving the step cancels the scan it started; nobody would see what it finds.
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
       if (ownScan.current) {
         ownScan.current = false;
         api.cancelScan().catch(() => undefined);
       }
-    },
-    [api],
-  );
+    };
+  }, [api]);
 
   // The dialog opens before the list exists, with the focus on the dialog itself.
   // When discovery ends, the focus goes to the first camera, or to the address field
@@ -641,6 +675,11 @@ function FindStep({
     setScan({ status: 'starting', kind: request.kind });
     api.startScan(request).then(
       (started) => {
+        if (!alive.current) {
+          // The window closed while the scan was starting: nobody will see it, so it is stopped.
+          if (started.state === 'running') api.cancelScan().catch(() => undefined);
+          return;
+        }
         ownScan.current = started.state === 'running';
         setScan({ status: started.state === 'running' ? 'running' : 'ended', scan: started });
       },

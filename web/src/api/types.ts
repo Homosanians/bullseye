@@ -424,6 +424,15 @@ export interface Adoption {
 
 export type AssignRolesRequest = StreamRoles;
 
+/**
+ * The optional body of the confirmation: the name the camera is stored under, instead of the one
+ * it gave itself. Adopting several cameras sends each its own, so that no two are named alike.
+ * Fails with 422 `PROBLEM_VALIDATION` (path `name`) for a name that is empty or over 64 characters.
+ */
+export interface ConfirmAdoptionRequest {
+  name?: string;
+}
+
 export interface StreamTestResult {
   role: StreamRole;
   connected: boolean;
@@ -786,7 +795,7 @@ export interface ApiRoutes {
    * 409 `PROBLEM_ADOPTION_NOT_TESTED` unless the current roles were tested and passed;
    * 409 `PROBLEM_CAMERA_EXISTS` when the camera became a device meanwhile; 404; 503.
    */
-  'POST adoptions/{id}/confirm': Route<undefined, Device>;
+  'POST adoptions/{id}/confirm': Route<ConfirmAdoptionRequest | undefined, Device>;
   /** Abandons the adoption and forgets the credential. */
   'DELETE adoptions/{id}': Route<undefined, undefined>;
   /** The global layer: each setting that may be set globally (log rules listed, not changeable). */

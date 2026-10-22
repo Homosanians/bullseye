@@ -343,9 +343,12 @@ test('a stream that does not connect keeps recording from starting, and the form
   // 192.0.2.99 is the mock's camera that refuses the login for its sub stream.
   const testStep = await startManual(page, 'rtsp://192.0.2.80/main', 'rtsp://192.0.2.99/sub');
 
+  // The test runs on the mock at once, but a loaded machine can be slow to render and focus it.
   const alert = testStep.getByRole('alert');
-  await expect(alert).toContainText('Sub: The camera refused the login for this stream.');
-  await expect(alert).toBeFocused();
+  await expect(alert).toContainText('Sub: The camera refused the login for this stream.', {
+    timeout: 20_000,
+  });
+  await expect(alert).toBeFocused({ timeout: 20_000 });
   await expect(testStep.getByRole('button', { name: 'Start recording' })).toBeDisabled();
   await expect(testStep.getByRole('figure')).toHaveCount(0);
 

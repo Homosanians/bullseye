@@ -34,10 +34,8 @@ interface Row {
   /** The certificate was trusted in this batch: the camera needs no check before its login. */
   trusted: boolean;
   device: Device | null;
-  /** The name the device was given by the camera, before any suffix. */
-  baseName: string | null;
-  /** The name the device was renamed to for being the second of its name. */
-  suffixed: boolean;
+  /** The name to store the camera under when it would otherwise share one; null to keep its own. */
+  name: string | null;
 }
 
 const WORDS: Record<RowStatus, string> = {
@@ -71,6 +69,22 @@ function testFailure(test: StreamTest): ErrorMessage {
   };
 }
 
+/**
+ * The name to store each camera under, or null to keep the one it gave itself: a name that is
+ * taken, by a device or by an earlier camera of the batch, gets " 2", " 3" and so on.
+ */
+export function chooseNames(names: string[], existing: string[]): (string | null)[] {
+  const taken = new Set(existing.map((name) => name.toLowerCase()));
+  return names.map((base) => {
+    let name = base;
+    for (let number = 2; taken.has(name.toLowerCase()); number += 1) {
+      name = `${base} ${String(number)}`;
+    }
+    taken.add(name.toLowerCase());
+    return name === base ? null : name;
+  });
+}
+
 const address = (camera: DiscoveredCamera) =>
   camera.port != null && camera.port !== 80
     ? `${camera.address}:${String(camera.port)}`
@@ -94,7 +108,7 @@ export function ManyStep({
   /** Tells the page which devices exist now, each once. */
   onAdopted: (devices: Device[]) => void;
   /** Back to the list, to adopt the cameras that failed one at a time. */
-  onOneByOne: () => void;
+  onOneByOne: (failed: DiscoveredCamera[]) => void;
 }) {
   const api = useApi();
   const [rows, setRows] = useState<Row[]>(() =>
@@ -107,8 +121,7 @@ export function ManyStep({
       ticked: true,
       trusted: false,
       device: null,
-      baseName: null,
-      suffixed: false,
+      name: null,
     })),
   );
   const [phase, setPhase] = useState<'login' | 'run'>('login');
@@ -129,7 +142,6 @@ export function ManyStep({
   const pumpAgain = useRef<() => void>(() => undefined);
   const mounted = useRef(true);
   const reported = useRef(new Set<string>());
-  const settling = useRef(false);
 
   const change = useCallback((id: string, patch: Partial<Row>) => {
     rowsRef.current = rowsRef.current.map((row) =>
@@ -156,39 +168,15 @@ export function ManyStep({
     };
   }, []);
 
-  // When nothing is left to do: the login is forgotten, a second camera of one name is renamed
-  // (in list order), and the page is told.
+  // When nothing is left to do: the login is forgotten and the page is told of the devices.
   const settle = useCallback(() => {
-    if (settling.current || active.current > 0) return;
+    if (active.current > 0) return;
     const current = rowsRef.current;
     if (current.some(isBusy)) return;
     // A camera waiting for its certificate to be trusted still needs the login.
     if (!current.some((row) => row.status === 'trust')) login.current = null;
-    settling.current = true;
-    const seen = new Map<string, number>();
-    const renames: Promise<void>[] = [];
-    for (const row of current) {
-      if (row.device === null || row.baseName === null) continue;
-      const number = (seen.get(row.baseName) ?? 0) + 1;
-      seen.set(row.baseName, number);
-      if (number > 1 && !row.suffixed) {
-        const device = row.device;
-        const name = `${row.baseName} ${String(number)}`;
-        renames.push(
-          api.renameDevice(device.id, { name }).then(
-            (renamed) => {
-              change(row.camera.id, { device: renamed, suffixed: true });
-            },
-            () => undefined,
-          ),
-        );
-      }
-    }
-    void Promise.all(renames).then(() => {
-      settling.current = false;
-      report();
-    });
-  }, [api, change, report]);
+    report();
+  }, [report]);
 
   const job = useCallback(
     async (id: string) => {
@@ -224,9 +212,12 @@ export function ManyStep({
           return;
         }
         if (isSet(stopped)) throw new Stopped();
-        const device = await api.confirmAdoption(adoption.id);
+        const device = await api.confirmAdoption(
+          adoption.id,
+          row.name === null ? undefined : { name: row.name },
+        );
         adoptionId = null;
-        change(id, { status: 'adopted', failure: null, device, baseName: device.name });
+        change(id, { status: 'adopted', failure: null, device });
       } catch (error: unknown) {
         if (error instanceof Stopped) {
           change(id, { status: 'stopped' });
@@ -288,7 +279,28 @@ export function ManyStep({
     );
     setRows(rowsRef.current);
     setPhase('run');
-    pump();
+    // Two cameras that would be named alike are told apart before any is stored: against the
+    // devices there are and against each other, in list order.
+    void api
+      .listDevices()
+      .then(
+        (devices) => devices.map((device) => device.name),
+        () => [] as string[],
+      )
+      .then((existing) => {
+        const chosen = chooseNames(
+          rowsRef.current.filter((row) => targets.has(row.camera.id)).map((row) => row.camera.name),
+          existing,
+        );
+        rowsRef.current = rowsRef.current.map((row) => {
+          const index = rowsRef.current
+            .filter((one) => targets.has(one.camera.id))
+            .findIndex((one) => one.camera.id === row.camera.id);
+          return index < 0 ? row : { ...row, name: chosen[index] ?? null };
+        });
+        if (mounted.current) setRows(rowsRef.current);
+        pump();
+      });
   }
 
   // The user's answer to the certificates listed: the ticked ones are trusted, then wait for a slot.
@@ -327,9 +339,12 @@ export function ManyStep({
         )
         .finally(() => {
           active.current -= 1;
-          if (mounted.current) pumpAgain.current();
+          pumpAgain.current();
+          settle();
         });
     }
+    // Every certificate may have been refused at once: nothing is left that needs the login.
+    settle();
   }
 
   function anotherLogin() {
@@ -375,7 +390,8 @@ export function ManyStep({
           setAsking(false);
         }}
       >
-        Cameras already adopted stay adopted. The others are not added.
+        Cameras being added right now may still finish. Cameras already adopted stay adopted, and
+        the others are not added.
       </ConfirmDialog>
     );
   }
@@ -531,7 +547,12 @@ export function ManyStep({
       <ModalActions>
         {!running && failed.length > 0 && (
           <>
-            <Button block onClick={onOneByOne}>
+            <Button
+              block
+              onClick={() => {
+                onOneByOne(failed.map((row) => row.camera));
+              }}
+            >
               Adopt one by one
             </Button>
             <Button block onClick={anotherLogin}>
