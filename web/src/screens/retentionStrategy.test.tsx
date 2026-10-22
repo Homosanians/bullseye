@@ -1,0 +1,257 @@
+import { fireEvent, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { useSyncExternalStore } from 'react';
+import { afterEach, beforeEach, expect, test } from 'vitest';
+import { createApiClient, type Fetch } from '../api/client';
+import { ApiContext } from '../api/context';
+import { createMockControlPlane, type MockControlPlane } from '../api/mock';
+import { applyThemeChoice } from '../theme';
+import { Settings } from './Settings';
+
+/*
+ * The retention strategy: "Automatic (by space)" with its slider, and "Fixed days"
+ * as it was. The mock shares the space limit the way the recorder does, so the estimates are real
+ * arithmetic on the cameras' bitrates.
+ */
+
+function subscribe(onChange: () => void) {
+  window.addEventListener('hashchange', onChange);
+  return () => {
+    window.removeEventListener('hashchange', onChange);
+  };
+}
+
+function Routed() {
+  const hash = useSyncExternalStore(subscribe, () => window.location.hash);
+  return <Settings path={hash.replace(/^#\/settings\/?/, '')} />;
+}
+
+beforeEach(() => {
+  window.location.hash = '#/settings/storage/retention';
+});
+
+afterEach(() => {
+  applyThemeChoice('system');
+});
+
+function renderSettings(box: MockControlPlane = createMockControlPlane()) {
+  const calls: string[] = [];
+  const fetch: Fetch = (input, init) => {
+    calls.push(
+      `${init?.method ?? 'GET'} ${input} ${typeof init?.body === 'string' ? init.body : ''}`.trim(),
+    );
+    return box.fetch(input, init);
+  };
+  render(
+    <ApiContext value={createApiClient({ fetch })}>
+      <Routed />
+    </ApiContext>,
+  );
+  return { calls, box };
+}
+
+const retention = () => screen.findByRole('form', { name: 'Retention' });
+const slider = (form: HTMLElement) =>
+  within(form).getByRole('slider', { name: 'History or quality' });
+
+test('the default is the automatic retention, with the slider at thirty percent and the fixed days greyed', async () => {
+  renderSettings();
+  const form = await retention();
+
+  const choice = within(form).getByRole('radiogroup', { name: 'Keep footage' });
+  expect(within(choice).getByRole('radio', { name: 'Automatic (by space)' })).toBeChecked();
+  expect(within(choice).getByRole('radio', { name: 'Fixed days' })).not.toBeChecked();
+  const share = slider(form);
+  expect(share).toHaveValue('30');
+  expect(share).toHaveAttribute('min', '10');
+  expect(share).toHaveAttribute('max', '90');
+  expect(share).toHaveAttribute('step', '5');
+  expect(within(form).getByText('Longer history')).toBeInTheDocument();
+  expect(within(form).getByText('Higher quality')).toBeInTheDocument();
+
+  // The days are kept and shown, but cannot be changed, and say so.
+  const days = within(form).getByRole('spinbutton', { name: 'Total days' });
+  expect(days).toBeDisabled();
+  expect(
+    within(form).getByText(/kept and are not used while the retention is automatic/),
+  ).toBeVisible();
+});
+
+test('the slider reads out its value with the days it gives high quality, and the estimate follows it', async () => {
+  renderSettings();
+  const form = await retention();
+  const share = slider(form);
+  const before = share.getAttribute('aria-valuetext') ?? '';
+  expect(before).toMatch(/^30% high quality, about [\d.]+ days?$/);
+  const preview = () => within(form).getByText(/^High quality ≈/).textContent;
+  const number = (text: string, pattern: RegExp) => Number(pattern.exec(text)?.[1]);
+  const high30 = number(preview(), /High quality ≈ ([\d.]+)/);
+  const low30 = number(preview(), /Low quality ≈ ([\d.]+)/);
+  expect(number(before, /about ([\d.]+)/)).toBeCloseTo(high30, 5);
+
+  fireEvent.change(share, { target: { value: '60' } });
+
+  expect(share).toHaveValue('60');
+  expect(share.getAttribute('aria-valuetext')).toMatch(/^60% high quality, about /);
+  // Twice the share of the space is twice the days of high quality, and less than before of low quality.
+  expect(number(preview(), /High quality ≈ ([\d.]+)/) / high30).toBeCloseTo(2, 0);
+  expect(number(preview(), /Low quality ≈ ([\d.]+)/)).toBeLessThan(low30);
+});
+
+test('the table gives each camera its high and low quality history and its oldest footage', async () => {
+  renderSettings();
+  const form = await retention();
+
+  const table = await within(form).findByRole('table', {
+    name: 'Recording history of each camera',
+  });
+
+  const rows = within(table).getAllByRole('row').slice(1);
+  expect(rows.length).toBeGreaterThan(1);
+  expect(
+    within(table)
+      .getAllByRole('columnheader')
+      .map((header) => header.textContent),
+  ).toEqual(['Camera', 'High quality', 'Low quality', 'Oldest footage']);
+  for (const row of rows) {
+    const cells = within(row)
+      .getAllByRole('cell')
+      .map((cell) => cell.textContent);
+    expect(cells[1]).toMatch(/^(≈ [\d.]+ days?|≈ \d+ hours?|Estimating…|–|Not recording)$/);
+    expect(cells[2]).toMatch(/^(≈ [\d.]+ days?|≈ \d+ hours?|Estimating…|–|Not recording)$/);
+  }
+  // Names, not ids.
+  expect(within(table).getByRole('cell', { name: 'Gate' })).toBeInTheDocument();
+});
+
+test('choosing Fixed days shows the days as they were, working, and saves the strategy', async () => {
+  const user = userEvent.setup();
+  const { calls } = renderSettings();
+  const form = await retention();
+
+  await user.click(within(form).getByRole('radio', { name: 'Fixed days' }));
+
+  expect(within(form).queryByRole('slider')).toBeNull();
+  const days = within(form).getByRole('spinbutton', { name: 'Total days' });
+  expect(days).toBeEnabled();
+  expect(within(form).getByRole('switch', { name: 'High quality for fewer days' })).toBeEnabled();
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  expect(calls).toContain(
+    'PATCH api/v1/settings {"values":{"retention.strategy":"days"},"revision":1}',
+  );
+  expect(await screen.findByText('Settings saved')).toBeInTheDocument();
+});
+
+test('the share is saved with the other settings, and Reset returns it to the default', async () => {
+  const user = userEvent.setup();
+  const { calls } = renderSettings();
+  const form = await retention();
+
+  fireEvent.change(slider(form), { target: { value: '45' } });
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+
+  expect(calls).toContain(
+    'PATCH api/v1/settings {"values":{"retention.high_quality_share":45},"revision":1}',
+  );
+  await user.click(
+    await within(form).findByRole('button', {
+      name: /^Reset to default \(.*\): History or quality$/,
+    }),
+  );
+  expect(slider(form)).toHaveValue('30');
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  expect(calls).toContain(
+    'PATCH api/v1/settings {"inherit":["retention.high_quality_share"],"revision":2}',
+  );
+});
+
+test('the age limit is a switch with a number: off is no limit, on starts at a year', async () => {
+  const user = userEvent.setup();
+  const { calls } = renderSettings();
+  const form = await retention();
+  const limit = within(form).getByRole('switch', { name: 'Never keep footage longer than' });
+  expect(limit).toHaveAttribute('aria-checked', 'false');
+  expect(within(form).queryByRole('spinbutton', { name: 'Age limit in days' })).toBeNull();
+
+  await user.click(limit);
+
+  const days = within(form).getByRole('spinbutton', { name: 'Age limit in days' });
+  expect(days).toHaveValue(365);
+  await user.clear(days);
+  await user.type(days, '90');
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  expect(calls).toContain(
+    'PATCH api/v1/settings {"values":{"retention.max_days":90},"revision":1}',
+  );
+
+  await user.click(limit);
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  expect(calls).toContain(
+    'PATCH api/v1/settings {"values":{"retention.max_days":null},"revision":2}',
+  );
+});
+
+test('an age limit outside one to 3650 days is refused at the field', async () => {
+  const user = userEvent.setup();
+  renderSettings();
+  const form = await retention();
+  await user.click(within(form).getByRole('switch', { name: 'Never keep footage longer than' }));
+  const days = within(form).getByRole('spinbutton', { name: 'Age limit in days' });
+
+  await user.clear(days);
+  await user.type(days, '4000');
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+
+  expect(await within(form).findByText('Must be between 1 and 3650 days.')).toBeInTheDocument();
+});
+
+async function openGate(user: ReturnType<typeof userEvent.setup>) {
+  window.location.hash = '#/settings/cameras';
+  const table = await screen.findByRole('table', { name: 'Cameras' });
+  await user.click(await within(table).findByRole('button', { name: 'Gate' }));
+  const panel = await screen.findByRole('complementary', { name: 'Gate' });
+  await user.click(within(panel).getByRole('tab', { name: 'Settings' }));
+  return { panel, form: await within(panel).findByRole('form', { name: 'Gate settings' }) };
+}
+
+test('a camera overrides the share and the age limit, and the days it does not use are not shown', async () => {
+  const user = userEvent.setup();
+  const { calls } = renderSettings();
+  window.location.hash = '#/settings/cameras';
+  const { panel, form } = await openGate(user);
+  expect(within(form).queryByRole('spinbutton', { name: 'Total days' })).toBeNull();
+  const share = slider(form);
+  expect(share).toHaveValue('30');
+  expect(share).toHaveAccessibleDescription(expect.stringContaining('Follows the global setting'));
+
+  fireEvent.change(share, { target: { value: '70' } });
+  await user.click(within(panel).getByRole('button', { name: 'Save' }));
+
+  expect(calls).toContain(
+    'PATCH api/v1/devices/gate/settings {"values":{"retention.high_quality_share":70},"revision":1}',
+  );
+  expect(await within(form).findByText(/Set for this camera/)).toBeInTheDocument();
+  await user.click(
+    within(form).getByRole('button', { name: /^Inherit \(.*\): History or quality$/ }),
+  );
+  expect(slider(form)).toHaveValue('30');
+});
+
+test('a camera follows the box when it is on the fixed days: it shows the days, not the slider', async () => {
+  const user = userEvent.setup();
+  renderSettings(createMockControlPlane(Date.now(), { retentionStrategy: 'days' }));
+  window.location.hash = '#/settings/cameras';
+  const { form } = await openGate(user);
+
+  expect(within(form).getByRole('spinbutton', { name: 'Total days' })).toBeEnabled();
+  expect(within(form).queryByRole('slider')).toBeNull();
+  expect(within(form).queryByRole('switch', { name: 'Never keep footage longer than' })).toBeNull();
+});
+
+test("the strategy is the box's: the camera panel does not offer it", async () => {
+  const user = userEvent.setup();
+  renderSettings();
+  const { form } = await openGate(user);
+
+  expect(within(form).queryByRole('radiogroup', { name: 'Keep footage' })).toBeNull();
+});

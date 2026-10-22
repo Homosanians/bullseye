@@ -8,9 +8,9 @@ import { SidePanel } from '../../components/SidePanel';
 import { ChoiceSetting, OnOffSetting } from './fields';
 import { SaveBar, ScopeLoading, SectionForm } from './SectionForm';
 import {
+  CAMERA_RETENTION_PATHS,
   RECORDING_PATHS,
   RecordingRows,
-  RETENTION_PATHS,
   RetentionRows,
   TLS_TRUST_CHOICES,
   TLS_TRUST_INFO,
@@ -21,7 +21,7 @@ import { useSettingsScope, type SettingsScope } from './useSettingsScope';
 /** Every setting a camera's Settings tab edits. */
 export const CAMERA_PANEL_PATHS = [
   ...RECORDING_PATHS,
-  ...RETENTION_PATHS,
+  ...CAMERA_RETENTION_PATHS,
   'analysis.face_recognition',
   'cameras.tls_trust',
 ] as const;
@@ -82,6 +82,8 @@ export function CameraPanel({
       onSaved();
     },
   });
+  // The strategy is the box's: a camera follows it, and shows the rows that apply under it.
+  const strategy = global.stored('retention.strategy')?.value === 'days' ? 'days' : 'space';
   const count = scope.changed().length;
   const report = useRef(onDirty);
   useEffect(() => {
@@ -132,7 +134,7 @@ export function CameraPanel({
           <SectionForm scope={scope} name={`${device.name} settings`}>
             <div className={styles.panelForm}>
               <SettingGroup title="Retention" className={styles.panelSection}>
-                <RetentionRows scope={scope} layer="camera" />
+                <RetentionRows scope={scope} layer="camera" strategy={strategy} />
               </SettingGroup>
               <SettingGroup title="Recording" className={styles.panelSection}>
                 <RecordingRows scope={scope} layer="camera" />

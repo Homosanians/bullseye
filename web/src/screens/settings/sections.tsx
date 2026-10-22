@@ -2,7 +2,7 @@ import { Search } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { useApi } from '../../api/context';
 import inputStyles from '../../components/TextInput.module.css';
-import type { Health, HealthAlert } from '../../api/types';
+import type { Health, HealthAlert, RetentionStrategy } from '../../api/types';
 import { Badge } from '../../components/Badge';
 import { Callout } from '../../components/Callout';
 import { Collapsible } from '../../components/Collapsible';
@@ -21,6 +21,8 @@ import { FlaskConical } from 'lucide-react';
 import { applyThemeChoice, useTheme, type ThemeChoice } from '../../theme';
 import { formatLastEvent } from '../format';
 import { CountedEvents } from './CountedEvents';
+import { AutomaticRetentionRows } from './RetentionAutomatic';
+import { STRATEGY_INFO } from './retentionText';
 import { settingDefault } from '../../api/settingDefaults';
 import {
   caption,
@@ -227,12 +229,22 @@ export function RecordingAdvancedCard({ scope, open = false }: AdvancedProps) {
 
 // ---------- Storage & Retention ----------
 
-export const RETENTION_PATHS = [
+/** What a camera overrides of the fixed days. */
+export const FIXED_DAYS_PATHS = [
   'retention.total_days',
   'retention.tiered',
   'retention.high_quality_days',
   'retention.event_days',
 ] as const;
+
+/** What a camera overrides of the automatic retention (the strategy itself is the box's). */
+export const CAMERA_RETENTION_PATHS = [
+  ...FIXED_DAYS_PATHS,
+  'retention.high_quality_share',
+  'retention.max_days',
+] as const;
+
+export const RETENTION_PATHS = ['retention.strategy', ...CAMERA_RETENTION_PATHS] as const;
 
 export const STORAGE_PATHS = [
   'storage.space_limit_percent',
@@ -242,8 +254,25 @@ export const STORAGE_PATHS = [
   'storage.write_queue_budget_bytes',
 ] as const;
 
-/** Retention rows shared by the global page and a camera's panel. */
-export function RetentionRows({ scope, layer }: { scope: SettingsScope; layer: Layer }) {
+/**
+ * Retention rows shared by the global page and a camera's panel. Under the automatic strategy a
+ * camera has its slider and its age limit; under the fixed days, the days.
+ */
+export function RetentionRows({
+  scope,
+  layer,
+  strategy = 'days',
+}: {
+  scope: SettingsScope;
+  layer: Layer;
+  strategy?: RetentionStrategy;
+}) {
+  if (strategy === 'space') return <AutomaticRetentionRows scope={scope} layer={layer} />;
+  return <FixedDaysRows scope={scope} layer={layer} />;
+}
+
+/** The fixed days: today's rows. */
+function FixedDaysRows({ scope, layer }: { scope: SettingsScope; layer: Layer }) {
   const total = current(scope, 'retention.total_days');
   const eventDays = current(scope, 'retention.event_days');
   const eventStored = scope.stored('retention.event_days');
@@ -357,7 +386,11 @@ function StorageFigures({ health }: { health: Health | null }) {
   }
   const filesystem = storage.filesystemBytes;
   const total = filesystem ?? Math.max(storage.limitBytes, storage.usedBytes);
-  const short = storage.reachDays !== null && storage.reachDays < storage.totalDays;
+  // "Fewer days than asked for" is true of the fixed days only: the automatic retention asks for none.
+  const short =
+    storage.strategy === 'days' &&
+    storage.reachDays !== null &&
+    storage.reachDays < storage.totalDays;
   // The effective limit is what the disk can hold, less than the configured one: said beside it.
   // The media core's own alert says how much less, share of the disk or size alike; it is shown
   // here as a warning, in its words, which carry the figures.
@@ -656,23 +689,58 @@ export function StorageAdvancedCard({ scope, open = false }: AdvancedProps) {
   );
 }
 
-export function RetentionTab({ scope, idBase }: SectionProps & { idBase: string }) {
+export function RetentionTab({
+  scope,
+  health,
+  idBase,
+}: SectionProps & { health: Health | null; idBase: string }) {
   return (
     <TabPanel idBase={idBase} value="retention">
       <SectionForm scope={scope} name="Retention">
-        <RetentionCard scope={scope} />
+        <RetentionCard scope={scope} health={health} />
       </SectionForm>
     </TabPanel>
   );
 }
 
-export function RetentionCard({ scope }: SectionProps) {
+const RETENTION_STRATEGIES = [
+  { value: 'space', label: 'Automatic (by space)' },
+  { value: 'days', label: 'Fixed days' },
+];
+
+export function RetentionCard({ scope, health = null }: SectionProps & { health?: Health | null }) {
+  // A choice not yet saved already decides what the card shows.
+  const strategy: RetentionStrategy =
+    current(scope, 'retention.strategy') === 'days' ? 'days' : 'space';
   return (
     <SettingGroup
       title="How long footage is kept"
       description="Each camera can override these in Cameras."
     >
-      <RetentionRows scope={scope} layer="global" />
+      <ChoiceSetting
+        scope={scope}
+        layer="global"
+        path="retention.strategy"
+        label="Keep footage"
+        info={STRATEGY_INFO}
+        choices={RETENTION_STRATEGIES}
+      />
+      {strategy === 'space' ? (
+        <>
+          <AutomaticRetentionRows scope={scope} layer="global" health={health} />
+          <p className={styles.notAppliedNote}>
+            The fixed days below are kept and are not used while the retention is automatic.
+          </p>
+          <fieldset disabled className={styles.notApplied}>
+            <legend className="sr-only">
+              Fixed days, not used while the retention is automatic
+            </legend>
+            <FixedDaysRows scope={scope} layer="global" />
+          </fieldset>
+        </>
+      ) : (
+        <FixedDaysRows scope={scope} layer="global" />
+      )}
     </SettingGroup>
   );
 }
@@ -966,7 +1034,7 @@ export function CertificatesCard({ scope }: SectionProps) {
 
 // ---------- System ----------
 
-const SEVERITY = { warning: 3, error: 4 } as const;
+const SEVERITY = { info: 1, warning: 3, error: 4 } as const;
 
 export function SystemSection({
   scope,
@@ -1078,6 +1146,9 @@ export const SETTING_PLACES: Readonly<Record<string, SettingPlace>> = {
   'events.counted': { label: 'Events that count', ...RECORDING_WHERE },
   'streams.main.silence_timeout': { label: 'Main stream silence', ...RECORDING_WHERE },
   'streams.sub.silence_timeout': { label: 'Sub stream silence', ...RECORDING_WHERE },
+  'retention.strategy': { label: 'Keep footage', ...RETENTION_WHERE },
+  'retention.high_quality_share': { label: 'History or quality', ...RETENTION_WHERE },
+  'retention.max_days': { label: 'Age limit', ...RETENTION_WHERE },
   'retention.total_days': { label: 'Total days', ...RETENTION_WHERE },
   'retention.tiered': { label: 'High quality for fewer days', ...RETENTION_WHERE },
   'retention.high_quality_days': { label: 'High-quality days', ...RETENTION_WHERE },

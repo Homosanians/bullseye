@@ -522,6 +522,8 @@ test('several problems are counted on the button and listed, by camera name, whe
       reachDays: 12.4,
       totalDays: 30,
       limitedByFreeSpace: false,
+      strategy: 'days',
+      streams: [],
     },
   });
 
@@ -565,6 +567,8 @@ test('the health details label a limit capped by free space', async () => {
       reachDays: 40,
       totalDays: 30,
       limitedByFreeSpace: true,
+      strategy: 'days',
+      streams: [],
     },
   });
 

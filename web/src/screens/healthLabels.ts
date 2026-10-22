@@ -31,6 +31,7 @@ export const HEALTH_LABELS: Readonly<Record<string, string>> = {
   'configuration-not-saved': 'Recorder could not save its settings',
   'write-queue-budget-too-small': 'Write queue too small for a camera',
   'index-incomplete': 'Recordings cannot all be read',
+  'retention-short-history': 'Short recording history',
 };
 
 export const GENERIC_HEALTH_LABEL = 'Needs attention';

@@ -1,5 +1,6 @@
 import { areaHref } from '../../areas';
 import { choiceText, describeValue } from '../fields';
+import { AGE_LIMIT_INFO, BALANCE_INFO, STRATEGY_INFO } from '../retentionText';
 import type { SettingsScope } from '../useSettingsScope';
 import { words } from './match';
 import type { IndexedRow } from './rank';
@@ -304,6 +305,48 @@ export const CATALOG: readonly CatalogEntry[] = [
     keywords: ['ram', 'buffer', 'cache', 'mib', 'slow disk'],
   },
   // ---------- Retention ----------
+  {
+    key: 'retention.strategy',
+    card: 'retention.kept',
+    label: 'Keep footage',
+    help: STRATEGY_INFO,
+    options: ['Automatic (by space)', 'Fixed days'],
+    keywords: ['automatic', 'by space', 'fixed days', 'strategy', 'proportion'],
+  },
+  {
+    key: 'retention.high_quality_share',
+    card: 'retention.kept',
+    label: 'History or quality',
+    help: BALANCE_INFO,
+    keywords: [
+      'slider',
+      'longer history',
+      'higher quality',
+      'high quality',
+      'low quality',
+      'main stream',
+      'sub stream',
+      'share',
+      'balance',
+      'days kept',
+    ],
+  },
+  {
+    key: 'retention.max_days',
+    card: 'retention.kept',
+    label: 'Age limit',
+    help: AGE_LIMIT_INFO,
+    options: ['Never keep footage longer than'],
+    keywords: [
+      'maximum days',
+      'privacy',
+      'gdpr',
+      'delete after',
+      'cap',
+      'oldest footage',
+      'limit age',
+    ],
+  },
   {
     key: 'retention.total_days',
     card: 'retention.kept',

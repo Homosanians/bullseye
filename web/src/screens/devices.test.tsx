@@ -27,7 +27,7 @@ function Routed({ refreshMs }: { refreshMs?: number }) {
 
 function renderDevices(
   {
-    box = createMockControlPlane(),
+    box = createMockControlPlane(Date.now(), { retentionStrategy: 'days' }),
     refreshMs,
   }: { box?: MockControlPlane; refreshMs?: number } = {},
   fetch: Fetch = box.fetch,
@@ -144,7 +144,7 @@ test('nothing matching says so and offers to clear the filters', async () => {
 
 test('"Needs its login" keeps the cameras health names, and the row is marked', async () => {
   const user = userEvent.setup();
-  const box = createMockControlPlane();
+  const box = createMockControlPlane(Date.now(), { retentionStrategy: 'days' });
   box.raiseCameraAlert('workshop', 'camera-needs-login');
   renderDevices({ box });
   await table();
@@ -353,7 +353,7 @@ test('the overview shows the picture, readings, the recordings link and the fact
 
 test('a camera health speaks about says why, in words', async () => {
   const user = userEvent.setup();
-  const box = createMockControlPlane();
+  const box = createMockControlPlane(Date.now(), { retentionStrategy: 'days' });
   box.raiseCameraAlert('workshop', 'camera-needs-login');
   box.raiseCameraAlert(
     'cellar',
@@ -512,7 +512,7 @@ test('Rename asks for the name, refuses a blank one at the field, and renames ev
 
 test('Rename shows the server refusal at the field and keeps the dialog', async () => {
   const user = userEvent.setup();
-  const box = createMockControlPlane();
+  const box = createMockControlPlane(Date.now(), { retentionStrategy: 'days' });
   renderDevices({ box }, (input, init) =>
     init?.method === 'PATCH'
       ? Promise.resolve(
@@ -547,7 +547,7 @@ test('Rename shows the server refusal at the field and keeps the dialog', async 
 
 test('Replace login takes the addresses and login again; the password is sent once, and the alert goes', async () => {
   const user = userEvent.setup();
-  const box = createMockControlPlane();
+  const box = createMockControlPlane(Date.now(), { retentionStrategy: 'days' });
   box.raiseCameraAlert('workshop', 'camera-needs-login');
   const sent: unknown[] = [];
   renderDevices({ box }, (input, init) => {
@@ -596,7 +596,7 @@ test('Replace login takes the addresses and login again; the password is sent on
 
 test('Replace login takes a login typed into the link out of it, into the login fields', async () => {
   const user = userEvent.setup();
-  const box = createMockControlPlane();
+  const box = createMockControlPlane(Date.now(), { retentionStrategy: 'days' });
   const sent: unknown[] = [];
   renderDevices({ box }, (input, init) => {
     if (init?.method === 'PUT')
@@ -671,7 +671,7 @@ test('Remove camera confirms, says the footage is kept, and returns the focus to
 
 test('a refresh keeps unchanged rows as they are, and says when the open camera changes state', async () => {
   const user = userEvent.setup();
-  const box = createMockControlPlane();
+  const box = createMockControlPlane(Date.now(), { retentionStrategy: 'days' });
   renderDevices({ box, refreshMs: 40 });
   await user.click(within(await table()).getByRole('button', { name: 'Gate' }));
   await screen.findByRole('complementary', { name: 'Gate' });
@@ -696,7 +696,7 @@ test('a refresh keeps unchanged rows as they are, and says when the open camera 
 
 test('a refresh keeps the edits of the open camera settings', async () => {
   const user = userEvent.setup();
-  const box = createMockControlPlane();
+  const box = createMockControlPlane(Date.now(), { retentionStrategy: 'days' });
   renderDevices({ box, refreshMs: 40 });
   await user.click(within(await table()).getByRole('button', { name: 'Gate' }));
   const panel = await screen.findByRole('complementary', { name: 'Gate' });
@@ -712,7 +712,7 @@ test('a refresh keeps the edits of the open camera settings', async () => {
 });
 
 test('the list is read again when the window gets the focus', async () => {
-  const box = createMockControlPlane();
+  const box = createMockControlPlane(Date.now(), { retentionStrategy: 'days' });
   renderDevices({ box, refreshMs: 60_000 });
   await table();
   const client = createApiClient({ fetch: box.fetch });
@@ -727,7 +727,7 @@ test('the list is read again when the window gets the focus', async () => {
 
 test('health that cannot be read again keeps the needs-login marks, and says nothing twice', async () => {
   const user = userEvent.setup();
-  const box = createMockControlPlane();
+  const box = createMockControlPlane(Date.now(), { retentionStrategy: 'days' });
   box.raiseCameraAlert('workshop', 'camera-needs-login');
   let healthDown = false;
   let healthAsked = 0;

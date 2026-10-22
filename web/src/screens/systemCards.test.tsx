@@ -134,6 +134,8 @@ test('a storage alert turns the storage mark to a warning', async () => {
             reachDays: 41,
             totalDays: 30,
             limitedByFreeSpace: false,
+            strategy: 'days',
+            streams: [],
           },
         }),
     }),
@@ -157,6 +159,8 @@ test('a limit capped by free space is labelled on the storage card', async () =>
             reachDays: 41,
             totalDays: 30,
             limitedByFreeSpace: true,
+            strategy: 'days',
+            streams: [],
           },
         }),
     }),
@@ -359,6 +363,8 @@ test('ages, sizes and the storage line', () => {
     reachDays: 10,
     totalDays: 30,
     limitedByFreeSpace: false,
+    strategy: 'days' as const,
+    streams: [],
   };
   expect(storageLine({ ...limits, usedBytes: 0.5e12 }, false).tone).toBe('success');
   // A full limit is the recorder's normal state: it deletes the oldest footage there.

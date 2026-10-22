@@ -17,7 +17,7 @@ async function expectNoSidewaysScroll(page: Page) {
 }
 
 test('the total age is changed and saved from the save bar', async ({ page }) => {
-  await page.goto('./#/settings/storage/retention');
+  await page.goto('./?retention=days#/settings/storage/retention');
   const form = page.getByRole('form', { name: 'Retention' });
   await expect(page.getByRole('button', { name: 'Save' })).toHaveCount(0);
 
@@ -36,7 +36,7 @@ test('the total age is changed and saved from the save bar', async ({ page }) =>
 });
 
 test('a refused value is read out at its field and the field has the focus', async ({ page }) => {
-  await page.goto('./#/settings/storage/retention');
+  await page.goto('./?retention=days#/settings/storage/retention');
   const form = page.getByRole('form', { name: 'Retention' });
 
   await form.getByRole('spinbutton', { name: DAYS }).fill('0');
@@ -48,7 +48,7 @@ test('a refused value is read out at its field and the field has the focus', asy
 });
 
 test('the page is used by keyboard alone, and a reset returns the default', async ({ page }) => {
-  await page.goto('./#/settings/storage/retention');
+  await page.goto('./?retention=days#/settings/storage/retention');
   const form = page.getByRole('form', { name: 'Retention' });
 
   await form.getByRole('spinbutton', { name: DAYS }).focus();
@@ -128,7 +128,7 @@ test('the menu is reached by keyboard and an info tip opens on focus and can be 
 });
 
 test('leaving the settings with unsaved changes asks first', async ({ page }) => {
-  await page.goto('./#/settings/storage/retention');
+  await page.goto('./?retention=days#/settings/storage/retention');
   await page
     .getByRole('form', { name: 'Retention' })
     .getByRole('spinbutton', { name: DAYS })
@@ -147,7 +147,7 @@ test('a camera gets its own total age in the docked panel, beside the table, and
   page,
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto('./#/settings/cameras');
+  await page.goto('./?retention=days#/settings/cameras');
   const table = page.getByRole('table', { name: 'Cameras' });
   const row = table.getByRole('button', { name: 'Yard' });
   await row.click();
@@ -182,7 +182,7 @@ test('at phone width the menu is a page of its own, the rows stack, and nothing 
   page,
 }) => {
   await page.setViewportSize({ width: 375, height: 812 });
-  await page.goto('./#/settings');
+  await page.goto('./?retention=days#/settings');
   const menu = page.getByRole('navigation', { name: 'Settings' });
   await expect(menu).toBeVisible();
   await expect(page.getByRole('form', { name: 'General' })).toBeHidden();

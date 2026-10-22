@@ -117,7 +117,7 @@ export function CardView({
     case 'storage.advanced':
       return <StorageAdvancedCard scope={scope} open />;
     case 'retention.kept':
-      return <RetentionCard scope={scope} />;
+      return <RetentionCard scope={scope} health={health} />;
     case 'cameras.finding':
       return <FindingCamerasCard scope={scope} />;
     case 'cameras.certificates':

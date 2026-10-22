@@ -49,7 +49,7 @@ afterEach(() => {
 /** The mock, except where `reply` answers a request itself. */
 function renderSettings(
   reply?: (method: string, path: string) => Response | undefined,
-  box: MockControlPlane = createMockControlPlane(),
+  box: MockControlPlane = createMockControlPlane(Date.now(), { retentionStrategy: 'days' }),
 ) {
   const calls: string[] = [];
   const fetch: Fetch = (input, init) => {
@@ -385,7 +385,7 @@ test('an empty field cannot be saved', async () => {
 
 test('stored settings that cannot be read are shown, and discarding them is its own choice', async () => {
   const user = userEvent.setup();
-  const box = createMockControlPlane();
+  const box = createMockControlPlane(Date.now(), { retentionStrategy: 'days' });
   box.corruptSettings();
   const { calls } = renderSettings(undefined, box);
   const form = await retention();
@@ -413,7 +413,7 @@ test('stored settings that cannot be read are shown, and discarding them is its 
 
 test('the choice to discard can be declined: the edit stays and the focus goes to the first field', async () => {
   const user = userEvent.setup();
-  const box = createMockControlPlane();
+  const box = createMockControlPlane(Date.now(), { retentionStrategy: 'days' });
   box.corruptSettings();
   const { calls } = renderSettings(undefined, box);
   const form = await retention();
@@ -424,13 +424,14 @@ test('the choice to discard can be declined: the edit stays and the focus goes t
 
   expect(screen.queryByRole('button', { name: 'Keep them' })).not.toBeInTheDocument();
   expect(days).toHaveValue(14);
-  expect(days).toHaveFocus();
+  // The first field of the page is now the choice of strategy.
+  expect(within(await retention()).getAllByRole('radio')[0]).toHaveFocus();
   expect(patches(calls)).toHaveLength(1);
 });
 
 test('a save made from old settings is refused whole, and the current ones can be loaded', async () => {
   const user = userEvent.setup();
-  const box = createMockControlPlane();
+  const box = createMockControlPlane(Date.now(), { retentionStrategy: 'days' });
   renderSettings(undefined, box);
   await type(user, await retention(), DAYS, '14');
   // Someone else saves first.
@@ -451,7 +452,10 @@ test('a save made from old settings is refused whole, and the current ones can b
   const days = within(await retention()).getByRole('spinbutton', { name: DAYS });
   expect(days).toHaveValue(21);
   await waitFor(() => {
-    expect(days).toHaveFocus();
+    // The first field of the page is now the choice of strategy.
+    expect(
+      within(screen.getByRole('form', { name: 'Retention' })).getAllByRole('radio')[0],
+    ).toHaveFocus();
   });
   expect(alertRegion()).toBeEmptyDOMElement();
 });
@@ -468,6 +472,8 @@ test('a warning is shown when the space limit holds fewer days than asked for', 
       reachDays: 12.4,
       totalDays: 30,
       limitedByFreeSpace: false,
+      strategy: 'days',
+      streams: [],
     },
   };
   renderSettings((method, path) =>
@@ -547,6 +553,8 @@ const withHealth = (reachDays: number, totalDays: number) => (method: string, pa
           reachDays,
           totalDays,
           limitedByFreeSpace: false,
+          strategy: 'days',
+          streams: [],
         },
       })
     : undefined;
@@ -563,6 +571,8 @@ const withCappedHealth = (alerts: unknown[]) => (method: string, path: string) =
           reachDays: 40,
           totalDays: 30,
           limitedByFreeSpace: true,
+          strategy: 'days',
+          streams: [],
         },
       })
     : undefined;
@@ -627,7 +637,7 @@ test('the space limit takes a fraction and the days have no invented ceiling', a
 });
 
 test('stored settings that cannot be read are warned about before any edit', async () => {
-  const box = createMockControlPlane();
+  const box = createMockControlPlane(Date.now(), { retentionStrategy: 'days' });
   box.corruptSettings();
   renderSettings(undefined, box);
 
@@ -669,7 +679,7 @@ test('when the numbers cannot be read again after a save, the old ones are not l
 
 test('the notice is announced as an alert, and the focus goes to its first button, not to it', async () => {
   const user = userEvent.setup();
-  const box = createMockControlPlane();
+  const box = createMockControlPlane(Date.now(), { retentionStrategy: 'days' });
   box.corruptSettings();
   renderSettings(undefined, box);
   const form = await retention();
@@ -868,7 +878,7 @@ test('the write queue memory starts a fixed size at the stored value or the 64 M
 
 test('a setting the server does not list has no row', async () => {
   window.location.hash = '#/settings/recording';
-  const box = createMockControlPlane();
+  const box = createMockControlPlane(Date.now(), { retentionStrategy: 'days' });
   const listed = await createApiClient({ fetch: box.fetch }).getSettings();
   const without = {
     ...listed,
@@ -1172,7 +1182,7 @@ test('closing the panel with unsaved edits asks first', async () => {
 
 test('event days on a camera: "same as total" is unset for the camera, Inherit is inherit', async () => {
   const user = userEvent.setup();
-  const box = createMockControlPlane();
+  const box = createMockControlPlane(Date.now(), { retentionStrategy: 'days' });
   await createApiClient({ fetch: box.fetch }).updateSettings({
     values: { 'retention.event_days': 60 },
   });

@@ -34,6 +34,9 @@ export const SETTING_DEFAULTS: Readonly<Record<string, SettingData | null>> = {
   'discovery.multicast': true,
   'discovery.network_scan': false,
   'discovery.network_scan_range': '',
+  'retention.strategy': 'space',
+  'retention.high_quality_share': 30,
+  'retention.max_days': null,
 };
 
 /** The default of a setting, or undefined for a setting this copy does not know. */
