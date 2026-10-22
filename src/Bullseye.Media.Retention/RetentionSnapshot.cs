@@ -47,4 +47,17 @@ public sealed record RetentionSnapshot
     /// Zero or less is treated the same way and reported.
     /// </summary>
     public required long? FilesystemCapacityBytes { get; init; }
+
+    /// <summary>
+    /// Under the space strategy: the figures of every stream that has footage, when <see cref="Segments"/> is only a
+    /// window of it (the oldest footage of the streams that must give some up). Null: the segments are all of it, and the
+    /// planner derives the figures from them.
+    /// </summary>
+    public IReadOnlyList<StreamFigure>? Streams { get; init; }
+
+    /// <summary>
+    /// Under the space strategy: the bytes of closed footage that are not in <see cref="Segments"/>. They are kept, and
+    /// count against the limit. Zero when the segments are all of it.
+    /// </summary>
+    public long OutsideBytes { get; init; }
 }
