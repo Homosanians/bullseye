@@ -29,7 +29,7 @@ public sealed class KeyframeRequestsTests : IAsyncDisposable
     }
 
     /// <summary>A control host with one camera, "gate", that is <paramref name="camera"/> of the simulator.</summary>
-    private async Task<KeyframeRequests> StartAsync(SimulatedCamera camera, string password = "sim-password", bool onvif = true, bool unreachable = false)
+    private async Task<KeyframeRequests> StartAsync(SimulatedCamera camera, string password = "sim-password", bool onvif = true, bool unreachable = false, Func<string, string, double?>? gop = null, HttpMessageHandler? handler = null)
     {
         _host = await ControlHostFixture.StartAsync();
         CameraStore cameras = _host.Services.GetRequiredService<CameraStore>();
@@ -39,9 +39,10 @@ public sealed class KeyframeRequestsTests : IAsyncDisposable
         var responder = new OnvifResponder(camera, TimeProvider.System) { KeyframeAsked = profile => _asked.Add(profile.RtspPath) };
         _requests = new KeyframeRequests(
             cameras,
-            _ => _last = new SimulatedCameraHandler(responder) { Unreachable = unreachable },
+            _ => handler ?? (_last = new SimulatedCameraHandler(responder) { Unreachable = unreachable }),
             _host.Time,
-            NullLoggerFactory.Instance);
+            NullLoggerFactory.Instance,
+            gopSeconds: gop);
         return _requests;
     }
 
@@ -156,6 +157,119 @@ public sealed class KeyframeRequestsTests : IAsyncDisposable
         Assert.False(requests.Ask("nobody", "main"));
         Assert.Null(_last);
     }
+
+    [Theory]
+    [InlineData(1.0, false)]
+    [InlineData(2.9, false)]
+    [InlineData(3.0, true)]
+    [InlineData(15.0, true)]
+    public async Task A_stream_is_asked_only_when_its_measured_group_of_pictures_is_worth_a_wait(double gop, bool asked)
+    {
+        KeyframeRequests requests = await StartAsync(SimulatedCamera.Gop15, gop: (_, _) => gop);
+
+        Assert.Equal(asked, requests.Ask("gate", "main"));
+        await requests.Pending;
+
+        Assert.Equal(asked ? 1 : 0, _asked.Count);
+    }
+
+    [Fact]
+    public async Task A_stream_whose_group_of_pictures_is_not_measured_yet_is_asked()
+    {
+        KeyframeRequests requests = await StartAsync(SimulatedCamera.Gop15, gop: (_, _) => null);
+
+        Assert.True(requests.Ask("gate", "main"));
+    }
+
+    [Fact]
+    public async Task Two_viewers_that_wait_for_one_request_are_one_miss()
+    {
+        KeyframeRequests requests = await StartAsync(SimulatedCamera.Deaf15);
+
+        Assert.True(requests.Ask("gate", "main", out long first));
+        Assert.True(requests.Ask("gate", "main", out long second));
+        await requests.Pending;
+        requests.Heard("gate", "main", KeyframeHeard.Missed, first);
+        requests.Heard("gate", "main", KeyframeHeard.Missed, second);
+        Advance(3);
+
+        Assert.Equal(first, second);
+        Assert.True(requests.Ask("gate", "main", out long third));
+        await requests.Pending;
+        requests.Heard("gate", "main", KeyframeHeard.Missed, third);
+        Advance(3);
+        Assert.False(requests.Ask("gate", "main"));
+    }
+
+    [Fact]
+    public async Task A_stream_that_was_turned_off_is_asked_again_after_half_an_hour()
+    {
+        KeyframeRequests requests = await StartAsync(SimulatedCamera.Deaf15);
+        Assert.True(requests.Ask("gate", "sub"));
+        await requests.Pending;
+
+        Advance(60);
+        Assert.False(requests.Ask("gate", "sub"));
+        Advance(KeyframeRequests.OffFor.TotalSeconds);
+
+        Assert.True(requests.Ask("gate", "sub"));
+    }
+
+    [Fact]
+    public async Task A_camera_turned_off_for_its_login_is_asked_again_once_its_login_is_replaced()
+    {
+        KeyframeRequests requests = await StartAsync(SimulatedCamera.Gop15, password: "not-the-password");
+        Assert.True(requests.Ask("gate", "main"));
+        await requests.Pending;
+        Advance(3);
+        Assert.False(requests.Ask("gate", "main"));
+
+        _host!.Services.GetRequiredService<CameraStore>().ReplaceSecret("gate", new CameraSecret("viewer", "sim-password", new Uri("rtsp://192.0.2.10:8554/gop15/main"), new Uri("rtsp://192.0.2.10:8554/gop15/sub")));
+
+        Assert.True(requests.Ask("gate", "main"));
+        await requests.Pending;
+        Assert.Equal(["gop15/main"], _asked);
+    }
+
+    [Fact]
+    public async Task A_certificate_that_is_refused_is_never_counted_as_unsupported()
+    {
+        KeyframeRequests requests = await StartAsync(
+            SimulatedCamera.Gop15,
+            handler: new FailingHandler(() => new HttpRequestException(HttpRequestError.SecureConnectionError, "refused")));
+
+        for (int i = 0; i < KeyframeRequests.UnreachableBeforeOff + 3; i++)
+        {
+            Assert.True(requests.Ask("gate", "main"));
+            await requests.Pending;
+            Advance(3);
+        }
+
+        Assert.True(requests.Ask("gate", "main"));
+    }
+
+    [Fact]
+    public async Task A_request_that_fails_in_a_way_nobody_foresaw_leaves_the_state_free_and_counts_as_no_answer()
+    {
+        KeyframeRequests requests = await StartAsync(
+            SimulatedCamera.Gop15,
+            handler: new FailingHandler(() => new ObjectDisposedException("client")));
+
+        for (int i = 0; i < KeyframeRequests.UnreachableBeforeOff; i++)
+        {
+            Assert.True(requests.Ask("gate", "main"));
+            await requests.Pending;
+            Advance(3);
+        }
+
+        Assert.False(requests.Ask("gate", "main"));
+    }
+
+    private sealed class FailingHandler(Func<Exception> fail) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) => throw fail();
+    }
+
 
     [Theory]
     [InlineData("{\"type\":\"init\",\"codec\":\"avc1.64001F\",\"keyframe\":\"fresh\"}", KeyframeHeard.Fresh)]

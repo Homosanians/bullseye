@@ -304,20 +304,21 @@ public static class VideoApi
         // ?keyframe=1: the browser hands a picture over to this stream, and a keyframe now spares
         // it decoding a whole cached group (KeyframeRequests). Asked once per socket: a second
         // opening after a ticket reload waits for the same keyframe.
-        bool asked = context.Request.Query["keyframe"] == "1" && keyframes.Ask(id, stream);
+        long request = 0;
+        bool asked = context.Request.Query["keyframe"] == "1" && keyframes.Ask(id, stream, out request);
         var relay = new SocketRelay("live", id, id, stream, MediaTicket.UseLive, (ticket, cancellation) => media.OpenLiveAsync(id, stream, ticket, asked, cancellation))
         {
             // The media core's description says whether the keyframe came: how the camera is judged.
-            Described = asked ? description => Heard(keyframes, id, stream, description) : null,
+            Described = asked ? description => Heard(keyframes, id, stream, request, description) : null,
         };
         return await RelayAsync(context, relay, tickets, measurements, time, loggers, lifetime.ApplicationStopping).ConfigureAwait(false);
     }
 
-    private static void Heard(KeyframeRequests keyframes, string id, string stream, ReadOnlySpan<byte> description)
+    private static void Heard(KeyframeRequests keyframes, string id, string stream, long request, ReadOnlySpan<byte> description)
     {
         if (KeyframeRequests.ReadDescription(description) is { } heard)
         {
-            keyframes.Heard(id, stream, heard);
+            keyframes.Heard(id, stream, heard, request);
         }
     }
 
