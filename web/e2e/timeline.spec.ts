@@ -72,5 +72,5 @@ test('the name of a live tile opens its camera view', async ({ page }) => {
 
   await page.getByRole('link', { name: 'Yard' }).click();
   await expect(page).toHaveURL(/#\/timeline\/yard$/);
-  await expect(page.getByRole('combobox', { name: 'Camera' })).toHaveValue('yard');
+  await expect(page.getByRole('combobox', { name: 'Camera' })).toHaveText('Yard');
 });

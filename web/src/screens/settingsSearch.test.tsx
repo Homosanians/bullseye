@@ -589,7 +589,10 @@ describe('the index covers every row', () => {
       ...Array.from(controlColumn?.querySelectorAll('label') ?? [])
         .filter((choice) => choice.querySelector('input[type="radio"], input[type="checkbox"]'))
         .map((choice) => choice.textContent),
-      ...Array.from(controlColumn?.querySelectorAll('option') ?? [], (option) => option.text),
+      ...Array.from(
+        controlColumn?.querySelectorAll('[role="combobox"]') ?? [],
+        (box) => box.textContent,
+      ),
     ].filter((text) => text.trim() !== '');
     for (const choice of choices) {
       expect(
