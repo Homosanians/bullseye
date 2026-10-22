@@ -4755,6 +4755,46 @@
           }
         }
       },
+      "StreamEncoderModel": {
+        "required": [
+          "role",
+          "current",
+          "options",
+          "adjustable",
+          "notes"
+        ],
+        "type": "object",
+        "properties": {
+          "role": {
+            "type": "string"
+          },
+          "current": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/EncoderValuesModel"
+              }
+            ]
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CodecOptionsModel"
+            }
+          },
+          "adjustable": {
+            "type": "boolean"
+          },
+          "notes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
       "StreamEstimateModel": {
         "required": [
           "cameraId",
@@ -4817,46 +4857,6 @@
           },
           "settled": {
             "type": "boolean"
-          }
-        }
-      },
-      "StreamEncoderModel": {
-        "required": [
-          "role",
-          "current",
-          "options",
-          "adjustable",
-          "notes"
-        ],
-        "type": "object",
-        "properties": {
-          "role": {
-            "type": "string"
-          },
-          "current": {
-            "oneOf": [
-              {
-                "type": "null"
-              },
-              {
-                "$ref": "#/components/schemas/EncoderValuesModel"
-              }
-            ]
-          },
-          "options": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/CodecOptionsModel"
-            }
-          },
-          "adjustable": {
-            "type": "boolean"
-          },
-          "notes": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
           }
         }
       },
