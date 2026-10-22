@@ -505,6 +505,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
                       codecs={codecs}
                       frameRate={playing?.frameRate}
                       offline={isUnreachable(device.status)}
+                      deviceStatus={device.status}
                       order={index}
                       prepareMain={preparesMain(setting)}
                       // The first open waits for the live settings, 300 ms at most: no sub
