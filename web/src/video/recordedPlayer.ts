@@ -962,7 +962,8 @@ export class RecordedPlayer {
     // At the end of what is buffered with more to come (the segment being written, or a slow
     // network): wait, paused, until a cushion has gathered, then play. Playing on at once would
     // stall again at every group of pictures.
-    const cushion = Math.max(CUSHION_SECONDS, 1.5 * run.pieceSeconds);
+    // At a faster rate the same time in real terms is more picture.
+    const cushion = Math.max(CUSHION_SECONDS, 1.5 * run.pieceSeconds) * Math.max(1, this.rate);
     if (!run.cushion && atEnd && !run.ended && !this.userPaused) {
       run.cushion = true;
       video.pause();

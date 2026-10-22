@@ -531,3 +531,72 @@ test('a jump while paused plays on from the other recording', async () => {
 
   expect(resume).toHaveBeenCalledTimes(1);
 });
+
+test('the ongoing recording is not offered as the next one, wherever the coverage is cut', async () => {
+  await openBar(NOW - 30 * MINUTE);
+  expect(screen.getByRole('button', { name: 'Back to live' })).toBeInTheDocument();
+  // Time for the coverage and the box’s answer.
+  await new Promise((resolve) => setTimeout(resolve, 500));
+
+  expect(screen.queryByRole('button', { name: /^Next recording/ })).not.toBeInTheDocument();
+});
+
+test('Space after a click on a bar button plays or pauses, it does not press that button again', async () => {
+  const user = userEvent.setup();
+  const seek = vi.spyOn(RecordedPlayer.prototype, 'seek');
+  const pause = vi.spyOn(RecordedPlayer.prototype, 'pause');
+  const resume = vi.spyOn(RecordedPlayer.prototype, 'resume');
+  const bar = await openBar();
+  await waitFor(() => {
+    expect(seek).toHaveBeenCalledTimes(1);
+  });
+
+  await user.click(within(bar).getByRole('button', { name: 'Forward 10 seconds' }));
+  expect(seek).toHaveBeenCalledTimes(2);
+  await user.keyboard(' ');
+  expect(pause).toHaveBeenCalledTimes(1);
+  expect(seek).toHaveBeenCalledTimes(2);
+
+  // The same after a pick from the speed menu.
+  await user.click(within(bar).getByRole('button', { name: 'Playback speed, 1×' }));
+  await user.click(await screen.findByRole('menuitemradio', { name: '2×' }));
+  await user.keyboard(' ');
+  expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+  // The first Space paused, this one resumed.
+  expect(resume).toHaveBeenCalledTimes(1);
+  expect(seek).toHaveBeenCalledTimes(2);
+});
+
+test('a button reached with Tab keeps Space as its own press', async () => {
+  const user = userEvent.setup();
+  const seek = vi.spyOn(RecordedPlayer.prototype, 'seek');
+  const pause = vi.spyOn(RecordedPlayer.prototype, 'pause');
+  const bar = await openBar();
+  await waitFor(() => {
+    expect(seek).toHaveBeenCalledTimes(1);
+  });
+  act(() => {
+    within(bar).getByRole('button', { name: 'Forward 10 seconds' }).focus();
+  });
+
+  await user.keyboard(' ');
+
+  expect(seek).toHaveBeenCalledTimes(2);
+  expect(pause).not.toHaveBeenCalled();
+});
+
+test('with the picture focused and not zoomed, the arrows step (zoomed they pan: see the e2e)', async () => {
+  const user = userEvent.setup();
+  const seek = vi.spyOn(RecordedPlayer.prototype, 'seek');
+  await openBar();
+  await waitFor(() => {
+    expect(seek).toHaveBeenCalledTimes(1);
+  });
+  act(() => {
+    screen.getByRole('group', { name: /^Picture of Gate/ }).focus();
+  });
+
+  await user.keyboard('{ArrowRight}');
+
+  expect(seek).toHaveBeenLastCalledWith(AT + 10 * SECOND);
+});

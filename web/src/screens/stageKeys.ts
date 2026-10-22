@@ -121,9 +121,20 @@ export function useStageKeys(
       if (latest.current.act(action) === false) return;
       event.preventDefault();
     };
+    // A button of the bar that a pointer clicked would keep the focus, and take the next Space
+    // as its own press: Space after a click on "+10s" must play or pause, not step again. A
+    // press by the keyboard (detail 0) keeps the focus, and Space stays that control's own.
+    const onClick = (event: MouseEvent) => {
+      if (event.detail === 0 || !(event.target instanceof Element)) return;
+      if (!event.target.closest('[role="toolbar"]')) return;
+      const held = document.activeElement;
+      if (held instanceof HTMLButtonElement && held.closest('[role="toolbar"]')) held.blur();
+    };
     document.addEventListener('keydown', onKey);
+    document.addEventListener('click', onClick);
     return () => {
       document.removeEventListener('keydown', onKey);
+      document.removeEventListener('click', onClick);
     };
   }, []);
 }

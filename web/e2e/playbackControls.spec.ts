@@ -141,6 +141,38 @@ test('the keys: arrows step by the button’s step, Shift by a minute, comma and
   await expect(page).toHaveURL(/#\/live\/gate\?at=\d+$/);
 });
 
+test('the zoomed picture keeps its arrows for panning: they do not step the playback', async ({
+  page,
+}) => {
+  await openPlayback(page);
+  const picture = page.getByRole('group', { name: /^Picture of Gate/ });
+  const box = await picture.boundingBox();
+  if (!box) throw new Error('the picture has no box');
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.wheel(0, -600);
+  await expect(page.getByTestId('zoom-minimap')).toBeVisible();
+  await picture.focus();
+  const before = atOf(page);
+
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('ArrowRight');
+
+  await page.waitForTimeout(200);
+  expect(atOf(page)).toBe(before);
+});
+
+test('Space after a click on a bar button is not that button pressed again', async ({ page }) => {
+  await openPlayback(page);
+  await bar(page).getByRole('button', { name: 'Forward 10 seconds' }).click();
+  await expect.poll(() => atOf(page)).toBeGreaterThan(0);
+  const stepped = atOf(page);
+
+  await page.keyboard.press('Space');
+
+  await page.waitForTimeout(200);
+  expect(atOf(page)).toBe(stepped);
+});
+
 test('the keys leave the scroller’s slider alone', async ({ page }) => {
   await openPlayback(page);
   const slider = page.getByRole('slider', { name: 'Time on the scale' });

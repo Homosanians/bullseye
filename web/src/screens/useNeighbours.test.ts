@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import type { Coverage } from '../api/types';
 import type { LoadedCoverage } from './nextFootage';
-import { neighbourSnapshot } from './useNeighbours';
+import { neighbourSnapshot, startAfter } from './useNeighbours';
 
 const T0 = Date.parse('2026-10-13T08:00:00Z');
 const MIN = 60_000;
@@ -57,4 +57,17 @@ test('another camera’s coverage, a moment outside it or no moment tells nothin
   expect(neighbourSnapshot(loaded(), 'gate', T0 + 90 * MIN, LONG_AFTER).neighbours).toBeNull();
   expect(neighbourSnapshot(loaded(), 'gate', null, LONG_AFTER).neighbours).toBeNull();
   expect(neighbourSnapshot(null, 'gate', T0, LONG_AFTER).neighbours).toBeNull();
+});
+
+test('the box’s answer for the footage after a clipped stretch is its continuation, not another recording', () => {
+  const range = (from: number, to: number) => ({ start: at(from), end: at(to) });
+  // The moment is in 0 to 30; the coverage was cut at 10, so the box is asked from there and
+  // answers with the rest of the same stretch.
+  expect(startAfter([range(10, 30)], T0 + 10 * MIN)).toBeNull();
+  expect(startAfter([range(0, 30)], T0 + 10 * MIN)).toBeNull();
+  // A later stretch after the continuation is the next recording.
+  expect(startAfter([range(10, 30), range(45, 50)], T0 + 10 * MIN)).toBe(T0 + 45 * MIN);
+  // In a gap, the first footage after the moment.
+  expect(startAfter([range(20, 30), range(45, 50)], T0 + 15 * MIN)).toBe(T0 + 20 * MIN);
+  expect(startAfter([], T0)).toBeNull();
 });

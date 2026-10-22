@@ -316,6 +316,24 @@ test.describe('on the smallest phone, 360 x 740', () => {
       await expectScreenFits(page, screen);
     }
   });
+
+  test('the Playback bar, with its menus’ buttons and the question mark, stays inside the picture', async ({
+    page,
+  }) => {
+    await page.goto(`./#/live/gate?at=${Date.now() - 3 * 3_600_000}`);
+    const bar = page.getByRole('toolbar', { name: 'Controls of Gate' });
+    await expect(bar).toBeVisible();
+    const picture = await page.locator('figure[data-device="gate"]').boundingBox();
+    if (!picture) throw new Error('no picture');
+    for (const button of await bar.getByRole('button').all()) {
+      const box = await button.boundingBox();
+      if (!box) continue;
+      expect(box.x).toBeGreaterThanOrEqual(picture.x);
+      expect(box.x + box.width).toBeLessThanOrEqual(picture.x + picture.width + 0.5);
+      expect(box.y + box.height).toBeLessThanOrEqual(picture.y + picture.height + 0.5);
+    }
+    await expectNoSidewaysScroll(page, 'playback bar at 360 px');
+  });
 });
 
 test('on a touch screen every button, link and field on the main screens is at least 44 px', async ({

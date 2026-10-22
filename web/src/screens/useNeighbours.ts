@@ -1,17 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useApi } from '../api/context';
-import type { StreamRole } from '../api/types';
+import type { StreamRole, TimeRange } from '../api/types';
 import { toSpans } from '../video/playbackSchedule';
 import type { LoadedCoverage } from './nextFootage';
 import type { TimeCell } from './playback';
-import {
-  footageOf,
-  MINUTE,
-  neighboursIn,
-  PREVIOUS_LEAD_MS,
-  SECOND,
-  type Neighbours,
-} from './stepping';
+import { footageOf, MINUTE, neighboursIn, PREVIOUS_LEAD_MS, type Neighbours } from './stepping';
 
 /** What the screen knows of the recordings around the moment, and what the box is to be asked. */
 export interface NeighbourSnapshot {
@@ -58,6 +51,15 @@ function same(a: NeighbourSnapshot, b: NeighbourSnapshot): boolean {
     x.inGap === y.inGap &&
     x.anchor === y.anchor
   );
+}
+
+/**
+ * Where the first footage that starts strictly after `from` begins, in what the box answered. A
+ * range that starts at or before `from` is the footage the moment is in, running on past where
+ * the coverage held was cut off: it is not another recording.
+ */
+export function startAfter(ranges: readonly TimeRange[], from: number): number | null {
+  return toSpans(ranges).find((span) => span.startMs > from)?.startMs ?? null;
 }
 
 export interface UseNeighboursOptions {
@@ -122,13 +124,13 @@ export function useNeighbours({
       const starts = await Promise.all(
         asked.map((stream) =>
           api.nextFootage(deviceId, { stream, after: new Date(from).toISOString(), count: 2 }).then(
-            (ranges) => toSpans(ranges).find((span) => span.endMs > from + SECOND)?.startMs ?? null,
+            (ranges) => startAfter(ranges, from),
             () => null,
           ),
         ),
       );
       const found = starts.filter((start): start is number => start !== null);
-      return found.length > 0 ? Math.max(Math.min(...found), from) : null;
+      return found.length > 0 ? Math.min(...found) : null;
     };
     const before = async (from: number) => {
       const spans = await Promise.all(
