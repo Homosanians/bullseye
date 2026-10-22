@@ -13,7 +13,7 @@ import { Devices } from './Devices';
 import { Live } from './Live';
 import { Placeholder } from './Placeholder';
 import { Settings as SettingsScreen } from './Settings';
-import { Timeline } from './Timeline';
+import { Recordings } from './Recordings';
 
 export interface ScreenProps {
   area: Area;
@@ -39,7 +39,7 @@ export interface Area {
  */
 export const AREAS: readonly Area[] = [
   { id: 'live', label: 'Live', icon: LayoutGrid, group: 'main', screen: Live },
-  { id: 'timeline', label: 'Timeline', icon: History, group: 'main', screen: Timeline },
+  { id: 'timeline', label: 'Recordings', icon: History, group: 'main', screen: Recordings },
   { id: 'search', label: 'Search', icon: ScanSearch, group: 'main', screen: Placeholder },
   { id: 'rules', label: 'Rules', icon: Workflow, group: 'main', screen: Placeholder },
   { id: 'devices', label: 'Devices', icon: Cctv, group: 'main', screen: Devices },

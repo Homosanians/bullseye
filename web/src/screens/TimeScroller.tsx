@@ -1,4 +1,4 @@
-import { Minus, Plus } from 'lucide-react';
+import { CalendarDays, Minus, Plus } from 'lucide-react';
 import {
   useEffect,
   useMemo,
@@ -10,30 +10,35 @@ import {
   type WheelEvent,
 } from 'react';
 import { useApi } from '../api/context';
-import { COVERAGE_MAX_RANGE_MS } from '../api/types';
+import { COVERAGE_MAX_RANGE_MS, type StreamRole } from '../api/types';
 import { Icon } from '../components/Icon';
 import { coverageFailed, coverageServed } from './coverageServed';
+import type { LoadedCoverage } from './nextFootage';
+import { useTime, type TimeCell } from './playback';
 import styles from './screens.module.css';
-import { useNow } from './useNow';
+import {
+  describeTrackAt,
+  lostTicks,
+  qualitiesOf,
+  trackBars,
+  type ScrollerEvent,
+} from './scrollerTrack';
 import {
   DEFAULT_ZOOM,
   ZOOM_SPANS_MS,
   clampTop,
   keyStepMs,
   positionOf,
-  rangeSpans,
   scaleLabels,
   showMoment,
   spanOf,
-  streamFootage,
   timeAt,
   zoomBy,
   type ScaleView,
 } from './timeScale';
+import { useNow } from './useNow';
 import { ZoneClock } from './zoneClock';
 
-/** What the scroller says when a moment in the past is picked: playback is not built yet. */
-export const PLAYBACK_NOTE = 'Playback comes in a later version.';
 /** A scale whose height cannot be measured (no layout) counts as this high. */
 const FALLBACK_HEIGHT_PX = 600;
 /** Coverage is asked for this long after the view stops moving. */
@@ -42,6 +47,10 @@ const COVERAGE_DELAY_MS = 300;
 const LIVE_SNAP_PX = 6;
 /** Room above and below the scale's ends, so that the pills and labels there are not cut. */
 const SCALE_INSET_PX = 12;
+/** A tick of lost footage is a pixel or two thin: a pointer this close to it is on it. */
+const TICK_REACH_PX = 4;
+/** After the wheel moved the scale, a playing picture does not pull it back for this long. */
+const WHEEL_HOLD_MS = 5000;
 
 const dateFormat = (timeZone: string) =>
   new Intl.DateTimeFormat('en-US', {
@@ -71,20 +80,13 @@ function useHeight(element: RefObject<HTMLElement | null>): number {
 }
 
 /**
- * Where footage of the camera exists on the view, or null when the box does not say (it does
- * not serve coverage, or the call failed). A box that does not serve the route is not asked
- * again while the page lives (coverageServed.ts).
+ * The coverage of the camera on the view (both streams, and the drops), or null when the box
+ * does not say (it does not serve coverage, or the call failed). A box that does not serve the
+ * route is not asked again while the page lives (coverageServed.ts).
  */
-function useFootage(
-  deviceId: string,
-  fromMs: number,
-  toMs: number,
-): { fromMs: number; toMs: number }[] | null {
+function useFootage(deviceId: string, fromMs: number, toMs: number): LoadedCoverage | null {
   const api = useApi();
-  const [footage, setFootage] = useState<{
-    deviceId: string;
-    ranges: { fromMs: number; toMs: number }[];
-  } | null>(null);
+  const [footage, setFootage] = useState<LoadedCoverage | null>(null);
   // Asked for in whole minutes, so that the ticking top does not ask again every second. The
   // widest view is a day, well inside the 31 days coverage answers; the bound holds it there.
   const to = Math.ceil(toMs / 60_000) * 60_000;
@@ -99,8 +101,8 @@ function useFootage(
           to: new Date(to).toISOString(),
         })
         .then(
-          (coverage) => {
-            if (current) setFootage({ deviceId, ranges: streamFootage(coverage) });
+          (value) => {
+            if (current) setFootage({ deviceId, fromMs: from, toMs: to, value });
           },
           (error: unknown) => {
             if (!current) return;
@@ -114,54 +116,78 @@ function useFootage(
       clearTimeout(timer);
     };
   }, [api, deviceId, from, to]);
-  return footage !== null && footage.deviceId === deviceId ? footage.ranges : null;
+  return footage !== null && footage.deviceId === deviceId ? footage : null;
 }
 
 /** Pixels per line of a wheel that reports lines (`deltaMode` 1), and per page (2). */
 const WHEEL_LINE_PX = 16;
 
+/** The picture's time in Playback; null (or missing) while the view is live. */
+export interface ScrollerPlayback {
+  /** The wall-clock time of the picture on screen. */
+  time: TimeCell;
+  /** The moment the address asks for: where the marker stands until the picture has a time. */
+  at: number;
+}
+
 export interface TimeScrollerProps {
   deviceId: string;
+  /** The streams the camera has: a camera with one is recorded in "both" qualities by it. */
+  streams?: readonly StreamRole[];
   /** The zone the labels are in; the browser's. */
   clock?: ZoneClock;
-  /** Says a change in the page's polite region: that playback is not there yet. */
-  announce?: (text: string) => void;
   /**
    * The moment the picture was paused at, or null while it plays. The playhead holds there,
    * the scroller is not live, and LIVE (or End) plays again through `onLive`.
    */
   heldAt?: number | null;
+  /** Playback: the marker follows the picture. Without it, the view is live. */
+  playback?: ScrollerPlayback | null;
+  /** A moment in the past was picked (released, or a key pressed): play from there. */
+  onPlayAt?: (timeMs: number) => void;
   /** Live again: the scroller left a picked moment or a pause. */
   onLive?: () => void;
   /** The zoom level, kept by the view so that it stays when another camera is picked. */
   zoom?: number;
   onZoom?: (zoom: number) => void;
+  /** The coverage on the scale, for the view's control bar and the player's jumps. */
+  onCoverage?: (loaded: LoadedCoverage | null) => void;
+  /**
+   * Events (Phase 2) draw as small dots in the lane beside the track, and as thumbnails at close
+   * zoom. Nothing draws them yet: the lane is kept and this is the interface.
+   */
+  events?: readonly ScrollerEvent[];
 }
 
 /**
- * The one-camera view's vertical time scroller: the date at the top, a zoom with − and +, the
- * LIVE pill, time labels down the side, the recorded footage as a bar where the box serves its
- * index, and the playhead as a pill with the exact time. It is one slider for the keyboard:
- * Up is later, Down earlier, Page Up and Page Down ten steps, End live, + and − zoom.
+ * The one-camera view's vertical time scroller: the date at the top with a day picker, a zoom
+ * with − and +, the LIVE pill (Back to live in Playback), time labels down the side, one quiet
+ * track that says what is recorded, and the marker as a pill with the exact time. It is one
+ * slider for the keyboard: Up is later, Down earlier, Page Up and Page Down ten steps, Home or
+ * End live, + and − zoom.
  *
- * Playback is not built yet: a moment in the past is shown on the playhead with a note that
- * says so, and the picture stays live. A picked moment, and a paused picture, stay where they
- * are on the scale: only live follows now.
+ * In Playback the marker is the picture's own time. While a pointer drags, the marker follows
+ * the pointer, and on release the picture seeks.
  */
 export function TimeScroller({
   deviceId,
+  streams = ['main', 'sub'],
   clock: given,
-  announce,
   heldAt = null,
+  playback = null,
+  onPlayAt,
   onLive,
   zoom: givenZoom,
   onZoom,
+  onCoverage,
+  events,
 }: TimeScrollerProps) {
   /** Now, ticking: the top of the scale while it is live. */
   const now = useNow();
   const clock = useMemo(() => given ?? new ZoneClock(), [given]);
   const date = useMemo(() => dateFormat(clock.timeZone), [clock]);
   const scale = useRef<HTMLDivElement>(null);
+  const dayInput = useRef<HTMLInputElement>(null);
   const height = useHeight(scale);
   const [ownZoom, setOwnZoom] = useState(DEFAULT_ZOOM);
   const zoom = givenZoom ?? ownZoom;
@@ -171,54 +197,84 @@ export function TimeScroller({
   };
   /**
    * The top of the scale, or null while it follows now. It is a number whenever a moment is
-   * picked or the picture is held, so that moment stays where it is on the scale.
+   * picked, the picture is held or a recording plays, so that moment stays where it is.
    */
   const [top, setTop] = useState<number | null>(null);
-  /** The moment picked in the past, or null. */
-  const [picked, setPicked] = useState<number | null>(null);
-  const dragging = useRef(false);
+  /** While a pointer drags: the moment under it, or live. The marker follows it. */
+  const [drag, setDrag] = useState<number | 'live' | null>(null);
+  const dragging = useRef<number | 'live' | null>(null);
+  /** The pointer resting on the track: where, and the moment there. */
+  const [hover, setHover] = useState<{ y: number; timeMs: number } | null>(null);
+  /** When the wheel last moved the scale. */
+  const [wheeledAt, setWheeledAt] = useState(0);
+
+  const cellTime = useTime(playback?.time);
+  const playbackAt = playback === null ? null : (cellTime ?? playback.at);
 
   // A pause holds the scale where it is; playing again lets it follow now. That is on purpose,
-  // and the same as LIVE: live means the scale shows now at its top, so Play brings a scale
-  // panned into the past back to now, as pressing LIVE does.
+  // and the same as LIVE: live means the scale shows now at its top.
   const [heldSeen, setHeldSeen] = useState<number | null>(heldAt);
   if (heldSeen !== heldAt) {
     setHeldSeen(heldAt);
     if (heldAt !== null && top === null) setTop(now);
-    if (heldAt === null && picked === null) setTop(null);
+    if (heldAt === null && playbackAt === null) setTop(null);
+  }
+
+  // The scale follows the picture: it moves to keep the marker in view, unless the wheel moved
+  // it a moment ago or a pointer is dragging. Back in live, it follows now again.
+  const [followed, setFollowed] = useState<number | null>(null);
+  if (playbackAt !== followed) {
+    setFollowed(playbackAt);
+    if (playbackAt !== null) {
+      if (drag === null && now - wheeledAt >= WHEEL_HOLD_MS) {
+        const base = clampTop(top ?? now, now);
+        setTop(showMoment({ topMs: base, zoom }, playbackAt, now).topMs);
+      } else if (top === null) {
+        setTop(now);
+      }
+    } else if (followed !== null && heldAt === null) {
+      setTop(null);
+    }
   }
 
   const view: ScaleView = { topMs: top === null ? now : clampTop(top, now), zoom };
   const span = spanOf(view);
-  const at = picked ?? heldAt ?? now;
-  const live = picked === null && heldAt === null;
+  const dragAt = drag === null ? null : drag === 'live' ? now : drag;
+  const at = dragAt ?? playbackAt ?? heldAt ?? now;
+  const playing = playbackAt !== null;
+  const live = !playing && heldAt === null && drag === null;
   const labels = scaleLabels(clock, view, height);
-  const footage = useFootage(deviceId, view.topMs - span, view.topMs);
-  const spans = footage === null ? [] : rangeSpans(footage, view, height);
+  const loaded = useFootage(deviceId, view.topMs - span, view.topMs);
+  const qualities = useMemo(() => qualitiesOf(loaded?.value ?? null, streams), [loaded, streams]);
+  const bars = loaded === null ? [] : trackBars(qualities, view, height);
+  const ticks = loaded === null ? [] : lostTicks(loaded.value.drops, view, height);
+
+  useEffect(() => {
+    onCoverage?.(loaded);
+  }, [loaded, onCoverage]);
 
   // Another camera starts live.
   const [shownFor, setShownFor] = useState(deviceId);
   if (shownFor !== deviceId) {
     setShownFor(deviceId);
-    setPicked(null);
+    setDrag(null);
     setTop(null);
   }
 
   const goLive = () => {
-    setPicked(null);
+    dragging.current = null;
+    setDrag(null);
     setTop(null);
     onLive?.();
   };
-  /** Picks a moment and keeps it, and the scale, where they are. */
+  /** Plays from a moment in the past, and keeps the scale where the moment is. */
   const pick = (timeMs: number) => {
     if (timeMs >= now) {
       goLive();
       return;
     }
-    // Said once on leaving live; the slider's value tells each moment after that.
-    if (picked === null) announce?.(PLAYBACK_NOTE);
-    setPicked(timeMs);
     setTop(clampTop(showMoment(view, timeMs, now).topMs, now));
+    onPlayAt?.(Math.round(timeMs));
   };
   const zoomTo = (direction: -1 | 1) => {
     const next = zoomBy(view, direction, at, now);
@@ -226,11 +282,13 @@ export function TimeScroller({
     setTop(live && top === null ? null : clampTop(next.topMs, now));
   };
 
-  const pickAt = (event: PointerEvent<HTMLDivElement>) => {
+  /** What the pointer is at: live near the top of a scale that follows now, else a moment. */
+  const targetOf = (event: PointerEvent<HTMLDivElement>): number | 'live' => {
     const box = event.currentTarget.getBoundingClientRect();
     const y = event.clientY - box.top - SCALE_INSET_PX;
-    if (y <= LIVE_SNAP_PX && top === null) goLive();
-    else pick(timeAt(y, view, height));
+    if (y <= LIVE_SNAP_PX && top === null && !playing) return 'live';
+    const timeMs = timeAt(y, view, height);
+    return timeMs >= now ? 'live' : timeMs;
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -254,10 +312,8 @@ export function TimeScroller({
       PageDown: () => {
         pick(at - 10 * step);
       },
+      Home: goLive,
       End: goLive,
-      Home: () => {
-        pick(view.topMs - span);
-      },
       '+': () => {
         zoomTo(-1);
       },
@@ -284,19 +340,61 @@ export function TimeScroller({
     // Down the scale is into the past, as on a page. Only live may follow now again.
     const next = clampTop(view.topMs - (pixels / height) * span, now);
     setTop(live && next >= now ? null : next);
+    setWheeledAt(now);
   };
+
+  /** The hover tooltip of the track. */
+  const hoverText = (() => {
+    if (hover === null) return null;
+    const reach = (TICK_REACH_PX / height) * span;
+    return `${clock.clock(hover.timeMs)} · ${describeTrackAt(qualities, loaded?.value.drops ?? [], hover.timeMs, now, reach)}`;
+  })();
 
   const playheadY = positionOf(at, view, height);
   const onScale = playheadY >= 0 && playheadY <= height;
   const valueText = live
     ? `Live, ${clock.clock(now)}`
-    : picked === null
-      ? `Paused at ${clock.full(at)}`
-      : clock.full(at);
+    : playing
+      ? `Playback, ${clock.full(at)}`
+      : heldAt !== null && dragAt === null
+        ? `Paused at ${clock.full(at)}`
+        : clock.full(at);
 
   return (
     <section className={styles.scroller} aria-label="Time">
-      <p className={styles.scrollerDate}>{date.format(at)}</p>
+      <div className={styles.scrollerHead}>
+        <p className={styles.scrollerDate}>{date.format(at)}</p>
+        <button
+          type="button"
+          className={styles.scrollerZoomButton}
+          aria-label="Choose a day"
+          title="Choose a day"
+          onClick={() => {
+            const input = dayInput.current;
+            if (!input) return;
+            try {
+              input.showPicker();
+            } catch {
+              input.focus();
+            }
+          }}
+        >
+          <Icon icon={CalendarDays} size="sm" />
+        </button>
+        <input
+          ref={dayInput}
+          type="date"
+          className={styles.scrollerDayInput}
+          aria-label="Day"
+          tabIndex={-1}
+          value={clock.dateValue(at)}
+          max={clock.dateValue(now)}
+          onChange={(event) => {
+            const day = clock.dayOfDateValue(event.target.value);
+            if (day) pick(Math.min(day.fromMs, now - 1000));
+          }}
+        />
+      </div>
       <div className={styles.scrollerZoom} role="group" aria-label="Zoom">
         <button
           type="button"
@@ -331,8 +429,13 @@ export function TimeScroller({
           <Icon icon={Plus} size="sm" />
         </button>
       </div>
-      <button type="button" className={styles.scrollerLive} aria-pressed={live} onClick={goLive}>
-        LIVE
+      <button
+        type="button"
+        className={styles.scrollerLive}
+        aria-pressed={playing ? undefined : live}
+        onClick={goLive}
+      >
+        {playing ? 'Back to live' : 'LIVE'}
       </button>
       <div
         ref={scale}
@@ -346,37 +449,49 @@ export function TimeScroller({
         aria-valuenow={Math.round(at)}
         aria-valuetext={valueText}
         data-live={live ? '' : undefined}
+        data-playback={playing ? '' : undefined}
         onKeyDown={onKeyDown}
         onWheel={onWheel}
         onPointerDown={(event) => {
-          dragging.current = true;
           try {
             event.currentTarget.setPointerCapture(event.pointerId);
           } catch {
             // Without pointer capture a drag ends at the edge of the scale.
           }
           event.currentTarget.focus();
-          pickAt(event);
+          const target = targetOf(event);
+          dragging.current = target;
+          setDrag(target);
+          setHover(null);
         }}
         onPointerMove={(event) => {
-          if (dragging.current) pickAt(event);
+          if (dragging.current !== null) {
+            const target = targetOf(event);
+            dragging.current = target;
+            setDrag(target);
+            return;
+          }
+          if (event.pointerType === 'touch') return;
+          const box = event.currentTarget.getBoundingClientRect();
+          const y = event.clientY - box.top - SCALE_INSET_PX;
+          setHover({ y, timeMs: timeAt(y, view, height) });
         }}
         onPointerUp={() => {
-          dragging.current = false;
+          const target = dragging.current;
+          dragging.current = null;
+          setDrag(null);
+          if (target === null) return;
+          if (target === 'live') goLive();
+          else pick(target);
         }}
         onPointerCancel={() => {
-          dragging.current = false;
+          dragging.current = null;
+          setDrag(null);
+        }}
+        onPointerLeave={() => {
+          setHover(null);
         }}
       >
-        {spans.map((bar, index) => (
-          <span
-            // The bars are one stream's ranges, which never overlap: their order is their key.
-            key={index}
-            className={styles.scrollerFootage}
-            data-testid="footage"
-            style={{ top: bar.top + SCALE_INSET_PX, height: bar.height }}
-          />
-        ))}
         {labels.map((label) => (
           <span
             key={label.timeMs}
@@ -388,6 +503,42 @@ export function TimeScroller({
             {label.text}
           </span>
         ))}
+        {bars.map((bar, index) => (
+          <span
+            // The bars of a shade never overlap, and a bar is a place: its order is its key.
+            key={index}
+            className={styles.scrollerTrackBar}
+            data-testid="track"
+            data-shade={bar.shade}
+            style={{ top: bar.top + SCALE_INSET_PX, height: bar.height }}
+          />
+        ))}
+        {ticks.map((tick) => (
+          <span
+            key={tick.fromMs}
+            className={styles.scrollerLost}
+            data-testid="lost"
+            data-reason={tick.title}
+            style={{ top: tick.top + SCALE_INSET_PX }}
+          />
+        ))}
+        {/* Phase 2: the dots of events, and thumbnails at close zoom, go in this lane. */}
+        <span
+          className={styles.scrollerEvents}
+          data-testid="events-lane"
+          data-events={events?.length ?? 0}
+          aria-hidden="true"
+        />
+        {hover !== null && hoverText !== null && drag === null && (
+          <span
+            className={styles.scrollerTip}
+            data-testid="track-tip"
+            role="tooltip"
+            style={{ top: hover.y + SCALE_INSET_PX }}
+          >
+            {hoverText}
+          </span>
+        )}
         {onScale && (
           <span
             className={styles.scrollerPlayhead}
@@ -399,8 +550,7 @@ export function TimeScroller({
           </span>
         )}
       </div>
-      {picked !== null && <p className={styles.scrollerNote}>{PLAYBACK_NOTE}</p>}
-      {footage !== null && <p className="sr-only">Recorded footage is drawn on the scale.</p>}
+      {loaded !== null && <p className="sr-only">Recorded footage is drawn on the scale.</p>}
     </section>
   );
 }
