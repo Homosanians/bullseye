@@ -148,6 +148,7 @@
 
   /* ---------- Typography ---------- */
   --font-family: "Lato", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+  --font-family-mono: ui-monospace, "Cascadia Mono", "SF Mono", Consolas, "Liberation Mono", monospace;  /* fingerprints and other strings compared character by character */
   --font-size-sm: 12px;                   /* field label, helper text, breadcrumb, badge, axis text */
   --font-size-md: 14px;                   /* body, table, buttons, titles */
   --font-size-lg: 16px;                   /* settings section title, side panel title */

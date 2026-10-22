@@ -145,7 +145,7 @@ const health = (totalDays: number): Health => ({
 
 async function openManual(user: User) {
   const find = await screen.findByRole('dialog', { name: 'Add camera' });
-  await user.click(within(find).getByRole('button', { name: 'Camera without ONVIF' }));
+  await user.click(within(find).getByRole('button', { name: 'Add without ONVIF' }));
   return screen.getByRole('dialog', { name: 'Add by stream address' });
 }
 
@@ -212,6 +212,31 @@ test('the test step measures both streams, estimates the storage and then lets r
 
   await user.click(within(step).getByRole('button', { name: 'Start recording' }));
   expect(onAdopted).toHaveBeenCalledWith(expect.objectContaining({ id: 'barn' }));
+});
+
+test('a single adoption sends the name that was typed, and refuses one a device has', async () => {
+  const user = userEvent.setup();
+  const { calls } = renderModal();
+
+  const step = await toTestStep(user);
+  await within(step).findByRole('table', { name: 'Measured streams' });
+  const field = within(step).getByLabelText('Name');
+  expect(field).toHaveValue('Barn');
+
+  // The mock has a Gate: the name is refused at the field and recording cannot start.
+  await user.clear(field);
+  await user.type(field, 'gate');
+  expect(within(step).getByText('Another camera already has this name.')).toBeVisible();
+  expect(within(step).getByRole('button', { name: 'Start recording' })).toBeDisabled();
+
+  await user.clear(field);
+  await user.type(field, '  Frontage ');
+  await user.click(within(step).getByRole('button', { name: 'Start recording' }));
+  await waitFor(() => {
+    expect(calls.find((call) => call.path.endsWith('/confirm'))?.body).toBe(
+      JSON.stringify({ name: 'Frontage' }),
+    );
+  });
 });
 
 // ---------- The preview ----------

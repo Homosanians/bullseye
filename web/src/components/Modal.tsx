@@ -13,9 +13,10 @@ export interface ModalProps {
   /**
    * Where the focus goes when the dialog opens. `content` (default): the first field
    * or button of the content. `dialog`: the dialog itself, for content that is still
-   * loading; the caller moves the focus on when the content is there.
+   * loading; the caller moves the focus on when the content is there. `title`: the dialog's
+   * title, for a progress window with no field to start on.
    */
-  initialFocus?: 'content' | 'dialog';
+  initialFocus?: 'content' | 'dialog' | 'title';
   /** On a phone, a short question rises from the bottom instead of filling the screen. */
   compact?: boolean;
   children: ReactNode;
@@ -60,8 +61,14 @@ export function Modal({
   const dialog = useRef<HTMLDivElement>(null);
   useFocusTrap(scrim, dialog, {
     onEscape: onClose,
-    initialFocus: initialFocus === 'dialog' ? 'container' : 'content',
+    initialFocus: initialFocus === 'content' ? 'content' : 'container',
   });
+  const heading = useRef<HTMLHeadingElement>(null);
+  // After the trap has focused the dialog, the title takes the focus: a screen reader reads it,
+  // and nothing in the dialog's text shows a caret.
+  useEffect(() => {
+    if (initialFocus === 'title') heading.current?.focus();
+  }, [initialFocus]);
 
   return createPortal(
     // The scrim is a pointer shortcut only; Escape and the close button do the same for the keyboard.
@@ -86,7 +93,9 @@ export function Modal({
       >
         {/* A div, not a header: outside the page layout a header would be a second banner landmark. */}
         <div className={styles.title}>
-          <h2 id={titleId}>{title}</h2>
+          <h2 ref={heading} id={titleId} tabIndex={-1} className={styles.heading}>
+            {title}
+          </h2>
           <button
             type="button"
             className={styles.close}
