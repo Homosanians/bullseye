@@ -214,7 +214,6 @@
   width: min(100%, 480px);
 }
 
-.select select,
 .select > div {
   width: 100%;
 }
