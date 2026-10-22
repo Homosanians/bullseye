@@ -153,7 +153,7 @@ public static class SettingCatalog
         SettingPaths.UnknownFaceDays, GlobalAndCamera, "days", "How long faces of unknown people are kept: 0 discards at once, or indefinitely.");
 
     public static SettingInfo TlsTrust { get; } = new(
-        SettingPaths.TlsTrust, GlobalAndCamera, "trust", "How a camera's HTTPS certificate is trusted: on first use, after the user checks its fingerprint, or only when the box trusts it already.");
+        SettingPaths.TlsTrust, GlobalAndCamera, "trust", "How a camera's HTTPS certificate is trusted: on first use, after you check its fingerprint, or only when the box trusts it already.");
 
     public static SettingInfo Multicast { get; } = new(
         SettingPaths.Multicast, GlobalOnly, "on/off", "Look for cameras with WS-Discovery multicast when Add camera opens.");

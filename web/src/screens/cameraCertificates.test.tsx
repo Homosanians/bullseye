@@ -12,10 +12,10 @@ import {
 } from '../api/mock';
 import { PROBLEM_CERTIFICATE_NOT_SHOWN, type CameraCertificate } from '../api/types';
 import { parseRoute } from '../navigation';
-import { AdoptModal, MULTICAST_OFF } from './AdoptModal';
+import { AdoptModal, MULTICAST_OFF, NETWORK_SCAN_NO_RANGE } from './AdoptModal';
 import { fingerprintLines } from './CertificateFacts';
 import { Devices } from './Devices';
-import { CERTIFICATE_CHANGED } from './devices/DeviceOverview';
+import { CERTIFICATE_CHANGED, CERTIFICATE_REFUSED } from './devices/DeviceOverview';
 import { Settings } from './Settings';
 
 /*
@@ -123,6 +123,75 @@ test('an HTTPS camera picked from a scan shows its certificate before the login 
   expect(trust).toHaveTextContent('3F:1A:9C:0B:7D:2E:4F:60');
   expect(screen.queryByRole('dialog', { name: 'New camera found' })).toBeNull();
   expect(calls.some((call) => call.path.startsWith('adoptions'))).toBe(false);
+});
+
+test('while a picked HTTPS camera is checked the wizard says so, and a second pick starts no second check', async () => {
+  const user = userEvent.setup();
+  const box = createMockControlPlane();
+  const calls: Call[] = [];
+  let release: () => void = () => undefined;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const fetch: Fetch = async (input, init) => {
+    const path = input.replace(/^api\/v1\//, '');
+    calls.push({ method: init?.method ?? 'GET', path, body: null });
+    if (path === 'discovery/probe') await held;
+    return box.fetch(input, init);
+  };
+  render(
+    <ApiContext value={createApiClient({ fetch })}>
+      <AdoptModal onClose={vi.fn()} onAdopted={vi.fn()} />
+    </ApiContext>,
+  );
+  const find = await screen.findByRole('dialog', { name: 'Add camera' });
+  await within(find).findByRole('button', { name: /Barn/ });
+  await user.click(within(find).getByRole('button', { name: 'Scan my network' }));
+  await user.click(within(find).getByRole('button', { name: 'Scan my network' }));
+  const loft = await within(find).findByRole('button', { name: /Loft/ }, { timeout: 8000 });
+
+  await user.click(loft);
+  expect(await within(find).findByText("Checking the camera's certificate…")).toBeVisible();
+  expect(loft).toBeDisabled();
+  await user.click(loft);
+  await user.click(within(find).getByRole('button', { name: /Barn/ }));
+  expect(calls.filter((call) => call.path === 'discovery/probe')).toHaveLength(1);
+
+  release();
+  expect(
+    await screen.findByRole('dialog', { name: "Check the camera's certificate" }),
+  ).toBeVisible();
+  expect(calls.filter((call) => call.path === 'discovery/probe')).toHaveLength(1);
+});
+
+test('with the network scan on but no network to scan, Add camera says why nothing was scanned', async () => {
+  const box = createMockControlPlane();
+  const { client, calls } = recorder(box, (call) =>
+    call.method === 'GET' && call.path === 'discovery/networks'
+      ? new Response(
+          JSON.stringify({
+            suggested: null,
+            networks: [],
+            inContainer: true,
+            multicast: true,
+            scanOnOpen: false,
+            networkScan: true,
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        )
+      : undefined,
+  );
+  render(
+    <ApiContext value={client}>
+      <AdoptModal onClose={vi.fn()} onAdopted={vi.fn()} />
+    </ApiContext>,
+  );
+  const find = await screen.findByRole('dialog', { name: 'Add camera' });
+
+  expect(await within(find).findByText(NETWORK_SCAN_NO_RANGE)).toBeVisible();
+  expect(calls.some((call) => call.method === 'POST' && call.path === 'discovery/scan')).toBe(
+    false,
+  );
 });
 
 test('with a trusted certificate required, the wizard says why the camera cannot be added and offers no trust', async () => {
@@ -270,6 +339,23 @@ test('a changed certificate shows the old and new fingerprints, and trusting the
   });
   expect(panel).toHaveTextContent('Trusted, A0:7C:55:E1:B2:D3:C4:F5…');
   const health = await box.fetch('api/v1/health').then((answer) => answer.text());
+  expect(health).not.toContain('camera-certificate-changed');
+});
+
+test('a certificate refused by the require-trusted setting is not called a change, and offers no trust', async () => {
+  const box = createMockControlPlane();
+  box.refuseDeviceCertificate('gate');
+  const { panel } = await openGate(box);
+
+  expect(await within(panel).findByText(CERTIFICATE_REFUSED)).toBeVisible();
+  expect(within(panel).queryByText(CERTIFICATE_CHANGED)).not.toBeInTheDocument();
+  expect(panel).toHaveTextContent('Refused by the setting');
+  expect(panel).not.toHaveTextContent('Changed, not trusted yet');
+  expect(
+    within(panel).queryByRole('button', { name: 'Trust the new certificate' }),
+  ).not.toBeInTheDocument();
+  const health = await box.fetch('api/v1/health').then((answer) => answer.text());
+  expect(health).toContain('camera-certificate-untrusted');
   expect(health).not.toContain('camera-certificate-changed');
 });
 

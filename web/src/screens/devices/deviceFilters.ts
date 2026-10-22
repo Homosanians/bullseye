@@ -343,6 +343,11 @@ export interface CameraHealth {
   needsLogin: string | null;
   /** Why the recorder does not run what was asked for it (refused, not recorded), in words. */
   problems: string[];
+  /**
+   * The server's words when the box refuses the camera's HTTPS certificate because its setting
+   * requires a trusted one (not because it changed), or null.
+   */
+  certificateRefused: string | null;
 }
 
 /** The alert kinds that say a camera does not run what was asked. */
@@ -356,6 +361,8 @@ export function cameraHealth(health: Health | null, cameraId: string): CameraHea
     known,
     needsLogin: own.find((alert) => alert.kind === 'camera-needs-login')?.message ?? null,
     problems: own.filter((alert) => NOT_AS_ASKED.includes(alert.kind)).map((a) => a.message),
+    certificateRefused:
+      own.find((alert) => alert.kind === 'camera-certificate-untrusted')?.message ?? null,
   };
 }
 

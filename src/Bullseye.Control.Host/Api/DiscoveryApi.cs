@@ -136,7 +136,8 @@ public static class DiscoveryApi
                 [.. own.Select(range => range.ToString())],
                 facts.InContainer,
                 strategy.Multicast,
-                strategy.NetworkScan && suggested is not null);
+                strategy.NetworkScan && suggested is not null,
+                strategy.NetworkScan);
         })
         .WithName("ScanNetworks").WithTags("Adoption")
         .RequireAccess(AccessAction.AddCamera)

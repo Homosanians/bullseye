@@ -409,7 +409,7 @@ internal sealed partial class RtspStreamSession : IDisposable
         {
             listener.MessageReceived -= OnMessage;
             listener.DataReceived -= OnData;
-            SayGoodbye(listener);
+            SayGoodbye((RtspListener)listener);
             try
             {
                 // Closing the connection is also what frees a write that is stuck on a camera that stopped reading.

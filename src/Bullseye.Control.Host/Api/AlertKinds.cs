@@ -52,6 +52,14 @@ public static class AlertKinds
     /// </summary>
     public const string CameraCertificateChanged = "camera-certificate-changed";
 
+    /// <summary>
+    /// Warning, for a camera: its certificate is refused because of the setting, not because it changed:
+    /// "Require a trusted certificate" accepts only one from an authority this box trusts, and the camera
+    /// presents another (its own pinned one, or one never trusted). Fixed by switching the setting or
+    /// giving the camera a trusted certificate; trusting the certificate again would change nothing.
+    /// </summary>
+    public const string CameraCertificateUntrusted = "camera-certificate-untrusted";
+
     // ----- Raised by the media core (media_core.proto, Alert.kind) and passed on -----
 
     public const string DiskTooSlow = "disk-too-slow";
@@ -101,7 +109,7 @@ public static class AlertKinds
     public static IReadOnlyList<string> All { get; } =
     [
         MediaCoreUnreachable, CameraNeedsLogin, CameraRefused, CameraNotRecorded, ConfigurationRefused, ConfigurationReplacementHeld,
-        DatabaseBehindMediaCore, SettingsUnreadable, CameraRecordDamaged, RetentionTargetNotMet, CameraCertificateChanged,
+        DatabaseBehindMediaCore, SettingsUnreadable, CameraRecordDamaged, RetentionTargetNotMet, CameraCertificateChanged, CameraCertificateUntrusted,
         DiskTooSlow, StorageFailing, StreamStopped, FilesystemUnreadable, IndexRebuilt, RetentionPolicyInvalid,
         RetentionLimitNotMet, RetentionLockedExceedsLimit, RetentionLimitUnreachable, RetentionDeleteFailed,
         SavedConfigurationUnreadable, IndexRowInvalid, ConfigurationNotSaved, WriteQueueBudgetTooSmall, IndexIncomplete,

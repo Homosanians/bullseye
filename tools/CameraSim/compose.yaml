@@ -20,7 +20,7 @@
 #     8587  slow       takes two seconds over every answer
 #     8588  silent     takes the request and never answers
 #     8443  https      cam1 again, over HTTPS with a self-signed certificate made at start; published
-#                      on 8589 (CAMERASIM_ONVIF_HTTPS_PUBLISH) so as not to meet a box on 8443.
+#                      on 8591 (CAMERASIM_ONVIF_HTTPS_PUBLISH) so as not to meet a box on 8443.
 #                      CAMERASIM_ONVIF_HTTPS_CERTIFICATE=second presents another one, as does a POST
 #                      to /camerasim/https-certificate/second (and /first goes back)
 #     8899  moved      cam1 again, on a port cameras use other than 80 (not in the range above;
@@ -56,7 +56,7 @@ services:
       # The ONVIF responder below listens in this container's network namespace.
       - "${CAMERASIM_BIND:-127.0.0.1}:${CAMERASIM_ONVIF_PORTS:-8581-8588}:8581-8588"
       - "${CAMERASIM_BIND:-127.0.0.1}:${CAMERASIM_ONVIF_MOVED_PUBLISH:-8899}:8899"
-      - "${CAMERASIM_BIND:-127.0.0.1}:${CAMERASIM_ONVIF_HTTPS_PUBLISH:-8589}:8443"
+      - "${CAMERASIM_BIND:-127.0.0.1}:${CAMERASIM_ONVIF_HTTPS_PUBLISH:-8591}:8443"
     volumes:
       - ./mediamtx.yml:/mediamtx.yml:ro
       - media:/media:ro

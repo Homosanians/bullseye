@@ -45,15 +45,21 @@ public sealed class CameraCertificateTests : IDisposable
 
         /// <summary>When set, the handshake fails before a certificate comes.</summary>
         public bool BrokenTls { get; set; }
+
+        /// <summary>When set, the certificate chains to a root the box trusts, for the camera's name.</summary>
+        public bool TrustedByBox { get; set; }
     }
 
     /// <summary>Runs the box's certificate decision as a handshake would, then the simulated camera.</summary>
     private sealed class HandshakeHandler(CameraCertificates certificates, Uri deviceService, Camera camera, HttpMessageHandler inner) : DelegatingHandler(inner)
     {
+        // Read when the client is made, as the product's connector does: the handshake reads nothing.
+        private readonly CameraCertificates.CameraStanding _standing = certificates.Standing(deviceService);
+
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             if (request.RequestUri!.Scheme == Uri.UriSchemeHttps
-                && (camera.BrokenTls || !certificates.Judge(deviceService, camera.Presented, SslPolicyErrors.RemoteCertificateChainErrors | SslPolicyErrors.RemoteCertificateNameMismatch)))
+                && (camera.BrokenTls || !certificates.Judge(_standing, deviceService, camera.Presented, camera.TrustedByBox ? SslPolicyErrors.None : SslPolicyErrors.RemoteCertificateChainErrors | SslPolicyErrors.RemoteCertificateNameMismatch)))
             {
                 throw new HttpRequestException(HttpRequestError.SecureConnectionError, "The SSL connection could not be established.");
             }
@@ -123,8 +129,10 @@ public sealed class CameraCertificateTests : IDisposable
     private static async Task<JsonElement> HealthAsync(ControlHostFixture host) =>
         JsonDocument.Parse(await host.Client.GetStringAsync("api/v1/health")).RootElement.Clone();
 
-    private static IEnumerable<JsonElement> CertificateAlerts(JsonElement health) =>
-        health.GetProperty("alerts").EnumerateArray().Where(alert => alert.GetProperty("kind").GetString() == "camera-certificate-changed");
+    private static IEnumerable<JsonElement> CertificateAlerts(JsonElement health) => AlertsOf(health, "camera-certificate-changed");
+
+    private static IEnumerable<JsonElement> AlertsOf(JsonElement health, string kind) =>
+        health.GetProperty("alerts").EnumerateArray().Where(alert => alert.GetProperty("kind").GetString() == kind);
 
     [Theory]
     [InlineData(CameraTlsTrust.TrustOnFirstUse, null, "A", false, CertificateVerdict.Untrusted)]
@@ -339,9 +347,100 @@ public sealed class CameraCertificateTests : IDisposable
         await host.Services.GetRequiredService<CameraCertificateWatch>().CheckAsync(CancellationToken.None);
 
         Assert.Equal(before, camera.Reached);
-        Assert.Single(CertificateAlerts(await HealthAsync(host)));
+
+        // The refusal comes from the setting, not from a change: another alert, with its own words,
+        // and the camera "offers" the very certificate it has pinned, which nothing can trust again.
+        JsonElement health = await HealthAsync(host);
+        Assert.Empty(CertificateAlerts(health));
+        JsonElement alert = Assert.Single(AlertsOf(health, "camera-certificate-untrusted"));
+        Assert.Equal(id, alert.GetProperty("cameraId").GetString());
+        Assert.Contains("setting requires a certificate from an authority this box trusts", alert.GetProperty("message").GetString(), StringComparison.Ordinal);
+        Assert.DoesNotContain("another HTTPS certificate", alert.GetProperty("message").GetString(), StringComparison.Ordinal);
+        (_, JsonElement devices, _) = await SendAsync(host.Client, HttpMethod.Get, "devices");
+        JsonElement device = devices.GetProperty("items")[0];
+        Assert.Equal(device.GetProperty("certificate").GetProperty("sha256").GetString(), device.GetProperty("offeredCertificate").GetProperty("sha256").GetString());
+
         (HttpStatusCode status, JsonElement refused, _) = await SendAsync(host.Client, HttpMethod.Post, $"devices/{id}/certificate", new { sha256 = Sha256(_first) });
         Assert.Equal((HttpStatusCode.UnprocessableEntity, "urn:bullseye:problem:camera-certificate-untrusted"), (status, refused.GetProperty("type").GetString()));
+
+        // Switched back to trust on first use, the pinned certificate is accepted again and the alert goes.
+        (saved, _, _) = await SendAsync(host.Client, HttpMethod.Patch, $"devices/{id}/settings", new { values = new Dictionary<string, object> { ["cameras.tls_trust"] = "trust_on_first_use" } });
+        Assert.Equal(HttpStatusCode.OK, saved);
+        await host.Services.GetRequiredService<CameraCertificateWatch>().CheckAsync(CancellationToken.None);
+        health = await HealthAsync(host);
+        Assert.Empty(AlertsOf(health, "camera-certificate-untrusted"));
+        Assert.Empty(CertificateAlerts(health));
+    }
+
+    [Fact]
+    public async Task A_changed_certificate_under_require_trusted_is_still_a_change_and_an_untrusted_one_of_an_unpinned_camera_is_the_settings_refusal()
+    {
+        (ControlHostFixture host, Camera camera) = await HostAsync();
+        await using ControlHostFixture owned = host;
+        string id = await AdoptAsync(host);
+        CameraCertificateWatch watch = host.Services.GetRequiredService<CameraCertificateWatch>();
+        (HttpStatusCode saved, _, _) = await SendAsync(host.Client, HttpMethod.Patch, $"devices/{id}/settings", new { values = new Dictionary<string, object> { ["cameras.tls_trust"] = "require_trusted" } });
+        Assert.Equal(HttpStatusCode.OK, saved);
+
+        // Another certificate than the pinned one is a change, whatever the setting.
+        camera.Presented = _second;
+        await watch.CheckAsync(CancellationToken.None);
+        JsonElement health = await HealthAsync(host);
+        Assert.Single(CertificateAlerts(health));
+        Assert.Empty(AlertsOf(health, "camera-certificate-untrusted"));
+
+        // A camera without a pin that presents a certificate the box does not trust: the setting refuses it.
+        using (Microsoft.Data.Sqlite.SqliteConnection connection = host.Services.GetRequiredService<ControlDatabase>().Connect())
+        using (Microsoft.Data.Sqlite.SqliteCommand unpin = connection.CreateCommand())
+        {
+            unpin.CommandText = "UPDATE cameras SET certificate = NULL, offered_certificate = NULL WHERE id = $id;";
+            unpin.Parameters.AddWithValue("$id", id);
+            unpin.ExecuteNonQuery();
+        }
+
+        await watch.CheckAsync(CancellationToken.None);
+        health = await HealthAsync(host);
+        Assert.Empty(CertificateAlerts(health));
+        Assert.Single(AlertsOf(health, "camera-certificate-untrusted"));
+    }
+
+    [Fact]
+    public async Task The_alert_of_an_unpinned_camera_clears_when_the_certificate_it_presents_is_one_the_box_trusts()
+    {
+        (ControlHostFixture host, Camera camera) = await HostAsync();
+        await using ControlHostFixture owned = host;
+        string id = await AdoptAsync(host);
+        CameraCertificateWatch watch = host.Services.GetRequiredService<CameraCertificateWatch>();
+        using (Microsoft.Data.Sqlite.SqliteConnection connection = host.Services.GetRequiredService<ControlDatabase>().Connect())
+        using (Microsoft.Data.Sqlite.SqliteCommand unpin = connection.CreateCommand())
+        {
+            unpin.CommandText = "UPDATE cameras SET certificate = NULL WHERE id = $id;";
+            unpin.Parameters.AddWithValue("$id", id);
+            unpin.ExecuteNonQuery();
+        }
+
+        await watch.CheckAsync(CancellationToken.None);
+        Assert.Single(CertificateAlerts(await HealthAsync(host)));
+
+        camera.TrustedByBox = true;
+        await watch.CheckAsync(CancellationToken.None);
+
+        Assert.Empty(CertificateAlerts(await HealthAsync(host)));
+        Assert.Null(host.Services.GetRequiredService<CameraStore>().Find(id)!.OfferedCertificate);
+    }
+
+    [Fact]
+    public async Task A_certificate_refused_while_a_camera_is_being_added_is_logged_once_however_often_it_is_asked_for()
+    {
+        (ControlHostFixture host, _) = await HostAsync();
+        await using ControlHostFixture owned = host;
+
+        for (int attempt = 0; attempt < 4; attempt++)
+        {
+            await ProbeAsync(host);
+        }
+
+        Assert.Single(host.Logs.Lines, line => line.Message.Contains("does not trust yet", StringComparison.Ordinal));
     }
 
     [Fact]

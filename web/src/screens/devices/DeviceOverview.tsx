@@ -85,6 +85,10 @@ export function DeviceOverview({
   const [dialog, setDialog] = useState<'rename' | 'login' | 'certificate' | null>(null);
   const offered = device.offeredCertificate ?? null;
   const trusted = device.certificate ?? null;
+  // The box refuses a certificate its setting does not allow: nothing to compare or trust again.
+  const refusedBySetting =
+    offered !== null &&
+    (health.certificateRefused !== null || offered.sha256 === (trusted?.sha256 ?? null));
   const [removeFailure, setRemoveFailure] = useState<ErrorMessage | null>(null);
   const [removing, setRemoving] = useState(false);
   const main = device.streams.find((stream) => stream.role === 'main');
@@ -148,7 +152,9 @@ export function DeviceOverview({
             label: 'HTTPS certificate',
             value:
               offered !== null ? (
-                <StatusText tone="warning">Changed, not trusted yet</StatusText>
+                <StatusText tone="warning">
+                  {refusedBySetting ? 'Refused by the setting' : 'Changed, not trusted yet'}
+                </StatusText>
               ) : (
                 <span aria-label={`Trusted, SHA-256 ${trusted.sha256}`}>
                   Trusted, {fingerprintLines(trusted.sha256)[0]}…
@@ -203,7 +209,10 @@ export function DeviceOverview({
           {health.needsLogin}
         </Callout>
       )}
-      {offered !== null && (
+      {offered !== null && refusedBySetting && (
+        <Callout tone="warning">{CERTIFICATE_REFUSED}</Callout>
+      )}
+      {offered !== null && !refusedBySetting && (
         <Callout
           tone="warning"
           action={
@@ -323,6 +332,14 @@ export function DeviceOverview({
     </div>
   );
 }
+
+/**
+ * What the panel says while the camera's setting requires a certificate from an authority the box
+ * trusts, and the camera presents one it does not (its own, even one trusted before): not a change,
+ * and trusting it again would be refused.
+ */
+export const CERTIFICATE_REFUSED =
+  'The setting requires a certificate from an authority this box trusts, and this camera presents another one, so Bullseye does not connect to its ONVIF service. Recording goes on. Give the camera a trusted certificate, or set its certificate trust to “Trust on first use” in the camera’s settings.';
 
 /** What the panel says while a camera presents another certificate than its trusted one. */
 export const CERTIFICATE_CHANGED =

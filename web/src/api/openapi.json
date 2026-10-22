@@ -3767,6 +3767,10 @@
           "scanOnOpen": {
             "type": "boolean",
             "default": false
+          },
+          "networkScan": {
+            "type": "boolean",
+            "default": false
           }
         }
       },

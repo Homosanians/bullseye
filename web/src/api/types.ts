@@ -357,6 +357,8 @@ export interface ScanNetworks {
   multicast?: boolean;
   /** True when the network scan of `suggested` starts as soon as Add camera opens. */
   scanOnOpen?: boolean;
+  /** True when the network scan is switched on in Settings; with no `suggested` range it could not run. */
+  networkScan?: boolean;
 }
 
 /**
@@ -617,6 +619,7 @@ export const ALERT_KINDS = [
   'camera-record-damaged',
   'retention-target-not-met',
   'camera-certificate-changed',
+  'camera-certificate-untrusted',
   'disk-too-slow',
   'storage-failing',
   'stream-stopped',

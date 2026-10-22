@@ -88,11 +88,40 @@ public sealed class CameraCertificates(CameraStore cameras, SettingsStore settin
         "HTTPS handshakes with a camera refused for its certificate, by camera (empty for a camera being added).");
 
     /// <summary>
-    /// The TLS handshake's decision on <paramref name="certificate"/> from <paramref name="deviceService"/>.
+    /// What one camera's connection needs to be judged, read before the connection is made: whether the
+    /// address is an adopted camera, its pin (or the one trusted for a camera being added), and the
+    /// certificate trust that applies to it. Taken outside the TLS handshake, so that the handshake
+    /// reads no database (see <see cref="Standing"/>).
+    /// </summary>
+    public sealed record CameraStanding(string? CameraId, string? Pinned, CameraTlsTrust Trust, bool HasOffered);
+
+    /// <summary>A change to an adopted camera's offered certificate, kept until it is written (<see cref="Flush"/>).</summary>
+    private sealed record PendingOffer(CameraCertificate? Offered, string Presented, CameraTlsTrust Trust, string? Was);
+
+    /// <summary>
+    /// The standing of the camera at <paramref name="deviceService"/>, read now. It is read when a
+    /// connection is made, never inside its handshake: the connector (<c>OnvifConnector</c>) takes it
+    /// once per client, which lives for one operation. A pin that changes meanwhile (the user trusting
+    /// a new certificate) holds from the next client on; until then the older pin is the one enforced.
+    /// </summary>
+    public CameraStanding Standing(Uri deviceService)
+    {
+        ArgumentNullException.ThrowIfNull(deviceService);
+        CameraRecord? camera = Adopted(deviceService);
+        return camera is null
+            ? new CameraStanding(null, TrustedForNew(deviceService)?.Sha256, settings.ResolveGlobal().Settings.TlsTrust, false)
+            : new CameraStanding(camera.Id, camera.Certificate?.Sha256, settings.Resolve(camera.Id).Settings.TlsTrust, camera.OfferedCertificate is not null);
+    }
+
+    /// <summary>
+    /// The TLS handshake's decision on <paramref name="certificate"/> from <paramref name="deviceService"/>,
+    /// for a camera in the <paramref name="standing"/> read before the connection. It touches no database:
+    /// a change to a camera's offered certificate is kept in memory and written by <see cref="Flush"/>.
     /// Null certificate (TLS that failed before one came) is refused and remembers nothing.
     /// </summary>
-    public bool Judge(Uri deviceService, X509Certificate? certificate, SslPolicyErrors errors)
+    public bool Judge(CameraStanding standing, Uri deviceService, X509Certificate? certificate, SslPolicyErrors errors)
     {
+        ArgumentNullException.ThrowIfNull(standing);
         ArgumentNullException.ThrowIfNull(deviceService);
         if (certificate is null)
         {
@@ -100,40 +129,87 @@ public sealed class CameraCertificates(CameraStore cameras, SettingsStore settin
         }
 
         CameraCertificate presented = CameraCertificate.Of(certificate);
-        CameraRecord? camera = Adopted(deviceService);
-        CameraTlsTrust trust = camera is null ? settings.ResolveGlobal().Settings.TlsTrust : settings.Resolve(camera.Id).Settings.TlsTrust;
-        string? pinned = camera is null ? TrustedForNew(deviceService)?.Sha256 : camera.Certificate?.Sha256;
-        CertificateVerdict verdict = CertificatePolicy.Judge(trust, pinned, presented.Sha256, errors == SslPolicyErrors.None);
+        CertificateVerdict verdict = CertificatePolicy.Judge(standing.Trust, standing.Pinned, presented.Sha256, errors == SslPolicyErrors.None);
         if (verdict == CertificateVerdict.Accepted)
         {
-            if (camera?.OfferedCertificate is not null && camera.Certificate?.Sha256 == presented.Sha256 && cameras.SetOfferedCertificate(camera.Id, null))
+            if (standing is { CameraId: { } back, HasOffered: true })
             {
-                ControlLog.CameraCertificateBack(logger, camera.Id, presented.Sha256);
+                Offer(back, new PendingOffer(null, presented.Sha256, standing.Trust, standing.Pinned));
             }
 
             return true;
         }
 
-        _refusals.Add(1, new KeyValuePair<string, object?>("camera", camera?.Id ?? string.Empty));
-        Remember(deviceService, new SeenCertificate(presented, verdict, time.GetUtcNow()));
-        if (camera is null)
+        _refusals.Add(1, new KeyValuePair<string, object?>("camera", standing.CameraId ?? string.Empty));
+        bool fresh = Remember(deviceService, new SeenCertificate(presented, verdict, time.GetUtcNow()));
+        if (standing.CameraId is null)
         {
-            ControlLog.NewCameraCertificateUntrusted(logger, presented.Sha256, trust);
+            // A scan or a wizard asks again and again; said once per certificate seen.
+            if (fresh)
+            {
+                ControlLog.NewCameraCertificateUntrusted(logger, presented.Sha256, standing.Trust);
+            }
         }
-        else if (cameras.SetOfferedCertificate(camera.Id, presented))
+        else
         {
-            // Said once per certificate presented, not at every connection.
-            if (camera.Certificate is { } was)
-            {
-                ControlLog.CameraCertificateChanged(logger, camera.Id, presented.Sha256, was.Sha256);
-            }
-            else
-            {
-                ControlLog.CameraCertificateUntrusted(logger, camera.Id, presented.Sha256, trust);
-            }
+            Offer(standing.CameraId, new PendingOffer(presented, presented.Sha256, standing.Trust, standing.Pinned));
         }
 
         return false;
+    }
+
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, PendingOffer> _pending = new(StringComparer.Ordinal);
+    private readonly Lock _flushing = new();
+
+    private void Offer(string cameraId, PendingOffer offer)
+    {
+        _pending[cameraId] = offer;
+        // Written off the handshake's thread; Flush does the same work on demand and waits for it.
+        _ = Task.Run(Flush);
+    }
+
+    /// <summary>
+    /// Writes the offered certificates (and the clearing of them) that handshakes left, and says each
+    /// change once. Safe to call at any time; the watch calls it after it asked the cameras.
+    /// </summary>
+    public void Flush()
+    {
+        lock (_flushing)
+        {
+            foreach (string cameraId in _pending.Keys.ToList())
+            {
+                if (!_pending.TryRemove(cameraId, out PendingOffer? offer))
+                {
+                    continue;
+                }
+
+                try
+                {
+                    if (!cameras.SetOfferedCertificate(cameraId, offer.Offered))
+                    {
+                        continue;
+                    }
+                }
+                catch (Exception error) when (error is InvalidOperationException or Microsoft.Data.Sqlite.SqliteException or ObjectDisposedException)
+                {
+                    // The database is going away, or the camera is: nothing to say.
+                    continue;
+                }
+
+                if (offer.Offered is null)
+                {
+                    ControlLog.CameraCertificateBack(logger, cameraId, offer.Presented);
+                }
+                else if (offer.Was is { } was && !string.Equals(was, offer.Presented, StringComparison.Ordinal))
+                {
+                    ControlLog.CameraCertificateChanged(logger, cameraId, offer.Presented, was);
+                }
+                else
+                {
+                    ControlLog.CameraCertificateUntrusted(logger, cameraId, offer.Presented, offer.Trust);
+                }
+            }
+        }
     }
 
     /// <summary>The certificate <paramref name="deviceService"/> last presented and the box refused, if that was at <paramref name="since"/> or later.</summary>
@@ -227,17 +303,21 @@ public sealed class CameraCertificates(CameraStore cameras, SettingsStore settin
     private CameraRecord? Adopted(Uri deviceService) =>
         cameras.List().FirstOrDefault(camera => DeviceServices.SameCamera(camera.DeviceService, deviceService));
 
-    private void Remember(Uri deviceService, SeenCertificate seen)
+    /// <summary>Remembers what was seen; true when it is another certificate than the one remembered (or none was).</summary>
+    private bool Remember(Uri deviceService, SeenCertificate seen)
     {
         lock (_gate)
         {
             Prune(_seen, seen.At, entry => entry.At);
+            bool fresh = !_seen.TryGetValue(Key(deviceService), out SeenCertificate? before)
+                || !string.Equals(before.Certificate.Sha256, seen.Certificate.Sha256, StringComparison.Ordinal);
             if (!_seen.ContainsKey(Key(deviceService)) && _seen.Count >= MaxEntries)
             {
                 _seen.Remove(_seen.MinBy(pair => pair.Value.At).Key);
             }
 
             _seen[Key(deviceService)] = seen;
+            return fresh;
         }
     }
 

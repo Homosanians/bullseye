@@ -9,6 +9,7 @@ export const HEALTH_LABELS: Readonly<Record<string, string>> = {
   'camera-refused': 'A camera was refused',
   'camera-not-recorded': 'A camera is not recorded',
   'camera-certificate-changed': "A camera's certificate changed",
+  'camera-certificate-untrusted': "A camera's certificate is not trusted",
   'configuration-refused': 'Changes were refused',
   'configuration-replacement-held': 'Recorder waits for a confirmation',
   'database-behind-media-core': 'Configuration was restored',

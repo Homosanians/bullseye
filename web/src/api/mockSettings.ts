@@ -292,7 +292,7 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
     fallback: SETTING_DEFAULTS['cameras.tls_trust'] ?? null,
     unit: 'trust',
     description:
-      "How a camera's HTTPS certificate is trusted: on first use, after the user checks its fingerprint, or only when the box trusts it already.",
+      "How a camera's HTTPS certificate is trusted: on first use, after you check its fingerprint, or only when the box trusts it already.",
     check: oneOf(['trust_on_first_use', 'require_trusted']),
   },
   {

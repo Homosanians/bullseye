@@ -96,6 +96,8 @@ export function Problem({
 export function AdoptModal({ onClose, onAdopted }: AdoptModalProps) {
   const api = useApi();
   const [step, setStep] = useState<Step>({ name: 'find' });
+  // The camera whose HTTPS certificate is being checked after it was picked: one at a time.
+  const [checking, setChecking] = useState<string | null>(null);
   // The adoption that exists on the server and is not confirmed: the one to delete on leaving.
   const openAdoption = useRef<string | null>(null);
   // True once the modal is gone, for a login whose answer arrives after that.
@@ -151,13 +153,17 @@ export function AdoptModal({ onClose, onAdopted }: AdoptModalProps) {
       return (
         <FindStep
           onClose={onClose}
+          checking={checking}
           onPick={(camera) => {
+            // A second pick while the first is checked would start a second probe.
+            if (checking !== null) return;
             if (camera.secure !== true || camera.certificate) {
               setStep({ name: 'login', camera });
               return;
             }
             // An HTTPS camera found by discovery or a scan: its certificate is checked first,
             // so that it is shown to trust before a login is typed for the camera.
+            setChecking(camera.id);
             api
               .probeCamera(
                 camera.port == null
@@ -166,10 +172,13 @@ export function AdoptModal({ onClose, onAdopted }: AdoptModalProps) {
               )
               .then(
                 (probed) => {
-                  if (!closed.current) setStep({ name: 'login', camera: probed });
+                  if (closed.current) return;
+                  setChecking(null);
+                  setStep({ name: 'login', camera: probed });
                 },
                 (error: unknown) => {
                   if (closed.current) return;
+                  setChecking(null);
                   const certificate = trustable(error);
                   // Anything else is said by the login step, whose adoption meets it again.
                   if (certificate) toTrust(certificate);
@@ -389,6 +398,13 @@ export const NO_MULTICAST =
 export const MULTICAST_OFF =
   'Automatic discovery is off in Settings › Cameras › Finding cameras. Add a camera by its address, or scan your network.';
 
+/** What the find step says when the network scan is on in Settings but there is no network to scan. */
+export const NETWORK_SCAN_NO_RANGE =
+  'The network scan is on in Settings › Cameras › Finding cameras, but there is no network to scan: this box cannot tell which one the cameras are on. Set one there, or add a camera by its address.';
+
+/** What the find step says while a picked HTTPS camera's certificate is being checked. */
+export const CHECKING_CERTIFICATE = "Checking the camera's certificate…";
+
 /** Two found cameras are one when they have the same host and port. */
 const sameCamera = (one: DiscoveredCamera, other: DiscoveredCamera) =>
   one.address.toLowerCase() === other.address.toLowerCase() &&
@@ -415,11 +431,14 @@ function scanWords(scan: Scan): string {
 
 function FindStep({
   onClose,
+  checking,
   onPick,
   onCertificate,
   onManual,
 }: {
   onClose: () => void;
+  /** The id of the picked camera whose certificate is being checked, or null. */
+  checking: string | null;
   onPick: (camera: DiscoveredCamera) => void;
   onCertificate: (problem: TrustableProblem) => void;
   onManual: () => void;
@@ -611,6 +630,10 @@ function FindStep({
       {discovery.status === 'off' && (
         <p className={`${styles.wizardNote} ${styles.textSm}`}>{MULTICAST_OFF}</p>
       )}
+      {networks?.networkScan === true && !networks.suggested && (
+        <p className={`${styles.wizardNote} ${styles.textSm}`}>{NETWORK_SCAN_NO_RANGE}</p>
+      )}
+      <Status className={styles.message}>{checking !== null ? CHECKING_CERTIFICATE : null}</Status>
       {cameras && cameras.length > 0 && (
         <ul ref={list} className={styles.cameraList} aria-label="Cameras found">
           {cameras.map((camera) => (
@@ -618,6 +641,8 @@ function FindStep({
               <button
                 type="button"
                 className={styles.cameraRow}
+                disabled={checking !== null}
+                aria-busy={checking === camera.id}
                 onClick={() => {
                   onPick(camera);
                 }}

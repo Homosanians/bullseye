@@ -111,6 +111,7 @@ public sealed class DiscoveryStrategyTests
 
         (_, JsonElement networks, _) = await SendAsync(host.Client, HttpMethod.Get, "discovery/networks");
 
-        Assert.Equal((false, JsonValueKind.Null), (networks.GetProperty("scanOnOpen").GetBoolean(), networks.GetProperty("suggested").ValueKind));
+        // The switch is on and nothing was scanned: the wizard can say why.
+        Assert.Equal((false, JsonValueKind.Null, true), (networks.GetProperty("scanOnOpen").GetBoolean(), networks.GetProperty("suggested").ValueKind, networks.GetProperty("networkScan").GetBoolean()));
     }
 }

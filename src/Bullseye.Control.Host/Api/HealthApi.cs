@@ -93,7 +93,7 @@ public sealed class HealthReport(MediaLink link, CameraStore cameras, SettingsSt
 
         if (status is not null)
         {
-            AddCameraAlerts(alerts, status, push, known, ids);
+            AddCameraAlerts(alerts, (Wire.StatusReply)status, push, known, ids);
             if (status.Storage is { HasReachDays: true } figures && !status.Alerts.Any(alert => alert.Kind == AlertKinds.RetentionLimitNotMet))
             {
                 int totalDays = stored.ResolveGlobal().Settings.RetentionTotalDays;
@@ -129,6 +129,15 @@ public sealed class HealthReport(MediaLink link, CameraStore cameras, SettingsSt
 
         foreach (CameraRecord changed in all.Where(camera => camera.OfferedCertificate is not null))
         {
+            // Under "Require a trusted certificate" a certificate the box does not trust is refused for the
+            // setting, even the one a user trusted before: that is not a change, and trusting it again fails.
+            bool samePin = changed.Certificate is { } pin && string.Equals(pin.Sha256, changed.OfferedCertificate!.Sha256, StringComparison.Ordinal);
+            if (samePin || (changed.Certificate is null && stored.Resolve(changed.Id).Settings.TlsTrust == CameraTlsTrust.RequireTrusted))
+            {
+                alerts.Add((AlertKinds.CameraCertificateUntrusted, false, "The setting requires a certificate from an authority this box trusts, and this camera presents another one, so Bullseye does not connect to its ONVIF service. Recording goes on. Give the camera a trusted certificate, or set its certificate trust to \"Trust on first use\" in the camera's settings.", changed.Id, null));
+                continue;
+            }
+
             string message = changed.Certificate is null
                 ? "The camera presents an HTTPS certificate this box does not trust, so Bullseye does not connect to its ONVIF service. Recording goes on. Check the certificate in the camera's settings."
                 : "The camera presents another HTTPS certificate than the one you trusted, so Bullseye does not connect to its ONVIF service with it. Recording goes on. Compare the fingerprints in the camera's settings.";

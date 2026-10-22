@@ -160,7 +160,7 @@ public sealed record ScanModel(string Kind, string State, long Done, long Total,
 /// of <paramref name="Suggested"/> at once. A range set there is the one suggested.
 /// </para>
 /// </summary>
-public sealed record ScanNetworksModel(string? Suggested, IReadOnlyList<string> Networks, bool InContainer, bool Multicast = true, bool ScanOnOpen = false);
+public sealed record ScanNetworksModel(string? Suggested, IReadOnlyList<string> Networks, bool InContainer, bool Multicast = true, bool ScanOnOpen = false, bool NetworkScan = false);
 
 /// <summary>The body of <c>POST adoptions</c>: a camera found by discovery or a probe, and its ONVIF login.</summary>
 public sealed record StartAdoptionRequest(string? CameraId, string? Username, string? Password)

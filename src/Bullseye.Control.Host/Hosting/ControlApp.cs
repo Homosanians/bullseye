@@ -136,7 +136,12 @@ public static class ControlApp
         {
             HostResolver resolve = services.GetRequiredService<HostResolver>();
             CameraCertificates certificates = services.GetRequiredService<CameraCertificates>();
-            return deviceService => CameraNetwork.Handler(resolve, (_, certificate, _, errors) => certificates.Judge(deviceService, certificate, errors));
+            return deviceService =>
+            {
+                // The camera's pin and trust are read here, once; the handshake itself reads nothing.
+                CameraCertificates.CameraStanding standing = certificates.Standing(deviceService);
+                return CameraNetwork.Handler(resolve, (_, certificate, _, errors) => certificates.Judge(standing, deviceService, certificate, errors));
+            };
         });
         builder.Services.AddSingleton(services => new WsDiscoveryClient(services.GetRequiredService<ILoggerFactory>().CreateLogger<WsDiscoveryClient>()));
         builder.Services.AddSingleton<CameraDiscovery>(services => services.GetRequiredService<WsDiscoveryClient>().DiscoverAsync);
@@ -149,6 +154,7 @@ public static class ControlApp
         builder.Services.AddSingleton<OnvifPortCheck>(services => services.GetRequiredService<OnvifCameraReader>().CheckPortAsync);
         builder.Services.AddSingleton(services => new CameraCertificateWatch(
             services.GetRequiredService<CameraStore>(),
+            services.GetRequiredService<CameraCertificates>(),
             services.GetRequiredService<OnvifPortCheck>(),
             services.GetRequiredService<TimeProvider>(),
             services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.AdoptionCategory)));

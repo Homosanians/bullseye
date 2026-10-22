@@ -10,7 +10,7 @@ namespace Bullseye.Control.Host.Adoption;
 /// login and sends none. The handshake is judged like every other (<see cref="CameraCertificates"/>),
 /// which keeps what it saw; nothing is read here but whether the connection opened.
 /// </summary>
-public sealed class CameraCertificateWatch(CameraStore cameras, OnvifPortCheck check, TimeProvider time, ILogger logger) : BackgroundService
+public sealed class CameraCertificateWatch(CameraStore cameras, CameraCertificates certificates, OnvifPortCheck check, TimeProvider time, ILogger logger) : BackgroundService
 {
     /// <summary>How often the certificates are looked at.</summary>
     public static readonly TimeSpan Period = TimeSpan.FromMinutes(10);
@@ -21,21 +21,29 @@ public sealed class CameraCertificateWatch(CameraStore cameras, OnvifPortCheck c
     /// <summary>Asks every HTTPS camera once, one after the other: a box has a few of them.</summary>
     public async Task CheckAsync(CancellationToken cancellation)
     {
-        foreach (CameraRecord camera in cameras.List())
+        try
         {
-            if (camera.DeviceService is not { Scheme: "https" } service)
+            foreach (CameraRecord camera in cameras.List())
             {
-                continue;
-            }
+                if (camera.DeviceService is not { Scheme: "https" } service)
+                {
+                    continue;
+                }
 
-            try
-            {
-                await check(service, cancellation).ConfigureAwait(false);
+                try
+                {
+                    await check(service, cancellation).ConfigureAwait(false);
+                }
+                catch (CameraAddressRefusedException)
+                {
+                    // Its address is no longer on a local network; nothing is sent to it.
+                }
             }
-            catch (CameraAddressRefusedException)
-            {
-                // Its address is no longer on a local network; nothing is sent to it.
-            }
+        }
+        finally
+        {
+            // What the handshakes saw is written now, not left to whoever asks next.
+            certificates.Flush();
         }
     }
 

@@ -413,9 +413,17 @@ export interface MockControlPlane {
    * (`camera-certificate-changed`), for tests and the demo.
    */
   changeDeviceCertificate(cameraId: string): void;
+  /**
+   * Makes the box refuse the certificate a camera has pinned, because the camera's setting requires
+   * a trusted one: the device "offers" the very certificate it has, and health warns
+   * `camera-certificate-untrusted`, not a change.
+   */
+  refuseDeviceCertificate(cameraId: string): void;
 }
 
 /** What the server says for the camera alerts the mock raises, without naming any address. */
+const CERTIFICATE_KINDS = new Set(['camera-certificate-changed', 'camera-certificate-untrusted']);
+
 const ALERT_MESSAGES: Readonly<Record<string, string>> = {
   'camera-needs-login':
     'The login of this camera cannot be opened. It is not recorded until its login is entered again.',
@@ -709,7 +717,7 @@ export function createMockControlPlane(now: number = Date.now()): MockControlPla
       found.certificate = offered;
       found.offeredCertificate = null;
       cameraAlerts = cameraAlerts.filter(
-        (alert) => !(alert.cameraId === id && alert.kind === 'camera-certificate-changed'),
+        (alert) => !(alert.cameraId === id && CERTIFICATE_KINDS.has(alert.kind)),
       );
       return ok(200, found);
     },
@@ -890,6 +898,7 @@ export function createMockControlPlane(now: number = Date.now()): MockControlPla
         inContainer: true,
         multicast: settingsStore.globalValue('discovery.multicast') !== false,
         scanOnOpen: settingsStore.globalValue('discovery.network_scan') === true,
+        networkScan: settingsStore.globalValue('discovery.network_scan') === true,
       });
     },
 
@@ -1270,6 +1279,25 @@ export function createMockControlPlane(now: number = Date.now()): MockControlPla
     setDeviceStatus: (cameraId, status) => {
       const found = findDevice(cameraId);
       if (found) found.status = status;
+    },
+    refuseDeviceCertificate: (cameraId) => {
+      const found = findDevice(cameraId);
+      if (!found) return;
+      found.certificate ??= MOCK_CAMERA_CERTIFICATE;
+      found.offeredCertificate = found.certificate;
+      cameraAlerts = [
+        ...cameraAlerts.filter(
+          (alert) => alert.cameraId !== cameraId || !CERTIFICATE_KINDS.has(alert.kind),
+        ),
+        {
+          kind: 'camera-certificate-untrusted',
+          severity: 'warning',
+          message:
+            'The setting requires a certificate from an authority this box trusts, and this camera presents another one, so Bullseye does not connect to its ONVIF service. Recording goes on. Give the camera a trusted certificate, or set its certificate trust to "Trust on first use" in the camera\'s settings.',
+          cameraId,
+          since: new Date(now).toISOString(),
+        },
+      ];
     },
     changeDeviceCertificate: (cameraId) => {
       const found = findDevice(cameraId);

@@ -177,7 +177,8 @@ export function isScanNetworks(value: unknown): value is ScanNetworks {
     value.networks.every(isString) &&
     typeof value.inContainer === 'boolean' &&
     (value.multicast === undefined || typeof value.multicast === 'boolean') &&
-    (value.scanOnOpen === undefined || typeof value.scanOnOpen === 'boolean')
+    (value.scanOnOpen === undefined || typeof value.scanOnOpen === 'boolean') &&
+    (value.networkScan === undefined || typeof value.networkScan === 'boolean')
   );
 }
 
