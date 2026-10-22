@@ -89,6 +89,46 @@ public sealed class AppliedConfigurationFileTests : IDisposable
     }
 
     [Fact]
+    public void The_retention_strategy_and_the_share_and_the_cap_survive_a_restart()
+    {
+        AppliedConfigurationFile file = File();
+        CoreConfiguration saved = Sample() with
+        {
+            RetentionStrategy = Bullseye.Media.Retention.RetentionStrategy.Space,
+            GlobalRetention = CoreConfiguration.DefaultRetention with { HighQualityShare = 60, MaxDays = 90 },
+        };
+
+        file.Save(saved);
+        CoreConfiguration loaded = file.Load(out bool unreadable)!;
+
+        Assert.False(unreadable);
+        Assert.Equal(Bullseye.Media.Retention.RetentionStrategy.Space, loaded.RetentionStrategy);
+        Assert.Equal((60, 90), (loaded.GlobalRetention.HighQualityShare, loaded.GlobalRetention.MaxDays));
+    }
+
+    [Fact]
+    public void A_file_saved_before_the_strategy_existed_still_loads_and_deletes_by_days()
+    {
+        // Saved by the release that had no strategy: none of its three new members is in the text. Not loading it
+        // would leave the box recording nothing until the control plane speaks, so it must load.
+        var box = new SecretBox(Key, SecretPurposes.AppliedConfiguration);
+        File().Save(Sample() with { RetentionStrategy = Bullseye.Media.Retention.RetentionStrategy.Space });
+        string json = Encoding.UTF8.GetString(box.Open(System.IO.File.ReadAllBytes(FilePath), []));
+        string old = System.Text.RegularExpressions.Regex.Replace(json, ",\"(Strategy|HighQualityShare|MaxDays)\":[^,}\\]]*", string.Empty);
+        Assert.DoesNotContain("HighQualityShare", old, StringComparison.Ordinal);
+        Assert.DoesNotContain("\"Strategy\"", old, StringComparison.Ordinal);
+        System.IO.File.WriteAllBytes(FilePath, box.Seal(Encoding.UTF8.GetBytes(old), []));
+
+        CoreConfiguration? loaded = File().Load(out bool unreadable);
+
+        Assert.False(unreadable);
+        Assert.NotNull(loaded);
+        Assert.Equal(Bullseye.Media.Retention.RetentionStrategy.Days, loaded.RetentionStrategy);
+        Assert.Equal(30, loaded.Cameras[0].Retention.HighQualityShare);
+        Assert.Null(loaded.Cameras[0].Retention.MaxDays);
+    }
+
+    [Fact]
     public void A_file_of_another_format_loads_nothing()
     {
         // What a newer release would write: the same content under another format number.

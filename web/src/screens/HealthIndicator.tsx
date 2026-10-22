@@ -17,9 +17,10 @@ const gigabytes = (bytes: number) => `${Math.round(bytes / 1e9)} GB`;
 /** The words beside the dot: none when all is well, its short label for one problem, a count for more. */
 function shortReason(health: Health | null): string {
   if (health === null) return 'unknown';
-  const [first, ...more] = health.alerts;
+  // An info alert is worth knowing and is no problem: it is in the details and not in the top bar.
+  const [first, ...more] = health.alerts.filter((alert) => alert.severity !== 'info');
   if (first === undefined) return 'all good';
-  return more.length === 0 ? healthLabel(first.kind) : `${health.alerts.length} problems`;
+  return more.length === 0 ? healthLabel(first.kind) : `${more.length + 1} problems`;
 }
 
 /**
@@ -81,7 +82,7 @@ export function HealthIndicator({ pollMs = 15_000 }: { pollMs?: number }) {
 
   const storage = health?.storage ?? null;
   const reason = shortReason(health);
-  const quiet = health !== null && health.alerts.length === 0;
+  const quiet = health !== null && health.alerts.every((alert) => alert.severity === 'info');
   const tone = health === null ? 'warning' : TONE[health.status];
 
   return (
@@ -131,7 +132,7 @@ export function HealthIndicator({ pollMs = 15_000 }: { pollMs?: number }) {
                 {gigabytes(storage.usedBytes)} of {gigabytes(storage.limitBytes)} used
                 {storage.limitedByFreeSpace ? ' (limited by free space)' : ''}
               </p>
-              {storage.reachDays !== null && (
+              {storage.strategy === 'days' && storage.reachDays !== null && (
                 <p className={styles.healthFact}>
                   {storage.reachDays >= storage.totalDays
                     ? `${storage.totalDays} days fit.`

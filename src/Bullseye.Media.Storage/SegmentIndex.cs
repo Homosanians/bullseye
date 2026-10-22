@@ -22,6 +22,20 @@ public readonly record struct TimeRange(DateTimeOffset Start, DateTimeOffset End
 /// <summary>The footage of one stream from the start of its oldest segment to the end of its newest.</summary>
 public readonly record struct FootageExtent(StreamRole Stream, DateTimeOffset Oldest, DateTimeOffset Newest);
 
+/// <summary>
+/// What one stream's closed rows add up to, and what part of it was written lately (<see cref="SegmentIndex.StreamUsage"/>).
+/// <paramref name="WindowBytes"/> and <paramref name="WindowFirst"/> are of the rows that start at or after the moment asked for.
+/// </summary>
+public readonly record struct StreamUsage(
+    string CameraId,
+    StreamRole Stream,
+    long Segments,
+    long Bytes,
+    DateTimeOffset? Oldest,
+    DateTimeOffset? NewestEnd,
+    long WindowBytes,
+    DateTimeOffset? WindowFirst);
+
 /// <summary>Why footage that reached the recorder was not stored. The numbers are stored in the index: never change one.</summary>
 public enum DropCause
 {
@@ -974,6 +988,109 @@ public sealed class SegmentIndex : IDisposable
     {
         ArgumentNullException.ThrowIfNull(store);
         return DurationOf(store, id);
+    }
+
+    private int _streamUsageReads;
+
+    /// <summary>How many times <see cref="StreamUsage"/> has read the streams. For tests that pin how often a pass pays for it.</summary>
+    public int StreamUsageReads => Volatile.Read(ref _streamUsageReads);
+
+    /// <summary>
+    /// For every stream that has a closed row: its rows and bytes, the oldest start and the newest end of its footage,
+    /// and the bytes and first start of the rows that start at or after <paramref name="since"/>. The bytes of a stream
+    /// are a read of all its rows along the key (the table is clustered on it): milliseconds for a few hundred thousand
+    /// rows, and no more than the stream has. The rest are searches of the key and a read of the rows since.
+    /// Open segments, and closed ones whose row is not written yet, are not in it.
+    /// </summary>
+    public IReadOnlyList<StreamUsage> StreamUsage(DateTimeOffset since)
+    {
+        Interlocked.Increment(ref _streamUsageReads);
+        long sinceMs = since.ToUnixTimeMilliseconds();
+        var usage = new List<StreamUsage>();
+        foreach ((string camera, StreamRole stream) in ClosedStreams())
+        {
+            long number = StreamNumber(stream);
+            long segments = 0;
+            long bytes = 0;
+            long windowBytes = 0;
+            long? windowFirst = null;
+            DateTimeOffset? oldest = null;
+            DateTimeOffset? newestEnd = null;
+            SqliteConnection connection = RentReader();
+            try
+            {
+                using (SqliteCommand command = Command(connection, SegmentIndexSql.StreamSum))
+                {
+                    command.Parameters.AddWithValue("$camera", camera);
+                    command.Parameters.AddWithValue("$stream", number);
+                    using SqliteDataReader reader = command.ExecuteReader();
+                    if (reader.Read())
+                    {
+                        segments = reader.GetInt64(0);
+                        bytes = reader.GetInt64(1);
+                    }
+                }
+
+                using (SqliteCommand command = Command(connection, SegmentIndexSql.StreamSince))
+                {
+                    command.Parameters.AddWithValue("$camera", camera);
+                    command.Parameters.AddWithValue("$stream", number);
+                    command.Parameters.AddWithValue("$since", sinceMs);
+                    using SqliteDataReader reader = command.ExecuteReader();
+                    if (reader.Read())
+                    {
+                        windowBytes = reader.GetInt64(0);
+                        windowFirst = reader.IsDBNull(1) ? null : reader.GetInt64(1);
+                    }
+                }
+
+                using (SqliteCommand command = Command(connection, SegmentIndexSql.Oldest))
+                {
+                    command.Parameters.AddWithValue("$camera", camera);
+                    command.Parameters.AddWithValue("$stream", number);
+                    if (command.ExecuteScalar() is long start)
+                    {
+                        oldest = DateTimeOffset.FromUnixTimeMilliseconds(start);
+                    }
+                }
+
+                long? newestStart;
+                using (SqliteCommand command = Command(connection, SegmentIndexSql.Newest))
+                {
+                    command.Parameters.AddWithValue("$camera", camera);
+                    command.Parameters.AddWithValue("$stream", number);
+                    newestStart = command.ExecuteScalar() as long?;
+                }
+
+                if (newestStart is { } latest)
+                {
+                    using SqliteCommand command = Command(connection, SegmentIndexSql.NewestEnd);
+                    command.Parameters.AddWithValue("$camera", camera);
+                    command.Parameters.AddWithValue("$stream", number);
+                    command.Parameters.AddWithValue("$low", latest - MaxSegmentMs);
+                    if (command.ExecuteScalar() is long endTicks)
+                    {
+                        newestEnd = DateTimeOffset.UnixEpoch.AddTicks(endTicks * 1000 / 9);
+                    }
+                }
+            }
+            finally
+            {
+                ReturnReader(connection);
+            }
+
+            usage.Add(new StreamUsage(
+                camera,
+                stream,
+                segments,
+                bytes,
+                oldest,
+                newestEnd,
+                windowBytes,
+                windowFirst is { } first ? DateTimeOffset.FromUnixTimeMilliseconds(first) : null));
+        }
+
+        return usage;
     }
 
     /// <summary>

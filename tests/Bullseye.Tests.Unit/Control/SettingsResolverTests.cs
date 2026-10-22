@@ -23,6 +23,7 @@ public class SettingsResolverTests
     private static readonly SlowDiskPriority[] Priorities = [SlowDiskPriority.ProtectHighQuality, SlowDiskPriority.Equal, SlowDiskPriority.ProtectHighQuality];
     private static readonly LiveQuality[] Qualities = [LiveQuality.High, LiveQuality.Low, LiveQuality.High];
     private static readonly CameraTlsTrust[] Trusts = [CameraTlsTrust.RequireTrusted, CameraTlsTrust.TrustOnFirstUse, CameraTlsTrust.RequireTrusted];
+    private static readonly RetentionStrategy[] Strategies = [RetentionStrategy.Days, RetentionStrategy.Space, RetentionStrategy.Days];
 
     private static readonly Dictionary<string, Probe> Probes = new Probe[]
     {
@@ -54,6 +55,9 @@ public class SettingsResolverTests
         new(SettingCatalog.Multicast, (l, n) => l with { Multicast = n == 2 }, s => s.Multicast, n => n == 2),
         new(SettingCatalog.NetworkScan, (l, n) => l with { NetworkScan = n != 2 }, s => s.NetworkScan, n => n != 2),
         new(SettingCatalog.NetworkScanRange, (l, n) => l with { NetworkScanRange = $"192.168.{n}.0/24" }, s => s.NetworkScanRange, n => $"192.168.{n}.0/24"),
+        new(SettingCatalog.RetentionStrategy, (l, n) => l with { RetentionStrategy = Strategies[n - 1] }, s => s.RetentionStrategy, n => Strategies[n - 1]),
+        new(SettingCatalog.RetentionHighQualityShare, (l, n) => l with { RetentionHighQualityShare = 20 + n }, s => s.RetentionHighQualityShare, n => 20 + n),
+        new(SettingCatalog.RetentionMaxDays, (l, n) => l with { RetentionMaxDays = 400 + n }, s => s.RetentionMaxDays, n => 400 + n),
         new(SettingCatalog.SeamlessTiles, (l, n) => l with { SeamlessTiles = n != 2 }, s => s.SeamlessTiles, n => n != 2),
         new(SettingCatalog.LiveQuality, (l, n) => l with { LiveQuality = Qualities[n - 1] }, s => s.LiveQuality, n => Qualities[n - 1]),
     }.ToDictionary(probe => probe.Info.Path, StringComparer.Ordinal);

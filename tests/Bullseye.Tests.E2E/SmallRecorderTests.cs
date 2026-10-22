@@ -204,12 +204,12 @@ public class SmallRecorderTests(ITestOutputHelper output)
         // The limit in force is the one set, less the recorder's margin for what is being written.
         long limit = storage.GetProperty("limitBytes").GetInt64();
         Assert.True(limit <= SpaceLimit && limit > SpaceLimit * 0.95, health.GetRawText());
-        // The camera writes some 25 GB a day: 4 GiB holds less than the 30 days asked for, which health
-        // says, and must say only when its own figures show it.
-        bool shortOfTarget = storage.GetProperty("reachDays").ValueKind == JsonValueKind.Number
-            && storage.GetProperty("reachDays").GetDouble() < storage.GetProperty("totalDays").GetInt32();
+        // The camera writes some 25 GB a day, so 4 GiB holds less than a day. The default retention is the automatic one (decision
+        // 42): the box manages the proportion, so "not enough space for the days asked" is never said; what health may say is the
+        // info alert that the low quality history is short, and only once the camera has an hour of data to measure.
+        Assert.Equal("space", storage.GetProperty("strategy").GetString());
         Assert.All(health.GetProperty("alerts").EnumerateArray(), alert => Assert.True(
-            alert.GetProperty("kind").GetString() == "retention-target-not-met" && alert.GetProperty("severity").GetString() == "warning" && shortOfTarget,
+            alert.GetProperty("kind").GetString() == "retention-short-history" && alert.GetProperty("severity").GetString() == "info",
             health.GetRawText()));
 
         Step("a live socket lives no longer than its session: signing out closes it with 4401");

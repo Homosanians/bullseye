@@ -50,6 +50,12 @@ public sealed record CoreConfiguration(
     CameraRetention GlobalRetention,
     IReadOnlyList<CoreCamera> Cameras)
 {
+    /// <summary>
+    /// How footage ages out (<c>retention.strategy</c>). Days unless the control plane says otherwise: a sender, or a
+    /// saved file, that predates the strategy means the one that deletes by days.
+    /// </summary>
+    public RetentionStrategy RetentionStrategy { get; init; } = RetentionStrategy.Days;
+
     /// <summary>The built-in retention: 30 days for everything, the high/low quality feature off.</summary>
     public static CameraRetention DefaultRetention { get; } = new() { TotalDays = 30, Tiered = false, HighQualityDays = null, EventDays = null };
 

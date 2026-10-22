@@ -33,9 +33,9 @@ export const test = base.extend<{ offlineRules: undefined }>({
 
 export { expect };
 
-/** Opens the Devices screen and waits for the table. */
-export async function openDevices(page: Page): Promise<Locator> {
-  await page.goto('./#/devices');
+/** Opens the Devices screen and waits for the table. `search` is a query for the demo box (`?retention=days`). */
+export async function openDevices(page: Page, search = ''): Promise<Locator> {
+  await page.goto(`./${search}#/devices`);
   const table = page.getByRole('table', { name: 'Devices' });
   await expect(table).toBeVisible();
   return table;

@@ -151,6 +151,14 @@ public static class SettingsValidator
         check.Level(SettingCatalog.NetworkScanRange, layer.NetworkScanRange is not null);
         check.NetworkScanRange(layer.NetworkScanRange);
 
+        check.Level(SettingCatalog.RetentionStrategy, layer.RetentionStrategy is not null);
+        check.Defined(SettingPaths.RetentionStrategy, layer.RetentionStrategy);
+
+        check.Level(SettingCatalog.RetentionHighQualityShare, layer.RetentionHighQualityShare is not null);
+        check.Share(layer.RetentionHighQualityShare);
+
+        check.Level(SettingCatalog.RetentionMaxDays, layer.RetentionMaxDays is not null);
+        check.MaxDays(layer.RetentionMaxDays?.Value);
         check.Level(SettingCatalog.SeamlessTiles, layer.SeamlessTiles is not null);
 
         check.Level(SettingCatalog.LiveQuality, layer.LiveQuality is not null);
@@ -389,6 +397,28 @@ public static class SettingsValidator
                 Add(path, string.Create(
                     CultureInfo.InvariantCulture,
                     $"Must be between {SettingLimits.MinRetentionDays} and {SettingLimits.MaxRetentionDays} days."));
+            }
+        }
+
+        /// <summary><c>retention.high_quality_share</c>: from 10 to 90 percent, as the planner takes it.</summary>
+        public void Share(int? value)
+        {
+            if (value is int given && (given < RetentionLimits.MinHighQualityShare || given > RetentionLimits.MaxHighQualityShare))
+            {
+                Add(SettingPaths.RetentionHighQualityShare, string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"Must be between {RetentionLimits.MinHighQualityShare} and {RetentionLimits.MaxHighQualityShare} percent."));
+            }
+        }
+
+        /// <summary><c>retention.max_days</c>: from 1 to 3650 days, as the planner takes it.</summary>
+        public void MaxDays(int? value)
+        {
+            if (value is int given && (given < RetentionLimits.MinDays || given > RetentionLimits.MaxCapDays))
+            {
+                Add(SettingPaths.RetentionMaxDays, string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"Must be between {RetentionLimits.MinDays} and {RetentionLimits.MaxCapDays} days."));
             }
         }
 

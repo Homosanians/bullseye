@@ -1,0 +1,300 @@
+import { useEffect, useMemo, useState } from 'react';
+import { useApi } from '../../api/context';
+import type { Health, StreamEstimate } from '../../api/types';
+import { NumberField } from '../../components/NumberField';
+import { SettingRow } from '../../components/SettingRow';
+import { Slider } from '../../components/Slider';
+import { Switch } from '../../components/Switch';
+import { Table, type TableColumn } from '../../components/Table';
+import { formatLastEvent } from '../format';
+import { caption, current, parseNumber, type Layer } from './fields';
+import { AGE_LIMIT_INFO, BALANCE_INFO } from './retentionText';
+import { DEFAULT_SHARE, formatHistory, previewHistory } from './retentionPreview';
+import styles from './settings.module.css';
+import type { SettingsScope } from './useSettingsScope';
+
+const SHARE_PATH = 'retention.high_quality_share';
+const MAX_DAYS_PATH = 'retention.max_days';
+
+/** "30% high quality, about 4 days": the slider's value, read out and shown. */
+function shareText(
+  share: number,
+  streams: readonly StreamEstimate[] | null,
+  shareOf?: (cameraId: string) => number | undefined,
+): string {
+  const high = streams ? previewHistory(streams, share, shareOf).high : null;
+  return high === null
+    ? `${share}% high quality`
+    : `${share}% high quality, about ${formatHistory(high)}`;
+}
+
+/**
+ * The slider between "Longer history" and "Higher quality": the share of a camera's space kept for
+ * its main stream. While it moves, the estimate under it is worked out again from what the cameras
+ * write (the totals across cameras, every camera taken at the share asked).
+ */
+function BalanceSetting({
+  scope,
+  layer,
+  streams,
+  shareOf,
+}: {
+  scope: SettingsScope;
+  layer: Layer;
+  streams: readonly StreamEstimate[] | null;
+  shareOf?: (cameraId: string) => number | undefined;
+}) {
+  const stored = scope.stored(SHARE_PATH);
+  if (!stored) return null;
+  const value = current(scope, SHARE_PATH);
+  const share = typeof value === 'number' ? value : DEFAULT_SHARE;
+  const preview = streams ? previewHistory(streams, share, shareOf) : null;
+  return (
+    <SettingRow
+      label="History or quality"
+      labelFor="group"
+      info={BALANCE_INFO}
+      path={SHARE_PATH}
+      error={scope.errors[SHARE_PATH]}
+      {...caption(scope, layer, SHARE_PATH, 'History or quality', (shown) =>
+        typeof shown === 'number' ? `${shown}% for high quality` : 'the default',
+      )}
+    >
+      {(ids) => (
+        <div className={styles.balance}>
+          <div className={styles.balanceEnds} aria-hidden="true">
+            <span>Longer history</span>
+            <span>Higher quality</span>
+          </div>
+          <Slider
+            layout="inline"
+            label="History or quality"
+            min={10}
+            max={90}
+            step={5}
+            value={share}
+            formatValue={(next) => shareText(next, streams, shareOf)}
+            aria-describedby={ids.describedBy}
+            aria-invalid={ids.invalid ? true : undefined}
+            onChange={(next) => {
+              scope.setDraft(SHARE_PATH, { text: String(next), wire: next, complete: true });
+            }}
+          />
+          {layer === 'global' && (
+            <p className={styles.preview}>
+              {preview && preview.high !== null && preview.low !== null
+                ? `High quality ≈ ${formatHistory(preview.high)} · Low quality ≈ ${formatHistory(preview.low)}`
+                : 'Estimating… the box measures what the cameras record for an hour first.'}
+            </p>
+          )}
+        </div>
+      )}
+    </SettingRow>
+  );
+}
+
+/** "Never keep footage longer than N days": off, or a number of days; the disk decides the rest. */
+function AgeLimit({ scope, layer }: { scope: SettingsScope; layer: Layer }) {
+  const stored = scope.stored(MAX_DAYS_PATH);
+  if (!stored) return null;
+  const value = current(scope, MAX_DAYS_PATH);
+  const edit = scope.draft[MAX_DAYS_PATH];
+  // As the event days are: an edit decides by its kind (an emptied field stays a field), else what is stored.
+  const on = edit && !edit.inherit ? edit.text !== undefined : value !== null;
+  const text = edit?.text ?? (typeof value === 'number' ? String(value) : '');
+  return (
+    <SettingRow
+      label="Age limit"
+      labelFor="group"
+      info={AGE_LIMIT_INFO}
+      path={MAX_DAYS_PATH}
+      error={scope.errors[MAX_DAYS_PATH]}
+      {...caption(scope, layer, MAX_DAYS_PATH, 'Age limit', (shown) =>
+        typeof shown === 'number' ? `${shown} days` : 'no limit',
+      )}
+    >
+      {(ids) => (
+        <div className={styles.inline}>
+          <Switch
+            label="Never keep footage longer than"
+            checked={on}
+            invalid={ids.invalid}
+            describedBy={ids.describedBy}
+            onChange={(next) => {
+              scope.setDraft(
+                MAX_DAYS_PATH,
+                next ? { text: '365', wire: 365, complete: true } : { wire: null, complete: true },
+              );
+            }}
+          />
+          {on && (
+            <NumberField
+              label="Age limit in days"
+              hideLabel
+              unit="days"
+              min={1}
+              max={3650}
+              value={text}
+              invalid={ids.invalid}
+              describedBy={ids.describedBy}
+              onChange={(next) => {
+                const days = parseNumber(next);
+                scope.setDraft(MAX_DAYS_PATH, { text: next, wire: days, complete: days !== null });
+              }}
+            />
+          )}
+        </div>
+      )}
+    </SettingRow>
+  );
+}
+
+interface CameraHistory {
+  cameraId: string;
+  main: StreamEstimate | undefined;
+  sub: StreamEstimate | undefined;
+}
+
+function estimateText(stream: StreamEstimate | undefined): string {
+  if (stream === undefined) return '–';
+  if (stream.settled) return 'Not recording';
+  return stream.estimatedDays === null ? 'Estimating…' : `≈ ${formatHistory(stream.estimatedDays)}`;
+}
+
+/** The camera names, asked for once the table is there. */
+function useNames(enabled: boolean): ReadonlyMap<string, string> {
+  const api = useApi();
+  const [names, setNames] = useState<ReadonlyMap<string, string>>(new Map());
+  useEffect(() => {
+    if (!enabled) return;
+    let alive = true;
+    api.listDevices().then(
+      (devices) => {
+        if (alive) setNames(new Map(devices.map((device) => [device.id, device.name])));
+      },
+      () => undefined,
+    );
+    return () => {
+      alive = false;
+    };
+  }, [api, enabled]);
+  return names;
+}
+
+/**
+ * The shares cameras set for themselves, by camera id: the slider is the box's, and a camera that has its own is not moved
+ * by it. Asked of each camera once the estimates are there.
+ */
+function useCameraShares(cameraIds: readonly string[]): ReadonlyMap<string, number> {
+  const api = useApi();
+  const [shares, setShares] = useState<ReadonlyMap<string, number>>(new Map());
+  const key = cameraIds.join('\n');
+  useEffect(() => {
+    if (key === '') return;
+    let alive = true;
+    void Promise.all(
+      key.split('\n').map((id) =>
+        api.getCameraSettings(id).then(
+          (settings) => {
+            const own = settings.values.find((value) => value.path === SHARE_PATH);
+            return own?.source === 'camera' && typeof own.value === 'number'
+              ? ([id, own.value] as const)
+              : null;
+          },
+          () => null,
+        ),
+      ),
+    ).then((found) => {
+      if (alive) setShares(new Map(found.filter((entry) => entry !== null)));
+    });
+    return () => {
+      alive = false;
+    };
+  }, [api, key]);
+  return shares;
+}
+
+/** What each camera's footage holds now: its high and low quality history, and its oldest footage. */
+function HistoryTable({ streams }: { streams: readonly StreamEstimate[] }) {
+  const names = useNames(streams.length > 0);
+  // The time the ages are counted from: when the table was drawn first.
+  const [now] = useState(() => Date.now());
+  const rows = useMemo<CameraHistory[]>(() => {
+    const ids = [...new Set(streams.map((stream) => stream.cameraId))].sort();
+    return ids.map((cameraId) => ({
+      cameraId,
+      main: streams.find((s) => s.cameraId === cameraId && s.stream === 'main'),
+      sub: streams.find((s) => s.cameraId === cameraId && s.stream === 'sub'),
+    }));
+  }, [streams]);
+  const columns = useMemo<TableColumn<CameraHistory>[]>(
+    () => [
+      { key: 'camera', header: 'Camera', render: (row) => names.get(row.cameraId) ?? row.cameraId },
+      {
+        key: 'high',
+        header: 'High quality',
+        width: 130,
+        render: (row) => estimateText(row.main),
+      },
+      { key: 'low', header: 'Low quality', width: 130, render: (row) => estimateText(row.sub) },
+      {
+        key: 'oldest',
+        header: 'Oldest footage',
+        width: 170,
+        render: (row) => {
+          const oldest = [row.main?.oldest, row.sub?.oldest]
+            .filter((at): at is string => typeof at === 'string')
+            .sort()[0];
+          return oldest === undefined ? '–' : formatLastEvent(oldest, now);
+        },
+      },
+    ],
+    [names, now],
+  );
+  return (
+    <div className={styles.historyTable}>
+      <Table
+        label="Recording history of each camera"
+        columns={columns}
+        rows={rows}
+        rowKey={(row) => row.cameraId}
+        empty="No footage yet."
+      />
+    </div>
+  );
+}
+
+/**
+ * The automatic retention's rows: the slider, under it for the whole box the
+ * estimate and each camera's history, and the optional age limit. On a camera only its own
+ * overrides: the slider and the age limit.
+ */
+export function AutomaticRetentionRows({
+  scope,
+  layer,
+  health = null,
+}: {
+  scope: SettingsScope;
+  layer: Layer;
+  health?: Health | null;
+}) {
+  const streams =
+    layer === 'global' && health?.storage?.strategy === 'space' ? health.storage.streams : null;
+  const ids = useMemo(
+    () => [...new Set((streams ?? []).map((stream) => stream.cameraId))].sort(),
+    [streams],
+  );
+  const shares = useCameraShares(ids);
+  return (
+    <>
+      <BalanceSetting
+        scope={scope}
+        layer={layer}
+        streams={streams}
+        shareOf={(cameraId) => shares.get(cameraId)}
+      />
+      {streams && streams.length > 0 && <HistoryTable streams={streams} />}
+      <AgeLimit scope={scope} layer={layer} />
+    </>
+  );
+}

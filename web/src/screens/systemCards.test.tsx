@@ -135,12 +135,48 @@ test('a storage alert turns the storage mark to a warning', async () => {
             reachDays: 41,
             totalDays: 30,
             limitedByFreeSpace: false,
+            strategy: 'days',
+            streams: [],
           },
         }),
     }),
   );
   expect(
     await within(cards).findByRole('link', { name: /^Storage needs attention\. / }),
+  ).toBeInTheDocument();
+});
+
+test('an info alert about the recording history does not turn the storage card to a warning', async () => {
+  const cards = await renderCards(
+    boxWith({
+      health: () =>
+        json(200, {
+          status: 'ok',
+          alerts: [
+            {
+              kind: 'retention-short-history',
+              severity: 'info',
+              message: 'The low quality history is under a day.',
+              cameraId: 'gate',
+              since: new Date(NOW).toISOString(),
+            },
+          ],
+          storage: {
+            limitBytes: 3.6e12,
+            usedBytes: 1.2e12,
+            filesystemBytes: 4e12,
+            reachDays: 41,
+            totalDays: 30,
+            limitedByFreeSpace: false,
+            strategy: 'space',
+            streams: [],
+          },
+        }),
+    }),
+  );
+
+  expect(
+    await within(cards).findByRole('link', { name: /^Storage working\. / }),
   ).toBeInTheDocument();
 });
 
@@ -158,6 +194,8 @@ test('a limit capped by free space is labelled on the storage card', async () =>
             reachDays: 41,
             totalDays: 30,
             limitedByFreeSpace: true,
+            strategy: 'days',
+            streams: [],
           },
         }),
     }),
@@ -382,6 +420,8 @@ test('ages, sizes and the storage line', () => {
     reachDays: 10,
     totalDays: 30,
     limitedByFreeSpace: false,
+    strategy: 'days' as const,
+    streams: [],
   };
   expect(storageLine({ ...limits, usedBytes: 0.5e12 }, false).tone).toBe('success');
   // A full limit is the recorder's normal state: it deletes the oldest footage there.

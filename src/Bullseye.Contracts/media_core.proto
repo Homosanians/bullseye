@@ -132,6 +132,25 @@ message RetentionSettings {
   // How many days footage around events is kept. Absent: events are kept no longer than
   // anything else.
   optional int32 event_days = 4;
+  // Under the space strategy only: the percent of the camera's space that is the main
+  // stream's, 10 to 90. Absent: 30. Outside 10 to 90 under the space strategy is an invalid
+  // policy (retention-policy-invalid).
+  optional int32 high_quality_percent = 5;
+  // Under the space strategy only: nothing older is kept, whatever the space, 1 to 3650 days.
+  // Absent: no cap. Outside the range under the space strategy is an invalid policy.
+  optional int32 max_days = 6;
+}
+
+// How footage ages out.
+enum RetentionStrategy {
+  // Not said: the media core deletes by days, as a sender that predates the field means.
+  RETENTION_STRATEGY_UNSPECIFIED = 0;
+  // The space limit is shared between the cameras by their measured bytes per day, and within
+  // a camera between the streams by high_quality_share.
+  RETENTION_STRATEGY_SPACE = 1;
+  // Footage is kept for total_days (and high_quality_days, event_days), and the oldest goes
+  // first when the space limit is passed.
+  RETENTION_STRATEGY_DAYS = 2;
 }
 
 // One stream of a camera: where it is pulled from and what is done with it.
@@ -197,6 +216,8 @@ message DesiredConfiguration {
   // An id that runs nothing stays absent; an id also listed in `cameras` is refused as two cameras
   // with one id. Absent: none is kept, and every camera not in `cameras` is stopped.
   repeated string kept_cameras = 10;
+  // How footage ages out. Unspecified or a value the reader does not know: by days.
+  RetentionStrategy retention_strategy = 11;
 }
 
 // What became of a configuration that was sent.
@@ -300,6 +321,9 @@ enum AlertSeverity {
   ALERT_SEVERITY_WARNING = 1;
   // Footage is being lost or cannot be kept as configured.
   ALERT_SEVERITY_ERROR = 2;
+  // Worth knowing, nothing to do about it now; the box is working as set. Added after the
+  // first revision: a reader that does not know it shows it as a warning.
+  ALERT_SEVERITY_INFO = 3;
 }
 
 // One thing that is wrong now.
@@ -308,7 +332,8 @@ message Alert {
   // stream-stopped, filesystem-unreadable, index-rebuilt, retention-policy-invalid,
   // retention-limit-not-met, retention-locked-exceeds-limit, retention-limit-unreachable,
   // retention-delete-failed, saved-configuration-unreadable, index-row-invalid,
-  // configuration-not-saved, write-queue-budget-too-small, index-incomplete. The set grows: a reader shows a kind it does not know by its
+  // configuration-not-saved, write-queue-budget-too-small, index-incomplete,
+  // retention-short-history, which is an info alert and is raised under the space strategy only. The set grows: a reader shows a kind it does not know by its
   // message and never fails on it.
   string kind = 1;
   // How bad it is.
@@ -346,6 +371,34 @@ message StorageStatus {
   // recordings location can hold beside its other data and the reserve, so limit_bytes is what it
   // can hold. retention-limit-unreachable says so as well, with the figures. Absent: false.
   bool limit_capped = 9;
+  // How footage ages out under the configuration that runs. Unspecified: a media core older than
+  // the field, which deletes by days.
+  RetentionStrategy strategy = 10;
+  // Under the space strategy: the budget and the estimated history of every stream that has
+  // footage, ordered by camera id, main before sub. Empty under days.
+  repeated StreamEstimate estimates = 11;
+}
+
+// What the space strategy gives one stream, and what follows from it.
+message StreamEstimate {
+  // The camera's id; the camera need not be configured any more.
+  string camera_id = 1;
+  // Main or sub.
+  StreamRole role = 2;
+  // The bytes the stream may hold.
+  int64 budget_bytes = 3;
+  // The bytes it holds now.
+  int64 used_bytes = 4;
+  // The measured rate of the stream over the last 24 hours, in bytes per day. Absent while the
+  // camera has less than an hour of data ("estimating"), and for a stream outside the sharing
+  // (its camera is switched off, or it wrote nothing in 24 hours).
+  optional double daily_bytes = 5;
+  // How many days of footage the budget holds at that rate. Absent when daily_bytes is.
+  optional double estimated_days = 6;
+  // The start of the oldest footage of the stream on the volume. Absent: none.
+  optional int64 oldest_unix_ms = 7;
+  // True: the stream takes no part in the sharing; its budget is what it holds.
+  bool settled = 8;
 }
 
 // What the media core runs for one camera of the configuration it applied last.

@@ -2,17 +2,19 @@ import { Info, SlidersHorizontal } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useApi } from '../../api/context';
 import type { Device } from '../../api/types';
+import { Button } from '../../components/Button';
 import { Collapsible } from '../../components/Collapsible';
 import { SettingGroup, StackedRows } from '../../components/SettingRow';
 import { SidePanel } from '../../components/SidePanel';
 import { ChoiceSetting, OnOffSetting } from './fields';
 import { SaveBar, ScopeLoading, SectionForm } from './SectionForm';
 import {
+  CAMERA_RETENTION_PATHS,
+  FIXED_DAYS_PATHS,
   LIVE_QUALITY_CHOICES,
   LIVE_QUALITY_INFO,
   RECORDING_PATHS,
   RecordingRows,
-  RETENTION_PATHS,
   RetentionRows,
   TLS_TRUST_CHOICES,
   TLS_TRUST_INFO,
@@ -23,7 +25,7 @@ import { useSettingsScope, type SettingsScope } from './useSettingsScope';
 /** Every setting a camera's Settings tab edits. */
 export const CAMERA_PANEL_PATHS = [
   ...RECORDING_PATHS,
-  ...RETENTION_PATHS,
+  ...CAMERA_RETENTION_PATHS,
   'analysis.face_recognition',
   'cameras.tls_trust',
   'liveview.quality',
@@ -85,6 +87,8 @@ export function CameraPanel({
       onSaved();
     },
   });
+  // The strategy is the box's: a camera follows it, and shows the rows that apply under it.
+  const strategy = global.stored('retention.strategy')?.value === 'days' ? 'days' : 'space';
   const count = scope.changed().length;
   const report = useRef(onDirty);
   useEffect(() => {
@@ -99,8 +103,15 @@ export function CameraPanel({
     },
     [],
   );
+  // Only the overrides that apply under the box's strategy are counted and shown; the others stay stored, and can be reset.
+  const hiddenPaths: readonly string[] =
+    strategy === 'space'
+      ? FIXED_DAYS_PATHS
+      : ['retention.high_quality_share', 'retention.max_days'];
+  const isOwn = (path: string) => scope.stored(path)?.source === 'camera';
+  const hidden = hiddenPaths.filter(isOwn);
   const overrides = CAMERA_PANEL_PATHS.filter(
-    (path) => scope.stored(path)?.source === 'camera',
+    (path) => isOwn(path) && !hiddenPaths.includes(path),
   ).length;
 
   return (
@@ -132,10 +143,24 @@ export function CameraPanel({
             Rows without a note follow the global settings; {overrides === 0 ? 'none' : overrides}{' '}
             set for this camera.
           </p>
+          {hidden.length > 0 && (
+            <p className={styles.summary}>
+              {hidden.length} {strategy === 'space' ? 'fixed-days' : 'automatic retention'} override
+              {hidden.length === 1 ? '' : 's'} not used now.{' '}
+              <Button
+                variant="link"
+                onClick={() => {
+                  for (const path of hidden) scope.reset(path);
+                }}
+              >
+                {strategy === 'space' ? 'Reset day overrides' : 'Reset automatic overrides'}
+              </Button>
+            </p>
+          )}
           <SectionForm scope={scope} name={`${device.name} settings`}>
             <div className={styles.panelForm}>
               <SettingGroup title="Retention" className={styles.panelSection}>
-                <RetentionRows scope={scope} layer="camera" />
+                <RetentionRows scope={scope} layer="camera" strategy={strategy} />
               </SettingGroup>
               <SettingGroup title="Recording" className={styles.panelSection}>
                 <RecordingRows scope={scope} layer="camera" />

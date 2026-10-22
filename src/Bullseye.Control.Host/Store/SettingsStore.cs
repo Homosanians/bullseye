@@ -147,6 +147,27 @@ public sealed class SettingsStore
             "Setting saves by outcome: refused, stale, unchanged, stored (kept, nothing for the recorder to hear) or pushed (took a configuration version).");
     }
 
+    /// <summary>
+    /// The one-time upgrade for a project decision, run at start: a box whose stored global layer sets any of the days
+    /// (<c>retention.total_days</c>, <c>tiered</c>, <c>high_quality_days</c>, <c>event_days</c>) and not the strategy chose a day
+    /// limit before the strategy existed, perhaps for a legal reason, so the strategy is stored as <c>days</c> and the limit keeps
+    /// applying. Every other box gets the default, the automatic one. Does nothing once the strategy is stored.
+    /// </summary>
+    /// <returns>True when it stored the strategy.</returns>
+    public bool KeepStoredDays()
+    {
+        StoredSettings stored = Snapshot();
+        SettingsLayer global = stored.Global;
+        bool chose = global.RetentionTotalDays is not null || global.RetentionTiered is not null
+            || global.RetentionHighQualityDays is not null || global.RetentionEventDays is not null;
+        if (global.RetentionStrategy is not null || !chose)
+        {
+            return false;
+        }
+
+        return SaveGlobal(global with { RetentionStrategy = RetentionStrategy.Days }, stored.RevisionOf(null)).IsSaved;
+    }
+
     public SettingsLayer Global() => Snapshot().Global;
 
     public SettingsLayer Camera(string cameraId)

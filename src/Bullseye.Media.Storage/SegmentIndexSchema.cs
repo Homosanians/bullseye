@@ -401,6 +401,18 @@ internal static class SegmentIndexSql
         WHERE camera = $camera AND stream = $stream AND start_ms >= $low AND duration_ticks > 0;
         """;
 
+    /// <summary>The count and the bytes of the rows of one stream: a read of every row of the stream, along the key.</summary>
+    public const string StreamSum = """
+        SELECT COUNT(*), COALESCE(SUM(size_bytes), 0) FROM segments
+        WHERE camera = $camera AND stream = $stream;
+        """;
+
+    /// <summary>The bytes and the first start of the rows of one stream that start at $since or later: a read of those rows only.</summary>
+    public const string StreamSince = """
+        SELECT COALESCE(SUM(size_bytes), 0), MIN(start_ms) FROM segments
+        WHERE camera = $camera AND stream = $stream AND start_ms >= $since;
+        """;
+
     /// <summary>The first stream that has a row, in key order.</summary>
     public const string FirstStream = "SELECT camera, stream FROM segments ORDER BY camera, stream LIMIT 1;";
 

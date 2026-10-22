@@ -20,6 +20,13 @@ public enum DeletionReason
 
     /// <summary>Its retention has not passed, but the segments do not fit the space limit.</summary>
     SpacePressure,
+
+    /// <summary>
+    /// Under the space strategy: the total was over the limit and the stream held more than its budget, so its oldest
+    /// footage goes. Footage that goes for the limit alone, with no stream over its budget, is
+    /// <see cref="SpacePressure"/>.
+    /// </summary>
+    OverBudget,
 }
 
 /// <summary>One segment to delete. The camera and the stream are part of <paramref name="Segment"/>.</summary>
@@ -118,7 +125,11 @@ public sealed record RetentionSummary(
     double? EventCutoffAgeDays,
     IReadOnlyList<CameraReach> Cameras,
     int InvalidRows,
-    long LimitBytes);
+    long LimitBytes)
+{
+    /// <summary>Under the space strategy: the budget and the estimates of every stream. Empty under days.</summary>
+    public IReadOnlyList<StreamBudget> Streams { get; init; } = [];
+}
 
 /// <summary>The segments to delete, in the order they were chosen, the alerts and the summary.</summary>
 public sealed record RetentionPlan(IReadOnlyList<Deletion> Deletions, IReadOnlyList<RetentionAlert> Alerts, RetentionSummary Summary);

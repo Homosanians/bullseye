@@ -36,6 +36,9 @@ public class SettingsComparisonTests
         [SettingPaths.Multicast] = s => s with { Multicast = false },
         [SettingPaths.NetworkScan] = s => s with { NetworkScan = true },
         [SettingPaths.NetworkScanRange] = s => s with { NetworkScanRange = "192.168.7.0/24" },
+        [SettingPaths.RetentionStrategy] = s => s with { RetentionStrategy = RetentionStrategy.Days },
+        [SettingPaths.RetentionHighQualityShare] = s => s with { RetentionHighQualityShare = 60 },
+        [SettingPaths.RetentionMaxDays] = s => s with { RetentionMaxDays = 365 },
         [SettingPaths.SeamlessTiles] = s => s with { SeamlessTiles = true },
         [SettingPaths.LiveQuality] = s => s with { LiveQuality = LiveQuality.Low },
     };
