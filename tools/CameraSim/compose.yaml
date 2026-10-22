@@ -31,6 +31,9 @@
 #                      on 8591 (CAMERASIM_ONVIF_HTTPS_PUBLISH) so as not to meet a box on 8443.
 #                      CAMERASIM_ONVIF_HTTPS_CERTIFICATE=second presents another one, as does a POST
 #                      to /camerasim/https-certificate/second (and /first goes back)
+#     8444  dahua      a Dahua-shaped camera over HTTPS (the https camera's certificates): one H.265 main
+#                      profile, stream address cam/realmonitor?channel=1&subtype=0&unicast=true&proto=Onvif;
+#                      published on 8592 (CAMERASIM_ONVIF_DAHUA_PUBLISH)
 #     8899  moved      cam1 again, on a port cameras use other than 80 (not in the range above;
 #                      CAMERASIM_ONVIF_MOVED_PUBLISH moves where it is published on the host)
 #
@@ -65,6 +68,7 @@ services:
       - "${CAMERASIM_BIND:-127.0.0.1}:${CAMERASIM_ONVIF_PORTS:-8581-8590}:8581-8590"
       - "${CAMERASIM_BIND:-127.0.0.1}:${CAMERASIM_ONVIF_MOVED_PUBLISH:-8899}:8899"
       - "${CAMERASIM_BIND:-127.0.0.1}:${CAMERASIM_ONVIF_HTTPS_PUBLISH:-8591}:8443"
+      - "${CAMERASIM_BIND:-127.0.0.1}:${CAMERASIM_ONVIF_DAHUA_PUBLISH:-8592}:8444"
     volumes:
       - ./mediamtx.yml:/mediamtx.yml:ro
       - media:/media:ro

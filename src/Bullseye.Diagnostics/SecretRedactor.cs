@@ -149,6 +149,7 @@ public static partial class SecretRedactor
         ArgumentNullException.ThrowIfNull(address);
         return !string.IsNullOrEmpty(address.UserInfo)
             || StreamLogin.HasStrayPlaceholder(address.OriginalString)
+            || StreamLogin.HoldsAuthBasicLogin(address.OriginalString)
             || HoldsPasswordParameter(StreamLogin.WithoutPlaceholders(address.OriginalString))
             || HoldsRawAt(address.OriginalString);
     }
@@ -185,7 +186,15 @@ public static partial class SecretRedactor
                 end++;
             }
 
-            int last = end > start ? text.LastIndexOf('@', end - 1, end - start) : -1;
+            // The user info ends at the last '@' ahead of the first login key of a path or query (user=, password=
+            // ...), or at the last '@' of the word when there is none. An '@' after that key belongs to the login
+            // written there, whose value is masked in place. Over-redacting is fine; leaking is not.
+            int last = end > start ? UserInfoEnd(text.Substring(start, end - start)) : -1;
+            if (last >= 0)
+            {
+                last += start;
+            }
+
             if (last >= 0)
             {
                 result.Append(text, copied, start - copied);
@@ -197,6 +206,84 @@ public static partial class SecretRedactor
         }
 
         return result.Append(text, copied, text.Length - copied).ToString();
+    }
+
+    /// <summary>
+    /// Where the user info of an address (the text after "://" up to white space) ends: the index of its last '@', or -1.
+    /// It ends at the last '@' ahead of the first login key of a path or query (user=, password= ...), or at the last '@' of the
+    /// word when there is no key. An '@' after that key belongs to the login written there, whose value is masked in place.
+    /// When no '@' stands ahead of the key, and what stands ahead of the first '/' is a user name and a password (<c>user:Yw8</c>,
+    /// with a ':' that no port follows), the password held a raw '/', and the key text after it is part of it: the user info ends
+    /// at the last '@'. Over-redacting is fine; leaking is not.
+    /// </summary>
+    internal static int UserInfoEnd(string word)
+    {
+        ArgumentNullException.ThrowIfNull(word);
+        int key = FirstLoginKey(word);
+        int limit = key >= 0 ? key : word.Length;
+        int last = limit > 0 ? word.LastIndexOf('@', limit - 1) : -1;
+        int slash = word.IndexOf('/', StringComparison.Ordinal);
+        if (last < 0 && slash > 0 && key > slash)
+        {
+            string ahead = word[..slash];
+            int colon = ahead.LastIndexOf(':');
+            bool port = colon >= 0 && colon + 1 < ahead.Length && ahead[(colon + 1)..].All(char.IsAsciiDigit);
+            if (colon >= 0 && !port && !ahead.Contains('@', StringComparison.Ordinal) && !ahead.StartsWith('['))
+            {
+                last = word.LastIndexOf('@');
+            }
+        }
+
+        return last;
+    }
+
+    [GeneratedRegex("(?<![A-Za-z0-9])(user|username|usr|login|loginuse|account|password|passwd|pwd|pass|psw|pswd|loginpas)\\s*[=:]", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, 1000)]
+    private static partial Regex LoginKeyPattern();
+
+    /// <summary>
+    /// Where the first login key of a path or query begins in a word (an address up to white space): <c>user=</c>, <c>password=</c> ...
+    /// or an <c>authbasic</c> whose value is no flag; -1 when there is none. A key counts only where a path or query login
+    /// can stand: right after a '/', or after '?', '&amp;', ';' or '_' once a '/' has been seen. So a user name that is
+    /// itself called like a key (<c>rtsp://my_password=x:pw@host</c>) does not end the user info early.
+    /// </summary>
+    internal static int FirstLoginKey(string word)
+    {
+        ArgumentNullException.ThrowIfNull(word);
+        int first = -1;
+        try
+        {
+            foreach (Match match in LoginKeyPattern().Matches(word))
+            {
+                if (CanStartLogin(word, match.Index))
+                {
+                    first = match.Index;
+                    break;
+                }
+            }
+
+            int basic = StreamLogin.FirstAuthBasicValue(word);
+            if (basic >= 0 && CanStartLogin(word, basic) && (first < 0 || basic < first))
+            {
+                first = basic;
+            }
+        }
+        catch (RegexMatchTimeoutException)
+        {
+            // Better to cut too little here than to hang; the masks that follow still take every key.
+        }
+
+        return first;
+    }
+
+    private static bool CanStartLogin(string word, int index)
+    {
+        if (index == 0)
+        {
+            return false;
+        }
+
+        char before = word[index - 1];
+        return before == '/' || (before is '?' or '&' or ';' or '_' && word.AsSpan(0, index).Contains('/'));
     }
 
     private sealed record Scan(List<(int Start, int End)> Secrets, List<(int Start, int End)> Users);
@@ -227,6 +314,12 @@ public static partial class SecretRedactor
 
             int next = j;
             NameKind kind = Classify(d.AsSpan(i, j - i), out bool authName, out bool userName);
+            if (kind == NameKind.None && d.AsSpan(i, j - i).Equals("authbasic", StringComparison.OrdinalIgnoreCase) && StreamLogin.FirstAuthBasicValue(new string(d, i, Math.Min(n - i, 600))) == 0)
+            {
+                // Dahua's authbasic may hold Base64(user:password); only its flag form (64) and the box's placeholder are harmless.
+                kind = NameKind.Plain;
+            }
+
             if (kind != NameKind.None || userName)
             {
                 int p = j;
@@ -285,7 +378,9 @@ public static partial class SecretRedactor
         while (p < d.Length)
         {
             char c = d[p];
-            if (char.IsWhiteSpace(c) || (c == '"' && EndsString(d, p)) || c is '&' or ';' or '/' or '?' or '#' || (c == '_' && StartsParameter(d, p + 1, allowDigits: false)))
+            // As for a password: only a known key (or another secret) ends the name, in a query as in a path, so a
+            // user name with a raw '&amp;' or ';' in it is masked whole.
+            if (char.IsWhiteSpace(c) || (c == '"' && EndsString(d, p)) || c is '/' or '?' or '#' || (c is '&' or ';' && StartsKnownParameter(d, p + 1, allowDigits: true)) || (c == '_' && StartsKnownParameter(d, p + 1, allowDigits: false)))
             {
                 break;
             }
@@ -405,8 +500,8 @@ public static partial class SecretRedactor
                 }
             }
             else if (c is '/' or '?' or '#'
-                || (c is '&' or ';' && StartsParameter(d, p + 1, allowDigits: true))
-                || (c == '_' && StartsParameter(d, p + 1, allowDigits: false)))
+                || (c is '&' or ';' && StartsKnownParameter(d, p + 1, allowDigits: true))
+                || (c == '_' && StartsKnownParameter(d, p + 1, allowDigits: false)))
             {
                 return p;
             }
@@ -455,6 +550,20 @@ public static partial class SecretRedactor
         }
 
         return -1;
+    }
+
+    /// <summary>True when "name=" begins at <paramref name="from"/> and the name is a login name or a parameter a stream path is known to carry (<see cref="StreamLogin.IsPathKey"/>): where a value in a path ends, as <see cref="StreamLogin.Take"/> reads it.</summary>
+    private static bool StartsKnownParameter(char[] d, int from, bool allowDigits)
+    {
+        int p = from;
+        while (p < d.Length && (char.IsAsciiLetter(d[p]) || (allowDigits && (char.IsAsciiDigit(d[p]) || d[p] is '_' or '-' or '.'))))
+        {
+            p++;
+        }
+
+        // A name that is itself a secret ends the value too, so that it is found as a secret of its own and not swallowed into this one.
+        return p > from && p < d.Length && d[p] == '='
+            && (StreamLogin.IsPathKey(new string(d, from, p - from)) || Classify(d.AsSpan(from, p - from), out _, out _) != NameKind.None);
     }
 
     /// <summary>True when "name=" begins at <paramref name="from"/>.</summary>

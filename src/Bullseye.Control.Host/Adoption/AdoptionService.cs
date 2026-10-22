@@ -238,7 +238,9 @@ public sealed class AdoptionService(IMediaCore media, CameraStore cameras, Media
             Forget(oldest.Id, "too many adoptions were open");
         }
 
-        (string main, string sub) = StreamRoleDefaults.Choose([.. profiles.Select(profile => (profile.Token, profile.Width, profile.Height))]);
+        // A profile whose codec the camera did not report is the last choice for main and for sub: a known one is preferred.
+        IEnumerable<AdoptionProfile> known = profiles.Where(profile => !string.IsNullOrWhiteSpace(profile.Codec));
+        (string main, string sub) = StreamRoleDefaults.Choose([.. (known.Any() ? known : profiles).Select(profile => (profile.Token, profile.Width, profile.Height))]);
         string id = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(12));
         var adoption = new PendingAdoption(id, found, name, manufacturer, model, host, userName, password, profiles, new StreamRoles(main, sub), time.GetUtcNow());
         _open[id] = adoption;

@@ -28,7 +28,7 @@ public static class StreamLinks
 
     public const string AddressRule = "Must be an rtsp:// or rtsps:// address with a host.";
 
-    public const string LoginRule = "This address holds a login where it cannot be taken out (in the path, after a #, or as a {username} or {password} outside the login's own query parameter). Put the user name and password in the login fields, or in the link before the host (rtsp://user:password@host/...).";
+    public const string LoginRule = "This address holds a login where it cannot be taken out (after a #, in a path parameter that is no user or password name, or as a {username} or {password} outside the login's own place). Put the user name and password in the login fields, or in the link before the host (rtsp://user:password@host/...).";
 
     public const string OtherLoginRule = "This link holds another login than the login fields. Give the login once: in the link or in the fields.";
 
