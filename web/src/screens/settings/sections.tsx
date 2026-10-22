@@ -5,6 +5,7 @@ import inputStyles from '../../components/TextInput.module.css';
 import type { Health, HealthAlert, RetentionStrategy } from '../../api/types';
 import { Badge } from '../../components/Badge';
 import { Callout } from '../../components/Callout';
+import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { Collapsible } from '../../components/Collapsible';
 import { InfoTip } from '../../components/InfoTip';
 import { NumberField } from '../../components/NumberField';
@@ -22,6 +23,7 @@ import { applyThemeChoice, useTheme, type ThemeChoice } from '../../theme';
 import { formatLastEvent } from '../format';
 import { CountedEvents } from './CountedEvents';
 import { AutomaticRetentionRows } from './RetentionAutomatic';
+import { footageOlderThan } from './retentionPreview';
 import { STRATEGY_INFO } from './retentionText';
 import { settingDefault } from '../../api/settingDefaults';
 import {
@@ -54,6 +56,12 @@ const asked = (scope: SettingsScope, paths: readonly string[]) =>
 interface AdvancedProps extends SectionProps {
   /** Opens at first, as in search results; it can still be closed. */
   open?: boolean;
+}
+
+/** The days the fixed days keep everything for, as the page shows them now. */
+function days(scope: SettingsScope): number {
+  const total = current(scope, 'retention.total_days');
+  return typeof total === 'number' ? total : 30;
 }
 
 /** Writes bytes as a person reads them: "1.2 TB", "640 GB". */
@@ -709,6 +717,7 @@ const RETENTION_STRATEGIES = [
 ];
 
 export function RetentionCard({ scope, health = null }: SectionProps & { health?: Health | null }) {
+  const [asking, setAsking] = useState<number | null>(null);
   // A choice not yet saved already decides what the card shows.
   const strategy: RetentionStrategy =
     current(scope, 'retention.strategy') === 'days' ? 'days' : 'space';
@@ -724,7 +733,42 @@ export function RetentionCard({ scope, health = null }: SectionProps & { health?
         label="Keep footage"
         info={STRATEGY_INFO}
         choices={RETENTION_STRATEGIES}
+        onChoose={(next) => {
+          if (next !== 'days' || strategy === 'days') return true;
+          // Going to the fixed days deletes what is older than them at the next pass: say how much first.
+          const total = current(scope, 'retention.total_days');
+          const high = current(scope, 'retention.high_quality_days');
+          const days = typeof total === 'number' ? total : 30;
+          const mainDays =
+            current(scope, 'retention.tiered') === true && typeof high === 'number' ? high : days;
+          const bytes = footageOlderThan(
+            health?.storage?.streams ?? [],
+            mainDays,
+            days,
+            Date.now(),
+          );
+          if (bytes < 1e9 / 10) return true;
+          setAsking(bytes);
+          return false;
+        }}
       />
+      {asking !== null && (
+        <ConfirmDialog
+          title="Delete older footage?"
+          confirmLabel="Use fixed days"
+          destructive
+          onConfirm={() => {
+            scope.setDraft('retention.strategy', { wire: 'days', complete: true });
+            setAsking(null);
+          }}
+          onCancel={() => {
+            setAsking(null);
+          }}
+        >
+          Footage older than {days(scope)} days, about {formatBytes(asking)}, will be deleted at the
+          next pass after this is saved.
+        </ConfirmDialog>
+      )}
       {strategy === 'space' ? (
         <>
           <AutomaticRetentionRows scope={scope} layer="global" health={health} />

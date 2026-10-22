@@ -990,6 +990,11 @@ public sealed class SegmentIndex : IDisposable
         return DurationOf(store, id);
     }
 
+    private int _streamUsageReads;
+
+    /// <summary>How many times <see cref="StreamUsage"/> has read the streams. For tests that pin how often a pass pays for it.</summary>
+    public int StreamUsageReads => Volatile.Read(ref _streamUsageReads);
+
     /// <summary>
     /// For every stream that has a closed row: its rows and bytes, the oldest start and the newest end of its footage,
     /// and the bytes and first start of the rows that start at or after <paramref name="since"/>. The bytes of a stream
@@ -999,6 +1004,7 @@ public sealed class SegmentIndex : IDisposable
     /// </summary>
     public IReadOnlyList<StreamUsage> StreamUsage(DateTimeOffset since)
     {
+        Interlocked.Increment(ref _streamUsageReads);
         long sinceMs = since.ToUnixTimeMilliseconds();
         var usage = new List<StreamUsage>();
         foreach ((string camera, StreamRole stream) in ClosedStreams())

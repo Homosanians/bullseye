@@ -2,6 +2,7 @@ import { Info, SlidersHorizontal } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useApi } from '../../api/context';
 import type { Device } from '../../api/types';
+import { Button } from '../../components/Button';
 import { Collapsible } from '../../components/Collapsible';
 import { SettingGroup, StackedRows } from '../../components/SettingRow';
 import { SidePanel } from '../../components/SidePanel';
@@ -9,6 +10,7 @@ import { ChoiceSetting, OnOffSetting } from './fields';
 import { SaveBar, ScopeLoading, SectionForm } from './SectionForm';
 import {
   CAMERA_RETENTION_PATHS,
+  FIXED_DAYS_PATHS,
   LIVE_QUALITY_CHOICES,
   LIVE_QUALITY_INFO,
   RECORDING_PATHS,
@@ -101,8 +103,15 @@ export function CameraPanel({
     },
     [],
   );
+  // Only the overrides that apply under the box's strategy are counted and shown; the others stay stored, and can be reset.
+  const hiddenPaths: readonly string[] =
+    strategy === 'space'
+      ? FIXED_DAYS_PATHS
+      : ['retention.high_quality_share', 'retention.max_days'];
+  const isOwn = (path: string) => scope.stored(path)?.source === 'camera';
+  const hidden = hiddenPaths.filter(isOwn);
   const overrides = CAMERA_PANEL_PATHS.filter(
-    (path) => scope.stored(path)?.source === 'camera',
+    (path) => isOwn(path) && !hiddenPaths.includes(path),
   ).length;
 
   return (
@@ -134,6 +143,20 @@ export function CameraPanel({
             Rows without a note follow the global settings; {overrides === 0 ? 'none' : overrides}{' '}
             set for this camera.
           </p>
+          {hidden.length > 0 && (
+            <p className={styles.summary}>
+              {hidden.length} {strategy === 'space' ? 'fixed-days' : 'automatic retention'} override
+              {hidden.length === 1 ? '' : 's'} not used now.{' '}
+              <Button
+                variant="link"
+                onClick={() => {
+                  for (const path of hidden) scope.reset(path);
+                }}
+              >
+                {strategy === 'space' ? 'Reset day overrides' : 'Reset automatic overrides'}
+              </Button>
+            </p>
+          )}
           <SectionForm scope={scope} name={`${device.name} settings`}>
             <div className={styles.panelForm}>
               <SettingGroup title="Retention" className={styles.panelSection}>

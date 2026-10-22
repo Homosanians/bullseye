@@ -57,6 +57,27 @@ export function previewHistory(
   };
 }
 
+/**
+ * About how many bytes the fixed days would delete at once: for each stream, the footage older than its days, at the rate the
+ * stream writes (what the recorder measured), no more than the stream holds. Streams with no rate are left out, so it is a
+ * figure to say "about" of.
+ */
+export function footageOlderThan(
+  streams: readonly StreamEstimate[],
+  mainDays: number,
+  subDays: number,
+  now: number,
+): number {
+  let bytes = 0;
+  for (const stream of streams) {
+    if (stream.oldest === null || stream.bytesPerDay === null) continue;
+    const age = (now - Date.parse(stream.oldest)) / 86_400_000;
+    const over = age - (stream.stream === 'main' ? mainDays : subDays);
+    if (over > 0) bytes += Math.min(stream.usedBytes, over * stream.bytesPerDay);
+  }
+  return bytes;
+}
+
 /** Days as a person reads them: "5 hours", "1 day", "4.2 days", "38 days". */
 export function formatHistory(days: number): string {
   if (days < 1) {

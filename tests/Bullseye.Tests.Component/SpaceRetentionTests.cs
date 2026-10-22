@@ -26,7 +26,7 @@ public class SpaceRetentionTests(ITestOutputHelper results)
     private static readonly TimeSpan Recording = TimeSpan.FromSeconds(60);
 
     [SimulatorFact]
-    public async Task With_a_small_space_limit_the_streams_stay_within_their_budgets_after_rotation_and_what_is_left_has_no_gap()
+    public async Task With_a_small_space_limit_main_rotates_within_its_budget_the_protected_sub_stream_stays_whole_and_a_gap_is_only_where_the_camera_reconnected()
     {
         string root = Path.Combine(Path.GetTempPath(), "bullseye-component", Guid.NewGuid().ToString("N"));
         var log = new StringWriter();
@@ -109,11 +109,35 @@ public class SpaceRetentionTests(ITestOutputHelper results)
         results.WriteLine(RecordingRun.Describe(report));
         // Retention takes the oldest footage and so leaves no hole. A hole that is there was made by the camera, and the log says
         // so: the recorder connected to that stream again. (The simulator is shared and a busy one drops a stream now and then.)
-        Assert.All(
-            report.Gaps,
-            gap => Assert.Contains($"{gap.CameraId}/{(gap.Stream == StreamRole.Main ? "main" : "sub")} (attempt 2)", log.ToString(), StringComparison.Ordinal));
+        // The reconnect must have been logged inside the gap (give or take two seconds), not merely at some time in the run.
+        Assert.All(report.Gaps, gap => Assert.True(ReconnectedDuring(log.ToString(), gap), $"no reconnect in {gap.CameraId}/{gap.Stream} {gap.From:O} -> {gap.To:O}"));
         Assert.Equal(left.Length, report.Segments);
         Assert.DoesNotContain(" FAIL ", log.ToString(), StringComparison.Ordinal);
+    }
+
+    /// <summary>Whether the log has the recorder connecting to the gap's stream again (attempt 2 or later) within the gap, give or take two seconds.</summary>
+    private static bool ReconnectedDuring(string log, Gap gap)
+    {
+        string stream = $"{gap.CameraId}/{(gap.Stream == StreamRole.Main ? "main" : "sub")}";
+        foreach (System.Text.RegularExpressions.Match line in System.Text.RegularExpressions.Regex.Matches(
+            log,
+            @"^(\d{2}):(\d{2}):(\d{2})\.(\d{3}) INFO Bullseye\.Media\.Ingest\.Rtsp: Connecting to \S*/" + System.Text.RegularExpressions.Regex.Escape(stream) + @" \(attempt (\d+)\)",
+            System.Text.RegularExpressions.RegexOptions.Multiline))
+        {
+            if (int.Parse(line.Groups[5].Value, System.Globalization.CultureInfo.InvariantCulture) < 2)
+            {
+                continue;
+            }
+
+            DateTimeOffset at = new DateTimeOffset(gap.From.UtcDateTime.Date, TimeSpan.Zero)
+                + new TimeSpan(0, int.Parse(line.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture), int.Parse(line.Groups[2].Value, System.Globalization.CultureInfo.InvariantCulture), int.Parse(line.Groups[3].Value, System.Globalization.CultureInfo.InvariantCulture), int.Parse(line.Groups[4].Value, System.Globalization.CultureInfo.InvariantCulture));
+            if (at >= gap.From - TimeSpan.FromSeconds(2) && at <= gap.To + TimeSpan.FromSeconds(2))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>A media core of this process with an index, started and stopped by the test.</summary>

@@ -888,8 +888,14 @@ public sealed class RetentionExecutor : IDisposable
             }
         }
 
-        /// <summary>The figures the space strategy plans on, measured at the start of the pass; its rates are held for an hour.</summary>
-        private IReadOnlyList<StreamFigure>? _figures;
+        /// <summary>
+        /// The figures the space strategy plans on: the index is read once, at the first round of the pass (its rates held for an
+        /// hour), and what each round deletes is taken off in memory, so a pass costs one read of the streams however many rounds it makes.
+        /// </summary>
+        private List<StreamFigure>? _figures;
+
+        /// <summary>The streams a round deleted from: their oldest footage is asked again at the end.</summary>
+        private readonly HashSet<(string Camera, StreamRole Stream)> _touched = [];
 
         private StreamFigure Figure(StreamUsage usage) => new(usage.CameraId, usage.Stream)
         {
@@ -900,8 +906,24 @@ public sealed class RetentionExecutor : IDisposable
             NewestEndUtc = usage.NewestEnd,
         };
 
-        private IReadOnlyList<StreamFigure> Measure() =>
-            owner._smoother.Apply(now, [.. owner._index.StreamUsage(now - SpaceBudgets.RateWindow).Select(Figure)]);
+        private List<StreamFigure> Measure() =>
+            [.. owner._smoother.Apply(now, [.. owner._index.StreamUsage(now - SpaceBudgets.RateWindow).Select(Figure)])];
+
+        /// <summary>A deleted segment's bytes off its stream's figure, so the next round and the end of the pass need not read the index again.</summary>
+        private void Forget(Deletion deletion)
+        {
+            if (_figures is null)
+            {
+                return;
+            }
+
+            int at = _figures.FindIndex(figure => figure.Stream == deletion.Segment.Stream && string.Equals(figure.CameraId, deletion.Segment.CameraId, StringComparison.Ordinal));
+            if (at >= 0)
+            {
+                _figures[at] = _figures[at] with { UsedBytes = Math.Max(0, _figures[at].UsedBytes - deletion.Bytes) };
+                _touched.Add((deletion.Segment.CameraId, deletion.Segment.Stream));
+            }
+        }
 
         /// <summary>
         /// Reads what one plan of the space strategy is shown. The planner is given the figures of every stream, and the
@@ -916,12 +938,13 @@ public sealed class RetentionExecutor : IDisposable
             long? limit = Limit;
             _spaceSkipped |= !complete && limit is not null;
             bool space = complete && limit is not null;
-            IReadOnlyList<StreamFigure> figures = Measure();
-            _figures = figures;
+            List<StreamFigure> figures = _figures ??= Measure();
             int max = owner._options.MaxSnapshotSegments;
             var window = new Dictionary<SegmentId, IndexedSegment>();
             bool capped = false;
-            long? frontier = null;
+            long? frontierMain = null;
+            long? frontierSub = null;
+            _mainsRead = false;
 
             // Past the cap on age (retention.max_days): the planner decides which has really aged out.
             foreach (StreamFigure stream in figures)
@@ -1011,45 +1034,47 @@ public sealed class RetentionExecutor : IDisposable
                     }
                 }
 
-                // The oldest footage across all streams, for the last resort.
+                // The last resort takes every main stream before any sub stream, oldest first. So the main streams are read first, each
+                // up to the bytes to free; a sub stream is read only when the main streams, read whole, cannot free them. A read cut short
+                // leaves unread footage, so only what ends before its end is proven to go first.
                 if (!capped)
                 {
-                    // Read until the footage that may go holds the bytes to free: the newest hour of a sub stream may not, so it
-                    // does not count, or the read would end among rows nothing can be taken from.
                     long needed = closed - limit.Value;
-                    long covered = 0;
-                    long lastStart = long.MinValue;
-                    bool enough = false;
-                    foreach (IndexedSegment segment in owner._index.OldestClosed())
+                    long mainCovered = 0;
+                    bool mainsRead = true;
+                    foreach (StreamFigure main in figures.Where(figure => figure.Stream == StreamRole.Main))
                     {
-                        lastStart = segment.Id.StartUtc.UtcTicks;
-                        if (!IsKeptAsNewestHour(segment, protectedFrom))
+                        (long covered, long? cut) = ReadForLastResort(main.CameraId, StreamRole.Main, needed, protectedFrom, window, max, ref capped);
+                        mainCovered += covered;
+                        if (cut is { } at)
                         {
-                            covered += segment.SizeBytes;
+                            mainsRead = false;
+                            frontierMain = frontierMain is { } earlier ? Math.Min(earlier, at) : at;
                         }
 
-                        if (!(_excluded.Contains(segment.Id) || owner.Waiting(segment.Id, now) || _marks.Classify(segment) is Mark.Locked or Mark.Held))
-                        {
-                            window[segment.Id] = segment;
-                        }
-
-                        if (window.Count >= max)
-                        {
-                            capped = true;
-                            break;
-                        }
-
-                        // One row is read past the bytes that were needed, so that the last one counted ends before the frontier.
-                        if (enough)
+                        if (capped)
                         {
                             break;
                         }
-
-                        enough = covered >= needed;
                     }
 
-                    // Cut short, there is older footage that was not read: nothing newer than what was read is proven to go first.
-                    frontier = enough || capped ? lastStart : null;
+                    _mainsRead = mainsRead && !capped;
+                    if (_mainsRead && mainCovered < needed)
+                    {
+                        foreach (StreamFigure sub in figures.Where(figure => figure.Stream == StreamRole.Sub))
+                        {
+                            (_, long? cut) = ReadForLastResort(sub.CameraId, StreamRole.Sub, needed - mainCovered, protectedFrom, window, max, ref capped);
+                            if (cut is { } at)
+                            {
+                                frontierSub = frontierSub is { } earlier ? Math.Min(earlier, at) : at;
+                            }
+
+                            if (capped)
+                            {
+                                break;
+                            }
+                        }
+                    }
                 }
             }
 
@@ -1069,20 +1094,77 @@ public sealed class RetentionExecutor : IDisposable
             var deletions = new List<Deletion>(plan.Deletions.Count);
             foreach (Deletion deletion in plan.Deletions)
             {
-                // A second of leeway: a segment ends where the next begins, to the millisecond its start is rounded to.
-                if (deletion.Reason == DeletionReason.SpacePressure && frontier is { } cut && window[deletion.Segment].EndUtc.UtcTicks > cut + TimeSpan.TicksPerSecond)
+                // A second of leeway: a segment ends where the next begins, to the millisecond its start is rounded to. No sub stream
+                // goes before every main stream is known to be read whole.
+                if (deletion.Reason == DeletionReason.SpacePressure)
                 {
-                    continue;
+                    bool sub = deletion.Segment.Stream == StreamRole.Sub;
+                    long? cut = sub ? frontierSub : frontierMain;
+                    if ((sub && !_mainsRead) || (cut is { } at && window[deletion.Segment].EndUtc.UtcTicks > at + TimeSpan.TicksPerSecond))
+                    {
+                        continue;
+                    }
                 }
 
                 deletions.Add(deletion);
             }
 
-            bool partial = capped || frontier is not null;
+            bool partial = capped || frontierMain is not null || frontierSub is not null;
             IReadOnlyList<RetentionAlert> alerts = space && !partial
                 ? plan.Alerts
                 : [.. plan.Alerts.Where(alert => alert.Kind is not (RetentionAlertKind.LimitNotMet or RetentionAlertKind.LockedExceedsLimit or RetentionAlertKind.LimitUnreachable))];
             return new Round(deletions, window, alerts, partial);
+        }
+
+        /// <summary>True when the last resort read every main stream whole, so that no unread main footage can come before a sub stream's.</summary>
+        private bool _mainsRead;
+
+        /// <summary>
+        /// Reads one stream, oldest first, into the window until the footage that may go holds <paramref name="needed"/> bytes (the
+        /// newest hour of a sub stream does not count), and one row more, so that the last one counted ends before the cut. Returns the
+        /// bytes that may go and, when the read stopped with rows unread, the start of the last row read.
+        /// </summary>
+        private (long Covered, long? Cut) ReadForLastResort(
+            string camera,
+            StreamRole role,
+            long needed,
+            Dictionary<string, DateTimeOffset> protectedFrom,
+            Dictionary<SegmentId, IndexedSegment> window,
+            int max,
+            ref bool capped)
+        {
+            long covered = 0;
+            long last = 0;
+            bool enough = false;
+            foreach (IndexedSegment segment in owner._index.ClosedBefore(camera, role, DateTimeOffset.MaxValue))
+            {
+                if (IsKeptAsNewestHour(segment, protectedFrom))
+                {
+                    return (covered, null);
+                }
+
+                last = segment.Id.StartUtc.UtcTicks;
+                if (!(_excluded.Contains(segment.Id) || owner.Waiting(segment.Id, now) || _marks.Classify(segment) is Mark.Locked or Mark.Held))
+                {
+                    window[segment.Id] = segment;
+                    covered += segment.SizeBytes;
+                }
+
+                if (window.Count >= max)
+                {
+                    capped = true;
+                    return (covered, last);
+                }
+
+                if (enough)
+                {
+                    return (covered, last);
+                }
+
+                enough = covered >= needed;
+            }
+
+            return (covered, null);
         }
 
         /// <summary>Whether a segment is in the newest hour of its sub stream, which space never takes: it ends after <paramref name="protectedFrom"/> of its camera.</summary>
@@ -1107,7 +1189,18 @@ public sealed class RetentionExecutor : IDisposable
                 return ([], [.. owner._shortHistory.Order(StringComparer.Ordinal)]);
             }
 
-            StreamBudget[] streams = [.. SpaceBudgets.Compute(_deleted > 0 ? Measure() : _figures, policy with { SpaceLimitBytes = _configuredLimit ?? NoLimit }, limit).Streams];
+            // The oldest footage of a stream that lost some is asked of the index by a search of its key, not by a read of its rows.
+            foreach ((string camera, StreamRole stream) in _touched)
+            {
+                DateTimeOffset? oldest = owner._index.Extent(camera).Where(found => found.Stream == stream).Select(found => (DateTimeOffset?)found.Oldest).FirstOrDefault();
+                int at = _figures.FindIndex(figure => figure.Stream == stream && string.Equals(figure.CameraId, camera, StringComparison.Ordinal));
+                if (at >= 0)
+                {
+                    _figures[at] = _figures[at] with { OldestUtc = oldest };
+                }
+            }
+
+            StreamBudget[] streams = [.. SpaceBudgets.Compute(_figures, policy with { SpaceLimitBytes = _configuredLimit ?? NoLimit }, limit).Streams];
             var subs = streams.Where(budget => budget.Stream == StreamRole.Sub).ToDictionary(budget => budget.CameraId, StringComparer.Ordinal);
             owner._shortHistory.RemoveWhere(camera => !subs.ContainsKey(camera));
             foreach ((string camera, StreamBudget budget) in subs)
@@ -1347,6 +1440,7 @@ public sealed class RetentionExecutor : IDisposable
         {
             _deleted++;
             _deletedBytes += deletion.Bytes;
+            Forget(deletion);
             _excluded.Add(deletion.Segment);
             owner._failedAt.Remove(deletion.Segment);
             string reason = deletion.Reason switch

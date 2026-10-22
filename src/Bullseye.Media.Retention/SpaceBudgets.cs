@@ -18,6 +18,12 @@ public sealed record StreamFigure(string CameraId, StreamRole Stream)
     /// <summary>
     /// How long the stream has been written within those 24 hours: the time from its first segment of the window to now,
     /// at most 24 hours. Zero when nothing was written.
+    /// <para>
+    /// This is a span, not the time the camera was recording: a camera that was off for most of the day and came back an hour
+    /// ago has footage from the morning too, so its span is the whole day and its rate (bytes over span) is low. The rate rises
+    /// as the day rolls on, and the held rates are measured again every hour, so the camera's share is a little small until then.
+    /// A camera with no footage in the window has no span and is "estimating".
+    /// </para>
     /// </summary>
     public TimeSpan Span24h { get; init; }
 

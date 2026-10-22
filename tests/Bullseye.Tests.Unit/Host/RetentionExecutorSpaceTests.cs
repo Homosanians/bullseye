@@ -185,11 +185,37 @@ public sealed class RetentionExecutorSpaceTests : IDisposable
         Record("gate", StreamRole.Sub, 50.0 / (24 * 60), 1_500);
         _configuration = _configuration with { SpaceLimitBytes = 10_000 * U, GlobalRetention = ninety, Cameras = [Camera("gate", retention: ninety)] };
 
+        int readsBefore = _index.StreamUsageReads;
+
         RetentionReport report = await Executor().RunOnceAsync(CancellationToken.None);
 
         Assert.Equal(5, Remaining("gate", StreamRole.Sub).Count());
         Assert.True(_index.Totals().ClosedBytes <= 10_000 * U, $"{_index.Totals().ClosedBytes} kept; {report.Deleted} deleted in {report.Rounds} rounds");
         Assert.Equal(main.Skip(main.Length - Remaining("gate", StreamRole.Main).Count()), Remaining("gate", StreamRole.Main));
+
+        // Several rounds, one read of the streams: what each round deletes is taken off in memory.
+        Assert.True(report.Rounds >= 2, $"{report.Rounds} rounds");
+        Assert.Equal(1, _index.StreamUsageReads - readsBefore);
+        Assert.Equal(_index.Totals().ClosedBytes, report.Streams.Sum(stream => stream.UsedBytes));
+        Assert.Equal(Remaining("gate", StreamRole.Main).First().StartUtc, report.Streams.Single(stream => stream.Stream == StreamRole.Main).OldestUtc);
+    }
+
+    [Fact]
+    public async Task The_last_resort_takes_the_main_stream_of_a_switched_off_camera_before_its_older_sub_footage()
+    {
+        // The yard is switched off and holds 31 680 units against a limit of 20 000: the gate is squeezed to what must stay, and
+        // still 11 000 must go. Main before sub, whatever the age: the yard's sub footage is older, and stays.
+        Record("gate", StreamRole.Main, 0.1, 50);
+        Record("gate", StreamRole.Sub, 0.1, 5);
+        SegmentId[] yardMain = Record("yard", StreamRole.Main, 2, 100);
+        SegmentId[] yardSub = Record("yard", StreamRole.Sub, 2, 10, startDaysAgo: 3);
+        _configuration = _configuration with { SpaceLimitBytes = 20_000 * U, Cameras = [Camera("gate"), Camera("yard", recorded: false)] };
+
+        await Executor().RunOnceAsync(CancellationToken.None);
+
+        Assert.Equal(yardSub, Remaining("yard", StreamRole.Sub));
+        Assert.True(Remaining("yard", StreamRole.Main).Count() < yardMain.Length);
+        Assert.True(_index.Totals().ClosedBytes <= 20_000 * U + (200 * U), $"{_index.Totals().ClosedBytes} kept");
     }
 
     [Fact]

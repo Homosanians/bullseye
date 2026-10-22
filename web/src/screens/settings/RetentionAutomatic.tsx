@@ -17,8 +17,12 @@ const SHARE_PATH = 'retention.high_quality_share';
 const MAX_DAYS_PATH = 'retention.max_days';
 
 /** "30% high quality, about 4 days": the slider's value, read out and shown. */
-function shareText(share: number, streams: readonly StreamEstimate[] | null): string {
-  const high = streams ? previewHistory(streams, share).high : null;
+function shareText(
+  share: number,
+  streams: readonly StreamEstimate[] | null,
+  shareOf?: (cameraId: string) => number | undefined,
+): string {
+  const high = streams ? previewHistory(streams, share, shareOf).high : null;
   return high === null
     ? `${share}% high quality`
     : `${share}% high quality, about ${formatHistory(high)}`;
@@ -33,16 +37,18 @@ function BalanceSetting({
   scope,
   layer,
   streams,
+  shareOf,
 }: {
   scope: SettingsScope;
   layer: Layer;
   streams: readonly StreamEstimate[] | null;
+  shareOf?: (cameraId: string) => number | undefined;
 }) {
   const stored = scope.stored(SHARE_PATH);
   if (!stored) return null;
   const value = current(scope, SHARE_PATH);
   const share = typeof value === 'number' ? value : DEFAULT_SHARE;
-  const preview = streams ? previewHistory(streams, share) : null;
+  const preview = streams ? previewHistory(streams, share, shareOf) : null;
   return (
     <SettingRow
       label="History or quality"
@@ -67,7 +73,7 @@ function BalanceSetting({
             max={90}
             step={5}
             value={share}
-            formatValue={(next) => shareText(next, streams)}
+            formatValue={(next) => shareText(next, streams, shareOf)}
             aria-describedby={ids.describedBy}
             aria-invalid={ids.invalid ? true : undefined}
             onChange={(next) => {
@@ -175,6 +181,39 @@ function useNames(enabled: boolean): ReadonlyMap<string, string> {
   return names;
 }
 
+/**
+ * The shares cameras set for themselves, by camera id: the slider is the box's, and a camera that has its own is not moved
+ * by it. Asked of each camera once the estimates are there.
+ */
+function useCameraShares(cameraIds: readonly string[]): ReadonlyMap<string, number> {
+  const api = useApi();
+  const [shares, setShares] = useState<ReadonlyMap<string, number>>(new Map());
+  const key = cameraIds.join('\n');
+  useEffect(() => {
+    if (key === '') return;
+    let alive = true;
+    Promise.all(
+      key.split('\n').map((id) =>
+        api.getCameraSettings(id).then(
+          (settings) => {
+            const own = settings.values.find((value) => value.path === SHARE_PATH);
+            return own?.source === 'camera' && typeof own.value === 'number'
+              ? ([id, own.value] as const)
+              : null;
+          },
+          () => null,
+        ),
+      ),
+    ).then((found) => {
+      if (alive) setShares(new Map(found.filter((entry) => entry !== null)));
+    });
+    return () => {
+      alive = false;
+    };
+  }, [api, key]);
+  return shares;
+}
+
 /** What each camera's footage holds now: its high and low quality history, and its oldest footage. */
 function HistoryTable({ streams }: { streams: readonly StreamEstimate[] }) {
   const names = useNames(streams.length > 0);
@@ -241,9 +280,19 @@ export function AutomaticRetentionRows({
 }) {
   const streams =
     layer === 'global' && health?.storage?.strategy === 'space' ? health.storage.streams : null;
+  const ids = useMemo(
+    () => [...new Set((streams ?? []).map((stream) => stream.cameraId))].sort(),
+    [streams],
+  );
+  const shares = useCameraShares(ids);
   return (
     <>
-      <BalanceSetting scope={scope} layer={layer} streams={streams} />
+      <BalanceSetting
+        scope={scope}
+        layer={layer}
+        streams={streams}
+        shareOf={(cameraId) => shares.get(cameraId)}
+      />
       {streams && streams.length > 0 && <HistoryTable streams={streams} />}
       <AgeLimit scope={scope} layer={layer} />
     </>
