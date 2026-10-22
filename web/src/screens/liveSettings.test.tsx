@@ -147,13 +147,15 @@ test('the first open waits for the settings, but not longer than 300 ms', async 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(200);
     });
-    expect(screen.queryByRole('list', { name: 'Cameras' })).toBeNull();
+    expect(screen.getByRole('list', { name: 'Cameras' })).toBeInTheDocument();
     expect(sockets.opened).toHaveLength(0);
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(150);
     });
-    expect(await screen.findByRole('list', { name: 'Cameras' })).toBeInTheDocument();
+    await waitFor(() => {
+      expect(sockets.opened.length).toBeGreaterThan(0);
+    });
   } finally {
     vi.useRealTimers();
   }

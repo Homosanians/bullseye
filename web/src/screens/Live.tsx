@@ -423,8 +423,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
             No camera is added yet. <a href="#/devices">Add one under Devices</a>
           </p>
         )}
-        {/* Held for the live settings, 300 ms at most: no sub stream opened for a camera set to high. */}
-        {devices.length > 0 && liveSettings.ready && (
+        {devices.length > 0 && (
           <LiveGridContext value={shared}>
             {/*
               The same list in both layouts, never wrapped anew: its tiles, their sockets and
@@ -507,6 +506,9 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
                       offline={device.status === 'offline'}
                       order={index}
                       prepareMain={preparesMain(setting)}
+                      // The first open waits for the live settings, 300 ms at most: no sub
+                      // stream opened for a camera set to high, then handed over to main.
+                      hold={!liveSettings.ready}
                       streams={roles}
                       // A thumbnail is one target, which shows its camera large; its name leads
                       // nowhere else.

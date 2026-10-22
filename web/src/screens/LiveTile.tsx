@@ -57,6 +57,8 @@ export interface LiveTileProps {
    * setting is low): hovering or pressing the tile then prepares nothing.
    */
   prepareMain?: boolean;
+  /** True while the screen waits for the live settings: the tile connects when this ends, saying "Connecting…" meanwhile. */
+  hold?: boolean;
   /** The streams the camera has. With two, and `onStreamChange`, the tile has a switch. */
   streams?: readonly StreamRole[];
   onStreamChange?: (stream: StreamRole) => void;
@@ -353,6 +355,7 @@ export function LiveTile({
   frameRate = null,
   order = 0,
   prepareMain = true,
+  hold = false,
   streams,
   onStreamChange,
   href,
@@ -416,7 +419,7 @@ export function LiveTile({
   // In Playback the live stream is let go, and its place with it: Back to live starts it anew,
   // through the same start as ever (a sub picture first, then main, "Catching up…" until live).
   const place = usePlace(
-    onScreen === true && playable && !ended && !held && !recording,
+    onScreen === true && playable && !ended && !held && !recording && !hold,
     grid?.slots,
     order,
   );
