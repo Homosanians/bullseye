@@ -89,6 +89,12 @@ const SEEK_MS_PER_SECOND = 35;
 /** The lead is what the seek is expected to cost, never less than two frames and never more than this. */
 const MIN_LEAD_FRAMES = 2;
 export const MAX_LEAD_MS = 2000;
+/**
+ * A seek expected to cost this much or more is expensive (decoding a long group of pictures beside
+ * the front): a keyframe of the next stream ahead of the front is then worth waiting for, however
+ * far ahead. A cheaper seek is kept unless that keyframe is within MAX_LEAD_MS of the front.
+ */
+export const EXPENSIVE_SEEK_MS = 300;
 /** The most a hand-over holds the front, in all; then it is overdue (see the top of the file). */
 export const HOLD_LIMIT_MS = 2000;
 /**
@@ -487,13 +493,22 @@ export class HandOver {
     const df = this.frameMs();
     if (this.phase === 'idle') {
       // A keyframe of the next stream ahead of the front (one the camera was asked for, or the
-      // next of its own) is a seek of one frame's decoding: go there, whatever else holds.
+      // next of its own) is a seek of one frame's decoding: go there, whatever else holds. Only
+      // when it is within MAX_LEAD_MS of the front, or when the seek near the front would be
+      // expensive: a front well behind a keyframe that is seconds off is lined up by the seek
+      // that is cheap, not by waiting.
+      const cost = this.seekCost(shown);
+      const lead = Math.min(MAX_LEAD_MS, Math.max(MIN_LEAD_FRAMES * df, cost));
       const soonest = shown + MIN_LEAD_FRAMES * df + SEEK_BASE_MS;
       const keyframe = next.player.keyframeAfter(
         (Math.max(soonest, nextStart) - next.startMs) / 1000,
       );
       const keyframeAt = keyframe === null ? null : next.startMs + keyframe * 1000;
-      if (keyframeAt !== null && keyframeAt <= nextEnd - frame + EPSILON_MS) {
+      if (
+        keyframeAt !== null &&
+        keyframeAt <= nextEnd - frame + EPSILON_MS &&
+        (keyframeAt - shown <= MAX_LEAD_MS || cost >= EXPENSIVE_SEEK_MS)
+      ) {
         this.seekTo(keyframeAt);
         return;
       }
@@ -505,8 +520,6 @@ export class HandOver {
         this.goOverdue();
         return;
       }
-      const cost = this.seekCost(shown);
-      const lead = Math.min(MAX_LEAD_MS, Math.max(MIN_LEAD_FRAMES * df, cost));
       // A frame of the next stream, at least a frame of the front's after the one on screen.
       let target = this.frameStartFrom(Math.max(shown + lead, nextStart), frame);
       if (target < shown + df - EPSILON_MS) target = this.frameStartFrom(shown + df, frame);

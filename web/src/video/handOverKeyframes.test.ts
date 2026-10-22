@@ -125,3 +125,27 @@ test('a front held as long as it may be plays on, and the next picture then wait
   expect(main.video.seeks).toHaveLength(2);
   expect(main.video.seeks[1]).toBeCloseTo(9.201, 6);
 });
+
+test('a keyframe further ahead of the front than the lead is not waited for while the seek near the front is cheap', async () => {
+  const sub = await front();
+  // Main joined 1.52 s before the moment on screen (a short group of pictures: a cheap seek), and
+  // the keyframe the camera was asked for lies 3 s ahead of the front.
+  const main = await side(1_008_000, true);
+  main.fill(4.2, (at) => at === 0 || at === 4.52);
+  new HandOver({ front: sub, next: main, committed: true, frontFed: true, onReady: vi.fn() });
+
+  expect(main.video.seeks).toHaveLength(1);
+  expect(main.video.seeks[0]).toBeLessThan(2.5);
+});
+
+test('a keyframe further ahead than the lead is taken when the seek near the front would be expensive', async () => {
+  const sub = await front();
+  // Main joined 8.5 seconds before the moment on screen (a long group of pictures), and the
+  // keyframe asked for lies three seconds ahead of the front.
+  const main = await side(1_001_000, true);
+  main.fill(12, (at) => at === 0 || at === 11.52);
+  new HandOver({ front: sub, next: main, committed: true, frontFed: true, onReady: vi.fn() });
+
+  expect(main.video.seeks).toHaveLength(1);
+  expect(main.video.seeks[0]).toBeCloseTo(11.521, 6);
+});
