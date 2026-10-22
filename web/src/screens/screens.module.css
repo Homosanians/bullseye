@@ -1972,10 +1972,14 @@
   grid-area: head;
 }
 
+/* Only the two buttons: the track between them is a picture of the level, which has no room here. */
 .scroller[data-horizontal] .scrollerZoom {
   grid-area: zoom;
   justify-self: center;
-  width: min(100%, 160px);
+}
+
+.scroller[data-horizontal] .scrollerZoomTrack {
+  display: none;
 }
 
 .scroller[data-horizontal] .scrollerLive {

@@ -19,6 +19,19 @@
   cursor: help;
 }
 
+/* Touch: the 20 px mark is reached from a 44 px square around it. */
+@media (pointer: coarse) {
+  .button {
+    position: relative;
+  }
+
+  .button::after {
+    content: '';
+    position: absolute;
+    inset: -12px;
+  }
+}
+
 /*
  * The tip: up to 280 px (never wider than the screen less 16 px each side), raised surface,
  * 12 px padding, paragraphs 8 px apart. Not displayed while closed, so a closed tip takes no
