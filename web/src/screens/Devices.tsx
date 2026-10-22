@@ -15,6 +15,7 @@ import { SearchField } from '../components/SearchField';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { Status } from '../components/Status';
 import { StatusDot } from '../components/StatusDot';
+import { Truncate } from '../components/Truncate';
 import { Table, type TableColumn } from '../components/Table';
 import { Toast, ToastRegion, ToastRow } from '../components/Toast';
 import { PHONE_QUERY, useMediaQuery } from '../components/useMediaQuery';
@@ -117,7 +118,12 @@ function buildColumns(needsLogin: ReadonlySet<string>, layout: 'full' | 'docked'
         </>
       ),
     },
-    { key: 'name', header: 'Name', sortable: true, render: (device) => device.name },
+    {
+      key: 'name',
+      header: 'Name',
+      sortable: true,
+      render: (device) => <Truncate>{device.name}</Truncate>,
+    },
     {
       key: 'status',
       header: 'Status',
@@ -142,14 +148,14 @@ function buildColumns(needsLogin: ReadonlySet<string>, layout: 'full' | 'docked'
       header: 'Model',
       width: 112,
       sortable: true,
-      render: (device) => device.model,
+      render: (device) => <Truncate>{device.model}</Truncate>,
     },
     {
       key: 'address',
       header: 'Address',
       width: 120,
       sortable: true,
-      render: (device) => device.address,
+      render: (device) => <Truncate>{device.address}</Truncate>,
     },
     {
       key: 'lastEvent',

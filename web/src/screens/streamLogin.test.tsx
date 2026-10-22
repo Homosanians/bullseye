@@ -70,7 +70,7 @@ test('a login typed into a link is taken out into the login fields, said so, and
   const user = userEvent.setup();
   const bodies = renderManual();
   const find = await screen.findByRole('dialog', { name: 'Add camera' });
-  await user.click(within(find).getByRole('button', { name: 'Camera without ONVIF' }));
+  await user.click(within(find).getByRole('button', { name: 'Add without ONVIF' }));
   const manual = screen.getByRole('dialog', { name: 'Add by stream address' });
 
   await user.type(within(manual).getByLabelText('Name', { exact: true }), 'Old cam');
@@ -105,7 +105,7 @@ test('a login in the query is taken out at the send too, leaving its placeholder
   const user = userEvent.setup();
   const bodies = renderManual();
   const find = await screen.findByRole('dialog', { name: 'Add camera' });
-  await user.click(within(find).getByRole('button', { name: 'Camera without ONVIF' }));
+  await user.click(within(find).getByRole('button', { name: 'Add without ONVIF' }));
   const manual = screen.getByRole('dialog', { name: 'Add by stream address' });
 
   await user.type(within(manual).getByLabelText('Name', { exact: true }), 'Old cam');

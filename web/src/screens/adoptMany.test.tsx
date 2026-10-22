@@ -201,6 +201,86 @@ test('cameras named alike, or like a device there is, are told apart before they
   expect(onAdoptedMany).toHaveBeenCalledTimes(1);
 });
 
+test('each selected camera has a name field, prefilled; an edited name goes with the confirmation', async () => {
+  const user = userEvent.setup();
+  const { calls } = setup(() => ({
+    listDiscoveredCameras: () =>
+      Promise.resolve([
+        found('found-barn', 'Dome', '192.168.1.61'),
+        found('found-attic', 'Dome', '192.168.1.62'),
+      ]),
+  }));
+
+  const find = await screen.findByRole('dialog', { name: 'Add camera' });
+  await within(find).findByRole('list', { name: 'Cameras found' });
+  await user.click(within(find).getByRole('checkbox', { name: 'Select all' }));
+  const first = within(find).getByLabelText('Name for Dome', {
+    selector: '[name="camera-name-found-barn"]',
+  });
+  const second = within(find).getByLabelText('Name for Dome', {
+    selector: '[name="camera-name-found-attic"]',
+  });
+  expect(first).toHaveValue('Dome');
+  expect(second).toHaveValue('Dome 2');
+
+  await user.clear(second);
+  await user.type(second, 'Frontage');
+  await user.click(within(find).getByRole('button', { name: 'Adopt 2 cameras' }));
+  await signIn(user);
+  const dialog = await screen.findByRole('dialog', { name: 'Adopting cameras' });
+  await within(dialog).findByText('2 of 2 adopted', undefined, SLOW);
+
+  const confirms = calls.filter((call) => call.path.endsWith('/confirm'));
+  expect(confirms.map((call) => call.body).sort()).toEqual(
+    [null, JSON.stringify({ name: 'Frontage' })].sort(),
+  );
+});
+
+test('a name that is taken is refused at its field and Adopt waits', async () => {
+  const user = userEvent.setup();
+  setup();
+
+  const find = await screen.findByRole('dialog', { name: 'Add camera' });
+  await within(find).findByRole('list', { name: 'Cameras found' });
+  await user.click(within(find).getByRole('checkbox', { name: 'Select all' }));
+  const barn = within(find).getByLabelText('Name for Barn');
+  await user.clear(barn);
+  // Gate is a device the mock has; Attic is the next camera of the batch.
+  await user.type(barn, 'gate');
+  expect(within(find).getAllByText('Another camera already has this name.')).toHaveLength(1);
+  expect(within(find).getByRole('button', { name: 'Adopt 3 cameras' })).toBeDisabled();
+  await user.clear(barn);
+  await user.type(barn, 'attic');
+  expect(within(find).getAllByText('Another camera already has this name.').length).toBeGreaterThan(
+    0,
+  );
+  expect(within(find).getByRole('button', { name: 'Adopt 3 cameras' })).toBeDisabled();
+  await user.clear(barn);
+  await user.type(barn, 'Barn');
+  expect(within(find).getByRole('button', { name: 'Adopt 3 cameras' })).toBeEnabled();
+});
+
+test('each row of the progress list shows its name and its status word as separate elements', async () => {
+  const user = userEvent.setup();
+  setup();
+
+  await selectAll(user, 'Adopt 3 cameras');
+  await signIn(user);
+
+  const dialog = await screen.findByRole('dialog', { name: 'Adopting cameras' });
+  await within(dialog).findByText('3 of 3 adopted', undefined, SLOW);
+  const rows = within(within(dialog).getByRole('list', { name: 'Cameras' })).getAllByRole(
+    'listitem',
+  );
+  expect(rows).toHaveLength(3);
+  for (const row of rows) {
+    const name = within(row).getByText(/^(Barn|Attic|Shed)$/);
+    const status = within(row).getByText('Adopted');
+    expect(name).not.toBe(status);
+    expect(name.title).toBe(name.textContent);
+  }
+});
+
 test('the names to store are worked out against the devices and the batch', () => {
   expect(chooseNames(['Dome', 'Dome', 'Dome'], [])).toEqual([null, 'Dome 2', 'Dome 3']);
   expect(chooseNames(['Dome', 'Dome'], ['dome', 'Dome 2'])).toEqual(['Dome 3', 'Dome 4']);

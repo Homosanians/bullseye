@@ -1,4 +1,4 @@
-import { Cctv, Eye, EyeOff } from 'lucide-react';
+import { Cctv, Eye, EyeOff, Plus, Radar } from 'lucide-react';
 import { useCallback, useEffect, useId, useRef, useState, type Ref, type SubmitEvent } from 'react';
 import { ApiError } from '../api/client';
 import { useApi } from '../api/context';
@@ -37,6 +37,7 @@ import {
   StreamLoginFields,
   type StreamLoginDraft,
 } from './CameraLoginFields';
+import { chooseNames, nameProblem } from './cameraName';
 import { describeError, type ErrorMessage } from './errors';
 import { formatProfile, formatResolution } from './format';
 import { CertificateFacts } from './CertificateFacts';
@@ -67,7 +68,7 @@ type Step =
   | { name: 'trust'; cameraId: string; certificate: CameraCertificate; changed: boolean }
   | { name: 'manual' }
   // Several found cameras adopted with one login (Task 53).
-  | { name: 'many'; cameras: DiscoveredCamera[] }
+  | { name: 'many'; cameras: DiscoveredCamera[]; names: Record<string, string> }
   | { name: 'roles'; adoption: Adoption; manual: boolean }
   // Optional: the streams' codec, resolution, frame rate and bitrate, as the camera offers them (Task 58).
   | { name: 'tune'; adoption: Adoption }
@@ -223,8 +224,8 @@ export function AdoptModal({ onClose, onAdopted, onAdoptedMany }: AdoptModalProp
           checking={checking}
           onPick={pick}
           onCertificate={toTrust}
-          onMany={(selected) => {
-            setStep({ name: 'many', cameras: selected });
+          onMany={(selected, names) => {
+            setStep({ name: 'many', cameras: selected, names });
           }}
           onManual={() => {
             setStep({ name: 'manual' });
@@ -235,6 +236,7 @@ export function AdoptModal({ onClose, onAdopted, onAdoptedMany }: AdoptModalProp
       return (
         <ManyStep
           cameras={step.cameras}
+          names={step.names}
           onClose={onClose}
           onAdopted={(devices) => {
             onAdoptedMany?.(devices);
@@ -537,7 +539,7 @@ function FindStep({
   onPick: (camera: DiscoveredCamera) => void;
   onCertificate: (problem: TrustableProblem) => void;
   /** The ticked cameras of the list, to adopt together. */
-  onMany: (cameras: DiscoveredCamera[]) => void;
+  onMany: (cameras: DiscoveredCamera[], names: Record<string, string>) => void;
   onManual: () => void;
 }) {
   const api = useApi();
@@ -559,6 +561,22 @@ function FindStep({
   const [editedProblem, setEditedProblem] = useState<string | null>(null);
   // The ids of the ticked cameras of the list.
   const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
+  // The names of the devices there are, and the names typed for the ticked cameras, by id.
+  const [existing, setExisting] = useState<string[]>([]);
+  const [typed, setTyped] = useState<Record<string, string>>({});
+  // If the devices cannot be listed, no name is checked here and the server's refusal decides.
+  useEffect(() => {
+    let current = true;
+    api.listDevices().then(
+      (devices) => {
+        if (current) setExisting(devices.map((device) => device.name));
+      },
+      () => undefined,
+    );
+    return () => {
+      current = false;
+    };
+  }, [api]);
   const list = useRef<HTMLUListElement>(null);
   const addressField = useRef<HTMLInputElement>(null);
   // True while a scan this step started runs: leaving cancels it.
@@ -736,11 +754,31 @@ function FindStep({
   const noneByMulticast = discovered?.length === 0;
   const networkShown = networkOpen || noneByMulticast || discovery.status === 'off';
   const busy = scan.status === 'running' || scan.status === 'starting';
-  const pickedCount = cameras?.filter((one) => ticked.has(one.id)).length ?? 0;
+  const picked = cameras?.filter((one) => ticked.has(one.id)) ?? [];
+  const pickedCount = picked.length;
+  // The name each ticked camera is stored under: what was typed, else the suggestion, which tells
+  // cameras that would be named alike apart (" 2", " 3").
+  const suggestions = chooseNames(
+    picked.map((one) => one.name),
+    existing,
+  );
+  const nameOf = (id: string) => {
+    const index = picked.findIndex((one) => one.id === id);
+    const camera = picked[index];
+    return typed[id] ?? suggestions[index] ?? camera?.name ?? '';
+  };
+  const nameProblems = new Map(
+    picked.map((one) => [
+      one.id,
+      nameProblem(nameOf(one.id), [
+        ...existing,
+        ...picked.filter((other) => other.id !== one.id).map((other) => nameOf(other.id)),
+      ]),
+    ]),
+  );
+  const namesWrong = [...nameProblems.values()].some((problem) => problem !== null);
   const foundHeading = useId();
   const addressHeading = useId();
-  const scanHeading = useId();
-  const manualHeading = useId();
 
   if (confirming !== null) {
     const addresses = listAddresses(range) ?? 0;
@@ -850,9 +888,12 @@ function FindStep({
         <h3 id={foundHeading} className={styles.wizardHeading}>
           Found
         </h3>
-        <Status className={styles.message}>
-          {discovery.status === 'looking' ? 'Looking for cameras…' : null}
-        </Status>
+        <div className={styles.lookingRow}>
+          {discovery.status === 'looking' && <span className={styles.spinner} aria-hidden="true" />}
+          <Status className={styles.message}>
+            {discovery.status === 'looking' ? 'Looking for cameras…' : null}
+          </Status>
+        </div>
         {discovery.status === 'failed' && <Problem message={describeError(discovery.error)} />}
         {cameras?.length === 0 && <p className={styles.message}>No new cameras were found.</p>}
         {noneByMulticast && (
@@ -915,6 +956,22 @@ function FindStep({
                         : camera.address}
                     </span>
                   </button>
+                  {ticked.has(camera.id) && (
+                    <div className={styles.cameraItemName}>
+                      <TextInput
+                        label={`Name for ${camera.name}`}
+                        hideLabel
+                        name={`camera-name-${camera.id}`}
+                        autoComplete="off"
+                        {...MACHINE_TEXT}
+                        value={nameOf(camera.id)}
+                        error={nameProblems.get(camera.id) ?? undefined}
+                        onChange={(event) => {
+                          setTyped((was) => ({ ...was, [camera.id]: event.target.value }));
+                        }}
+                      />
+                    </div>
+                  )}
                 </li>
               ))}
             </ul>
@@ -923,9 +980,12 @@ function FindStep({
                 <Button
                   variant="primary"
                   block
-                  disabled={checking !== null}
+                  disabled={checking !== null || namesWrong}
                   onClick={() => {
-                    onMany(cameras.filter((one) => ticked.has(one.id)));
+                    onMany(
+                      picked,
+                      Object.fromEntries(picked.map((one) => [one.id, nameOf(one.id).trim()])),
+                    );
                   }}
                 >
                   {`Adopt ${String(pickedCount)} ${pickedCount === 1 ? 'camera' : 'cameras'}`}
@@ -952,6 +1012,7 @@ function FindStep({
               </InfoTip>
             }
             name="camera-address"
+            className={styles.addressField}
             placeholder="IP address or host name"
             autoComplete="off"
             {...MACHINE_TEXT}
@@ -974,7 +1035,11 @@ function FindStep({
               setPortError(null);
             }}
           />
-          <Button type="submit" disabled={address.trim() === '' || probing}>
+          <Button
+            type="submit"
+            className={styles.findButton}
+            disabled={address.trim() === '' || probing}
+          >
             Find
           </Button>
         </form>
@@ -996,11 +1061,27 @@ function FindStep({
         )}
       </section>
 
-      <section className={styles.wizardSection} aria-labelledby={scanHeading}>
-        <h3 id={scanHeading} className={styles.wizardHeading}>
-          Scan
-        </h3>
-        {networkShown ? (
+      {/* Two small actions, not sections: the scan's form, progress and result open under them. */}
+      <div className={styles.addOptions}>
+        {!networkShown && (
+          <Button
+            variant="link"
+            className={styles.addOption}
+            onClick={() => {
+              setNetworkOpen(true);
+            }}
+          >
+            <Icon icon={Radar} />
+            Scan my network
+          </Button>
+        )}
+        <Button variant="link" className={styles.addOption} onClick={onManual}>
+          <Icon icon={Plus} />
+          Add without ONVIF
+        </Button>
+      </div>
+      <section className={styles.wizardSection} aria-label="Network scan">
+        {networkShown && (
           <form
             className={styles.addByAddress}
             onSubmit={(event) => {
@@ -1021,6 +1102,7 @@ function FindStep({
               autoComplete="off"
               {...MACHINE_TEXT}
               value={range}
+              className={styles.addressField}
               onChange={(event) => {
                 setRange(event.target.value);
               }}
@@ -1029,15 +1111,6 @@ function FindStep({
               Scan my network
             </Button>
           </form>
-        ) : (
-          <Button
-            block
-            onClick={() => {
-              setNetworkOpen(true);
-            }}
-          >
-            Scan my network
-          </Button>
         )}
         {networkShown && networks?.inContainer === true && (
           <p className={`${styles.wizardHint} ${styles.textSm}`}>{CONTAINER_HINT}</p>
@@ -1064,16 +1137,6 @@ function FindStep({
           </div>
         )}
         {scan.status === 'failed' && <Problem message={describeError(scan.error)} />}
-      </section>
-
-      {/* A way of its own, apart from the address form above it. */}
-      <section className={styles.wizardSection} aria-labelledby={manualHeading}>
-        <h3 id={manualHeading} className={styles.wizardHeading}>
-          Without ONVIF
-        </h3>
-        <Button block onClick={onManual}>
-          Camera without ONVIF
-        </Button>
       </section>
 
       <ModalActions>
@@ -1360,6 +1423,10 @@ function TestStep({
   const [failure, setFailure] = useState<ErrorMessage | null>(null);
   const [round, setRound] = useState(0);
   const [days, setDays] = useState(DEFAULT_DAYS);
+  // The name the camera is stored under: its own, or the suggestion when that is taken; the user may change it.
+  const [name, setName] = useState(adoption.camera.name);
+  const [taken, setTaken] = useState<string[]>([]);
+  const nameTouched = useRef(false);
   // The stream the user picked for the preview; null until then.
   const [chosen, setChosen] = useState<StreamRole | null>(null);
   // The test in flight, by round: the effect that React runs twice in development, and a
@@ -1367,6 +1434,7 @@ function TestStep({
   const running = useRef<{ round: number; answer: Promise<StreamTest> } | null>(null);
   const actions = useRef<HTMLDivElement>(null);
   const alert = useRef<HTMLDivElement>(null);
+  const nameField = useRef<HTMLInputElement>(null);
 
   // The test runs when the step opens and again on "Test again". While it runs on the server,
   // the adoption's preview sockets deliver video, which is what the tile will show.
@@ -1392,6 +1460,24 @@ function TestStep({
       current = false;
     };
   }, [api, adoption.id, round]);
+
+  useEffect(() => {
+    let current = true;
+    api.listDevices().then(
+      (devices) => {
+        if (!current) return;
+        const names = devices.map((device) => device.name);
+        setTaken(names);
+        if (!nameTouched.current) {
+          setName(chooseNames([adoption.camera.name], names)[0] ?? adoption.camera.name);
+        }
+      },
+      () => undefined,
+    );
+    return () => {
+      current = false;
+    };
+  }, [api, adoption.camera.name]);
 
   // The estimate is for the days the box keeps footage; 30 when that cannot be read.
   useEffect(() => {
@@ -1433,10 +1519,19 @@ function TestStep({
     setRound((was) => was + 1);
   }
 
+  const nameError = nameProblem(name, taken);
+
   function confirm() {
+    if (nameError !== null) {
+      nameField.current?.focus();
+      return;
+    }
     setPending(true);
     setFailure(null);
-    api.confirmAdoption(adoption.id).then(onConfirmed, (error: unknown) => {
+    const chosen = name.trim();
+    // The camera's own name is the default: only another one is sent.
+    const request = chosen === adoption.camera.name ? undefined : { name: chosen };
+    api.confirmAdoption(adoption.id, request).then(onConfirmed, (error: unknown) => {
       setPending(false);
       setFailure(describeError(error));
     });
@@ -1530,6 +1625,21 @@ function TestStep({
           )}
         </div>
       )}
+      <div className={styles.wizardSection}>
+        <TextInput
+          ref={nameField}
+          label="Name"
+          name="camera-name"
+          autoComplete="off"
+          {...MACHINE_TEXT}
+          value={name}
+          error={nameError ?? undefined}
+          onChange={(event) => {
+            nameTouched.current = true;
+            setName(event.target.value);
+          }}
+        />
+      </div>
       {failure && <Problem ref={alert} message={failure} />}
       <div ref={actions}>
         <ModalActions>
@@ -1544,7 +1654,7 @@ function TestStep({
             variant="primary"
             block
             onClick={confirm}
-            disabled={testing || pending || result?.passed !== true}
+            disabled={testing || pending || result?.passed !== true || nameError !== null}
           >
             {pending ? 'Starting…' : 'Start recording'}
           </Button>

@@ -77,8 +77,20 @@
 /* A found camera: its tick box and its row on one line (the row takes what the box leaves). */
 .cameraItem {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-1);
+}
+
+/* The name a ticked camera is adopted under: a field of its own line under the row. */
+.cameraItemName {
+  flex: 1 1 100%;
+  padding-left: var(--space-5);
+  padding-bottom: var(--space-2);
+}
+
+.manyOption {
+  margin-top: var(--space-3);
 }
 
 .cameraItem > .cameraRow {
@@ -142,13 +154,27 @@
 /* The address field and its button share one row; the button lines up with the input, not the label. */
 .addByAddress {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-end;
   gap: var(--space-2);
   margin-top: var(--space-4);
 }
 
-.addByAddress > :first-child {
-  flex: 1;
+/* Labels with and without an info tip stand on one line height, so the three controls line up. */
+.addByAddress label {
+  display: flex;
+  align-items: center;
+  min-height: var(--size-icon);
+}
+
+/* The address takes a line of its own when the row is narrow; port and Find follow below it. */
+.addressField {
+  /* 14rem: more than the 340 px dialog leaves beside the port field (7rem) and Find, so it wraps. */
+  flex: 1 1 14rem;
+}
+
+.findButton {
+  flex: none;
 }
 
 /* Estimate: error states are not in the references; the danger colour marks them. */
@@ -700,12 +726,174 @@
   font-weight: var(--font-weight-bold);
 }
 
-/* The fingerprint in lines of eight pairs, the digits lined up. */
+/* The fingerprint in lines of eight pairs, set in the monospace token so that no pair breaks. */
+.fingerprintRow {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+
 .fingerprint {
   display: flex;
   flex-direction: column;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: 0.04em;
+  min-width: 0;
+  font-family: var(--font-family-mono);
+  white-space: pre;
+}
+
+.fingerprintLine {
+  display: block;
+  white-space: pre;
+}
+
+.copyButton {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--size-control);
+  height: var(--size-control);
+  margin: calc(-1 * var(--space-1)) 0 0 auto;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--color-text-tertiary);
+  cursor: pointer;
+}
+
+.copyButton:hover {
+  color: var(--color-text-primary);
+}
+
+/* The fingerprint takes the whole width of the box: its label sits above it. */
+.certificateWide {
+  grid-column: 1 / -1;
+}
+
+/* The answer of Copy; an empty live region takes no room. */
+.copyNote {
+  margin: 0;
+  color: var(--color-text-secondary);
+}
+
+.copyNote:empty {
+  display: none;
+}
+
+.certificateDays {
+  white-space: nowrap;
+}
+
+/* ---------- The Add camera window: small actions and a spinner ---------- */
+.addOptions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+  margin-top: var(--space-4);
+}
+
+.addOption {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  min-height: var(--size-control);
+  font-size: var(--font-size-sm);
+}
+
+.lookingRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.spinner {
+  flex: none;
+  box-sizing: border-box;
+  width: var(--size-icon);
+  height: var(--size-icon);
+  border: var(--space-0-5) solid var(--color-border);
+  border-top-color: var(--color-text-accent);
+  border-radius: var(--radius-round);
+  /* One turn in 0.8 s reads as "working"; slower for people who ask for less motion (below). */
+  animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spinner {
+    animation-duration: 3s;
+  }
+}
+
+/* ---------- The bulk adoption window ---------- */
+.batchSummary {
+  margin: var(--space-4) 0 0;
+  color: var(--color-text-secondary);
+}
+
+.batchSection {
+  margin-top: var(--space-4);
+}
+
+.batchList {
+  display: flex;
+  flex-direction: column;
+  margin: var(--space-3) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.batchRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  /* 36 px with a mouse (the table's 32 px is too tight for two lines), 44 px on touch. */
+  min-height: max(var(--size-row), 36px);
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-control);
+}
+
+.batchRow svg {
+  flex: none;
+  color: var(--color-text-tertiary);
+}
+
+.batchText {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.batchName {
+  overflow: hidden;
+  color: var(--color-text-primary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.batchDetail {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+  overflow-wrap: anywhere;
+}
+
+.batchStatus {
+  flex: none;
+  /* Half the row at most: a long status word wraps before it squeezes the name away. */
+  max-width: 50%;
+  text-align: right;
+}
+
+.batchTrustItem {
+  padding: var(--space-1) 0 var(--space-3);
 }
 
 /* ---------- Camera view and timeline (Task 34) ---------- */
