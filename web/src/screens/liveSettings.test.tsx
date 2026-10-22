@@ -41,9 +41,7 @@ afterEach(() => {
   window.location.hash = '';
 });
 
-async function renderWith(
-  settings: (client: ReturnType<typeof createApiClient>) => Promise<void>,
-) {
+async function renderWith(settings: (client: ReturnType<typeof createApiClient>) => Promise<void>) {
   const client = createApiClient({ fetch: createMockControlPlane().fetch });
   await settings(client);
   const sockets = fakeSockets();
@@ -82,7 +80,7 @@ test('high plays the main stream in the grid too, and a camera’s own low beats
 });
 
 test('the default plays the sub stream in the grid', async () => {
-  const { streamsOf } = await renderWith(async () => undefined);
+  const { streamsOf } = await renderWith(() => Promise.resolve());
   await waitFor(() => {
     expect(streamsOf('gate').has('sub')).toBe(true);
   });

@@ -242,9 +242,9 @@ test('five pauses of three seconds between bursts: no catching up, no speed, onl
   expect(video.playbackRate).toBe(1);
   // One seek per pause, each over the still and to the newest picture, never back.
   expect(video.seeks).toHaveLength(5);
-  expect(video.seeks.every((time, index) => index === 0 || time > (video.seeks[index - 1] ?? 0))).toBe(
-    true,
-  );
+  expect(
+    video.seeks.every((time, index) => index === 0 || time > (video.seeks[index - 1] ?? 0)),
+  ).toBe(true);
   // And the picture is at most a second behind the newest frame.
   expect(edge - video.currentTime).toBeLessThan(LIVE_LAG_LIMIT_SECONDS);
   vi.useRealTimers();

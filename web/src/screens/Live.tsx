@@ -165,7 +165,10 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
   );
 
   const devices = load.status === 'ready' ? load.devices : [];
-  const deviceIds = useMemo(() => devices.map((device) => device.id), [devices]);
+  const deviceIds = useMemo(
+    () => (load.status === 'ready' ? load.devices.map((device) => device.id) : []),
+    [load],
+  );
   const liveSettings = useLiveSettings(deviceIds);
   const openedDevice =
     opened === null ? null : (devices.find((device) => device.id === opened) ?? null);
@@ -286,7 +289,12 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
     setPaused(null);
     if (stagedId !== null) {
       const roles = openedDevice?.streams.map((stream) => stream.role) ?? [];
-      const shownRole = streamFor(liveSettings.qualityOf(stagedId), 'stage', roles, quality[stagedId]);
+      const shownRole = streamFor(
+        liveSettings.qualityOf(stagedId),
+        'stage',
+        roles,
+        quality[stagedId],
+      );
       setAnnouncement(`${openedDevice?.name ?? stagedId}, shown large on the ${shownRole} stream.`);
     } else if (announced !== null) {
       setAnnouncement('All cameras.');

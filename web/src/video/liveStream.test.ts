@@ -408,7 +408,7 @@ test('a playing stream without a frame for three seconds says so, keeps its sock
 });
 
 /** The server's "alive" once a second for `seconds`, as it says it while the camera sends no frame. */
-function aliveFor(socket: { text: (value: unknown) => void }, seconds: number) {
+function aliveFor(socket: { text: (value: object) => void }, seconds: number) {
   for (let second = 0; second < seconds; second++) {
     vi.advanceTimersByTime(1000);
     socket.text({ type: 'alive' });
