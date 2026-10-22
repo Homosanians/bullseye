@@ -138,7 +138,7 @@ export function describeTrackAt(
   const lost = drops.filter(
     (drop) => Date.parse(drop.start) < ms + toleranceMs && Date.parse(drop.end) > ms - toleranceMs,
   );
-  if (lost.length > 0) return `Footage lost: ${lostWords(lost)}`;
+  if (lost.length > 0) return `Lost: ${lostWords(lost)}`;
   const main = within(q.main, ms);
   const sub = within(q.sub, ms);
   if (q.single) return main || sub ? 'Recorded' : 'Nothing recorded';

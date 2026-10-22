@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { createApiClient } from '../api/client';
@@ -167,22 +167,273 @@ test('the track is drawn from both streams, and lost footage is a tick with its 
   ]);
 });
 
-test('the pointer on the track is told the time and what exists there', async () => {
+/** The fake clock with timers too, from here on: the dwell of the hover pill is a timer. */
+function fakeTimers() {
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+  vi.setSystemTime(NOW);
+}
+
+const pill = () => screen.getByTestId('hover-pill');
+const move = (y: number) => {
+  fireEvent.pointerMove(slider(), { pointerId: 1, clientY: 12 + y, pointerType: 'mouse' });
+};
+
+test('the pointer on the track shows a time pill on a line, and no floating card', async () => {
   measure();
   scroller({ zoom: 4 });
   await screen.findAllByTestId('track');
-  const scale = slider();
+  fakeTimers();
 
   // Three hours on 600 pixels: 18 seconds a pixel. 30 minutes ago both streams are recorded.
-  fireEvent.pointerMove(scale, { pointerId: 1, clientY: 12 + 100, pointerType: 'mouse' });
-  expect(screen.getByRole('tooltip')).toHaveTextContent('11:30:00 AM');
-  expect(screen.getByRole('tooltip')).toHaveTextContent('Both qualities');
-  fireEvent.pointerLeave(scale);
+  move(100);
+  expect(screen.getByTestId('hover-line')).toBeInTheDocument();
+  expect(pill()).toHaveTextContent('11:30:00 AM');
+  expect(pill()).not.toHaveTextContent('Both qualities');
   expect(screen.queryByRole('tooltip')).toBeNull();
 
-  // Two hours ago, on the tick of the lost forty seconds.
-  fireEvent.pointerMove(scale, { pointerId: 1, clientY: 12 + 400, pointerType: 'mouse' });
-  expect(screen.getByRole('tooltip')).toHaveTextContent('Footage lost: the disk was too slow');
+  fireEvent.pointerLeave(slider());
+  expect(screen.queryByTestId('hover-pill')).toBeNull();
+});
+
+test('a rest of 700 ms on one spot adds what the track says there, and moving away hides it at once', async () => {
+  measure();
+  scroller({ zoom: 4 });
+  await screen.findAllByTestId('track');
+  fakeTimers();
+
+  move(100);
+  act(() => {
+    vi.advanceTimersByTime(699);
+  });
+  expect(pill()).not.toHaveTextContent('Both qualities');
+  act(() => {
+    vi.advanceTimersByTime(1);
+  });
+  expect(pill()).toHaveTextContent('11:30:00 AM');
+  expect(pill()).toHaveTextContent('Both qualities');
+
+  // A few pixels is still the same spot; more starts the count again.
+  move(103);
+  expect(pill()).toHaveTextContent('Both qualities');
+  move(110);
+  expect(pill()).not.toHaveTextContent('Both qualities');
+  act(() => {
+    vi.advanceTimersByTime(700);
+  });
+  expect(pill()).toHaveTextContent('Both qualities');
+
+  fireEvent.pointerLeave(slider());
+  expect(screen.queryByTestId('hover-pill')).toBeNull();
+  move(110);
+  expect(pill()).not.toHaveTextContent('Both qualities');
+
+  // Two hours ago, on the tick of the lost forty seconds: the reason.
+  move(400);
+  act(() => {
+    vi.advanceTimersByTime(700);
+  });
+  expect(pill()).toHaveTextContent('Lost: the disk was too slow');
+});
+
+test('a press held on the track for 700 ms shows the same pill on touch', async () => {
+  measure();
+  scroller({ zoom: 4 });
+  await screen.findAllByTestId('track');
+  fakeTimers();
+
+  fireEvent.pointerDown(slider(), { pointerId: 2, clientY: 112, pointerType: 'touch' });
+  expect(screen.queryByTestId('hover-pill')).toBeNull();
+  act(() => {
+    vi.advanceTimersByTime(700);
+  });
+  expect(pill()).toHaveTextContent('11:30:00 AM');
+  expect(pill()).toHaveTextContent('Both qualities');
+  fireEvent.pointerUp(slider(), { pointerId: 2, pointerType: 'touch' });
+  expect(screen.queryByTestId('hover-pill')).toBeNull();
+});
+
+test('a press held to look does not seek when it is let go; a quick tap does', async () => {
+  measure();
+  const { onPlayAt } = scroller({ zoom: 4 });
+  await screen.findAllByTestId('track');
+  fakeTimers();
+
+  fireEvent.pointerDown(slider(), { pointerId: 2, clientY: 112, pointerType: 'touch' });
+  act(() => {
+    vi.advanceTimersByTime(700);
+  });
+  fireEvent.pointerUp(slider(), { pointerId: 2, pointerType: 'touch' });
+  expect(onPlayAt).not.toHaveBeenCalled();
+
+  fireEvent.pointerDown(slider(), { pointerId: 3, clientY: 112, pointerType: 'touch' });
+  fireEvent.pointerUp(slider(), { pointerId: 3, pointerType: 'touch' });
+  expect(onPlayAt).toHaveBeenCalledTimes(1);
+});
+
+test('the pill, its words and the lit bar follow the view when the wheel moves it under a resting pointer', async () => {
+  measure();
+  scroller({ zoom: 4 });
+  await screen.findAllByTestId('track');
+  fakeTimers();
+
+  move(100);
+  act(() => {
+    vi.advanceTimersByTime(700);
+  });
+  expect(pill()).toHaveTextContent('11:30:00 AM');
+  expect(pill()).toHaveTextContent('Both qualities');
+
+  // 180 pixels down the scale is 54 minutes into the past: the pointer has not moved.
+  fireEvent.wheel(slider(), { deltaY: 180 });
+  expect(pill()).toHaveTextContent('10:36:00 AM');
+  expect(pill()).not.toHaveTextContent('11:30:00 AM');
+});
+
+test('the pill goes to the other side of its line at the ends of the scale', async () => {
+  measure();
+  const time = new TimeCell();
+  time.set(NOW - 30 * MINUTE);
+  scroller({ zoom: 4, playback: { time, at: NOW - 30 * MINUTE } });
+  await screen.findAllByTestId('track');
+  fakeTimers();
+
+  // Above the line there is no room at the top of the scale; below the line there is none at the bottom.
+  move(2);
+  expect(pill()).toHaveAttribute('data-side', 'after');
+  move(598);
+  expect(pill()).toHaveAttribute('data-side', 'before');
+  move(300);
+  expect(pill()).toHaveAttribute('data-side', 'before');
+});
+
+test('the pill carries its whole text as its title', async () => {
+  measure();
+  scroller({ zoom: 4 });
+  await screen.findAllByTestId('track');
+  fakeTimers();
+
+  move(100);
+  act(() => {
+    vi.advanceTimersByTime(700);
+  });
+  expect(pill()).toHaveAttribute('title', '11:30:00 AM, Both qualities');
+});
+
+test('the segment under the pointer brightens, and the pill goes to the other side of the playhead', async () => {
+  measure();
+  const time = new TimeCell();
+  const playing = NOW - 30 * MINUTE;
+  time.set(playing);
+  scroller({ zoom: 4, playback: { time, at: playing } });
+  await screen.findAllByTestId('track');
+  fakeTimers();
+
+  // The playhead is 100 px down the scale. Far above it, the pill is above its line.
+  move(40);
+  expect(pill()).toHaveAttribute('data-side', 'before');
+  // Just under it, above the line would cover it: below the line.
+  move(115);
+  expect(pill()).toHaveAttribute('data-side', 'after');
+  // On it, the pill is not drawn at all.
+  move(102);
+  expect(screen.queryByTestId('hover-pill')).toBeNull();
+
+  // Both qualities are recorded at the playhead: that run brightens under the pointer.
+  move(115);
+  const lit = screen.getAllByTestId('track').filter((bar) => bar.hasAttribute('data-hover'));
+  expect(lit).toHaveLength(1);
+  expect(lit[0]).toHaveAttribute('data-shade', 'full');
+});
+
+test('the value text of the slider says the quality at its moment', async () => {
+  const time = new TimeCell();
+  const playing = NOW - 30 * MINUTE;
+  time.set(playing);
+  scroller({ zoom: 4, playback: { time, at: playing } });
+
+  await waitFor(() => {
+    expect(slider().getAttribute('aria-valuetext')).toMatch(/^Playback, .+, both qualities$/);
+  });
+});
+
+/** A box whose coverage answers only when `release` is called, and records what it was asked. */
+function slowCoverage() {
+  const control = createMockControlPlane(NOW);
+  const asked: string[] = [];
+  let release = () => {};
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const fetch: typeof control.fetch = async (input, init) => {
+    const url = input;
+    if (url.includes('/coverage')) {
+      asked.push(url);
+      await gate;
+    }
+    return control.fetch(input, init);
+  };
+  return {
+    fetch,
+    asked,
+    release: () => {
+      release();
+    },
+  };
+}
+
+test('while coverage loads the track is a skeleton, and the real track replaces it', async () => {
+  const slow = slowCoverage();
+  render(
+    <ApiContext value={createApiClient({ fetch: slow.fetch })}>
+      <TimeScroller deviceId="gate" zoom={4} />
+    </ApiContext>,
+  );
+
+  // At once: the whole view is on its way, and nothing is said to be recorded or not.
+  expect(screen.getAllByTestId('skeleton').length).toBeGreaterThan(0);
+  expect(screen.queryAllByTestId('track')).toHaveLength(0);
+  await waitFor(() => {
+    expect(slow.asked).toHaveLength(1);
+  });
+
+  slow.release();
+  await screen.findAllByTestId('track');
+  expect(screen.queryAllByTestId('skeleton')).toHaveLength(0);
+});
+
+test('the pill on a loading span says Loading after a rest', () => {
+  measure();
+  const slow = slowCoverage();
+  render(
+    <ApiContext value={createApiClient({ fetch: slow.fetch })}>
+      <TimeScroller deviceId="gate" zoom={4} />
+    </ApiContext>,
+  );
+  fakeTimers();
+
+  move(100);
+  act(() => {
+    vi.advanceTimersByTime(700);
+  });
+  expect(pill()).toHaveTextContent('11:30:00 AM');
+  expect(pill()).toHaveTextContent('Loading…');
+});
+
+test('coverage is asked for the view and one view above it, never past now', async () => {
+  const slow = slowCoverage();
+  render(
+    <ApiContext value={createApiClient({ fetch: slow.fetch })}>
+      <TimeScroller deviceId="gate" zoom={4} />
+    </ApiContext>,
+  );
+  await waitFor(() => {
+    expect(slow.asked).toHaveLength(1);
+  });
+  const query = new URL(slow.asked[0] ?? '', 'http://box/').searchParams;
+  // Three hours on the scale, live: six hours back, and to this minute.
+  expect(query.get('from')).toBe(new Date(NOW - 6 * 60 * MINUTE).toISOString());
+  expect(query.get('to')).toBe(new Date(NOW).toISOString());
+  slow.release();
 });
 
 test('the day picker plays from the start of the day, and a room is kept for events beside the track', () => {

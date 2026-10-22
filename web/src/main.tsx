@@ -38,7 +38,18 @@ async function start() {
     // The demo box has one camera whose login cannot be opened, as after a key file was replaced,
     // so the Devices screen and the health indicator show that case.
     box.raiseCameraAlert('workshop', 'camera-needs-login');
-    mockFetch = box.fetch;
+    // ?coverageDelay=<ms> makes the demo box slow to say what is recorded, to see the time
+    // scroller's skeleton.
+    const delay = Number(new URLSearchParams(window.location.search).get('coverageDelay') ?? 0);
+    mockFetch =
+      delay > 0
+        ? async (input, init) => {
+            if (input.includes('/coverage')) {
+              await new Promise((resolve) => setTimeout(resolve, delay));
+            }
+            return box.fetch(input, init);
+          }
+        : box.fetch;
     mockSocket = (await import('./video/mockLive')).createMockLiveSocket;
     mockFetchBytes = () =>
       Promise.reject(new RecordingsUnavailable('The demo has no recordings to play.'));
