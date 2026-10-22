@@ -126,7 +126,8 @@ public class RecorderTests(ITestOutputHelper results)
     public async Task A_smart_codec_that_pauses_for_two_to_four_seconds_between_bursts_is_one_unbroken_recording()
     {
         // smart/main sends ten frames, then 2 to 3.6 s of nothing, six times in 18.4 s, with a keyframe every
-        // 5.6 to 6.6 s. The silence timeout is five seconds, so the session lives through every pause.
+        // 5.6 to 6.6 s. The silence timeout is the default 20 s, longer than a group of pictures
+        // (a session that joins after a keyframe has to wait one out), so the session lives through every pause.
         await using RecordingRun run = RecordingRun.Start([SimulatedStream.SmartMain], SegmentLength);
         await AllReceivingAsync(run);
         DateTimeOffset from = run.ReceivedByAllFrom;
@@ -150,7 +151,7 @@ public class RecorderTests(ITestOutputHelper results)
         StreamPipeline pipeline = PipelineOf(run, SimulatedStream.SmartMain);
         RecorderCounters counters = pipeline.Recorder.Counters;
         List<string> files = RecordingRun.SegmentFiles(run.Root, SimulatedStream.SmartMain);
-        Assert.Equal(0, pipeline.Reconnects);
+        Assert.True(pipeline.Reconnects == 0, $"{pipeline.Reconnects} reconnects\n{run.Log}");
         Assert.Equal(0, counters.FramesDropped + pipeline.Feed.FramesDropped);
         Assert.Equal(pipeline.FramesReceived, counters.FramesWritten);
         Assert.Equal(files.Count, counters.SegmentsCompleted);
