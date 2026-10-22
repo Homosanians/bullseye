@@ -1,0 +1,17 @@
+# Bullseye built from source on a LAN machine, used by deploy/lan.sh. It is the same box as
+# docker-compose.yml, with two changes:
+# - the image is built from the copied checkout;
+# - the container uses the host's network, so discovery by multicast finds the cameras.
+# The box listens on 8443 (HTTPS) and 8080 itself. It is its own project, bullseye-lan, with its
+# own volumes.
+name: bullseye-lan
+services:
+  bullseye:
+    image: bullseye:lan
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    network_mode: host
+    ports: !reset []
+    environment:
+      BULLSEYE_PUBLIC_HTTPS_PORT: ${BULLSEYE_HTTPS_PORT:-8443}
