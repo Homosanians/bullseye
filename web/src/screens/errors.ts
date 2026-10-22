@@ -1,4 +1,5 @@
 import { ApiError, MalformedResponseError, NetworkError } from '../api/client';
+import type { ProblemProfile } from '../api/types';
 
 /** What to tell the user about a failed call. */
 export interface ErrorMessage {
@@ -7,6 +8,8 @@ export interface ErrorMessage {
   title: string;
   detail?: string;
   hints?: string[];
+  /** The profiles of a camera that were left out, each with the check that failed (`AdoptProblem` shows them). */
+  profiles?: ProblemProfile[];
 }
 
 /**

@@ -27,6 +27,7 @@ import {
   type ListResponse,
   type PortTried,
   type ProblemDetails,
+  type ProblemProfile,
   type RecordedSegment,
   type Scan,
   type ScanNetworks,
@@ -353,6 +354,12 @@ export function isListOf<Item>(isItem: Guard<Item>): Guard<ListResponse<Item>> {
     isRecord(value) && Array.isArray(value.items) && value.items.every(isItem);
 }
 
+function isProblemProfile(value: unknown): value is ProblemProfile {
+  return (
+    isRecord(value) && isString(value.token) && isString(value.reason) && isString(value.detail)
+  );
+}
+
 /**
  * Reads the problem details of a non-2xx answer. An error page from a proxy has
  * none, so this never fails: a field that is missing or of the wrong type is left
@@ -369,6 +376,9 @@ export function toProblem(value: unknown, status: number): ProblemDetails {
   if (Array.isArray(body.hints) && body.hints.every(isString)) problem.hints = body.hints;
   if (Array.isArray(body.errors) && body.errors.every(isFieldError)) problem.errors = body.errors;
   if (Array.isArray(body.tried) && body.tried.every(isPortTried)) problem.tried = body.tried;
+  if (Array.isArray(body.profiles) && body.profiles.every(isProblemProfile)) {
+    problem.profiles = body.profiles;
+  }
   if (isCameraCertificate(body.certificate)) problem.certificate = body.certificate;
   if (isString(body.cameraId)) problem.cameraId = body.cameraId;
   if (typeof body.canTrust === 'boolean') problem.canTrust = body.canTrust;
