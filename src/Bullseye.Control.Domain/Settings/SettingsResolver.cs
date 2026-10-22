@@ -83,6 +83,7 @@ public static class SettingsResolver
             NetworkScanRange = pass.Reference(SettingCatalog.NetworkScanRange, layer => layer.NetworkScanRange, defaults.NetworkScanRange) ?? string.Empty,
             SeamlessTiles = pass.Value(SettingCatalog.SeamlessTiles, layer => layer.SeamlessTiles, defaults.SeamlessTiles),
             LiveQuality = pass.Value(SettingCatalog.LiveQuality, layer => layer.LiveQuality, defaults.LiveQuality),
+            Timestamps = pass.Value(SettingCatalog.Timestamps, layer => layer.Timestamps, defaults.Timestamps),
         };
 
         return new ResolvedSettings(settings, pass.Sources.AsReadOnly());

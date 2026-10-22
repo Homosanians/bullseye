@@ -29,6 +29,7 @@ public static class RecorderBoundSettings
         new(SettingPaths.RetentionMaxDays, "RetentionSettings.max_days"),
         new(SettingPaths.MainSilenceTimeout, "StreamSettings.silence_seconds"),
         new(SettingPaths.SubSilenceTimeout, "StreamSettings.silence_seconds"),
+        new(SettingPaths.Timestamps, "StreamSettings.timestamps"),
 
         // Which streams are recorded, and whether the camera records at all (mode never), is the stream's flag.
         new(SettingPaths.Streams, "StreamSettings.recorded"),

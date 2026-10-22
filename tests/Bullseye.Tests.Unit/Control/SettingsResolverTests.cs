@@ -22,6 +22,7 @@ public class SettingsResolverTests
     private static readonly RecordedStreams[] StreamChoices = [RecordedStreams.Main, RecordedStreams.Sub, RecordedStreams.Main];
     private static readonly SlowDiskPriority[] Priorities = [SlowDiskPriority.ProtectHighQuality, SlowDiskPriority.Equal, SlowDiskPriority.ProtectHighQuality];
     private static readonly LiveQuality[] Qualities = [LiveQuality.High, LiveQuality.Low, LiveQuality.High];
+    private static readonly CameraTimestamps[] Stamps = [CameraTimestamps.Camera, CameraTimestamps.Arrival, CameraTimestamps.Camera];
     private static readonly CameraTlsTrust[] Trusts = [CameraTlsTrust.RequireTrusted, CameraTlsTrust.TrustOnFirstUse, CameraTlsTrust.RequireTrusted];
     private static readonly RetentionStrategy[] Strategies = [RetentionStrategy.Days, RetentionStrategy.Space, RetentionStrategy.Days];
 
@@ -60,6 +61,7 @@ public class SettingsResolverTests
         new(SettingCatalog.RetentionMaxDays, (l, n) => l with { RetentionMaxDays = 400 + n }, s => s.RetentionMaxDays, n => 400 + n),
         new(SettingCatalog.SeamlessTiles, (l, n) => l with { SeamlessTiles = n != 2 }, s => s.SeamlessTiles, n => n != 2),
         new(SettingCatalog.LiveQuality, (l, n) => l with { LiveQuality = Qualities[n - 1] }, s => s.LiveQuality, n => Qualities[n - 1]),
+        new(SettingCatalog.Timestamps, (l, n) => l with { Timestamps = Stamps[n - 1] }, s => s.Timestamps, n => Stamps[n - 1]),
     }.ToDictionary(probe => probe.Info.Path, StringComparer.Ordinal);
 
     public static TheoryData<string, bool, bool, bool> EveryLayerCombination
@@ -168,6 +170,7 @@ public class SettingsResolverTests
         // Task 52: the live view as it was: tiles apart, sub in the grid and main in the large view.
         Assert.False(d.SeamlessTiles);
         Assert.Equal(LiveQuality.Auto, d.LiveQuality);
+        Assert.Equal(CameraTimestamps.Auto, d.Timestamps);
 
         // Nothing is switched off or added until someone does so.
         Assert.Empty(d.DisabledAlertRules);

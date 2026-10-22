@@ -41,6 +41,7 @@ public class SettingsComparisonTests
         [SettingPaths.RetentionMaxDays] = s => s with { RetentionMaxDays = 365 },
         [SettingPaths.SeamlessTiles] = s => s with { SeamlessTiles = true },
         [SettingPaths.LiveQuality] = s => s with { LiveQuality = LiveQuality.Low },
+        [SettingPaths.Timestamps] = s => s with { Timestamps = CameraTimestamps.Camera },
     };
 
     public static TheoryData<string> LivePaths => [.. LiveEdits.Keys];

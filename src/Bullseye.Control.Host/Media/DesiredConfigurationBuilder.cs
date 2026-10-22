@@ -71,10 +71,10 @@ public static class DesiredConfigurationBuilder
             bool records = own.Mode != RecordingMode.Never;
             var camera = new Wire.CameraSettings { Id = stored.Camera.Id, UserName = login.StreamUserName, Password = login.StreamPassword, Retention = Retention(own) };
             (ulong mainGeneration, ulong subGeneration) = generations is not null && generations.TryGetValue(stored.Camera.Id, out (ulong Main, ulong Sub) found) ? found : (0UL, 0UL);
-            camera.Streams.Add(Stream(Wire.StreamRole.Main, login.MainAddress, own.MainSilenceTimeout, records && own.Streams.Includes(StreamRole.Main), mainGeneration));
+            camera.Streams.Add(Stream(Wire.StreamRole.Main, login.MainAddress, own.MainSilenceTimeout, records && own.Streams.Includes(StreamRole.Main), mainGeneration, own.Timestamps));
             if (login.SubAddress is { } sub)
             {
-                camera.Streams.Add(Stream(Wire.StreamRole.Sub, sub, own.SubSilenceTimeout, records && own.Streams.Includes(StreamRole.Sub), subGeneration));
+                camera.Streams.Add(Stream(Wire.StreamRole.Sub, sub, own.SubSilenceTimeout, records && own.Streams.Includes(StreamRole.Sub), subGeneration, own.Timestamps));
             }
 
             desired.Cameras.Add(camera);
@@ -117,13 +117,19 @@ public static class DesiredConfigurationBuilder
         return Build(version, stored, new StoredSettings(global, cameraLayers, [], new Dictionary<string, long>()));
     }
 
-    private static Wire.StreamSettings Stream(Wire.StreamRole role, Uri address, TimeSpan silence, bool recorded, ulong generation)
+    private static Wire.StreamSettings Stream(Wire.StreamRole role, Uri address, TimeSpan silence, bool recorded, ulong generation, CameraTimestamps timestamps)
     {
         var stream = new Wire.StreamSettings { Role = role, Address = address.OriginalString, SilenceSeconds = (int)Math.Round(silence.TotalSeconds), Recorded = recorded };
         if (generation > 0)
         {
             // Zero is "absent": a camera never tuned sends what it always sent.
             stream.RestartGeneration = generation;
+        }
+
+        // Auto is "absent" too: a camera that keeps the default sends what it always sent.
+        if (timestamps != CameraTimestamps.Auto)
+        {
+            stream.Timestamps = timestamps == CameraTimestamps.Camera ? Wire.TimestampPolicy.Camera : Wire.TimestampPolicy.Arrival;
         }
 
         return stream;

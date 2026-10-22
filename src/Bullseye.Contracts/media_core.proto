@@ -362,8 +362,7 @@ message Alert {
   // configuration-not-saved, write-queue-budget-too-small, index-incomplete,
   // retention-short-history, which is an info alert and is raised under the space strategy only,
   // camera-clock-rate-corrected, an info alert for a camera whose media clock runs at the wrong
-  // rate and whose timestamps are corrected (or taken from the arrival of the frames).
-  // The set grows: a reader shows a kind it does not know by its
+  // rate so that its timestamps are corrected, or taken from the arrival of the frames. The set grows: a reader shows a kind it does not know by its
   // message and never fails on it.
   string kind = 1;
   // How bad it is.

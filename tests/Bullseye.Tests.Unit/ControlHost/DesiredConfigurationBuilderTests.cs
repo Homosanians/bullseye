@@ -83,6 +83,21 @@ public class DesiredConfigurationBuilderTests
     }
 
     [Fact]
+    public void The_timestamps_setting_is_global_with_a_camera_override_and_the_default_is_not_sent()
+    {
+        var global = new SettingsLayer { Timestamps = CameraTimestamps.Camera };
+        var layers = new Dictionary<string, SettingsLayer> { ["gate"] = new() { Timestamps = CameraTimestamps.Arrival }, ["door"] = new() { Timestamps = CameraTimestamps.Auto } };
+
+        Wire.DesiredConfiguration plain = Build(cameras: "gate");
+        Wire.DesiredConfiguration set = Build(global, layers, cameras: ["gate", "yard", "door"]);
+
+        Assert.All(plain.Cameras[0].Streams, stream => Assert.Equal(Wire.TimestampPolicy.Unspecified, stream.Timestamps));
+        Assert.All(set.Cameras[0].Streams, stream => Assert.Equal(Wire.TimestampPolicy.Arrival, stream.Timestamps));
+        Assert.All(set.Cameras[1].Streams, stream => Assert.Equal(Wire.TimestampPolicy.Camera, stream.Timestamps));
+        Assert.All(set.Cameras[2].Streams, stream => Assert.Equal(Wire.TimestampPolicy.Unspecified, stream.Timestamps));
+    }
+
+    [Fact]
     public void A_camera_that_is_set_never_to_record_is_still_received_for_live_view()
     {
         var layers = new Dictionary<string, SettingsLayer> { ["gate"] = new() { Mode = RecordingMode.Never } };
