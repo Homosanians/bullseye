@@ -1,0 +1,192 @@
+namespace Bullseye.Control.Domain.Ptz;
+
+/// <summary>
+/// What a camera's PTZ really does, found out by the self-test (spec rule 1) and kept per camera. Only what passed is offered;
+/// <see cref="Reasons"/> says in plain words why the rest did not. A record with no <see cref="TestedAt"/> is a camera nobody has tested.
+/// </summary>
+public sealed record PtzCapabilities
+{
+    public bool CanMove { get; init; }
+
+    public bool CanReportPosition { get; init; }
+
+    public bool CanAbsolute { get; init; }
+
+    public bool CanSavePreset { get; init; }
+
+    public bool CanRemovePreset { get; init; }
+
+    public bool HomeWorks { get; init; }
+
+    /// <summary>When the self-test ran; null for a camera that has not had one.</summary>
+    public DateTimeOffset? TestedAt { get; init; }
+
+    /// <summary>For each capability that did not pass (<c>canMove</c>, <c>canSavePreset</c>, …), why, in this box's words.</summary>
+    public IReadOnlyDictionary<string, string> Reasons { get; init; } = new Dictionary<string, string>();
+
+    /// <summary>The token of a test preset the camera would not remove, which is still on it; null when none is.</summary>
+    public string? LeftoverTestPreset { get; init; }
+
+    public bool Tested => TestedAt is not null;
+
+    /// <summary>
+    /// Presets can be kept as coordinates in Bullseye: the camera reports where it points and goes to a position.
+    /// Spec rule 3. Preferred over a camera's slot, because no slot of the camera, shared with other clients, is used.
+    /// </summary>
+    public bool CanKeepPositions => CanReportPosition && CanAbsolute;
+
+    /// <summary>Saving a preset is possible: as a position, or into a slot of the camera.</summary>
+    public bool CanSave => CanKeepPositions || CanSavePreset;
+
+    /// <summary>
+    /// "Home" can be gone to: the camera's own, or a position Bullseye stores (spec rule 5), which needs position reporting
+    /// and absolute moves.
+    /// </summary>
+    public bool HomeAvailable => HomeWorks || CanKeepPositions;
+
+    /// <summary>A camera nobody has tested: it can be moved and its presets gone to, and nothing is written to it.</summary>
+    public static PtzCapabilities Untested { get; } = new() { CanMove = true };
+}
+
+/// <summary>
+/// What the self-test saw, step by step. A member is null when the step was not tried or could not be judged, which is
+/// never the same as passing it.
+/// </summary>
+public sealed record PtzSelfTestFacts
+{
+    /// <summary>The camera took a continuous move.</summary>
+    public bool? ContinuousAccepted { get; init; }
+
+    /// <summary>GetStatus answered with a position.</summary>
+    public bool? StatusReadable { get; init; }
+
+    /// <summary>The position read after the nudge differed from the one before. Null where there was no position to compare.</summary>
+    public bool? PositionChangedAfterNudge { get; init; }
+
+    public bool? AbsoluteAccepted { get; init; }
+
+    /// <summary>After the absolute move the camera reported the position asked for.</summary>
+    public bool? AbsoluteReached { get; init; }
+
+    /// <summary>False when the camera already held as many presets as its node allows, so saving could not be tested without overwriting one.</summary>
+    public bool? FreeSlotAvailable { get; init; }
+
+    public bool? SetPresetAccepted { get; init; }
+
+    /// <summary>The list read back after the save held a token that was not there before.</summary>
+    public bool? SavedPresetListed { get; init; }
+
+    /// <summary>The save answered a token that was already in the list: it overwrote someone's preset.</summary>
+    public bool? SaveOverwroteExisting { get; init; }
+
+    /// <summary>Going to the test preset brought the camera back to where it was saved. Null where position is not reported.</summary>
+    public bool? GotoPresetReached { get; init; }
+
+    public bool? RemoveAccepted { get; init; }
+
+    public bool? RemovedPresetGone { get; init; }
+
+    /// <summary>The token of the test preset, kept when it could not be removed.</summary>
+    public string? TestPresetToken { get; init; }
+
+    /// <summary>The node says it has a home position.</summary>
+    public bool HomeClaimed { get; init; }
+
+    public bool? HomeAccepted { get; init; }
+
+    /// <summary>After going home the camera was somewhere else than where it had been moved to, and the same on a second go.</summary>
+    public bool? HomeReached { get; init; }
+}
+
+/// <summary>The decision table of the self-test: what it saw, to what is offered.</summary>
+public static class PtzSelfTestDecision
+{
+    public static PtzCapabilities Decide(PtzSelfTestFacts facts, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(facts);
+        var reasons = new Dictionary<string, string>(StringComparer.Ordinal);
+
+        bool canMove = facts.ContinuousAccepted == true && facts.PositionChangedAfterNudge != false;
+        if (!canMove)
+        {
+            reasons["canMove"] = facts.ContinuousAccepted != true
+                ? "The camera did not take a move."
+                : "The camera took a move but did not move.";
+        }
+
+        bool canReport = facts.StatusReadable == true && facts.PositionChangedAfterNudge == true;
+        if (!canReport)
+        {
+            reasons["canReportPosition"] = facts.StatusReadable != true
+                ? "The camera does not tell where it points."
+                : facts.PositionChangedAfterNudge == false
+                    ? "The camera reports a position that does not change when it moves."
+                    : "The position could not be checked, because the camera could not be moved.";
+        }
+
+        bool canAbsolute = canReport && facts.AbsoluteAccepted == true && facts.AbsoluteReached == true;
+        if (!canAbsolute)
+        {
+            reasons["canAbsolute"] = !canReport
+                ? "Going to a position can only be checked on a camera that reports where it points."
+                : facts.AbsoluteAccepted != true
+                    ? "The camera does not go to a position."
+                    : "The camera did not arrive at the position it was sent to.";
+        }
+
+        bool saved = facts.SetPresetAccepted == true && facts.SavedPresetListed == true && facts.SaveOverwroteExisting != true && facts.GotoPresetReached != false;
+        if (!saved)
+        {
+            reasons["canSavePreset"] = facts.FreeSlotAvailable == false
+                ? "The camera's preset slots are all in use, so saving was not tried; nothing of yours was overwritten."
+                : facts.SetPresetAccepted == null
+                    ? "Saving a preset was not tried."
+                    : facts.SetPresetAccepted == false
+                        ? "This camera doesn't allow saving presets."
+                        : facts.SaveOverwroteExisting == true
+                            ? "The camera saved over a preset that was already there, so it is not trusted to save new ones."
+                            : facts.SavedPresetListed != true
+                                ? "The camera said it saved the preset, but the preset is not in its list."
+                                : "The camera saved the preset but did not go back to it.";
+        }
+
+        bool testPresetThere = facts.SetPresetAccepted == true && facts.SavedPresetListed == true && facts.SaveOverwroteExisting != true;
+        bool removed = testPresetThere && facts.RemoveAccepted == true && facts.RemovedPresetGone == true;
+        if (!removed)
+        {
+            reasons["canRemovePreset"] = !testPresetThere
+                ? "Removing a preset was not tried, because no test preset was saved."
+                : facts.RemoveAccepted != true
+                    ? "This camera doesn't allow removing presets."
+                    : "The camera said it removed the preset, but the preset is still in its list.";
+        }
+
+        bool homeWorks = facts.HomeClaimed && facts.HomeAccepted == true && facts.HomeReached == true;
+        if (!homeWorks)
+        {
+            reasons["homeWorks"] = !facts.HomeClaimed
+                ? "The camera has no home position."
+                : facts.HomeAccepted != true
+                    ? "The camera did not go home."
+                    : facts.HomeReached == null
+                        ? "Going home can only be checked on a camera that reports where it points."
+                        : "The camera says it went home but did not move.";
+        }
+
+        // A preset the camera would not take back is still on it, and so is one that could not be told apart from the user's own.
+        string? leftover = testPresetThere && !removed ? facts.TestPresetToken : null;
+
+        return new PtzCapabilities
+        {
+            CanMove = canMove,
+            CanReportPosition = canReport,
+            CanAbsolute = canAbsolute,
+            CanSavePreset = saved,
+            CanRemovePreset = removed,
+            HomeWorks = homeWorks,
+            TestedAt = now,
+            Reasons = reasons,
+            LeftoverTestPreset = leftover,
+        };
+    }
+}

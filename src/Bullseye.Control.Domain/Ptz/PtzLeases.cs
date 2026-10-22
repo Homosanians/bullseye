@@ -1,0 +1,162 @@
+namespace Bullseye.Control.Domain.Ptz;
+
+/// <summary>Who takes control of a camera's PTZ.</summary>
+public enum PtzHolderKind
+{
+    /// <summary>A person, through a signed-in session.</summary>
+    Session,
+
+    /// <summary>A rule: autotracking, a patrol. Later phases.</summary>
+    Rule,
+
+    /// <summary>The box itself, for the move home after idle time. It never counts as activity.</summary>
+    System,
+}
+
+/// <summary>Who holds a lease. Two holders are the same when kind and id are.</summary>
+public readonly record struct PtzHolder(PtzHolderKind Kind, string Id)
+{
+    public static PtzHolder Session(string userId) => new(PtzHolderKind.Session, userId);
+
+    public static PtzHolder Rule(string ruleId) => new(PtzHolderKind.Rule, ruleId);
+
+    public static PtzHolder System(string name) => new(PtzHolderKind.System, name);
+}
+
+/// <summary>One lease: control of a camera's PTZ for a while.</summary>
+public sealed record PtzLease(PtzHolder Holder, int Priority, DateTimeOffset ExpiresAt);
+
+/// <summary>The answer to a request for a lease. <see cref="Held"/> is the lease that stands in the way when the request was refused.</summary>
+public readonly record struct PtzLeaseResult(bool Granted, PtzLease? Held, PtzLease? Lease);
+
+/// <summary>
+/// Who may move a camera's PTZ now (spec, "PTZ lock"). A lease has a holder, a priority and a time to live; a request of a lower
+/// priority than a live lease of another holder is refused, one of an equal or higher priority takes over. The same holder renews.
+/// In memory: a restart of the box frees every camera, which is the safe way round.
+/// <para>
+/// A lease ends when it expires, or a little after its holder stops (the grace period lets a joystick that is let go and taken
+/// up again keep the camera). When the last lease of a camera has ended the camera is idle from that moment; the move home
+/// after idle time counts from there. The box's own leases (<see cref="PtzHolderKind.System"/>) never make a camera idle.
+/// </para>
+/// </summary>
+public sealed class PtzLeases(TimeProvider time)
+{
+    /// <summary>The priority of a person at the controls.</summary>
+    public const int ManualPriority = 100;
+
+    /// <summary>The priority of a rule.</summary>
+    public const int RulePriority = 50;
+
+    /// <summary>The priority of the box's own move home: it gives way to everyone.</summary>
+    public const int SystemPriority = 10;
+
+    /// <summary>How long a manual lease lasts without a command to renew it.</summary>
+    public static readonly TimeSpan ManualTimeToLive = TimeSpan.FromSeconds(30);
+
+    /// <summary>How long a lease lives on after its holder stopped.</summary>
+    public static readonly TimeSpan Grace = TimeSpan.FromSeconds(2);
+
+    private readonly Lock _gate = new();
+    private readonly Dictionary<string, PtzLease> _leases = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, DateTimeOffset> _idleSince = new(StringComparer.Ordinal);
+
+    /// <summary>Takes or renews a lease on <paramref name="camera"/>.</summary>
+    public PtzLeaseResult TryAcquire(string camera, PtzHolder holder, int priority, TimeSpan timeToLive)
+    {
+        ArgumentNullException.ThrowIfNull(camera);
+        DateTimeOffset now = time.GetUtcNow();
+        lock (_gate)
+        {
+            Sweep(now);
+            if (_leases.TryGetValue(camera, out PtzLease? held) && held.Holder != holder && priority < held.Priority)
+            {
+                return new PtzLeaseResult(false, held, null);
+            }
+
+            var lease = new PtzLease(holder, priority, now + timeToLive);
+            _leases[camera] = lease;
+            _idleSince.Remove(camera);
+            return new PtzLeaseResult(true, null, lease);
+        }
+    }
+
+    /// <summary>The live lease on a camera, or null.</summary>
+    public PtzLease? Current(string camera)
+    {
+        ArgumentNullException.ThrowIfNull(camera);
+        lock (_gate)
+        {
+            Sweep(time.GetUtcNow());
+            return _leases.GetValueOrDefault(camera);
+        }
+    }
+
+    /// <summary>The holder has stopped: its lease ends after the grace period, or at its own end if that comes first.</summary>
+    public void Stop(string camera, PtzHolder holder)
+    {
+        ArgumentNullException.ThrowIfNull(camera);
+        DateTimeOffset now = time.GetUtcNow();
+        lock (_gate)
+        {
+            Sweep(now);
+            if (_leases.TryGetValue(camera, out PtzLease? held) && held.Holder == holder)
+            {
+                DateTimeOffset end = now + Grace;
+                _leases[camera] = held with { ExpiresAt = end < held.ExpiresAt ? end : held.ExpiresAt };
+            }
+        }
+    }
+
+    /// <summary>The holder lets go at once. The camera is idle from now on, unless the holder is the box itself.</summary>
+    public void Release(string camera, PtzHolder holder)
+    {
+        ArgumentNullException.ThrowIfNull(camera);
+        DateTimeOffset now = time.GetUtcNow();
+        lock (_gate)
+        {
+            Sweep(now);
+            if (_leases.TryGetValue(camera, out PtzLease? held) && held.Holder == holder)
+            {
+                _leases.Remove(camera);
+                Ended(camera, held, now);
+            }
+        }
+    }
+
+    /// <summary>The cameras with no live lease that have had one since the box last put them home, and since when.</summary>
+    public IReadOnlyList<(string Camera, DateTimeOffset Since)> Idle()
+    {
+        lock (_gate)
+        {
+            Sweep(time.GetUtcNow());
+            return [.. _idleSince.Select(pair => (pair.Key, pair.Value))];
+        }
+    }
+
+    /// <summary>The camera has been dealt with (put home, or it is not to be): it is not idle until the next lease ends.</summary>
+    public void ClearIdle(string camera)
+    {
+        ArgumentNullException.ThrowIfNull(camera);
+        lock (_gate)
+        {
+            _idleSince.Remove(camera);
+        }
+    }
+
+    private void Sweep(DateTimeOffset now)
+    {
+        foreach ((string camera, PtzLease lease) in _leases.Where(pair => pair.Value.ExpiresAt <= now).ToList())
+        {
+            _leases.Remove(camera);
+            Ended(camera, lease, lease.ExpiresAt);
+        }
+    }
+
+    private void Ended(string camera, PtzLease lease, DateTimeOffset at)
+    {
+        if (lease.Holder.Kind != PtzHolderKind.System)
+        {
+            _idleSince[camera] = at;
+        }
+    }
+}
