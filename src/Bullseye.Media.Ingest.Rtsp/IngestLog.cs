@@ -78,11 +78,11 @@ internal static partial class IngestLog
     [LoggerMessage(Level = LogLevel.Error, Message = "A callback of the caller failed ({Detail}); will not reconnect until it is fixed")]
     public static partial void SinkFailureIsFinal(ILogger logger, string detail);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "The {Track} timeline jumped: re-anchored {DriftMilliseconds} ms from the clock at RTP timestamp {RtpTimestamp}")]
-    public static partial void TimelineJumped(ILogger logger, RtspTrackKind track, double driftMilliseconds, uint rtpTimestamp);
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The {Track} timeline jumped: re-anchored {DriftMilliseconds} ms from the clock at RTP timestamp {RtpTimestamp}. {Suppressed} such line(s) since the last one were not logged")]
+    public static partial void TimelineJumped(ILogger logger, RtspTrackKind track, double driftMilliseconds, uint rtpTimestamp, long suppressed);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Video time {Change} {DriftMilliseconds} ms from the clock")]
-    public static partial void Drift(ILogger logger, string change, double driftMilliseconds);
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Video time {Change} {DriftMilliseconds} ms from the clock. {Suppressed} such line(s) since the last one were not logged")]
+    public static partial void Drift(ILogger logger, string change, double driftMilliseconds, long suppressed);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The camera describes its {VideoCodec} video with sprop-max-don-diff above 0: its packets may come out of decoding order. Reordering is not supported; the units are taken in the order they arrive, and the video may not decode")]
     public static partial void ReorderingNotSupported(ILogger logger, VideoCodec videoCodec);

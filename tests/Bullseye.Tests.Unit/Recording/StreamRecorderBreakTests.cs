@@ -13,6 +13,13 @@ namespace Bullseye.Tests.Unit.Recording;
 /// </summary>
 public class StreamRecorderBreakTests
 {
+    /// <summary>
+    /// The tolerance the pace and break rules were first written against: two seconds, and no allowance for the group of
+    /// pictures. The default is wider (see <see cref="StreamRecorderPauseTests"/>), so these tests, which are about how a
+    /// step is judged against the pace and not about where the line lies, say where they put it.
+    /// </summary>
+    private static readonly StreamRecorderOptions Classic = new() { JumpTolerance = TimeSpan.FromSeconds(2), JumpGopFactor = 1 };
+
     private static bool Holds(byte[] bytes, string text) => bytes.AsSpan().IndexOf(Encoding.ASCII.GetBytes(text)) >= 0;
 
     [Fact]
@@ -126,7 +133,7 @@ public class StreamRecorderBreakTests
     [Fact]
     public void A_jump_forward_ends_the_segment_and_frames_are_dropped_until_the_next_keyframe()
     {
-        var h = new RecorderHarness();
+        var h = new RecorderHarness(Classic);
         long after = (2 * F) + (3 * S);
 
         h.Feed(Key(0), Delta(F), Delta(2 * F), Delta(after), Delta(after + F), Key(after + (2 * F)), Delta(after + (3 * F)));
@@ -146,7 +153,7 @@ public class StreamRecorderBreakTests
     [Fact]
     public void A_jump_forward_at_a_keyframe_starts_the_new_segment_with_that_keyframe()
     {
-        var h = new RecorderHarness();
+        var h = new RecorderHarness(Classic);
 
         h.Feed(Key(0), Delta(F), Key(F + (3 * S)), Delta((2 * F) + (3 * S)));
         h.Recorder.Complete();
@@ -173,7 +180,7 @@ public class StreamRecorderBreakTests
     [Fact]
     public void One_tick_past_the_tolerance_is_a_jump()
     {
-        var h = new RecorderHarness();
+        var h = new RecorderHarness(Classic);
 
         h.Feed(Key(0), Delta(F), Key(F + (2 * S) + 1), Delta((2 * F) + (2 * S) + 1));
         h.Recorder.Complete();
@@ -214,7 +221,7 @@ public class StreamRecorderBreakTests
     [Fact]
     public void A_stream_that_slows_down_for_good_is_cut_until_the_slower_step_has_repeated_and_never_after()
     {
-        var h = new RecorderHarness();
+        var h = new RecorderHarness(Classic);
         long slow = 2 * F;
 
         h.Feed(Key(0), Key(F), Key(slow), Key(slow + (3 * S)), Key(slow + (6 * S)), Key(slow + (9 * S)), Key(slow + (12 * S)), Key(slow + (15 * S)));
@@ -234,7 +241,7 @@ public class StreamRecorderBreakTests
     [Fact]
     public void A_lone_long_step_is_cut_even_when_the_step_after_it_is_as_long()
     {
-        var h = new RecorderHarness();
+        var h = new RecorderHarness(Classic);
 
         h.Feed(Key(0), Delta(F), Key(F + (3 * S)), Key(F + (6 * S)), Delta((2 * F) + (6 * S)));
         h.Recorder.Complete();
@@ -251,7 +258,7 @@ public class StreamRecorderBreakTests
     public void A_steady_stream_at_six_frames_a_second_is_never_cut_and_a_stall_of_many_frames_is()
     {
         const long Sixth = S / 6;
-        var h = new RecorderHarness();
+        var h = new RecorderHarness(Classic);
 
         h.FeedStream(0, 100 * S, Sixth, 2 * S);
 
@@ -290,7 +297,7 @@ public class StreamRecorderBreakTests
     [Fact]
     public void The_first_step_of_a_later_session_is_judged_by_the_pace_the_stream_had_before()
     {
-        var h = new RecorderHarness();
+        var h = new RecorderHarness(Classic);
         h.Feed(Key(0), Delta(F), Delta(2 * F));
 
         h.Recorder.BeginSession(VideoCodec.H264);
@@ -318,7 +325,7 @@ public class StreamRecorderBreakTests
     [Fact]
     public void After_frames_were_lost_a_new_segment_starts_with_the_parameter_sets_and_the_pace_already_known()
     {
-        var h = new RecorderHarness();
+        var h = new RecorderHarness(Classic);
         h.Feed(Key(0), Delta(F), Delta(2 * F));
 
         h.Recorder.FramesLost();
