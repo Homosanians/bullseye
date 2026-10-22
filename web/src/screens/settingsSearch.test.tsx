@@ -626,6 +626,10 @@ describe('the index covers every row', () => {
     document.body.innerHTML = '';
     renderSettings(REVEALING);
     for (const row of await renderedRows()) check(row, seen);
+    // The fixed days are drawn under their own strategy only.
+    document.body.innerHTML = '';
+    renderSettings(REVEALING, undefined, 'days');
+    for (const row of await renderedRows()) check(row, seen);
     // And nothing in the index that no page draws.
     expect(CATALOG.map((entry) => entry.key).filter((key) => !seen.has(key))).toEqual([]);
   }, 60_000);
@@ -649,16 +653,19 @@ describe('the index covers every row', () => {
   }
 
   test.each(CARD_IDS)('the card %s draws exactly the rows the index files under it', async (id) => {
-    renderSettings(REVEALING, <CardAlone id={id} />);
-    await waitFor(() => {
-      expect(document.querySelector('[data-setting-row]')).not.toBeNull();
-    });
-    const drawn = new Set(
-      Array.from(document.querySelectorAll('[data-setting-row]'), (row) => {
+    // The automatic retention and the fixed days are drawn under their own strategies.
+    const drawn = new Set<string>();
+    for (const strategy of ['space', 'days'] as const) {
+      document.body.innerHTML = '';
+      renderSettings(REVEALING, <CardAlone id={id} />, strategy);
+      await waitFor(() => {
+        expect(document.querySelector('[data-setting-row]')).not.toBeNull();
+      });
+      for (const row of document.querySelectorAll('[data-setting-row]')) {
         const key = row.getAttribute('data-setting-row') ?? '';
-        return entryOf(key)?.key ?? key;
-      }),
-    );
+        drawn.add(entryOf(key)?.key ?? key);
+      }
+    }
     const filed = new Set(CATALOG.filter((entry) => entry.card === id).map((entry) => entry.key));
     expect(drawn).toEqual(filed);
   });

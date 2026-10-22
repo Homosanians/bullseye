@@ -1,37 +1,91 @@
 import { expect, test } from './fixtures';
 
-/** The automatic retention: a slider between longer history and higher quality. */
+/** The automatic retention: a bar split between high and low quality, with a handle. */
 
-test('the slider is moved by keyboard in steps of five, Home and End, and the estimate follows', async ({
+test('the handle is moved by keyboard in steps of five, Home and End, and the estimates follow', async ({
   page,
 }) => {
   await page.goto('./#/settings/storage/retention');
   const form = page.getByRole('form', { name: 'Retention' });
-  const slider = form.getByRole('slider', { name: 'History or quality' });
-  await expect(slider).toHaveValue('30');
-  const estimate = form.getByText(/^High quality ≈/);
+  const handle = form.getByRole('slider', { name: 'History or quality' });
+  await expect(handle).toHaveAttribute('aria-valuenow', '30');
+  const estimate = form.getByText(/^About /).first();
   const before = await estimate.innerText();
 
-  await slider.focus();
+  await handle.focus();
   await page.keyboard.press('ArrowRight');
   await page.keyboard.press('ArrowRight');
-  await expect(slider).toHaveValue('40');
-  await expect(slider).toHaveAttribute('aria-valuetext', /^40% high quality, about /);
+  await expect(handle).toHaveAttribute('aria-valuenow', '40');
+  await expect(handle).toHaveAttribute(
+    'aria-valuetext',
+    /^40% high quality, about .*; low quality about /,
+  );
   expect(await estimate.innerText()).not.toBe(before);
 
   await page.keyboard.press('Home');
-  await expect(slider).toHaveValue('10');
+  await expect(handle).toHaveAttribute('aria-valuenow', '10');
   await page.keyboard.press('End');
-  await expect(slider).toHaveValue('90');
+  await expect(handle).toHaveAttribute('aria-valuenow', '90');
   await expect(page.getByText('1 unsaved change')).toBeVisible();
 });
 
-test('choosing Fixed days takes the slider away and brings the days, and Save keeps the choice', async ({
+for (const width of [1280, 375]) {
+  test(`dragging the handle sets the share, and Save keeps it, at ${width} px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto('./#/settings/storage/retention');
+    const form = page.getByRole('form', { name: 'Retention' });
+    const handle = form.getByRole('slider', { name: 'History or quality' });
+    await handle.scrollIntoViewIfNeeded();
+    const bar = handle.locator('..');
+    const box = await bar.boundingBox();
+    const grip = await handle.boundingBox();
+    if (!box || !grip) throw new Error('no boxes');
+    // The bar is horizontal on a phone, vertical beside the estimates.
+    const horizontal = box.width > box.height;
+    const at = (share: number) =>
+      horizontal
+        ? { x: box.x + (box.width * share) / 100, y: box.y + box.height / 2 }
+        : { x: box.x + box.width / 2, y: box.y + (box.height * share) / 100 };
+
+    const from = { x: grip.x + grip.width / 2, y: grip.y + grip.height / 2 };
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(at(50).x, at(50).y, { steps: 5 });
+    await expect(handle).toHaveAttribute('aria-valuenow', '50');
+    await page.mouse.move(at(97).x, at(97).y, { steps: 5 });
+    await expect(handle).toHaveAttribute('aria-valuenow', '90');
+    await page.mouse.move(at(60).x, at(60).y, { steps: 5 });
+    await page.mouse.up();
+    await expect(handle).toHaveAttribute('aria-valuenow', '60');
+
+    await page.getByRole('button', { name: 'Save' }).click();
+    await expect(page.getByText('Settings saved')).toBeVisible();
+    await expect(handle).toHaveAttribute('aria-valuenow', '60');
+  });
+}
+
+test('the storage bar is coloured by quality or by camera', async ({ page }) => {
+  await page.goto('./#/settings/storage/retention');
+  const form = page.getByRole('form', { name: 'Retention' });
+  const bar = form.getByRole('button', { name: /^Recordings volume:/ });
+  await expect(bar).toHaveAccessibleName(/High quality .*Low quality /);
+
+  await form.getByText('By camera', { exact: true }).click();
+
+  await expect(bar).toHaveAccessibleName(/Gate .*High quality .*low quality /);
+});
+
+test('choosing Fixed days takes the split away and brings the days, and Save keeps the choice', async ({
   page,
 }) => {
   await page.goto('./#/settings/storage/retention');
   const form = page.getByRole('form', { name: 'Retention' });
-  await expect(form.getByRole('spinbutton', { name: 'Total days' })).toBeDisabled();
+  await expect(form.getByRole('spinbutton', { name: 'Total days' })).toHaveCount(0);
+  await expect(
+    form.getByText('Fixed-day settings are kept for when you switch back.'),
+  ).toBeVisible();
 
   await form.getByText('Fixed days', { exact: true }).click();
 

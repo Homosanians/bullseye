@@ -81,6 +81,24 @@
   gap: var(--space-1-5);
 }
 
+.legendEnd {
+  margin-left: auto;
+}
+
+/* A segment's detail, on a line of its own under its row in the popover. */
+.popoverRow:has(.detail) {
+  flex-wrap: wrap;
+  height: auto;
+  min-height: var(--line-height-lg);
+}
+
+.detail {
+  flex-basis: 100%;
+  padding-left: var(--space-4);
+  color: var(--color-text-tertiary-small);
+  font-size: var(--font-size-sm);
+}
+
 .dot {
   flex: none;
   width: var(--space-2);
