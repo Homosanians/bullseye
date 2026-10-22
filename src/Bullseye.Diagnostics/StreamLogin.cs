@@ -535,13 +535,16 @@ public static class StreamLogin
     private static bool TryAuthBasic(string value, out string user, out string password)
     {
         user = password = string.Empty;
-        if (value.Length < 4 || value.Length % 4 != 0)
+        // Padded or not, standard or URL-safe: a login must never stay in plain text because of its spelling.
+        string normal = value.TrimEnd('=').Replace('-', '+').Replace('_', '/');
+        if (normal.Length < 2 || normal.Length % 4 == 1)
         {
             return false;
         }
 
-        byte[] bytes = new byte[value.Length];
-        if (!Convert.TryFromBase64String(value, bytes, out int written))
+        normal = normal.PadRight(normal.Length + ((4 - (normal.Length % 4)) % 4), '=');
+        byte[] bytes = new byte[normal.Length];
+        if (!Convert.TryFromBase64String(normal, bytes, out int written))
         {
             return false;
         }

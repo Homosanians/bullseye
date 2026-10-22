@@ -47,7 +47,11 @@ public class StreamAddressShapeTests
 
     [Theory]
     [InlineData("rtsp://admin:12345/xy@192.0.2.7:554/x", "rtsp://<camera>/x")]
-    [InlineData("rtsp://admin:12345/xy@192.0.2.7/x?a=1", "rtsp://<camera>/x?a=…")]
+    [InlineData("rtsp://admin:12345/xy@192.0.2.7/x?a=1", "rtsp://<camera>/x")]
+    [InlineData("rtsp://admin:12345#x@192.0.2.7/x", "rtsp://<camera>/x")]
+    [InlineData("rtsp://admin:12345?x@192.0.2.7:554/y", "rtsp://<camera>/y")]
+    [InlineData("rtsp://admin:12?ab=cd@192.0.2.7/y?q=1", "rtsp://<camera>/y")]
+    [InlineData("rtsp://admin:12#ab=cd@192.0.2.7/y", "rtsp://<camera>/y")]
     [InlineData("rtsp://192.0.2.7:554/live/sim-user@sim-password", "rtsp://<camera>")]
     public void A_password_with_a_raw_slash_leaves_no_port_and_none_of_its_start(string address, string shape)
     {
@@ -56,6 +60,8 @@ public class StreamAddressShapeTests
         Assert.Equal(shape, said);
         Assert.DoesNotContain("12345", said, StringComparison.Ordinal);
         Assert.DoesNotContain("admin", said, StringComparison.Ordinal);
+        Assert.DoesNotContain("ab", said, StringComparison.Ordinal);
+        Assert.DoesNotContain("12", said, StringComparison.Ordinal);
     }
 
     [Fact]

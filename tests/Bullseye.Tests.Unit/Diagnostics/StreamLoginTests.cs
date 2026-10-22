@@ -290,6 +290,43 @@ public class StreamLoginTests
         Assert.Equal(StreamLogin.EncodeValue(Convert.ToBase64String("sim-user:p@ss:word"u8.ToArray())), StreamLogin.Fill(new Uri(taken.Address), "sim-user", "p@ss:word").Query.Split("authbasic=")[1]);
     }
 
+    [Theory]
+    [InlineData("c2ltLXVzZXI6c2ltLXBhc3M")]
+    [InlineData("c2ltLXVzZXI6c2ltLXBhc3M=")]
+    [InlineData("c2ltLXVzZXI6c2ltLXBhc3M%3D")]
+    [InlineData("c2ltLXVzZXI6c2ltLXBhc3N-")]
+    public void An_authbasic_login_is_taken_out_and_masked_whatever_its_base64_spelling(string value)
+    {
+        string written = $"rtsp://192.0.2.1/cam/realmonitor?channel=1&authbasic={value}";
+        StreamLogin.Taken taken = StreamLogin.Take(written);
+
+        Assert.Equal("sim-user", taken.UserName);
+        Assert.StartsWith("sim-pass", taken.Password, StringComparison.Ordinal);
+        Assert.True(SecretRedactor.HoldsLogin(new Uri(written)));
+        Assert.DoesNotContain("c2ltLXVz", SecretRedactor.RedactAddress(written), StringComparison.Ordinal);
+        Assert.Contains("authbasic=***", SecretRedactor.RedactAddress(written), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("rtsp://192.0.2.1/x?authbasic=64")]
+    [InlineData("rtsp://192.0.2.1/x?authbasic=%7Bauthbasic%7D&channel=1")]
+    public void The_authbasic_flag_and_the_placeholder_are_not_masked(string address)
+    {
+        Assert.Equal(address, SecretRedactor.RedactAddress(address));
+    }
+
+    [Fact]
+    public void A_user_info_with_a_raw_slash_in_its_password_is_cut_beside_a_path_login_with_an_at_sign()
+    {
+        string redacted = SecretRedactor.RedactAddress("rtsp://admin:pw/x@192.0.2.1:554/user=front_password=y@z_channel=1");
+
+        Assert.DoesNotContain("admin", redacted, StringComparison.Ordinal);
+        Assert.DoesNotContain("pw/x", redacted, StringComparison.Ordinal);
+        Assert.DoesNotContain("front", redacted, StringComparison.Ordinal);
+        Assert.DoesNotContain("y@z", redacted, StringComparison.Ordinal);
+        Assert.Contains("192.0.2.1", redacted, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void An_authbasic_beside_a_different_user_conflicts()
     {

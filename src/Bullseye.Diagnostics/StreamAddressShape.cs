@@ -39,28 +39,27 @@ public static partial class StreamAddressShape
 
             string scheme = address[..schemeEnd].ToLowerInvariant();
             string rest = address[(schemeEnd + 3)..];
+            // The last '@' of the whole text ends a login. One that stands after the first '/', '?' or '#' means the login's
+            // password held a raw '/', '?' or '#': what stands ahead of it is then no host, no port and no query, so
+            // none is printed. Unless a login written in the path stands there (user=…_password=a@b), whose '@'
+            // belongs to the path.
+            int at = rest.LastIndexOf('@');
+            int firstDelimiter = rest.IndexOfAny(['/', '?', '#']);
+            bool ambiguous = false;
+            if (at >= 0 && (firstDelimiter < 0 || at < firstDelimiter))
+            {
+                rest = rest[(at + 1)..];
+            }
+            else if (at >= 0 && !(rest[firstDelimiter] == '/' && SecretRedactor.HoldsPasswordParameter(rest[firstDelimiter..at])))
+            {
+                rest = rest[(at + 1)..];
+                ambiguous = true;
+            }
+
             int fragment = rest.IndexOf('#', StringComparison.Ordinal);
             if (fragment >= 0)
             {
                 rest = rest[..fragment];
-            }
-
-            // An '@' before the query ends a login. A '/' ahead of it means the login's password held a raw '/'
-            // (what stands ahead is then no host and no port), unless a login written in the path stands there
-            // (user=…_password=a@b), whose '@' belongs to the path.
-            int queryStart = rest.IndexOf('?', StringComparison.Ordinal);
-            string beforeQuery = queryStart < 0 ? rest : rest[..queryStart];
-            int at = beforeQuery.LastIndexOf('@');
-            int firstSlash = beforeQuery.IndexOf('/', StringComparison.Ordinal);
-            bool ambiguous = false;
-            if (at >= 0 && (firstSlash < 0 || at < firstSlash))
-            {
-                rest = rest[(at + 1)..];
-            }
-            else if (at >= 0 && !SecretRedactor.HoldsPasswordParameter(beforeQuery[firstSlash..at]))
-            {
-                rest = rest[(at + 1)..];
-                ambiguous = true;
             }
 
             int authorityEnd = rest.IndexOfAny(['/', '?']);
@@ -70,7 +69,7 @@ public static partial class StreamAddressShape
 
             int question = afterAuthority.IndexOf('?', StringComparison.Ordinal);
             string path = question < 0 ? afterAuthority : afterAuthority[..question];
-            string query = question < 0 ? string.Empty : afterAuthority[(question + 1)..];
+            string query = question < 0 || ambiguous ? string.Empty : afterAuthority[(question + 1)..];
 
             var shape = new StringBuilder(scheme).Append("://<camera>").Append(port).Append(PathShape(path));
             if (query.Length > 0)

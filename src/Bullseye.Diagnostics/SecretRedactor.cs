@@ -193,8 +193,11 @@ public static partial class SecretRedactor
                 // written in the path whose password holds an '@', not a user info. The parameter's own
                 // value is masked in place, which takes the '@' with it; cutting here would leave the rest of the password.
                 // A real user info ahead of the host (admin:pw@host/user=…) is still cut first.
-                int slash = text.IndexOf('/', start, last - start);
-                last = slash > start ? text.LastIndexOf('@', slash - 1, slash - start) : -1;
+                // The user info ends at the last '@' ahead of the path login's first secret value, wherever the
+                // slashes of its own password fall.
+                Scan ahead = Find(text.Substring(start, last - start));
+                int secret = ahead.Secrets.Count > 0 ? start + ahead.Secrets[0].Start : -1;
+                last = secret > start ? text.LastIndexOf('@', secret - 1, secret - start) : -1;
             }
 
             if (last >= 0)
@@ -218,6 +221,25 @@ public static partial class SecretRedactor
     {
         int slash = beforeAt.IndexOf('/');
         return slash >= 0 && HoldsPasswordParameter(beforeAt[slash..].ToString());
+    }
+
+    /// <summary>True when the value after <c>authbasic=</c> (at <paramref name="nameEnd"/>) is all digits (the flag form) or the box's placeholder.</summary>
+    private static bool IsAuthBasicFlag(char[] d, int nameEnd)
+    {
+        if (nameEnd >= d.Length || d[nameEnd] != '=')
+        {
+            return true;
+        }
+
+        int end = nameEnd + 1;
+        while (end < d.Length && !char.IsWhiteSpace(d[end]) && d[end] is not ('&' or ';' or '#' or '"' or '\''))
+        {
+            end++;
+        }
+
+        ReadOnlySpan<char> value = d.AsSpan(nameEnd + 1, end - nameEnd - 1);
+        bool digits = value.Length > 0 && value.ToString().All(char.IsAsciiDigit);
+        return digits || value.Equals("%7Bauthbasic%7D", StringComparison.OrdinalIgnoreCase) || value.Equals("{authbasic}", StringComparison.OrdinalIgnoreCase);
     }
 
     private sealed record Scan(List<(int Start, int End)> Secrets, List<(int Start, int End)> Users);
@@ -248,6 +270,12 @@ public static partial class SecretRedactor
 
             int next = j;
             NameKind kind = Classify(d.AsSpan(i, j - i), out bool authName, out bool userName);
+            if (kind == NameKind.None && d.AsSpan(i, j - i).Equals("authbasic", StringComparison.OrdinalIgnoreCase) && !IsAuthBasicFlag(d, j))
+            {
+                // Dahua's authbasic may hold Base64(user:password); only its flag form (64) and the box's placeholder are harmless.
+                kind = NameKind.Plain;
+            }
+
             if (kind != NameKind.None || userName)
             {
                 int p = j;
