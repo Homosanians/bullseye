@@ -1,0 +1,103 @@
+import type { Locator, Page } from '@playwright/test';
+import { expect } from './fixtures';
+
+export interface Screen {
+  hash: string;
+  /** What shows when the screen is there: waited for before it is measured. */
+  ready: (page: Page) => Locator;
+  /** For a screen that is a dialog: opens it from its area (instead of going to the address). */
+  opens?: (page: Page) => Promise<void>;
+}
+
+const SETTINGS_SECTIONS: readonly (readonly [string, string])[] = [
+  ['general', 'General'],
+  ['recording', 'Recording'],
+  ['storage', 'Storage & Retention'],
+  ['cameras', 'Cameras'],
+  ['notifications', 'Notifications'],
+  ['users', 'Users & Access'],
+  ['system', 'System'],
+];
+
+/** Every screen of the app: the areas, the one-camera view, a camera's panel, every section of Settings, Add camera. */
+export const SCREENS: readonly Screen[] = [
+  { hash: '#/live', ready: (page) => page.getByRole('list', { name: 'Cameras' }) },
+  {
+    hash: '#/live/gate',
+    ready: (page) => page.getByRole('slider', { name: 'Time on the scale' }),
+  },
+  {
+    hash: '#/timeline',
+    ready: (page) => page.getByRole('slider', { name: 'Time on the scale' }),
+  },
+  { hash: '#/search', ready: (page) => page.getByRole('region', { name: 'Search' }) },
+  { hash: '#/rules', ready: (page) => page.getByRole('region', { name: 'Rules' }) },
+  { hash: '#/devices', ready: (page) => page.getByRole('heading', { name: 'Cameras' }) },
+  { hash: '#/devices/gate', ready: (page) => page.getByRole('dialog', { name: 'Gate' }) },
+  { hash: '#/devices?view=grid', ready: (page) => page.getByRole('list', { name: 'Cameras' }) },
+  {
+    hash: '#/devices (Add camera)',
+    ready: (page) => page.getByRole('dialog', { name: 'Add camera' }),
+    opens: async (page) => {
+      await page.goto('./#/devices');
+      await page.getByRole('button', { name: 'Add camera' }).click();
+    },
+  },
+  { hash: '#/logs', ready: (page) => page.getByRole('region', { name: 'Logs' }) },
+  { hash: '#/settings', ready: (page) => page.getByRole('navigation', { name: 'Settings' }) },
+  ...SETTINGS_SECTIONS.map(([id, label]): Screen => ({
+    hash: `#/settings/${id}`,
+    ready: (page) => page.getByRole('heading', { name: label }).first(),
+  })),
+];
+
+/** Goes to a screen, waits until it shows, and checks it does not scroll sideways. */
+export async function expectScreenFits(page: Page, screen: Screen) {
+  if (screen.opens) await screen.opens(page);
+  else await page.goto(`./${screen.hash}`);
+  await expect(screen.ready(page)).toBeVisible();
+  await expectNoSidewaysScroll(page, screen.hash);
+}
+
+/**
+ * The page does not scroll sideways, and nothing is clipped at the right edge: no element that
+ * shows reaches past the window unless it sits in a box that scrolls sideways by itself (a data
+ * table, the thumbnail strip) or is itself out of sight.
+ */
+export async function expectNoSidewaysScroll(page: Page, where: string) {
+  const report = await page.evaluate(() => {
+    const width = window.innerWidth;
+    const main = document.querySelector('main');
+    const scrolls = (element: Element | null) => {
+      for (let at = element; at && at !== document.body; at = at.parentElement) {
+        const { overflowX } = getComputedStyle(at);
+        if ((overflowX === 'auto' || overflowX === 'scroll') && at !== main) return true;
+      }
+      return false;
+    };
+    const past: string[] = [];
+    for (const element of document.body.querySelectorAll('*')) {
+      const box = element.getBoundingClientRect();
+      if (box.width === 0 || box.height === 0 || box.right <= width + 1) continue;
+      const style = getComputedStyle(element);
+      if (style.visibility === 'hidden' || style.display === 'none') continue;
+      if (element.closest('.sr-only, [hidden], svg, [aria-hidden="true"]')) continue;
+      if (scrolls(element)) continue;
+      past.push(
+        `${element.tagName.toLowerCase()}.${(element.getAttribute('class') ?? '').slice(0, 40)}`,
+      );
+      if (past.length >= 5) break;
+    }
+    return {
+      document: document.documentElement.scrollWidth,
+      main: main ? main.scrollWidth - main.clientWidth : 0,
+      width,
+      past,
+    };
+  });
+  expect(report.document, `${where}: the page is wider than the window`).toBeLessThanOrEqual(
+    report.width,
+  );
+  expect(report.main, `${where}: the screen area scrolls sideways`).toBeLessThanOrEqual(0);
+  expect(report.past, `${where}: elements past the right edge`).toEqual([]);
+}

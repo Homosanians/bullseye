@@ -205,13 +205,13 @@ test('at phone width the menu is a page of its own, the rows stack, and nothing 
   await expect(menu).toBeVisible();
 });
 
-test('at phone width a camera is opened from the table, in a panel over the page', async ({
+test('at phone width a camera is opened from its card, in a panel over the page', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 375, height: 812 });
   await page.goto('./#/settings/cameras');
-  const table = page.getByRole('table', { name: 'Cameras' });
-  const name = table.getByRole('button', { name: 'Yard' });
+  const cards = page.getByRole('list', { name: 'Cameras' });
+  const name = cards.getByRole('button', { name: 'Yard' });
   const box = await name.boundingBox();
   expect(box && box.width >= 40).toBe(true);
   await name.click();

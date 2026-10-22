@@ -1,0 +1,354 @@
+import type { Page } from '@playwright/test';
+import { expect, test } from './fixtures';
+import { SCREENS, expectNoSidewaysScroll, expectScreenFits } from './layout';
+
+/*
+ * The phone: 390 x 844, a touch screen (playwright.config.ts, project `mobile`). The navigation
+ * is the bottom bar, the dialogs are full-screen sheets, the one-camera view is stacked with the
+ * time scroller on its side, and no screen scrolls sideways.
+ */
+
+const bar = (page: Page) => page.getByRole('navigation', { name: 'Main' });
+
+test('the bottom bar is at the bottom, clear of the content, and every target is 48 px', async ({
+  page,
+}) => {
+  await page.goto('./#/live');
+  await expect(page.getByRole('list', { name: 'Cameras' })).toBeVisible();
+
+  const nav = await bar(page).boundingBox();
+  const main = await page.locator('main').boundingBox();
+  const view = page.viewportSize();
+  if (!nav || !main || !view) throw new Error('no boxes');
+  expect(Math.round(nav.y + nav.height)).toBe(view.height);
+  // The screen area ends where the bar starts: nothing is under it.
+  expect(Math.round(main.y + main.height)).toBeLessThanOrEqual(Math.round(nav.y));
+  for (const target of await bar(page).getByRole('link').all()) {
+    const box = await target.boundingBox();
+    expect(box?.width).toBeGreaterThanOrEqual(48);
+    expect(box?.height).toBeGreaterThanOrEqual(48);
+  }
+  // The rail is not drawn, and the bar's names are visible text.
+  await expect(bar(page).getByText('Recordings')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Dark theme' })).toHaveCount(0);
+});
+
+test('every item of the bottom bar goes where it says, and More holds the rest', async ({
+  page,
+}) => {
+  await page.goto('./#/live');
+  await expect(page.getByRole('list', { name: 'Cameras' })).toBeVisible();
+
+  await bar(page).getByRole('link', { name: 'Devices' }).click();
+  await expect(page).toHaveURL(/#\/devices$/);
+  await expect(bar(page).getByRole('link', { name: 'Devices' })).toHaveAttribute(
+    'aria-current',
+    'page',
+  );
+  await expect(page.getByRole('list', { name: 'Devices' })).toBeVisible();
+  await expect(page.getByRole('banner')).toContainText('Devices');
+
+  await bar(page).getByRole('link', { name: 'Search' }).click();
+  await expect(page).toHaveURL(/#\/search$/);
+  await expect(bar(page).getByRole('link', { name: 'Search' })).toHaveAttribute(
+    'aria-current',
+    'page',
+  );
+
+  await bar(page).getByRole('link', { name: 'Recordings' }).click();
+  await expect(page).toHaveURL(/#\/live\/[^/?]+\?at=\d+$/);
+  await expect(page.getByRole('slider', { name: 'Time on the scale' })).toBeVisible();
+
+  await bar(page).getByRole('link', { name: 'Live' }).click();
+  await expect(page).toHaveURL(/#\/live$/);
+  await expect(bar(page).getByRole('link', { name: 'Live' })).toHaveAttribute(
+    'aria-current',
+    'page',
+  );
+
+  for (const area of ['Rules', 'Settings', 'Logs']) {
+    await bar(page).getByRole('button', { name: 'More' }).tap();
+    const sheet = page.getByRole('dialog', { name: 'More' });
+    await expect(sheet.getByRole('link')).toHaveText(['Rules', 'Settings', 'Logs']);
+    // The sheet covers the bar while it is open.
+    const covered = await page.evaluate(() => {
+      const nav = document.querySelector('nav')?.getBoundingClientRect();
+      const top = nav && document.elementFromPoint(nav.x + 10, nav.y + nav.height / 2);
+      return top?.closest('[data-testid="sheet-scrim"]') != null;
+    });
+    expect(covered).toBe(true);
+    await sheet.getByRole('link', { name: area }).tap();
+    await expect(page).toHaveURL(new RegExp(`#/${area.toLowerCase()}$`));
+    await expect(sheet).toHaveCount(0);
+    await expect(bar(page).getByRole('button', { name: 'More' })).toHaveAttribute(
+      'data-active',
+      '',
+    );
+  }
+});
+
+test('More has the account: the theme, and Sign out', async ({ page }) => {
+  await page.goto('./#/live');
+  await bar(page).getByRole('button', { name: 'More' }).tap();
+  const sheet = page.getByRole('dialog', { name: 'More' });
+
+  await expect(sheet.getByText('Signed in as Admin')).toBeVisible();
+  const before = await page.evaluate(() => document.documentElement.dataset.theme ?? '');
+  await sheet.getByRole('button', { name: 'Dark theme' }).tap();
+  await expect
+    .poll(() => page.evaluate(() => document.documentElement.dataset.theme ?? ''))
+    .not.toBe(before);
+  await sheet.getByRole('button', { name: 'Sign out' }).tap();
+  await expect(page.getByRole('form', { name: 'Sign in' })).toBeVisible();
+  await expectNoSidewaysScroll(page, 'sign-in');
+  const field = await page
+    .getByRole('form', { name: 'Sign in' })
+    .getByLabel('Username')
+    .boundingBox();
+  // Full-width inputs: the form takes the screen less its two 16 px gutters.
+  expect(field?.width).toBeGreaterThan(300);
+});
+
+test('no screen scrolls sideways', async ({ page }) => {
+  for (const screen of SCREENS) {
+    await expectScreenFits(page, screen);
+  }
+});
+
+test('the live grid is one column on a phone', async ({ page }) => {
+  await page.goto('./#/live');
+  const tiles = page.getByRole('list', { name: 'Cameras' }).locator('figure');
+  await expect(tiles.first()).toBeVisible();
+  const first = await tiles.nth(0).boundingBox();
+  const second = await tiles.nth(1).boundingBox();
+  expect(first && second && Math.abs(first.x - second.x)).toBeLessThan(2);
+  expect(first?.width).toBeGreaterThan(340);
+  // The system cards are folded: one button opens them.
+  await expect(page.getByRole('button', { name: /System status/ })).toBeVisible();
+});
+
+test('the Devices list is cards, and Sort & filter is a sheet', async ({ page }) => {
+  await page.goto('./#/devices');
+  const cards = page.getByRole('list', { name: 'Devices' });
+  await expect(cards.getByRole('listitem')).toHaveCount(10);
+  await expect(cards.getByRole('listitem').nth(1)).toContainText('Dune');
+  await expect(cards.getByRole('listitem').nth(1)).toContainText('Online');
+  await expect(page.getByRole('table', { name: 'Devices' })).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Sort & filter' }).tap();
+  const sheet = page.getByRole('dialog', { name: 'Sort & filter' });
+  await sheet.getByRole('checkbox', { name: /^Unreachable/ }).check();
+  await sheet.getByRole('button', { name: 'Show 1 camera' }).tap();
+  await expect(cards.getByRole('listitem')).toHaveCount(1);
+  await expect(page.getByRole('button', { name: /Sort & filter/ })).toContainText('1');
+
+  await cards.getByRole('button', { name: 'Workshop' }).tap();
+  await expect(page).toHaveURL(/#\/devices\/workshop/);
+  await expect(page.getByRole('dialog')).toBeVisible();
+});
+
+test('the cameras of Settings are cards too', async ({ page }) => {
+  await page.goto('./#/settings/cameras');
+  const cards = page.getByRole('list', { name: 'Cameras' });
+  await expect(cards.getByRole('listitem').first()).toBeVisible();
+  await expect(page.getByRole('table', { name: 'Cameras' })).toHaveCount(0);
+  await expectNoSidewaysScroll(page, 'Settings, cameras');
+  await cards.getByRole('button', { name: 'Yard' }).tap();
+  await expect(page.getByRole('dialog', { name: 'Yard' })).toBeVisible();
+});
+
+test('Add camera is a full-screen sheet with its action at the bottom', async ({ page }) => {
+  await page.goto('./#/devices');
+  await page.getByRole('button', { name: 'Add camera' }).tap();
+
+  const dialog = page.getByRole('dialog', { name: 'Add camera' });
+  await expect(dialog).toBeVisible();
+  const box = await dialog.boundingBox();
+  const view = page.viewportSize();
+  expect(box?.x).toBe(0);
+  expect(box?.width).toBe(view?.width);
+  expect(box?.height).toBe(view?.height);
+  const cancel = await dialog.getByRole('button', { name: 'Cancel' }).boundingBox();
+  expect(cancel && cancel.y + cancel.height).toBeGreaterThan((view?.height ?? 0) - 40);
+  await expectNoSidewaysScroll(page, 'Add camera');
+  // A found camera is a tick box and its row on one line.
+  const tick = await dialog.getByRole('checkbox', { name: 'Select Barn' }).boundingBox();
+  const row = await dialog.getByRole('button', { name: /Barn/ }).boundingBox();
+  expect(tick && row && Math.abs(tick.y + tick.height / 2 - (row.y + row.height / 2))).toBeLessThan(
+    8,
+  );
+
+  // The field that takes the focus is in view, not under the keyboard.
+  const address = dialog.getByLabel('Add by address');
+  await address.tap();
+  await expect(address).toBeInViewport();
+
+  await dialog.getByRole('button', { name: 'Cancel' }).tap();
+  await expect(dialog).toHaveCount(0);
+});
+
+test('the one-camera view is stacked: the picture, its bar, the scroller on its side, the strip', async ({
+  page,
+}) => {
+  await page.goto('./#/live');
+  await page
+    .getByRole('list', { name: 'Cameras' })
+    .locator('figure[data-device="gate"] a')
+    .first()
+    .tap();
+  await expect(page).toHaveURL(/#\/live\/gate/);
+
+  const picture = await page.locator('figure[data-device="gate"]').boundingBox();
+  const scroller = page.getByRole('region', { name: 'Time' });
+  const scale = page.getByRole('slider', { name: 'Time on the scale' });
+  await expect(scale).toHaveAttribute('aria-orientation', 'horizontal');
+  const time = await scroller.boundingBox();
+  const strip = await page.getByRole('list', { name: 'Cameras' }).boundingBox();
+  const view = page.viewportSize();
+  if (!picture || !time || !strip || !view) throw new Error('no boxes');
+  // The picture on top at the full width, then the scroller full width, then the strip.
+  expect(picture.width).toBe(view.width);
+  expect(time.y).toBeGreaterThanOrEqual(picture.y + picture.height);
+  expect(time.width).toBeGreaterThan(view.width - 24);
+  expect(strip.y).toBeGreaterThanOrEqual(time.y + time.height - 1);
+  const controls = page.getByRole('toolbar', { name: /^Controls of/ });
+  const bars = await controls.boundingBox();
+  expect(bars && bars.y + bars.height).toBeLessThanOrEqual(picture.y + picture.height + 1);
+  await expectNoSidewaysScroll(page, 'one camera, live');
+
+  // Tap on the scale: later is to the right, so a tap left of the middle is in the past.
+  const box = await scale.boundingBox();
+  if (!box) throw new Error('no scale box');
+  await page.touchscreen.tap(box.x + box.width * 0.4, box.y + box.height / 2);
+  await expect(page).toHaveURL(/#\/live\/gate\?at=\d+$/);
+  const picked = Number(new URL(page.url()).hash.split('at=')[1]);
+  expect(picked).toBeLessThan(Date.now());
+  await expect(scale).toHaveAttribute('aria-valuetext', /^Playback, /);
+  await expectNoSidewaysScroll(page, 'one camera, playback');
+
+  // Drag to scrub: the marker follows the finger, and the picture seeks on release.
+  await page.mouse.move(box.x + box.width * 0.4, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * 0.2, box.y + box.height / 2, { steps: 4 });
+  const scrubbed = Number(await scale.getAttribute('aria-valuenow'));
+  expect(scrubbed).toBeLessThan(picked);
+  await page.mouse.up();
+  await expect(page).toHaveURL(/#\/live\/gate\?at=\d+$/);
+  const landed = Number(new URL(page.url()).hash.split('at=')[1]);
+  expect(Math.abs(landed - scrubbed)).toBeLessThan(2000);
+
+  await scroller.getByRole('button', { name: 'Back to live' }).tap();
+  await expect(page).toHaveURL(/#\/live\/gate$/);
+  // The thumbnail strip is the one thing that scrolls sideways.
+  await expect(page.getByRole('button', { name: 'Gate, shown large' })).toBeVisible();
+});
+
+test('a settings section opens as its own screen with a back arrow', async ({ page }) => {
+  await page.goto('./#/settings');
+  const menu = page.getByRole('navigation', { name: 'Settings' });
+  await expect(menu).toBeVisible();
+  await expect(page.getByRole('searchbox', { name: /Search settings/ })).toBeVisible();
+
+  await menu.getByRole('link', { name: 'Recording' }).tap();
+  await expect(menu).toBeHidden();
+  await expect(page.getByRole('heading', { name: 'Recording' })).toBeVisible();
+  await expectNoSidewaysScroll(page, 'a settings section');
+  // A setting row stacks its label above its control.
+  const rows = await page.evaluate(() => {
+    const label = [...document.querySelectorAll('label')].find((one) =>
+      one.textContent.trim().startsWith('Pre-roll'),
+    );
+    const field = label?.htmlFor ? document.getElementById(label.htmlFor) : null;
+    const a = label?.getBoundingClientRect();
+    const b = field?.getBoundingClientRect();
+    return a && b ? { labelBottom: a.bottom, fieldTop: b.top } : null;
+  });
+  expect(rows).not.toBeNull();
+  expect(rows?.fieldTop).toBeGreaterThanOrEqual((rows?.labelBottom ?? 0) - 2);
+
+  await page.getByRole('link', { name: 'All settings' }).tap();
+  await expect(menu).toBeVisible();
+});
+
+test('a phone held sideways: the picture fills the screen, the controls fade and a touch brings them back', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 844, height: 390 });
+  await page.goto('./#/live/gate');
+  const picture = await page.locator('figure[data-device="gate"]').boundingBox();
+  if (!picture) throw new Error('no picture');
+  // Picture first: it takes the screen area to the right of the rail, under the top bar.
+  expect(picture.height).toBeGreaterThan(300);
+  expect(picture.width).toBeGreaterThan(700);
+  await expectNoSidewaysScroll(page, 'landscape, one camera');
+
+  // The grid of a phone held sideways has two to a row.
+  await page.goto('./#/live');
+  const tiles = page.getByRole('list', { name: 'Cameras' }).locator('figure');
+  await expect(tiles.first()).toBeVisible();
+  const tops = await tiles.evaluateAll((all) =>
+    all.slice(0, 6).map((tile) => Math.round(tile.getBoundingClientRect().y)),
+  );
+  expect(tops.filter((top) => top === tops[0])).toHaveLength(2);
+  await page.goto('./#/live/gate');
+
+  const controls = page.getByRole('toolbar', { name: /^Controls of/ });
+  await expect(controls).toBeVisible();
+  await expect(controls).toHaveCSS('opacity', '0', { timeout: 8000 });
+  await page.touchscreen.tap(picture.x + 200, picture.y + 100);
+  await expect(controls).toHaveCSS('opacity', '1');
+});
+
+test.describe('on the smallest phone, 360 x 740', () => {
+  test.use({ viewport: { width: 360, height: 740 } });
+
+  test('no screen scrolls sideways', async ({ page }) => {
+    for (const screen of SCREENS) {
+      await expectScreenFits(page, screen);
+    }
+  });
+});
+
+test('on a touch screen every button, link and field on the main screens is at least 44 px', async ({
+  page,
+}) => {
+  const screens: [string, () => ReturnType<typeof page.getByRole>][] = [
+    ['#/live', () => page.getByRole('list', { name: 'Cameras' })],
+    ['#/devices', () => page.getByRole('heading', { name: 'Cameras' })],
+    ['#/settings/recording', () => page.getByRole('heading', { name: 'Recording' }).first()],
+    ['#/live/gate', () => page.getByRole('slider', { name: 'Time on the scale' })],
+  ];
+  for (const [hash, ready] of screens) {
+    await page.goto(`./${hash}`);
+    await expect(ready()).toBeVisible();
+    const small = await page.evaluate(() => {
+      const found: string[] = [];
+      const targets = document.querySelectorAll(
+        'button, a[href], input:not([type="hidden"]), select, [role="slider"]',
+      );
+      for (const element of targets) {
+        const box = element.getBoundingClientRect();
+        if (box.width === 0 || box.height === 0) continue;
+        if (element.closest('.sr-only, [hidden], [inert]')) continue;
+        if (getComputedStyle(element).visibility === 'hidden') continue;
+        // Out of the tab order and drawn at nothing: the day picker the calendar button opens.
+        if (element.getAttribute('tabindex') === '-1' && box.width < 8) continue;
+        // A tick box or a switch is reached through its label, which is the target.
+        const target =
+          element.closest('label') ??
+          (element.hasAttribute('data-row-select') ? element.closest('li') : null) ??
+          element;
+        const reach = target.getBoundingClientRect();
+        // Text links that sit in a sentence are as tall as their line: not a control.
+        if (element instanceof HTMLAnchorElement && !element.closest('nav, li, button')) continue;
+        if (reach.height < 43.5 || (reach.width < 43.5 && element.textContent === '')) {
+          found.push(
+            `${element.tagName.toLowerCase()} "${(element.getAttribute('aria-label') ?? element.textContent).trim().slice(0, 30)}" ${Math.round(reach.width)}x${Math.round(reach.height)}`,
+          );
+        }
+      }
+      return found;
+    });
+    expect(small, `${hash}: targets under 44 px`).toEqual([]);
+  }
+});

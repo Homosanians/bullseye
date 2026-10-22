@@ -116,8 +116,9 @@
   min-height: 0;
 }
 
-/* Phone width: the label goes over the control. */
-@media (max-width: 640px) {
+/* Phone and tablet width: the label goes over the control (beside the settings menu a row has
+   too little room for a 300 px label column). */
+@media (max-width: 1023px) {
   .row {
     grid-template-columns: minmax(0, 1fr);
     row-gap: var(--space-1);
@@ -181,7 +182,7 @@
   color: var(--color-text-primary);
 }
 
-@media (max-width: 640px) {
+@media (max-width: 599px) {
   .group:not(.plain) {
     padding: var(--space-1) var(--space-4);
   }

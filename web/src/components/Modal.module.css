@@ -60,3 +60,85 @@
   gap: var(--space-2);
   margin-top: var(--space-5);
 }
+
+/*
+ * Phone: the dialog is a full-screen sheet. The title bar with the close at the top stays while
+ * the content scrolls, and the actions stay at the bottom above the safe area (the home
+ * indicator). The sheet's height is in dvh, which follows the on-screen keyboard (the viewport asks for that in index.html).
+ */
+@media (max-width: 599px), (orientation: landscape) and (max-height: 500px) and (pointer: coarse) {
+  .scrim {
+    align-items: stretch;
+    padding: 0;
+  }
+
+  .modal {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    height: 100%;
+    max-height: none;
+    padding: 0 var(--space-4);
+    border-radius: 0;
+    box-shadow: none;
+  }
+
+  @supports (height: 100dvh) {
+    .scrim {
+      height: 100dvh;
+    }
+  }
+
+  .modal > * {
+    flex: none;
+  }
+
+  /* A form that holds the actions takes the room, so that they sit at the bottom. */
+  .modal > form {
+    display: flex;
+    flex: 1 0 auto;
+    flex-direction: column;
+  }
+
+  .title {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    height: var(--size-sheet-bar);
+    margin: 0 calc(-1 * var(--space-4));
+    padding: 0 var(--size-sheet-bar);
+    border-bottom: var(--border-width) solid var(--color-border);
+    background: var(--color-surface-raised);
+  }
+
+  .close {
+    top: var(--space-1);
+    right: var(--space-1);
+    width: var(--size-touch);
+    height: var(--size-touch);
+  }
+
+  .actions {
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+    margin: auto calc(-1 * var(--space-4)) 0;
+    padding: var(--space-3) var(--space-4) calc(var(--space-3) + env(safe-area-inset-bottom, 0px));
+    border-top: var(--border-width) solid var(--color-border);
+    background: var(--color-surface-raised);
+  }
+
+  /* A question that needs no screen: it rises from the bottom, as tall as its content. */
+  .compact {
+    height: auto;
+    border-radius: var(--radius-card) var(--radius-card) 0 0;
+  }
+
+  .scrim:has(.compact) {
+    align-items: flex-end;
+  }
+}

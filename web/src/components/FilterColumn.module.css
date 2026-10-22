@@ -135,8 +135,16 @@
   border-top: var(--border-width) solid var(--color-border);
 }
 
+/* In a sheet: the column is the sheet's own content, as wide as the sheet. */
+.sheet,
+.sheet.column {
+  width: 100%;
+  padding: 0;
+  border: 0;
+}
+
 /* On a phone the column sits above the list, full width, and folds to a bar. */
-@media (max-width: 767px) {
+@media (max-width: 599px) {
   .column,
   .folded {
     width: 100%;

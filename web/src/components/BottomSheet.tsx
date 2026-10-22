@@ -1,0 +1,64 @@
+import { X } from 'lucide-react';
+import { useId, useRef, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
+import styles from './BottomSheet.module.css';
+import { Icon } from './Icon';
+import { useFocusTrap } from './useFocusTrap';
+
+export interface BottomSheetProps {
+  title: string;
+  /** Called on Escape, on the close button and on a press on the scrim above the sheet. */
+  onClose: () => void;
+  children: ReactNode;
+}
+
+/**
+ * A sheet that rises from the bottom edge over a scrim, for the phone: the navigation's "More"
+ * is one. Like the modal, it makes the page behind inert, holds the focus and closes on Escape.
+ * It keeps clear of the home indicator with the safe-area inset.
+ */
+export function BottomSheet({ title, onClose, children }: BottomSheetProps) {
+  const titleId = useId();
+  const scrim = useRef<HTMLDivElement>(null);
+  const sheet = useRef<HTMLDivElement>(null);
+  useFocusTrap(scrim, sheet, { onEscape: onClose });
+
+  return createPortal(
+    // The scrim is a pointer shortcut only; Escape and the close button do the same for the keyboard.
+    // eslint-disable-next-line jsx-a11y/no-static-element-interactions
+    <div
+      ref={scrim}
+      className={styles.scrim}
+      data-testid="sheet-scrim"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+    >
+      <div
+        ref={sheet}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        tabIndex={-1}
+        className={styles.sheet}
+      >
+        <div className={styles.head}>
+          <h2 id={titleId} className={styles.title}>
+            {title}
+          </h2>
+          <button
+            type="button"
+            className={styles.close}
+            aria-label="Close"
+            data-modal-close=""
+            onClick={onClose}
+          >
+            <Icon icon={X} size="sm" />
+          </button>
+        </div>
+        {children}
+      </div>
+    </div>,
+    document.body,
+  );
+}

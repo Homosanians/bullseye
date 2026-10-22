@@ -37,6 +37,32 @@
   padding-right: var(--space-4);
 }
 
+/*
+ * Phone: the cell is the screen's title (it takes what the health indicator leaves, and
+ * truncates), without the globe and the divider.
+ */
+@media (max-width: 599px) {
+  .site {
+    flex: 1;
+    width: auto;
+    min-width: 0;
+    border-right: 0;
+    font-size: var(--font-size-md);
+    font-weight: var(--font-weight-bold);
+    color: var(--color-text-primary);
+  }
+
+  .siteIcon {
+    display: none;
+  }
+
+  .end {
+    flex: none;
+    gap: var(--space-2);
+    padding-right: var(--space-2);
+  }
+}
+
 /* A 24 px round avatar; a grey box stands in for the picture. */
 .avatar {
   width: var(--space-6);

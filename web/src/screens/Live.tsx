@@ -4,6 +4,8 @@ import { sessionLost } from '../api/sessionLost';
 import type { Device, StreamRole } from '../api/types';
 import { Button } from '../components/Button';
 import { Status } from '../components/Status';
+import { PHONE_LANDSCAPE_QUERY, STACKED_QUERY } from '../breakpoints';
+import { useMediaQuery } from '../components/useMediaQuery';
 import { LiveGridContext, type LiveGridShared } from '../video/context';
 import { ConnectionSlots, PreparedOne, sharedSessionCheck } from '../video/liveGrid';
 import { parseRoute } from '../navigation';
@@ -16,6 +18,7 @@ import { preparesMain, streamFor, useLiveSettings } from './liveQuality';
 import { LiveTile } from './LiveTile';
 import type { LoadedCoverage } from './nextFootage';
 import { usePlayback } from './playback';
+import { useIdle } from './useIdle';
 import { isUnreachable } from './deviceLook';
 import styles from './screens.module.css';
 import { SystemCards } from './SystemCards';
@@ -352,6 +355,12 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
   }, [stagedId]);
 
   const stagedMode = stagedId !== null;
+  // The scroller lies on its side where the view is stacked, and under the picture of a phone
+  // held sideways; there the controls over the picture fade while it is watched.
+  const landscape = useMediaQuery(PHONE_LANDSCAPE_QUERY);
+  const horizontalScroller = useMediaQuery(STACKED_QUERY) || landscape;
+  const page = useRef<HTMLDivElement>(null);
+  const idle = useIdle(page, stagedMode && landscape);
   const pausedAt = paused !== null && paused.id === stagedId ? paused.at : null;
 
   /** The thumbnails are one stop for the keyboard: the arrow keys, Home and End move in it. */
@@ -392,7 +401,9 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
 
   return (
     <div
+      ref={page}
       className={stagedMode ? `${styles.livePage} ${styles.liveStagedPage}` : styles.livePage}
+      data-idle={idle ? '' : undefined}
       data-mode={stagedMode ? (stagedAt === null ? 'live' : 'playback') : undefined}
     >
       {!stagedMode && <SystemCards devices={devices} />}
@@ -495,6 +506,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
                         onCoverage={setHeld}
                         zoom={zoom}
                         onZoom={setZoom}
+                        horizontal={horizontalScroller}
                       />
                     )}
                     <LiveTile

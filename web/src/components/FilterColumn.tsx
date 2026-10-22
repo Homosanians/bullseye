@@ -21,6 +21,11 @@ export interface FilterColumnProps {
   /** `FilterGroup`s. */
   children: ReactNode;
   className?: string;
+  /**
+   * Shown inside a sheet (a phone's "Sort & filter"): always open, without the fold toggle and
+   * the column's width and borders.
+   */
+  sheet?: boolean;
 }
 
 /**
@@ -38,43 +43,54 @@ export function FilterColumn({
   footer,
   children,
   className,
+  sheet = false,
 }: FilterColumnProps) {
   const contentId = useId();
   return (
-    <section aria-label={label} className={cx(styles.column, !open && styles.folded, className)}>
-      <div className={styles.head}>
-        {open && <h2 className={styles.heading}>Filters</h2>}
-        <button
-          type="button"
-          className={styles.fold}
-          aria-expanded={open}
-          aria-controls={contentId}
-          title={open ? 'Hide filters' : 'Show filters'}
-          onClick={() => {
-            onOpenChange(!open);
-          }}
-        >
-          <Icon icon={open ? PanelLeftClose : PanelLeftOpen} />
-          <span className="sr-only">{open ? 'Hide filters' : 'Show filters'}</span>
-          {!open && (
-            <span className={styles.foldText} aria-hidden="true">
-              Filters
-            </span>
-          )}
+    <section
+      aria-label={label}
+      className={cx(
+        styles.column,
+        !open && !sheet && styles.folded,
+        sheet && styles.sheet,
+        className,
+      )}
+    >
+      {!sheet && (
+        <div className={styles.head}>
+          {open && <h2 className={styles.heading}>Filters</h2>}
+          <button
+            type="button"
+            className={styles.fold}
+            aria-expanded={open}
+            aria-controls={contentId}
+            title={open ? 'Hide filters' : 'Show filters'}
+            onClick={() => {
+              onOpenChange(!open);
+            }}
+          >
+            <Icon icon={open ? PanelLeftClose : PanelLeftOpen} />
+            <span className="sr-only">{open ? 'Hide filters' : 'Show filters'}</span>
+            {!open && (
+              <span className={styles.foldText} aria-hidden="true">
+                Filters
+              </span>
+            )}
+            {!open && activeCount > 0 && (
+              <span className={styles.badge} aria-hidden="true">
+                {activeCount}
+              </span>
+            )}
+          </button>
           {!open && activeCount > 0 && (
-            <span className={styles.badge} aria-hidden="true">
-              {activeCount}
+            <span className="sr-only">
+              {activeCount === 1 ? '1 filter set' : `${activeCount} filters set`}
             </span>
           )}
-        </button>
-        {!open && activeCount > 0 && (
-          <span className="sr-only">
-            {activeCount === 1 ? '1 filter set' : `${activeCount} filters set`}
-          </span>
-        )}
-      </div>
-      <div id={contentId} hidden={!open} className={styles.content}>
-        {open && (
+        </div>
+      )}
+      <div id={contentId} hidden={!open && !sheet} className={styles.content}>
+        {(open || sheet) && (
           <>
             {top && <div className={styles.top}>{top}</div>}
             {children}

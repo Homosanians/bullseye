@@ -60,9 +60,7 @@ test('four columns for ten cameras, tiles in 16:9, 8 px apart', async ({ page })
   expect(fifth.y - (first.y + first.height)).toBeCloseTo(8, 0);
 });
 
-test('a narrow screen gets fewer columns, and never a tile narrower than 200 px', async ({
-  page,
-}) => {
+test('a phone gets one column, and never a tile narrower than 200 px', async ({ page }) => {
   await page.setViewportSize({ width: 520, height: 900 });
   await page.goto('./');
   const tiles = page.getByRole('list', { name: 'Cameras' }).getByRole('figure');
@@ -76,7 +74,7 @@ test('a narrow screen gets fewer columns, and never a tile narrower than 200 px'
   );
 
   expect(Math.min(...widths)).toBeGreaterThanOrEqual(200);
-  expect(new Set(lefts).size).toBe(2);
+  expect(new Set(lefts).size).toBe(1);
 });
 
 test('a tile’s stream is switched from the keyboard', async ({ page }) => {

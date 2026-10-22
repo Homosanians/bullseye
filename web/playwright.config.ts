@@ -20,6 +20,29 @@ export default defineConfig({
     viewport: { width: 1440, height: 900 },
     trace: 'retain-on-failure',
   },
+  projects: [
+    // The desktop specs, as they always were.
+    { name: 'desktop', testIgnore: ['**/mobile.spec.ts', '**/tablet.spec.ts'] },
+    // A phone: 390 x 844, a touch screen and a phone's user agent, over the screens of the app.
+    {
+      name: 'mobile',
+      testMatch: '**/mobile.spec.ts',
+      use: {
+        viewport: { width: 390, height: 844 },
+        hasTouch: true,
+        isMobile: true,
+        deviceScaleFactor: 2,
+        userAgent:
+          'Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36',
+      },
+    },
+    // A tablet held upright: the same screens, still no sideways scroll.
+    {
+      name: 'tablet',
+      testMatch: '**/tablet.spec.ts',
+      use: { viewport: { width: 768, height: 1024 }, hasTouch: true, isMobile: true },
+    },
+  ],
   // Serves the output of `npm run e2e:build`: the real bundle with the mocked API.
   webServer: {
     command: `npx vite preview --port ${port} --strictPort`,

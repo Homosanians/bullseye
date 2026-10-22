@@ -1,6 +1,8 @@
+import { TriangleAlert } from 'lucide-react';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useApi } from '../api/context';
 import type { Health } from '../api/types';
+import { Icon } from '../components/Icon';
 import { StatusDot, type StatusTone } from '../components/StatusDot';
 import styles from './screens.module.css';
 import { healthLabel } from './healthLabels';
@@ -100,9 +102,15 @@ export function HealthIndicator({ pollMs = 15_000 }: { pollMs?: number }) {
       >
         <StatusDot tone={tone} />
         {!quiet && (
-          <span className={styles.healthReason} data-tone={tone}>
-            {reason}
-          </span>
+          <>
+            {/* On a phone the words give way to this icon; the popover says the rest. */}
+            <span className={styles.healthIcon} data-tone={tone}>
+              <Icon icon={TriangleAlert} size="sm" />
+            </span>
+            <span className={styles.healthReason} data-tone={tone}>
+              {reason}
+            </span>
+          </>
         )}
       </button>
       {open && (

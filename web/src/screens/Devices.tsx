@@ -1,4 +1,4 @@
-import { KeyRound, LayoutGrid, List, Plus } from 'lucide-react';
+import { KeyRound, LayoutGrid, List, ListFilter, Plus } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useApi } from '../api/context';
 import { sessionLost } from '../api/sessionLost';
@@ -9,6 +9,8 @@ import { Button } from '../components/Button';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { FilterColumn, FilterGroup } from '../components/FilterColumn';
 import { Icon } from '../components/Icon';
+import { Modal, ModalActions } from '../components/Modal';
+import { Select } from '../components/Select';
 import { SearchField } from '../components/SearchField';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { Status } from '../components/Status';
@@ -45,6 +47,7 @@ import {
   type DeviceFilters,
   type DevicesAddress,
 } from './devices/deviceFilters';
+import { DeviceCards } from './devices/DeviceCards';
 import { DeviceOverview } from './devices/DeviceOverview';
 import styles from './devices/devices.module.css';
 import { RelativeTime } from './devices/RelativeTime';
@@ -53,6 +56,17 @@ import { RECORDING_MODE_LABEL, statusLabel } from './format';
 import { LiveTile } from './LiveTile';
 import { CameraPanel } from './settings/CameraPanel';
 import { useSettingsScope } from './settings/useSettingsScope';
+
+/** What the phone's "Sort & filter" sheet sorts by: the table's sortable columns. */
+const SORT_OPTIONS = [
+  { value: 'name', label: 'Name' },
+  { value: 'status', label: 'Status' },
+  { value: 'model', label: 'Model' },
+  { value: 'address', label: 'Address' },
+  { value: 'lastEvent', label: 'Last event' },
+  { value: 'recordingMode', label: 'Recording mode' },
+  { value: 'resolution', label: 'Recording resolution' },
+] as const;
 
 /**
  * Too narrow for the camera panel to dock beside the table, even with the filters folded: rail
@@ -469,100 +483,105 @@ export function Devices({
     setAdopting(true);
   };
   const empty = load.status === 'ready' && devices.length === 0;
+  const [sorting, setSorting] = useState(false);
+
+  /** The filters: a column beside the list, or (on a phone) the content of the "Sort & filter" sheet. */
+  const filterColumn = (sheet: boolean) => (
+    <FilterColumn
+      label="Device filters"
+      open={sheet || filtersOpen}
+      onOpenChange={foldFilters}
+      activeCount={active}
+      className={styles.filters}
+      sheet={sheet}
+      top={
+        <>
+          <SearchField
+            label="Search devices"
+            value={shown.filters.query}
+            onChange={(event) => {
+              setFilters({ query: event.target.value });
+            }}
+          />
+          <SegmentedControl
+            label="View"
+            options={[
+              { value: 'list', label: <Icon icon={List} />, ariaLabel: 'List' },
+              { value: 'grid', label: <Icon icon={LayoutGrid} />, ariaLabel: 'Grid' },
+            ]}
+            value={shown.view}
+            onChange={(view) => {
+              show({ view });
+            }}
+          />
+        </>
+      }
+      footer={
+        active > 0 ? (
+          <Button
+            variant="link"
+            onClick={() => {
+              setFilters(EMPTY_FILTERS);
+            }}
+          >
+            Clear filters
+          </Button>
+        ) : undefined
+      }
+    >
+      <FilterGroup
+        title="Status"
+        options={groups.status}
+        onToggle={(value) => {
+          setFilters({ status: toggled(shown.filters.status, value) });
+        }}
+      />
+      <FilterGroup
+        title="Model"
+        options={groups.model}
+        onToggle={(value) => {
+          setFilters({ model: toggled(shown.filters.model, value) });
+        }}
+      />
+      <FilterGroup
+        title="Recording mode"
+        options={groups.mode}
+        onToggle={(value) => {
+          setFilters({ mode: toggled(shown.filters.mode, value as Device['recordingMode']) });
+        }}
+      />
+      <FilterGroup
+        title="Recording resolution"
+        options={groups.resolution}
+        onToggle={(value) => {
+          setFilters({
+            resolution: toggled(
+              shown.filters.resolution,
+              value as DeviceFilters['resolution'][number],
+            ),
+          });
+        }}
+      />
+      <FilterGroup
+        title="Login"
+        options={[
+          {
+            value: 'needs',
+            label: 'Needs its login',
+            count: groups.needsLogin.count,
+            checked: groups.needsLogin.checked,
+          },
+        ]}
+        onToggle={() => {
+          setFilters({ needsLogin: !shown.filters.needsLogin });
+        }}
+      />
+    </FilterColumn>
+  );
 
   return (
     <div className={`${styles.screen} ${docked ? styles.docked : ''}`}>
-      {!empty && load.status === 'ready' && (
-        <FilterColumn
-          label="Device filters"
-          open={filtersOpen}
-          onOpenChange={foldFilters}
-          activeCount={active}
-          className={styles.filters}
-          top={
-            <>
-              <SearchField
-                label="Search devices"
-                value={shown.filters.query}
-                onChange={(event) => {
-                  setFilters({ query: event.target.value });
-                }}
-              />
-              <SegmentedControl
-                label="View"
-                options={[
-                  { value: 'list', label: <Icon icon={List} />, ariaLabel: 'List' },
-                  { value: 'grid', label: <Icon icon={LayoutGrid} />, ariaLabel: 'Grid' },
-                ]}
-                value={shown.view}
-                onChange={(view) => {
-                  show({ view });
-                }}
-              />
-            </>
-          }
-          footer={
-            active > 0 ? (
-              <Button
-                variant="link"
-                onClick={() => {
-                  setFilters(EMPTY_FILTERS);
-                }}
-              >
-                Clear filters
-              </Button>
-            ) : undefined
-          }
-        >
-          <FilterGroup
-            title="Status"
-            options={groups.status}
-            onToggle={(value) => {
-              setFilters({ status: toggled(shown.filters.status, value) });
-            }}
-          />
-          <FilterGroup
-            title="Model"
-            options={groups.model}
-            onToggle={(value) => {
-              setFilters({ model: toggled(shown.filters.model, value) });
-            }}
-          />
-          <FilterGroup
-            title="Recording mode"
-            options={groups.mode}
-            onToggle={(value) => {
-              setFilters({ mode: toggled(shown.filters.mode, value as Device['recordingMode']) });
-            }}
-          />
-          <FilterGroup
-            title="Recording resolution"
-            options={groups.resolution}
-            onToggle={(value) => {
-              setFilters({
-                resolution: toggled(
-                  shown.filters.resolution,
-                  value as DeviceFilters['resolution'][number],
-                ),
-              });
-            }}
-          />
-          <FilterGroup
-            title="Login"
-            options={[
-              {
-                value: 'needs',
-                label: 'Needs its login',
-                count: groups.needsLogin.count,
-                checked: groups.needsLogin.checked,
-              },
-            ]}
-            onToggle={() => {
-              setFilters({ needsLogin: !shown.filters.needsLogin });
-            }}
-          />
-        </FilterColumn>
-      )}
+      {!empty && load.status === 'ready' && !phone && filterColumn(false)}
 
       <div ref={content} className={styles.content}>
         <div className={styles.toolbar}>
@@ -583,6 +602,20 @@ export function Devices({
             </Button>
           </div>
         </div>
+
+        {phone && load.status === 'ready' && !empty && (
+          <div className={styles.phoneTools}>
+            <Button
+              onClick={() => {
+                setSorting(true);
+              }}
+            >
+              <Icon icon={ListFilter} />
+              Sort &amp; filter
+              {active > 0 && <span className={styles.toolsCount}>{active}</span>}
+            </Button>
+          </div>
+        )}
 
         {/* Always mounted, so that its text is a change a screen reader announces. */}
         <Status className={load.status === 'loading' ? styles.message : 'sr-only'}>
@@ -616,7 +649,32 @@ export function Devices({
           </div>
         )}
 
-        {load.status === 'ready' && !empty && shown.view === 'list' && (
+        {load.status === 'ready' && !empty && shown.view === 'list' && phone && (
+          <>
+            {rows.length === 0 ? (
+              <span className={styles.noMatch}>
+                No cameras match the filters.{' '}
+                <Button
+                  variant="link"
+                  onClick={() => {
+                    setFilters(EMPTY_FILTERS);
+                  }}
+                >
+                  Clear filters
+                </Button>
+              </span>
+            ) : (
+              <DeviceCards
+                devices={rows}
+                selectedId={openId}
+                needsLogin={needsLogin}
+                onSelect={select}
+              />
+            )}
+          </>
+        )}
+
+        {load.status === 'ready' && !empty && shown.view === 'list' && !phone && (
           <div className={styles.tableWrap}>
             <Table
               label="Devices"
@@ -750,6 +808,50 @@ export function Devices({
             />
           }
         />
+      )}
+
+      {sorting && phone && (
+        <Modal
+          title="Sort & filter"
+          onClose={() => {
+            setSorting(false);
+          }}
+        >
+          <div className={styles.sortSheet}>
+            <Select
+              label="Sort by"
+              options={SORT_OPTIONS}
+              value={sort.key}
+              onChange={(event) => {
+                show({ sort: { key: event.target.value, direction: sort.direction } });
+              }}
+            />
+            <SegmentedControl
+              label="Order"
+              fill
+              options={[
+                { value: 'ascending', label: 'Ascending' },
+                { value: 'descending', label: 'Descending' },
+              ]}
+              value={sort.direction}
+              onChange={(direction) => {
+                show({ sort: { key: sort.key, direction } });
+              }}
+            />
+            {filterColumn(true)}
+          </div>
+          <ModalActions>
+            <Button
+              variant="primary"
+              block
+              onClick={() => {
+                setSorting(false);
+              }}
+            >
+              Show {rows.length === 1 ? '1 camera' : `${rows.length} cameras`}
+            </Button>
+          </ModalActions>
+        </Modal>
       )}
 
       {adopting && (

@@ -27,7 +27,7 @@ export function ConfirmDialog({
   onCancel,
 }: ConfirmDialogProps) {
   return (
-    <Modal title={title} onClose={onCancel}>
+    <Modal title={title} onClose={onCancel} compact>
       <div style={{ marginTop: 'var(--space-4)' }}>{children}</div>
       <ModalActions>
         <Button block onClick={onCancel}>

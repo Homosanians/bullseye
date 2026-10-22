@@ -1,0 +1,57 @@
+import { expect, test } from './fixtures';
+import { SCREENS, expectScreenFits } from './layout';
+
+/*
+ * A tablet held upright, 768 x 1024 (playwright.config.ts, project `tablet`): the icon rail
+ * stays, and no screen scrolls sideways.
+ */
+
+test('the navigation is the icon rail, its names tooltips', async ({ page }) => {
+  await page.goto('./#/live');
+  const rail = page.getByRole('navigation', { name: 'Main' });
+
+  await expect(rail.getByRole('link')).toHaveCount(7);
+  await expect(rail.getByRole('link', { name: 'Live' })).toHaveAttribute('title', 'Live');
+  await expect(rail.getByRole('button', { name: 'More' })).toHaveCount(0);
+  const box = await rail.boundingBox();
+  expect(box?.width).toBeLessThan(80);
+});
+
+test('no screen scrolls sideways', async ({ page }) => {
+  for (const screen of SCREENS) {
+    await expectScreenFits(page, screen);
+  }
+});
+
+test.describe('at the narrowest tablet, 600 px', () => {
+  test.use({ viewport: { width: 600, height: 960 } });
+
+  test('no screen scrolls sideways', async ({ page }) => {
+    for (const screen of SCREENS) {
+      await expectScreenFits(page, screen);
+    }
+  });
+});
+
+test('held upright the one-camera view stacks, with the scroller on its side', async ({ page }) => {
+  await page.goto('./#/live/gate');
+
+  await expect(page.getByRole('slider', { name: 'Time on the scale' })).toHaveAttribute(
+    'aria-orientation',
+    'horizontal',
+  );
+  const picture = await page.locator('figure[data-device="gate"]').boundingBox();
+  expect(picture?.width).toBeGreaterThan(600);
+});
+
+test('the live grid shows two or three to a row', async ({ page }) => {
+  await page.goto('./#/live');
+  const tiles = page.getByRole('list', { name: 'Cameras' }).locator('figure');
+  await expect(tiles.first()).toBeVisible();
+  const boxes = await tiles.evaluateAll((all) =>
+    all.slice(0, 6).map((tile) => Math.round(tile.getBoundingClientRect().y)),
+  );
+  const inFirstRow = boxes.filter((y) => y === boxes[0]).length;
+  expect(inFirstRow).toBeGreaterThanOrEqual(2);
+  expect(inFirstRow).toBeLessThanOrEqual(3);
+});

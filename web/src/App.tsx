@@ -2,14 +2,18 @@ import { Suspense, lazy, useEffect, useRef, useSyncExternalStore } from 'react';
 // Registers the leave guard's address listener before the shell subscribes to the address.
 import { navigate, parseRoute } from './navigation';
 import styles from './App.module.css';
+import { cx } from './components/cx';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { BottomNav } from './components/BottomNav';
 import { IconRail, type RailItem } from './components/IconRail';
+import { PHONE_QUERY, useMediaQuery } from './components/useMediaQuery';
 import { ThemeToggle } from './components/ThemeToggle';
 import { TopBar } from './components/TopBar';
 import type { Session } from './api/types';
 import { AREAS, DEFAULT_AREA_ID, areaHref, type Area } from './screens/areas';
 import { HealthIndicator } from './screens/HealthIndicator';
 import { isSearchShortcut, requestSearch } from './screens/settings/search/shortcut';
+import { MoreAccount } from './screens/MoreAccount';
 import { UserMenu } from './screens/UserMenu';
 
 /*
@@ -24,6 +28,13 @@ const Gallery =
 
 // The route parser lives with the leave guard, which screens use too; it is exported here as well.
 export { parseRoute, type Route } from './navigation';
+
+function subscribeToFullscreen(onChange: () => void) {
+  document.addEventListener('fullscreenchange', onChange);
+  return () => {
+    document.removeEventListener('fullscreenchange', onChange);
+  };
+}
 
 function subscribeToHash(onChange: () => void) {
   window.addEventListener('hashchange', onChange);
@@ -44,6 +55,15 @@ function toRailItems(group: Area['group']): RailItem[] {
 const MAIN_ITEMS = toRailItems('main');
 const FOOTER_ITEMS = toRailItems('footer');
 
+/**
+ * What the phone's bottom bar holds, in the rail's order; the fifth place is More. The rest of
+ * the rail (the other main areas, then settings and logs) is what More lists.
+ */
+const BAR_AREA_IDS = ['live', 'timeline', 'search', 'devices'];
+const ALL_ITEMS = [...MAIN_ITEMS, ...FOOTER_ITEMS];
+const BAR_ITEMS = BAR_AREA_IDS.flatMap((id) => ALL_ITEMS.filter((item) => item.id === id));
+const MORE_ITEMS = ALL_ITEMS.filter((item) => !BAR_AREA_IDS.includes(item.id));
+
 /** The app shell: top bar, icon rail and the current area's screen. */
 export function App({
   session = { state: 'signedIn', userName: 'Admin' },
@@ -52,6 +72,11 @@ export function App({
   session?: Session;
   onSignOut?: () => void;
 }) {
+  const phone = useMediaQuery(PHONE_QUERY);
+  // Fullscreen video has the whole screen: the bottom bar steps aside.
+  const fullscreen = useSyncExternalStore(subscribeToFullscreen, () =>
+    Boolean(document.fullscreenElement),
+  );
   const hash = useSyncExternalStore(subscribeToHash, () => window.location.hash);
   const { areaId, path } = parseRoute(hash);
   // The gallery has a route but no rail entry.
@@ -84,7 +109,7 @@ export function App({
   }, []);
 
   return (
-    <div className={styles.shell}>
+    <div className={cx(styles.shell, phone && styles.phone)}>
       {/* The address is the router, so the link must not navigate: it only moves the focus. */}
       <a
         href="#main"
@@ -96,12 +121,15 @@ export function App({
       >
         Skip to content
       </a>
-      <TopBar siteName="Home" className={styles.topbar}>
+      {/* On a phone the bar says where you are; the theme and the account are in More. */}
+      <TopBar siteName={phone ? title : 'Home'} className={styles.topbar}>
         <HealthIndicator />
-        <ThemeToggle />
-        <UserMenu userName={session.userName ?? ''} onSignOut={onSignOut} />
+        {!phone && <ThemeToggle />}
+        {!phone && <UserMenu userName={session.userName ?? ''} onSignOut={onSignOut} />}
       </TopBar>
-      <IconRail items={MAIN_ITEMS} footerItems={FOOTER_ITEMS} activeId={area?.id ?? null} />
+      {!phone && (
+        <IconRail items={MAIN_ITEMS} footerItems={FOOTER_ITEMS} activeId={area?.id ?? null} />
+      )}
       <main ref={main} tabIndex={-1} className={styles.main}>
         <h1 className="sr-only">{title}</h1>
         {/* A screen that throws must not take the shell with it; another area starts clean. */}
@@ -114,6 +142,14 @@ export function App({
           {area && Screen && <Screen area={area} path={path} />}
         </ErrorBoundary>
       </main>
+      {phone && !fullscreen && (
+        <BottomNav
+          items={BAR_ITEMS}
+          moreItems={MORE_ITEMS}
+          activeId={area?.id ?? null}
+          more={<MoreAccount userName={session.userName ?? ''} onSignOut={onSignOut} />}
+        />
+      )}
     </div>
   );
 }

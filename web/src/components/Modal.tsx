@@ -1,7 +1,8 @@
 import { X } from 'lucide-react';
-import { useId, useRef, type ReactNode } from 'react';
+import { useEffect, useId, useRef, type FocusEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Icon } from './Icon';
+import { cx } from './cx';
 import styles from './Modal.module.css';
 import { useFocusTrap } from './useFocusTrap';
 
@@ -15,17 +16,46 @@ export interface ModalProps {
    * loading; the caller moves the focus on when the content is there.
    */
   initialFocus?: 'content' | 'dialog';
+  /** On a phone, a short question rises from the bottom instead of filling the screen. */
+  compact?: boolean;
   children: ReactNode;
 }
 
+/**
+ * A field that takes the focus is brought into view, after the on-screen keyboard has had time
+ * to open and shrink the viewport (it does not, on a wide screen, where nothing is covered).
+ */
 /**
  * The centered 340 px dialog over a scrim that covers the whole viewport, top bar
  * and rail included. While it is open the page behind it is inert and does not
  * scroll; focus moves into the dialog, Tab stays inside it, Escape closes it, and
  * focus returns to where it was.
  */
-export function Modal({ title, onClose, initialFocus = 'content', children }: ModalProps) {
+export function Modal({
+  title,
+  onClose,
+  initialFocus = 'content',
+  compact = false,
+  children,
+}: ModalProps) {
   const titleId = useId();
+  const settle = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const clearSettle = () => {
+    if (settle.current !== null) clearTimeout(settle.current);
+    settle.current = null;
+  };
+  useEffect(() => clearSettle, []);
+  const keepInView = (event: FocusEvent<HTMLElement>) => {
+    const field = event.target;
+    if (!(field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement)) return;
+    clearSettle();
+    settle.current = setTimeout(() => {
+      settle.current = null;
+      if (document.activeElement === field && typeof field.scrollIntoView === 'function') {
+        field.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      }
+    }, 300);
+  };
   const scrim = useRef<HTMLDivElement>(null);
   const dialog = useRef<HTMLDivElement>(null);
   useFocusTrap(scrim, dialog, {
@@ -50,7 +80,9 @@ export function Modal({ title, onClose, initialFocus = 'content', children }: Mo
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
-        className={styles.modal}
+        className={cx(styles.modal, compact && styles.compact)}
+        onFocus={keepInView}
+        onBlur={clearSettle}
       >
         {/* A div, not a header: outside the page layout a header would be a second banner landmark. */}
         <div className={styles.title}>

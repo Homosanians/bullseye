@@ -1,0 +1,102 @@
+/*
+ * The bar is the last row of the shell, so the page above it ends where it starts: nothing is
+ * covered, and the safe-area inset (the home indicator) is the bar's own padding.
+ */
+.bar {
+  z-index: 20;
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  border-top: var(--border-width) solid var(--color-border);
+  background: var(--color-surface-page);
+}
+
+.list {
+  display: flex;
+  height: var(--size-bottom-nav);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cell {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+}
+
+/* A target of the cell's whole width and the bar's whole height: 48 px and more each way. */
+.item {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-0-5);
+  min-width: var(--size-touch);
+  min-height: var(--size-touch);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-text-tertiary-small);
+  font: inherit;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.item[aria-current='page'],
+.item[data-active] {
+  color: var(--color-accent);
+}
+
+/* The shared focus ring, drawn inside the target. */
+.item:focus-visible {
+  outline-offset: -2px;
+}
+
+/* The name under the icon: 11 px, in the small-text colour of a project decision. */
+.name {
+  max-width: 100%;
+  overflow: hidden;
+  font-size: 11px;
+  line-height: 14px;
+  font-weight: var(--font-weight-bold);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.list .badge {
+  top: var(--space-1);
+  right: auto;
+  left: calc(50% + var(--space-1));
+}
+
+/* ---------- The More sheet ---------- */
+.moreList {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.moreItem {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: var(--size-touch);
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-control);
+  color: var(--color-text-primary);
+  text-decoration: none;
+}
+
+.moreItem[aria-current='page'] {
+  background: var(--color-surface-bar);
+  color: var(--color-text-accent);
+}
+
+.moreName {
+  flex: 1;
+}
+
+.moreItem .moreBadge {
+  position: static;
+}

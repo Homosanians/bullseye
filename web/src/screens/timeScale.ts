@@ -56,9 +56,19 @@ export function timeAt(y: number, view: ScaleView, heightPx: number): number {
   return view.topMs - (y / Math.max(1, heightPx)) * spanOf(view);
 }
 
-/** The minutes between two labels: the finest step that leaves LABEL_MIN_PX between them. */
-export function labelStepMinutes(view: ScaleView, heightPx: number): number {
-  return tickStep(spanOf(view), Math.max(1, heightPx), LABEL_MIN_PX);
+/** Labels along a horizontal scale are words side by side, so they need more room. */
+export const LABEL_MIN_ALONG_PX = 76;
+
+/**
+ * The minutes between two labels: the finest step that leaves `minPx` between them (LABEL_MIN_PX
+ * down a vertical scale; `LABEL_MIN_ALONG_PX` along a horizontal one).
+ */
+export function labelStepMinutes(
+  view: ScaleView,
+  heightPx: number,
+  minPx: number = LABEL_MIN_PX,
+): number {
+  return tickStep(spanOf(view), Math.max(1, heightPx), minPx);
 }
 
 export interface ScaleLabel {
@@ -71,8 +81,13 @@ export interface ScaleLabel {
 }
 
 /** The labels down the side of the scale, top first. */
-export function scaleLabels(clock: ZoneClock, view: ScaleView, heightPx: number): ScaleLabel[] {
-  const step = labelStepMinutes(view, heightPx);
+export function scaleLabels(
+  clock: ZoneClock,
+  view: ScaleView,
+  heightPx: number,
+  minPx: number = LABEL_MIN_PX,
+): ScaleLabel[] {
+  const step = labelStepMinutes(view, heightPx, minPx);
   const bottom = view.topMs - spanOf(view);
   const ticks = clock.ticks(bottom, view.topMs, step);
   // Every day that begins on the view is labelled with its date, also where its first instant
@@ -83,8 +98,7 @@ export function scaleLabels(clock: ZoneClock, view: ScaleView, heightPx: number)
   }
   const y = (timeMs: number) => positionOf(timeMs, view, heightPx);
   const times = ticks.filter(
-    (timeMs) =>
-      days.includes(timeMs) || days.every((day) => Math.abs(y(day) - y(timeMs)) >= LABEL_MIN_PX),
+    (timeMs) => days.includes(timeMs) || days.every((day) => Math.abs(y(day) - y(timeMs)) >= minPx),
   );
   return [...new Set([...times, ...days])]
     .sort((a, b) => b - a)
@@ -134,6 +148,6 @@ export function showMoment(view: ScaleView, timeMs: number, nowMs: number): Scal
 }
 
 /** How far one arrow key moves the playhead: one label step. Page Up and Down move ten of them. */
-export function keyStepMs(view: ScaleView, heightPx: number): number {
-  return labelStepMinutes(view, heightPx) * MINUTE;
+export function keyStepMs(view: ScaleView, heightPx: number, minPx: number = LABEL_MIN_PX): number {
+  return labelStepMinutes(view, heightPx, minPx) * MINUTE;
 }

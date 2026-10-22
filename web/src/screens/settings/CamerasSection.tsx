@@ -9,6 +9,7 @@ import { PHONE_QUERY, useMediaQuery } from '../../components/useMediaQuery';
 import { navigate } from '../../navigation';
 import { areaHref } from '../areas';
 import { DEVICE_KIND, statusDot, statusWord } from '../deviceLook';
+import { DeviceCards } from '../devices/DeviceCards';
 import { RECORDING_MODE_LABEL, statusLabel } from '../format';
 import { CameraPanel } from './CameraPanel';
 import { SectionForm } from './SectionForm';
@@ -59,8 +60,8 @@ const COLUMNS: readonly TableColumn<Device>[] = [
   },
 ];
 
-/** On a phone the table keeps the state, the name (the row's button) and the status. */
-const PHONE_COLUMNS = COLUMNS.filter((column) => ['dot', 'name', 'status'].includes(column.key));
+/** This section does not mark the cameras that need their login: Devices does. */
+const NO_LOGINS: ReadonlySet<string> = new Set();
 
 /** The Overview tab of a camera in Settings: its facts. */
 function CameraFacts({ device }: { device: Device }) {
@@ -129,7 +130,8 @@ export function CamerasSection({
     lastOpen.current = open;
     if (was && !open) {
       const rowButton = Array.from(
-        tableArea.current?.querySelectorAll<HTMLButtonElement>('table button') ?? [],
+        tableArea.current?.querySelectorAll<HTMLButtonElement>('table button, [data-row-select]') ??
+          [],
       ).find((button) => button.textContent === was.name);
       rowButton?.focus();
     }
@@ -148,20 +150,39 @@ export function CamerasSection({
         its own.
       </p>
       <div ref={tableArea} className={`${styles.tableWrap} ${styles.below}`}>
-        <Table
-          label="Cameras"
-          columns={phone ? PHONE_COLUMNS : COLUMNS}
-          rows={devices ?? []}
-          rowKey={(device) => device.id}
-          empty={devices === null ? 'Loading cameras…' : 'No cameras yet.'}
-          selection={{
-            columnKey: 'name',
-            selectedKey: open?.id ?? null,
-            onSelect: (id) => {
-              navigate(cameraHref(id));
-            },
-          }}
-        />
+        {phone ? (
+          // Cards, not a table, on a phone (as on the Devices screen).
+          (devices ?? []).length === 0 ? (
+            <p className={styles.facts}>
+              {devices === null ? 'Loading cameras…' : 'No cameras yet.'}
+            </p>
+          ) : (
+            <DeviceCards
+              label="Cameras"
+              devices={devices ?? []}
+              selectedId={open?.id ?? null}
+              needsLogin={NO_LOGINS}
+              onSelect={(id) => {
+                navigate(cameraHref(id));
+              }}
+            />
+          )
+        ) : (
+          <Table
+            label="Cameras"
+            columns={COLUMNS}
+            rows={devices ?? []}
+            rowKey={(device) => device.id}
+            empty={devices === null ? 'Loading cameras…' : 'No cameras yet.'}
+            selection={{
+              columnKey: 'name',
+              selectedKey: open?.id ?? null,
+              onSelect: (id) => {
+                navigate(cameraHref(id));
+              },
+            }}
+          />
+        )}
       </div>
       <ActionLinks className={styles.below}>
         <a href={areaHref('devices')} className={styles.link}>

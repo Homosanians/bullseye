@@ -25,6 +25,8 @@ import {
 } from './scrollerTrack';
 import {
   DEFAULT_ZOOM,
+  LABEL_MIN_ALONG_PX,
+  LABEL_MIN_PX,
   ZOOM_SPANS_MS,
   clampTop,
   keyStepMs,
@@ -47,6 +49,8 @@ const COVERAGE_DELAY_MS = 300;
 const LIVE_SNAP_PX = 6;
 /** Room above and below the scale's ends, so that the pills and labels there are not cut. */
 const SCALE_INSET_PX = 12;
+/** Along a horizontal scale the playhead's pill is wide: it needs more room at the ends. */
+const SCALE_INSET_ALONG_PX = 36;
 /** A tick of lost footage is a pixel or two thin: a pointer this close to it is on it. */
 const TICK_REACH_PX = 4;
 /** After the wheel moved the scale, a playing picture does not pull it back for this long. */
@@ -60,8 +64,11 @@ const dateFormat = (timeZone: string) =>
     year: 'numeric',
   });
 
-/** The height of an element, kept up to date where the browser can say it. */
-function useHeight(element: RefObject<HTMLElement | null>): number {
+/**
+ * The length of an element along the scale (its height, or its width when the scale lies on its
+ * side), kept up to date where the browser can say it.
+ */
+function useHeight(element: RefObject<HTMLElement | null>, horizontal: boolean): number {
   const [height, setHeight] = useState(0);
   useEffect(() => {
     const node = element.current;
@@ -69,13 +76,16 @@ function useHeight(element: RefObject<HTMLElement | null>): number {
     // Told at once when observed, and at every change after.
     if (typeof ResizeObserver === 'undefined') return;
     const observer = new ResizeObserver(() => {
-      setHeight(node.clientHeight - 2 * SCALE_INSET_PX);
+      setHeight(
+        (horizontal ? node.clientWidth : node.clientHeight) -
+          2 * (horizontal ? SCALE_INSET_ALONG_PX : SCALE_INSET_PX),
+      );
     });
     observer.observe(node);
     return () => {
       observer.disconnect();
     };
-  }, [element]);
+  }, [element, horizontal]);
   return height > 0 ? height : FALLBACK_HEIGHT_PX;
 }
 
@@ -157,6 +167,11 @@ export interface TimeScrollerProps {
    * zoom. Nothing draws them yet: the lane is kept and this is the interface.
    */
   events?: readonly ScrollerEvent[];
+  /**
+   * The scale lies on its side, as on a phone: later is at the right end, earlier to the left,
+   * the same drag, tap and keys as the vertical one. The size of the box decides the rest.
+   */
+  horizontal?: boolean;
 }
 
 /**
@@ -181,6 +196,7 @@ export function TimeScroller({
   onZoom,
   onCoverage,
   events,
+  horizontal = false,
 }: TimeScrollerProps) {
   /** Now, ticking: the top of the scale while it is live. */
   const now = useNow();
@@ -188,7 +204,17 @@ export function TimeScroller({
   const date = useMemo(() => dateFormat(clock.timeZone), [clock]);
   const scale = useRef<HTMLDivElement>(null);
   const dayInput = useRef<HTMLInputElement>(null);
-  const height = useHeight(scale);
+  const height = useHeight(scale, horizontal);
+  const labelMin = horizontal ? LABEL_MIN_ALONG_PX : LABEL_MIN_PX;
+  const inset = horizontal ? SCALE_INSET_ALONG_PX : SCALE_INSET_PX;
+  /** Where a distance along the scale (from its now end) is drawn. */
+  const place = (distance: number) =>
+    horizontal ? { right: distance + inset } : { top: distance + inset };
+  /** How far along the scale from its now end a pointer is. */
+  const alongOf = (event: PointerEvent<HTMLDivElement>) => {
+    const box = event.currentTarget.getBoundingClientRect();
+    return horizontal ? box.right - event.clientX - inset : event.clientY - box.top - inset;
+  };
   const [ownZoom, setOwnZoom] = useState(DEFAULT_ZOOM);
   const zoom = givenZoom ?? ownZoom;
   const setZoom = (next: number) => {
@@ -243,7 +269,7 @@ export function TimeScroller({
   const at = dragAt ?? playbackAt ?? heldAt ?? now;
   const playing = playbackAt !== null;
   const live = !playing && heldAt === null && drag === null;
-  const labels = scaleLabels(clock, view, height);
+  const labels = scaleLabels(clock, view, height, labelMin);
   const loaded = useFootage(deviceId, view.topMs - span, view.topMs);
   const qualities = useMemo(() => qualitiesOf(loaded?.value ?? null, streams), [loaded, streams]);
   const bars = loaded === null ? [] : trackBars(qualities, view, height);
@@ -284,15 +310,14 @@ export function TimeScroller({
 
   /** What the pointer is at: live near the top of a scale that follows now, else a moment. */
   const targetOf = (event: PointerEvent<HTMLDivElement>): number | 'live' => {
-    const box = event.currentTarget.getBoundingClientRect();
-    const y = event.clientY - box.top - SCALE_INSET_PX;
+    const y = alongOf(event);
     if (y <= LIVE_SNAP_PX && top === null && !playing) return 'live';
     const timeMs = timeAt(y, view, height);
     return timeMs >= now ? 'live' : timeMs;
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    const step = keyStepMs(view, height);
+    const step = keyStepMs(view, height, labelMin);
     const moves: Record<string, () => void> = {
       ArrowUp: () => {
         pick(at + step);
@@ -331,12 +356,15 @@ export function TimeScroller({
   };
 
   const onWheel = (event: WheelEvent<HTMLDivElement>) => {
+    // A horizontal scale answers a sideways wheel too: to the right is later.
+    const delta =
+      horizontal && Math.abs(event.deltaX) > Math.abs(event.deltaY) ? -event.deltaX : event.deltaY;
     const pixels =
       event.deltaMode === 1
-        ? event.deltaY * WHEEL_LINE_PX
+        ? delta * WHEEL_LINE_PX
         : event.deltaMode === 2
-          ? event.deltaY * height
-          : event.deltaY;
+          ? delta * height
+          : delta;
     // Down the scale is into the past, as on a page. Only live may follow now again.
     const next = clampTop(view.topMs - (pixels / height) * span, now);
     setTop(live && next >= now ? null : next);
@@ -361,7 +389,11 @@ export function TimeScroller({
         : clock.full(at);
 
   return (
-    <section className={styles.scroller} aria-label="Time">
+    <section
+      className={styles.scroller}
+      aria-label="Time"
+      data-horizontal={horizontal ? '' : undefined}
+    >
       <div className={styles.scrollerHead}>
         <p className={styles.scrollerDate}>{date.format(at)}</p>
         <button
@@ -443,7 +475,7 @@ export function TimeScroller({
         role="slider"
         tabIndex={0}
         aria-label="Time on the scale"
-        aria-orientation="vertical"
+        aria-orientation={horizontal ? 'horizontal' : 'vertical'}
         aria-valuemin={Math.round(view.topMs - span)}
         aria-valuemax={Math.round(now)}
         aria-valuenow={Math.round(at)}
@@ -472,8 +504,7 @@ export function TimeScroller({
             return;
           }
           if (event.pointerType === 'touch') return;
-          const box = event.currentTarget.getBoundingClientRect();
-          const y = event.clientY - box.top - SCALE_INSET_PX;
+          const y = alongOf(event);
           setHover({ y, timeMs: timeAt(y, view, height) });
         }}
         onPointerUp={() => {
@@ -497,7 +528,7 @@ export function TimeScroller({
             key={label.timeMs}
             className={styles.scrollerLabel}
             data-day={label.day ? '' : undefined}
-            style={{ top: label.y + SCALE_INSET_PX }}
+            style={place(label.y)}
             aria-hidden="true"
           >
             {label.text}
@@ -510,7 +541,10 @@ export function TimeScroller({
             className={styles.scrollerTrackBar}
             data-testid="track"
             data-shade={bar.shade}
-            style={{ top: bar.top + SCALE_INSET_PX, height: bar.height }}
+            style={{
+              ...place(bar.top),
+              ...(horizontal ? { width: bar.height } : { height: bar.height }),
+            }}
           />
         ))}
         {ticks.map((tick) => (
@@ -519,7 +553,7 @@ export function TimeScroller({
             className={styles.scrollerLost}
             data-testid="lost"
             data-reason={tick.title}
-            style={{ top: tick.top + SCALE_INSET_PX }}
+            style={place(tick.top)}
           />
         ))}
         {/* Phase 2: the dots of events, and thumbnails at close zoom, go in this lane. */}
@@ -534,7 +568,7 @@ export function TimeScroller({
             className={styles.scrollerTip}
             data-testid="track-tip"
             role="tooltip"
-            style={{ top: hover.y + SCALE_INSET_PX }}
+            style={place(hover.y)}
           >
             {hoverText}
           </span>
@@ -543,7 +577,7 @@ export function TimeScroller({
           <span
             className={styles.scrollerPlayhead}
             data-testid="playhead"
-            style={{ top: playheadY + SCALE_INSET_PX }}
+            style={place(playheadY)}
             aria-hidden="true"
           >
             <span className={styles.scrollerPlayheadPill}>{clock.clock(at)}</span>
