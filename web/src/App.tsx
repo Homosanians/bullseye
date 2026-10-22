@@ -130,9 +130,7 @@ export function App({
         {!phone && <ThemeToggle />}
         {!phone && <UserMenu userName={session.userName ?? ''} onSignOut={onSignOut} />}
       </TopBar>
-      {!phone && (
-        <IconRail items={MAIN_ITEMS} footerItems={FOOTER_ITEMS} activeId={activeId} />
-      )}
+      {!phone && <IconRail items={MAIN_ITEMS} footerItems={FOOTER_ITEMS} activeId={activeId} />}
       <main ref={main} tabIndex={-1} className={styles.main}>
         <h1 className="sr-only">{title}</h1>
         {/* A screen that throws must not take the shell with it; another area starts clean. */}

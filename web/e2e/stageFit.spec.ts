@@ -1,5 +1,7 @@
-import type { Page } from '@playwright/test';
-import { expect, test } from './fixtures';
+import { expect, test, type Page } from '@playwright/test';
+
+// Not the shared fixtures: giving the app's videos a stream of their own makes the app's media
+// source go away under it, which it logs. That is this test's doing, not a fault it looks for.
 
 /*
  * The one-camera view's picture stays inside the stage (Task 61). The mocked box has no picture,
@@ -53,7 +55,14 @@ async function giveSizes(page: Page, sizes: { video: number[][]; hold: number[] 
         await element.play().catch(() => undefined);
         await new Promise<void>((resolve) => {
           if (element.videoWidth > 0) resolve();
-          else element.addEventListener('loadedmetadata', () => resolve(), { once: true });
+          else
+            element.addEventListener(
+              'loadedmetadata',
+              () => {
+                resolve();
+              },
+              { once: true },
+            );
         });
       }),
     );
@@ -85,7 +94,19 @@ async function layers(page: Page): Promise<{ picture: Layer['box']; layers: Laye
         element instanceof HTMLVideoElement
           ? { w: element.videoWidth, h: element.videoHeight }
           : { w: (element as HTMLCanvasElement).width, h: (element as HTMLCanvasElement).height };
-      const scale = Math.min(rect.width / intrinsic.w, rect.height / intrinsic.h);
+      const scale =
+        intrinsic.w > 0 && intrinsic.h > 0
+          ? Math.min(rect.width / intrinsic.w, rect.height / intrinsic.h)
+          : 0;
+      if (scale === 0) {
+        found.push({
+          tag: element.tagName,
+          cls: element.className,
+          box: { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom },
+          fitted: { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom },
+        });
+        continue;
+      }
       const w = intrinsic.w * scale;
       const h = intrinsic.h * scale;
       const left = rect.left + (rect.width - w) / 2;
