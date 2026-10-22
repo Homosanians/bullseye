@@ -166,6 +166,13 @@ export const PROBLEM_CAMERA_CERTIFICATE_UNTRUSTED =
 export const PROBLEM_CERTIFICATE_NOT_SHOWN = 'urn:bullseye:problem:certificate-not-shown';
 /** 503: the control plane is up and the media core does not answer. Recording may still run. */
 export const PROBLEM_MEDIA_UNAVAILABLE = 'urn:bullseye:problem:media-core-unavailable';
+/**
+ * 422: the camera did not take the stream settings asked of it, or has no ONVIF to set them with. The
+ * `detail` is the box's own words and safe to show.
+ */
+export const PROBLEM_CAMERA_SETTINGS_REFUSED = 'urn:bullseye:problem:camera-settings-refused';
+/** 429: a camera's stream settings were set a moment ago; `Retry-After` says how long to wait. */
+export const PROBLEM_TOO_MANY_CHANGES = 'urn:bullseye:problem:too-many-changes';
 /** 404: the device, adoption or recording asked for does not exist. */
 export const PROBLEM_NOT_FOUND = 'urn:bullseye:problem:not-found';
 /** 403: the session may not do this. */

@@ -1,0 +1,248 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Bullseye.Control.Host.Adoption;
+using Bullseye.Control.Host.Store;
+using Bullseye.Control.Onvif;
+using Bullseye.Tests.Unit.CameraSim;
+using Bullseye.Tools.CameraSim.Onvif;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+
+namespace Bullseye.Tests.Unit.ControlHost;
+
+/// <summary>A camera's stream encoder through the API, against the simulated camera behind the connector.</summary>
+public class StreamTuneApiTests
+{
+    private const string CameraPassword = "sim-password";
+    private const string Path = "api/v1/devices/gate/streams/main/encoder";
+
+    private static async Task<ControlHostFixture> HostAsync(SimulatedCamera camera, bool withDeviceService = true)
+    {
+        var responder = new OnvifResponder(camera, TimeProvider.System);
+        ControlHostFixture host = await ControlHostFixture.StartAsync(services =>
+        {
+            services.RemoveAll<OnvifConnector>();
+            services.AddSingleton<OnvifConnector>(_ => _ => new SimulatedCameraHandler(responder));
+        });
+        await host.SignInAsync();
+        host.Services.GetRequiredService<CameraStore>().Add(
+            new CameraRecord("gate", "Gate", camera.Manufacturer, camera.Model, "192.0.2.10", withDeviceService ? new Uri("http://192.0.2.10:8581/onvif/device_service") : null, withDeviceService ? "main" : null, withDeviceService ? "sub" : null, host.Time.GetUtcNow()),
+            new CameraSecret("viewer", CameraPassword, new Uri("rtsp://192.0.2.10/main"), new Uri("rtsp://192.0.2.10/sub")));
+        return host;
+    }
+
+    private static async Task<JsonElement> JsonAsync(HttpResponseMessage response) => JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement;
+
+    [Fact]
+    public async Task A_stream_shows_what_its_encoder_holds_what_it_can_be_set_to_and_what_onvif_does_not_carry()
+    {
+        await using ControlHostFixture host = await HostAsync(SimulatedCamera.Cam2);
+
+        using HttpResponseMessage response = await host.Client.GetAsync(Path);
+        string text = await response.Content.ReadAsStringAsync();
+        JsonElement body = JsonDocument.Parse(text).RootElement;
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.True(body.GetProperty("adjustable").GetBoolean());
+        JsonElement current = body.GetProperty("current");
+        Assert.Equal(("H265", 1280, 720, 25d, 30, 2048, "vbr"), (current.GetProperty("encoding").GetString(), current.GetProperty("width").GetInt32(), current.GetProperty("height").GetInt32(), current.GetProperty("frameRate").GetDouble(), current.GetProperty("govLength").GetInt32(), current.GetProperty("bitrateKbps").GetInt32(), current.GetProperty("rateControl").GetString()));
+        JsonElement[] codecs = [.. body.GetProperty("options").EnumerateArray()];
+        Assert.Equal(["H265", "H264"], codecs.Select(codec => codec.GetProperty("encoding").GetString()));
+        Assert.Equal(25, codecs[0].GetProperty("frameRates").GetArrayLength());
+        Assert.Equal(["vbr", "cbr"], codecs[0].GetProperty("rateControls").EnumerateArray().Select(item => item.GetString()));
+        Assert.Contains(body.GetProperty("notes").EnumerateArray(), note => note.GetString() == "B-frames are not offered by ONVIF.");
+        Assert.DoesNotContain(CameraPassword, text, StringComparison.Ordinal);
+        Assert.DoesNotContain("192.0.2", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_change_of_frame_rate_and_bitrate_is_applied_read_back_and_logged_without_a_login()
+    {
+        await using ControlHostFixture host = await HostAsync(SimulatedCamera.Cam1);
+
+        using HttpResponseMessage response = await host.Client.PutAsJsonAsync(Path, new { frameRate = 15, bitrateKbps = 3000 });
+        JsonElement body = await JsonAsync(response);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal((15d, 3000), (body.GetProperty("applied").GetProperty("frameRate").GetDouble(), body.GetProperty("applied").GetProperty("bitrateKbps").GetInt32()));
+        Assert.Equal((15d, 3000, 1280), (body.GetProperty("readBack").GetProperty("frameRate").GetDouble(), body.GetProperty("readBack").GetProperty("bitrateKbps").GetInt32(), body.GetProperty("readBack").GetProperty("width").GetInt32()));
+        Assert.Equal(0, body.GetProperty("differences").GetArrayLength());
+        Assert.True(body.GetProperty("restartExpected").GetBoolean());
+        string logs = host.Logs.Text;
+        Assert.Contains("Stream main of device gate was tuned by admin: frameRate=15, bitrateKbps=3000", logs, StringComparison.Ordinal);
+        Assert.DoesNotContain(CameraPassword, logs, StringComparison.Ordinal);
+        Assert.DoesNotContain("viewer", logs, StringComparison.Ordinal);
+        Assert.DoesNotContain("device_service", logs, StringComparison.Ordinal);
+        using HttpResponseMessage again = await host.Client.GetAsync(Path);
+        Assert.Equal(15d, (await JsonAsync(again)).GetProperty("current").GetProperty("frameRate").GetDouble());
+    }
+
+    [Fact]
+    public async Task A_change_of_bitrate_alone_does_not_expect_a_restart()
+    {
+        await using ControlHostFixture host = await HostAsync(SimulatedCamera.Cam2);
+
+        using HttpResponseMessage response = await host.Client.PutAsJsonAsync(Path, new { bitrateKbps = 1000, rateControl = "cbr" });
+        JsonElement body = await JsonAsync(response);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.False(body.GetProperty("restartExpected").GetBoolean());
+        Assert.Equal("cbr", body.GetProperty("readBack").GetProperty("rateControl").GetString());
+    }
+
+    [Fact]
+    public async Task A_camera_that_clamps_is_answered_200_with_the_difference_listed()
+    {
+        await using ControlHostFixture host = await HostAsync(SimulatedCamera.Clamp);
+
+        using HttpResponseMessage response = await host.Client.PutAsJsonAsync(Path, new { frameRate = 25 });
+        JsonElement body = await JsonAsync(response);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        JsonElement difference = Assert.Single(body.GetProperty("differences").EnumerateArray());
+        Assert.Equal(("frameRate", "25", "15"), (difference.GetProperty("field").GetString(), difference.GetProperty("wanted").GetString(), difference.GetProperty("actual").GetString()));
+        Assert.Equal(15d, body.GetProperty("readBack").GetProperty("frameRate").GetDouble());
+    }
+
+    [Fact]
+    public async Task A_resolution_the_camera_refuses_is_a_422_in_this_boxs_words_and_the_cameras_words_do_not_appear()
+    {
+        await using ControlHostFixture host = await HostAsync(SimulatedCamera.Picky);
+
+        using HttpResponseMessage response = await host.Client.PutAsJsonAsync(Path, new { width = 2560, height = 1440, frameRate = 20, encoding = "H264" });
+        string text = await response.Content.ReadAsStringAsync();
+        JsonElement body = JsonDocument.Parse(text).RootElement;
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Equal("urn:bullseye:problem:camera-settings-refused", body.GetProperty("type").GetString());
+        Assert.Equal("The camera refused 2560×1440 at 20 fps for H.264.", body.GetProperty("detail").GetString());
+        Assert.DoesNotContain("not supported", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("not supported", host.Logs.Text, StringComparison.Ordinal);
+        using HttpResponseMessage current = await host.Client.GetAsync(Path);
+        Assert.Equal(1280, (await JsonAsync(current)).GetProperty("current").GetProperty("width").GetInt32());
+    }
+
+    [Fact]
+    public async Task A_value_the_camera_does_not_offer_is_refused_before_the_camera_is_asked()
+    {
+        await using ControlHostFixture host = await HostAsync(SimulatedCamera.Cam1);
+
+        using HttpResponseMessage response = await host.Client.PutAsJsonAsync(Path, new { frameRate = 60, bitrateKbps = 10, width = 1000, height = 1000 });
+        JsonElement body = await JsonAsync(response);
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Equal("urn:bullseye:problem:validation", body.GetProperty("type").GetString());
+        Assert.Equal(["bitrateKbps", "frameRate", "width"], body.GetProperty("errors").EnumerateArray().Select(error => error.GetProperty("path").GetString()).Order(StringComparer.Ordinal));
+        Assert.DoesNotContain("tuned", host.Logs.Text, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("""{"rateControl":"fixed"}""")]
+    [InlineData("""{"encoding":"MPEG4"}""")]
+    public async Task A_change_that_names_nothing_or_a_word_this_box_does_not_know_is_refused(string json)
+    {
+        await using ControlHostFixture host = await HostAsync(SimulatedCamera.Cam1);
+
+        using HttpResponseMessage response = await host.Client.PutAsync(Path, new StringContent(json, System.Text.Encoding.UTF8, "application/json"));
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task A_camera_is_set_once_every_two_seconds_at_most()
+    {
+        await using ControlHostFixture host = await HostAsync(SimulatedCamera.Cam1);
+
+        using HttpResponseMessage first = await host.Client.PutAsJsonAsync(Path, new { frameRate = 20 });
+        using HttpResponseMessage second = await host.Client.PutAsJsonAsync(Path, new { frameRate = 10 });
+        host.Time.Advance(TimeSpan.FromSeconds(2));
+        using HttpResponseMessage third = await host.Client.PutAsJsonAsync(Path, new { frameRate = 10 });
+
+        Assert.Equal(HttpStatusCode.OK, first.StatusCode);
+        Assert.Equal(HttpStatusCode.TooManyRequests, second.StatusCode);
+        Assert.Equal("urn:bullseye:problem:too-many-changes", (await JsonAsync(second)).GetProperty("type").GetString());
+        Assert.True(second.Headers.RetryAfter?.Delta >= TimeSpan.FromSeconds(1));
+        Assert.Equal(HttpStatusCode.OK, third.StatusCode);
+    }
+
+    [Fact]
+    public async Task A_stream_or_camera_that_does_not_exist_is_a_404()
+    {
+        await using ControlHostFixture host = await HostAsync(SimulatedCamera.Cam1);
+
+        Assert.Equal(HttpStatusCode.NotFound, (await host.Client.GetAsync("api/v1/devices/gate/streams/third/encoder")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await host.Client.GetAsync("api/v1/devices/nowhere/streams/main/encoder")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await host.Client.PutAsJsonAsync("api/v1/devices/nowhere/streams/main/encoder", new { frameRate = 10 })).StatusCode);
+    }
+
+    [Fact]
+    public async Task A_camera_added_by_its_stream_addresses_is_not_adjustable_and_says_why()
+    {
+        await using ControlHostFixture host = await HostAsync(SimulatedCamera.Cam1, withDeviceService: false);
+
+        JsonElement read = await JsonAsync(await host.Client.GetAsync(Path));
+        using HttpResponseMessage put = await host.Client.PutAsJsonAsync(Path, new { frameRate = 10 });
+
+        Assert.False(read.GetProperty("adjustable").GetBoolean());
+        Assert.Contains("stream addresses", read.GetProperty("notes")[0].GetString(), StringComparison.Ordinal);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, put.StatusCode);
+    }
+
+    [Fact]
+    public async Task A_camera_that_cannot_be_reached_is_a_422_that_names_no_address()
+    {
+        var responder = new OnvifResponder(SimulatedCamera.Cam1, TimeProvider.System);
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync(services =>
+        {
+            services.RemoveAll<OnvifConnector>();
+            services.AddSingleton<OnvifConnector>(_ => _ => new SimulatedCameraHandler(responder) { Unreachable = true });
+        });
+        await host.SignInAsync();
+        host.Services.GetRequiredService<CameraStore>().Add(
+            new CameraRecord("gate", "Gate", "CameraSim", "H264 Dual", "192.0.2.10", new Uri("http://192.0.2.10:8581/onvif/device_service"), "main", "sub", host.Time.GetUtcNow()),
+            new CameraSecret("viewer", CameraPassword, new Uri("rtsp://192.0.2.10/main"), null));
+
+        using HttpResponseMessage response = await host.Client.GetAsync(Path);
+        string text = await response.Content.ReadAsStringAsync();
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Contains("camera-unreachable", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("192.0.2.10", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_camera_being_adopted_is_tuned_with_the_login_the_adoption_holds()
+    {
+        var responder = new OnvifResponder(SimulatedCamera.Cam1, TimeProvider.System);
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync(services =>
+        {
+            services.RemoveAll<OnvifConnector>();
+            services.AddSingleton<OnvifConnector>(_ => _ => new SimulatedCameraHandler(responder));
+        });
+        await host.SignInAsync();
+        PendingAdoption adoption = host.Services.GetRequiredService<AdoptionService>().Begin(
+            new FoundCamera("found", new Uri("http://192.0.2.10:8581/onvif/device_service"), "Sim cam1", "H264 Dual"),
+            "Gate",
+            "CameraSim",
+            "H264 Dual",
+            "192.0.2.10",
+            "viewer",
+            CameraPassword,
+            [
+                new AdoptionProfile("main", "Main stream", "H264", 1280, 720, 25, new Uri("rtsp://192.0.2.10/main")),
+                new AdoptionProfile("sub", "Sub stream", "H264", 640, 360, 25, new Uri("rtsp://192.0.2.10/sub")),
+            ]);
+
+        JsonElement read = await JsonAsync(await host.Client.GetAsync($"api/v1/adoptions/{adoption.Id}/streams/sub/encoder"));
+        using HttpResponseMessage put = await host.Client.PutAsJsonAsync($"api/v1/adoptions/{adoption.Id}/streams/sub/encoder", new { frameRate = 10 });
+        JsonElement applied = await JsonAsync(put);
+
+        Assert.Equal(640, read.GetProperty("current").GetProperty("width").GetInt32());
+        Assert.Equal(HttpStatusCode.OK, put.StatusCode);
+        Assert.Equal(10d, applied.GetProperty("readBack").GetProperty("frameRate").GetDouble());
+        Assert.Equal(HttpStatusCode.NotFound, (await host.Client.GetAsync("api/v1/adoptions/nowhere/streams/sub/encoder")).StatusCode);
+        Assert.DoesNotContain(CameraPassword, host.Logs.Text, StringComparison.Ordinal);
+    }
+}

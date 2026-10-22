@@ -26,6 +26,15 @@ public static class Problems
     public const string CameraUnreachable = "urn:bullseye:problem:camera-unreachable";
     public const string AdoptionNotTested = "urn:bullseye:problem:adoption-not-tested";
     public const string MediaUnavailable = "urn:bullseye:problem:media-core-unavailable";
+
+    /// <summary>
+    /// 422: the camera answered ONVIF but did not take the stream settings asked of it (a SOAP fault), gave
+    /// them in a form this box cannot read, or has no ONVIF to set them with. The detail is in this box's words.
+    /// </summary>
+    public const string CameraSettingsRefused = "urn:bullseye:problem:camera-settings-refused";
+
+    /// <summary>429: a camera's stream settings were set a moment ago; with <c>Retry-After</c>.</summary>
+    public const string TooManyChanges = "urn:bullseye:problem:too-many-changes";
     public const string SettingsChanged = "urn:bullseye:problem:settings-changed";
     public const string SettingsUnreadable = "urn:bullseye:problem:settings-unreadable";
 
