@@ -1,0 +1,640 @@
+/*
+ * The mock control plane's PTZ (Task 65): two cameras that have it and behave as real ones do. `yard` reports
+ * where it points and goes to a position, so its presets are positions Bullseye keeps; `orchard` has fixed
+ * slots that drop the name they are given and reports no position, so its presets are slots of the camera and
+ * it cannot remove one. Every other camera has no PTZ. Pure state, so the mock router stays a router.
+ *
+ * Nothing is real: the moves change a made-up position, the presets are made up, and the self-test takes
+ * no time. What is real is the shape of the answers and the rules: only what passed the test is offered,
+ * a lease held by someone else is a 409, and every action says what was seen.
+ */
+import {
+  PROBLEM_PTZ_BUSY,
+  PROBLEM_PTZ_CANNOT_SAVE_PRESETS,
+  PROBLEM_PTZ_PRESET_IN_USE,
+  PROBLEM_PTZ_UNSUPPORTED,
+  PROBLEM_VALIDATION,
+  type FieldError,
+  type PtzAction,
+  type PtzCapabilities,
+  type PtzCenterRequest,
+  type PtzDeleted,
+  type PtzMoveRequest,
+  type PtzOffer,
+  type PtzPoint,
+  type PtzPreset,
+  type PtzPresets,
+  type PtzSelfTest,
+  type PtzZoomRequest,
+} from './types';
+
+/** An answer: the body, or a problem to be sent as one. */
+export type PtzOutcome<Body> =
+  | { kind: 'ok'; body: Body }
+  | {
+      kind: 'problem';
+      status: number;
+      title: string;
+      type: string;
+      detail?: string;
+      errors?: FieldError[];
+      extras?: Record<string, unknown>;
+    };
+
+const done = <Body>(body: Body): PtzOutcome<Body> => ({ kind: 'ok', body });
+
+const refuse = (
+  status: number,
+  type: string,
+  title: string,
+  detail?: string,
+  extras?: Record<string, unknown>,
+): PtzOutcome<never> => ({ kind: 'problem', status, type, title, detail, extras });
+
+type Behaviour = 'positions' | 'slots';
+
+interface Held {
+  by: 'person' | 'rule' | 'system';
+  untilMs: number;
+}
+
+interface State {
+  behaviour: Behaviour;
+  tested: boolean;
+  testedAt: string | null;
+  position: { pan: number; tilt: number; zoom: number };
+  presets: PtzPreset[];
+  nextToken: number;
+  home: PtzPoint | null;
+  held: Held | null;
+  /** The seconds after which the camera goes home; the mock only shows it in the "uses" of the home position. */
+  returnHomeAfter: number;
+}
+
+const NODE = {
+  continuousPanTilt: true,
+  continuousZoom: true,
+  relativePanTilt: true,
+  relativeFov: true,
+  relativeZoom: true,
+  maxPresets: 16,
+  homeClaimed: true,
+} as const;
+
+const NO_OFFER: PtzOffer = {
+  move: false,
+  zoom: false,
+  center: false,
+  presets: false,
+  savePreset: false,
+  saveStorage: null,
+  removePreset: false,
+  goHome: false,
+  setHome: false,
+  homeKind: null,
+  selfTest: false,
+};
+
+function point(position: State['position'], reports: boolean): PtzPoint {
+  return reports ? { ...position } : { pan: null, tilt: null, zoom: null };
+}
+
+function seed(behaviour: Behaviour): State {
+  const slots = behaviour === 'slots';
+  return {
+    behaviour,
+    tested: false,
+    testedAt: null,
+    position: { pan: 0.1, tilt: 0, zoom: 0 },
+    presets: [
+      slot('1', slots ? 'Preset001' : 'Door', { pan: 0.6, tilt: -0.2, zoom: 0.2 }, !slots),
+      slot('2', slots ? 'Preset002' : 'Gate', { pan: -0.5, tilt: 0.2, zoom: 0 }, !slots),
+    ],
+    nextToken: 3,
+    home: null,
+    held: null,
+    returnHomeAfter: 0,
+  };
+}
+
+function slot(token: string, name: string, at: PtzPoint | null, withPosition: boolean): PtzPreset {
+  return {
+    key: `slot:${token}`,
+    name,
+    kind: 'camera',
+    token,
+    missing: false,
+    cameraName: null,
+    position: withPosition ? at : null,
+    lastSeen: null,
+    isHome: false,
+  };
+}
+
+export interface MockPtz {
+  /** Cameras with the lock held by someone else, for a test of the 409. */
+  hold: (deviceId: string, by: 'person' | 'rule' | 'system', seconds: number) => void;
+  /** Sets the seconds the camera goes home after, as the setting would. */
+  setReturnHomeAfter: (deviceId: string, seconds: number) => void;
+  capabilities: (deviceId: string) => PtzCapabilities;
+  move: (deviceId: string, request: PtzMoveRequest) => PtzOutcome<PtzAction>;
+  stop: (deviceId: string) => PtzOutcome<PtzAction>;
+  center: (deviceId: string, request: PtzCenterRequest) => PtzOutcome<PtzAction>;
+  zoom: (deviceId: string, request: PtzZoomRequest) => PtzOutcome<PtzAction>;
+  presets: (deviceId: string) => PtzOutcome<PtzPresets>;
+  save: (deviceId: string, name: string) => PtzOutcome<PtzAction>;
+  rename: (deviceId: string, key: string, name: string) => PtzOutcome<PtzPresets>;
+  remove: (deviceId: string, key: string, force: boolean) => PtzOutcome<PtzDeleted>;
+  go: (deviceId: string, key: string) => PtzOutcome<PtzAction>;
+  goHome: (deviceId: string) => PtzOutcome<PtzAction>;
+  setHome: (deviceId: string) => PtzOutcome<PtzAction>;
+  selfTest: (deviceId: string, consent: unknown) => PtzOutcome<PtzSelfTest>;
+}
+
+/** The ids of the mock cameras that have a PTZ, and how each behaves. */
+export const MOCK_PTZ_CAMERAS: Readonly<Record<string, Behaviour>> = {
+  yard: 'positions',
+  orchard: 'slots',
+};
+
+export function createMockPtz(now: () => number = () => Date.now()): MockPtz {
+  const cameras = new Map<string, State>(
+    Object.entries(MOCK_PTZ_CAMERAS).map(([id, behaviour]) => [id, seed(behaviour)]),
+  );
+
+  const busy = (state: State): PtzOutcome<never> | null => {
+    if (state.held === null) return null;
+    const seconds = Math.ceil((state.held.untilMs - now()) / 1000);
+    if (seconds <= 0) {
+      state.held = null;
+      return null;
+    }
+    return refuse(
+      409,
+      PROBLEM_PTZ_BUSY,
+      state.held.by === 'person'
+        ? 'Someone else is controlling this camera'
+        : state.held.by === 'rule'
+          ? 'A rule is controlling this camera'
+          : 'The box is moving this camera',
+      `Try again in ${seconds} second${seconds === 1 ? '' : 's'}, or when they let go.`,
+      { heldBy: state.held.by, retryAfterSeconds: seconds },
+    );
+  };
+
+  const noPtz = () =>
+    refuse(
+      422,
+      PROBLEM_PTZ_UNSUPPORTED,
+      'This camera has no PTZ',
+      'It offers no PTZ service, or none of its profiles has a PTZ configuration.',
+    );
+
+  const reports = (state: State) => state.behaviour === 'positions';
+
+  /** What passed the test, for the capabilities and for what is offered. */
+  function caps(state: State): PtzCapabilities {
+    const full = state.behaviour === 'positions';
+    const tested = state.tested;
+    const canReportPosition = tested && full;
+    const canSavePreset = tested;
+    const canRemovePreset = tested && full;
+    const homeWorks = tested && full;
+    const savesPositions = canReportPosition;
+    const reasons: Record<string, string> = {};
+    if (tested && !full) {
+      reasons.canReportPosition = 'The camera does not tell where it points.';
+      reasons.canAbsolute =
+        'Going to a position can only be checked on a camera that reports where it points.';
+      reasons.canRemovePreset = "This camera doesn't allow removing presets.";
+      reasons.homeWorks =
+        'Going home can only be checked on a camera that reports where it points.';
+    }
+    const offer: PtzOffer = {
+      move: true,
+      zoom: true,
+      center: true,
+      presets: true,
+      savePreset: tested,
+      saveStorage: !tested ? null : savesPositions ? 'position' : 'camera',
+      removePreset: canRemovePreset,
+      goHome: homeWorks || (savesPositions && state.home !== null),
+      setHome: homeWorks || savesPositions,
+      homeKind: homeWorks ? 'camera' : savesPositions ? 'stored' : null,
+      selfTest: true,
+    };
+    return {
+      hasPtz: true,
+      tested,
+      testedAt: state.testedAt,
+      canMove: true,
+      canReportPosition,
+      canAbsolute: canReportPosition,
+      canSavePreset,
+      canRemovePreset,
+      homeWorks,
+      reasons,
+      leftoverTestPreset: tested && !full ? '9' : null,
+      offer,
+      node: { ...NODE, absolute: full },
+    };
+  }
+
+  const action = (fields: Partial<PtzAction>): PtzAction => ({
+    ok: true,
+    verified: false,
+    note: '',
+    preset: null,
+    position: null,
+    superseded: false,
+    method: null,
+    ...fields,
+  });
+
+  function withCamera<Body>(
+    deviceId: string,
+    run: (state: State) => PtzOutcome<Body>,
+    lock = false,
+  ): PtzOutcome<Body> {
+    const state = cameras.get(deviceId);
+    if (!state) return noPtz();
+    if (lock) {
+      const held = busy(state);
+      if (held) return held;
+    }
+    return run(state);
+  }
+
+  function invalidFields(errors: FieldError[]): PtzOutcome<never> {
+    return {
+      kind: 'problem',
+      status: 422,
+      type: PROBLEM_VALIDATION,
+      title: 'The request cannot be used as it is',
+      errors,
+    };
+  }
+
+  const cleanName = (name: unknown): string | null =>
+    typeof name === 'string' && name.trim().length > 0 && name.trim().length <= 80
+      ? name.trim()
+      : null;
+
+  const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value));
+
+  const uses = (state: State, key: string) => {
+    if (key !== 'pos:home') return [];
+    const list = [{ kind: 'home', description: "It is this camera's home position." }];
+    if (state.returnHomeAfter > 0) {
+      list.push({
+        kind: 'return-home',
+        description: `The camera goes home after ${state.returnHomeAfter} seconds without control, and goes here.`,
+      });
+    }
+    return list;
+  };
+
+  return {
+    hold: (deviceId, by, seconds) => {
+      const state = cameras.get(deviceId);
+      if (state) state.held = { by, untilMs: now() + seconds * 1000 };
+    },
+    setReturnHomeAfter: (deviceId, seconds) => {
+      const state = cameras.get(deviceId);
+      if (state) state.returnHomeAfter = seconds;
+    },
+    capabilities: (deviceId) => {
+      const state = cameras.get(deviceId);
+      return state
+        ? caps(state)
+        : {
+            hasPtz: false,
+            tested: false,
+            testedAt: null,
+            canMove: false,
+            canReportPosition: false,
+            canAbsolute: false,
+            canSavePreset: false,
+            canRemovePreset: false,
+            homeWorks: false,
+            reasons: {},
+            leftoverTestPreset: null,
+            offer: NO_OFFER,
+            node: null,
+          };
+    },
+    move: (deviceId, request) =>
+      withCamera(
+        deviceId,
+        (state) => {
+          const errors: FieldError[] = [];
+          for (const name of ['pan', 'tilt', 'zoom'] as const) {
+            const value = request[name] ?? 0;
+            if (!Number.isFinite(value) || value < -1 || value > 1) {
+              errors.push({ path: name, message: 'A velocity is -1 to 1.' });
+            }
+          }
+          const timeout = request.timeoutMs ?? 1000;
+          if (!Number.isInteger(timeout) || timeout < 1 || timeout > 1000) {
+            errors.push({
+              path: 'timeoutMs',
+              message:
+                'The timeout is 1 to 1000 milliseconds; the page resends while the control is held.',
+            });
+          }
+          if (errors.length > 0) return invalidFields(errors);
+          state.position = {
+            pan: clamp(state.position.pan + (request.pan ?? 0) * 0.05, -1, 1),
+            tilt: clamp(state.position.tilt + (request.tilt ?? 0) * 0.05, -1, 1),
+            zoom: clamp(state.position.zoom + (request.zoom ?? 0) * 0.05, 0, 1),
+          };
+          return done(
+            action({
+              note: 'The camera was told to move. It stops by itself when the commands stop.',
+            }),
+          );
+        },
+        true,
+      ),
+    stop: (deviceId) =>
+      withCamera(deviceId, () => done(action({ note: 'The camera was told to stop.' })), true),
+    center: (deviceId, request) =>
+      withCamera(
+        deviceId,
+        (state) => {
+          const errors: FieldError[] = [];
+          if (!(request.x >= 0 && request.x <= 1)) {
+            errors.push({
+              path: 'x',
+              message: 'x is a point of the picture, 0 to 1 from the left.',
+            });
+          }
+          if (!(request.y >= 0 && request.y <= 1)) {
+            errors.push({
+              path: 'y',
+              message: 'y is a point of the picture, 0 to 1 from the top.',
+            });
+          }
+          if (errors.length > 0) return invalidFields(errors);
+          const fov = state.behaviour === 'positions';
+          state.position = {
+            ...state.position,
+            pan: clamp(state.position.pan + (request.x - 0.5) * 0.5, -1, 1),
+            tilt: clamp(state.position.tilt + (0.5 - request.y) * 0.3, -1, 1),
+          };
+          return done(
+            action({
+              note: fov
+                ? "The move used the camera's field-of-view space."
+                : "The move is a calibrated share of the camera's range, taking the camera as zoomed out; how far it goes varies by camera.",
+              method: fov ? 'fov' : 'proportional',
+            }),
+          );
+        },
+        true,
+      ),
+    zoom: (deviceId, request) =>
+      withCamera(
+        deviceId,
+        (state) => {
+          if (!(request.velocity >= -1 && request.velocity <= 1)) {
+            return invalidFields([{ path: 'velocity', message: 'A velocity is -1 to 1.' }]);
+          }
+          state.position = {
+            ...state.position,
+            zoom: clamp(state.position.zoom + request.velocity * 0.05, 0, 1),
+          };
+          return done(action({ note: 'The camera was told to zoom.' }));
+        },
+        true,
+      ),
+    presets: (deviceId) =>
+      withCamera(deviceId, (state) =>
+        done({
+          presets: state.presets.map((preset) => ({ ...preset })),
+          imported: [],
+          vanished: [],
+        }),
+      ),
+    save: (deviceId, name) =>
+      withCamera(
+        deviceId,
+        (state) => {
+          const clean = cleanName(name);
+          if (clean === null) {
+            return invalidFields([{ path: 'name', message: 'The name is 1 to 80 characters.' }]);
+          }
+          if (!state.tested) {
+            return refuse(
+              422,
+              PROBLEM_PTZ_CANNOT_SAVE_PRESETS,
+              "This camera doesn't allow saving presets",
+              'Run the PTZ test first. It finds out whether this camera can save presets, and presets are saved only on cameras that passed.',
+            );
+          }
+          if (reports(state)) {
+            const saved: PtzPreset = {
+              key: `pos:${(state.nextToken++).toString(16).padStart(8, '0')}`,
+              name: clean,
+              kind: 'position',
+              token: null,
+              missing: false,
+              cameraName: null,
+              position: point(state.position, true),
+              lastSeen: null,
+              isHome: false,
+            };
+            state.presets.push(saved);
+            return done(
+              action({
+                verified: true,
+                note: 'Saved as a position in Bullseye. Nothing was written to the camera.',
+                preset: saved,
+                position: saved.position,
+              }),
+            );
+          }
+          const token = String(state.nextToken++);
+          const saved: PtzPreset = {
+            ...slot(token, clean, null, false),
+            cameraName: `Preset${token.padStart(3, '0')}`,
+          };
+          state.presets.push(saved);
+          return done(
+            action({
+              verified: true,
+              note: `Saved in slot ${token} of the camera and found in its list. The camera took the command. It does not report where it points, so arrival can't be confirmed. The camera calls it '${saved.cameraName}'; Bullseye shows '${clean}'.`,
+              preset: saved,
+            }),
+          );
+        },
+        true,
+      ),
+    rename: (deviceId, key, name) =>
+      withCamera(deviceId, (state) => {
+        const clean = cleanName(name);
+        if (clean === null) {
+          return invalidFields([{ path: 'name', message: 'The name is 1 to 80 characters.' }]);
+        }
+        const preset = state.presets.find((candidate) => candidate.key === key);
+        if (!preset)
+          return refuse(404, 'urn:bullseye:problem:not-found', 'The preset was not found');
+        preset.cameraName ??=
+          preset.kind === 'camera' && preset.name !== clean ? preset.name : null;
+        preset.name = clean;
+        return done({
+          presets: state.presets.map((item) => ({ ...item })),
+          imported: [],
+          vanished: [],
+        });
+      }),
+    remove: (deviceId, key, force) =>
+      withCamera(
+        deviceId,
+        (state) => {
+          const preset = state.presets.find((candidate) => candidate.key === key);
+          if (!preset)
+            return refuse(404, 'urn:bullseye:problem:not-found', 'The preset was not found');
+          const using = uses(state, key);
+          if (using.length > 0 && !force) {
+            return refuse(
+              409,
+              PROBLEM_PTZ_PRESET_IN_USE,
+              'Something uses this preset',
+              'Delete it anyway only if you mean to; the things listed will then have nowhere to go.',
+              { uses: using },
+            );
+          }
+          if (preset.kind === 'camera' && !preset.missing && !caps(state).canRemovePreset) {
+            return refuse(
+              422,
+              PROBLEM_PTZ_UNSUPPORTED,
+              "This camera doesn't allow removing presets",
+              "The preset stays on the camera. It can be taken out of Bullseye's list, and a new one saved over it where the camera allows that.",
+            );
+          }
+          state.presets = state.presets.filter((candidate) => candidate.key !== key);
+          return done({
+            result: action({
+              verified: true,
+              note:
+                preset.kind === 'position'
+                  ? 'Removed from Bullseye. The camera held nothing.'
+                  : 'Removed from the camera, and gone from its list.',
+            }),
+            uses: using,
+          });
+        },
+        true,
+      ),
+    go: (deviceId, key) =>
+      withCamera(
+        deviceId,
+        (state) => {
+          const preset = state.presets.find((candidate) => candidate.key === key);
+          if (!preset)
+            return refuse(404, 'urn:bullseye:problem:not-found', 'The preset was not found');
+          if (preset.position) {
+            state.position = {
+              pan: preset.position.pan ?? 0,
+              tilt: preset.position.tilt ?? 0,
+              zoom: preset.position.zoom ?? 0,
+            };
+          }
+          return done(
+            action({
+              verified: preset.position !== null,
+              note:
+                preset.position !== null
+                  ? 'The camera went to the preset and is there.'
+                  : "The camera took the command. It does not report where it points, so arrival can't be confirmed.",
+              position: preset.position,
+            }),
+          );
+        },
+        true,
+      ),
+    goHome: (deviceId) =>
+      withCamera(
+        deviceId,
+        (state) => {
+          const available = caps(state).offer.goHome;
+          if (!available) {
+            return refuse(
+              422,
+              PROBLEM_PTZ_UNSUPPORTED,
+              'This camera has no home position that works',
+              state.tested
+                ? 'Its own home did not pass the test, and Bullseye can keep one only for a camera that reports where it points.'
+                : 'Run the PTZ test first, which finds out whether its home works.',
+            );
+          }
+          state.position = {
+            pan: state.home?.pan ?? 0,
+            tilt: state.home?.tilt ?? 0,
+            zoom: state.home?.zoom ?? 0,
+          };
+          return done(
+            action({
+              verified: true,
+              note: 'The camera went home and is at its home position.',
+              position: point(state.position, true),
+            }),
+          );
+        },
+        true,
+      ),
+    setHome: (deviceId) =>
+      withCamera(
+        deviceId,
+        (state) => {
+          if (!caps(state).offer.setHome) {
+            return refuse(
+              422,
+              PROBLEM_PTZ_UNSUPPORTED,
+              "This camera doesn't allow setting its home position",
+              state.tested
+                ? 'Its own home did not pass the test, and Bullseye can keep one only for a camera that reports where it points.'
+                : 'Run the PTZ test first, which finds out whether home works on this camera.',
+            );
+          }
+          state.home = point(state.position, true);
+          return done(
+            action({
+              verified: true,
+              note: "Bullseye keeps this position as the camera's home. Nothing was written to the camera.",
+              position: state.home,
+            }),
+          );
+        },
+        true,
+      ),
+    selfTest: (deviceId, consent) =>
+      withCamera(
+        deviceId,
+        (state) => {
+          if (consent !== true) {
+            return invalidFields([
+              {
+                path: 'consent',
+                message:
+                  'The test moves the camera and saves a test preset on it. Say that this is all right with consent: true.',
+              },
+            ]);
+          }
+          state.tested = true;
+          state.testedAt = new Date(now()).toISOString();
+          return done({
+            capabilities: caps(state),
+            notes:
+              state.behaviour === 'slots'
+                ? [
+                    "The camera would not remove the test preset, so one called 'Bullseye test' (slot 9) remains on it.",
+                  ]
+                : [],
+          });
+        },
+        true,
+      ),
+  };
+}

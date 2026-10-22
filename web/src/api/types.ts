@@ -53,6 +53,12 @@ export interface ProblemDetails {
   changed?: boolean;
   /** Extension member of `PROBLEM_CAMERA_NO_STREAM` and `PROBLEM_CAMERA_LOGIN_IN_ADDRESS`: each profile left out, and why. */
   profiles?: ProblemProfile[];
+  /** Extension member of `PROBLEM_PTZ_BUSY`: who holds the camera's PTZ, `person`, `rule` or `system`. */
+  heldBy?: string;
+  /** Extension member of `PROBLEM_PTZ_BUSY`: the longest to wait, in seconds. */
+  retryAfterSeconds?: number;
+  /** Extension member of `PROBLEM_PTZ_PRESET_IN_USE`: what uses the preset. */
+  uses?: { kind: string; description: string }[];
 }
 
 /**
@@ -175,6 +181,19 @@ export const PROBLEM_CAMERA_SETTINGS_REFUSED = 'urn:bullseye:problem:camera-sett
 export const PROBLEM_TOO_MANY_CHANGES = 'urn:bullseye:problem:too-many-changes';
 /** 409: a change to this stream's settings is being made now; wait for it and read the settings again. */
 export const PROBLEM_STREAM_BUSY = 'urn:bullseye:problem:stream-busy';
+/**
+ * 409: someone else, or a rule of higher priority, has this camera's PTZ now (the PTZ lock), or another PTZ
+ * action runs on it. `heldBy` is `person`, `rule` or `system`; `retryAfterSeconds` is the longest to wait.
+ */
+export const PROBLEM_PTZ_BUSY = 'urn:bullseye:problem:ptz-busy';
+/** 422: the camera has no PTZ, or does not do what was asked (remove a preset, go home, take a position). The words say which. */
+export const PROBLEM_PTZ_UNSUPPORTED = 'urn:bullseye:problem:ptz-unsupported';
+/** 422: the camera cannot be asked to save a preset: its PTZ test has not passed that, or it refused. The words say which. */
+export const PROBLEM_PTZ_CANNOT_SAVE_PRESETS = 'urn:bullseye:problem:ptz-cannot-save-presets';
+/** 422: the camera answered a PTZ request with a fault or in a form this box cannot read. The words are the box's own. */
+export const PROBLEM_PTZ_CAMERA_REFUSED = 'urn:bullseye:problem:ptz-camera-refused';
+/** 409 on `DELETE …/ptz/presets/{key}`: something uses the preset (`uses`); ask again with `force=true` to go on. */
+export const PROBLEM_PTZ_PRESET_IN_USE = 'urn:bullseye:problem:ptz-preset-in-use';
 /** 404: the device, adoption or recording asked for does not exist. */
 export const PROBLEM_NOT_FOUND = 'urn:bullseye:problem:not-found';
 /** 403: the session may not do this. */
@@ -388,6 +407,163 @@ export interface EncoderApplied {
 
 /** Whose stream: an adopted camera, or one still in the wizard. */
 export type EncoderOwner = { device: string } | { adoption: string };
+
+// ---------- PTZ (Task 65) ----------
+
+/** Where a camera points, in the camera's own units (pan and tilt usually -1..1, zoom 0..1); null where it does not say. */
+export interface PtzPoint {
+  pan: number | null;
+  tilt: number | null;
+  zoom: number | null;
+}
+
+/**
+ * A continuous move: velocities -1..1 (pan right, tilt up, zoom in are positive) and how long the camera
+ * keeps moving without the next command, 1 to 1000 ms. Resend while the control is held; all zeros stops.
+ * The server sends on at most ten a second per camera, and answers a command that a newer one replaced
+ * with `superseded: true`.
+ */
+export interface PtzMoveRequest {
+  pan?: number;
+  tilt?: number;
+  zoom?: number;
+  timeoutMs?: number;
+}
+
+/** A continuous zoom: -1 (out) to 1 (in); zero stops it. */
+export interface PtzZoomRequest {
+  velocity: number;
+  timeoutMs?: number;
+}
+
+/** Click-to-center: the point of the picture, `x` and `y` in 0..1 from the top left, and an optional zoom step -1..1. */
+export interface PtzCenterRequest {
+  x: number;
+  y: number;
+  zoomStep?: number;
+}
+
+/** The name of a preset to save, or to give it. 1 to 80 characters. */
+export interface PtzNameRequest {
+  name: string;
+}
+
+/** The self-test moves the camera and saves a test preset on it: it runs only with `consent: true`. */
+export interface PtzSelfTestRequest {
+  consent: boolean;
+}
+
+export const PTZ_PRESET_KINDS = ['camera', 'position'] as const;
+/** `camera`: a slot of the camera, key `slot:<token>`. `position`: coordinates Bullseye keeps, key `pos:<id>` (`pos:home` is home). */
+export type PtzPresetKind = (typeof PTZ_PRESET_KINDS)[number];
+
+/** A preset. `name` is Bullseye's; `cameraName` is what the camera calls it, when that differs. `missing`: the camera no longer lists the slot. */
+export interface PtzPreset {
+  key: string;
+  name: string;
+  kind: PtzPresetKind;
+  token: string | null;
+  missing: boolean;
+  cameraName: string | null;
+  position: PtzPoint | null;
+  lastSeen: string | null;
+  isHome: boolean;
+}
+
+/**
+ * What an action came to. `ok`: the camera took it. `verified`: Bullseye then saw it happen (the position
+ * read back, the list read back). `note` says what really happened whenever that is not just "done".
+ * `superseded`: a newer move took this one's place and it was not sent. `method`, for a centering, is `fov` or `proportional`.
+ */
+export interface PtzAction {
+  ok: boolean;
+  verified: boolean;
+  note: string;
+  preset: PtzPreset | null;
+  position: PtzPoint | null;
+  superseded: boolean;
+  method: string | null;
+}
+
+/** The camera's presets read now, and which keys are new to Bullseye or have vanished since the last read. */
+export interface PtzPresets {
+  presets: PtzPreset[];
+  imported: string[];
+  vanished: string[];
+}
+
+/** Something that uses a preset: `kind` is `home` or `return-home` (later patrols and rules). */
+export interface PtzUse {
+  kind: string;
+  description: string;
+}
+
+/** The answer to a delete; `uses` lists what used the preset (a delete that was forced). */
+export interface PtzDeleted {
+  result: PtzAction;
+  uses: PtzUse[];
+}
+
+export const PTZ_SAVE_STORAGES = ['position', 'camera'] as const;
+export const PTZ_HOME_KINDS = ['camera', 'stored'] as const;
+
+/**
+ * What the PTZ panel may offer. Only what passed the self-test is offered, apart from the basics every PTZ camera does:
+ * moves, zoom, click-to-center and going to the camera's own presets. `saveStorage` says where a saved preset goes
+ * (`position`: coordinates in Bullseye, `camera`: a slot of the camera); `homeKind`, where home is (`camera`: its own, `stored`: a position Bullseye keeps).
+ */
+export interface PtzOffer {
+  move: boolean;
+  zoom: boolean;
+  center: boolean;
+  presets: boolean;
+  savePreset: boolean;
+  saveStorage: (typeof PTZ_SAVE_STORAGES)[number] | null;
+  removePreset: boolean;
+  goHome: boolean;
+  setHome: boolean;
+  homeKind: (typeof PTZ_HOME_KINDS)[number] | null;
+  selfTest: boolean;
+}
+
+/** What the camera's PTZ node lists: a claim, not a test result. */
+export interface PtzNode {
+  continuousPanTilt: boolean;
+  continuousZoom: boolean;
+  relativePanTilt: boolean;
+  relativeFov: boolean;
+  relativeZoom: boolean;
+  absolute: boolean;
+  maxPresets: number;
+  homeClaimed: boolean;
+}
+
+/**
+ * A camera's PTZ. `hasPtz` false is "No PTZ". `tested` false: nobody has run the self-test. `reasons` says in plain words
+ * why each thing that did not pass did not (keys such as `canSavePreset`). `leftoverTestPreset` is the token of a test preset the
+ * camera would not remove.
+ */
+export interface PtzCapabilities {
+  hasPtz: boolean;
+  tested: boolean;
+  testedAt: string | null;
+  canMove: boolean;
+  canReportPosition: boolean;
+  canAbsolute: boolean;
+  canSavePreset: boolean;
+  canRemovePreset: boolean;
+  homeWorks: boolean;
+  reasons: Record<string, string>;
+  leftoverTestPreset: string | null;
+  offer: PtzOffer;
+  node: PtzNode | null;
+}
+
+/** The self-test's result: the capabilities now, and notes for the person (a test preset left behind, a camera that could not be put back). */
+export interface PtzSelfTest {
+  capabilities: PtzCapabilities;
+  notes: string[];
+}
 
 // ---------- Adoption ----------
 
@@ -976,6 +1152,34 @@ export interface ApiRoutes {
   'GET devices/{id}/settings': Route<undefined, Settings>;
   'PATCH devices/{id}/settings': Route<UpdateSettingsRequest, Settings>;
   'GET health': Route<undefined, Health>;
+  /** What the PTZ panel may offer for the camera (`PtzCapabilities`). A camera with no PTZ answers `hasPtz: false`. 404. */
+  'GET devices/{id}/ptz/capabilities': Route<undefined, PtzCapabilities>;
+  /**
+   * A continuous move; all zeros is a stop. Every PTZ write is 409 `PROBLEM_PTZ_BUSY` while a higher-priority
+   * lease on the camera is live, and 422 `PROBLEM_PTZ_UNSUPPORTED`, `PROBLEM_PTZ_CAMERA_REFUSED`,
+   * `PROBLEM_CAMERA_UNREACHABLE` or `PROBLEM_CAMERA_LOGIN_REFUSED` when the camera cannot do it.
+   */
+  'POST devices/{id}/ptz/move': Route<PtzMoveRequest, PtzAction>;
+  'POST devices/{id}/ptz/stop': Route<undefined, PtzAction>;
+  /** Moves the camera so that the point clicked becomes the middle of the picture. */
+  'POST devices/{id}/ptz/center': Route<PtzCenterRequest, PtzAction>;
+  'POST devices/{id}/ptz/zoom': Route<PtzZoomRequest, PtzAction>;
+  /** Reads the camera's presets now and merges them with Bullseye's names: ask when the panel opens. */
+  'GET devices/{id}/ptz/presets': Route<undefined, PtzPresets>;
+  /** Saves a preset (as a position in Bullseye or in a slot of the camera, see `PtzOffer.saveStorage`); 422 `PROBLEM_PTZ_CANNOT_SAVE_PRESETS`. */
+  'POST devices/{id}/ptz/presets': Route<PtzNameRequest, PtzAction>;
+  /** Renames in Bullseye; nothing is written to the camera. Answers the list. 404; 422. */
+  'PATCH devices/{id}/ptz/presets/{key}': Route<PtzNameRequest, PtzPresets>;
+  /**
+   * Deletes. Query `force=true` to go on when something uses the preset; without it 409 `PROBLEM_PTZ_PRESET_IN_USE`
+   * lists the uses. A camera that cannot remove presets: 422 `PROBLEM_PTZ_UNSUPPORTED`.
+   */
+  'DELETE devices/{id}/ptz/presets/{key}': Route<undefined, PtzDeleted>;
+  'POST devices/{id}/ptz/presets/{key}/go': Route<undefined, PtzAction>;
+  'POST devices/{id}/ptz/home/go': Route<undefined, PtzAction>;
+  'POST devices/{id}/ptz/home/set': Route<undefined, PtzAction>;
+  /** Admin only. Moves the camera and writes a test preset to it; 422 `PROBLEM_VALIDATION` (path `consent`) without consent. About ten seconds. */
+  'POST devices/{id}/ptz/self-test': Route<PtzSelfTestRequest, PtzSelfTest>;
 }
 
 export type RouteKey = keyof ApiRoutes;
@@ -1018,6 +1222,19 @@ export const ROUTES = [
   'GET devices/{id}/settings',
   'PATCH devices/{id}/settings',
   'GET health',
+  'GET devices/{id}/ptz/capabilities',
+  'POST devices/{id}/ptz/move',
+  'POST devices/{id}/ptz/stop',
+  'POST devices/{id}/ptz/center',
+  'POST devices/{id}/ptz/zoom',
+  'GET devices/{id}/ptz/presets',
+  'POST devices/{id}/ptz/presets',
+  'PATCH devices/{id}/ptz/presets/{key}',
+  'DELETE devices/{id}/ptz/presets/{key}',
+  'POST devices/{id}/ptz/presets/{key}/go',
+  'POST devices/{id}/ptz/home/go',
+  'POST devices/{id}/ptz/home/set',
+  'POST devices/{id}/ptz/self-test',
 ] as const satisfies readonly RouteKey[];
 
 // Fails to compile when a route is in ApiRoutes and not in ROUTES.

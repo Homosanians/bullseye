@@ -8,6 +8,9 @@ import {
   PORT_ANSWERS,
   RATE_CONTROLS,
   LINK_QUALITIES,
+  PTZ_HOME_KINDS,
+  PTZ_PRESET_KINDS,
+  PTZ_SAVE_STORAGES,
   RECORDING_MODES,
   SCAN_KINDS,
   SCAN_STATES,
@@ -32,6 +35,15 @@ import {
   type PortTried,
   type ProblemDetails,
   type ProblemProfile,
+  type PtzAction,
+  type PtzCapabilities,
+  type PtzDeleted,
+  type PtzNode,
+  type PtzOffer,
+  type PtzPoint,
+  type PtzPreset,
+  type PtzPresets,
+  type PtzSelfTest,
   type RecordedSegment,
   type Scan,
   type ScanNetworks,
@@ -409,6 +421,14 @@ export function toProblem(value: unknown, status: number): ProblemDetails {
   if (isString(body.cameraId)) problem.cameraId = body.cameraId;
   if (typeof body.canTrust === 'boolean') problem.canTrust = body.canTrust;
   if (typeof body.changed === 'boolean') problem.changed = body.changed;
+  if (isString(body.heldBy)) problem.heldBy = body.heldBy;
+  if (isNumber(body.retryAfterSeconds)) problem.retryAfterSeconds = body.retryAfterSeconds;
+  if (
+    Array.isArray(body.uses) &&
+    body.uses.every((use) => isRecord(use) && isString(use.kind) && isString(use.description))
+  ) {
+    problem.uses = body.uses as { kind: string; description: string }[];
+  }
   return problem;
 }
 
@@ -469,6 +489,128 @@ export function isStreamEncoder(value: unknown): value is StreamEncoder {
     Array.isArray(value.options) &&
     value.options.every(isCodecOptions) &&
     typeof value.adjustable === 'boolean' &&
+    Array.isArray(value.notes) &&
+    value.notes.every(isString)
+  );
+}
+
+// ---------- PTZ ----------
+
+const isBoolean = (value: unknown): value is boolean => typeof value === 'boolean';
+
+function isPtzPoint(value: unknown): value is PtzPoint {
+  return (
+    isRecord(value) &&
+    isNullable(isNumber)(value.pan) &&
+    isNullable(isNumber)(value.tilt) &&
+    isNullable(isNumber)(value.zoom)
+  );
+}
+
+function isPtzPreset(value: unknown): value is PtzPreset {
+  return (
+    isRecord(value) &&
+    isString(value.key) &&
+    isString(value.name) &&
+    isOneOf(PTZ_PRESET_KINDS, value.kind) &&
+    isNullable(isString)(value.token) &&
+    isBoolean(value.missing) &&
+    isNullable(isString)(value.cameraName) &&
+    isNullable(isPtzPoint)(value.position) &&
+    isNullable(isIso)(value.lastSeen) &&
+    isBoolean(value.isHome)
+  );
+}
+
+export function isPtzAction(value: unknown): value is PtzAction {
+  return (
+    isRecord(value) &&
+    isBoolean(value.ok) &&
+    isBoolean(value.verified) &&
+    isString(value.note) &&
+    isNullable(isPtzPreset)(value.preset) &&
+    isNullable(isPtzPoint)(value.position) &&
+    isBoolean(value.superseded) &&
+    isNullable(isString)(value.method)
+  );
+}
+
+export function isPtzPresets(value: unknown): value is PtzPresets {
+  return (
+    isRecord(value) &&
+    Array.isArray(value.presets) &&
+    value.presets.every(isPtzPreset) &&
+    Array.isArray(value.imported) &&
+    value.imported.every(isString) &&
+    Array.isArray(value.vanished) &&
+    value.vanished.every(isString)
+  );
+}
+
+export function isPtzDeleted(value: unknown): value is PtzDeleted {
+  return (
+    isRecord(value) &&
+    isPtzAction(value.result) &&
+    Array.isArray(value.uses) &&
+    value.uses.every((use) => isRecord(use) && isString(use.kind) && isString(use.description))
+  );
+}
+
+function isPtzOffer(value: unknown): value is PtzOffer {
+  return (
+    isRecord(value) &&
+    isBoolean(value.move) &&
+    isBoolean(value.zoom) &&
+    isBoolean(value.center) &&
+    isBoolean(value.presets) &&
+    isBoolean(value.savePreset) &&
+    (value.saveStorage === null || isOneOf(PTZ_SAVE_STORAGES, value.saveStorage)) &&
+    isBoolean(value.removePreset) &&
+    isBoolean(value.goHome) &&
+    isBoolean(value.setHome) &&
+    (value.homeKind === null || isOneOf(PTZ_HOME_KINDS, value.homeKind)) &&
+    isBoolean(value.selfTest)
+  );
+}
+
+function isPtzNode(value: unknown): value is PtzNode {
+  return (
+    isRecord(value) &&
+    isBoolean(value.continuousPanTilt) &&
+    isBoolean(value.continuousZoom) &&
+    isBoolean(value.relativePanTilt) &&
+    isBoolean(value.relativeFov) &&
+    isBoolean(value.relativeZoom) &&
+    isBoolean(value.absolute) &&
+    isNumber(value.maxPresets) &&
+    isBoolean(value.homeClaimed)
+  );
+}
+
+export function isPtzCapabilities(value: unknown): value is PtzCapabilities {
+  return (
+    isRecord(value) &&
+    isBoolean(value.hasPtz) &&
+    isBoolean(value.tested) &&
+    isNullable(isIso)(value.testedAt) &&
+    isBoolean(value.canMove) &&
+    isBoolean(value.canReportPosition) &&
+    isBoolean(value.canAbsolute) &&
+    isBoolean(value.canSavePreset) &&
+    isBoolean(value.canRemovePreset) &&
+    isBoolean(value.homeWorks) &&
+    isRecord(value.reasons) &&
+    Object.values(value.reasons).every(isString) &&
+    isNullable(isString)(value.leftoverTestPreset) &&
+    isPtzOffer(value.offer) &&
+    isNullable(isPtzNode)(value.node)
+  );
+}
+
+export function isPtzSelfTest(value: unknown): value is PtzSelfTest {
+  return (
+    isRecord(value) &&
+    isPtzCapabilities(value.capabilities) &&
     Array.isArray(value.notes) &&
     value.notes.every(isString)
   );
