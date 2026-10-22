@@ -148,6 +148,103 @@ export function problemsOf(
   return found;
 }
 
+const clamp = (value: number, range: EncoderRangeLike) =>
+  Math.min(range.max, Math.max(range.min, value));
+const nearest = (value: number, options: readonly number[]) =>
+  options.reduce((best, option) =>
+    Math.abs(option - value) < Math.abs(best - value) ? option : best,
+  );
+
+/**
+ * The draft after the codec was changed: the members that the new codec's offer does not allow are put inside it (the
+ * profile becomes the first the codec offers, the others the nearest value that is offered), and each is said in words.
+ * Nothing is chosen for the user beyond what the new codec's offer forces.
+ */
+export function switchCodec(
+  encoder: StreamEncoder,
+  draft: Draft,
+  encoding: string,
+): { draft: Draft; notes: string[] } {
+  const next: Draft = { ...draft, encoding };
+  const codec = encoder.options.find((options) => options.encoding === encoding);
+  if (!codec || encoding === draft.encoding) return { draft: next, notes: [] };
+  const name = codecLabel(encoding);
+  const notes: string[] = [];
+
+  const first = codec.profiles[0];
+  if (first !== undefined && !codec.profiles.includes(draft.profile)) {
+    next.profile = first;
+    notes.push(
+      `The profile is now ${first}: ${draft.profile || 'the current one'} is not offered for ${name}.`,
+    );
+  } else if (codec.profiles.length === 0) {
+    next.profile = '';
+  }
+
+  if (
+    codec.resolutions.length > 0 &&
+    !codec.resolutions.some((size) => sizeKey(size.width, size.height) === draft.size)
+  ) {
+    const [width = 0, height = 0] = draft.size.split('x').map(Number);
+    const wanted = width * height;
+    const pick = codec.resolutions.reduce((best, size) =>
+      Math.abs(size.width * size.height - wanted) < Math.abs(best.width * best.height - wanted)
+        ? size
+        : best,
+    );
+    next.size = sizeKey(pick.width, pick.height);
+    notes.push(
+      `The resolution is now ${String(pick.width)}×${String(pick.height)}: ${draft.size.replace('x', '×')} is not offered for ${name}.`,
+    );
+  }
+
+  const rate = numberOf(draft.frameRate);
+  if (rate !== null) {
+    const fixed =
+      codec.frameRates.length > 0
+        ? codec.frameRates.includes(rate)
+          ? rate
+          : nearest(rate, codec.frameRates)
+        : codec.frameRateRange
+          ? clamp(rate, codec.frameRateRange)
+          : rate;
+    if (fixed !== rate) {
+      next.frameRate = String(fixed);
+      notes.push(
+        `The frame rate is now ${String(fixed)} fps: ${String(rate)} fps is not offered for ${name}.`,
+      );
+    }
+  }
+
+  for (const [field, range, words, unit] of [
+    ['govLength', codec.govLengthRange, 'keyframe interval', 'frames'],
+    ['bitrateKbps', codec.bitrateRangeKbps, 'bitrate', 'kbit/s'],
+    ['quality', codec.qualityRange, 'quality', ''],
+  ] as const) {
+    const value = numberOf(draft[field]);
+    if (value === null || range === null) continue;
+    const fixed = clamp(value, range);
+    if (fixed !== value) {
+      next[field] = String(fixed);
+      notes.push(
+        `The ${words} is now ${String(fixed)}${unit ? ` ${unit}` : ''}: ${String(value)} is outside what ${name} offers.`,
+      );
+    }
+  }
+
+  if (draft.rateControl !== '') {
+    const mode = codec.rateControls[0];
+    if (codec.rateControls.length === 0) next.rateControl = '';
+    else if (mode !== undefined && !codec.rateControls.includes(draft.rateControl as RateControl)) {
+      next.rateControl = mode;
+      notes.push(
+        `The rate control is now ${mode.toUpperCase()}: ${draft.rateControl.toUpperCase()} is not offered for ${name}.`,
+      );
+    }
+  }
+  return { draft: next, notes };
+}
+
 interface EncoderRangeLike {
   min: number;
   max: number;
@@ -186,6 +283,10 @@ export interface Tuner {
   /** The server's word per field, after a refused change. */
   serverProblems: Partial<Record<Field, string>>;
   applying: boolean;
+  /** Said after a change of codec: what had to move to stay inside what the new codec offers. */
+  adjusted: string[];
+  /** Changes the codec in the draft and puts the members it does not allow inside the new codec's offer. */
+  switchCodec: (encoding: string) => void;
   /** The last change's answer: what the camera took, with the differences. */
   result: EncoderApplied | null;
   failure: string | null;
@@ -210,6 +311,7 @@ export function useStreamEncoder(owner: EncoderOwner, role: StreamRole, enabled 
   const [applying, setApplying] = useState(false);
   const [result, setResult] = useState<EncoderApplied | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
+  const [adjusted, setAdjusted] = useState<string[]>([]);
   const [serverProblems, setServerProblems] = useState<Partial<Record<Field, string>>>({});
 
   useEffect(() => {
@@ -253,15 +355,35 @@ export function useStreamEncoder(owner: EncoderOwner, role: StreamRole, enabled 
     });
   }, []);
 
+  const changeCodec = useCallback(
+    (encoding: string) => {
+      if (load.status !== 'ready') return;
+      const out = switchCodec(load.encoder, draft, encoding);
+      setDraft(out.draft);
+      setAdjusted(out.notes);
+    },
+    [load, draft],
+  );
+
   const apply = useCallback(async () => {
     setApplying(true);
     setFailure(null);
+    setAdjusted([]);
     setServerProblems({});
     try {
       const answer = await api.setStreamEncoder(ownerRef.current, role, change);
       setResult(answer);
-      setBase(answer.readBack);
-      setDraft(toDraft(answer.readBack));
+      // A camera that could not be read back is taken to hold what was asked.
+      const held = answer.readBack ?? {
+        ...base,
+        ...Object.fromEntries(
+          Object.entries(answer.applied).filter(
+            ([, value]) => value !== null && value !== undefined,
+          ),
+        ),
+      };
+      setBase(held);
+      setDraft(toDraft(held));
       return answer;
     } catch (error) {
       const message = describeError(error);
@@ -278,10 +400,11 @@ export function useStreamEncoder(owner: EncoderOwner, role: StreamRole, enabled 
     } finally {
       setApplying(false);
     }
-  }, [api, role, change]);
+  }, [api, role, change, base]);
 
   const revert = useCallback(() => {
     setDraft(toDraft(base));
+    setAdjusted([]);
     setFailure(null);
     setServerProblems({});
   }, [base]);
@@ -296,6 +419,8 @@ export function useStreamEncoder(owner: EncoderOwner, role: StreamRole, enabled 
     problems,
     serverProblems,
     applying,
+    adjusted,
+    switchCodec: changeCodec,
     result,
     failure,
     canApply: hasChange(change) && Object.keys(problems).length === 0 && !applying,
@@ -367,7 +492,7 @@ export function StreamTuneCard({ tuner, measured, buttons }: CardProps) {
   }
 
   const codec = codecOf(encoder, draft);
-  const held = result?.readBack;
+  const held = result?.readBack ?? undefined;
   // What the camera did not take as asked, per field of the draft.
   const differs: Partial<Record<Field, string>> = {};
   for (const difference of result?.differences ?? []) {
@@ -376,10 +501,14 @@ export function StreamTuneCard({ tuner, measured, buttons }: CardProps) {
     differs[field] = describeDifference(field, difference.actual, held, difference.wanted);
   }
 
-  const encodings = encoder.options.map((options) => ({
-    value: options.encoding,
-    label: codecLabel(options.encoding),
-  }));
+  const encodings = withCurrent(
+    encoder.options.map((options) => ({
+      value: options.encoding,
+      label: codecLabel(options.encoding),
+    })),
+    draft.encoding,
+    (value) => codecLabel(value),
+  );
   const sizes = withCurrent(
     (codec?.resolutions ?? [])
       .slice()
@@ -428,12 +557,19 @@ export function StreamTuneCard({ tuner, measured, buttons }: CardProps) {
               options={encodings}
               value={draft.encoding}
               onChange={(event) => {
-                set('encoding', event.target.value);
+                tuner.switchCodec(event.target.value);
               }}
               invalid={Boolean(fieldProblem('encoding'))}
             />
             <p className={styles.fact}>{codecFact(draft.encoding || codec?.encoding || 'H264')}</p>
             {differs.encoding && <p className={styles.differs}>{differs.encoding}</p>}
+            {tuner.adjusted.length > 0 && (
+              <ul className={styles.notes} aria-label="Changed with the codec">
+                {tuner.adjusted.map((note) => (
+                  <li key={note}>{note}</li>
+                ))}
+              </ul>
+            )}
           </div>
 
           <div className={styles.field}>
@@ -642,6 +778,9 @@ function describeDifference(
 
 function appliedMessage(result: EncoderApplied | null): string | null {
   if (!result) return null;
+  if (result.readBack === null) {
+    return `Applied. ${result.note ?? 'The camera could not be read back.'}${result.restartExpected ? ' The stream restarts.' : ''}`;
+  }
   const parts = [
     result.differences.length > 0
       ? 'Applied. The camera did not take everything as asked; what it holds is shown.'

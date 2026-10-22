@@ -59,11 +59,12 @@ public sealed record StreamEncoderModel(string Role, EncoderValuesModel? Current
 public sealed record EncoderDifferenceModel(string Field, string Wanted, string Actual);
 
 /// <summary>
-/// The answer to <c>PUT .../encoder</c>: what was asked (<paramref name="Applied"/>), what the camera holds after (<paramref name="ReadBack"/>),
+/// The answer to <c>PUT .../encoder</c>: what was asked (<paramref name="Applied"/>), what the camera holds after (<paramref name="ReadBack"/>;
+/// null when the change went through and the camera could not be read back, with a <paramref name="Note"/> that says so),
 /// the members it did not take as asked, and whether the stream restarts (the camera starts it over after a change of codec,
-/// resolution, frame rate or keyframe interval; recording continues with a new segment at the next keyframe).
+/// resolution, frame rate or keyframe interval; the media core connects to it again, and recording continues with a new segment at the next keyframe).
 /// </summary>
-public sealed record EncoderAppliedModel(EncoderValuesModel Applied, EncoderValuesModel ReadBack, IReadOnlyList<EncoderDifferenceModel> Differences, bool RestartExpected);
+public sealed record EncoderAppliedModel(EncoderValuesModel Applied, EncoderValuesModel? ReadBack, IReadOnlyList<EncoderDifferenceModel> Differences, bool RestartExpected, string? Note = null);
 
 /// <summary>Lets one camera's encoder be set once in a while only, so a page that retries cannot hammer a camera.</summary>
 public sealed class StreamTuneLimit(TimeProvider time)
@@ -75,6 +76,31 @@ public sealed class StreamTuneLimit(TimeProvider time)
 
     private readonly Lock _gate = new();
     private readonly Dictionary<string, DateTimeOffset> _last = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _inFlight = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Marks <paramref name="key"/> as being set until the result is disposed, so that two sets of one stream never interleave their
+    /// read, change and read-back. Null when one is in flight already.
+    /// </summary>
+    public IDisposable? Begin(string key)
+    {
+        ArgumentNullException.ThrowIfNull(key);
+        lock (_gate)
+        {
+            return _inFlight.Add(key) ? new Release(this, key) : null;
+        }
+    }
+
+    private sealed class Release(StreamTuneLimit owner, string key) : IDisposable
+    {
+        public void Dispose()
+        {
+            lock (owner._gate)
+            {
+                owner._inFlight.Remove(key);
+            }
+        }
+    }
 
     /// <summary>True when <paramref name="key"/> may be set now (and counts as set); otherwise how long to wait.</summary>
     public bool TryEnter(string key, out TimeSpan wait)
@@ -120,14 +146,14 @@ public static class StreamTuneApi
 
         api.MapGet("devices/{id}/streams/{role}/encoder", ReadDeviceAsync)
         .WithName("GetDeviceStreamEncoder").WithTags("Devices")
-        .RequireAccess(AccessAction.EditCamera)
+        .RequireAccess(AccessAction.TuneStream)
         .Produces<StreamEncoderModel>()
         .ProducesProblem(StatusCodes.Status404NotFound)
         .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
         api.MapPut("devices/{id}/streams/{role}/encoder", ApplyDeviceAsync)
         .WithName("SetDeviceStreamEncoder").WithTags("Devices")
-        .RequireAccess(AccessAction.EditCamera)
+        .RequireAccess(AccessAction.TuneStream)
         .TakesJson<EncoderValuesModel>()
         .Produces<EncoderAppliedModel>()
         .ProducesProblem(StatusCodes.Status400BadRequest)
@@ -139,14 +165,14 @@ public static class StreamTuneApi
 
         api.MapGet("adoptions/{id}/streams/{role}/encoder", ReadAdoptionAsync)
         .WithName("GetAdoptionStreamEncoder").WithTags("Adoption")
-        .RequireAccess(AccessAction.AddCamera)
+        .RequireAccess(AccessAction.TuneStream)
         .Produces<StreamEncoderModel>()
         .ProducesProblem(StatusCodes.Status404NotFound)
         .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
         api.MapPut("adoptions/{id}/streams/{role}/encoder", ApplyAdoptionAsync)
         .WithName("SetAdoptionStreamEncoder").WithTags("Adoption")
-        .RequireAccess(AccessAction.AddCamera)
+        .RequireAccess(AccessAction.TuneStream)
         .TakesJson<EncoderValuesModel>()
         .Produces<EncoderAppliedModel>()
         .ProducesProblem(StatusCodes.Status400BadRequest)
@@ -258,11 +284,11 @@ public static class StreamTuneApi
     private static async Task<IResult> ApplyDeviceAsync(string id, string role, HttpContext context, CameraStore cameras, StreamTuning tuning, StreamTuneLimit limit, MediaLink link, ILoggerFactory loggers)
     {
         Resolved resolved = ForDevice(id, role, cameras);
-        IResult result = await ApplyAsync(resolved, context, tuning, limit, loggers).ConfigureAwait(false);
+        // A change that makes the camera start its stream over raises the stream's restart counter, which the next push of the
+        // configuration carries to the media core: it connects to that stream again, completing its segment, and records from the next keyframe.
+        IResult result = await ApplyAsync(resolved, context, tuning, limit, loggers, tuned => tuned.RestartExpected ? cameras.BumpRestartGeneration(id, role) : null).ConfigureAwait(false);
         if (resolved.Target is not null)
         {
-            // Every change is followed by a push of the configuration; the media core runs what it runs until the camera's stream
-            // drops, and a stream that restarts is connected to again by its own rules.
             link.Changed();
         }
 
@@ -270,9 +296,9 @@ public static class StreamTuneApi
     }
 
     private static Task<IResult> ApplyAdoptionAsync(string id, string role, HttpContext context, AdoptionService adoptions, StreamTuning tuning, StreamTuneLimit limit, ILoggerFactory loggers) =>
-        ApplyAsync(ForAdoption(id, role, adoptions), context, tuning, limit, loggers);
+        ApplyAsync(ForAdoption(id, role, adoptions), context, tuning, limit, loggers, afterApplied: null);
 
-    private static async Task<IResult> ApplyAsync(Resolved resolved, HttpContext context, StreamTuning tuning, StreamTuneLimit limit, ILoggerFactory loggers)
+    private static async Task<IResult> ApplyAsync(Resolved resolved, HttpContext context, StreamTuning tuning, StreamTuneLimit limit, ILoggerFactory loggers, Func<TuneResult, ulong?>? afterApplied)
     {
         JsonBody.Read<EncoderValuesModel> body = await JsonBody.ReadAsync<EncoderValuesModel>(context, MaxBodyBytes).ConfigureAwait(false);
         if (body.Problem is not null)
@@ -296,7 +322,14 @@ public static class StreamTuneApi
             return invalid!;
         }
 
-        if (!limit.TryEnter($"{resolved.Kind}:{resolved.Id}:{resolved.Role}", out TimeSpan wait))
+        string key = $"{resolved.Kind}:{resolved.Id}:{resolved.Role}";
+        using IDisposable? inFlight = limit.Begin(key);
+        if (inFlight is null)
+        {
+            return Problems.Of(StatusCodes.Status409Conflict, Problems.StreamBusy, "This stream is being set", "Wait for the change in progress, then read the stream's settings again.");
+        }
+
+        if (!limit.TryEnter(key, out TimeSpan wait))
         {
             context.Response.Headers.RetryAfter = Math.Max(1, (int)Math.Ceiling(wait.TotalSeconds)).ToString(CultureInfo.InvariantCulture);
             return Problems.Of(StatusCodes.Status429TooManyRequests, Problems.TooManyChanges, "Wait a moment", "A camera's stream is set once every two seconds at most.");
@@ -309,11 +342,13 @@ public static class StreamTuneApi
         {
             TuneResult result = await tuning.ApplyAsync(target, wanted, context.RequestAborted).ConfigureAwait(false);
             ControlLog.StreamTuned(logger, resolved.Role, resolved.Kind, resolved.Id, user, changes, result.Differences.Count, result.RestartExpected);
+            afterApplied?.Invoke(result);
             return Results.Ok(new EncoderAppliedModel(
                 Values(wanted),
-                Values(result.ReadBack),
+                result.ReadBack is null ? null : Values(result.ReadBack),
                 [.. result.Differences.Select(difference => new EncoderDifferenceModel(difference.Field, difference.Wanted, difference.Actual))],
-                result.RestartExpected));
+                result.RestartExpected,
+                result.ReadBack is null ? "The camera took the change, but its settings could not be read back to check them. Read them again." : null));
         }
         catch (StreamTuneException error)
         {

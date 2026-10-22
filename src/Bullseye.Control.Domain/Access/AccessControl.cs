@@ -12,6 +12,9 @@ public enum AccessAction
     AddCamera,
     ManageUsers,
     ChangeSystemSettings,
+
+    /// <summary>Set a camera stream's encoder over ONVIF (codec, resolution, frame rate, bitrate): admins only, for a camera being adopted too.</summary>
+    TuneStream,
 }
 
 /// <summary>Why a decision came out as it did. Goes to the audit log with the decision.</summary>
@@ -160,6 +163,7 @@ public static class AccessControl
 
                 case AccessAction.ManageUsers:
                 case AccessAction.ChangeSystemSettings:
+                case AccessAction.TuneStream:
                     return role == Role.Admin ? Allow(AccessReason.Admin) : Deny(AccessReason.AdminOnly);
 
                 default:

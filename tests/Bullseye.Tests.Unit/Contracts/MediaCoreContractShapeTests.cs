@@ -70,6 +70,7 @@ public partial class MediaCoreContractShapeTests
           2 address string
           3 silence_seconds optional int32
           4 recorded bool
+          5 restart_generation optional uint64
         message CameraSettings
           1 id string
           2 user_name string

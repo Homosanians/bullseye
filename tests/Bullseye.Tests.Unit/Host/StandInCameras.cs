@@ -68,17 +68,26 @@ internal sealed class StandInSession(string stream, RtspStreamOptions options, R
     /// <summary>Lets a <see cref="StandInBehaviour.HeldUntilReleased"/> session end, now or as soon as it is told to stop.</summary>
     public void Release() => _released.TrySetResult();
 
-    public void Begin() => callbacks.Tracks(new RtspStreamTracks(VideoCodec.H264, null));
+    /// <summary>The codec the session's description names, and the one <see cref="Deliver"/> sends unless told otherwise.</summary>
+    public VideoCodec Codec { get; set; } = VideoCodec.H264;
+
+    public void Begin() => callbacks.Tracks(new RtspStreamTracks(Codec, null));
 
     /// <summary>Delivers whole groups of pictures, as the receive thread of a session would: one frame at a time.</summary>
-    public void Deliver(int groups)
+    public void Deliver(int groups) => Deliver(groups, Codec);
+
+    /// <summary>
+    /// The same, with frames of <paramref name="sends"/>, whatever the description said: a camera whose codec was changed
+    /// in its own web page without its connection being dropped.
+    /// </summary>
+    public void Deliver(int groups, VideoCodec sends)
     {
         lock (_gate)
         {
             for (int i = 0; i < groups; i++)
             {
-                callbacks.Video(Key(_next));
-                callbacks.Video(Delta(_next + F));
+                callbacks.Video(Key(_next, sends));
+                callbacks.Video(Delta(_next + F, sends));
                 _next += 2 * F;
             }
         }
@@ -111,6 +120,7 @@ internal sealed class StandInCameras : IDisposable
     private readonly ManualResetEventSlim _testOver = new();
 #pragma warning restore CA2213
     private int _number;
+    private readonly Dictionary<string, VideoCodec> _codecs = new(StringComparer.Ordinal);
 
     /// <summary>What to hand the media core as <see cref="MediaCoreOptions.Sessions"/>.</summary>
     public Func<RtspStreamOptions, RtspStreamCallbacks, RtspSessionRunner> Sessions =>
@@ -132,6 +142,15 @@ internal sealed class StandInCameras : IDisposable
     {
         _never.TrySetResult();
         _testOver.Set();
+    }
+
+    /// <summary>Sets the codec a camera names in the sessions it begins from now on.</summary>
+    public void Names(string camera, VideoCodec codec)
+    {
+        lock (_gate)
+        {
+            _codecs[camera] = codec;
+        }
     }
 
     /// <summary>Sets how a camera behaves from its next connection on.</summary>
@@ -208,7 +227,13 @@ internal sealed class StandInCameras : IDisposable
             return new RtspSessionEnd(RtspEndReason.AuthenticationFailed, 0, "the stand-in camera rejected the login");
         }
 
-        var session = new StandInSession(stream, options, callbacks, Interlocked.Increment(ref _number) * 1000 * S);
+        VideoCodec named;
+        lock (_gate)
+        {
+            named = _codecs.GetValueOrDefault(options.CameraId, VideoCodec.H264);
+        }
+
+        var session = new StandInSession(stream, options, callbacks, Interlocked.Increment(ref _number) * 1000 * S) { Codec = named };
         session.Begin();
         session.Deliver(groups: 2);
         lock (_gate)

@@ -55,7 +55,7 @@ namespace Bullseye.Control.Host.Store;
 public sealed class ControlDatabase : IDisposable
 {
     public const string FileName = "control.sqlite";
-    public const int SchemaVersion = 2;
+    public const int SchemaVersion = 3;
 
     private const string SchemaVersionKey = "schema_version";
     private const string ConfigVersionKey = "config_version";
@@ -133,6 +133,12 @@ public sealed class ControlDatabase : IDisposable
         """
         ALTER TABLE cameras ADD COLUMN certificate TEXT;
         ALTER TABLE cameras ADD COLUMN offered_certificate TEXT;
+        """,
+
+        // 3: a counter per stream, raised when the camera's encoder was set and the stream must be connected to again (Task 58).
+        """
+        ALTER TABLE cameras ADD COLUMN main_generation INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE cameras ADD COLUMN sub_generation INTEGER NOT NULL DEFAULT 0;
         """,
     ];
 

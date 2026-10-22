@@ -48,6 +48,46 @@ public class RecorderTests(ITestOutputHelper results)
     private static Coverage CoverageOf(GapReport report, SimulatedStream stream) =>
         Assert.Single(report.Coverage, covered => covered.CameraId == stream.Camera && covered.Stream == stream.Role);
 
+    /// <summary>The most one restart of a stream may cost in footage: the session ends and the next keyframe starts a new segment (the simulator sends one a second).</summary>
+    private static readonly TimeSpan RestartGap = TimeSpan.FromSeconds(6);
+
+    [SimulatorFact]
+    public async Task A_restart_asked_for_by_the_control_plane_completes_the_segment_and_recording_goes_on_with_only_the_stated_gap()
+    {
+        await using RecordingRun run = RecordingRun.Start([SimulatedStream.Cam1Main], SegmentLength);
+        await AllReceivingAsync(run);
+        DateTimeOffset from = run.ReceivedByAllFrom;
+        await run.UntilMoreFramesAsync(200, "eight seconds of video");
+        StreamPipeline before = PipelineOf(run, SimulatedStream.Cam1Main);
+
+        // The control plane raises the stream's restart counter, as it does after the camera's encoder was set.
+        CoreConfiguration now = run.Core.Configuration;
+        CoreConfiguration asked = now with
+        {
+            Version = now.Version + 1,
+            Cameras = [.. now.Cameras.Select(camera => new CoreCamera(camera.Id, camera.UserName, camera.Password, [.. camera.Streams.Select(stream => stream with { RestartGeneration = 1 })], camera.Retention))],
+        };
+        ApplyResult result = await run.Core.ApplyAsync(asked);
+        Assert.Equal(1, result.Restarted);
+        await run.UntilAsync(r => r.Core.Streams.All(RecordingRun.HasFrames), Soon, "the first frame after the restart");
+        await run.UntilMoreFramesAsync(400, "sixteen seconds of video after the restart");
+        DateTimeOffset to = run.ReceivedThrough - Slack;
+        Assert.True(await run.Core.StopAsync(), run.Log);
+
+        GapReport report = GapScanner.Scan(run.Root, Tolerance, from, to);
+        results.WriteLine(RecordingRun.Describe(report));
+        Assert.NotSame(before, PipelineOf(run, SimulatedStream.Cam1Main));
+        Assert.Empty(report.TruncatedFiles);
+        Assert.Empty(report.Overlaps);
+        Assert.All(report.Gaps, gap => Assert.True(gap.Length <= RestartGap, $"A gap of {gap.Length.TotalSeconds:F1} s is more than the restart explains. {RecordingRun.Describe(report)} {run.Log}"));
+        Assert.True(report.Gaps.Count <= 1, RecordingRun.Describe(report));
+
+        // Recording went on after the restart: footage reaches the end of the range.
+        Coverage covered = CoverageOf(report, SimulatedStream.Cam1Main);
+        Assert.True(covered.To >= to - FrameStep * 50, $"{covered.To:O} is short of {to:O}");
+        Assert.True(RecordingRun.SegmentFiles(run.Root, SimulatedStream.Cam1Main).Count >= 3);
+    }
+
     [SimulatorFact]
     public async Task Forty_seconds_of_three_streams_are_recorded_without_a_gap_in_files_ffprobe_reads()
     {

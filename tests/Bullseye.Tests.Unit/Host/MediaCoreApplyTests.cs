@@ -29,8 +29,8 @@ public sealed class MediaCoreApplyTests : IDisposable
 
     public void Dispose() => _cameras.Dispose();
 
-    private static CoreStream Stream(string camera, StreamRole role, string path, TimeSpan? silence = null, bool recorded = true) =>
-        new(role, new Uri($"rtsp://192.0.2.1/{camera}/{path}"), silence ?? TimeSpan.FromSeconds(20), recorded);
+    private static CoreStream Stream(string camera, StreamRole role, string path, TimeSpan? silence = null, bool recorded = true, ulong generation = 0) =>
+        new(role, new Uri($"rtsp://192.0.2.1/{camera}/{path}"), silence ?? TimeSpan.FromSeconds(20), recorded) { RestartGeneration = generation };
 
     private static CoreCamera Camera(
         string id,
@@ -39,9 +39,10 @@ public sealed class MediaCoreApplyTests : IDisposable
         bool withSub = false,
         TimeSpan? mainSilence = null,
         bool recorded = true,
-        CameraRetention? retention = null)
+        CameraRetention? retention = null,
+        ulong mainGeneration = 0)
     {
-        var streams = new List<CoreStream> { Stream(id, StreamRole.Main, mainPath, mainSilence, recorded) };
+        var streams = new List<CoreStream> { Stream(id, StreamRole.Main, mainPath, mainSilence, recorded, mainGeneration) };
         if (withSub)
         {
             streams.Add(Stream(id, StreamRole.Sub, "sub", recorded: recorded));
@@ -237,6 +238,56 @@ public sealed class MediaCoreApplyTests : IDisposable
     }
 
     // ---- (a) a change to one camera does not reach another ----
+
+    [Fact]
+    public async Task A_session_whose_camera_starts_sending_another_codec_is_ended_and_connected_again_and_recording_resumes()
+    {
+        await using MediaCore core = Started(NewCore(Config(1, Camera("gate"))));
+        StreamPipeline gate = Pipeline(core, "gate");
+        StandInSession first = _cameras.Last("gate/main");
+
+        // The camera is set to H.265 in its own web page and keeps the connection: the session goes on, with frames the recorder cannot write.
+        _cameras.Names("gate", Bullseye.Media.Domain.VideoCodec.H265);
+        first.Deliver(groups: 5, Bullseye.Media.Domain.VideoCodec.H265);
+        Until(() => _cameras.Began("gate/main") >= 2, "the recorder did not ask for a new session");
+        StandInSession second = _cameras.Last("gate/main");
+        second.Deliver(groups: 6);
+        Until(() => gate.FramesReceived > 20, "the new session did not deliver");
+        await WrittenAsync(core);
+
+        Assert.Equal(2, _cameras.Began("gate/main"));
+        Assert.Same(gate, Pipeline(core, "gate"));
+        Assert.Contains(_log.At(LogLevel.Warning), line => line.Message.Contains("A new session is asked for", StringComparison.Ordinal));
+        StoredSegment last = _store.Segments[^1];
+        Assert.True(last.Fragments > 0, "nothing was recorded after the new session began");
+        Assert.True(gate.Recorder.Counters.FramesWritten >= 8);
+    }
+
+    [Fact]
+    public async Task A_raised_restart_generation_restarts_that_stream_alone_and_the_same_one_pushed_again_does_not()
+    {
+        await using MediaCore core = Started(NewCore(Config(1, Camera("gate"), Camera("yard"))));
+        StreamPipeline yard = Pipeline(core, "yard");
+
+        ApplyResult restart = await core.ApplyAsync(Config(2, Camera("gate", mainGeneration: 1), Camera("yard")));
+        ApplyResult again = await core.ApplyAsync(Config(3, Camera("gate", mainGeneration: 1), Camera("yard")));
+
+        Assert.Equal(new ApplyResult(0, 0, Restarted: 1), Counts(restart));
+        Assert.Equal(new ApplyResult(0, 0, 0), Counts(again));
+        Assert.Equal(2, _cameras.Began("gate/main"));
+        Assert.Equal(1, _cameras.Began("yard/main"));
+        Assert.Same(yard, Pipeline(core, "yard"));
+    }
+
+    [Fact]
+    public void A_stream_is_read_from_the_wire_with_its_restart_generation_and_without_one_it_is_zero()
+    {
+        var with = new Bullseye.Contracts.Media.StreamSettings { Role = Bullseye.Contracts.Media.StreamRole.Main, Address = "rtsp://192.0.2.1/a", RestartGeneration = 7 };
+        var without = new Bullseye.Contracts.Media.StreamSettings { Role = Bullseye.Contracts.Media.StreamRole.Main, Address = "rtsp://192.0.2.1/a" };
+
+        Assert.Equal(7UL, WireMapping.Streams([with], out _)![0].RestartGeneration);
+        Assert.Equal(0UL, WireMapping.Streams([without], out _)![0].RestartGeneration);
+    }
 
     [Fact]
     public async Task Changing_one_camera_leaves_the_other_connected_with_its_segment_open_and_no_frame_lost()

@@ -35,6 +35,9 @@ public static class Problems
 
     /// <summary>429: a camera's stream settings were set a moment ago; with <c>Retry-After</c>.</summary>
     public const string TooManyChanges = "urn:bullseye:problem:too-many-changes";
+
+    /// <summary>409: a change to this stream's settings is being made now; it is to be waited for, and the settings read again.</summary>
+    public const string StreamBusy = "urn:bullseye:problem:stream-busy";
     public const string SettingsChanged = "urn:bullseye:problem:settings-changed";
     public const string SettingsUnreadable = "urn:bullseye:problem:settings-unreadable";
 

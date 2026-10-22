@@ -17,13 +17,13 @@ public class StreamTuneApiTests
     private const string CameraPassword = "sim-password";
     private const string Path = "api/v1/devices/gate/streams/main/encoder";
 
-    private static async Task<ControlHostFixture> HostAsync(SimulatedCamera camera, bool withDeviceService = true)
+    private static async Task<ControlHostFixture> HostAsync(SimulatedCamera camera, bool withDeviceService = true, Func<HttpMessageHandler, HttpMessageHandler>? wrap = null)
     {
         var responder = new OnvifResponder(camera, TimeProvider.System);
         ControlHostFixture host = await ControlHostFixture.StartAsync(services =>
         {
             services.RemoveAll<OnvifConnector>();
-            services.AddSingleton<OnvifConnector>(_ => _ => new SimulatedCameraHandler(responder));
+            services.AddSingleton<OnvifConnector>(_ => _ => wrap is null ? new SimulatedCameraHandler(responder) : wrap(new SimulatedCameraHandler(responder)));
         });
         await host.SignInAsync();
         host.Services.GetRequiredService<CameraStore>().Add(
@@ -244,5 +244,139 @@ public class StreamTuneApiTests
         Assert.Equal(10d, applied.GetProperty("readBack").GetProperty("frameRate").GetDouble());
         Assert.Equal(HttpStatusCode.NotFound, (await host.Client.GetAsync("api/v1/adoptions/nowhere/streams/sub/encoder")).StatusCode);
         Assert.DoesNotContain(CameraPassword, host.Logs.Text, StringComparison.Ordinal);
+    }
+
+    private static void BecomeRole(ControlHostFixture host, string role)
+    {
+        using Microsoft.Data.Sqlite.SqliteConnection connection = host.Services.GetRequiredService<ControlDatabase>().Connect();
+        using Microsoft.Data.Sqlite.SqliteCommand command = connection.CreateCommand();
+        command.CommandText = "UPDATE users SET role = $role;";
+        command.Parameters.AddWithValue("$role", role);
+        command.ExecuteNonQuery();
+    }
+
+    [Theory]
+    [InlineData("Editor")]
+    [InlineData("Viewer")]
+    public async Task Only_an_admin_may_read_or_set_a_stream_of_a_camera_or_of_an_adoption(string role)
+    {
+        await using ControlHostFixture host = await HostAsync(SimulatedCamera.Cam1);
+        BecomeRole(host, role);
+
+        Assert.Equal(HttpStatusCode.Forbidden, (await host.Client.GetAsync(Path)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await host.Client.PutAsJsonAsync(Path, new { frameRate = 10 })).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await host.Client.GetAsync("api/v1/adoptions/any/streams/main/encoder")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await host.Client.PutAsJsonAsync("api/v1/adoptions/any/streams/main/encoder", new { frameRate = 10 })).StatusCode);
+    }
+
+    [Fact]
+    public async Task A_change_that_restarts_the_stream_raises_its_counter_and_a_change_of_bitrate_does_not()
+    {
+        await using ControlHostFixture host = await HostAsync(SimulatedCamera.Cam1);
+        CameraStore cameras = host.Services.GetRequiredService<CameraStore>();
+
+        using HttpResponseMessage bitrate = await host.Client.PutAsJsonAsync(Path, new { bitrateKbps = 3000 });
+        Assert.Equal((0UL, 0UL), cameras.RestartGenerations()["gate"]);
+        host.Time.Advance(TimeSpan.FromSeconds(3));
+        using HttpResponseMessage rate = await host.Client.PutAsJsonAsync(Path, new { frameRate = 12 });
+        host.Time.Advance(TimeSpan.FromSeconds(3));
+        using HttpResponseMessage sub = await host.Client.PutAsJsonAsync("api/v1/devices/gate/streams/sub/encoder", new { govLength = 20 });
+
+        Assert.Equal(HttpStatusCode.OK, rate.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, sub.StatusCode);
+        Assert.Equal((1UL, 1UL), cameras.RestartGenerations()["gate"]);
+
+        // The next configuration pushed to the media core carries the counters.
+        Bullseye.Contracts.Media.DesiredConfiguration desired = Bullseye.Control.Host.Media.DesiredConfigurationBuilder.Build(1, cameras.ListWithSecrets(), host.Services.GetRequiredService<SettingsStore>().Snapshot(), cameras.RestartGenerations());
+        Assert.All(desired.Cameras[0].Streams, stream => Assert.Equal(1UL, stream.RestartGeneration));
+    }
+
+    [Fact]
+    public async Task A_stream_that_was_never_restarted_sends_no_generation_at_all()
+    {
+        await using ControlHostFixture host = await HostAsync(SimulatedCamera.Cam1);
+        CameraStore cameras = host.Services.GetRequiredService<CameraStore>();
+
+        Bullseye.Contracts.Media.DesiredConfiguration desired = Bullseye.Control.Host.Media.DesiredConfigurationBuilder.Build(1, cameras.ListWithSecrets(), host.Services.GetRequiredService<SettingsStore>().Snapshot(), cameras.RestartGenerations());
+
+        Assert.All(desired.Cameras[0].Streams, stream => Assert.False(stream.HasRestartGeneration));
+    }
+
+    [Fact]
+    public async Task A_second_change_while_one_is_in_flight_is_a_409_and_the_first_goes_through()
+    {
+        var reached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using ControlHostFixture host = await HostAsync(SimulatedCamera.Cam1, wrap: inner => new HookedHandler(inner, async (body, _) =>
+        {
+            if (body.Contains("SetVideoEncoderConfiguration", StringComparison.Ordinal))
+            {
+                reached.TrySetResult();
+                await release.Task;
+            }
+
+            return null;
+        }));
+
+        Task<HttpResponseMessage> first = host.Client.PutAsJsonAsync(Path, new { bitrateKbps = 1000 });
+        await reached.Task;
+        using HttpResponseMessage second = await host.Client.PutAsJsonAsync(Path, new { bitrateKbps = 2000 });
+        release.SetResult();
+        using HttpResponseMessage done = await first;
+
+        Assert.Equal(HttpStatusCode.Conflict, second.StatusCode);
+        Assert.Equal("urn:bullseye:problem:stream-busy", (await JsonAsync(second)).GetProperty("type").GetString());
+        Assert.Equal(HttpStatusCode.OK, done.StatusCode);
+        Assert.Equal(1000, (await JsonAsync(done)).GetProperty("readBack").GetProperty("bitrateKbps").GetInt32());
+    }
+
+    [Fact]
+    public async Task A_change_that_went_through_and_could_not_be_read_back_is_a_200_with_no_read_back_and_a_note()
+    {
+        bool set = false;
+        await using ControlHostFixture host = await HostAsync(SimulatedCamera.Cam1, wrap: inner => new HookedHandler(inner, (body, _) =>
+        {
+            if (set)
+            {
+                return Task.FromResult<HttpResponseMessage?>(new HttpResponseMessage(HttpStatusCode.InternalServerError));
+            }
+
+            set = body.Contains("SetVideoEncoderConfiguration", StringComparison.Ordinal);
+            return Task.FromResult<HttpResponseMessage?>(null);
+        }));
+
+        using HttpResponseMessage response = await host.Client.PutAsJsonAsync(Path, new { frameRate = 12 });
+        JsonElement body = await JsonAsync(response);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(JsonValueKind.Null, body.GetProperty("readBack").ValueKind);
+        Assert.Contains("could not be read back", body.GetProperty("note").GetString(), StringComparison.Ordinal);
+        Assert.True(body.GetProperty("restartExpected").GetBoolean());
+    }
+
+    [Fact]
+    public async Task A_camera_that_answers_the_set_with_an_http_error_is_said_to_have_refused_it()
+    {
+        await using ControlHostFixture host = await HostAsync(SimulatedCamera.Cam1, wrap: inner => new HookedHandler(inner, (body, _) =>
+            Task.FromResult<HttpResponseMessage?>(body.Contains("SetVideoEncoderConfiguration", StringComparison.Ordinal) ? new HttpResponseMessage(HttpStatusCode.InternalServerError) : null)));
+
+        using HttpResponseMessage response = await host.Client.PutAsJsonAsync(Path, new { frameRate = 12 });
+        JsonElement body = await JsonAsync(response);
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Equal("urn:bullseye:problem:camera-settings-refused", body.GetProperty("type").GetString());
+        Assert.Equal("The camera refused 12 fps.", body.GetProperty("detail").GetString());
+    }
+
+    [Fact]
+    public async Task A_codec_change_that_leaves_a_kept_member_the_new_codec_does_not_offer_is_refused_with_the_member_named()
+    {
+        await using ControlHostFixture host = await HostAsync(SimulatedCamera.Cam1);
+
+        using HttpResponseMessage response = await host.Client.PutAsJsonAsync(Path, new { encoding = "H265", width = 123, height = 45 });
+        JsonElement body = await JsonAsync(response);
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Contains(body.GetProperty("errors").EnumerateArray(), error => error.GetProperty("path").GetString() == "width");
     }
 }

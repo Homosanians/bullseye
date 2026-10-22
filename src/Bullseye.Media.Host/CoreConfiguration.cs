@@ -8,9 +8,15 @@ namespace Bullseye.Media.Host;
 #pragma warning disable CA1711 // It is a camera's stream, not a System.IO.Stream, and later tasks of the plan call it by this name.
 public sealed record CoreStream(StreamRole Role, Uri Address, TimeSpan SilenceTimeout, bool Recorded)
 {
+    /// <summary>
+    /// Raised by the control plane to have a running stream connected to again with nothing else changed (the camera's encoder
+    /// was set): a stream whose number differs from the one it runs is restarted, its segment completed.
+    /// </summary>
+    public ulong RestartGeneration { get; init; }
+
     /// <summary>With the address as a log may show it: without a user name or password, wherever in it they are.</summary>
     public override string ToString() =>
-        $"CoreStream {{ Role = {Role}, Address = {SecretRedactor.RedactAddress(Address)}, SilenceTimeout = {SilenceTimeout}, Recorded = {Recorded} }}";
+        $"CoreStream {{ Role = {Role}, Address = {SecretRedactor.RedactAddress(Address)}, SilenceTimeout = {SilenceTimeout}, Recorded = {Recorded}, RestartGeneration = {RestartGeneration} }}";
 }
 #pragma warning restore CA1711
 

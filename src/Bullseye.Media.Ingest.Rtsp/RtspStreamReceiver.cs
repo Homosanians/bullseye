@@ -23,6 +23,8 @@ public sealed class RtspStreamReceiver
     private readonly TimeProvider _time;
     private readonly ILogger _logger;
     private readonly string _address;
+    private readonly Lock _sessionGate = new();
+    private CancellationTokenSource? _session;
 
     /// <summary>Receives over RTSP. The timelines belong to the stream and are used by every session.</summary>
     public RtspStreamReceiver(
@@ -88,10 +90,36 @@ public sealed class RtspStreamReceiver
             }
 
             IngestLog.Connecting(_logger, _address, attempt);
-            RtspSessionEnd end = await RunOneAsync(cancellation).ConfigureAwait(false);
-            if (end.Reason == RtspEndReason.Canceled || cancellation.IsCancellationRequested)
+            using var sessionEnds = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+            lock (_sessionGate)
+            {
+                _session = sessionEnds;
+            }
+
+            RtspSessionEnd end;
+            try
+            {
+                end = await RunOneAsync(sessionEnds.Token).ConfigureAwait(false);
+            }
+            finally
+            {
+                lock (_sessionGate)
+                {
+                    _session = null;
+                }
+            }
+
+            if (cancellation.IsCancellationRequested)
             {
                 return Stopped();
+            }
+
+            if (end.Reason == RtspEndReason.Canceled)
+            {
+                // Not the caller's cancellation (that was handled above): a restart was asked for. Connect again at once.
+                IngestLog.SessionEnded(_logger, RtspEndReason.Restarted, 0, "a new session was asked for");
+                ReportEnd(new RtspSessionEnd(RtspEndReason.Restarted, 0, "a new session was asked for"));
+                continue;
             }
 
             IngestLog.SessionEnded(_logger, end.Reason, end.VideoFrames, end.Detail);
@@ -124,6 +152,33 @@ public sealed class RtspStreamReceiver
             {
                 return Stopped();
             }
+        }
+    }
+
+    /// <summary>
+    /// Ends the session that runs, if any, and has the receiver connect again at once (no wait): what the camera sends no longer fits
+    /// the session, as when its codec was changed without the connection being dropped. Safe from any thread.
+    /// </summary>
+    /// <returns>False when no session runs now.</returns>
+    public bool RestartSession()
+    {
+        lock (_sessionGate)
+        {
+            if (_session is not { } session)
+            {
+                return false;
+            }
+
+            try
+            {
+                session.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+                return false;
+            }
+
+            return true;
         }
     }
 

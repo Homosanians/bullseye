@@ -139,6 +139,68 @@ public class StreamConfigTests
     }
 
     [Fact]
+    public void A_change_of_codec_judges_the_members_kept_against_the_new_codecs_offer()
+    {
+        EncoderCapabilities offered = EncoderXml.ParseCapabilities(Media2Reply, media2: true);
+        var current = new EncoderSettings("H264", 1920, 1080, 25, 50, 4096, RateControlMode.Cbr, 3, "High");
+
+        // H.265 here offers 2560x1440 only, no constant bitrate and the Main profile only: what is kept from H.264 does not carry over.
+        string[] fields = [.. EncoderXml.Validate(new EncoderSettings("H265"), current, offered).Select(error => error.Field)];
+
+        Assert.Equal(["width", "rateControl", "profile"], fields);
+    }
+
+    [Fact]
+    public void A_change_of_codec_that_names_the_members_it_changes_is_judged_by_those()
+    {
+        EncoderCapabilities offered = EncoderXml.ParseCapabilities(Media2Reply, media2: true);
+        var current = new EncoderSettings("H264", 1920, 1080, 25, 50, 4096, RateControlMode.Cbr, 3, "High");
+
+        var change = new EncoderSettings("H265", 2560, 1440, RateControl: RateControlMode.Vbr, Profile: "Main");
+
+        Assert.Empty(EncoderXml.Validate(change, current, offered));
+    }
+
+    [Fact]
+    public void A_change_that_keeps_the_codec_does_not_judge_what_it_does_not_touch()
+    {
+        EncoderCapabilities offered = EncoderXml.ParseCapabilities(Media2Reply, media2: true);
+        var current = new EncoderSettings("H264", 1920, 1080, 25, 50, 99999, RateControlMode.Cbr, 3, "Extended");
+
+        Assert.Empty(EncoderXml.Validate(new EncoderSettings(FrameRate: 15), current, offered));
+    }
+
+    [Fact]
+    public async Task A_set_that_went_through_and_could_not_be_read_back_answers_null()
+    {
+        var responder = new OnvifResponder(SimulatedCamera.Cam2, _time);
+        var inner = new SimulatedCameraHandler(responder);
+        bool set = false;
+        var handler = new HookedHandler(inner, async (body, _) =>
+        {
+            if (set)
+            {
+                return new HttpResponseMessage(System.Net.HttpStatusCode.InternalServerError);
+            }
+
+            set = body.Contains("SetVideoEncoderConfiguration", StringComparison.Ordinal);
+            return null;
+        });
+#pragma warning disable CA2000 // The client lives as long as the test.
+        var client = new OnvifClient(new HttpClient(handler), Device, _time, NullLogger<OnvifClient>.Instance);
+#pragma warning restore CA2000
+        await client.SyncClockAsync(None);
+        client.SetCredentials("viewer", "sim-password");
+        var config = new StreamConfig(client, (await client.FindMediaServiceAsync(None))!, await client.GetMedia2ServiceAsync(None));
+        await config.GetOptionsAsync("main", None);
+
+        EncoderSettings? after = await config.ApplyAsync("main", new EncoderSettings(BitrateKbps: 1000), None);
+
+        Assert.Null(after);
+        Assert.True(set);
+    }
+
+    [Fact]
     public void A_resolution_needs_both_sides()
     {
         EncoderCapabilities offered = EncoderXml.ParseCapabilities(Media2Reply, media2: true);
@@ -166,7 +228,7 @@ public class StreamConfigTests
         EncoderCapabilities offered = await config.GetOptionsAsync("main", None);
         EncoderSettings before = await config.GetCurrentAsync("main", None);
 
-        EncoderSettings after = await config.ApplyAsync("main", new EncoderSettings("H264", 640, 360, 12, 20, 1500, RateControlMode.Cbr, 4, "Main"), None);
+        EncoderSettings after = (await config.ApplyAsync("main", new EncoderSettings("H264", 640, 360, 12, 20, 1500, RateControlMode.Cbr, 4, "Main"), None))!;
 
         Assert.True(offered.Media2);
         Assert.Equal(new EncoderSettings("H265", 1280, 720, 25, 30, 2048, RateControlMode.Vbr, 3, "Main"), before);
@@ -181,7 +243,7 @@ public class StreamConfigTests
         (StreamConfig config, _) = await ConfigFor(SimulatedCamera.Open);
         EncoderCapabilities offered = await config.GetOptionsAsync("sub", None);
 
-        EncoderSettings after = await config.ApplyAsync("sub", new EncoderSettings(FrameRate: 10, GovLength: 40, BitrateKbps: 900), None);
+        EncoderSettings after = (await config.ApplyAsync("sub", new EncoderSettings(FrameRate: 10, GovLength: 40, BitrateKbps: 900), None))!;
 
         Assert.False(offered.Media2);
         Assert.Empty(offered.Codecs[0].RateControls);
@@ -194,7 +256,7 @@ public class StreamConfigTests
         (StreamConfig config, _) = await ConfigFor(SimulatedCamera.Clamp);
         var wanted = new EncoderSettings(FrameRate: 25, BitrateKbps: 3000);
 
-        EncoderSettings after = await config.ApplyAsync("main", wanted, None);
+        EncoderSettings after = (await config.ApplyAsync("main", wanted, None))!;
 
         Assert.Equal(15, after.FrameRate);
         EncoderDifference difference = Assert.Single(EncoderXml.Differences(wanted, after));

@@ -32,17 +32,31 @@ const SUB_SIZES = [
 
 function optionsFor(role: StreamRole): CodecOptions[] {
   const resolutions = role === 'main' ? MAIN_SIZES : SUB_SIZES;
-  return ['H264', 'H265'].map((encoding) => ({
-    encoding,
-    resolutions,
-    frameRates: [5, 10, 15, 20, 25, 30],
-    frameRateRange: null,
-    govLengthRange: { min: 1, max: 300 },
-    bitrateRangeKbps: { min: 64, max: 16384 },
-    qualityRange: null,
-    profiles: ['Baseline', 'Main', 'High'],
-    rateControls: ['vbr', 'cbr'],
-  }));
+  return [
+    {
+      encoding: 'H264',
+      resolutions,
+      frameRates: [5, 10, 15, 20, 25, 30],
+      frameRateRange: null,
+      govLengthRange: { min: 1, max: 300 },
+      bitrateRangeKbps: { min: 64, max: 16384 },
+      qualityRange: null,
+      profiles: ['Baseline', 'Main', 'High'],
+      rateControls: ['vbr', 'cbr'],
+    },
+    {
+      // H.265 here takes less: the Main profile only, no constant bitrate, a lower ceiling and no 30 fps.
+      encoding: 'H265',
+      resolutions,
+      frameRates: [5, 10, 15, 20, 25],
+      frameRateRange: null,
+      govLengthRange: { min: 1, max: 300 },
+      bitrateRangeKbps: { min: 64, max: 8192 },
+      qualityRange: null,
+      profiles: ['Main'],
+      rateControls: ['vbr'],
+    },
+  ];
 }
 
 function initial(role: StreamRole): EncoderValues {

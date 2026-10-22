@@ -370,7 +370,7 @@ public sealed class MediaLink : BackgroundService
             }
 
             Publish(Snapshot with { ReplacementHeld = null });
-            Wire.DesiredConfiguration desired = DesiredConfigurationBuilder.Build(wanted, stored, settings);
+            Wire.DesiredConfiguration desired = DesiredConfigurationBuilder.Build(wanted, stored, settings, _cameras.RestartGenerations());
             int cameras = desired.Cameras.Count;
             Wire.ContractLog.Configuration(_logger, desired);
             long started = _time.GetTimestamp();

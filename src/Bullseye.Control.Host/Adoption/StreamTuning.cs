@@ -24,10 +24,10 @@ public sealed record TuneRead(EncoderSettings Current, EncoderCapabilities Optio
 
 /// <summary>What setting a stream's encoder came to.</summary>
 /// <param name="Before">What the encoder was set to before.</param>
-/// <param name="ReadBack">What the camera holds now, read after the set.</param>
+/// <param name="ReadBack">What the camera holds now, read after the set; null when the set went through and the read-back did not.</param>
 /// <param name="Differences">The members asked for that the camera does not hold as asked (clamped, or ignored).</param>
 /// <param name="RestartExpected">True when the change makes the camera start its stream over (codec, resolution, frame rate or keyframe interval).</param>
-public sealed record TuneResult(EncoderSettings Before, EncoderSettings ReadBack, IReadOnlyList<EncoderDifference> Differences, bool RestartExpected);
+public sealed record TuneResult(EncoderSettings Before, EncoderSettings? ReadBack, IReadOnlyList<EncoderDifference> Differences, bool RestartExpected);
 
 /// <summary>Why a stream could not be tuned.</summary>
 public enum TuneFailure
@@ -132,8 +132,10 @@ public sealed class StreamTuning(OnvifConnector connect, TimeProvider time, ILog
                 throw new StreamTuneException("The camera does not offer these settings.") { Failure = TuneFailure.Invalid, Errors = errors };
             }
 
-            EncoderSettings readBack = await config.ApplyAsync(target.ProfileToken, wanted, linked.Token).ConfigureAwait(false);
-            return new TuneResult(before, readBack, EncoderXml.Differences(wanted, readBack), EncoderXml.NeedsRestart(before, readBack));
+            EncoderSettings? readBack = await config.ApplyAsync(target.ProfileToken, wanted, linked.Token).ConfigureAwait(false);
+            return readBack is null
+                ? new TuneResult(before, null, [], EncoderXml.NeedsRestart(before, EncoderXml.Merge(before, wanted)))
+                : new TuneResult(before, readBack, EncoderXml.Differences(wanted, readBack), EncoderXml.NeedsRestart(before, readBack));
         }
         catch (OnvifException error)
         {
@@ -168,7 +170,7 @@ public sealed class StreamTuning(OnvifConnector connect, TimeProvider time, ILog
     private static StreamTuneException Wrap(Exception error, EncoderSettings? wanted) => error switch
     {
         OnvifException { IsLoginRefused: true } => new StreamTuneException("The camera refused the login.", error) { Failure = TuneFailure.LoginRefused },
-        OnvifException { Failure: OnvifFailure.Fault } when wanted is not null =>
+        OnvifException { Failure: OnvifFailure.Fault or OnvifFailure.HttpStatus } when wanted is not null =>
             new StreamTuneException($"The camera refused {EncoderWords.Describe(wanted)}.", error) { Failure = TuneFailure.Refused },
         OnvifException { Failure: OnvifFailure.Fault or OnvifFailure.HttpStatus or OnvifFailure.UnreadableReply or OnvifFailure.Other } =>
             new StreamTuneException("The camera did not give its stream settings in a form this box can read.", error) { Failure = TuneFailure.Unreadable },

@@ -43,7 +43,7 @@ public sealed class StreamConfig(OnvifClient client, Uri mediaService, Uri? medi
         return EncoderXml.Read(await client.GetEncoderConfigurationAsync(service, media2, profileToken, cancellationToken).ConfigureAwait(false), media2);
     }
 
-    public async Task<EncoderSettings> ApplyAsync(string profileToken, EncoderSettings wanted, CancellationToken cancellationToken)
+    public async Task<EncoderSettings?> ApplyAsync(string profileToken, EncoderSettings wanted, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(wanted);
         (Uri service, bool media2) = await ServiceAsync(profileToken, cancellationToken).ConfigureAwait(false);
@@ -52,7 +52,15 @@ public sealed class StreamConfig(OnvifClient client, Uri mediaService, Uri? medi
         // names only some members would reset the rest on many cameras.
         var configuration = await client.GetEncoderConfigurationAsync(service, media2, profileToken, cancellationToken).ConfigureAwait(false);
         await client.SetEncoderConfigurationAsync(service, media2, EncoderXml.Patch(configuration, wanted, media2), cancellationToken).ConfigureAwait(false);
-        return EncoderXml.Read(await client.GetEncoderConfigurationAsync(service, media2, profileToken, cancellationToken).ConfigureAwait(false), media2);
+        try
+        {
+            return EncoderXml.Read(await client.GetEncoderConfigurationAsync(service, media2, profileToken, cancellationToken).ConfigureAwait(false), media2);
+        }
+        catch (OnvifException) when (!cancellationToken.IsCancellationRequested)
+        {
+            // The set went through. What the camera holds now is not known, and the caller says so.
+            return null;
+        }
     }
 
     private async Task<(Uri Service, bool Media2)> ServiceAsync(string profileToken, CancellationToken cancellationToken)

@@ -89,9 +89,10 @@ public interface IStreamConfig
 
     /// <summary>
     /// Sets the members of <paramref name="wanted"/> that are not null (and persists them), then reads the
-    /// encoder back and returns what the camera holds now; a camera may have clamped a value.
+    /// encoder back and returns what the camera holds now; a camera may have clamped a value. Null when the
+    /// set went through and the read-back did not (the camera refused or did not answer it).
     /// </summary>
-    Task<EncoderSettings> ApplyAsync(string profileToken, EncoderSettings wanted, CancellationToken cancellationToken);
+    Task<EncoderSettings?> ApplyAsync(string profileToken, EncoderSettings wanted, CancellationToken cancellationToken);
 }
 
 /// <summary>A seam for the settings ONVIF does not carry (H.265+, smart codecs): a later task adds vendor implementations. None exists yet.</summary>

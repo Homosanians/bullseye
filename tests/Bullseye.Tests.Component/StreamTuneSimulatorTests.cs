@@ -36,7 +36,7 @@ public sealed class StreamTuneSimulatorTests : IDisposable
         EncoderSettings before = await config.GetCurrentAsync("sub", patience.Token);
         var wanted = new EncoderSettings(FrameRate: 10, BitrateKbps: 1500);
 
-        EncoderSettings after = await config.ApplyAsync("sub", wanted, patience.Token);
+        EncoderSettings after = (await config.ApplyAsync("sub", wanted, patience.Token))!;
 
         Assert.Empty(EncoderXml.Differences(wanted, after));
         Assert.Equal((10d, 1500), (after.FrameRate, after.BitrateKbps));
@@ -53,8 +53,8 @@ public sealed class StreamTuneSimulatorTests : IDisposable
         await config.ApplyAsync("sub", new EncoderSettings(FrameRate: 12, BitrateKbps: 1000), patience.Token);
         EncoderSettings before = await config.GetCurrentAsync("sub", patience.Token);
 
-        EncoderSettings bitrateOnly = await config.ApplyAsync("sub", new EncoderSettings(BitrateKbps: 1200), patience.Token);
-        EncoderSettings frameRate = await config.ApplyAsync("sub", new EncoderSettings(FrameRate: 8), patience.Token);
+        EncoderSettings bitrateOnly = (await config.ApplyAsync("sub", new EncoderSettings(BitrateKbps: 1200), patience.Token))!;
+        EncoderSettings frameRate = (await config.ApplyAsync("sub", new EncoderSettings(FrameRate: 8), patience.Token))!;
 
         Assert.False(EncoderXml.NeedsRestart(before, bitrateOnly));
         Assert.True(EncoderXml.NeedsRestart(bitrateOnly, frameRate));
@@ -68,7 +68,7 @@ public sealed class StreamTuneSimulatorTests : IDisposable
         EncoderCapabilities offered = await config.GetOptionsAsync("main", patience.Token);
         var wanted = new EncoderSettings(FrameRate: 25);
 
-        EncoderSettings after = await config.ApplyAsync("main", wanted, patience.Token);
+        EncoderSettings after = (await config.ApplyAsync("main", wanted, patience.Token))!;
 
         Assert.True(offered.Codecs[0].TakesFrameRate(25));
         Assert.Equal(15, after.FrameRate);

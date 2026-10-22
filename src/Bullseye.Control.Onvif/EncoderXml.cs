@@ -212,6 +212,8 @@ public static class EncoderXml
     /// <summary>
     /// What is wrong with a request, judged against what the camera offers for the codec it would have. Empty
     /// when every member asked for is on offer. A member the camera does not give a choice for is not judged.
+    /// When the codec changes, the members kept from <c>current</c> (profile, resolution, frame rate, keyframe interval,
+    /// bitrate, rate control, quality) are judged against the new codec's offer too.
     /// </summary>
     public static IReadOnlyList<EncoderFieldError> Validate(EncoderSettings wanted, EncoderSettings current, EncoderCapabilities offered)
     {
@@ -227,41 +229,45 @@ public static class EncoderXml
             return errors;
         }
 
+        // A change of codec carries the members that are kept over to the new codec, whose offer may be another one: they are judged too.
+        bool codecChanges = wanted.Encoding is { } asked && !string.Equals(asked, current.Encoding, StringComparison.OrdinalIgnoreCase);
+        EncoderSettings judged = codecChanges ? Merge(current, wanted) : wanted;
+
         if ((wanted.Width is not null) != (wanted.Height is not null))
         {
             errors.Add(new EncoderFieldError("width", "A resolution needs both width and height."));
         }
-        else if (wanted.Width is { } width && wanted.Height is { } height && codec.Resolutions.Count > 0 && !codec.Resolutions.Contains(new Resolution(width, height)))
+        else if (judged.Width is { } width && judged.Height is { } height && codec.Resolutions.Count > 0 && !codec.Resolutions.Contains(new Resolution(width, height)))
         {
             errors.Add(new EncoderFieldError("width", "The camera does not offer this resolution for this codec."));
         }
 
-        if (wanted.FrameRate is { } rate && !codec.TakesFrameRate(rate))
+        if (judged.FrameRate is { } rate && !codec.TakesFrameRate(rate))
         {
             errors.Add(new EncoderFieldError("frameRate", "The camera does not offer this frame rate for this codec."));
         }
 
-        if (wanted.GovLength is { } gov && codec.GovLengthRange is { } govRange && !govRange.Contains(gov))
+        if (judged.GovLength is { } gov && codec.GovLengthRange is { } govRange && !govRange.Contains(gov))
         {
             errors.Add(new EncoderFieldError("govLength", string.Create(CultureInfo.InvariantCulture, $"The keyframe interval must be {govRange.Min} to {govRange.Max} frames.")));
         }
 
-        if (wanted.BitrateKbps is { } bitrate && codec.BitrateRangeKbps is { } bitrateRange && !bitrateRange.Contains(bitrate))
+        if (judged.BitrateKbps is { } bitrate && codec.BitrateRangeKbps is { } bitrateRange && !bitrateRange.Contains(bitrate))
         {
             errors.Add(new EncoderFieldError("bitrateKbps", string.Create(CultureInfo.InvariantCulture, $"The bitrate must be {bitrateRange.Min} to {bitrateRange.Max} kbit/s.")));
         }
 
-        if (wanted.RateControl is { } mode && !codec.RateControls.Contains(mode))
+        if (judged.RateControl is { } mode && !codec.RateControls.Contains(mode))
         {
             errors.Add(new EncoderFieldError("rateControl", "The camera does not offer this rate control for this codec."));
         }
 
-        if (wanted.Quality is { } quality && codec.QualityRange is { } qualityRange && !qualityRange.Contains(quality))
+        if (judged.Quality is { } quality && codec.QualityRange is { } qualityRange && !qualityRange.Contains(quality))
         {
             errors.Add(new EncoderFieldError("quality", "The quality is outside what the camera offers."));
         }
 
-        if (wanted.Profile is { } profile && codec.Profiles.Count > 0 && !codec.Profiles.Contains(profile, StringComparer.OrdinalIgnoreCase))
+        if (judged.Profile is { } profile && codec.Profiles.Count > 0 && !codec.Profiles.Contains(profile, StringComparer.OrdinalIgnoreCase))
         {
             errors.Add(new EncoderFieldError("profile", "The camera does not offer this profile for this codec."));
         }
@@ -283,6 +289,23 @@ public static class EncoderXml
             || before.Height != after.Height
             || before.GovLength != after.GovLength
             || !SameRate(before.FrameRate, after.FrameRate);
+    }
+
+    /// <summary>What an encoder holds once <paramref name="change"/> is set over <paramref name="before"/>: each member the change names, the rest as it was.</summary>
+    public static EncoderSettings Merge(EncoderSettings before, EncoderSettings change)
+    {
+        ArgumentNullException.ThrowIfNull(before);
+        ArgumentNullException.ThrowIfNull(change);
+        return new EncoderSettings(
+            change.Encoding ?? before.Encoding,
+            change.Width ?? before.Width,
+            change.Height ?? before.Height,
+            change.FrameRate ?? before.FrameRate,
+            change.GovLength ?? before.GovLength,
+            change.BitrateKbps ?? before.BitrateKbps,
+            change.RateControl ?? before.RateControl,
+            change.Quality ?? before.Quality,
+            change.Profile ?? before.Profile);
     }
 
     /// <summary>"cbr" or "vbr".</summary>

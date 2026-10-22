@@ -4094,7 +4094,14 @@
             "$ref": "#/components/schemas/EncoderValuesModel"
           },
           "readBack": {
-            "$ref": "#/components/schemas/EncoderValuesModel"
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/EncoderValuesModel"
+              }
+            ]
           },
           "differences": {
             "type": "array",
@@ -4104,6 +4111,12 @@
           },
           "restartExpected": {
             "type": "boolean"
+          },
+          "note": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },

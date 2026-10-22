@@ -7,7 +7,8 @@ import { createMockControlPlane, MOCK_ONVIF_PASSWORD, MOCK_ONVIF_USERNAME } from
 import type { Device } from '../api/types';
 import { chooseOption } from '../test/chooseOption';
 import { fakeSourceClass } from '../video/fakes';
-import { StreamTunePanel, StreamTuneStep } from './StreamTune';
+import { createMockEncoders } from '../api/mockEncoders';
+import { StreamTunePanel, StreamTuneStep, switchCodec, toDraft } from './StreamTune';
 
 /*
  * Stream tuning (Task 58): the cards of a camera's streams, read from the camera over ONVIF, and the
@@ -357,4 +358,129 @@ test('a stream that cannot be read is said, not left empty', async () => {
 
   const card = await screen.findByRole('region', { name: 'Main stream' });
   expect(within(card).getByText('The camera does not answer')).toBeVisible();
+});
+
+// ---------- A change of codec ----------
+
+test('a change of codec puts what the new codec does not offer inside its offer, and says so', async () => {
+  const user = userEvent.setup();
+  const { calls } = await renderPanel();
+  await chooseOption('Main stream profile', 'High', user);
+  const bitrate = screen.getByRole('spinbutton', { name: 'Main stream bitrate' });
+  await user.clear(bitrate);
+  await user.type(bitrate, '12000');
+  const card = screen.getByRole('region', { name: 'Main stream' });
+  await user.click(within(card).getByRole('radio', { name: 'CBR' }));
+
+  await chooseOption('Main stream codec', 'H.265', user);
+
+  expect(within(card).getByRole('combobox', { name: 'Main stream profile' })).toHaveTextContent(
+    'Main',
+  );
+  expect(bitrate).toHaveValue(8192);
+  const said = within(card).getByRole('list', { name: 'Changed with the codec' });
+  expect(said).toHaveTextContent('The profile is now Main: High is not offered for H.265.');
+  expect(said).toHaveTextContent(
+    'The bitrate is now 8192 kbit/s: 12000 is outside what H.265 offers.',
+  );
+  expect(said).toHaveTextContent('The rate control is now VBR: CBR is not offered for H.265.');
+  // Nothing was sent: the user still has to apply it.
+  expect(puts(calls)).toHaveLength(0);
+
+  await user.click(within(card).getByRole('button', { name: 'Apply' }));
+  await waitFor(() => {
+    expect(puts(calls)).toHaveLength(1);
+  });
+  expect(JSON.parse(puts(calls)[0]?.body ?? '{}')).toEqual({ encoding: 'H265', bitrateKbps: 8192 });
+});
+
+test('switchCodec leaves what the new codec offers alone and picks the nearest frame rate', () => {
+  const encoder = createMockEncoders().read('x', 'main');
+  const draft = toDraft({
+    encoding: 'H264',
+    width: 1920,
+    height: 1080,
+    frameRate: 30,
+    govLength: 50,
+    bitrateKbps: 4096,
+    rateControl: 'vbr',
+    profile: 'Main',
+  });
+
+  const out = switchCodec(encoder, draft, 'H265');
+
+  expect(out.draft).toMatchObject({
+    encoding: 'H265',
+    frameRate: '25',
+    size: '1920x1080',
+    bitrateKbps: '4096',
+    profile: 'Main',
+  });
+  expect(out.notes).toEqual(['The frame rate is now 25 fps: 30 fps is not offered for H.265.']);
+  expect(switchCodec(encoder, draft, 'H264').notes).toEqual([]);
+});
+
+function withEncoderAnswer(
+  change: (url: string, init: RequestInit | undefined, answer: unknown) => unknown,
+) {
+  const box = createMockControlPlane();
+  const fetch: Fetch = async (input, init) => {
+    const response = await box.fetch(input, init);
+    if (!input.includes('/encoder')) return response;
+    const body: unknown = await response.json();
+    return new Response(JSON.stringify(change(input, init, body)), {
+      status: response.status,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  };
+  return createApiClient({ fetch });
+}
+
+test('the codec the camera holds is shown even when its offer does not list it', async () => {
+  const client = withEncoderAnswer((_url, init, answer) => {
+    if (init?.method === 'PUT') return answer;
+    const encoder = answer as { options: { encoding: string }[] };
+    return {
+      ...encoder,
+      options: encoder.options.filter((options) => options.encoding !== 'H264'),
+    };
+  });
+  const [device] = await client.listDevices();
+  render(
+    <ApiContext value={client}>
+      <StreamTunePanel owner={{ device: device?.id ?? 'x' }} roles={['main']} />
+    </ApiContext>,
+  );
+
+  expect(await screen.findByRole('combobox', { name: 'Main stream codec' })).toHaveTextContent(
+    'H.264',
+  );
+});
+
+test('a change that went through and could not be read back says so and keeps what was asked', async () => {
+  const user = userEvent.setup();
+  const client = withEncoderAnswer((_url, init, answer) =>
+    init?.method === 'PUT'
+      ? {
+          ...(answer as object),
+          readBack: null,
+          note: 'The camera took the change, but its settings could not be read back to check them. Read them again.',
+        }
+      : answer,
+  );
+  const [device] = await client.listDevices();
+  render(
+    <ApiContext value={client}>
+      <StreamTunePanel owner={{ device: device?.id ?? 'x' }} roles={['main']} />
+    </ApiContext>,
+  );
+  const bitrate = await screen.findByRole('spinbutton', { name: 'Main stream bitrate' });
+
+  await user.clear(bitrate);
+  await user.type(bitrate, '2000');
+  await user.click(mainApply());
+
+  expect(await screen.findByText(/could not be read back to check them/)).toBeVisible();
+  expect(bitrate).toHaveValue(2000);
+  expect(mainApply()).toBeDisabled();
 });

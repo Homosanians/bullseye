@@ -173,6 +173,8 @@ export const PROBLEM_MEDIA_UNAVAILABLE = 'urn:bullseye:problem:media-core-unavai
 export const PROBLEM_CAMERA_SETTINGS_REFUSED = 'urn:bullseye:problem:camera-settings-refused';
 /** 429: a camera's stream settings were set a moment ago; `Retry-After` says how long to wait. */
 export const PROBLEM_TOO_MANY_CHANGES = 'urn:bullseye:problem:too-many-changes';
+/** 409: a change to this stream's settings is being made now; wait for it and read the settings again. */
+export const PROBLEM_STREAM_BUSY = 'urn:bullseye:problem:stream-busy';
 /** 404: the device, adoption or recording asked for does not exist. */
 export const PROBLEM_NOT_FOUND = 'urn:bullseye:problem:not-found';
 /** 403: the session may not do this. */
@@ -377,7 +379,9 @@ export interface EncoderDifference {
  */
 export interface EncoderApplied {
   applied: EncoderValues;
-  readBack: EncoderValues;
+  /** Null when the change went through and the camera could not be read back; `note` says so. */
+  readBack: EncoderValues | null;
+  note?: string | null;
   differences: EncoderDifference[];
   restartExpected: boolean;
 }

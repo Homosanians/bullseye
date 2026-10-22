@@ -464,7 +464,8 @@ export function isEncoderApplied(value: unknown): value is EncoderApplied {
   return (
     isRecord(value) &&
     isEncoderValues(value.applied) &&
-    isEncoderValues(value.readBack) &&
+    (value.readBack === null || isEncoderValues(value.readBack)) &&
+    (value.note === undefined || value.note === null || isString(value.note)) &&
     Array.isArray(value.differences) &&
     value.differences.every(
       (difference) =>
