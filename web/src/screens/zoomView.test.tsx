@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useSyncExternalStore } from 'react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
@@ -40,6 +40,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  // The tree goes first: a hash reset while it is mounted reaches it (and its zoom) late, in the next test.
+  cleanup();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
   window.location.hash = '';
@@ -69,6 +71,11 @@ async function renderZoom(
     </ApiContext>,
   );
   await screen.findByRole('toolbar', { name: 'Controls of Gate' }, LATE);
+  // The large view is on screen; its effects (the zoom's listeners) run a moment after the
+  // commit, later on a loaded machine. Let them run before the first wheel turn.
+  await act(async () => {
+    await Promise.resolve();
+  });
   region();
   return sockets;
 }
@@ -519,4 +526,61 @@ test('the minimap keeps the picture’s shape, a tall one too, sized by its long
   const map = screen.getByTestId('zoom-minimap');
   expect(map.style.height).toBe('9rem');
   expect(map.style.width).toBe('');
+});
+
+/** A window of this size, as far as the media queries the screen asks go. */
+function windowOf(width: number, height: number, coarse: boolean) {
+  const query = (text: string) => {
+    const max = /max-width:\s*(\d+)px/.exec(text);
+    const maxHeight = /max-height:\s*(\d+)px/.exec(text);
+    const landscape = !text.includes('orientation: landscape') || width > height;
+    const portrait = !text.includes('orientation: portrait') || height >= width;
+    const touch = !text.includes('pointer: coarse') || coarse;
+    return (
+      landscape &&
+      portrait &&
+      touch &&
+      (!max || width <= Number(max[1])) &&
+      (!maxHeight || height <= Number(maxHeight[1]))
+    );
+  };
+  vi.stubGlobal('matchMedia', (text: string) => {
+    // A list of queries matches when one of them does.
+    return {
+      matches: text.split(', ').some(query),
+      media: text,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    };
+  });
+}
+
+test('the zoom works in the stacked phone view, with the time scroller on its side', async () => {
+  windowOf(390, 844, true);
+  await renderZoom();
+  expect(screen.getByRole('slider', { name: 'Time on the scale' })).toHaveAttribute(
+    'aria-orientation',
+    'horizontal',
+  );
+
+  wheelIn(500, 300);
+  expect(scaleOf()).toBeGreaterThan(2);
+  expect(levelOf()).toMatch(/^Zoom, 2\.\d×$/);
+  fireEvent.doubleClick(region(), { clientX: 200, clientY: 100 });
+  expect(transform()).toBe('');
+  fireEvent.doubleClick(region(), { clientX: 200, clientY: 100 });
+  expect(levelOf()).toBe('Zoom, 2.5×');
+});
+
+test('the zoom works on a phone held sideways, with the controls over the picture', async () => {
+  windowOf(844, 390, true);
+  await renderZoom();
+  expect(screen.getByRole('slider', { name: 'Time on the scale' })).toHaveAttribute(
+    'aria-orientation',
+    'horizontal',
+  );
+
+  wheelIn(500, 300);
+  expect(scaleOf()).toBeGreaterThan(2);
+  expect(levelOf()).toMatch(/^Zoom, 2\.\d×$/);
 });
