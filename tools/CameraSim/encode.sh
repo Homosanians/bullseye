@@ -32,10 +32,10 @@ encode /media/sub265.mkv 640x360 300k
 
 # The smart-codec camera (smart): H.264 whose frames come in short bursts with 2 to 3.6 s of nothing
 # between them, as a camera with H.264+ or a variable frame rate sends a still picture. Seven bursts of
-# ten frames in 18.4 s, each starting at the second named below, with a keyframe at the start of every
-# other one (so a group of pictures is 5.6 to 6.6 s long). The frames are dropped before encoding and
+# ten frames in 18.4 s, each starting at the second named below, with a keyframe at the start of the 1st,
+# 3rd, 5th and 7th (so a group of pictures is 5.6 to 6.6 s long). The frames are dropped before encoding and
 # keep their times (-fps_mode vfr), so the gaps between them are real: the steps across them are
-# 2.04, 3.04, 3.64, 2.24, 2.44 and 2.44 s. The loop joins the last burst to the first without a pause.
+# 2.04, 3.04, 3.64, 2.24, 2.44 and 2.44 s: seven bursts, six pauses. The loop join adds a seventh, short one (about 0.6 s).
 smart() {
   out="$1"
   if [ -s "$out" ]; then

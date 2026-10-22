@@ -10,6 +10,10 @@ internal struct LineLimit
     private bool _any;
     private long _suppressed;
 
+    /// <summary>Whether <see cref="Passes"/> would let a line through now; counts nothing.</summary>
+    public readonly bool WouldPass(TimeProvider time, TimeSpan interval) =>
+        !_any || time.GetElapsedTime(_last, time.GetTimestamp()) >= interval;
+
     public bool Passes(TimeProvider time, TimeSpan interval, out long suppressed)
     {
         long now = time.GetTimestamp();

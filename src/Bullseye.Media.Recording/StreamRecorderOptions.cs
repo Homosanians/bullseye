@@ -25,7 +25,11 @@ public sealed class StreamRecorderOptions
     /// </summary>
     public TimeSpan JumpTolerance { get; init; } = TimeSpan.FromSeconds(5);
 
-    /// <summary>See <see cref="JumpTolerance"/>.</summary>
+    /// <summary>
+    /// See <see cref="JumpTolerance"/>. The pace is learnt from any step up to <see cref="MaxSampleDuration"/>, long
+    /// ones included: a camera really sending a frame every 10 s must become the pace, and two long steps in a row
+    /// mean exactly that (a pause is followed by a burst of frames, not by another pause).
+    /// </summary>
     public int JumpFactor { get; init; } = 4;
 
     /// <summary>

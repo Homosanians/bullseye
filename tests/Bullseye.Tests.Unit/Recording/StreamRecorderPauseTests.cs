@@ -154,7 +154,7 @@ public class StreamRecorderPauseTests
         // It is the same camera: its 4 s groups make 8 s a pause, and 10 s plus a tick a break.
         h.Feed(Delta((100 * S) + F + (8 * S)));
         Assert.Empty(h.Log.At(LogLevel.Warning));
-        h.Feed(Delta((100 * S) + (2 * F) + (19 * S) + 1));
+        h.Feed(Delta((100 * S) + F + (8 * S) + (10 * S) + 1));
         h.Recorder.Complete();
 
         Assert.Single(h.Log.At(LogLevel.Warning));

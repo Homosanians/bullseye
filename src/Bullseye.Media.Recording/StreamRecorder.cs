@@ -690,6 +690,9 @@ public sealed class StreamRecorder
         MediaTime first = _pending.Count > 0 ? _pending[0].Time : frameInHand;
         _pending = [];
         _pendingBytes = 0;
+
+        // The keyframe that began this group is not the start of a measurable group of pictures.
+        _lastKeyframe = null;
         Drop(frames, first, frameInHand, DropCause.GroupOversize);
         if (_groupDroppedLog.Passes(_lastTime, _logIntervalTicks, out long suppressed))
         {

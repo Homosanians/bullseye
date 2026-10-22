@@ -13,10 +13,12 @@ public class LineLimitTests
         var time = new ManualTimeProvider(DateTimeOffset.UnixEpoch);
         var limit = new LineLimit();
 
+        Assert.True(limit.WouldPass(time, Interval));
         Assert.True(limit.Passes(time, Interval, out long first));
         Assert.Equal(0, first);
 
         time.Advance(TimeSpan.FromSeconds(10));
+        Assert.False(limit.WouldPass(time, Interval));
         Assert.False(limit.Passes(time, Interval, out _));
         time.Advance(TimeSpan.FromSeconds(49));
         Assert.False(limit.Passes(time, Interval, out _));
