@@ -22,7 +22,9 @@ import {
   type StreamTestResult,
 } from '../api/types';
 import { Button } from '../components/Button';
+import { Checkbox } from '../components/Checkbox';
 import { Icon } from '../components/Icon';
+import { InfoTip } from '../components/InfoTip';
 import { Modal, ModalActions } from '../components/Modal';
 import { Select } from '../components/Select';
 import { Status } from '../components/Status';
@@ -38,7 +40,16 @@ import {
 import { describeError, type ErrorMessage } from './errors';
 import { formatProfile, formatResolution } from './format';
 import { CertificateFacts } from './CertificateFacts';
+import { ManyStep } from './AdoptMany';
 import { LiveTile } from './LiveTile';
+import {
+  editableRanges,
+  listAddresses,
+  rangesProblem,
+  SCAN_CONFIRM_ABOVE,
+  scanTime,
+  splitRanges,
+} from './scanRanges';
 import { takeLinkLogin } from './streamLogin';
 import styles from './screens.module.css';
 
@@ -53,6 +64,8 @@ type Step =
   // A camera over HTTPS whose certificate the box does not know yet.
   | { name: 'trust'; cameraId: string; certificate: CameraCertificate; changed: boolean }
   | { name: 'manual' }
+  // Several found cameras adopted with one login (Task 53).
+  | { name: 'many'; cameras: DiscoveredCamera[] }
   | { name: 'roles'; adoption: Adoption; manual: boolean }
   // `from` is where Back goes: a camera added by address with one stream has no roles to assign.
   | { name: 'test'; adoption: Adoption; from: 'roles' | 'manual'; manual: boolean };
@@ -60,6 +73,11 @@ type Step =
 export interface AdoptModalProps {
   onClose: () => void;
   onAdopted: (device: Device) => void;
+  /**
+   * Devices adopted together from the found list. The window stays open for the cameras that
+   * failed; the page only adds the devices.
+   */
+  onAdoptedMany?: (devices: Device[]) => void;
 }
 
 export function Problem({
@@ -93,7 +111,7 @@ export function Problem({
   );
 }
 
-export function AdoptModal({ onClose, onAdopted }: AdoptModalProps) {
+export function AdoptModal({ onClose, onAdopted, onAdoptedMany }: AdoptModalProps) {
   const api = useApi();
   const [step, setStep] = useState<Step>({ name: 'find' });
   // The camera whose HTTPS certificate is being checked after it was picked: one at a time.
@@ -102,6 +120,10 @@ export function AdoptModal({ onClose, onAdopted }: AdoptModalProps) {
   const openAdoption = useRef<string | null>(null);
   // True once the modal is gone, for a login whose answer arrives after that.
   const closed = useRef(false);
+  // Cameras that failed in a batch and are adopted one by one: the ones after the camera in the flow.
+  const oneByOne = useRef<DiscoveredCamera[]>([]);
+  // True while those are being adopted, also for the last of them.
+  const fromBatch = useRef(false);
   // What was typed in the manual form, for coming back to it from the test. Never the password.
   const [manualDraft, setManualDraft] = useState<ManualDraft>(NO_DRAFT);
   // True when the form is shown again after a send: its password field is empty.
@@ -138,6 +160,13 @@ export function AdoptModal({ onClose, onAdopted }: AdoptModalProps) {
     setStep({ name: 'manual' });
   }
 
+  // The list again; cameras still waiting to be adopted one by one are forgotten.
+  function goFind() {
+    oneByOne.current = [];
+    fromBatch.current = false;
+    setStep({ name: 'find' });
+  }
+
   // An HTTPS camera's certificate to check: shown before any login is sent to it.
   function toTrust(problem: TrustableProblem) {
     setStep({
@@ -148,47 +177,73 @@ export function AdoptModal({ onClose, onAdopted }: AdoptModalProps) {
     });
   }
 
+  // A camera of the list, or the next of those adopted one by one.
+  function pick(camera: DiscoveredCamera) {
+    // A second pick while the first is checked would start a second probe.
+    if (checking !== null) return;
+    if (camera.secure !== true || camera.certificate) {
+      setStep({ name: 'login', camera });
+      return;
+    }
+    // An HTTPS camera found by discovery or a scan: its certificate is checked first,
+    // so that it is shown to trust before a login is typed for the camera.
+    setChecking(camera.id);
+    api
+      .probeCamera(
+        camera.port == null
+          ? { address: camera.address }
+          : { address: camera.address, port: camera.port },
+      )
+      .then(
+        (probed) => {
+          if (closed.current) return;
+          setChecking(null);
+          setStep({ name: 'login', camera: probed });
+        },
+        (error: unknown) => {
+          if (closed.current) return;
+          setChecking(null);
+          const certificate = trustable(error);
+          // Anything else is said by the login step, whose adoption meets it again.
+          if (certificate) toTrust(certificate);
+          else setStep({ name: 'login', camera });
+        },
+      );
+  }
+
   switch (step.name) {
     case 'find':
       return (
         <FindStep
           onClose={onClose}
           checking={checking}
-          onPick={(camera) => {
-            // A second pick while the first is checked would start a second probe.
-            if (checking !== null) return;
-            if (camera.secure !== true || camera.certificate) {
-              setStep({ name: 'login', camera });
-              return;
-            }
-            // An HTTPS camera found by discovery or a scan: its certificate is checked first,
-            // so that it is shown to trust before a login is typed for the camera.
-            setChecking(camera.id);
-            api
-              .probeCamera(
-                camera.port == null
-                  ? { address: camera.address }
-                  : { address: camera.address, port: camera.port },
-              )
-              .then(
-                (probed) => {
-                  if (closed.current) return;
-                  setChecking(null);
-                  setStep({ name: 'login', camera: probed });
-                },
-                (error: unknown) => {
-                  if (closed.current) return;
-                  setChecking(null);
-                  const certificate = trustable(error);
-                  // Anything else is said by the login step, whose adoption meets it again.
-                  if (certificate) toTrust(certificate);
-                  else setStep({ name: 'login', camera });
-                },
-              );
-          }}
+          onPick={pick}
           onCertificate={toTrust}
+          onMany={(selected) => {
+            setStep({ name: 'many', cameras: selected });
+          }}
           onManual={() => {
             setStep({ name: 'manual' });
+          }}
+        />
+      );
+    case 'many':
+      return (
+        <ManyStep
+          cameras={step.cameras}
+          onClose={onClose}
+          onAdopted={(devices) => {
+            onAdoptedMany?.(devices);
+          }}
+          onOneByOne={(failed) => {
+            const [first, ...rest] = failed;
+            if (!first) {
+              goFind();
+              return;
+            }
+            oneByOne.current = rest;
+            fromBatch.current = true;
+            pick(first);
           }}
         />
       );
@@ -199,7 +254,7 @@ export function AdoptModal({ onClose, onAdopted }: AdoptModalProps) {
           passwordGone={passwordGone}
           onClose={onClose}
           onBack={() => {
-            setStep({ name: 'find' });
+            goFind();
           }}
           onStarted={(adoption, draft) => {
             // As for a login that was answered after the modal closed.
@@ -244,7 +299,7 @@ export function AdoptModal({ onClose, onAdopted }: AdoptModalProps) {
           changed={step.changed}
           onClose={onClose}
           onBack={() => {
-            setStep({ name: 'find' });
+            goFind();
           }}
           onTrusted={(camera) => {
             setStep({ name: 'login', camera });
@@ -284,6 +339,16 @@ export function AdoptModal({ onClose, onAdopted }: AdoptModalProps) {
           }}
           onConfirmed={(device) => {
             openAdoption.current = null;
+            // Adopting a batch's failures one by one: on to the next of them, and back to the list after the last.
+            if (onAdoptedMany && (oneByOne.current.length > 0 || fromBatch.current)) {
+              onAdoptedMany([device]);
+              const next = oneByOne.current.shift();
+              if (next) pick(next);
+              else {
+                goFind();
+              }
+              return;
+            }
             onAdopted(device);
           }}
         />
@@ -402,6 +467,10 @@ export const MULTICAST_OFF =
 export const NETWORK_SCAN_NO_RANGE =
   'The network scan is on in Settings › Cameras › Finding cameras, but there is no network to scan: this box cannot tell which one the cameras are on. Set one there, or add a camera by its address.';
 
+/** What the scan section says when the box sees no LAN interface (a container on Docker's bridge). */
+export const CONTAINER_HINT =
+  'The box runs in a container and cannot see your network: give the network of the computer it runs on.';
+
 /** What the find step says while a picked HTTPS camera's certificate is being checked. */
 export const CHECKING_CERTIFICATE = "Checking the camera's certificate…";
 
@@ -424,9 +493,12 @@ const namesPort = (address: string) =>
   address.startsWith('[') ? /\]:\d*$/.test(address) : address.includes(':');
 
 function scanWords(scan: Scan): string {
+  if (scan.kind === 'network') {
+    const found = scan.cameras.length;
+    return `Scanning the network… ${scan.done.toLocaleString('en')} of ${scan.total.toLocaleString('en')} addresses, ${String(found)} ${found === 1 ? 'camera' : 'cameras'} found`;
+  }
   const percent = scan.total > 0 ? Math.floor((scan.done / scan.total) * 100) : 0;
-  const what = scan.kind === 'ports' ? "Scanning this camera's ports" : 'Scanning the network';
-  return `${what}… ${String(percent)} %`;
+  return `Scanning this camera's ports… ${String(percent)} %`;
 }
 
 function FindStep({
@@ -434,6 +506,7 @@ function FindStep({
   checking,
   onPick,
   onCertificate,
+  onMany,
   onManual,
 }: {
   onClose: () => void;
@@ -441,6 +514,8 @@ function FindStep({
   checking: string | null;
   onPick: (camera: DiscoveredCamera) => void;
   onCertificate: (problem: TrustableProblem) => void;
+  /** The ticked cameras of the list, to adopt together. */
+  onMany: (cameras: DiscoveredCamera[]) => void;
   onManual: () => void;
 }) {
   const api = useApi();
@@ -456,10 +531,18 @@ function FindStep({
   const [networkOpen, setNetworkOpen] = useState(false);
   const [range, setRange] = useState('');
   const [networks, setNetworks] = useState<ScanNetworks | null>(null);
+  // A scan of more than one /24 asks first: the summary, then "Edit ranges" if the user wants other ones.
+  const [confirming, setConfirming] = useState<'summary' | 'edit' | null>(null);
+  const [edited, setEdited] = useState('');
+  const [editedProblem, setEditedProblem] = useState<string | null>(null);
+  // The ids of the ticked cameras of the list.
+  const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
   const list = useRef<HTMLUListElement>(null);
   const addressField = useRef<HTMLInputElement>(null);
   // True while a scan this step started runs: leaving cancels it.
   const ownScan = useRef(false);
+  // False once the step is gone, for a scan whose start is answered after that.
+  const alive = useRef(true);
 
   // Settings › Finding cameras first: multicast discovery only when it is on, and
   // the network scan at once when that is on. The range offered is the one set there, else the
@@ -480,12 +563,15 @@ function FindStep({
       (known) => {
         if (!current) return;
         setNetworks(known);
-        setRange((typed) => (typed === '' ? (known.suggested ?? '') : typed));
+        // The range set in Settings, else the network the box is on; the first of its own
+        // networks when it sees a LAN interface and nothing was suggested.
+        const offered = known.suggested ?? (known.inContainer ? '' : (known.networks[0] ?? ''));
+        setRange((typed) => (typed === '' ? offered : typed));
         if (known.multicast === false) setDiscovery({ status: 'off' });
         else discover();
         if (known.scanOnOpen === true && known.suggested) {
           setNetworkOpen(true);
-          startScan({ kind: 'network', range: known.suggested });
+          requestScan(known.suggested);
         }
       },
       () => {
@@ -529,15 +615,16 @@ function FindStep({
   }, [api, scan, scanning]);
 
   // Leaving the step cancels the scan it started; nobody would see what it finds.
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
       if (ownScan.current) {
         ownScan.current = false;
         api.cancelScan().catch(() => undefined);
       }
-    },
-    [api],
-  );
+    };
+  }, [api]);
 
   // The dialog opens before the list exists, with the focus on the dialog itself.
   // When discovery ends, the focus goes to the first camera, or to the address field
@@ -588,6 +675,11 @@ function FindStep({
     setScan({ status: 'starting', kind: request.kind });
     api.startScan(request).then(
       (started) => {
+        if (!alive.current) {
+          // The window closed while the scan was starting: nobody will see it, so it is stopped.
+          if (started.state === 'running') api.cancelScan().catch(() => undefined);
+          return;
+        }
         ownScan.current = started.state === 'running';
         setScan({ status: started.state === 'running' ? 'running' : 'ended', scan: started });
       },
@@ -595,6 +687,13 @@ function FindStep({
         setScan({ status: 'failed', error });
       },
     );
+  }
+
+  /** "Scan my network": at once up to a /24, else after the user has seen what it covers. */
+  function requestScan(text: string) {
+    const addresses = listAddresses(text);
+    if (addresses !== null && addresses > SCAN_CONFIRM_ABOVE) setConfirming('summary');
+    else startScan({ kind: 'network', range: text });
   }
 
   function cancelScan() {
@@ -615,114 +714,286 @@ function FindStep({
   const noneByMulticast = discovered?.length === 0;
   const networkShown = networkOpen || noneByMulticast || discovery.status === 'off';
   const busy = scan.status === 'running' || scan.status === 'starting';
+  const pickedCount = cameras?.filter((one) => ticked.has(one.id)).length ?? 0;
+  const foundHeading = useId();
+  const addressHeading = useId();
+  const scanHeading = useId();
+  const manualHeading = useId();
+
+  if (confirming !== null) {
+    const addresses = listAddresses(range) ?? 0;
+    const close = () => {
+      setConfirming(null);
+    };
+    if (confirming === 'edit') {
+      return (
+        <Modal title="Edit ranges" onClose={close}>
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              const problem = rangesProblem(edited);
+              setEditedProblem(problem);
+              if (problem !== null) return;
+              setConfirming(null);
+              setRange(edited);
+              startScan({ kind: 'network', range: edited });
+            }}
+          >
+            <p className={`${styles.intro} ${styles.textSm}`}>
+              Give the networks the cameras are on, separated by commas.
+            </p>
+            <TextInput
+              label="Ranges to scan"
+              labelAfter={
+                <InfoTip about="the ranges to scan" placement="bottom" align="start">
+                  Private networks such as 192.168.1.0/24, at most a /16 each and 65536 addresses
+                  together. The first is this box’s own /24; the others hold cameras already found
+                  or adopted.
+                </InfoTip>
+              }
+              name="scan-ranges"
+              autoComplete="off"
+              {...MACHINE_TEXT}
+              value={edited}
+              error={editedProblem ?? undefined}
+              onChange={(event) => {
+                setEdited(event.target.value);
+                setEditedProblem(null);
+              }}
+            />
+            <ModalActions>
+              <Button
+                block
+                onClick={() => {
+                  setConfirming('summary');
+                }}
+              >
+                Back
+              </Button>
+              <Button variant="primary" block type="submit">
+                Scan
+              </Button>
+            </ModalActions>
+          </form>
+        </Modal>
+      );
+    }
+    return (
+      <Modal title="Scan this network?" onClose={close}>
+        <p className={`${styles.intro} ${styles.textSm}`}>
+          This covers {addresses.toLocaleString('en')} addresses, which takes up to{' '}
+          {scanTime(addresses)}. Cameras appear as they are found, and the scan can be cancelled at
+          any time.
+        </p>
+        <ul className={styles.manyList} aria-label="Ranges to scan">
+          {splitRanges(range).map((one) => (
+            <li key={one}>{one}</li>
+          ))}
+        </ul>
+        <ModalActions>
+          <Button block onClick={close}>
+            Cancel
+          </Button>
+          <Button
+            block
+            onClick={() => {
+              setEdited(editableRanges(networks?.networks ?? [], networks?.cameraNetworks ?? []));
+              setEditedProblem(null);
+              setConfirming('edit');
+            }}
+          >
+            Edit ranges
+          </Button>
+          <Button
+            variant="primary"
+            block
+            onClick={() => {
+              setConfirming(null);
+              startScan({ kind: 'network', range: range.trim() });
+            }}
+          >
+            Scan all
+          </Button>
+        </ModalActions>
+      </Modal>
+    );
+  }
 
   return (
     <Modal title="Add camera" onClose={onClose} initialFocus="dialog">
       <p className={`${styles.intro} ${styles.textSm}`}>
-        Cameras found on your network that are not adopted yet. Choose one to adopt it.
+        Choose a camera found on your network to adopt it, or tick several to adopt them together.
       </p>
-      <Status className={styles.message}>
-        {discovery.status === 'looking' ? 'Looking for cameras…' : null}
-      </Status>
-      {discovery.status === 'failed' && <Problem message={describeError(discovery.error)} />}
-      {cameras?.length === 0 && <p className={styles.message}>No new cameras were found.</p>}
-      {noneByMulticast && <p className={`${styles.wizardNote} ${styles.textSm}`}>{NO_MULTICAST}</p>}
-      {discovery.status === 'off' && (
-        <p className={`${styles.wizardNote} ${styles.textSm}`}>{MULTICAST_OFF}</p>
-      )}
-      {networks?.networkScan === true && !networks.suggested && (
-        <p className={`${styles.wizardNote} ${styles.textSm}`}>{NETWORK_SCAN_NO_RANGE}</p>
-      )}
-      <Status className={styles.message}>{checking !== null ? CHECKING_CERTIFICATE : null}</Status>
-      {cameras && cameras.length > 0 && (
-        <ul ref={list} className={styles.cameraList} aria-label="Cameras found">
-          {cameras.map((camera) => (
-            <li key={camera.id}>
-              <button
-                type="button"
-                className={styles.cameraRow}
+      <section className={styles.wizardSection} aria-labelledby={foundHeading}>
+        <h3 id={foundHeading} className={styles.wizardHeading}>
+          Found
+        </h3>
+        <Status className={styles.message}>
+          {discovery.status === 'looking' ? 'Looking for cameras…' : null}
+        </Status>
+        {discovery.status === 'failed' && <Problem message={describeError(discovery.error)} />}
+        {cameras?.length === 0 && <p className={styles.message}>No new cameras were found.</p>}
+        {noneByMulticast && (
+          <p className={`${styles.wizardNote} ${styles.textSm}`}>{NO_MULTICAST}</p>
+        )}
+        {discovery.status === 'off' && (
+          <p className={`${styles.wizardNote} ${styles.textSm}`}>{MULTICAST_OFF}</p>
+        )}
+        {networks?.networkScan === true && !networks.suggested && (
+          <p className={`${styles.wizardNote} ${styles.textSm}`}>{NETWORK_SCAN_NO_RANGE}</p>
+        )}
+        <Status className={styles.message}>
+          {checking !== null ? CHECKING_CERTIFICATE : null}
+        </Status>
+        {cameras && cameras.length > 0 && (
+          <>
+            <div className={styles.selectAll}>
+              <Checkbox
+                label="Select all"
+                checked={pickedCount === cameras.length}
+                indeterminate={pickedCount > 0 && pickedCount < cameras.length}
                 disabled={checking !== null}
-                aria-busy={checking === camera.id}
-                onClick={() => {
-                  onPick(camera);
+                onChange={(event) => {
+                  setTicked(
+                    event.target.checked ? new Set(cameras.map((one) => one.id)) : new Set(),
+                  );
                 }}
-              >
-                <Icon icon={Cctv} />
-                {camera.name}
-                <span className={styles.cameraRowEnd}>
-                  {camera.port != null && camera.port !== 80
-                    ? `${camera.address}:${String(camera.port)}`
-                    : camera.address}
-                </span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
+              />
+            </div>
+            <ul ref={list} className={styles.cameraList} aria-label="Cameras found">
+              {cameras.map((camera) => (
+                <li key={camera.id} className={styles.cameraItem}>
+                  <Checkbox
+                    label={<span className="sr-only">Select {camera.name}</span>}
+                    checked={ticked.has(camera.id)}
+                    disabled={checking !== null}
+                    onChange={(event) => {
+                      setTicked((was) => {
+                        const next = new Set(was);
+                        if (event.target.checked) next.add(camera.id);
+                        else next.delete(camera.id);
+                        return next;
+                      });
+                    }}
+                  />
+                  <button
+                    type="button"
+                    className={styles.cameraRow}
+                    disabled={checking !== null}
+                    aria-busy={checking === camera.id}
+                    onClick={() => {
+                      onPick(camera);
+                    }}
+                  >
+                    <Icon icon={Cctv} />
+                    {camera.name}
+                    <span className={styles.cameraRowEnd}>
+                      {camera.port != null && camera.port !== 80
+                        ? `${camera.address}:${String(camera.port)}`
+                        : camera.address}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+            {pickedCount > 0 && (
+              <div className={styles.manyBar}>
+                <Button
+                  variant="primary"
+                  block
+                  disabled={checking !== null}
+                  onClick={() => {
+                    onMany(cameras.filter((one) => ticked.has(one.id)));
+                  }}
+                >
+                  {`Adopt ${String(pickedCount)} ${pickedCount === 1 ? 'camera' : 'cameras'}`}
+                </Button>
+              </div>
+            )}
+          </>
+        )}
+      </section>
 
       {/* Discovery is multicast and stops at the subnet (and at a container's bridge); an address reaches further. */}
-      <form className={styles.addByAddress} onSubmit={probe}>
-        <TextInput
-          ref={addressField}
-          label="Add by address"
-          name="camera-address"
-          placeholder="IP address or host name"
-          autoComplete="off"
-          {...MACHINE_TEXT}
-          value={address}
-          onChange={(event) => {
-            setAddress(event.target.value);
-          }}
-        />
-        <TextInput
-          label="Port (optional)"
-          name="camera-port"
-          className={styles.portField}
-          inputMode="numeric"
-          autoComplete="off"
-          {...MACHINE_TEXT}
-          value={port}
-          error={portError ?? undefined}
-          onChange={(event) => {
-            setPort(event.target.value);
-            setPortError(null);
-          }}
-        />
-        <Button type="submit" disabled={address.trim() === '' || probing}>
-          Find
-        </Button>
-      </form>
-      <p className={`${styles.wizardHint} ${styles.textSm}`}>
-        A port may be given here or as address:port. Without one, the usual ONVIF ports are tried.
-      </p>
-      <Status className={styles.message}>{probing ? 'Trying the camera’s ports…' : null}</Status>
-      {probeError !== null && <Problem message={describeError(probeError)} />}
-      {unanswered !== null && !busy && (
-        <div className={styles.scanOffer}>
-          <Button
-            onClick={() => {
-              startScan({ kind: 'ports', address: unanswered });
+      <section className={styles.wizardSection} aria-labelledby={addressHeading}>
+        <h3 id={addressHeading} className={styles.wizardHeading}>
+          By address
+        </h3>
+        <form className={styles.addByAddress} onSubmit={probe}>
+          <TextInput
+            ref={addressField}
+            label="Add by address"
+            labelAfter={
+              <InfoTip about="the camera address" placement="bottom" align="start">
+                A port may be given here or as address:port. Without one, the usual ONVIF ports are
+                tried.
+              </InfoTip>
+            }
+            name="camera-address"
+            placeholder="IP address or host name"
+            autoComplete="off"
+            {...MACHINE_TEXT}
+            value={address}
+            onChange={(event) => {
+              setAddress(event.target.value);
             }}
-          >
-            Scan this camera’s ports
+          />
+          <TextInput
+            label="Port (optional)"
+            name="camera-port"
+            className={styles.portField}
+            inputMode="numeric"
+            autoComplete="off"
+            {...MACHINE_TEXT}
+            value={port}
+            error={portError ?? undefined}
+            onChange={(event) => {
+              setPort(event.target.value);
+              setPortError(null);
+            }}
+          />
+          <Button type="submit" disabled={address.trim() === '' || probing}>
+            Find
           </Button>
-          <span className={`${styles.wizardHint} ${styles.textSm}`}>
-            Tries every port of the camera. Takes up to about 2 minutes.
-          </span>
-        </div>
-      )}
+        </form>
+        <Status className={styles.message}>{probing ? 'Trying the camera’s ports…' : null}</Status>
+        {probeError !== null && <Problem message={describeError(probeError)} />}
+        {unanswered !== null && !busy && (
+          <div className={styles.scanOffer}>
+            <Button
+              onClick={() => {
+                startScan({ kind: 'ports', address: unanswered });
+              }}
+            >
+              Scan this camera’s ports
+            </Button>
+            <span className={`${styles.wizardHint} ${styles.textSm}`}>
+              Tries every port of the camera. Takes up to about 2 minutes.
+            </span>
+          </div>
+        )}
+      </section>
 
-      <div className={styles.wizardAlternative}>
+      <section className={styles.wizardSection} aria-labelledby={scanHeading}>
+        <h3 id={scanHeading} className={styles.wizardHeading}>
+          Scan
+        </h3>
         {networkShown ? (
           <form
             className={styles.addByAddress}
             onSubmit={(event) => {
               event.preventDefault();
-              if (range.trim() !== '') startScan({ kind: 'network', range: range.trim() });
+              if (range.trim() !== '') requestScan(range.trim());
             }}
           >
             <TextInput
               label="Network to scan"
+              labelAfter={
+                <InfoTip about="scanning" placement="bottom" align="start">
+                  A private network such as 192.168.1.0/24, at most a /16. Several may be separated
+                  by commas.
+                </InfoTip>
+              }
               name="scan-range"
               placeholder="192.168.1.0/24"
               autoComplete="off"
@@ -746,44 +1017,42 @@ function FindStep({
             Scan my network
           </Button>
         )}
-        {networkShown && (
-          <p className={`${styles.wizardHint} ${styles.textSm}`}>
-            A private network such as 192.168.1.0/24, at most a /22.
-            {networks?.inContainer
-              ? ' The box runs in a container and cannot see your network: give the network of the computer it runs on.'
-              : ''}
-          </p>
+        {networkShown && networks?.inContainer === true && (
+          <p className={`${styles.wizardHint} ${styles.textSm}`}>{CONTAINER_HINT}</p>
         )}
-      </div>
 
-      <Status className={styles.message}>
-        {scan.status === 'starting'
-          ? 'Starting the scan…'
-          : scan.status === 'running'
-            ? scanWords(scan.scan)
-            : scan.status === 'ended'
-              ? scan.scan.message
-              : null}
-      </Status>
-      {scan.status === 'running' && (
-        <div className={styles.scanOffer}>
-          <progress
-            className={styles.scanProgress}
-            aria-label="Scan progress"
-            value={scan.scan.done}
-            max={Math.max(scan.scan.total, 1)}
-          />
-          <Button onClick={cancelScan}>Cancel scan</Button>
-        </div>
-      )}
-      {scan.status === 'failed' && <Problem message={describeError(scan.error)} />}
+        <Status className={styles.message}>
+          {scan.status === 'starting'
+            ? 'Starting the scan…'
+            : scan.status === 'running'
+              ? scanWords(scan.scan)
+              : scan.status === 'ended'
+                ? scan.scan.message
+                : null}
+        </Status>
+        {scan.status === 'running' && (
+          <div className={styles.scanOffer}>
+            <progress
+              className={styles.scanProgress}
+              aria-label="Scan progress"
+              value={scan.scan.done}
+              max={Math.max(scan.scan.total, 1)}
+            />
+            <Button onClick={cancelScan}>Cancel scan</Button>
+          </div>
+        )}
+        {scan.status === 'failed' && <Problem message={describeError(scan.error)} />}
+      </section>
 
       {/* A way of its own, apart from the address form above it. */}
-      <div className={styles.wizardAlternative}>
+      <section className={styles.wizardSection} aria-labelledby={manualHeading}>
+        <h3 id={manualHeading} className={styles.wizardHeading}>
+          Without ONVIF
+        </h3>
         <Button block onClick={onManual}>
           Camera without ONVIF
         </Button>
-      </div>
+      </section>
 
       <ModalActions>
         <Button block onClick={onClose}>

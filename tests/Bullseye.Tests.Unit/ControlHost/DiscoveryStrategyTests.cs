@@ -91,10 +91,12 @@ public sealed class DiscoveryStrategyTests
     }
 
     [Fact]
-    public async Task The_range_is_prefilled_from_the_certificate_addresses_when_none_is_set()
+    public async Task The_range_is_prefilled_from_the_certificate_addresses_when_none_is_set_and_no_lan_interface_is_visible()
     {
-        (ControlHostFixture host, _) = await HostAsync(options => options with { CertificateAddresses = [IPAddress.Parse("192.168.40.12")] });
-        await using ControlHostFixture owned = host;
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync(
+            services => services.AddSingleton(new ScanNetworkFacts(() => [IPAddress.Parse("172.18.0.3")], InContainer: true)),
+            options: options => options with { CertificateAddresses = [IPAddress.Parse("192.168.40.12")] });
+        await host.SignInAsync();
         Assert.Equal(HttpStatusCode.OK, (await SaveAsync(host, new() { ["discovery.network_scan"] = true })).Status);
 
         (_, JsonElement networks, _) = await SendAsync(host.Client, HttpMethod.Get, "discovery/networks");

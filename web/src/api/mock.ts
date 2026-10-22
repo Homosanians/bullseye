@@ -250,13 +250,13 @@ function nothingOn(ports: number[]): string {
 /** A private IPv4 address of the kinds the mock knows. */
 const isPrivate = (address: string) => /^(10|192\.168|172\.(1[6-9]|2\d|3[01]))\./.test(address);
 
-/** The /24 to /22 network of a range such as "10.0.8.0/24", or null. */
+/** The /16 to /32 network of a range such as "10.0.8.0/24", or null. */
 function parseRange(range: string): { base: number; prefix: number } | null {
   const match = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?:\/(\d{1,2}))?$/.exec(range.trim());
   if (!match) return null;
   const parts = match.slice(1, 5).map(Number);
   const prefix = match[5] === undefined ? 24 : Number(match[5]);
-  if (parts.some((part) => part > 255) || prefix < 22 || prefix > 32) return null;
+  if (parts.some((part) => part > 255) || prefix < 16 || prefix > 32) return null;
   if (!isPrivate(parts.join('.'))) return null;
   const number = parts.reduce((sum, part) => sum * 256 + part, 0);
   const size = 2 ** (32 - prefix);
@@ -910,6 +910,7 @@ export function createMockControlPlane(now: number = Date.now()): MockControlPla
       return ok(200, {
         suggested: typeof range === 'string' && range !== '' ? range : '10.0.8.0/24',
         networks: ['172.18.0.0/24'],
+        cameraNetworks: ['10.0.8.0/24'],
         inContainer: true,
         multicast: settingsStore.globalValue('discovery.multicast') !== false,
         scanOnOpen: settingsStore.globalValue('discovery.network_scan') === true,
@@ -952,28 +953,30 @@ export function createMockControlPlane(now: number = Date.now()): MockControlPla
         };
         return ok(202, scanView());
       }
-      const range = parseRange(request.range ?? '');
-      if (!range) {
+      const listed = (request.range ?? '').split(',').map((part) => part.trim());
+      const ranges = listed.map(parseRange);
+      const addresses = ranges.reduce((sum, one) => sum + (one ? 2 ** (32 - one.prefix) : 0), 0);
+      if (ranges.some((one) => !one) || listed.length > 16 || addresses > 65536) {
         return invalid('The request cannot be used as it is', [
           {
             path: 'range',
             message:
-              'Give a private IPv4 network such as 192.168.1.0/24, at most a /22 (1024 addresses).',
+              'Give a private IPv4 network such as 192.168.1.0/24, or several separated by commas. Each is at most a /16 (65536 addresses), and together they cover at most 65536.',
           },
         ]);
       }
       const found = notAdopted().filter(
         (camera) =>
           !camera.discoverable &&
-          inRange(camera.address, range) &&
+          ranges.some((one) => one && inRange(camera.address, one)) &&
           MOCK_KNOWN_PORTS.includes(camera.port),
       );
-      const size = 2 ** (32 - range.prefix);
+      const size = addresses;
       scan = {
         kind: 'network',
         state: 'running',
         done: 0,
-        total: range.prefix >= 31 ? size : size - 2,
+        total: Math.max(size - 2 * ranges.length, 1),
         cameras: [],
         message: null,
         openPorts: null,
@@ -981,7 +984,7 @@ export function createMockControlPlane(now: number = Date.now()): MockControlPla
         found,
         result:
           found.length === 0
-            ? `No ONVIF camera answered among ${String(size - 2)} addresses.`
+            ? `No ONVIF camera answered among ${String(size - 2 * ranges.length)} addresses.`
             : found.length === 1
               ? 'Found 1 camera.'
               : `Found ${String(found.length)} cameras.`,
@@ -1161,7 +1164,7 @@ export function createMockControlPlane(now: number = Date.now()): MockControlPla
       });
     },
 
-    'POST adoptions/{id}/confirm': (_request, id) => {
+    'POST adoptions/{id}/confirm': (request, id) => {
       const adoption = adoptions.get(id);
       if (!adoption) return missing();
       const measured = tested.get(id);
@@ -1176,8 +1179,9 @@ export function createMockControlPlane(now: number = Date.now()): MockControlPla
         return problem(409, 'The camera is a device already', { type: PROBLEM_CAMERA_EXISTS });
       }
       // The device id is a slug of the name, numbered on collision (D17), for both ways in.
-      const deviceId = uniqueId(camera.name, (taken) => devices.some((d) => d.id === taken));
-      const created = device(deviceId, camera.name, camera.model, camera.address, {
+      const storedName = request?.name?.trim() || camera.name;
+      const deviceId = uniqueId(storedName, (taken) => devices.some((d) => d.id === taken));
+      const created = device(deviceId, storedName, camera.model, camera.address, {
         streams: measured.map((result) => ({
           role: result.role,
           state: 'receiving',

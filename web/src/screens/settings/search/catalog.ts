@@ -395,7 +395,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     key: 'discovery.network_scan_range',
     card: 'cameras.finding',
     label: 'Network to scan',
-    help: "A private network such as 192.168.1.0/24, at most a /22. Empty: the box's own network, or the one of its address in BULLSEYE_CERT_ADDRESSES.",
+    help: "A private network such as 192.168.1.0/24, at most a /16; several may be separated by commas. Empty: the box's own network, or the one of its address in BULLSEYE_CERT_ADDRESSES.",
     keywords: ['cidr', 'subnet', 'ip range', 'lan', 'network range'],
   },
   {

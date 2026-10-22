@@ -317,7 +317,7 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
     fallback: SETTING_DEFAULTS['discovery.network_scan_range'] ?? null,
     unit: 'network',
     description:
-      "The private network the scan covers, at most a /22; empty means the box's own network.",
+      "The private network the scan covers, at most a /16, or several separated by commas; empty means the box's own network.",
     check: (value) =>
       value === '' || (typeof value === 'string' && isScanRange(value))
         ? null
@@ -345,17 +345,35 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
 
 /** The server's words for a scan range it would not scan (`SettingsValidator.NetworkScanRangeRule`). */
 export const NETWORK_SCAN_RANGE_RULE =
-  "Give a private IPv4 network such as 192.168.1.0/24, at most a /22 (1024 addresses), or leave it empty for the box's own network.";
+  "Give a private IPv4 network such as 192.168.1.0/24 (at most a /16), or several separated by commas, together at most 65536 addresses; or leave it empty for the box's own network.";
 
-/** A private IPv4 network of /22 to /32 (an address alone is its /24), as the scan takes one. */
-export function isScanRange(text: string): boolean {
+/** The most addresses a list of ranges covers, and the most ranges in it. */
+export const SCAN_MAX_ADDRESSES = 65536;
+export const SCAN_MAX_RANGES = 16;
+
+/** The addresses of a private IPv4 network of /16 to /32 (an address alone is its /24), or null. */
+function rangeSize(text: string): number | null {
   const match = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?:\/(\d{1,2}))?$/.exec(text);
-  if (!match) return false;
+  if (!match) return null;
   const parts = match.slice(1, 5).map(Number);
   const prefix = match[5] === undefined ? 24 : Number(match[5]);
-  if (parts.some((part) => part > 255) || prefix < 22 || prefix > 32) return false;
+  if (parts.some((part) => part > 255) || prefix < 16 || prefix > 32) return null;
   const [a = 0, b = 0] = parts;
-  return a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
+  const private4 = a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
+  return private4 ? 2 ** (32 - prefix) : null;
+}
+
+/** A private IPv4 network, or a comma-separated list of them, as the scan takes it. */
+export function isScanRange(text: string): boolean {
+  const parts = text.split(',').map((part) => part.trim());
+  if (parts.length > SCAN_MAX_RANGES || text.length > 256) return false;
+  let total = 0;
+  for (const part of new Set(parts)) {
+    const size = rangeSize(part);
+    if (size === null) return false;
+    total += size;
+  }
+  return total <= SCAN_MAX_ADDRESSES;
 }
 
 const known = (path: string) => MOCK_SETTINGS.find((setting) => setting.path === path);

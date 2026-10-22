@@ -757,6 +757,24 @@ export function Devices({
           onClose={() => {
             setAdopting(false);
           }}
+          onAdoptedMany={(devices) => {
+            // The window stays open: cameras that failed may be tried again from it.
+            const last = devices[devices.length - 1];
+            if (last) setAdded(last);
+            setLoad((previous) =>
+              previous.status === 'ready'
+                ? {
+                    ...previous,
+                    devices: [
+                      ...previous.devices,
+                      ...devices.filter(
+                        (one) => !previous.devices.some((known) => known.id === one.id),
+                      ),
+                    ],
+                  }
+                : previous,
+            );
+          }}
           onAdopted={(device) => {
             setAdopting(false);
             setAdded(device);
