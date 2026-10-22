@@ -1,4 +1,4 @@
-import { useId, useState, type CSSProperties } from 'react';
+import { useId, useState, type CSSProperties, type ReactNode } from 'react';
 import { cx } from './cx';
 import styles from './UsageBar.module.css';
 
@@ -10,6 +10,8 @@ export interface UsageSegment {
   color: string;
   /** Drawn hatched: space that is there but kept free on purpose. */
   hatched?: boolean;
+  /** More about the segment, read out and shown in the popover under its figure: a camera's high and low split. */
+  detail?: string;
 }
 
 export interface UsageBarProps {
@@ -20,6 +22,8 @@ export interface UsageBarProps {
   marker?: { value: number; label: string };
   /** How a value is written in the legend and the popover: "1.2 TB". */
   format: (value: number) => string;
+  /** Shown at the right end of the legend line: "Oldest recording: 7 hours ago". */
+  legendEnd?: ReactNode;
   className?: string;
 }
 
@@ -29,13 +33,16 @@ export interface UsageBarProps {
  * the same breakdown. The bar is a button (one tab stop) whose name says the whole breakdown;
  * it opens the popover on focus and toggles it on a press, and the popover repeats it for the eye.
  */
-export function UsageBar({ label, segments, marker, format, className }: UsageBarProps) {
+export function UsageBar({ label, segments, marker, format, legendEnd, className }: UsageBarProps) {
   const popoverId = useId();
   const [open, setOpen] = useState(false);
   const total = segments.reduce((sum, segment) => sum + Math.max(0, segment.value), 0);
   const share = (value: number) => (total > 0 ? (Math.max(0, value) / total) * 100 : 0);
   const entries = [
-    ...segments.map((segment) => `${segment.label} ${format(segment.value)}`),
+    ...segments.map(
+      (segment) =>
+        `${segment.label} ${format(segment.value)}${segment.detail ? ` (${segment.detail})` : ''}`,
+    ),
     ...(marker ? [`${marker.label} ${format(marker.value)}`] : []),
   ];
 
@@ -98,6 +105,7 @@ export function UsageBar({ label, segments, marker, format, className }: UsageBa
               />
               <span>{segment.label}</span>
               <span className={styles.figure}>{format(segment.value)}</span>
+              {segment.detail && <span className={styles.detail}>{segment.detail}</span>}
             </div>
           ))}
           {marker && (
@@ -125,6 +133,7 @@ export function UsageBar({ label, segments, marker, format, className }: UsageBa
             {marker.label}: {format(marker.value)}
           </li>
         )}
+        {legendEnd && <li className={styles.legendEnd}>{legendEnd}</li>}
       </ul>
     </div>
   );

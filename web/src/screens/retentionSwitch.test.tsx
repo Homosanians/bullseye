@@ -85,7 +85,7 @@ test('choosing Fixed days asks nothing when no footage is older than the days', 
 test('a camera that has its own share keeps it in the estimate the slider gives', async () => {
   const box = createMockControlPlane();
   renderSettings(box);
-  const before = (await within(await retention()).findByText(/^High quality ≈/)).textContent;
+  const before = (await within(await retention()).findAllByText(/^About /))[0]?.textContent;
   cleanup();
 
   await createApiClient({ fetch: box.fetch }).updateCameraSettings('gate', {
@@ -95,7 +95,7 @@ test('a camera that has its own share keeps it in the estimate the slider gives'
   const again = await retention();
 
   await waitFor(() => {
-    expect(within(again).getByText(/^High quality ≈/).textContent).not.toBe(before);
+    expect(within(again).getAllByText(/^About /)[0]?.textContent).not.toBe(before);
   });
 });
 
@@ -122,5 +122,8 @@ test('the camera panel counts what applies under the strategy, and offers to res
   await waitFor(() => {
     expect(within(panel).queryByText(/not used now/)).toBeNull();
   });
-  expect(within(form).getByRole('slider', { name: 'History or quality' })).toHaveValue('70');
+  expect(within(form).getByRole('slider', { name: 'History or quality' })).toHaveAttribute(
+    'aria-valuenow',
+    '70',
+  );
 });

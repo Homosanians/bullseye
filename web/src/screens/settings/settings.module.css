@@ -347,30 +347,126 @@
 
 /* ---------- Automatic retention ---------- */
 
-/* The slider between "Longer history" and "Higher quality", with the live estimate under it. */
-.balance {
+/* The storage overview line: a bar coloured by quality or by camera, with a toggle above it. */
+.overview {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
   width: 100%;
-  min-width: 0;
-  max-width: 28rem;
 }
 
-.balanceEnds {
+.overviewRow {
+  padding: var(--space-3) 0;
+}
+
+.overviewHead {
   display: flex;
-  justify-content: space-between;
-  gap: var(--space-3);
+  justify-content: flex-end;
+}
+
+/* The split between high and low quality, and the estimates beside it. */
+.splitBlock {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  width: 100%;
+  min-width: 0;
+}
+
+.splitCompact {
+  width: 100%;
+  min-width: 0;
+}
+
+.estimates {
+  display: flex;
+  flex: 1;
+  gap: 0;
+  min-width: 0;
+  max-width: 20rem;
+  height: 200px;
+}
+
+.connectors {
+  flex: none;
+  width: 24px;
+  height: 200px;
+  fill: none;
+  stroke: var(--color-border-control);
+  stroke-width: 1px;
+}
+
+.cards {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+
+.estimate {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(var(--card-center) - 28px);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  height: 56px;
+  padding: 0 var(--space-3);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-surface-page);
+}
+
+.estimateName {
   color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
 }
 
-.preview {
-  margin: 0;
+.estimateValue {
   color: var(--color-text-primary);
+  font-size: var(--font-size-lg);
   font-weight: var(--font-weight-bold);
+  line-height: var(--line-height-lg);
 }
 
-/* The rows that do not apply while another strategy is chosen: still there, greyed, and not editable. */
+.estimateHint {
+  color: var(--color-text-tertiary-small);
+  font-size: var(--font-size-sm);
+}
+
+@media (max-width: 599px) {
+  /* The bar goes flat above the cards, which stack. */
+  .splitBlock {
+    flex-direction: column;
+    gap: var(--space-3);
+  }
+
+  .estimates {
+    flex-direction: column;
+    height: auto;
+    width: 100%;
+    max-width: none;
+  }
+
+  .connectors {
+    display: none;
+  }
+
+  .cards {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+  }
+
+  .estimate {
+    position: static;
+    height: auto;
+    min-height: 56px;
+    padding: var(--space-2) var(--space-3);
+  }
+}
+
+/* The fixed-day rows while the retention is automatic: in a disclosure, not editable. */
 .notApplied {
   min-width: 0;
   margin: 0;
@@ -379,10 +475,26 @@
   opacity: 0.55;
 }
 
-.notAppliedNote {
+.retentionNote {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
   margin: 0;
-  padding: var(--space-3) var(--space-5) 0;
-  color: var(--color-text-secondary);
+  padding: var(--space-3) 0 var(--space-2);
+  color: var(--color-text-tertiary-small);
+  font-size: var(--font-size-sm);
+}
+
+.retentionNote svg {
+  flex: none;
+}
+
+/* Under the card's rows, quiet: nothing to do with it while the retention is automatic. */
+.retentionQuiet {
+  margin: 0;
+  padding: 0 0 var(--space-3);
+  color: var(--color-text-tertiary-small);
+  font-size: var(--font-size-sm);
 }
 
 .historyTable {
