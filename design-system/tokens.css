@@ -60,6 +60,7 @@
   --color-status-danger: #f03c3e;
   --color-status-warning: #f5a623;
   --color-status-neutral: #c0c0c0;        /* idle dot: nothing there, not checked */
+  --color-status-info: #006fff;           /* a camera connecting: in progress, nothing wrong */
   --color-danger-fill: #c42b2d;           /* destructive confirm button; white text passes 5.6:1 */
 
   /* ---------- Colour: chart series ---------- */
@@ -213,6 +214,7 @@
     --color-accent-line: #1d4f99;
     --color-focus-ring: #4d9bff;
     --color-status-neutral: #5d6066;
+    --color-status-info: #4d9bff;
     --color-chart-grid: #2a2c30;
     --color-chart-axis-text: #8e9196;
     --color-scrim: rgba(0, 0, 0, 0.72);
@@ -259,6 +261,7 @@
   --color-accent-line: #1d4f99;
   --color-focus-ring: #4d9bff;
   --color-status-neutral: #5d6066;
+  --color-status-info: #4d9bff;
   --color-chart-grid: #2a2c30;
   --color-chart-axis-text: #8e9196;
   --color-scrim: rgba(0, 0, 0, 0.72);

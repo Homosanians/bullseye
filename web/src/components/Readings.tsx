@@ -11,7 +11,7 @@ export interface Reading {
   /** Short words: "Online", "Recording always", "No events yet". */
   text: ReactNode;
   /** Colour for a reading that carries meaning (a camera offline); the words say it too. */
-  tone?: 'success' | 'warning' | 'danger';
+  tone?: 'success' | 'info' | 'muted' | 'warning' | 'danger';
 }
 
 /**

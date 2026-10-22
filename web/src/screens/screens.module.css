@@ -1099,11 +1099,15 @@
   color: var(--color-text-success);
 }
 
-.cardState[data-state='offline'] .cardStateCount {
+.cardState[data-state='unreachable'] .cardStateCount {
+  color: var(--color-text-tertiary-small);
+}
+
+.cardState[data-state='needsAttention'] .cardStateCount {
   color: var(--color-text-danger);
 }
 
-.cardState[data-state='attention'] .cardStateCount {
+.cardState[data-state='alerts'] .cardStateCount {
   color: var(--color-text-warning);
 }
 
