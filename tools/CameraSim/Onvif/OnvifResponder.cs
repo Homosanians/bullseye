@@ -104,6 +104,7 @@ public sealed class OnvifResponder(SimulatedCamera camera, TimeProvider time)
                 + ServiceEntry(MediaWsdl, Service(services, "media"), 2)
                 + ServiceEntry(Media2Wsdl, Service(services, "media2"), 1)
                 + "</tds:GetServicesResponse>"),
+            "GetProfiles" when camera.RefusesFirstMediaService => NotSupported(name),
             "GetProfiles" => Ok("<trt:GetProfilesResponse>" + string.Concat(camera.Profiles.Select(Profile)) + "</trt:GetProfilesResponse>"),
             "GetStreamUri" => camera.Profiles.FirstOrDefault(profile => profile.Token == token) is { } profile
                 ? Ok($"<trt:GetStreamUriResponse><trt:MediaUri><tt:Uri>rtsp://{(camera.StreamUserInfo is { } login ? Escape(login) + "@" : string.Empty)}{Escape(host)}:{RtspPort.ToString(CultureInfo.InvariantCulture)}/{Escape(profile.RtspPath)}</tt:Uri>"

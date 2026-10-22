@@ -61,10 +61,11 @@ export function formatResolution(profile: Pick<StreamProfile, 'width' | 'height'
 
 /** "H.265, 3840×2160, 20 fps", leaving out what the camera did not say. */
 export function formatProfile(profile: StreamProfile): string {
-  const parts = [
-    profile.codec,
+  const known = [
     profile.width === null || profile.height === null ? null : formatResolution(profile),
     profile.frameRate === null ? null : `${profile.frameRate} fps`,
   ].filter((part): part is string => part !== null);
-  return parts.length > 0 ? parts.join(', ') : 'Not reported by the camera';
+  if (profile.codec === null && known.length === 0) return 'Not reported by the camera';
+  // A profile that does not say its codec is offered all the same, and is the last choice for main and sub.
+  return [profile.codec ?? 'codec not reported', ...known].join(', ');
 }

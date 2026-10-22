@@ -27,6 +27,13 @@ internal static class OnvifSim
     public static Uri DeviceService(int offset) =>
         new UriBuilder(First) { Port = First.Port + offset, Path = "/onvif/device_service" }.Uri;
 
+    /// <summary>
+    /// The device service of the Dahua-shaped camera: HTTPS with a self-signed certificate, on the host of
+    /// <see cref="First"/>, at <c>BULLSEYE_CAMERASIM_DAHUA_PORT</c> (default 8592, where compose.yaml publishes it).
+    /// </summary>
+    public static Uri DahuaDeviceService { get; } =
+        new UriBuilder(First) { Scheme = Uri.UriSchemeHttps, Port = int.Parse(Setting("BULLSEYE_CAMERASIM_DAHUA_PORT", "8592"), CultureInfo.InvariantCulture), Path = "/onvif/device_service" }.Uri;
+
     private static string Setting(string name, string fallback)
     {
         string? value = Environment.GetEnvironmentVariable(name);

@@ -111,6 +111,27 @@ public sealed class RtspStreamSessionTests : IDisposable
         Assert.DoesNotContain(StreamLogin.EncodeValue(Secret), Log, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData("a_b@c%41")]
+    [InlineData("50%off")]
+    [InlineData("plain_pass1")]
+    public async Task A_login_kept_apart_from_the_path_with_placeholders_is_put_back_on_the_wire_as_written(string secret)
+    {
+        using RtspStreamSession session = NewSession(
+            address: new Uri($"rtsp://camera.test/user={StreamLogin.UserPlaceholder}_password={StreamLogin.PasswordPlaceholder}_channel=1_stream=0.sdp?real_stream"),
+            userName: "viewer",
+            password: secret);
+        Task<RtspSessionEnd> running = session.RunAsync(_cancel.Token);
+
+        await PlayTwoFramesAsync();
+        await _cancel.CancelAsync();
+        await running.WaitAsync(Guard);
+
+        Assert.Contains(_camera.Requests, request => request.StartsWith($"DESCRIBE rtsp://camera.test/user=viewer_password={secret}_channel=1_stream=0.sdp?real_stream ", StringComparison.Ordinal));
+        Assert.DoesNotContain(secret, Log, StringComparison.Ordinal);
+        Assert.DoesNotContain("viewer", Log, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task The_handshake_runs_in_order_and_frames_are_delivered()
     {
