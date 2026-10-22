@@ -1,0 +1,406 @@
+using Bullseye.Control.Domain.Ptz;
+using Bullseye.Control.Domain.Settings;
+using Bullseye.Control.Host.Adoption;
+using Bullseye.Control.Host.Api;
+using Bullseye.Control.Host.Store;
+using Bullseye.Control.Onvif;
+
+namespace Bullseye.Control.Host.Ptz;
+
+/// <summary>Which camera and ONVIF profile PTZ is driven through, and the login to do it with. Not a record: a record prints every member.</summary>
+public sealed class PtzTarget(Uri deviceService, string userName, string password, string? profileToken)
+{
+    public Uri DeviceService { get; } = deviceService ?? throw new ArgumentNullException(nameof(deviceService));
+
+    public string UserName { get; } = userName ?? throw new ArgumentNullException(nameof(userName));
+
+    public string Password { get; } = password ?? throw new ArgumentNullException(nameof(password));
+
+    public string? ProfileToken { get; } = profileToken;
+
+    /// <summary>Tells a target from another with the same address but another login, without keeping the login in the clear.</summary>
+    public string Fingerprint() =>
+        Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes($"{DeviceService}\n{UserName}\n{Password}\n{ProfileToken}")));
+
+    public override string ToString() => nameof(PtzTarget);
+}
+
+/// <summary>An open PTZ session and what keeps it open (the HTTP client). Disposing it closes both.</summary>
+public sealed class OpenedPtz(IPtz ptz, IDisposable? owner) : IDisposable
+{
+    public IPtz Ptz { get; } = ptz;
+
+    public void Dispose()
+    {
+        Ptz.Dispose();
+        owner?.Dispose();
+    }
+}
+
+/// <summary>Opens a camera's PTZ: null when it has none. The product's goes through the connector that judges certificates; a test's is a simulated camera.</summary>
+public delegate Task<OpenedPtz?> PtzConnect(PtzTarget target, CancellationToken cancellationToken);
+
+/// <summary>Timings of PTZ. A test sets them short.</summary>
+public sealed class PtzOptions
+{
+    /// <summary>The shortest time between two moves of one camera: ten a second.</summary>
+    public TimeSpan MinInterval { get; init; } = TimeSpan.FromMilliseconds(100);
+
+    /// <summary>How long a session to a camera is kept after its last use.</summary>
+    public TimeSpan SessionIdle { get; init; } = TimeSpan.FromSeconds(60);
+
+    /// <summary>How long one call to a camera may take.</summary>
+    public TimeSpan CallLimit { get; init; } = TimeSpan.FromSeconds(15);
+
+    /// <summary>The wait between two reads of the position while a move is checked. Wall-clock: it is the camera's pace, not the box's.</summary>
+    public TimeSpan VerifyPoll { get; init; } = TimeSpan.FromMilliseconds(300);
+
+    /// <summary>How many reads at most wait for a move to end.</summary>
+    public int VerifyAttempts { get; init; } = 12;
+
+    /// <summary>How long the self-test's nudge runs.</summary>
+    public TimeSpan Nudge { get; init; } = TimeSpan.FromMilliseconds(600);
+
+    /// <summary>The most the self-test takes. It usually takes under ten seconds.</summary>
+    public TimeSpan SelfTestBudget { get; init; } = TimeSpan.FromSeconds(30);
+
+    /// <summary>Waits for the camera. Wall-clock by default.</summary>
+    public Func<TimeSpan, CancellationToken, Task> Pause { get; init; } = (span, token) => Task.Delay(span, TimeProvider.System, token);
+}
+
+/// <summary>A PTZ request that is answered with a problem: the status, the type, and the words, in this box's own.</summary>
+public sealed class PtzProblemException : Exception
+{
+    public PtzProblemException(int status, string type, string title, string? detail = null, IReadOnlyDictionary<string, object?>? extensions = null, IReadOnlyList<FieldError>? errors = null)
+        : base(title)
+    {
+        Status = status;
+        Type = type;
+        Title = title;
+        Detail = detail;
+        Extensions = extensions;
+        Errors = errors;
+    }
+
+    public int Status { get; }
+
+    public string Type { get; }
+
+    public string Title { get; }
+
+    public string? Detail { get; }
+
+    public IReadOnlyDictionary<string, object?>? Extensions { get; }
+
+    public IReadOnlyList<FieldError>? Errors { get; }
+
+    public static PtzProblemException Of(PtzFaultMessage message) => new(
+        StatusCodes.Status422UnprocessableEntity,
+        Problems.Urn(message.Code),
+        message.Title,
+        message.Detail);
+
+    public static PtzProblemException Invalid(string path, string message) =>
+        new(StatusCodes.Status422UnprocessableEntity, Problems.Validation, "The request cannot be used as it is", errors: [new FieldError(path, message)]);
+
+    public static PtzProblemException Unsupported(string title, string detail) =>
+        new(StatusCodes.Status422UnprocessableEntity, Problems.PtzUnsupported, title, detail);
+
+    public static PtzProblemException Missing(string what) => new(StatusCodes.Status404NotFound, Problems.NotFound, $"{what} was not found");
+}
+
+/// <summary>
+/// Keeps one open session to each camera that is being driven, so that a joystick that resends ten times a second does not log in,
+/// read the clock and find the PTZ service each time. A session is dropped when it has been idle, when the camera's address or login
+/// changed (the fingerprint of the target differs), and on any failure that says the camera is not as it was (refused login, no answer).
+/// </summary>
+public sealed class PtzSessions(PtzConnect connect, TimeProvider time, PtzOptions options) : IDisposable
+{
+    private readonly Lock _gate = new();
+    private readonly Dictionary<string, Entry> _sessions = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, SemaphoreSlim> _opening = new(StringComparer.Ordinal);
+
+    private sealed class Entry(OpenedPtz opened, string fingerprint, DateTimeOffset lastUsed)
+    {
+        public OpenedPtz Opened { get; } = opened;
+
+        public string Fingerprint { get; } = fingerprint;
+
+        public DateTimeOffset LastUsed { get; set; } = lastUsed;
+    }
+
+    /// <summary>The open PTZ of a camera, opened now if need be; null when the camera has none.</summary>
+    public async Task<IPtz?> GetAsync(string cameraId, PtzTarget target, CancellationToken cancellationToken)
+    {
+        string fingerprint = target.Fingerprint();
+        if (TryTake(cameraId, fingerprint) is { } kept)
+        {
+            return kept;
+        }
+
+        SemaphoreSlim opening;
+        lock (_gate)
+        {
+            if (!_opening.TryGetValue(cameraId, out opening!))
+            {
+                opening = _opening[cameraId] = new SemaphoreSlim(1, 1);
+            }
+        }
+
+        await opening.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (TryTake(cameraId, fingerprint) is { } meanwhile)
+            {
+                return meanwhile;
+            }
+
+            using var limit = new CancellationTokenSource(options.CallLimit, time);
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(limit.Token, cancellationToken);
+            OpenedPtz? opened = await connect(target, linked.Token).ConfigureAwait(false);
+            if (opened is null)
+            {
+                return null;
+            }
+
+            lock (_gate)
+            {
+                _sessions[cameraId] = new Entry(opened, fingerprint, time.GetUtcNow());
+            }
+
+            return opened.Ptz;
+        }
+        finally
+        {
+            opening.Release();
+        }
+    }
+
+    /// <summary>Forgets the session of a camera: the next use opens a new one.</summary>
+    public void Invalidate(string cameraId)
+    {
+        Entry? gone;
+        lock (_gate)
+        {
+            _sessions.Remove(cameraId, out gone);
+        }
+
+        gone?.Opened.Dispose();
+    }
+
+    public void Dispose()
+    {
+        Entry[] all;
+        lock (_gate)
+        {
+            all = [.. _sessions.Values];
+            _sessions.Clear();
+        }
+
+        foreach (Entry entry in all)
+        {
+            entry.Opened.Dispose();
+        }
+    }
+
+    private IPtz? TryTake(string cameraId, string fingerprint)
+    {
+        var expired = new List<Entry>();
+        IPtz? found = null;
+        DateTimeOffset now = time.GetUtcNow();
+        lock (_gate)
+        {
+            foreach ((string id, Entry entry) in _sessions.ToList())
+            {
+                if (now - entry.LastUsed > options.SessionIdle || (id == cameraId && entry.Fingerprint != fingerprint))
+                {
+                    _sessions.Remove(id);
+                    expired.Add(entry);
+                }
+            }
+
+            if (_sessions.TryGetValue(cameraId, out Entry? current))
+            {
+                current.LastUsed = now;
+                found = current.Opened.Ptz;
+            }
+        }
+
+        foreach (Entry entry in expired)
+        {
+            entry.Opened.Dispose();
+        }
+
+        return found;
+    }
+}
+
+/// <summary>
+/// Holds moves of one camera to ten a second. A command that arrives while one is being sent, or too soon after one, waits; of
+/// several that wait only the latest is sent and the others are answered as superseded (a held joystick resends, so the
+/// latest says all there is to say). A stop is never held: <see cref="Cancel"/> drops what waits.
+/// </summary>
+public sealed class PtzCommandGate(TimeProvider time, PtzOptions options)
+{
+    private readonly Lock _gate = new();
+    private readonly Dictionary<string, State> _cameras = new(StringComparer.Ordinal);
+
+    private sealed class State
+    {
+        public bool Draining { get; set; }
+
+        public DateTimeOffset NextAllowed { get; set; }
+
+        public Pending? Waiting { get; set; }
+    }
+
+    private sealed record Pending(Func<CancellationToken, Task> Send, TaskCompletionSource<bool> Done, CancellationToken Token);
+
+    /// <summary>Sends <paramref name="send"/>, now or when its turn comes. True when it was sent, false when a later command took its place.</summary>
+    public async Task<bool> RunAsync(string camera, Func<CancellationToken, Task> send, CancellationToken cancellationToken)
+    {
+        State state;
+        TaskCompletionSource<bool>? done = null;
+        bool now;
+        lock (_gate)
+        {
+            state = _cameras.TryGetValue(camera, out State? known) ? known : _cameras[camera] = new State();
+            now = !state.Draining && time.GetUtcNow() >= state.NextAllowed;
+            if (now)
+            {
+                state.Draining = true;
+            }
+            else
+            {
+                state.Waiting?.Done.TrySetResult(false);
+                done = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                state.Waiting = new Pending(send, done, cancellationToken);
+                if (!state.Draining)
+                {
+                    state.Draining = true;
+                    _ = Task.Run(() => DrainAsync(state), CancellationToken.None);
+                }
+            }
+        }
+
+        if (!now)
+        {
+            return await done!.Task.ConfigureAwait(false);
+        }
+
+        try
+        {
+            await send(cancellationToken).ConfigureAwait(false);
+            return true;
+        }
+        finally
+        {
+            lock (_gate)
+            {
+                state.NextAllowed = time.GetUtcNow() + options.MinInterval;
+                if (state.Waiting is null)
+                {
+                    state.Draining = false;
+                }
+                else
+                {
+                    _ = Task.Run(() => DrainAsync(state), CancellationToken.None);
+                }
+            }
+        }
+    }
+
+    /// <summary>Drops the command that waits for its turn, if there is one.</summary>
+    public void Cancel(string camera)
+    {
+        lock (_gate)
+        {
+            if (_cameras.TryGetValue(camera, out State? state) && state.Waiting is { } waiting)
+            {
+                state.Waiting = null;
+                waiting.Done.TrySetResult(false);
+            }
+        }
+    }
+
+    private async Task DrainAsync(State state)
+    {
+        while (true)
+        {
+            Pending? next;
+            TimeSpan wait;
+            lock (_gate)
+            {
+                next = state.Waiting;
+                if (next is null)
+                {
+                    state.Draining = false;
+                    return;
+                }
+
+                wait = state.NextAllowed - time.GetUtcNow();
+            }
+
+            if (wait > TimeSpan.Zero)
+            {
+                await Task.Delay(wait, time).ConfigureAwait(false);
+            }
+
+            lock (_gate)
+            {
+                if (!ReferenceEquals(state.Waiting, next))
+                {
+                    continue;
+                }
+
+                state.Waiting = null;
+            }
+
+            try
+            {
+                next.Token.ThrowIfCancellationRequested();
+                await next.Send(next.Token).ConfigureAwait(false);
+                next.Done.TrySetResult(true);
+            }
+            catch (Exception error)
+            {
+                next.Done.TrySetException(error);
+            }
+
+            lock (_gate)
+            {
+                state.NextAllowed = time.GetUtcNow() + options.MinInterval;
+            }
+        }
+    }
+}
+
+/// <summary>What uses a preset: a patrol, an autotracking return point, a rule, the move home. Each later phase adds its own source.</summary>
+public sealed record PtzPresetUse(string Kind, string Description);
+
+/// <summary>Lists what uses a preset, so that it is not deleted or overwritten unawares (spec rule 6).</summary>
+public interface IPtzPresetUsers
+{
+    IReadOnlyList<PtzPresetUse> UsesOf(string cameraId, string presetKey);
+}
+
+/// <summary>The one use there is in Phase 1: the home position, and the move home after idle time that goes to it.</summary>
+public sealed class HomePresetUsers(SettingsStore settings) : IPtzPresetUsers
+{
+    public IReadOnlyList<PtzPresetUse> UsesOf(string cameraId, string presetKey)
+    {
+        if (presetKey != PtzKeys.Home)
+        {
+            return [];
+        }
+
+        var uses = new List<PtzPresetUse> { new("home", "It is this camera's home position.") };
+        TimeSpan after = settings.Resolve(cameraId).Settings.PtzReturnHomeAfter;
+        if (after > TimeSpan.Zero)
+        {
+            uses.Add(new("return-home", $"The camera goes home after {(int)after.TotalSeconds} seconds without control, and goes here."));
+        }
+
+        return uses;
+    }
+}

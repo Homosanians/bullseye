@@ -50,6 +50,7 @@ public static class SettingPaths
     public const string RetentionMaxDays = "retention.max_days";
     public const string SeamlessTiles = "liveview.seamless_tiles";
     public const string LiveQuality = "liveview.quality";
+    public const string PtzReturnHomeAfter = "ptz.return_home_after";
 
     /// <summary>The weekly schedule of modes. Not a layered setting; see <see cref="ModeSchedule"/>.</summary>
     public const string ModeSchedule = "modes.schedule";
@@ -175,6 +176,9 @@ public static class SettingCatalog
     public static SettingInfo LiveQuality { get; } = new(
         SettingPaths.LiveQuality, GlobalAndCamera, "quality", "Which stream the live view plays: auto (sub in the grid, main in the large view), high (main everywhere) or low (sub everywhere).");
 
+    public static SettingInfo PtzReturnHomeAfter { get; } = new(
+        SettingPaths.PtzReturnHomeAfter, GlobalAndCamera, "seconds", "Seconds without control after which a PTZ camera goes home, 0 to 3600; 0 means never.");
+
     public static SettingInfo RetentionStrategy { get; } = new(
         SettingPaths.RetentionStrategy, GlobalOnly, "strategy", "How footage ages out: automatically by space (the box shares the disk by each camera's bitrate), or after a fixed number of days.");
 
@@ -219,5 +223,6 @@ public static class SettingCatalog
         RetentionMaxDays,
         SeamlessTiles,
         LiveQuality,
+        PtzReturnHomeAfter,
     ];
 }

@@ -1,0 +1,436 @@
+using Bullseye.Control.Domain.Access;
+using Bullseye.Control.Domain.Ptz;
+using Bullseye.Control.Host.Hosting;
+using Bullseye.Control.Host.Ptz;
+
+namespace Bullseye.Control.Host.Api;
+
+/// <summary>Where a camera points, in the camera's own units; a member it does not report is null.</summary>
+public sealed record PtzPointModel(double? Pan, double? Tilt, double? Zoom);
+
+/// <summary>
+/// A continuous move: velocities in -1..1 (pan right, tilt up and zoom in are positive) and how long the camera keeps moving without the
+/// next command, at most 1000 ms. The page resends while the control is held; all zeros is a stop. At most ten a second are sent on to the camera.
+/// </summary>
+public sealed record PtzMoveRequest(double Pan = 0, double Tilt = 0, double Zoom = 0, int TimeoutMs = 1000);
+
+/// <summary>A continuous zoom: -1 (out) to 1 (in), zero stops it.</summary>
+public sealed record PtzZoomRequest(double Velocity = 0, int TimeoutMs = 1000);
+
+/// <summary>
+/// Click-to-center: the point of the picture to bring to its middle, x and y in 0..1 from the top left, and optionally a zoom step
+/// (-1..1, out to in) as a share of the camera's relative zoom space.
+/// </summary>
+public sealed record PtzCenterRequest(double X, double Y, double? ZoomStep = null);
+
+/// <summary>The name of a preset to save or to give it.</summary>
+public sealed record PtzNameRequest(string Name);
+
+/// <summary>The self-test moves the camera and writes a test preset to it. It runs only with <paramref name="Consent"/> true.</summary>
+public sealed record PtzSelfTestRequest(bool Consent = false);
+
+/// <summary>
+/// What an action came to. <paramref name="Ok"/>: the camera took it. <paramref name="Verified"/>: Bullseye then saw it happen (the position
+/// read back, the list read back). <paramref name="Note"/> says what really happened whenever that is not just "done". <paramref name="Superseded"/>:
+/// a newer move took the place of this one and this one was not sent.
+/// </summary>
+public sealed record PtzActionModel(bool Ok, bool Verified, string Note, PtzPresetModel? Preset, PtzPointModel? Position, bool Superseded, string? Method);
+
+/// <summary>
+/// A preset. <paramref name="Key"/> is <c>slot:&lt;token&gt;</c> for a slot of the camera and <c>pos:&lt;id&gt;</c> for a position Bullseye keeps.
+/// <paramref name="Name"/> is Bullseye's; <paramref name="CameraName"/> is what the camera calls it when that differs.
+/// <paramref name="Missing"/>: the camera no longer lists the slot.
+/// </summary>
+public sealed record PtzPresetModel(string Key, string Name, string Kind, string? Token, bool Missing, string? CameraName, PtzPointModel? Position, DateTimeOffset? LastSeen, bool IsHome);
+
+/// <summary>The camera's presets as read from it now, and which were new to Bullseye or have vanished since the last read.</summary>
+public sealed record PtzPresetsModel(IReadOnlyList<PtzPresetModel> Presets, IReadOnlyList<string> Imported, IReadOnlyList<string> Vanished);
+
+/// <summary>Something that uses a preset: its <c>kind</c> (<c>home</c>, <c>return-home</c>; later patrols and rules) and a sentence about it.</summary>
+public sealed record PtzUseModel(string Kind, string Description);
+
+/// <summary>The answer to a delete: what was done, and what used the preset (listed when <c>force=true</c> let the delete go on).</summary>
+public sealed record PtzDeletedModel(PtzActionModel Result, IReadOnlyList<PtzUseModel> Uses);
+
+/// <summary>What the PTZ panel may offer. Only what passed the self-test is offered, apart from the read-only basics.</summary>
+public sealed record PtzOfferModel(
+    bool Move,
+    bool Zoom,
+    bool Center,
+    bool Presets,
+    bool SavePreset,
+    string? SaveStorage,
+    bool RemovePreset,
+    bool GoHome,
+    bool SetHome,
+    string? HomeKind,
+    bool SelfTest);
+
+/// <summary>What the camera's PTZ node lists: a claim, not a test result.</summary>
+public sealed record PtzNodeModel(bool ContinuousPanTilt, bool ContinuousZoom, bool RelativePanTilt, bool RelativeFov, bool RelativeZoom, bool Absolute, int MaxPresets, bool HomeClaimed);
+
+/// <summary>
+/// A camera's PTZ. <paramref name="HasPtz"/> false is "No PTZ". <paramref name="Tested"/> false: nobody has run the self-test, and only moves
+/// and the camera's own presets are offered. <paramref name="Reasons"/> says why each thing that did not pass did not (keys such as <c>canSavePreset</c>).
+/// <paramref name="LeftoverTestPreset"/> is the token of a test preset the camera would not remove.
+/// </summary>
+public sealed record PtzCapabilitiesModel(
+    bool HasPtz,
+    bool Tested,
+    DateTimeOffset? TestedAt,
+    bool CanMove,
+    bool CanReportPosition,
+    bool CanAbsolute,
+    bool CanSavePreset,
+    bool CanRemovePreset,
+    bool HomeWorks,
+    IReadOnlyDictionary<string, string> Reasons,
+    string? LeftoverTestPreset,
+    PtzOfferModel Offer,
+    PtzNodeModel? Node);
+
+/// <summary>The result of the self-test: the camera's capabilities now, and notes for the person (a test preset left behind, a camera that could not be put back).</summary>
+public sealed record PtzSelfTestModel(PtzCapabilitiesModel Capabilities, IReadOnlyList<string> Notes);
+
+/// <summary>
+/// Moving a camera, its presets, its home and the PTZ self-test (Task 65, spec "PTZ"). Every route is under <c>devices/{id}/ptz/</c>, needs a
+/// session, and is a camera action: <see cref="AccessAction.ControlPtz"/> for admins and for editors with the camera in their edit scope,
+/// <see cref="AccessAction.TestPtz"/> (admins) for the self-test. Every write goes through the PTZ lock (409 <c>ptz-busy</c>).
+/// </summary>
+public static class PtzApi
+{
+    public const int MaxBodyBytes = 1024;
+
+    public static void Map(RouteGroupBuilder api)
+    {
+        ArgumentNullException.ThrowIfNull(api);
+
+        api.MapGet("devices/{id}/ptz/capabilities", CapabilitiesAsync)
+            .WithName("GetDevicePtzCapabilities").WithTags("PTZ")
+            .RequireAccess(AccessAction.ControlPtz)
+            .Produces<PtzCapabilitiesModel>()
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        Write(api.MapPost("devices/{id}/ptz/move", MoveAsync), "MoveDevicePtz").TakesJson<PtzMoveRequest>();
+        Write(api.MapPost("devices/{id}/ptz/stop", StopAsync), "StopDevicePtz");
+        Write(api.MapPost("devices/{id}/ptz/center", CenterAsync), "CenterDevicePtz").TakesJson<PtzCenterRequest>();
+        Write(api.MapPost("devices/{id}/ptz/zoom", ZoomAsync), "ZoomDevicePtz").TakesJson<PtzZoomRequest>();
+
+        api.MapGet("devices/{id}/ptz/presets", PresetsAsync)
+            .WithName("ListDevicePtzPresets").WithTags("PTZ")
+            .RequireAccess(AccessAction.ControlPtz)
+            .Produces<PtzPresetsModel>()
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        Write(api.MapPost("devices/{id}/ptz/presets", SaveAsync), "SaveDevicePtzPreset").TakesJson<PtzNameRequest>();
+
+        api.MapPatch("devices/{id}/ptz/presets/{key}", RenameAsync)
+            .WithName("RenameDevicePtzPreset").WithTags("PTZ")
+            .RequireAccess(AccessAction.ControlPtz)
+            .TakesJson<PtzNameRequest>()
+            .Produces<PtzPresetsModel>()
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status413PayloadTooLarge)
+            .ProducesProblem(StatusCodes.Status415UnsupportedMediaType)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        api.MapDelete("devices/{id}/ptz/presets/{key}", DeleteAsync)
+            .WithName("DeleteDevicePtzPreset").WithTags("PTZ")
+            .RequireAccess(AccessAction.ControlPtz)
+            .Produces<PtzDeletedModel>()
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        Write(api.MapPost("devices/{id}/ptz/presets/{key}/go", GoToPresetAsync), "GoToDevicePtzPreset");
+        Write(api.MapPost("devices/{id}/ptz/home/go", GoHomeAsync), "GoDevicePtzHome");
+        Write(api.MapPost("devices/{id}/ptz/home/set", SetHomeAsync), "SetDevicePtzHome");
+
+        api.MapPost("devices/{id}/ptz/self-test", SelfTestAsync)
+            .WithName("TestDevicePtz").WithTags("PTZ")
+            .RequireAccess(AccessAction.TestPtz)
+            .TakesJson<PtzSelfTestRequest>()
+            .Produces<PtzSelfTestModel>()
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status413PayloadTooLarge)
+            .ProducesProblem(StatusCodes.Status415UnsupportedMediaType)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+    }
+
+    private static RouteHandlerBuilder Write(RouteHandlerBuilder route, string name) => route
+        .WithName(name).WithTags("PTZ")
+        .RequireAccess(AccessAction.ControlPtz)
+        .Produces<PtzActionModel>()
+        .ProducesProblem(StatusCodes.Status404NotFound)
+        .ProducesProblem(StatusCodes.Status409Conflict)
+        .ProducesProblem(StatusCodes.Status413PayloadTooLarge)
+        .ProducesProblem(StatusCodes.Status415UnsupportedMediaType)
+        .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+    private static PtzHolder Holder(HttpContext context) => PtzHolder.Session(context.SignedInUser()!.Id);
+
+    private static string UserName(HttpContext context) => context.SignedInUser()?.Name ?? "-";
+
+    private static async Task<IResult> Run(Func<Task<IResult>> action)
+    {
+        try
+        {
+            return await action().ConfigureAwait(false);
+        }
+        catch (PtzProblemException failure)
+        {
+            return Problems.Of(failure.Status, failure.Type, failure.Title, failure.Detail, errors: failure.Errors, extensions: failure.Extensions);
+        }
+    }
+
+    private static void Audit(HttpContext context, string action, string id, string outcome)
+    {
+        ILogger logger = context.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.ApiCategory);
+        string user = UserName(context);
+        ControlLog.PtzAction(logger, action, id, user, outcome);
+    }
+
+    private static string Outcome(PtzActionResult result) => result.Ok ? result.Verified ? "done and seen" : "done, not seen" : "not done";
+
+    private static Task<IResult> CapabilitiesAsync(string id, HttpContext context, PtzService service) => Run(async () =>
+        Results.Ok(Model(await service.CapabilitiesAsync(id, context.RequestAborted).ConfigureAwait(false))));
+
+    private static async Task<IResult> MoveAsync(string id, HttpContext context, PtzService service)
+    {
+        JsonBody.Read<PtzMoveRequest> body = await JsonBody.ReadAsync<PtzMoveRequest>(context, MaxBodyBytes).ConfigureAwait(false);
+        if (body.Problem is not null)
+        {
+            return body.Problem;
+        }
+
+        PtzMoveRequest request = body.Value!;
+        var errors = new List<FieldError>();
+        Velocity(errors, "pan", request.Pan);
+        Velocity(errors, "tilt", request.Tilt);
+        Velocity(errors, "zoom", request.Zoom);
+        Timeout(errors, request.TimeoutMs);
+        if (errors.Count > 0)
+        {
+            return Problems.Invalid([.. errors]);
+        }
+
+        return await Run(async () =>
+        {
+            PtzActionResult result = request.Pan == 0 && request.Tilt == 0 && request.Zoom == 0
+                ? await service.StopAsync(id, Holder(context), context.RequestAborted).ConfigureAwait(false)
+                : await service.MoveAsync(id, Holder(context), request.Pan, request.Tilt, request.Zoom, TimeSpan.FromMilliseconds(request.TimeoutMs), context.RequestAborted).ConfigureAwait(false);
+            return Results.Ok(Model(result));
+        }).ConfigureAwait(false);
+    }
+
+    private static Task<IResult> StopAsync(string id, HttpContext context, PtzService service) => Run(async () =>
+        Results.Ok(Model(await service.StopAsync(id, Holder(context), context.RequestAborted).ConfigureAwait(false))));
+
+    private static async Task<IResult> ZoomAsync(string id, HttpContext context, PtzService service)
+    {
+        JsonBody.Read<PtzZoomRequest> body = await JsonBody.ReadAsync<PtzZoomRequest>(context, MaxBodyBytes).ConfigureAwait(false);
+        if (body.Problem is not null)
+        {
+            return body.Problem;
+        }
+
+        var errors = new List<FieldError>();
+        Velocity(errors, "velocity", body.Value!.Velocity);
+        Timeout(errors, body.Value.TimeoutMs);
+        if (errors.Count > 0)
+        {
+            return Problems.Invalid([.. errors]);
+        }
+
+        return await Run(async () => Results.Ok(Model(await service.ZoomAsync(id, Holder(context), body.Value.Velocity, TimeSpan.FromMilliseconds(body.Value.TimeoutMs), context.RequestAborted).ConfigureAwait(false)))).ConfigureAwait(false);
+    }
+
+    private static async Task<IResult> CenterAsync(string id, HttpContext context, PtzService service)
+    {
+        JsonBody.Read<PtzCenterRequest> body = await JsonBody.ReadAsync<PtzCenterRequest>(context, MaxBodyBytes).ConfigureAwait(false);
+        if (body.Problem is not null)
+        {
+            return body.Problem;
+        }
+
+        PtzCenterRequest request = body.Value!;
+        var errors = new List<FieldError>();
+        if (!double.IsFinite(request.X) || request.X is < 0 or > 1)
+        {
+            errors.Add(new FieldError("x", "x is a point of the picture, 0 to 1 from the left."));
+        }
+
+        if (!double.IsFinite(request.Y) || request.Y is < 0 or > 1)
+        {
+            errors.Add(new FieldError("y", "y is a point of the picture, 0 to 1 from the top."));
+        }
+
+        if (request.ZoomStep is { } step && (!double.IsFinite(step) || step is < -1 or > 1))
+        {
+            errors.Add(new FieldError("zoomStep", "The zoom step is -1 to 1."));
+        }
+
+        if (errors.Count > 0)
+        {
+            return Problems.Invalid([.. errors]);
+        }
+
+        return await Run(async () =>
+        {
+            PtzActionResult result = await service.CenterAsync(id, Holder(context), request.X, request.Y, request.ZoomStep, context.RequestAborted).ConfigureAwait(false);
+            Audit(context, "center", id, Outcome(result));
+            return Results.Ok(Model(result));
+        }).ConfigureAwait(false);
+    }
+
+    private static Task<IResult> PresetsAsync(string id, HttpContext context, PtzService service) => Run(async () =>
+    {
+        PtzPresetList list = await service.PresetsAsync(id, context.RequestAborted).ConfigureAwait(false);
+        return Results.Ok(Model(list));
+    });
+
+    private static async Task<IResult> SaveAsync(string id, HttpContext context, PtzService service)
+    {
+        JsonBody.Read<PtzNameRequest> body = await JsonBody.ReadAsync<PtzNameRequest>(context, MaxBodyBytes).ConfigureAwait(false);
+        if (body.Problem is not null)
+        {
+            return body.Problem;
+        }
+
+        return await Run(async () =>
+        {
+            PtzActionResult result = await service.SavePresetAsync(id, Holder(context), body.Value!.Name, context.RequestAborted).ConfigureAwait(false);
+            Audit(context, "save-preset", id, Outcome(result));
+            return Results.Ok(Model(result));
+        }).ConfigureAwait(false);
+    }
+
+    private static async Task<IResult> RenameAsync(string id, string key, HttpContext context, PtzService service)
+    {
+        JsonBody.Read<PtzNameRequest> body = await JsonBody.ReadAsync<PtzNameRequest>(context, MaxBodyBytes).ConfigureAwait(false);
+        if (body.Problem is not null)
+        {
+            return body.Problem;
+        }
+
+        return await Run(async () =>
+        {
+            if (!service.RenamePreset(id, key, body.Value!.Name))
+            {
+                throw PtzProblemException.Missing("The preset");
+            }
+
+            Audit(context, "rename-preset", id, "done in Bullseye only");
+            return Results.Ok(Model(await service.PresetsAsync(id, context.RequestAborted).ConfigureAwait(false)));
+        }).ConfigureAwait(false);
+    }
+
+    private static Task<IResult> DeleteAsync(string id, string key, bool? force, HttpContext context, PtzService service) => Run(async () =>
+    {
+        PtzDeleteResult result = await service.DeletePresetAsync(id, Holder(context), key, force == true, context.RequestAborted).ConfigureAwait(false);
+        if (result.Done is null)
+        {
+            return Problems.Of(
+                StatusCodes.Status409Conflict,
+                Problems.PtzPresetInUse,
+                "Something uses this preset",
+                "Delete it anyway only if you mean to; the things listed will then have nowhere to go.",
+                extensions: new Dictionary<string, object?> { ["uses"] = result.Uses.Select(use => new PtzUseModel(use.Kind, use.Description)).ToList() });
+        }
+
+        Audit(context, "delete-preset", id, Outcome(result.Done));
+        return Results.Ok(new PtzDeletedModel(Model(result.Done), [.. result.Uses.Select(use => new PtzUseModel(use.Kind, use.Description))]));
+    });
+
+    private static Task<IResult> GoToPresetAsync(string id, string key, HttpContext context, PtzService service) => Run(async () =>
+    {
+        PtzActionResult result = await service.GoToPresetAsync(id, Holder(context), key, context.RequestAborted).ConfigureAwait(false);
+        Audit(context, "go-to-preset", id, Outcome(result));
+        return Results.Ok(Model(result));
+    });
+
+    private static Task<IResult> GoHomeAsync(string id, HttpContext context, PtzService service) => Run(async () =>
+    {
+        PtzActionResult result = await service.GoHomeAsync(id, Holder(context), PtzLeases.ManualPriority, context.RequestAborted).ConfigureAwait(false);
+        Audit(context, "go-home", id, Outcome(result));
+        return Results.Ok(Model(result));
+    });
+
+    private static Task<IResult> SetHomeAsync(string id, HttpContext context, PtzService service) => Run(async () =>
+    {
+        PtzActionResult result = await service.SetHomeAsync(id, Holder(context), context.RequestAborted).ConfigureAwait(false);
+        Audit(context, "set-home", id, Outcome(result));
+        return Results.Ok(Model(result));
+    });
+
+    private static async Task<IResult> SelfTestAsync(string id, HttpContext context, PtzService service)
+    {
+        JsonBody.Read<PtzSelfTestRequest> body = await JsonBody.ReadAsync<PtzSelfTestRequest>(context, MaxBodyBytes).ConfigureAwait(false);
+        if (body.Problem is not null)
+        {
+            return body.Problem;
+        }
+
+        // Before anything is asked of the camera: the test moves it and writes a preset to it.
+        if (!body.Value!.Consent)
+        {
+            return Problems.Invalid(new FieldError("consent", "The test moves the camera and saves a test preset on it. Say that this is all right with consent: true."));
+        }
+
+        return await Run(async () =>
+        {
+            PtzSelfTestReport report = await service.SelfTestAsync(id, context.SignedInUser()!.Id, context.RequestAborted).ConfigureAwait(false);
+            Audit(context, "self-test", id, "done");
+            return Results.Ok(new PtzSelfTestModel(Model(report.Capabilities), report.Notes));
+        }).ConfigureAwait(false);
+    }
+
+    private static void Velocity(List<FieldError> errors, string path, double value)
+    {
+        if (!double.IsFinite(value) || value is < -1 or > 1)
+        {
+            errors.Add(new FieldError(path, "A velocity is -1 to 1."));
+        }
+    }
+
+    private static void Timeout(List<FieldError> errors, int milliseconds)
+    {
+        if (milliseconds is < 1 or > 1000)
+        {
+            errors.Add(new FieldError("timeoutMs", "The timeout is 1 to 1000 milliseconds; the page resends while the control is held."));
+        }
+    }
+
+    private static PtzPointModel? Model(PtzPoint? point) => point is { } value ? new PtzPointModel(value.Pan, value.Tilt, value.Zoom) : null;
+
+    private static PtzPresetModel Model(PtzPresetView preset) => new(preset.Key, preset.Name, preset.Kind, preset.Token, preset.Missing, preset.CameraName, Model(preset.Position), preset.LastSeen, preset.IsHome);
+
+    private static PtzActionModel Model(PtzActionResult result) =>
+        new(result.Ok, result.Verified, result.Note, result.Preset is { } preset ? Model(preset) : null, Model(result.Position), result.Superseded, result.Method);
+
+    private static PtzPresetsModel Model(PtzPresetList list) => new([.. list.Presets.Select(Model)], list.Imported, list.Vanished);
+
+    private static PtzCapabilitiesModel Model(PtzCapabilitiesView view)
+    {
+        PtzCapabilities caps = view.Capabilities;
+        PtzNodeFacts? node = caps.Node;
+        PtzOffer offer = view.Offer;
+        return new PtzCapabilitiesModel(
+            view.HasPtz,
+            view.Tested,
+            caps.TestedAt,
+            caps.CanMove,
+            caps.CanReportPosition,
+            caps.CanAbsolute,
+            caps.CanSavePreset,
+            caps.CanRemovePreset,
+            caps.HomeWorks,
+            caps.Reasons,
+            caps.LeftoverTestPreset,
+            new PtzOfferModel(offer.Move, offer.Zoom, offer.Center, offer.Presets, offer.SavePreset, offer.SaveStorage, offer.RemovePreset, offer.GoHome, offer.SetHome, offer.HomeKind, offer.SelfTest),
+            node is null ? null : new PtzNodeModel(node.ContinuousPanTilt, node.ContinuousZoom, node.RelativePanTilt, node.RelativeFov, node.RelativeZoom, node.Absolute, node.MaxPresets, node.HomeClaimed));
+    }
+}

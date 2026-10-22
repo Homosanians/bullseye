@@ -139,6 +139,19 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Information, Message = "Camera {Camera} was given a new login by {User}")]
     public static partial void CameraLoginReplaced(ILogger logger, string camera, string user);
 
+    // PTZ (Task 65). The audit: who did what to which camera, and what came of it. No address, login, preset name or word of a camera's.
+    [LoggerMessage(Level = LogLevel.Information, Message = "PTZ {Action} on device {Id} by {User}: {Outcome}")]
+    public static partial void PtzAction(ILogger logger, string action, string id, string user, string outcome);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "PTZ test of device {Id}: move {CanMove}, position {CanReportPosition}, absolute {CanAbsolute}, save {CanSave}, remove {CanRemove}, home {HomeWorks}")]
+    public static partial void PtzSelfTested(ILogger logger, string id, bool canMove, bool canReportPosition, bool canAbsolute, bool canSave, bool canRemove, bool homeWorks);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Device {Id} was sent home after idle time (took it: {Ok}, seen there: {Verified})")]
+    public static partial void PtzReturnedHome(ILogger logger, string id, bool ok, bool verified);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Device {Id} was not sent home after idle time: {Problem}")]
+    public static partial void PtzReturnHomeFailed(ILogger logger, string id, string problem);
+
     // Stream tuning (Task 58). The changes are the user's numbers and the two codec names, never a camera's words.
     [LoggerMessage(Level = LogLevel.Information, Message = "Stream {Role} of {Kind} {Id} was tuned by {User}: {Changes}; {Differences} not taken as asked; restart expected: {Restart}")]
     public static partial void StreamTuned(ILogger logger, string role, string kind, string id, string user, string changes, int differences, bool restart);

@@ -71,6 +71,7 @@ public static class SettingsCodec
         new Optional<int>(SettingPaths.RetentionMaxDays, layer => layer.RetentionMaxDays, (layer, value) => layer with { RetentionMaxDays = value }, Kinds.Int, settings => settings.RetentionMaxDays),
         new Plain<bool>(SettingPaths.SeamlessTiles, layer => layer.SeamlessTiles, (layer, value) => layer with { SeamlessTiles = value }, Kinds.Boolean, settings => settings.SeamlessTiles),
         new Plain<LiveQuality>(SettingPaths.LiveQuality, layer => layer.LiveQuality, (layer, value) => layer with { LiveQuality = value }, Kinds.LiveQuality, settings => settings.LiveQuality),
+        new Plain<TimeSpan>(SettingPaths.PtzReturnHomeAfter, layer => layer.PtzReturnHomeAfter, (layer, value) => layer with { PtzReturnHomeAfter = value }, Kinds.Seconds, settings => settings.PtzReturnHomeAfter),
     ];
 
     private static readonly Dictionary<string, Binding> ByPath = Bindings.ToDictionary(binding => binding.Path, StringComparer.Ordinal);

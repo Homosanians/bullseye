@@ -45,6 +45,9 @@ public static class SettingLimits
     public static TimeSpan MinSilenceTimeout { get; } = TimeSpan.FromSeconds(1);
 
     public static TimeSpan MaxSilenceTimeout { get; } = TimeSpan.FromSeconds(3600);
+
+    /// <summary>The longest idle time before a PTZ camera goes home: an hour. Zero is never.</summary>
+    public static TimeSpan MaxReturnHomeAfter { get; } = TimeSpan.FromSeconds(3600);
 }
 
 /// <summary>
@@ -163,6 +166,8 @@ public static class SettingsValidator
 
         check.Level(SettingCatalog.LiveQuality, layer.LiveQuality is not null);
         check.Defined(SettingPaths.LiveQuality, layer.LiveQuality);
+        check.Level(SettingCatalog.PtzReturnHomeAfter, layer.PtzReturnHomeAfter is not null);
+        check.Range(SettingPaths.PtzReturnHomeAfter, layer.PtzReturnHomeAfter, TimeSpan.Zero, SettingLimits.MaxReturnHomeAfter);
 
         return check.Problems;
     }

@@ -27,6 +27,12 @@ public sealed record PtzCapabilities
     /// <summary>The token of a test preset the camera would not remove, which is still on it; null when none is.</summary>
     public string? LeftoverTestPreset { get; init; }
 
+    /// <summary>What the camera's node listed when the test ran; null before a test.</summary>
+    public PtzNodeFacts? Node { get; init; }
+
+    /// <summary>Where the camera was after the test sent it home and it was seen to move there; null where that was not seen.</summary>
+    public PtzPoint? HomePosition { get; init; }
+
     public bool Tested => TestedAt is not null;
 
     /// <summary>
@@ -46,6 +52,32 @@ public sealed record PtzCapabilities
 
     /// <summary>A camera nobody has tested: it can be moved and its presets gone to, and nothing is written to it.</summary>
     public static PtzCapabilities Untested { get; } = new() { CanMove = true };
+}
+
+/// <summary>What a camera's PTZ node lists, as far as Bullseye uses it. A claim, not a test result.</summary>
+public sealed record PtzNodeFacts
+{
+    public bool ContinuousPanTilt { get; init; }
+
+    public bool ContinuousZoom { get; init; }
+
+    public bool RelativePanTilt { get; init; }
+
+    public bool RelativeFov { get; init; }
+
+    public bool RelativeZoom { get; init; }
+
+    public bool Absolute { get; init; }
+
+    public int MaxPresets { get; init; }
+
+    /// <summary>The node says it has a home position. Never trusted: see <see cref="PtzCapabilities.HomeWorks"/>.</summary>
+    public bool HomeClaimed { get; init; }
+
+    /// <summary>The widths of the absolute pan and zoom spaces, for the tolerance of a position check.</summary>
+    public double? AbsolutePanWidth { get; init; }
+
+    public double? AbsoluteZoomWidth { get; init; }
 }
 
 /// <summary>

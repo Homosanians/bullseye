@@ -60,6 +60,7 @@ public class SettingsResolverTests
         new(SettingCatalog.RetentionMaxDays, (l, n) => l with { RetentionMaxDays = 400 + n }, s => s.RetentionMaxDays, n => 400 + n),
         new(SettingCatalog.SeamlessTiles, (l, n) => l with { SeamlessTiles = n != 2 }, s => s.SeamlessTiles, n => n != 2),
         new(SettingCatalog.LiveQuality, (l, n) => l with { LiveQuality = Qualities[n - 1] }, s => s.LiveQuality, n => Qualities[n - 1]),
+        new(SettingCatalog.PtzReturnHomeAfter, (l, n) => l with { PtzReturnHomeAfter = Seconds(40 + n) }, s => s.PtzReturnHomeAfter, n => Seconds(40 + n)),
     }.ToDictionary(probe => probe.Info.Path, StringComparer.Ordinal);
 
     public static TheoryData<string, bool, bool, bool> EveryLayerCombination
@@ -168,6 +169,7 @@ public class SettingsResolverTests
         // Task 52: the live view as it was: tiles apart, sub in the grid and main in the large view.
         Assert.False(d.SeamlessTiles);
         Assert.Equal(LiveQuality.Auto, d.LiveQuality);
+        Assert.Equal(TimeSpan.Zero, d.PtzReturnHomeAfter);
 
         // Nothing is switched off or added until someone does so.
         Assert.Empty(d.DisabledAlertRules);
