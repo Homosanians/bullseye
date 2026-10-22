@@ -1,0 +1,191 @@
+import { Minus, Plus, ZoomIn } from 'lucide-react';
+import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
+import { Icon } from '../components/Icon';
+import { Slider } from '../components/Slider';
+import { MAX_SCALE, MIN_SCALE, levelText } from '../video/zoom';
+import type { ZoomStore } from '../video/zoomStore';
+import styles from './screens.module.css';
+import { useDismiss } from './useDismiss';
+
+/** How long a level must stay before it is said: a wheel turn makes many in a second. */
+export const ANNOUNCE_DEBOUNCE_MS = 400;
+
+/** The slider is on a logarithmic scale, so that every step feels like the same amount of zoom. */
+const LOG_MAX = Math.log2(MAX_SCALE);
+
+export interface ZoomControlProps {
+  name: string;
+  store: ZoomStore;
+  /** Says a change in the grid's polite region. */
+  announce?: (text: string) => void;
+}
+
+/**
+ * The magnifier of the control bar: a small popover with − / a slider / + / Reset and the
+ * level. The level is said politely after it has settled for a moment, wherever it was changed
+ * (the wheel, the keys, a pinch or this popover).
+ */
+export function ZoomControl({ name, store, announce }: ZoomControlProps) {
+  const panelId = useId();
+  const root = useRef<HTMLSpanElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
+  const scale = useSyncExternalStore(store.subscribe, () => store.get().scale);
+  const level = levelText(scale);
+
+  const close = useCallback((byKeyboard: boolean) => {
+    setOpen(false);
+    if (byKeyboard) trigger.current?.focus();
+  }, []);
+  useDismiss(open, root, close);
+
+  const said = useRef(level);
+  // The announcer comes new with every render of the grid; the timer must not restart for it.
+  const say = useRef(announce);
+  useEffect(() => {
+    say.current = announce;
+  }, [announce]);
+  useEffect(() => {
+    if (said.current === level) return;
+    const timer = setTimeout(() => {
+      said.current = level;
+      say.current?.(`${name}: zoom ${level}.`);
+    }, ANNOUNCE_DEBOUNCE_MS);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [level, name]);
+
+  return (
+    <span ref={root} className={styles.zoomControl}>
+      <button
+        ref={trigger}
+        type="button"
+        className={styles.stageButton}
+        aria-label="Zoom"
+        title={`Zoom, ${level}`}
+        aria-expanded={open}
+        aria-controls={open ? panelId : undefined}
+        data-zoomed={scale > MIN_SCALE ? '' : undefined}
+        onClick={() => {
+          setOpen((was) => !was);
+        }}
+      >
+        <Icon icon={ZoomIn} />
+      </button>
+      {open && (
+        <section id={panelId} aria-label="Zoom" className={styles.zoomPanel}>
+          <button
+            type="button"
+            className={styles.stageButton}
+            aria-label="Zoom out"
+            title="Zoom out"
+            disabled={scale <= MIN_SCALE}
+            onClick={() => {
+              store.step(false);
+            }}
+          >
+            <Icon icon={Minus} />
+          </button>
+          <Slider
+            label="Zoom level"
+            layout="inline"
+            className={styles.zoomSlider}
+            min={0}
+            max={LOG_MAX}
+            step={0.01}
+            value={Math.log2(scale)}
+            formatValue={() => level}
+            onChange={(position) => {
+              store.zoomAt(2 ** position);
+            }}
+          />
+          <button
+            type="button"
+            className={styles.stageButton}
+            aria-label="Zoom in"
+            title="Zoom in"
+            disabled={scale >= MAX_SCALE}
+            onClick={() => {
+              store.step(true);
+            }}
+          >
+            <Icon icon={Plus} />
+          </button>
+          <button
+            type="button"
+            className={styles.zoomReset}
+            disabled={scale <= MIN_SCALE}
+            onClick={() => {
+              store.reset();
+            }}
+          >
+            Reset
+          </button>
+        </section>
+      )}
+    </span>
+  );
+}
+
+/**
+ * The map in the corner of the picture while it is zoomed: the whole frame in outline and a
+ * rectangle for the part in view. Pressing or dragging on it moves the picture. Pointer only:
+ * the arrow keys do the same for the keyboard.
+ */
+export function ZoomMinimap({ store }: { store: ZoomStore }) {
+  useSyncExternalStore(store.subscribe, store.get);
+  const view = store.get();
+  const map = useRef<HTMLDivElement>(null);
+  if (view.scale <= MIN_SCALE) return null;
+  const visible = store.visible();
+  const content = store.content();
+  const aspect = content.width > 0 && content.height > 0 ? content.width / content.height : 16 / 9;
+
+  const moveTo = (event: { clientX: number; clientY: number }) => {
+    const rect = map.current?.getBoundingClientRect();
+    if (!rect || rect.width === 0 || rect.height === 0) return;
+    store.centerOn({
+      x: Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width)),
+      y: Math.min(1, Math.max(0, (event.clientY - rect.top) / rect.height)),
+    });
+  };
+
+  return (
+    <div
+      ref={map}
+      className={styles.zoomMinimap}
+      data-testid="zoom-minimap"
+      aria-hidden="true"
+      // Sized by the longer side, the other follows the picture's shape (tall ones too).
+      style={{
+        aspectRatio: String(aspect),
+        ...(aspect >= 1 ? { width: '9rem' } : { height: '9rem' }),
+      }}
+      onPointerDown={(event) => {
+        event.stopPropagation();
+        try {
+          event.currentTarget.setPointerCapture(event.pointerId);
+        } catch {
+          // The drag then ends when the pointer leaves the map.
+        }
+        moveTo(event);
+      }}
+      onPointerMove={(event) => {
+        if (event.buttons === 0 && event.pointerType === 'mouse') return;
+        moveTo(event);
+      }}
+    >
+      <div
+        className={styles.zoomViewport}
+        data-testid="zoom-viewport"
+        style={{
+          left: `${visible.x * 100}%`,
+          top: `${visible.y * 100}%`,
+          width: `${visible.width * 100}%`,
+          height: `${visible.height * 100}%`,
+        }}
+      />
+    </div>
+  );
+}

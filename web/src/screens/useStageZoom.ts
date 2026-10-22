@@ -1,0 +1,321 @@
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import {
+  QUALITY_SCALE,
+  isZoomed,
+  transformOf,
+  wheelFactor,
+  type Point,
+  type Size,
+} from '../video/zoom';
+import { ZoomStore } from '../video/zoomStore';
+
+/** A drag shorter than this (pixels) is a click, not a pan. */
+export const DRAG_SLOP = 4;
+/** Two touches within this long and this far apart (pixels) are a double-tap. */
+const DOUBLE_TAP_MS = 300;
+const DOUBLE_TAP_PX = 30;
+
+/** What names the picture region to a screen reader, hint included. */
+export function pictureLabel(name: string): string {
+  return `Picture of ${name}. Use plus and minus to zoom, arrows to move`;
+}
+
+type Gesture =
+  | { kind: 'none' }
+  | { kind: 'pan'; id: number; last: Point; start: Point; moved: boolean }
+  | {
+      kind: 'pinch';
+      view: ReturnType<ZoomStore['get']>;
+      center: Point;
+      distance: number;
+    };
+
+/**
+ * The digital zoom of the one-camera view. `picture` is the region that takes the wheel, the
+ * touches and the keys; `layer` is the box inside it that holds every picture and carries the
+ * transform. The store behind it is read by the zoom control and the minimap. Zoom ends (1×)
+ * when the view stops being the large one.
+ *
+ * Only the box's transform is written while zooming: React does not render per wheel turn.
+ */
+export function useStageZoom(enabled: boolean, media: () => Size | null) {
+  const [store] = useState(() => new ZoomStore());
+  const picture = useRef<HTMLDivElement>(null);
+  const layer = useRef<HTMLDivElement>(null);
+  const mediaOf = useRef(media);
+  useEffect(() => {
+    mediaOf.current = media;
+  }, [media]);
+
+  // The transform follows the store; the box's size and the picture's size are read from the DOM.
+  useEffect(() => {
+    const region = picture.current;
+    const box = layer.current;
+    if (!region || !box) return;
+    store.attach(
+      () => {
+        const rect = region.getBoundingClientRect();
+        return { width: rect.width, height: rect.height };
+      },
+      () => mediaOf.current(),
+    );
+    const apply = () => {
+      const view = store.get();
+      box.style.transform = transformOf(view);
+      if (isZoomed(view)) region.setAttribute('data-zoomed', '');
+      else region.removeAttribute('data-zoomed');
+    };
+    apply();
+    return store.onChange(apply);
+  }, [store]);
+
+  useEffect(() => {
+    const region = picture.current;
+    if (!enabled || !region) {
+      store.reset();
+      return;
+    }
+    const point = (event: { clientX: number; clientY: number }): Point => {
+      const rect = region.getBoundingClientRect();
+      return { x: event.clientX - rect.left, y: event.clientY - rect.top };
+    };
+    const pointers = new Map<number, Point>();
+    let gesture: Gesture = { kind: 'none' };
+    let lastTap: { at: number; point: Point } | null = null;
+    let toggledAt = 0;
+    let dragged = false;
+
+    const two = (): [Point, Point] | null => {
+      const [a, b] = [...pointers.values()];
+      return a && b ? [a, b] : null;
+    };
+    const centreOf = (a: Point, b: Point): Point => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+    const distanceOf = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
+
+    const startPan = (id: number, at: Point) => {
+      gesture = isZoomed(store.get())
+        ? { kind: 'pan', id, last: at, start: at, moved: false }
+        : { kind: 'none' };
+    };
+
+    const onDown = (event: PointerEvent) => {
+      if (event.pointerType === 'mouse' && event.button !== 0) return;
+      const at = point(event);
+      pointers.set(event.pointerId, at);
+      try {
+        region.setPointerCapture(event.pointerId);
+      } catch {
+        // Not every environment can capture; the drag then ends when the pointer leaves.
+      }
+      const pair = two();
+      if (pair) {
+        gesture = {
+          kind: 'pinch',
+          view: store.get(),
+          center: centreOf(...pair),
+          distance: distanceOf(...pair),
+        };
+        dragged = true;
+      } else {
+        dragged = false;
+        startPan(event.pointerId, at);
+      }
+    };
+
+    const onMove = (event: PointerEvent) => {
+      if (!pointers.has(event.pointerId)) return;
+      const at = point(event);
+      pointers.set(event.pointerId, at);
+      if (gesture.kind === 'pinch') {
+        const pair = two();
+        if (pair) {
+          store.pinch(
+            gesture.view,
+            gesture.center,
+            gesture.distance,
+            centreOf(...pair),
+            distanceOf(...pair),
+          );
+        }
+        return;
+      }
+      if (gesture.kind === 'pan' && gesture.id === event.pointerId) {
+        if (!gesture.moved) {
+          if (Math.hypot(at.x - gesture.start.x, at.y - gesture.start.y) < DRAG_SLOP) return;
+          gesture.moved = true;
+          dragged = true;
+        }
+        store.panBy(at.x - gesture.last.x, at.y - gesture.last.y);
+        gesture.last = at;
+      }
+    };
+
+    const onUp = (event: PointerEvent) => {
+      if (!pointers.has(event.pointerId)) return;
+      const at = point(event);
+      pointers.delete(event.pointerId);
+      try {
+        region.releasePointerCapture(event.pointerId);
+      } catch {
+        // Nothing was captured.
+      }
+      // A touch that lifts without having moved or pinched is a tap.
+      const wasTap =
+        event.type === 'pointerup' &&
+        event.pointerType !== 'mouse' &&
+        pointers.size === 0 &&
+        !dragged;
+      if (pointers.size === 1) {
+        // One finger of a pinch is left: it pans on from where it is.
+        const [id, rest] = [...pointers.entries()][0] ?? [0, at];
+        startPan(id, rest);
+        if (gesture.kind === 'pan') gesture.moved = true;
+      } else if (pointers.size === 0) {
+        gesture = { kind: 'none' };
+      }
+      if (wasTap) {
+        const now = Date.now();
+        if (
+          lastTap !== null &&
+          now - lastTap.at <= DOUBLE_TAP_MS &&
+          Math.hypot(at.x - lastTap.point.x, at.y - lastTap.point.y) <= DOUBLE_TAP_PX
+        ) {
+          store.toggleAt(at);
+          toggledAt = now;
+          lastTap = null;
+        } else {
+          lastTap = { at: now, point: at };
+        }
+      }
+    };
+
+    // A drag is not a click: whatever a click on the picture would mean, the end of a pan is not it.
+    const onClick = (event: MouseEvent) => {
+      if (dragged) {
+        event.stopPropagation();
+        event.preventDefault();
+        dragged = false;
+      }
+    };
+
+    const onDoubleClick = (event: MouseEvent) => {
+      // A double-tap already toggled, and the browser says it again as a double-click.
+      if (Date.now() - toggledAt < 600) return;
+      store.toggleAt(point(event));
+    };
+
+    const onWheel = (event: WheelEvent) => {
+      // At 1× a plain wheel down is the page scrolling, not a zoom out (there is none to make).
+      if (!isZoomed(store.get()) && !event.ctrlKey && event.deltaY > 0) return;
+      event.preventDefault();
+      const height = store.boxSize().height;
+      const lines = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? height : 1;
+      store.zoomBy(wheelFactor(event.deltaY * lines, event.ctrlKey), point(event));
+    };
+
+    // Safari (macOS and iOS) pinches with gesture events rather than pointer events or ctrl+wheel;
+    // the scale is relative to where the gesture began.
+    let gestureFrom = 1;
+    const gesturePoint = (event: Event): Point | undefined => {
+      const { clientX, clientY } = event as Partial<MouseEvent>;
+      return typeof clientX === 'number' && typeof clientY === 'number'
+        ? point({ clientX, clientY })
+        : undefined;
+    };
+    const onGestureStart = (event: Event) => {
+      event.preventDefault();
+      gestureFrom = store.get().scale;
+    };
+    const onGestureChange = (event: Event) => {
+      event.preventDefault();
+      const scale = (event as Event & { scale?: number }).scale;
+      if (typeof scale !== 'number') return;
+      store.zoomAt(gestureFrom * scale, gesturePoint(event));
+    };
+    const onGestureEnd = (event: Event) => {
+      event.preventDefault();
+    };
+
+    const onKey = (event: KeyboardEvent) => {
+      if (event.target !== region || event.ctrlKey || event.metaKey || event.altKey) return;
+      switch (event.key) {
+        case '+':
+        case '=':
+          store.step(true);
+          break;
+        case '-':
+        case '_':
+          store.step(false);
+          break;
+        case '0':
+          store.reset();
+          break;
+        case 'ArrowLeft':
+        case 'ArrowRight':
+        case 'ArrowUp':
+        case 'ArrowDown':
+          // At 1× the keys are left alone (the page may scroll); zoomed, they move the picture.
+          if (!isZoomed(store.get())) return;
+          store.arrow(
+            event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowRight' ? 1 : 0,
+            event.key === 'ArrowUp' ? -1 : event.key === 'ArrowDown' ? 1 : 0,
+          );
+          break;
+        default:
+          return;
+      }
+      event.preventDefault();
+    };
+
+    region.addEventListener('pointerdown', onDown);
+    region.addEventListener('pointermove', onMove);
+    region.addEventListener('pointerup', onUp);
+    region.addEventListener('pointercancel', onUp);
+    region.addEventListener('click', onClick, true);
+    region.addEventListener('dblclick', onDoubleClick);
+    // Not passive: a wheel over the picture zooms it, it does not scroll the page.
+    region.addEventListener('wheel', onWheel, { passive: false });
+    region.addEventListener('keydown', onKey);
+    region.addEventListener('gesturestart', onGestureStart);
+    region.addEventListener('gesturechange', onGestureChange);
+    region.addEventListener('gestureend', onGestureEnd);
+
+    // The box or the picture changed size (full screen, a window resize, the other stream): the
+    // view is kept inside the picture's new edges.
+    const reclamp = () => {
+      store.reclamp();
+    };
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(reclamp);
+    observer?.observe(region);
+    const videos = [...region.querySelectorAll('video')];
+    videos.forEach((video) => {
+      video.addEventListener('resize', reclamp);
+    });
+
+    return () => {
+      region.removeEventListener('pointerdown', onDown);
+      region.removeEventListener('pointermove', onMove);
+      region.removeEventListener('pointerup', onUp);
+      region.removeEventListener('pointercancel', onUp);
+      region.removeEventListener('click', onClick, true);
+      region.removeEventListener('dblclick', onDoubleClick);
+      region.removeEventListener('wheel', onWheel);
+      region.removeEventListener('keydown', onKey);
+      region.removeEventListener('gesturestart', onGestureStart);
+      region.removeEventListener('gesturechange', onGestureChange);
+      region.removeEventListener('gestureend', onGestureEnd);
+      observer?.disconnect();
+      videos.forEach((video) => {
+        video.removeEventListener('resize', reclamp);
+      });
+      store.reset();
+    };
+  }, [enabled, store]);
+
+  return { store, picture, layer };
+}
+
+/** True while the picture is zoomed in past where `auto` quality wants the main stream. */
+export function useZoomedIn(store: ZoomStore): boolean {
+  return useSyncExternalStore(store.subscribe, () => store.get().scale > QUALITY_SCALE);
+}

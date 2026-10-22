@@ -6,6 +6,7 @@ import { parseRoute } from '../App';
 import { createApiClient } from '../api/client';
 import { ApiContext } from '../api/context';
 import { createMockControlPlane } from '../api/mock';
+import { twoCameras } from '../test/twoCameras';
 import { LiveSocketContext } from '../video/context';
 import { fakeSockets, fakeSourceClass, initSegment, keyframe } from '../video/fakes';
 import { HIDE_DELAY_MS, SHOW_DELAY_MS } from '../video/liveGrid';
@@ -58,12 +59,13 @@ afterEach(() => {
   window.location.hash = '';
 });
 
-function renderRoute() {
+function renderRoute(options: { two?: boolean } = {}) {
+  const box = createMockControlPlane();
   const sockets = fakeSockets();
   const sources = fakeSourceClass();
   vi.stubGlobal('MediaSource', sources.Source);
   const view = render(
-    <ApiContext value={createApiClient({ fetch: createMockControlPlane().fetch })}>
+    <ApiContext value={createApiClient({ fetch: options.two ? twoCameras(box.fetch) : box.fetch })}>
       <LiveSocketContext value={sockets.create}>
         <LiveRoute />
       </LiveSocketContext>
@@ -536,39 +538,55 @@ test('a view or a pick that is drawn after the user went on to another control d
   }
 });
 
-test('a pause ends when the view closes or another camera is picked', async () => {
-  frameToCopy();
-  try {
-    const user = userEvent.setup();
-    const { gatePlays } = renderRoute();
-    await gatePlays();
-    const pauseGate = async () => {
-      const bar = await screen.findByRole('toolbar', { name: 'Controls of Gate' });
-      await user.click(within(bar).getByRole('button', { name: 'Pause' }));
-      expect(within(bar).getByText('Paused')).toBeInTheDocument();
-    };
-    /** Gate's view plays: no held frame over the picture, and the scroller is live. */
-    const expectGatePlays = async () => {
-      const bar = await screen.findByRole('toolbar', { name: 'Controls of Gate' });
-      expect(within(bar).getByRole('button', { name: 'Pause' })).toBeInTheDocument();
-      expect(within(bar).queryByText('Paused')).not.toBeInTheDocument();
-      const figure = screen.getByRole('figure', { name: 'Gate' });
-      expect(figure.querySelector('canvas[data-held]')).toBeNull();
-      expect(screen.getByRole('slider').getAttribute('aria-valuetext')).toMatch(/^Live, /);
-    };
+/** Two cameras are all these tests need; the steps are awaited conditions. */
+const SLOW_TEST_MS = 10_000;
 
-    // Closed and opened again.
-    await user.click(screen.getByRole('button', { name: 'Show Gate large' }));
-    await pauseGate();
+/**
+ * Gate paused in its large view, for the two tests below. No typing delay: the user-event
+ * default waits a macrotask between steps, which under load made this one test slower than
+ * the test timeout. Nothing here depends on that wait.
+ */
+async function pausedGate() {
+  frameToCopy();
+  const user = userEvent.setup({ delay: null });
+  const { gatePlays } = renderRoute({ two: true });
+  await gatePlays();
+  const pauseGate = async () => {
+    const bar = await screen.findByRole('toolbar', { name: 'Controls of Gate' });
+    await user.click(within(bar).getByRole('button', { name: 'Pause' }));
+    await within(bar).findByText('Paused');
+  };
+  /** Gate's view plays: no held frame over the picture, and the scroller is live. */
+  const expectGatePlays = async () => {
+    const bar = await screen.findByRole('toolbar', { name: 'Controls of Gate' });
+    expect(within(bar).getByRole('button', { name: 'Pause' })).toBeInTheDocument();
+    expect(within(bar).queryByText('Paused')).not.toBeInTheDocument();
+    const figure = screen.getByRole('figure', { name: 'Gate' });
+    expect(figure.querySelector('canvas[data-held]')).toBeNull();
+    expect(screen.getByRole('slider').getAttribute('aria-valuetext')).toMatch(/^Live, /);
+  };
+  await user.click(screen.getByRole('button', { name: 'Show Gate large' }));
+  await pauseGate();
+  return { user, expectGatePlays };
+}
+
+test('a pause ends when the view closes', { timeout: SLOW_TEST_MS }, async () => {
+  try {
+    const { user, expectGatePlays } = await pausedGate();
     await user.keyboard('{Escape}');
     await waitFor(() => {
       expect(window.location.hash).toBe('#/live');
     });
     await user.click(screen.getByRole('button', { name: 'Show Gate large' }));
     await expectGatePlays();
+  } finally {
+    forgetFrames();
+  }
+});
 
-    // Another camera picked, then Gate again.
-    await pauseGate();
+test('a pause ends when another camera is picked', { timeout: SLOW_TEST_MS }, async () => {
+  try {
+    const { user, expectGatePlays } = await pausedGate();
     await user.click(screen.getByRole('button', { name: 'Show Yard large' }));
     await screen.findByRole('toolbar', { name: 'Controls of Yard' });
     await user.click(screen.getByRole('button', { name: 'Show Gate large' }));
