@@ -112,8 +112,7 @@ public static partial class StreamAddressShape
     private static string ConservativeShape(string scheme, string rest)
     {
         // User info ends at the last '@' ahead of the first login key; with no key, at the last '@'.
-        int firstKey = SecretRedactor.FirstLoginKey(rest);
-        int at = firstKey >= 0 ? rest.LastIndexOf('@', firstKey) : rest.LastIndexOf('@');
+        int at = SecretRedactor.UserInfoEnd(rest);
         string tail = at >= 0 ? rest[(at + 1)..] : rest;
 
         int slash = tail.IndexOf('/', StringComparison.Ordinal);

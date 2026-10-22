@@ -189,17 +189,10 @@ public static partial class SecretRedactor
             // The user info ends at the last '@' ahead of the first login key of a path or query (user=, password=
             // ...), or at the last '@' of the word when there is none. An '@' after that key belongs to the login
             // written there, whose value is masked in place. Over-redacting is fine; leaking is not.
-            int last = -1;
-            if (end > start)
+            int last = end > start ? UserInfoEnd(text.Substring(start, end - start)) : -1;
+            if (last >= 0)
             {
-                string word = text.Substring(start, end - start);
-                int key = FirstLoginKey(word);
-                int limit = key >= 0 ? key : word.Length;
-                last = limit > 0 ? word.LastIndexOf('@', limit - 1) : -1;
-                if (last >= 0)
-                {
-                    last += start;
-                }
+                last += start;
             }
 
             if (last >= 0)
@@ -213,6 +206,35 @@ public static partial class SecretRedactor
         }
 
         return result.Append(text, copied, text.Length - copied).ToString();
+    }
+
+    /// <summary>
+    /// Where the user info of an address (the text after "://" up to white space) ends: the index of its last '@', or -1.
+    /// It ends at the last '@' ahead of the first login key of a path or query (user=, password= ...), or at the last '@' of the
+    /// word when there is no key. An '@' after that key belongs to the login written there, whose value is masked in place.
+    /// When no '@' stands ahead of the key, and what stands ahead of the first '/' is a user name and a password (<c>user:Yw8</c>,
+    /// with a ':' that no port follows), the password held a raw '/', and the key text after it is part of it: the user info ends
+    /// at the last '@'. Over-redacting is fine; leaking is not.
+    /// </summary>
+    internal static int UserInfoEnd(string word)
+    {
+        ArgumentNullException.ThrowIfNull(word);
+        int key = FirstLoginKey(word);
+        int limit = key >= 0 ? key : word.Length;
+        int last = limit > 0 ? word.LastIndexOf('@', limit - 1) : -1;
+        int slash = word.IndexOf('/', StringComparison.Ordinal);
+        if (last < 0 && slash > 0 && key > slash)
+        {
+            string ahead = word[..slash];
+            int colon = ahead.LastIndexOf(':');
+            bool port = colon >= 0 && colon + 1 < ahead.Length && ahead[(colon + 1)..].All(char.IsAsciiDigit);
+            if (colon >= 0 && !port && !ahead.Contains('@', StringComparison.Ordinal) && !ahead.StartsWith('['))
+            {
+                last = word.LastIndexOf('@');
+            }
+        }
+
+        return last;
     }
 
     [GeneratedRegex("(?<![A-Za-z0-9])(user|username|usr|login|loginuse|account|password|passwd|pwd|pass|psw|pswd|loginpas)\\s*[=:]", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, 1000)]
@@ -332,7 +354,7 @@ public static partial class SecretRedactor
                 if (sep < n && d[sep] is '=' or ':')
                 {
                     next = kind == NameKind.None
-                        ? FindUser(d, origin, users, j, sep, region[i])
+                        ? FindUser(d, origin, users, j, sep)
                         : FindSecret(d, origin, region, secrets, i, j, sep, p, kind, authName);
                 }
             }
@@ -344,7 +366,7 @@ public static partial class SecretRedactor
     }
 
     /// <summary>Records the user name that follows the separator, if it is written directly after the name. Returns where to go on.</summary>
-    private static int FindUser(char[] d, int[] origin, List<(int Start, int End)> users, int nameEnd, int sep, byte nameRegion)
+    private static int FindUser(char[] d, int[] origin, List<(int Start, int End)> users, int nameEnd, int sep)
     {
         if (d[sep] != '=' || sep != nameEnd)
         {
@@ -356,8 +378,9 @@ public static partial class SecretRedactor
         while (p < d.Length)
         {
             char c = d[p];
-            bool inQuery = nameRegion == Query;
-            if (char.IsWhiteSpace(c) || (c == '"' && EndsString(d, p)) || c is '/' or '?' or '#' || (inQuery && c is '&' or ';') || (!inQuery && c is '&' or ';' && StartsKnownParameter(d, p + 1, allowDigits: true)) || (c == '_' && (inQuery ? StartsParameter(d, p + 1, allowDigits: false) : StartsKnownParameter(d, p + 1, allowDigits: false))))
+            // As for a password: only a known key (or another secret) ends the name, in a query as in a path, so a
+            // user name with a raw '&amp;' or ';' in it is masked whole.
+            if (char.IsWhiteSpace(c) || (c == '"' && EndsString(d, p)) || c is '/' or '?' or '#' || (c is '&' or ';' && StartsKnownParameter(d, p + 1, allowDigits: true)) || (c == '_' && StartsKnownParameter(d, p + 1, allowDigits: false)))
             {
                 break;
             }

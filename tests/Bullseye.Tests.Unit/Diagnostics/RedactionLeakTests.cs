@@ -63,6 +63,17 @@ public class RedactionLeakTests
         yield return Row($"rtsp://my_password=Yw8x2m:pw9@{Host}/live", ["Yw8x2m", "pw9"]);
         yield return Row($"rtsp://user=qzv4ko:Yw8jx2m@{Host}/live", ["qzv4ko", "Yw8jx2m"]);
 
+        // A user-info password with a raw '/' followed by key text.
+        yield return Row($"rtsp://u9x3:Yw8/pwd=x1x7@{Host}/live", ["u9x3", "Yw8/pwd=x1x7"]);
+        yield return Row($"rtsp://u9x3:Yw8/user=k2k4_password=x1x7@{Host}:554/live?channel=1", ["u9x3", "Yw8/user=k2k4_password=x1x7"]);
+        yield return Row($"rtsp://u9x3:Yw8/password=x1x7@{Host}:554/user=qzv4ko_password=jx2m6_channel=1", ["u9x3", "Yw8/password=x1x7", "qzv4ko", "jx2m6"]);
+
+        // A query user name with a raw '&' or ';' in it.
+        foreach (string user in new[] { "qzv4ko&jx9m=z1x", "qzv4ko;jx9m=z1x", "qzv4ko&jx9m", "qzv4ko;jx9m" })
+        {
+            yield return Row($"rtsp://{Host}/cam/realmonitor?channel=1&user={user}&password=Yw8jx2m&unicast=true", [user, "Yw8jx2m"]);
+        }
+
         // authbasic: every spelling of Base64 of "user:password", and every way to write the pair.
         string login = Base64("qzv4ko:Yw8@jx2m");
         string[] spellings = [login, login.TrimEnd('='), UrlSafe(login), UrlSafe(Base64("qzv4ko:Yw8jx2m?")), Base64("qzv4ko:Yw8/jx2m")];

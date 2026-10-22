@@ -115,7 +115,7 @@ public class SecretRedactorWideningTests
     [InlineData("rtsp://h/pwd=a;b?x=1", "rtsp://h/pwd=***?x=1")]
     [InlineData("rtsp://h/pwd=a&b=c/stream1", "rtsp://h/pwd=***/stream1")]
     [InlineData("rtsp://h/pwd=ab#frag", "rtsp://h/pwd=***#frag")]
-    public void In_a_path_a_password_runs_to_the_end_of_the_segment_unless_another_parameter_follows(string address, string expected)
+    public void In_a_path_a_password_runs_to_the_end_of_the_segment_unless_a_known_key_follows(string address, string expected)
     {
         Assert.Equal(expected, SecretRedactor.RedactAddress(address));
     }
