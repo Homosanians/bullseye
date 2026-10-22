@@ -83,6 +83,9 @@ public static class SettingsResolver
             NetworkScanRange = pass.Reference(SettingCatalog.NetworkScanRange, layer => layer.NetworkScanRange, defaults.NetworkScanRange) ?? string.Empty,
             SeamlessTiles = pass.Value(SettingCatalog.SeamlessTiles, layer => layer.SeamlessTiles, defaults.SeamlessTiles),
             LiveQuality = pass.Value(SettingCatalog.LiveQuality, layer => layer.LiveQuality, defaults.LiveQuality),
+            LiveLabels = pass.Value(SettingCatalog.LiveLabels, layer => layer.LiveLabels, defaults.LiveLabels),
+            DimWhenCatchingUp = pass.Value(SettingCatalog.DimWhenCatchingUp, layer => layer.DimWhenCatchingUp, defaults.DimWhenCatchingUp),
+            LiveFit = pass.Value(SettingCatalog.LiveFit, layer => layer.LiveFit, defaults.LiveFit),
         };
 
         return new ResolvedSettings(settings, pass.Sources.AsReadOnly());

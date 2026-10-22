@@ -50,6 +50,9 @@ public static class SettingPaths
     public const string RetentionMaxDays = "retention.max_days";
     public const string SeamlessTiles = "liveview.seamless_tiles";
     public const string LiveQuality = "liveview.quality";
+    public const string LiveLabels = "liveview.labels";
+    public const string DimWhenCatchingUp = "liveview.dim_when_catching_up";
+    public const string LiveFit = "liveview.fit";
 
     /// <summary>The weekly schedule of modes. Not a layered setting; see <see cref="ModeSchedule"/>.</summary>
     public const string ModeSchedule = "modes.schedule";
@@ -175,6 +178,15 @@ public static class SettingCatalog
     public static SettingInfo LiveQuality { get; } = new(
         SettingPaths.LiveQuality, GlobalAndCamera, "quality", "Which stream the live view plays: auto (sub in the grid, main in the large view), high (main everywhere) or low (sub everywhere).");
 
+    public static SettingInfo LiveLabels { get; } = new(
+        SettingPaths.LiveLabels, GlobalOnly, "labels", "When a live tile shows the camera name and status: always, on hover (any status besides live always shows) or off (a problem still shows as a badge).");
+
+    public static SettingInfo DimWhenCatchingUp { get; } = new(
+        SettingPaths.DimWhenCatchingUp, GlobalOnly, "on/off", "Dim the picture while a live tile is catching up or holding a frame; when off only the status label says so.");
+
+    public static SettingInfo LiveFit { get; } = new(
+        SettingPaths.LiveFit, GlobalAndCamera, "fit", "How a picture fills its tile: contain (the whole picture, with bars), cover (fills the tile, cropped) or stretch (fills the tile, distorted).");
+
     public static SettingInfo RetentionStrategy { get; } = new(
         SettingPaths.RetentionStrategy, GlobalOnly, "strategy", "How footage ages out: automatically by space (the box shares the disk by each camera's bitrate), or after a fixed number of days.");
 
@@ -219,5 +231,8 @@ public static class SettingCatalog
         RetentionMaxDays,
         SeamlessTiles,
         LiveQuality,
+        LiveLabels,
+        DimWhenCatchingUp,
+        LiveFit,
     ];
 }

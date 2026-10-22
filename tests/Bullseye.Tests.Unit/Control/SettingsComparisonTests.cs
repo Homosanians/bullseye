@@ -41,6 +41,9 @@ public class SettingsComparisonTests
         [SettingPaths.RetentionMaxDays] = s => s with { RetentionMaxDays = 365 },
         [SettingPaths.SeamlessTiles] = s => s with { SeamlessTiles = true },
         [SettingPaths.LiveQuality] = s => s with { LiveQuality = LiveQuality.Low },
+        [SettingPaths.LiveLabels] = s => s with { LiveLabels = LiveLabels.Off },
+        [SettingPaths.DimWhenCatchingUp] = s => s with { DimWhenCatchingUp = false },
+        [SettingPaths.LiveFit] = s => s with { LiveFit = PictureFit.Stretch },
     };
 
     public static TheoryData<string> LivePaths => [.. LiveEdits.Keys];

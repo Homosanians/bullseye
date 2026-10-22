@@ -71,6 +71,9 @@ public static class SettingsCodec
         new Optional<int>(SettingPaths.RetentionMaxDays, layer => layer.RetentionMaxDays, (layer, value) => layer with { RetentionMaxDays = value }, Kinds.Int, settings => settings.RetentionMaxDays),
         new Plain<bool>(SettingPaths.SeamlessTiles, layer => layer.SeamlessTiles, (layer, value) => layer with { SeamlessTiles = value }, Kinds.Boolean, settings => settings.SeamlessTiles),
         new Plain<LiveQuality>(SettingPaths.LiveQuality, layer => layer.LiveQuality, (layer, value) => layer with { LiveQuality = value }, Kinds.LiveQuality, settings => settings.LiveQuality),
+        new Plain<LiveLabels>(SettingPaths.LiveLabels, layer => layer.LiveLabels, (layer, value) => layer with { LiveLabels = value }, Kinds.LiveLabels, settings => settings.LiveLabels),
+        new Plain<bool>(SettingPaths.DimWhenCatchingUp, layer => layer.DimWhenCatchingUp, (layer, value) => layer with { DimWhenCatchingUp = value }, Kinds.Boolean, settings => settings.DimWhenCatchingUp),
+        new Plain<PictureFit>(SettingPaths.LiveFit, layer => layer.LiveFit, (layer, value) => layer with { LiveFit = value }, Kinds.PictureFit, settings => settings.LiveFit),
     ];
 
     private static readonly Dictionary<string, Binding> ByPath = Bindings.ToDictionary(binding => binding.Path, StringComparer.Ordinal);
@@ -327,6 +330,16 @@ public static class SettingsCodec
             ("auto", Settings.LiveQuality.Auto),
             ("high", Settings.LiveQuality.High),
             ("low", Settings.LiveQuality.Low));
+
+        public static readonly Codec<LiveLabels> LiveLabels = Names(
+            ("always", Settings.LiveLabels.Always),
+            ("hover", Settings.LiveLabels.Hover),
+            ("off", Settings.LiveLabels.Off));
+
+        public static readonly Codec<PictureFit> PictureFit = Names(
+            ("contain", Settings.PictureFit.Contain),
+            ("cover", Settings.PictureFit.Cover),
+            ("stretch", Settings.PictureFit.Stretch));
 
         public static readonly Codec<CameraTlsTrust> TlsTrust = Names(
             ("trust_on_first_use", CameraTlsTrust.TrustOnFirstUse),

@@ -164,6 +164,12 @@ public static class SettingsValidator
         check.Level(SettingCatalog.LiveQuality, layer.LiveQuality is not null);
         check.Defined(SettingPaths.LiveQuality, layer.LiveQuality);
 
+        check.Level(SettingCatalog.LiveLabels, layer.LiveLabels is not null);
+        check.Defined(SettingPaths.LiveLabels, layer.LiveLabels);
+        check.Level(SettingCatalog.DimWhenCatchingUp, layer.DimWhenCatchingUp is not null);
+        check.Level(SettingCatalog.LiveFit, layer.LiveFit is not null);
+        check.Defined(SettingPaths.LiveFit, layer.LiveFit);
+
         return check.Problems;
     }
 

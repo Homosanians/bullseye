@@ -46,6 +46,9 @@ public class SettingsCodecTests
         [SettingPaths.RetentionMaxDays] = "365",
         [SettingPaths.SeamlessTiles] = "true",
         [SettingPaths.LiveQuality] = "\"high\"",
+        [SettingPaths.LiveLabels] = "\"hover\"",
+        [SettingPaths.DimWhenCatchingUp] = "false",
+        [SettingPaths.LiveFit] = "\"cover\"",
     };
 
     private static readonly string[] OptionalPaths = [SettingPaths.RetentionEventDays, SettingPaths.RetentionMaxDays, SettingPaths.SpaceLimitBytes, SettingPaths.WriteQueueBudgetBytes];
