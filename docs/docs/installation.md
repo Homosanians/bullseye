@@ -293,7 +293,9 @@ wrong. Four of its kinds need a word here:
   never catch up. The recorder measures the rate over the first minute or two and, when it is steadily
   more than 2 % off, scales the camera's timestamps by it, so a minute of real time is a minute of
   footage. The footage of that first minute or two stays as it was recorded (one gap or overlap on the
-  timeline, at the moment the correction starts). A camera whose rate keeps changing has its frames
+  timeline, at the moment the correction starts; in that first stretch the frames' lengths in the
+  files follow the camera's wrong clock, so it plays too fast, and it is not buffered until the rate
+  is known because recording comes first). A camera whose rate keeps changing has its frames
   stamped by the time they arrive instead. Nothing needs to be done; the alert clears when the camera's
   clock comes right. The setting `cameras.timestamps` (global, with a camera override) can force
   `camera` (always trust the camera's timestamps) or `arrival` (always use the arrival time); the

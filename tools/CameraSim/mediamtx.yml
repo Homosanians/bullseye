@@ -1,4 +1,4 @@
-# Cameras on port 8554. Anyone may read cam1, cam2, gop15, deaf15 and smart; secure/ needs the test user,
+# Cameras on port 8554. Anyone may read cam1, cam2, gop15, deaf15, smart, slow and fast; secure/ needs the test user,
 # asked for with digest authentication. Publishing is for the ffmpeg processes below only.
 rtspAuthMethods: [digest]
 authMethod: internal
@@ -12,7 +12,7 @@ authInternalUsers:
   - user: any
     permissions:
       - action: read
-        path: '~^((cam[0-9]+|gop15|deaf15|smart)/|cam/realmonitor$)'
+        path: '~^((cam[0-9]+|gop15|deaf15|smart|slow|fast)/|cam/realmonitor$)'
   - user: viewer
     pass: sim-password
     permissions:
@@ -65,6 +65,24 @@ paths:
     runOnInit: >-
       ffmpeg -hide_banner -loglevel warning -re -stream_loop -1 -i /media/smart264.mkv
       -map 0 -c copy -f rtsp -rtsp_transport tcp rtsp://localhost:8554/smart/main
+    runOnInitRestart: yes
+
+  # slow/main and fast/main: cameras whose media clock runs at the wrong rate (cheap firmware, Task 69).
+  # They loop the clips of cam2/main (H.265, a keyframe a second, AAC audio at 16 kHz), still paced in real time
+  # by the clip's own times (-re) and not re-encoded, but with the timestamps that go on the wire scaled after
+  # that pacing (the setts filter, on video and audio): slow/main's advance at 0.5 times real time, as a camera
+  # that stamps a minute as half a minute does, and fast/main's at 2 times. The frames still come 25 a second.
+  slow/main:
+    runOnInit: >-
+      ffmpeg -hide_banner -loglevel warning -re -stream_loop -1 -i /media/main265.mkv
+      -map 0 -c copy -bsf:v "setts=ts=TS*0.5" -bsf:a "setts=ts=TS*0.5"
+      -f rtsp -rtsp_transport tcp rtsp://localhost:8554/slow/main
+    runOnInitRestart: yes
+  fast/main:
+    runOnInit: >-
+      ffmpeg -hide_banner -loglevel warning -re -stream_loop -1 -i /media/main265.mkv
+      -map 0 -c copy -bsf:v "setts=ts=TS*2" -bsf:a "setts=ts=TS*2"
+      -f rtsp -rtsp_transport tcp rtsp://localhost:8554/fast/main
     runOnInitRestart: yes
 
   # The GOP-15 cameras: one keyframe in 15 s. The ONVIF simulator plays their streams from the
