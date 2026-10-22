@@ -154,4 +154,34 @@ public class PtzLeasesTests
 
         Assert.False(leases.TryAcquire("gate", Home, PtzLeases.SystemPriority, TimeSpan.FromSeconds(15)).Granted);
     }
+
+    [Fact]
+    public void An_expired_lease_is_stopped_for_only_while_no_lease_has_been_taken_since()
+    {
+        PtzLeases leases = Leases();
+        leases.TryAcquire("gate", Alice, PtzLeases.ManualPriority, TimeSpan.FromSeconds(10));
+        _time.Advance(TimeSpan.FromSeconds(11));
+
+        (string camera, long epoch) = Assert.Single(leases.TakeExpired());
+
+        Assert.Equal("gate", camera);
+        Assert.True(leases.StillExpired("gate", epoch));
+        leases.TryAcquire("gate", Bob, PtzLeases.ManualPriority, TimeSpan.FromSeconds(10));
+        Assert.False(leases.StillExpired("gate", epoch));
+        _time.Advance(TimeSpan.FromSeconds(11));
+        Assert.False(leases.StillExpired("gate", epoch));
+        Assert.Equal("gate", Assert.Single(leases.TakeExpired()).Camera);
+    }
+
+    [Fact]
+    public void Expired_leases_are_taken_once_and_the_boxs_own_are_not_among_them()
+    {
+        PtzLeases leases = Leases();
+        leases.TryAcquire("gate", Alice, PtzLeases.ManualPriority, TimeSpan.FromSeconds(10));
+        leases.TryAcquire("yard", Home, PtzLeases.SystemPriority, TimeSpan.FromSeconds(10));
+        _time.Advance(TimeSpan.FromSeconds(11));
+
+        Assert.Equal(["gate"], leases.TakeExpired().Select(item => item.Camera));
+        Assert.Empty(leases.TakeExpired());
+    }
 }

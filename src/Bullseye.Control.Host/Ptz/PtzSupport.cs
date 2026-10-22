@@ -55,6 +55,15 @@ public sealed class PtzOptions
     /// <summary>How long after a move's own timeout the camera is told to stop if no newer move came: a lost client must never leave a camera moving.</summary>
     public TimeSpan WatchdogGrace { get; init; } = TimeSpan.FromMilliseconds(250);
 
+    /// <summary>The longest a stop waits for the move being sent (which it has cancelled) to end before it is sent anyway: a hung camera must not hold it back.</summary>
+    public TimeSpan StopWait { get; init; } = TimeSpan.FromMilliseconds(500);
+
+    /// <summary>The longest one stop of the background tick may take, so that one hung camera does not hold the others back.</summary>
+    public TimeSpan StopLimit { get; init; } = TimeSpan.FromSeconds(5);
+
+    /// <summary>How long a multi-step action (save, go to a preset, home, the test) waits for the one in progress on the camera before it is turned away with 409.</summary>
+    public TimeSpan ScriptWait { get; init; } = TimeSpan.FromSeconds(3);
+
     /// <summary>
     /// Reads of one camera's capabilities or presets are coalesced to this: a read that comes while one is being made shares it, and one that comes
     /// within this time of the last shares its answer (two a second). Zero joins reads in flight only.
@@ -288,7 +297,8 @@ public sealed class PtzSessions(PtzConnect connect, TimeProvider time, PtzOption
 /// Holds moves of one camera to ten a second. A command that arrives while one is being sent, or too soon after one, waits; of
 /// several that wait only the latest is sent and the others are answered as superseded (a held joystick resends, so the
 /// latest says all there is to say). A stop is never held back by the interval, but it never overtakes a move that is being sent:
-/// <see cref="RunUrgentAsync"/> drops what waits, lets the send in flight finish, and only then sends, so the camera's last word is the stop.
+/// <see cref="RunUrgentAsync"/> drops what waits, cancels the send in flight and waits for it a little (<see cref="PtzOptions.StopWait"/>, so a hung camera
+/// cannot hold it), and sends. While it is being sent, a move that arrives waits behind it.
 /// </summary>
 public sealed class PtzCommandGate(TimeProvider time, PtzOptions options)
 {
@@ -303,8 +313,17 @@ public sealed class PtzCommandGate(TimeProvider time, PtzOptions options)
 
         public Pending? Waiting { get; set; }
 
-        /// <summary>Completes when the send in flight is over, however it ended; null when none is.</summary>
+        /// <summary>Completes when the send in flight (a move or a stop) is over, however it ended; null when none is.</summary>
         public TaskCompletionSource? InFlight { get; set; }
+
+        /// <summary>Cancels the move being sent.</summary>
+        public CancellationTokenSource? FlightCts { get; set; }
+
+        /// <summary>How many stops are being waited for or sent; a move waits while there is one.</summary>
+        public int Urgent { get; set; }
+
+        /// <summary>Goes up when a send that would not end was given up on, so that it changes nothing if it ends later.</summary>
+        public long Epoch { get; set; }
     }
 
     private sealed record Pending(Func<CancellationToken, Task> Send, TaskCompletionSource<bool> Done, CancellationToken Token);
@@ -315,20 +334,24 @@ public sealed class PtzCommandGate(TimeProvider time, PtzOptions options)
         State state;
         TaskCompletionSource<bool>? done = null;
         TaskCompletionSource? mine = null;
+        CancellationTokenSource? flight = null;
+        long epoch = 0;
         lock (_gate)
         {
             state = _cameras.TryGetValue(camera, out State? known) ? known : _cameras[camera] = new State();
-            if (!state.Draining && time.GetUtcNow() >= state.NextAllowed)
+            if (!state.Draining && state.Urgent == 0 && time.GetUtcNow() >= state.NextAllowed)
             {
                 state.Draining = true;
                 mine = state.InFlight = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                flight = state.FlightCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                epoch = state.Epoch;
             }
             else
             {
                 state.Waiting?.Done.TrySetResult(false);
                 done = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
                 state.Waiting = new Pending(send, done, cancellationToken);
-                if (!state.Draining)
+                if (!state.Draining && state.Urgent == 0)
                 {
                     state.Draining = true;
                     _ = Task.Run(() => DrainAsync(state), CancellationToken.None);
@@ -343,56 +366,99 @@ public sealed class PtzCommandGate(TimeProvider time, PtzOptions options)
 
         try
         {
-            await send(cancellationToken).ConfigureAwait(false);
+            await send(flight!.Token).ConfigureAwait(false);
             return true;
         }
         finally
         {
             lock (_gate)
             {
-                state.InFlight = null;
-                state.NextAllowed = time.GetUtcNow() + options.MinInterval;
-                if (state.Waiting is null)
+                Finished(state, mine, flight!, epoch);
+            }
+
+            mine.TrySetResult();
+            flight!.Dispose();
+        }
+    }
+
+    /// <summary>
+    /// Sends a stop (or anything else that must come last): what waits is dropped, the send in flight is cancelled and waited for, but for no longer than
+    /// <see cref="PtzOptions.StopWait"/>, then this is sent at once. A move that failed or hung does not hold it back.
+    /// </summary>
+    public async Task RunUrgentAsync(string camera, Func<CancellationToken, Task> send, CancellationToken cancellationToken)
+    {
+        State state;
+        Task? inFlight;
+        lock (_gate)
+        {
+            state = _cameras.TryGetValue(camera, out State? known) ? known : _cameras[camera] = new State();
+            if (state.Waiting is { } waiting)
+            {
+                state.Waiting = null;
+                waiting.Done.TrySetResult(false);
+            }
+
+            inFlight = state.InFlight?.Task;
+            try
+            {
+                state.FlightCts?.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+                // The send ended as this was called.
+            }
+
+            state.Urgent++;
+        }
+
+        var mine = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        try
+        {
+            if (inFlight is not null)
+            {
+                try
                 {
-                    state.Draining = false;
+                    await inFlight.WaitAsync(options.StopWait, time, cancellationToken).ConfigureAwait(false);
                 }
-                else
+                catch (TimeoutException)
                 {
+                    // Hung: the stop goes out all the same, and the moves that come after do not wait for it.
+                    lock (_gate)
+                    {
+                        state.Epoch++;
+                        state.Draining = false;
+                        state.FlightCts = null;
+                    }
+                }
+            }
+
+            lock (_gate)
+            {
+                state.InFlight = mine;
+            }
+
+            await send(cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            lock (_gate)
+            {
+                if (ReferenceEquals(state.InFlight, mine))
+                {
+                    state.InFlight = null;
+                }
+
+                state.Urgent--;
+                state.NextAllowed = time.GetUtcNow() + options.MinInterval;
+                if (state.Urgent == 0 && state.Waiting is not null && !state.Draining)
+                {
+                    state.Draining = true;
                     _ = Task.Run(() => DrainAsync(state), CancellationToken.None);
                 }
             }
 
             mine.TrySetResult();
         }
-    }
-
-    /// <summary>
-    /// Sends a stop (or anything else that must come last): what waits is dropped, the send in flight is waited for, then this is sent at once.
-    /// A move that failed does not hold it back.
-    /// </summary>
-    public async Task RunUrgentAsync(string camera, Func<CancellationToken, Task> send, CancellationToken cancellationToken)
-    {
-        Task? inFlight = null;
-        lock (_gate)
-        {
-            if (_cameras.TryGetValue(camera, out State? state))
-            {
-                if (state.Waiting is { } waiting)
-                {
-                    state.Waiting = null;
-                    waiting.Done.TrySetResult(false);
-                }
-
-                inFlight = state.InFlight?.Task;
-            }
-        }
-
-        if (inFlight is not null)
-        {
-            await inFlight.WaitAsync(cancellationToken).ConfigureAwait(false);
-        }
-
-        await send(cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>Drops the command that waits for its turn, if there is one.</summary>
@@ -408,6 +474,36 @@ public sealed class PtzCommandGate(TimeProvider time, PtzOptions options)
         }
     }
 
+    /// <summary>Called under the lock when a move's send is over.</summary>
+    private void Finished(State state, TaskCompletionSource mine, CancellationTokenSource flight, long epoch)
+    {
+        if (state.Epoch != epoch)
+        {
+            // Given up on while it hung: the state belongs to what came after.
+            return;
+        }
+
+        if (ReferenceEquals(state.InFlight, mine))
+        {
+            state.InFlight = null;
+        }
+
+        if (ReferenceEquals(state.FlightCts, flight))
+        {
+            state.FlightCts = null;
+        }
+
+        state.NextAllowed = time.GetUtcNow() + options.MinInterval;
+        if (state.Waiting is null || state.Urgent > 0)
+        {
+            state.Draining = false;
+        }
+        else
+        {
+            _ = Task.Run(() => DrainAsync(state), CancellationToken.None);
+        }
+    }
+
     private async Task DrainAsync(State state)
     {
         while (true)
@@ -417,7 +513,7 @@ public sealed class PtzCommandGate(TimeProvider time, PtzOptions options)
             lock (_gate)
             {
                 next = state.Waiting;
-                if (next is null)
+                if (next is null || state.Urgent > 0)
                 {
                     state.Draining = false;
                     return;
@@ -431,22 +527,32 @@ public sealed class PtzCommandGate(TimeProvider time, PtzOptions options)
                 await Task.Delay(wait, time).ConfigureAwait(false);
             }
 
-            TaskCompletionSource flight;
+            TaskCompletionSource flightDone;
+            CancellationTokenSource flight;
+            long epoch;
             lock (_gate)
             {
+                if (state.Urgent > 0)
+                {
+                    state.Draining = false;
+                    return;
+                }
+
                 if (!ReferenceEquals(state.Waiting, next))
                 {
                     continue;
                 }
 
                 state.Waiting = null;
-                flight = state.InFlight = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                flightDone = state.InFlight = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                flight = state.FlightCts = CancellationTokenSource.CreateLinkedTokenSource(next.Token);
+                epoch = state.Epoch;
             }
 
             try
             {
                 next.Token.ThrowIfCancellationRequested();
-                await next.Send(next.Token).ConfigureAwait(false);
+                await next.Send(flight.Token).ConfigureAwait(false);
                 next.Done.TrySetResult(true);
             }
             catch (Exception error)
@@ -454,13 +560,41 @@ public sealed class PtzCommandGate(TimeProvider time, PtzOptions options)
                 next.Done.TrySetException(error);
             }
 
+            bool again;
             lock (_gate)
             {
-                state.InFlight = null;
+                if (state.Epoch != epoch)
+                {
+                    // Given up on while it hung: another drain or send owns the state now.
+                    flightDone.TrySetResult();
+                    flight.Dispose();
+                    return;
+                }
+
+                if (ReferenceEquals(state.InFlight, flightDone))
+                {
+                    state.InFlight = null;
+                }
+
+                if (ReferenceEquals(state.FlightCts, flight))
+                {
+                    state.FlightCts = null;
+                }
+
                 state.NextAllowed = time.GetUtcNow() + options.MinInterval;
+                again = state.Waiting is not null && state.Urgent == 0;
+                if (!again)
+                {
+                    state.Draining = false;
+                }
             }
 
-            flight.TrySetResult();
+            flightDone.TrySetResult();
+            flight.Dispose();
+            if (!again)
+            {
+                return;
+            }
         }
     }
 }
@@ -553,6 +687,12 @@ public sealed class PtzReadGate(TimeProvider time, PtzOptions options)
             }
         }
     }
+}
+
+/// <summary>Told when a person's session ends, so that the cameras they hold are stopped and let go. Never fails and never waits.</summary>
+public interface IPtzSessionEnds
+{
+    void SessionEnded(string userId);
 }
 
 /// <summary>What uses a preset: a patrol, an autotracking return point, a rule, the move home. Each later phase adds its own source.</summary>

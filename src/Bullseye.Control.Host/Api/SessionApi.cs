@@ -57,15 +57,24 @@ public static class SessionApi
         // Sign-out is checked with AddCamera only because the Phase 1 action list has no "any
         // signed-in user" action and the one user is an admin. When Phase 5 adds viewers, sign-out
         // states no action and relies on the session gate alone (Access.UseSessionGate).
-        session.MapDelete("session", async (HttpContext context, AccountStore accounts, Bullseye.Control.Host.Ptz.PtzService ptz, ILoggerFactory loggers) =>
+        session.MapDelete("session", (HttpContext context, AccountStore accounts, Bullseye.Control.Host.Ptz.IPtzSessionEnds ptz, ILoggerFactory loggers) =>
         {
             accounts.CloseSession(SessionMiddleware.SessionToken(context));
             SessionMiddleware.DeleteSessionCookie(context);
             UserRecord user = context.SignedInUser()!;
 
-            // A person who signs out must not leave a camera moving.
-            await ptz.SessionEndedAsync(user.Id).ConfigureAwait(false);
+            // A person who signs out must not leave a camera moving. The hook returns at once, and nothing it does can fail the sign-out.
             ILogger logger = loggers.CreateLogger(ControlLog.ApiCategory);
+            try
+            {
+                ptz.SessionEnded(user.Id);
+            }
+            catch (Exception error) when (error is not OperationCanceledException)
+            {
+                string kind = error.GetType().Name;
+                ControlLog.PtzStopFailed(logger, "-", kind);
+            }
+
             ControlLog.SignedOut(logger, user.Name);
             return Results.NoContent();
         })

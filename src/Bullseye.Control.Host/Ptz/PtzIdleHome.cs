@@ -15,39 +15,84 @@ public sealed class PtzIdleHome(PtzLeases leases, PtzService service, PtzSession
 {
     private readonly ILogger _logger = loggers.CreateLogger(ControlLog.ApiCategory);
 
-    /// <summary>One look at the idle cameras. The timer calls it every second; a test calls it after moving the clock.</summary>
+    /// <summary>
+    /// One look at the idle cameras. The timer calls it every second; a test calls it after moving the clock. It never throws: whatever goes wrong with a camera
+    /// is logged, and the next camera and the next tick go on.
+    /// </summary>
     public async Task RunOnceAsync(CancellationToken cancellationToken)
     {
-        // A lease of a person or a rule that ran out: whoever held it may be gone with the camera still moving.
-        foreach (string expired in leases.TakeExpired())
+        try
         {
-            await service.StopQuietlyAsync(expired, cancellationToken).ConfigureAwait(false);
+            sessions.Sweep();
+            service.ForgetDeletedCameras();
+        }
+        catch (Exception error) when (error is not OperationCanceledException)
+        {
+            string kind = error.GetType().Name;
+            ControlLog.PtzReturnHomeFailed(_logger, "-", kind);
         }
 
-        sessions.Sweep();
+        await StopExpiredAsync(cancellationToken).ConfigureAwait(false);
+        await ReturnHomeAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// A lease of a person or a rule that ran out: whoever held it may be gone with the camera still moving. The stops go out four at a time, each with a limit
+    /// of its own, so one hung camera does not hold the others back.
+    /// </summary>
+    private async Task StopExpiredAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            await Parallel.ForEachAsync(
+                leases.TakeExpired(),
+                new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = cancellationToken },
+                async (expired, token) =>
+                {
+                    using var limit = new CancellationTokenSource(options.StopLimit, time);
+                    using var linked = CancellationTokenSource.CreateLinkedTokenSource(limit.Token, token);
+                    try
+                    {
+                        await service.StopExpiredAsync(expired.Camera, expired.Epoch, linked.Token).ConfigureAwait(false);
+                    }
+                    catch (Exception error) when (error is not OperationCanceledException || !token.IsCancellationRequested)
+                    {
+                        string kind = error.GetType().Name;
+                        ControlLog.PtzStopFailed(_logger, expired.Camera, kind);
+                    }
+                }).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // Stopping.
+        }
+    }
+
+    private async Task ReturnHomeAsync(CancellationToken cancellationToken)
+    {
         DateTimeOffset now = time.GetUtcNow();
         foreach ((string camera, DateTimeOffset since) in leases.Idle())
         {
-            if (cameras.Find(camera) is null)
-            {
-                leases.ClearIdle(camera);
-                continue;
-            }
-
-            TimeSpan after = settings.Resolve(camera).Settings.PtzReturnHomeAfter;
-            if (after <= TimeSpan.Zero)
-            {
-                leases.ClearIdle(camera);
-                continue;
-            }
-
-            if (now - since < after)
-            {
-                continue;
-            }
-
             try
             {
+                if (cameras.Find(camera) is null)
+                {
+                    leases.ClearIdle(camera);
+                    continue;
+                }
+
+                TimeSpan after = settings.Resolve(camera).Settings.PtzReturnHomeAfter;
+                if (after <= TimeSpan.Zero)
+                {
+                    leases.ClearIdle(camera);
+                    continue;
+                }
+
+                if (now - since < after)
+                {
+                    continue;
+                }
+
                 await service.ReturnHomeAsync(camera, cancellationToken).ConfigureAwait(false);
                 leases.ClearIdle(camera);
             }
@@ -77,7 +122,16 @@ public sealed class PtzIdleHome(PtzLeases leases, PtzService service, PtzSession
         {
             while (await timer.WaitForNextTickAsync(stoppingToken).ConfigureAwait(false))
             {
-                await RunOnceAsync(stoppingToken).ConfigureAwait(false);
+                try
+                {
+                    await RunOnceAsync(stoppingToken).ConfigureAwait(false);
+                }
+                catch (Exception error) when (error is not OperationCanceledException)
+                {
+                    // Nothing a tick does may end the loop.
+                    string kind = error.GetType().Name;
+                    ControlLog.PtzReturnHomeFailed(_logger, "-", kind);
+                }
             }
         }
         catch (OperationCanceledException)

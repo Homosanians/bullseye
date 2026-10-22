@@ -60,6 +60,7 @@ public sealed class PtzLeases(TimeProvider time)
     private readonly Dictionary<string, PtzLease> _leases = new(StringComparer.Ordinal);
     private readonly Dictionary<string, DateTimeOffset> _idleSince = new(StringComparer.Ordinal);
     private readonly HashSet<string> _expired = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, long> _epochs = new(StringComparer.Ordinal);
 
     /// <summary>Takes or renews a lease on <paramref name="camera"/>.</summary>
     public PtzLeaseResult TryAcquire(string camera, PtzHolder holder, int priority, TimeSpan timeToLive)
@@ -79,6 +80,7 @@ public sealed class PtzLeases(TimeProvider time)
             _leases[camera] = lease;
             _idleSince.Remove(camera);
             _expired.Remove(camera);
+            _epochs[camera] = _epochs.GetValueOrDefault(camera) + 1;
             return new PtzLeaseResult(true, null, lease, replaced);
         }
     }
@@ -147,17 +149,30 @@ public sealed class PtzLeases(TimeProvider time)
     }
 
     /// <summary>
-    /// The cameras whose leases of a person or a rule ran out since the last call. A camera whose holder was lost may still be moving, so
-    /// the caller sends it a stop.
+    /// The cameras whose leases of a person or a rule ran out since the last call, each with the epoch (how many leases the camera has had) at the time. A camera
+    /// whose holder was lost may still be moving, so the caller sends it a stop.
     /// </summary>
-    public IReadOnlyList<string> TakeExpired()
+    public IReadOnlyList<(string Camera, long Epoch)> TakeExpired()
     {
         lock (_gate)
         {
             Sweep(time.GetUtcNow());
-            string[] cameras = [.. _expired];
+            (string, long)[] cameras = [.. _expired.Select(camera => (camera, _epochs.GetValueOrDefault(camera)))];
             _expired.Clear();
             return cameras;
+        }
+    }
+
+    /// <summary>
+    /// True while the camera has no live lease and none has been taken since the <paramref name="epoch"/> that <see cref="TakeExpired"/> gave: a stop for an
+    /// expired lease asks this just before it is sent, so that a person who came meanwhile is never stopped.
+    /// </summary>
+    public bool StillExpired(string camera, long epoch)
+    {
+        lock (_gate)
+        {
+            Sweep(time.GetUtcNow());
+            return !_leases.ContainsKey(camera) && _epochs.GetValueOrDefault(camera) == epoch;
         }
     }
 

@@ -72,10 +72,10 @@ public sealed partial class PtzService(
     IPtzQuirkProfiles quirks,
     PtzOptions options,
     TimeProvider time,
-    ILoggerFactory loggers) : IDisposable
+    ILoggerFactory loggers) : IPtzSessionEnds, IDisposable
 {
     private readonly ConcurrentDictionary<string, SemaphoreSlim> _scripts = new(StringComparer.Ordinal);
-    private readonly ConcurrentDictionary<string, ITimer> _watchdogs = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, Watch> _watches = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, CancellationTokenSource> _homeMoves = new(StringComparer.Ordinal);
     private readonly ILogger _logger = loggers.CreateLogger(ControlLog.ApiCategory);
 
@@ -191,6 +191,7 @@ public sealed partial class PtzService(
             CameraRecord stopping = Camera(cameraId);
             await LeaseAsync(cameraId, holder, PtzLeases.ManualPriority, cancellationToken).ConfigureAwait(false);
             IPtz stoppable = await OpenAsync(stopping, PtzOperation.Zoom, cancellationToken).ConfigureAwait(false);
+            DisarmWatchdog(cameraId);
             await SendStopAsync(cameraId, stoppable, panTilt: false, zoom: true, PtzOperation.Zoom, cancellationToken).ConfigureAwait(false);
             return new PtzActionResult(true, false, "The zoom was told to stop.");
         }
@@ -716,31 +717,96 @@ public sealed partial class PtzService(
         gate.RunAsync(cameraId, token => CallAsync(cameraId, operation, send, token), cancellationToken);
 
     /// <summary>
+    /// What is known of the moves of one camera, to tell a stop that is needed from one that would catch a newer move. <see cref="Gen"/> goes up at every
+    /// command that may move the camera (a continuous move arms the watchdog, a centering or preset disarms it); <see cref="StoppedGen"/> is the generation a stop was last sent for.
+    /// A stop that someone else's timer or lease asks for is sent only while its generation is still the current one.
+    /// </summary>
+    private sealed class Watch
+    {
+        public Lock Gate { get; } = new();
+
+        public long Gen { get; set; }
+
+        public long StoppedGen { get; set; }
+
+        public ITimer? Timer { get; set; }
+    }
+
+    private Watch WatchOf(string cameraId) => _watches.GetOrAdd(cameraId, _ => new Watch());
+
+    private static bool Current(Watch watch, long generation)
+    {
+        lock (watch.Gate)
+        {
+            return watch.Gen == generation && watch.Gen != watch.StoppedGen;
+        }
+    }
+
+    private static bool Moved(Watch watch)
+    {
+        lock (watch.Gate)
+        {
+            return watch.Gen != watch.StoppedGen;
+        }
+    }
+
+    /// <summary>
     /// Sends a continuous move. A watchdog on the clock stops the camera a little after the move's own timeout unless a newer move came, so
     /// that a lost client never leaves it moving; and a move that failed or was cancelled is followed by a stop, since the camera may have taken it.
+    /// Both stops are sent only if no newer command came meanwhile.
     /// </summary>
     private async Task<bool> SendMoveAsync(string cameraId, PtzOperation operation, TimeSpan timeout, Func<CancellationToken, Task> send, CancellationToken cancellationToken)
     {
-        ArmWatchdog(cameraId, timeout + options.WatchdogGrace);
+        long generation = ArmWatchdog(cameraId, timeout + options.WatchdogGrace);
+        Watch watch = WatchOf(cameraId);
         try
         {
             return await SendThroughGateAsync(cameraId, operation, send, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception)
         {
-            _ = StopQuietlyAsync(cameraId, CancellationToken.None);
+            _ = StopQuietlyAsync(cameraId, () => Current(watch, generation), CancellationToken.None);
             throw;
         }
     }
 
-    /// <summary>A stop that waits for the move in flight, so that it is the camera's last word.</summary>
-    private Task SendStopAsync(string cameraId, IPtz ptz, bool panTilt, bool zoom, PtzOperation operation, CancellationToken cancellationToken) =>
-        gate.RunUrgentAsync(cameraId, token => CallAsync(cameraId, operation, call => ptz.StopAsync(panTilt, zoom, call), token), cancellationToken);
+    /// <summary>
+    /// A stop that is the camera's last word: it cancels the move in flight and waits for it a little. <paramref name="still"/>, when given, is asked just
+    /// before the stop is sent, and the stop is dropped if it says no.
+    /// </summary>
+    private Task SendStopAsync(string cameraId, IPtz ptz, bool panTilt, bool zoom, PtzOperation operation, CancellationToken cancellationToken, Func<bool>? still = null) =>
+        gate.RunUrgentAsync(
+            cameraId,
+            async token =>
+            {
+                if (still is not null && !still())
+                {
+                    return;
+                }
+
+                Watch watch = WatchOf(cameraId);
+                long generation;
+                lock (watch.Gate)
+                {
+                    generation = watch.Gen;
+                }
+
+                await CallAsync(cameraId, operation, call => ptz.StopAsync(panTilt, zoom, call), token).ConfigureAwait(false);
+                if (panTilt && zoom)
+                {
+                    lock (watch.Gate)
+                    {
+                        watch.StoppedGen = Math.Max(watch.StoppedGen, generation);
+                    }
+                }
+            },
+            cancellationToken);
 
     /// <summary>
     /// Stops a camera and says nothing if it cannot: for the watchdog, for a lost lease or session, and for a move that failed. A failure is logged.
+    /// With <paramref name="still"/> the stop is sent only if it still answers yes at the moment of sending.
     /// </summary>
-    public async Task StopQuietlyAsync(string cameraId, CancellationToken cancellationToken = default)
+    public async Task StopQuietlyAsync(string cameraId, Func<bool>? still = null, CancellationToken cancellationToken = default)
     {
         try
         {
@@ -752,7 +818,7 @@ public sealed partial class PtzService(
             IPtz? ptz = await OpenOrNullAsync(camera, PtzOperation.Stop, cancellationToken).ConfigureAwait(false);
             if (ptz is not null)
             {
-                await SendStopAsync(cameraId, ptz, panTilt: true, zoom: true, PtzOperation.Stop, cancellationToken).ConfigureAwait(false);
+                await SendStopAsync(cameraId, ptz, panTilt: true, zoom: true, PtzOperation.Stop, cancellationToken, still).ConfigureAwait(false);
             }
         }
         catch (Exception error) when (error is PtzProblemException or OperationCanceledException)
@@ -762,37 +828,120 @@ public sealed partial class PtzService(
         }
     }
 
-    /// <summary>The person's session ended (they signed out): the cameras they hold are stopped and let go.</summary>
-    public async Task SessionEndedAsync(string userId)
+    /// <summary>
+    /// The stop for a lease that ran out (see <see cref="PtzLeases.TakeExpired"/>): sent only if the camera was moved since it last stopped and
+    /// no lease has been taken since, however long the stop waited for a move in flight.
+    /// </summary>
+    public Task StopExpiredAsync(string cameraId, long epoch, CancellationToken cancellationToken)
+    {
+        Watch watch = WatchOf(cameraId);
+        return StopQuietlyAsync(cameraId, () => leases.StillExpired(cameraId, epoch) && Moved(watch), cancellationToken);
+    }
+
+    /// <summary>
+    /// The person's session ended (they signed out): the cameras they hold are stopped and let go. Returns at once; the stops are made in the background
+    /// with a limit of their own, a failure is logged, and the leases are let go whatever happens.
+    /// </summary>
+    public void SessionEnded(string userId)
     {
         PtzHolder holder = PtzHolder.Session(userId);
-        foreach (string cameraId in leases.HeldBy(holder))
+        string[] held = [.. leases.HeldBy(holder)];
+        foreach (string cameraId in held)
         {
             DisarmWatchdog(cameraId);
-            await StopQuietlyAsync(cameraId).ConfigureAwait(false);
-            leases.Release(cameraId, holder);
+        }
+
+        if (held.Length == 0)
+        {
+            return;
+        }
+
+        _ = Task.Run(async () =>
+        {
+            using var limit = new CancellationTokenSource(options.CallLimit, time);
+            foreach (string cameraId in held)
+            {
+                try
+                {
+                    await StopQuietlyAsync(cameraId, cancellationToken: limit.Token).ConfigureAwait(false);
+                }
+                catch (Exception error) when (error is not OperationCanceledException)
+                {
+                    string kind = error.GetType().Name;
+                    ControlLog.PtzStopFailed(_logger, cameraId, kind);
+                }
+                finally
+                {
+                    leases.Release(cameraId, holder);
+                }
+            }
+        });
+    }
+
+    /// <summary>Forgets what is kept for cameras that are gone (their watchdog and their lock). Returns how many.</summary>
+    public int ForgetDeletedCameras()
+    {
+        int forgotten = 0;
+        foreach (string cameraId in _watches.Keys.Concat(_scripts.Keys).Distinct(StringComparer.Ordinal).ToList())
+        {
+            if (cameras.Find(cameraId) is not null)
+            {
+                continue;
+            }
+
+            if (_watches.TryRemove(cameraId, out Watch? watch))
+            {
+                lock (watch.Gate)
+                {
+                    watch.Timer?.Dispose();
+                    watch.Timer = null;
+                }
+            }
+
+            _scripts.TryRemove(cameraId, out _);
+            forgotten++;
+        }
+
+        return forgotten;
+    }
+
+    /// <summary>How many cameras have a watchdog, for tests.</summary>
+    public int WatchedCameras => _watches.Count;
+
+    private long ArmWatchdog(string cameraId, TimeSpan after)
+    {
+        Watch watch = WatchOf(cameraId);
+        lock (watch.Gate)
+        {
+            watch.Gen++;
+            long generation = watch.Gen;
+            watch.Timer?.Dispose();
+            watch.Timer = time.CreateTimer(_ => _ = StopQuietlyAsync(cameraId, () => Current(watch, generation), CancellationToken.None), null, after, Timeout.InfiniteTimeSpan);
+            return generation;
         }
     }
 
-    private void ArmWatchdog(string cameraId, TimeSpan after)
-    {
-        ITimer timer = _watchdogs.GetOrAdd(cameraId, id => time.CreateTimer(_ => _ = StopQuietlyAsync(id), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan));
-        timer.Change(after, Timeout.InfiniteTimeSpan);
-    }
-
+    /// <summary>A command that is not a continuous move may move the camera: the watchdog of the last move stands down, and the generation goes up.</summary>
     private void DisarmWatchdog(string cameraId)
     {
-        if (_watchdogs.TryGetValue(cameraId, out ITimer? timer))
+        Watch watch = WatchOf(cameraId);
+        lock (watch.Gate)
         {
-            timer.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+            watch.Gen++;
+            watch.Timer?.Dispose();
+            watch.Timer = null;
         }
     }
 
     public void Dispose()
     {
-        foreach (ITimer timer in _watchdogs.Values)
+        foreach (Watch watch in _watches.Values)
         {
-            timer.Dispose();
+            lock (watch.Gate)
+            {
+                watch.Timer?.Dispose();
+                watch.Timer = null;
+            }
         }
 
         foreach (CancellationTokenSource moving in _homeMoves.Values)
@@ -800,6 +949,7 @@ public sealed partial class PtzService(
             moving.Cancel();
         }
     }
+
 
     /// <summary>A failure of the camera in this box's own words. What the camera wrote is never in it.</summary>
     internal static PtzProblemException Map(Exception error, PtzOperation operation)
@@ -845,7 +995,7 @@ public sealed partial class PtzService(
                     await moving.CancelAsync().ConfigureAwait(false);
                 }
 
-                await StopQuietlyAsync(cameraId, cancellationToken).ConfigureAwait(false);
+                await StopQuietlyAsync(cameraId, cancellationToken: cancellationToken).ConfigureAwait(false);
             }
 
             return result.Lease!;
@@ -877,7 +1027,7 @@ public sealed partial class PtzService(
     private async Task<Releaser> ScriptAsync(string cameraId, CancellationToken cancellationToken)
     {
         SemaphoreSlim semaphore = _scripts.GetOrAdd(cameraId, _ => new SemaphoreSlim(1, 1));
-        if (!await semaphore.WaitAsync(TimeSpan.FromSeconds(3), cancellationToken).ConfigureAwait(false))
+        if (!await semaphore.WaitAsync(options.ScriptWait, cancellationToken).ConfigureAwait(false))
         {
             throw new PtzProblemException(StatusCodes.Status409Conflict, Problems.PtzBusy, "Another PTZ action is running on this camera", "Wait for it to finish, then try again.", new Dictionary<string, object?> { ["heldBy"] = "system", ["retryAfterSeconds"] = 5 });
         }

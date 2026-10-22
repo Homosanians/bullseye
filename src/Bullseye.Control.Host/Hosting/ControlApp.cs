@@ -268,6 +268,7 @@ public static class ControlApp
         builder.Services.AddSingleton<IPtzPresetUsers>(services => new HomePresetUsers(services.GetRequiredService<SettingsStore>()));
         builder.Services.AddSingleton<IPtzQuirkProfiles, NoPtzQuirkProfiles>();
         builder.Services.AddSingleton<PtzService>();
+        builder.Services.AddSingleton<IPtzSessionEnds>(services => services.GetRequiredService<PtzService>());
         builder.Services.AddSingleton<PtzIdleHome>();
         builder.Services.AddHostedService(services => services.GetRequiredService<PtzIdleHome>());
 
