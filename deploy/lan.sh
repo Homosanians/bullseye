@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
-# Builds and runs Bullseye from this checkout on a machine on the LAN, over SSH. That machine needs
-# Docker with the compose plugin, tar and bash; nothing else.
+# Builds Bullseye from this checkout and runs it on a machine on the LAN, over SSH. That machine needs
+# Docker with the compose plugin, tar, gzip and bash; nothing else. This machine needs Docker to build.
 #
-#   bash deploy/lan.sh [update [REF]]   copy REF (default HEAD, committed code only), build it there and
-#                                       (re)start the box; recordings, data and .env are kept
+#   bash deploy/lan.sh [update [REF]]   build REF (default HEAD, committed code only) here, send the image
+#                                       and the compose files over, and (re)start the box there;
+#                                       recordings, data and .env are kept
 #   bash deploy/lan.sh logs [N]         the last N lines of the box's log (default 200)
 #   bash deploy/lan.sh status           the container and the commit that runs
 #   bash deploy/lan.sh down             stop the box (its data and recordings stay)
+#   bash deploy/lan.sh info             the machine's Docker set-up, for diagnosing a failed build
 #
 # Where it connects, read from git-ignored files next to this script and never printed:
 #   deploy/machine.secret   the machine, as host or user@host
@@ -16,6 +18,8 @@
 #   BULLSEYE_LAN_PORT   the SSH port (22)
 #   BULLSEYE_LAN_DIR    the directory on the machine (bullseye-lan, under the user's home)
 #   BULLSEYE_LAN_SUDO=1 run docker through sudo (when the user is not in the docker group)
+#   BULLSEYE_LAN_BUILD=remote  build on the machine instead. That fails inside an unprivileged
+#                              Proxmox LXC, where BuildKit cannot mount its snapshots, hence the default
 #
 # On the first update, the machine's .env is made from .env.example with the machine's address for the
 # box's certificate and no admin password: the first person to open https://<machine>:8443 makes the
@@ -72,7 +76,21 @@ update() {
     rm -rf src; mv src.new src
     echo '$sha' > src/COMMIT"
 
-  echo "lan: building and starting it there (the first build takes several minutes)"
+  local up="up --build"
+  if [[ "${BULLSEYE_LAN_BUILD:-local}" != "remote" ]]; then
+    # Build from a clean copy of the commit, kept under .superpowers (git-ignored, outside %TEMP%).
+    local src="$root/.superpowers/ci/lan-src"
+    echo "lan: building ${sha:0:7} here"
+    rm -rf "$src"; mkdir -p "$src"
+    git -C "$root" archive --format=tar "$sha" | tar -x -C "$src"
+    docker build --tag bullseye:lan --label "bullseye.commit=$sha" "$src"
+    rm -rf "$src"
+    echo "lan: sending the image to the machine"
+    docker save bullseye:lan | gzip -1 | remote "gunzip | $docker_cmd load"
+    up="up --no-build --pull never"
+  fi
+
+  echo "lan: starting it there"
   remote "bash -s" <<EOF
 set -euo pipefail
 cd '$dir'
@@ -84,7 +102,7 @@ if [[ ! -f .env ]]; then
   chmod 600 .env
   echo "made .env (edit it on the machine for other settings)"
 fi
-$compose up --build --detach --remove-orphans --wait --wait-timeout 180
+$compose $up --detach --remove-orphans --wait --wait-timeout 180
 EOF
   echo "lan: running ${sha:0:7}; open https://<the machine>:8443"
 }
@@ -94,5 +112,6 @@ case "${1:-update}" in
   logs) remote "cd '$dir' && $compose logs --no-color --tail '${2:-200}' bullseye" ;;
   status) remote "cd '$dir' && $compose ps && echo \"commit: \$(cat src/COMMIT 2>/dev/null || echo none)\"" ;;
   down) remote "cd '$dir' && $compose down" ;;
-  *) fail "unknown command $1 (update, logs, status, down)" ;;
+  info) remote "uname -srm; (systemd-detect-virt 2>/dev/null || echo virt: unknown); id -nG; $docker_cmd version --format 'client {{.Client.Version}} server {{.Server.Version}}'; $docker_cmd info --format 'driver={{.Driver}} security={{.SecurityOptions}} root={{.DockerRootDir}}' 2>&1; $docker_cmd buildx version 2>&1; command -v snap >/dev/null && snap list docker 2>/dev/null; ls -ld /var/lib/docker/tmp 2>&1" ;;
+  *) fail "unknown command $1 (update, logs, status, down, info)" ;;
 esac
