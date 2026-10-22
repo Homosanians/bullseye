@@ -319,7 +319,7 @@ public sealed class VideoAccessUnitBuilder
             nals = WithoutOtherSets(nals, current);
         }
 
-        TimelineSample sample = _timeline.Map(rtpTimestamp);
+        TimelineSample sample = _timeline.Map(rtpTimestamp, isKeyframe);
         return new BuiltAccessUnit(new AccessUnit(sample.Time, isKeyframe, ToAnnexB(nals)), sample);
     }
 

@@ -4,9 +4,11 @@ namespace Bullseye.Media.Domain;
 /// The result of mapping one RTP timestamp. <paramref name="Jumped"/> is true when the
 /// stream's own timeline broke (a stall, an encoder restart, a timestamp reset) and the
 /// mapping was re-anchored to the clock. <paramref name="Drift"/> is how far the mapped
-/// time is ahead of the server clock; negative means behind.
+/// time is ahead of the server clock; negative means behind. <paramref name="Retimed"/> is true on the one
+/// frame where the timeline changed how it makes time (see <see cref="StreamTimeline.Correction"/>): the
+/// time was set from the clock, as for a jump, and a consumer sees a step in it.
 /// </summary>
-public readonly record struct TimelineSample(MediaTime Time, bool Jumped, TimeSpan Drift);
+public readonly record struct TimelineSample(MediaTime Time, bool Jumped, TimeSpan Drift, bool Retimed = false);
 
 /// <summary>
 /// Maps one stream's RTP timestamps onto the unified timeline. The first packet is
@@ -33,6 +35,18 @@ public readonly record struct TimelineSample(MediaTime Time, bool Jumped, TimeSp
 /// next and nothing accumulates. Between two jumps the anchor stays where it is; a stream that
 /// never jumps can run for thirty-six years before the multiplication in <see cref="Map"/> overflows.
 /// </para>
+/// <para>
+/// A camera whose clock runs at the wrong rate (cheap firmware: its timestamps advance at half the speed of real
+/// time) is measured by a <see cref="ClockRateTracker"/>. When the rate is clearly off and steady, the timeline scales
+/// every step of the camera's timestamps by the rate, so the stream keeps pace with real time and keeps the camera's
+/// own frame spacing. It never goes backward while it follows: a change of the rate re-bases the anchor first, so
+/// the time stays continuous, and the rate moves slowly. The one step is the moment correction starts or stops: the
+/// time is set from the clock at the next keyframe (<see cref="TimelineSample.Retimed"/>). Behind the clock, that is a
+/// step forward, and the footage before it, stamped at the wrong rate, stays as recorded. Ahead of it by more than
+/// <see cref="BackStepBound"/> (a clock that runs fast), it is a step back, so recordings overlap there once. When
+/// the rate keeps changing, frames are stamped by their arrival, smoothed, which is the last resort.
+/// The jump rules judge a step after the scaling, so they are the same for a corrected stream.
+/// </para>
 /// <para>Threading: one instance per track of one stream, used from one thread at a time.</para>
 /// </summary>
 public sealed class StreamTimeline
@@ -45,6 +59,8 @@ public sealed class StreamTimeline
 
     private const long SlewPartsPerMillion = 500;
     private const long Million = 1_000_000;
+    private const long MinimumScale = 100_000;
+    private const long MaximumScale = 10_000_000;
 
     /// <summary>The weight of one frame in the smoothed drift is one part in this many.</summary>
     private const long SmoothingFrames = 64;
@@ -69,15 +85,39 @@ public sealed class StreamTimeline
     // The slew that the stream time passed so far has paid for and that is not applied yet, in millionths of a tick.
     private long _slewOwed;
 
+    // How the camera's steps are turned into time: the scale is real time per media time, in millionths (a million is
+    // the camera's clock as it is), and the mode is what the tracker last asked for and the timeline has taken up.
+    private ClockCorrectionMode _mode;
+    private long _scale = Million;
+    private readonly ClockRateTracker _tracker;
+    private ClockCorrectionHolder _published = new(ClockCorrection.None);
+
+    // Arrival stamping: the arrival of the last frame and the smoothed interval between frames, in ticks.
+    private long _arrivalLast;
+    private long _arrivalInterval = MediaTime.ClockRate / 15;
+
+    /// <summary>
+    /// A clock that runs fast leaves the timeline ahead of the real time when its rate is found. Ahead by no more than
+    /// this, the timeline goes on from where it is; further ahead, it steps back to the clock once.
+    /// </summary>
+    public static readonly TimeSpan BackStepBound = TimeSpan.FromSeconds(2);
+
+    private static readonly long BackStepBoundTicks = BackStepBound.Ticks * 9 / 1000;
+
+    /// <summary>The most arrival-stamped time may differ from the clock: a second either way.</summary>
+    private const long ArrivalBoundTicks = MediaTime.ClockRate;
+
     /// <param name="clock">The process-wide clock.</param>
     /// <param name="clockRate">RTP clock rate of the stream: 90,000 for video.</param>
     /// <param name="maxForwardGap">A forward step larger than this is a jump. Default 5 s.</param>
     /// <param name="maxReorder">A backward step larger than this is a jump. Default 1 s.</param>
+    /// <param name="policy">Whose timestamps to use: see <see cref="Policy"/>.</param>
     public StreamTimeline(
         UnifiedClock clock,
         int clockRate = MediaTime.ClockRate,
         TimeSpan? maxForwardGap = null,
-        TimeSpan? maxReorder = null)
+        TimeSpan? maxReorder = null,
+        TimestampPolicy policy = TimestampPolicy.Auto)
     {
         ArgumentNullException.ThrowIfNull(clock);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(clockRate);
@@ -85,7 +125,24 @@ public sealed class StreamTimeline
         _clockRate = clockRate;
         _maxForwardGap = (long)((maxForwardGap ?? TimeSpan.FromSeconds(5)).TotalSeconds * clockRate);
         _maxReorder = (long)((maxReorder ?? TimeSpan.FromSeconds(1)).TotalSeconds * clockRate);
+        _tracker = new ClockRateTracker(policy);
+        _mode = _tracker.Mode;
+        _published = new ClockCorrectionHolder(Describe());
     }
+
+    /// <summary>
+    /// <c>cameras.timestamps</c>: <see cref="TimestampPolicy.Auto"/> measures the camera's clock and corrects it when it is
+    /// plainly wrong, <see cref="TimestampPolicy.Camera"/> always trusts it, <see cref="TimestampPolicy.Arrival"/> never does.
+    /// May be set from any thread; it takes effect at the next keyframe of the stream.
+    /// </summary>
+    public TimestampPolicy Policy
+    {
+        get => _tracker.Policy;
+        set => _tracker.Policy = value;
+    }
+
+    /// <summary>What the timeline does about its camera's clock now. May be read from any thread.</summary>
+    public ClockCorrection Correction => Volatile.Read(ref _published).Value;
 
     /// <summary>
     /// Tells the timeline that the stream starts over, as it does when the camera is
@@ -104,17 +161,23 @@ public sealed class StreamTimeline
     /// </summary>
     public MediaTime? TimeOf(uint rtpTimestamp)
     {
-        if (!_started || _restarted)
+        // The camera's timestamps mean nothing when frames are stamped by their arrival.
+        if (!_started || _restarted || _mode == ClockCorrectionMode.ArrivalStamped)
         {
             return null;
         }
 
         // The shortest signed distance from the newest timestamp, as the unwrapper takes it.
         long rtp = _lastRtp + unchecked((int)(rtpTimestamp - (uint)_lastRtp));
-        return new MediaTime(_anchorTime.Ticks + ((rtp - _anchorRtp) * MediaTime.ClockRate / _clockRate));
+        return new MediaTime(_anchorTime.Ticks + ToTicks(rtp - _anchorRtp));
     }
 
-    public TimelineSample Map(uint rtpTimestamp)
+    /// <param name="rtpTimestamp">The frame's RTP timestamp.</param>
+    /// <param name="atKeyframe">
+    /// Whether the frame starts a group of pictures (always true for audio). A change in how time is made waits for
+    /// one, because the recorder starts a segment there and a step in the time costs it no frames.
+    /// </param>
+    public TimelineSample Map(uint rtpTimestamp, bool atKeyframe = true)
     {
         long rtp = _unwrapper.Unwrap(rtpTimestamp);
         MediaTime now = _clock.Now;
@@ -123,22 +186,42 @@ public sealed class StreamTimeline
         {
             _started = true;
             Anchor(rtp, now);
+            _arrivalLast = now.Ticks;
+            _tracker.Observe(Seconds(rtp), ArrivalSeconds(now));
             return new TimelineSample(_latest, Jumped: false, TimeSpan.Zero);
         }
 
+        bool arrival = _mode == ClockCorrectionMode.ArrivalStamped;
         long step = rtp - _lastRtp;
-        if (_restarted || step > _maxForwardGap || step < -_maxReorder)
+        long scaledStep = Corrected(step);
+        if (_restarted || (!arrival && (scaledStep > _maxForwardGap || scaledStep < -_maxReorder)))
         {
             _restarted = false;
 
-            // Re-anchor to the clock, but never at or before a time already handed out.
+            // Re-anchor to the clock, but never at or before a time already handed out. The pairs gathered so far
+            // belong to a clock that has broken; what was decided of its rate stays until new pairs say otherwise.
             MediaTime floor = new(_latest.Ticks + 1);
             Anchor(rtp, now > floor ? now : floor);
+            _arrivalLast = now.Ticks;
+            _tracker.Break();
+            _tracker.Observe(Seconds(rtp), ArrivalSeconds(now));
             return new TimelineSample(_latest, Jumped: true, _latest.Since(now));
         }
 
+        _tracker.Observe(Seconds(rtp), ArrivalSeconds(now));
+        if (TakeUpTracker(rtp, now, atKeyframe) is { } retimed)
+        {
+            return retimed;
+        }
+
+        if (_mode == ClockCorrectionMode.ArrivalStamped)
+        {
+            _lastRtp = rtp;
+            return MapByArrival(now);
+        }
+
         _lastRtp = rtp;
-        MediaTime mapped = new(_anchorTime.Ticks + ((rtp - _anchorRtp) * MediaTime.ClockRate / _clockRate));
+        MediaTime mapped = new(_anchorTime.Ticks + ToTicks(rtp - _anchorRtp));
         if (mapped > _latest)
         {
             // A reordered frame does not come here: it is mapped with the anchor as it is and corrects nothing.
@@ -180,6 +263,97 @@ public sealed class StreamTimeline
         _anchorTime = new MediaTime(_anchorTime.Ticks + correction);
         _smoothedDrift += correction * SmoothingFrames;
         return new MediaTime(mapped.Ticks + correction);
+    }
+
+    /// <summary>
+    /// Takes up what the tracker has decided. A new rate while the correction goes on is taken at once, with the anchor
+    /// moved to the last frame first so the time stays continuous. A change of mode waits for a keyframe and is then a
+    /// step: the time is set from the clock. Returns that frame's sample, or null when there is no such step.
+    /// </summary>
+    private TimelineSample? TakeUpTracker(long rtp, MediaTime now, bool atKeyframe)
+    {
+        ClockCorrectionMode want = _tracker.Mode;
+        long wantScale = want == ClockCorrectionMode.RateCorrected
+            ? Math.Clamp((long)Math.Round(_tracker.Rate * Million), MinimumScale, MaximumScale)
+            : Million;
+        if (want == _mode)
+        {
+            if (wantScale != _scale)
+            {
+                _anchorTime = new MediaTime(_anchorTime.Ticks + ToTicks(_lastRtp - _anchorRtp));
+                _anchorRtp = _lastRtp;
+                _scale = wantScale;
+                Publish();
+            }
+
+            return null;
+        }
+
+        if (!atKeyframe)
+        {
+            return null;
+        }
+
+        // Never before a time already handed out, unless the timeline is so far ahead that it would stay ahead.
+        MediaTime floor = new(_latest.Ticks + 1);
+        MediaTime target = now;
+        if (now < floor && floor.Ticks - now.Ticks <= BackStepBoundTicks)
+        {
+            target = floor;
+        }
+
+        _mode = want;
+        _scale = wantScale;
+        Anchor(rtp, target);
+        _arrivalLast = now.Ticks;
+        Publish();
+        return new TimelineSample(target, Jumped: false, target.Since(now), Retimed: true);
+    }
+
+    /// <summary>
+    /// The time of a frame when the camera's timestamps are of no use: one interval after the last, the interval being
+    /// the smoothed gap between arrivals, drawn an eighth of the way to the time of arrival, and never more than a second
+    /// from it. Strictly increasing. A pause of the camera is mostly kept, a burst is spread.
+    /// </summary>
+    private TimelineSample MapByArrival(MediaTime now)
+    {
+        long interval = Math.Clamp(now.Ticks - _arrivalLast, 0, MediaTime.ClockRate);
+        _arrivalLast = now.Ticks;
+        _arrivalInterval += (interval - _arrivalInterval) / 8;
+        long time = _latest.Ticks + Math.Max(_arrivalInterval, 1);
+        time += (now.Ticks - time) / 8;
+        time = Math.Clamp(time, now.Ticks - ArrivalBoundTicks, now.Ticks + ArrivalBoundTicks);
+        if (time <= _latest.Ticks)
+        {
+            time = _latest.Ticks + 1;
+        }
+
+        _latest = new MediaTime(time);
+        return new TimelineSample(_latest, Jumped: false, _latest.Since(now));
+    }
+
+    // The camera's steps as the timeline counts them, in the camera's own ticks: what the jump limits are judged on.
+    private long Corrected(long step) =>
+        _scale == Million ? step : (long)((Int128)step * _scale / Million);
+
+    // Camera ticks to timeline ticks, at the scale in use.
+    private long ToTicks(long cameraTicks) =>
+        _scale == Million
+            ? cameraTicks * MediaTime.ClockRate / _clockRate
+            : (long)((Int128)cameraTicks * _scale * MediaTime.ClockRate / ((Int128)_clockRate * Million));
+
+    private double Seconds(long rtp) => rtp / (double)_clockRate;
+
+    private static double ArrivalSeconds(MediaTime now) => now.Ticks / (double)MediaTime.ClockRate;
+
+    private ClockCorrection Describe() =>
+        new(_mode, _mode == ClockCorrectionMode.RateCorrected ? Million / (double)_scale : 1);
+
+    private void Publish() => Volatile.Write(ref _published, new ClockCorrectionHolder(Describe()));
+
+    private sealed class ClockCorrectionHolder(ClockCorrection value)
+    {
+        public ClockCorrection Value { get; } = value;
     }
 
     private void Anchor(long rtp, MediaTime time)
