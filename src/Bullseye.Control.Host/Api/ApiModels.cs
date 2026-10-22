@@ -77,7 +77,22 @@ public sealed record HealthAlertModel(string Kind, string Severity, string Messa
 /// <paramref name="LimitBytes"/> is the effective limit. <paramref name="LimitedByFreeSpace"/> is true when that is what the
 /// recordings location can hold, less than the configured limit (set as a size or as the share of the volume).
 /// </summary>
-public sealed record StorageHealthModel(long LimitBytes, long UsedBytes, long? FilesystemBytes, double? ReachDays, int TotalDays, bool LimitedByFreeSpace);
+public sealed record StorageHealthModel(long LimitBytes, long UsedBytes, long? FilesystemBytes, double? ReachDays, int TotalDays, bool LimitedByFreeSpace)
+{
+    /// <summary><c>space</c> or <c>days</c>: how the recorder is ageing footage out now.</summary>
+    public string Strategy { get; init; } = "days";
+
+    /// <summary>Under <c>space</c>: what each stream is given and how long that holds.</summary>
+    public IReadOnlyList<StreamEstimateModel> Streams { get; init; } = [];
+}
+
+/// <summary>
+/// The space strategy's figures for one stream. <paramref name="EstimatedDays"/> and
+/// <paramref name="BytesPerDay"/> are null while the camera has less than an hour of data ("estimating"), and for a settled
+/// stream, which takes no part in the sharing (its camera is switched off, or wrote nothing in 24 hours).
+/// <paramref name="Oldest"/> is the start of the oldest footage of the stream on the volume.
+/// </summary>
+public sealed record StreamEstimateModel(string CameraId, string Stream, long BudgetBytes, long UsedBytes, double? BytesPerDay, double? EstimatedDays, DateTimeOffset? Oldest, bool Settled);
 
 /// <summary><paramref name="Status"/> is <c>ok</c>, <c>warning</c> or <c>error</c>: the worst of the alerts. <paramref name="Storage"/> is null while the media core cannot be asked.</summary>
 public sealed record HealthModel(string Status, IReadOnlyList<HealthAlertModel> Alerts, StorageHealthModel? Storage);

@@ -47,6 +47,7 @@ public static class DesiredConfigurationBuilder
             },
             SpaceLimitPercent = shared.SpaceLimitPercent,
             GlobalRetention = Retention(shared),
+            RetentionStrategy = shared.RetentionStrategy == RetentionStrategy.Days ? Wire.RetentionStrategy.Days : Wire.RetentionStrategy.Space,
         };
         if (shared.SpaceLimitBytes is { } limit)
         {
@@ -134,6 +135,12 @@ public static class DesiredConfigurationBuilder
         if (settings.RetentionTiered)
         {
             retention.HighQualityDays = settings.RetentionHighQualityDays;
+        }
+
+        retention.HighQualityPercent = settings.RetentionHighQualityShare;
+        if (settings.RetentionMaxDays is { } cap)
+        {
+            retention.MaxDays = cap;
         }
 
         if (settings.RetentionEventDays is { } days)

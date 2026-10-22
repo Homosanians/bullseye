@@ -92,7 +92,11 @@ public sealed class HealthReport(MediaLink link, CameraStore cameras, SettingsSt
         if (status is not null)
         {
             AddCameraAlerts(alerts, (Wire.StatusReply)status, push, known, ids);
-            if (status.Storage is { HasReachDays: true } figures && !status.Alerts.Any(alert => alert.Kind == AlertKinds.RetentionLimitNotMet))
+            // Under the automatic (space) retention the box manages the proportion itself, so "not enough space for the days
+            // asked" can never be true: it belongs to the fixed-days strategy alone.
+            if (stored.ResolveGlobal().Settings.RetentionStrategy == RetentionStrategy.Days
+                && status.Storage is { HasReachDays: true } figures
+                && !status.Alerts.Any(alert => alert.Kind == AlertKinds.RetentionLimitNotMet))
             {
                 int totalDays = stored.ResolveGlobal().Settings.RetentionTotalDays;
                 if (figures.ReachDays < totalDays)
@@ -141,7 +145,7 @@ public sealed class HealthReport(MediaLink link, CameraStore cameras, SettingsSt
         }
 
         List<HealthAlertModel> models = Stamp(alerts, now);
-        string worst = models.Exists(alert => alert.Severity == "error") ? "error" : models.Count > 0 ? "warning" : "ok";
+        string worst = models.Exists(alert => alert.Severity == "error") ? "error" : models.Exists(alert => alert.Severity != "info") ? "warning" : "ok";
         StorageHealthModel? storage = status?.Storage is { } space
             ? new StorageHealthModel(
                 space.LimitBytes,
@@ -150,6 +154,18 @@ public sealed class HealthReport(MediaLink link, CameraStore cameras, SettingsSt
                 space.HasReachDays ? Math.Round(space.ReachDays, 1) : null,
                 stored.ResolveGlobal().Settings.RetentionTotalDays,
                 space.LimitCapped)
+            {
+                Strategy = space.Strategy == Wire.RetentionStrategy.Space ? "space" : "days",
+                Streams = [.. space.Estimates.Select(estimate => new StreamEstimateModel(
+                    estimate.CameraId,
+                    estimate.Role == Wire.StreamRole.Main ? "main" : "sub",
+                    estimate.BudgetBytes,
+                    estimate.UsedBytes,
+                    estimate.HasDailyBytes ? Math.Round(estimate.DailyBytes) : null,
+                    estimate.HasEstimatedDays ? Math.Round(estimate.EstimatedDays, 2) : null,
+                    estimate.HasOldestUnixMs ? DateTimeOffset.FromUnixTimeMilliseconds(estimate.OldestUnixMs) : null,
+                    estimate.Settled))],
+            }
             : null;
         return new HealthModel(worst, models, storage);
     }
@@ -203,7 +219,8 @@ public sealed class HealthReport(MediaLink link, CameraStore cameras, SettingsSt
             {
                 DateTimeOffset first = since ?? (_seen.TryGetValue((kind, camera), out DateTimeOffset earlier) ? earlier : now);
                 seen.TryAdd((kind, camera), first);
-                models.Add(new HealthAlertModel(kind, error ? "error" : "warning", message, camera, first));
+                string severity = error ? "error" : string.Equals(kind, AlertKinds.RetentionShortHistory, StringComparison.Ordinal) ? "info" : "warning";
+                models.Add(new HealthAlertModel(kind, severity, message, camera, first));
             }
 
             _seen = seen;

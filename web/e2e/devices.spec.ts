@@ -211,7 +211,7 @@ test('a row opens the docked panel beside the table, by pointer and keyboard', a
 });
 
 test('unsaved camera settings ask before another camera takes the panel', async ({ page }) => {
-  const table = await openDevices(page);
+  const table = await openDevices(page, '?retention=days');
   await table.getByRole('button', { name: 'Gate' }).click();
   const panel = page.getByRole('complementary', { name: 'Gate' });
   await panel.getByRole('tab', { name: 'Settings' }).click();

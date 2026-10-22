@@ -79,10 +79,20 @@ public static class ControlApp
             services.GetRequiredService<ControlDatabase>(),
             services.GetRequiredService<SecretBox>(),
             services.GetRequiredService<TimeProvider>()));
-        builder.Services.AddSingleton(services => new SettingsStore(
-            services.GetRequiredService<ControlDatabase>(),
-            services.GetRequiredService<TimeProvider>(),
-            services.GetRequiredService<Meter>()));
+        builder.Services.AddSingleton(services =>
+        {
+            var store = new SettingsStore(
+                services.GetRequiredService<ControlDatabase>(),
+                services.GetRequiredService<TimeProvider>(),
+                services.GetRequiredService<Meter>());
+            if (store.KeepStoredDays())
+            {
+                ILogger log = services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory);
+                ControlLog.RetentionKeptOnDays(log);
+            }
+
+            return store;
+        });
         builder.Services.AddSingleton(services => new AccountStore(
             services.GetRequiredService<ControlDatabase>(),
             services.GetRequiredService<TimeProvider>(),

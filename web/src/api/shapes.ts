@@ -335,6 +335,17 @@ export function isSettings(value: unknown): value is Settings {
   );
 }
 
+const isStreamEstimate = (value: unknown): boolean =>
+  isRecord(value) &&
+  isString(value.cameraId) &&
+  (value.stream === 'main' || value.stream === 'sub') &&
+  isNumber(value.budgetBytes) &&
+  isNumber(value.usedBytes) &&
+  isNullable(isNumber)(value.bytesPerDay) &&
+  isNullable(isNumber)(value.estimatedDays) &&
+  isNullable(isIso)(value.oldest) &&
+  typeof value.settled === 'boolean';
+
 export function isHealth(value: unknown): value is Health {
   if (!isRecord(value)) return false;
   const { storage } = value;
@@ -345,7 +356,7 @@ export function isHealth(value: unknown): value is Health {
       (alert) =>
         isRecord(alert) &&
         isString(alert.kind) &&
-        (alert.severity === 'warning' || alert.severity === 'error') &&
+        (alert.severity === 'info' || alert.severity === 'warning' || alert.severity === 'error') &&
         isString(alert.message) &&
         isNullable(isString)(alert.cameraId) &&
         isIso(alert.since),
@@ -357,7 +368,10 @@ export function isHealth(value: unknown): value is Health {
         isNullable(isNumber)(storage.filesystemBytes) &&
         isNullable(isNumber)(storage.reachDays) &&
         isNumber(storage.totalDays) &&
-        typeof storage.limitedByFreeSpace === 'boolean'))
+        typeof storage.limitedByFreeSpace === 'boolean' &&
+        (storage.strategy === 'space' || storage.strategy === 'days') &&
+        Array.isArray(storage.streams) &&
+        storage.streams.every(isStreamEstimate)))
   );
 }
 

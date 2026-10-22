@@ -58,8 +58,9 @@ const REVEALING: Readonly<Record<string, SettingData>> = {
 function renderSettings(
   values?: Readonly<Record<string, SettingData>>,
   ui: ReactNode = <Routed />,
+  strategy?: 'space' | 'days',
 ) {
-  const box = createMockControlPlane();
+  const box = createMockControlPlane(Date.now(), strategy ? { retentionStrategy: strategy } : {});
   const calls: string[] = [];
   const fetch: Fetch = async (input, init) => {
     const method = init?.method ?? 'GET';
@@ -168,7 +169,7 @@ describe('opening the search', () => {
   test("a camera's open panel keeps its unsaved edit through a search", async () => {
     const user = userEvent.setup();
     window.location.hash = '#/settings/cameras';
-    renderSettings();
+    renderSettings(undefined, undefined, 'days');
     const table = await screen.findByRole('table', { name: 'Cameras' });
     await user.click(await within(table).findByRole('button', { name: 'Gate' }));
     const panel = await screen.findByRole('complementary', { name: 'Gate' });
@@ -273,7 +274,7 @@ describe('the results', () => {
   test('a card found by its value stays while the value is edited, and keeps the focus', async () => {
     const user = userEvent.setup();
     window.location.hash = '#/settings?q=30';
-    renderSettings();
+    renderSettings(undefined, undefined, 'days');
     const [first] = await cards();
     if (!first) throw new Error('no card');
     const days = within(first).getByRole('spinbutton', { name: 'Total days' });
@@ -503,7 +504,7 @@ describe('moving through the results', () => {
   test('a jump to a row its choice hides focuses that choice, and nothing is left to jump later', async () => {
     const user = userEvent.setup();
     window.location.hash = '#/settings?q=high-quality%20days';
-    renderSettings();
+    renderSettings(undefined, undefined, 'days');
     await results();
     field().focus();
     await user.keyboard('{Enter}');

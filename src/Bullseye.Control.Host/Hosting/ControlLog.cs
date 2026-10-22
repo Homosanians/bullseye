@@ -34,6 +34,9 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Warning, Message = "{Variable} is still set, but an account exists, so it changes nothing. Remove it from the environment: it is a password kept in clear beside the installation")]
     public static partial void AdminPasswordStillSet(ILogger logger, string variable);
 
+    [LoggerMessage(Level = LogLevel.Information, Message = "The stored settings set a number of days for footage and no retention strategy: the strategy is kept at fixed days, so the limit keeps applying (change it in Settings, Retention)")]
+    public static partial void RetentionKeptOnDays(ILogger logger);
+
     [LoggerMessage(Level = LogLevel.Information, Message = "{User} signed in from {Source}")]
     public static partial void SignedIn(ILogger logger, string user, IPAddress? source);
 

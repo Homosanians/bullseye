@@ -147,7 +147,10 @@ export function SystemCards({ devices }: { devices: readonly Device[] }) {
   const oldest = useOldest(ids);
 
   const storage = health?.storage ?? null;
-  const storageAlert = health?.alerts.some((alert) => isStorageAlert(alert.kind)) ?? false;
+  // An info alert (short recording history) is worth knowing and is no trouble with the storage.
+  const storageAlert =
+    health?.alerts.some((alert) => alert.severity !== 'info' && isStorageAlert(alert.kind)) ??
+    false;
   const line = storage === null ? null : storageLine(storage, storageAlert);
   const states = cameraStates(devices, health);
   const hrefs = stateHrefs(devices, health);

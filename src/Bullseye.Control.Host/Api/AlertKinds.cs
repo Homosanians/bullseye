@@ -97,12 +97,18 @@ public static class AlertKinds
     /// <summary>Warning: the recorder cannot read the whole recordings location, so its index does not account for everything there.</summary>
     public const string IndexIncomplete = "index-incomplete";
 
+    /// <summary>
+    /// Info, for a camera: under the automatic (space) retention, the estimated low quality history of the camera is under a day.
+    /// Raised below one day, cleared above one and a half.
+    /// </summary>
+    public const string RetentionShortHistory = "retention-short-history";
+
     /// <summary>The media core's kinds this release knows: the list in the comment of <c>Alert.kind</c> in <c>media_core.proto</c>.</summary>
     public static IReadOnlyList<string> MediaCore { get; } =
     [
         DiskTooSlow, StorageFailing, StreamStopped, FilesystemUnreadable, IndexRebuilt, RetentionPolicyInvalid,
         RetentionLimitNotMet, RetentionLockedExceedsLimit, RetentionLimitUnreachable, RetentionDeleteFailed,
-        SavedConfigurationUnreadable, IndexRowInvalid, ConfigurationNotSaved, WriteQueueBudgetTooSmall, IndexIncomplete,
+        SavedConfigurationUnreadable, IndexRowInvalid, ConfigurationNotSaved, WriteQueueBudgetTooSmall, IndexIncomplete, RetentionShortHistory,
     ];
 
     /// <summary>Every kind listed above, in the order above.</summary>
@@ -112,6 +118,6 @@ public static class AlertKinds
         DatabaseBehindMediaCore, SettingsUnreadable, CameraRecordDamaged, RetentionTargetNotMet, CameraCertificateChanged, CameraCertificateUntrusted,
         DiskTooSlow, StorageFailing, StreamStopped, FilesystemUnreadable, IndexRebuilt, RetentionPolicyInvalid,
         RetentionLimitNotMet, RetentionLockedExceedsLimit, RetentionLimitUnreachable, RetentionDeleteFailed,
-        SavedConfigurationUnreadable, IndexRowInvalid, ConfigurationNotSaved, WriteQueueBudgetTooSmall, IndexIncomplete,
+        SavedConfigurationUnreadable, IndexRowInvalid, ConfigurationNotSaved, WriteQueueBudgetTooSmall, IndexIncomplete, RetentionShortHistory,
     ];
 }

@@ -1,3 +1,5 @@
+using Bullseye.Media.Domain;
+
 namespace Bullseye.Media.Retention;
 
 /// <summary>
@@ -30,6 +32,19 @@ public sealed record CameraRetention
     /// so a value below those changes nothing: an event never shortens a segment's life.
     /// </summary>
     public required double? EventDays { get; init; }
+
+    /// <summary>
+    /// <c>retention.high_quality_share</c>, used under <see cref="RetentionStrategy.Space"/> only: the percent of the
+    /// camera's space that is the main stream's, from 10 to 90. Not required, so that a configuration saved before
+    /// the strategy existed still loads; it is then the default.
+    /// </summary>
+    public int HighQualityShare { get; init; } = RetentionLimits.DefaultHighQualityShare;
+
+    /// <summary>
+    /// <c>retention.max_days</c>, used under <see cref="RetentionStrategy.Space"/> only: nothing older is kept,
+    /// whatever the space; from 1 to 3650. Null is no cap.
+    /// </summary>
+    public double? MaxDays { get; init; }
 }
 
 /// <summary>
@@ -48,4 +63,13 @@ public sealed record RetentionPolicy
     /// percent already turned into bytes by the caller). Exactly this much is allowed.
     /// </summary>
     public required long SpaceLimitBytes { get; init; }
+
+    /// <summary>How footage ages out. Not required: a policy that does not say is <see cref="RetentionStrategy.Days"/>.</summary>
+    public RetentionStrategy Strategy { get; init; } = RetentionStrategy.Days;
+
+    /// <summary>
+    /// Under <see cref="RetentionStrategy.Space"/>: the cameras that record now. A camera with footage that is not in
+    /// the set is switched off (or removed): its budget is what it holds. Null means every camera with footage records.
+    /// </summary>
+    public IReadOnlySet<string>? RecordingCameras { get; init; }
 }

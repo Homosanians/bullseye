@@ -10,14 +10,20 @@ using Microsoft.Extensions.Logging;
 namespace Bullseye.Tests.Component;
 
 /// <summary>A stream of the simulator to record: which camera and role it is recorded as, and its path on the simulator.</summary>
-internal sealed record SimulatedStream(string Camera, StreamRole Role, string Path, string Codec, int Width, int Height, string? CredentialsEnvironment = null)
+internal sealed record SimulatedStream(string Camera, StreamRole Role, string Path, string Codec, int Width, int Height, string? CredentialsEnvironment = null, TimeSpan? Silence = null)
 {
     public static readonly SimulatedStream Cam1Main = new("cam1", StreamRole.Main, "cam1/main", "h264", 1280, 720);
     public static readonly SimulatedStream Cam1Sub = new("cam1", StreamRole.Sub, "cam1/sub", "h264", 640, 360);
     public static readonly SimulatedStream Cam2Main = new("cam2", StreamRole.Main, "cam2/main", "hevc", 1280, 720);
 
-    /// <summary>A smart-codec camera: bursts of ten frames with 2 to 3.6 s of nothing between them.</summary>
-    public static readonly SimulatedStream SmartMain = new("smart", StreamRole.Main, "smart/main", "h264", 1280, 720);
+    /// <summary>
+    /// A smart-codec camera: bursts of ten frames with 2 to 3.6 s of nothing between them, and a keyframe
+    /// every 5.6 to 6.6 s. It is recorded with the product's default silence timeout of 20 s, as a real
+    /// camera like it is: a session that joins just after a keyframe waits up to 6.6 s for the next one, and
+    /// frames dropped while waiting for a keyframe do not count as life (see <c>RtspMediaReceiver.DeliverVideo</c>),
+    /// so the shorter timeout of the other streams ended such a session, and a loaded machine stretched the pauses past it too.
+    /// </summary>
+    public static readonly SimulatedStream SmartMain = new("smart", StreamRole.Main, "smart/main", "h264", 1280, 720, Silence: TimeSpan.FromSeconds(20));
 
     public static IReadOnlyList<SimulatedStream> Three { get; } = [Cam1Main, Cam1Sub, Cam2Main];
 
@@ -38,7 +44,7 @@ internal sealed record SimulatedStream(string Camera, StreamRole Role, string Pa
             .Select(camera => new CameraConfiguration(
                 camera.Key,
                 camera.First().CredentialsEnvironment,
-                [.. camera.Select(stream => new StreamConfiguration(stream.Role, CameraSim.Address(stream.Path), SilenceTimeout))])),
+                [.. camera.Select(stream => new StreamConfiguration(stream.Role, CameraSim.Address(stream.Path), stream.Silence ?? SilenceTimeout))])),
     ];
 }
 

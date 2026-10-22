@@ -283,6 +283,10 @@ wrong. Four of its kinds need a word here:
 - `index-row-invalid`: an entry of the recordings index makes no sense; the footage it concerns is
   not deleted. Stopping the box and deleting `index.sqlite` from the recordings volume makes the
   index again from the files.
+- `retention-short-history`: an information alert, under the automatic (by space) retention. The
+  low quality recording history of a camera, at the rate it writes, is under a day; it clears
+  above a day and a half. The disk is small for the cameras: add disk space, lower the cameras'
+  bitrate, or move the slider in Settings toward longer history.
 - `configuration-not-saved`: the recorder runs the newest settings but could not save them in
   `/data`, so after a restart it would begin with older ones until the control plane connects.
   Check that the `data` volume has free space and belongs to user id 1654.

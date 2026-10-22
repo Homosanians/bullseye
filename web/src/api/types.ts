@@ -780,12 +780,14 @@ export const ALERT_KINDS = [
   'configuration-not-saved',
   'write-queue-budget-too-small',
   'index-incomplete',
+  'retention-short-history',
 ] as const;
 
 export interface HealthAlert {
   /** A stable name from `ALERT_KINDS`, or a newer one this build does not know. */
   kind: string;
-  severity: 'warning' | 'error';
+  /** `info` is worth knowing and needs nothing done now: it does not make the box a warning. */
+  severity: 'info' | 'warning' | 'error';
   message: string;
   cameraId: string | null;
   since: string;
@@ -807,6 +809,29 @@ export interface StorageHealth {
    * for it too, with the figures, whether the limit is a share of the disk or a size.
    */
   limitedByFreeSpace: boolean;
+  /** How the recorder ages footage out now: `space` is the automatic retention, `days` the fixed days. */
+  strategy: RetentionStrategy;
+  /** Under `space`: what each stream is given and how long that holds; empty under `days`. */
+  streams: StreamEstimate[];
+}
+
+export type RetentionStrategy = 'space' | 'days';
+
+/**
+ * The automatic retention's figures for one stream. `estimatedDays` and
+ * `bytesPerDay` are null while the camera has less than an hour of data ("estimating") and for a
+ * `settled` stream, which takes no part in the sharing (its camera is switched off, or wrote
+ * nothing in 24 hours). `oldest` is the start of the oldest footage of the stream on the disk.
+ */
+export interface StreamEstimate {
+  cameraId: string;
+  stream: 'main' | 'sub';
+  budgetBytes: number;
+  usedBytes: number;
+  bytesPerDay: number | null;
+  estimatedDays: number | null;
+  oldest: string | null;
+  settled: boolean;
 }
 
 export interface Health {

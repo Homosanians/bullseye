@@ -46,6 +46,7 @@ import {
   type Session,
   type Settings,
   type StreamProfile,
+  type StreamEstimate,
   type StreamRole,
   type StreamTestResult,
 } from './types';
@@ -481,7 +482,18 @@ const ALERT_MESSAGES: Readonly<Record<string, string>> = {
 };
 
 /** Each call returns a fresh, independent box. */
-export function createMockControlPlane(now: number = Date.now()): MockControlPlane {
+export interface MockOptions {
+  /**
+   * How footage ages out when nothing says: the server's default is `space`. A test of the fixed
+   * days starts from `days`.
+   */
+  retentionStrategy?: 'space' | 'days';
+}
+
+export function createMockControlPlane(
+  now: number = Date.now(),
+  options: MockOptions = {},
+): MockControlPlane {
   const devices = seedDevices();
   const adoptions = new Map<string, Adoption>();
   /** The measured streams of each adoption whose current roles passed their test. */
@@ -494,7 +506,10 @@ export function createMockControlPlane(now: number = Date.now()): MockControlPla
    */
   const quirks = new Map<string, 'refused' | 'slow' | 'nokeyframe'>();
   /** The global layer and one per camera. A path that is absent inherits; a null is "unset here". */
-  const settingsStore = createMockSettings((id) => devices.some((device) => device.id === id));
+  const settingsStore = createMockSettings(
+    (id) => devices.some((device) => device.id === id),
+    options.retentionStrategy ? { 'retention.strategy': options.retentionStrategy } : {},
+  );
   let nextAdoption = 1;
   let signedIn = true;
   /** Alerts about cameras, in the order they were raised. */
@@ -603,6 +618,55 @@ export function createMockControlPlane(now: number = Date.now()): MockControlPla
     return typeof bytes === 'number' ? bytes : (FILESYSTEM_BYTES * share) / 100;
   };
   const limitBytes = () => Math.min(FILESYSTEM_BYTES, configuredLimit());
+
+  /**
+   * The automatic retention's figures for each stream, as the recorder works them
+   * out: the limit shared by the cameras' bitrates, a camera's share to its main stream by its
+   * own high quality share, and the days that holds at the stream's bitrate.
+   */
+  const streamEstimates = (): StreamEstimate[] => {
+    const rated = devices
+      .map((device) => ({
+        id: device.id,
+        streams: device.streams.filter((stream) => stream.bitrateKbps !== null),
+      }))
+      .filter((camera) => camera.streams.length > 0);
+    const perDay = (kbps: number | null) => ((kbps ?? 0) * 1000 * 86_400) / 8;
+    const total = rated.reduce(
+      (sum, camera) =>
+        sum + camera.streams.reduce((s, stream) => s + perDay(stream.bitrateKbps), 0),
+      0,
+    );
+    return rated
+      .toSorted((a, b) => a.id.localeCompare(b.id))
+      .flatMap((camera) => {
+        const cameraRate = camera.streams.reduce((s, stream) => s + perDay(stream.bitrateKbps), 0);
+        const budget = (limitBytes() * cameraRate) / total;
+        const share = Number(
+          settingsStore.cameraValue(camera.id, 'retention.high_quality_share') ?? 30,
+        );
+        return camera.streams
+          .toSorted((a, b) => (a.role === b.role ? 0 : a.role === 'main' ? -1 : 1))
+          .map((stream): StreamEstimate => {
+            const rate = perDay(stream.bitrateKbps);
+            const own =
+              camera.streams.length === 1
+                ? budget
+                : budget * ((stream.role === 'main' ? share : 100 - share) / 100);
+            const days = own / rate;
+            return {
+              cameraId: camera.id,
+              stream: stream.role,
+              budgetBytes: Math.round(own),
+              usedBytes: Math.round(own * 0.92),
+              bytesPerDay: Math.round(rate),
+              estimatedDays: Math.round(days * 100) / 100,
+              oldest: new Date(now - Math.min(days, 12) * 86_400_000).toISOString(),
+              settled: false,
+            };
+          });
+      });
+  };
 
   // Footage for the last six hours, with a gap of almost ten minutes two hours ago. The last
   // segment is still being written: it started twenty seconds ago.
@@ -1321,6 +1385,9 @@ export function createMockControlPlane(now: number = Date.now()): MockControlPla
           reachDays: Math.round((limitBytes() / 1.2e12) * 13.7),
           totalDays: Number(settingsStore.globalValue('retention.total_days') ?? 30),
           limitedByFreeSpace: configuredLimit() > FILESYSTEM_BYTES,
+          strategy: settingsStore.globalValue('retention.strategy') === 'days' ? 'days' : 'space',
+          streams:
+            settingsStore.globalValue('retention.strategy') === 'days' ? [] : streamEstimates(),
         },
       }),
   };

@@ -367,7 +367,7 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
         return <RecordingSection scope={global} />;
       case 'storage':
         return storageTab === 'retention' ? (
-          <RetentionTab scope={global} idBase={tabsId} />
+          <RetentionTab scope={global} health={health} idBase={tabsId} />
         ) : (
           <StorageTab scope={global} health={health} idBase={tabsId} />
         );

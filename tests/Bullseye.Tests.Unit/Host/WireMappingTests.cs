@@ -39,6 +39,36 @@ public class WireMappingTests
     private static CoreConfiguration Map(Wire.DesiredConfiguration desired, out IReadOnlyList<string> problems, out IReadOnlyList<CameraHold> holds) =>
         WireMapping.ToCore(desired, gopCacheBytes: 1_000, out problems, out holds);
 
+    [Theory]
+    [InlineData(Wire.RetentionStrategy.Unspecified, Bullseye.Media.Retention.RetentionStrategy.Days)]
+    [InlineData((Wire.RetentionStrategy)7, Bullseye.Media.Retention.RetentionStrategy.Days)]
+    [InlineData(Wire.RetentionStrategy.Days, Bullseye.Media.Retention.RetentionStrategy.Days)]
+    [InlineData(Wire.RetentionStrategy.Space, Bullseye.Media.Retention.RetentionStrategy.Space)]
+    public void A_strategy_that_is_not_said_or_not_known_is_the_one_that_deletes_by_days(Wire.RetentionStrategy sent, Bullseye.Media.Retention.RetentionStrategy expected)
+    {
+        // A sender that predates the field, or is newer than this build, must never switch on a strategy that deletes differently.
+        CoreConfiguration core = Map(Desired(desired => desired.RetentionStrategy = sent), out _, out _);
+
+        Assert.Equal(expected, core.RetentionStrategy);
+    }
+
+    [Fact]
+    public void The_share_and_the_cap_come_from_the_message_and_are_the_defaults_when_it_says_nothing()
+    {
+        CoreConfiguration plain = Map(Desired(), out _, out _);
+        CoreConfiguration set = Map(
+            Desired(desired =>
+            {
+                desired.GlobalRetention.HighQualityPercent = 60;
+                desired.GlobalRetention.MaxDays = 365;
+            }),
+            out _,
+            out _);
+
+        Assert.Equal((30, (double?)null), (plain.GlobalRetention.HighQualityShare, plain.GlobalRetention.MaxDays));
+        Assert.Equal((60, (double?)365), (set.GlobalRetention.HighQualityShare, set.GlobalRetention.MaxDays));
+    }
+
     [Fact]
     public void A_desired_configuration_becomes_the_one_the_core_runs_on()
     {

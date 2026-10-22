@@ -138,6 +138,8 @@ const health = (totalDays: number): Health => ({
     reachDays: null,
     totalDays,
     limitedByFreeSpace: false,
+    strategy: 'days',
+    streams: [],
   },
 });
 
