@@ -1,0 +1,208 @@
+import { expect, test, type Page } from '@playwright/test';
+
+/*
+ * The one-camera view's picture stays inside its stage (Task 61), with a real camera whose main
+ * (16:9, 2560 x 1440) and sub (4:3, 640 x 480) differ in shape (CameraSim's `wide`, port 8447),
+ * through the real box and the real players. At each window size it goes through Live, a
+ * quality switch each way, a pause, Playback, and back to live, and after each step measures,
+ * in the browser, that every drawn picture layer lies inside the stage's picture box and that
+ * nothing makes the page wider than the window.
+ */
+
+const CAMERA = process.env.BULLSEYE_E2E_WIDE_CAMERA ?? 'camera:8447';
+const ADMIN_USER = process.env.BULLSEYE_E2E_ADMIN_USER ?? 'admin';
+const ADMIN_PASSWORD = process.env.BULLSEYE_E2E_ADMIN_PASSWORD ?? 'sim-admin-password';
+
+async function signIn(page: Page) {
+  await page.goto('./');
+  const form = page.getByRole('form', { name: 'Sign in' });
+  await form.getByLabel('Username').fill(ADMIN_USER);
+  await form.getByLabel('Password').fill(ADMIN_PASSWORD);
+  await form.getByRole('button', { name: 'Sign in' }).click();
+  await expect(form).toHaveCount(0);
+}
+
+async function addCamera(page: Page) {
+  await page.goto('./#/devices');
+  await page.getByRole('button', { name: 'Add camera' }).first().click();
+  const find = page.getByRole('dialog', { name: 'Add camera' });
+  await find.getByLabel('Add by address').fill(CAMERA);
+  await find.getByRole('button', { name: 'Find' }).click();
+  const login = page.getByRole('dialog', { name: 'New camera found' });
+  await login.getByLabel('Username').fill('viewer');
+  await login.getByLabel('Password', { exact: true }).fill('sim-password');
+  await login.getByRole('button', { name: 'Proceed' }).click();
+  await page
+    .getByRole('dialog', { name: 'Assign streams' })
+    .getByRole('button', { name: 'Continue' })
+    .click();
+  await page
+    .getByRole('dialog', { name: 'Tune streams' })
+    .getByRole('button', { name: 'Skip' })
+    .click();
+  const testStep = page.getByRole('dialog', { name: 'Test streams' });
+  await expect(
+    testStep.getByRole('table', { name: 'Measured streams' }).getByRole('row'),
+  ).toHaveCount(3, { timeout: 60_000 });
+  await testStep.getByRole('button', { name: 'Start recording' }).click();
+  await expect(page.getByRole('table', { name: 'Devices' }).locator('tbody tr')).toHaveCount(1);
+  await expect
+    .poll(
+      () =>
+        page.evaluate(async () => {
+          const answer = await fetch('api/v1/devices');
+          const body = (await answer.json()) as { items?: { status?: string }[] };
+          return body.items?.[0]?.status;
+        }),
+      { timeout: 40_000 },
+    )
+    .toBe('online');
+}
+
+const SIZES = [
+  { width: 2560, height: 1440, scale: 1 },
+  { width: 2048, height: 1152, scale: 1.25 },
+  { width: 1920, height: 1080, scale: 1 },
+  { width: 1280, height: 800, scale: 1 },
+  { width: 390, height: 844, scale: 1 },
+] as const;
+
+interface Measure {
+  picture: number[] | null;
+  layers: { tag: string; box: number[]; fitted: number[] }[];
+  clientWidth: number;
+  scrollWidth: number;
+  mainOverflow: number;
+  figureRight: number;
+}
+
+/** Every drawn layer of the large picture, as the browser lays it out. */
+function measure(page: Page): Promise<Measure> {
+  return page.evaluate(() => {
+    const root = document.documentElement;
+    const fig = document.querySelector('figure[data-mode]');
+    const pic = fig?.querySelector('[class*="tilePicture"]')?.getBoundingClientRect();
+    const main = document.querySelector('main');
+    const layers = [...(fig?.querySelectorAll('video, canvas') ?? [])]
+      .filter((element) => {
+        const style = getComputedStyle(element);
+        return style.display !== 'none' && style.visibility !== 'hidden';
+      })
+      .map((element) => {
+        const r = element.getBoundingClientRect();
+        const natural =
+          element instanceof HTMLVideoElement
+            ? { w: element.videoWidth, h: element.videoHeight }
+            : { w: (element as HTMLCanvasElement).width, h: (element as HTMLCanvasElement).height };
+        // Where `object-fit: contain` draws the picture in the layer's box.
+        const k =
+          natural.w > 0 && natural.h > 0 ? Math.min(r.width / natural.w, r.height / natural.h) : 0;
+        const w = natural.w * k;
+        const h = natural.h * k;
+        const left = r.left + (r.width - w) / 2;
+        const top = r.top + (r.height - h) / 2;
+        return {
+          tag: element.tagName,
+          box: [r.left, r.top, r.right, r.bottom],
+          fitted:
+            natural.w > 0 ? [left, top, left + w, top + h] : [r.left, r.top, r.right, r.bottom],
+        };
+      });
+    return {
+      picture: pic ? [pic.left, pic.top, pic.right, pic.bottom] : null,
+      layers,
+      clientWidth: root.clientWidth,
+      scrollWidth: root.scrollWidth,
+      mainOverflow: main ? main.scrollWidth - main.clientWidth : 0,
+      figureRight: fig?.getBoundingClientRect().right ?? 0,
+    };
+  });
+}
+
+async function check(page: Page, label: string) {
+  const m = await measure(page);
+  expect(m.picture, `${label}: the stage has a picture box`).not.toBeNull();
+  const [pl = 0, pt = 0, pr = 0, pb = 0] = m.picture ?? [];
+  expect(m.layers.length, `${label}: a layer is drawn`).toBeGreaterThan(0);
+  for (const layer of m.layers) {
+    const [l = 0, t = 0, r = 0, b = 0] = layer.box;
+    const [fl = 0, ft = 0, fr = 0, fb = 0] = layer.fitted;
+    const where = `${label}: ${layer.tag}`;
+    expect(l, `${where} left`).toBeGreaterThanOrEqual(pl - 1);
+    expect(t, `${where} top`).toBeGreaterThanOrEqual(pt - 1);
+    expect(r, `${where} right`).toBeLessThanOrEqual(pr + 1);
+    expect(b, `${where} bottom`).toBeLessThanOrEqual(pb + 1);
+    expect(fl, `${where} picture left`).toBeGreaterThanOrEqual(pl - 1);
+    expect(fr, `${where} picture right`).toBeLessThanOrEqual(pr + 1);
+    expect(ft, `${where} picture top`).toBeGreaterThanOrEqual(pt - 1);
+    expect(fb, `${where} picture bottom`).toBeLessThanOrEqual(pb + 1);
+  }
+  expect(m.figureRight, `${label}: the stage ends inside the window`).toBeLessThanOrEqual(
+    m.clientWidth + 1,
+  );
+  expect(m.scrollWidth, `${label}: the page scrolls sideways`).toBeLessThanOrEqual(m.clientWidth);
+  expect(m.mainOverflow, `${label}: the screen scrolls sideways`).toBeLessThanOrEqual(0);
+}
+
+test('the picture stays inside the stage at every window size, through every switch', async ({
+  browser,
+  baseURL,
+}) => {
+  test.setTimeout(900_000);
+  const context = await browser.newContext({
+    baseURL,
+    ignoreHTTPSErrors: true,
+    viewport: { width: 2560, height: 1440 },
+  });
+  const page = await context.newPage();
+  await signIn(page);
+  await addCamera(page);
+  await page.waitForTimeout(25_000);
+  let id = '';
+
+  for (const size of SIZES) {
+    await test.step(`${String(size.width)} x ${String(size.height)}`, async () => {
+      await page.setViewportSize({ width: size.width, height: size.height });
+      await page.goto('./#/live');
+      const tile = page.getByRole('list', { name: 'Cameras' }).getByRole('listitem').first();
+      await tile.getByRole('button', { name: /^Show .* large$/ }).click();
+      id = new URL(page.url()).hash.split('/')[2]?.split('?')[0] ?? id;
+      await page.waitForTimeout(4_000);
+      await check(page, 'live');
+      await page.getByText('HQ', { exact: true }).click();
+      await page.waitForTimeout(4_000);
+      await check(page, 'live HQ');
+      await page.getByText('LQ', { exact: true }).click();
+      await page.waitForTimeout(4_000);
+      await check(page, 'live LQ');
+      await page.getByRole('button', { name: 'Pause' }).click();
+      await page.waitForTimeout(1_000);
+      await check(page, 'paused');
+      await page.getByText('HQ', { exact: true }).click();
+      await page.waitForTimeout(3_000);
+      await check(page, 'paused, switched to HQ');
+      await page.getByRole('button', { name: 'Play' }).click();
+      await page.waitForTimeout(2_000);
+      await page.evaluate(
+        ([device, at]) => {
+          window.location.hash = `#/live/${String(device)}?at=${String(at)}`;
+        },
+        [id, Date.now() - 20_000],
+      );
+      await page.waitForTimeout(5_000);
+      await check(page, 'playback');
+      await page.getByText('LQ', { exact: true }).click();
+      await page.waitForTimeout(3_000);
+      await check(page, 'playback LQ');
+      await page.getByText('HQ', { exact: true }).click();
+      await page.waitForTimeout(3_000);
+      await check(page, 'playback HQ');
+      await page.getByRole('button', { name: 'Back to live' }).click();
+      await page.waitForTimeout(150);
+      await check(page, 'back to live, at once');
+      await page.waitForTimeout(4_000);
+      await check(page, 'back to live');
+    });
+  }
+  await context.close();
+});

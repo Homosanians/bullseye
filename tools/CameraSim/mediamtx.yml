@@ -12,7 +12,7 @@ authInternalUsers:
   - user: any
     permissions:
       - action: read
-        path: '~^((cam[0-9]+|gop15|deaf15|smart)/|cam/realmonitor$)'
+        path: '~^((cam[0-9]+|wide|gop15|deaf15|smart)/|cam/realmonitor$)'
   - user: viewer
     pass: sim-password
     permissions:
@@ -37,6 +37,22 @@ paths:
       -f rtsp -rtsp_transport tcp rtsp://localhost:8554/cam1/sub
     runOnInitRestart: yes
   cam1/sub:
+
+  # wide: a 16:9 main of 2560x1440 and a 4:3 sub of 640x480 (a Hikvision-shaped pair), H.264,
+  # 15 fps, a keyframe every second. The shapes differ, so a view that shows both must fit each.
+  wide/main:
+    runOnInit: >-
+      ffmpeg -hide_banner -loglevel warning -re
+      -f lavfi -i testsrc2=size=2560x1440:rate=15
+      -filter_complex "[0:v]split=2[m][s0];[s0]scale=640:480[s]"
+      -map "[m]" -c:v libx264 -preset ultrafast -tune zerolatency -pix_fmt yuv420p
+      -bf 0 -g 15 -keyint_min 15 -sc_threshold 0 -b:v 4M
+      -f rtsp -rtsp_transport tcp rtsp://localhost:8554/wide/main
+      -map "[s]" -c:v libx264 -preset ultrafast -tune zerolatency -pix_fmt yuv420p
+      -bf 0 -g 15 -keyint_min 15 -sc_threshold 0 -b:v 300k
+      -f rtsp -rtsp_transport tcp rtsp://localhost:8554/wide/sub
+    runOnInitRestart: yes
+  wide/sub:
 
   # cam2 loops the H.265 clips that the media service encoded (see encode.sh), without
   # re-encoding. Main carries AAC audio at 16 kHz.

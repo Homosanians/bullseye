@@ -1391,6 +1391,8 @@
   position: absolute;
   inset: 0;
   overflow: hidden;
+  /* Nothing of a picture layer is ever painted outside this box, whatever size its stream has. */
+  contain: paint;
 }
 
 .tileZoom {
@@ -1415,7 +1417,8 @@
   cursor: grabbing;
 }
 
-.tileStaged .tileZoom {
+.tileStaged .tilePicture[data-zoomed] .tileZoom {
+  /* Only while zoomed: a layer promoted at 1× is one more thing for a video overlay to get wrong. */
   will-change: transform;
 }
 
