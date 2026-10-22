@@ -25,12 +25,27 @@ import {
  */
 export class ZoomStore {
   private view: View = IDENTITY;
+  /** Written at once: the transform on the box. */
+  private readonly immediate = new Set<() => void>();
+  /** Told once per frame: the parts of the screen that show the level. */
   private readonly listeners = new Set<() => void>();
+  private frame: number | null = null;
+  /** The middle of what is in view, as fractions of the picture: kept across a resize. */
+  private anchor: Point | null = null;
   private geometry: { box: () => Size; media: () => Size | null } = {
     box: () => ({ width: 0, height: 0 }),
     media: () => null,
   };
 
+  /** For the DOM write that must not lag: called on every change. */
+  readonly onChange = (listener: () => void): (() => void) => {
+    this.immediate.add(listener);
+    return () => {
+      this.immediate.delete(listener);
+    };
+  };
+
+  /** For React: a wheel makes many changes a frame, and these are told once. */
   readonly subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener);
     return () => {
@@ -64,6 +79,33 @@ export class ZoomStore {
       Math.abs(next.y - this.view.y) < 1e-6;
     if (same) return;
     this.view = next;
+    if (this.ready()) {
+      const seen = this.visible();
+      this.anchor = { x: seen.x + seen.width / 2, y: seen.y + seen.height / 2 };
+    }
+    this.immediate.forEach((listener) => {
+      listener();
+    });
+    this.schedule();
+  }
+
+  private schedule(): void {
+    if (typeof requestAnimationFrame === 'undefined') {
+      this.flush();
+      return;
+    }
+    if (this.frame !== null) return;
+    // A frame clock that answers at once has run the frame before it returns its id.
+    let ran = false as boolean;
+    const id = requestAnimationFrame(() => {
+      ran = true;
+      this.frame = null;
+      this.flush();
+    });
+    this.frame = ran ? null : id;
+  }
+
+  private flush(): void {
     this.listeners.forEach((listener) => {
       listener();
     });
@@ -86,7 +128,13 @@ export class ZoomStore {
 
   /** The box or the picture changed size: back inside the limits. */
   reclamp(): void {
-    if (this.ready()) this.set(clampView(this.view, this.geometry.box(), this.content()));
+    if (!this.ready()) return;
+    // The middle of what was in view stays in view when the box or the picture changes size.
+    const next =
+      this.anchor !== null && this.view.scale > 1
+        ? centerOn(this.view, this.anchor, this.geometry.box(), this.content())
+        : clampView(this.view, this.geometry.box(), this.content());
+    this.set(next);
   }
 
   zoomAt(scale: number, point: Point = this.center()): void {

@@ -6,6 +6,7 @@ import { parseRoute } from '../App';
 import { createApiClient } from '../api/client';
 import { ApiContext } from '../api/context';
 import { createMockControlPlane } from '../api/mock';
+import { twoCameras } from '../test/twoCameras';
 import { FetchBytesContext, LiveSocketContext } from '../video/context';
 import { fakeSockets, fakeSourceClass } from '../video/fakes';
 import { RecordedPlayer, RecordingsUnavailable } from '../video/recordedPlayer';
@@ -30,6 +31,11 @@ function LiveRoute() {
 }
 
 beforeEach(() => {
+  // The level and the map are told once a frame in real life; here at once, so a test reads them as it goes.
+  vi.stubGlobal('requestAnimationFrame', (run: FrameRequestCallback) => {
+    run(0);
+    return 0;
+  });
   window.location.hash = '#/live/gate';
 });
 
@@ -40,14 +46,14 @@ afterEach(() => {
 });
 
 /** Waits for what renders: a loaded machine takes longer than the default second. */
-vi.setConfig({ testTimeout: 20_000 });
+vi.setConfig({ testTimeout: 10_000 });
 const LATE = { timeout: 5000 };
 const BOX = { width: 800, height: 450 };
 
 async function renderZoom(
   settings?: (client: ReturnType<typeof createApiClient>) => Promise<void>,
 ) {
-  const client = createApiClient({ fetch: createMockControlPlane().fetch });
+  const client = createApiClient({ fetch: twoCameras(createMockControlPlane().fetch) });
   await settings?.(client);
   const sockets = fakeSockets();
   vi.stubGlobal('MediaSource', fakeSourceClass().Source);
@@ -177,7 +183,8 @@ test('the zoom control has a label, a slider, plus, minus and Reset, and says th
 
   // Said once, after the changes stopped, in the polite region.
   expect(await screen.findByText('Gate: zoom 1.6×.', {}, LATE)).toBeInTheDocument();
-  expect(screen.queryByText('Gate: zoom 1.3×.')).not.toBeInTheDocument();
+  // The polite region holds the settled level and only that: the steps on the way are not said.
+  expect(screen.getByText('Gate: zoom 1.6×.')).toHaveTextContent(/^Gate: zoom 1.6×.$/);
 
   await user.click(within(panel).getByRole('button', { name: 'Reset' }));
   expect(transform()).toBe('');
@@ -403,7 +410,7 @@ test('the grid’s tiles have no zoom: no region, no transform', async () => {
   const sockets = fakeSockets();
   vi.stubGlobal('MediaSource', fakeSourceClass().Source);
   render(
-    <ApiContext value={createApiClient({ fetch: createMockControlPlane().fetch })}>
+    <ApiContext value={createApiClient({ fetch: twoCameras(createMockControlPlane().fetch) })}>
       <LiveSocketContext value={sockets.create}>
         <LiveRoute />
       </LiveSocketContext>
@@ -414,4 +421,102 @@ test('the grid’s tiles have no zoom: no region, no transform', async () => {
   expect(tile.querySelector('[style*="transform"]')).toBeNull();
   fireEvent.wheel(tile, { deltaY: -500 });
   expect(tile.querySelector('[style*="transform"]')).toBeNull();
+});
+
+test('Safari’s pinch (gesture events) zooms about the gesture’s point and the page does not zoom', async () => {
+  await renderZoom();
+  const gesture = (type: string, extra: object = {}) => {
+    const event = new Event(type, { bubbles: true, cancelable: true });
+    Object.assign(event, extra);
+    region().dispatchEvent(event);
+    return event;
+  };
+
+  expect(gesture('gesturestart', { scale: 1, clientX: 600, clientY: 120 }).defaultPrevented).toBe(
+    true,
+  );
+  expect(gesture('gesturechange', { scale: 2, clientX: 600, clientY: 120 }).defaultPrevented).toBe(
+    true,
+  );
+  expect(scaleOf()).toBeCloseTo(2, 3);
+  const [, x] = /translate\((-?[\d.]+)px/.exec(transform()) ?? [];
+  expect(Number(x) + 2 * 600).toBeCloseTo(600, 1);
+  // The scale is relative to the start of the gesture: back to 1 is 1×.
+  gesture('gesturechange', { scale: 1, clientX: 600, clientY: 120 });
+  expect(transform()).toBe('');
+  expect(gesture('gestureend', { scale: 1 }).defaultPrevented).toBe(true);
+
+  // A second gesture starts from the level the first left.
+  wheelIn(400, 225, -500);
+  const from = scaleOf();
+  gesture('gesturestart', { scale: 1, clientX: 400, clientY: 225 });
+  gesture('gesturechange', { scale: 1.5, clientX: 400, clientY: 225 });
+  expect(scaleOf()).toBeCloseTo(from * 1.5, 3);
+});
+
+test('at 1× a wheel down is left to scroll the page; a wheel up zooms, and zoomed a wheel down zooms out', async () => {
+  await renderZoom();
+  // dispatchEvent answers false when the handler cancelled the event.
+  expect(fireEvent.wheel(region(), { deltaY: 100, clientX: 400, clientY: 225 })).toBe(true);
+  expect(transform()).toBe('');
+
+  expect(fireEvent.wheel(region(), { deltaY: -100, clientX: 400, clientY: 225 })).toBe(false);
+  expect(scaleOf()).toBeGreaterThan(1);
+  expect(fireEvent.wheel(region(), { deltaY: 100, clientX: 400, clientY: 225 })).toBe(false);
+  // A pinch on a trackpad (ctrl + wheel) is the picture's even at 1×.
+  fireEvent.keyDown(region(), { key: '0' });
+  expect(fireEvent.wheel(region(), { deltaY: 5, ctrlKey: true, clientX: 400, clientY: 225 })).toBe(
+    false,
+  );
+});
+
+test('the switch to main is made once per zoom: going to Playback and back while zoomed keeps a later LQ', async () => {
+  const user = userEvent.setup({ delay: null });
+  await renderZoom();
+  const radio = (name: RegExp) =>
+    within(screen.getByRole('toolbar', { name: 'Controls of Gate' })).getByRole('radio', { name });
+  await user.click(radio(/Low quality/));
+  act(() => {
+    region().focus();
+  });
+  await user.keyboard('++');
+  await waitFor(() => {
+    expect(radio(/High quality/)).toBeChecked();
+  });
+  await user.click(radio(/Low quality/));
+
+  window.location.hash = `#/live/gate?at=${Date.now() - 3_600_000}`;
+  await waitFor(() => {
+    expect(screen.getByRole('figure', { name: 'Gate' })).toHaveAttribute('data-mode', 'playback');
+  });
+  window.location.hash = '#/live/gate';
+  await waitFor(() => {
+    expect(screen.getByRole('figure', { name: 'Gate' })).toHaveAttribute('data-mode', 'live');
+  });
+
+  expect(scaleOf()).toBeGreaterThan(1.5);
+  expect(radio(/Low quality/)).toBeChecked();
+
+  // Back to 1× ends that zoom; the next one switches again.
+  act(() => {
+    region().focus();
+  });
+  await user.keyboard('0');
+  await user.keyboard('++');
+  await waitFor(() => {
+    expect(radio(/High quality/)).toBeChecked();
+  });
+});
+
+test('the minimap keeps the picture’s shape, a tall one too, sized by its longer side', async () => {
+  await renderZoom();
+  for (const video of layer().querySelectorAll('video')) {
+    Object.defineProperty(video, 'videoWidth', { configurable: true, value: 360 });
+    Object.defineProperty(video, 'videoHeight', { configurable: true, value: 640 });
+  }
+  fireEvent.doubleClick(region(), { clientX: 400, clientY: 225 });
+
+  const map = screen.getByTestId('zoom-minimap');
+  expect(map.style.height).toBe('9rem');
+  expect(map.style.width).toBe('');
 });

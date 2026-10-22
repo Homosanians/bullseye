@@ -1505,8 +1505,6 @@
   z-index: 2;
   right: var(--space-2);
   bottom: calc(var(--stage-bar) + var(--space-2));
-  width: 9rem;
-  max-height: 40%;
   border: var(--border-width) solid var(--color-text-on-inverse);
   background: var(--color-thumb-overlay);
   touch-action: none;

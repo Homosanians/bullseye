@@ -40,16 +40,21 @@ export function ZoomControl({ name, store, announce }: ZoomControlProps) {
   useDismiss(open, root, close);
 
   const said = useRef(level);
+  // The announcer comes new with every render of the grid; the timer must not restart for it.
+  const say = useRef(announce);
+  useEffect(() => {
+    say.current = announce;
+  }, [announce]);
   useEffect(() => {
     if (said.current === level) return;
     const timer = setTimeout(() => {
       said.current = level;
-      announce?.(`${name}: zoom ${level}.`);
+      say.current?.(`${name}: zoom ${level}.`);
     }, ANNOUNCE_DEBOUNCE_MS);
     return () => {
       clearTimeout(timer);
     };
-  }, [level, name, announce]);
+  }, [level, name]);
 
   return (
     <span ref={root} className={styles.zoomControl}>
@@ -152,7 +157,11 @@ export function ZoomMinimap({ store }: { store: ZoomStore }) {
       className={styles.zoomMinimap}
       data-testid="zoom-minimap"
       aria-hidden="true"
-      style={{ aspectRatio: String(aspect) }}
+      // Sized by the longer side, the other follows the picture's shape (tall ones too).
+      style={{
+        aspectRatio: String(aspect),
+        ...(aspect >= 1 ? { width: '9rem' } : { height: '9rem' }),
+      }}
       onPointerDown={(event) => {
         event.stopPropagation();
         try {

@@ -1,4 +1,14 @@
-import { useContext, useEffect, useId, useMemo, useRef, useState, type RefObject } from 'react';
+import {
+  useContext,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type RefObject,
+} from 'react';
+import { isZoomed } from '../video/zoom';
 import { useApi } from '../api/context';
 import type { DeviceStatus, StreamRole } from '../api/types';
 import { Button } from '../components/Button';
@@ -421,12 +431,20 @@ export function LiveTile({
       : null;
   });
   const zoomedIn = useZoomedIn(zoomStore);
+  const zoomed = useSyncExternalStore(zoomStore.subscribe, () => isZoomed(zoomStore.get()));
+  /** The switch to main for a zoom was made (once per zoom): a later LQ is the viewer's. */
+  const autoSwitched = useRef(false);
   const onZoomedIn = useRef(stage?.onZoomedIn);
   useEffect(() => {
     onZoomedIn.current = stage?.onZoomedIn;
   }, [stage?.onZoomedIn]);
   useEffect(() => {
-    if (zoomedIn && staged && !recording) onZoomedIn.current?.();
+    if (!zoomed) autoSwitched.current = false;
+  }, [zoomed]);
+  useEffect(() => {
+    if (!zoomedIn || !staged || recording || autoSwitched.current) return;
+    autoSwitched.current = true;
+    onZoomedIn.current?.();
   }, [zoomedIn, staged, recording]);
 
   const [shown, setShown] = useState<Shown | null>(null);

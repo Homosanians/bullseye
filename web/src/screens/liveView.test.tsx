@@ -6,6 +6,7 @@ import { parseRoute } from '../App';
 import { createApiClient } from '../api/client';
 import { ApiContext } from '../api/context';
 import { createMockControlPlane } from '../api/mock';
+import { twoCameras } from '../test/twoCameras';
 import { LiveSocketContext } from '../video/context';
 import { fakeSockets, fakeSourceClass, initSegment, keyframe } from '../video/fakes';
 import { HIDE_DELAY_MS, SHOW_DELAY_MS } from '../video/liveGrid';
@@ -58,12 +59,13 @@ afterEach(() => {
   window.location.hash = '';
 });
 
-function renderRoute() {
+function renderRoute(options: { two?: boolean } = {}) {
+  const box = createMockControlPlane();
   const sockets = fakeSockets();
   const sources = fakeSourceClass();
   vi.stubGlobal('MediaSource', sources.Source);
   const view = render(
-    <ApiContext value={createApiClient({ fetch: createMockControlPlane().fetch })}>
+    <ApiContext value={createApiClient({ fetch: options.two ? twoCameras(box.fetch) : box.fetch })}>
       <LiveSocketContext value={sockets.create}>
         <LiveRoute />
       </LiveSocketContext>
@@ -536,11 +538,8 @@ test('a view or a pick that is drawn after the user went on to another control d
   }
 });
 
-/**
- * These two tests do a dozen renders of a ten-camera grid; on a machine under load that takes
- * more than the default 5 s. Their steps are all awaited conditions, so only the budget is long.
- */
-const SLOW_TEST_MS = 30_000;
+/** Two cameras are all these tests need; the steps are awaited conditions. */
+const SLOW_TEST_MS = 10_000;
 
 /**
  * Gate paused in its large view, for the two tests below. No typing delay: the user-event
@@ -550,12 +549,12 @@ const SLOW_TEST_MS = 30_000;
 async function pausedGate() {
   frameToCopy();
   const user = userEvent.setup({ delay: null });
-  const { gatePlays } = renderRoute();
+  const { gatePlays } = renderRoute({ two: true });
   await gatePlays();
   const pauseGate = async () => {
     const bar = await screen.findByRole('toolbar', { name: 'Controls of Gate' });
     await user.click(within(bar).getByRole('button', { name: 'Pause' }));
-    expect(within(bar).getByText('Paused')).toBeInTheDocument();
+    await within(bar).findByText('Paused');
   };
   /** Gate's view plays: no held frame over the picture, and the scroller is live. */
   const expectGatePlays = async () => {
