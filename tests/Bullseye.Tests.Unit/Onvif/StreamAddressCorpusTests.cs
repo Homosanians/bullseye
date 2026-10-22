@@ -21,8 +21,7 @@ public class StreamAddressCorpusTests
         { "Dahua", "rtsp://192.0.2.7:554/cam/realmonitor?channel=1&subtype=1&unicast=true&proto=Onvif", "rtsp://192.0.2.7:554/cam/realmonitor?channel=1&subtype=1&unicast=true&proto=Onvif", "sub stream" },
         { "Dahua", "rtsp://192.0.2.7:554/cam/playback?channel=1&starttime=2026_10_22_10_00_00&endtime=2026_10_22_10_05_00", "rtsp://192.0.2.7:554/cam/playback?channel=1&starttime=2026_10_22_10_00_00&endtime=2026_10_22_10_05_00", "playback form" },
         { "Dahua", "rtsp://192.168.1.108:554/cam/realmonitor?channel=1&subtype=0&unicast=true&proto=Onvif", "rtsp://192.0.2.7:554/cam/realmonitor?channel=1&subtype=0&unicast=true&proto=Onvif", "its own LAN address behind an HTTPS device service: the host the box reached it on is kept" },
-        { "Dahua", "rtsp://192.0.2.7:554/cam/realmonitor?channel=1&subtype=0&authbasic=64", "rtsp://192.0.2.7:554/cam/realmonitor?channel=1&subtype=0", "authbasic as the flag some firmware writes: dropped, the library answers a Basic challenge itself" },
-        { "Dahua", "rtsp://192.0.2.7:554/cam/realmonitor?channel=1&subtype=0&authbasic=c2ltLXVzZXI6c2ltLXBhc3N3b3Jk", "rtsp://192.0.2.7:554/cam/realmonitor?channel=1&subtype=0", "authbasic holding base64 of a login: dropped, never stored" },
+        { "Dahua", "rtsp://192.0.2.7:554/cam/realmonitor?channel=1&subtype=0&authbasic=64", "rtsp://192.0.2.7:554/cam/realmonitor?channel=1&subtype=0&authbasic=64", "authbasic as the flag some firmware writes: kept as it is" },
         { "Amcrest", "rtsp://192.0.2.7:554/cam/realmonitor?channel=1&subtype=0", "rtsp://192.0.2.7:554/cam/realmonitor?channel=1&subtype=0", "Amcrest" },
         { "Lorex", "rtsp://192.0.2.7:554/cam/realmonitor?channel=1&subtype=0&unicast=true&proto=Onvif", "rtsp://192.0.2.7:554/cam/realmonitor?channel=1&subtype=0&unicast=true&proto=Onvif", "Lorex" },
 
@@ -48,6 +47,9 @@ public class StreamAddressCorpusTests
         // The login in the query, as Dahua firmware that writes it does.
         { "Dahua", "rtsp://192.0.2.7:554/cam/realmonitor?channel=1&subtype=0&unicast=true&proto=Onvif&user=sim-user&password=sim-password", "rtsp://192.0.2.7:554/cam/realmonitor?channel=1&subtype=0&unicast=true&proto=Onvif&user=%7Busername%7D&password=%7Bpassword%7D", "sim-user", "sim-password" },
         { "Dahua", "rtsp://192.0.2.7:554/cam/realmonitor?channel=1&subtype=0&user=sim-user&password=sim-password&unicast=true&proto=Onvif", "rtsp://192.0.2.7:554/cam/realmonitor?channel=1&subtype=0&user=%7Busername%7D&password=%7Bpassword%7D&unicast=true&proto=Onvif", "sim-user", "sim-password" },
+
+        // Dahua's authbasic holding Base64(user:password): taken out, refilled when dialled.
+        { "Dahua", "rtsp://192.0.2.7:554/cam/realmonitor?channel=1&subtype=0&authbasic=" + Convert.ToBase64String("sim-user:sim-password"u8.ToArray()), "rtsp://192.0.2.7:554/cam/realmonitor?channel=1&subtype=0&authbasic=%7Bauthbasic%7D", "sim-user", "sim-password" },
 
         // The login before the host.
         { "Dahua", "rtsp://sim-user:sim-password@192.0.2.7:554/cam/realmonitor?channel=1&subtype=0", "rtsp://192.0.2.7:554/cam/realmonitor?channel=1&subtype=0", "sim-user", "sim-password" },

@@ -60,7 +60,7 @@ public static partial class SecretRedactor
 
     private static readonly string[] SecretWords =
     [
-        "password", "passwd", "pwd", "pass", "pw", "psw", "pswd", "passphrase", "secret", "token", "key", "auth", "authorization", "apikey", "authbasic",
+        "password", "passwd", "pwd", "pass", "pw", "psw", "pswd", "passphrase", "secret", "token", "key", "auth", "authorization", "apikey",
     ];
 
     private static readonly string[] SecretEndings = ["password", "passwd", "pwd", "passphrase", "token", "secret", "apikey"];
@@ -149,6 +149,7 @@ public static partial class SecretRedactor
         ArgumentNullException.ThrowIfNull(address);
         return !string.IsNullOrEmpty(address.UserInfo)
             || StreamLogin.HasStrayPlaceholder(address.OriginalString)
+            || StreamLogin.HoldsAuthBasicLogin(address.OriginalString)
             || HoldsPasswordParameter(StreamLogin.WithoutPlaceholders(address.OriginalString))
             || HoldsRawAt(address.OriginalString);
     }
@@ -191,7 +192,9 @@ public static partial class SecretRedactor
                 // A parameter ahead of the '@' in the path (user=admin_password=a@b_channel=1): a login
                 // written in the path whose password holds an '@', not a user info. The parameter's own
                 // value is masked in place, which takes the '@' with it; cutting here would leave the rest of the password.
-                last = -1;
+                // A real user info ahead of the host (admin:pw@host/user=…) is still cut first.
+                int slash = text.IndexOf('/', start, last - start);
+                last = slash > start ? text.LastIndexOf('@', slash - 1, slash - start) : -1;
             }
 
             if (last >= 0)

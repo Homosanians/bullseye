@@ -32,6 +32,11 @@ public static class StreamLogin
     /// <summary>Where the password was in a query, as stored: <c>{password}</c>, percent-encoded.</summary>
     public const string PasswordPlaceholder = "%7Bpassword%7D";
 
+    /// <summary>Where Dahua's <c>authbasic=</c> held Base64(user:password), as stored: <c>{authbasic}</c>, percent-encoded. <see cref="Fill"/> puts Base64(user:password) back.</summary>
+    public const string AuthBasicPlaceholder = "%7Bauthbasic%7D";
+
+    private const string AuthBasicName = "authbasic";
+    private const string RawAuthBasic = "{authbasic}";
     private const string RawUser = "{username}";
     private const string RawPassword = "{password}";
 
@@ -170,6 +175,21 @@ public static class StreamLogin
             for (int index = 0; index < pairs.Length; index++)
             {
                 (string? name, string value, int equals) = Pair(pairs[index]);
+                if (name == AuthBasicName && value != RawAuthBasic && TryAuthBasic(value, out string basicUser, out string basicPassword))
+                {
+                    // Dahua's authbasic holding Base64(user:password): a login, taken out like the others.
+                    if ((queryUser is not null && queryUser != basicUser) || (queryPassword is not null && queryPassword != basicPassword))
+                    {
+                        return new Taken(text, null, null, false, false, TakeProblem.Conflict);
+                    }
+
+                    queryUser = basicUser;
+                    queryPassword = basicPassword;
+                    pairs[index] = pairs[index][..(equals + 1)] + AuthBasicPlaceholder;
+                    fromQuery = true;
+                    continue;
+                }
+
                 bool isPassword = name is not null && PasswordNames.Contains(name);
                 bool isUser = name is not null && UserNames.Contains(name);
                 if (!isPassword && !isUser)
@@ -264,7 +284,7 @@ public static class StreamLogin
     /// that begins the next <c>name=</c> (the shape of <c>/user=admin_password=x_channel=1_stream=0.sdp</c>).
     /// A path without a password token yields none: a lone <c>user=1</c> is not known to be a login.
     /// </summary>
-    private static List<PathToken> FindPathTokens(string text, int start, int end)
+    private static List<PathToken> FindPathTokens(string text, int start, int end, bool requirePassword = true)
     {
         var tokens = new List<PathToken>();
         int i = start;
@@ -299,7 +319,7 @@ public static class StreamLogin
             i = j;
         }
 
-        return tokens.Any(token => token.IsPassword) ? tokens : [];
+        return !requirePassword || tokens.Any(token => token.IsPassword) ? tokens : [];
     }
 
     private static int PathValueEnd(string text, int from, int end)
@@ -316,6 +336,11 @@ public static class StreamLogin
         return end;
     }
 
+    /// <summary>
+    /// True when a known parameter of a camera's stream path begins at <paramref name="from"/> (<c>channel=</c>, <c>stream=</c>,
+    /// another login name ...). Anything else that looks like <c>name=value</c> is part of the password before it, so the tail
+    /// of a password such as <c>a_b=c</c> is never left in plain text in the address.
+    /// </summary>
     private static bool NamesNext(string text, int from, int end, bool allowDigits)
     {
         int p = from;
@@ -324,7 +349,37 @@ public static class StreamLogin
             p++;
         }
 
-        return p > from && p < end && text[p] == '=';
+        return p > from && p < end && text[p] == '=' && IsPathKey(text[from..p]);
+    }
+
+    private static readonly HashSet<string> PathKeys = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "channel", "ch", "chn", "channelid", "stream", "streamid", "streamtype", "subtype", "unicast", "multicast", "proto",
+        "profile", "type", "video", "audio", "res", "resolution", "fps", "codec", "real_stream",
+    };
+
+    /// <summary>True for the name of a login (user, password ...) or of a parameter a camera's stream path is known to carry.</summary>
+    public static bool IsPathKey(string name)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        return PathKeys.Contains(name) || UserNames.Contains(name.ToLowerInvariant()) || PasswordNames.Contains(name.ToLowerInvariant());
+    }
+
+    /// <summary>
+    /// The path with the value of every login token (<c>user=</c> too, with or without a password beside it) replaced by
+    /// <paramref name="mask"/>, by the same rule that takes a login out of a path. For showing a path, never for dialling it.
+    /// </summary>
+    public static string MaskPathLogins(string path, string mask)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        ArgumentNullException.ThrowIfNull(mask);
+        List<PathToken> tokens = FindPathTokens(path, 0, path.Length, requirePassword: false);
+        for (int index = tokens.Count - 1; index >= 0; index--)
+        {
+            path = path[..tokens[index].ValueStart] + mask + path[tokens[index].ValueEnd..];
+        }
+
+        return path;
     }
 
     /// <summary>
@@ -398,7 +453,13 @@ public static class StreamLogin
             }
 
             int equals = pairs[index].IndexOf('=', StringComparison.Ordinal);
-            pairs[index] = pairs[index][..(equals + 1)] + EncodeValue(placeholder == RawPassword ? password ?? string.Empty : userName ?? string.Empty);
+            string value = placeholder switch
+            {
+                RawPassword => password ?? string.Empty,
+                RawAuthBasic => Convert.ToBase64String(Encoding.UTF8.GetBytes((userName ?? string.Empty) + ":" + (password ?? string.Empty))),
+                _ => userName ?? string.Empty,
+            };
+            pairs[index] = pairs[index][..(equals + 1)] + EncodeValue(value);
         }
 
         return new Uri(text[..(question + 1)] + string.Join('&', pairs) + text[end..], UriKind.Absolute);
@@ -456,12 +517,61 @@ public static class StreamLogin
         return encoded.ToString();
     }
 
+    /// <summary>
+    /// True when the address has a query parameter <c>authbasic=</c> whose value is Base64 of <c>user:password</c>:
+    /// a login written in plain sight. The flag form (<c>authbasic=64</c>) is not one.
+    /// </summary>
+    public static bool HoldsAuthBasicLogin(string address)
+    {
+        ArgumentNullException.ThrowIfNull(address);
+        return Pairs(address).Any(entry =>
+        {
+            (string? name, string value, _) = Pair(entry.Pair);
+            return name == AuthBasicName && TryAuthBasic(value, out _, out _);
+        });
+    }
+
+    /// <summary>The user name and password in a Base64 <c>user:password</c>; false for anything else (a flag such as 64, binary, no colon).</summary>
+    private static bool TryAuthBasic(string value, out string user, out string password)
+    {
+        user = password = string.Empty;
+        if (value.Length < 4 || value.Length % 4 != 0)
+        {
+            return false;
+        }
+
+        byte[] bytes = new byte[value.Length];
+        if (!Convert.TryFromBase64String(value, bytes, out int written))
+        {
+            return false;
+        }
+
+        try
+        {
+            string text = new UTF8Encoding(false, true).GetString(bytes, 0, written);
+            int colon = text.IndexOf(':', StringComparison.Ordinal);
+            if (colon <= 0 || text.Any(char.IsControl))
+            {
+                return false;
+            }
+
+            user = text[..colon];
+            password = text[(colon + 1)..];
+            return true;
+        }
+        catch (ArgumentException)
+        {
+            return false;
+        }
+    }
+
     /// <summary>The raw placeholder a pair holds as its whole value under a name of its kind, or null.</summary>
     private static string? PlaceholderOf(string pair)
     {
         (string? name, string value, _) = Pair(pair);
         return name switch
         {
+            AuthBasicName when value == RawAuthBasic => RawAuthBasic,
             not null when PasswordNames.Contains(name) && value == RawPassword => RawPassword,
             not null when UserNames.Contains(name) && value == RawUser => RawUser,
             _ => null,
@@ -492,7 +602,8 @@ public static class StreamLogin
     {
         string decoded = Decode(text);
         return decoded.Contains(RawUser, StringComparison.OrdinalIgnoreCase) || decoded.Contains(RawPassword, StringComparison.OrdinalIgnoreCase)
-            || Decode(decoded).Contains(RawUser, StringComparison.OrdinalIgnoreCase) || Decode(decoded).Contains(RawPassword, StringComparison.OrdinalIgnoreCase);
+            || Decode(decoded).Contains(RawUser, StringComparison.OrdinalIgnoreCase) || Decode(decoded).Contains(RawPassword, StringComparison.OrdinalIgnoreCase)
+            || decoded.Contains(RawAuthBasic, StringComparison.OrdinalIgnoreCase) || Decode(decoded).Contains(RawAuthBasic, StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>The lower-case, decoded name and the decoded value of a <c>name=value</c> pair; a null name when it has no '='.</summary>

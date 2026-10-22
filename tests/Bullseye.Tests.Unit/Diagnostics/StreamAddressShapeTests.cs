@@ -27,6 +27,9 @@ public class StreamAddressShapeTests
     [InlineData("rtsp://192.0.2.7:554/user=sim-user&password=sim-password&channel=1")]
     [InlineData("rtsp://192.0.2.7:554/user=sim-user;password=sim-password;channel=1")]
     [InlineData("rtsp://192.0.2.7:554/user=sim-user_password=a_b@c%41_channel=1")]
+    [InlineData("rtsp://192.0.2.7:554/user=sim-user_x=sim-user2_password=sim-password_channel=1")]
+    [InlineData("rtsp://192.0.2.7:554/user=sim-user&x=sim-user2&password=sim-password&channel=1")]
+    [InlineData("rtsp://192.0.2.7:554/user=sim-user_password=sim-password_b=sim-password2_channel=1")]
     [InlineData("rtsp://192.0.2.7:554/live;pwd=sim-password/main")]
     [InlineData("rtsp://192.0.2.7:554/live#password=sim-password")]
     public void A_shape_never_holds_a_user_a_password_or_the_host(string address)

@@ -31,6 +31,7 @@ public class CameraReadDiagnosisTests
         ["192.0.2.122"] = SimulatedCamera.Cam1 with { Profiles = [] },
         ["192.0.2.123"] = SimulatedCamera.Cam1 with { RefusesFirstMediaService = true },
         ["192.0.2.125"] = SimulatedCamera.Cam1 with { Profiles = [Profile("a", "H264", "a?user=xuser&pwd=xpass"), Profile("b", "H264", "b"), Profile("c", "H264", "c")] },
+        ["192.0.2.126"] = SimulatedCamera.Cam1 with { Profiles = [new SimulatedProfile("big", "big", string.Empty, 1920, 1080, 25, "big"), new SimulatedProfile("small", "small", "H264", 640, 360, 25, "small")] },
         ["192.0.2.124"] = SimulatedCamera.Cam1 with { RefusesFirstMediaService = true, HasSecondMediaService = false },
         ["192.0.2.117"] = SimulatedCamera.Cam1 with { Profiles = [Profile("main", "H264", "a?user=one&pwd=1"), Profile("sub", "H264", "b?user=one&pwd=1"), Profile("third", "H264", "c?user=two&pwd=2")] },
         ["192.0.2.118"] = SimulatedCamera.Cam1 with { Profiles = [Profile("main", string.Empty, "main")] },
@@ -220,6 +221,17 @@ public class CameraReadDiagnosisTests
 
         Assert.Equal(HttpStatusCode.Created, status);
         Assert.Equal(["main"], body.GetProperty("profiles").EnumerateArray().Select(profile => profile.GetProperty("token").GetString()));
+    }
+
+    [Fact]
+    public async Task A_profile_with_no_codec_is_the_last_choice_for_main_and_sub()
+    {
+        (ControlHostFixture host, HttpStatusCode status, JsonElement body, _) = await StartAsync("192.0.2.126");
+        await using ControlHostFixture owned = host;
+
+        Assert.Equal(HttpStatusCode.Created, status);
+        Assert.Equal(["big", "small"], body.GetProperty("profiles").EnumerateArray().Select(profile => profile.GetProperty("token").GetString()));
+        Assert.Equal(("small", "small"), (body.GetProperty("roles").GetProperty("mainProfileToken").GetString(), body.GetProperty("roles").GetProperty("subProfileToken").GetString()));
     }
 
     [Fact]

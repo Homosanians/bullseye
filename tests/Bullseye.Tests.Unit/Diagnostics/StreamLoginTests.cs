@@ -232,7 +232,69 @@ public class StreamLoginTests
 
         Assert.DoesNotContain("abc123", redacted, StringComparison.Ordinal);
         Assert.DoesNotContain("a_b@c", redacted, StringComparison.Ordinal);
+        Assert.DoesNotContain("c%41", redacted, StringComparison.Ordinal);
+        Assert.DoesNotContain("%41", redacted, StringComparison.Ordinal);
         Assert.DoesNotContain("admin", redacted, StringComparison.Ordinal);
         Assert.Contains("***", redacted, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_real_user_info_ahead_of_the_host_is_cut_even_when_a_path_login_has_an_at_sign()
+    {
+        string redacted = SecretRedactor.RedactAddress("rtsp://front:hunter2@192.0.2.1:554/user=admin_password=y@z_channel=1");
+
+        Assert.DoesNotContain("front", redacted, StringComparison.Ordinal);
+        Assert.DoesNotContain("hunter2", redacted, StringComparison.Ordinal);
+        Assert.DoesNotContain("admin", redacted, StringComparison.Ordinal);
+        Assert.DoesNotContain("y@z", redacted, StringComparison.Ordinal);
+        Assert.DoesNotContain("z_", redacted, StringComparison.Ordinal);
+        Assert.Contains("192.0.2.1", redacted, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("rtsp://192.0.2.1/user=admin_password=a_b_channel=1_stream=0.sdp", "a_b")]
+    [InlineData("rtsp://192.0.2.1/user=admin_password=a_b=c_channel=1_stream=0.sdp", "a_b=c")]
+    [InlineData("rtsp://192.0.2.1/user=admin&password=a&b=c&channel=1&stream=0.sdp", "a&b=c")]
+    [InlineData("rtsp://192.0.2.1/user=admin;password=a;b=c;channel=1;stream=0.sdp", "a;b=c")]
+    [InlineData("rtsp://192.0.2.1/user=admin_password=x_y=z_w=v_channel=1", "x_y=z_w=v")]
+    public void Only_a_known_key_ends_a_path_password_so_a_password_with_a_name_equals_in_it_is_taken_whole(string typed, string password)
+    {
+        StreamLogin.Taken taken = StreamLogin.Take(typed);
+
+        Assert.Equal(password, taken.Password);
+        Assert.DoesNotContain(password.Split(['_', '&', ';'])[^1], taken.Address.Replace("channel=1", string.Empty, StringComparison.Ordinal).Replace("stream=0.sdp", string.Empty, StringComparison.Ordinal), StringComparison.Ordinal);
+        Assert.Equal(typed, StreamLogin.Fill(new Uri(taken.Address), taken.UserName, taken.Password).OriginalString);
+        Assert.False(SecretRedactor.HoldsLogin(new Uri(taken.Address)));
+    }
+
+    [Fact]
+    public void A_flag_authbasic_stays_in_the_address_as_it_is()
+    {
+        const string Flag = "rtsp://192.0.2.1/cam/realmonitor?channel=1&subtype=0&authbasic=64";
+        StreamLogin.Taken taken = StreamLogin.Take(Flag);
+
+        Assert.Equal((Flag, false), (taken.Address, taken.HasLogin));
+        Assert.False(SecretRedactor.HoldsLogin(new Uri(Flag)));
+    }
+
+    [Fact]
+    public void An_authbasic_holding_a_login_is_taken_out_and_refilled_as_base64()
+    {
+        string written = "rtsp://192.0.2.1/cam/realmonitor?channel=1&subtype=0&authbasic=" + Convert.ToBase64String("sim-user:p@ss:word"u8.ToArray());
+        StreamLogin.Taken taken = StreamLogin.Take(written);
+
+        Assert.Equal(("sim-user", "p@ss:word", true), (taken.UserName, taken.Password, taken.FromQuery));
+        Assert.Equal("rtsp://192.0.2.1/cam/realmonitor?channel=1&subtype=0&authbasic=%7Bauthbasic%7D", taken.Address);
+        Assert.True(SecretRedactor.HoldsLogin(new Uri(written)));
+        Assert.False(SecretRedactor.HoldsLogin(new Uri(taken.Address)));
+        Assert.Equal(StreamLogin.EncodeValue(Convert.ToBase64String("sim-user:p@ss:word"u8.ToArray())), StreamLogin.Fill(new Uri(taken.Address), "sim-user", "p@ss:word").Query.Split("authbasic=")[1]);
+    }
+
+    [Fact]
+    public void An_authbasic_beside_a_different_user_conflicts()
+    {
+        string basic = Convert.ToBase64String("one:two"u8.ToArray());
+
+        Assert.Equal(StreamLogin.TakeProblem.Conflict, StreamLogin.Take($"rtsp://192.0.2.1/x?authbasic={basic}&user=other").Problem);
     }
 }

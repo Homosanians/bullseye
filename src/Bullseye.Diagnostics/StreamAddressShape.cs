@@ -147,8 +147,7 @@ public static partial class StreamAddressShape
     /// <summary>The path with the value of a login token and of anything named like a secret masked, and a raw '@' masked with what follows.</summary>
     private static string PathShape(string path)
     {
-        string masked = SecretRedactor.RedactAddress(path).Replace("***", Value, StringComparison.Ordinal);
-        masked = LoginInPath().Replace(masked, "$1=" + Value);
+        string masked = SecretRedactor.RedactAddress(StreamLogin.MaskPathLogins(path, Value)).Replace("***", Value, StringComparison.Ordinal);
         int at = masked.IndexOf('@', StringComparison.Ordinal);
         return at < 0 ? masked : masked[..(masked.LastIndexOf('/', at) + 1)] + Value;
     }
@@ -169,7 +168,4 @@ public static partial class StreamAddressShape
 
     [GeneratedRegex("([A-Za-z0-9_.-]{1,64})=", RegexOptions.CultureInvariant, 1000)]
     private static partial Regex ParameterName();
-
-    [GeneratedRegex("(?<=^|[/_&;])(user|username|usr|login|loginuse|account)=[^/_&;]*", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, 1000)]
-    private static partial Regex LoginInPath();
 }
