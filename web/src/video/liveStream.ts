@@ -112,6 +112,15 @@ export const RESTART_GRACE_MS = 3000;
 export const RESTART_RETRY_MS = 250;
 /** A playing stream without a frame for this long, or for three frame intervals if that is longer, is stalled. */
 export const STALL_MS = 3000;
+/**
+ * While the server says the connection is alive (`{"type":"alive"}`, once a second) and the
+ * camera sends no frame, the stream is called stalled only after this long: a smart codec
+ * sends nothing for 2 to 4 seconds while the picture stands still, and that is not a stall. A
+ * camera quiet for longer than any such pause still is one.
+ */
+export const CAMERA_QUIET_MS = 10_000;
+/** The server's "alive" counts for this long. It is sent every second. */
+export const ALIVE_FRESH_MS = 2500;
 /** Fragments closer together than this are a burst from the server's cache, not the camera's pace. */
 const MIN_FRAME_INTERVAL_MS = 20;
 /** After a reconnect for silence, a fragment this long after the connection's first one is a new frame. */
@@ -160,6 +169,16 @@ function parseClock(data: unknown): number | null {
     return parsed?.type === 'clock' ? finite(parsed.cameraOffsetMs) : null;
   } catch {
     return null;
+  }
+}
+
+/** True for the server's message that the connection is alive though the camera sends no frame. */
+function isAlive(data: unknown): boolean {
+  if (typeof data !== 'string') return false;
+  try {
+    return (JSON.parse(data) as { type?: unknown } | null)?.type === 'alive';
+  } catch {
+    return false;
   }
 }
 
@@ -228,6 +247,8 @@ export class LiveStream {
   private silenceTimer: ReturnType<typeof setTimeout> | null = null;
   private stallTimer: ReturnType<typeof setTimeout> | null = null;
   private lastMediaAt = 0;
+  /** When the server last said the connection is alive; 0 for never on this connection. */
+  private lastAliveAt = 0;
   /** The times between the last three fragments, in milliseconds. */
   private intervals: number[] = [];
 
@@ -301,6 +322,7 @@ export class LiveStream {
     let binaryMessages = 0;
     let firstFragmentAt = 0;
     this.lastMediaAt = Date.now();
+    this.lastAliveAt = 0;
     this.watchSilence(socket);
 
     socket.onopen = () => {
@@ -323,6 +345,10 @@ export class LiveStream {
         return;
       }
       if (!(event.data instanceof ArrayBuffer)) {
+        if (isAlive(event.data)) {
+          this.lastAliveAt = Date.now();
+          return;
+        }
         const offset = parseClock(event.data);
         if (offset !== null) this.options.onClock?.(offset);
         return;
@@ -396,21 +422,33 @@ export class LiveStream {
     );
   }
 
+  /**
+   * How long without a frame makes a playing stream stalled: three seconds or three frame
+   * intervals, or longer while the server says the connection is alive and only the camera is
+   * quiet (CAMERA_QUIET_MS).
+   */
+  private stallLimit(): number {
+    const base = Math.max(STALL_MS, 3 * this.frameInterval);
+    const alive = Date.now() - this.lastAliveAt <= ALIVE_FRESH_MS;
+    return alive ? Math.max(base, CAMERA_QUIET_MS) : base;
+  }
+
   /** Says "stalled" when a playing stream has had no frame for too long. One timer, not one per frame. */
   private watchStall(socket: WebSocketLike): void {
     if (this.stallTimer !== null) clearTimeout(this.stallTimer);
-    const limit = Math.max(STALL_MS, 3 * this.frameInterval);
+    // At most a second ahead, because the limit moves with the server's "alive".
+    const wait = Math.min(1000, this.lastMediaAt + this.stallLimit() - Date.now());
     this.stallTimer = setTimeout(
       () => {
         this.stallTimer = null;
         if (this.stopped || this.socket !== socket || this.shown?.[0] !== 'playing') return;
-        if (Date.now() - this.lastMediaAt >= Math.max(STALL_MS, 3 * this.frameInterval)) {
+        if (Date.now() - this.lastMediaAt >= this.stallLimit()) {
           this.show('stalled');
         } else {
           this.watchStall(socket);
         }
       },
-      Math.max(0, this.lastMediaAt + limit - Date.now()),
+      Math.max(0, wait),
     );
   }
 

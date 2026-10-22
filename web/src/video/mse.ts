@@ -32,6 +32,18 @@
  *   middle of the newest frame: every frame is shown, one frame late (measured in Chrome
  *   154: 1006 ms behind at 1 frame a second, 508 ms at 2, no stall, none dropped). It plays
  *   again when the frames get shorter than STEP_LEAVE_SECONDS.
+ * - A still is a frame much longer than the ones around it: a smart codec sends nothing while
+ *   the picture stands still, and the server sends the last frame before the pause only when the
+ *   next one comes (it never guesses a length), so that frame lasts the whole pause. It is not
+ *   lag. The playhead that stands in it counts as being at its end, and jumps there as soon as
+ *   frames after it are in: nothing but that frame's repeat is skipped, so it is no catch-up
+ *   (no speed-up, no "Catching up…") and no jump of the picture. A frame is a still when it is
+ *   at least STILL_SECONDS long and STILL_FACTOR times the frame before it; a slow camera, whose
+ *   frames are all long, has none, and is stepped instead.
+ * - A held picture waits for its cushion of LIVE_EDGE_SECONDS. A burst of frames shorter than
+ *   that (ten frames of a camera at 25 a second after a pause) would never give it, and would be
+ *   shown only when the next burst came. So when more than a frame is buffered ahead and no
+ *   frame has come for HOLD_RELEASE_MS, it plays what there is.
  * - It keeps LIVE_KEEP_SECONDS behind the playhead and removes what is older, in steps of
  *   LIVE_TRIM_SLACK_SECONDS and only up to a keyframe it has seen (see fragment.ts for why).
  *
@@ -107,6 +119,16 @@ const KEEP_BEHIND_SECONDS = 5;
 const KEYFRAME_GUARD_SECONDS = 0.001;
 /** A stepped player already this close to where it should be is left there. */
 const STEP_MIN_SECONDS = 0.01;
+/**
+ * A held live player with more than a frame buffered ahead but less than its cushion plays after
+ * this long without a new frame (see the top of the file).
+ */
+export const HOLD_RELEASE_MS = 150;
+/** A frame at least this long, and STILL_FACTOR times the one before it, is a still (see the top). */
+export const STILL_SECONDS = 1;
+export const STILL_FACTOR = 4;
+/** The playhead lands this far into the frame after a still: well inside it, whatever rounding does. */
+const STILL_LAND_SECONDS = 0.002;
 /** A jump forward of less than this is not worth a seek. */
 const JUMP_MIN_SECONDS = 0.05;
 
@@ -211,12 +233,15 @@ export class MsePlayer {
   private readonly keyframes: number[] = [];
   /** True while a live player waits, paused, for its cushion. */
   private holding = false;
+  private releaseTimer: ReturnType<typeof setTimeout> | null = null;
   /** True while a live player shows a slow stream frame by frame, paused. */
   private stepping = false;
   /** Where the buffer ended when the append in flight began. */
   private appendedAt: number | null = null;
   /** By how much the last two appends made the buffer longer: the length of their frames. */
   private growths: number[] = [];
+  /** The stretches of the buffer that are stills (see the top), oldest first. */
+  private stills: { start: number; end: number }[] = [];
   private resolveStart: (() => void) | null = null;
   private mime = '';
   /** Waiting for the queue to run empty (`whenIdle`). */
@@ -427,6 +452,8 @@ export class MsePlayer {
   stop(): void {
     if (this.stopped) return;
     this.stopped = true;
+    if (this.releaseTimer !== null) clearTimeout(this.releaseTimer);
+    this.releaseTimer = null;
     this.steps.length = 0;
     this.inFlight = null;
     this.source.removeEventListener('sourceopen', this.onSourceOpen);
@@ -478,7 +505,18 @@ export class MsePlayer {
     if (this.options.live && done !== null && done !== 'room' && done.kind === 'append') {
       const grown = (this.edge() ?? 0) - (this.appendedAt ?? 0);
       // The init segment adds nothing, and is no frame.
-      if (grown > 0) this.growths = [...this.growths.slice(-1), grown];
+      if (grown > 0) {
+        const before = this.growths.at(-1);
+        if (
+          before !== undefined &&
+          grown >= STILL_SECONDS &&
+          grown >= STILL_FACTOR * before &&
+          this.appendedAt !== null
+        ) {
+          this.stills.push({ start: this.appendedAt, end: this.appendedAt + grown });
+        }
+        this.growths = [...this.growths.slice(-1), grown];
+      }
       if (this.startAt !== null && !this.steered && !this.awaitingStart) {
         // The init segment is in and no frame is. Once the element has taken in the metadata
         // (a moment later in Chrome; before that a move of the playhead is only remembered,
@@ -548,7 +586,8 @@ export class MsePlayer {
     // A stepped stream is paused and does not stall; an event from before it was is not for it.
     if (edge === null || this.stepping) return;
     const behind = this.edgeSeconds();
-    if (edge - behind > this.video.currentTime + JUMP_MIN_SECONDS) {
+    const at = this.stillAt(this.video.currentTime)?.end ?? this.video.currentTime;
+    if (edge - behind > at + JUMP_MIN_SECONDS) {
       if (this.patience) {
         // By speed, said as catching up, never a jump while live. In front of a hole speed does
         // not help: the tick jumps after HOLE_MAX_MS, once it was said.
@@ -564,6 +603,18 @@ export class MsePlayer {
     this.video.pause();
   };
 
+  /** The still the time lies in, or null. */
+  private stillAt(time: number): { start: number; end: number } | null {
+    // A playhead one frame short of the still is on its way in: the last frame before it is
+    // not worth waiting out.
+    const near = Math.max(JUMP_MIN_SECONDS, this.frameSeconds());
+    return (
+      this.stills.find(
+        (still) => time >= still.start - near && time < still.end - STILL_LAND_SECONDS,
+      ) ?? null
+    );
+  }
+
   /** Where the buffer goes on, when the playhead stands at the end of a buffered range with another after it; null otherwise. */
   private holeEnd(): number | null {
     const ranges = this.buffer?.buffered;
@@ -578,6 +629,17 @@ export class MsePlayer {
       }
     }
     return null;
+  }
+
+  /** Plays what a held player has, should no frame come for HOLD_RELEASE_MS (see the top). */
+  private releaseSoon(): void {
+    if (this.releaseTimer !== null) clearTimeout(this.releaseTimer);
+    this.releaseTimer = setTimeout(() => {
+      this.releaseTimer = null;
+      if (this.stopped || this.reason !== null || this.steered || !this.holding) return;
+      this.holding = false;
+      this.play();
+    }, HOLD_RELEASE_MS);
   }
 
   /** Catches up by speed from here, patiently, and says so (see `patience`). */
@@ -724,6 +786,7 @@ export class MsePlayer {
       return;
     }
     let jumped = false;
+    this.stills = this.stills.filter((still) => still.end > start);
     const frame = this.frameSeconds();
     if (frame >= (this.stepping ? STEP_LEAVE_SECONDS : STEP_ENTER_SECONDS)) {
       if (!this.stepping) {
@@ -749,7 +812,12 @@ export class MsePlayer {
         this.holding = true;
       }
       const behind = this.edgeSeconds();
-      const lag = edge - video.currentTime;
+      // In a still the playhead counts as at its end, and goes there once frames follow it.
+      const still = this.stillAt(video.currentTime);
+      if (still !== null && !video.seeking && edge > still.end + STILL_LAND_SECONDS) {
+        video.currentTime = still.end + STILL_LAND_SECONDS;
+      }
+      const lag = edge - (still?.end ?? video.currentTime);
       const patient = this.patientSince !== null;
       const patientFor = Date.now() - (this.patientSince ?? 0);
       // Speed cannot cross a hole: after a short while, and once catching up was said, it jumps.
@@ -791,6 +859,8 @@ export class MsePlayer {
       if (this.holding && edge - video.currentTime >= behind) {
         this.holding = false;
         this.play();
+      } else if (this.holding && edge - video.currentTime > Math.max(frame, JUMP_MIN_SECONDS)) {
+        this.releaseSoon();
       }
     }
 

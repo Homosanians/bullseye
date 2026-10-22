@@ -407,6 +407,67 @@ test('a playing stream without a frame for three seconds says so, keeps its sock
   expect(states.at(-1)?.[0]).toBe('stalled');
 });
 
+/** The server's "alive" once a second for `seconds`, as it says it while the camera sends no frame. */
+function aliveFor(socket: { text: (value: unknown) => void }, seconds: number) {
+  for (let second = 0; second < seconds; second++) {
+    vi.advanceTimersByTime(1000);
+    socket.text({ type: 'alive' });
+  }
+}
+
+test('a camera that sends no frame for 3.6 seconds while the connection is alive is not stalled', () => {
+  const { live, states, plays } = stream();
+  live.start();
+  const socket = plays(0);
+  for (let frame = 0; frame < 50; frame++) {
+    vi.advanceTimersByTime(40);
+    socket.binary([frame]);
+  }
+
+  // A smart codec: ten frames, then 3.6 seconds of nothing, again and again.
+  for (let pause = 0; pause < 5; pause++) {
+    aliveFor(socket, 3);
+    vi.advanceTimersByTime(600);
+    for (let frame = 0; frame < 10; frame++) {
+      vi.advanceTimersByTime(5);
+      socket.binary([frame]);
+    }
+  }
+
+  expect(states.map(([state]) => state)).toEqual(['connecting', 'playing']);
+});
+
+test('a camera quiet for ten seconds is stalled even though the connection is alive', () => {
+  const { live, states, plays } = stream();
+  live.start();
+  const socket = plays(0);
+  vi.advanceTimersByTime(40);
+  socket.binary([1]);
+
+  aliveFor(socket, 9);
+  expect(states.at(-1)?.[0]).toBe('playing');
+  aliveFor(socket, 2);
+
+  expect(states.at(-1)?.[0]).toBe('stalled');
+  socket.binary([2]);
+  expect(states.at(-1)?.[0]).toBe('playing');
+});
+
+test('a connection that stops saying it is alive is stalled after the usual three seconds', () => {
+  const { live, states, plays } = stream();
+  live.start();
+  const socket = plays(0);
+  vi.advanceTimersByTime(40);
+  socket.binary([1]);
+  aliveFor(socket, 1);
+
+  vi.advanceTimersByTime(2000);
+  expect(states.at(-1)?.[0]).toBe('playing');
+  vi.advanceTimersByTime(2000);
+
+  expect(states.at(-1)?.[0]).toBe('stalled');
+});
+
 test('a slow camera is stalled only after three of its own frame intervals', () => {
   const { live, states, plays } = stream();
   live.start();
