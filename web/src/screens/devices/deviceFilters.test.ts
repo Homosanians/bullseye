@@ -243,15 +243,22 @@ test('health tells whether a camera needs its login and whether it runs what was
   expect(cameraHealth(answer, 'hall')).toEqual({
     known: true,
     needsLogin: 'camera-needs-login words',
+    certificateRefused: null,
     problems: [],
   });
   expect(cameraHealth(answer, 'gate')).toEqual({
     known: true,
     needsLogin: null,
+    certificateRefused: null,
     problems: ['The recorder refused version 4: no codec.'],
   });
   expect(cameraHealth(answer, 'yard').problems).toEqual(['camera-not-recorded words']);
-  expect(cameraHealth(answer, 'cellar')).toEqual({ known: true, needsLogin: null, problems: [] });
+  expect(cameraHealth(answer, 'cellar')).toEqual({
+    known: true,
+    needsLogin: null,
+    certificateRefused: null,
+    problems: [],
+  });
 });
 
 test('without health, or with the recorder away, what a camera runs is not known', () => {

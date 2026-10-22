@@ -11,6 +11,8 @@ import { areaHref } from '../areas';
 import { DEVICE_KIND, STATUS_DOT, STATUS_WORD } from '../deviceLook';
 import { RECORDING_MODE_LABEL, STATUS_LABEL } from '../format';
 import { CameraPanel } from './CameraPanel';
+import { SectionForm } from './SectionForm';
+import { CertificatesCard, FindingCamerasCard } from './sections';
 import styles from './settings.module.css';
 import type { SettingsScope } from './useSettingsScope';
 
@@ -135,6 +137,12 @@ export function CamerasSection({
 
   return (
     <div className={open && !phone ? styles.dockedRoom : undefined}>
+      {global.settings !== null && (
+        <SectionForm scope={global} name="Cameras">
+          <FindingCamerasCard scope={global} />
+          <CertificatesCard scope={global} />
+        </SectionForm>
+      )}
       <p className={styles.facts}>
         A camera uses the global settings until one is set for it. Choose a camera to see and change
         its own.

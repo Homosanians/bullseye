@@ -716,6 +716,20 @@ export function Devices({
                 );
               }}
               onLoginReplaced={refresh}
+              onCertificateTrusted={(trusted) => {
+                setLoad((last) =>
+                  last.status === 'ready'
+                    ? {
+                        status: 'ready',
+                        devices: last.devices.map((device) =>
+                          device.id === trusted.id ? trusted : device,
+                        ),
+                      }
+                    : last,
+                );
+                // The alert goes with it: health is read again.
+                refresh();
+              }}
               onRemoved={() => {
                 removed.current = open.id;
                 announce(

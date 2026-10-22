@@ -2,7 +2,13 @@ import { Clock, Film, Video } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type SubmitEvent } from 'react';
 import { ApiError } from '../../api/client';
 import { useApi } from '../../api/context';
-import { PROBLEM_VALIDATION, type Device, type DeviceStream } from '../../api/types';
+import {
+  PROBLEM_CERTIFICATE_NOT_SHOWN,
+  PROBLEM_VALIDATION,
+  type CameraCertificate,
+  type Device,
+  type DeviceStream,
+} from '../../api/types';
 import { ActionLinks, StatusText } from '../../components/ActionLinks';
 import { Button } from '../../components/Button';
 import { Callout } from '../../components/Callout';
@@ -14,6 +20,7 @@ import { KeyValueList, type KeyValueItem } from '../../components/SidePanel';
 import { TextInput } from '../../components/TextInput';
 import { codecWords } from '../../video/codecs';
 import { Problem } from '../AdoptModal';
+import { CertificateFacts, fingerprintLines } from '../CertificateFacts';
 import {
   STREAM_LOGIN_FIELDS,
   StreamLoginFields,
@@ -55,6 +62,8 @@ export interface DeviceOverviewProps {
   onRenamed: (device: Device) => void;
   /** After a new login was taken: the screen reads the list and health again. */
   onLoginReplaced: () => void;
+  /** After the camera's new HTTPS certificate was trusted: the camera as the server returned it. */
+  onCertificateTrusted: (device: Device) => void;
   onRemoved: () => void;
 }
 
@@ -69,10 +78,17 @@ export function DeviceOverview({
   announce,
   onRenamed,
   onLoginReplaced,
+  onCertificateTrusted,
   onRemoved,
 }: DeviceOverviewProps) {
   const api = useApi();
-  const [dialog, setDialog] = useState<'rename' | 'login' | null>(null);
+  const [dialog, setDialog] = useState<'rename' | 'login' | 'certificate' | null>(null);
+  const offered = device.offeredCertificate ?? null;
+  const trusted = device.certificate ?? null;
+  // The box refuses a certificate its setting does not allow: nothing to compare or trust again.
+  const refusedBySetting =
+    offered !== null &&
+    (health.certificateRefused !== null || offered.sha256 === (trusted?.sha256 ?? null));
   const [removeFailure, setRemoveFailure] = useState<ErrorMessage | null>(null);
   const [removing, setRemoving] = useState(false);
   const main = device.streams.find((stream) => stream.role === 'main');
@@ -129,6 +145,24 @@ export function DeviceOverview({
     ...(sub ? [{ key: 'sub', label: 'Sub stream', value: streamFacts(sub) }] : []),
     { key: 'mode', label: 'Recording', value: RECORDING_MODE_LABEL[device.recordingMode] },
     recorder,
+    ...(trusted !== null
+      ? [
+          {
+            key: 'certificate',
+            label: 'HTTPS certificate',
+            value:
+              offered !== null ? (
+                <StatusText tone="warning">
+                  {refusedBySetting ? 'Refused by the setting' : 'Changed, not trusted yet'}
+                </StatusText>
+              ) : (
+                <span aria-label={`Trusted, SHA-256 ${trusted.sha256}`}>
+                  Trusted, {fingerprintLines(trusted.sha256)[0]}…
+                </span>
+              ),
+          },
+        ]
+      : []),
     ...(health.needsLogin !== null
       ? [
           {
@@ -173,6 +207,27 @@ export function DeviceOverview({
           }
         >
           {health.needsLogin}
+        </Callout>
+      )}
+      {offered !== null && refusedBySetting && (
+        <Callout tone="warning">{CERTIFICATE_REFUSED}</Callout>
+      )}
+      {offered !== null && !refusedBySetting && (
+        <Callout
+          tone="warning"
+          action={
+            <Button
+              variant="link"
+              aria-haspopup="dialog"
+              onClick={() => {
+                setDialog('certificate');
+              }}
+            >
+              Trust the new certificate
+            </Button>
+          }
+        >
+          {CERTIFICATE_CHANGED}
         </Callout>
       )}
       {health.known && health.problems.length > 0 && (
@@ -257,7 +312,117 @@ export function DeviceOverview({
           }}
         />
       )}
+      {dialog === 'certificate' && offered !== null && (
+        <TrustNewCertificateDialog
+          device={device}
+          trusted={trusted}
+          offered={offered}
+          onClose={() => {
+            setDialog(null);
+          }}
+          onTrusted={(changed) => {
+            setDialog(null);
+            announce(
+              `The new certificate of ${device.name} is trusted. Bullseye accepts only it from now on.`,
+            );
+            onCertificateTrusted(changed);
+          }}
+        />
+      )}
     </div>
+  );
+}
+
+/**
+ * What the panel says while the camera's setting requires a certificate from an authority the box
+ * trusts, and the camera presents one it does not (its own, even one trusted before): not a change,
+ * and trusting it again would be refused.
+ */
+export const CERTIFICATE_REFUSED =
+  'The setting requires a certificate from an authority this box trusts, and this camera presents another one, so Bullseye does not connect to its ONVIF service. Recording goes on. Give the camera a trusted certificate, or set its certificate trust to “Trust on first use” in the camera’s settings.';
+
+/** What the panel says while a camera presents another certificate than its trusted one. */
+export const CERTIFICATE_CHANGED =
+  'This camera presents another HTTPS certificate than the one you trusted, so Bullseye does not connect to its ONVIF service. Recording goes on. Compare the fingerprints before you trust the new one.';
+
+/**
+ * Trusts the certificate a camera presents now in place of its trusted one: both
+ * fingerprints side by side, and the one trusted is the one the box saw, named by its fingerprint.
+ * When the camera changed its certificate again meanwhile, that newer one is shown instead.
+ */
+function TrustNewCertificateDialog({
+  device,
+  trusted,
+  offered,
+  onClose,
+  onTrusted,
+}: {
+  device: Device;
+  trusted: CameraCertificate | null;
+  offered: CameraCertificate;
+  onClose: () => void;
+  onTrusted: (device: Device) => void;
+}) {
+  const api = useApi();
+  const [shown, setShown] = useState(offered);
+  const [changedAgain, setChangedAgain] = useState(false);
+  const [pending, setPending] = useState(false);
+  const [failure, setFailure] = useState<ErrorMessage | null>(null);
+
+  function trust() {
+    if (pending) return;
+    setPending(true);
+    setFailure(null);
+    api
+      .trustDeviceCertificate(device.id, { sha256: shown.sha256 })
+      .then(onTrusted, (caught: unknown) => {
+        setPending(false);
+        if (caught instanceof ApiError && caught.problem.type === PROBLEM_CERTIFICATE_NOT_SHOWN) {
+          const other = caught.problem.certificate;
+          if (other && other.sha256 !== shown.sha256) {
+            setShown(other);
+            setChangedAgain(true);
+            return;
+          }
+        }
+        setFailure(describeError(caught));
+      });
+  }
+
+  return (
+    <Modal title="Trust the new certificate?" onClose={onClose}>
+      <p className={`${screenStyles.intro} ${screenStyles.textSm}`}>
+        {changedAgain
+          ? 'The camera changed its certificate again since this window opened. Check this one.'
+          : `${device.name} presents another HTTPS certificate than the one you trusted.`}{' '}
+        A camera gets a new certificate after a reset or a firmware update, but so would a device
+        pretending to be it. Compare the new fingerprint with the one the camera’s own web page
+        shows.
+      </p>
+      {trusted !== null && (
+        <section aria-label="Trusted certificate" className={screenStyles.certificateSide}>
+          <h3 className={`${screenStyles.certificateHeading} ${screenStyles.textSm}`}>
+            Trusted certificate
+          </h3>
+          <CertificateFacts certificate={trusted} label="Old SHA-256 fingerprint" />
+        </section>
+      )}
+      <section aria-label="New certificate" className={screenStyles.certificateSide}>
+        <h3 className={`${screenStyles.certificateHeading} ${screenStyles.textSm}`}>
+          New certificate
+        </h3>
+        <CertificateFacts certificate={shown} label="New SHA-256 fingerprint" />
+      </section>
+      {failure && <Problem message={failure} />}
+      <ModalActions>
+        <Button block onClick={onClose}>
+          Cancel
+        </Button>
+        <Button variant="primary" block disabled={pending} onClick={trust}>
+          {pending ? 'Trusting…' : 'Trust the new certificate'}
+        </Button>
+      </ModalActions>
+    </Modal>
   );
 }
 

@@ -41,9 +41,9 @@ export BULLSEYE_IMAGE="$image" BULLSEYE_ADMIN_USER=admin BULLSEYE_ADMIN_PASSWORD
 # Not the smoke test's 18443/18080, so that the two can run side by side.
 export BULLSEYE_HTTPS_PUBLISH=28443 BULLSEYE_HTTP_PUBLISH=28080
 export BULLSEYE_E2E_RECORDINGS="$recordings"
-# The simulated cameras name RTSP port 8554 and listen on 8581-8588 and 8899 only with their defaults.
+# The simulated cameras name RTSP port 8554 and listen on 8581-8588, 8899 and 8443 only with their defaults.
 sim() {
-  env -u CAMERASIM_ONVIF_RTSP_PORT -u CAMERASIM_ONVIF_PORTS -u CAMERASIM_ONVIF_MOVED_PUBLISH -u CAMERASIM_PORT -u CAMERASIM_BASIC_PORT \
+  env -u CAMERASIM_ONVIF_RTSP_PORT -u CAMERASIM_ONVIF_PORTS -u CAMERASIM_ONVIF_MOVED_PUBLISH -u CAMERASIM_ONVIF_HTTPS_PUBLISH -u CAMERASIM_ONVIF_HTTPS_CERTIFICATE -u CAMERASIM_PORT -u CAMERASIM_BASIC_PORT \
       -u CAMERASIM_BIND -u CAMERASIM_ONVIF_BIND \
     docker compose --project-name bullseye-sim --env-file "$work/empty.env" --file "$root/tools/CameraSim/compose.yaml" "$@"
 }

@@ -25,6 +25,8 @@ export const CARD_IDS = [
   'storage.space',
   'storage.advanced',
   'retention.kept',
+  'cameras.finding',
+  'cameras.certificates',
   'system.logs',
 ] as const;
 
@@ -90,6 +92,18 @@ export const SEARCH_CARDS: Readonly<Record<CardId, SearchCard>> = {
     page: ['Storage & Retention', 'Retention'],
     title: 'How long footage is kept',
     href: `${settings}/storage/retention`,
+  },
+  'cameras.finding': {
+    id: 'cameras.finding',
+    page: ['Cameras'],
+    title: 'Finding cameras',
+    href: `${settings}/cameras`,
+  },
+  'cameras.certificates': {
+    id: 'cameras.certificates',
+    page: ['Cameras'],
+    title: 'Certificates',
+    href: `${settings}/cameras`,
   },
   'system.logs': { id: 'system.logs', page: ['System'], title: 'Logs', href: `${settings}/system` },
 };
@@ -329,6 +343,36 @@ export const CATALOG: readonly CatalogEntry[] = [
     help: 'Footage around counted events can be kept longer (or shorter) than everything else. It stays in high quality.',
     options: ['Same as total days', 'Its own number of days'],
     keywords: ['event retention', 'keep events longer', 'clips', 'event days'],
+  },
+  // ---------- Cameras ----------
+  {
+    key: 'discovery.multicast',
+    card: 'cameras.finding',
+    label: 'Multicast discovery',
+    help: "Add camera asks the network for ONVIF cameras (WS-Discovery). It does not cross subnets, or a container's bridge network.",
+    keywords: ['ws-discovery', 'discovery', 'find cameras', 'auto detect', 'onvif', 'search'],
+  },
+  {
+    key: 'discovery.network_scan',
+    card: 'cameras.finding',
+    label: 'Whole network scan',
+    help: 'Add camera also scans every address of the network below for ONVIF cameras when it opens. Off, the scan stays a button in Add camera.',
+    keywords: ['scan', 'unicast', 'find cameras', 'subnet', 'ip range', 'search'],
+  },
+  {
+    key: 'discovery.network_scan_range',
+    card: 'cameras.finding',
+    label: 'Network to scan',
+    help: "A private network such as 192.168.1.0/24, at most a /22. Empty: the box's own network, or the one of its address in BULLSEYE_CERT_ADDRESSES.",
+    keywords: ['cidr', 'subnet', 'ip range', 'lan', 'network range'],
+  },
+  {
+    key: 'cameras.tls_trust',
+    card: 'cameras.certificates',
+    label: 'Certificate trust',
+    help: 'Cameras reached over HTTPS often have a self-signed certificate. Trust on first use shows its fingerprint when the camera is added; once you trust it, only that certificate is accepted from the camera. Require a trusted certificate accepts only a certificate from an authority this box trusts.',
+    options: ['Trust on first use', 'Require a trusted certificate'],
+    keywords: ['https', 'tls', 'ssl', 'self-signed', 'fingerprint', 'pin', 'tofu', 'security'],
   },
   // ---------- System ----------
   {

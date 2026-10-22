@@ -102,6 +102,22 @@ public static class OptionalValue
         where T : struct => value is T given ? new OptionalValue<T>(given) : default;
 }
 
+/// <summary>
+/// How the box trusts the certificate of a camera reached over HTTPS. There is
+/// no "accept any certificate": it would hand the camera's login to anyone on the network.
+/// </summary>
+public enum CameraTlsTrust
+{
+    /// <summary>
+    /// A certificate the box does not trust is shown with its fingerprint; once the user confirms
+    /// it, it is pinned and only that certificate is accepted from then on.
+    /// </summary>
+    TrustOnFirstUse,
+
+    /// <summary>Only a certificate the box trusts already (a chain to a trusted root, for the camera's name) is accepted; a pinned one must match as well.</summary>
+    RequireTrusted,
+}
+
 /// <summary>Which stream keeps its write queue when a slow disk exhausts the shared budget.</summary>
 public enum SlowDiskPriority
 {

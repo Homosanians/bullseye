@@ -70,6 +70,18 @@ public class SmallRecorderTests(ITestOutputHelper output)
         Assert.True(moved.GetProperty("port").GetInt32() == 8899, moved.GetRawText());
         Assert.True(moved.GetProperty("tried").EnumerateArray().Any(port => port.GetProperty("port").GetInt32() == 8899 && port.GetProperty("answer").GetString() == "onvif"), moved.GetRawText());
 
+        Step("the wizard: a camera over HTTPS with a self-signed certificate is trusted on first use, and only then logged in to");
+        JsonElement untrusted = await box.SendAsync(HttpMethod.Post, "discovery/probe", new { address = Box.HttpsCamera }, HttpStatusCode.UnprocessableEntity);
+        Assert.True(untrusted.GetProperty("type").GetString() == "urn:bullseye:problem:camera-certificate-untrusted" && untrusted.GetProperty("canTrust").GetBoolean(), untrusted.GetRawText());
+        string httpsCameraId = untrusted.GetProperty("cameraId").GetString()!;
+        string fingerprint = untrusted.GetProperty("certificate").GetProperty("sha256").GetString()!;
+        Assert.Matches("^[0-9A-F]{64}$", fingerprint);
+        JsonElement trusted = await box.SendAsync(HttpMethod.Post, $"discovery/cameras/{httpsCameraId}/certificate", new { sha256 = fingerprint });
+        Assert.True(trusted.GetProperty("secure").GetBoolean() && trusted.GetProperty("certificate").GetProperty("sha256").GetString() == fingerprint, trusted.GetRawText());
+        JsonElement httpsAdoption = await box.SendAsync(HttpMethod.Post, "adoptions", new { cameraId = httpsCameraId, username = "viewer", password = "sim-password" }, HttpStatusCode.Created);
+        Assert.True(httpsAdoption.GetProperty("profiles").GetArrayLength() == 2, httpsAdoption.GetRawText());
+        await box.SendAsync(HttpMethod.Delete, $"adoptions/{httpsAdoption.GetProperty("id").GetString()}", expected: HttpStatusCode.NoContent);
+
         Step("the wizard: find the camera by its address, refuse a wrong login, take the right one");
         JsonElement found = await box.SendAsync(HttpMethod.Post, "discovery/probe", new { address = Box.Camera });
         string cameraId = found.GetProperty("id").GetString()!;

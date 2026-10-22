@@ -8,6 +8,8 @@ import { Status } from '../../../components/Status';
 import { useTheme, type ThemeChoice } from '../../../theme';
 import { SectionForm } from '../SectionForm';
 import {
+  CertificatesCard,
+  FindingCamerasCard,
   GeneralPrivacyCard,
   LogsCard,
   RecordingAdvancedCard,
@@ -116,6 +118,10 @@ export function CardView({
       return <StorageAdvancedCard scope={scope} open />;
     case 'retention.kept':
       return <RetentionCard scope={scope} />;
+    case 'cameras.finding':
+      return <FindingCamerasCard scope={scope} />;
+    case 'cameras.certificates':
+      return <CertificatesCard scope={scope} />;
     case 'system.logs':
       return <LogsCard scope={scope} />;
   }

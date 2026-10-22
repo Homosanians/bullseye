@@ -29,7 +29,8 @@ public sealed class ReadCamera(DeviceInformation information, IReadOnlyList<Medi
 /// is never shown. Every request is bounded by <see cref="CallLimit"/>, and a whole read by
 /// <see cref="ReadLimit"/>, both on the injected clock; running out is <see cref="OnvifFailure.Unreachable"/>.
 /// </summary>
-public sealed class OnvifCameraReader(OnvifConnector connect, TimeProvider time, ILoggerFactory loggers)
+/// <param name="certificates">The certificate decisions of the connector, asked which certificate a refused HTTPS port presented; none when null (a test's connector).</param>
+public sealed class OnvifCameraReader(OnvifConnector connect, TimeProvider time, ILoggerFactory loggers, CameraCertificates? certificates = null)
 {
     /// <summary>The longest one ONVIF request may take.</summary>
     public static readonly TimeSpan CallLimit = TimeSpan.FromSeconds(8);
@@ -79,6 +80,7 @@ public sealed class OnvifCameraReader(OnvifConnector connect, TimeProvider time,
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellation, limit.Token);
         using var content = new StringContent(OnvifMessages.Envelope(OnvifMessages.GetSystemDateAndTime), System.Text.Encoding.UTF8);
         content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/soap+xml") { CharSet = "utf-8" };
+        DateTimeOffset asked = time.GetUtcNow();
         try
         {
             using var request = new HttpRequestMessage(HttpMethod.Post, deviceService) { Content = content };
@@ -105,6 +107,11 @@ public sealed class OnvifCameraReader(OnvifConnector connect, TimeProvider time,
             // The connect callback resolves the name itself: a name that does not resolve fails in there.
             bool noSuchName = error.HttpRequestError == HttpRequestError.NameResolutionError
                 || (error.InnerException is System.Net.Sockets.SocketException { SocketErrorCode: System.Net.Sockets.SocketError.HostNotFound or System.Net.Sockets.SocketError.NoData });
+            if (!noSuchName && error.HttpRequestError == HttpRequestError.SecureConnectionError)
+            {
+                return new PortAnswer(deviceService, PortAnswerKind.UntrustedCertificate) { Certificate = RefusedCertificate(deviceService, asked) };
+            }
+
             return new PortAnswer(deviceService, noSuchName ? PortAnswerKind.NoSuchName : error.HttpRequestError switch
             {
                 HttpRequestError.SecureConnectionError => PortAnswerKind.UntrustedCertificate,
@@ -117,6 +124,27 @@ public sealed class OnvifCameraReader(OnvifConnector connect, TimeProvider time,
             // The connection broke while the answer was read.
             return new PortAnswer(deviceService, PortAnswerKind.NotOnvif);
         }
+    }
+
+    /// <summary>The certificate <paramref name="deviceService"/> presented and the box refused, in a handshake since <paramref name="since"/>; null when none was.</summary>
+    public SeenCertificate? RefusedCertificate(Uri deviceService, DateTimeOffset since) =>
+        deviceService.Scheme == Uri.UriSchemeHttps ? certificates?.Seen(deviceService, since) : null;
+
+    /// <summary>
+    /// True when <paramref name="error"/> came of an HTTPS handshake that refused the camera's
+    /// certificate, or failed: <see cref="RefusedCertificate"/> says which certificate, if one came.
+    /// </summary>
+    public static bool IsCertificateRefusal(Exception? error)
+    {
+        for (Exception? cause = error; cause is not null; cause = cause.InnerException)
+        {
+            if (cause is HttpRequestException { HttpRequestError: HttpRequestError.SecureConnectionError })
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>The body as text, or null when it is longer than <see cref="MaxPortReplyBytes"/>.</summary>

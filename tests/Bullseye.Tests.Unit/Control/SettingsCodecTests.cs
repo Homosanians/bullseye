@@ -37,6 +37,10 @@ public class SettingsCodecTests
         [SettingPaths.Jurisdiction] = "\"eu\"",
         [SettingPaths.FaceRecognition] = "true",
         [SettingPaths.UnknownFaceDays] = "7",
+        [SettingPaths.TlsTrust] = "\"require_trusted\"",
+        [SettingPaths.Multicast] = "false",
+        [SettingPaths.NetworkScan] = "true",
+        [SettingPaths.NetworkScanRange] = "\"192.168.1.0/24\"",
     };
 
     private static readonly string[] OptionalPaths = [SettingPaths.RetentionEventDays, SettingPaths.SpaceLimitBytes, SettingPaths.WriteQueueBudgetBytes];

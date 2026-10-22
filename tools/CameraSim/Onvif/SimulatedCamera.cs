@@ -159,6 +159,18 @@ public sealed record SimulatedCamera(
         Profiles = [new SimulatedProfile("main", "Main stream", "H264", 1280, 720, 25, "cam1/main?pwd={password}")],
     };
 
+    /// <summary>
+    /// The port of <see cref="Https"/>: the HTTPS port cameras serve ONVIF on that the wizard tries
+    /// without being told. It does not follow the first port.
+    /// </summary>
+    public const int HttpsPort = 8443;
+
+    /// <summary>
+    /// Cam1 again, over HTTPS on <see cref="HttpsPort"/> with a self-signed certificate made when the
+    /// simulator starts: a camera whose certificate is trusted on first use.
+    /// </summary>
+    public static SimulatedCamera Https { get; } = Cam1 with { Name = "Sim https", Model = "H264 Https" };
+
     /// <summary>Which camera answers on which port of the simulator.</summary>
     public static IReadOnlyDictionary<int, SimulatedCamera> ByPort { get; } = new Dictionary<int, SimulatedCamera>
     {

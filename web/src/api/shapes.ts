@@ -16,6 +16,7 @@ import {
   STREAM_ROLES,
   STREAM_STATES,
   type Adoption,
+  type CameraCertificate,
   type Coverage,
   type Device,
   type DeviceStream,
@@ -94,7 +95,9 @@ export function isDevice(value: unknown): value is Device {
       (isString(value.lastEventAt) && !Number.isNaN(Date.parse(value.lastEventAt)))) &&
     isOneOf(RECORDING_MODES, value.recordingMode) &&
     Array.isArray(value.streams) &&
-    value.streams.every(isDeviceStream)
+    value.streams.every(isDeviceStream) &&
+    isOptionalCertificate(value.certificate) &&
+    isOptionalCertificate(value.offeredCertificate)
   );
 }
 
@@ -103,6 +106,25 @@ export function knownKind(device: Device): Device {
   return (DEVICE_KINDS as readonly string[]).includes(device.kind)
     ? device
     : { ...device, kind: 'camera' };
+}
+
+/** A certificate as the box saw it: a 64-digit upper-case fingerprint, a subject and two dates. */
+export function isCameraCertificate(value: unknown): value is CameraCertificate {
+  return (
+    isRecord(value) &&
+    isString(value.sha256) &&
+    /^[0-9A-F]{64}$/.test(value.sha256) &&
+    isString(value.subject) &&
+    isString(value.notBefore) &&
+    !Number.isNaN(Date.parse(value.notBefore)) &&
+    isString(value.notAfter) &&
+    !Number.isNaN(Date.parse(value.notAfter))
+  );
+}
+
+/** Absent, null or a certificate. */
+function isOptionalCertificate(value: unknown): boolean {
+  return value === undefined || value === null || isCameraCertificate(value);
 }
 
 function isPortTried(value: unknown): value is PortTried {
@@ -126,7 +148,8 @@ export function isDiscoveredCamera(value: unknown): value is DiscoveredCamera {
     (value.secure === undefined || typeof value.secure === 'boolean') &&
     (value.tried === undefined ||
       value.tried === null ||
-      (Array.isArray(value.tried) && value.tried.every(isPortTried)))
+      (Array.isArray(value.tried) && value.tried.every(isPortTried))) &&
+    isOptionalCertificate(value.certificate)
   );
 }
 
@@ -152,7 +175,10 @@ export function isScanNetworks(value: unknown): value is ScanNetworks {
     isNullable(isString)(value.suggested) &&
     Array.isArray(value.networks) &&
     value.networks.every(isString) &&
-    typeof value.inContainer === 'boolean'
+    typeof value.inContainer === 'boolean' &&
+    (value.multicast === undefined || typeof value.multicast === 'boolean') &&
+    (value.scanOnOpen === undefined || typeof value.scanOnOpen === 'boolean') &&
+    (value.networkScan === undefined || typeof value.networkScan === 'boolean')
   );
 }
 
@@ -343,5 +369,9 @@ export function toProblem(value: unknown, status: number): ProblemDetails {
   if (Array.isArray(body.hints) && body.hints.every(isString)) problem.hints = body.hints;
   if (Array.isArray(body.errors) && body.errors.every(isFieldError)) problem.errors = body.errors;
   if (Array.isArray(body.tried) && body.tried.every(isPortTried)) problem.tried = body.tried;
+  if (isCameraCertificate(body.certificate)) problem.certificate = body.certificate;
+  if (isString(body.cameraId)) problem.cameraId = body.cameraId;
+  if (typeof body.canTrust === 'boolean') problem.canTrust = body.canTrust;
+  if (typeof body.changed === 'boolean') problem.changed = body.changed;
   return problem;
 }

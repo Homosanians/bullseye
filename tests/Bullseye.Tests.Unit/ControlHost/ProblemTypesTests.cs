@@ -7,7 +7,8 @@ namespace Bullseye.Tests.Unit.ControlHost;
 /// <summary>The server's problem types and the web app's <c>PROBLEM_…</c> constants are the same set.</summary>
 public partial class ProblemTypesTests
 {
-    [GeneratedRegex(@"export const PROBLEM_[A-Z_]+ = '(urn:bullseye:problem:[a-z-]+)';")]
+    // Prettier puts a long value on the next line.
+    [GeneratedRegex(@"export const PROBLEM_[A-Z_]+ =\s+'(urn:bullseye:problem:[a-z-]+)';")]
     private static partial Regex WebConstant();
 
     [Fact]

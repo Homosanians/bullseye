@@ -155,9 +155,11 @@ test('when multicast finds nothing the step says why and offers a scan of the ne
   await user.click(within(find).getByRole('button', { name: 'Scan my network' }));
   await within(find).findByRole('button', { name: /Quay/ }, SCAN_WAIT);
   expect(within(find).getByRole('button', { name: /Gate/ })).toHaveTextContent('10.0.8.20:8899');
+  // The HTTPS camera is found on the port it serves ONVIF over TLS on.
+  expect(within(find).getByRole('button', { name: /Loft/ })).toHaveTextContent('10.0.8.40:443');
   // The live region is filled after it renders.
   await waitFor(() => {
-    expect(find).toHaveTextContent('Found 2 cameras.');
+    expect(find).toHaveTextContent('Found 3 cameras.');
   });
   expect(calls.find((call) => call.path === 'discovery/scan' && call.method === 'POST')?.body).toBe(
     JSON.stringify({ kind: 'network', range: '10.0.8.0/24' }),
