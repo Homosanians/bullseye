@@ -549,6 +549,18 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
                               onClose: close,
                               focusHeading: pickedId !== device.id,
                               recordedRef,
+                              // Zoomed in past 1.5× on auto: the main stream, the point of
+                              // zooming. A hand-over like the LQ/HQ button's, once; low keeps sub.
+                              onZoomedIn: () => {
+                                if (
+                                  setting === 'auto' &&
+                                  roles.includes('main') &&
+                                  roles.includes('sub') &&
+                                  stageRole === 'sub'
+                                ) {
+                                  setQuality((previous) => ({ ...previous, [device.id]: 'main' }));
+                                }
+                              },
                               playback: {
                                 active: addressAt !== null,
                                 at: addressAt,
