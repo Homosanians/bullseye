@@ -8,7 +8,6 @@
  * the wall clock of the zone (ZoneClock), so on the day the clocks go back 1 AM is labelled
  * twice, an hour apart, and on the day they go forward there is no 2 AM.
  */
-import type { Coverage } from '../api/types';
 import { tickStep, type ZoneClock } from './zoneClock';
 
 const MINUTE = 60_000;
@@ -137,35 +136,4 @@ export function showMoment(view: ScaleView, timeMs: number, nowMs: number): Scal
 /** How far one arrow key moves the playhead: one label step. Page Up and Down move ten of them. */
 export function keyStepMs(view: ScaleView, heightPx: number): number {
   return labelStepMinutes(view, heightPx) * MINUTE;
-}
-
-/**
- * The footage the bar draws: one stream's ranges, the main stream's where the camera has one and
- * the sub stream's otherwise. Never both: they mostly cover the same time, and a sub range drawn
- * over a gap of the main stream would hide that gap.
- */
-export function streamFootage(coverage: Coverage): { fromMs: number; toMs: number }[] {
-  const stream =
-    coverage.streams.find((candidate) => candidate.role === 'main') ??
-    coverage.streams.find((candidate) => candidate.role === 'sub');
-  return (stream?.ranges ?? []).map((range) => ({
-    fromMs: Date.parse(range.start),
-    toMs: Date.parse(range.end),
-  }));
-}
-
-/** The parts of `ranges` on the view, as pixel spans from the top: the recorded footage. */
-export function rangeSpans(
-  ranges: readonly { fromMs: number; toMs: number }[],
-  view: ScaleView,
-  heightPx: number,
-): { top: number; height: number }[] {
-  const bottom = view.topMs - spanOf(view);
-  return ranges
-    .filter((range) => range.toMs > bottom && range.fromMs < view.topMs)
-    .map((range) => {
-      const top = positionOf(Math.min(range.toMs, view.topMs), view, heightPx);
-      const end = positionOf(Math.max(range.fromMs, bottom), view, heightPx);
-      return { top, height: Math.max(1, end - top) };
-    });
 }

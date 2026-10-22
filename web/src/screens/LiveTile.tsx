@@ -138,7 +138,7 @@ function describePlayback(
       return { label, explanation: 'There is no footage after that moment.', tone: 'warning' };
     case 'unsupported':
       return {
-        label: 'Cannot play',
+        label,
         explanation: detail?.includes('.')
           ? `This device cannot play this camera's video (${codecName(detail)}).`
           : 'This browser cannot play video here.',
@@ -146,7 +146,7 @@ function describePlayback(
       };
     case 'failed':
       return {
-        label: 'Cannot play',
+        label,
         explanation: detail ?? 'The recording could not be played.',
         tone: 'danger',
       };
