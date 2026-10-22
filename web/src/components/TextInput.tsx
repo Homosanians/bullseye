@@ -6,6 +6,8 @@ export interface TextInputProps extends InputHTMLAttributes<HTMLInputElement> {
   /** Always required: shown above the input, or read out only when `hideLabel` is set. */
   label: string;
   hideLabel?: boolean;
+  /** Shown after the label, outside it: an `InfoTip` with the field's help. */
+  labelAfter?: ReactNode;
   /** Filled grey (default) or white with a border. */
   variant?: 'filled' | 'outline';
   /** 4 px between label and input instead of 6 px. */
@@ -26,6 +28,7 @@ export interface TextInputProps extends InputHTMLAttributes<HTMLInputElement> {
 export function TextInput({
   label,
   hideLabel = false,
+  labelAfter,
   variant = 'filled',
   compact = false,
   error,
@@ -42,10 +45,26 @@ export function TextInput({
   const marked = invalid || Boolean(error);
 
   return (
-    <div className={cx(styles.field, compact && styles.compact, className)}>
-      <label htmlFor={inputId} className={hideLabel ? 'sr-only' : styles.label}>
-        {label}
-      </label>
+    <div
+      className={cx(
+        styles.field,
+        compact && styles.compact,
+        labelAfter != null && styles.hasTip,
+        className,
+      )}
+    >
+      {labelAfter && !hideLabel ? (
+        <div className={styles.labelRow}>
+          <label htmlFor={inputId} className={styles.label}>
+            {label}
+          </label>
+          {labelAfter}
+        </div>
+      ) : (
+        <label htmlFor={inputId} className={hideLabel ? 'sr-only' : styles.label}>
+          {label}
+        </label>
+      )}
       <div
         className={cx(
           styles.input,

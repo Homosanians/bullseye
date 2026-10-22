@@ -875,7 +875,7 @@ function ScanRangeSetting({ scope, suggested }: SectionProps & { suggested: stri
   return (
     <SettingRow
       label={label}
-      info="A private network such as 192.168.1.0/24, at most a /22. Empty: the box's own network, or the one of its address in BULLSEYE_CERT_ADDRESSES."
+      info="A private network such as 192.168.1.0/24, at most a /16; several may be separated by commas. Empty: the box's own network, or the one of its address in BULLSEYE_CERT_ADDRESSES."
       path={path}
       error={scope.errors[path]}
       {...caption(scope, 'global', path, label, (saved) =>

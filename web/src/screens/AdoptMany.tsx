@@ -1,0 +1,557 @@
+import { Eye, EyeOff } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState, type SubmitEvent } from 'react';
+import { useApi } from '../api/context';
+import type { CameraCertificate, Device, DiscoveredCamera, StreamTest } from '../api/types';
+import { Button } from '../components/Button';
+import { Checkbox } from '../components/Checkbox';
+import { ConfirmDialog } from '../components/ConfirmDialog';
+import { Icon } from '../components/Icon';
+import { InfoTip } from '../components/InfoTip';
+import { Modal, ModalActions } from '../components/Modal';
+import { Status } from '../components/Status';
+import { TextInput } from '../components/TextInput';
+import inputStyles from '../components/TextInput.module.css';
+import { trustable } from './AdoptModal';
+import { CertificateFacts } from './CertificateFacts';
+import { MACHINE_TEXT } from './CameraLoginFields';
+import { describeError, type ErrorMessage } from './errors';
+import styles from './screens.module.css';
+
+/** The most cameras adopted at the same time: the media core tests four at once at most. */
+export const BATCH_CONCURRENCY = 3;
+
+type RowStatus = 'waiting' | 'checking' | 'trust' | 'connecting' | 'adopted' | 'failed' | 'stopped';
+
+interface Row {
+  camera: DiscoveredCamera;
+  status: RowStatus;
+  failure: ErrorMessage | null;
+  /** While `status` is `trust`: the certificate the box saw, and whether it is another than before. */
+  certificate: CameraCertificate | null;
+  changed: boolean;
+  /** The user ticked this certificate to be trusted. */
+  ticked: boolean;
+  /** The certificate was trusted in this batch: the camera needs no check before its login. */
+  trusted: boolean;
+  device: Device | null;
+  /** The name the device was given by the camera, before any suffix. */
+  baseName: string | null;
+  /** The name the device was renamed to for being the second of its name. */
+  suffixed: boolean;
+}
+
+const WORDS: Record<RowStatus, string> = {
+  waiting: 'Waiting',
+  checking: 'Checking the certificate…',
+  trust: 'Certificate to trust',
+  connecting: 'Connecting…',
+  adopted: 'Adopted',
+  failed: 'Failed',
+  stopped: 'Stopped',
+};
+
+/** Reads a flag the compiler would otherwise take as unchanged across an await. */
+const isSet = (flag: { current: boolean }) => flag.current;
+
+const isBusy = (row: Row) =>
+  row.status === 'waiting' || row.status === 'checking' || row.status === 'connecting';
+
+/** What a test that did not pass says, as the single flow's test step does. */
+function testFailure(test: StreamTest): ErrorMessage {
+  const broken = test.streams.filter((stream) => !stream.connected || stream.problem !== null);
+  const detail = broken
+    .map(
+      (stream) =>
+        `${stream.role === 'main' ? 'Main' : 'Sub'}: ${stream.problem ?? 'The stream did not connect.'}`,
+    )
+    .join(' ');
+  return {
+    title: 'Recording cannot start yet',
+    ...(detail === '' ? {} : { detail }),
+  };
+}
+
+const address = (camera: DiscoveredCamera) =>
+  camera.port != null && camera.port !== 80
+    ? `${camera.address}:${String(camera.port)}`
+    : camera.address;
+
+/**
+ * Adopts several found cameras with one ONVIF login (Task 53). Each camera goes through the
+ * single-camera API, at most `BATCH_CONCURRENCY` at a time: start (the login), test, confirm,
+ * with the streams the single flow chooses by itself. The login is read from its field once, is
+ * held in memory only for as long as a camera still waits for it, and is dropped when the batch
+ * has settled or the window goes.
+ */
+export function ManyStep({
+  cameras,
+  onClose,
+  onAdopted,
+  onOneByOne,
+}: {
+  cameras: DiscoveredCamera[];
+  onClose: () => void;
+  /** Tells the page which devices exist now, each once. */
+  onAdopted: (devices: Device[]) => void;
+  /** Back to the list, to adopt the cameras that failed one at a time. */
+  onOneByOne: () => void;
+}) {
+  const api = useApi();
+  const [rows, setRows] = useState<Row[]>(() =>
+    cameras.map((camera) => ({
+      camera,
+      status: 'waiting',
+      failure: null,
+      certificate: null,
+      changed: false,
+      ticked: true,
+      trusted: false,
+      device: null,
+      baseName: null,
+      suffixed: false,
+    })),
+  );
+  const [phase, setPhase] = useState<'login' | 'run'>('login');
+  const [asking, setAsking] = useState(false);
+  const [revealed, setRevealed] = useState(false);
+  const [username, setUsername] = useState('');
+  const [hasPassword, setHasPassword] = useState(false);
+  const passwordField = useRef<HTMLInputElement>(null);
+  // The ids of the cameras the next run is for (all of them, then the failed ones).
+  const [targets, setTargets] = useState<ReadonlySet<string>>(
+    () => new Set(cameras.map((camera) => camera.id)),
+  );
+
+  const rowsRef = useRef(rows);
+  const login = useRef<{ username: string; password: string } | null>(null);
+  const active = useRef(0);
+  const stopped = useRef(false);
+  const pumpAgain = useRef<() => void>(() => undefined);
+  const mounted = useRef(true);
+  const reported = useRef(new Set<string>());
+  const settling = useRef(false);
+
+  const change = useCallback((id: string, patch: Partial<Row>) => {
+    rowsRef.current = rowsRef.current.map((row) =>
+      row.camera.id === id ? { ...row, ...patch } : row,
+    );
+    if (mounted.current) setRows(rowsRef.current);
+  }, []);
+
+  const report = useCallback(() => {
+    const fresh = rowsRef.current
+      .map((row) => row.device)
+      .filter((device): device is Device => device !== null && !reported.current.has(device.id));
+    if (fresh.length === 0) return;
+    for (const device of fresh) reported.current.add(device.id);
+    onAdopted(fresh);
+  }, [onAdopted]);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      stopped.current = true;
+      login.current = null;
+    };
+  }, []);
+
+  // When nothing is left to do: the login is forgotten, a second camera of one name is renamed
+  // (in list order), and the page is told.
+  const settle = useCallback(() => {
+    if (settling.current || active.current > 0) return;
+    const current = rowsRef.current;
+    if (current.some(isBusy)) return;
+    // A camera waiting for its certificate to be trusted still needs the login.
+    if (!current.some((row) => row.status === 'trust')) login.current = null;
+    settling.current = true;
+    const seen = new Map<string, number>();
+    const renames: Promise<void>[] = [];
+    for (const row of current) {
+      if (row.device === null || row.baseName === null) continue;
+      const number = (seen.get(row.baseName) ?? 0) + 1;
+      seen.set(row.baseName, number);
+      if (number > 1 && !row.suffixed) {
+        const device = row.device;
+        const name = `${row.baseName} ${String(number)}`;
+        renames.push(
+          api.renameDevice(device.id, { name }).then(
+            (renamed) => {
+              change(row.camera.id, { device: renamed, suffixed: true });
+            },
+            () => undefined,
+          ),
+        );
+      }
+    }
+    void Promise.all(renames).then(() => {
+      settling.current = false;
+      report();
+    });
+  }, [api, change, report]);
+
+  const job = useCallback(
+    async (id: string) => {
+      const row = rowsRef.current.find((candidate) => candidate.camera.id === id);
+      const credential = login.current;
+      if (!row || !credential || stopped.current) {
+        change(id, { status: 'stopped' });
+        return;
+      }
+      const camera = row.camera;
+      let adoptionId: string | null = null;
+      try {
+        // An HTTPS camera found by discovery: its certificate is looked at before any login goes.
+        if (camera.secure === true && !camera.certificate && !row.trusted) {
+          change(id, { status: 'checking' });
+          await api.probeCamera(
+            camera.port == null
+              ? { address: camera.address }
+              : { address: camera.address, port: camera.port },
+          );
+        }
+        change(id, { status: 'connecting' });
+        const adoption = await api.startAdoption({
+          cameraId: camera.id,
+          username: credential.username,
+          password: credential.password,
+        });
+        adoptionId = adoption.id;
+        if (isSet(stopped)) throw new Stopped();
+        const test = await api.testAdoption(adoption.id);
+        if (!test.passed) {
+          change(id, { status: 'failed', failure: testFailure(test) });
+          return;
+        }
+        if (isSet(stopped)) throw new Stopped();
+        const device = await api.confirmAdoption(adoption.id);
+        adoptionId = null;
+        change(id, { status: 'adopted', failure: null, device, baseName: device.name });
+      } catch (error: unknown) {
+        if (error instanceof Stopped) {
+          change(id, { status: 'stopped' });
+          return;
+        }
+        const certificate = trustable(error);
+        if (certificate) {
+          change(id, {
+            status: 'trust',
+            certificate: certificate.certificate,
+            changed: certificate.changed === true,
+            ticked: true,
+            failure: null,
+          });
+        } else {
+          change(id, { status: 'failed', failure: describeError(error) });
+        }
+      } finally {
+        // An adoption that did not end in a device is not kept on the server.
+        if (adoptionId !== null) api.cancelAdoption(adoptionId).catch(() => undefined);
+      }
+    },
+    [api, change],
+  );
+
+  const pump = useCallback(() => {
+    while (active.current < BATCH_CONCURRENCY && !stopped.current) {
+      const next = rowsRef.current.find((row) => row.status === 'waiting');
+      if (!next) break;
+      // Taken at once, so that the next look does not take it again.
+      change(next.camera.id, { status: 'checking' });
+      active.current += 1;
+      void job(next.camera.id).finally(() => {
+        active.current -= 1;
+        if (mounted.current) pumpAgain.current();
+        settle();
+      });
+    }
+    settle();
+  }, [change, job, settle]);
+
+  // A job that ends asks the newest `pump` for the next camera.
+  useEffect(() => {
+    pumpAgain.current = pump;
+  }, [pump]);
+
+  function start(event: SubmitEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const password = passwordField.current?.value ?? '';
+    if (username.trim() === '' || password === '') return;
+    // The field is emptied now: the login lives in memory only, for this batch.
+    if (passwordField.current) passwordField.current.value = '';
+    setHasPassword(false);
+    login.current = { username: username.trim(), password };
+    rowsRef.current = rowsRef.current.map((row) =>
+      targets.has(row.camera.id)
+        ? { ...row, status: 'waiting', failure: null, certificate: null }
+        : row,
+    );
+    setRows(rowsRef.current);
+    setPhase('run');
+    pump();
+  }
+
+  // The user's answer to the certificates listed: the ticked ones are trusted, then wait for a slot.
+  function trustListed() {
+    const listed = rowsRef.current.filter((row) => row.status === 'trust');
+    for (const row of listed) {
+      if (!row.ticked || !row.certificate) {
+        change(row.camera.id, {
+          status: 'failed',
+          failure: { title: 'The certificate was not trusted' },
+        });
+        continue;
+      }
+      const certificate = row.certificate;
+      change(row.camera.id, { status: 'checking' });
+      active.current += 1;
+      api
+        .trustCameraCertificate(row.camera.id, { sha256: certificate.sha256 })
+        .then(
+          () => {
+            change(row.camera.id, { status: 'waiting', trusted: true, certificate: null });
+          },
+          (error: unknown) => {
+            const other = trustable(error);
+            if (other) {
+              change(row.camera.id, {
+                status: 'trust',
+                certificate: other.certificate,
+                changed: true,
+                ticked: true,
+              });
+            } else {
+              change(row.camera.id, { status: 'failed', failure: describeError(error) });
+            }
+          },
+        )
+        .finally(() => {
+          active.current -= 1;
+          if (mounted.current) pumpAgain.current();
+        });
+    }
+  }
+
+  function anotherLogin() {
+    setTargets(
+      new Set(rowsRef.current.filter((row) => row.status === 'failed').map((row) => row.camera.id)),
+    );
+    setUsername('');
+    setPhase('login');
+  }
+
+  function leave() {
+    report();
+    onClose();
+  }
+
+  function stop() {
+    stopped.current = true;
+    login.current = null;
+    rowsRef.current = rowsRef.current.map((row) =>
+      row.status === 'waiting' || row.status === 'trust' ? { ...row, status: 'stopped' } : row,
+    );
+    setRows(rowsRef.current);
+    leave();
+  }
+
+  function close() {
+    const working =
+      phase === 'run' && rowsRef.current.some((row) => isBusy(row) || row.status === 'trust');
+    if (working) setAsking(true);
+    else leave();
+  }
+
+  const names = rows.filter((row) => targets.has(row.camera.id));
+
+  if (asking) {
+    return (
+      <ConfirmDialog
+        title="Stop adopting the rest?"
+        confirmLabel="Stop"
+        destructive
+        onConfirm={stop}
+        onCancel={() => {
+          setAsking(false);
+        }}
+      >
+        Cameras already adopted stay adopted. The others are not added.
+      </ConfirmDialog>
+    );
+  }
+
+  if (phase === 'login') {
+    return (
+      <Modal
+        title={`Adopt ${String(names.length)} ${names.length === 1 ? 'camera' : 'cameras'}`}
+        onClose={close}
+      >
+        <form onSubmit={start}>
+          <p className={`${styles.intro} ${styles.textSm}`}>
+            One ONVIF login for all of them. It is used for this batch only and is not kept.
+          </p>
+          <ul className={`${styles.manyNames} ${styles.textSm}`} aria-label="Cameras to adopt">
+            {names.map((row) => (
+              <li key={row.camera.id}>
+                {row.camera.name}
+                <span className={styles.cameraRowEnd}>{address(row.camera)}</span>
+              </li>
+            ))}
+          </ul>
+          <div className={styles.fields}>
+            <TextInput
+              label="Username"
+              name="onvif-user"
+              autoComplete="off"
+              {...MACHINE_TEXT}
+              value={username}
+              onChange={(event) => {
+                setUsername(event.target.value);
+              }}
+            />
+            <TextInput
+              ref={passwordField}
+              label="Password"
+              name="onvif-password"
+              type={revealed ? 'text' : 'password'}
+              autoComplete="new-password"
+              {...MACHINE_TEXT}
+              onChange={(event) => {
+                setHasPassword(event.target.value !== '');
+              }}
+              trailing={
+                <button
+                  type="button"
+                  className={inputStyles.adornment}
+                  aria-label="Show password"
+                  aria-pressed={revealed}
+                  onClick={() => {
+                    setRevealed((shown) => !shown);
+                  }}
+                >
+                  <Icon icon={revealed ? Eye : EyeOff} />
+                </button>
+              }
+            />
+          </div>
+          <div className={styles.manyOption}>
+            <Checkbox
+              label="Record with the global settings"
+              checked
+              readOnly
+              disabled
+              after={
+                <InfoTip about="Record with the global settings" placement="bottom" align="start">
+                  Each camera follows the global settings until you set something for it. The main
+                  and sub streams are chosen as when you adopt one camera.
+                </InfoTip>
+              }
+            />
+          </div>
+          <ModalActions>
+            <Button block onClick={close}>
+              Cancel
+            </Button>
+            <Button
+              variant="primary"
+              block
+              type="submit"
+              disabled={username.trim() === '' || !hasPassword}
+            >
+              Adopt
+            </Button>
+          </ModalActions>
+        </form>
+      </Modal>
+    );
+  }
+
+  const trusting = rows.filter((row) => row.status === 'trust');
+  const running = rows.some(isBusy);
+  const failed = rows.filter((row) => row.status === 'failed');
+  const adopted = rows.filter((row) => row.status === 'adopted').length;
+  const summary = `${String(adopted)} of ${String(rows.length)} adopted${
+    failed.length > 0 ? `, ${String(failed.length)} failed` : ''
+  }`;
+
+  return (
+    <Modal title="Adopting cameras" onClose={close} initialFocus="dialog">
+      <Status className={`${styles.message} ${styles.wizardStatus}`}>{summary}</Status>
+      {trusting.length > 0 && (
+        <section className={styles.manyTrust} aria-label="Trust these certificates">
+          <h3 className={styles.manyHeading}>Trust these certificates</h3>
+          <p className={`${styles.wizardHint} ${styles.textSm}`}>
+            These cameras answer over HTTPS with a certificate this box does not know. Compare each
+            fingerprint with the one on the camera’s own web page or label. Once trusted, Bullseye
+            accepts only that certificate from the camera.
+          </p>
+          <ul className={styles.manyList}>
+            {trusting.map((row) =>
+              row.certificate ? (
+                <li key={row.camera.id}>
+                  <Checkbox
+                    label={`${row.camera.name} (${address(row.camera)})`}
+                    checked={row.ticked}
+                    onChange={(event) => {
+                      change(row.camera.id, { ticked: event.target.checked });
+                    }}
+                  />
+                  {row.changed && (
+                    <p className={`${styles.wizardHint} ${styles.textSm}`}>
+                      This camera now presents another certificate than before.
+                    </p>
+                  )}
+                  <CertificateFacts certificate={row.certificate} />
+                </li>
+              ) : null,
+            )}
+          </ul>
+          <Button variant="primary" block onClick={trustListed}>
+            Trust all listed
+          </Button>
+        </section>
+      )}
+      <ul className={styles.manyList} aria-label="Cameras">
+        {rows
+          .filter((row) => targets.has(row.camera.id) || row.status === 'adopted')
+          .map((row) => (
+            <li key={row.camera.id} className={styles.manyRow} data-status={row.status}>
+              <span>{row.device?.name ?? row.camera.name}</span>
+              <span className={`${styles.cameraRowEnd} ${styles.textSm}`}>
+                {row.status === 'failed' && row.failure ? row.failure.title : WORDS[row.status]}
+              </span>
+              {row.status === 'failed' && row.failure?.detail && (
+                <span className={`${styles.manyDetail} ${styles.textSm}`}>
+                  {row.failure.detail}
+                </span>
+              )}
+            </li>
+          ))}
+      </ul>
+      <ModalActions>
+        {!running && failed.length > 0 && (
+          <>
+            <Button block onClick={onOneByOne}>
+              Adopt one by one
+            </Button>
+            <Button block onClick={anotherLogin}>
+              Try another login for these
+            </Button>
+          </>
+        )}
+        {running || trusting.length > 0 ? (
+          <Button block onClick={close}>
+            Stop
+          </Button>
+        ) : (
+          <Button variant="primary" block onClick={leave}>
+            Done
+          </Button>
+        )}
+      </ModalActions>
+    </Modal>
+  );
+}
+
+/** Thrown inside a camera's job when the batch was stopped between its calls. */
+class Stopped extends Error {}

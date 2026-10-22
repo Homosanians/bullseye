@@ -98,3 +98,14 @@
   color: var(--color-text-tertiary);
   cursor: pointer;
 }
+
+/* A label with an (i) after it: the tip is placed against the field, so it stays inside a narrow dialog. */
+.hasTip {
+  position: relative;
+}
+
+.labelRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
