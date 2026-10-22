@@ -30,6 +30,31 @@ encode() {
 encode /media/main265.mkv 1280x720 2M -map 1:a -c:a aac -ar 16000 -ac 1 -b:a 32k
 encode /media/sub265.mkv 640x360 300k
 
+# The smart-codec camera (smart): H.264 whose frames come in short bursts with 2 to 3.6 s of nothing
+# between them, as a camera with H.264+ or a variable frame rate sends a still picture. Seven bursts of
+# ten frames in 18.4 s, each starting at the second named below, with a keyframe at the start of the 1st,
+# 3rd, 5th and 7th (so a group of pictures is 5.6 to 6.6 s long). The frames are dropped before encoding and
+# keep their times (-fps_mode vfr), so the gaps between them are real: the steps across them are
+# 2.04, 3.04, 3.64, 2.24, 2.44 and 2.44 s: seven bursts, six pauses. The loop join adds a seventh, short one (about 0.6 s).
+smart() {
+  out="$1"
+  if [ -s "$out" ]; then
+    return
+  fi
+
+  keep=""
+  for start in 0 2.4 5.8 9.8 12.4 15.2 18.0; do
+    keep="${keep}+between(t,$start,$start+0.39)"
+  done
+  # -t 19 is an input option: the frames after the last burst are dropped before the output, which never reaches an output limit.
+  ffmpeg -hide_banner -loglevel warning -y -t 19 -f lavfi -i "testsrc2=size=1280x720:rate=25" \
+    -vf "select='${keep#+}'" -fps_mode vfr \
+    -c:v libx264 -preset veryfast -pix_fmt yuv420p -b:v 2M -bf 0 -g 1000 -keyint_min 1000 -sc_threshold 0 \
+    -force_key_frames 0,5.8,12.4,18.0 -x264-params repeat-headers=1 -f matroska "$out.part"
+  mv "$out.part" "$out"
+}
+smart /media/smart264.mkv
+
 # The GOP-15 cameras (gop15, deaf15): H.264, 25 fps, one keyframe in 15 s, no B-frames. One
 # 15 s clip, encoded 25 times with its keyframe 15 frames (0.6 s) further on each time, the
 # pictures at the same frames: the simulator plays one and, asked for a keyframe, changes to

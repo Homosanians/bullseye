@@ -31,9 +31,13 @@ namespace Bullseye.Media.Recording;
 /// break, frames up to the next keyframe cannot be decoded from a new file and are dropped.
 /// </para>
 /// <para>
-/// Jumps: a forward step is a jump when it is longer than
-/// <see cref="StreamRecorderOptions.JumpTolerance"/> and also longer than
-/// <see cref="StreamRecorderOptions.JumpFactor"/> times the stream's pace. The pace is the step
+/// Jumps: a forward step is a jump when it is longer than the larger of
+/// <see cref="StreamRecorderOptions.JumpTolerance"/> (5 s) and
+/// <see cref="StreamRecorderOptions.JumpGopFactor"/> (2.5) times the measured group of pictures, at most
+/// <see cref="StreamRecorderOptions.JumpGopCap"/> (10 s), and also longer than
+/// <see cref="StreamRecorderOptions.JumpFactor"/> times the stream's pace. Shorter pauses are the stream's own (a smart
+/// codec sends nothing for a few seconds of a still picture): the segment goes on and the frame before the pause lasts across it.
+/// The pace is the step
 /// between frames that the stream has shown twice in a row: one long step never becomes the pace,
 /// so it is cut, and so is the next one however long; only when a step repeats is it taken as the
 /// stream's new pace, after which a stream that has slowed down for good is no longer cut. The pace
@@ -81,6 +85,8 @@ public sealed class StreamRecorder
     private readonly long _maxSampleTicks;
     private readonly long _jumpToleranceTicks;
     private readonly long _jumpFactor;
+    private readonly double _jumpGopFactor;
+    private readonly long _jumpGopCapTicks;
     private readonly long _maxGopBytes;
     private readonly long _logIntervalTicks;
 
@@ -105,6 +111,10 @@ public sealed class StreamRecorder
 
     // The newest step, jump or not: when the next one is like it, that is the pace.
     private long _lastStep;
+
+    // The measured group of pictures: the time between the last two keyframes with no break between them. 0 until two are seen.
+    private long _gop;
+    private MediaTime? _lastKeyframe;
 
     private LogLimit _storageFailureLog;
     private LogLimit _groupDroppedLog;
@@ -136,6 +146,13 @@ public sealed class StreamRecorder
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(options.MaxSampleDuration, TimeSpan.Zero, nameof(options));
         ArgumentOutOfRangeException.ThrowIfLessThan(options.JumpTolerance, TimeSpan.Zero, nameof(options));
         ArgumentOutOfRangeException.ThrowIfLessThan(options.JumpFactor, 1, nameof(options));
+        ArgumentOutOfRangeException.ThrowIfLessThan(options.JumpGopFactor, 1.0, nameof(options));
+        ArgumentOutOfRangeException.ThrowIfLessThan(options.JumpGopCap, TimeSpan.Zero, nameof(options));
+        if (!double.IsFinite(options.JumpGopFactor))
+        {
+            throw new ArgumentOutOfRangeException(nameof(options), options.JumpGopFactor, "JumpGopFactor must be finite.");
+        }
+
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(options.MaxGopBytes, nameof(options));
         ArgumentOutOfRangeException.ThrowIfLessThan(options.FailureLogInterval, TimeSpan.Zero, nameof(options));
 
@@ -149,6 +166,8 @@ public sealed class StreamRecorder
         _maxSampleTicks = Ticks(options.MaxSampleDuration);
         _jumpToleranceTicks = Ticks(options.JumpTolerance);
         _jumpFactor = options.JumpFactor;
+        _jumpGopFactor = options.JumpGopFactor;
+        _jumpGopCapTicks = Ticks(options.JumpGopCap);
         _maxGopBytes = options.MaxGopBytes;
         _logIntervalTicks = Ticks(options.FailureLogInterval);
         _report = events is null ? null : new SegmentReporter(events, logger, cameraId, stream);
@@ -221,6 +240,7 @@ public sealed class StreamRecorder
             _codec = codec;
             _configuration = null;
             _lastTime = null;
+            _lastKeyframe = null;
             _awaitingKeyframe = true;
         }
     }
@@ -239,6 +259,7 @@ public sealed class StreamRecorder
         finally
         {
             _lastTime = null;
+            _lastKeyframe = null;
             _awaitingKeyframe = true;
         }
     }
@@ -302,6 +323,13 @@ public sealed class StreamRecorder
 
         if (unit.IsKeyframe)
         {
+            if (_lastKeyframe is { } previousKey && unit.Time.Ticks > previousKey.Ticks)
+            {
+                _gop = unit.Time.Ticks - previousKey.Ticks;
+            }
+
+            _lastKeyframe = unit.Time;
+
             // The group of pictures before this keyframe is whole now; its last frame lasts until here.
             WritePending(unit.Time);
             if (_segmentStart is { } start && unit.Time.Ticks - start.Ticks >= Volatile.Read(ref _segmentTicks))
@@ -348,6 +376,7 @@ public sealed class StreamRecorder
         finally
         {
             _lastTime = null;
+            _lastKeyframe = null;
             _awaitingKeyframe = true;
         }
     }
@@ -368,13 +397,16 @@ public sealed class StreamRecorder
         {
             reason = "the step is longer than a frame may last in a file";
         }
-        else if (_pace > 0 && step > _jumpToleranceTicks && step > _jumpFactor * _pace)
+        else if (_pace > 0 && step > JumpThreshold() && step > _jumpFactor * _pace)
         {
             reason = "time jumped forward";
         }
 
         if (reason is not null)
         {
+            // Keyframes on either side of a break are not one group of pictures.
+            _lastKeyframe = null;
+
             if (_segmentStart is not null)
             {
                 RecorderLog.Break(_logger, CameraId, _streamName, reason, step / 90.0);
@@ -397,6 +429,18 @@ public sealed class StreamRecorder
         }
 
         _lastStep = step;
+    }
+
+    /// <summary>
+    /// The longest forward step that is a pause in the stream and not a break: the larger of the tolerance and
+    /// <see cref="StreamRecorderOptions.JumpGopFactor"/> times the group of pictures measured so far. A camera with a
+    /// smart codec sends nothing while nothing moves, up to about a group of pictures, and then goes on.
+    /// </summary>
+    private long JumpThreshold()
+    {
+        double byGop = _gop * _jumpGopFactor;
+        long gopTicks = byGop >= _jumpGopCapTicks ? _jumpGopCapTicks : (long)byGop;
+        return Math.Max(_jumpToleranceTicks, gopTicks);
     }
 
     /// <summary>Ends the segment at a break: the frames in hand are written without reaching across it.</summary>
@@ -646,6 +690,9 @@ public sealed class StreamRecorder
         MediaTime first = _pending.Count > 0 ? _pending[0].Time : frameInHand;
         _pending = [];
         _pendingBytes = 0;
+
+        // The keyframe that began this group is not the start of a measurable group of pictures.
+        _lastKeyframe = null;
         Drop(frames, first, frameInHand, DropCause.GroupOversize);
         if (_groupDroppedLog.Passes(_lastTime, _logIntervalTicks, out long suppressed))
         {

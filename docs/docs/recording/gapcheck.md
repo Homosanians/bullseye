@@ -51,7 +51,7 @@ One line per finding, then a summary line. Times are UTC.
 | `COVERS` | The first and the last recorded instant of one stream. | no |
 | `GAP` | A stretch of a stream's timeline with no footage, with its length in seconds. | yes |
 | `OVERLAP` | A stretch that was recorded twice, or where time stepped backward. | yes |
-| `STALL` | One frame that lasts much longer than the stream's typical one: the trace of a camera or encoder that froze and then went on. | only with `--fail-on-stalls` |
+| `STALL` | One frame that lasts much longer than the stream's typical one: the trace of a camera or encoder that froze and then went on. A camera with a smart codec (H.264+, H.265+) shows one for each pause of two to four seconds it makes in a still scene: the recorder keeps such a pause inside the segment, so it is covered footage and not a gap. Do not use `--fail-on-stalls` for such cameras. | only with `--fail-on-stalls` |
 | `TRUNCATED` | A file cut short after its last whole fragment. This is the normal look of the segment being written right now, and of a file whose writer was killed. | no |
 | `UNREADABLE` | A file that could not be read as a segment. | yes |
 | `NOTE` | Stall detection reached its memory bound for a stream, so its list of stalls may be incomplete. | no |

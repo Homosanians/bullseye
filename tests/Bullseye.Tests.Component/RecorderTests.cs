@@ -122,6 +122,57 @@ public class RecorderTests(ITestOutputHelper results)
         }
     }
 
+    [SimulatorFact]
+    public async Task A_smart_codec_that_pauses_for_two_to_four_seconds_between_bursts_is_one_unbroken_recording()
+    {
+        // smart/main sends ten frames, then 2 to 3.6 s of nothing, six times in 18.4 s, with a keyframe every
+        // 5.6 to 6.6 s. The silence timeout is five seconds, so the session lives through every pause.
+        await using RecordingRun run = RecordingRun.Start([SimulatedStream.SmartMain], SegmentLength);
+        await AllReceivingAsync(run);
+        DateTimeOffset from = run.ReceivedByAllFrom;
+
+        // Seventy frames are one pass of the clip (18.4 s, six pauses): two passes are twelve pauses.
+        await run.UntilAsync(r => r.Core.Streams.All(stream => stream.FramesReceived >= 150), TimeSpan.FromSeconds(90), "two passes of the clip");
+        DateTimeOffset to = run.ReceivedThrough - Slack;
+        Assert.True(await run.Core.StopAsync(), run.Log);
+
+        GapReport report = GapScanner.Scan(run.Root, Tolerance, from, to);
+        string what = RecordingRun.Describe(report) + "\n" + run.Log;
+        results.WriteLine(RecordingRun.Describe(report));
+        results.WriteLine($"{report.Stalls.Count} stalls: {string.Join(", ", report.Stalls.Select(stall => stall.Length.TotalSeconds.ToString("F2", CultureInfo.InvariantCulture)))}");
+
+        // No gap, no overlap, and the recorder never said it broke the recording: the pauses are in the files.
+        Assert.True(report.IsClean, what);
+        Assert.Empty(report.TruncatedFiles);
+        Assert.DoesNotContain("breaks here", run.Log, StringComparison.Ordinal);
+        Assert.DoesNotContain(" FAIL ", run.Log, StringComparison.Ordinal);
+
+        StreamPipeline pipeline = PipelineOf(run, SimulatedStream.SmartMain);
+        RecorderCounters counters = pipeline.Recorder.Counters;
+        List<string> files = RecordingRun.SegmentFiles(run.Root, SimulatedStream.SmartMain);
+        Assert.Equal(0, pipeline.Reconnects);
+        Assert.Equal(0, counters.FramesDropped + pipeline.Feed.FramesDropped);
+        Assert.Equal(pipeline.FramesReceived, counters.FramesWritten);
+        Assert.Equal(files.Count, counters.SegmentsCompleted);
+
+        // Segments of at least ten seconds, cut at keyframes: two to six in a minute, not one per pause.
+        Assert.InRange(files.Count, 2, 8);
+
+        // The pauses really were in the stream, as long samples that the files hold: at least three of two seconds or more.
+        int pauses = 0;
+        foreach (string file in files)
+        {
+            using FileStream whole = File.OpenRead(file);
+            foreach (FragmentSampleStats stats in FragmentReader.Read(whole).SampleStats)
+            {
+                pauses += stats.LongestDuration >= 2 * MediaTime.ClockRate ? 1 : 0;
+            }
+        }
+
+        Assert.True(pauses >= 3, $"Only {pauses} fragments hold a pause of two seconds or more.\n{what}");
+        Assert.NotEmpty(report.Stalls);
+    }
+
     [SimulatorPauseFact]
     public async Task A_paused_camera_leaves_exactly_one_gap_per_stream_and_recording_goes_on_after_it()
     {

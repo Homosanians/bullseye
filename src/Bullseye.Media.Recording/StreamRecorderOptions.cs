@@ -14,17 +14,37 @@ public sealed class StreamRecorderOptions
     public TimeSpan MaxSampleDuration { get; init; } = TimeSpan.FromSeconds(30);
 
     /// <summary>
-    /// How far a frame may be from the one before it without that being a jump. A forward step is a
-    /// jump when it is longer than this and also longer than <see cref="JumpFactor"/> times the step
-    /// before it, so a slow but steady stream is not cut at every frame, and neither is a stream whose
-    /// frame rate drops for a moment. The first step of a session has nothing to be compared with
-    /// and is only held to <see cref="MaxSampleDuration"/>. A step backward, or no step at all, is
-    /// always a jump: a file cannot hold it.
+    /// The least a forward step must be to be a jump. Below it a pause in the stream is never a break: the file holds
+    /// it as one long frame, and coverage stays continuous. A smart codec (H.264+, H.265+) or a variable frame rate
+    /// sends nothing for a few seconds when the picture is still, and goes on; the five seconds match the
+    /// timeline's own limit on a forward step (a longer one re-anchors it to the clock). The step is a jump when it is
+    /// longer than the larger of this and <see cref="JumpGopFactor"/> times the measured group of pictures, and also
+    /// longer than <see cref="JumpFactor"/> times the stream's pace, so a slow but steady stream is not cut at every
+    /// frame. The first step of a session has nothing to be compared with and is only held to
+    /// <see cref="MaxSampleDuration"/>. A step backward, or no step at all, is always a jump: a file cannot hold it.
     /// </summary>
-    public TimeSpan JumpTolerance { get; init; } = TimeSpan.FromSeconds(2);
+    public TimeSpan JumpTolerance { get; init; } = TimeSpan.FromSeconds(5);
 
-    /// <summary>See <see cref="JumpTolerance"/>.</summary>
+    /// <summary>
+    /// See <see cref="JumpTolerance"/>. The pace is learnt from any step up to <see cref="MaxSampleDuration"/>, long
+    /// ones included: a camera really sending a frame every 10 s must become the pace, and two long steps in a row
+    /// mean exactly that (a pause is followed by a burst of frames, not by another pause).
+    /// </summary>
     public int JumpFactor { get; init; } = 4;
+
+    /// <summary>
+    /// A stream that sends keyframes every G seconds can fall silent for about G seconds between two of them without
+    /// anything being wrong, so a forward step is not a jump up to this many times the group of pictures measured
+    /// between the last two keyframes (0 before two have been seen). See <see cref="JumpTolerance"/>.
+    /// </summary>
+    public double JumpGopFactor { get; init; } = 2.5;
+
+    /// <summary>
+    /// The most the group of pictures can raise the threshold to, so that a camera whose pauses stretch its groups
+    /// (a pause inside a group counts in its length) cannot talk the recorder into stretching one frame over a real
+    /// outage. Well under the 20 s silence timeout of a session.
+    /// </summary>
+    public TimeSpan JumpGopCap { get; init; } = TimeSpan.FromSeconds(10);
 
     /// <summary>
     /// The most bytes one group of pictures may hold while it waits for its end. A camera that

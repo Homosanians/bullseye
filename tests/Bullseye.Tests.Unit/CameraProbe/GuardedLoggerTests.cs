@@ -61,11 +61,11 @@ public sealed class GuardedLoggerTests : IDisposable
         ILogger logger = Logger(LogLevel.Warning);
 
         IngestLog.NoKeyframe(logger, 5);
-        IngestLog.TimelineJumped(logger, RtspTrackKind.Video, 12.5, 7);
+        IngestLog.TimelineJumped(logger, RtspTrackKind.Video, 12.5, 7, 3);
 
         Assert.Equal(2, Lines.Count);
         Assert.EndsWith(" WARN Bullseye.Media.Ingest.Rtsp: The session ended with no keyframe: 5 frame(s) were dropped while waiting for one", Lines[0], StringComparison.Ordinal);
-        Assert.EndsWith(" WARN Bullseye.Media.Ingest.Rtsp: The Video timeline jumped: re-anchored 12.5 ms from the clock at RTP timestamp 7", Lines[1], StringComparison.Ordinal);
+        Assert.EndsWith(" WARN Bullseye.Media.Ingest.Rtsp: The Video timeline jumped: re-anchored 12.5 ms from the clock at RTP timestamp 7. 3 such line(s) since the last one were not logged", Lines[1], StringComparison.Ordinal);
     }
 
     [Fact]

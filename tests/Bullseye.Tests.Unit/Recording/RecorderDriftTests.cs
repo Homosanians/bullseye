@@ -35,7 +35,7 @@ public sealed class RecorderDriftTests : IDisposable
 
     public RecorderDriftTests()
     {
-        _recorder = new StreamRecorder("gate", StreamRole.Main, new FileSegmentStore(_directory.Path), new StreamRecorderOptions(), _log);
+        _recorder = new StreamRecorder("gate", StreamRole.Main, new FileSegmentStore(_directory.Path), new StreamRecorderOptions { JumpTolerance = TimeSpan.FromSeconds(2), JumpGopFactor = 1 }, _log);
         _recorder.BeginSession(VideoCodec.H264);
     }
 

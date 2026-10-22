@@ -16,6 +16,9 @@ internal sealed record SimulatedStream(string Camera, StreamRole Role, string Pa
     public static readonly SimulatedStream Cam1Sub = new("cam1", StreamRole.Sub, "cam1/sub", "h264", 640, 360);
     public static readonly SimulatedStream Cam2Main = new("cam2", StreamRole.Main, "cam2/main", "hevc", 1280, 720);
 
+    /// <summary>A smart-codec camera: bursts of ten frames with 2 to 3.6 s of nothing between them.</summary>
+    public static readonly SimulatedStream SmartMain = new("smart", StreamRole.Main, "smart/main", "h264", 1280, 720);
+
     public static IReadOnlyList<SimulatedStream> Three { get; } = [Cam1Main, Cam1Sub, Cam2Main];
 
     /// <summary>

@@ -1,4 +1,4 @@
-# Cameras on port 8554. Anyone may read cam1, cam2, gop15 and deaf15; secure/ needs the test user,
+# Cameras on port 8554. Anyone may read cam1, cam2, gop15, deaf15 and smart; secure/ needs the test user,
 # asked for with digest authentication. Publishing is for the ffmpeg processes below only.
 rtspAuthMethods: [digest]
 authMethod: internal
@@ -12,7 +12,7 @@ authInternalUsers:
   - user: any
     permissions:
       - action: read
-        path: '~^(cam[0-9]+|gop15|deaf15)/'
+        path: '~^(cam[0-9]+|gop15|deaf15|smart)/'
   - user: viewer
     pass: sim-password
     permissions:
@@ -49,6 +49,14 @@ paths:
     runOnInit: >-
       ffmpeg -hide_banner -loglevel warning -re -stream_loop -1 -i /media/sub265.mkv
       -map 0 -c copy -f rtsp -rtsp_transport tcp rtsp://localhost:8554/cam2/sub
+    runOnInitRestart: yes
+
+  # smart/main: a smart-codec camera. Loops a clip of H.264 frames that come in bursts of ten with 2 to
+  # 3.6 s of nothing between them (see encode.sh), paced by their own times (-re), without re-encoding.
+  smart/main:
+    runOnInit: >-
+      ffmpeg -hide_banner -loglevel warning -re -stream_loop -1 -i /media/smart264.mkv
+      -map 0 -c copy -f rtsp -rtsp_transport tcp rtsp://localhost:8554/smart/main
     runOnInitRestart: yes
 
   # The GOP-15 cameras: one keyframe in 15 s. The ONVIF simulator plays their streams from the

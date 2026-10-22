@@ -28,7 +28,8 @@ public sealed class RtspMediaReceiver : IDisposable
     /// <summary>The first of a kind of anomaly is logged, then every this many, so a broken camera cannot flood the log.</summary>
     private const int AnomaliesPerLogLine = 250;
 
-    private static readonly TimeSpan DriftWorthLogging = TimeSpan.FromSeconds(1);
+    /// <summary>At most one line per kind of timeline anomaly per this long; the rest are counted in the next line.</summary>
+    private static readonly TimeSpan AnomalyLineInterval = TimeSpan.FromSeconds(60);
 
     private readonly RtspStreamTimelines _timelines;
     private readonly RtspStreamCallbacks _callbacks;
@@ -54,7 +55,10 @@ public sealed class RtspMediaReceiver : IDisposable
     private bool _failed;
     private bool _disposed;
     private bool _sawKeyframe;
-    private bool _drifting;
+    private DriftWatch _driftWatch;
+    private LineLimit _driftLine;
+    private LineLimit _videoJumpLine;
+    private LineLimit _audioJumpLine;
 
     /// <param name="video">The video track the camera described.</param>
     /// <param name="audio">The audio track to receive, or null for none.</param>
@@ -379,17 +383,22 @@ public sealed class RtspMediaReceiver : IDisposable
         }
         else if (unit.Sample.Jumped)
         {
-            IngestLog.TimelineJumped(_logger, RtspTrackKind.Video, unit.Sample.Drift.TotalMilliseconds, rtpTimestamp);
+            if (_videoJumpLine.Passes(_time, AnomalyLineInterval, out long jumpsLeftOut))
+            {
+                IngestLog.TimelineJumped(_logger, RtspTrackKind.Video, unit.Sample.Drift.TotalMilliseconds, rtpTimestamp, jumpsLeftOut);
+            }
         }
 
         // A camera that sends faster or slower than its own timestamps say pulls the timeline away from
         // the clock. The timeline follows the clock by StreamTimeline.MaxSlew at most, so a camera further
         // off than that, or one that fell far behind at once, still drifts; it is logged when it starts and when it is over.
-        bool drifting = unit.Sample.Drift.Duration() > DriftWorthLogging;
-        if (drifting != _drifting)
+        // A frame that arrives long after its time (a camera that sends in bursts) is not a clock that has moved;
+        // the bounds differ so that a drift hovering at the first does not flap, a drift that doubles is told of
+        // again, and the lines are limited in time.
+        DriftChange change = _driftWatch.Update(unit.Sample.Drift, _driftLine.WouldPass(_time, AnomalyLineInterval));
+        if (change != DriftChange.None && _driftLine.Passes(_time, AnomalyLineInterval, out long suppressed))
         {
-            _drifting = drifting;
-            IngestLog.Drift(_logger, drifting ? "has moved" : "is back to", unit.Sample.Drift.TotalMilliseconds);
+            IngestLog.Drift(_logger, change == DriftChange.Over ? "is back to" : "has moved", unit.Sample.Drift.TotalMilliseconds, suppressed);
         }
 
         // A frame the caller can use: that, and nothing else, keeps the session alive. Frames dropped
@@ -416,7 +425,10 @@ public sealed class RtspMediaReceiver : IDisposable
             TimelineSample sample = timeline.Map(rtpTimestamp);
             if (sample.Jumped && _audioFrames > 0)
             {
-                IngestLog.TimelineJumped(_logger, RtspTrackKind.Audio, sample.Drift.TotalMilliseconds, rtpTimestamp);
+                if (_audioJumpLine.Passes(_time, AnomalyLineInterval, out long suppressed))
+                {
+                    IngestLog.TimelineJumped(_logger, RtspTrackKind.Audio, sample.Drift.TotalMilliseconds, rtpTimestamp, suppressed);
+                }
             }
 
             _audioFrames++;
