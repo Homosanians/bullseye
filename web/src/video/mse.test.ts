@@ -6,6 +6,7 @@ import {
   LIVE_LAG_LIMIT_SECONDS,
   LIVE_MAX_BUFFER_SECONDS,
   GENTLE_RATE,
+  HOLD_RELEASE_MS,
   PATIENT_MAX_MS,
   PATIENT_RATE,
   MsePlayer,
@@ -141,7 +142,7 @@ test('the limit is the edge plus half a second', () => {
   expect(LIVE_EDGE_SECONDS).toBeGreaterThanOrEqual(0.3);
 });
 
-test('a camera that paused does not leave the player behind for good: it catches up by speed', async () => {
+test('a camera that paused does not leave the player behind: the pause is a still, not lag, so there is no catching up', async () => {
   const { mse, video, buffer } = await opened();
   mse.append(bytes(1));
   buffer().finish([0, 19.96]);
@@ -150,13 +151,103 @@ test('a camera that paused does not leave the player behind for good: it catches
   video.seeks.length = 0;
   video.playTo(20);
 
-  // The frame after a three-second pause is three seconds long.
+  // The frame before a three-second pause is three seconds long (the server sends it only when
+  // the next one comes).
   mse.append(bytes(1));
   buffer().finish([0, 23]);
 
   expect(video.seeks).toEqual([]);
+  expect(video.playbackRate).toBe(1);
+  expect(mse.catchingUp).toBe(false);
+
+  // The frames after it are the live picture: the player is there at once, by a seek over
+  // nothing but the still, not by speed.
+  mse.append(bytes(1));
+  buffer().finish([0, 23.04]);
+  expect(video.seeks).toHaveLength(1);
+  expect(video.seeks[0]).toBeCloseTo(23, 2);
+  expect(video.playbackRate).toBe(1);
+  expect(mse.catchingUp).toBe(false);
+});
+
+test('a real lag is still caught up by speed: a long stretch of ordinary frames is not a still', async () => {
+  const { mse, video, buffer } = await opened();
+  mse.append(bytes(1));
+  buffer().finish([0, 19.96]);
+  mse.append(bytes(1));
+  buffer().finish([0, 20]);
+  video.seeks.length = 0;
+  video.playTo(20);
+
+  // Three seconds of 0.2 s frames arriving at once (a stall of the connection that ended).
+  for (let index = 1; index <= 15; index++) {
+    mse.append(bytes(1));
+    buffer().finish([0, 20 + 0.2 * index]);
+  }
+
+  expect(video.seeks).toEqual([]);
   expect(video.playbackRate).toBe(PATIENT_RATE);
   expect(mse.catchingUp).toBe(true);
+});
+
+test('five pauses of three seconds between bursts: no catching up, no speed, only seeks over the stills', async () => {
+  vi.useFakeTimers();
+  const video = new FakeVideo();
+  const { Source, made } = fakeSourceClass();
+  let catchings = 0;
+  const mse = new MsePlayer(video, Source, {
+    live: true,
+    onCatchingUp: () => {
+      catchings += 1;
+    },
+  });
+  const started = mse.start(H264);
+  made[0]?.open();
+  await started;
+  const buffer = () => {
+    if (!made[0]) throw new Error('no source');
+    return made[0].buffer;
+  };
+  let edge = 0;
+  const frame = (seconds: number) => {
+    mse.append(bytes(1));
+    edge += seconds;
+    buffer().finish([0, edge]);
+  };
+
+  // The first burst, played as it comes.
+  for (let index = 0; index < 20; index++) {
+    frame(0.04);
+    video.advance(0.04, edge, 0.04);
+  }
+  for (let pause = 0; pause < 5; pause++) {
+    // Nothing comes for three seconds; the playhead reaches the end and waits.
+    video.advance(3, edge, 0.04);
+    // The frame before the pause arrives with the next one: three seconds long.
+    frame(3.04);
+    // The burst after the pause, ten frames within a moment.
+    for (let index = 0; index < 10; index++) {
+      frame(0.04);
+      video.advance(0.01, edge, 0.04);
+    }
+    // No more comes: the burst is shorter than the cushion, and plays all the same.
+    expect(video.paused).toBe(true);
+    vi.advanceTimersByTime(HOLD_RELEASE_MS);
+    expect(video.paused).toBe(false);
+    video.advance(0.4, edge, 0.04);
+  }
+
+  expect(catchings).toBe(0);
+  expect(mse.catchingUp).toBe(false);
+  expect(video.playbackRate).toBe(1);
+  // One seek per pause, each over the still and to the newest picture, never back.
+  expect(video.seeks).toHaveLength(5);
+  expect(
+    video.seeks.every((time, index) => index === 0 || time > (video.seeks[index - 1] ?? 0)),
+  ).toBe(true);
+  // And the picture is at most a second behind the newest frame.
+  expect(edge - video.currentTime).toBeLessThan(LIVE_LAG_LIMIT_SECONDS);
+  vi.useRealTimers();
 });
 
 test('a stall with video ahead catches up by speed, never a jump', async () => {
@@ -337,11 +428,13 @@ test('one long frame after a pause of the camera does not turn a fast camera int
   playFrames(made, 0.04, 30);
 
   playFrames(made, 3, 1);
+  const stillEnd = edgeOf(made);
   video.seeks.length = 0;
   playFrames(made, 0.04, 30);
 
-  // No seek at every frame: it plays.
-  expect(video.seeks).toEqual([]);
+  // No seek at every frame: it plays. The one seek there is, is the one over the still.
+  expect(video.seeks).toHaveLength(1);
+  expect(video.seeks[0]).toBeCloseTo(stillEnd, 2);
   expect(video.paused).toBe(false);
 });
 

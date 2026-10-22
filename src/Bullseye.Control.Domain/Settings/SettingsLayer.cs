@@ -116,6 +116,11 @@ public sealed record SettingsLayer
     /// <see cref="RetentionEventDays"/>: left out (inherit), a value, or <see cref="OptionalValue.Unset{T}"/> (no cap here).
     /// </summary>
     public OptionalValue<int>? RetentionMaxDays { get; init; }
+    /// <summary><c>liveview.seamless_tiles</c>: live tiles touch, like a video wall. Global only.</summary>
+    public bool? SeamlessTiles { get; init; }
+
+    /// <summary><c>liveview.quality</c>: which stream the live view plays.</summary>
+    public LiveQuality? LiveQuality { get; init; }
 }
 
 /// <summary>
@@ -196,6 +201,9 @@ public sealed record EffectiveSettings
 
     /// <summary>Used under the space strategy: null is no cap on age.</summary>
     public int? RetentionMaxDays { get; init; }
+    public required bool SeamlessTiles { get; init; }
+
+    public required LiveQuality LiveQuality { get; init; }
 
     /// <summary>How long event footage is kept: its own number, or the total age when unset.</summary>
     public int EventRetentionDays => RetentionEventDays ?? RetentionTotalDays;
@@ -251,6 +259,8 @@ public sealed record EffectiveSettings
         RetentionStrategy = RetentionStrategy,
         RetentionHighQualityShare = RetentionHighQualityShare,
         RetentionMaxDays = OptionalValue.From(RetentionMaxDays),
+        SeamlessTiles = SeamlessTiles,
+        LiveQuality = LiveQuality,
     };
 }
 
@@ -301,5 +311,8 @@ public static class BuiltInDefaults
         // the box manages the proportion by default; 30 percent of a camera's space for the main stream.
         RetentionStrategy = RetentionStrategy.Space,
         RetentionHighQualityShare = 30,
+        // Task 52: the live view as it was before the settings: sub in the grid, main in the large view, tiles apart.
+        SeamlessTiles = false,
+        LiveQuality = LiveQuality.Auto,
     };
 }

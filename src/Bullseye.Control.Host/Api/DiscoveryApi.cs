@@ -11,7 +11,13 @@ namespace Bullseye.Control.Host.Api;
 /// <summary>What the wizard knows of the box's own networks, for the network scan it offers. A test sets its own.</summary>
 /// <param name="OwnAddresses">The box's own IPv4 addresses (<see cref="ScanRange.OwnAddresses"/>).</param>
 /// <param name="InContainer">True when the box runs in a container, where its own network is a bridge, not the cameras' LAN.</param>
-public sealed record ScanNetworkFacts(Func<IEnumerable<IPAddress>> OwnAddresses, bool InContainer);
+/// <param name="OwnInterfaces">The box's own IPv4 interfaces with their real prefix lengths; absent, each address counts as a /24.</param>
+public sealed record ScanNetworkFacts(Func<IEnumerable<IPAddress>> OwnAddresses, bool InContainer, Func<IEnumerable<OwnInterface>>? OwnInterfaces = null)
+{
+    /// <summary>The box's own IPv4 interfaces.</summary>
+    public IEnumerable<OwnInterface> Interfaces() =>
+        OwnInterfaces?.Invoke() ?? OwnAddresses().Select(address => new OwnInterface(address, ScanRange.DefaultPrefix));
+}
 
 /// <summary>
 /// Step 1 of the wizard: cameras on the LAN by WS-Discovery; one camera by its address for
@@ -121,24 +127,8 @@ public static class DiscoveryApi
         .ProducesProblem(StatusCodes.Status415UnsupportedMediaType)
         .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
-        api.MapGet("discovery/networks", (ControlOptions options, ScanNetworkFacts facts, SettingsStore settings) =>
-        {
-            IReadOnlyList<ScanRange> own = ScanRange.Suggestions([], facts.OwnAddresses());
-            IReadOnlyList<ScanRange> fromCertificate = ScanRange.Suggestions(options.CertificateAddresses, []);
-            EffectiveSettings strategy = settings.ResolveGlobal().Settings;
-
-            // A range set in Settings › Finding cameras comes first. Otherwise, in a container the
-            // box's own network is a bridge to other containers, not the cameras' LAN.
-            ScanRange? suggested = ScanRange.Parse(strategy.NetworkScanRange)
-                ?? (fromCertificate.Count > 0 ? fromCertificate[0] : facts.InContainer || own.Count == 0 ? null : own[0]);
-            return new ScanNetworksModel(
-                suggested?.ToString(),
-                [.. own.Select(range => range.ToString())],
-                facts.InContainer,
-                strategy.Multicast,
-                strategy.NetworkScan && suggested is not null,
-                strategy.NetworkScan);
-        })
+        api.MapGet("discovery/networks", (ControlOptions options, ScanNetworkFacts facts, SettingsStore settings, CameraStore cameras, DiscoveryCache cache) =>
+            Networks(options, facts, settings.ResolveGlobal().Settings, [.. cameras.List().Select(camera => camera.Host), .. cache.Cameras().Select(found => found.DeviceService.Host)]))
         .WithName("ScanNetworks").WithTags("Adoption")
         .RequireAccess(AccessAction.AddCamera)
         .Produces<ScanNetworksModel>();
@@ -170,6 +160,63 @@ public static class DiscoveryApi
         .WithName("CancelScan").WithTags("Adoption")
         .RequireAccess(AccessAction.AddCamera)
         .Produces(StatusCodes.Status204NoContent);
+    }
+
+    /// <summary>
+    /// What the window offers to scan. The range set in Settings comes first; then the network the box
+    /// really is on, with the prefix length of its interface (a /24 when that is wider than a /16 or
+    /// narrower than a /30); only when no LAN interface is visible, the address from
+    /// <c>BULLSEYE_CERT_ADDRESSES</c> as a /24. A box in a container on Docker's default bridge sees
+    /// only 172.16.0.0/12 networks, which are not the cameras' LAN.
+    /// </summary>
+    internal static ScanNetworksModel Networks(ControlOptions options, ScanNetworkFacts facts, EffectiveSettings strategy, IEnumerable<string> cameraHosts)
+    {
+        // Virtual interfaces (Docker, VM, VPN) are no LAN; the one with the default gateway comes first, then the system's own order.
+        IReadOnlyList<OwnInterface> interfaces = [.. facts.Interfaces()
+            .Where(own => own.Address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork && !ScanRange.IsVirtualInterface(own.Name))
+            .OrderByDescending(own => own.HasGateway)
+            .ThenBy(own => own.Order)];
+        // Inside a container, Docker's 172.16.0.0/12 networks are the bridge; outside one a 172.16 network can be the LAN.
+        IReadOnlyList<OwnInterface> lanInterfaces = [.. facts.InContainer ? interfaces.Where(own => !IsContainerBridge(own.Address)) : interfaces];
+        IReadOnlyList<ScanRange> own24 = ScanRange.Suggestions([], interfaces.Select(own => own.Address));
+        IReadOnlyList<ScanRange> lan24 = ScanRange.Suggestions([], lanInterfaces.Select(own => own.Address));
+        IReadOnlyList<ScanRange> fromCertificate = ScanRange.Suggestions(options.CertificateAddresses, []);
+        bool seesLan = !facts.InContainer || lanInterfaces.Count > 0;
+
+        OwnInterface? primary = !seesLan ? null : lanInterfaces.Count > 0 ? lanInterfaces[0] : interfaces.Count > 0 ? interfaces[0] : null;
+        ScanRange? real = null;
+        if (primary is not null)
+        {
+            int prefix = primary.PrefixLength is >= ScanRange.LargestPrefix and <= 30 ? primary.PrefixLength : ScanRange.DefaultPrefix;
+            real = ScanRange.Parse(ScanRange.Of(primary.Address, prefix).ToString()) ?? ScanRange.Parse(ScanRange.Of(primary.Address, ScanRange.DefaultPrefix).ToString());
+        }
+
+        IReadOnlyList<ScanRange>? configured = ScanRanges.Parse(strategy.NetworkScanRange);
+        string? suggested = configured is not null
+            ? string.Join(',', configured)
+            : (real ?? (fromCertificate.Count > 0 ? fromCertificate[0] : null))?.ToString();
+
+        // The /24s that hold cameras already found or adopted: where the cameras are, when the box's network is wide.
+        IReadOnlyList<ScanRange> cameraNetworks = [.. ScanRange.Suggestions([], cameraHosts
+            .Select(host => IPAddress.TryParse(host.Trim('[', ']'), out IPAddress? address) ? address : null)
+            .OfType<IPAddress>())
+            .Take(ScanRanges.MaxRanges)];
+        return new ScanNetworksModel(
+            suggested,
+            [.. lan24.Concat(own24.Except(lan24)).Select(range => range.ToString())],
+            // The box cannot see a LAN interface (it is no matter that it is in a container).
+            !seesLan,
+            strategy.Multicast,
+            strategy.NetworkScan && suggested is not null,
+            strategy.NetworkScan,
+            [.. cameraNetworks.Select(range => range.ToString())]);
+    }
+
+    /// <summary>True for a network in Docker's default bridge pool (172.16.0.0/12).</summary>
+    private static bool IsContainerBridge(IPAddress address)
+    {
+        byte[] bytes = address.GetAddressBytes();
+        return bytes[0] == 172 && bytes[1] is >= 16 and <= 31;
     }
 
     public static DiscoveredCameraModel Model(FoundCamera camera, IReadOnlyList<PortAnswer>? tried = null, CameraCertificate? certificate = null)
@@ -458,12 +505,12 @@ public static class DiscoveryApi
                 started = scanner.StartPorts(address);
                 break;
             case "network":
-                if (ScanRange.Parse(request.Range) is not { } range)
+                if (ScanRanges.Parse(request.Range) is not { } ranges)
                 {
-                    return Problems.Invalid(new FieldError("range", ScanRange.Rule));
+                    return Problems.Invalid(new FieldError("range", ScanRanges.Rule));
                 }
 
-                started = scanner.StartNetwork(range);
+                started = scanner.StartNetwork(ranges);
                 break;
             default:
                 return Problems.Invalid(new FieldError("kind", "Give the kind of scan: ports or network."));

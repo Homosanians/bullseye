@@ -44,6 +44,8 @@ public class SettingsCodecTests
         [SettingPaths.RetentionStrategy] = "\"days\"",
         [SettingPaths.RetentionHighQualityShare] = "40",
         [SettingPaths.RetentionMaxDays] = "365",
+        [SettingPaths.SeamlessTiles] = "true",
+        [SettingPaths.LiveQuality] = "\"high\"",
     };
 
     private static readonly string[] OptionalPaths = [SettingPaths.RetentionEventDays, SettingPaths.RetentionMaxDays, SettingPaths.SpaceLimitBytes, SettingPaths.WriteQueueBudgetBytes];

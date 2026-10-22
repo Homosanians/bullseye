@@ -78,9 +78,7 @@ public sealed class HealthReport(MediaLink link, CameraStore cameras, SettingsSt
         HashSet<string> runsSomething = status is null ? [] : [.. status.Streams.Select(stream => stream.CameraId), .. status.Cameras.Where(camera => camera.HasRunsVersion).Select(camera => camera.CameraId)];
         foreach (string id in known.NeedsLogin.Where(ids.Contains).Order(StringComparer.Ordinal))
         {
-            string message = runsSomething.Contains(id)
-                ? "This camera's login cannot be opened: the key file is not the one it was saved with. The recorder goes on with the login it last had; enter the login again."
-                : "This camera's login cannot be opened: the key file is not the one it was saved with. It is not recorded until its login is entered again.";
+            string message = CameraAttention.LoginMessage(runsSomething.Contains(id));
             alerts.Add((AlertKinds.CameraNeedsLogin, true, message, id, null));
         }
 
@@ -142,9 +140,7 @@ public sealed class HealthReport(MediaLink link, CameraStore cameras, SettingsSt
                 continue;
             }
 
-            string message = changed.Certificate is null
-                ? "The camera presents an HTTPS certificate this box does not trust, so Bullseye does not connect to its ONVIF service. Recording goes on. Check the certificate in the camera's settings."
-                : "The camera presents another HTTPS certificate than the one you trusted, so Bullseye does not connect to its ONVIF service with it. Recording goes on. Compare the fingerprints in the camera's settings.";
+            string message = CameraAttention.CertificateMessage(changed.Certificate is not null);
             alerts.Add((AlertKinds.CameraCertificateChanged, false, message, changed.Id, null));
         }
 

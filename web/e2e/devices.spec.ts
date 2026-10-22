@@ -51,9 +51,9 @@ test('the device table renders every column and device', async ({ page }) => {
   await expect(gate.locator('td').nth(1).locator('svg')).toBeVisible();
   await expect(gate.locator('[data-tone="success"]')).toBeVisible();
   const workshop = table.getByRole('row', { name: /Workshop/ });
-  await expect(workshop.locator('[data-tone]')).toHaveAttribute('data-tone', 'danger');
+  await expect(workshop.locator('[data-tone]')).toHaveAttribute('data-tone', 'neutral');
   // The demo's camera that needs its login is marked in its status cell, in words as well.
-  await expect(workshop.getByRole('cell').nth(3)).toHaveText('Offline, needs its login');
+  await expect(workshop.getByRole('cell').nth(3)).toHaveText('Unreachable, needs its login');
   await expect(
     table
       .getByRole('row', { name: /Cellar/ })
@@ -239,7 +239,7 @@ test('the overview of the camera that needs its login says why and takes a new l
   const panel = page.getByRole('complementary', { name: 'Workshop' });
 
   await expect(panel.getByRole('figure', { name: 'Workshop' })).toBeVisible();
-  await expect(panel.getByRole('list', { name: 'Readings' })).toContainText('Offline');
+  await expect(panel.getByRole('list', { name: 'Readings' })).toContainText('Unreachable');
   await expect(panel).toContainText('The login of this camera cannot be opened');
   await expect(panel.getByRole('link', { name: 'View recordings' })).toHaveAttribute(
     'href',
@@ -265,7 +265,7 @@ test('the overview of the camera that needs its login says why and takes a new l
       .getByRole('row', { name: /Workshop/ })
       .getByRole('cell')
       .nth(3),
-  ).toHaveText('Offline');
+  ).toHaveText('Unreachable');
 });
 
 test('rename and remove from the panel', async ({ page }) => {
@@ -412,7 +412,7 @@ test('on a phone the filters fold above the list, and a camera opens over the pa
   await page
     .getByRole('region', { name: 'Device filters' })
     .getByRole('checkbox', {
-      name: /^Offline/,
+      name: /^Unreachable/,
     })
     .check();
   expect(await table.locator('button[data-row-select]').allInnerTexts()).toEqual(['Workshop']);

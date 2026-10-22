@@ -10,6 +10,7 @@ import { SectionForm } from '../SectionForm';
 import {
   CertificatesCard,
   FindingCamerasCard,
+  LiveViewCard,
   GeneralPrivacyCard,
   LogsCard,
   RecordingAdvancedCard,
@@ -104,6 +105,8 @@ export function CardView({
   switch (id) {
     case 'general.theme':
       return <ThemeCard />;
+    case 'general.liveview':
+      return <LiveViewCard scope={scope} />;
     case 'general.privacy':
       return <GeneralPrivacyCard scope={scope} />;
     case 'recording.main':

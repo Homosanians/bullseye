@@ -70,7 +70,7 @@ test('the filter column is a named region with a heading per group and counts', 
     expect(within(region).getByRole('heading', { name: heading })).toBeInTheDocument();
   }
   expect(within(region).getByRole('checkbox', { name: 'Online (8)' })).toBeInTheDocument();
-  expect(within(region).getByRole('checkbox', { name: 'Offline (1)' })).toBeInTheDocument();
+  expect(within(region).getByRole('checkbox', { name: 'Unreachable (1)' })).toBeInTheDocument();
   expect(within(region).getByRole('checkbox', { name: 'Dome 2K (2)' })).toBeInTheDocument();
   expect(within(region).getByRole('checkbox', { name: 'Never (2)' })).toBeInTheDocument();
   expect(within(region).getByRole('checkbox', { name: '4K (10)' })).toBeInTheDocument();
@@ -82,15 +82,15 @@ test('a filter narrows the table and is written to the address, without a histor
   await table();
   const entries = window.history.length;
 
-  await user.click(within(filters()).getByRole('checkbox', { name: 'Offline (1)' }));
+  await user.click(within(filters()).getByRole('checkbox', { name: 'Unreachable (1)' }));
 
   expect(await rowNames()).toEqual(['Workshop']);
-  expect(window.location.hash).toBe('#/devices?status=offline');
+  expect(window.location.hash).toBe('#/devices?status=unreachable');
   expect(window.history.length).toBe(entries);
 
   await user.click(within(filters()).getByRole('checkbox', { name: /^Connecting/ }));
   expect(await rowNames()).toEqual(['Cellar', 'Workshop']);
-  expect(window.location.hash).toBe('#/devices?status=offline&status=connecting');
+  expect(window.location.hash).toBe('#/devices?status=unreachable&status=connecting');
 });
 
 test('filters, the search, the view and the sort survive a reload from the address', async () => {
@@ -679,18 +679,20 @@ test('a refresh keeps unchanged rows as they are, and says when the open camera 
   const hallButton = within(hallRow).getByRole('button', { name: 'Hall' });
 
   act(() => {
-    box.setDeviceStatus('gate', 'offline');
+    box.setDeviceStatus('gate', 'unreachable');
   });
 
   await waitFor(() => {
     expect(
-      screen.getAllByRole('status').some((region) => region.textContent === 'Gate is now offline.'),
+      screen
+        .getAllByRole('status')
+        .some((region) => region.textContent === 'Gate is now unreachable.'),
     ).toBe(true);
   });
   expect(screen.getByRole('row', { name: /Hall/ })).toBe(hallRow);
   expect(within(hallRow).getByRole('button', { name: 'Hall' })).toBe(hallButton);
   expect(
-    within(screen.getByRole('row', { name: /Gate/ })).getByText('Offline'),
+    within(screen.getByRole('row', { name: /Gate/ })).getByText('Unreachable'),
   ).toBeInTheDocument();
 });
 

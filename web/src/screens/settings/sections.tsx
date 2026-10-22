@@ -751,6 +751,8 @@ export const GENERAL_PATHS = [
   'privacy.jurisdiction',
   'analysis.face_recognition',
   'analysis.unknown_face_days',
+  'liveview.seamless_tiles',
+  'liveview.quality',
 ] as const;
 
 function UnknownFaces({ scope, layer }: { scope: SettingsScope; layer: Layer }) {
@@ -829,9 +831,46 @@ export function GeneralSection({ scope }: SectionProps) {
     <>
       <ThemeCard />
       <SectionForm scope={scope} name="General">
+        <LiveViewCard scope={scope} />
         <GeneralPrivacyCard scope={scope} />
       </SectionForm>
     </>
+  );
+}
+
+/** Which stream the live view plays (Task 52). A camera can set its own. */
+export const LIVE_QUALITY_CHOICES = [
+  { value: 'auto', label: 'Auto' },
+  { value: 'high', label: 'High' },
+  { value: 'low', label: 'Low' },
+];
+
+export const LIVE_QUALITY_INFO =
+  'Which stream the live view plays. Auto: the sub stream in the grid and the main stream in the large view. High: the main stream everywhere, the grid included; many cameras at once may be more than the browser can decode. Low: the sub stream everywhere, the large view included; the LQ and HQ buttons still switch for the moment. Thumbnails beside the large view always play the sub stream. A camera with one stream plays what it has.';
+
+export const SEAMLESS_TILES_INFO =
+  'The live grid has no gaps, rounded corners or padding: the pictures touch, like a video wall. Names and states still sit over each picture.';
+
+/** Settings › General › Live view: how the live grid looks and which stream it plays. */
+export function LiveViewCard({ scope }: SectionProps) {
+  return (
+    <SettingGroup title="Live view">
+      <OnOffSetting
+        scope={scope}
+        layer="global"
+        path="liveview.seamless_tiles"
+        label="Seamless tiles"
+        info={SEAMLESS_TILES_INFO}
+      />
+      <ChoiceSetting
+        scope={scope}
+        layer="global"
+        path="liveview.quality"
+        label="Live quality"
+        info={LIVE_QUALITY_INFO}
+        choices={LIVE_QUALITY_CHOICES}
+      />
+    </SettingGroup>
   );
 }
 
@@ -943,7 +982,7 @@ function ScanRangeSetting({ scope, suggested }: SectionProps & { suggested: stri
   return (
     <SettingRow
       label={label}
-      info="A private network such as 192.168.1.0/24, at most a /22. Empty: the box's own network, or the one of its address in BULLSEYE_CERT_ADDRESSES."
+      info="A private network such as 192.168.1.0/24, at most a /16; several may be separated by commas. Empty: the box's own network, or the one of its address in BULLSEYE_CERT_ADDRESSES."
       path={path}
       error={scope.errors[path]}
       {...caption(scope, 'global', path, label, (saved) =>
@@ -1164,6 +1203,8 @@ export const SETTING_PLACES: Readonly<Record<string, SettingPlace>> = {
   'privacy.jurisdiction': { label: 'Jurisdiction preset', ...GENERAL_WHERE },
   'analysis.face_recognition': { label: 'Face recognition', ...GENERAL_WHERE },
   'analysis.unknown_face_days': { label: 'Faces of unknown people', ...GENERAL_WHERE },
+  'liveview.seamless_tiles': { label: 'Seamless tiles', ...GENERAL_WHERE },
+  'liveview.quality': { label: 'Live quality', ...GENERAL_WHERE },
   'discovery.multicast': { label: 'Multicast discovery', ...CAMERAS_WHERE },
   'discovery.network_scan': { label: 'Whole network scan', ...CAMERAS_WHERE },
   'discovery.network_scan_range': { label: 'Network to scan', ...CAMERAS_WHERE },

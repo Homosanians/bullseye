@@ -21,6 +21,7 @@ public class SettingsResolverTests
     private static readonly RecordingMode[] Modes = [RecordingMode.EventsOnly, RecordingMode.Never, RecordingMode.EventsOnly];
     private static readonly RecordedStreams[] StreamChoices = [RecordedStreams.Main, RecordedStreams.Sub, RecordedStreams.Main];
     private static readonly SlowDiskPriority[] Priorities = [SlowDiskPriority.ProtectHighQuality, SlowDiskPriority.Equal, SlowDiskPriority.ProtectHighQuality];
+    private static readonly LiveQuality[] Qualities = [LiveQuality.High, LiveQuality.Low, LiveQuality.High];
     private static readonly CameraTlsTrust[] Trusts = [CameraTlsTrust.RequireTrusted, CameraTlsTrust.TrustOnFirstUse, CameraTlsTrust.RequireTrusted];
     private static readonly RetentionStrategy[] Strategies = [RetentionStrategy.Days, RetentionStrategy.Space, RetentionStrategy.Days];
 
@@ -57,6 +58,8 @@ public class SettingsResolverTests
         new(SettingCatalog.RetentionStrategy, (l, n) => l with { RetentionStrategy = Strategies[n - 1] }, s => s.RetentionStrategy, n => Strategies[n - 1]),
         new(SettingCatalog.RetentionHighQualityShare, (l, n) => l with { RetentionHighQualityShare = 20 + n }, s => s.RetentionHighQualityShare, n => 20 + n),
         new(SettingCatalog.RetentionMaxDays, (l, n) => l with { RetentionMaxDays = 400 + n }, s => s.RetentionMaxDays, n => 400 + n),
+        new(SettingCatalog.SeamlessTiles, (l, n) => l with { SeamlessTiles = n != 2 }, s => s.SeamlessTiles, n => n != 2),
+        new(SettingCatalog.LiveQuality, (l, n) => l with { LiveQuality = Qualities[n - 1] }, s => s.LiveQuality, n => Qualities[n - 1]),
     }.ToDictionary(probe => probe.Info.Path, StringComparer.Ordinal);
 
     public static TheoryData<string, bool, bool, bool> EveryLayerCombination
@@ -161,6 +164,10 @@ public class SettingsResolverTests
         Assert.True(d.Multicast);
         Assert.False(d.NetworkScan);
         Assert.Equal(string.Empty, d.NetworkScanRange);
+
+        // Task 52: the live view as it was: tiles apart, sub in the grid and main in the large view.
+        Assert.False(d.SeamlessTiles);
+        Assert.Equal(LiveQuality.Auto, d.LiveQuality);
 
         // Nothing is switched off or added until someone does so.
         Assert.Empty(d.DisabledAlertRules);

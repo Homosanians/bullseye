@@ -4,7 +4,6 @@
  */
 import {
   DEVICE_KINDS,
-  DEVICE_STATUSES,
   HEALTH_STATUSES,
   PORT_ANSWERS,
   LINK_QUALITIES,
@@ -87,7 +86,8 @@ export function isDevice(value: unknown): value is Device {
     isString(value.id) &&
     isString(value.kind) &&
     isString(value.name) &&
-    isOneOf(DEVICE_STATUSES, value.status) &&
+    isString(value.status) &&
+    isOptionalString(value.statusReason) &&
     isString(value.model) &&
     isString(value.address) &&
     (value.linkQuality === null || isOneOf(LINK_QUALITIES, value.linkQuality)) &&
@@ -121,6 +121,10 @@ export function isCameraCertificate(value: unknown): value is CameraCertificate 
     !Number.isNaN(Date.parse(value.notAfter))
   );
 }
+
+/** Absent, null or a string. */
+const isOptionalString = (value: unknown): boolean =>
+  value === undefined || value === null || isString(value);
 
 /** Absent, null or a certificate. */
 function isOptionalCertificate(value: unknown): boolean {
@@ -178,7 +182,9 @@ export function isScanNetworks(value: unknown): value is ScanNetworks {
     typeof value.inContainer === 'boolean' &&
     (value.multicast === undefined || typeof value.multicast === 'boolean') &&
     (value.scanOnOpen === undefined || typeof value.scanOnOpen === 'boolean') &&
-    (value.networkScan === undefined || typeof value.networkScan === 'boolean')
+    (value.networkScan === undefined || typeof value.networkScan === 'boolean') &&
+    (value.cameraNetworks === undefined ||
+      (Array.isArray(value.cameraNetworks) && value.cameraNetworks.every(isString)))
   );
 }
 

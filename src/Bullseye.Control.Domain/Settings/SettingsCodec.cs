@@ -69,6 +69,8 @@ public static class SettingsCodec
         new Plain<RetentionStrategy>(SettingPaths.RetentionStrategy, layer => layer.RetentionStrategy, (layer, value) => layer with { RetentionStrategy = value }, Kinds.Strategy, settings => settings.RetentionStrategy),
         new Plain<int>(SettingPaths.RetentionHighQualityShare, layer => layer.RetentionHighQualityShare, (layer, value) => layer with { RetentionHighQualityShare = value }, Kinds.Int, settings => settings.RetentionHighQualityShare),
         new Optional<int>(SettingPaths.RetentionMaxDays, layer => layer.RetentionMaxDays, (layer, value) => layer with { RetentionMaxDays = value }, Kinds.Int, settings => settings.RetentionMaxDays),
+        new Plain<bool>(SettingPaths.SeamlessTiles, layer => layer.SeamlessTiles, (layer, value) => layer with { SeamlessTiles = value }, Kinds.Boolean, settings => settings.SeamlessTiles),
+        new Plain<LiveQuality>(SettingPaths.LiveQuality, layer => layer.LiveQuality, (layer, value) => layer with { LiveQuality = value }, Kinds.LiveQuality, settings => settings.LiveQuality),
     ];
 
     private static readonly Dictionary<string, Binding> ByPath = Bindings.ToDictionary(binding => binding.Path, StringComparer.Ordinal);
@@ -321,6 +323,10 @@ public static class SettingsCodec
         public static readonly Codec<RetentionStrategy> Strategy = Names(
             ("space", RetentionStrategy.Space),
             ("days", RetentionStrategy.Days));
+        public static readonly Codec<LiveQuality> LiveQuality = Names(
+            ("auto", Settings.LiveQuality.Auto),
+            ("high", Settings.LiveQuality.High),
+            ("low", Settings.LiveQuality.Low));
 
         public static readonly Codec<CameraTlsTrust> TlsTrust = Names(
             ("trust_on_first_use", CameraTlsTrust.TrustOnFirstUse),

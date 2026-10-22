@@ -1066,7 +1066,7 @@ test('a camera row opens a docked panel on its facts; the page stays usable', as
   renderSettings();
   const table = await screen.findByRole('table', { name: 'Cameras' });
   expect((await within(table).findAllByText('Online')).length).toBeGreaterThan(0);
-  expect(within(table).getByText('Offline')).toBeInTheDocument();
+  expect(within(table).getByText('Unreachable')).toBeInTheDocument();
 
   await user.click(await within(table).findByRole('button', { name: 'Gate' }));
 

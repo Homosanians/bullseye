@@ -48,6 +48,8 @@ public static class SettingPaths
     public const string RetentionStrategy = "retention.strategy";
     public const string RetentionHighQualityShare = "retention.high_quality_share";
     public const string RetentionMaxDays = "retention.max_days";
+    public const string SeamlessTiles = "liveview.seamless_tiles";
+    public const string LiveQuality = "liveview.quality";
 
     /// <summary>The weekly schedule of modes. Not a layered setting; see <see cref="ModeSchedule"/>.</summary>
     public const string ModeSchedule = "modes.schedule";
@@ -165,7 +167,13 @@ public static class SettingCatalog
         SettingPaths.NetworkScan, GlobalOnly, "on/off", "Also scan the network for cameras when Add camera opens.");
 
     public static SettingInfo NetworkScanRange { get; } = new(
-        SettingPaths.NetworkScanRange, GlobalOnly, "network", "The private network the scan covers, at most a /22; empty means the box's own network.");
+        SettingPaths.NetworkScanRange, GlobalOnly, "network", "The private network the scan covers, at most a /16, or a list of them; empty means the box's own network.");
+
+    public static SettingInfo SeamlessTiles { get; } = new(
+        SettingPaths.SeamlessTiles, GlobalOnly, "on/off", "Live view tiles touch, with no gaps, rounded corners or padding, like a video wall.");
+
+    public static SettingInfo LiveQuality { get; } = new(
+        SettingPaths.LiveQuality, GlobalAndCamera, "quality", "Which stream the live view plays: auto (sub in the grid, main in the large view), high (main everywhere) or low (sub everywhere).");
 
     public static SettingInfo RetentionStrategy { get; } = new(
         SettingPaths.RetentionStrategy, GlobalOnly, "strategy", "How footage ages out: automatically by space (the box shares the disk by each camera's bitrate), or after a fixed number of days.");
@@ -209,5 +217,7 @@ public static class SettingCatalog
         RetentionStrategy,
         RetentionHighQualityShare,
         RetentionMaxDays,
+        SeamlessTiles,
+        LiveQuality,
     ];
 }

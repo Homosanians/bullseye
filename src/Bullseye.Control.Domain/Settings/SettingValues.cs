@@ -133,6 +133,19 @@ public enum RetentionStrategy
     Days,
 }
 
+/// <summary>Which stream of a camera the live view plays (Task 52). It never changes what is recorded.</summary>
+public enum LiveQuality
+{
+    /// <summary>The sub stream in the grid and the main stream in the large view, and a tile hovered or pressed opens main out of sight.</summary>
+    Auto,
+
+    /// <summary>The main stream everywhere, the grid included. Thumbnails beside the large view stay on sub.</summary>
+    High,
+
+    /// <summary>The sub stream everywhere, the large view included; the viewer can still switch for the current showing.</summary>
+    Low,
+}
+
 /// <summary>Which stream keeps its write queue when a slow disk exhausts the shared budget.</summary>
 public enum SlowDiskPriority
 {

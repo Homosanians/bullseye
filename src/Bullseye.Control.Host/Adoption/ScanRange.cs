@@ -8,19 +8,19 @@ namespace Bullseye.Control.Host.Adoption;
 /// <summary>
 /// An IPv4 network the wizard may scan for cameras: one the box reaches cameras on
 /// (<see cref="CameraNetwork.MayReach"/>, judged at its first and last address), no larger than
-/// <see cref="LargestPrefix"/> (1024 addresses). Written as <c>192.168.1.0/24</c>; an address
+/// <see cref="LargestPrefix"/> (65536 addresses). Written as <c>192.168.1.0/24</c>; an address
 /// alone means the /24 it is in.
 /// </summary>
 public sealed record ScanRange(IPAddress Network, int Prefix)
 {
-    /// <summary>The widest network that may be scanned: a /22, 1024 addresses.</summary>
-    public const int LargestPrefix = 22;
+    /// <summary>The widest network that may be scanned: a /16, 65536 addresses.</summary>
+    public const int LargestPrefix = 16;
 
     /// <summary>The network offered when nothing else is said: a /24.</summary>
     public const int DefaultPrefix = 24;
 
     /// <summary>What a range must be, in words for the person who typed it.</summary>
-    public const string Rule = "Give a private IPv4 network such as 192.168.1.0/24, at most a /22 (1024 addresses).";
+    public const string Rule = "Give a private IPv4 network such as 192.168.1.0/24, at most a /16 (65536 addresses).";
 
     /// <summary>The number of addresses in the network.</summary>
     public long Size => 1L << (32 - Prefix);
@@ -103,6 +103,42 @@ public sealed record ScanRange(IPAddress Network, int Prefix)
                 .SelectMany(nic => nic.GetIPProperties().UnicastAddresses)
                 .Select(address => address.Address)
                 .Where(address => address.AddressFamily == AddressFamily.InterNetwork)];
+        }
+        catch (NetworkInformationException)
+        {
+            return [];
+        }
+    }
+
+    private static readonly string[] VirtualPrefixes = ["docker", "veth", "br-", "virbr", "cni", "flannel", "tailscale", "zt"];
+
+    /// <summary>True for the name of an interface that Docker, a VM host, a cluster network or a VPN made.</summary>
+    public static bool IsVirtualInterface(string? name) =>
+        name is not null && VirtualPrefixes.Any(prefix => name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>The box's own IPv4 interfaces that are up, loopback and virtual ones left out, each with its real prefix length, the one with the default gateway first.</summary>
+    public static IEnumerable<OwnInterface> OwnInterfaces()
+    {
+        try
+        {
+            // Docker, VM, overlay and VPN interfaces are not the cameras' LAN. The interface with the
+            // default gateway comes first; .NET does not give a route metric, so the system's own order
+            // of the interfaces breaks a tie, which is the same on every call.
+            return [.. NetworkInterface.GetAllNetworkInterfaces()
+                .Select((nic, order) => (Nic: nic, Order: order))
+                .Where(item => item.Nic.OperationalStatus == OperationalStatus.Up
+                    && item.Nic.NetworkInterfaceType != NetworkInterfaceType.Loopback
+                    && !IsVirtualInterface(item.Nic.Name))
+                .SelectMany(item =>
+                {
+                    IPInterfaceProperties properties = item.Nic.GetIPProperties();
+                    bool gateway = properties.GatewayAddresses.Any(route => route.Address.AddressFamily == AddressFamily.InterNetwork && !route.Address.Equals(IPAddress.Any));
+                    return properties.UnicastAddresses
+                        .Where(address => address.Address.AddressFamily == AddressFamily.InterNetwork)
+                        .Select(address => new OwnInterface(address.Address, address.PrefixLength, item.Nic.Name, gateway, item.Order));
+                })
+                .OrderByDescending(own => own.HasGateway)
+                .ThenBy(own => own.Order)];
         }
         catch (NetworkInformationException)
         {

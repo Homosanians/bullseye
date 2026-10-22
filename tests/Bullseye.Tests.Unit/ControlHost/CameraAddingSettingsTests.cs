@@ -113,6 +113,8 @@ public sealed class CameraAddingSettingsTests : IDisposable
     [Theory]
     [InlineData("192.168.1.0/24")]
     [InlineData("10.0.4.0/22")]
+    [InlineData("10.0.0.0/16")]
+    [InlineData("192.168.1.0/24,192.168.2.0/24")]
     [InlineData("172.16.9.0/32")]
     [InlineData("192.168.1.7")]
     [InlineData("")]
@@ -125,7 +127,9 @@ public sealed class CameraAddingSettingsTests : IDisposable
     }
 
     [Theory]
-    [InlineData("10.0.0.0/21")]
+    [InlineData("10.0.0.0/15")]
+    [InlineData("192.168.1.0/24,8.8.8.0/24")]
+    [InlineData("10.0.0.0/16,192.168.0.0/16")]
     [InlineData("8.8.8.0/24")]
     [InlineData("127.0.0.0/24")]
     [InlineData("169.254.1.0/24")]

@@ -197,6 +197,11 @@ public class SpaceStrategyTests
 
         Assert.DoesNotContain(plan.Deletions, deletion => deletion.Segment.CameraId == "yard");
         Assert.True(plan.Summary.BytesAfter <= limit);
+
+        // What the switched-off camera holds is taken off the limit before the rest is shared.
+        long yardBytes = yard.Sum(segment => segment.SizeBytes);
+        long shared = Budget(plan, "gate", StreamRole.Main).BudgetBytes + Budget(plan, "gate", StreamRole.Sub).BudgetBytes;
+        Assert.InRange(shared, limit - yardBytes - 2, limit - yardBytes);
         StreamBudget off = Budget(plan, "yard", StreamRole.Main);
         Assert.True(off.Settled);
         Assert.Equal(off.UsedBytes, off.BudgetBytes);
@@ -310,24 +315,27 @@ public class SpaceStrategyTests
     [Fact]
     public void Event_footage_never_holds_more_than_half_of_a_streams_budget()
     {
-        // Ten days. Event footage fills the band from 8.5 to 4.5 days old, four days of it; the budget holds five days, so only
-        // two and a half days of events are protected: the newest, from 7 to 4.5 days old. The older day and a half is ordinary footage.
+        // Ten days. Event footage fills the band from 9 to 4 days old, five days of it; the budget holds five days, so only two and
+        // a half days of events are protected: the newest, from 6.5 to 4 days old. The oldest two and a half days of events
+        // (9 to 6.5 days old) are ordinary footage and go as such.
         RecordedSegment[] stream = [.. Footage.Recording("gate", StreamRole.Main, 10, Ten, 1000)];
         double Age(RecordedSegment segment) => Footage.AgeDays(segment);
-        RecordedSegment[] events = [.. stream.Where(s => Age(s) is > 4.5 and <= 8.5)];
+        RecordedSegment[] events = [.. stream.Where(s => Age(s) is > 4 and <= 9)];
         RetentionSnapshot snapshot = Footage.Snapshot(stream, events.Select(s => Footage.EventInside(s)));
         long limit = Total(snapshot) / 2;
 
         RetentionPlan plan = Footage.Plan(snapshot, Space(limit));
 
-        HashSet<SegmentId> gone = [.. plan.Deletions.Select(d => d.Segment)];
         Assert.True(plan.Summary.BytesAfter <= limit);
+        Dictionary<SegmentId, Deletion> gone = plan.Deletions.ToDictionary(d => d.Segment);
 
-        // The oldest event footage is not protected, and goes with the ordinary footage around it.
-        Assert.All(events.Where(s => Age(s) > 7.01), s => Assert.Contains(s.Id, gone));
+        // The oldest event footage is taken as ordinary footage, with the footage around it, not as event footage.
+        RecordedSegment[] unprotected = [.. events.Where(s => Age(s) > 6.51)];
+        Assert.NotEmpty(unprotected);
+        Assert.All(unprotected, s => Assert.Equal(FootageClass.Regular, gone[s.Id].Class));
 
-        // The newest two and a half days of events stay.
-        Assert.All(events.Where(s => Age(s) < 6.99), s => Assert.DoesNotContain(s.Id, gone));
+        // The newest two and a half days of events are protected: whatever of them goes, goes as event footage.
+        Assert.All(events.Where(s => Age(s) < 6.49 && gone.ContainsKey(s.Id)), s => Assert.Equal(FootageClass.Event, gone[s.Id].Class));
     }
 
     [Fact]

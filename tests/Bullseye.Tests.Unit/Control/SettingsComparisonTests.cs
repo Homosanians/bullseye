@@ -39,6 +39,8 @@ public class SettingsComparisonTests
         [SettingPaths.RetentionStrategy] = s => s with { RetentionStrategy = RetentionStrategy.Days },
         [SettingPaths.RetentionHighQualityShare] = s => s with { RetentionHighQualityShare = 60 },
         [SettingPaths.RetentionMaxDays] = s => s with { RetentionMaxDays = 365 },
+        [SettingPaths.SeamlessTiles] = s => s with { SeamlessTiles = true },
+        [SettingPaths.LiveQuality] = s => s with { LiveQuality = LiveQuality.Low },
     };
 
     public static TheoryData<string> LivePaths => [.. LiveEdits.Keys];
