@@ -149,12 +149,12 @@ test('a camera the box has as offline says so, and still plays as soon as its st
   const { socketOf, tile } = renderLive();
 
   const workshop = await socketOf('workshop');
-  expect(within(await tile('Workshop')).getByText('Offline')).toBeInTheDocument();
+  expect(within(await tile('Workshop')).getByText('Unreachable')).toBeInTheDocument();
   act(() => {
     workshop.open();
     workshop.serverCloses(4004);
   });
-  expect(within(await tile('Workshop')).getByText('Offline')).toBeInTheDocument();
+  expect(within(await tile('Workshop')).getByText('Unreachable')).toBeInTheDocument();
   expect(within(await tile('Workshop')).queryByText('Waiting for camera')).not.toBeInTheDocument();
   expect(OFFLINE_RETRY_MS).toBe(30_000);
 

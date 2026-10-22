@@ -37,12 +37,14 @@ public static class DeviceApi
         .RequireAccess(AccessAction.AddCamera)
         .Produces<ListModel<DeviceModel>>();
 
-        api.MapDelete("devices/{id}", (string id, HttpContext context, CameraStore cameras, MediaLink link, ILoggerFactory loggers) =>
+        api.MapDelete("devices/{id}", (string id, HttpContext context, CameraStore cameras, MediaLink link, CameraStates states, ILoggerFactory loggers) =>
         {
             if (cameras.Delete(id) is null)
             {
                 return Problems.Missing("The device");
             }
+
+            states.Forget(id);
 
             ILogger logger = loggers.CreateLogger(ControlLog.ApiCategory);
             string user = UserOf(context);

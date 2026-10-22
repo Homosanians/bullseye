@@ -150,4 +150,33 @@ public class CameraStateTests
 
         Assert.Equal(Start, unknown.NotReceivingSince);
     }
+
+    [Fact]
+    public void A_deleted_camera_is_forgotten_and_starts_again_if_its_id_comes_back()
+    {
+        var time = new ManualTimeProvider(Start);
+        var states = new CameraStates(time);
+        Wire.StatusReply down = Status(Wire.StreamStatusState.Connecting);
+        _ = states.InputOf(Gate, down, false);
+        time.Advance(TimeSpan.FromMinutes(5));
+
+        states.Forget("gate");
+
+        Assert.Equal("connecting", DeviceApi.Model(Gate, down, BuiltInDefaults.Settings, states.InputOf(Gate, down, false)).Status);
+    }
+
+    [Fact]
+    public void A_camera_set_to_never_does_not_age_and_starts_as_connecting_when_switched_on()
+    {
+        var time = new ManualTimeProvider(Start);
+        var states = new CameraStates(time);
+        Wire.StatusReply down = Status(Wire.StreamStatusState.Connecting);
+        _ = states.InputOf(Gate, down, false);
+        time.Advance(TimeSpan.FromMinutes(5));
+
+        _ = states.InputOf(Gate, down, false, disabled: true);
+        time.Advance(TimeSpan.FromMinutes(5));
+
+        Assert.Equal("connecting", DeviceApi.Model(Gate, down, BuiltInDefaults.Settings, states.InputOf(Gate, down, false)).Status);
+    }
 }

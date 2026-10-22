@@ -36,15 +36,25 @@ public sealed class CameraStates(TimeProvider time)
         ArgumentNullException.ThrowIfNull(camera);
         ArgumentNullException.ThrowIfNull(known);
         Wire.StatusReply? status = known.Reachable ? known.Status : null;
-        return DeviceApi.Model(camera, status, settings, InputOf(camera, status, known.NeedsLogin.Contains(camera.Id)));
+        return DeviceApi.Model(camera, status, settings, InputOf(camera, status, known.NeedsLogin.Contains(camera.Id), settings.Mode == RecordingMode.Never));
     }
+
+    /// <summary>Forgets a camera that was deleted.</summary>
+    public void Forget(string cameraId) => _notReceivingSince.TryRemove(cameraId, out _);
 
     // TODO(1b Task 10): read the offline delay from events.offline_after (global, per-camera override) instead of the 60 s default.
     /// <summary>Notes whether the camera is receiving now and says since when it has not been.</summary>
-    public CameraStateInput InputOf(CameraRecord camera, Wire.StatusReply? status, bool needsLogin)
+    public CameraStateInput InputOf(CameraRecord camera, Wire.StatusReply? status, bool needsLogin, bool disabled = false)
     {
         ArgumentNullException.ThrowIfNull(camera);
         DateTimeOffset now = time.GetUtcNow();
+        if (disabled)
+        {
+            // Switched off: nothing is expected, so the count starts again when it is switched on.
+            _notReceivingSince.TryRemove(camera.Id, out _);
+            return new CameraStateInput(now, DefaultOfflineAfter, needsLogin, null);
+        }
+
         if (status is null)
         {
             // Not known: neither starts nor resets the count.
