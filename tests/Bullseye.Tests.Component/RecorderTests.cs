@@ -131,8 +131,8 @@ public class RecorderTests(ITestOutputHelper results)
         await AllReceivingAsync(run);
         DateTimeOffset from = run.ReceivedByAllFrom;
 
-        // Seventy frames are one pass of the clip: three passes and a half, with twenty pauses.
-        await run.UntilMoreFramesAsync(250, "three and a half passes of the clip");
+        // Seventy frames are one pass of the clip (18.4 s, six pauses): two passes are twelve pauses.
+        await run.UntilAsync(r => r.Core.Streams.All(stream => stream.FramesReceived >= 150), TimeSpan.FromSeconds(90), "two passes of the clip");
         DateTimeOffset to = run.ReceivedThrough - Slack;
         Assert.True(await run.Core.StopAsync(), run.Log);
 

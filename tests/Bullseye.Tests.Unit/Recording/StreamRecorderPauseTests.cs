@@ -91,7 +91,7 @@ public class StreamRecorderPauseTests
     [Fact]
     public void With_a_group_of_pictures_of_four_seconds_a_step_up_to_ten_seconds_is_a_pause()
     {
-        // Keyframes at 0, 4, 8, 12 and 16 s: 2.5 times 4 s is 10 s.
+        // Keyframes at 0, 4, 8, 12 and 16 s: 2.5 times 4 s is 10 s, which is also the cap.
         var kept = Warmed(gop: 4 * S);
         kept.Feed(Delta((16 * S) + F), Delta((16 * S) + F + (10 * S)), Key((16 * S) + (2 * F) + (10 * S)));
         kept.Recorder.Complete();
@@ -135,8 +135,9 @@ public class StreamRecorderPauseTests
         // either side of it are not a group of ninety seconds, so a six second pause afterwards is still a break.
         var h = Warmed();
         h.Recorder.FramesLost();
-        h.FeedStream(100 * S, 104 * S, F, S);
-        h.Feed(Delta((104 * S) + F + (6 * S)), Key((104 * S) + (2 * F) + (6 * S)));
+
+        // One keyframe after the hole and then frames: were the hole measured as a group, 6 s would be a pause.
+        h.Feed(Key(100 * S), Delta((100 * S) + F), Delta((100 * S) + F + (6 * S)));
         h.Recorder.Complete();
 
         LoggedLine line = Assert.Single(h.Log.At(LogLevel.Warning));
@@ -144,17 +145,52 @@ public class StreamRecorderPauseTests
     }
 
     [Fact]
-    public void A_new_session_forgets_the_group_of_pictures_but_keeps_the_pace()
+    public void A_new_session_keeps_the_group_of_pictures_measured_before_it_like_the_pace()
     {
         var h = Warmed(gop: 4 * S);
         h.Recorder.BeginSession(VideoCodec.H264);
-        h.FeedStream(100 * S, 101 * S, F, S);
+        h.Feed(Key(100 * S), Delta((100 * S) + F));
 
-        // Groups of 4 s would have made 11 s a pause; the new session has shown one second so far.
-        h.Feed(Delta((101 * S) + F + (11 * S)), Key((101 * S) + (2 * F) + (11 * S)));
+        // It is the same camera: its 4 s groups make 8 s a pause, and 10 s plus a tick a break.
+        h.Feed(Delta((100 * S) + F + (8 * S)));
+        Assert.Empty(h.Log.At(LogLevel.Warning));
+        h.Feed(Delta((100 * S) + (2 * F) + (19 * S) + 1));
         h.Recorder.Complete();
 
         Assert.Single(h.Log.At(LogLevel.Warning));
+    }
+
+    [Fact]
+    public void A_pause_that_stretches_a_group_does_not_raise_the_threshold_past_the_cap()
+    {
+        // One-second groups, then a 4.9 s pause just before a keyframe: that group measures 5.9 s, and 2.5 times it
+        // is 14.7 s. The cap holds the threshold at 10 s, so a 12 s outage afterwards is still a break.
+        var h = Warmed();
+        long last = 4 * S;
+        h.Feed(Delta(last + F), Key(last + F + (49 * S / 10)), Delta(last + (2 * F) + (49 * S / 10)));
+        Assert.Empty(h.Log.At(LogLevel.Warning));
+
+        long at = last + (2 * F) + (49 * S / 10);
+        h.Feed(Delta(at + (12 * S)), Key(at + (12 * S) + F));
+        h.Recorder.Complete();
+
+        LoggedLine line = Assert.Single(h.Log.At(LogLevel.Warning));
+        Assert.Contains("time jumped forward", line.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void The_cap_itself_is_the_longest_pause_a_long_group_can_buy()
+    {
+        var kept = Warmed(gop: 8 * S);
+        long at = 4 * 8 * S;
+        kept.Feed(Delta(at + F), Delta(at + F + (10 * S)));
+        kept.Recorder.Complete();
+        Assert.Empty(kept.Log.At(LogLevel.Warning));
+
+        var cut = Warmed(gop: 8 * S);
+        cut.Feed(Delta(at + F), Delta(at + F + (10 * S) + 1));
+        cut.Recorder.Complete();
+        Assert.Single(cut.Log.At(LogLevel.Warning));
     }
 
     [Theory]

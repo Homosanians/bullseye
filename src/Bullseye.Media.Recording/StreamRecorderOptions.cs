@@ -36,6 +36,13 @@ public sealed class StreamRecorderOptions
     public double JumpGopFactor { get; init; } = 2.5;
 
     /// <summary>
+    /// The most the group of pictures can raise the threshold to, so that a camera whose pauses stretch its groups
+    /// (a pause inside a group counts in its length) cannot talk the recorder into stretching one frame over a real
+    /// outage. Well under the 20 s silence timeout of a session.
+    /// </summary>
+    public TimeSpan JumpGopCap { get; init; } = TimeSpan.FromSeconds(10);
+
+    /// <summary>
     /// The most bytes one group of pictures may hold while it waits for its end. A camera that
     /// never sends another keyframe would otherwise use up the memory. A group that passes this is
     /// dropped and the segment ends there.

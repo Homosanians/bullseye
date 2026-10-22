@@ -46,7 +46,11 @@ smart() {
   for start in 0 2.4 5.8 9.8 12.4 15.2 18.0; do
     keep="${keep}+between(t,$start,$start+0.39)"
   done
-  ffmpeg -hide_banner -loglevel warning -y -f lavfi -i "testsrc2=size=1280x720:rate=25" -t 19     -vf "select='${keep#+}'" -fps_mode vfr     -c:v libx264 -preset veryfast -pix_fmt yuv420p -b:v 2M -bf 0 -g 1000 -keyint_min 1000 -sc_threshold 0     -force_key_frames 0,5.8,12.4,18.0 -x264-params repeat-headers=1 -f matroska "$out.part"
+  # -t 19 is an input option: the frames after the last burst are dropped before the output, which never reaches an output limit.
+  ffmpeg -hide_banner -loglevel warning -y -t 19 -f lavfi -i "testsrc2=size=1280x720:rate=25" \
+    -vf "select='${keep#+}'" -fps_mode vfr \
+    -c:v libx264 -preset veryfast -pix_fmt yuv420p -b:v 2M -bf 0 -g 1000 -keyint_min 1000 -sc_threshold 0 \
+    -force_key_frames 0,5.8,12.4,18.0 -x264-params repeat-headers=1 -f matroska "$out.part"
   mv "$out.part" "$out"
 }
 smart /media/smart264.mkv

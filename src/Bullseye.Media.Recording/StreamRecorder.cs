@@ -33,7 +33,8 @@ namespace Bullseye.Media.Recording;
 /// <para>
 /// Jumps: a forward step is a jump when it is longer than the larger of
 /// <see cref="StreamRecorderOptions.JumpTolerance"/> (5 s) and
-/// <see cref="StreamRecorderOptions.JumpGopFactor"/> (2.5) times the measured group of pictures, and also longer than
+/// <see cref="StreamRecorderOptions.JumpGopFactor"/> (2.5) times the measured group of pictures, at most
+/// <see cref="StreamRecorderOptions.JumpGopCap"/> (10 s), and also longer than
 /// <see cref="StreamRecorderOptions.JumpFactor"/> times the stream's pace. Shorter pauses are the stream's own (a smart
 /// codec sends nothing for a few seconds of a still picture): the segment goes on and the frame before the pause lasts across it.
 /// The pace is the step
@@ -85,6 +86,7 @@ public sealed class StreamRecorder
     private readonly long _jumpToleranceTicks;
     private readonly long _jumpFactor;
     private readonly double _jumpGopFactor;
+    private readonly long _jumpGopCapTicks;
     private readonly long _maxGopBytes;
     private readonly long _logIntervalTicks;
 
@@ -145,6 +147,7 @@ public sealed class StreamRecorder
         ArgumentOutOfRangeException.ThrowIfLessThan(options.JumpTolerance, TimeSpan.Zero, nameof(options));
         ArgumentOutOfRangeException.ThrowIfLessThan(options.JumpFactor, 1, nameof(options));
         ArgumentOutOfRangeException.ThrowIfLessThan(options.JumpGopFactor, 1.0, nameof(options));
+        ArgumentOutOfRangeException.ThrowIfLessThan(options.JumpGopCap, TimeSpan.Zero, nameof(options));
         if (!double.IsFinite(options.JumpGopFactor))
         {
             throw new ArgumentOutOfRangeException(nameof(options), options.JumpGopFactor, "JumpGopFactor must be finite.");
@@ -164,6 +167,7 @@ public sealed class StreamRecorder
         _jumpToleranceTicks = Ticks(options.JumpTolerance);
         _jumpFactor = options.JumpFactor;
         _jumpGopFactor = options.JumpGopFactor;
+        _jumpGopCapTicks = Ticks(options.JumpGopCap);
         _maxGopBytes = options.MaxGopBytes;
         _logIntervalTicks = Ticks(options.FailureLogInterval);
         _report = events is null ? null : new SegmentReporter(events, logger, cameraId, stream);
@@ -435,7 +439,7 @@ public sealed class StreamRecorder
     private long JumpThreshold()
     {
         double byGop = _gop * _jumpGopFactor;
-        long gopTicks = byGop >= _maxSampleTicks ? _maxSampleTicks : (long)byGop;
+        long gopTicks = byGop >= _jumpGopCapTicks ? _jumpGopCapTicks : (long)byGop;
         return Math.Max(_jumpToleranceTicks, gopTicks);
     }
 
