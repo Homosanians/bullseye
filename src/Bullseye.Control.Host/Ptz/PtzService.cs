@@ -319,7 +319,9 @@ public sealed partial class PtzService(
         // Go to it and look: a preset that does not take the camera back is not a preset that works.
         PtzActionResult arrived = await ArriveAtSlotAsync(cameraId, ptz, created.Token, stored.Position, cancellationToken).ConfigureAwait(false);
         string kept = PtzPresetMerge.CameraKeptAnotherName(name, created.Name) ? $" The camera calls it '{created.Name}'; Bullseye shows '{name}'." : string.Empty;
-        return new PtzActionResult(true, arrived.Verified, $"Saved in slot {created.Token} of the camera and found in its list. {arrived.Note}{kept}", View(stored), stored.Position);
+        // The save is confirmed by the list. Only a camera that goes back to somewhere else than where it was saved makes it unconfirmed.
+        bool wentWrong = stored.Position is not null && arrived.Position is not null && !arrived.Verified;
+        return new PtzActionResult(true, !wentWrong, $"Saved in slot {created.Token} of the camera and found in its list. {arrived.Note}{kept}", View(stored), stored.Position);
     }
 
     public bool RenamePreset(string cameraId, string key, string name)

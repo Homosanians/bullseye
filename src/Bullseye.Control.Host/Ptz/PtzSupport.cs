@@ -52,6 +52,9 @@ public sealed class PtzOptions
     /// <summary>How long one call to a camera may take.</summary>
     public TimeSpan CallLimit { get; init; } = TimeSpan.FromSeconds(15);
 
+    /// <summary>False keeps the timer of the move home after idle time from running, for a test that calls it by hand.</summary>
+    public bool IdleHomeTimer { get; init; } = true;
+
     /// <summary>The wait between two reads of the position while a move is checked. Wall-clock: it is the camera's pace, not the box's.</summary>
     public TimeSpan VerifyPoll { get; init; } = TimeSpan.FromMilliseconds(300);
 

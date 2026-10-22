@@ -11,7 +11,7 @@ namespace Bullseye.Control.Host.Ptz;
 /// not when the lease ended, so a change in between counts. The move gives way to anyone who takes the camera meanwhile (it is tried again
 /// on the next tick), is verified like any move home, and is attempted once: a camera that cannot go home is not asked every second.
 /// </summary>
-public sealed class PtzIdleHome(PtzLeases leases, PtzService service, SettingsStore settings, CameraStore cameras, TimeProvider time, ILoggerFactory loggers) : BackgroundService
+public sealed class PtzIdleHome(PtzLeases leases, PtzService service, SettingsStore settings, CameraStore cameras, PtzOptions options, TimeProvider time, ILoggerFactory loggers) : BackgroundService
 {
     private readonly ILogger _logger = loggers.CreateLogger(ControlLog.ApiCategory);
 
@@ -59,6 +59,11 @@ public sealed class PtzIdleHome(PtzLeases leases, PtzService service, SettingsSt
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        if (!options.IdleHomeTimer)
+        {
+            return;
+        }
+
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1), time);
         try
         {
