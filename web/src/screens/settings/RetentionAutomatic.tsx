@@ -1,37 +1,103 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { useApi } from '../../api/context';
 import type { Health, StreamEstimate } from '../../api/types';
 import { NumberField } from '../../components/NumberField';
 import { SettingRow } from '../../components/SettingRow';
-import { Slider } from '../../components/Slider';
+import { SplitControl } from '../../components/SplitControl';
 import { Switch } from '../../components/Switch';
 import { Table, type TableColumn } from '../../components/Table';
 import { formatLastEvent } from '../format';
 import { caption, current, parseNumber, type Layer } from './fields';
 import { AGE_LIMIT_INFO, BALANCE_INFO } from './retentionText';
-import { DEFAULT_SHARE, formatHistory, previewHistory } from './retentionPreview';
+import {
+  DEFAULT_SHARE,
+  formatHistory,
+  previewHistory,
+  type HistoryPreview,
+} from './retentionPreview';
+import { useCameraNames } from './useCameraNames';
 import styles from './settings.module.css';
 import type { SettingsScope } from './useSettingsScope';
 
 const SHARE_PATH = 'retention.high_quality_share';
 const MAX_DAYS_PATH = 'retention.max_days';
+/** The split bar's height and an estimate card's, in px: the connectors are drawn from them. */
+const BAR_HEIGHT = 200;
+const CARD_HEIGHT = 72;
 
-/** "30% high quality, about 4 days": the slider's value, read out and shown. */
-function shareText(
-  share: number,
-  streams: readonly StreamEstimate[] | null,
-  shareOf?: (cameraId: string) => number | undefined,
-): string {
-  const high = streams ? previewHistory(streams, share, shareOf).high : null;
-  return high === null
-    ? `${share}% high quality`
-    : `${share}% high quality, about ${formatHistory(high)}`;
+/** "30% high quality, about 4 days; low quality about 38 days": the handle's value, read out. */
+export function shareText(share: number, preview: HistoryPreview | null): string {
+  if (preview === null || preview.high === null || preview.low === null) {
+    return `${share}% high quality`;
+  }
+  return `${share}% high quality, about ${formatHistory(preview.high)}; low quality about ${formatHistory(preview.low)}`;
+}
+
+/** The two estimate cards beside the bar, each lined up with its block by a thin connector. */
+function Estimates({ preview, share }: { preview: HistoryPreview | null; share: number }) {
+  const ready = preview !== null && preview.high !== null && preview.low !== null;
+  // The middle of each block on the 200 px bar, kept clear of the bar's ends and of the other card.
+  const half = CARD_HEIGHT / 2;
+  const blockHigh = (BAR_HEIGHT * share) / 200;
+  const blockLow = BAR_HEIGHT * (1 - (100 - share) / 200);
+  const cardHigh = Math.min(Math.max(blockHigh, half), BAR_HEIGHT - CARD_HEIGHT - half);
+  const cardLow = Math.max(Math.min(blockLow, BAR_HEIGHT - half), cardHigh + CARD_HEIGHT);
+  const cards = [
+    { key: 'high', name: 'High quality', days: preview?.high, block: blockHigh, card: cardHigh },
+    { key: 'low', name: 'Low quality', days: preview?.low, block: blockLow, card: cardLow },
+  ];
+  return (
+    <div className={styles.estimates}>
+      <svg
+        className={styles.connectors}
+        viewBox={`0 0 24 ${BAR_HEIGHT}`}
+        preserveAspectRatio="none"
+        aria-hidden="true"
+      >
+        {cards.map((entry) => (
+          <polyline
+            key={entry.key}
+            points={`0,${entry.block} 24,${entry.card}`}
+            vectorEffect="non-scaling-stroke"
+          />
+        ))}
+      </svg>
+      <div className={styles.cards}>
+        {cards.map((entry, index) => (
+          <div
+            key={entry.key}
+            className={styles.estimate}
+            style={{ '--card-center': `${entry.card}px` } as CSSProperties}
+            data-order={index}
+          >
+            <span className={styles.estimateName}>{entry.name}</span>
+            {ready && entry.days != null ? (
+              <>
+                <span className={styles.estimateValue}>About {formatHistory(entry.days)}</span>
+                {entry.key === 'high' && (
+                  <span className={styles.estimateHint}>Min 10%, max 90%</span>
+                )}
+              </>
+            ) : (
+              <>
+                <span className={styles.estimateValue}>Estimating…</span>
+                <span className={styles.estimateHint}>
+                  Measuring what the cameras record (about 1 h)
+                </span>
+              </>
+            )}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
 }
 
 /**
- * The slider between "Longer history" and "Higher quality": the share of a camera's space kept for
- * its main stream. While it moves, the estimate under it is worked out again from what the cameras
- * write (the totals across cameras, every camera taken at the share asked).
+ * The split between high and low quality: a bar with a handle, and (for the whole box) the
+ * estimates beside it. While the handle moves, the estimates are worked out again from what the
+ * cameras write (the totals across cameras, every camera taken at the share asked). A camera's own
+ * setting is the compact form: a horizontal bar and no estimates.
  */
 function BalanceSetting({
   scope,
@@ -49,6 +115,7 @@ function BalanceSetting({
   const value = current(scope, SHARE_PATH);
   const share = typeof value === 'number' ? value : DEFAULT_SHARE;
   const preview = streams ? previewHistory(streams, share, shareOf) : null;
+  const global = layer === 'global';
   return (
     <SettingRow
       label="History or quality"
@@ -61,30 +128,26 @@ function BalanceSetting({
       )}
     >
       {(ids) => (
-        <div className={styles.balance}>
-          <div className={styles.balanceEnds} aria-hidden="true">
-            <span>Longer history</span>
-            <span>Higher quality</span>
-          </div>
-          <Slider
-            layout="inline"
+        <div className={global ? styles.splitBlock : styles.splitCompact}>
+          <SplitControl
             label="History or quality"
-            min={10}
-            max={90}
-            step={5}
             value={share}
-            formatValue={(next) => shareText(next, streams, shareOf)}
-            aria-describedby={ids.describedBy}
-            aria-invalid={ids.invalid ? true : undefined}
+            compact={!global}
+            firstLabel="High quality"
+            secondLabel="Low quality"
+            valueText={shareText(share, preview)}
+            describedBy={ids.describedBy}
+            invalid={ids.invalid}
             onChange={(next) => {
               scope.setDraft(SHARE_PATH, { text: String(next), wire: next, complete: true });
             }}
           />
-          {layer === 'global' && (
-            <p className={styles.preview}>
-              {preview && preview.high !== null && preview.low !== null
-                ? `High quality ≈ ${formatHistory(preview.high)} · Low quality ≈ ${formatHistory(preview.low)}`
-                : 'Estimating… the box measures what the cameras record for an hour first.'}
+          {global && <Estimates preview={preview} share={share} />}
+          {!global && preview !== null && (
+            <p className={styles.estimateLine}>
+              {preview.high !== null && preview.low !== null
+                ? `High quality about ${formatHistory(preview.high)} · Low quality about ${formatHistory(preview.low)}`
+                : 'Estimating…'}
             </p>
           )}
         </div>
@@ -161,26 +224,6 @@ function estimateText(stream: StreamEstimate | undefined): string {
   return stream.estimatedDays === null ? 'Estimating…' : `≈ ${formatHistory(stream.estimatedDays)}`;
 }
 
-/** The camera names, asked for once the table is there. */
-function useNames(enabled: boolean): ReadonlyMap<string, string> {
-  const api = useApi();
-  const [names, setNames] = useState<ReadonlyMap<string, string>>(new Map());
-  useEffect(() => {
-    if (!enabled) return;
-    let alive = true;
-    api.listDevices().then(
-      (devices) => {
-        if (alive) setNames(new Map(devices.map((device) => [device.id, device.name])));
-      },
-      () => undefined,
-    );
-    return () => {
-      alive = false;
-    };
-  }, [api, enabled]);
-  return names;
-}
-
 /**
  * The shares cameras set for themselves, by camera id: the slider is the box's, and a camera that has its own is not moved
  * by it. Asked of each camera once the estimates are there.
@@ -216,7 +259,7 @@ function useCameraShares(cameraIds: readonly string[]): ReadonlyMap<string, numb
 
 /** What each camera's footage holds now: its high and low quality history, and its oldest footage. */
 function HistoryTable({ streams }: { streams: readonly StreamEstimate[] }) {
-  const names = useNames(streams.length > 0);
+  const names = useCameraNames(streams.length > 0);
   // The time the ages are counted from: when the table was drawn first.
   const [now] = useState(() => Date.now());
   const rows = useMemo<CameraHistory[]>(() => {
@@ -264,6 +307,28 @@ function HistoryTable({ streams }: { streams: readonly StreamEstimate[] }) {
   );
 }
 
+/** A camera's streams from the box's health, read once: its estimate line is worked out from them. */
+function useOwnStreams(cameraId: string | undefined): readonly StreamEstimate[] | null {
+  const api = useApi();
+  const [streams, setStreams] = useState<readonly StreamEstimate[] | null>(null);
+  useEffect(() => {
+    if (cameraId === undefined) return;
+    let alive = true;
+    api.getHealth().then(
+      (health) => {
+        if (alive && health.storage?.strategy === 'space') {
+          setStreams(health.storage.streams.filter((stream) => stream.cameraId === cameraId));
+        }
+      },
+      () => undefined,
+    );
+    return () => {
+      alive = false;
+    };
+  }, [api, cameraId]);
+  return streams;
+}
+
 /**
  * The automatic retention's rows: the slider, under it for the whole box the
  * estimate and each camera's history, and the optional age limit. On a camera only its own
@@ -273,13 +338,21 @@ export function AutomaticRetentionRows({
   scope,
   layer,
   health = null,
+  cameraId,
 }: {
   scope: SettingsScope;
   layer: Layer;
   health?: Health | null;
+  /** On a camera's layer: the camera, whose own streams give its estimate line. */
+  cameraId?: string;
 }) {
+  const ownStreams = useOwnStreams(layer === 'camera' ? cameraId : undefined);
   const streams =
-    layer === 'global' && health?.storage?.strategy === 'space' ? health.storage.streams : null;
+    layer === 'global'
+      ? health?.storage?.strategy === 'space'
+        ? health.storage.streams
+        : null
+      : ownStreams;
   const ids = useMemo(
     () => [...new Set((streams ?? []).map((stream) => stream.cameraId))].sort(),
     [streams],
