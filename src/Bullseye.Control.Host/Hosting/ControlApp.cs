@@ -269,6 +269,8 @@ public static class ControlApp
         builder.Services.AddSingleton<PtzService>();
         builder.Services.AddSingleton<IPtzSessionEnds>(services => services.GetRequiredService<PtzService>());
         builder.Services.AddSingleton<PtzIdleHome>();
+        // Hosted services stop in the reverse order: the move home and the stops of the clock end first, then the cameras are stopped.
+        builder.Services.AddHostedService(services => new PtzShutdown(services.GetRequiredService<PtzService>()));
         builder.Services.AddHostedService(services => services.GetRequiredService<PtzIdleHome>());
 
         builder.Services.AddProblemDetails(problems => problems.CustomizeProblemDetails = context =>

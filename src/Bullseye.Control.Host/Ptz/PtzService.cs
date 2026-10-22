@@ -71,7 +71,7 @@ public sealed partial class PtzService(
     IPtzQuirkProfiles quirks,
     PtzOptions options,
     TimeProvider time,
-    ILoggerFactory loggers) : IPtzSessionEnds, IDisposable
+    ILoggerFactory loggers) : IPtzSessionEnds, IDisposable, IAsyncDisposable
 {
     private readonly ConcurrentDictionary<string, PtzCameraActor> _actors = new(StringComparer.Ordinal);
     private readonly ILogger _logger = loggers.CreateLogger(ControlLog.ApiCategory);
@@ -158,7 +158,7 @@ public sealed partial class PtzService(
             throw PtzProblemException.Unsupported("This camera doesn't zoom on request", "It takes no continuous zoom.");
         }
 
-        bool sent = await ThroughActorAsync(ActorOf(cameraId).MoveAsync(new PtzVelocity(pan, tilt, zoom), timeout, lease.Epoch, cancellationToken), PtzOperation.Move).ConfigureAwait(false);
+        bool sent = await ThroughActorAsync(WithActorAsync(cameraId, actor => actor.MoveAsync(new PtzVelocity(pan, tilt, zoom), timeout, lease.Epoch, cancellationToken)), PtzOperation.Move).ConfigureAwait(false);
         return new PtzActionResult(true, false, sent ? "The camera was told to move. It stops by itself when the commands stop." : "A newer move took the place of this one.", Superseded: !sent);
     }
 
@@ -166,7 +166,7 @@ public sealed partial class PtzService(
     {
         _ = Camera(cameraId);
         await LeaseAsync(cameraId, holder, PtzLeases.ManualPriority, cancellationToken).ConfigureAwait(false);
-        await ThroughActorAsync(ActorOf(cameraId).StopAsync(cancellationToken), PtzOperation.Stop).ConfigureAwait(false);
+        await ThroughActorAsync(WithActorVoidAsync(cameraId, actor => actor.StopAsync(cancellationToken)), PtzOperation.Stop).ConfigureAwait(false);
         leases.Stop(cameraId, holder);
         return new PtzActionResult(true, false, "The camera was told to stop.");
     }
@@ -179,7 +179,7 @@ public sealed partial class PtzService(
             PtzLease stopping = await LeaseAsync(cameraId, holder, PtzLeases.ManualPriority, cancellationToken).ConfigureAwait(false);
 
             // Ends the zoom and nothing else: a pan that goes on goes on, and is stopped at its own time.
-            await ThroughActorAsync(ActorOf(cameraId).ZoomAsync(0, timeout, stopping.Epoch, cancellationToken), PtzOperation.Zoom).ConfigureAwait(false);
+            await ThroughActorAsync(WithActorAsync(cameraId, actor => actor.ZoomAsync(0, timeout, stopping.Epoch, cancellationToken)), PtzOperation.Zoom).ConfigureAwait(false);
             return new PtzActionResult(true, false, "The zoom was told to stop.");
         }
 
@@ -191,7 +191,7 @@ public sealed partial class PtzService(
             throw PtzProblemException.Unsupported("This camera doesn't zoom on request", "It takes no continuous zoom.");
         }
 
-        bool sent = await ThroughActorAsync(ActorOf(cameraId).ZoomAsync(velocity, timeout, lease.Epoch, cancellationToken), PtzOperation.Zoom).ConfigureAwait(false);
+        bool sent = await ThroughActorAsync(WithActorAsync(cameraId, actor => actor.ZoomAsync(velocity, timeout, lease.Epoch, cancellationToken)), PtzOperation.Zoom).ConfigureAwait(false);
         return new PtzActionResult(true, false, sent ? "The camera was told to zoom." : "A newer move took the place of this one.", Superseded: !sent);
     }
 
@@ -699,8 +699,71 @@ public sealed partial class PtzService(
 
     // ---- the actor of each camera
 
-    private PtzCameraActor ActorOf(string cameraId) =>
-        _actors.GetOrAdd(cameraId, id => new PtzCameraActor(id, options, time, SendMotionAsync, SendStopToCameraAsync, (camera, kind) => ControlLog.PtzStopFailed(_logger, camera, kind)));
+    private PtzCameraActor ActorOf(string cameraId)
+    {
+        while (true)
+        {
+            PtzCameraActor actor = _actors.GetOrAdd(cameraId, id => new PtzCameraActor(id, options, time, SendMotionAsync, SendStopToCameraAsync, (camera, kind) => ControlLog.PtzStopFailed(_logger, camera, kind)));
+            if (!actor.IsDead)
+            {
+                return actor;
+            }
+
+            // Its loop has ended: the next one is a new actor.
+            _actors.TryRemove(new KeyValuePair<string, PtzCameraActor>(cameraId, actor));
+        }
+    }
+
+    /// <summary>Posts to the camera's actor, and to a new one if the loop of that one had ended (nothing posted to a dead actor is taken for done).</summary>
+    private void PostToActor(string cameraId, Action<PtzCameraActor> post)
+    {
+        for (int attempt = 0; ; attempt++)
+        {
+            PtzCameraActor actor = ActorOf(cameraId);
+            try
+            {
+                post(actor);
+                return;
+            }
+            catch (PtzActorDeadException) when (attempt < 2)
+            {
+                _actors.TryRemove(new KeyValuePair<string, PtzCameraActor>(cameraId, actor));
+            }
+        }
+    }
+
+    private async Task<T> WithActorAsync<T>(string cameraId, Func<PtzCameraActor, Task<T>> work)
+    {
+        for (int attempt = 0; ; attempt++)
+        {
+            PtzCameraActor actor = ActorOf(cameraId);
+            try
+            {
+                return await work(actor).ConfigureAwait(false);
+            }
+            catch (PtzActorDeadException) when (attempt < 2)
+            {
+                _actors.TryRemove(new KeyValuePair<string, PtzCameraActor>(cameraId, actor));
+            }
+        }
+    }
+
+    private async Task WithActorVoidAsync(string cameraId, Func<PtzCameraActor, Task> work)
+    {
+        for (int attempt = 0; ; attempt++)
+        {
+            PtzCameraActor actor = ActorOf(cameraId);
+            try
+            {
+                await work(actor).ConfigureAwait(false);
+                return;
+            }
+            catch (PtzActorDeadException) when (attempt < 2)
+            {
+                _actors.TryRemove(new KeyValuePair<string, PtzCameraActor>(cameraId, actor));
+            }
+        }
+    }
 
     /// <summary>What the actor sends for a move: through the camera's session, scaled to what its node takes.</summary>
     private async Task SendMotionAsync(string cameraId, PtzVelocity velocity, TimeSpan timeout, CancellationToken cancellationToken)
@@ -762,7 +825,7 @@ public sealed partial class PtzService(
     }
 
     /// <summary>The lease of <paramref name="epoch"/> ran out (see <see cref="PtzLeases.TakeExpired"/>): the camera's actor stops it unless a newer lease made the move it is doing.</summary>
-    public void StopExpired(string cameraId, long epoch) => ActorOf(cameraId).PostLeaseExpired(epoch);
+    public void StopExpired(string cameraId, long epoch) => PostToActor(cameraId, actor => actor.PostLeaseExpired(epoch));
 
     /// <summary>
     /// The person's session ended (they signed out): a stop is posted to each camera they hold and the leases are let go. Returns at once. Each camera has an
@@ -775,7 +838,7 @@ public sealed partial class PtzService(
         {
             try
             {
-                ActorOf(cameraId).PostStop();
+                PostToActor(cameraId, actor => actor.PostStop());
             }
             finally
             {
@@ -789,7 +852,7 @@ public sealed partial class PtzService(
     {
         if (_actors.TryRemove(cameraId, out PtzCameraActor? actor))
         {
-            await Task.Run(actor.Dispose).ConfigureAwait(false);
+            await actor.DisposeAsync().ConfigureAwait(false);
         }
 
         sessions.Invalidate(cameraId);
@@ -803,7 +866,7 @@ public sealed partial class PtzService(
         {
             if (cameras.Find(cameraId) is null && _actors.TryRemove(cameraId, out PtzCameraActor? actor))
             {
-                actor.Dispose();
+                _ = actor.DisposeAsync().AsTask();
                 forgotten++;
             }
         }
@@ -811,16 +874,38 @@ public sealed partial class PtzService(
         return forgotten;
     }
 
+    /// <summary>The camera's actor, for tests.</summary>
+    internal PtzCameraActor ActorForTests(string cameraId) => ActorOf(cameraId);
+
     /// <summary>How many cameras have an actor, for tests.</summary>
     public int WatchedCameras => _actors.Count;
 
-    public void Dispose()
+    /// <summary>
+    /// Ends every camera's actor at once, each with its last stop, for no longer than <see cref="PtzOptions.DisposeBound"/> in all (wall-clock): the host
+    /// awaits this when it stops.
+    /// </summary>
+    public async Task ShutdownAsync()
     {
-        foreach (PtzCameraActor actor in _actors.Values)
+        PtzCameraActor[] all = [.. _actors.Values];
+        _actors.Clear();
+        if (all.Length == 0)
         {
-            actor.Dispose();
+            return;
+        }
+
+        try
+        {
+            await Task.WhenAll(all.Select(actor => actor.DisposeAsync().AsTask())).WaitAsync(options.DisposeBound).ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            ControlLog.PtzStopFailed(_logger, "-", "shutdown-timeout");
         }
     }
+
+    public ValueTask DisposeAsync() => new(ShutdownAsync());
+
+    public void Dispose() => ShutdownAsync().GetAwaiter().GetResult();
 
 
     /// <summary>A failure of the camera in this box's own words. What the camera wrote is never in it.</summary>
@@ -863,7 +948,7 @@ public sealed partial class PtzService(
             if (result.Replaced is { Holder.Kind: PtzHolderKind.System } && holder.Kind != PtzHolderKind.System)
             {
                 // The box's own move home gives way: the stop cancels it, and the person's command waits behind the stop in the camera's queue.
-                ActorOf(cameraId).PostStop();
+                PostToActor(cameraId, actor => actor.PostStop());
             }
 
             return result.Lease!;
@@ -895,7 +980,7 @@ public sealed partial class PtzService(
     /// One multi-step action at a time on a camera, run in the camera's loop with the camera stopped. A new one waits a few seconds for the one in progress
     /// (the box's own move home gives way to it). The handle's token is cancelled by a stop posted meanwhile.
     /// </summary>
-    private Task<PtzScriptHandle> ScriptAsync(string cameraId, CancellationToken cancellationToken) => ActorOf(cameraId).BeginScriptAsync(cancellationToken);
+    private Task<PtzScriptHandle> ScriptAsync(string cameraId, CancellationToken cancellationToken, TimeSpan? limit = null) => WithActorAsync(cameraId, actor => actor.BeginScriptAsync(cancellationToken, limit));
 
     private static void RequireCanMove(PtzCapabilities caps)
     {

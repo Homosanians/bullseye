@@ -356,6 +356,39 @@ public class PtzSafetyTests
         Assert.Equal(0, rig.Host.Services.GetRequiredService<PtzService>().WatchedCameras);
     }
 
+    [Fact]
+    public async Task A_camera_whose_loop_ended_has_a_last_stop_sent_and_the_next_command_goes_to_a_new_actor()
+    {
+        await using Rig rig = await RigAsync(SimulatedCamera.PtzFull);
+        PtzService service = rig.Host.Services.GetRequiredService<PtzService>();
+        await PostAsync(rig, "move", new { pan = 1, timeoutMs = 500 });
+        PtzCameraActor dying = service.ActorForTests("gate");
+
+        dying.KillLoop();
+        await dying.LoopEnded.WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.True(dying.IsDead);
+        Assert.Equal(1, rig.Camera.Count("Stop"));
+        await PostAsync(rig, "move", new { pan = -1, timeoutMs = 500 });
+        PtzCameraActor replacement = service.ActorForTests("gate");
+        Assert.NotSame(dying, replacement);
+        Assert.False(replacement.IsDead);
+        await PostAsync(rig, "stop");
+        Assert.Equal(2, rig.Camera.Count("Stop"));
+    }
+
+    [Fact]
+    public async Task Stopping_the_host_waits_for_the_last_stop_of_a_camera_that_may_be_moving()
+    {
+        await using Rig rig = await RigAsync(SimulatedCamera.PtzFull);
+        await PostAsync(rig, "move", new { pan = 1, timeoutMs = 500 });
+
+        await rig.Host.StopAsync();
+
+        Assert.Equal(1, rig.Camera.Count("Stop"));
+        Assert.Equal(0, rig.Host.Services.GetRequiredService<PtzService>().WatchedCameras);
+    }
+
     // ---- the self-test keeps what it learned
 
     [Fact]

@@ -61,6 +61,12 @@ public sealed class PtzOptions
     /// <summary>How often a camera that may be moving is looked at, to see whether its time is up.</summary>
     public TimeSpan TickInterval { get; init; } = TimeSpan.FromMilliseconds(250);
 
+    /// <summary>The longest a script (a centering, a preset, home) holds the camera's loop. A script that is still there after that is cancelled and the loop goes on without it.</summary>
+    public TimeSpan ScriptLimit { get; init; } = TimeSpan.FromSeconds(10);
+
+    /// <summary>The most a camera's actor is given, at the end, to send its last stop (and the one more that a move given up on calls for). Wall-clock.</summary>
+    public TimeSpan DisposeBound { get; init; } = TimeSpan.FromSeconds(5);
+
     /// <summary>The longest pause before a stop that failed is tried again.</summary>
     public TimeSpan StopBackoffMax { get; init; } = TimeSpan.FromSeconds(1);
 
@@ -423,4 +429,12 @@ public sealed class HomePresetUsers(SettingsStore settings) : IPtzPresetUsers
 
         return uses;
     }
+}
+
+/// <summary>Stops the cameras that may be moving when the host stops: awaited, so that the process does not end under a last stop.</summary>
+public sealed class PtzShutdown(PtzService service) : IHostedService
+{
+    public Task StartAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+    public Task StopAsync(CancellationToken cancellationToken) => service.ShutdownAsync().WaitAsync(cancellationToken);
 }

@@ -30,7 +30,7 @@ public sealed partial class PtzService
         await LeaseAsync(cameraId, holder, SelfTestPriority, cancellationToken, TimeSpan.FromSeconds(60)).ConfigureAwait(false);
         try
         {
-            using PtzScriptHandle script = await ScriptAsync(cameraId, cancellationToken).ConfigureAwait(false);
+            using PtzScriptHandle script = await ScriptAsync(cameraId, cancellationToken, options.SelfTestBudget + TimeSpan.FromSeconds(5)).ConfigureAwait(false);
             cancellationToken = script.Token;
             reads.Invalidate(cameraId);
             IPtz ptz = await OpenAsync(camera, PtzOperation.SelfTest, cancellationToken).ConfigureAwait(false);
