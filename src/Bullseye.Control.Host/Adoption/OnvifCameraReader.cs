@@ -193,7 +193,24 @@ public sealed class OnvifCameraReader(OnvifConnector connect, TimeProvider time,
         client.SetCredentials(userName, password);
         DeviceInformation information = await StepAsync(client.GetDeviceInformationAsync, whole.Token, cancellation).ConfigureAwait(false);
         Uri media = await StepAsync(client.GetMediaServiceAsync, whole.Token, cancellation).ConfigureAwait(false);
-        IReadOnlyList<MediaProfile> profiles = await StepAsync(token => client.GetProfilesAsync(media, token), whole.Token, cancellation).ConfigureAwait(false);
+        IReadOnlyList<MediaProfile> profiles;
+        string? profilesCheck = null;
+        try
+        {
+            profiles = await StepAsync(token => client.GetProfilesAsync(media, token), whole.Token, cancellation).ConfigureAwait(false);
+        }
+        catch (OnvifException error) when (!error.IsLoginRefused && error.Failure != OnvifFailure.Unreachable)
+        {
+            // A camera that keeps its profiles in the second media service may refuse the first; the log names what it answered.
+            profiles = [];
+            profilesCheck = error.Failure switch
+            {
+                OnvifFailure.Fault => $"GetProfiles answered Fault {StreamAddressShape.Code(error.FaultCode)}",
+                OnvifFailure.HttpStatus => $"GetProfiles answered HTTP {error.HttpStatus}",
+                OnvifFailure.UnreadableReply => "the reply to GetProfiles is not XML",
+                _ => $"GetProfiles failed ({error.GetType().Name})",
+            };
+        }
 
         ILogger log = loggers.CreateLogger(ControlLog.AdoptionCategory);
         var skipped = new List<SkippedProfile>();
@@ -280,7 +297,8 @@ public sealed class OnvifCameraReader(OnvifConnector connect, TimeProvider time,
                 Failure = OnvifFailure.NoUsableStream,
                 Skipped = skipped,
                 Media2Offered = media2,
-                Check = profiles.Count == 0 ? "the camera lists no media profiles" : $"none of the camera's {profiles.Count} profile(s) could be used",
+                ProfilesRefused = profilesCheck is not null,
+                Check = profilesCheck ?? (profiles.Count == 0 ? "the camera lists no media profiles" : $"none of the camera's {profiles.Count} profile(s) could be used"),
             };
         }
 

@@ -124,6 +124,9 @@ public sealed class OnvifException : Exception
     /// <summary>For <see cref="OnvifFailure.NoUsableStream"/>: every profile left out and why.</summary>
     public IReadOnlyList<SkippedProfile> Skipped { get; init; } = [];
 
+    /// <summary>For <see cref="OnvifFailure.NoUsableStream"/>: the camera refused or garbled the request for its profiles (GetProfiles), so none were listed.</summary>
+    public bool ProfilesRefused { get; init; }
+
     /// <summary>For <see cref="OnvifFailure.NoUsableStream"/>: the camera also offers ONVIF Media2, which this box does not read.</summary>
     public bool Media2Offered { get; init; }
 

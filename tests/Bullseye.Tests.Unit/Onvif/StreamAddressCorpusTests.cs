@@ -21,7 +21,8 @@ public class StreamAddressCorpusTests
         { "Dahua", "rtsp://192.0.2.7:554/cam/realmonitor?channel=1&subtype=1&unicast=true&proto=Onvif", "rtsp://192.0.2.7:554/cam/realmonitor?channel=1&subtype=1&unicast=true&proto=Onvif", "sub stream" },
         { "Dahua", "rtsp://192.0.2.7:554/cam/playback?channel=1&starttime=2026_10_22_10_00_00&endtime=2026_10_22_10_05_00", "rtsp://192.0.2.7:554/cam/playback?channel=1&starttime=2026_10_22_10_00_00&endtime=2026_10_22_10_05_00", "playback form" },
         { "Dahua", "rtsp://192.168.1.108:554/cam/realmonitor?channel=1&subtype=0&unicast=true&proto=Onvif", "rtsp://192.0.2.7:554/cam/realmonitor?channel=1&subtype=0&unicast=true&proto=Onvif", "its own LAN address behind an HTTPS device service: the host the box reached it on is kept" },
-        { "Dahua", "rtsp://192.0.2.7:554/cam/realmonitor?channel=1&subtype=0&authbasic=64", "rtsp://192.0.2.7:554/cam/realmonitor?channel=1&subtype=0&authbasic=64", "authbasic as the flag Dahua documents it to be" },
+        { "Dahua", "rtsp://192.0.2.7:554/cam/realmonitor?channel=1&subtype=0&authbasic=64", "rtsp://192.0.2.7:554/cam/realmonitor?channel=1&subtype=0", "authbasic as the flag some firmware writes: dropped, the library answers a Basic challenge itself" },
+        { "Dahua", "rtsp://192.0.2.7:554/cam/realmonitor?channel=1&subtype=0&authbasic=c2ltLXVzZXI6c2ltLXBhc3N3b3Jk", "rtsp://192.0.2.7:554/cam/realmonitor?channel=1&subtype=0", "authbasic holding base64 of a login: dropped, never stored" },
         { "Amcrest", "rtsp://192.0.2.7:554/cam/realmonitor?channel=1&subtype=0", "rtsp://192.0.2.7:554/cam/realmonitor?channel=1&subtype=0", "Amcrest" },
         { "Lorex", "rtsp://192.0.2.7:554/cam/realmonitor?channel=1&subtype=0&unicast=true&proto=Onvif", "rtsp://192.0.2.7:554/cam/realmonitor?channel=1&subtype=0&unicast=true&proto=Onvif", "Lorex" },
 

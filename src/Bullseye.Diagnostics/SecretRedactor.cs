@@ -60,7 +60,7 @@ public static partial class SecretRedactor
 
     private static readonly string[] SecretWords =
     [
-        "password", "passwd", "pwd", "pass", "pw", "psw", "pswd", "passphrase", "secret", "token", "key", "auth", "authorization", "apikey",
+        "password", "passwd", "pwd", "pass", "pw", "psw", "pswd", "passphrase", "secret", "token", "key", "auth", "authorization", "apikey", "authbasic",
     ];
 
     private static readonly string[] SecretEndings = ["password", "passwd", "pwd", "passphrase", "token", "secret", "apikey"];
@@ -186,7 +186,7 @@ public static partial class SecretRedactor
             }
 
             int last = end > start ? text.LastIndexOf('@', end - 1, end - start) : -1;
-            if (last >= 0 && text.AsSpan(start, last - start).Contains('/') && text.AsSpan(start, last - start).Contains('='))
+            if (last >= 0 && HoldsPathLogin(text.AsSpan(start, last - start)))
             {
                 // A parameter ahead of the '@' in the path (user=admin_password=a@b_channel=1): a login
                 // written in the path whose password holds an '@', not a user info. The parameter's own
@@ -205,6 +205,16 @@ public static partial class SecretRedactor
         }
 
         return result.Append(text, copied, text.Length - copied).ToString();
+    }
+
+    /// <summary>
+    /// True when the text, from its first '/', holds a parameter named like a secret (<c>/user=admin_password=a</c>): a
+    /// login written in a path. A '/' and a '=' alone are not enough: a base64 password (<c>Ab/c9=</c>) has both.
+    /// </summary>
+    private static bool HoldsPathLogin(ReadOnlySpan<char> beforeAt)
+    {
+        int slash = beforeAt.IndexOf('/');
+        return slash >= 0 && HoldsPasswordParameter(beforeAt[slash..].ToString());
     }
 
     private sealed record Scan(List<(int Start, int End)> Secrets, List<(int Start, int End)> Users);

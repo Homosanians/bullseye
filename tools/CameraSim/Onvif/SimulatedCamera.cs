@@ -54,6 +54,9 @@ public sealed record SimulatedCamera(
     /// </summary>
     public string? AdvertisedHost { get; init; }
 
+    /// <summary>True for a camera that keeps its profiles in the second media service only: GetProfiles of the first one is a SOAP fault.</summary>
+    public bool RefusesFirstMediaService { get; init; }
+
     /// <summary>When set, the camera puts this login (<c>user:password</c>, as written) before the host of every stream address it hands out.</summary>
     public string? StreamUserInfo { get; init; }
 

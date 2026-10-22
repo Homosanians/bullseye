@@ -67,7 +67,7 @@ public sealed record CameraReadProblem(string Type, string Title, string Detail,
             check += "; " + string.Join("; ", error.Skipped.Select(skipped => skipped.Detail));
         }
 
-        string type = error.GetType().Name;
+        string type = error.InnerException is null ? error.GetType().Name : $"{error.GetType().Name} caused by {error.InnerException.GetType().Name}";
         string fault = error.FaultCode is null ? "none" : StreamAddressShape.Code(error.FaultCode);
         string status = error.HttpStatus?.ToString(CultureInfo.InvariantCulture) ?? "none";
         ControlLog.CameraNotReadBecause(logger, error.Failure, type, fault, status, check);
@@ -82,10 +82,24 @@ public sealed record CameraReadProblem(string Type, string Title, string Detail,
 
         if (profiles.Count == 0)
         {
+            const string Media2Words = "The camera also has a newer ONVIF media service (Media2), which may list its streams, but this version of Bullseye does not read it. Add the camera by its stream addresses.";
+            if (error.ProfilesRefused)
+            {
+                return new CameraReadProblem(
+                    Problems.CameraNoStream,
+                    "The camera would not list its streams",
+                    error.Media2Offered
+                        ? "It refused the request for its streams (GetProfiles) in its first ONVIF media service. " + Media2Words
+                        : "It refused the request for its streams (GetProfiles). The log has the answer's code. Add the camera by its stream addresses.",
+                    profiles);
+            }
+
             return new CameraReadProblem(
                 Problems.CameraNoStream,
                 "The camera lists no streams",
-                "It answered, but its media service lists no video profile. Check that a video stream is switched on in the camera's settings, or add the camera by its stream addresses.",
+                error.Media2Offered
+                    ? "Its first ONVIF media service lists no video profile. " + Media2Words
+                    : "It answered, but its media service lists no video profile. Check that a video stream is switched on in the camera's settings, or add the camera by its stream addresses.",
                 profiles);
         }
 

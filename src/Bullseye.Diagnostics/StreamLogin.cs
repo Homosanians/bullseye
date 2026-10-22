@@ -227,6 +227,13 @@ public static class StreamLogin
         return Pairs(address.OriginalString).Any(pair => pair.Placeholder is not null) || PathPlaceholders(address.OriginalString).Count > 0;
     }
 
+    /// <summary>True when the address keeps a login's place in its path. Once filled, such an address holds a login written as the camera reads it, which only its text carries over to the wire unchanged.</summary>
+    public static bool HasPathPlaceholders(Uri address)
+    {
+        ArgumentNullException.ThrowIfNull(address);
+        return PathPlaceholders(address.OriginalString).Count > 0;
+    }
+
     /// <summary>The login tokens of the path that hold a placeholder of their own kind, in order.</summary>
     private static List<PathToken> PathPlaceholders(string address)
     {

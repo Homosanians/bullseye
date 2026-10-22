@@ -27,7 +27,10 @@ public class CameraReadDiagnosisTests
         ["192.0.2.114"] = SimulatedCamera.Cam1 with { HasSecondMediaService = false, Profiles = [Profile("snap", "JPEG", "snap")] },
         ["192.0.2.121"] = SimulatedCamera.Cam1 with { Profiles = [Profile("snap", "JPEG", "snap")] },
         ["192.0.2.115"] = SimulatedCamera.Cam1 with { Profiles = [Profile("main", "H264", "main"), Profile("odd", "H264", "live;secret=sim-password/odd")] },
-        ["192.0.2.116"] = SimulatedCamera.Cam1 with { Profiles = [] },
+        ["192.0.2.116"] = SimulatedCamera.Cam1 with { HasSecondMediaService = false, Profiles = [] },
+        ["192.0.2.122"] = SimulatedCamera.Cam1 with { Profiles = [] },
+        ["192.0.2.123"] = SimulatedCamera.Cam1 with { RefusesFirstMediaService = true },
+        ["192.0.2.124"] = SimulatedCamera.Cam1 with { RefusesFirstMediaService = true, HasSecondMediaService = false },
         ["192.0.2.117"] = SimulatedCamera.Cam1 with { Profiles = [Profile("main", "H264", "a?user=one&pwd=1"), Profile("sub", "H264", "b?user=one&pwd=1"), Profile("third", "H264", "c?user=two&pwd=2")] },
         ["192.0.2.118"] = SimulatedCamera.Cam1 with { Profiles = [Profile("main", string.Empty, "main")] },
         ["192.0.2.119"] = SimulatedCamera.Cam1 with { Profiles = [Profile("main", "H.264+", "main")] },
@@ -146,6 +149,37 @@ public class CameraReadDiagnosisTests
 
         Assert.Equal((HttpStatusCode.UnprocessableEntity, "urn:bullseye:problem:camera-no-stream", "The camera lists no streams"), (status, body.GetProperty("type").GetString(), body.GetProperty("title").GetString()));
         Assert.Contains(host.Logs.Lines, line => line.Message.Contains("the camera lists no media profiles", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_camera_whose_first_media_service_lists_nothing_but_which_has_a_second_says_this_version_does_not_read_it()
+    {
+        (ControlHostFixture host, HttpStatusCode status, JsonElement body, _) = await StartAsync("192.0.2.122");
+        await using ControlHostFixture owned = host;
+
+        Assert.Equal((HttpStatusCode.UnprocessableEntity, "urn:bullseye:problem:camera-no-stream", "The camera lists no streams"), (status, body.GetProperty("type").GetString(), body.GetProperty("title").GetString()));
+        Assert.Contains("Media2", body.GetProperty("detail").GetString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_camera_that_refuses_the_first_media_service_and_has_a_second_says_so_and_the_log_names_the_fault()
+    {
+        (ControlHostFixture host, HttpStatusCode status, JsonElement body, _) = await StartAsync("192.0.2.123");
+        await using ControlHostFixture owned = host;
+
+        Assert.Equal((HttpStatusCode.UnprocessableEntity, "urn:bullseye:problem:camera-no-stream", "The camera would not list its streams"), (status, body.GetProperty("type").GetString(), body.GetProperty("title").GetString()));
+        Assert.Contains("Media2", body.GetProperty("detail").GetString(), StringComparison.Ordinal);
+        Assert.Contains(host.Logs.Lines, line => line.Message.Contains("GetProfiles answered Fault ter:ActionNotSupported", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_camera_that_refuses_the_first_media_service_and_has_no_second_does_not_mention_one()
+    {
+        (ControlHostFixture host, HttpStatusCode status, JsonElement body, _) = await StartAsync("192.0.2.124");
+        await using ControlHostFixture owned = host;
+
+        Assert.Equal((HttpStatusCode.UnprocessableEntity, "The camera would not list its streams"), (status, body.GetProperty("title").GetString()));
+        Assert.DoesNotContain("Media2", body.GetProperty("detail").GetString(), StringComparison.Ordinal);
     }
 
     [Fact]

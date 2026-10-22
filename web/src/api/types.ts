@@ -135,9 +135,10 @@ export const PROBLEM_CAMERA_EXISTS = 'urn:bullseye:problem:camera-exists';
 /** 409: recording starts only after the stream test passed. */
 export const PROBLEM_ADOPTION_NOT_TESTED = 'urn:bullseye:problem:adoption-not-tested';
 /**
- * 422 on `POST adoptions`: the camera puts its login into its stream addresses, where it cannot be
- * cut out. Such a camera cannot be recorded in this version, by hand either: `POST adoptions/manual`
- * refuses an address that holds a login too. The title and detail say so.
+ * 422 on `POST adoptions`: every stream of the camera puts its login where it cannot be taken out (a
+ * secret-named parameter that is no user or password name, a placeholder of the box's own, a raw @
+ * after the host). `profiles` says which check each stream failed. `POST adoptions/manual` refuses
+ * such an address too. The title and detail say so.
  */
 export const PROBLEM_CAMERA_LOGIN_IN_ADDRESS = 'urn:bullseye:problem:camera-login-in-address';
 /**

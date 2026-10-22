@@ -206,6 +206,21 @@ public class StreamLoginTests
     }
 
     [Theory]
+    [InlineData("rtsp://admin:Ab/c9=@192.0.2.1:554/live", "Ab/c9=")]
+    [InlineData("rtsp://admin:x/y=z@192.0.2.1:554/live?channel=1", "x/y=z")]
+    [InlineData("rtsp://admin:p@ss/w=rd@192.0.2.1:554/live", "ss/w=rd")]
+    public void A_user_info_whose_password_has_a_slash_and_an_equals_sign_is_still_taken_out_whole(string address, string password)
+    {
+        string redacted = SecretRedactor.RedactAddress(address);
+
+        Assert.DoesNotContain("admin", redacted, StringComparison.Ordinal);
+        Assert.DoesNotContain(password, redacted, StringComparison.Ordinal);
+        Assert.DoesNotContain("c9", redacted, StringComparison.Ordinal);
+        Assert.DoesNotContain("y=z", redacted, StringComparison.Ordinal);
+        Assert.Contains("192.0.2.1", redacted, StringComparison.Ordinal);
+    }
+
+    [Theory]
     [InlineData("rtsp://192.0.2.1:554/user=admin_password=abc123_channel=1_stream=0.sdp?real_stream")]
     [InlineData("rtsp://192.0.2.1:554/user=admin&password=abc123&channel=1&stream=0.sdp")]
     [InlineData("rtsp://192.0.2.1:554/user=admin;password=abc123;channel=1")]

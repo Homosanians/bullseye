@@ -44,8 +44,10 @@ public static class Problems
     public const string NotThroughProxy = "urn:bullseye:problem:not-through-proxy";
 
     /// <summary>
-    /// 422: the camera puts its login into the path of its stream addresses, where it cannot be cut
-    /// out, so it cannot be adopted over ONVIF. The page offers to enter the stream addresses by hand.
+    /// 422: every stream address of the camera holds a login where it cannot be taken out (a secret-named
+    /// parameter that is no user or password name, a placeholder of the box's own, a raw @ after the host),
+    /// so it cannot be adopted over ONVIF. The answer's <c>profiles</c> names the check each stream failed.
+    /// The page offers to enter the stream addresses by hand.
     /// </summary>
     public const string CameraLoginInAddress = "urn:bullseye:problem:camera-login-in-address";
 
