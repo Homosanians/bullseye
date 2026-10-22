@@ -123,13 +123,22 @@ test('adopts a camera through the modal, after a wrong password', async ({ page 
     '',
     'Camera',
     'Barn',
-    'Online',
+    'Connecting',
     'Bullet 4K',
     '192.168.1.61',
     '–',
     'Always',
     '4K',
   ]);
+
+  // A camera just added is connecting, in blue; it becomes online (green) when it receives.
+  const barn = table.getByRole('row', { name: /Barn/ });
+  await expect(barn.locator('[data-tone="info"]')).toHaveCount(1);
+  await expect(barn.getByText('Connecting')).toHaveCSS('color', 'rgb(0, 98, 224)');
+  await expect(barn.getByText('Online')).toHaveCSS('color', 'rgb(42, 122, 63)', {
+    timeout: 20_000,
+  });
+  await expect(barn.locator('[data-tone="success"]')).toHaveCount(1);
 
   // And discovery no longer offers it.
   await page.getByRole('button', { name: 'Add camera' }).click();

@@ -183,8 +183,10 @@ function BaseGallery() {
               <Badge icon={FlaskConical}>Labs</Badge>
               <Badge variant="subtle">New</Badge>
               <StatusDot label="Online" />
-              <StatusDot tone="warning" label="Connecting" />
-              <StatusDot tone="danger" label="Offline" />
+              <StatusDot tone="warning" label="Warning" />
+              <StatusDot tone="info" label="Connecting" />
+              <StatusDot tone="neutral" label="Unreachable" />
+              <StatusDot tone="danger" label="Needs attention" />
             </div>
             <ChipField className={styles.stretch}>
               {receivers.map((name) => (

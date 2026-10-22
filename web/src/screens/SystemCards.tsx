@@ -126,8 +126,9 @@ function useOldest(deviceIds: readonly string[]): number | null {
 
 const STATE_WORDS = {
   online: 'Online',
-  offline: 'Offline',
-  attention: 'Needs attention',
+  unreachable: 'Unreachable',
+  needsAttention: 'Needs attention',
+  alerts: 'With alerts',
 } as const;
 
 /**
@@ -254,7 +255,7 @@ export function SystemCards({ devices }: { devices: readonly Device[] }) {
               Cameras ({devices.length})
             </h2>
             <ul className={styles.cardStates}>
-              {(['online', 'offline', 'attention'] as const).map((state) => (
+              {(['online', 'unreachable', 'needsAttention', 'alerts'] as const).map((state) => (
                 <li key={state}>
                   <a
                     href={hrefs[state]}

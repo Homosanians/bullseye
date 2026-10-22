@@ -32,6 +32,16 @@
   color: var(--color-text-success);
 }
 
+.info,
+.info svg {
+  color: var(--color-text-accent);
+}
+
+.muted,
+.muted svg {
+  color: var(--color-text-tertiary-small);
+}
+
 .warning,
 .warning svg {
   color: var(--color-text-warning);

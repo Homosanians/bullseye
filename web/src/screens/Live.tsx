@@ -16,6 +16,7 @@ import { preparesMain, streamFor, useLiveSettings } from './liveQuality';
 import { LiveTile } from './LiveTile';
 import type { LoadedCoverage } from './nextFootage';
 import { usePlayback } from './playback';
+import { isUnreachable } from './deviceLook';
 import styles from './screens.module.css';
 import { SystemCards } from './SystemCards';
 import { DEFAULT_ZOOM } from './timeScale';
@@ -503,7 +504,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
                       codec={playing?.codec}
                       codecs={codecs}
                       frameRate={playing?.frameRate}
-                      offline={device.status === 'offline'}
+                      offline={isUnreachable(device.status)}
                       order={index}
                       prepareMain={preparesMain(setting)}
                       // The first open waits for the live settings, 300 ms at most: no sub

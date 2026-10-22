@@ -47,6 +47,9 @@ import {
   type StreamTestResult,
 } from './types';
 
+/** How long a camera just adopted shows as connecting in the mock. */
+const CONNECTING_MS = 3000;
+
 /** The only login the simulated cameras accept. Test values, not real credentials. */
 export const MOCK_ONVIF_USERNAME = 'onvif';
 export const MOCK_ONVIF_PASSWORD = 'sim-camera-1';
@@ -62,7 +65,7 @@ function seedDevices(): Device[] {
     device('yard', 'Yard', 'Dome 2K', '192.168.1.22'),
     device('hall', 'Hall', 'Turret 2K', '192.168.1.23'),
     device('porch', 'Porch', 'Doorbell HD', '192.168.1.24'),
-    device('workshop', 'Workshop', 'Dome 2K', '192.168.1.25', { status: 'offline' }),
+    device('workshop', 'Workshop', 'Dome 2K', '192.168.1.25', { status: 'unreachable' }),
     device('gantry', 'Gantry', 'Bullet 4K', '192.168.1.26'),
     device('dune', 'Dune', 'Bullet 2K', '192.168.1.27'),
     device('cellar', 'Cellar', 'Turret HD', '192.168.1.28', {
@@ -452,6 +455,8 @@ export function createMockControlPlane(now: number = Date.now()): MockControlPla
   let cameraAlerts: HealthAlert[] = [];
   const findDevice = (id: string) => devices.find((candidate) => candidate.id === id);
 
+  /** When each device just adopted was added: it stays connecting for CONNECTING_MS. */
+  const connectingSince = new Map<string, number>();
   /** Device id to the id of the simulated camera it was adopted from. */
   const adopted = new Map<string, string>();
   const isAdopted = (cameraId: string) => [...adopted.values()].includes(cameraId);
@@ -643,7 +648,17 @@ export function createMockControlPlane(now: number = Date.now()): MockControlPla
       return noContent;
     },
 
-    'GET devices': () => ok(200, { items: devices }),
+    'GET devices': () => {
+      // A camera just adopted is connecting for a few seconds, then online, as a real one is.
+      for (const [id, since] of connectingSince) {
+        const found = devices.find((candidate) => candidate.id === id);
+        if (found && found.status === 'connecting' && Date.now() - since >= CONNECTING_MS) {
+          found.status = 'online';
+          connectingSince.delete(id);
+        }
+      }
+      return ok(200, { items: devices });
+    },
 
     'DELETE devices/{id}': (_request, id) => {
       const index = devices.findIndex((candidate) => candidate.id === id);
@@ -1176,6 +1191,8 @@ export function createMockControlPlane(now: number = Date.now()): MockControlPla
       });
       const simulated = CAMERAS.find((candidate) => candidate.id === camera.id);
       if (simulated?.presents) created.certificate = simulated.presents;
+      created.status = 'connecting';
+      connectingSince.set(deviceId, Date.now());
       devices.push(created);
       if (!manual) adopted.set(deviceId, camera.id);
       adoptions.delete(id);

@@ -11,6 +11,11 @@
   background: var(--color-status-success);
 }
 
+/* Something in progress that is not wrong: a camera connecting. */
+.info {
+  background: var(--color-status-info);
+}
+
 .warning {
   background: var(--color-status-warning);
 }

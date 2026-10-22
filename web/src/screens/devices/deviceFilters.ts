@@ -13,7 +13,7 @@ import {
 } from '../../api/types';
 import type { SortState } from '../../components/Table';
 import { areaHref } from '../areas';
-import { RECORDING_MODE_LABEL, STATUS_LABEL } from '../format';
+import { RECORDING_MODE_LABEL, statusLabel } from '../format';
 
 /** Picture size classes of a main stream, largest first; `unknown` until it was measured. */
 export const RESOLUTION_CLASSES = ['5K', '4K', '2K', 'HD', 'SD', 'unknown'] as const;
@@ -238,10 +238,13 @@ export function facets(
   return {
     status: group(
       'status',
-      DEVICE_STATUSES_SHOWN,
+      [
+        ...DEVICE_STATUSES_SHOWN,
+        ...present(DEVICE_STATUSES_RARE, filters.status, (device) => device.status),
+      ],
       filters.status,
       (device) => device.status,
-      (value) => STATUS_LABEL[value],
+      statusLabel,
     ),
     model: group(
       'model',
@@ -271,8 +274,17 @@ export function facets(
   };
 }
 
-/** Statuses in the order the filter column lists them: the good one first. */
-const DEVICE_STATUSES_SHOWN: readonly DeviceStatus[] = ['online', 'offline', 'connecting'];
+/**
+ * Statuses in the order the filter column lists them: the good one first. Off and unknown are
+ * listed only while a camera has them (or one is checked), as with the recording modes.
+ */
+const DEVICE_STATUSES_SHOWN: readonly DeviceStatus[] = [
+  'online',
+  'connecting',
+  'unreachable',
+  'needs-attention',
+];
+const DEVICE_STATUSES_RARE: readonly DeviceStatus[] = ['disabled', 'unknown'];
 
 const pixels = (device: Device) => {
   const main = device.streams.find((stream) => stream.role === 'main');
@@ -282,7 +294,7 @@ const pixels = (device: Device) => {
 /** How each sortable column orders two devices, ascending. */
 const COMPARE: Record<string, (a: Device, b: Device) => number> = {
   name: (a, b) => text.compare(a.name, b.name),
-  status: (a, b) => text.compare(STATUS_LABEL[a.status], STATUS_LABEL[b.status]),
+  status: (a, b) => text.compare(statusLabel(a.status), statusLabel(b.status)),
   model: (a, b) => text.compare(a.model, b.model),
   // The numeric collation orders 192.168.1.9 before 192.168.1.10.
   address: (a, b) => text.compare(a.address, b.address),
@@ -332,7 +344,7 @@ export function statusChange(before: Device | undefined, after: Device | undefin
   if (before === undefined) return null;
   if (after === undefined) return `${before.name} is no longer in the list.`;
   if (before.status === after.status) return null;
-  return `${after.name} is now ${STATUS_LABEL[after.status].toLowerCase()}.`;
+  return `${after.name} is now ${statusLabel(after.status).toLowerCase()}.`;
 }
 
 /** What health says about one camera. */

@@ -178,7 +178,7 @@ function describe(
   offline: boolean,
 ): Words {
   if (offline && (state === 'connecting' || state === 'waiting' || state === 'reconnecting')) {
-    return { label: 'Offline', tone: 'danger' };
+    return { label: 'Unreachable', tone: 'neutral' };
   }
   switch (state) {
     case 'playing':
