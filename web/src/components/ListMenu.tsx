@@ -1,0 +1,147 @@
+import { Check } from 'lucide-react';
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
+import { cx } from './cx';
+import { Icon } from './Icon';
+import styles from './ListMenu.module.css';
+
+export interface ListMenuOption {
+  value: string;
+  label: string;
+}
+
+export interface ListMenuProps {
+  /** Names the menu for assistive technology. */
+  label: string;
+  options: readonly ListMenuOption[];
+  /** The option that is checked. */
+  value: string;
+  /** An option was picked (Enter, Space or a click). The menu is closed by the owner. */
+  onChoose: (value: string) => void;
+  /** Escape, Tab or a click outside: the owner closes the menu. The flag says it was the keyboard. */
+  onClose: (byKeyboard: boolean) => void;
+  /** Where the menu stands against the control it is opened from. */
+  side?: 'above' | 'below';
+  align?: 'start' | 'end';
+  /** Takes the focus into the menu, as a menu opened from the keyboard does. */
+  takeFocus?: boolean;
+  className?: string;
+}
+
+/**
+ * A short list of choices that opens beside a control, in the surface of the Select's open
+ * list (WAI-ARIA menu with radio items): arrows, Home and End move, Enter and Space pick,
+ * Escape closes and gives the focus back. The checked item is the control's current value.
+ * Opened from the pointer it keeps the focus where it was and the pointer works it.
+ */
+export function ListMenu({
+  label,
+  options,
+  value,
+  onChoose,
+  onClose,
+  side = 'above',
+  align = 'start',
+  takeFocus = false,
+  className,
+}: ListMenuProps) {
+  const id = useId();
+  const checked = Math.max(
+    options.findIndex((option) => option.value === value),
+    0,
+  );
+  const [active, setActive] = useState(checked);
+  const items = useRef<(HTMLLIElement | null)[]>([]);
+
+  useEffect(() => {
+    if (takeFocus) items.current[checked]?.focus();
+    // Only when the menu opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const move = (to: number) => {
+    const at = Math.min(options.length - 1, Math.max(0, to));
+    setActive(at);
+    items.current[at]?.focus();
+  };
+
+  const onKeyDown = (event: KeyboardEvent<HTMLUListElement>) => {
+    const choose = () => {
+      const option = options[active];
+      if (option) onChoose(option.value);
+    };
+    switch (event.key) {
+      case 'ArrowDown':
+        event.preventDefault();
+        move(active + 1);
+        break;
+      case 'ArrowUp':
+        event.preventDefault();
+        move(active - 1);
+        break;
+      case 'Home':
+        event.preventDefault();
+        move(0);
+        break;
+      case 'End':
+        event.preventDefault();
+        move(options.length - 1);
+        break;
+      case 'Enter':
+      case ' ':
+        event.preventDefault();
+        choose();
+        break;
+      case 'Escape':
+        // The Escape that closes the menu goes no further (not out of the view around it).
+        event.preventDefault();
+        event.stopPropagation();
+        onClose(true);
+        break;
+      case 'Tab':
+        onClose(true);
+        break;
+      default:
+    }
+  };
+
+  return (
+    <ul
+      role="menu"
+      aria-label={label}
+      data-stage-menu=""
+      data-side={side}
+      data-align={align}
+      className={cx(styles.menu, className)}
+      onKeyDown={onKeyDown}
+      onMouseDown={(event) => {
+        // Keep the focus where it is while the pointer works the list.
+        event.preventDefault();
+      }}
+    >
+      {options.map((option, index) => (
+        // eslint-disable-next-line jsx-a11y/click-events-have-key-events -- the menu's keys pick
+        <li
+          key={option.value}
+          id={`${id}-${String(index)}`}
+          ref={(element) => {
+            items.current[index] = element;
+          }}
+          role="menuitemradio"
+          aria-checked={index === checked}
+          tabIndex={index === active ? 0 : -1}
+          data-active={index === active ? '' : undefined}
+          className={styles.option}
+          onMouseMove={() => {
+            if (index !== active) setActive(index);
+          }}
+          onClick={() => {
+            onChoose(option.value);
+          }}
+        >
+          <span className={styles.optionText}>{option.label}</span>
+          {index === checked && <Icon icon={Check} size="sm" />}
+        </li>
+      ))}
+    </ul>
+  );
+}

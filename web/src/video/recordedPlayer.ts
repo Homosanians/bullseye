@@ -135,6 +135,14 @@ export interface RecordedPlayerOptions {
 /** How much footage is listed at a time, from the moment asked for on. */
 export const WINDOW_MS = 10 * 60_000;
 export const AHEAD_SECONDS = 20;
+/**
+ * How much picture is read ahead of the playhead at a playback rate: AHEAD_SECONDS of real time,
+ * so a faster rate reads in proportion (at 16x the playhead eats 20 s of picture in little more
+ * than a second). Slower rates keep the 1x amount. The byte budget still caps it.
+ */
+export function aheadSecondsAt(rate: number): number {
+  return AHEAD_SECONDS * Math.max(1, rate);
+}
 export const KEEP_BEHIND_SECONDS = 30;
 export const TRIM_SLACK_SECONDS = 10;
 export const SKIP_WITHIN_SECONDS = 0.15;
@@ -624,7 +632,7 @@ export class RecordedPlayer {
     if (run.targetS === null) {
       const ranges = this.mse?.buffered;
       const end = ranges && ranges.length > 0 ? ranges.end(ranges.length - 1) : 0;
-      if (end - this.options.video.currentTime >= AHEAD_SECONDS) return;
+      if (end - this.options.video.currentTime >= aheadSecondsAt(this.rate)) return;
     }
     run.loading = true;
     this.load(run).then(
@@ -833,7 +841,7 @@ export class RecordedPlayer {
     const end = ranges && ranges.length > 0 ? ranges.end(ranges.length - 1) : null;
     if (!piece.init && run.targetS === null && end !== null) {
       const ahead = end - video.currentTime;
-      if (ahead >= AHEAD_SECONDS) return;
+      if (ahead >= aheadSecondsAt(this.rate)) return;
       // Over the byte budget with something left to play: wait for the trim behind to make room.
       const held = bytesOf(run.inBuffer);
       if (held + piece.bytes.byteLength > this.budget() && ahead > MIN_AHEAD_SECONDS) return;

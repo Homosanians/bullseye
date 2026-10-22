@@ -1,0 +1,73 @@
+/*
+ * The list menu: the open list of the Select (the raised surface, its border, radius, shadow
+ * and rows), placed by CSS against the control it hangs from, which must be position: relative.
+ */
+.menu {
+  position: absolute;
+  z-index: 60;
+  box-sizing: border-box;
+  min-width: 100%;
+  max-width: calc(100vw - 2 * var(--space-2));
+  margin: 0;
+  padding: var(--space-1) 0;
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-surface-raised);
+  box-shadow: var(--shadow-popover);
+  color: var(--color-text-primary);
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-regular);
+  list-style: none;
+  white-space: nowrap;
+}
+
+.menu[data-side='above'] {
+  bottom: calc(100% + var(--space-1));
+}
+
+.menu[data-side='below'] {
+  top: calc(100% + var(--space-1));
+}
+
+.menu[data-align='start'] {
+  left: 0;
+}
+
+.menu[data-align='end'] {
+  right: 0;
+}
+
+.option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-height: var(--size-list-row);
+  padding: 0 calc(var(--space-2) - var(--border-width));
+  outline: 0;
+  cursor: pointer;
+}
+
+/* A finger needs a taller row than a pointer. */
+@media (pointer: coarse) {
+  .option {
+    min-height: calc(var(--size-control) + var(--space-1));
+  }
+}
+
+.optionText {
+  min-width: 0;
+}
+
+.option[data-active] {
+  background: var(--color-surface-menu-active);
+}
+
+.option:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: -2px;
+}
+
+.option[aria-checked='true'] {
+  font-weight: var(--font-weight-bold);
+}

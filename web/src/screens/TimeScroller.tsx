@@ -1,4 +1,4 @@
-import { CalendarDays, Minus, Plus } from 'lucide-react';
+import { CalendarDays, Minus, Plus, SkipBack, SkipForward, type LucideIcon } from 'lucide-react';
 import {
   useEffect,
   useMemo,
@@ -15,6 +15,7 @@ import { Icon } from '../components/Icon';
 import { coverageFailed, coverageServed } from './coverageServed';
 import type { LoadedCoverage } from './nextFootage';
 import { useTime, type TimeCell } from './playback';
+import type { Neighbours } from './stepping';
 import styles from './screens.module.css';
 import {
   barAt,
@@ -186,6 +187,38 @@ export interface ScrollerPlayback {
   at: number;
 }
 
+/** "Next recording · 11:42 PM": a jump to footage that is not under the moment. */
+function JumpButton({
+  icon,
+  word,
+  at,
+  clock,
+  onClick,
+}: {
+  icon: LucideIcon;
+  word: string;
+  at: number;
+  clock: ZoneClock;
+  onClick: () => void;
+}) {
+  const time = clock.minute(at);
+  return (
+    <button
+      type="button"
+      className={styles.scrollerJump}
+      aria-label={`${word} · ${time}`}
+      title={`${word}: ${clock.full(at)}`}
+      onClick={onClick}
+    >
+      <Icon icon={icon} size="sm" />
+      <span className={styles.scrollerJumpText} aria-hidden="true">
+        <span className={styles.scrollerJumpWord}>{word}</span>
+        <span className={styles.scrollerJumpTime}>{time}</span>
+      </span>
+    </button>
+  );
+}
+
 export interface TimeScrollerProps {
   deviceId: string;
   /** The streams the camera has: a camera with one is recorded in "both" qualities by it. */
@@ -203,6 +236,14 @@ export interface TimeScrollerProps {
   onPlayAt?: (timeMs: number) => void;
   /** Live again: the scroller left a picked moment or a pause. */
   onLive?: () => void;
+  /**
+   * Playback: the recordings around the moment. "Next recording" shows when one is later, and
+   * "Previous recording" when the moment is in a gap with footage before it. Both play through
+   * `onPlayAt`.
+   */
+  neighbours?: Pick<Neighbours, 'next' | 'previous' | 'previousEnd'> | null;
+  /** A jump to another recording: plays on, even from a pause. Without it, `onPlayAt`. */
+  onJump?: (timeMs: number) => void;
   /** The zoom level, kept by the view so that it stays when another camera is picked. */
   zoom?: number;
   onZoom?: (zoom: number) => void;
@@ -238,6 +279,8 @@ export function TimeScroller({
   playback = null,
   onPlayAt,
   onLive,
+  neighbours = null,
+  onJump,
   zoom: givenZoom,
   onZoom,
   onCoverage,
@@ -560,14 +603,38 @@ export function TimeScroller({
           <Icon icon={Plus} size="sm" />
         </button>
       </div>
-      <button
-        type="button"
-        className={styles.scrollerLive}
-        aria-pressed={playing ? undefined : live}
-        onClick={goLive}
-      >
-        {playing ? 'Back to live' : 'LIVE'}
-      </button>
+      <div className={styles.scrollerJumps}>
+        <button
+          type="button"
+          className={styles.scrollerLive}
+          aria-pressed={playing ? undefined : live}
+          onClick={goLive}
+        >
+          {playing ? 'Back to live' : 'LIVE'}
+        </button>
+        {playing && neighbours?.previous != null && neighbours.previousEnd !== null && (
+          <JumpButton
+            icon={SkipBack}
+            word="Previous recording"
+            at={neighbours.previousEnd}
+            clock={clock}
+            onClick={() => {
+              (onJump ?? onPlayAt)?.(neighbours.previous ?? 0);
+            }}
+          />
+        )}
+        {playing && neighbours?.next != null && (
+          <JumpButton
+            icon={SkipForward}
+            word="Next recording"
+            at={neighbours.next}
+            clock={clock}
+            onClick={() => {
+              (onJump ?? onPlayAt)?.(neighbours.next ?? 0);
+            }}
+          />
+        )}
+      </div>
       <div
         ref={scale}
         className={styles.scrollerScale}
