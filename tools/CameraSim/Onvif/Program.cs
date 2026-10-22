@@ -26,6 +26,8 @@ using Bullseye.Tools.CameraSim.Onvif;
 //                              made at start the HTTPS camera presents. A POST to
 //                              /camerasim/https-certificate/first or /second switches while it runs: a
 //                              camera whose certificate changed, for the case where a pin no longer matches.
+//   CAMERASIM_ONVIF_DAHUA_PORT the port of the Dahua-shaped camera (HTTPS with the same certificates as the
+//                              HTTPS camera, one H.265 main profile, a cam/realmonitor stream address), default 8444.
 //   CAMERASIM_ONVIF_DISCOVERY  set to 1 to answer WS-Discovery probes on UDP 3702. Off by default.
 //                              When on, a probe is answered with one datagram per camera, sent to the
 //                              probe's source address and nowhere else. A source address can be
@@ -71,6 +73,13 @@ if (!responders.TryAdd(httpsPort, new OnvifResponder(SimulatedCamera.Https, Time
     return 2;
 }
 
+int dahuaPort = int.Parse(Setting("CAMERASIM_ONVIF_DAHUA_PORT", SimulatedCamera.DahuaPort.ToString(CultureInfo.InvariantCulture)), CultureInfo.InvariantCulture);
+if (!responders.TryAdd(dahuaPort, new OnvifResponder(SimulatedCamera.Dahua, TimeProvider.System) { RtspPort = rtspPort, Secure = true }))
+{
+    Console.Error.WriteLine($"CAMERASIM_ONVIF_DAHUA_PORT {dahuaPort} is one of the other cameras' ports.");
+    return 2;
+}
+
 using var certificates = new SimulatedCertificates(Setting("CAMERASIM_ONVIF_HTTPS_CERTIFICATE", "first") == "second" ? 1 : 0);
 
 if (args is ["--check"])
@@ -96,7 +105,7 @@ builder.WebHost.ConfigureKestrel(kestrel =>
     kestrel.Limits.MaxRequestHeadersTotalSize = 8 * 1024;
     foreach (int port in responders.Keys)
     {
-        if (port == httpsPort)
+        if (port == httpsPort || port == dahuaPort)
         {
             kestrel.Listen(bind, port, listen => listen.UseHttps(https => https.ServerCertificateSelector = (_, _) => certificates.Presented));
         }

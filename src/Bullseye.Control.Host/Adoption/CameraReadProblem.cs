@@ -33,7 +33,7 @@ public sealed record CameraReadProblem(string Type, string Title, string Detail,
                 return new CameraReadProblem(
                     Problems.CameraUnreachable,
                     "The camera refused a request",
-                    $"The camera answered an ONVIF request with a fault ({StreamAddressShape.Name(error.FaultCode, 64)}), and the login was not the reason. The log has the details; the camera's firmware may not support what the box asks.",
+                    $"The camera answered an ONVIF request with a fault ({StreamAddressShape.Code(error.FaultCode)}), and the login was not the reason. The log has the details; the camera's firmware may not support what the box asks.",
                     profiles);
             case OnvifFailure.HttpStatus:
                 return new CameraReadProblem(
@@ -68,7 +68,7 @@ public sealed record CameraReadProblem(string Type, string Title, string Detail,
         }
 
         string type = error.GetType().Name;
-        string fault = error.FaultCode is null ? "none" : StreamAddressShape.Name(error.FaultCode, 64);
+        string fault = error.FaultCode is null ? "none" : StreamAddressShape.Code(error.FaultCode);
         string status = error.HttpStatus?.ToString(CultureInfo.InvariantCulture) ?? "none";
         ControlLog.CameraNotReadBecause(logger, error.Failure, type, fault, status, check);
     }
@@ -91,17 +91,13 @@ public sealed record CameraReadProblem(string Type, string Title, string Detail,
 
         if (profiles.All(skipped => skipped.Reason == ProfileSkip.NotRecordableCodec))
         {
-            return error.Media2Offered
-                ? new CameraReadProblem(
-                    Problems.CameraNoStream,
-                    "The camera's streams are in its second ONVIF media service",
-                    "The camera's first media service offers no H.264 or H.265 stream, and it also offers ONVIF Media2, which this version of Bullseye does not read. Add the camera by its stream addresses.",
-                    profiles)
-                : new CameraReadProblem(
-                    Problems.CameraNoStream,
-                    "The camera has no H.264 or H.265 stream",
-                    "None of the streams it lists is H.264 or H.265, the only video this box records. Change the video format of a stream in the camera's settings, or add the camera by its stream addresses.",
-                    profiles);
+            return new CameraReadProblem(
+                Problems.CameraNoStream,
+                "The camera has no H.264 or H.265 stream",
+                error.Media2Offered
+                    ? "None of the streams it lists is H.264 or H.265, the only video this box records. The camera also has a newer ONVIF media service (Media2), which may list more, but this version of Bullseye does not read it. Change the video format of a stream in the camera's settings, or add the camera by its stream addresses."
+                    : "None of the streams it lists is H.264 or H.265, the only video this box records. Change the video format of a stream in the camera's settings, or add the camera by its stream addresses.",
+                profiles);
         }
 
         if (profiles.All(skipped => skipped.Reason is ProfileSkip.StreamUriRefused or ProfileSkip.StreamUriUnreadable or ProfileSkip.NotRecordableCodec))

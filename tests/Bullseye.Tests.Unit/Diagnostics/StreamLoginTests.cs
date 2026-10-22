@@ -37,7 +37,6 @@ public class StreamLoginTests
     [Theory]
     [InlineData("rtsp://192.0.2.10/main")]
     [InlineData("rtsp://192.0.2.10/main?channel=1&subtype=0")]
-    [InlineData("rtsp://192.0.2.10/live;password=secret/main")]
     [InlineData("rtsp://192.0.2.10/main#password=secret")]
     [InlineData("http://viewer:secret@192.0.2.10/main")]
     [InlineData("not a link")]
@@ -134,5 +133,91 @@ public class StreamLoginTests
         var stored = new Uri("rtsp://192.168.1.5/%7Bpassword%7D/main?x=%7Bpassword%7D");
 
         Assert.Same(stored, StreamLogin.Fill(stored, "viewer", "S3cret"));
+    }
+
+    [Theory]
+    [InlineData("rtsp://192.0.2.1:554/user=admin_password=abc123_channel=1_stream=0.sdp?real_stream", "rtsp://192.0.2.1:554/user=%7Busername%7D_password=%7Bpassword%7D_channel=1_stream=0.sdp?real_stream", "admin", "abc123")]
+    [InlineData("rtsp://192.0.2.1:554/user=admin&password=abc123&channel=1&stream=0.sdp?real_stream", "rtsp://192.0.2.1:554/user=%7Busername%7D&password=%7Bpassword%7D&channel=1&stream=0.sdp?real_stream", "admin", "abc123")]
+    [InlineData("rtsp://192.0.2.1:554/user=admin;password=abc123;channel=1;stream=0.sdp", "rtsp://192.0.2.1:554/user=%7Busername%7D;password=%7Bpassword%7D;channel=1;stream=0.sdp", "admin", "abc123")]
+    [InlineData("rtsp://192.0.2.1:554/user=admin_password=_channel=1_stream=0.sdp?real_stream", "rtsp://192.0.2.1:554/user=%7Busername%7D_password=%7Bpassword%7D_channel=1_stream=0.sdp?real_stream", "admin", "")]
+    [InlineData("rtsp://192.0.2.1/usr=admin_pwd=abc123_channel=1", "rtsp://192.0.2.1/usr=%7Busername%7D_pwd=%7Bpassword%7D_channel=1", "admin", "abc123")]
+    [InlineData("rtsp://192.0.2.1/user=admin_pass=abc123_channel=1", "rtsp://192.0.2.1/user=%7Busername%7D_pass=%7Bpassword%7D_channel=1", "admin", "abc123")]
+    [InlineData("rtsp://192.0.2.1/live;password=abc123/main", "rtsp://192.0.2.1/live;password=%7Bpassword%7D/main", "", "abc123")]
+    [InlineData("rtsp://192.0.2.80/live;password=made-up-secret/main", "rtsp://192.0.2.80/live;password=%7Bpassword%7D/main", "", "made-up-secret")]
+    [InlineData("rtsp://192.0.2.1/user=admin_password=a_b@c%41_channel=1_stream=0.sdp?real_stream", "rtsp://192.0.2.1/user=%7Busername%7D_password=%7Bpassword%7D_channel=1_stream=0.sdp?real_stream", "admin", "a_b@c%41")]
+    public void A_login_in_the_path_is_taken_as_written_and_replaced_by_placeholders(string typed, string address, string user, string password)
+    {
+        StreamLogin.Taken taken = StreamLogin.Take(typed);
+
+        Assert.Equal((address, user, password, false, false, true, StreamLogin.TakeProblem.None), (taken.Address, taken.UserName, taken.Password, taken.FromUserInfo, taken.FromQuery, taken.FromPath, taken.Problem));
+        var stored = new Uri(taken.Address);
+        Assert.True(StreamLogin.HasPlaceholders(stored));
+        Assert.False(SecretRedactor.HoldsLogin(stored));
+        Assert.True(SecretRedactor.HoldsLogin(new Uri(typed)));
+    }
+
+    [Theory]
+    [InlineData("admin", "abc123", "rtsp://192.0.2.1:554/user=admin_password=abc123_channel=1_stream=0.sdp?real_stream")]
+    [InlineData("admin", "a_b@c%41", "rtsp://192.0.2.1:554/user=admin_password=a_b@c%41_channel=1_stream=0.sdp?real_stream")]
+    [InlineData("admin", "p/q?r#s t", "rtsp://192.0.2.1:554/user=admin_password=p%2Fq%3Fr%23s%20t_channel=1_stream=0.sdp?real_stream")]
+    public void A_path_login_is_put_back_as_the_camera_expects_it_raw_except_what_would_end_the_path(string user, string password, string dialled)
+    {
+        var stored = new Uri("rtsp://192.0.2.1:554/user=%7Busername%7D_password=%7Bpassword%7D_channel=1_stream=0.sdp?real_stream");
+
+        Assert.Equal(dialled, StreamLogin.Fill(stored, user, password).OriginalString);
+    }
+
+    [Fact]
+    public void A_path_login_taken_and_put_back_is_the_address_the_camera_wrote()
+    {
+        const string Written = "rtsp://192.0.2.1:554/user=admin_password=a_b@c%41_channel=1_stream=0.sdp?real_stream";
+        StreamLogin.Taken taken = StreamLogin.Take(Written);
+
+        Assert.Equal(Written, StreamLogin.Fill(new Uri(taken.Address), taken.UserName, taken.Password).OriginalString);
+    }
+
+    [Fact]
+    public void A_path_login_beside_a_different_login_before_the_host_or_in_the_query_conflicts()
+    {
+        Assert.Equal(StreamLogin.TakeProblem.Conflict, StreamLogin.Take("rtsp://viewer:one@192.0.2.1/user=admin_password=abc123_channel=1").Problem);
+        Assert.Equal(StreamLogin.TakeProblem.Conflict, StreamLogin.Take("rtsp://192.0.2.1/user=admin_password=abc123_channel=1?pwd=other").Problem);
+    }
+
+    [Theory]
+    [InlineData("rtsp://192.0.2.1/user=1/main")]
+    [InlineData("rtsp://192.0.2.1/live/account=5")]
+    [InlineData("rtsp://192.0.2.1/axis-media/media.amp?videocodec=h264&camera=1")]
+    public void A_user_name_alone_in_the_path_is_not_known_to_be_a_login(string typed)
+    {
+        StreamLogin.Taken taken = StreamLogin.Take(typed);
+
+        Assert.Equal((typed, false), (taken.Address, taken.HasLogin));
+    }
+
+    [Theory]
+    [InlineData("rtsp://192.0.2.1/user=%7Busername%7D_password=%7Bpassword%7D_channel=1", false)]
+    [InlineData("rtsp://192.0.2.1/user=admin_password=%7Bpassword%7D_channel=1", false)]
+    [InlineData("rtsp://192.0.2.1/user=%7Busername%7D_password=%7Busername%7D_channel=1", true)]
+    [InlineData("rtsp://192.0.2.1/user=%7Busername%7D_password=abc123_channel=1", true)]
+    [InlineData("rtsp://192.0.2.1/x%7Bpassword%7D/main", true)]
+    public void Only_a_placeholder_as_the_whole_value_of_a_path_login_of_its_kind_is_not_a_login(string address, bool holdsLogin)
+    {
+        Assert.Equal(holdsLogin, SecretRedactor.HoldsLogin(new Uri(address)));
+    }
+
+    [Theory]
+    [InlineData("rtsp://192.0.2.1:554/user=admin_password=abc123_channel=1_stream=0.sdp?real_stream")]
+    [InlineData("rtsp://192.0.2.1:554/user=admin&password=abc123&channel=1&stream=0.sdp")]
+    [InlineData("rtsp://192.0.2.1:554/user=admin;password=abc123;channel=1")]
+    [InlineData("rtsp://192.0.2.1:554/live;pwd=abc123/main")]
+    [InlineData("rtsp://192.0.2.1:554/user=admin_password=a_b@c%41_channel=1_stream=0.sdp")]
+    public void The_redactor_prints_neither_the_user_nor_the_password_of_a_path_login(string address)
+    {
+        string redacted = SecretRedactor.RedactAddress(address);
+
+        Assert.DoesNotContain("abc123", redacted, StringComparison.Ordinal);
+        Assert.DoesNotContain("a_b@c", redacted, StringComparison.Ordinal);
+        Assert.DoesNotContain("admin", redacted, StringComparison.Ordinal);
+        Assert.Contains("***", redacted, StringComparison.Ordinal);
     }
 }

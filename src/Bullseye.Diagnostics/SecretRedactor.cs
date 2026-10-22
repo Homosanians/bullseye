@@ -186,6 +186,14 @@ public static partial class SecretRedactor
             }
 
             int last = end > start ? text.LastIndexOf('@', end - 1, end - start) : -1;
+            if (last >= 0 && text.AsSpan(start, last - start).Contains('/') && text.AsSpan(start, last - start).Contains('='))
+            {
+                // A parameter ahead of the '@' in the path (user=admin_password=a@b_channel=1): a login
+                // written in the path whose password holds an '@', not a user info. The parameter's own
+                // value is masked in place, which takes the '@' with it; cutting here would leave the rest of the password.
+                last = -1;
+            }
+
             if (last >= 0)
             {
                 result.Append(text, copied, start - copied);

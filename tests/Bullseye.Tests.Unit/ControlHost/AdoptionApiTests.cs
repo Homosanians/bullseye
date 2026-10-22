@@ -27,7 +27,7 @@ public class AdoptionApiTests
     /// <summary>A camera that writes its login into the path of its stream addresses.</summary>
     private static readonly SimulatedCamera LoginInPath = SimulatedCamera.Cam1 with
     {
-        Profiles = [new SimulatedProfile("main", "Main stream", "H264", 1280, 720, 25, "live;password=sim-password/main")],
+        Profiles = [new SimulatedProfile("main", "Main stream", "H264", 1280, 720, 25, "live;secret=sim-password/main")],
     };
 
     internal sealed class Cameras
@@ -72,6 +72,7 @@ public class AdoptionApiTests
                     "192.0.2.67" => new SimulatedCameraHandler(new OnvifResponder(SimulatedCamera.SameLoginInLink, host!.Time)),
                     "192.0.2.68" => new SimulatedCameraHandler(new OnvifResponder(SimulatedCamera.OtherLoginInLink, host!.Time)),
                     "192.0.2.69" => new SimulatedCameraHandler(new OnvifResponder(SimulatedCamera.PlaceholderInLink, host!.Time)),
+                    string other when CameraReadDiagnosisTests.Cameras.TryGetValue(other, out SimulatedCamera? shaped) => new SimulatedCameraHandler(new OnvifResponder(shaped, host!.Time)),
                     "cam1.lan" => new SimulatedCameraHandler(new OnvifResponder(SimulatedCamera.Cam1, host!.Time)),
                     "mixed.lan" => new SimulatedCameraHandler(new OnvifResponder(SimulatedCamera.Cam1, host!.Time)),
                     "nowhere.lan" => new SimulatedCameraHandler(new OnvifResponder(SimulatedCamera.Cam1, host!.Time)),
@@ -664,6 +665,10 @@ public class AdoptionApiTests
         Assert.Equal((HttpStatusCode.UnprocessableEntity, "urn:bullseye:problem:camera-login-in-address"), (status, problem.GetProperty("type").GetString()));
         Assert.Equal(Bullseye.Control.Host.Api.AdoptionApi.LoginInAddressDetail, problem.GetProperty("detail").GetString());
         Assert.DoesNotContain("by hand", problem.GetProperty("detail").GetString()!, StringComparison.Ordinal);
+        JsonElement profile = problem.GetProperty("profiles")[0];
+        Assert.Equal(("main", "LoginInAddress"), (profile.GetProperty("token").GetString(), profile.GetProperty("reason").GetString()));
+        Assert.Contains("password parameter `secret`", profile.GetProperty("detail").GetString(), StringComparison.Ordinal);
+        Assert.Contains("rtsp://<camera>:8554/live;secret=…/main", profile.GetProperty("detail").GetString(), StringComparison.Ordinal);
         Assert.DoesNotContain(Password, text, StringComparison.Ordinal);
         Assert.Equal(0, Adoptions(host).Open);
     }
@@ -746,7 +751,8 @@ public class AdoptionApiTests
     [InlineData("rtsp://192.0.2.80/main?password=made-up-secret", null)]
     [InlineData("rtsp://192.0.2.80/main?user=admin&pwd=made-up-secret", "rtsp://192.0.2.80/main?user=%7Busername%7D&pwd=%7Bpassword%7D")]
     [InlineData("rtsp://192.0.2.80/live;password=made-up-secret/main", null)]
-    [InlineData("rtsp://192.0.2.80/user=admin&password=made-up-secret&channel=1.sdp", null)]
+    [InlineData("rtsp://192.0.2.80/user=admin&password=made-up-secret&channel=1.sdp", "rtsp://192.0.2.80/user=%7Busername%7D&password=%7Bpassword%7D&channel=1.sdp")]
+    [InlineData("rtsp://192.0.2.80/user=admin_secret=made-up-secret_channel=1.sdp", null)]
     [InlineData("rtsp://192.0.2.80/main#password=made-up-secret", null)]
     [InlineData("rtsp://admin:made-up-secret@192.0.2.80/main", "rtsp://192.0.2.80/main")]
     [InlineData("rtsp://192.0.2.80/main?channel=1&subtype=0", "rtsp://192.0.2.80/main?channel=1&subtype=0")]

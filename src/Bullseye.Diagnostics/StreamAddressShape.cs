@@ -81,6 +81,16 @@ public static partial class StreamAddressShape
         return kept.Length == 0 ? "?" : kept;
     }
 
+    /// <summary>
+    /// A SOAP fault code (<c>ter:InvalidArgVal</c>, <c>env:Receiver</c>) cut down to letters, <c>:</c>, <c>_</c> and <c>-</c>, at most
+    /// <paramref name="max"/> long: no digit, so nothing that reads as an address survives; "?" when nothing is left.
+    /// </summary>
+    public static string Code(string? text, int max = 64)
+    {
+        string kept = new([.. (text ?? string.Empty).Where(character => char.IsAsciiLetter(character) || character is ':' or '_' or '-').Take(max)]);
+        return kept.Length == 0 ? "?" : kept;
+    }
+
     /// <summary>The name of the first parameter in the text that <see cref="SecretRedactor"/> takes for a secret, made harmless by <see cref="Name"/>; null when there is none.</summary>
     public static string? FirstSecretName(string? text)
     {
@@ -125,7 +135,7 @@ public static partial class StreamAddressShape
         string masked = SecretRedactor.RedactAddress(path).Replace("***", Value, StringComparison.Ordinal);
         masked = LoginInPath().Replace(masked, "$1=" + Value);
         int at = masked.IndexOf('@', StringComparison.Ordinal);
-        return at < 0 ? masked : masked[..at] + Value;
+        return at < 0 ? masked : masked[..(masked.LastIndexOf('/', at) + 1)] + Value;
     }
 
     private static string KeyShape(string pair)

@@ -302,7 +302,7 @@ public sealed class OnvifCameraReader(OnvifConnector connect, TimeProvider time,
         return error.Failure switch
         {
             OnvifFailure.StreamAddressHoldsLogin => new SkippedProfile(token, ProfileSkip.LoginInAddress, $"profile {token}: {error.Check ?? "the stream address holds a login that cannot be taken out"}{shape}"),
-            OnvifFailure.Fault => new SkippedProfile(token, ProfileSkip.StreamUriRefused, $"GetStreamUri of profile {token} answered Fault {StreamAddressShape.Name(error.FaultCode, 64)}"),
+            OnvifFailure.Fault => new SkippedProfile(token, ProfileSkip.StreamUriRefused, $"GetStreamUri of profile {token} answered Fault {StreamAddressShape.Code(error.FaultCode)}"),
             OnvifFailure.HttpStatus => new SkippedProfile(token, ProfileSkip.StreamUriRefused, $"GetStreamUri of profile {token} answered HTTP {error.HttpStatus}"),
             OnvifFailure.LoginRejected => new SkippedProfile(token, ProfileSkip.StreamUriRefused, $"GetStreamUri of profile {token} answered HTTP 401"),
             OnvifFailure.UnreadableReply => new SkippedProfile(token, ProfileSkip.StreamUriUnreadable, $"the reply to GetStreamUri of profile {token} is not XML"),
@@ -316,7 +316,7 @@ public sealed class OnvifCameraReader(OnvifConnector connect, TimeProvider time,
     /// a raw '/', '?' or '#', or a placeholder in the camera's own text) is refused. A login in the
     /// path, as Xiongmai-style cameras write it, is taken out like one in the query.
     /// </summary>
-    private static (Uri Address, (string User, string Password)? Login) TakeLogin(Uri raw, Uri deviceService)
+    internal static (Uri Address, (string User, string Password)? Login) TakeLogin(Uri raw, Uri deviceService)
     {
         string written = raw.OriginalString;
         if (StreamLogin.MentionsPlaceholder(written))

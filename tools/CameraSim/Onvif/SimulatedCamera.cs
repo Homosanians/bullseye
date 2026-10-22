@@ -209,6 +209,33 @@ public sealed record SimulatedCamera(
     /// </summary>
     public static SimulatedCamera Https { get; } = Cam1 with { Name = "Sim https", Model = "H264 Https" };
 
+    /// <summary>
+    /// The port of <see cref="Dahua"/>: its own HTTPS port, like the HTTPS camera's, made at start with the
+    /// same self-signed certificates. It does not follow the first port.
+    /// </summary>
+    public const int DahuaPort = 8444;
+
+    /// <summary>
+    /// A Dahua-shaped camera (the shape Amcrest and Lorex units share): ONVIF over HTTPS, one H.265 main
+    /// profile named as Dahua names them, and a <c>cam/realmonitor</c> stream address with the query
+    /// Dahua writes. The stream path is served by mediamtx.yml (its query is not part of a path there).
+    /// </summary>
+    public static SimulatedCamera Dahua { get; } = new("Sim dahua", "Dahua", "DH-IPC-SIM-H265", User, Secret,
+    [
+        new SimulatedProfile("MediaProfile00000", "MediaProfile_Channel1_MainStream", "H265", 1280, 720, 25, "cam/realmonitor?channel=1&subtype=0&unicast=true&proto=Onvif"),
+    ]);
+
+    /// <summary>
+    /// A cheap unit of the Xiongmai (XMeye) kind, as one reads on the net: ONVIF on <see cref="MovedPort"/>'s kind of
+    /// port, and a stream address that writes its login into the path, <c>user=…_password=…_channel=1_stream=0.sdp?real_stream</c>.
+    /// The login is the simulator's own and protects nothing; nothing serves the address (the unit tests read it).
+    /// </summary>
+    public static SimulatedCamera NvtPathLogin { get; } = new("NVT", "H264", "IPC_SIM_XM", User, Secret,
+    [
+        new SimulatedProfile("000", "Main", "H264", 1280, 720, 25, $"user={User}_password={Secret}_channel=1_stream=0.sdp?real_stream"),
+        new SimulatedProfile("001", "Sub", "H264", 640, 360, 25, $"user={User}_password={Secret}_channel=1_stream=1.sdp?real_stream"),
+    ]);
+
     /// <summary>Which camera answers on which port of the simulator.</summary>
     public static IReadOnlyDictionary<int, SimulatedCamera> ByPort { get; } = new Dictionary<int, SimulatedCamera>
     {
