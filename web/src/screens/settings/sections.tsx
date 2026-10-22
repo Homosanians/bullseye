@@ -276,12 +276,16 @@ export function RetentionRows({
   scope,
   layer,
   strategy = 'days',
+  cameraId,
 }: {
   scope: SettingsScope;
   layer: Layer;
   strategy?: RetentionStrategy;
+  cameraId?: string;
 }) {
-  if (strategy === 'space') return <AutomaticRetentionRows scope={scope} layer={layer} />;
+  if (strategy === 'space') {
+    return <AutomaticRetentionRows scope={scope} layer={layer} cameraId={cameraId} />;
+  }
   return <FixedDaysRows scope={scope} layer={layer} />;
 }
 

@@ -21,14 +21,14 @@ export function shareAtPoint(position: number, start: number, size: number): num
   return clampShare(((position - start) / size) * 100);
 }
 
-/** The share after a key, or null for a key that does nothing. Right and down move the boundary on. */
+/** The share after a key, or null for a key that does nothing. Right and up raise the share, as in any slider. */
 export function shareAfterKey(share: number, key: string): number | null {
   switch (key) {
     case 'ArrowRight':
-    case 'ArrowDown':
+    case 'ArrowUp':
       return clampShare(share + SPLIT_STEP);
     case 'ArrowLeft':
-    case 'ArrowUp':
+    case 'ArrowDown':
       return clampShare(share - SPLIT_STEP);
     case 'Home':
       return SPLIT_MIN;
@@ -76,7 +76,7 @@ export function SplitControl({
   className,
 }: SplitControlProps) {
   const bar = useRef<HTMLDivElement>(null);
-  const dragging = useRef(false);
+  const dragging = useRef<number | null>(null);
 
   const horizontal = () => {
     if (compact) return true;
@@ -106,22 +106,26 @@ export function SplitControl({
       className={cx(styles.split, compact && styles.compact, className)}
       style={{ '--share': `${value}%` } as CSSProperties}
       onPointerDown={(event) => {
-        if (event.button !== 0) return;
-        dragging.current = true;
+        if (event.button !== 0 || !event.isPrimary) return;
+        dragging.current = event.pointerId;
         event.currentTarget.setPointerCapture(event.pointerId);
         move(event);
       }}
       onPointerMove={(event) => {
-        if (dragging.current) move(event);
+        if (dragging.current === event.pointerId && event.isPrimary) move(event);
       }}
       onPointerUp={(event) => {
-        dragging.current = false;
+        if (dragging.current !== event.pointerId) return;
+        dragging.current = null;
         if (event.currentTarget.hasPointerCapture(event.pointerId)) {
           event.currentTarget.releasePointerCapture(event.pointerId);
         }
       }}
-      onPointerCancel={() => {
-        dragging.current = false;
+      onPointerCancel={(event) => {
+        if (dragging.current === event.pointerId) dragging.current = null;
+      }}
+      onLostPointerCapture={() => {
+        dragging.current = null;
       }}
     >
       <div className={cx(styles.block, styles.first)}>

@@ -11,6 +11,7 @@ export const CAMERA_COLORS = 8;
 const HIGH = 'var(--color-quality-high)';
 const LOW = 'var(--color-quality-low)';
 const OTHER = 'var(--color-usage-other)';
+const OTHERS = 'var(--color-usage-others)';
 
 export interface SegmentOptions {
   view: StorageView;
@@ -78,7 +79,7 @@ export function storageSegments(storage: StorageHealth, options: SegmentOptions)
         key: 'cameras-others',
         label: 'Others',
         value: main + sub,
-        color: OTHER,
+        color: OTHERS,
         detail: `${rest.length} cameras. High quality ${options.format(main)}, low quality ${options.format(sub)}`,
       });
     }

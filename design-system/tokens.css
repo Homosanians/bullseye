@@ -81,7 +81,8 @@
   --color-usage-free: #d9dbde;            /* free space under the limit */
   --color-usage-beyond: #eeeff1;          /* space the limit keeps free */
   --color-usage-marker: #212327;          /* the limit line */
-  --color-usage-other: #8e9196;           /* other data, and the cameras grouped as Others */
+  --color-usage-other: #8e9196;           /* other data on the volume */
+  --color-usage-others: #b8bbc0;          /* the cameras grouped as Others */
   --color-quality-high: #006fff;          /* high quality (main stream) */
   --color-quality-high-event: #0049a8;    /* the same hue, darker: high quality event footage */
   --color-quality-low: #46c7ff;           /* low quality (sub stream) */

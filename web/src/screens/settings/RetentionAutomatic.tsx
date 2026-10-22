@@ -143,6 +143,13 @@ function BalanceSetting({
             }}
           />
           {global && <Estimates preview={preview} share={share} />}
+          {!global && preview !== null && (
+            <p className={styles.estimateLine}>
+              {preview.high !== null && preview.low !== null
+                ? `High quality about ${formatHistory(preview.high)} · Low quality about ${formatHistory(preview.low)}`
+                : 'Estimating…'}
+            </p>
+          )}
         </div>
       )}
     </SettingRow>
@@ -300,6 +307,28 @@ function HistoryTable({ streams }: { streams: readonly StreamEstimate[] }) {
   );
 }
 
+/** A camera's streams from the box's health, read once: its estimate line is worked out from them. */
+function useOwnStreams(cameraId: string | undefined): readonly StreamEstimate[] | null {
+  const api = useApi();
+  const [streams, setStreams] = useState<readonly StreamEstimate[] | null>(null);
+  useEffect(() => {
+    if (cameraId === undefined) return;
+    let alive = true;
+    api.getHealth().then(
+      (health) => {
+        if (alive && health.storage?.strategy === 'space') {
+          setStreams(health.storage.streams.filter((stream) => stream.cameraId === cameraId));
+        }
+      },
+      () => undefined,
+    );
+    return () => {
+      alive = false;
+    };
+  }, [api, cameraId]);
+  return streams;
+}
+
 /**
  * The automatic retention's rows: the slider, under it for the whole box the
  * estimate and each camera's history, and the optional age limit. On a camera only its own
@@ -309,13 +338,21 @@ export function AutomaticRetentionRows({
   scope,
   layer,
   health = null,
+  cameraId,
 }: {
   scope: SettingsScope;
   layer: Layer;
   health?: Health | null;
+  /** On a camera's layer: the camera, whose own streams give its estimate line. */
+  cameraId?: string;
 }) {
+  const ownStreams = useOwnStreams(layer === 'camera' ? cameraId : undefined);
   const streams =
-    layer === 'global' && health?.storage?.strategy === 'space' ? health.storage.streams : null;
+    layer === 'global'
+      ? health?.storage?.strategy === 'space'
+        ? health.storage.streams
+        : null
+      : ownStreams;
   const ids = useMemo(
     () => [...new Set((streams ?? []).map((stream) => stream.cameraId))].sort(),
     [streams],

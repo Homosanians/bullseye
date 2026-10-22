@@ -475,6 +475,12 @@
   opacity: 0.55;
 }
 
+.estimateLine {
+  margin: var(--space-1) 0 0;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+}
+
 .retentionNote {
   display: flex;
   align-items: center;

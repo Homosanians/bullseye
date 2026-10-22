@@ -131,7 +131,7 @@ test('by camera: past six the rest are grouped as Others, and the colours cycle'
   const others = segments.find((s) => s.key === 'cameras-others');
   // cam7 to cam9: main 30, 20, 10 and three sub streams of 1.
   expect(others?.value).toBe(63 * GB);
-  expect(others?.color).toBe('var(--color-usage-other)');
+  expect(others?.color).toBe('var(--color-usage-others)');
   expect(others?.detail).toBe('3 cameras. High quality 60 GB, low quality 3 GB');
 });
 
@@ -164,4 +164,15 @@ test('the oldest footage is the earliest start over all streams', () => {
     ]),
   ).toBe('2026-10-19T10:00:00Z');
   expect(oldestFootage([stream('a', 'main', 1)])).toBeNull();
+});
+
+test('with every total zero the bar still has its segments, all empty but free', () => {
+  const empty = { ...storage([stream('a', 'main', 0), stream('a', 'sub', 0)], 0), limitBytes: 0 };
+
+  for (const view of ['quality', 'camera'] as const) {
+    const segments = storageSegments(empty, { view, names, format });
+    expect(segments.length).toBeGreaterThan(0);
+    expect(segments.every((s) => s.value === 0)).toBe(true);
+    expect(segments.every((s) => Number.isFinite(s.value))).toBe(true);
+  }
 });

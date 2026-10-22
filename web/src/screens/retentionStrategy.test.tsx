@@ -230,6 +230,7 @@ test('a camera overrides the share and the age limit, and the days it does not u
   expect(within(form).queryByRole('spinbutton', { name: 'Total days' })).toBeNull();
   const share = slider(form);
   expect(value(share)).toBe('30');
+  expect(await within(form).findByText(/^High quality about .* · Low quality about /)).toBeVisible();
   expect(share).toHaveAccessibleDescription(expect.stringContaining('Follows the global setting'));
 
   nudge(share, 'ArrowRight', 8);
