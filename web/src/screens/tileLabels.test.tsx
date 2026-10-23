@@ -129,8 +129,8 @@ describe('what draws attention to a tile', () => {
 
   test('a setting the box does not know is the default', () => {
     expect(asLabelMode('hover')).toBe('hover');
-    expect(asLabelMode('sometimes')).toBe('always');
-    expect(asLabelMode(undefined)).toBe('always');
+    expect(asLabelMode('sometimes')).toBe('hover');
+    expect(asLabelMode(undefined)).toBe('hover');
   });
 });
 

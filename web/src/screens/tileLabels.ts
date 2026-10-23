@@ -16,7 +16,7 @@ import { useCallback, useEffect, useReducer, useRef } from 'react';
 
 export const LABEL_MODES = ['always', 'hover', 'off'] as const;
 export type LabelMode = (typeof LABEL_MODES)[number];
-export const DEFAULT_LABELS: LabelMode = 'always';
+export const DEFAULT_LABELS: LabelMode = 'hover';
 
 /** How long a tap on a touch screen shows the name. */
 export const TAP_SHOW_MS = 3000;

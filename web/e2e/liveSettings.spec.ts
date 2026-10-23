@@ -147,7 +147,9 @@ for (const width of [1280, 375]) {
   });
 }
 
-test('seamless tiles from Settings close the live grid up', async ({ page }) => {
+test('seamless tiles turned off from Settings put the gaps back in the live grid', async ({
+  page,
+}) => {
   await page.goto('./#/settings/general');
   await page.getByRole('switch', { name: 'Seamless tiles' }).click();
   await page.getByRole('button', { name: 'Save' }).click();
@@ -163,7 +165,6 @@ test('seamless tiles from Settings close the live grid up', async ({ page }) => 
   const fifth = await tiles.nth(4).boundingBox();
   if (!first || !second || !fifth) throw new Error('fewer tiles than expected');
 
-  expect(second.x - (first.x + first.width)).toBeCloseTo(0, 0);
-  expect(fifth.y - (first.y + first.height)).toBeCloseTo(0, 0);
-  await expect(tiles.nth(0)).toHaveCSS('border-radius', '0px');
+  expect(second.x - (first.x + first.width)).toBeCloseTo(8, 0);
+  expect(fifth.y - (first.y + first.height)).toBeCloseTo(8, 0);
 });

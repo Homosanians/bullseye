@@ -516,7 +516,9 @@ test('the switch to main is made once per zoom: going to Playback and back while
 });
 
 test('the minimap keeps the picture’s shape, a tall one too, sized by its longer side', async () => {
-  await renderZoom();
+  await renderZoom(async (client) => {
+    await client.updateSettings({ values: { 'liveview.fit': 'contain' } });
+  });
   for (const video of layer().querySelectorAll('video')) {
     Object.defineProperty(video, 'videoWidth', { configurable: true, value: 360 });
     Object.defineProperty(video, 'videoHeight', { configurable: true, value: 640 });
