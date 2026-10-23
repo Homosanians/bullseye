@@ -253,6 +253,18 @@
   min-height: calc(var(--size-control) + 5 * var(--size-list-row) + 6 * var(--space-2));
 }
 
+/* The list menu standing above its control: room for the list over the control. */
+.menuDemo {
+  display: flex;
+  align-items: flex-end;
+  min-height: calc(5 * var(--size-list-row) + 2 * var(--space-4));
+}
+
+.menuDemoAnchor {
+  position: relative;
+  display: inline-flex;
+}
+
 /* ---------- Session gate and sign-in ---------- */
 .gate {
   display: flex;
@@ -1793,6 +1805,114 @@
   outline-offset: -2px;
 }
 
+/* A control-bar button with a menu above it: the button, its small chevron and the list. */
+.menuGroup {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+/* Buttons that show text (a step, a speed) are as wide as the text needs. */
+.stageButton[data-text] {
+  width: auto;
+  min-width: var(--size-control);
+  padding: 0 var(--space-1);
+  -webkit-touch-callout: none;
+  user-select: none;
+}
+
+.menuChevron {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--space-4);
+  height: var(--size-control);
+  margin-left: calc(-1 * var(--space-1));
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-text-on-inverse);
+  opacity: 0.7;
+  cursor: pointer;
+}
+
+.menuChevron:hover,
+.menuChevron[aria-expanded='true'] {
+  background: var(--color-surface-inverse-soft);
+  opacity: 1;
+}
+
+.menuChevron:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: -2px;
+}
+
+/* A finger opens the menu by a long press; the chevron is for the pointer. */
+@media (pointer: coarse) {
+  .menuChevron {
+    display: none;
+  }
+
+  .scrollerJump {
+    min-height: var(--size-control);
+  }
+}
+
+/* The shortcuts panel: above the bar, in the surface of the zoom panel. */
+.shortcutsPanel {
+  position: absolute;
+  z-index: 4;
+  right: 0;
+  bottom: calc(100% + var(--space-2));
+  padding: var(--space-2) var(--space-3);
+  border: var(--border-width) solid var(--color-surface-inverse-soft);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-inverse);
+  color: var(--color-text-on-inverse);
+  white-space: nowrap;
+}
+
+.shortcutsTitle {
+  margin: 0 0 var(--space-1);
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-bold);
+}
+
+.shortcutsList {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+}
+
+.shortcutsRow {
+  display: grid;
+  grid-template-columns: 7rem auto;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.shortcutsRow dt,
+.shortcutsRow dd {
+  margin: 0;
+}
+
+.shortcutsRow dt {
+  display: flex;
+  gap: var(--space-1);
+}
+
+.shortcutsKey {
+  min-width: var(--space-5);
+  padding: 0 var(--space-1);
+  border: var(--border-width) solid var(--color-text-on-inverse);
+  border-radius: var(--radius-control);
+  font: inherit;
+  font-size: var(--font-size-sm);
+  text-align: center;
+}
+
 /* --- Time scroller --- */
 
 .scroller {
@@ -1879,6 +1999,47 @@
 .scrollerLive[aria-pressed='true'] {
   background: var(--color-accent);
   color: var(--color-text-on-accent);
+}
+
+/* Back to live, and beside it the jumps to the recording after and before the moment. */
+.scrollerJumps {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+}
+
+.scrollerJump {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  max-width: 100%;
+  min-height: var(--size-chip);
+  padding: 0 var(--space-2);
+  border: var(--border-width) solid var(--color-border-control);
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-text-primary);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-bold);
+  line-height: var(--line-height-sm);
+  text-align: left;
+  cursor: pointer;
+}
+
+.scrollerJump:hover {
+  background: var(--color-surface-menu-active);
+}
+
+.scrollerJumpText {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.scrollerJumpTime {
+  font-weight: var(--font-weight-regular);
+  font-variant-numeric: tabular-nums;
 }
 
 .scrollerScale {
@@ -2338,6 +2499,8 @@
   }
 
   .liveStagedPage .stageBar {
+    /* Above the scroller (11), so that the menus that open from the bar are not under it. */
+    z-index: 12;
     background: color-mix(in srgb, var(--color-surface-inverse) 72%, transparent);
   }
 
@@ -2406,9 +2569,16 @@
   display: none;
 }
 
-.scroller[data-horizontal] .scrollerLive {
+.scroller[data-horizontal] .scrollerJumps {
   grid-area: live;
+  flex-direction: row;
+  align-items: center;
   align-self: center;
+}
+
+/* On its side there is room for the time only; the name is in the accessible name. */
+.scroller[data-horizontal] .scrollerJumpWord {
+  display: none;
 }
 
 .scroller[data-horizontal] .scrollerScale {

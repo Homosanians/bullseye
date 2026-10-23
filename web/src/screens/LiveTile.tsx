@@ -24,6 +24,7 @@ import { focusIsFree } from './focusFree';
 import styles from './screens.module.css';
 import type { LoadedCoverage } from './nextFootage';
 import { PlaybackControls } from './PlaybackControls';
+import type { Neighbours } from './stepping';
 import { useTime, type PlaybackView } from './playback';
 import { holdFrame, StageControls, type StagePause, type StageQuality } from './StageControls';
 import { ZoneClock } from './zoneClock';
@@ -119,6 +120,10 @@ export interface StagePlayback {
   coverage: LoadedCoverage | null;
   /** The viewer chose LQ or HQ for the recording. */
   onQuality: (role: StreamRole) => void;
+  /** The recordings before and after the moment, for the N and P keys. */
+  neighbours: Neighbours | null;
+  /** Back to live, for the L key. */
+  onLive: () => void;
 }
 
 export interface TileStage {
@@ -910,6 +915,8 @@ export function LiveTile({
           playback={playback.view}
           coverage={playback.coverage}
           fallbackAt={playback.at}
+          neighbours={playback.neighbours}
+          onLive={playback.onLive}
           streams={streams ?? []}
           zoom={zoomStore}
           onQuality={playback.onQuality}

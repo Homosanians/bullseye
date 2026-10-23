@@ -481,25 +481,6 @@ test('quick picks in a row end on the last one: the echoes of the older ones see
   expect(seek).toHaveBeenLastCalledWith(last);
 });
 
-test('the speed goes 1×, 2×, 4× and is kept for the player', async () => {
-  const user = userEvent.setup();
-  const setRate = vi.spyOn(RecordedPlayer.prototype, 'setRate');
-  window.location.hash = `#/live/gate?at=${NOW - 3 * HOUR}`;
-  renderRoute();
-  const bar = await screen.findByRole('toolbar', { name: 'Controls of Gate' });
-
-  await user.click(within(bar).getByRole('button', { name: 'Playback speed, 1×' }));
-  expect(within(bar).getByRole('button', { name: 'Playback speed, 2×' })).toHaveTextContent('2×');
-  expect(setRate).toHaveBeenLastCalledWith(2);
-  await user.click(within(bar).getByRole('button', { name: 'Playback speed, 2×' }));
-  expect(setRate).toHaveBeenLastCalledWith(4);
-  await user.click(within(bar).getByRole('button', { name: 'Playback speed, 4×' }));
-  expect(setRate).toHaveBeenLastCalledWith(1);
-  await waitFor(() => {
-    expect(screen.getByRole('status')).toHaveTextContent('Gate: speed 1×.');
-  });
-});
-
 test('the bar skips ten seconds either way and plays and pauses', async () => {
   const user = userEvent.setup();
   const seek = vi.spyOn(RecordedPlayer.prototype, 'seek');
@@ -533,7 +514,7 @@ test('every control of the bar can be reached with Tab, in the order it reads', 
     });
 
     const stops: string[] = [];
-    for (let step = 0; step < 6; step++) {
+    for (let step = 0; step < 7; step++) {
       await user.tab();
       stops.push(document.activeElement?.getAttribute('aria-label') ?? '');
     }
@@ -543,6 +524,7 @@ test('every control of the bar can be reached with Tab, in the order it reads', 
       'Back 10 seconds',
       'Forward 10 seconds',
       'Playback speed, 1×',
+      'Keyboard shortcuts',
       'Zoom',
       'High quality (main stream)',
       'Full screen',

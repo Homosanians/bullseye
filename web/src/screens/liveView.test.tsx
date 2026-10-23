@@ -408,6 +408,41 @@ function forgetFrames() {
   Reflect.deleteProperty(document, 'fullscreenEnabled');
 }
 
+test('Space pauses and resumes the large view, and L resumes a pause', async () => {
+  frameToCopy();
+  try {
+    const user = userEvent.setup({ delay: null });
+    const { gatePlays } = renderRoute();
+    await gatePlays();
+    await user.click(screen.getByRole('button', { name: 'Show Gate large' }));
+    const bar = await screen.findByRole('toolbar', { name: 'Controls of Gate' });
+    const slider = within(screen.getByRole('region', { name: 'Time' })).getByRole('slider');
+
+    await user.keyboard(' ');
+    await within(bar).findByText('Paused');
+    expect(slider.getAttribute('aria-valuetext')).toMatch(/^Paused at /);
+    expect(within(bar).getByRole('button', { name: 'Play' })).toHaveAttribute(
+      'title',
+      'Play (Space)',
+    );
+
+    await user.keyboard(' ');
+    expect(within(bar).queryByText('Paused')).not.toBeInTheDocument();
+    expect(slider.getAttribute('aria-valuetext')).toMatch(/^Live, /);
+
+    // L is Back to live: it resumes a pause, and does nothing while the picture plays.
+    await user.keyboard('l');
+    expect(within(bar).queryByText('Paused')).not.toBeInTheDocument();
+    await user.keyboard(' ');
+    await within(bar).findByText('Paused');
+    await user.keyboard('l');
+    expect(within(bar).queryByText('Paused')).not.toBeInTheDocument();
+    expect(window.location.hash).toBe('#/live/gate');
+  } finally {
+    forgetFrames();
+  }
+});
+
 test('the control bar works from the keyboard: pause, LQ/HQ and full screen', async () => {
   frameToCopy();
   Object.defineProperty(document, 'fullscreenEnabled', { configurable: true, value: true });

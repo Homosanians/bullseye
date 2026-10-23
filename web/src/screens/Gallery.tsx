@@ -18,6 +18,7 @@ import { Modal, ModalActions } from '../components/Modal';
 import { RadioGroup } from '../components/Radio';
 import { SearchField } from '../components/SearchField';
 import { SegmentedControl } from '../components/SegmentedControl';
+import { ListMenu } from '../components/ListMenu';
 import { Select } from '../components/Select';
 import { Slider } from '../components/Slider';
 import { StatusDot } from '../components/StatusDot';
@@ -114,6 +115,26 @@ function BaseGallery() {
                 { value: 'fifth', label: 'Fifth stream (320×180)' },
               ]}
             />
+          </div>
+        </Card>
+
+        <Card title="List menu, above" icon={SlidersHorizontal}>
+          <div className={styles.menuDemo}>
+            <span className={styles.menuDemoAnchor}>
+              <Button>Playback speed, 2×</Button>
+              <ListMenu
+                label="Playback speed"
+                value="2"
+                options={[
+                  { value: '0.5', label: '0.5×' },
+                  { value: '1', label: '1×' },
+                  { value: '2', label: '2×' },
+                  { value: '4', label: '4×' },
+                ]}
+                onChoose={() => undefined}
+                onClose={() => undefined}
+              />
+            </span>
           </div>
         </Card>
 

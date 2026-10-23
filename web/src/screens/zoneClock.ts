@@ -179,6 +179,11 @@ export class ZoneClock {
     return this.clockFormat.format(ms);
   }
 
+  /** `9:00 AM`: a moment to the minute, for a button's label. */
+  minute(ms: number): string {
+    return this.minuteFormat.format(ms);
+  }
+
   /** `Tue, Oct 13, 2026, 9:00:05 AM EDT`: what a moment is, told apart from the same clock time an hour later on the day the clocks go back. */
   full(ms: number): string {
     return this.fullFormat.format(ms);

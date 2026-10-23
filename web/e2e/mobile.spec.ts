@@ -316,6 +316,24 @@ test.describe('on the smallest phone, 360 x 740', () => {
       await expectScreenFits(page, screen);
     }
   });
+
+  test('the Playback bar, with its menus’ buttons and the question mark, stays inside the picture', async ({
+    page,
+  }) => {
+    await page.goto(`./#/live/gate?at=${Date.now() - 3 * 3_600_000}`);
+    const bar = page.getByRole('toolbar', { name: 'Controls of Gate' });
+    await expect(bar).toBeVisible();
+    const picture = await page.locator('figure[data-device="gate"]').boundingBox();
+    if (!picture) throw new Error('no picture');
+    for (const button of await bar.getByRole('button').all()) {
+      const box = await button.boundingBox();
+      if (!box) continue;
+      expect(box.x).toBeGreaterThanOrEqual(picture.x);
+      expect(box.x + box.width).toBeLessThanOrEqual(picture.x + picture.width + 0.5);
+      expect(box.y + box.height).toBeLessThanOrEqual(picture.y + picture.height + 0.5);
+    }
+    await expectNoSidewaysScroll(page, 'playback bar at 360 px');
+  });
 });
 
 test('on a touch screen every button, link and field on the main screens is at least 44 px', async ({
@@ -383,4 +401,81 @@ test('the View options open as a sheet, with a 48 px button and no sideways scro
   await sheet.getByRole('radio', { name: 'Off' }).check({ force: true });
   await sheet.getByRole('button', { name: 'Close' }).tap();
   await expect(sheet).toHaveCount(0);
+});
+
+test('in Playback a long press on a step or the speed opens its menu above, and a tap on a row picks', async ({
+  page,
+}) => {
+  await page.goto(`./#/live/gate?at=${Date.now() - 3 * 3_600_000}`);
+  const bar = page.getByRole('toolbar', { name: 'Controls of Gate' });
+  await expect(bar).toBeVisible();
+  const view = page.viewportSize();
+  if (!view) throw new Error('no viewport');
+  const longPress = async (locator: ReturnType<typeof bar.getByRole>) => {
+    const touch = { pointerType: 'touch', isPrimary: true, bubbles: true };
+    await locator.dispatchEvent('pointerdown', touch);
+    await page.waitForTimeout(700);
+    await locator.dispatchEvent('pointerup', touch);
+  };
+
+  const back = bar.getByRole('button', { name: 'Back 10 seconds' });
+  await longPress(back);
+  const menu = page.getByRole('menu', { name: 'Back step' });
+  await expect(menu).toBeVisible();
+  const menuBox = await menu.boundingBox();
+  const backBox = await back.boundingBox();
+  if (!menuBox || !backBox) throw new Error('no boxes');
+  expect(menuBox.y + menuBox.height).toBeLessThanOrEqual(backBox.y + 1);
+  expect(menuBox.x).toBeGreaterThanOrEqual(0);
+  expect(menuBox.x + menuBox.width).toBeLessThanOrEqual(view.width);
+  // The rows are finger-sized.
+  for (const row of await menu.getByRole('menuitemradio').all()) {
+    expect((await row.boundingBox())?.height).toBeGreaterThanOrEqual(36);
+  }
+  await expectNoSidewaysScroll(page, 'playback, step menu open');
+  // The long press pressed nothing.
+  await expect(page).toHaveURL(/#\/live\/gate\?at=\d+$/);
+  const before = Number(new URL(page.url()).hash.split('at=')[1]);
+
+  await menu.getByRole('menuitemradio', { name: '30 s' }).tap();
+  await expect(menu).toHaveCount(0);
+  await expect(bar.getByRole('button', { name: 'Back 30 seconds' })).toBeVisible();
+  await expect
+    .poll(() => Number(new URL(page.url()).hash.split('at=')[1]))
+    .toBeLessThan(before - 20_000);
+
+  const speed = bar.getByRole('button', { name: 'Playback speed, 1×' });
+  await longPress(speed);
+  const speeds = page.getByRole('menu', { name: 'Playback speed' });
+  await expect(speeds).toBeVisible();
+  const speedsBox = await speeds.boundingBox();
+  if (!speedsBox) throw new Error('no box');
+  expect(speedsBox.x + speedsBox.width).toBeLessThanOrEqual(view.width);
+  await speeds.getByRole('menuitemradio', { name: '8×' }).tap();
+  await expect(bar.getByRole('button', { name: 'Playback speed, 8×' })).toBeVisible();
+});
+
+test.describe('a phone held sideways', () => {
+  test.use({ viewport: { width: 844, height: 390 } });
+
+  test('the speed menu opens above the scroller and a tap on 2× picks it', async ({ page }) => {
+    await page.goto(`./#/live/gate?at=${Date.now() - 3 * 3_600_000}`);
+    const bar = page.getByRole('toolbar', { name: 'Controls of Gate' });
+    await expect(bar).toBeVisible();
+    await bar.getByRole('button', { name: 'Playback speed, 1×' }).tap();
+    const menu = page.getByRole('menu', { name: 'Playback speed' });
+    await expect(menu).toBeVisible();
+
+    // The row is the top thing at its own centre: nothing (the scroller) is drawn over it.
+    const two = menu.getByRole('menuitemradio', { name: '2×' });
+    const covered = await two.evaluate((row) => {
+      const box = row.getBoundingClientRect();
+      const top = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+      return !row.contains(top);
+    });
+    expect(covered).toBe(false);
+
+    await two.tap();
+    await expect(bar.getByRole('button', { name: 'Playback speed, 2×' })).toBeVisible();
+  });
 });

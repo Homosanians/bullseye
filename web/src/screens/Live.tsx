@@ -18,6 +18,7 @@ import { preparesMain, streamFor, useLiveSettings } from './liveQuality';
 import { LiveTile } from './LiveTile';
 import type { LoadedCoverage } from './nextFootage';
 import { usePlayback } from './playback';
+import { useNeighbours } from './useNeighbours';
 import { useIdle } from './useIdle';
 import { isUnreachable } from './deviceLook';
 import styles from './screens.module.css';
@@ -215,6 +216,14 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
         window.location.replace(liveHref(stagedId, atMs));
       }
     },
+  });
+  const neighbours = useNeighbours({
+    time: playback.time,
+    fallbackAt: addressAt,
+    coverage: held,
+    deviceId: stagedId,
+    roles: stagedRoles,
+    active: addressAt !== null,
   });
   useEffect(() => {
     if (addressAt === null) playbackPushed.current = false;
@@ -510,6 +519,8 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
                         }
                         onPlayAt={playback.seek}
                         onLive={goLive}
+                        neighbours={neighbours}
+                        onJump={playback.jump}
                         onCoverage={setHeld}
                         zoom={zoom}
                         onZoom={setZoom}
@@ -576,6 +587,8 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
                                 at: addressAt,
                                 view: playback,
                                 coverage: held,
+                                neighbours,
+                                onLive: goLive,
                                 onQuality: (next) => {
                                   setRecordedQuality((previous) => ({
                                     ...previous,
