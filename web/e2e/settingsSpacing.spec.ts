@@ -48,7 +48,7 @@ async function audit(page: Page): Promise<Finding[]> {
       for (const child of container.children) {
         if ((child as HTMLElement).offsetHeight === 0) continue;
         if (child.tagName === 'P' && !child.hasAttribute('data-setting-note')) {
-          found.push({ where, problem: `bare <p> "${child.textContent?.slice(0, 30)}"` });
+          found.push({ where, problem: `bare <p> "${child.textContent.slice(0, 30)}"` });
         }
         if (previous) {
           const gap = Math.round(
@@ -57,7 +57,7 @@ async function audit(page: Page): Promise<Finding[]> {
           if (gap !== 16) {
             found.push({
               where,
-              problem: `gap ${gap} px before "${child.textContent?.slice(0, 30)}"`,
+              problem: `gap ${gap} px before "${child.textContent.slice(0, 30)}"`,
             });
           }
         }

@@ -6,6 +6,7 @@ import { createApiClient, type Fetch } from '../api/client';
 import { ApiContext } from '../api/context';
 import { createMockControlPlane, type MockControlPlane } from '../api/mock';
 import { PROBLEM_VALIDATION, type Health } from '../api/types';
+import { getResetButton, resetButton } from '../test/settingReset';
 import { applyThemeChoice } from '../theme';
 import { Settings } from './Settings';
 
@@ -81,7 +82,6 @@ const recording = () => screen.findByRole('form', { name: 'Recording' });
 const general = () => screen.findByRole('form', { name: 'General' });
 const DAYS = 'Total days';
 const PERCENT = 'Space limit (% of the disk)';
-const RESET_DAYS = 'Reset to default (30 days): Total days';
 
 type User = ReturnType<typeof userEvent.setup>;
 
@@ -187,7 +187,7 @@ test('a default shows no caption; it is read out with the control', async () => 
   expect(days).toHaveValue(30);
   expect(days).toHaveAccessibleDescription(expect.stringContaining('Default value.'));
   expect(within(form).queryByText('Default')).not.toBeInTheDocument();
-  expect(within(form).queryByRole('button', { name: /^Reset to default/ })).toBeNull();
+  expect(resetButton(form, DAYS)).toBeNull();
   // Nothing is unsaved, so there is no save bar.
   expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
 });
@@ -200,11 +200,100 @@ test('a value set here shows only the link back to the default, with the default
   await save(user);
   await screen.findByText('Settings saved');
 
-  const reset = within(form).getByRole('button', { name: RESET_DAYS });
-  expect(reset).toHaveTextContent('Reset to default (30 days)');
+  const reset = getResetButton(form, DAYS, 'Reset to default: 30 days');
+  expect(reset).toHaveAccessibleName('Reset to default: 30 days');
+  expect(reset).toHaveAttribute('title', 'Reset to default: 30 days');
+  expect(reset).toHaveTextContent('');
   expect(days).toHaveAccessibleDescription(expect.stringContaining('Set here.'));
   expect(within(form).queryByText('Set here')).not.toBeInTheDocument();
 });
+
+test('a value equal to the default shows no reset, edited or stored', async () => {
+  const user = userEvent.setup();
+  const box = createMockControlPlane(Date.now(), { retentionStrategy: 'days' });
+  await createApiClient({ fetch: box.fetch }).updateSettings({
+    values: { 'retention.total_days': 30 },
+  });
+  renderSettings(undefined, box);
+  const form = await retention();
+  const days = within(form).getByRole('spinbutton', { name: DAYS });
+
+  // Stored, but equal to the default: nothing to reset.
+  expect(days).toHaveValue(30);
+  expect(resetButton(form, DAYS)).toBeNull();
+
+  // A different value shows it; typing the default back hides it again.
+  await type(user, form, DAYS, '14');
+  expect(getResetButton(form, DAYS, 'Reset to default: 30 days')).toBeInTheDocument();
+  await type(user, form, DAYS, '30');
+  expect(resetButton(form, DAYS)).toBeNull();
+});
+
+test('the reset sits right after the label and its info tip, and clicking it clears the value', async () => {
+  const user = userEvent.setup();
+  renderSettings();
+  const form = await retention();
+  await type(user, form, DAYS, '14');
+  await save(user);
+  await screen.findByText('Settings saved');
+
+  const reset = getResetButton(form, DAYS);
+  const labelLine = reset.parentElement as HTMLElement;
+  const children = Array.from(labelLine.children);
+  const tip = within(labelLine).getByRole('button', { name: `More about ${DAYS}` });
+  expect(children.indexOf(reset)).toBe(children.indexOf(tip.parentElement as HTMLElement) + 1);
+  expect(labelLine.querySelector('label')).toHaveTextContent(DAYS);
+  // The reset is not part of the label text, so the search index and the label stay clean.
+  expect(labelLine.querySelector('label')).not.toContainElement(reset);
+
+  await user.click(reset);
+  expect(within(form).getByRole('spinbutton', { name: DAYS })).toHaveValue(30);
+  expect(resetButton(form, DAYS)).toBeNull();
+});
+
+test('a camera override equal to the global value still offers to use the global value', async () => {
+  const user = userEvent.setup();
+  const box = createMockControlPlane(Date.now(), { retentionStrategy: 'days' });
+  await createApiClient({ fetch: box.fetch }).updateCameraSettings('gate', {
+    values: { 'retention.total_days': 30 },
+  });
+  window.location.hash = '#/settings/cameras';
+  renderSettings(undefined, box);
+  const { form } = await openCamera(user, 'Gate');
+
+  // The camera holds 30 and the global value is 30: the override still pins it.
+  const reset = getResetButton(form, DAYS, 'Use the global value: 30 days');
+  expect(reset).toHaveAttribute('title', 'Use the global value: 30 days');
+  expect(within(form).getByRole('spinbutton', { name: DAYS })).toHaveValue(30);
+});
+
+// ---------- Structure: no loose text between cards (Task 75) ----------
+
+test.each(['general', 'recording', 'storage/storage', 'storage/retention', 'cameras', 'system'])(
+  'on settings/%s no bare text or paragraph sits among the cards',
+  async (place) => {
+    window.location.hash = `#/settings/${place}`;
+    renderSettings();
+    await screen.findAllByRole('region');
+    await waitFor(() => {
+      expect(screen.queryByText(/Loading/)).toBeNull();
+    });
+
+    const cards = Array.from(document.querySelectorAll('section')).filter(
+      (card) => !card.parentElement?.closest('section'),
+    );
+    expect(cards.length).toBeGreaterThan(0);
+    const stacks = new Set(cards.map((card) => card.parentElement as HTMLElement));
+    for (const stack of Array.from(stacks)) {
+      const loose = Array.from(stack.childNodes).filter(
+        (node) =>
+          (node.nodeType === Node.TEXT_NODE && (node.textContent ?? '').trim() !== '') ||
+          (node instanceof HTMLParagraphElement && !node.hasAttribute('data-setting-note')),
+      );
+      expect(loose.map((node) => node.textContent)).toEqual([]);
+    }
+  },
+);
 
 // ---------- Ported from Task 35: values, saving, refusals ----------
 
@@ -356,7 +445,7 @@ test('a reset is an edit like any other: saved with the rest, then the default s
   await save(user);
   await screen.findByText('Settings saved');
 
-  await user.click(within(form).getByRole('button', { name: RESET_DAYS }));
+  await user.click(getResetButton(form, DAYS));
 
   // Nothing is sent yet; the field shows what the setting returns to.
   expect(patches(calls)).toHaveLength(1);
@@ -368,7 +457,7 @@ test('a reset is an edit like any other: saved with the rest, then the default s
     'PATCH api/v1/settings {"inherit":["retention.total_days"],"revision":2}',
   );
   await waitFor(() => {
-    expect(within(form).queryByRole('button', { name: RESET_DAYS })).toBeNull();
+    expect(resetButton(form, DAYS)).toBeNull();
   });
   expect(days).toHaveValue(30);
 });
@@ -531,7 +620,7 @@ test('resetting one setting keeps what was typed in another', async () => {
   await screen.findByText('Settings saved');
   const post = await type(user, form, 'Post-roll', '20');
 
-  await user.click(within(form).getByRole('button', { name: 'Reset to default (5 s): Pre-roll' }));
+  await user.click(getResetButton(form, 'Pre-roll', 'Reset to default: 5 s'));
 
   expect(within(form).getByRole('spinbutton', { name: 'Pre-roll' })).toHaveValue(5);
   expect(post).toHaveValue(20);
@@ -1108,7 +1197,7 @@ test('in the camera panel an inherited row says nothing; an override says so and
   expect(await within(panel).findByRole('status')).toHaveTextContent(/^Saved for this camera at /);
   expect(within(panel).getByText(/1 set for this camera/)).toBeInTheDocument();
 
-  await user.click(within(form).getByRole('button', { name: 'Inherit (30 days): Total days' }));
+  await user.click(getResetButton(form, DAYS, 'Use the global value: 30 days'));
   expect(days).toHaveValue(30);
   await user.click(within(panel).getByRole('button', { name: 'Save' }));
   expect(calls).toContain(
@@ -1200,7 +1289,7 @@ test('event days on a camera: "same as total" is unset for the camera, Inherit i
     'PATCH api/v1/devices/gate/settings {"values":{"retention.event_days":null},"revision":1}',
   );
   await user.click(
-    await within(form).findByRole('button', { name: 'Inherit (60 days): Event footage' }),
+    await waitFor(() => getResetButton(form, 'Event footage', 'Use the global value: 60 days')),
   );
   await user.click(within(panel).getByRole('button', { name: 'Save' }));
   expect(calls).toContain(
@@ -1278,7 +1367,7 @@ test('after Reset the focus goes to the field it reset', async () => {
   await save(user);
   await screen.findByText('Settings saved');
 
-  await user.click(within(form).getByRole('button', { name: RESET_DAYS }));
+  await user.click(getResetButton(form, DAYS));
 
   await waitFor(() => {
     expect(days).toHaveFocus();

@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { SCREENS, expectNoSidewaysScroll, expectScreenFits } from './layout';
+import { SCREENS, boxOf, expectNoSidewaysScroll, expectScreenFits } from './layout';
 
 /*
  * The phone: 390 x 844, a touch screen (playwright.config.ts, project `mobile`). The navigation
@@ -277,6 +277,37 @@ test('a settings section opens as its own screen with a back arrow', async ({ pa
 
   await page.getByRole('link', { name: 'All settings' }).tap();
   await expect(menu).toBeVisible();
+});
+
+test('the reset of a setting stays on the label line, takes no height, and is a 44 px touch target', async ({
+  page,
+}) => {
+  await page.goto('./#/settings/recording');
+  const row = page.locator('[data-setting-path="events.pre_roll"]');
+  await expect(row).toBeVisible();
+  const before = await boxOf(row);
+
+  await row.getByRole('spinbutton', { name: 'Pre-roll' }).fill('8');
+  const reset = row.getByRole('button', { name: /^Reset to default: / });
+  await expect(reset).toBeVisible();
+  expect((await boxOf(row)).height).toBe(before.height);
+
+  const label = await boxOf(row.locator('label'));
+  const mark = await boxOf(reset);
+  // On the label line (stacked layout), not under the control.
+  expect(Math.abs(mark.y + mark.height / 2 - (label.y + label.height / 2))).toBeLessThan(8);
+  const hit = await reset.evaluate((button) => {
+    const box = button.getBoundingClientRect();
+    const cx = box.x + box.width / 2;
+    const cy = box.y + box.height / 2;
+    return [-21, 21].every((dx) =>
+      [-21, 21].every((dy) => document.elementFromPoint(cx + dx, cy + dy) === button),
+    );
+  });
+  expect(hit, 'the 44 px square around the mark hits the button').toBe(true);
+
+  await reset.tap();
+  await expect(reset).toHaveCount(0);
 });
 
 test('a phone held sideways: the picture fills the screen, the controls fade and a touch brings them back', async ({
