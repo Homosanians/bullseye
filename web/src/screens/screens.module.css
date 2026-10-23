@@ -2793,7 +2793,13 @@
 
 /* On a phone, and a tablet held upright, the scroller lies above the pictures. */
 @media (max-width: 599px), (max-width: 1023px) and (orientation: portrait) {
+  /* A tablet keeps its cards beside the pictures; the scroller takes a row of its own above. */
+  .liveGridPage {
+    flex-wrap: wrap;
+  }
+
   .gridScroller {
+    order: -1;
     top: 0;
     width: 100%;
     height: auto;

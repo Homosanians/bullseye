@@ -544,31 +544,18 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
   return (
     <div
       ref={page}
-      className={stagedMode ? `${styles.livePage} ${styles.liveStagedPage}` : styles.livePage}
+      className={
+        stagedMode
+          ? `${styles.livePage} ${styles.liveStagedPage}`
+          : devices.length > 0
+            ? `${styles.livePage} ${styles.liveGridPage}`
+            : styles.livePage
+      }
       data-idle={idle ? '' : undefined}
       data-mode={stagedMode ? (stagedAt === null ? 'live' : 'playback') : undefined}
       data-grid={gridMode ? 'playback' : undefined}
     >
       {!stagedMode && <SystemCards devices={devices} />}
-      {!stagedMode && devices.length > 0 && (
-        // The same scroller as the one-camera view, for all the cameras: its track is where at
-        // least one of them has footage, and a past time picked on it plays every tile. Beside
-        // the grid on a wide screen, above it on a phone.
-        <div className={styles.gridScroller}>
-          <TimeScroller
-            deviceId="all-cameras"
-            cameras={gridCameras}
-            clock={clock}
-            playback={gridMode ? { time: gridPosition, at: gridAt ?? 0 } : null}
-            onPlayAt={pickGrid}
-            onLive={goLive}
-            onCoverage={setGridHeld}
-            zoom={zoom}
-            onZoom={setZoom}
-            horizontal={horizontalScroller}
-          />
-        </div>
-      )}
       <div className={styles.liveMain}>
         {/* Always mounted, so that its text is a change a screen reader announces. */}
         <Status className={load.status === 'loading' ? styles.message : 'sr-only'}>
@@ -795,6 +782,26 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
           </div>
         )}
       </div>
+      {!stagedMode && devices.length > 0 && (
+        // The same scroller as the one-camera view, for all the cameras: its track is where at
+        // least one of them has footage, and a past time picked on it plays every tile. Beside
+        // the grid on a wide screen (after it, so that the folded column's strip stays at the
+        // grid's edge), above it on a phone.
+        <div className={styles.gridScroller}>
+          <TimeScroller
+            deviceId="all-cameras"
+            cameras={gridCameras}
+            clock={clock}
+            playback={gridMode ? { time: gridPosition, at: gridAt ?? 0 } : null}
+            onPlayAt={pickGrid}
+            onLive={goLive}
+            onCoverage={setGridHeld}
+            zoom={zoom}
+            onZoom={setZoom}
+            horizontal={horizontalScroller}
+          />
+        </div>
+      )}
     </div>
   );
 }

@@ -536,6 +536,10 @@ export function LiveTile({
     gridPlayback,
     gridRecording && onScreen === true && place === true && playable,
   );
+  // The recorded picture's elements are made when the grid first plays recordings, and stay: a
+  // live grid that never did carries none of them.
+  const [gridShown, setGridShown] = useState(false);
+  if (gridRecording && !gridShown) setGridShown(true);
   const checkSession = grid?.checkSession;
 
   // A camera started on main shows its sub stream first, decoded to the live moment at once,
@@ -834,7 +838,7 @@ export function LiveTile({
         <div ref={layerRef} className={styles.tileZoom}>
           <video ref={first} {...videoProps(0)} muted playsInline disableRemotePlayback />
           <video ref={second} {...videoProps(1)} muted playsInline disableRemotePlayback />
-          {(playback || gridPlayback) && (
+          {(playback || gridShown) && (
             // The recording's picture: always there on the large tile (the player needs an element
             // to start on), and seen only in Playback.
             <video
@@ -847,7 +851,7 @@ export function LiveTile({
               disableRemotePlayback
             />
           )}
-          {(playback || gridPlayback) && (
+          {(playback || gridShown) && (
             <canvas
               ref={leaving}
               className={styles.stageHold}
