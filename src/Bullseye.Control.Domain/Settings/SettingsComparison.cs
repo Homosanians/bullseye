@@ -87,6 +87,7 @@ public static class SettingsComparison
         Live(SettingPaths.LiveLabels, before.LiveLabels == after.LiveLabels);
         Live(SettingPaths.DimWhenCatchingUp, before.DimWhenCatchingUp == after.DimWhenCatchingUp);
         Live(SettingPaths.LiveFit, before.LiveFit == after.LiveFit);
+        Live(SettingPaths.Timestamps, before.Timestamps == after.Timestamps);
 
         return changes;
 

@@ -44,6 +44,7 @@ export const SETTING_DEFAULTS: Readonly<Record<string, SettingData | null>> = {
   'liveview.labels': 'always',
   'liveview.dim_when_catching_up': true,
   'liveview.fit': 'contain',
+  'cameras.timestamps': 'auto',
 };
 
 /** The default of a setting, or undefined for a setting this copy does not know. */

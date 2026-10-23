@@ -46,6 +46,7 @@ public class SettingsComparisonTests
         [SettingPaths.LiveLabels] = s => s with { LiveLabels = LiveLabels.Off },
         [SettingPaths.DimWhenCatchingUp] = s => s with { DimWhenCatchingUp = false },
         [SettingPaths.LiveFit] = s => s with { LiveFit = PictureFit.Stretch },
+        [SettingPaths.Timestamps] = s => s with { Timestamps = CameraTimestamps.Camera },
     };
 
     public static TheoryData<string> LivePaths => [.. LiveEdits.Keys];

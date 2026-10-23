@@ -82,7 +82,7 @@ public sealed class StreamPipelineServices
 public sealed class StreamPipeline
 {
     private readonly RtspStreamOptions _options;
-    private readonly UnifiedClock _clock;
+    private readonly RtspStreamTimelines _timelines;
     private readonly TimeProvider _time;
     private readonly ILogger _ingestLogger;
     private readonly ILogger _logger;
@@ -125,7 +125,7 @@ public sealed class StreamPipeline
         ArgumentNullException.ThrowIfNull(stream);
         ArgumentNullException.ThrowIfNull(services);
 
-        _clock = services.Clock;
+        _timelines = new RtspStreamTimelines(services.Clock) { Policy = stream.Timestamps };
         _time = services.Time;
         _sessionRunner = services.Sessions;
         _logger = services.Loggers.CreateLogger("Bullseye.Media.Host");
@@ -250,6 +250,15 @@ public sealed class StreamPipeline
     /// <summary>How long the stream may deliver no video before its session is ended and connected again.</summary>
     public TimeSpan SilenceTimeout => TimeSpan.FromTicks(Interlocked.Read(ref _silenceTicks));
 
+    /// <summary>What is done about the camera's clock: corrected when it runs at the wrong rate, or stamped by arrival. May be read from any thread.</summary>
+    public ClockCorrection ClockCorrection => _timelines.Correction;
+
+    /// <summary>The newest fit of the video clock's rate, for diagnostics; null before the first.</summary>
+    public ClockRateFit? ClockFit => _timelines.Video.LastFit;
+
+    /// <summary>The stream's timelines, which outlive its sessions; for tests that stand in for the receive path.</summary>
+    internal RtspStreamTimelines Timelines => _timelines;
+
     public long FramesReceived => Interlocked.Read(ref _framesReceived);
 
     /// <summary>How many sessions delivered a description after the first one.</summary>
@@ -270,6 +279,7 @@ public sealed class StreamPipeline
         ArgumentNullException.ThrowIfNull(stream);
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(stream.SilenceTimeout, TimeSpan.Zero, nameof(stream));
         Interlocked.Exchange(ref _silenceTicks, stream.SilenceTimeout.Ticks);
+        _timelines.Policy = stream.Timestamps;
         lock (_recording)
         {
             if (_closed || _recorded == stream.Recorded)
@@ -416,7 +426,7 @@ public sealed class StreamPipeline
         try
         {
             RtspStreamReceiver receiver = _sessionRunner is null
-                ? new RtspStreamReceiver(_options, new RtspStreamTimelines(_clock), callbacks, _time, _ingestLogger)
+                ? new RtspStreamReceiver(_options, _timelines, callbacks, _time, _ingestLogger)
                 : new RtspStreamReceiver(_options, _sessionRunner(_options, callbacks), callbacks, _time, _ingestLogger);
             _receiver = receiver;
             end = await receiver.RunAsync(cancellation).ConfigureAwait(false);

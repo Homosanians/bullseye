@@ -215,6 +215,15 @@ public sealed class MediaControl
                 alerts.Add((Alert("storage-failing", Wire.AlertSeverity.Error, $"Segments of the {role} stream could not be written to the recordings location.", stream.CameraId), failingSince));
             }
 
+            if (stream.ClockCorrection.IsActive)
+            {
+                // Info: nothing is wrong with the recording, the camera's clock is. Raised for as long as the correction goes on.
+                string what = stream.ClockCorrection.Mode == ClockCorrectionMode.ArrivalStamped
+                    ? $"{stream.CameraId}/{role}: the camera's clock does not keep a steady rate, so its frames are stamped by the time they arrive."
+                    : string.Create(CultureInfo.InvariantCulture, $"{stream.CameraId}/{role}: the camera's clock runs at {stream.ClockCorrection.MediaRate:0.00}× real time; its timestamps are corrected so the footage keeps pace with real time.");
+                alerts.Add((Alert("camera-clock-rate-corrected", Wire.AlertSeverity.Info, what, stream.CameraId), null));
+            }
+
             if (growing[("budget", stream.CameraId, stream.Role)] is { } tooLargeSince)
             {
                 alerts.Add((Alert("write-queue-budget-too-small", Wire.AlertSeverity.Warning, $"Frames of the {role} stream are larger than the write-queue budget can hold, so they are dropped: raise the write-queue budget in the recorder settings, or leave it unset.", stream.CameraId), tooLargeSince));

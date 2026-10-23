@@ -50,6 +50,11 @@ public partial class MediaCoreContractShapeTests
           0 RETENTION_STRATEGY_UNSPECIFIED
           1 RETENTION_STRATEGY_SPACE
           2 RETENTION_STRATEGY_DAYS
+        enum TimestampPolicy
+          0 TIMESTAMP_POLICY_UNSPECIFIED
+          1 TIMESTAMP_POLICY_AUTO
+          2 TIMESTAMP_POLICY_CAMERA
+          3 TIMESTAMP_POLICY_ARRIVAL
         enum ApplyOutcome
           0 APPLY_OUTCOME_UNSPECIFIED
           1 APPLY_OUTCOME_APPLIED
@@ -87,6 +92,7 @@ public partial class MediaCoreContractShapeTests
           3 silence_seconds optional int32
           4 recorded bool
           5 restart_generation optional uint64
+          6 timestamps TimestampPolicy
         message CameraSettings
           1 id string
           2 user_name string

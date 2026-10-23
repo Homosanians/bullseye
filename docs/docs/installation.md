@@ -287,6 +287,24 @@ wrong. Four of its kinds need a word here:
   low quality recording history of a camera, at the rate it writes, is under a day; it clears
   above a day and a half. The disk is small for the cameras: add disk space, lower the cameras'
   bitrate, or move the slider in Settings toward longer history.
+- `camera-clock-rate-corrected`: an information alert naming a camera whose media clock runs at the
+  wrong rate. Cheap firmware often stamps video as if time passed at half the speed (or twice the
+  speed) of real time; footage would then be stored as holes, play back too fast, and live view would
+  never catch up. The recorder measures the rate over the first minute or two and, when it is steadily
+  more than 2 % off, scales the camera's timestamps by it, so a minute of real time is a minute of
+  footage. The rate is only trusted when it is at least 10 % off, steadily, over a window of at least
+  two minutes, so the first two or three minutes stay as they were recorded (a slow clock leaves one
+  gap on the timeline, at the moment the correction starts; in that first stretch the frames' lengths
+  in the files follow the camera's wrong clock, so it plays too fast, and it is not buffered until the
+  rate is known because recording comes first). A camera whose clock runs fast was stamped ahead of the
+  clock in that first stretch; time never steps back, so there is no overlap: the corrected footage
+  goes on from where the time stood, 10 % slower than real time (a catch-up), until it has caught up with
+  the clock, which takes about ten times as long as the time it was ahead (a camera that ran two minutes
+  ahead takes about twenty minutes). The playback timeline shows footage in the future until then. A camera whose rate keeps changing has its frames
+  stamped by the time they arrive instead. Nothing needs to be done; the alert clears when the camera's
+  clock comes right. The setting `cameras.timestamps` (global, with a camera override) can force
+  `camera` (always trust the camera's timestamps) or `arrival` (always use the arrival time); the
+  default is `auto`.
 - `configuration-not-saved`: the recorder runs the newest settings but could not save them in
   `/data`, so after a restart it would begin with older ones until the control plane connects.
   Check that the `data` volume has free space and belongs to user id 1654.

@@ -5,6 +5,9 @@
 #   cam2/main, cam2/sub   H.265, 25 fps, a keyframe every second; main has AAC audio at 16 kHz.
 #   smart/main            H.264 from a "smart codec" camera: bursts of ten frames with 2 to 3.6 s of nothing
 #                         between them, a keyframe every 5.6 to 6.6 s.
+#   slow/main, fast/main  cam2/main again (H.265, AAC audio) with a media clock at the wrong rate: the
+#                         timestamps on the wire advance at 0.5 and 2 times real time, the frames still
+#                         come 25 a second.
 #   gop15/main, gop15/sub H.264, 25 fps, a keyframe every 15 s, 1280x720 and 640x360, played by the
 #   deaf15/main, deaf15/sub  ONVIF simulator from clips; gop15 sends a keyframe when asked over ONVIF.
 #   secure/main           cam1/sub again, but only for user "viewer", password "sim-password".

@@ -171,6 +171,22 @@ public enum LiveQuality
     Low,
 }
 
+/// <summary>
+/// Whose timestamps a camera's footage gets (<c>cameras.timestamps</c>, Task 69). Cheap firmware often runs its media clock at the
+/// wrong rate, which would store a minute of video as half a minute.
+/// </summary>
+public enum CameraTimestamps
+{
+    /// <summary>The camera's own, and when its clock is found to run steadily more than 2 % off, scaled by the measured rate; the time the frames arrive when the rate keeps changing.</summary>
+    Auto,
+
+    /// <summary>Always the camera's own timestamps, however its clock runs.</summary>
+    Camera,
+
+    /// <summary>Always the time the frames arrive, smoothed. For a camera whose timestamps are of no use.</summary>
+    Arrival,
+}
+
 /// <summary>Which stream keeps its write queue when a slow disk exhausts the shared budget.</summary>
 public enum SlowDiskPriority
 {

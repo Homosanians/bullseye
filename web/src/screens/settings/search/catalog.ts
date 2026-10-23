@@ -268,6 +268,14 @@ export const CATALOG: readonly CatalogEntry[] = [
     help: 'How long the sub stream may send nothing before its session is restarted.',
     keywords: ['timeout', 'reconnect', 'restart', 'no data', 'stalled', 'frozen', 'watchdog'],
   },
+  {
+    key: 'cameras.timestamps',
+    card: 'recording.advanced',
+    label: 'Camera clock',
+    help: "Which clock the footage follows. Auto: the camera's own, and when its clock is found to run at the wrong rate (certain cameras stamp a minute as half a minute, which leaves holes in the footage and makes live view fall behind) it is corrected to keep pace with the wall clock. Camera's own: always trust the camera, whatever its clock does. Arrival: stamp the frames by when they arrive, for a camera whose clock is of no use.",
+    options: ['Auto', "Camera's own", 'Arrival'],
+    keywords: ['clock', 'rate', 'speed', 'slow', 'fast', 'gaps', 'catching up', 'twitchy', 'rtp'],
+  },
   // ---------- Storage ----------
   {
     key: 'storage.space_limit_percent',

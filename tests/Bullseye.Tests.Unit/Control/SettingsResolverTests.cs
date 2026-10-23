@@ -24,6 +24,7 @@ public class SettingsResolverTests
     private static readonly LiveQuality[] Qualities = [LiveQuality.High, LiveQuality.Low, LiveQuality.High];
     private static readonly LiveLabels[] LabelChoices = [LiveLabels.Hover, LiveLabels.Off, LiveLabels.Hover];
     private static readonly PictureFit[] Fits = [PictureFit.Cover, PictureFit.Stretch, PictureFit.Cover];
+    private static readonly CameraTimestamps[] Stamps = [CameraTimestamps.Camera, CameraTimestamps.Arrival, CameraTimestamps.Camera];
     private static readonly CameraTlsTrust[] Trusts = [CameraTlsTrust.RequireTrusted, CameraTlsTrust.TrustOnFirstUse, CameraTlsTrust.RequireTrusted];
     private static readonly RetentionCameraSharing[] Sharings = [RetentionCameraSharing.EqualSpace, RetentionCameraSharing.EqualTime, RetentionCameraSharing.EqualSpace];
     private static readonly RetentionQualitySplit[] Splits = [RetentionQualitySplit.Space, RetentionQualitySplit.Time, RetentionQualitySplit.Space];
@@ -69,6 +70,7 @@ public class SettingsResolverTests
         new(SettingCatalog.LiveLabels, (l, n) => l with { LiveLabels = LabelChoices[n - 1] }, s => s.LiveLabels, n => LabelChoices[n - 1]),
         new(SettingCatalog.DimWhenCatchingUp, (l, n) => l with { DimWhenCatchingUp = n == 2 }, s => s.DimWhenCatchingUp, n => n == 2),
         new(SettingCatalog.LiveFit, (l, n) => l with { LiveFit = Fits[n - 1] }, s => s.LiveFit, n => Fits[n - 1]),
+        new(SettingCatalog.Timestamps, (l, n) => l with { Timestamps = Stamps[n - 1] }, s => s.Timestamps, n => Stamps[n - 1]),
     }.ToDictionary(probe => probe.Info.Path, StringComparer.Ordinal);
 
     public static TheoryData<string, bool, bool, bool> EveryLayerCombination
@@ -177,6 +179,7 @@ public class SettingsResolverTests
         // Task 52: the live view as it was: tiles apart, sub in the grid and main in the large view.
         Assert.False(d.SeamlessTiles);
         Assert.Equal(LiveQuality.Auto, d.LiveQuality);
+        Assert.Equal(CameraTimestamps.Auto, d.Timestamps);
 
         // Task 63: labels always, dimming on, pictures fitted with bars.
         Assert.Equal(LiveLabels.Always, d.LiveLabels);

@@ -76,6 +76,7 @@ public static class SettingsCodec
         new Plain<LiveLabels>(SettingPaths.LiveLabels, layer => layer.LiveLabels, (layer, value) => layer with { LiveLabels = value }, Kinds.LiveLabels, settings => settings.LiveLabels),
         new Plain<bool>(SettingPaths.DimWhenCatchingUp, layer => layer.DimWhenCatchingUp, (layer, value) => layer with { DimWhenCatchingUp = value }, Kinds.Boolean, settings => settings.DimWhenCatchingUp),
         new Plain<PictureFit>(SettingPaths.LiveFit, layer => layer.LiveFit, (layer, value) => layer with { LiveFit = value }, Kinds.PictureFit, settings => settings.LiveFit),
+        new Plain<CameraTimestamps>(SettingPaths.Timestamps, layer => layer.Timestamps, (layer, value) => layer with { Timestamps = value }, Kinds.Timestamps, settings => settings.Timestamps),
     ];
 
     private static readonly Dictionary<string, Binding> ByPath = Bindings.ToDictionary(binding => binding.Path, StringComparer.Ordinal);
@@ -351,6 +352,10 @@ public static class SettingsCodec
             ("contain", Settings.PictureFit.Contain),
             ("cover", Settings.PictureFit.Cover),
             ("stretch", Settings.PictureFit.Stretch));
+        public static readonly Codec<CameraTimestamps> Timestamps = Names(
+            ("auto", CameraTimestamps.Auto),
+            ("camera", CameraTimestamps.Camera),
+            ("arrival", CameraTimestamps.Arrival));
 
         public static readonly Codec<CameraTlsTrust> TlsTrust = Names(
             ("trust_on_first_use", CameraTlsTrust.TrustOnFirstUse),

@@ -200,3 +200,30 @@ test('the H.265 codec string is the one the server gives for the same parameters
     codecOfInit(initWith('hev1', record(0x62, [0x20, 0, 0, 0], [0x90, 0x08, 0, 0, 0, 0], 150))),
   ).toBe('hev1.A2.4.H150.90.08');
 });
+
+test('where a fast clock left an overlap, the later-written footage is the one that plays', () => {
+  // Fourteen segments of ten seconds stamped ahead of the clock, then footage that starts at 70 s and goes on in real time.
+  const early = Array.from({ length: 14 }, (_, i) => segment(i * 10, 10));
+  const later = Array.from({ length: 14 }, (_, i) => segment(70 + i * 10, 10));
+
+  const placed = place([...later, ...early]);
+
+  expect(placed.map((item) => (item.startMs - T0) / 1000)).toEqual([
+    0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120, 130, 140, 150, 160, 170, 180, 190, 200,
+  ]);
+  // Every moment once, ends meeting starts.
+  placed.slice(1).forEach((item, i) => {
+    expect(item.startMs).toBe(placed[i]?.endMs);
+  });
+});
+
+test('an earlier segment that runs into later footage is cut where the later footage begins', () => {
+  const placed = place([segment(0, 30), segment(10, 60), segment(70, 10)]);
+
+  // 0-30 and 10-70 do not join; 10-70 and 70-80 do: the first chain started first, so the others win.
+  expect(placed.map((item) => [(item.startMs - T0) / 1000, (item.endMs - T0) / 1000])).toEqual([
+    [0, 10],
+    [10, 70],
+    [70, 80],
+  ]);
+});

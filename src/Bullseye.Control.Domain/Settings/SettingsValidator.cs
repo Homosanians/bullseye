@@ -175,6 +175,8 @@ public static class SettingsValidator
         check.Level(SettingCatalog.DimWhenCatchingUp, layer.DimWhenCatchingUp is not null);
         check.Level(SettingCatalog.LiveFit, layer.LiveFit is not null);
         check.Defined(SettingPaths.LiveFit, layer.LiveFit);
+        check.Level(SettingCatalog.Timestamps, layer.Timestamps is not null);
+        check.Defined(SettingPaths.Timestamps, layer.Timestamps);
 
         return check.Problems;
     }

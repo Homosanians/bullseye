@@ -103,12 +103,19 @@ public static class AlertKinds
     /// </summary>
     public const string RetentionShortHistory = "retention-short-history";
 
+    /// <summary>
+    /// Info, for a camera: its media clock runs at the wrong rate (cheap firmware whose timestamps advance at half the speed of real
+    /// time), and the media core corrects its timestamps, or stamps frames by their arrival when the rate keeps changing. Nothing is
+    /// wrong with the recording from then on; the first minute or two, before the rate was measured, were stamped at the wrong rate.
+    /// </summary>
+    public const string CameraClockRateCorrected = "camera-clock-rate-corrected";
+
     /// <summary>The media core's kinds this release knows: the list in the comment of <c>Alert.kind</c> in <c>media_core.proto</c>.</summary>
     public static IReadOnlyList<string> MediaCore { get; } =
     [
         DiskTooSlow, StorageFailing, StreamStopped, FilesystemUnreadable, IndexRebuilt, RetentionPolicyInvalid,
         RetentionLimitNotMet, RetentionLockedExceedsLimit, RetentionLimitUnreachable, RetentionDeleteFailed,
-        SavedConfigurationUnreadable, IndexRowInvalid, ConfigurationNotSaved, WriteQueueBudgetTooSmall, IndexIncomplete, RetentionShortHistory,
+        SavedConfigurationUnreadable, IndexRowInvalid, ConfigurationNotSaved, WriteQueueBudgetTooSmall, IndexIncomplete, RetentionShortHistory, CameraClockRateCorrected,
     ];
 
     /// <summary>Every kind listed above, in the order above.</summary>
@@ -118,6 +125,6 @@ public static class AlertKinds
         DatabaseBehindMediaCore, SettingsUnreadable, CameraRecordDamaged, RetentionTargetNotMet, CameraCertificateChanged, CameraCertificateUntrusted,
         DiskTooSlow, StorageFailing, StreamStopped, FilesystemUnreadable, IndexRebuilt, RetentionPolicyInvalid,
         RetentionLimitNotMet, RetentionLockedExceedsLimit, RetentionLimitUnreachable, RetentionDeleteFailed,
-        SavedConfigurationUnreadable, IndexRowInvalid, ConfigurationNotSaved, WriteQueueBudgetTooSmall, IndexIncomplete, RetentionShortHistory,
+        SavedConfigurationUnreadable, IndexRowInvalid, ConfigurationNotSaved, WriteQueueBudgetTooSmall, IndexIncomplete, RetentionShortHistory, CameraClockRateCorrected,
     ];
 }

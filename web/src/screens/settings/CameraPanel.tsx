@@ -18,6 +18,8 @@ import {
   RECORDING_PATHS,
   RecordingRows,
   RetentionRows,
+  TIMESTAMPS_CHOICES,
+  TIMESTAMPS_INFO,
   TLS_TRUST_CHOICES,
   TLS_TRUST_INFO,
 } from './sections';
@@ -205,7 +207,8 @@ export function CameraPanel({
                   variant="card"
                   forceOpen={
                     scope.errors['analysis.face_recognition'] !== undefined ||
-                    scope.errors['cameras.tls_trust'] !== undefined
+                    scope.errors['cameras.tls_trust'] !== undefined ||
+                    scope.errors['cameras.timestamps'] !== undefined
                   }
                 >
                   <OnOffSetting
@@ -224,6 +227,14 @@ export function CameraPanel({
                     info={TLS_TRUST_INFO}
                     look="radios"
                     choices={TLS_TRUST_CHOICES}
+                  />
+                  <ChoiceSetting
+                    scope={scope}
+                    layer="camera"
+                    path="cameras.timestamps"
+                    label="Camera clock"
+                    info={TIMESTAMPS_INFO}
+                    choices={TIMESTAMPS_CHOICES}
                   />
                 </Collapsible>
               </div>

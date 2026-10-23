@@ -425,6 +425,46 @@ public sealed class MediaCoreApplyTests : IDisposable
     // ---- (b) what applies without a new session ----
 
     [Fact]
+    public void A_stream_is_read_from_the_wire_with_its_timestamps_setting_and_without_one_it_is_auto()
+    {
+        Bullseye.Contracts.Media.StreamSettings Of(Bullseye.Contracts.Media.TimestampPolicy? policy)
+        {
+            var stream = new Bullseye.Contracts.Media.StreamSettings { Role = Bullseye.Contracts.Media.StreamRole.Main, Address = "rtsp://192.0.2.1/a" };
+            if (policy is { } given)
+            {
+                stream.Timestamps = given;
+            }
+
+            return stream;
+        }
+
+        TimestampPolicy Read(Bullseye.Contracts.Media.TimestampPolicy? policy) => WireMapping.Streams([Of(policy)], out _)![0].Timestamps;
+
+        Assert.Equal(TimestampPolicy.Auto, Read(null));
+        Assert.Equal(TimestampPolicy.Auto, Read(Bullseye.Contracts.Media.TimestampPolicy.Auto));
+        Assert.Equal(TimestampPolicy.Camera, Read(Bullseye.Contracts.Media.TimestampPolicy.Camera));
+        Assert.Equal(TimestampPolicy.Arrival, Read(Bullseye.Contracts.Media.TimestampPolicy.Arrival));
+    }
+
+    [Fact]
+    public async Task A_changed_timestamps_setting_reaches_the_running_stream_without_a_new_session()
+    {
+        await using MediaCore core = StartedCore(Camera("gate", withSub: true));
+        StreamPipeline main = Pipeline(core, "gate");
+        Assert.Equal(TimestampPolicy.Auto, main.Timelines.Policy);
+
+        CoreCamera changed = new("gate", null, null, [Stream("gate", StreamRole.Main, "main") with { Timestamps = TimestampPolicy.Arrival }, Stream("gate", StreamRole.Sub, "sub")], CoreConfiguration.DefaultRetention);
+        ApplyResult result = await core.ApplyAsync(Config(2, changed));
+
+        Assert.Equal(new ApplyResult(0, 0, 0) { Adjusted = 1 }, Counts(result));
+        Assert.Equal(TimestampPolicy.Arrival, main.Timelines.Policy);
+        Assert.Equal(TimestampPolicy.Auto, Pipeline(core, "gate", StreamRole.Sub).Timelines.Policy);
+        Assert.Equal(2, _cameras.Total);
+        Assert.Same(main, Pipeline(core, "gate"));
+        Assert.Equal(default, Counts(await core.ApplyAsync(Config(3, changed))));
+    }
+
+    [Fact]
     public async Task A_changed_silence_timeout_reaches_the_running_session_without_a_new_one()
     {
         await using MediaCore core = StartedCore(Camera("gate", withSub: true));

@@ -55,6 +55,7 @@ public static class SettingPaths
     public const string LiveLabels = "liveview.labels";
     public const string DimWhenCatchingUp = "liveview.dim_when_catching_up";
     public const string LiveFit = "liveview.fit";
+    public const string Timestamps = "cameras.timestamps";
 
     /// <summary>The weekly schedule of modes. Not a layered setting; see <see cref="ModeSchedule"/>.</summary>
     public const string ModeSchedule = "modes.schedule";
@@ -198,6 +199,9 @@ public static class SettingCatalog
     public static SettingInfo RetentionMaxDays { get; } = new(
         SettingPaths.RetentionMaxDays, GlobalAndCamera, "days", "Automatic retention: never keep footage longer than this, whatever the space; 1 to 3650, unset means no cap.");
 
+    public static SettingInfo Timestamps { get; } = new(
+        SettingPaths.Timestamps, GlobalAndCamera, "clock", "Which clock a camera's footage follows: auto (the camera's own, corrected when it is found to run at the wrong rate), camera (always the camera's) or arrival (when the frames arrive).");
+
     public static SettingInfo RetentionCameraSharing { get; } = new(
         SettingPaths.RetentionCameraSharing, GlobalOnly, "sharing", "Automatic retention: how the disk is shared between cameras. equal_time gives every camera the same number of days (busy cameras get more disk); equal_space gives every camera the same space.");
 
@@ -244,5 +248,6 @@ public static class SettingCatalog
         LiveLabels,
         DimWhenCatchingUp,
         LiveFit,
+        Timestamps,
     ];
 }

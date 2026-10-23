@@ -420,6 +420,15 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
       'How a picture fills its frame: contain (the whole picture, with bars), cover (fills the frame, cropped) or stretch (fills the frame, distorted).',
     check: oneOf(['contain', 'cover', 'stretch']),
   },
+  {
+    path: 'cameras.timestamps',
+    levels: BOTH,
+    fallback: SETTING_DEFAULTS['cameras.timestamps'] ?? null,
+    unit: 'clock',
+    description:
+      "Which clock a camera's footage follows: auto (the camera's own, corrected when it is found to run at the wrong rate), camera (always the camera's) or arrival (when the frames arrive).",
+    check: oneOf(['auto', 'camera', 'arrival']),
+  },
 ];
 
 /** The server's words for a scan range it would not scan (`SettingsValidator.NetworkScanRangeRule`). */
