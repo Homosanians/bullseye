@@ -14,9 +14,12 @@ public sealed record CoreStream(StreamRole Role, Uri Address, TimeSpan SilenceTi
     /// </summary>
     public ulong RestartGeneration { get; init; }
 
+    /// <summary>Whose timestamps the stream's frames get (<c>cameras.timestamps</c>). Changes without a new session.</summary>
+    public TimestampPolicy Timestamps { get; init; } = TimestampPolicy.Auto;
+
     /// <summary>With the address as a log may show it: without a user name or password, wherever in it they are.</summary>
     public override string ToString() =>
-        $"CoreStream {{ Role = {Role}, Address = {SecretRedactor.RedactAddress(Address)}, SilenceTimeout = {SilenceTimeout}, Recorded = {Recorded}, RestartGeneration = {RestartGeneration} }}";
+        $"CoreStream {{ Role = {Role}, Address = {SecretRedactor.RedactAddress(Address)}, SilenceTimeout = {SilenceTimeout}, Recorded = {Recorded}, RestartGeneration = {RestartGeneration}, Timestamps = {Timestamps} }}";
 }
 #pragma warning restore CA1711
 
@@ -61,6 +64,9 @@ public sealed record CoreConfiguration(
     /// saved file, that predates the strategy means the one that deletes by days.
     /// </summary>
     public RetentionStrategy RetentionStrategy { get; init; } = RetentionStrategy.Days;
+
+    /// <summary>How the space limit is divided between cameras under the space strategy (<c>retention.camera_sharing</c>). Equal time unless said.</summary>
+    public CameraSharing CameraSharing { get; init; } = CameraSharing.EqualTime;
 
     /// <summary>The built-in retention: 30 days for everything, the high/low quality feature off.</summary>
     public static CameraRetention DefaultRetention { get; } = new() { TotalDays = 30, Tiered = false, HighQualityDays = null, EventDays = null };

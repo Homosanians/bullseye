@@ -139,6 +139,29 @@ message RetentionSettings {
   // Under the space strategy only: nothing older is kept, whatever the space, 1 to 3650 days.
   // Absent: no cap. Outside the range under the space strategy is an invalid policy.
   optional int32 max_days = 6;
+  // Under the space strategy only: what high_quality_percent divides. Unspecified or a value the
+  // reader does not know: by space, which is what a sender that predates the field meant.
+  QualitySplit quality_split = 7;
+}
+
+// What retention.high_quality_share divides within a camera.
+enum QualitySplit {
+  // Not said: by space, as a sender that predates the field means.
+  QUALITY_SPLIT_UNSPECIFIED = 0;
+  // The percent is the part of the history in which the main stream is kept.
+  QUALITY_SPLIT_TIME = 1;
+  // The percent is the part of the camera's space that holds the main stream.
+  QUALITY_SPLIT_SPACE = 2;
+}
+
+// How the space limit is divided between cameras under the space strategy.
+enum CameraSharing {
+  // Not said: equal time.
+  CAMERA_SHARING_UNSPECIFIED = 0;
+  // Every camera keeps the same number of days of low quality footage.
+  CAMERA_SHARING_EQUAL_TIME = 1;
+  // Every camera gets the same number of bytes.
+  CAMERA_SHARING_EQUAL_SPACE = 2;
 }
 
 // How footage ages out.
@@ -151,6 +174,24 @@ enum RetentionStrategy {
   // Footage is kept for total_days (and high_quality_days, event_days), and the oldest goes
   // first when the space limit is passed.
   RETENTION_STRATEGY_DAYS = 2;
+}
+
+// Whose timestamps the frames of a stream are given (the setting cameras.timestamps). A camera
+// with cheap firmware may run its media clock at the wrong rate: its timestamps advance at half
+// the speed of real time, so a minute of video is stored as half a minute and live view never
+// catches up.
+enum TimestampPolicy {
+  // Not said: the same as AUTO.
+  TIMESTAMP_POLICY_UNSPECIFIED = 0;
+  // The camera's own RTP timestamps, until the rate of its clock is measured and found to be off
+  // by more than 2 % (steadily); then they are scaled by the measured rate. A rate that keeps
+  // changing means the stamps are of no use, and frames are stamped by the time they arrive,
+  // smoothed. Takes effect on a running stream at its next keyframe.
+  TIMESTAMP_POLICY_AUTO = 1;
+  // Always the camera's own timestamps, whatever the rate of its clock.
+  TIMESTAMP_POLICY_CAMERA = 2;
+  // Always the time the frames arrive, smoothed.
+  TIMESTAMP_POLICY_ARRIVAL = 3;
 }
 
 // One stream of a camera: where it is pulled from and what is done with it.
@@ -171,6 +212,9 @@ message StreamSettings {
   // stream whose number differs from the one it runs is stopped (its segment completed) and
   // started again, recording from the next keyframe. Absent: 0.
   optional uint64 restart_generation = 5;
+  // Whose timestamps the frames get. Absent or unspecified: AUTO. A change reaches a running
+  // stream without a new session.
+  TimestampPolicy timestamps = 6;
 }
 
 // One camera the media core is to run. Holds a camera login.
@@ -224,6 +268,9 @@ message DesiredConfiguration {
   repeated string kept_cameras = 10;
   // How footage ages out. Unspecified or a value the reader does not know: by days.
   RetentionStrategy retention_strategy = 11;
+  // How the space limit is divided between cameras under the space strategy. Unspecified or a
+  // value the reader does not know: equal time.
+  CameraSharing camera_sharing = 12;
 }
 
 // What became of a configuration that was sent.
@@ -339,7 +386,9 @@ message Alert {
   // retention-limit-not-met, retention-locked-exceeds-limit, retention-limit-unreachable,
   // retention-delete-failed, saved-configuration-unreadable, index-row-invalid,
   // configuration-not-saved, write-queue-budget-too-small, index-incomplete,
-  // retention-short-history, which is an info alert and is raised under the space strategy only. The set grows: a reader shows a kind it does not know by its
+  // retention-short-history, which is an info alert and is raised under the space strategy only,
+  // camera-clock-rate-corrected, an info alert for a camera whose media clock runs at the wrong
+  // rate so that its timestamps are corrected, or taken from the arrival of the frames. The set grows: a reader shows a kind it does not know by its
   // message and never fails on it.
   string kind = 1;
   // How bad it is.

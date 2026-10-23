@@ -49,7 +49,7 @@ export function shadeSpans(q: Qualities): { full: Span[]; low: Span[] } {
   return { full: q.main, low: subtract(q.sub, q.main) };
 }
 
-function mergeSpans(spans: readonly Span[]): Span[] {
+export function mergeSpans(spans: readonly Span[]): Span[] {
   const sorted = [...spans].sort((a, b) => a.startMs - b.startMs);
   const out: Span[] = [];
   for (const span of sorted) {
@@ -138,7 +138,7 @@ export function describeTrackAt(
   const lost = drops.filter(
     (drop) => Date.parse(drop.start) < ms + toleranceMs && Date.parse(drop.end) > ms - toleranceMs,
   );
-  if (lost.length > 0) return `Footage lost: ${lostWords(lost)}`;
+  if (lost.length > 0) return `Lost: ${lostWords(lost)}`;
   const main = within(q.main, ms);
   const sub = within(q.sub, ms);
   if (q.single) return main || sub ? 'Recorded' : 'Nothing recorded';

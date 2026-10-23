@@ -161,6 +161,11 @@ test('a camera is added in the browser, shows live, and a click on the time scro
       .getByRole('dialog', { name: 'Assign streams' })
       .getByRole('button', { name: 'Continue' })
       .click();
+    // The tuning step (Task 58) is skipped: the streams stay as the camera has them.
+    await page
+      .getByRole('dialog', { name: 'Tune streams' })
+      .getByRole('button', { name: 'Skip' })
+      .click();
 
     const testStep = page.getByRole('dialog', { name: 'Test streams' });
     const measured = testStep.getByRole('table', { name: 'Measured streams' });

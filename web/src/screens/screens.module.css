@@ -253,6 +253,18 @@
   min-height: calc(var(--size-control) + 5 * var(--size-list-row) + 6 * var(--space-2));
 }
 
+/* The list menu standing above its control: room for the list over the control. */
+.menuDemo {
+  display: flex;
+  align-items: flex-end;
+  min-height: calc(5 * var(--size-list-row) + 2 * var(--space-4));
+}
+
+.menuDemoAnchor {
+  position: relative;
+  display: inline-flex;
+}
+
 /* ---------- Session gate and sign-in ---------- */
 .gate {
   display: flex;
@@ -1579,6 +1591,8 @@
   position: absolute;
   inset: 0;
   overflow: hidden;
+  /* Nothing of a picture layer is ever painted outside this box, whatever size its stream has. */
+  contain: paint;
 }
 
 .tileZoom {
@@ -1603,7 +1617,8 @@
   cursor: grabbing;
 }
 
-.tileStaged .tileZoom {
+.tileStaged .tilePicture[data-zoomed] .tileZoom {
+  /* Only while zoomed: a layer promoted at 1× is one more thing for a video overlay to get wrong. */
   will-change: transform;
 }
 
@@ -1790,6 +1805,114 @@
   outline-offset: -2px;
 }
 
+/* A control-bar button with a menu above it: the button, its small chevron and the list. */
+.menuGroup {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+/* Buttons that show text (a step, a speed) are as wide as the text needs. */
+.stageButton[data-text] {
+  width: auto;
+  min-width: var(--size-control);
+  padding: 0 var(--space-1);
+  -webkit-touch-callout: none;
+  user-select: none;
+}
+
+.menuChevron {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--space-4);
+  height: var(--size-control);
+  margin-left: calc(-1 * var(--space-1));
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-text-on-inverse);
+  opacity: 0.7;
+  cursor: pointer;
+}
+
+.menuChevron:hover,
+.menuChevron[aria-expanded='true'] {
+  background: var(--color-surface-inverse-soft);
+  opacity: 1;
+}
+
+.menuChevron:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: -2px;
+}
+
+/* A finger opens the menu by a long press; the chevron is for the pointer. */
+@media (pointer: coarse) {
+  .menuChevron {
+    display: none;
+  }
+
+  .scrollerJump {
+    min-height: var(--size-control);
+  }
+}
+
+/* The shortcuts panel: above the bar, in the surface of the zoom panel. */
+.shortcutsPanel {
+  position: absolute;
+  z-index: 4;
+  right: 0;
+  bottom: calc(100% + var(--space-2));
+  padding: var(--space-2) var(--space-3);
+  border: var(--border-width) solid var(--color-surface-inverse-soft);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-inverse);
+  color: var(--color-text-on-inverse);
+  white-space: nowrap;
+}
+
+.shortcutsTitle {
+  margin: 0 0 var(--space-1);
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-bold);
+}
+
+.shortcutsList {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+}
+
+.shortcutsRow {
+  display: grid;
+  grid-template-columns: 7rem auto;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.shortcutsRow dt,
+.shortcutsRow dd {
+  margin: 0;
+}
+
+.shortcutsRow dt {
+  display: flex;
+  gap: var(--space-1);
+}
+
+.shortcutsKey {
+  min-width: var(--space-5);
+  padding: 0 var(--space-1);
+  border: var(--border-width) solid var(--color-text-on-inverse);
+  border-radius: var(--radius-control);
+  font: inherit;
+  font-size: var(--font-size-sm);
+  text-align: center;
+}
+
 /* --- Time scroller --- */
 
 .scroller {
@@ -1878,6 +2001,47 @@
   color: var(--color-text-on-accent);
 }
 
+/* Back to live, and beside it the jumps to the recording after and before the moment. */
+.scrollerJumps {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+}
+
+.scrollerJump {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  max-width: 100%;
+  min-height: var(--size-chip);
+  padding: 0 var(--space-2);
+  border: var(--border-width) solid var(--color-border-control);
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-text-primary);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-bold);
+  line-height: var(--line-height-sm);
+  text-align: left;
+  cursor: pointer;
+}
+
+.scrollerJump:hover {
+  background: var(--color-surface-menu-active);
+}
+
+.scrollerJumpText {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.scrollerJumpTime {
+  font-weight: var(--font-weight-regular);
+  font-variant-numeric: tabular-nums;
+}
+
 .scrollerScale {
   position: relative;
   flex: 1;
@@ -1937,8 +2101,73 @@
   pointer-events: none;
 }
 
+/*
+ * Low quality only is thinner as well as softer, on the same axis (half the width, so the bar's
+ * edge moves in by a quarter of the full width each side), so that the difference is not colour
+ * alone. The stretch under the pointer brightens a little.
+ */
 .scrollerTrackBar[data-shade='low'] {
-  opacity: 0.35;
+  right: calc(var(--space-1) + var(--scroller-events) + var(--space-0-5) + var(--space-1-5) / 4);
+  width: calc(var(--space-1-5) / 2);
+  opacity: 0.55;
+}
+
+.scrollerTrackBar[data-shade='low'][data-hover] {
+  opacity: 0.85;
+}
+
+.scrollerTrackBar[data-shade='full'][data-hover] {
+  filter: brightness(1.25);
+}
+
+/* Real footage fades in where the skeleton was; there is no motion for anyone who asked for none. */
+.scrollerTrackBar {
+  animation: scroller-fade-in 150ms ease-out;
+}
+
+@keyframes scroller-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/*
+ * Coverage still on its way: a thin neutral track that breathes. Never the accent, so that it
+ * cannot be taken for footage. With reduced motion it is a static dotted line.
+ */
+.scrollerSkeleton {
+  position: absolute;
+  right: calc(
+    var(--space-1) + var(--scroller-events) + var(--space-0-5) + var(--space-1-5) / 2 -
+      var(--border-width)
+  );
+  width: var(--border-width);
+  border-radius: var(--radius-round);
+  background: var(--color-border-control);
+  pointer-events: none;
+  animation: scroller-breathe 1.2s ease-in-out infinite;
+}
+
+@keyframes scroller-breathe {
+  0%,
+  100% {
+    opacity: 0.35;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .scrollerSkeleton {
+    border-right: var(--border-width) dotted var(--color-border-control);
+    background: none;
+    animation: none;
+  }
+
+  .scrollerTrackBar {
+    animation: none;
+  }
 }
 
 /* Lost footage: a short red tick across the track, not a band. */
@@ -1963,20 +2192,60 @@
   pointer-events: none;
 }
 
-/* What the pointer on the track is told: the time, and what exists there. */
-.scrollerTip {
+/*
+ * What the pointer on the track is told, in the scroller itself: a thin line across it at the
+ * pointer, with a small pill on the line (an outline, quieter than the playhead's blue one) that
+ * says the time and, after a rest, what the track holds there. It keeps to the playhead's other
+ * side (data-side) and never covers its pill.
+ */
+.scrollerHover {
   position: absolute;
   z-index: 2;
-  right: var(--space-1);
-  left: var(--space-1);
-  padding: var(--space-0-5) var(--space-1);
-  border-radius: var(--radius-control);
-  background: var(--color-surface-inverse);
-  color: var(--color-text-on-inverse);
-  font-size: var(--font-size-sm);
-  line-height: var(--line-height-sm);
-  transform: translateY(-50%);
+  right: 0;
+  left: 0;
+  height: 0;
+  border-top: var(--border-width) solid var(--color-text-secondary);
   pointer-events: none;
+}
+
+.scrollerHoverPill {
+  position: absolute;
+  left: var(--space-1);
+  display: flex;
+  flex-direction: column;
+  padding: 0 var(--space-1-5);
+  border: var(--border-width) solid var(--color-text-secondary);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-raised);
+  color: var(--color-text-primary);
+  font-size: var(--font-size-sm);
+  font-variant-numeric: tabular-nums;
+  line-height: calc(var(--size-badge) - 2 * var(--border-width));
+  white-space: nowrap;
+}
+
+.scrollerHoverPill[data-side='before'] {
+  bottom: var(--space-0-5);
+}
+
+.scrollerHoverPill[data-side='after'] {
+  top: var(--space-0-5);
+}
+
+/* A long line is cut with an ellipsis, inside the scroller; the whole of it is the pill's title. */
+.scrollerHoverPill {
+  box-sizing: border-box;
+  max-width: calc(100% - 2 * var(--space-1));
+}
+
+.scrollerHoverTime,
+.scrollerHoverWords {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.scrollerHoverWords {
+  color: var(--color-text-secondary);
 }
 
 .scrollerHead {
@@ -2230,6 +2499,8 @@
   }
 
   .liveStagedPage .stageBar {
+    /* Above the scroller (11), so that the menus that open from the bar are not under it. */
+    z-index: 12;
     background: color-mix(in srgb, var(--color-surface-inverse) 72%, transparent);
   }
 
@@ -2298,9 +2569,16 @@
   display: none;
 }
 
-.scroller[data-horizontal] .scrollerLive {
+.scroller[data-horizontal] .scrollerJumps {
   grid-area: live;
+  flex-direction: row;
+  align-items: center;
   align-self: center;
+}
+
+/* On its side there is room for the time only; the name is in the accessible name. */
+.scroller[data-horizontal] .scrollerJumpWord {
+  display: none;
 }
 
 .scroller[data-horizontal] .scrollerScale {
@@ -2353,12 +2631,51 @@
   height: var(--scroller-events);
 }
 
-.scroller[data-horizontal] .scrollerTip {
-  top: var(--size-scroller-pills);
-  right: auto;
+.scroller[data-horizontal] .scrollerHover {
+  top: 0;
+  bottom: 0;
   left: auto;
-  white-space: nowrap;
-  transform: translateX(50%);
+  width: 0;
+  height: auto;
+  border-top: 0;
+  border-right: var(--border-width) solid var(--color-text-secondary);
+}
+
+/* Above the track, on the pill row: to the line's later side, or its earlier one beside the playhead's pill. */
+.scroller[data-horizontal] .scrollerHoverPill {
+  top: 0;
+  bottom: auto;
+}
+
+.scroller[data-horizontal] .scrollerHoverPill[data-side='before'] {
+  right: auto;
+  left: var(--space-0-5);
+}
+
+.scroller[data-horizontal] .scrollerHoverPill[data-side='after'] {
+  right: var(--space-0-5);
+  left: auto;
+}
+
+/* The line has no width on a horizontal scale: the pill's own limit is a length. */
+.scroller[data-horizontal] .scrollerHoverPill {
+  max-width: 12rem;
+}
+
+.scroller[data-horizontal] .scrollerSkeleton {
+  top: auto;
+  right: auto;
+  bottom: calc(
+    var(--scroller-events) + var(--space-0-5) + var(--space-1-5) / 2 - var(--border-width)
+  );
+  width: auto;
+  height: var(--border-width);
+}
+
+.scroller[data-horizontal] .scrollerTrackBar[data-shade='low'] {
+  right: auto;
+  bottom: calc(var(--scroller-events) + var(--space-0-5) + var(--space-1-5) / 4);
+  height: calc(var(--space-1-5) / 2);
 }
 
 .scroller[data-horizontal] .scrollerPlayhead {

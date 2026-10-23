@@ -112,15 +112,28 @@ const stream = (
   settled: false,
 });
 
+const SPACE = { sharing: 'equal_space', split: 'space' } as const;
+const TIME = { sharing: 'equal_time', split: 'time' } as const;
+
 test('the preview works the totals across cameras out again for the share asked', () => {
   // One camera of 1000 bytes of space: main writes 100 a day, sub 10.
   const streams = [stream('gate', 'main', 300, 100), stream('gate', 'sub', 700, 10)];
 
-  expect(previewHistory(streams, 30)).toEqual({ high: 3, low: 70 });
-  expect(previewHistory(streams, 60)).toEqual({ high: 6, low: 40 });
+  expect(previewHistory(streams, { share: 30, ...SPACE })).toEqual({ high: 3, low: 70 });
+  expect(previewHistory(streams, { share: 60, ...SPACE })).toEqual({ high: 6, low: 40 });
 });
 
-test('the preview adds up the cameras: all the space for main streams over all they write', () => {
+test('by time, high quality is the share of the low quality days', () => {
+  // 1000 bytes: main 100 a day, sub 10. Cost of a day of history at 30%: 100 x 0.3 + 10 = 40, so 25 days.
+  const streams = [stream('gate', 'main', 300, 100), stream('gate', 'sub', 700, 10)];
+
+  const preview = previewHistory(streams, { share: 30, ...TIME });
+
+  expect(preview.low).toBeCloseTo(25, 9);
+  expect(preview.high).toBeCloseTo(7.5, 9);
+});
+
+test('the same history gives every camera the same days; the same space gives each the same bytes', () => {
   const streams = [
     stream('gate', 'main', 300, 100),
     stream('gate', 'sub', 700, 10),
@@ -128,29 +141,49 @@ test('the preview adds up the cameras: all the space for main streams over all t
     stream('yard', 'sub', 1400, 5),
   ];
 
-  const preview = previewHistory(streams, 30);
+  const same = previewHistory(streams, { share: 30, ...TIME });
+  // 3000 bytes; the wants are 40 and 20 a day: 50 days of low quality, 15 of high quality, for both cameras.
+  expect(same.low).toBeCloseTo(50, 9);
+  expect(same.high).toBeCloseTo(15, 9);
 
-  expect(preview.high).toBeCloseTo((300 + 600) / (100 + 50), 9);
-  expect(preview.low).toBeCloseTo((700 + 1400) / (10 + 5), 9);
+  // 1500 bytes each: the gate 1500 / 40 = 37.5 days, the yard 1500 / 20 = 75; the totals add the budgets and the rates.
+  const space = previewHistory(streams, { share: 30, sharing: 'equal_space', split: 'time' });
+  expect(space.low).toBeCloseTo((1500 * (10 / 40) + 1500 * (5 / 20)) / 15, 9);
 });
 
-test('a camera set apart keeps its own share in the preview', () => {
+test('a camera set apart keeps its own share and its own split in the preview', () => {
   const streams = [stream('gate', 'main', 300, 100), stream('gate', 'sub', 700, 10)];
 
-  expect(previewHistory(streams, 30, () => 50)).toEqual({ high: 5, low: 50 });
+  expect(previewHistory(streams, { share: 30, ...SPACE, shareOf: () => 50 })).toEqual({
+    high: 5,
+    low: 50,
+  });
+  const own = previewHistory(streams, { share: 30, ...TIME, splitOf: () => 'space' });
+  expect(own).toEqual({ high: 3, low: 70 });
 });
 
 test('a camera that records one stream gives it all its space, whatever the share', () => {
-  expect(previewHistory([stream('gate', 'main', 1000, 100)], 10)).toEqual({ high: 10, low: null });
+  expect(previewHistory([stream('gate', 'main', 1000, 100)], { share: 10, ...TIME })).toEqual({
+    high: 10,
+    low: null,
+  });
 });
 
 test('cameras still being measured, or not recording, are left out; no rate at all is nothing to say', () => {
   const measuring = [stream('gate', 'main', 300, null), stream('gate', 'sub', 700, null)];
   const off = [{ ...stream('yard', 'main', 100, 10), settled: true }];
 
-  expect(previewHistory(measuring, 30)).toEqual({ high: null, low: null });
-  expect(previewHistory([...measuring, ...off], 30)).toEqual({ high: null, low: null });
-  expect(previewHistory([...measuring, stream('yard', 'main', 100, 10)], 30).high).toBe(10);
+  expect(previewHistory(measuring, { share: 30, ...TIME })).toEqual({ high: null, low: null });
+  expect(previewHistory([...measuring, ...off], { share: 30, ...TIME })).toEqual({
+    high: null,
+    low: null,
+  });
+  // The camera being measured counts the mean of the others when the space is shared, and has no days of its own.
+  const mixed = previewHistory([...measuring, stream('yard', 'main', 100, 10)], {
+    share: 30,
+    ...TIME,
+  });
+  expect(mixed.high).toBeGreaterThan(0);
 });
 
 test.each([

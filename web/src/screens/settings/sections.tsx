@@ -102,6 +102,7 @@ export const RECORDING_PATHS = [
   'events.counted',
   'streams.main.silence_timeout',
   'streams.sub.silence_timeout',
+  'cameras.timestamps',
 ] as const;
 
 /** Recording rows shared by the global page and a camera's panel. */
@@ -169,7 +170,21 @@ export function RecordingRows({ scope, layer }: { scope: SettingsScope; layer: L
   );
 }
 
-const ADVANCED_RECORDING = ['streams.main.silence_timeout', 'streams.sub.silence_timeout'];
+/** Whose timestamps a camera's footage gets (Task 69). A camera can set its own. */
+export const TIMESTAMPS_CHOICES = [
+  { value: 'auto', label: 'Auto' },
+  { value: 'camera', label: "Camera's own" },
+  { value: 'arrival', label: 'Arrival' },
+];
+
+export const TIMESTAMPS_INFO =
+  "Which clock the footage follows. Auto: the camera's own, and when its clock is found to run at the wrong rate (certain cameras stamp a minute as half a minute, which leaves holes in the footage and makes live view fall behind) it is corrected to keep pace with the wall clock. Camera's own: always trust the camera, whatever its clock does. Arrival: stamp the frames by when they arrive, for a camera whose clock is of no use.";
+
+const ADVANCED_RECORDING = [
+  'streams.main.silence_timeout',
+  'streams.sub.silence_timeout',
+  'cameras.timestamps',
+];
 
 /** The cards of a page are components of their own, so the settings search can show one alone. */
 export function RecordingMainCard({ scope }: SectionProps) {
@@ -237,6 +252,14 @@ export function RecordingAdvancedCard({ scope, open = false }: AdvancedProps) {
         min={1}
         max={3600}
       />
+      <ChoiceSetting
+        scope={scope}
+        layer="global"
+        path="cameras.timestamps"
+        label="Camera clock"
+        info={TIMESTAMPS_INFO}
+        choices={TIMESTAMPS_CHOICES}
+      />
     </Collapsible>
   );
 }
@@ -255,10 +278,15 @@ export const FIXED_DAYS_PATHS = [
 export const CAMERA_RETENTION_PATHS = [
   ...FIXED_DAYS_PATHS,
   'retention.high_quality_share',
+  'retention.quality_split',
   'retention.max_days',
 ] as const;
 
-export const RETENTION_PATHS = ['retention.strategy', ...CAMERA_RETENTION_PATHS] as const;
+export const RETENTION_PATHS = [
+  'retention.strategy',
+  'retention.camera_sharing',
+  ...CAMERA_RETENTION_PATHS,
+] as const;
 
 export const STORAGE_PATHS = [
   'storage.space_limit_percent',
@@ -1231,8 +1259,11 @@ export const SETTING_PLACES: Readonly<Record<string, SettingPlace>> = {
   'events.counted': { label: 'Events that count', ...RECORDING_WHERE },
   'streams.main.silence_timeout': { label: 'Main stream silence', ...RECORDING_WHERE },
   'streams.sub.silence_timeout': { label: 'Sub stream silence', ...RECORDING_WHERE },
+  'cameras.timestamps': { label: 'Camera clock', ...RECORDING_WHERE },
   'retention.strategy': { label: 'Keep footage', ...RETENTION_WHERE },
   'retention.high_quality_share': { label: 'History or quality', ...RETENTION_WHERE },
+  'retention.camera_sharing': { label: 'Cameras get', ...RETENTION_WHERE },
+  'retention.quality_split': { label: 'The quality split', ...RETENTION_WHERE },
   'retention.max_days': { label: 'Age limit', ...RETENTION_WHERE },
   'retention.total_days': { label: 'Total days', ...RETENTION_WHERE },
   'retention.tiered': { label: 'High quality for fewer days', ...RETENTION_WHERE },

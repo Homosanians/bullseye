@@ -70,15 +70,16 @@ public sealed class AppliedConfigurationFile
             configuration.SlowDiskPriority,
             configuration.SpaceLimitPercent,
             configuration.SpaceLimitBytes,
-            configuration.GlobalRetention,
+            RetentionModel.Of(configuration.GlobalRetention),
             [.. configuration.Cameras.Select(camera => new CameraModel(
                 camera.Id,
                 camera.UserName,
                 camera.Password,
-                [.. camera.Streams.Select(stream => new StreamModel(stream.Role, stream.Address.OriginalString, stream.SilenceTimeout.Ticks, stream.Recorded))],
-                camera.Retention))],
+                [.. camera.Streams.Select(stream => new StreamModel(stream.Role, stream.Address.OriginalString, stream.SilenceTimeout.Ticks, stream.Recorded, stream.Timestamps))],
+                RetentionModel.Of(camera.Retention)))],
             [.. cameras.Select(camera => new CameraStateModel(camera.CameraId, camera.RunsVersion, camera.RefusedReason))],
-            configuration.RetentionStrategy);
+            configuration.RetentionStrategy,
+            configuration.CameraSharing);
         byte[] plain = JsonSerializer.SerializeToUtf8Bytes(model, Json);
         byte[] sealedBytes;
         try
@@ -226,16 +227,17 @@ public sealed class AppliedConfigurationFile
             model.SlowDiskPriority,
             model.SpaceLimitPercent,
             model.SpaceLimitBytes,
-            model.GlobalRetention,
+            model.GlobalRetention.ToRetention(),
             [.. model.Cameras.Select(camera => new CoreCamera(
                 camera.Id,
                 camera.UserName,
                 camera.Password,
-                [.. camera.Streams.Select(stream => new CoreStream(stream.Role, new Uri(stream.Address, UriKind.Absolute), TimeSpan.FromTicks(stream.SilenceTicks), stream.Recorded))],
-                camera.Retention))])
+                [.. camera.Streams.Select(stream => new CoreStream(stream.Role, new Uri(stream.Address, UriKind.Absolute), TimeSpan.FromTicks(stream.SilenceTicks), stream.Recorded) { Timestamps = stream.Timestamps ?? TimestampPolicy.Auto })],
+                camera.Retention.ToRetention()))])
         {
             // A file saved before the strategy existed has none: it was deleting by days.
             RetentionStrategy = model.Strategy ?? RetentionStrategy.Days,
+            CameraSharing = model.Sharing ?? CameraSharing.EqualTime,
         };
     }
 
@@ -248,14 +250,50 @@ public sealed class AppliedConfigurationFile
         WriteQueuePriority SlowDiskPriority,
         double SpaceLimitPercent,
         long? SpaceLimitBytes,
-        CameraRetention GlobalRetention,
+        RetentionModel GlobalRetention,
         List<CameraModel> Cameras,
         List<CameraStateModel>? States,
-        RetentionStrategy? Strategy = null);
+        RetentionStrategy? Strategy = null,
+        CameraSharing? Sharing = null);
 
     private sealed record CameraStateModel(string Id, long? RunsVersion, string? Reason);
 
-    private sealed record CameraModel(string Id, string? UserName, string? Password, List<StreamModel> Streams, CameraRetention Retention);
+    private sealed record CameraModel(string Id, string? UserName, string? Password, List<StreamModel> Streams, RetentionModel Retention);
 
-    private sealed record StreamModel(StreamRole Role, string Address, long SilenceTicks, bool Recorded);
+    /// <summary>
+    /// A camera's retention as saved. The members added after the first format are nullable: a file that lacks them loads with the
+    /// default of the sender that predates them (a split by space, as the wire says), not the default of today's record.
+    /// </summary>
+    private sealed record RetentionModel(
+        double TotalDays,
+        bool Tiered,
+        double? HighQualityDays,
+        double? EventDays,
+        int? HighQualityShare = null,
+        double? MaxDays = null,
+        QualitySplit? QualitySplit = null)
+    {
+        public static RetentionModel Of(CameraRetention retention) => new(
+            retention.TotalDays,
+            retention.Tiered,
+            retention.HighQualityDays,
+            retention.EventDays,
+            retention.HighQualityShare,
+            retention.MaxDays,
+            retention.QualitySplit);
+
+        public CameraRetention ToRetention() => new()
+        {
+            TotalDays = TotalDays,
+            Tiered = Tiered,
+            HighQualityDays = HighQualityDays,
+            EventDays = EventDays,
+            HighQualityShare = HighQualityShare ?? RetentionLimits.DefaultHighQualityShare,
+            MaxDays = MaxDays,
+            QualitySplit = QualitySplit ?? Bullseye.Media.Retention.QualitySplit.Space,
+        };
+    }
+
+    // A file saved before the setting existed has none: it was reading the camera's timestamps as they came, which Auto does until a clock is found off.
+    private sealed record StreamModel(StreamRole Role, string Address, long SilenceTicks, bool Recorded, TimestampPolicy? Timestamps = null);
 }

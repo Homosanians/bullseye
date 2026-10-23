@@ -39,9 +39,12 @@ public class SettingsComparisonTests
         [SettingPaths.RetentionStrategy] = s => s with { RetentionStrategy = RetentionStrategy.Days },
         [SettingPaths.RetentionHighQualityShare] = s => s with { RetentionHighQualityShare = 60 },
         [SettingPaths.RetentionMaxDays] = s => s with { RetentionMaxDays = 365 },
+        [SettingPaths.RetentionCameraSharing] = s => s with { RetentionCameraSharing = RetentionCameraSharing.EqualSpace },
+        [SettingPaths.RetentionQualitySplit] = s => s with { RetentionQualitySplit = RetentionQualitySplit.Space },
         [SettingPaths.SeamlessTiles] = s => s with { SeamlessTiles = true },
         [SettingPaths.LiveQuality] = s => s with { LiveQuality = LiveQuality.Low },
         [SettingPaths.PtzReturnHomeAfter] = s => s with { PtzReturnHomeAfter = TimeSpan.FromSeconds(42) },
+        [SettingPaths.Timestamps] = s => s with { Timestamps = CameraTimestamps.Camera },
     };
 
     public static TheoryData<string> LivePaths => [.. LiveEdits.Keys];

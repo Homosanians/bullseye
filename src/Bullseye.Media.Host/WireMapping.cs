@@ -139,6 +139,9 @@ public static class WireMapping
             cameras)
         {
             RetentionStrategy = desired.RetentionStrategy == Wire.RetentionStrategy.Space ? RetentionStrategy.Space : RetentionStrategy.Days,
+
+            // Unspecified, or one this build does not know: equal time.
+            CameraSharing = desired.CameraSharing == Wire.CameraSharing.EqualSpace ? CameraSharing.EqualSpace : CameraSharing.EqualTime,
         };
     }
 
@@ -169,7 +172,16 @@ public static class WireMapping
             }
 
             TimeSpan silence = stream.HasSilenceSeconds ? TimeSpan.FromSeconds(stream.SilenceSeconds) : DefaultSilenceTimeout;
-            result.Add(new CoreStream(role, address, silence, stream.Recorded) { RestartGeneration = stream.HasRestartGeneration ? stream.RestartGeneration : 0 });
+            result.Add(new CoreStream(role, address, silence, stream.Recorded)
+            {
+                RestartGeneration = stream.HasRestartGeneration ? stream.RestartGeneration : 0,
+                Timestamps = stream.Timestamps switch
+                {
+                    Wire.TimestampPolicy.Camera => TimestampPolicy.Camera,
+                    Wire.TimestampPolicy.Arrival => TimestampPolicy.Arrival,
+                    _ => TimestampPolicy.Auto,
+                },
+            });
         }
 
         problem = null;
@@ -187,5 +199,8 @@ public static class WireMapping
             EventDays = retention.HasEventDays ? retention.EventDays : null,
             HighQualityShare = retention.HasHighQualityPercent ? retention.HighQualityPercent : RetentionLimits.DefaultHighQualityShare,
             MaxDays = retention.HasMaxDays ? retention.MaxDays : null,
+
+            // Unspecified, or one this build does not know: by space, as a sender that predates the field meant.
+            QualitySplit = retention.QualitySplit == Wire.QualitySplit.Time ? QualitySplit.Time : QualitySplit.Space,
         };
 }

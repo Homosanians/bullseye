@@ -116,6 +116,13 @@ public sealed record SettingsLayer
     /// <see cref="RetentionEventDays"/>: left out (inherit), a value, or <see cref="OptionalValue.Unset{T}"/> (no cap here).
     /// </summary>
     public OptionalValue<int>? RetentionMaxDays { get; init; }
+
+    /// <summary><c>retention.camera_sharing</c>: how the disk is shared between cameras, under the space strategy. Global only.</summary>
+    public RetentionCameraSharing? RetentionCameraSharing { get; init; }
+
+    /// <summary><c>retention.quality_split</c>: whether the high quality share divides the history or the space.</summary>
+    public RetentionQualitySplit? RetentionQualitySplit { get; init; }
+
     /// <summary><c>liveview.seamless_tiles</c>: live tiles touch, like a video wall. Global only.</summary>
     public bool? SeamlessTiles { get; init; }
 
@@ -124,6 +131,8 @@ public sealed record SettingsLayer
 
     /// <summary><c>ptz.return_home_after</c>: idle time after which a PTZ camera goes home; zero means never.</summary>
     public TimeSpan? PtzReturnHomeAfter { get; init; }
+    /// <summary><c>cameras.timestamps</c>: whose timestamps the footage gets.</summary>
+    public CameraTimestamps? Timestamps { get; init; }
 }
 
 /// <summary>
@@ -204,11 +213,19 @@ public sealed record EffectiveSettings
 
     /// <summary>Used under the space strategy: null is no cap on age.</summary>
     public int? RetentionMaxDays { get; init; }
+
+    /// <summary>Used under the space strategy: how the disk is shared between cameras.</summary>
+    public required RetentionCameraSharing RetentionCameraSharing { get; init; }
+
+    /// <summary>Used under the space strategy: what the high quality share divides.</summary>
+    public required RetentionQualitySplit RetentionQualitySplit { get; init; }
+
     public required bool SeamlessTiles { get; init; }
 
     public required LiveQuality LiveQuality { get; init; }
 
     public required TimeSpan PtzReturnHomeAfter { get; init; }
+    public required CameraTimestamps Timestamps { get; init; }
 
     /// <summary>How long event footage is kept: its own number, or the total age when unset.</summary>
     public int EventRetentionDays => RetentionEventDays ?? RetentionTotalDays;
@@ -264,9 +281,12 @@ public sealed record EffectiveSettings
         RetentionStrategy = RetentionStrategy,
         RetentionHighQualityShare = RetentionHighQualityShare,
         RetentionMaxDays = OptionalValue.From(RetentionMaxDays),
+        RetentionCameraSharing = RetentionCameraSharing,
+        RetentionQualitySplit = RetentionQualitySplit,
         SeamlessTiles = SeamlessTiles,
         LiveQuality = LiveQuality,
         PtzReturnHomeAfter = PtzReturnHomeAfter,
+        Timestamps = Timestamps,
     };
 }
 
@@ -317,9 +337,15 @@ public static class BuiltInDefaults
         // the box manages the proportion by default; 30 percent of a camera's space for the main stream.
         RetentionStrategy = RetentionStrategy.Space,
         RetentionHighQualityShare = 30,
+
+        // Every camera keeps the same history, and high quality is a part of that history.
+        RetentionCameraSharing = RetentionCameraSharing.EqualTime,
+        RetentionQualitySplit = RetentionQualitySplit.Time,
         // Task 52: the live view as it was before the settings: sub in the grid, main in the large view, tiles apart.
         SeamlessTiles = false,
         LiveQuality = LiveQuality.Auto,
         PtzReturnHomeAfter = TimeSpan.Zero,
+        // Task 69: the camera's own timestamps, corrected only when its clock is found plainly off.
+        Timestamps = CameraTimestamps.Auto,
     };
 }

@@ -317,6 +317,7 @@ public sealed class MediaCore : IAsyncDisposable
                 stream.StoppedReason)
             {
                 SlowDisk = stream.Feed.SlowDisk,
+                ClockCorrection = stream.ClockCorrection,
             };
         }),
     ];
@@ -1322,8 +1323,9 @@ public sealed class MediaCore : IAsyncDisposable
     }
 
     /// <summary>What of a stream's session changes while it runs, in words for the log; null when nothing does.</summary>
-    private static string? ChangeOnSession(CoreStream running, CoreStream wanted) =>
-        (running.SilenceTimeout != wanted.SilenceTimeout, running.Recorded != wanted.Recorded) switch
+    private static string? ChangeOnSession(CoreStream running, CoreStream wanted)
+    {
+        string? change = (running.SilenceTimeout != wanted.SilenceTimeout, running.Recorded != wanted.Recorded) switch
         {
             (false, false) => null,
             (true, false) => "its silence timeout changed",
@@ -1332,6 +1334,14 @@ public sealed class MediaCore : IAsyncDisposable
                 ? "its silence timeout changed and it is recorded from the next keyframe"
                 : "its silence timeout changed and it is no longer recorded, and its segment is completed",
         };
+        if (running.Timestamps == wanted.Timestamps)
+        {
+            return change;
+        }
+
+        // Taken up by the running session at its next keyframe: the timeline changes how it makes time there.
+        return change is null ? "its timestamps setting changed" : change + ", and its timestamps setting changed";
+    }
 
     /// <summary>
     /// Waits until the writing thread has done what was queued up to now, so that the segments of

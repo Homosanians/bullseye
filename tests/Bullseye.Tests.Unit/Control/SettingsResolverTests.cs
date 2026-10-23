@@ -22,7 +22,10 @@ public class SettingsResolverTests
     private static readonly RecordedStreams[] StreamChoices = [RecordedStreams.Main, RecordedStreams.Sub, RecordedStreams.Main];
     private static readonly SlowDiskPriority[] Priorities = [SlowDiskPriority.ProtectHighQuality, SlowDiskPriority.Equal, SlowDiskPriority.ProtectHighQuality];
     private static readonly LiveQuality[] Qualities = [LiveQuality.High, LiveQuality.Low, LiveQuality.High];
+    private static readonly CameraTimestamps[] Stamps = [CameraTimestamps.Camera, CameraTimestamps.Arrival, CameraTimestamps.Camera];
     private static readonly CameraTlsTrust[] Trusts = [CameraTlsTrust.RequireTrusted, CameraTlsTrust.TrustOnFirstUse, CameraTlsTrust.RequireTrusted];
+    private static readonly RetentionCameraSharing[] Sharings = [RetentionCameraSharing.EqualSpace, RetentionCameraSharing.EqualTime, RetentionCameraSharing.EqualSpace];
+    private static readonly RetentionQualitySplit[] Splits = [RetentionQualitySplit.Space, RetentionQualitySplit.Time, RetentionQualitySplit.Space];
     private static readonly RetentionStrategy[] Strategies = [RetentionStrategy.Days, RetentionStrategy.Space, RetentionStrategy.Days];
 
     private static readonly Dictionary<string, Probe> Probes = new Probe[]
@@ -58,9 +61,12 @@ public class SettingsResolverTests
         new(SettingCatalog.RetentionStrategy, (l, n) => l with { RetentionStrategy = Strategies[n - 1] }, s => s.RetentionStrategy, n => Strategies[n - 1]),
         new(SettingCatalog.RetentionHighQualityShare, (l, n) => l with { RetentionHighQualityShare = 20 + n }, s => s.RetentionHighQualityShare, n => 20 + n),
         new(SettingCatalog.RetentionMaxDays, (l, n) => l with { RetentionMaxDays = 400 + n }, s => s.RetentionMaxDays, n => 400 + n),
+        new(SettingCatalog.RetentionCameraSharing, (l, n) => l with { RetentionCameraSharing = Sharings[n - 1] }, s => s.RetentionCameraSharing, n => Sharings[n - 1]),
+        new(SettingCatalog.RetentionQualitySplit, (l, n) => l with { RetentionQualitySplit = Splits[n - 1] }, s => s.RetentionQualitySplit, n => Splits[n - 1]),
         new(SettingCatalog.SeamlessTiles, (l, n) => l with { SeamlessTiles = n != 2 }, s => s.SeamlessTiles, n => n != 2),
         new(SettingCatalog.LiveQuality, (l, n) => l with { LiveQuality = Qualities[n - 1] }, s => s.LiveQuality, n => Qualities[n - 1]),
         new(SettingCatalog.PtzReturnHomeAfter, (l, n) => l with { PtzReturnHomeAfter = Seconds(40 + n) }, s => s.PtzReturnHomeAfter, n => Seconds(40 + n)),
+        new(SettingCatalog.Timestamps, (l, n) => l with { Timestamps = Stamps[n - 1] }, s => s.Timestamps, n => Stamps[n - 1]),
     }.ToDictionary(probe => probe.Info.Path, StringComparer.Ordinal);
 
     public static TheoryData<string, bool, bool, bool> EveryLayerCombination
@@ -170,6 +176,7 @@ public class SettingsResolverTests
         Assert.False(d.SeamlessTiles);
         Assert.Equal(LiveQuality.Auto, d.LiveQuality);
         Assert.Equal(TimeSpan.Zero, d.PtzReturnHomeAfter);
+        Assert.Equal(CameraTimestamps.Auto, d.Timestamps);
 
         // Nothing is switched off or added until someone does so.
         Assert.Empty(d.DisabledAlertRules);

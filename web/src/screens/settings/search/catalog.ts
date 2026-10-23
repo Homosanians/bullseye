@@ -1,6 +1,12 @@
 import { areaHref } from '../../areas';
 import { choiceText, describeValue } from '../fields';
-import { AGE_LIMIT_INFO, BALANCE_INFO, STRATEGY_INFO } from '../retentionText';
+import {
+  AGE_LIMIT_INFO,
+  BALANCE_INFO,
+  SHARING_INFO,
+  SPLIT_INFO,
+  STRATEGY_INFO,
+} from '../retentionText';
 import type { SettingsScope } from '../useSettingsScope';
 import { words } from './match';
 import type { IndexedRow } from './rank';
@@ -261,6 +267,14 @@ export const CATALOG: readonly CatalogEntry[] = [
     help: 'How long the sub stream may send nothing before its session is restarted.',
     keywords: ['timeout', 'reconnect', 'restart', 'no data', 'stalled', 'frozen', 'watchdog'],
   },
+  {
+    key: 'cameras.timestamps',
+    card: 'recording.advanced',
+    label: 'Camera clock',
+    help: "Which clock the footage follows. Auto: the camera's own, and when its clock is found to run at the wrong rate (certain cameras stamp a minute as half a minute, which leaves holes in the footage and makes live view fall behind) it is corrected to keep pace with the wall clock. Camera's own: always trust the camera, whatever its clock does. Arrival: stamp the frames by when they arrive, for a camera whose clock is of no use.",
+    options: ['Auto', "Camera's own", 'Arrival'],
+    keywords: ['clock', 'rate', 'speed', 'slow', 'fast', 'gaps', 'catching up', 'twitchy', 'rtp'],
+  },
   // ---------- Storage ----------
   {
     key: 'storage.space_limit_percent',
@@ -337,6 +351,22 @@ export const CATALOG: readonly CatalogEntry[] = [
       'balance',
       'days kept',
     ],
+  },
+  {
+    key: 'retention.camera_sharing',
+    card: 'retention.kept',
+    label: 'Cameras get',
+    help: SHARING_INFO,
+    options: ['The same history', 'The same space'],
+    keywords: ['busy cameras'],
+  },
+  {
+    key: 'retention.quality_split',
+    card: 'retention.kept',
+    label: 'The quality split',
+    help: SPLIT_INFO,
+    options: ['By time', 'By space'],
+    keywords: ['main stream', 'sub stream'],
   },
   {
     key: 'retention.max_days',

@@ -44,9 +44,12 @@ public class SettingsCodecTests
         [SettingPaths.RetentionStrategy] = "\"days\"",
         [SettingPaths.RetentionHighQualityShare] = "40",
         [SettingPaths.RetentionMaxDays] = "365",
+        [SettingPaths.RetentionCameraSharing] = "\"equal_space\"",
+        [SettingPaths.RetentionQualitySplit] = "\"space\"",
         [SettingPaths.SeamlessTiles] = "true",
         [SettingPaths.LiveQuality] = "\"high\"",
         [SettingPaths.PtzReturnHomeAfter] = "90",
+        [SettingPaths.Timestamps] = "\"arrival\"",
     };
 
     private static readonly string[] OptionalPaths = [SettingPaths.RetentionEventDays, SettingPaths.RetentionMaxDays, SettingPaths.SpaceLimitBytes, SettingPaths.WriteQueueBudgetBytes];

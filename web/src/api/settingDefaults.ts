@@ -37,9 +37,12 @@ export const SETTING_DEFAULTS: Readonly<Record<string, SettingData | null>> = {
   'retention.strategy': 'space',
   'retention.high_quality_share': 30,
   'retention.max_days': null,
+  'retention.camera_sharing': 'equal_time',
+  'retention.quality_split': 'time',
   'liveview.seamless_tiles': false,
   'liveview.quality': 'auto',
   'ptz.return_home_after': 0,
+  'cameras.timestamps': 'auto',
 };
 
 /** The default of a setting, or undefined for a setting this copy does not know. */

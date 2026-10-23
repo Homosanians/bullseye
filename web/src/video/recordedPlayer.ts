@@ -135,6 +135,14 @@ export interface RecordedPlayerOptions {
 /** How much footage is listed at a time, from the moment asked for on. */
 export const WINDOW_MS = 10 * 60_000;
 export const AHEAD_SECONDS = 20;
+/**
+ * How much picture is read ahead of the playhead at a playback rate: AHEAD_SECONDS of real time,
+ * so a faster rate reads in proportion (at 16x the playhead eats 20 s of picture in little more
+ * than a second). Slower rates keep the 1x amount. The byte budget still caps it.
+ */
+export function aheadSecondsAt(rate: number): number {
+  return AHEAD_SECONDS * Math.max(1, rate);
+}
 export const KEEP_BEHIND_SECONDS = 30;
 export const TRIM_SLACK_SECONDS = 10;
 export const SKIP_WITHIN_SECONDS = 0.15;
@@ -333,6 +341,14 @@ export class RecordedPlayer {
   /** The wall-clock time on screen, or null when nothing plays. */
   get timeMs(): number | null {
     return this.run === null ? null : this.run.originMs + this.options.video.currentTime * 1000;
+  }
+
+  /**
+   * The wall-clock time of the frame on screen, exactly (not as of the last tick), or null until
+   * the first picture of a run is up: before it the playhead says nothing of the moment asked for.
+   */
+  get pictureTimeMs(): number | null {
+    return this.run === null || this.run.targetS !== null ? null : this.timeMs;
   }
 
   /** Plays from `timeMs`: at once when it is buffered, otherwise after fetching its file. */
@@ -624,7 +640,7 @@ export class RecordedPlayer {
     if (run.targetS === null) {
       const ranges = this.mse?.buffered;
       const end = ranges && ranges.length > 0 ? ranges.end(ranges.length - 1) : 0;
-      if (end - this.options.video.currentTime >= AHEAD_SECONDS) return;
+      if (end - this.options.video.currentTime >= aheadSecondsAt(this.rate)) return;
     }
     run.loading = true;
     this.load(run).then(
@@ -833,7 +849,7 @@ export class RecordedPlayer {
     const end = ranges && ranges.length > 0 ? ranges.end(ranges.length - 1) : null;
     if (!piece.init && run.targetS === null && end !== null) {
       const ahead = end - video.currentTime;
-      if (ahead >= AHEAD_SECONDS) return;
+      if (ahead >= aheadSecondsAt(this.rate)) return;
       // Over the byte budget with something left to play: wait for the trim behind to make room.
       const held = bytesOf(run.inBuffer);
       if (held + piece.bytes.byteLength > this.budget() && ahead > MIN_AHEAD_SECONDS) return;
@@ -946,7 +962,8 @@ export class RecordedPlayer {
     // At the end of what is buffered with more to come (the segment being written, or a slow
     // network): wait, paused, until a cushion has gathered, then play. Playing on at once would
     // stall again at every group of pictures.
-    const cushion = Math.max(CUSHION_SECONDS, 1.5 * run.pieceSeconds);
+    // At a faster rate the same time in real terms is more picture.
+    const cushion = Math.max(CUSHION_SECONDS, 1.5 * run.pieceSeconds) * Math.max(1, this.rate);
     if (!run.cushion && atEnd && !run.ended && !this.userPaused) {
       run.cushion = true;
       video.pause();

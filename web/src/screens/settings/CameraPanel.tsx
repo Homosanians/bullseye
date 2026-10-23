@@ -17,6 +17,8 @@ import {
   RECORDING_PATHS,
   RecordingRows,
   RetentionRows,
+  TIMESTAMPS_CHOICES,
+  TIMESTAMPS_INFO,
   TLS_TRUST_CHOICES,
   TLS_TRUST_INFO,
 } from './sections';
@@ -108,7 +110,7 @@ export function CameraPanel({
   const hiddenPaths: readonly string[] =
     strategy === 'space'
       ? FIXED_DAYS_PATHS
-      : ['retention.high_quality_share', 'retention.max_days'];
+      : ['retention.high_quality_share', 'retention.quality_split', 'retention.max_days'];
   const isOwn = (path: string) => scope.stored(path)?.source === 'camera';
   const hidden = hiddenPaths.filter(isOwn);
   const overrides = CAMERA_PANEL_PATHS.filter(
@@ -195,7 +197,8 @@ export function CameraPanel({
                   variant="card"
                   forceOpen={
                     scope.errors['analysis.face_recognition'] !== undefined ||
-                    scope.errors['cameras.tls_trust'] !== undefined
+                    scope.errors['cameras.tls_trust'] !== undefined ||
+                    scope.errors['cameras.timestamps'] !== undefined
                   }
                 >
                   <OnOffSetting
@@ -214,6 +217,14 @@ export function CameraPanel({
                     info={TLS_TRUST_INFO}
                     look="radios"
                     choices={TLS_TRUST_CHOICES}
+                  />
+                  <ChoiceSetting
+                    scope={scope}
+                    layer="camera"
+                    path="cameras.timestamps"
+                    label="Camera clock"
+                    info={TIMESTAMPS_INFO}
+                    choices={TIMESTAMPS_CHOICES}
                   />
                 </Collapsible>
               </div>

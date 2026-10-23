@@ -119,6 +119,31 @@ public enum CameraTlsTrust
 }
 
 /// <summary>
+/// How the space limit is divided between cameras under the space strategy (<c>retention.camera_sharing</c>).
+/// One disk, so it is a global setting.
+/// </summary>
+public enum RetentionCameraSharing
+{
+    /// <summary>Every camera keeps the same number of days; busy cameras get more of the disk.</summary>
+    EqualTime,
+
+    /// <summary>Every camera gets the same share of the disk; busy cameras keep fewer days.</summary>
+    EqualSpace,
+}
+
+/// <summary>
+/// What <c>retention.high_quality_share</c> divides within a camera (<c>retention.quality_split</c>).
+/// </summary>
+public enum RetentionQualitySplit
+{
+    /// <summary>The share is the part of the history in which the main stream is kept.</summary>
+    Time,
+
+    /// <summary>The share is the part of the camera's space that holds the main stream.</summary>
+    Space,
+}
+
+/// <summary>
 /// How footage ages out (<c>retention.strategy</c>). One disk has one strategy, so it is a global setting.
 /// </summary>
 public enum RetentionStrategy
@@ -144,6 +169,22 @@ public enum LiveQuality
 
     /// <summary>The sub stream everywhere, the large view included; the viewer can still switch for the current showing.</summary>
     Low,
+}
+
+/// <summary>
+/// Whose timestamps a camera's footage gets (<c>cameras.timestamps</c>, Task 69). Cheap firmware often runs its media clock at the
+/// wrong rate, which would store a minute of video as half a minute.
+/// </summary>
+public enum CameraTimestamps
+{
+    /// <summary>The camera's own, and when its clock is found to run steadily more than 2 % off, scaled by the measured rate; the time the frames arrive when the rate keeps changing.</summary>
+    Auto,
+
+    /// <summary>Always the camera's own timestamps, however its clock runs.</summary>
+    Camera,
+
+    /// <summary>Always the time the frames arrive, smoothed. For a camera whose timestamps are of no use.</summary>
+    Arrival,
 }
 
 /// <summary>Which stream keeps its write queue when a slow disk exhausts the shared budget.</summary>

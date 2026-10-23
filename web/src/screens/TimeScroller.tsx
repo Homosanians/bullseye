@@ -1,4 +1,4 @@
-import { CalendarDays, Minus, Plus } from 'lucide-react';
+import { CalendarDays, Minus, Plus, SkipBack, SkipForward, type LucideIcon } from 'lucide-react';
 import {
   useEffect,
   useMemo,
@@ -15,7 +15,16 @@ import { Icon } from '../components/Icon';
 import { coverageFailed, coverageServed } from './coverageServed';
 import type { LoadedCoverage } from './nextFootage';
 import { useTime, type TimeCell } from './playback';
+import type { Neighbours } from './stepping';
 import styles from './screens.module.css';
+import {
+  barAt,
+  loadingAt,
+  pillSide,
+  prefetchWindow,
+  skeletonBars,
+  unloadedSpans,
+} from './scrollerLoading';
 import {
   describeTrackAt,
   lostTicks,
@@ -53,6 +62,12 @@ const SCALE_INSET_PX = 12;
 const SCALE_INSET_ALONG_PX = 36;
 /** A tick of lost footage is a pixel or two thin: a pointer this close to it is on it. */
 const TICK_REACH_PX = 4;
+/** A pointer resting this long on one spot (a press held, on touch) adds what the track says to the hover pill. */
+export const HOVER_DWELL_MS = 700;
+/** A pointer that moves no more than this many pixels is resting on the same spot. */
+const HOVER_SLOP_PX = 4;
+/** The hover pill's length along a horizontal scale, as far as keeping clear of the playhead's pill goes. */
+const HOVER_PILL_ALONG_PX = 96;
 /** After the wheel moved the scale, a playing picture does not pull it back for this long. */
 const WHEEL_HOLD_MS = 5000;
 
@@ -90,33 +105,60 @@ function useHeight(element: RefObject<HTMLElement | null>, horizontal: boolean):
 }
 
 /**
- * The coverage of the camera on the view (both streams, and the drops), or null when the box
+ * The coverage of the camera near the view (both streams, and the drops), or null when the box
  * does not say (it does not serve coverage, or the call failed). A box that does not serve the
  * route is not asked again while the page lives (coverageServed.ts).
+ *
+ * One window is held: the view and one view's length above and below it (scrollerLoading.ts),
+ * so that scrolling by a screen asks for nothing. Asked again only when the view leaves it, and
+ * the old window is kept until the new one arrives, so that what it holds is drawn at once:
+ * `loaded` is that window, `loading` says another one is on its way.
  */
-function useFootage(deviceId: string, fromMs: number, toMs: number): LoadedCoverage | null {
+function useFootage(
+  deviceId: string,
+  view: ScaleView,
+  nowMs: number,
+): { loaded: LoadedCoverage | null; loading: boolean } {
   const api = useApi();
   const [footage, setFootage] = useState<LoadedCoverage | null>(null);
-  // Asked for in whole minutes, so that the ticking top does not ask again every second. The
-  // widest view is a day, well inside the 31 days coverage answers; the bound holds it there.
-  const to = Math.ceil(toMs / 60_000) * 60_000;
-  const from = Math.max(Math.floor(fromMs / 60_000) * 60_000, to - COVERAGE_MAX_RANGE_MS);
+  const [failedFor, setFailedFor] = useState('');
+  const span = spanOf(view);
+  // In whole minutes, so that the ticking top does not ask again every second. The widest view is
+  // a day, and three of them are well inside the 31 days coverage answers; the bound holds it there.
+  const visibleTo = Math.ceil(view.topMs / 60_000) * 60_000;
+  const visibleFrom = Math.floor((view.topMs - span) / 60_000) * 60_000;
+  const held =
+    footage !== null &&
+    footage.deviceId === deviceId &&
+    footage.fromMs <= visibleFrom &&
+    footage.toMs >= visibleTo;
+  const key = `${deviceId}:${String(visibleFrom)}:${String(visibleTo)}`;
+  const served = coverageServed(api);
   useEffect(() => {
-    if (!coverageServed(api)) return;
+    if (!served || held) return;
     let current = true;
+    const wanted = prefetchWindow(
+      { topMs: visibleTo, zoom: view.zoom },
+      nowMs,
+      COVERAGE_MAX_RANGE_MS,
+    );
     const timer = setTimeout(() => {
       api
         .getCoverage(deviceId, {
-          from: new Date(from).toISOString(),
-          to: new Date(to).toISOString(),
+          from: new Date(wanted.fromMs).toISOString(),
+          to: new Date(wanted.toMs).toISOString(),
         })
         .then(
           (value) => {
-            if (current) setFootage({ deviceId, fromMs: from, toMs: to, value });
+            if (current) {
+              setFailedFor('');
+              setFootage({ deviceId, fromMs: wanted.fromMs, toMs: wanted.toMs, value });
+            }
           },
           (error: unknown) => {
             if (!current) return;
             coverageFailed(api, error);
+            setFailedFor(key);
             setFootage(null);
           },
         );
@@ -125,8 +167,13 @@ function useFootage(deviceId: string, fromMs: number, toMs: number): LoadedCover
       current = false;
       clearTimeout(timer);
     };
-  }, [api, deviceId, from, to]);
-  return footage !== null && footage.deviceId === deviceId ? footage : null;
+    // `visibleTo` and `visibleFrom` are what `key` is made of; `nowMs` only bounds the window.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [api, deviceId, served, held, visibleFrom, visibleTo, view.zoom]);
+  return {
+    loaded: footage !== null && footage.deviceId === deviceId ? footage : null,
+    loading: served && !held && failedFor !== key,
+  };
 }
 
 /** Pixels per line of a wheel that reports lines (`deltaMode` 1), and per page (2). */
@@ -138,6 +185,38 @@ export interface ScrollerPlayback {
   time: TimeCell;
   /** The moment the address asks for: where the marker stands until the picture has a time. */
   at: number;
+}
+
+/** "Next recording · 11:42 PM": a jump to footage that is not under the moment. */
+function JumpButton({
+  icon,
+  word,
+  at,
+  clock,
+  onClick,
+}: {
+  icon: LucideIcon;
+  word: string;
+  at: number;
+  clock: ZoneClock;
+  onClick: () => void;
+}) {
+  const time = clock.minute(at);
+  return (
+    <button
+      type="button"
+      className={styles.scrollerJump}
+      aria-label={`${word} · ${time}`}
+      title={`${word}: ${clock.full(at)}`}
+      onClick={onClick}
+    >
+      <Icon icon={icon} size="sm" />
+      <span className={styles.scrollerJumpText} aria-hidden="true">
+        <span className={styles.scrollerJumpWord}>{word}</span>
+        <span className={styles.scrollerJumpTime}>{time}</span>
+      </span>
+    </button>
+  );
 }
 
 export interface TimeScrollerProps {
@@ -157,6 +236,14 @@ export interface TimeScrollerProps {
   onPlayAt?: (timeMs: number) => void;
   /** Live again: the scroller left a picked moment or a pause. */
   onLive?: () => void;
+  /**
+   * Playback: the recordings around the moment. "Next recording" shows when one is later, and
+   * "Previous recording" when the moment is in a gap with footage before it. Both play through
+   * `onPlayAt`.
+   */
+  neighbours?: Pick<Neighbours, 'next' | 'previous' | 'previousEnd'> | null;
+  /** A jump to another recording: plays on, even from a pause. Without it, `onPlayAt`. */
+  onJump?: (timeMs: number) => void;
   /** The zoom level, kept by the view so that it stays when another camera is picked. */
   zoom?: number;
   onZoom?: (zoom: number) => void;
@@ -192,6 +279,8 @@ export function TimeScroller({
   playback = null,
   onPlayAt,
   onLive,
+  neighbours = null,
+  onJump,
   zoom: givenZoom,
   onZoom,
   onCoverage,
@@ -230,7 +319,31 @@ export function TimeScroller({
   const [drag, setDrag] = useState<number | 'live' | null>(null);
   const dragging = useRef<number | 'live' | null>(null);
   /** The pointer resting on the track: where, and the moment there. */
-  const [hover, setHover] = useState<{ y: number; timeMs: number } | null>(null);
+  const [hover, setHover] = useState<{ y: number } | null>(null);
+  /** The pointer has rested on one spot long enough (or a touch has been held): the pill says more. */
+  const [dwelled, setDwelled] = useState(false);
+  /** A finger held on the track: the pill shows while it is down. */
+  const [held, setHeld] = useState(false);
+  const rest = useRef<{ along: number; timer: ReturnType<typeof setTimeout> | null }>({
+    along: 0,
+    timer: null,
+  });
+  /** Starts the count of a rest at `along`; `then` runs when it is over. */
+  const startRest = (along: number, then: () => void) => {
+    if (rest.current.timer !== null) clearTimeout(rest.current.timer);
+    rest.current = { along, timer: setTimeout(then, HOVER_DWELL_MS) };
+  };
+  const endRest = () => {
+    if (rest.current.timer !== null) clearTimeout(rest.current.timer);
+    rest.current.timer = null;
+    setDwelled(false);
+  };
+  useEffect(
+    () => () => {
+      if (rest.current.timer !== null) clearTimeout(rest.current.timer);
+    },
+    [],
+  );
   /** When the wheel last moved the scale. */
   const [wheeledAt, setWheeledAt] = useState(0);
 
@@ -270,10 +383,18 @@ export function TimeScroller({
   const playing = playbackAt !== null;
   const live = !playing && heldAt === null && drag === null;
   const labels = scaleLabels(clock, view, height, labelMin);
-  const loaded = useFootage(deviceId, view.topMs - span, view.topMs);
+  const { loaded, loading } = useFootage(deviceId, view, now);
   const qualities = useMemo(() => qualitiesOf(loaded?.value ?? null, streams), [loaded, streams]);
   const bars = loaded === null ? [] : trackBars(qualities, view, height);
   const ticks = loaded === null ? [] : lostTicks(loaded.value.drops, view, height);
+  // While another window is on its way, the parts of the view it does not hold are a skeleton.
+  const unloaded = useMemo(
+    () => (loading ? unloadedSpans(view, loaded, now) : []),
+    // `view` is made of `top`, `zoom` and `now`.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [loading, loaded, top, zoom, now],
+  );
+  const skeleton = skeletonBars(unloaded, view, height);
 
   useEffect(() => {
     onCoverage?.(loaded);
@@ -371,22 +492,43 @@ export function TimeScroller({
     setWheeledAt(now);
   };
 
-  /** The hover tooltip of the track. */
-  const hoverText = (() => {
-    if (hover === null) return null;
+  /** What the track says at a moment, in words; null while it is not known (no coverage, or loading there). */
+  const wordsAt = (timeMs: number): string | null => {
+    if (loadingAt(unloaded, timeMs)) return 'Loading…';
+    if (loaded === null) return null;
     const reach = (TICK_REACH_PX / height) * span;
-    return `${clock.clock(hover.timeMs)} · ${describeTrackAt(qualities, loaded?.value.drops ?? [], hover.timeMs, now, reach)}`;
-  })();
+    return describeTrackAt(qualities, loaded.value.drops, timeMs, now, reach);
+  };
 
   const playheadY = positionOf(at, view, height);
   const onScale = playheadY >= 0 && playheadY <= height;
+  // The hover pill: the time, and after a rest what the track says there. It keeps clear of the
+  // playhead's pill by going to the other side of its line.
+  const shown = hover !== null && (drag === null || held);
+  // The time under the pointer now: the view may have moved (the wheel, a tick of now) since it did.
+  const hoverMs = hover === null ? null : timeAt(hover.y, view, height);
+  const dwellWords = hoverMs !== null && dwelled ? wordsAt(hoverMs) : null;
+  const pillAlong = horizontal ? HOVER_PILL_ALONG_PX : dwellWords === null ? 20 : 40;
+  const side =
+    hover === null
+      ? 'before'
+      : pillSide(
+          hover.y,
+          onScale && drag === null ? playheadY : null,
+          pillAlong,
+          horizontal ? 84 : 20,
+          { from: -inset, to: height + inset },
+        );
+  const hovered = hoverMs === null || !shown ? null : barAt(bars, hoverMs);
+  const settled = live || (loaded !== null && !loadingAt(unloaded, at)) ? wordsAt(at) : null;
+  const quality = settled === null ? '' : `, ${settled.charAt(0).toLowerCase()}${settled.slice(1)}`;
   const valueText = live
     ? `Live, ${clock.clock(now)}`
     : playing
-      ? `Playback, ${clock.full(at)}`
+      ? `Playback, ${clock.full(at)}${quality}`
       : heldAt !== null && dragAt === null
-        ? `Paused at ${clock.full(at)}`
-        : clock.full(at);
+        ? `Paused at ${clock.full(at)}${quality}`
+        : `${clock.full(at)}${quality}`;
 
   return (
     <section
@@ -461,14 +603,38 @@ export function TimeScroller({
           <Icon icon={Plus} size="sm" />
         </button>
       </div>
-      <button
-        type="button"
-        className={styles.scrollerLive}
-        aria-pressed={playing ? undefined : live}
-        onClick={goLive}
-      >
-        {playing ? 'Back to live' : 'LIVE'}
-      </button>
+      <div className={styles.scrollerJumps}>
+        <button
+          type="button"
+          className={styles.scrollerLive}
+          aria-pressed={playing ? undefined : live}
+          onClick={goLive}
+        >
+          {playing ? 'Back to live' : 'LIVE'}
+        </button>
+        {playing && neighbours?.previous != null && neighbours.previousEnd !== null && (
+          <JumpButton
+            icon={SkipBack}
+            word="Previous recording"
+            at={neighbours.previousEnd}
+            clock={clock}
+            onClick={() => {
+              (onJump ?? onPlayAt)?.(neighbours.previous ?? 0);
+            }}
+          />
+        )}
+        {playing && neighbours?.next != null && (
+          <JumpButton
+            icon={SkipForward}
+            word="Next recording"
+            at={neighbours.next}
+            clock={clock}
+            onClick={() => {
+              (onJump ?? onPlayAt)?.(neighbours.next ?? 0);
+            }}
+          />
+        )}
+      </div>
       <div
         ref={scale}
         className={styles.scrollerScale}
@@ -495,22 +661,55 @@ export function TimeScroller({
           dragging.current = target;
           setDrag(target);
           setHover(null);
+          endRest();
+          if (event.pointerType === 'touch') {
+            // A press held on the spot shows the pill, as a rest of the mouse does.
+            const along = alongOf(event);
+            startRest(along, () => {
+              setHover({ y: rest.current.along });
+              setHeld(true);
+              setDwelled(true);
+            });
+          }
         }}
         onPointerMove={(event) => {
           if (dragging.current !== null) {
             const target = targetOf(event);
             dragging.current = target;
             setDrag(target);
+            if (event.pointerType === 'touch') {
+              const along = alongOf(event);
+              if (held) {
+                setHover({ y: along });
+              } else if (Math.abs(along - rest.current.along) > HOVER_SLOP_PX) {
+                // Moving is a drag, not a hold.
+                endRest();
+              }
+            }
             return;
           }
           if (event.pointerType === 'touch') return;
           const y = alongOf(event);
-          setHover({ y, timeMs: timeAt(y, view, height) });
+          setHover({ y });
+          // Resting on one spot (within a few pixels) for a moment says more.
+          if (rest.current.timer === null || Math.abs(y - rest.current.along) > HOVER_SLOP_PX) {
+            setDwelled(false);
+            startRest(y, () => {
+              setDwelled(true);
+            });
+          }
         }}
         onPointerUp={() => {
           const target = dragging.current;
           dragging.current = null;
           setDrag(null);
+          endRest();
+          if (held) {
+            // A press held to look is for looking: letting go does not seek.
+            setHeld(false);
+            setHover(null);
+            return;
+          }
           if (target === null) return;
           if (target === 'live') goLive();
           else pick(target);
@@ -518,9 +717,13 @@ export function TimeScroller({
         onPointerCancel={() => {
           dragging.current = null;
           setDrag(null);
+          endRest();
+          setHeld(false);
+          setHover(null);
         }}
         onPointerLeave={() => {
-          setHover(null);
+          endRest();
+          if (!held) setHover(null);
         }}
       >
         {labels.map((label) => (
@@ -534,6 +737,18 @@ export function TimeScroller({
             {label.text}
           </span>
         ))}
+        {skeleton.map((bone, index) => (
+          <span
+            key={`skeleton-${String(index)}`}
+            className={styles.scrollerSkeleton}
+            data-testid="skeleton"
+            aria-hidden="true"
+            style={{
+              ...place(bone.top),
+              ...(horizontal ? { width: bone.height } : { height: bone.height }),
+            }}
+          />
+        ))}
         {bars.map((bar, index) => (
           <span
             // The bars of a shade never overlap, and a bar is a place: its order is its key.
@@ -541,6 +756,7 @@ export function TimeScroller({
             className={styles.scrollerTrackBar}
             data-testid="track"
             data-shade={bar.shade}
+            data-hover={hovered === bar ? '' : undefined}
             style={{
               ...place(bar.top),
               ...(horizontal ? { width: bar.height } : { height: bar.height }),
@@ -563,14 +779,24 @@ export function TimeScroller({
           data-events={events?.length ?? 0}
           aria-hidden="true"
         />
-        {hover !== null && hoverText !== null && drag === null && (
-          <span
-            className={styles.scrollerTip}
-            data-testid="track-tip"
-            role="tooltip"
-            style={place(hover.y)}
-          >
-            {hoverText}
+        {hover !== null && hoverMs !== null && shown && side !== 'hidden' && (
+          <span className={styles.scrollerHover} data-testid="hover-line" style={place(hover.y)}>
+            <span
+              className={styles.scrollerHoverPill}
+              data-testid="hover-pill"
+              data-side={side}
+              data-detail={dwellWords === null ? undefined : ''}
+              title={
+                dwellWords === null
+                  ? clock.clock(hoverMs)
+                  : `${clock.clock(hoverMs)}, ${dwellWords}`
+              }
+            >
+              <span className={styles.scrollerHoverTime}>{clock.clock(hoverMs)}</span>
+              {dwellWords !== null && (
+                <span className={styles.scrollerHoverWords}>{dwellWords}</span>
+              )}
+            </span>
           </span>
         )}
         {onScale && (

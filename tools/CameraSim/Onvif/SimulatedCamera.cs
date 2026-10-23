@@ -273,7 +273,7 @@ public sealed record SimulatedCamera(
     };
 
     /// <summary>The port of <see cref="PtzFull"/>; the other PTZ cameras follow it, one port each. They do not follow the first port.</summary>
-    public const int PtzFirstPort = 8447;
+    public const int PtzFirstPort = 8452;
 
     /// <summary>Cam1 with a PTZ that does everything: position, absolute and relative moves (also in the field-of-view space), presets with names, a working home.</summary>
     public static SimulatedCamera PtzFull { get; } = Cam1 with { Name = "Sim ptz", Model = "H264 PTZ", Ptz = new SimulatedPtz() };
@@ -299,6 +299,16 @@ public sealed record SimulatedCamera(
         [PtzFirstPort + 3] = PtzHomeLies,
         [PtzFirstPort + 4] = PtzReadOnly,
     };
+
+    /// <summary>The port of <see cref="Wide"/>. It does not follow the first port.</summary>
+    public const int WidePort = 8447;
+
+    /// <summary>A Hikvision-shaped pair: a 16:9 main of 2560×1440 and a 4:3 sub of 640×480, H.264, 15 fps.</summary>
+    public static SimulatedCamera Wide { get; } = new("Sim wide", "CameraSim", "H264 Wide", User, Secret,
+    [
+        new SimulatedProfile("main", "Main stream", "H264", 2560, 1440, 15, "wide/main"),
+        new SimulatedProfile("sub", "Sub stream", "H264", 640, 480, 15, "wide/sub"),
+    ]);
 
     /// <summary>Which camera answers on which port of the simulator.</summary>
     public static IReadOnlyDictionary<int, SimulatedCamera> ByPort { get; } = new Dictionary<int, SimulatedCamera>

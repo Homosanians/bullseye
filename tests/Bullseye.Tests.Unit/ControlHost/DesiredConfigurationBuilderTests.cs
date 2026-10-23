@@ -45,6 +45,21 @@ public class DesiredConfigurationBuilderTests
     }
 
     [Fact]
+    public void The_sharing_and_the_split_are_always_sent_explicitly_with_a_cameras_own_split_beating_the_global_one()
+    {
+        var layers = new Dictionary<string, SettingsLayer> { ["gate"] = new() { RetentionQualitySplit = RetentionQualitySplit.Space } };
+
+        Wire.DesiredConfiguration plain = Build(cameras: "gate");
+        Wire.DesiredConfiguration set = Build(new SettingsLayer { RetentionCameraSharing = RetentionCameraSharing.EqualSpace }, layers, cameras: ["gate", "yard"]);
+
+        Assert.Equal(Wire.CameraSharing.EqualTime, plain.CameraSharing);
+        Assert.Equal(Wire.QualitySplit.Time, plain.GlobalRetention.QualitySplit);
+        Assert.Equal(Wire.CameraSharing.EqualSpace, set.CameraSharing);
+        Assert.Equal(Wire.QualitySplit.Space, set.Cameras[0].Retention.QualitySplit);
+        Assert.Equal(Wire.QualitySplit.Time, set.Cameras[1].Retention.QualitySplit);
+    }
+
+    [Fact]
     public void The_share_is_always_sent_and_the_cap_only_when_it_is_set_with_a_cameras_own_beating_the_global_one()
     {
         var global = new SettingsLayer { RetentionHighQualityShare = 50, RetentionMaxDays = 90 };
@@ -80,6 +95,21 @@ public class DesiredConfigurationBuilderTests
         Assert.Equal(20, desired.Cameras[0].Streams[1].SilenceSeconds);
         Assert.Equal((14, false), (desired.Cameras[1].Retention.TotalDays, desired.Cameras[1].Retention.Tiered));
         Assert.Equal(20, desired.Cameras[1].Streams[0].SilenceSeconds);
+    }
+
+    [Fact]
+    public void The_timestamps_setting_is_global_with_a_camera_override_and_the_default_is_not_sent()
+    {
+        var global = new SettingsLayer { Timestamps = CameraTimestamps.Camera };
+        var layers = new Dictionary<string, SettingsLayer> { ["gate"] = new() { Timestamps = CameraTimestamps.Arrival }, ["door"] = new() { Timestamps = CameraTimestamps.Auto } };
+
+        Wire.DesiredConfiguration plain = Build(cameras: "gate");
+        Wire.DesiredConfiguration set = Build(global, layers, cameras: ["gate", "yard", "door"]);
+
+        Assert.All(plain.Cameras[0].Streams, stream => Assert.Equal(Wire.TimestampPolicy.Unspecified, stream.Timestamps));
+        Assert.All(set.Cameras[0].Streams, stream => Assert.Equal(Wire.TimestampPolicy.Arrival, stream.Timestamps));
+        Assert.All(set.Cameras[1].Streams, stream => Assert.Equal(Wire.TimestampPolicy.Camera, stream.Timestamps));
+        Assert.All(set.Cameras[2].Streams, stream => Assert.Equal(Wire.TimestampPolicy.Unspecified, stream.Timestamps));
     }
 
     [Fact]
