@@ -1,0 +1,191 @@
+import type { CDPSession, Page } from '@playwright/test';
+import { expect, test } from './fixtures';
+
+/*
+ * The time scroller's gestures with fingers, on the scale lying on its side (Task 71; the
+ * phone, and the tablet held upright): the track dragged pans the window and a flick carries it
+ * on, the handle held at the end scrolls it, and two fingers zoom. The touches are the browser's
+ * own, sent through the DevTools protocol, so the page sees real pointer events with touch as
+ * their type. The mouse is in scrollerGestures.spec.ts.
+ */
+
+const slider = (page: Page) => page.getByRole('slider', { name: 'Time on the scale' });
+
+async function view(page: Page) {
+  const scale = slider(page);
+  const [top, span, now] = await Promise.all(
+    ['data-top', 'data-span', 'aria-valuenow'].map(async (attribute) =>
+      Number(await scale.getAttribute(attribute)),
+    ),
+  );
+  return { top: top ?? 0, min: (top ?? 0) - (span ?? 0), now: now ?? 0, span: span ?? 0 };
+}
+
+interface Point {
+  x: number;
+  y: number;
+}
+
+/** Fingers on the screen, one call for each change, as the DevTools protocol sends them. */
+class Fingers {
+  private constructor(private readonly cdp: CDPSession) {}
+
+  static async on(page: Page): Promise<Fingers> {
+    return new Fingers(await page.context().newCDPSession(page));
+  }
+
+  private async send(type: 'touchStart' | 'touchMove' | 'touchEnd', points: Point[]) {
+    await this.cdp.send('Input.dispatchTouchEvent', {
+      type,
+      touchPoints: points.map((point, id) => ({ x: point.x, y: point.y, id })),
+    });
+  }
+
+  down(...points: Point[]) {
+    return this.send('touchStart', points);
+  }
+
+  move(...points: Point[]) {
+    return this.send('touchMove', points);
+  }
+
+  up() {
+    return this.send('touchEnd', []);
+  }
+
+  /** One finger from `from` to `to` in `steps` moves, a few milliseconds apart: a swipe. */
+  async swipe(page: Page, from: Point, to: Point, steps: number) {
+    await this.down(from);
+    for (let step = 1; step <= steps; step++) {
+      await this.move({
+        x: from.x + ((to.x - from.x) * step) / steps,
+        y: from.y + ((to.y - from.y) * step) / steps,
+      });
+      await page.waitForTimeout(12);
+    }
+  }
+}
+
+async function boxOf(page: Page) {
+  const box = await slider(page).boundingBox();
+  if (!box) throw new Error('the scale has no box');
+  return box;
+}
+
+test('dragging the track with a finger pans the window 1:1, a flick carries it on, and nothing is picked', async ({
+  page,
+}) => {
+  await page.goto('./#/live/gate');
+  await expect(slider(page)).toHaveAttribute('aria-orientation', 'horizontal');
+  await expect(page.getByTestId('track').first()).toBeVisible();
+  const box = await boxOf(page);
+  const before = await view(page);
+  const fingers = await Fingers.on(page);
+
+  // To the right pulls the past in: the window moves under the finger, 1:1 (the scale is the
+  // width of the box less 36 px of room at each end).
+  const y = box.y + box.height / 2;
+  await fingers.swipe(page, { x: box.x + 60, y }, { x: box.x + 200, y }, 10);
+  await expect(page.getByTestId('pan-tip')).toBeVisible();
+  const panned = await view(page);
+  expect(panned.span).toBe(before.span);
+  const moved = (140 / (box.width - 72)) * before.span;
+  expect(Math.abs(before.top - panned.top - moved)).toBeLessThan(30_000);
+
+  // A finger that rested before it lifted leaves the window where it is.
+  await fingers.up();
+  await expect(page.getByTestId('pan-tip')).toHaveCount(0);
+  const rested = await view(page);
+  await page.waitForTimeout(300);
+  expect((await view(page)).top).toBe(rested.top);
+
+  // One that is moving as it lifts carries the window on, slowing, and then it stops.
+  await fingers.swipe(page, { x: box.x + 60, y }, { x: box.x + 200, y }, 10);
+  await fingers.up();
+  const released = await view(page);
+  await expect.poll(async () => (await view(page)).min).toBeLessThan(released.min - 60_000);
+  await expect(page.getByTestId('pan-tip')).toHaveCount(0);
+
+  // Nothing was picked.
+  await expect(slider(page)).toHaveAttribute('aria-valuetext', /^Live, /);
+  await expect(page).toHaveURL(/#\/live\/gate$/);
+});
+
+test('a finger on the handle held at the end of the track scrolls the window on, and lifting it seeks once', async ({
+  page,
+}) => {
+  await page.goto('./?segmentDelay=250#/live/gate');
+  await expect(page.getByTestId('track').first()).toBeVisible();
+  const box = await boxOf(page);
+  const y = box.y + box.height / 2;
+
+  // A tap on the track picks the time there, and plays from it.
+  await page.touchscreen.tap(box.x + box.width / 2, y);
+  const tile = page.locator('figure[data-device="gate"]');
+  await expect(tile).toContainText('The demo has no recordings to play.');
+  // The bar of Playback has come in, and moved the scroller: measure it again.
+  await expect(page.getByRole('toolbar', { name: 'Controls of Gate' })).toBeVisible();
+  const playing = await boxOf(page);
+  const picked = await view(page);
+  const startUrl = page.url();
+  await page.evaluate(() => {
+    const log = (window as unknown as { __segmentLog: { asked: string[]; mostOpen: number } })
+      .__segmentLog;
+    log.asked.length = 0;
+    log.mostOpen = 0;
+  });
+
+  const playhead = await page.getByTestId('playhead').boundingBox();
+  if (!playhead) throw new Error('no playhead');
+  const y2 = playing.y + playing.height / 2;
+  const handle = { x: playhead.x + playhead.width / 2, y: y2 };
+  const fingers = await Fingers.on(page);
+  // Taken at the playhead, moved off the spot, then held at the left (past) end.
+  await fingers.swipe(page, handle, { x: handle.x - 40, y: y2 }, 4);
+  await fingers.swipe(page, { x: handle.x - 40, y: y2 }, { x: playing.x + 10, y: y2 }, 8);
+  await expect(tile.getByText(/^Preview · /)).toBeVisible();
+
+  // The finger is still; the window goes on into the past, and the handle with it.
+  await expect
+    .poll(async () => (await view(page)).min, { timeout: 8000 })
+    .toBeLessThan(picked.min - 10 * 60_000);
+  expect((await view(page)).now).toBeLessThan(picked.now - 10 * 60_000);
+  expect(page.url()).toBe(startUrl);
+
+  const log = await page.evaluate(
+    () =>
+      (window as unknown as { __segmentLog: { asked: string[]; mostOpen: number } }).__segmentLog,
+  );
+  expect(log.asked.length).toBeGreaterThan(0);
+  expect(log.mostOpen).toBe(1);
+
+  await fingers.up();
+  await expect(page).toHaveURL(/#\/live\/gate\?at=\d+$/);
+  const at = Number(new URL(page.url()).hash.split('at=')[1]);
+  expect(at).toBeLessThan(picked.now - 10 * 60_000);
+  await expect(tile.getByText(/^Playback · /)).toBeVisible();
+});
+
+test('two fingers on the track zoom the scale, apart for finer', async ({ page }) => {
+  await page.goto('./#/live/gate');
+  await expect(page.getByTestId('track').first()).toBeVisible();
+  const box = await boxOf(page);
+  const y = box.y + box.height / 2;
+  const middle = box.x + box.width / 2;
+  const before = await view(page);
+  const fingers = await Fingers.on(page);
+
+  await fingers.down({ x: middle - 30, y }, { x: middle + 30, y });
+  for (let step = 1; step <= 8; step++) {
+    await fingers.move({ x: middle - 30 - step * 10, y }, { x: middle + 30 + step * 10, y });
+    await page.waitForTimeout(12);
+  }
+  await fingers.up();
+
+  // Fingers 60 px apart and then 220: a bit under four times, so the span fell to a quarter.
+  await expect.poll(async () => (await view(page)).span).toBeLessThan(before.span);
+  expect((await view(page)).span).toBeLessThanOrEqual(before.span / 3);
+  // Nothing was picked.
+  await expect(slider(page)).toHaveAttribute('aria-valuetext', /^Live, /);
+  await expect(page).toHaveURL(/#\/live\/gate$/);
+});

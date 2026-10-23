@@ -1083,6 +1083,9 @@ export function TimeScroller({
         aria-valuetext={valueText}
         data-live={live ? '' : undefined}
         data-playback={playing ? '' : undefined}
+        // The window as it is drawn (its top, and how much time it shows), for a test to read.
+        data-top={Math.round(view.topMs)}
+        data-span={span}
         onKeyDown={onKeyDown}
         data-panning={panning ? '' : undefined}
         onPointerDown={(event) => {

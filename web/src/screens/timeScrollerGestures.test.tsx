@@ -92,15 +92,30 @@ function inPlayback(props: Partial<TimeScrollerProps> = {}) {
   return { time, at, ...scroller({ playback: { time, at }, ...props }) };
 }
 
-/** `performance.now` that can be moved by hand, on top of the real one (the frames still run). */
+/**
+ * `performance.now` held by hand while a gesture is made (a slow machine would stretch the real
+ * time between events and spoil the speed), and running again from there after (the frames of a
+ * flick still run in real time).
+ */
 function steerClock() {
   const real = performance.now.bind(performance);
   let offset = 0;
-  vi.spyOn(performance, 'now').mockImplementation(() => real() + offset);
-  return (ms: number) => {
-    offset += ms;
+  let frozen: number | null = null;
+  vi.spyOn(performance, 'now').mockImplementation(() => frozen ?? real() + offset);
+  return {
+    freeze() {
+      frozen = real() + offset;
+    },
+    advance(ms: number) {
+      frozen = (frozen ?? real() + offset) + ms;
+    },
+    thaw() {
+      if (frozen !== null) offset = frozen - real();
+      frozen = null;
+    },
   };
 }
+type Clock = ReturnType<typeof steerClock>;
 
 test('dragging the track pans the window under the finger, 1:1, and seeks nowhere', () => {
   measure();
@@ -184,28 +199,30 @@ test('a tap with a little shake picks the time, a finger being unsteady; a mouse
  * so 1000 pixels a second; a step down the track (positive) brings later time in.
  */
 function swipe(
-  advance: (ms: number) => void,
+  clock: Clock,
   pointerId: number,
   pointerType: 'touch' | 'mouse',
   from: number,
   step: number,
 ) {
   const at = (minutes: number) => ({ pointerId, pointerType, clientY: y(minutes) });
+  clock.freeze();
   fireEvent.pointerDown(slider(), at(from));
-  advance(40);
+  clock.advance(40);
   fireEvent.pointerMove(slider(), at(from + step));
-  advance(40);
+  clock.advance(40);
   fireEvent.pointerMove(slider(), at(from + 2 * step));
-  advance(5);
+  clock.advance(5);
   fireEvent.pointerUp(slider(), at(from + 2 * step));
+  clock.thaw();
 }
 
 test('a flick carries the window on, slowing, and a mouse does not', async () => {
   measure();
-  const advance = steerClock();
+  const clock = steerClock();
   inPlayback();
 
-  swipe(advance, 1, 'touch', 55, -4);
+  swipe(clock, 1, 'touch', 55, -4);
   const released = bottom();
 
   // 1000 px a second up: the window goes on into the past, some 54 minutes in all.
@@ -225,7 +242,7 @@ test('a flick carries the window on, slowing, and a mouse does not', async () =>
   const stopped = bottom();
   expect(stopped).toBeGreaterThan(released - 60 * MINUTE);
 
-  swipe(advance, 2, 'mouse', 55, -4);
+  swipe(clock, 2, 'mouse', 55, -4);
   const mouseReleased = bottom();
   expect(mouseReleased).toBeLessThan(stopped);
   await new Promise((resolve) => setTimeout(resolve, 150));
@@ -234,7 +251,7 @@ test('a flick carries the window on, slowing, and a mouse does not', async () =>
 
 test('a flick toward now stops at now', async () => {
   measure();
-  const advance = steerClock();
+  const clock = steerClock();
   inPlayback();
   // Back first, so that there is room to travel.
   fireEvent.pointerDown(slider(), { pointerId: 9, pointerType: 'mouse', clientY: y(50) });
@@ -242,7 +259,7 @@ test('a flick toward now stops at now', async () => {
   fireEvent.pointerUp(slider(), { pointerId: 9, pointerType: 'mouse', clientY: y(0) });
   expect(bottom()).toBeLessThan(NOW - HOUR_MS);
 
-  swipe(advance, 1, 'touch', 5, 8);
+  swipe(clock, 1, 'touch', 5, 8);
 
   await waitFor(
     () => {
@@ -254,10 +271,10 @@ test('a flick toward now stops at now', async () => {
 
 test('a new touch stops a flick', async () => {
   measure();
-  const advance = steerClock();
+  const clock = steerClock();
   inPlayback();
 
-  swipe(advance, 1, 'touch', 55, -4);
+  swipe(clock, 1, 'touch', 55, -4);
   const released = bottom();
   await waitFor(() => {
     expect(bottom()).toBeLessThan(released);

@@ -63,6 +63,26 @@ async function start() {
       }
       return answering(input, init);
     };
+    // The segment listings in the order asked, and how many were open at once (`window.__segmentLog`),
+    // for a browser test of the scroller's preview seeks. ?segmentDelay=<ms> makes the listings slow.
+    const segmentDelay = Number(
+      new URLSearchParams(window.location.search).get('segmentDelay') ?? 0,
+    );
+    const segmentLog = { asked: [] as string[], open: 0, mostOpen: 0 };
+    (window as unknown as { __segmentLog: typeof segmentLog }).__segmentLog = segmentLog;
+    const listing = mockFetch;
+    mockFetch = async (input, init) => {
+      if (!input.includes('/segments')) return listing(input, init);
+      segmentLog.asked.push(input);
+      segmentLog.open += 1;
+      segmentLog.mostOpen = Math.max(segmentLog.mostOpen, segmentLog.open);
+      try {
+        if (segmentDelay > 0) await new Promise((resolve) => setTimeout(resolve, segmentDelay));
+        return await listing(input, init);
+      } finally {
+        segmentLog.open -= 1;
+      }
+    };
     mockSocket = (await import('./video/mockLive')).createMockLiveSocket;
     mockFetchBytes = () =>
       Promise.reject(new RecordingsUnavailable('The demo has no recordings to play.'));
