@@ -112,6 +112,8 @@ export interface LiveTileProps {
   openTabIndex?: number;
   /** When the tile shows its name and state (`liveview.labels`); always where not given. */
   labels?: LabelMode;
+  /** True: nobody is pointing at anything (a full-screen wall left alone): a hover shows nothing. */
+  quiet?: boolean;
   /** False: the picture keeps its brightness when it is not live (`liveview.dim_when_catching_up`). */
   dim?: boolean;
   /** How the picture fills the tile (`liveview.fit`), every layer the same; contain where not given. */
@@ -462,6 +464,7 @@ export function LiveTile({
   suspended = false,
   openTabIndex,
   labels = DEFAULT_LABELS,
+  quiet = false,
   dim = true,
   fit = DEFAULT_FIT,
   zoomable = false,
@@ -960,7 +963,7 @@ export function LiveTile({
   const labelShown = labelView(
     labels,
     state === 'playing' && !recording && shownNote === null,
-    isEngaged(engagement),
+    isEngaged(engagement) && !quiet,
   );
   const nameText =
     href === undefined ? (

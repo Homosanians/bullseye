@@ -8,10 +8,12 @@ import {
   useSyncExternalStore,
   type CSSProperties,
 } from 'react';
+import { Maximize, Minimize } from 'lucide-react';
 import { useApi } from '../api/context';
 import { sessionLost } from '../api/sessionLost';
 import type { Device, StreamRole } from '../api/types';
 import { Button } from '../components/Button';
+import { Icon } from '../components/Icon';
 import { Status } from '../components/Status';
 import { PHONE_LANDSCAPE_QUERY, STACKED_QUERY } from '../breakpoints';
 import { useMediaQuery } from '../components/useMediaQuery';
@@ -33,6 +35,8 @@ import { PictureHold, TimeCell, usePlayback, type PlaybackView } from './playbac
 import { FALLBACK_FRAME_MS } from './stepping';
 import { useNeighbours } from './useNeighbours';
 import { useIdle } from './useIdle';
+import { useBoxSize, useWallFullscreen } from './useWallFullscreen';
+import { wallColumns } from './wallFit';
 import { isUnreachable } from './deviceLook';
 import styles from './screens.module.css';
 import { SystemCards } from './SystemCards';
@@ -45,6 +49,12 @@ export { liveHref, openedIn };
 
 /** The list of cameras is read again this often while the tab shows, and whenever it is shown again. */
 export const DEVICES_REFRESH_MS = 30_000;
+
+/** A wall left alone this long hides the pointer and the overlays that show on a hover. */
+export const WALL_IDLE_MS = 3000;
+
+/** The gap between tiles of the grid: `--space-2`. */
+const WALL_GAP_PX = 8;
 
 /** As many columns as make a wall of the cameras: 1, 2, 3, 4 for up to 1, 4, 9, 16 of them; six at most. */
 export function columnsFor(count: number): number {
@@ -609,6 +619,61 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
   const horizontalScroller = useMediaQuery(STACKED_QUERY) || landscape;
   const page = useRef<HTMLDivElement>(null);
   const idle = useIdle(page, stagedMode && landscape);
+
+  // Full screen (Task 81): the page itself, so that the cameras are all there is. Escape is
+  // asked for while one camera is large, so that it goes back to the grid, not out of full screen.
+  const wall = useWallFullscreen(page, stagedMode);
+  const wallOn = wall.active;
+  const enterButton = useRef<HTMLButtonElement>(null);
+  const wallScroll = useRef<number | null>(null);
+  // Nothing moved for 3 s: the pointer, the hover-only overlays and the exit button step aside.
+  const wallIdle = useIdle(page, wallOn, WALL_IDLE_MS);
+  /** True when the press now going on the exit button found the wall idle. */
+  const pressedIdle = useRef(false);
+  const wallSize = useBoxSize(page, wallOn && !stagedMode);
+  const wasWall = useRef(false);
+  useLayoutEffect(() => {
+    const was = wasWall.current;
+    wasWall.current = wallOn;
+    if (wallOn && !was) {
+      wallScroll.current = scrollerOf(page.current)?.scrollTop ?? null;
+    } else if (!wallOn && was) {
+      // Back on the page as it was: the scroll position, and the focus on the button.
+      const scroller = scrollerOf(page.current);
+      if (scroller && wallScroll.current !== null) scroller.scrollTop = wallScroll.current;
+      wallScroll.current = null;
+      if (focusIsFree(page.current)) enterButton.current?.focus({ preventScroll: true });
+    }
+  }, [wallOn]);
+  // F: full screen, on the grid, unless the keys are going into a text field or a dialog.
+  const wallToggle = wall.toggle;
+  const wallSupported = wall.supported;
+  useEffect(() => {
+    if (!wallSupported || stagedMode || devices.length === 0) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key.toLowerCase() !== 'f' || event.repeat || event.defaultPrevented) return;
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
+      const target = event.target as HTMLElement | null;
+      if (
+        target?.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])')
+      ) {
+        return;
+      }
+      if (document.querySelector('[aria-modal="true"]')) return;
+      event.preventDefault();
+      wallToggle();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [wallSupported, stagedMode, devices.length, wallToggle]);
+  const wallColumnCount = wallColumns(
+    devices.length,
+    wallSize,
+    liveSettings.seamless ? 0 : WALL_GAP_PX,
+    columnsFor(devices.length),
+  );
   const pausedAt = paused !== null && paused.id === stagedId ? paused.at : null;
 
   /** The thumbnails are one stop for the keyboard: the arrow keys, Home and End move in it. */
@@ -658,6 +723,8 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
             : styles.livePage
       }
       data-idle={idle ? '' : undefined}
+      data-fullscreen={wallOn ? '' : undefined}
+      data-wall-idle={wallIdle ? '' : undefined}
       data-mode={stagedMode ? (stagedAt === null ? 'live' : 'playback') : undefined}
       data-grid={gridMode ? 'playback' : undefined}
     >
@@ -713,8 +780,39 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
         {devices.length > 0 && (
           // The grid's header: how the grid looks is changed where it is looked at (Task 63).
           <div className={styles.liveToolbar}>
+            {wall.supported && !stagedMode && (
+              <button
+                ref={enterButton}
+                type="button"
+                className={styles.wallButton}
+                aria-label="Full screen"
+                title="Full screen (F)"
+                onClick={wall.enter}
+              >
+                <Icon icon={Maximize} size="sm" />
+              </button>
+            )}
             <ViewOptions settings={liveSettings} />
           </div>
+        )}
+        {wallOn && (
+          <button
+            type="button"
+            className={styles.wallExit}
+            aria-label="Exit full screen"
+            title="Exit full screen"
+            // A press while the overlays are hidden only brings them back: it is not an exit.
+            onPointerDownCapture={() => {
+              pressedIdle.current = wallIdle;
+            }}
+            onClick={() => {
+              const ignore = pressedIdle.current;
+              pressedIdle.current = false;
+              if (!ignore) wall.exit();
+            }}
+          >
+            <Icon icon={Minimize} />
+          </button>
         )}
         {devices.length > 0 && (
           <LiveGridContext value={shared}>
@@ -727,7 +825,12 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
               className={stagedMode ? `${styles.liveGrid} ${styles.thumbList}` : styles.liveGrid}
               data-seamless={!stagedMode && liveSettings.seamless ? '' : undefined}
               aria-label="Cameras"
-              style={{ '--live-columns': columnsFor(devices.length) } as CSSProperties}
+              style={
+                {
+                  '--live-columns':
+                    wallOn && !stagedMode ? wallColumnCount : columnsFor(devices.length),
+                } as CSSProperties
+              }
             >
               {devices.map((device, index) => {
                 const roles = device.streams.map((stream) => stream.role);
@@ -825,6 +928,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
                       }
                       openTabIndex={stagedMode ? -1 : undefined}
                       labels={liveSettings.labels}
+                      quiet={wallIdle}
                       dim={liveSettings.dim}
                       fit={liveSettings.fitOf(device.id)}
                       zoomable={!stagedMode}
