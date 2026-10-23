@@ -94,17 +94,17 @@ export function DatePicker({
   );
   const weekdays = useMemo(() => {
     const long = new Intl.DateTimeFormat(locale, { weekday: 'long', timeZone: 'UTC' });
-    const narrow = new Intl.DateTimeFormat(locale, { weekday: 'narrow', timeZone: 'UTC' });
     const short = new Intl.DateTimeFormat(locale, { weekday: 'short', timeZone: 'UTC' });
     // 2026-10-11 is a Sunday.
     const moments = Array.from({ length: 7 }, (_, index) =>
       Date.parse(`${addDays('2026-10-11', (firstDay + index) % 7)}T00:00:00Z`),
     );
-    // A narrow name that two days share (T and T in English) is no name: the short one is used.
-    const ambiguous = new Set(moments.map((at) => narrow.format(at))).size < 7;
-    return moments.map((at) => ({
+    // Two letters of the short name (Su, Mo) where those tell the seven days apart, else the short name.
+    const two = moments.map((at) => short.format(at).slice(0, 2));
+    const distinct = new Set(two).size === 7;
+    return moments.map((at, index) => ({
       name: long.format(at),
-      initial: (ambiguous ? short : narrow).format(at),
+      initial: distinct ? (two[index] ?? '') : short.format(at),
     }));
   }, [locale, firstDay]);
 

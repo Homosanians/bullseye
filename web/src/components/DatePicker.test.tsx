@@ -28,7 +28,7 @@ test('the grid shows the month, the weekdays from the locale’s first day, and 
     within(grid)
       .getAllByRole('columnheader')
       .map((header) => header.textContent),
-  ).toEqual(['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']);
+  ).toEqual(['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa']);
   expect(within(grid).getAllByRole('row')).toHaveLength(7);
   expect(within(grid).getAllByRole('gridcell')).toHaveLength(42);
 });
@@ -37,13 +37,13 @@ test('a week can start on another day', () => {
   picker({ firstDay: 1 });
 
   expect(screen.getAllByRole('columnheader').map((header) => header.textContent)).toEqual([
-    'Mon',
-    'Tue',
-    'Wed',
-    'Thu',
-    'Fri',
-    'Sat',
-    'Sun',
+    'Mo',
+    'Tu',
+    'We',
+    'Th',
+    'Fr',
+    'Sa',
+    'Su',
   ]);
   // October 1st is a Thursday: the fourth column.
   const first = day('Thursday, October 1, 2026');
@@ -348,10 +348,10 @@ test('on a phone the picker is a bottom sheet', async () => {
   expect(opener).toHaveFocus();
 });
 
-test('the weekday names are the narrow ones where they tell the days apart', () => {
+test('the weekday headers are two letters of the short name, and the full name of the day is kept', () => {
   picker({ locale: 'ja-JP' });
 
-  // Japanese narrow names are one character and no two days share one; English ones do (T and T).
+  // Japanese short names are one character; no two days share one.
   const initials = screen.getAllByRole('columnheader').map((header) => header.textContent);
   expect(new Set(initials).size).toBe(7);
   expect(initials[0]?.length).toBe(1);
