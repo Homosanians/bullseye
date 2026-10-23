@@ -25,6 +25,9 @@ internal sealed record SimulatedStream(string Camera, StreamRole Role, string Pa
     /// </summary>
     public static readonly SimulatedStream SmartMain = new("smart", StreamRole.Main, "smart/main", "h264", 1280, 720, Silence: TimeSpan.FromSeconds(20));
 
+    /// <summary>smart/main whose timestamps jump forward 8 s every 140 frames, as an encoder that restarts its counter does (Task 73).</summary>
+    public static readonly SimulatedStream LeapMain = new("leap", StreamRole.Main, "leap/main", "h264", 1280, 720, Silence: TimeSpan.FromSeconds(20));
+
     public static IReadOnlyList<SimulatedStream> Three { get; } = [Cam1Main, Cam1Sub, Cam2Main];
 
     /// <summary>

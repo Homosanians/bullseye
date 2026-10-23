@@ -1,10 +1,11 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useSyncExternalStore } from 'react';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import { createApiClient, type Fetch } from '../api/client';
 import { ApiContext } from '../api/context';
 import { createMockControlPlane, type MockControlPlane } from '../api/mock';
+import { getResetButton } from '../test/settingReset';
 import { applyThemeChoice } from '../theme';
 import { Settings } from './Settings';
 
@@ -163,9 +164,9 @@ test('the share is saved with the other settings, and Reset returns it to the de
     'PATCH api/v1/settings {"values":{"retention.high_quality_share":45},"revision":1}',
   );
   await user.click(
-    await within(form).findByRole('button', {
-      name: /^Reset to default \(.*\): History or quality$/,
-    }),
+    await waitFor(() =>
+      getResetButton(form, 'History or quality', /^Reset History or quality to default: /),
+    ),
   );
   expect(value(slider(form))).toBe('30');
   await user.click(screen.getByRole('button', { name: 'Save' }));
@@ -242,7 +243,7 @@ test('a camera overrides the share and the age limit, and the days it does not u
   );
   expect(await within(form).findByText(/Set for this camera/)).toBeInTheDocument();
   await user.click(
-    within(form).getByRole('button', { name: /^Inherit \(.*\): History or quality$/ }),
+    getResetButton(form, 'History or quality', /^Use the global value for History or quality: /),
   );
   expect(value(slider(form))).toBe('30');
 });

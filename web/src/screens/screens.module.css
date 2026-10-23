@@ -2856,3 +2856,47 @@
     min-width: 0;
   }
 }
+
+/*
+ * Dragging the track pans the window (Task 71): the grab cursor, and a light time at the middle of
+ * the track, the time under it, while it moves.
+ */
+.scrollerScale {
+  cursor: grab;
+}
+
+.scrollerScale[data-panning] {
+  cursor: grabbing;
+}
+
+.scrollerPanTip {
+  position: absolute;
+  z-index: 2;
+  left: 50%;
+  padding: 0 var(--space-1-5);
+  border-radius: var(--radius-round);
+  background: var(--color-surface-raised);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  font-variant-numeric: tabular-nums;
+  line-height: var(--size-badge);
+  white-space: nowrap;
+  opacity: 0.85;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
+/* The picture is a preview while the handle is dragged: its label is faint, and so is the note of a gap. */
+.tile[data-preview] .tileState {
+  opacity: 0.7;
+}
+
+.tile[data-preview='none'] .tileNote {
+  opacity: 0.6;
+}
+
+.scroller[data-horizontal] .scrollerPanTip {
+  top: 50%;
+  left: auto;
+  transform: translate(50%, -50%);
+}

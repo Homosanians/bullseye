@@ -55,6 +55,7 @@ function tile(
     createSocket: sockets.create,
     onState: (state, detail) => states.push([state, detail]),
     onFront: (index) => fronts.push(index),
+    sayEveryCatchUp: true,
     ...overrides,
   });
   /** The server's side of connection `index`: the description and the init segment, source open. */
@@ -1033,4 +1034,49 @@ test('main that took over is patient: a stall, and a lag later too, catch up by 
   feed(main, 25, 50, 101);
   expect(videos[1].seeks).toHaveLength(1);
   expect(names().at(-1)).not.toBe('playing');
+});
+
+/** Twenty frames as they are made, four seconds of nothing but the server's word, then the four seconds' frames at once. */
+function burstAfterGap(sayEveryCatchUp: boolean) {
+  const made = tile({ sayEveryCatchUp });
+  const { player, videos, names, describes } = made;
+  player.start();
+  const { socket, buffer } = describes(0);
+  let edge = 0;
+  const frame = () => {
+    socket.binary(edge === 0 ? keyframe() : deltaFrame());
+    edge += 0.04;
+    buffer.grow(0.04);
+  };
+  for (let index = 0; index < 20; index++) {
+    vi.advanceTimersByTime(40);
+    frame();
+    videos[0].advance(0.04, edge, 0.04);
+  }
+  for (let second = 0; second < 4; second++) {
+    vi.advanceTimersByTime(1000);
+    socket.text({ type: 'alive' });
+  }
+  videos[0].advance(4, edge, 0.04);
+  for (let index = 0; index < 100; index++) frame();
+  // And on, as the camera makes them, for two seconds.
+  for (let index = 0; index < 50; index++) {
+    vi.advanceTimersByTime(40);
+    frame();
+    videos[0].advance(0.04 * PATIENT_RATE, edge, 0.04);
+  }
+  return { names, videos };
+}
+
+test('a camera that delivers in bursts is not said to be catching up when the picture is current, as the real delivery lead judges it', () => {
+  const { names, videos } = burstAfterGap(false);
+
+  expect(videos[0].playbackRate).toBe(PATIENT_RATE);
+  expect(names()).not.toContain('catchingUp');
+});
+
+test('the same burst is said to be catching up when every catch-up is said', () => {
+  const { names } = burstAfterGap(true);
+
+  expect(names()).toContain('catchingUp');
 });

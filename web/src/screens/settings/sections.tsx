@@ -16,6 +16,7 @@ import { Select } from '../../components/Select';
 import {
   RowHighlightContext,
   SettingGroup,
+  SettingNote,
   SettingRow,
   SettingSubheading,
 } from '../../components/SettingRow';
@@ -815,15 +816,12 @@ export function RetentionCard({ scope, health = null }: SectionProps & { health?
       {strategy === 'space' ? (
         <>
           <AutomaticRetentionRows scope={scope} layer="global" health={health} />
-          <p className={styles.retentionNote}>
-            <Info size={16} aria-hidden="true" />
-            <span>
-              Cameras with their own retention override these.{' '}
-              <a href={`${areaHref('settings')}/cameras`} className={styles.link}>
-                Settings › Cameras
-              </a>
-            </span>
-          </p>
+          <SettingNote icon={Info}>
+            Cameras with their own retention override these.{' '}
+            <a href={`${areaHref('settings')}/cameras`} className={styles.link}>
+              Settings › Cameras
+            </a>
+          </SettingNote>
           <FixedDaysDisclosure scope={scope} layer="global" />
         </>
       ) : (
