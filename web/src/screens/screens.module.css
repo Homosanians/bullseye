@@ -1285,8 +1285,7 @@
 .cardsColumn[data-folded] .cardsFold {
   position: absolute;
   top: var(--space-1);
-  /* The time scroller (and the gap after it) lies between the column and the grid. */
-  left: calc(var(--live-scroller) + var(--space-4));
+  left: 0;
   align-items: center;
   justify-content: center;
   width: 24px;
@@ -1297,6 +1296,11 @@
   opacity: 0;
   pointer-events: auto;
   transition: opacity 120ms ease;
+}
+
+/* The time scroller and the gap after it lie between the column and the grid: the edge is theirs. */
+.cardsColumn[data-folded][data-scroller] .cardsFold {
+  left: calc(var(--live-scroller) + var(--live-gap));
 }
 
 .cardsColumn[data-folded][data-edge] .cardsFold,
@@ -2895,6 +2899,8 @@
   position: sticky;
   z-index: 4;
   top: var(--space-4);
+  /* The gap to the pictures is the one-camera view's (--live-gap), not the page's wider one. */
+  margin-right: calc(var(--live-gap) - var(--space-4));
   display: flex;
   flex: none;
   align-self: flex-start;
@@ -2929,12 +2935,13 @@
   }
 
   /* The scroller has a row of its own: nothing lies between the column and the grid. */
-  .cardsColumn[data-folded] .cardsFold {
+  .cardsColumn[data-folded][data-scroller] .cardsFold {
     left: 0;
   }
 
   .gridScroller {
     order: -1;
+    margin-right: 0;
     top: 0;
     width: 100%;
     height: auto;

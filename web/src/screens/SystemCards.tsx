@@ -195,6 +195,8 @@ export function SystemCards({ devices }: { devices: readonly Device[] }) {
       className={styles.cardsColumn}
       data-edge={folded && atEdge ? '' : undefined}
       data-folded={folded ? '' : undefined}
+      // The grid's time scroller lies between this column and the pictures when there are cameras.
+      data-scroller={devices.length > 0 ? '' : undefined}
       data-phone-open={phoneOpen ? '' : undefined}
     >
       <button

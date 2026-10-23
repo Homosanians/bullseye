@@ -2,7 +2,7 @@ import { act, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { createApiClient } from '../api/client';
 import { ApiContext } from '../api/context';
-import { TimeScroller } from './TimeScroller';
+import { COVERAGE_RETRY_MAX_MS, TimeScroller, coverageRetryDelay } from './TimeScroller';
 
 const NOW = Date.parse('2026-10-23T23:01:10Z');
 const MINUTE = 60_000;
@@ -17,11 +17,22 @@ afterEach(() => {
 });
 
 /** A box that records all the time: its footage reaches to ten seconds ago. */
-function recordingBox(fail: () => boolean = () => false) {
+function recordingBox(fail: () => boolean | number = () => false) {
   const asked: string[] = [];
+  /** When each coverage call was made. */
+  const times: number[] = [];
   const fetch = (input: string): Promise<Response> => {
     asked.push(input);
-    if (fail()) return Promise.resolve(new Response('', { status: 503 }));
+    times.push(Date.now());
+    const failing = fail();
+    if (failing !== false) {
+      return Promise.resolve(
+        new Response(JSON.stringify({ title: 'The recorder did not answer' }), {
+          status: failing === true ? 503 : failing,
+          headers: { 'content-type': 'application/problem+json' },
+        }),
+      );
+    }
     const query = new URL(input, 'http://box/').searchParams;
     const from = Date.parse(query.get('from') ?? '');
     const to = Date.parse(query.get('to') ?? '');
@@ -45,7 +56,7 @@ function recordingBox(fail: () => boolean = () => false) {
       }),
     );
   };
-  return { fetch, asked };
+  return { fetch, asked, times };
 }
 
 async function run(ms: number) {
@@ -133,4 +144,104 @@ test('a refresh that fails keeps the bar that was held, and tells it', async () 
   await run(MINUTE);
   expect(screen.queryAllByTestId('track').length).toBeGreaterThan(0);
   expect(screen.getByTestId('coverage-note')).toBeInTheDocument();
+});
+
+const scrollerOf = (api: ReturnType<typeof createApiClient>, zoom?: number) => (
+  <ApiContext value={api}>
+    <TimeScroller
+      deviceId="gate"
+      streams={['main', 'sub']}
+      zoom={zoom}
+      onPlayAt={vi.fn()}
+      onLive={vi.fn()}
+    />
+  </ApiContext>
+);
+
+test('the retry waits 2 s, then doubles, and never more than 30 s', async () => {
+  expect([1, 2, 3, 4, 5, 6, 7].map(coverageRetryDelay)).toEqual([
+    2000, 4000, 8000, 16000, 30000, 30000, 30000,
+  ]);
+  expect(coverageRetryDelay(40)).toBe(COVERAGE_RETRY_MAX_MS);
+  const box = recordingBox(() => true);
+  render(scrollerOf(createApiClient({ fetch: box.fetch })));
+  await run(31_000);
+  const gaps = box.times.slice(1).map((time, at) => time - (box.times[at] ?? 0));
+  // Each is the delay, plus at most one step of the test's clock (the state is flushed between steps).
+  expect(gaps).toHaveLength(4);
+  [2000, 4000, 8000, 16000].forEach((delay, at) => {
+    expect(gaps[at]).toBeGreaterThanOrEqual(delay);
+    expect(gaps[at]).toBeLessThanOrEqual(delay + 1000);
+  });
+});
+
+test('a refusal of the request (4xx) is not asked again; 408 and 429 are', async () => {
+  for (const [status, again] of [
+    [404, false],
+    [422, false],
+    [408, true],
+    [429, true],
+    [503, true],
+  ] as const) {
+    const box = recordingBox(() => status);
+    const view = render(scrollerOf(createApiClient({ fetch: box.fetch })));
+    await run(20_000);
+    expect(box.asked.length > 1, `status ${String(status)}`).toBe(again);
+    // Told either way.
+    expect(screen.getByTestId('coverage-note')).toBeInTheDocument();
+    view.unmount();
+  }
+});
+
+test('the count starts again after a success: the next failure waits 2 s', async () => {
+  let broken = true;
+  const box = recordingBox(() => broken);
+  const api = createApiClient({ fetch: box.fetch });
+  const view = render(scrollerOf(api));
+  await run(8000);
+  expect(box.asked.length).toBeGreaterThanOrEqual(3);
+  broken = false;
+  await run(10_000);
+  expect(screen.queryByTestId('coverage-note')).toBeNull();
+
+  // Another window (another zoom), failing again: the first retry is after 2 s, not 8 or 16.
+  broken = true;
+  const before = box.times.length;
+  view.rerender(scrollerOf(api, 5));
+  await run(5000);
+  const mine = box.times.slice(before);
+  expect(mine.length).toBeGreaterThanOrEqual(2);
+  const wait = (mine[1] ?? 0) - (mine[0] ?? 0);
+  expect(wait).toBeGreaterThanOrEqual(2000);
+  expect(wait).toBeLessThanOrEqual(3000);
+});
+
+test('a window that changes while a retry waits is asked for at once, and the old retry is gone', async () => {
+  let broken = true;
+  const box = recordingBox(() => broken);
+  const api = createApiClient({ fetch: box.fetch });
+  const view = render(scrollerOf(api));
+  // Failed twice, the third try (after 4 s) is waiting.
+  await run(3000);
+  broken = false;
+  const before = box.asked.length;
+  view.rerender(scrollerOf(api, 5));
+  await run(1000);
+  expect(box.asked.length - before).toBe(1);
+  expect(screen.queryAllByTestId('track').length).toBeGreaterThan(0);
+  // Nothing of the old retry comes later.
+  await run(30_000);
+  expect(box.asked.length - before).toBe(1);
+});
+
+test('nothing is left waiting when the scroller goes away', async () => {
+  const box = recordingBox(() => true);
+  const view = render(scrollerOf(createApiClient({ fetch: box.fetch })));
+  await run(3000);
+  expect(vi.getTimerCount()).toBeGreaterThan(0);
+  view.unmount();
+  expect(vi.getTimerCount()).toBe(0);
+  const asked = box.asked.length;
+  await run(60_000);
+  expect(box.asked.length).toBe(asked);
 });

@@ -637,6 +637,51 @@ test('a camera picked while the picture is paused opens paused at the same momen
   expect(pause).toHaveBeenCalledTimes(2);
 });
 
+test('the pause goes to the next camera only, not to a player made later', async () => {
+  const user = userEvent.setup();
+  const pause = vi.spyOn(RecordedPlayer.prototype, 'pause');
+  window.location.hash = `#/live/gate?at=${NOW - 3 * HOUR}`;
+  renderRoute(() => new Promise<ArrayBuffer>(() => undefined));
+  const bar = await screen.findByRole('toolbar', { name: 'Controls of Gate' });
+  await user.click(within(bar).getByRole('button', { name: 'Pause' }));
+  await user.click(screen.getByRole('button', { name: 'Show Yard large' }));
+  await screen.findByRole('toolbar', { name: 'Controls of Yard' });
+  expect(pause).toHaveBeenCalledTimes(2);
+
+  // Live again, then a past moment: a new player, which nothing asked to pause.
+  await user.click(screen.getByRole('button', { name: 'Back to live' }));
+  await waitFor(() => {
+    expect(screen.getByRole('button', { name: 'LIVE' })).toBeInTheDocument();
+  });
+  act(() => {
+    slider().focus();
+  });
+  await user.keyboard('{ArrowDown}');
+  await within(screen.getByRole('figure', { name: 'Yard' })).findByText(/^Playback · /);
+  expect(pause).toHaveBeenCalledTimes(2);
+});
+
+test('a camera picked right after a pick on the scroller opens at the picked moment, not at the old time', async () => {
+  window.location.hash = `#/live/gate?at=${NOW - 3 * HOUR}`;
+  renderRoute(() => new Promise<ArrayBuffer>(() => undefined));
+  await screen.findByRole('toolbar', { name: 'Controls of Gate' });
+  act(() => {
+    slider().focus();
+  });
+  const button = screen.getByRole('button', { name: 'Show Yard large' });
+  act(() => {
+    fireEvent.keyDown(slider(), { key: 'ArrowDown' });
+    fireEvent.keyDown(slider(), { key: 'ArrowDown' });
+    // Before anything has rendered or landed: the viewer is at the second pick.
+  });
+  const picked = atIn(window.location.hash);
+  expect(picked).toBeLessThan(NOW - 3 * HOUR);
+  fireEvent.click(button);
+
+  await screen.findByRole('toolbar', { name: 'Controls of Yard' });
+  expect(window.location.hash).toBe(`#/live/yard?at=${picked}`);
+});
+
 test('a camera with no footage at that moment shows the gap and stays in Playback, with the way back to live', async () => {
   const user = userEvent.setup();
   // Yard has nothing recorded; the moment is inside Gate's footage.

@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useSyncExternalStore } from 'react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
@@ -411,14 +411,20 @@ test('a watched grid asks for the coverage at once, once for each camera, four a
     slider().focus();
   });
   await user.keyboard('{ArrowDown}');
-  await new Promise((resolve) => setTimeout(resolve, 600));
-  expect(asked).toBe(10);
+  await waitFor(() => {
+    expect(window.location.hash).toMatch(/^#\/live\?at=\d+$/);
+  });
   expect(peak).toBeLessThanOrEqual(4);
   expect(peak).toBeGreaterThan(1);
 
-  // A second pick inside the window held asks for nothing more.
-  await user.keyboard('{ArrowDown}');
-  await new Promise((resolve) => setTimeout(resolve, 600));
+  // A pick inside the window held asks for nothing more: the debounce (300 ms) is run on a
+  // fake clock, so that "nothing" is not a wait of real time.
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+  vi.setSystemTime(NOW);
+  fireEvent.keyDown(slider(), { key: 'ArrowDown' });
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(1000);
+  });
   expect(asked).toBe(10);
 });
 

@@ -51,6 +51,9 @@ export function columnsFor(count: number): number {
   return Math.max(1, Math.min(6, Math.ceil(Math.sqrt(count))));
 }
 
+/** A seek that has not landed after this long is not waited for when another camera is picked. */
+const PENDING_SEEK_MS = 5000;
+
 const noQuality = () => undefined;
 /** The grid in Playback holds no frame: it has no preview. */
 const NO_HOLD = new PictureHold();
@@ -106,6 +109,17 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
   }
   /** True when this screen added the address of the Playback to the history: Back leads to live. */
   const playbackPushed = useRef(false);
+  /** The target of the last seek written to the address, and when: until the picture lands on it. */
+  const pendingSeek = useRef<{ at: number; stamp: number } | null>(null);
+  /** The target of a seek the picture has not reached (`shown` is the time it still shows), else null. */
+  const pendingTarget = useCallback((shown: number | null): number | null => {
+    const seeking = pendingSeek.current;
+    return seeking !== null &&
+      Date.now() - seeking.stamp < PENDING_SEEK_MS &&
+      (shown === null || shown < seeking.at)
+      ? seeking.at
+      : null;
+  }, []);
   /** True once Playback was entered from live since the view was opened from the grid. */
   const playbackTouched = useRef(false);
   const grid = useRef<HTMLUListElement>(null);
@@ -289,6 +303,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
       if (stagedId === null) return;
       const here = atIn(parseRoute(window.location.hash).path);
       setAddressAt(atMs);
+      pendingSeek.current = { at: atMs, stamp: Date.now() };
       setPaused(null);
       if (here === null) {
         // From live: a new step in the history, so that Back comes back to live.
@@ -442,7 +457,11 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
     // In Playback another camera opens at the same moment (Task 78), paused or playing as the
     // picture was, in a step of its own in the history so that Back returns to the camera left
     // at its moment. The step back to live is no longer the browser's Back: it is a new address.
-    const moment = Math.round(playback.time.value ?? addressAt);
+    // A seek that has not landed yet (the picture has not reached its target) is where the
+    // viewer is: its target, not the time the picture still shows.
+    const moment = Math.round(
+      pendingTarget(playback.time.value) ?? playback.time.value ?? addressAt,
+    );
     playbackPushed.current = false;
     playbackTouched.current = true;
     setPaused(null);

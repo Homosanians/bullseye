@@ -127,6 +127,11 @@ function useHeight(element: RefObject<HTMLElement | null>, horizontal: boolean):
 export const COVERAGE_RETRY_MS = 2_000;
 export const COVERAGE_RETRY_MAX_MS = 30_000;
 
+/** How long to wait before the retry that follows `failures` failures in a row (1 or more). */
+export function coverageRetryDelay(failures: number): number {
+  return Math.min(COVERAGE_RETRY_MS * 2 ** (failures - 1), COVERAGE_RETRY_MAX_MS);
+}
+
 /** A failure that asking again may mend: not a refusal of the request itself (4xx, but 408 and 429). */
 function worthAskingAgain(error: unknown): boolean {
   if (!(error instanceof ApiError)) return true;
@@ -270,10 +275,7 @@ function useFootage(
       nowMs,
       COVERAGE_MAX_RANGE_MS,
     );
-    const delay =
-      failures === 0
-        ? COVERAGE_DELAY_MS
-        : Math.min(COVERAGE_RETRY_MS * 2 ** (failures - 1), COVERAGE_RETRY_MAX_MS);
+    const delay = failures === 0 ? COVERAGE_DELAY_MS : coverageRetryDelay(failures);
     const timer = setTimeout(() => {
       loadCoverage(
         api,

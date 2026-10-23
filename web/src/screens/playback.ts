@@ -520,6 +520,9 @@ export function usePlayback({
     const choice = choose(at);
     fellBack.current = choice.fellFrom ?? null;
     void begin(at, choice.role, choice.said);
+    // The first player took the pause if there was one to take (a player is made at once, before
+    // anything is awaited); whatever is left must not pause a later, unrelated player.
+    carryPause.current = false;
   }, [deviceId, at, begin, choose, endPreview, pictureHold, stopPlayer, time]);
 
   // A tab that is hidden lets go of the recording, and plays on when it is shown again.
