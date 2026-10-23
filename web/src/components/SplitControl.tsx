@@ -21,7 +21,7 @@ export function shareAtPoint(position: number, start: number, size: number): num
   return clampShare(((position - start) / size) * 100);
 }
 
-/** The share after a key, or null for a key that does nothing. Right and up raise the share, as in any slider. */
+/** The share after a key, or null for a key that does nothing. Right and up raise the share, left and down lower it. */
 export function shareAfterKey(share: number, key: string): number | null {
   switch (key) {
     case 'ArrowRight':
@@ -52,16 +52,15 @@ export interface SplitControlProps {
   /** Marks the control as refused. */
   invalid?: boolean;
   describedBy?: string;
-  /** A smaller bar, always horizontal, for a camera's own setting. */
+  /** A smaller bar, without the block names, for a camera's own setting. */
   compact?: boolean;
   className?: string;
 }
 
 /**
  * A bar split in two blocks with a handle on the boundary: dragging it, or the arrow keys, moves the
- * share from 10 % to 90 % in steps of 5. Vertical (first block on top) in a wide place, horizontal
- * (first block on the left) on a phone and when `compact`; the CSS decides, and the drag reads which
- * from the bar's own box.
+ * share from 10 % to 90 % in steps of 5. Always horizontal, the first block on the left; the drag is
+ * measured along the bar's width. `compact` is the smaller bar of a camera's own setting.
  */
 export function SplitControl({
   label,
@@ -78,18 +77,10 @@ export function SplitControl({
   const bar = useRef<HTMLDivElement>(null);
   const dragging = useRef<number | null>(null);
 
-  const horizontal = () => {
-    if (compact) return true;
-    const box = bar.current?.getBoundingClientRect();
-    return box !== undefined && box.width > box.height;
-  };
-
   const move = (event: PointerEvent) => {
     const box = bar.current?.getBoundingClientRect();
     if (!box) return;
-    const next = horizontal()
-      ? shareAtPoint(event.clientX, box.left, box.width)
-      : shareAtPoint(event.clientY, box.top, box.height);
+    const next = shareAtPoint(event.clientX, box.left, box.width);
     if (next !== value) onChange(next);
   };
 
@@ -143,6 +134,7 @@ export function SplitControl({
       <div
         role="slider"
         tabIndex={0}
+        aria-orientation="horizontal"
         aria-label={label}
         aria-valuemin={SPLIT_MIN}
         aria-valuemax={SPLIT_MAX}

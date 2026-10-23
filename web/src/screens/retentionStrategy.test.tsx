@@ -258,6 +258,22 @@ test('a camera follows the box when it is on the fixed days: it shows the days, 
   expect(within(form).queryByRole('switch', { name: 'Never keep footage longer than' })).toBeNull();
 });
 
+test('a camera on the automatic retention keeps the fixed days in the same collapsed disclosure as the global page', async () => {
+  const user = userEvent.setup();
+  renderSettings();
+  const { form } = await openGate(user);
+
+  const toggle = within(form).getByRole('button', {
+    name: 'Show fixed-day settings (not in use)',
+  });
+  expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  expect(
+    within(form).getByText('Fixed-day settings are kept for when you switch back.'),
+  ).toBeVisible();
+  await user.click(toggle);
+  expect(within(form).getByRole('spinbutton', { name: 'Total days' })).toBeDisabled();
+});
+
 test("the strategy is the box's: the camera panel does not offer it", async () => {
   const user = userEvent.setup();
   renderSettings();

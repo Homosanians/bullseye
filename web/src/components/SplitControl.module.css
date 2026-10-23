@@ -1,10 +1,8 @@
-/* Vertical: 160 x 200 px, the first block on top. On a phone (and compact) horizontal. */
+/* Horizontal at every width: the first block on the left, the handle on the boundary. */
 .split {
-  --split-height: 200px;
   position: relative;
-  flex: none;
-  width: 160px;
-  height: var(--split-height);
+  width: 100%;
+  height: 40px;
   border-radius: var(--radius-card);
   touch-action: none;
   user-select: none;
@@ -13,8 +11,8 @@
 
 .block {
   position: absolute;
-  left: 0;
-  right: 0;
+  top: 0;
+  bottom: 0;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -31,17 +29,17 @@
 }
 
 .first {
-  top: 0;
-  height: var(--share);
-  border-radius: var(--radius-card) var(--radius-card) 0 0;
+  left: 0;
+  width: var(--share);
+  border-radius: var(--radius-card) 0 0 var(--radius-card);
   background: var(--color-quality-high);
   color: var(--color-text-on-accent);
 }
 
 .second {
-  bottom: 0;
-  height: calc(100% - var(--share));
-  border-radius: 0 0 var(--radius-card) var(--radius-card);
+  right: 0;
+  width: calc(100% - var(--share));
+  border-radius: 0 var(--radius-card) var(--radius-card) 0;
   background: var(--color-quality-low);
   color: var(--color-text-on-quality-low);
 }
@@ -49,14 +47,14 @@
 /* The handle: a pill across the boundary, with a grip. */
 .handle {
   position: absolute;
-  left: 50%;
-  top: var(--share);
+  left: var(--share);
+  top: 50%;
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 48px;
-  height: var(--space-5);
-  margin: calc(var(--space-5) / -2) 0 0 -24px;
+  width: var(--space-5);
+  height: 32px;
+  margin: -16px 0 0 calc(var(--space-5) / -2);
   border: var(--border-width) solid var(--color-border-control);
   border-radius: var(--radius-round);
   background: var(--color-surface-pill);
@@ -65,105 +63,35 @@
 }
 
 .grip {
-  width: var(--space-4);
-  height: 6px;
-  border-block: var(--border-width) solid var(--color-text-tertiary);
+  width: 6px;
+  height: var(--space-4);
+  border-inline: var(--border-width) solid var(--color-text-tertiary);
 }
 
-@media (max-width: 599px) {
-  .split {
-    width: 100%;
-    height: 48px;
-  }
-
-  .first,
-  .second {
-    top: 0;
-    bottom: 0;
-    height: auto;
-    border-radius: 0;
-  }
-
-  .first {
-    left: 0;
-    right: auto;
-    width: var(--share);
-    border-radius: var(--radius-card) 0 0 var(--radius-card);
-  }
-
-  .second {
-    right: 0;
-    left: auto;
-    width: calc(100% - var(--share));
-    border-radius: 0 var(--radius-card) var(--radius-card) 0;
-  }
-
-  .handle {
-    left: var(--share);
-    top: 50%;
-    width: var(--space-5);
-    height: 32px;
-    margin: -16px 0 0 calc(var(--space-5) / -2);
-  }
-
-  .grip {
-    width: 6px;
-    height: var(--space-4);
-    border-block: 0;
-    border-inline: var(--border-width) solid var(--color-text-tertiary);
-  }
-
-  .blockName {
-    display: none;
-  }
-}
-
-/* A camera's own setting: always horizontal and smaller. */
+/* A camera's own setting: smaller, and the names are left out. */
 .compact {
-  width: 100%;
   max-width: 28rem;
   height: 32px;
 }
 
-.compact .first,
-.compact .second {
-  top: 0;
-  bottom: 0;
-  height: auto;
-  border-radius: 0;
-}
-
-.compact .first {
-  left: 0;
-  right: auto;
-  width: var(--share);
-  border-radius: var(--radius-card) 0 0 var(--radius-card);
-}
-
-.compact .second {
-  right: 0;
-  left: auto;
-  width: calc(100% - var(--share));
-  border-radius: 0 var(--radius-card) var(--radius-card) 0;
-}
-
 .compact .handle {
-  left: var(--share);
-  top: 50%;
-  width: var(--space-5);
   height: 28px;
-  margin: -14px 0 0 calc(var(--space-5) / -2);
+  margin-top: -14px;
 }
 
 .compact .grip {
-  width: 6px;
   height: var(--space-3);
-  border-block: 0;
-  border-inline: var(--border-width) solid var(--color-text-tertiary);
 }
 
 .compact .blockName {
   display: none;
+}
+
+/* On a narrow screen the names would not fit: the shares only. */
+@media (max-width: 599px) {
+  .blockName {
+    display: none;
+  }
 }
 
 .handle:focus-visible {
