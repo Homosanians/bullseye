@@ -8,6 +8,7 @@
  */
 import type { Fetch } from './client';
 import { createMockEncoders } from './mockEncoders';
+import { createMockPtz, type PtzOutcome } from './mockPtz';
 import { allocateBudgets } from './retentionShare';
 import { createMockSettings, type MockSettingsAnswer } from './mockSettings';
 import {
@@ -439,6 +440,11 @@ export interface MockControlPlane {
   /** Ends the session, as an expired cookie does, for tests. */
   signOut(): void;
   /**
+   * Has someone else hold a PTZ camera (`yard` or `orchard`) for a number of seconds, so that its writes answer
+   * 409 `PROBLEM_PTZ_BUSY`, for tests.
+   */
+  holdPtz(cameraId: string, by: 'person' | 'rule' | 'system', seconds: number): void;
+  /**
    * Makes the stored settings hold something unreadable, until a save discards it, for tests:
    * the global layer, or one camera's.
    */
@@ -579,6 +585,17 @@ export function createMockControlPlane(
   const encoders = createMockEncoders();
   const roleOf = (query: URLSearchParams): 'main' | 'sub' =>
     query.get('role') === 'sub' ? 'sub' : 'main';
+  /** The cameras' PTZ (Task 65). The router puts a route's `{key}` in the query. */
+  const ptz = createMockPtz();
+  const ptzAnswer = <Body>(outcome: PtzOutcome<Body>): Answer<Body> =>
+    outcome.kind === 'ok'
+      ? ok(200, outcome.body)
+      : problem(outcome.status, outcome.title, {
+          type: outcome.type,
+          ...(outcome.detail === undefined ? {} : { detail: outcome.detail }),
+          ...(outcome.errors === undefined ? {} : { errors: outcome.errors }),
+          ...(outcome.extras as Partial<ProblemDetails> | undefined),
+        });
   const tuned = (outcome: ReturnType<typeof encoders.apply>) => {
     if (outcome.kind === 'invalid')
       return invalid('The request cannot be used as it is', outcome.errors);
@@ -1383,6 +1400,49 @@ export function createMockControlPlane(
       return tuned(encoders.apply(`adoption:${id}`, roleOf(query), request));
     },
 
+    'GET devices/{id}/ptz/capabilities': (_request, id) =>
+      findDevice(id) ? ok(200, ptz.capabilities(id)) : deviceMissing(),
+
+    'POST devices/{id}/ptz/move': (request, id) =>
+      findDevice(id) ? ptzAnswer(ptz.move(id, request)) : deviceMissing(),
+
+    'POST devices/{id}/ptz/stop': (_request, id) =>
+      findDevice(id) ? ptzAnswer(ptz.stop(id)) : deviceMissing(),
+
+    'POST devices/{id}/ptz/center': (request, id) =>
+      findDevice(id) ? ptzAnswer(ptz.center(id, request)) : deviceMissing(),
+
+    'POST devices/{id}/ptz/zoom': (request, id) =>
+      findDevice(id) ? ptzAnswer(ptz.zoom(id, request)) : deviceMissing(),
+
+    'GET devices/{id}/ptz/presets': (_request, id) =>
+      findDevice(id) ? ptzAnswer(ptz.presets(id)) : deviceMissing(),
+
+    'POST devices/{id}/ptz/presets': (request, id) =>
+      findDevice(id) ? ptzAnswer(ptz.save(id, request.name)) : deviceMissing(),
+
+    'PATCH devices/{id}/ptz/presets/{key}': (request, id, query) =>
+      findDevice(id)
+        ? ptzAnswer(ptz.rename(id, query.get('key') ?? '', request.name))
+        : deviceMissing(),
+
+    'DELETE devices/{id}/ptz/presets/{key}': (_request, id, query) =>
+      findDevice(id)
+        ? ptzAnswer(ptz.remove(id, query.get('key') ?? '', query.get('force') === 'true'))
+        : deviceMissing(),
+
+    'POST devices/{id}/ptz/presets/{key}/go': (_request, id, query) =>
+      findDevice(id) ? ptzAnswer(ptz.go(id, query.get('key') ?? '')) : deviceMissing(),
+
+    'POST devices/{id}/ptz/home/go': (_request, id) =>
+      findDevice(id) ? ptzAnswer(ptz.goHome(id)) : deviceMissing(),
+
+    'POST devices/{id}/ptz/home/set': (_request, id, query) =>
+      findDevice(id) ? ptzAnswer(ptz.setHome(id, query.get('force') === 'true')) : deviceMissing(),
+
+    'POST devices/{id}/ptz/self-test': (request, id) =>
+      findDevice(id) ? ptzAnswer(ptz.selfTest(id, request.consent)) : deviceMissing(),
+
     'GET health': () =>
       ok(200, {
         status: cameraAlerts.some((alert) => alert.severity === 'error')
@@ -1414,7 +1474,10 @@ export function createMockControlPlane(
       key,
       method,
       pattern: new RegExp(
-        `^${template.replace(/\{(?:id|cameraId)\}/, '([^/]+)').replace('{role}', '([^/]+)')}$`,
+        `^${template
+          .replace(/\{(?:id|cameraId)\}/, '([^/]+)')
+          .replace('{role}', '([^/]+)')
+          .replace('{key}', '([^/]+)')}$`,
       ),
     };
   }).sort((a, b) => Number(a.key.includes('{')) - Number(b.key.includes('{')));
@@ -1438,7 +1501,10 @@ export function createMockControlPlane(
       ) => Answer<unknown>;
       const query = new URLSearchParams(search);
       // A route with a role in its path (`…/streams/{role}/encoder`) hands it over in the query.
-      if (match[2] !== undefined) query.set('role', decodeURIComponent(match[2]));
+      // A preset's route hands over its `{key}` the same way.
+      if (match[2] !== undefined) {
+        query.set(route.key.includes('{key}') ? 'key' : 'role', decodeURIComponent(match[2]));
+      }
       return handle(body, decodeURIComponent(match[1] ?? ''), query);
     }
     return problem(404, 'Not found', { type: PROBLEM_NOT_FOUND });
@@ -1446,6 +1512,9 @@ export function createMockControlPlane(
 
   return {
     openAdoptions: () => [...adoptions.keys()],
+    holdPtz: (cameraId, by, seconds) => {
+      ptz.hold(cameraId, by, seconds);
+    },
     signOut: () => {
       signedIn = false;
     },

@@ -19,13 +19,16 @@ public readonly record struct OnvifReply(int Status, string Body);
 /// is set to (SetVideoEncoderConfiguration changes it; the simulated RTSP stream itself does not
 /// change with it, since the clips are fixed).
 /// </summary>
-public sealed class OnvifResponder(SimulatedCamera camera, TimeProvider time)
+public sealed partial class OnvifResponder(SimulatedCamera camera, TimeProvider time)
 {
+    private TimeProvider Clock => time;
+
     private const string Soap = "http://www.w3.org/2003/05/soap-envelope";
     private const string Namespaces =
         $"xmlns:s=\"{Soap}\" xmlns:tt=\"http://www.onvif.org/ver10/schema\""
         + " xmlns:tds=\"http://www.onvif.org/ver10/device/wsdl\" xmlns:trt=\"http://www.onvif.org/ver10/media/wsdl\""
-        + " xmlns:tr2=\"http://www.onvif.org/ver20/media/wsdl\" xmlns:ter=\"http://www.onvif.org/ver10/error\"";
+        + " xmlns:tr2=\"http://www.onvif.org/ver20/media/wsdl\" xmlns:ter=\"http://www.onvif.org/ver10/error\""
+        + " xmlns:tptz=\"http://www.onvif.org/ver20/ptz/wsdl\"";
 
     private const string MediaWsdl = "http://www.onvif.org/ver10/media/wsdl";
     private const string Media2Wsdl = "http://www.onvif.org/ver20/media/wsdl";
@@ -101,12 +104,15 @@ public sealed class OnvifResponder(SimulatedCamera camera, TimeProvider time)
                 + $"<tt:Device><tt:XAddr>{Service(services, "device_service")}</tt:XAddr></tt:Device>"
                 + $"<tt:Media><tt:XAddr>{Service(services, "media")}</tt:XAddr><tt:StreamingCapabilities>"
                 + "<tt:RTPMulticast>false</tt:RTPMulticast><tt:RTP_TCP>true</tt:RTP_TCP><tt:RTP_RTSP_TCP>true</tt:RTP_RTSP_TCP>"
-                + "</tt:StreamingCapabilities></tt:Media></tds:Capabilities></tds:GetCapabilitiesResponse>"),
+                + "</tt:StreamingCapabilities></tt:Media>"
+                + (camera.Ptz is null ? string.Empty : $"<tt:PTZ><tt:XAddr>{Service(services, "ptz")}</tt:XAddr></tt:PTZ>")
+                + "</tds:Capabilities></tds:GetCapabilitiesResponse>"),
             "GetServices" when camera.HasSecondMediaService => Ok(
                 "<tds:GetServicesResponse>"
                 + ServiceEntry("http://www.onvif.org/ver10/device/wsdl", Service(services, "device_service"), 2)
                 + ServiceEntry(MediaWsdl, Service(services, "media"), 2)
                 + ServiceEntry(Media2Wsdl, Service(services, "media2"), 1)
+                + (camera.Ptz is null ? string.Empty : ServiceEntry(PtzWsdl, Service(services, "ptz"), 2))
                 + "</tds:GetServicesResponse>"),
             "GetProfiles" when camera.RefusesFirstMediaService => NotSupported(name),
             "GetProfiles" => Ok("<trt:GetProfilesResponse>" + string.Concat(camera.Profiles.Select(Profile)) + "</trt:GetProfilesResponse>"),
@@ -128,6 +134,7 @@ public sealed class OnvifResponder(SimulatedCamera camera, TimeProvider time)
             "SetSynchronizationPoint" => camera.Profiles.FirstOrDefault(profile => profile.Token == token) is { } profile
                 ? SynchronizationPoint(profile, media2)
                 : NoProfile(),
+            _ when camera.Ptz is not null && IsPtzCall(name) => HandlePtz(name, call),
             _ => NotSupported(name),
         };
     }
@@ -241,7 +248,9 @@ public sealed class OnvifResponder(SimulatedCamera camera, TimeProvider time)
                 + $"<tt:Quality>{Fraction(encoder.Quality)}</tt:Quality>"
                 + $"<tt:RateControl><tt:FrameRateLimit>{Number(encoder.FrameRate)}</tt:FrameRateLimit><tt:EncodingInterval>1</tt:EncodingInterval><tt:BitrateLimit>{Number(encoder.BitrateKbps)}</tt:BitrateLimit></tt:RateControl>"
                 + (encoder.Encoding == "JPEG" ? string.Empty : $"<tt:H264><tt:GovLength>{Number(encoder.GovLength)}</tt:GovLength><tt:H264Profile>{Escape(encoder.Profile)}</tt:H264Profile></tt:H264>")
-                + "</tt:VideoEncoderConfiguration></trt:Profiles>";
+                + "</tt:VideoEncoderConfiguration>"
+                + (camera.Ptz is null ? string.Empty : "<tt:PTZConfiguration token=\"ptz_cfg\"><tt:Name>PTZ</tt:Name><tt:UseCount>1</tt:UseCount><tt:NodeToken>ptz_node</tt:NodeToken></tt:PTZConfiguration>")
+                + "</trt:Profiles>";
         }
     }
 

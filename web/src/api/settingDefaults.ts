@@ -41,6 +41,7 @@ export const SETTING_DEFAULTS: Readonly<Record<string, SettingData | null>> = {
   'retention.quality_split': 'time',
   'liveview.seamless_tiles': false,
   'liveview.quality': 'auto',
+  'ptz.return_home_after': 0,
   'cameras.timestamps': 'auto',
 };
 

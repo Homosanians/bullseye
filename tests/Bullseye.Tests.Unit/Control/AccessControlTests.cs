@@ -65,13 +65,13 @@ public class AccessControlTests
 
             (Role.Viewer, AccessAction.ViewLive or AccessAction.ViewRecordings or AccessAction.Export or AccessAction.ViewEvents) =>
                 inView ? Allow(AccessReason.InViewScope) : Deny(AccessReason.OutsideViewScope),
-            (Role.Viewer, AccessAction.EditCamera or AccessAction.AddCamera) => Deny(AccessReason.RoleTooLow),
+            (Role.Viewer, AccessAction.EditCamera or AccessAction.AddCamera or AccessAction.ControlPtz) => Deny(AccessReason.RoleTooLow),
 
             (Role.Editor, AccessAction.ViewLive or AccessAction.ViewRecordings or AccessAction.Export or AccessAction.ViewEvents) =>
                 inView ? Allow(AccessReason.InViewScope)
                 : inEdit ? Allow(AccessReason.InEditScope)
                 : Deny(AccessReason.OutsideViewScope),
-            (Role.Editor, AccessAction.EditCamera) =>
+            (Role.Editor, AccessAction.EditCamera or AccessAction.ControlPtz) =>
                 inEdit ? Allow(AccessReason.InEditScope) : Deny(AccessReason.OutsideEditScope),
             (Role.Editor, AccessAction.AddCamera) => Allow(AccessReason.RoleAllows),
 
@@ -143,7 +143,7 @@ public class AccessControlTests
 
     [Theory]
     [InlineData(-1)]
-    [InlineData(10)]
+    [InlineData(12)]
     [InlineData(99)]
     public void An_action_value_outside_the_enum_is_denied_for_every_role_with_or_without_a_camera(int value)
     {
@@ -348,8 +348,8 @@ public class AccessControlTests
             bool expected = action switch
             {
                 AccessAction.ViewLive or AccessAction.ViewRecordings or AccessAction.Export or AccessAction.ViewEvents => ownerViews && inToken,
-                AccessAction.EditCamera => role != Role.Viewer && ownerEdits && inToken,
-                AccessAction.DeleteCamera => role == Role.Admin && inToken,
+                AccessAction.EditCamera or AccessAction.ControlPtz => role != Role.Viewer && ownerEdits && inToken,
+                AccessAction.DeleteCamera or AccessAction.TestPtz => role == Role.Admin && inToken,
 
                 // The token's scope is about cameras; it does not touch what concerns none.
                 AccessAction.AddCamera => role != Role.Viewer,
@@ -378,7 +378,7 @@ public class AccessControlTests
     {
         var who = new Principal(User.Admin("a"), new ApiToken("t", "a", tokenRole, CameraScope.NoneExcept(Camera)));
 
-        foreach (AccessAction action in new[] { AccessAction.ManageUsers, AccessAction.ChangeSystemSettings, AccessAction.TuneStream, AccessAction.DeleteCamera })
+        foreach (AccessAction action in new[] { AccessAction.ManageUsers, AccessAction.ChangeSystemSettings, AccessAction.TuneStream, AccessAction.DeleteCamera, AccessAction.TestPtz })
         {
             AccessDecision decision = AccessControl.Decide(who, action, Camera);
             Assert.Equal(allowed ? Allow(AccessReason.Admin) : Deny(AccessReason.TokenTooNarrow), decision);

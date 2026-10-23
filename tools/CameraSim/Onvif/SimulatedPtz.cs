@@ -1,0 +1,249 @@
+namespace Bullseye.Tools.CameraSim.Onvif;
+
+/// <summary>
+/// How a simulated camera's PTZ behaves. A camera with none (<see cref="SimulatedCamera.Ptz"/> null) has no PTZ service at all.
+/// The defaults are a well-behaved camera; each flag is one way real cameras differ (see the PTZ lessons in the carry-forward notes).
+/// </summary>
+public sealed record SimulatedPtz
+{
+    /// <summary>False: GetStatus says whether the camera moves, and nothing about where it points; presets list no position.</summary>
+    public bool ReportsPosition { get; init; } = true;
+
+    /// <summary>False: the node lists no absolute space and AbsoluteMove is refused.</summary>
+    public bool SupportsAbsolute { get; init; } = true;
+
+    /// <summary>True: a camera with fixed slots. A name given to SetPreset is dropped and the slot is listed as <c>Preset00N</c>.</summary>
+    public bool DropsPresetNames { get; init; }
+
+    /// <summary>True: the node says it has a home position, GotoHomePosition and SetHomePosition answer success, and the camera does not move.</summary>
+    public bool HomeDoesNothing { get; init; }
+
+    /// <summary>False: the node says it has no home position, and refuses both calls.</summary>
+    public bool HomeClaimed { get; init; } = true;
+
+    /// <summary>True: SetPreset and RemovePreset are refused with a fault.</summary>
+    public bool RefusesPresetWrites { get; init; }
+
+    /// <summary>True: RemovePreset answers success and keeps the preset.</summary>
+    public bool IgnoresPresetRemoval { get; init; }
+
+    /// <summary>True: the node offers a field-of-view translation space for relative moves, as well as the generic one.</summary>
+    public bool FovTranslation { get; init; } = true;
+
+    /// <summary>How many presets the camera holds at most.</summary>
+    public int PresetSlots { get; init; } = 8;
+
+    /// <summary>How long an absolute, relative or preset move takes.</summary>
+    public TimeSpan MoveTime { get; init; } = TimeSpan.FromMilliseconds(150);
+}
+
+/// <summary>Where a simulated camera points. Pan and tilt are -1..1, zoom is 0..1.</summary>
+public readonly record struct SimulatedPosition(double Pan, double Tilt, double Zoom)
+{
+    public SimulatedPosition Clamped() => new(Math.Clamp(Pan, -1, 1), Math.Clamp(Tilt, -1, 1), Math.Clamp(Zoom, 0, 1));
+}
+
+/// <summary>The simulated camera's moving head, its presets and its home. One per responder, so cameras that share a record do not share a head.</summary>
+internal sealed class SimulatedPtzState(SimulatedPtz behaviour, TimeProvider time)
+{
+    /// <summary>Units a full velocity moves the head per second.</summary>
+    private const double Speed = 0.5;
+
+    private readonly Lock _gate = new();
+    private SimulatedPosition _origin;
+    private SimulatedPosition? _target;
+    private SimulatedPosition _velocity;
+    private DateTimeOffset _started;
+    private TimeSpan _duration;
+    private SimulatedPosition _home;
+    private int _nextToken = 1;
+    private readonly SortedDictionary<string, (string Name, SimulatedPosition Position)> _presets = new(StringComparer.Ordinal);
+
+    public SimulatedPtz Behaviour { get; } = behaviour;
+
+    public SimulatedPtzState Seed()
+    {
+        Reset();
+        return this;
+    }
+
+    public void Reset()
+    {
+        lock (_gate)
+        {
+            _origin = new SimulatedPosition(0.3, 0.1, 0);
+            _target = null;
+            _velocity = default;
+            _home = new SimulatedPosition(0, 0, 0);
+            _presets.Clear();
+            _nextToken = 1;
+            AddPreset("Door", new SimulatedPosition(0.6, -0.2, 0.2));
+            AddPreset("Gate", new SimulatedPosition(-0.5, 0.2, 0));
+        }
+    }
+
+    public SimulatedPosition Position
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return PositionAt(time.GetUtcNow());
+            }
+        }
+    }
+
+    public bool Moving
+    {
+        get
+        {
+            lock (_gate)
+            {
+                DateTimeOffset now = time.GetUtcNow();
+                return now - _started < _duration && (_target is not null || _velocity != default);
+            }
+        }
+    }
+
+    public void MoveContinuous(SimulatedPosition velocity, TimeSpan timeout)
+    {
+        lock (_gate)
+        {
+            Begin(null, velocity, timeout);
+        }
+    }
+
+    public void MoveTo(SimulatedPosition target)
+    {
+        lock (_gate)
+        {
+            Begin(target.Clamped(), default, Behaviour.MoveTime);
+        }
+    }
+
+    public void MoveBy(SimulatedPosition delta)
+    {
+        lock (_gate)
+        {
+            SimulatedPosition now = PositionAt(time.GetUtcNow());
+            Begin((now with { Pan = now.Pan + delta.Pan, Tilt = now.Tilt + delta.Tilt, Zoom = now.Zoom + delta.Zoom }).Clamped(), default, Behaviour.MoveTime);
+        }
+    }
+
+    public void Stop()
+    {
+        lock (_gate)
+        {
+            Begin(null, default, TimeSpan.Zero);
+        }
+    }
+
+    public void GoHome()
+    {
+        if (!Behaviour.HomeDoesNothing)
+        {
+            MoveTo(_home);
+        }
+    }
+
+    public void SetHome()
+    {
+        lock (_gate)
+        {
+            if (!Behaviour.HomeDoesNothing)
+            {
+                _home = PositionAt(time.GetUtcNow());
+            }
+        }
+    }
+
+    public IReadOnlyList<(string Token, string Name, SimulatedPosition Position)> Presets()
+    {
+        lock (_gate)
+        {
+            return [.. _presets.Select(pair => (pair.Key, pair.Value.Name, pair.Value.Position))];
+        }
+    }
+
+    public bool TryGetPreset(string token, out SimulatedPosition position)
+    {
+        lock (_gate)
+        {
+            bool found = _presets.TryGetValue(token, out (string Name, SimulatedPosition Position) preset);
+            position = preset.Position;
+            return found;
+        }
+    }
+
+    /// <summary>Saves the present position. Null when there is no free slot.</summary>
+    public string? SetPreset(string? name, string? token)
+    {
+        lock (_gate)
+        {
+            SimulatedPosition here = PositionAt(time.GetUtcNow());
+            if (token is not null)
+            {
+                if (!_presets.ContainsKey(token))
+                {
+                    return null;
+                }
+
+                _presets[token] = (Behaviour.DropsPresetNames ? _presets[token].Name : name ?? _presets[token].Name, here);
+                return token;
+            }
+
+            return _presets.Count >= Behaviour.PresetSlots ? null : AddPreset(name ?? "Preset", here);
+        }
+    }
+
+    public bool RemovePreset(string token)
+    {
+        lock (_gate)
+        {
+            return Behaviour.IgnoresPresetRemoval ? _presets.ContainsKey(token) : _presets.Remove(token);
+        }
+    }
+
+    private string AddPreset(string name, SimulatedPosition position)
+    {
+        string token = _nextToken.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        _nextToken++;
+        string shown = Behaviour.DropsPresetNames ? $"Preset{token.PadLeft(3, '0')}" : name;
+        _presets[token] = (shown, position);
+        return token;
+    }
+
+    private void Begin(SimulatedPosition? target, SimulatedPosition velocity, TimeSpan duration)
+    {
+        DateTimeOffset now = time.GetUtcNow();
+        _origin = PositionAt(now);
+        _target = target;
+        _velocity = velocity;
+        _started = now;
+        _duration = duration;
+    }
+
+    private SimulatedPosition PositionAt(DateTimeOffset now)
+    {
+        TimeSpan elapsed = now - _started;
+        if (_target is { } target)
+        {
+            double t = _duration <= TimeSpan.Zero ? 1 : Math.Clamp(elapsed / _duration, 0, 1);
+            return new SimulatedPosition(
+                _origin.Pan + ((target.Pan - _origin.Pan) * t),
+                _origin.Tilt + ((target.Tilt - _origin.Tilt) * t),
+                _origin.Zoom + ((target.Zoom - _origin.Zoom) * t));
+        }
+
+        if (_velocity != default)
+        {
+            double seconds = Math.Clamp(elapsed.TotalSeconds, 0, _duration.TotalSeconds);
+            return new SimulatedPosition(
+                _origin.Pan + (_velocity.Pan * Speed * seconds),
+                _origin.Tilt + (_velocity.Tilt * Speed * seconds),
+                _origin.Zoom + (_velocity.Zoom * Speed * seconds)).Clamped();
+        }
+
+        return _origin;
+    }
+}

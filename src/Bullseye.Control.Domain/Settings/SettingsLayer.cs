@@ -129,6 +129,8 @@ public sealed record SettingsLayer
     /// <summary><c>liveview.quality</c>: which stream the live view plays.</summary>
     public LiveQuality? LiveQuality { get; init; }
 
+    /// <summary><c>ptz.return_home_after</c>: idle time after which a PTZ camera goes home; zero means never.</summary>
+    public TimeSpan? PtzReturnHomeAfter { get; init; }
     /// <summary><c>cameras.timestamps</c>: whose timestamps the footage gets.</summary>
     public CameraTimestamps? Timestamps { get; init; }
 }
@@ -222,6 +224,7 @@ public sealed record EffectiveSettings
 
     public required LiveQuality LiveQuality { get; init; }
 
+    public required TimeSpan PtzReturnHomeAfter { get; init; }
     public required CameraTimestamps Timestamps { get; init; }
 
     /// <summary>How long event footage is kept: its own number, or the total age when unset.</summary>
@@ -282,6 +285,7 @@ public sealed record EffectiveSettings
         RetentionQualitySplit = RetentionQualitySplit,
         SeamlessTiles = SeamlessTiles,
         LiveQuality = LiveQuality,
+        PtzReturnHomeAfter = PtzReturnHomeAfter,
         Timestamps = Timestamps,
     };
 }
@@ -340,6 +344,7 @@ public static class BuiltInDefaults
         // Task 52: the live view as it was before the settings: sub in the grid, main in the large view, tiles apart.
         SeamlessTiles = false,
         LiveQuality = LiveQuality.Auto,
+        PtzReturnHomeAfter = TimeSpan.Zero,
         // Task 69: the camera's own timestamps, corrected only when its clock is found plainly off.
         Timestamps = CameraTimestamps.Auto,
     };

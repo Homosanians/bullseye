@@ -394,6 +394,15 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
     check: oneOf(['auto', 'high', 'low']),
   },
   {
+    path: 'ptz.return_home_after',
+    levels: BOTH,
+    fallback: SETTING_DEFAULTS['ptz.return_home_after'] ?? null,
+    unit: 'seconds',
+    description:
+      'Seconds without control after which a PTZ camera goes home, 0 to 3600; 0 means never.',
+    check: seconds(0, 3600),
+  },
+  {
     path: 'cameras.timestamps',
     levels: BOTH,
     fallback: SETTING_DEFAULTS['cameras.timestamps'] ?? null,
