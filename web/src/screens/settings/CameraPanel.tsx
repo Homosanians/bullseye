@@ -4,7 +4,7 @@ import { useApi } from '../../api/context';
 import type { Device } from '../../api/types';
 import { Button } from '../../components/Button';
 import { Collapsible } from '../../components/Collapsible';
-import { SettingGroup, StackedRows } from '../../components/SettingRow';
+import { SettingGroup, SettingNote, StackedRows } from '../../components/SettingRow';
 import { SidePanel } from '../../components/SidePanel';
 import { FIT_CHOICES, FIT_INFO } from '../liveOptions';
 import { StreamTunePanel } from '../StreamTune';
@@ -154,95 +154,98 @@ export function CameraPanel({
         <ScopeLoading scope={scope} />
       ) : (
         <StackedRows value>
-          <p className={styles.summary}>
-            Rows without a note follow the global settings; {overrides === 0 ? 'none' : overrides}{' '}
-            set for this camera.
-          </p>
-          {hidden.length > 0 && (
-            <p className={styles.summary}>
-              {hidden.length} {strategy === 'space' ? 'fixed-days' : 'automatic retention'} override
-              {hidden.length === 1 ? '' : 's'} not used now.{' '}
-              <Button
-                variant="link"
-                onClick={() => {
-                  for (const path of hidden) scope.reset(path);
-                }}
-              >
-                {strategy === 'space' ? 'Reset day overrides' : 'Reset automatic overrides'}
-              </Button>
-            </p>
-          )}
-          <SectionForm scope={scope} name={`${device.name} settings`}>
-            <div className={styles.panelForm}>
-              <SettingGroup title="Retention" className={styles.panelSection}>
-                <RetentionRows
-                  scope={scope}
-                  layer="camera"
-                  strategy={strategy}
-                  cameraId={device.id}
-                />
-              </SettingGroup>
-              <SettingGroup title="Recording" className={styles.panelSection}>
-                <RecordingRows scope={scope} layer="camera" />
-              </SettingGroup>
-              <SettingGroup title="Live view" className={styles.panelSection}>
-                <ChoiceSetting
-                  scope={scope}
-                  layer="camera"
-                  path="liveview.quality"
-                  label="Live quality"
-                  info={LIVE_QUALITY_INFO}
-                  choices={LIVE_QUALITY_CHOICES}
-                />
-                <ChoiceSetting
-                  scope={scope}
-                  layer="camera"
-                  path="liveview.fit"
-                  label="Picture"
-                  info={FIT_INFO}
-                  choices={FIT_CHOICES}
-                />
-              </SettingGroup>
-              <PtzSettings deviceId={device.id} scope={scope} />
-              <div className={styles.panelSection}>
-                <Collapsible
-                  title="Advanced"
-                  variant="card"
-                  forceOpen={
-                    scope.errors['analysis.face_recognition'] !== undefined ||
-                    scope.errors['cameras.tls_trust'] !== undefined ||
-                    scope.errors['cameras.timestamps'] !== undefined
-                  }
+          <div className={styles.stack}>
+            <SettingNote>
+              Rows without a note follow the global settings; {overrides === 0 ? 'none' : overrides}{' '}
+              set for this camera.
+            </SettingNote>
+            {hidden.length > 0 && (
+              <SettingNote>
+                {hidden.length} {strategy === 'space' ? 'fixed-days' : 'automatic retention'}{' '}
+                override
+                {hidden.length === 1 ? '' : 's'} not used now.{' '}
+                <Button
+                  variant="link"
+                  onClick={() => {
+                    for (const path of hidden) scope.reset(path);
+                  }}
                 >
-                  <OnOffSetting
+                  {strategy === 'space' ? 'Reset day overrides' : 'Reset automatic overrides'}
+                </Button>
+              </SettingNote>
+            )}
+            <SectionForm scope={scope} name={`${device.name} settings`}>
+              <div className={styles.panelForm}>
+                <SettingGroup title="Retention" className={styles.panelSection}>
+                  <RetentionRows
                     scope={scope}
                     layer="camera"
-                    path="analysis.face_recognition"
-                    label="Face recognition"
-                    look="checkbox"
-                    checkboxLabel="Recognize faces on this camera"
+                    strategy={strategy}
+                    cameraId={device.id}
+                  />
+                </SettingGroup>
+                <SettingGroup title="Recording" className={styles.panelSection}>
+                  <RecordingRows scope={scope} layer="camera" />
+                </SettingGroup>
+                <SettingGroup title="Live view" className={styles.panelSection}>
+                  <ChoiceSetting
+                    scope={scope}
+                    layer="camera"
+                    path="liveview.quality"
+                    label="Live quality"
+                    info={LIVE_QUALITY_INFO}
+                    choices={LIVE_QUALITY_CHOICES}
                   />
                   <ChoiceSetting
                     scope={scope}
                     layer="camera"
-                    path="cameras.tls_trust"
-                    label="Certificate trust"
-                    info={TLS_TRUST_INFO}
-                    look="radios"
-                    choices={TLS_TRUST_CHOICES}
+                    path="liveview.fit"
+                    label="Picture"
+                    info={FIT_INFO}
+                    choices={FIT_CHOICES}
                   />
-                  <ChoiceSetting
-                    scope={scope}
-                    layer="camera"
-                    path="cameras.timestamps"
-                    label="Camera clock"
-                    info={TIMESTAMPS_INFO}
-                    choices={TIMESTAMPS_CHOICES}
-                  />
-                </Collapsible>
+                </SettingGroup>
+                <PtzSettings deviceId={device.id} scope={scope} />
+                <div className={styles.panelSection}>
+                  <Collapsible
+                    title="Advanced"
+                    variant="card"
+                    forceOpen={
+                      scope.errors['analysis.face_recognition'] !== undefined ||
+                      scope.errors['cameras.tls_trust'] !== undefined ||
+                      scope.errors['cameras.timestamps'] !== undefined
+                    }
+                  >
+                    <OnOffSetting
+                      scope={scope}
+                      layer="camera"
+                      path="analysis.face_recognition"
+                      label="Face recognition"
+                      look="checkbox"
+                      checkboxLabel="Recognize faces on this camera"
+                    />
+                    <ChoiceSetting
+                      scope={scope}
+                      layer="camera"
+                      path="cameras.tls_trust"
+                      label="Certificate trust"
+                      info={TLS_TRUST_INFO}
+                      look="radios"
+                      choices={TLS_TRUST_CHOICES}
+                    />
+                    <ChoiceSetting
+                      scope={scope}
+                      layer="camera"
+                      path="cameras.timestamps"
+                      label="Camera clock"
+                      info={TIMESTAMPS_INFO}
+                      choices={TIMESTAMPS_CHOICES}
+                    />
+                  </Collapsible>
+                </div>
               </div>
-            </div>
-          </SectionForm>
+            </SectionForm>
+          </div>
         </StackedRows>
       )}
     </SidePanel>

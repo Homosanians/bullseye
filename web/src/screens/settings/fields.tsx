@@ -4,7 +4,7 @@ import { Checkbox } from '../../components/Checkbox';
 import { NumberField } from '../../components/NumberField';
 import { RadioGroup } from '../../components/Radio';
 import { SegmentedControl } from '../../components/SegmentedControl';
-import { SettingRow, SettingSource } from '../../components/SettingRow';
+import { SettingRow, type SettingReset } from '../../components/SettingRow';
 import { Switch } from '../../components/Switch';
 import styles from './settings.module.css';
 import type { SettingsScope } from './useSettingsScope';
@@ -67,19 +67,22 @@ const CHOICE_WORDS: Record<string, string> = {
 };
 
 export interface Caption {
-  /** Visible under the control: a reset link, and on a camera "Set for this camera". */
-  note: ReactNode;
+  /** The reset button after the label; absent when there is nothing to reset. */
+  reset?: SettingReset;
   /** Read out with the control, not shown. */
   description?: string;
   /** The value is this camera's own: the row gets the accent mark. */
   marked: boolean;
 }
 
+const sameValue = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
 /**
  * Where a value comes from, said only where it helps: nothing visible for a default or an
- * inherited value (it is read out with the control instead), and for a value set in this layer
- * the link that returns it ("Reset to default (30 days)"; on a camera "Set for this camera ·
- * Inherit (30 days)").
+ * inherited value (it is read out with the control instead). The reset button shows only when
+ * it would change something: globally when the value differs from the built-in default (a stored
+ * value equal to it does not count), on a camera whenever the camera has its own value, even one
+ * equal to the global value, because an override pins the value against later global changes.
  */
 export function caption(
   scope: SettingsScope,
@@ -89,12 +92,11 @@ export function caption(
   format?: (value: SettingData | null) => string,
 ): Caption {
   const stored = scope.stored(path);
-  if (!stored) return { note: null, marked: false };
+  if (!stored) return { marked: false };
   const words = format ?? ((value: SettingData | null) => describeValue(value, stored.unit));
   const edit = scope.draft[path];
   if (edit?.inherit) {
     return {
-      note: null,
       description:
         layer === 'global'
           ? 'Returns to the default when saved.'
@@ -103,40 +105,38 @@ export function caption(
     };
   }
   const own = edit !== undefined || stored.source === layer;
-  if (!own) {
+  const inherited = scope.inherited(path);
+  const effective = edit !== undefined ? edit.wire : stored.value;
+  const hasReset =
+    layer === 'global' ? own && (inherited === undefined || !sameValue(effective, inherited)) : own;
+  if (!hasReset) {
     return {
-      note: null,
       description:
         layer === 'global'
           ? 'Default value.'
-          : `Follows the global setting: ${words(stored.value)}.`,
-      marked: false,
+          : own
+            ? undefined
+            : `Follows the global setting: ${words(stored.value)}.`,
+      marked: layer === 'camera' && own,
     };
   }
-  const inherited = scope.inherited(path);
-  const resetText =
-    layer === 'global'
-      ? inherited === undefined
-        ? 'Reset to default'
-        : `Reset to default (${words(inherited)})`
-      : inherited === undefined
-        ? 'Inherit'
-        : `Inherit (${words(inherited)})`;
+  const detail = inherited === undefined ? '' : `: ${words(inherited)}`;
+  const lead = layer === 'global' ? 'Reset to default' : 'Use the global value';
   return {
-    note: (
-      <SettingSource
-        text={layer === 'camera' ? 'Set for this camera' : undefined}
-        disabled={scope.pending}
-        onReset={() => {
-          scope.reset(path);
-          // The link goes with the reset; the field it reset takes the focus.
-          scope.requestFocus(path);
-        }}
-        resetText={resetText}
-        resetLabel={`${resetText}: ${label}`}
-      />
-    ),
-    description: layer === 'global' ? 'Set here.' : undefined,
+    reset: {
+      text: `${lead}${detail}`,
+      name:
+        layer === 'global'
+          ? `Reset ${label} to default${detail}`
+          : `Use the global value for ${label}${detail}`,
+      disabled: scope.pending,
+      onReset: () => {
+        scope.reset(path);
+        // The button goes with the reset; the field it reset takes the focus.
+        scope.requestFocus(path);
+      },
+    },
+    description: layer === 'global' ? 'Set here.' : 'Set for this camera.',
     marked: layer === 'camera',
   };
 }

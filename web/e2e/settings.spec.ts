@@ -1,8 +1,10 @@
 import { expect, test } from './fixtures';
+import { boxOf } from './layout';
 import type { Page } from '@playwright/test';
 
 const DAYS = 'Total days';
-const RESET_DAYS = 'Reset to default (30 days): Total days';
+const RESET_DAYS = 'Reset Total days to default: 30 days';
+const DAYS_ROW = '[data-setting-path="retention.total_days"]';
 
 /** The settings content scrolls inside `main`: it must not scroll sideways. */
 async function expectNoSidewaysScroll(page: Page) {
@@ -26,13 +28,43 @@ test('the total age is changed and saved from the save bar', async ({ page }) =>
   await page.getByRole('button', { name: 'Save' }).click();
 
   await expect(page.getByText('Settings saved')).toBeVisible();
-  await expect(form.getByRole('button', { name: RESET_DAYS })).toBeVisible();
+  await expect(form.locator(DAYS_ROW).getByRole('button', { name: RESET_DAYS })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Save' })).toHaveCount(0);
   await page.reload();
   // The mock keeps its state for one page load only; after a reload the default is back.
   await expect(
     page.getByRole('form', { name: 'Retention' }).getByRole('spinbutton', { name: DAYS }),
   ).toHaveValue('30');
+});
+
+test('the reset appears beside the label when the value changes, takes no room, and goes when used', async ({
+  page,
+}) => {
+  await page.goto('./?retention=days#/settings/storage/retention');
+  const form = page.getByRole('form', { name: 'Retention' });
+  const row = form.locator(DAYS_ROW);
+  const reset = row.getByRole('button', { name: RESET_DAYS });
+  await expect(reset).toHaveCount(0);
+  const before = await boxOf(row);
+  const labelBefore = await boxOf(row.locator('label'));
+
+  await form.getByRole('spinbutton', { name: DAYS }).fill('14');
+  await expect(reset).toBeVisible();
+  // Beside the label and its tip, on the label line; the row did not move or grow.
+  expect((await boxOf(row)).height).toBe(before.height);
+  expect(await boxOf(row.locator('label'))).toEqual(labelBefore);
+  const tip = await boxOf(row.getByRole('button', { name: 'More about Total days' }));
+  const mark = await boxOf(reset);
+  expect(mark.x).toBeGreaterThanOrEqual(tip.x + tip.width);
+  expect(Math.abs(mark.y + mark.height / 2 - (tip.y + tip.height / 2))).toBeLessThan(4);
+  // Tab from the info tip reaches it.
+  await row.getByRole('button', { name: 'More about Total days' }).focus();
+  await page.keyboard.press('Tab');
+  await expect(reset).toBeFocused();
+
+  await page.keyboard.press('Enter');
+  await expect(form.getByRole('spinbutton', { name: DAYS })).toHaveValue('30');
+  await expect(reset).toHaveCount(0);
 });
 
 test('a refused value is read out at its field and the field has the focus', async ({ page }) => {
@@ -57,14 +89,14 @@ test('the page is used by keyboard alone, and a reset returns the default', asyn
   await page.keyboard.press('Enter');
   await expect(page.getByText('Settings saved')).toBeVisible();
 
-  const reset = form.getByRole('button', { name: RESET_DAYS });
+  const reset = form.locator(DAYS_ROW).getByRole('button', { name: RESET_DAYS });
   await reset.focus();
   await page.keyboard.press('Enter');
   await expect(form.getByRole('spinbutton', { name: DAYS })).toHaveValue('30');
   await page.getByRole('button', { name: 'Save' }).focus();
   await page.keyboard.press('Enter');
 
-  await expect(form.getByRole('button', { name: RESET_DAYS })).toHaveCount(0);
+  await expect(form.locator(DAYS_ROW).getByRole('button', { name: RESET_DAYS })).toHaveCount(0);
 });
 
 test('on Recording the rows keep a 48 px rhythm, controls sit on their labels, and the bar is in view', async ({

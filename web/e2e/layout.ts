@@ -101,3 +101,10 @@ export async function expectNoSidewaysScroll(page: Page, where: string) {
   expect(report.main, `${where}: the screen area scrolls sideways`).toBeLessThanOrEqual(0);
   expect(report.past, `${where}: elements past the right edge`).toEqual([]);
 }
+
+/** The box of something that is on the screen; fails the test when it is not. */
+export async function boxOf(locator: Locator) {
+  const box = await locator.boundingBox();
+  if (!box) throw new Error('The element has no box: it is not on the screen.');
+  return box;
+}

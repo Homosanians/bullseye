@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type CSSProperties } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useApi } from '../../api/context';
 import type { Health, StreamEstimate } from '../../api/types';
 import { NumberField } from '../../components/NumberField';
@@ -62,9 +62,6 @@ function splitOf(scope: SettingsScope): QualitySplit {
   return current(scope, SPLIT_PATH) === 'space' ? 'space' : 'time';
 }
 const MAX_DAYS_PATH = 'retention.max_days';
-/** The split bar's height and an estimate card's, in px: the connectors are drawn from them. */
-const BAR_HEIGHT = 200;
-const CARD_HEIGHT = 72;
 
 /** "30% high quality, about 4 days; low quality about 38 days": the handle's value, read out. */
 export function shareText(share: number, preview: HistoryPreview | null): string {
@@ -74,43 +71,18 @@ export function shareText(share: number, preview: HistoryPreview | null): string
   return `${share}% high quality, about ${formatHistory(preview.high)}; low quality about ${formatHistory(preview.low)}`;
 }
 
-/** The two estimate cards beside the bar, each lined up with its block by a thin connector. */
-function Estimates({ preview, share }: { preview: HistoryPreview | null; share: number }) {
+/** The two estimate cards under the bar, side by side: high quality on the left, low quality on the right. */
+function Estimates({ preview }: { preview: HistoryPreview | null }) {
   const ready = preview !== null && preview.high !== null && preview.low !== null;
-  // The middle of each block on the 200 px bar, kept clear of the bar's ends and of the other card.
-  const half = CARD_HEIGHT / 2;
-  const blockHigh = (BAR_HEIGHT * share) / 200;
-  const blockLow = BAR_HEIGHT * (1 - (100 - share) / 200);
-  const cardHigh = Math.min(Math.max(blockHigh, half), BAR_HEIGHT - CARD_HEIGHT - half);
-  const cardLow = Math.max(Math.min(blockLow, BAR_HEIGHT - half), cardHigh + CARD_HEIGHT);
   const cards = [
-    { key: 'high', name: 'High quality', days: preview?.high, block: blockHigh, card: cardHigh },
-    { key: 'low', name: 'Low quality', days: preview?.low, block: blockLow, card: cardLow },
+    { key: 'high', name: 'High quality', days: preview?.high },
+    { key: 'low', name: 'Low quality', days: preview?.low },
   ];
   return (
     <div className={styles.estimates}>
-      <svg
-        className={styles.connectors}
-        viewBox={`0 0 24 ${BAR_HEIGHT}`}
-        preserveAspectRatio="none"
-        aria-hidden="true"
-      >
-        {cards.map((entry) => (
-          <polyline
-            key={entry.key}
-            points={`0,${entry.block} 24,${entry.card}`}
-            vectorEffect="non-scaling-stroke"
-          />
-        ))}
-      </svg>
       <div className={styles.cards}>
-        {cards.map((entry, index) => (
-          <div
-            key={entry.key}
-            className={styles.estimate}
-            style={{ '--card-center': `${entry.card}px` } as CSSProperties}
-            data-order={index}
-          >
+        {cards.map((entry) => (
+          <div key={entry.key} className={styles.estimate}>
             <span className={styles.estimateName}>{entry.name}</span>
             {ready && entry.days != null ? (
               <>
@@ -182,9 +154,9 @@ function BalanceSetting({
     >
       {(ids) => (
         <div className={global ? styles.splitBlock : styles.splitCompact}>
-          {split === 'time' && (
-            <p className={styles.estimateLine}>High quality for {share}% of the history</p>
-          )}
+          <p className={styles.estimateLine}>
+            High quality for {share}% of the {split === 'time' ? 'history' : 'space'}
+          </p>
           <SplitControl
             label="History or quality"
             value={share}
@@ -198,7 +170,7 @@ function BalanceSetting({
               scope.setDraft(SHARE_PATH, { text: String(next), wire: next, complete: true });
             }}
           />
-          {global && <Estimates preview={preview} share={share} />}
+          {global && <Estimates preview={preview} />}
           {!global && preview !== null && (
             <p className={styles.estimateLine}>
               {preview.high !== null && preview.low !== null
