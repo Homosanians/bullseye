@@ -249,6 +249,87 @@ public class LiveFragmenterTests
         Assert.Equal("{\"type\":\"clock\",\"cameraOffsetMs\":250.25}", Encoding.UTF8.GetString(message.Payload.Span));
     }
 
+    [Fact]
+    public void A_re_anchor_of_the_timeline_is_not_a_step_in_the_viewers_time()
+    {
+        // Frames every F, then the timeline re-anchors 4 s forward (a burst, then a camera whose timestamps jumped),
+        // then 3 s more at the next re-anchor. The viewer's time goes on one frame length at a time.
+        var fragmenter = new LiveFragmenter(VideoCodec.H264);
+        var messages = new List<LiveMessage>();
+        long t = 0;
+        var inputs = new List<AccessUnit> { Key(t) };
+        for (int i = 0; i < 3; i++)
+        {
+            t += F;
+            inputs.Add(Delta(t));
+        }
+
+        t += F + (4 * 90_000);
+        inputs.Add(Delta(t) with { TimelineBroke = true });
+        for (int i = 0; i < 2; i++)
+        {
+            t += F;
+            inputs.Add(Delta(t));
+        }
+
+        t += F + (3 * 90_000);
+        inputs.Add(Key(t) with { TimelineBroke = true });
+        t += F;
+        inputs.Add(Delta(t));
+        t += F;
+        inputs.Add(Delta(t));
+
+        foreach (AccessUnit unit in inputs)
+        {
+            messages.AddRange(fragmenter.Push(unit));
+        }
+
+        FragmentScan scan = Scan(messages);
+        long next = 0;
+        foreach (Fragment fragment in scan.Fragments)
+        {
+            Assert.Equal(next, fragment.BaseDecodeTime);
+            Assert.Equal(F, fragment.Duration);
+            next += fragment.Duration;
+        }
+
+        Assert.Equal(inputs.Count - 1, scan.Fragments.Count);
+        // Two shifts were told, each with the new zero of the viewer's time on the server's clock.
+        string[] shifts = [.. messages.Where(message => message.IsText).Select(message => Encoding.UTF8.GetString(message.Payload.Span)).Where(text => text.Contains("\"shift\"", StringComparison.Ordinal))];
+        Assert.Equal(2, shifts.Length);
+        long firstShift = 4 * 90_000;
+        Assert.Equal($"{{\"type\":\"shift\",\"startMs\":{StartMs(firstShift)}}}", shifts[0]);
+        Assert.Equal($"{{\"type\":\"shift\",\"startMs\":{StartMs(firstShift + (3 * 90_000))}}}", shifts[1]);
+    }
+
+    [Fact]
+    public void A_pause_of_the_camera_that_the_timeline_counted_is_still_a_long_frame()
+    {
+        var fragmenter = new LiveFragmenter(VideoCodec.H264);
+        var messages = new List<LiveMessage>();
+        foreach (AccessUnit unit in (AccessUnit[])[Key(0), Delta(F), Delta(F + (3 * 90_000)), Delta((2 * F) + (3 * 90_000))])
+        {
+            messages.AddRange(fragmenter.Push(unit));
+        }
+
+        Assert.Equal(3 * 90_000, Scan(messages).Fragments[1].Duration);
+        Assert.DoesNotContain(messages, message => message.IsText && Encoding.UTF8.GetString(message.Payload.Span).Contains("shift", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void A_re_anchor_that_does_not_step_forward_changes_nothing()
+    {
+        var fragmenter = new LiveFragmenter(VideoCodec.H264);
+        var messages = new List<LiveMessage>();
+        foreach (AccessUnit unit in (AccessUnit[])[Key(0), Delta(F), Delta((2 * F) + 1) with { TimelineBroke = true }, Delta((3 * F) + 1)])
+        {
+            messages.AddRange(fragmenter.Push(unit));
+        }
+
+        Assert.DoesNotContain(messages, message => message.IsText && Encoding.UTF8.GetString(message.Payload.Span).Contains("shift", StringComparison.Ordinal));
+        Assert.Equal([new Fragment(1, 0, F, 1), new Fragment(1, F, F + 1, 1), new Fragment(1, (2 * F) + 1, F, 1)], Scan(messages).Fragments);
+    }
+
     private static decimal StartOf(LiveMessage description)
     {
         string text = Encoding.UTF8.GetString(description.Payload.Span);
