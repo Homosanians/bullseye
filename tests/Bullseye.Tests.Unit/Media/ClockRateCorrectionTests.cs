@@ -279,11 +279,11 @@ public class ClockRateCorrectionTests
         var camera = new RateCamera(1, jitter: TimeSpan.FromMilliseconds(100).Ticks);
         var random = new Random(7);
 
-        // The camera's clock runs at a new rate, from a quarter to three times real time, every 25 seconds.
-        for (int segment = 0; segment < 40; segment++)
+        // The camera's clock runs at a new rate, from a quarter to three times real time, every 70 seconds (faster changes average out within the window and look like one rate).
+        for (int segment = 0; segment < 16; segment++)
         {
             camera.MediaPerSecond = 0.25 + (random.NextDouble() * 2.75);
-            camera.Run(TimeSpan.FromSeconds(25));
+            camera.Run(TimeSpan.FromSeconds(70));
         }
 
         Assert.Equal(ClockCorrectionMode.ArrivalStamped, camera.Timeline.Correction.Mode);
@@ -304,10 +304,10 @@ public class ClockRateCorrectionTests
     {
         var camera = new RateCamera(1, jitter: TimeSpan.FromMilliseconds(100).Ticks);
         var random = new Random(7);
-        for (int segment = 0; segment < 40; segment++)
+        for (int segment = 0; segment < 16; segment++)
         {
             camera.MediaPerSecond = 0.25 + (random.NextDouble() * 2.75);
-            camera.Run(TimeSpan.FromSeconds(25));
+            camera.Run(TimeSpan.FromSeconds(70));
         }
 
         Assert.Equal(ClockCorrectionMode.ArrivalStamped, camera.Timeline.Correction.Mode);

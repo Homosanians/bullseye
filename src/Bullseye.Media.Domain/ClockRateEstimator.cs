@@ -148,36 +148,76 @@ public sealed class ClockRateEstimator
         }
 
         int half = count / 2;
-        if (!Slope(xs[..count], ys[..count], out double all)
-            || !Slope(xs[..half], ys[..half], out double earlier)
-            || !Slope(xs[half..count], ys[half..count], out double later))
+        if (!Line(xs[..count], ys[..count], out double all, out double meanX, out double meanY)
+            || !Line(xs[..half], ys[..half], out double earlier, out _, out _)
+            || !Line(xs[half..count], ys[half..count], out double later, out _, out _))
         {
             return false;
         }
 
-        double meanX = 0;
-        double meanY = 0;
-        for (int i = 0; i < count; i++)
-        {
-            meanX += xs[i];
-            meanY += ys[i];
-        }
-
-        _lineMeanX = meanX / count;
-        _lineMeanY = meanY / count;
+        _lineMeanX = meanX;
+        _lineMeanY = meanY;
         _lineSlope = all;
         _lineValid = true;
         fit = new ClockRateFit(all, earlier, later, span, count);
         return true;
     }
 
-    // Ordinary least squares of arrival on media time: the slope is real seconds per media second.
-    private static bool Slope(ReadOnlySpan<double> xs, ReadOnlySpan<double> ys, out double slope)
+    // Least squares of arrival on media time, twice: lateness only ever adds to an arrival, so after a first line the points
+    // above it (the later half of the residuals) are dropped and the line is fitted again through the less late ones. A
+    // busy receiver that holds a stretch of frames back for seconds then bends the line less. The slope is real seconds per
+    // media second; the means are those of the points kept, the line goes through them.
+    private static bool Line(ReadOnlySpan<double> xs, ReadOnlySpan<double> ys, out double slope, out double meanX, out double meanY)
+    {
+        meanX = 0;
+        meanY = 0;
+        if (!Slope(xs, ys, out slope, out meanX, out meanY))
+        {
+            return false;
+        }
+
+        int n = xs.Length;
+        Span<double> residuals = stackalloc double[n];
+        Span<double> sorted = stackalloc double[n];
+        for (int i = 0; i < n; i++)
+        {
+            residuals[i] = ys[i] - (meanY + (slope * (xs[i] - meanX)));
+        }
+
+        residuals.CopyTo(sorted);
+        sorted.Sort();
+        double median = sorted[n / 2];
+        Span<double> keptX = stackalloc double[n];
+        Span<double> keptY = stackalloc double[n];
+        int kept = 0;
+        for (int i = 0; i < n; i++)
+        {
+            if (residuals[i] <= median)
+            {
+                keptX[kept] = xs[i];
+                keptY[kept] = ys[i];
+                kept++;
+            }
+        }
+
+        // Too few left to say anything of a slope: the first line stands.
+        if (kept < 8 || !Slope(keptX[..kept], keptY[..kept], out double second, out double secondMeanX, out double secondMeanY))
+        {
+            return true;
+        }
+
+        slope = second;
+        meanX = secondMeanX;
+        meanY = secondMeanY;
+        return true;
+    }
+
+    private static bool Slope(ReadOnlySpan<double> xs, ReadOnlySpan<double> ys, out double slope, out double meanX, out double meanY)
     {
         slope = 0;
+        meanX = 0;
+        meanY = 0;
         int n = xs.Length;
-        double meanX = 0;
-        double meanY = 0;
         for (int i = 0; i < n; i++)
         {
             meanX += xs[i];

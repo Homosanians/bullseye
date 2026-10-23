@@ -52,6 +52,18 @@ public class ClockRateEstimatorTests
         Assert.InRange(fit.Rate, 0.99, 1.01);
     }
 
+    [Theory]
+    [InlineData(0.5)]
+    [InlineData(2.0)]
+    public void Stretches_of_seconds_in_which_a_busy_receiver_holds_every_frame_back_move_the_rate_by_less_than_three_percent(double mediaPerSecond)
+    {
+        // Every minute, a stretch of 12 s in which each frame is 1 to 4 s late (the lateness rising and falling).
+        Assert.True(Fed(150, mediaPerSecond, i => (i / 25) % 60 < 12 ? 1 + (3 * Math.Abs(Math.Sin(i / 90.0))) : 0).TryFit(out ClockRateFit? fit));
+
+        double expected = 1 / mediaPerSecond;
+        Assert.InRange(fit.Rate, expected * 0.97, expected * 1.03);
+    }
+
     [Fact]
     public void Pauses_with_no_frames_are_skipped()
     {

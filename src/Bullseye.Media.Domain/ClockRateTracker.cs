@@ -140,7 +140,7 @@ public sealed class ClockRateTracker
     {
         double k = fit.Rate;
         bool sensible = double.IsFinite(k) && k is >= MinimumRate and <= MaximumRate;
-        // The halves must agree within a few percent, or within 12 % of how far the rate is from 1: a camera that is
+        // The halves must agree within a few percent, or within 8 % of how far the rate is from 1: a camera that is
         // off by half its time has halves that differ by more in absolute terms than one that is right (a busy receiver's
         // noise is of the size of the window, not of the rate), and it is the distance from 1 that matters.
         bool steady = sensible
