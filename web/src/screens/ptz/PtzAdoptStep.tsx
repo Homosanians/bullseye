@@ -16,7 +16,7 @@ export function PtzAdoptStep({ device, onDone }: { device: Device; onDone: () =>
   }
   return (
     <Modal title="Test PTZ" onClose={onDone}>
-      <p className={styles.consent}>
+      <p className={styles.ptzConsent}>
         {device.name} can pan, tilt or zoom. Bullseye can test what it really does, so that only
         what works is offered: moving, going to a position, saving presets and going home. You can
         do this later in the camera’s settings.

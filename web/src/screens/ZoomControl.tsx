@@ -18,6 +18,8 @@ export interface ZoomControlProps {
   store: ZoomStore;
   /** Says a change in the grid's polite region. */
   announce?: (text: string) => void;
+  /** True where the camera also has a lens to zoom (PTZ): the tooltip then says this is the digital zoom. */
+  digital?: boolean;
 }
 
 /**
@@ -25,7 +27,7 @@ export interface ZoomControlProps {
  * level. The level is said politely after it has settled for a moment, wherever it was changed
  * (the wheel, the keys, a pinch or this popover).
  */
-export function ZoomControl({ name, store, announce }: ZoomControlProps) {
+export function ZoomControl({ name, store, announce, digital = false }: ZoomControlProps) {
   const panelId = useId();
   const root = useRef<HTMLSpanElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -63,7 +65,7 @@ export function ZoomControl({ name, store, announce }: ZoomControlProps) {
         type="button"
         className={styles.stageButton}
         aria-label="Zoom"
-        title={`Zoom, ${level}`}
+        title={`${digital ? 'Digital zoom' : 'Zoom'}, ${level}`}
         aria-expanded={open}
         aria-controls={open ? panelId : undefined}
         data-zoomed={scale > MIN_SCALE ? '' : undefined}

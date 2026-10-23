@@ -37,8 +37,8 @@ export function PtzSettings({ deviceId, scope }: { deviceId: string; scope: Sett
   if (caps === null || !caps.hasPtz) return null;
   return (
     <SettingGroup title="PTZ" className={styles.panelSection}>
-      <div className={ptzStyles.record}>
-        <p className={ptzStyles.hint}>{testedText(caps)}</p>
+      <div className={ptzStyles.ptzRecord}>
+        <p className={ptzStyles.ptzHint}>{testedText(caps)}</p>
         <PtzCapabilityList caps={caps} />
         {caps.offer.selfTest && (
           <Button

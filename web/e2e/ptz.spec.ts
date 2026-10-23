@@ -76,7 +76,7 @@ test('a double-click on the picture centres the camera instead of zooming it', a
     .toMatch(/"x":0\.\d+,"y":0\.\d+/);
   await expect(page.getByRole('button', { name: 'Zoom', exact: true })).toHaveAttribute(
     'title',
-    'Zoom, 1×',
+    'Digital zoom, 1×',
   );
 });
 

@@ -34,7 +34,7 @@ export function PtzLayer({ control }: { control: PtzControl }) {
         offer.presets &&
         (phone ? (
           <BottomSheet title="Presets" onClose={close}>
-            <div className={styles.sheetBody}>
+            <div className={styles.ptzSheetBody}>
               <PtzPresets control={control} />
             </div>
           </BottomSheet>

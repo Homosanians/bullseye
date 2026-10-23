@@ -19,7 +19,7 @@ import { fakeSockets, fakeSourceClass } from '../video/fakes';
 import { RecordingsUnavailable } from '../video/recordedPlayer';
 import { Live, liveHref } from './Live';
 import { PHONE_HIDE_MS } from './ptz/PtzOverlay';
-import { BLOCKED_POLL_MS, BUSY_NOTICE } from './ptz/usePtz';
+import { BLOCKED_POLL_MS, BUSY_NOTICE, usePtz } from './ptz/usePtz';
 
 /*
  * PTZ in the one-camera view (Task 66): what the capabilities gate, the pad and its Stops, the lens buttons,
@@ -402,7 +402,7 @@ test('a 409 shows the notice and turns the pad off; the capabilities are read ag
 // ---------- click to center ----------
 
 test('while PTZ is shown, a double-click centres the camera on the point instead of zooming the picture', async () => {
-  const { client } = await renderPtz('yard', (c) => capsWith(c, { center: true }));
+  const { client } = await renderPtz('yard', (c) => capsWith(c, { center: true, zoom: true }));
   await showPtz();
   const center = vi.spyOn(client, 'centerPtz');
   const region = screen.getByRole('group', { name: /^Picture of Yard/ });
@@ -414,7 +414,9 @@ test('while PTZ is shown, a double-click centres the camera on the point instead
     expect(center).toHaveBeenCalledTimes(1);
   });
   expect(center.mock.calls[0]?.[1]).toEqual({ x: 0.75, y: 0.5 });
-  expect(screen.getByRole('button', { name: 'Zoom' }).getAttribute('title')).toBe('Zoom, 1×');
+  expect(screen.getByRole('button', { name: 'Zoom' }).getAttribute('title')).toBe(
+    'Digital zoom, 1×',
+  );
 });
 
 test('with PTZ hidden, a double-click zooms the picture as before', async () => {
@@ -425,7 +427,9 @@ test('with PTZ hidden, a double-click zooms the picture as before', async () => 
   region.getBoundingClientRect = () => new DOMRect(0, 0, 800, 450);
   fireEvent.doubleClick(region, { clientX: 600, clientY: 225 });
   expect(center).not.toHaveBeenCalled();
-  expect(screen.getByRole('button', { name: 'Zoom' }).getAttribute('title')).toBe('Zoom, 2.5×');
+  expect(screen.getByRole('button', { name: 'Zoom' }).getAttribute('title')).toBe(
+    'Digital zoom, 2.5×',
+  );
 });
 
 // ---------- presets ----------
@@ -688,4 +692,52 @@ test('on a phone the presets are a sheet behind the Presets button, not docked',
   await user.click(screen.getByRole('button', { name: /^Presets$/ }));
   const sheet = await screen.findByRole('dialog', { name: 'Presets' });
   expect(await within(sheet).findByRole('list', { name: 'Presets' })).toBeInTheDocument();
+});
+
+test('the choice to show PTZ is one choice for every camera, also for a tile that was mounted before it was made', () => {
+  const client = createApiClient({ fetch: createMockControlPlane().fetch });
+  function Probe({ id }: { id: string }) {
+    const ptz = usePtz(id, false);
+    return (
+      <button
+        type="button"
+        onClick={() => {
+          ptz.setShown(!ptz.shown);
+        }}
+      >
+        {id}: {ptz.shown ? 'shown' : 'hidden'}
+      </button>
+    );
+  }
+  render(
+    <ApiContext value={client}>
+      <Probe id="yard" />
+      <Probe id="orchard" />
+    </ApiContext>,
+  );
+  expect(screen.getByRole('button', { name: 'orchard: hidden' })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'yard: hidden' }));
+  expect(screen.getByRole('button', { name: 'orchard: shown' })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'orchard: shown' }));
+  expect(screen.getByRole('button', { name: 'yard: hidden' })).toBeInTheDocument();
+});
+
+test('while PTZ is shown the overlay says what a double-click does, and the magnifier is the digital zoom', async () => {
+  await renderPtz('yard');
+  await showPtz();
+  expect(screen.getByTestId('ptz-overlay')).toHaveTextContent(
+    'Double-click the picture to centre the camera, instead of zooming it. The magnifier is the digital zoom.',
+  );
+  expect(screen.getByRole('button', { name: 'PTZ' }).getAttribute('title')).toMatch(
+    /double-click on the picture centres the camera/i,
+  );
+  expect(screen.getByRole('button', { name: 'Zoom' }).getAttribute('title')).toMatch(
+    /^Digital zoom/,
+  );
+});
+
+test('a camera without PTZ keeps the plain zoom tooltip', async () => {
+  await renderPtz('gate');
+  await screen.findByRole('toolbar', { name: 'Controls of Gate' }, LATE);
+  expect(screen.getByRole('button', { name: 'Zoom' }).getAttribute('title')).toBe('Zoom, 1×');
 });

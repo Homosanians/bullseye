@@ -905,7 +905,11 @@ export function LiveTile({
           zoom={zoomStore}
           pause={stage.pause}
           quality={stage.quality}
-          ptz={ptz.offer === null ? undefined : { shown: ptz.shown, onChange: ptz.setShown }}
+          ptz={
+            ptz.offer === null
+              ? undefined
+              : { shown: ptz.shown, onChange: ptz.setShown, lens: ptz.offer.zoom }
+          }
           announce={grid?.announce}
         />
       )}

@@ -172,8 +172,12 @@ export function AdoptModal({ onClose, onAdopted, onAdoptedMany }: AdoptModalProp
     });
     Promise.race([api.getPtzCapabilities(device.id), patience]).then(
       (caps) => {
-        if (caps !== none && caps.hasPtz && caps.offer.selfTest) setStep({ name: 'ptz', device });
-        else onAdopted(device);
+        // The window was closed meanwhile: the camera is added all the same, and the page must hear of it.
+        if (!closed.current && caps !== none && caps.hasPtz && caps.offer.selfTest) {
+          setStep({ name: 'ptz', device });
+        } else {
+          onAdopted(device);
+        }
       },
       () => {
         onAdopted(device);

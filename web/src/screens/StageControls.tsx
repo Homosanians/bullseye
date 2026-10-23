@@ -30,6 +30,8 @@ export interface StagePtz {
   /** The pad, the lens buttons and the presets are on the picture. */
   shown: boolean;
   onChange: (shown: boolean) => void;
+  /** The camera has a lens to zoom: the magnifier is then called the digital zoom. */
+  lens: boolean;
 }
 
 export interface StageControlsProps {
@@ -165,7 +167,7 @@ export function StageControls({
               aria-label="PTZ"
               title={
                 ptz.shown
-                  ? 'Hide the PTZ controls'
+                  ? 'Hide the PTZ controls. A double-click on the picture centres the camera while they are shown.'
                   : 'Show the PTZ controls: a pad, optical zoom and presets. While they are shown, a double-click on the picture centres the camera there instead of zooming the picture.'
               }
               aria-pressed={ptz.shown}
@@ -178,7 +180,7 @@ export function StageControls({
               <Icon icon={Joystick} />
             </button>
           )}
-          <ZoomControl name={name} store={zoom} announce={announce} />
+          <ZoomControl name={name} store={zoom} announce={announce} digital={ptz?.lens === true} />
           {quality && (
             <SegmentedControl
               label="Picture quality"

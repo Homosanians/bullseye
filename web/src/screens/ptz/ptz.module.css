@@ -3,7 +3,7 @@
  * beside it. Tokens only. The overlay sits over the picture, above the zoomed layer and under the control bar.
  */
 
-.overlay {
+.ptzOverlay {
   position: absolute;
   z-index: 3;
   bottom: calc(var(--stage-bar, 48px) + var(--space-3));
@@ -16,17 +16,32 @@
   pointer-events: none;
 }
 
-.overlay > * {
+.ptzOverlay > * {
   pointer-events: auto;
 }
 
-.controls {
+.ptzControls {
   display: flex;
   align-items: flex-end;
   gap: var(--space-3);
 }
 
-.notice {
+.ptzNotice:empty {
+  display: none;
+}
+
+.ptzTip {
+  margin: 0;
+  max-width: 16rem;
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-control);
+  background: color-mix(in srgb, var(--color-surface-inverse) 62%, transparent);
+  color: var(--color-text-on-inverse);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+}
+
+.ptzNotice {
   margin: 0;
   padding: var(--space-1) var(--space-3);
   border-radius: var(--radius-control);
@@ -35,19 +50,19 @@
   font-size: var(--font-size-sm);
 }
 
-.notice[data-busy] {
+.ptzNoticeBusy {
   border: var(--border-width) solid var(--color-status-warning);
 }
 
 /* ---------- the pad ---------- */
 
-.padBox {
+.ptzPadBox {
   --pad: 9rem;
 
   display: block;
 }
 
-.pad {
+.ptzPad {
   position: relative;
   width: var(--pad);
   height: var(--pad);
@@ -62,26 +77,26 @@
   -webkit-touch-callout: none;
 }
 
-.pad[data-moving] {
+.ptzPad[data-moving] {
   cursor: grabbing;
   border-color: var(--color-accent);
 }
 
-.pad[data-disabled] {
+.ptzPad[data-disabled] {
   opacity: 0.4;
   cursor: not-allowed;
 }
 
-.pad:focus {
+.ptzPad:focus {
   outline: none;
 }
 
-.pad:focus-visible {
+.ptzPad:focus-visible {
   outline: 2px solid var(--color-focus-ring);
   outline-offset: 2px;
 }
 
-.knob {
+.ptzKnob {
   position: absolute;
   top: 50%;
   left: 50%;
@@ -94,7 +109,7 @@
   pointer-events: none;
 }
 
-.padArrow {
+.ptzPadArrow {
   position: absolute;
   width: 0;
   height: 0;
@@ -102,25 +117,25 @@
   pointer-events: none;
 }
 
-.padArrow[data-side='up'] {
+.ptzPadArrow[data-side='up'] {
   top: var(--space-1);
   left: calc(50% - 5px);
   border-bottom-color: var(--color-text-on-inverse);
 }
 
-.padArrow[data-side='down'] {
+.ptzPadArrow[data-side='down'] {
   bottom: var(--space-1);
   left: calc(50% - 5px);
   border-top-color: var(--color-text-on-inverse);
 }
 
-.padArrow[data-side='left'] {
+.ptzPadArrow[data-side='left'] {
   top: calc(50% - 5px);
   left: var(--space-1);
   border-right-color: var(--color-text-on-inverse);
 }
 
-.padArrow[data-side='right'] {
+.ptzPadArrow[data-side='right'] {
   top: calc(50% - 5px);
   right: var(--space-1);
   border-left-color: var(--color-text-on-inverse);
@@ -128,7 +143,7 @@
 
 /* ---------- the lens pair ---------- */
 
-.lensPair {
+.ptzLensPair {
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -139,16 +154,16 @@
   color: var(--color-text-on-inverse);
 }
 
-.lensLabel {
+.ptzLensLabel {
   max-width: 4.5rem;
   font-size: var(--font-size-sm);
   line-height: var(--line-height-sm);
   text-align: center;
 }
 
-.lens,
-.presetsButton,
-.wake {
+.ptzLens,
+.ptzPresetsButton,
+.ptzWake {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -167,42 +182,43 @@
   -webkit-touch-callout: none;
 }
 
-.presetsButton,
-.wake {
+.ptzPresetsButton,
+.ptzWake {
   background: color-mix(in srgb, var(--color-surface-inverse) 62%, transparent);
   touch-action: manipulation;
 }
 
-.lens:hover:not(:disabled),
-.presetsButton:hover,
-.wake:hover {
+.ptzLens:hover:not(:disabled),
+.ptzPresetsButton:hover,
+.ptzWake:hover {
   background: var(--color-surface-inverse-soft);
 }
 
-.lens:disabled {
+.ptzLens:disabled {
   opacity: 0.4;
   cursor: not-allowed;
 }
 
-.lens:focus-visible,
-.presetsButton:focus-visible,
-.wake:focus-visible {
+.ptzLens:focus-visible,
+.ptzPresetsButton:focus-visible,
+.ptzWake:focus-visible {
   outline: 2px solid var(--color-focus-ring);
   outline-offset: -2px;
 }
 
-.presetsButton[aria-pressed='true'] {
+.ptzPresetsButton[aria-pressed='true'] {
   color: var(--color-accent);
 }
 
 /* ---------- the presets ---------- */
 
-.panel {
+.ptzPanel {
   position: absolute;
   z-index: 4;
-  top: var(--space-3);
+  /* Under the Back button, and clear of the corner the zoom minimap takes (9rem) above the bar. */
+  top: calc(var(--size-control) + var(--space-4));
   right: var(--space-3);
-  bottom: calc(var(--stage-bar, 48px) + var(--space-3));
+  bottom: calc(var(--stage-bar, 48px) + 10rem + var(--space-3));
   display: flex;
   flex-direction: column;
   width: min(20rem, calc(100% - var(--space-6)));
@@ -213,7 +229,7 @@
   box-shadow: var(--shadow-panel);
 }
 
-.panelHead {
+.ptzPanelHead {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -221,13 +237,13 @@
   border-bottom: var(--border-width) solid var(--color-border);
 }
 
-.panelTitle {
+.ptzPanelTitle {
   margin: 0;
   font-size: var(--font-size-md);
   font-weight: var(--font-weight-bold);
 }
 
-.panelClose {
+.ptzPanelClose {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -241,21 +257,21 @@
   cursor: pointer;
 }
 
-.panelClose:hover {
+.ptzPanelClose:hover {
   background: var(--color-surface-hover);
 }
 
-.panelClose:focus-visible {
+.ptzPanelClose:focus-visible {
   outline: 2px solid var(--color-focus-ring);
   outline-offset: -2px;
 }
 
-.sheetBody {
+.ptzSheetBody {
   padding: var(--space-2) var(--space-4) var(--space-4);
   overflow-y: auto;
 }
 
-.presets {
+.ptzPresets {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
@@ -264,21 +280,25 @@
   overflow-y: auto;
 }
 
-.result {
+.ptzResult {
   margin: 0;
   min-height: var(--line-height-sm);
   font-size: var(--font-size-sm);
   color: var(--color-text-secondary);
 }
 
-.presetsActions {
+.ptzPresetsActions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
 }
 
-.presetList {
+.ptzPresetsActions:empty {
+  display: none;
+}
+
+.ptzPresetList {
   display: flex;
   flex-direction: column;
   margin: 0;
@@ -286,7 +306,7 @@
   list-style: none;
 }
 
-.presetRow {
+.ptzPresetRow {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -295,7 +315,7 @@
   border-bottom: var(--border-width) solid var(--color-border);
 }
 
-.presetGo {
+.ptzPresetGo {
   display: flex;
   flex: 1 1 8rem;
   flex-direction: column;
@@ -311,21 +331,21 @@
   cursor: pointer;
 }
 
-.presetGo:hover:not(:disabled) {
+.ptzPresetGo:hover:not(:disabled) {
   background: var(--color-surface-hover);
 }
 
-.presetGo:disabled {
+.ptzPresetGo:disabled {
   color: var(--color-text-tertiary);
   cursor: default;
 }
 
-.presetGo:focus-visible {
+.ptzPresetGo:focus-visible {
   outline: 2px solid var(--color-focus-ring);
   outline-offset: -2px;
 }
 
-.presetName {
+.ptzPresetName {
   max-width: 100%;
   overflow: hidden;
   font-weight: var(--font-weight-bold);
@@ -333,30 +353,30 @@
   white-space: nowrap;
 }
 
-.presetMeta {
+.ptzPresetMeta {
   color: var(--color-text-secondary);
   font-size: var(--font-size-sm);
 }
 
-.hint {
+.ptzHint {
   margin: 0;
   color: var(--color-text-secondary);
   font-size: var(--font-size-sm);
 }
 
-.uses {
+.ptzUses {
   margin: var(--space-2) 0;
   padding-left: var(--space-5);
 }
 
-.dialogForm {
+.ptzDialogForm {
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
   margin-top: var(--space-4);
 }
 
-.dialogError {
+.ptzDialogError {
   margin: 0;
   color: var(--color-text-danger);
   font-size: var(--font-size-sm);
@@ -364,12 +384,12 @@
 
 /* ---------- the self-test ---------- */
 
-.consent,
-.progress {
+.ptzConsent,
+.ptzProgress {
   margin: var(--space-4) 0 0;
 }
 
-.record {
+.ptzRecord {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -377,8 +397,8 @@
   padding-bottom: var(--space-2);
 }
 
-.checks,
-.notes {
+.ptzChecks,
+.ptzNotes {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
@@ -387,38 +407,38 @@
   list-style: none;
 }
 
-.check {
+.ptzCheck {
   display: flex;
   align-items: flex-start;
   gap: var(--space-2);
   color: var(--color-text-danger);
 }
 
-.check[data-passed] {
+.ptzCheck[data-passed] {
   color: var(--color-text-success);
 }
 
-.reason {
+.ptzReason {
   color: var(--color-text-secondary);
 }
 
-.notes {
+.ptzNotes {
   padding-left: var(--space-4);
   list-style: disc;
 }
 
 /* A phone: a smaller pad, and the controls leave room for the thumb. */
 @media (max-width: 599px) {
-  .padBox {
+  .ptzPadBox {
     --pad: 120px;
   }
 
-  .overlay {
+  .ptzOverlay {
     bottom: calc(var(--stage-bar, 48px) + var(--space-2));
     left: var(--space-2);
   }
 
-  .lensLabel {
+  .ptzLensLabel {
     max-width: 3.5rem;
   }
 }

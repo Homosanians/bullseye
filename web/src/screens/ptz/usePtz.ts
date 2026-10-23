@@ -6,7 +6,7 @@
  * going away, the view closing or changing camera. The pad and the buttons add their own (pointer up and cancel,
  * lost capture, blur).
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useApi } from '../../api/context';
 import { ApiError } from '../../api/client';
 import {
@@ -25,20 +25,36 @@ export const BLOCKED_POLL_MS = 4000;
 /** How long the pad stays off when the server does not say. */
 const BLOCKED_DEFAULT_S = 5;
 
+/** What this page last chose, for a browser whose storage refuses: the choice then lasts until the page is closed. */
+let remembered = false;
+const listeners = new Set<() => void>();
+
 function readShown(): boolean {
   try {
     return window.localStorage.getItem(SHOWN_KEY) === '1';
   } catch {
-    return false;
+    return remembered;
   }
 }
 
 function writeShown(shown: boolean): void {
+  remembered = shown;
   try {
     window.localStorage.setItem(SHOWN_KEY, shown ? '1' : '0');
   } catch {
-    // Not remembered.
+    // Not kept for the next visit.
   }
+  for (const listener of listeners) listener();
+}
+
+/** Every tile reads the one choice: turning PTZ on for one camera shows it on the next that is picked. */
+function subscribeShown(onChange: () => void): () => void {
+  listeners.add(onChange);
+  window.addEventListener('storage', onChange);
+  return () => {
+    listeners.delete(onChange);
+    window.removeEventListener('storage', onChange);
+  };
 }
 
 /** Who has the camera, when a request answered `ptz-busy`; null for any other failure. */
@@ -81,7 +97,7 @@ export interface PtzControl {
 export function usePtz(deviceId: string, enabled: boolean): PtzControl {
   const api = useApi();
   const [caps, setCaps] = useState<PtzCapabilities | null>(null);
-  const [shown, setShownState] = useState(readShown);
+  const shown = useSyncExternalStore(subscribeShown, readShown);
   const [blockedUntil, setBlockedUntil] = useState<number | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -192,7 +208,6 @@ export function usePtz(deviceId: string, enabled: boolean): PtzControl {
   }, [active, hold]);
 
   const setShown = useCallback((next: boolean) => {
-    setShownState(next);
     writeShown(next);
   }, []);
 

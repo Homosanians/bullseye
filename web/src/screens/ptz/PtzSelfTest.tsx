@@ -36,22 +36,22 @@ export const SELF_TEST_CONSENT =
 export function PtzCapabilityList({ caps }: { caps: PtzCapabilities }) {
   if (!caps.tested) {
     return (
-      <p className={styles.hint}>
+      <p className={styles.ptzHint}>
         Not tested yet. Only moving and the camera’s own presets are offered.
       </p>
     );
   }
   return (
-    <ul className={styles.checks}>
+    <ul className={styles.ptzChecks}>
       {PTZ_CHECKS.map((check) => {
         const passed = caps[check.key];
         const reason = caps.reasons[check.key];
         return (
-          <li key={check.key} className={styles.check} data-passed={passed ? '' : undefined}>
+          <li key={check.key} className={styles.ptzCheck} data-passed={passed ? '' : undefined}>
             <Icon icon={passed ? Check : X} size="sm" />
             <span>
               {check.label}: <strong>{passed ? 'passed' : 'not offered'}</strong>
-              {!passed && reason ? <span className={styles.reason}> {reason}</span> : null}
+              {!passed && reason ? <span className={styles.ptzReason}> {reason}</span> : null}
             </span>
           </li>
         );
@@ -115,7 +115,7 @@ export function PtzSelfTestDialog({
   if (phase.name === 'consent') {
     return (
       <Modal title="Run PTZ self-test" onClose={onClose} compact>
-        <p className={styles.consent}>{SELF_TEST_CONSENT}</p>
+        <p className={styles.ptzConsent}>{SELF_TEST_CONSENT}</p>
         <ModalActions>
           <Button block onClick={onClose}>
             Cancel
@@ -136,17 +136,17 @@ export function PtzSelfTestDialog({
   if (phase.name === 'running') {
     return (
       <Modal title="Testing PTZ" onClose={() => undefined} initialFocus="title" compact>
-        <Status className={styles.progress}>
+        <Status className={styles.ptzProgress}>
           Testing the camera. This takes about ten seconds…
         </Status>
-        <p className={styles.hint}>Moving the camera, saving and removing a test preset.</p>
+        <p className={styles.ptzHint}>Moving the camera, saving and removing a test preset.</p>
       </Modal>
     );
   }
   if (phase.name === 'failed') {
     return (
       <Modal title="PTZ self-test" onClose={onClose} compact>
-        <p role="alert" className={styles.dialogError}>
+        <p role="alert" className={styles.ptzDialogError}>
           {phase.text}
         </p>
         <ModalActions>
@@ -162,13 +162,13 @@ export function PtzSelfTestDialog({
     <Modal title="PTZ self-test result" onClose={onClose} compact>
       <PtzCapabilityList caps={capabilities} />
       {capabilities.leftoverTestPreset !== null && (
-        <p className={styles.hint}>
+        <p className={styles.ptzHint}>
           The camera would not remove the test preset (token {capabilities.leftoverTestPreset}). It
           stays on the camera.
         </p>
       )}
       {notes.length > 0 && (
-        <ul className={styles.notes}>
+        <ul className={styles.ptzNotes}>
           {notes.map((note) => (
             <li key={note}>{note}</li>
           ))}

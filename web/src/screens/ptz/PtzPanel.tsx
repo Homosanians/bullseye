@@ -46,7 +46,7 @@ function inUse(error: unknown): PtzUse[] | null {
 
 function UsesList({ uses }: { uses: PtzUse[] }) {
   return (
-    <ul className={styles.uses}>
+    <ul className={styles.ptzUses}>
       {uses.map((use) => (
         <li key={`${use.kind}:${use.description}`}>{use.description}</li>
       ))}
@@ -86,7 +86,7 @@ function NameDialog({
   };
   return (
     <Modal title={title} onClose={onCancel} compact>
-      <form onSubmit={submit} className={styles.dialogForm}>
+      <form onSubmit={submit} className={styles.ptzDialogForm}>
         <TextInput
           label="Name"
           value={name}
@@ -96,9 +96,9 @@ function NameDialog({
             setName(event.target.value);
           }}
         />
-        {hint && <p className={styles.hint}>{hint}</p>}
+        {hint && <p className={styles.ptzHint}>{hint}</p>}
         {error !== null && (
-          <p role="alert" className={styles.dialogError}>
+          <p role="alert" className={styles.ptzDialogError}>
             {error}
           </p>
         )}
@@ -252,9 +252,9 @@ export function PtzPresets({ control }: { control: PtzControl }) {
   };
 
   return (
-    <div className={styles.presets}>
-      <Status className={styles.result}>{message}</Status>
-      <div className={styles.presetsActions}>
+    <div className={styles.ptzPresets}>
+      <Status className={styles.ptzResult}>{message}</Status>
+      <div className={styles.ptzPresetsActions}>
         {offer?.goHome && (
           <Button
             disabled={blocked || pending}
@@ -289,24 +289,24 @@ export function PtzPresets({ control }: { control: PtzControl }) {
         )}
       </div>
       {loadError !== null && (
-        <p role="alert" className={styles.dialogError}>
+        <p role="alert" className={styles.ptzDialogError}>
           The presets could not be read. {loadError}{' '}
           <Button variant="link" onClick={read}>
             Try again
           </Button>
         </p>
       )}
-      {presets === null && loadError === null && <p className={styles.hint}>Reading presets…</p>}
+      {presets === null && loadError === null && <p className={styles.ptzHint}>Reading presets…</p>}
       {presets !== null && presets.length === 0 && (
-        <p className={styles.hint}>This camera has no presets yet.</p>
+        <p className={styles.ptzHint}>This camera has no presets yet.</p>
       )}
       {presets !== null && presets.length > 0 && (
-        <ul id={listId} className={styles.presetList} aria-label="Presets">
+        <ul id={listId} className={styles.ptzPresetList} aria-label="Presets">
           {presets.map((preset) => (
-            <li key={preset.key} className={styles.presetRow}>
+            <li key={preset.key} className={styles.ptzPresetRow}>
               <button
                 type="button"
-                className={styles.presetGo}
+                className={styles.ptzPresetGo}
                 disabled={blocked || pending || preset.missing}
                 title={
                   preset.missing ? 'The camera no longer has this preset' : `Go to ${preset.name}`
@@ -315,8 +315,8 @@ export function PtzPresets({ control }: { control: PtzControl }) {
                   move(() => api.goToPtzPreset(deviceId, preset.key), preset.name);
                 }}
               >
-                <span className={styles.presetName}>{preset.name}</span>
-                <span className={styles.presetMeta}>
+                <span className={styles.ptzPresetName}>{preset.name}</span>
+                <span className={styles.ptzPresetMeta}>
                   {KIND_WORDS[preset.kind]}
                   {preset.cameraName !== null && preset.cameraName !== preset.name
                     ? `, the camera calls it “${preset.cameraName}”`
@@ -429,14 +429,14 @@ export function PtzPanel({ control, onClose }: { control: PtzControl; onClose: (
   const heading = useId();
   const root = useRef<HTMLElement>(null);
   return (
-    <aside ref={root} className={styles.panel} aria-labelledby={heading} data-testid="ptz-panel">
-      <div className={styles.panelHead}>
-        <h3 id={heading} className={styles.panelTitle}>
+    <aside ref={root} className={styles.ptzPanel} aria-labelledby={heading} data-testid="ptz-panel">
+      <div className={styles.ptzPanelHead}>
+        <h3 id={heading} className={styles.ptzPanelTitle}>
           Presets
         </h3>
         <button
           type="button"
-          className={styles.panelClose}
+          className={styles.ptzPanelClose}
           aria-label="Close presets"
           onClick={onClose}
         >

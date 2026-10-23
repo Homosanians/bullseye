@@ -2,6 +2,7 @@
 import { ListChecks, Minus, Plus } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { Icon } from '../../components/Icon';
+import { Status } from '../../components/Status';
 import { PHONE_QUERY, useMediaQuery } from '../../components/useMediaQuery';
 import { keyVelocity, knobOffset, padVelocity, zoomKeyVelocity, ZOOM_SPEED } from './ptzMath';
 import styles from './ptz.module.css';
@@ -88,10 +89,10 @@ function Pad({ control, disabled }: { control: PtzControl; disabled: boolean }) 
   };
 
   return (
-    <div className={styles.padBox}>
+    <div className={styles.ptzPadBox}>
       <div
         ref={pad}
-        className={styles.pad}
+        className={styles.ptzPad}
         role="application"
         aria-label="PTZ pad"
         aria-roledescription="joystick"
@@ -135,11 +136,11 @@ function Pad({ control, disabled }: { control: PtzControl; disabled: boolean }) 
         onKeyDown={onKeyDown}
         onKeyUp={onKeyUp}
       >
-        <span className={styles.padArrow} data-side="up" aria-hidden="true" />
-        <span className={styles.padArrow} data-side="down" aria-hidden="true" />
-        <span className={styles.padArrow} data-side="left" aria-hidden="true" />
-        <span className={styles.padArrow} data-side="right" aria-hidden="true" />
-        <span ref={knob} className={styles.knob} aria-hidden="true" />
+        <span className={styles.ptzPadArrow} data-side="up" aria-hidden="true" />
+        <span className={styles.ptzPadArrow} data-side="down" aria-hidden="true" />
+        <span className={styles.ptzPadArrow} data-side="left" aria-hidden="true" />
+        <span className={styles.ptzPadArrow} data-side="right" aria-hidden="true" />
+        <span ref={knob} className={styles.ptzKnob} aria-hidden="true" />
       </div>
       <p id={helpId} className="sr-only">
         Hold the arrow keys to move the camera, plus and minus to zoom its lens. Letting go stops
@@ -174,7 +175,7 @@ function ZoomButton({
   return (
     <button
       type="button"
-      className={styles.lens}
+      className={styles.ptzLens}
       disabled={disabled}
       aria-label={inward ? 'Optical zoom in' : 'Optical zoom out'}
       title={
@@ -271,10 +272,10 @@ export function PtzOverlay({ control, panelOpen, onTogglePanel }: PtzOverlayProp
 
   if (hidden) {
     return (
-      <div className={styles.overlay} data-hidden="">
+      <div className={styles.ptzOverlay} data-hidden="">
         <button
           type="button"
-          className={styles.wake}
+          className={styles.ptzWake}
           aria-label="Wake the PTZ controls"
           onClick={wake}
         >
@@ -287,29 +288,36 @@ export function PtzOverlay({ control, panelOpen, onTogglePanel }: PtzOverlayProp
   return (
     // The overlay only watches for use, to keep itself on screen.
     <div
-      className={styles.overlay}
+      className={styles.ptzOverlay}
       data-testid="ptz-overlay"
       onPointerDownCapture={wake}
       onKeyDownCapture={wake}
     >
-      {notice !== null && (
-        <p className={styles.notice} role="status" data-busy={blocked ? '' : undefined}>
-          {notice}
+      <Status
+        className={blocked ? `${styles.ptzNotice} ${styles.ptzNoticeBusy}` : styles.ptzNotice}
+      >
+        {notice}
+      </Status>
+      {notice === null && (
+        <p className={styles.ptzTip}>
+          {phone
+            ? 'Double-tap to centre, not zoom'
+            : 'Double-click the picture to centre the camera, instead of zooming it. The magnifier is the digital zoom.'}
         </p>
       )}
-      <div className={styles.controls}>
+      <div className={styles.ptzControls}>
         <Pad control={control} disabled={blocked} />
         {offer.zoom && (
-          <div className={styles.lensPair} role="group" aria-label="Optical zoom">
+          <div className={styles.ptzLensPair} role="group" aria-label="Optical zoom">
             <ZoomButton control={control} direction={1} disabled={blocked} />
-            <span className={styles.lensLabel}>Optical zoom</span>
+            <span className={styles.ptzLensLabel}>Optical zoom</span>
             <ZoomButton control={control} direction={-1} disabled={blocked} />
           </div>
         )}
         {offer.presets && (
           <button
             type="button"
-            className={styles.presetsButton}
+            className={styles.ptzPresetsButton}
             aria-pressed={panelOpen}
             onClick={onTogglePanel}
           >
