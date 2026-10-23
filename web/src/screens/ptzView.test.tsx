@@ -73,7 +73,7 @@ async function renderPtz(
 ): Promise<Rendered> {
   window.location.hash = liveHref(id, at);
   const box = createMockControlPlane();
-  const client = createApiClient({ fetch: twoCameras(box.fetch) });
+  const client = createApiClient({ fetch: id === 'orchard' ? box.fetch : twoCameras(box.fetch) });
   await shape(client, box);
   vi.stubGlobal('MediaSource', fakeSourceClass().Source);
   render(
