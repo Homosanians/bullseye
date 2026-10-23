@@ -137,6 +137,8 @@ public sealed record SettingsLayer
 
     /// <summary><c>liveview.fit</c>: how a picture fills its tile.</summary>
     public PictureFit? LiveFit { get; init; }
+    /// <summary><c>ptz.return_home_after</c>: idle time after which a PTZ camera goes home; zero means never.</summary>
+    public TimeSpan? PtzReturnHomeAfter { get; init; }
     /// <summary><c>cameras.timestamps</c>: whose timestamps the footage gets.</summary>
     public CameraTimestamps? Timestamps { get; init; }
 }
@@ -235,6 +237,7 @@ public sealed record EffectiveSettings
     public required bool DimWhenCatchingUp { get; init; }
 
     public required PictureFit LiveFit { get; init; }
+    public required TimeSpan PtzReturnHomeAfter { get; init; }
     public required CameraTimestamps Timestamps { get; init; }
 
     /// <summary>How long event footage is kept: its own number, or the total age when unset.</summary>
@@ -298,6 +301,7 @@ public sealed record EffectiveSettings
         LiveLabels = LiveLabels,
         DimWhenCatchingUp = DimWhenCatchingUp,
         LiveFit = LiveFit,
+        PtzReturnHomeAfter = PtzReturnHomeAfter,
         Timestamps = Timestamps,
     };
 }
@@ -359,6 +363,7 @@ public static class BuiltInDefaults
         LiveLabels = LiveLabels.Always,
         DimWhenCatchingUp = true,
         LiveFit = PictureFit.Contain,
+        PtzReturnHomeAfter = TimeSpan.Zero,
         // Task 69: the camera's own timestamps, corrected only when its clock is found plainly off.
         Timestamps = CameraTimestamps.Auto,
     };

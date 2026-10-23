@@ -38,6 +38,32 @@ public static class Problems
 
     /// <summary>409: a change to this stream's settings is being made now; it is to be waited for, and the settings read again.</summary>
     public const string StreamBusy = "urn:bullseye:problem:stream-busy";
+
+    /// <summary>
+    /// 409: someone else, or a rule of higher priority, has the camera's PTZ now (the PTZ lock). The extensions say
+    /// who in kind (<c>heldBy</c>: person, rule or system) and for how many seconds at most (<c>retryAfterSeconds</c>).
+    /// A request for the same camera while another PTZ action runs on it (a preset being saved, the self-test) is answered this way too.
+    /// </summary>
+    public const string PtzBusy = "urn:bullseye:problem:ptz-busy";
+
+    /// <summary>422: the camera has no PTZ, or does not do what was asked of it (remove a preset, go home, take a position). The words say which.</summary>
+    public const string PtzUnsupported = "urn:bullseye:problem:ptz-unsupported";
+
+    /// <summary>422: the camera cannot be asked to save a preset: its PTZ test has not passed that, or the camera refused. The words say which.</summary>
+    public const string PtzCannotSavePresets = "urn:bullseye:problem:ptz-cannot-save-presets";
+
+    /// <summary>422: the camera answered a PTZ request with a fault, or in a form this box cannot read. The words are this box's.</summary>
+    public const string PtzCameraRefused = "urn:bullseye:problem:ptz-camera-refused";
+
+    /// <summary>
+    /// 409: something uses the preset to be deleted (the home position, the move home after idle time). The <c>uses</c> extension lists
+    /// each as <c>kind</c> and <c>description</c>; the request is made again with <c>force=true</c> to go on.
+    /// </summary>
+    public const string PtzPresetInUse = "urn:bullseye:problem:ptz-preset-in-use";
+
+    /// <summary>The type URI of a problem named by its last part.</summary>
+    public static string Urn(string code) => "urn:bullseye:problem:" + code;
+
     public const string SettingsChanged = "urn:bullseye:problem:settings-changed";
     public const string SettingsUnreadable = "urn:bullseye:problem:settings-unreadable";
 

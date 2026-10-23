@@ -10,6 +10,11 @@ import {
   isFootageExtent,
   isHealth,
   isListOf,
+  isPtzAction,
+  isPtzCapabilities,
+  isPtzDeleted,
+  isPtzPresets,
+  isPtzSelfTest,
   isRecordedSegment,
   isSession,
   isSettings,
@@ -35,6 +40,14 @@ import type {
   Health,
   ManualAdoptionRequest,
   ProbeCameraRequest,
+  PtzAction,
+  PtzCapabilities,
+  PtzCenterRequest,
+  PtzDeleted,
+  PtzMoveRequest,
+  PtzPresets,
+  PtzSelfTest,
+  PtzZoomRequest,
   Scan,
   ScanNetworks,
   StartScanRequest,
@@ -169,6 +182,28 @@ export interface ApiClient {
     role: StreamRole,
     change: EncoderValues,
   ): Promise<EncoderApplied>;
+  /** What the PTZ panel may offer for a camera; `hasPtz` false is "No PTZ". */
+  getPtzCapabilities(deviceId: string): Promise<PtzCapabilities>;
+  /** A continuous move (resend while the control is held); all zeros is a stop. */
+  movePtz(deviceId: string, move: PtzMoveRequest): Promise<PtzAction>;
+  stopPtz(deviceId: string): Promise<PtzAction>;
+  /** Brings the point clicked, `x` and `y` in 0..1 from the top left, to the middle of the picture. */
+  centerPtz(deviceId: string, request: PtzCenterRequest): Promise<PtzAction>;
+  zoomPtz(deviceId: string, request: PtzZoomRequest): Promise<PtzAction>;
+  /** Reads the camera's presets now: ask when the panel opens. */
+  listPtzPresets(deviceId: string): Promise<PtzPresets>;
+  /** Saves a preset where the camera's capabilities say (`offer.saveStorage`). */
+  savePtzPreset(deviceId: string, name: string): Promise<PtzAction>;
+  /** Renames in Bullseye; nothing is written to the camera. */
+  renamePtzPreset(deviceId: string, key: string, name: string): Promise<PtzPresets>;
+  /** Deletes; without `force`, a preset that something uses is a 409 `PROBLEM_PTZ_PRESET_IN_USE` that lists the uses. */
+  deletePtzPreset(deviceId: string, key: string, force?: boolean): Promise<PtzDeleted>;
+  goToPtzPreset(deviceId: string, key: string): Promise<PtzAction>;
+  goPtzHome(deviceId: string): Promise<PtzAction>;
+  /** Sets home where the camera points; replacing a home that something uses (the move home after idle time) is a 409 `PROBLEM_PTZ_PRESET_IN_USE` unless `force`. */
+  setPtzHome(deviceId: string, force?: boolean): Promise<PtzAction>;
+  /** The PTZ self-test (admin): moves the camera and saves a test preset on it. Needs `consent: true`. */
+  testPtz(deviceId: string, consent: boolean): Promise<PtzSelfTest>;
   /** The WebSocket address of a device's live stream, on this page's origin. */
   liveUrl(deviceId: string, stream: StreamRole): string;
   /** The WebSocket address of an adoption's preview while its test is open. */
@@ -226,6 +261,19 @@ const SHAPES: { [Key in RouteKey]: Guard<ApiRoutes[Key]['response']> | null } = 
   'GET devices/{id}/settings': isSettings,
   'PATCH devices/{id}/settings': isSettings,
   'GET health': isHealth,
+  'GET devices/{id}/ptz/capabilities': isPtzCapabilities,
+  'POST devices/{id}/ptz/move': isPtzAction,
+  'POST devices/{id}/ptz/stop': isPtzAction,
+  'POST devices/{id}/ptz/center': isPtzAction,
+  'POST devices/{id}/ptz/zoom': isPtzAction,
+  'GET devices/{id}/ptz/presets': isPtzPresets,
+  'POST devices/{id}/ptz/presets': isPtzAction,
+  'PATCH devices/{id}/ptz/presets/{key}': isPtzPresets,
+  'DELETE devices/{id}/ptz/presets/{key}': isPtzDeleted,
+  'POST devices/{id}/ptz/presets/{key}/go': isPtzAction,
+  'POST devices/{id}/ptz/home/go': isPtzAction,
+  'POST devices/{id}/ptz/home/set': isPtzAction,
+  'POST devices/{id}/ptz/self-test': isPtzSelfTest,
 };
 
 /** `Retry-After` is a number of seconds or an HTTP date; only the first is kept. */
@@ -249,12 +297,14 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     id: string | null,
     body: ApiRoutes[Key]['request'],
     query?: Record<string, string>,
-    role?: StreamRole,
+    role?: string,
   ): Promise<ApiRoutes[Key]['response']> {
     const [method = 'GET', template = ''] = route.split(' ');
+    // A route has at most one second parameter: a stream's `{role}` or a preset's `{key}`.
     const path = template
       .replace(/\{(?:id|cameraId)\}/, encodeURIComponent(id ?? ''))
-      .replace('{role}', encodeURIComponent(role ?? ''));
+      .replace('{role}', encodeURIComponent(role ?? ''))
+      .replace('{key}', encodeURIComponent(role ?? ''));
     const search = query ? `?${new URLSearchParams(query).toString()}` : '';
 
     let response: Response;
@@ -421,6 +471,56 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
             undefined,
             role,
           );
+    },
+    getPtzCapabilities(deviceId) {
+      return call('GET devices/{id}/ptz/capabilities', deviceId, undefined);
+    },
+    movePtz(deviceId, move) {
+      return call('POST devices/{id}/ptz/move', deviceId, move);
+    },
+    stopPtz(deviceId) {
+      return call('POST devices/{id}/ptz/stop', deviceId, undefined);
+    },
+    centerPtz(deviceId, request) {
+      return call('POST devices/{id}/ptz/center', deviceId, request);
+    },
+    zoomPtz(deviceId, request) {
+      return call('POST devices/{id}/ptz/zoom', deviceId, request);
+    },
+    listPtzPresets(deviceId) {
+      return call('GET devices/{id}/ptz/presets', deviceId, undefined);
+    },
+    savePtzPreset(deviceId, name) {
+      return call('POST devices/{id}/ptz/presets', deviceId, { name });
+    },
+    renamePtzPreset(deviceId, key, name) {
+      return call('PATCH devices/{id}/ptz/presets/{key}', deviceId, { name }, undefined, key);
+    },
+    deletePtzPreset(deviceId, key, force = false) {
+      return call(
+        'DELETE devices/{id}/ptz/presets/{key}',
+        deviceId,
+        undefined,
+        force ? { force: 'true' } : undefined,
+        key,
+      );
+    },
+    goToPtzPreset(deviceId, key) {
+      return call('POST devices/{id}/ptz/presets/{key}/go', deviceId, undefined, undefined, key);
+    },
+    goPtzHome(deviceId) {
+      return call('POST devices/{id}/ptz/home/go', deviceId, undefined);
+    },
+    setPtzHome(deviceId, force = false) {
+      return call(
+        'POST devices/{id}/ptz/home/set',
+        deviceId,
+        undefined,
+        force ? { force: 'true' } : undefined,
+      );
+    },
+    testPtz(deviceId, consent) {
+      return call('POST devices/{id}/ptz/self-test', deviceId, { consent });
     },
     liveUrl(deviceId, stream) {
       return socketUrl(`${baseUrl}/devices/${encodeURIComponent(deviceId)}/live/${stream}`);

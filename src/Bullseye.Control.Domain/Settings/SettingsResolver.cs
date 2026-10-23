@@ -88,6 +88,7 @@ public static class SettingsResolver
             LiveLabels = pass.Value(SettingCatalog.LiveLabels, layer => layer.LiveLabels, defaults.LiveLabels),
             DimWhenCatchingUp = pass.Value(SettingCatalog.DimWhenCatchingUp, layer => layer.DimWhenCatchingUp, defaults.DimWhenCatchingUp),
             LiveFit = pass.Value(SettingCatalog.LiveFit, layer => layer.LiveFit, defaults.LiveFit),
+            PtzReturnHomeAfter = pass.Value(SettingCatalog.PtzReturnHomeAfter, layer => layer.PtzReturnHomeAfter, defaults.PtzReturnHomeAfter),
             Timestamps = pass.Value(SettingCatalog.Timestamps, layer => layer.Timestamps, defaults.Timestamps),
         };
 

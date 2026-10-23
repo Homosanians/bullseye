@@ -51,6 +51,7 @@ public class SettingsCodecTests
         [SettingPaths.LiveLabels] = "\"hover\"",
         [SettingPaths.DimWhenCatchingUp] = "false",
         [SettingPaths.LiveFit] = "\"cover\"",
+        [SettingPaths.PtzReturnHomeAfter] = "90",
         [SettingPaths.Timestamps] = "\"arrival\"",
     };
 

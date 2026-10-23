@@ -55,7 +55,7 @@ namespace Bullseye.Control.Host.Store;
 public sealed class ControlDatabase : IDisposable
 {
     public const string FileName = "control.sqlite";
-    public const int SchemaVersion = 3;
+    public const int SchemaVersion = 4;
 
     private const string SchemaVersionKey = "schema_version";
     private const string ConfigVersionKey = "config_version";
@@ -139,6 +139,29 @@ public sealed class ControlDatabase : IDisposable
         """
         ALTER TABLE cameras ADD COLUMN main_generation INTEGER NOT NULL DEFAULT 0;
         ALTER TABLE cameras ADD COLUMN sub_generation INTEGER NOT NULL DEFAULT 0;
+        """,
+
+        // 4: what a camera's PTZ was found to do, and the presets Bullseye names (Task 65). Both go with the camera.
+        """
+        CREATE TABLE ptz_capabilities (
+            camera_id TEXT PRIMARY KEY REFERENCES cameras (id) ON DELETE CASCADE,
+            json TEXT NOT NULL,
+            tested_ms INTEGER NOT NULL
+        ) WITHOUT ROWID;
+        CREATE TABLE ptz_presets (
+            camera_id TEXT NOT NULL REFERENCES cameras (id) ON DELETE CASCADE,
+            key TEXT NOT NULL,
+            kind TEXT NOT NULL,
+            name TEXT NOT NULL,
+            pan REAL,
+            tilt REAL,
+            zoom REAL,
+            camera_name TEXT,
+            last_seen_ms INTEGER,
+            missing INTEGER NOT NULL DEFAULT 0,
+            created_ms INTEGER NOT NULL,
+            PRIMARY KEY (camera_id, key)
+        ) WITHOUT ROWID;
         """,
     ];
 

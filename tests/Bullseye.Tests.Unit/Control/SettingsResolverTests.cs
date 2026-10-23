@@ -70,6 +70,7 @@ public class SettingsResolverTests
         new(SettingCatalog.LiveLabels, (l, n) => l with { LiveLabels = LabelChoices[n - 1] }, s => s.LiveLabels, n => LabelChoices[n - 1]),
         new(SettingCatalog.DimWhenCatchingUp, (l, n) => l with { DimWhenCatchingUp = n == 2 }, s => s.DimWhenCatchingUp, n => n == 2),
         new(SettingCatalog.LiveFit, (l, n) => l with { LiveFit = Fits[n - 1] }, s => s.LiveFit, n => Fits[n - 1]),
+        new(SettingCatalog.PtzReturnHomeAfter, (l, n) => l with { PtzReturnHomeAfter = Seconds(40 + n) }, s => s.PtzReturnHomeAfter, n => Seconds(40 + n)),
         new(SettingCatalog.Timestamps, (l, n) => l with { Timestamps = Stamps[n - 1] }, s => s.Timestamps, n => Stamps[n - 1]),
     }.ToDictionary(probe => probe.Info.Path, StringComparer.Ordinal);
 
@@ -179,6 +180,7 @@ public class SettingsResolverTests
         // Task 52: the live view as it was: tiles apart, sub in the grid and main in the large view.
         Assert.False(d.SeamlessTiles);
         Assert.Equal(LiveQuality.Auto, d.LiveQuality);
+        Assert.Equal(TimeSpan.Zero, d.PtzReturnHomeAfter);
         Assert.Equal(CameraTimestamps.Auto, d.Timestamps);
 
         // Task 63: labels always, dimming on, pictures fitted with bars.

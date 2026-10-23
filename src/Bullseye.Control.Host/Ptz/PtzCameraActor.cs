@@ -1,0 +1,942 @@
+using System.Threading.Channels;
+
+namespace Bullseye.Control.Host.Ptz;
+
+/// <summary>A continuous move as the person asked for it: -1..1 for each axis (pan right, tilt up, zoom in are positive).</summary>
+public readonly record struct PtzVelocity(double Pan, double Tilt, double Zoom)
+{
+    public bool IsZero => Pan == 0 && Tilt == 0 && Zoom == 0;
+}
+
+/// <summary>The actor of a camera has ended (its loop is gone). Whoever posted to it makes a new one and posts again; nothing posted to a dead actor is taken for done.</summary>
+public sealed class PtzActorDeadException : Exception
+{
+    public PtzActorDeadException()
+        : base("The camera's PTZ loop has ended.")
+    {
+    }
+
+    public PtzActorDeadException(string message)
+        : base(message)
+    {
+    }
+
+    public PtzActorDeadException(string message, Exception innerException)
+        : base(message, innerException)
+    {
+    }
+}
+
+/// <summary>What a script of the actor may use of it: a token that a take-over cancels, and the end of the script.</summary>
+public sealed class PtzScriptHandle : IDisposable
+{
+    private readonly TaskCompletionSource _release;
+
+    internal PtzScriptHandle(CancellationTokenSource cancel, TaskCompletionSource release, CancellationToken caller)
+    {
+        _release = release;
+
+        // A script that ended before its caller got the handle (its limit, an end of the actor) has had its source disposed: that is a script that is over.
+        CancellationToken source;
+        try
+        {
+            source = cancel.Token;
+        }
+        catch (ObjectDisposedException)
+        {
+            source = new CancellationToken(canceled: true);
+        }
+
+        Link = CancellationTokenSource.CreateLinkedTokenSource(source, caller);
+        Token = Link.Token;
+    }
+
+    private CancellationTokenSource Link { get; }
+
+    /// <summary>Cancelled by the caller's own token and by a stop posted to the camera (a person's take-over, a sign-out, a lease that ran out), and when the script ran too long or was over before it began.</summary>
+    public CancellationToken Token { get; }
+
+    public void Dispose()
+    {
+        _release.TrySetResult();
+        Link.Dispose();
+    }
+}
+
+/// <summary>
+/// Everything that moves one camera, in one place. A single loop reads a queue of messages, so the camera's motion state needs no lock and no
+/// generation: only the loop touches it. The state is what the camera is <i>wanted</i> to do (<c>desired</c>: stopped, or moving until some time) and
+/// whether the last thing sent may have left it moving (<c>sentMoving</c>, which is true as long as that is not known to be false).
+/// <para>
+/// After every message and on a tick (every quarter second, while it may be moving) the loop reconciles: if the camera may be moving and it is wanted
+/// stopped, or the last move's time (its timeout and a little over) has passed, it sends a stop. A stop that fails is tried again, with a pause of up to
+/// a second. A move that was not answered, or failed, counts as sent: it may have landed, so it is followed by a stop (and one more, since a request given up on can still
+/// arrive). A person who lets go, a client that is lost, a lease that ran out and a session that ended all come to the same thing: the camera is wanted stopped.
+/// </para>
+/// <para>
+/// Moves that queue are coalesced to the newest, and dropped when a stop follows them; a zoom joins the pan and tilt in one velocity. A script (a centering, a preset,
+/// home, the test) takes the loop for as long as it runs, but never for longer than its limit, having had the camera stopped first; a stop posted meanwhile cancels it,
+/// and the camera is stopped when it ends.
+/// </para>
+/// <para>
+/// Every send to the camera is bounded twice: by a token the camera's code is given and by a timer that does not care whether it honours it, so nothing a camera does
+/// can hold the loop. A message that goes wrong is failed on its own and the loop goes on. If the loop ends all the same, the actor tries one last stop, is marked dead,
+/// and refuses every post with <see cref="PtzActorDeadException"/>.
+/// </para>
+/// </summary>
+public sealed class PtzCameraActor : IDisposable, IAsyncDisposable
+{
+    private readonly string _cameraId;
+    private readonly PtzOptions _options;
+    private readonly TimeProvider _time;
+    private readonly Func<string, PtzVelocity, TimeSpan, CancellationToken, Task> _sendMove;
+    private readonly Func<string, CancellationToken, Task> _sendStop;
+    private readonly Action<string, string> _log;
+    private readonly Channel<Command> _channel = Channel.CreateUnbounded<Command>(new UnboundedChannelOptions { SingleReader = true });
+    private readonly Task _loop;
+    private readonly Lock _scriptGate = new();
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<ScriptCommand, byte> _pendingScripts = new();
+    private int _tickQueued;
+    private int _disposed;
+    private int _dead;
+    private ScriptCommand? _runningScript;
+    private bool _mayBeMoving;
+    private bool _finalStopTried;
+    private PtzCameraActor? _predecessor;
+    private readonly TaskCompletionSource _taken = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    // The state below belongs to the loop.
+    private PtzVelocity _velocity;
+    private bool _wantedStopped = true;
+    private long _until;
+    private long _epoch;
+    private bool _sentMoving;
+    private int _extraStops;
+    private long _retryAt;
+    private int _failures;
+    private ITimer? _tick;
+
+    public PtzCameraActor(
+        string cameraId,
+        PtzOptions options,
+        TimeProvider time,
+        Func<string, PtzVelocity, TimeSpan, CancellationToken, Task> sendMove,
+        Func<string, CancellationToken, Task> sendStop,
+        Action<string, string> log,
+        PtzCameraActor? predecessor = null)
+    {
+        _cameraId = cameraId;
+        _options = options;
+        _time = time;
+        _sendMove = sendMove;
+        _sendStop = sendStop;
+        _log = log;
+
+        _predecessor = predecessor;
+        _loop = Task.Run(RunAsync);
+    }
+
+    private long Now => _time.GetTimestamp();
+
+    /// <summary>A point on the clock's monotonic timeline, not its wall time, so that a step of the wall clock neither shortens nor lengthens a move.</summary>
+    private long After(TimeSpan span) => Now + (long)(span.TotalSeconds * _time.TimestampFrequency);
+
+    /// <summary>True while the last thing sent to the camera may have left it moving. For tests.</summary>
+    public bool MayBeMoving => Volatile.Read(ref _mayBeMoving);
+
+    /// <summary>True once the loop has ended: nothing posted to the actor is taken any more.</summary>
+    public bool IsDead => Volatile.Read(ref _dead) != 0;
+
+    /// <summary>For tests: completes when the loop has ended.</summary>
+    internal Task LoopEnded => _loop;
+
+    /// <summary>For tests: called with the kind of each message just before the loop handles it; whatever it throws is that message's failure.</summary>
+    internal Action<string>? FaultInjection { get; set; }
+
+    // ---- what the service says to the actor
+
+    /// <summary>
+    /// A continuous move. True when it was sent, false when a newer one took its place before it went out. Throws what the send threw (the camera's refusal
+    /// or silence); the camera is then stopped. <paramref name="epoch"/> is the epoch of the lease it was made under.
+    /// </summary>
+    public Task<bool> MoveAsync(PtzVelocity velocity, TimeSpan timeout, long epoch, CancellationToken cancellationToken) =>
+        PostMotionAsync(new MotionCommand(velocity.Pan, velocity.Tilt, velocity.Zoom, timeout, epoch), cancellationToken);
+
+    /// <summary>A zoom alone: it sets the zoom of the velocity and leaves pan and tilt as they are. A zoom of zero ends the zoom only.</summary>
+    public Task<bool> ZoomAsync(double velocity, TimeSpan timeout, long epoch, CancellationToken cancellationToken) =>
+        PostMotionAsync(new MotionCommand(null, null, velocity, timeout, epoch), cancellationToken);
+
+    private async Task<bool> PostMotionAsync(MotionCommand command, CancellationToken cancellationToken)
+    {
+        Post(command);
+        try
+        {
+            // The loop picks it up at once unless a script has it: then the wait is the script wait, and then it is turned away.
+            await _taken.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+            await command.Started.Task.WaitAsync(_options.ScriptWait, cancellationToken).ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            command.Abandoned = true;
+            throw Busy();
+        }
+        catch (OperationCanceledException)
+        {
+            // Nobody waits for it any more: it is not sent.
+            command.Abandoned = true;
+            throw;
+        }
+
+        return await command.Done.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Wants the camera stopped, now and for good, and has it stopped. A script that runs is cancelled. Waits until the stop has gone out; throws if it
+    /// could not be sent (it is tried again all the same).
+    /// </summary>
+    public Task StopAsync(CancellationToken cancellationToken)
+    {
+        var command = new StopCommand(true);
+        CancelScript();
+        Post(command);
+        return command.Done.Task.WaitAsync(cancellationToken);
+    }
+
+    /// <summary>The same without waiting: for a sign-out, a take-over, a lease that ran out. Each camera has its own loop, so these never wait for one another.</summary>
+    public void PostStop()
+    {
+        CancelScript();
+        Post(new StopCommand(true));
+    }
+
+    /// <summary>The lease of <paramref name="epoch"/> ran out: stops the camera unless a move under a newer lease is what it is doing.</summary>
+    public void PostLeaseExpired(long epoch) => Post(new LeaseExpiredCommand(epoch));
+
+    /// <summary>
+    /// Takes the loop for a script of at most <paramref name="limit"/> (the options' script limit when null). Waits up to the script wait for the one before it
+    /// (the answer is then 409), and the camera has been stopped when this returns. Dispose the handle when the script is over; if it is not, the loop goes on
+    /// without it after the limit.
+    /// </summary>
+    public async Task<PtzScriptHandle> BeginScriptAsync(CancellationToken cancellationToken, TimeSpan? limit = null)
+    {
+        var command = new ScriptCommand(limit ?? _options.ScriptLimit);
+        _pendingScripts.TryAdd(command, 0);
+        try
+        {
+            Post(command);
+        }
+        catch (PtzActorDeadException)
+        {
+            _pendingScripts.TryRemove(command, out _);
+            throw;
+        }
+
+        try
+        {
+            await _taken.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+            await command.Started.Task.WaitAsync(_options.ScriptWait, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception error) when (error is TimeoutException or OperationCanceledException)
+        {
+            // Whether or not the loop had just started it: nobody holds it, so it is let go and the loop does not wait for it.
+            command.Abandoned = true;
+            command.Release.TrySetResult();
+            CancelQuietly(command.Cancel);
+            if (error is TimeoutException)
+            {
+                throw Busy();
+            }
+
+            throw;
+        }
+
+        return new PtzScriptHandle(command.Cancel, command.Release, cancellationToken);
+    }
+
+    /// <summary>For tests: completes when every message posted before it has been handled and the camera reconciled.</summary>
+    internal Task WhenIdleAsync()
+    {
+        var command = new IdleCommand();
+        Post(command);
+        return command.Done.Task;
+    }
+
+    /// <summary>For tests: ends the loop as a failure of its own would.</summary>
+    internal void KillLoop() => Post(new KillCommand());
+
+    /// <summary>
+    /// Cancels every script (the one that runs and the ones that wait), sends a last stop if the camera may be moving (tried again within
+    /// <see cref="PtzOptions.DisposeBound"/>, including the one more that a move given up on calls for), and ends the loop. Waits for the loop to be gone, for no longer than
+    /// that, however the loop ended and whatever the camera does.
+    /// </summary>
+    public async ValueTask DisposeAsync()
+    {
+        if (Interlocked.Exchange(ref _disposed, 1) == 0)
+        {
+            foreach (ScriptCommand script in _pendingScripts.Keys)
+            {
+                script.Abandoned = true;
+                script.Release.TrySetResult();
+                CancelQuietly(script.Cancel);
+            }
+
+            CancelScript();
+            _ = _channel.Writer.TryWrite(new DisposeCommand());
+        }
+
+        try
+        {
+            await _loop.WaitAsync(_options.DisposeBound + _options.SendTimeout).ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            // The loop is stuck beyond what it is allowed: it is left, and marked dead.
+            Volatile.Write(ref _dead, 1);
+        }
+        catch (Exception error) when (error is not OperationCanceledException)
+        {
+            Log(error.GetType().Name);
+        }
+    }
+
+    public void Dispose() => DisposeAsync().AsTask().GetAwaiter().GetResult();
+
+    private void Post(Command command)
+    {
+        if (Volatile.Read(ref _dead) != 0 || !_channel.Writer.TryWrite(command))
+        {
+            throw new PtzActorDeadException();
+        }
+    }
+
+    private void CancelScript()
+    {
+        ScriptCommand? script;
+        lock (_scriptGate)
+        {
+            script = _runningScript;
+        }
+
+        // The token's callbacks run in Cancel: not under the lock.
+        if (script is not null)
+        {
+            CancelQuietly(script.Cancel);
+        }
+    }
+
+    private static void CancelQuietly(CancellationTokenSource source)
+    {
+        try
+        {
+            source.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+            // It ended as this was called.
+        }
+    }
+
+    private static PtzProblemException Busy() => new(
+        StatusCodes.Status409Conflict,
+        Api.Problems.PtzBusy,
+        "Another PTZ action is running on this camera",
+        "Wait for it to finish, then try again.",
+        new Dictionary<string, object?> { ["heldBy"] = "system", ["retryAfterSeconds"] = 5 });
+
+    private void Log(string kind)
+    {
+        try
+        {
+            _log(_cameraId, kind);
+        }
+        catch (Exception error) when (error is not OperationCanceledException)
+        {
+            // A logger that fails must not end the loop.
+        }
+    }
+
+    // ---- the loop
+
+    private async Task RunAsync()
+    {
+        ChannelReader<Command> reader = _channel.Reader;
+        try
+        {
+            if (_predecessor is { } before)
+            {
+                _predecessor = null;
+                await TakeOverAsync(before).ConfigureAwait(false);
+            }
+
+            _taken.TrySetResult();
+
+            if (_sentMoving)
+            {
+                await ReconcileAsync().ConfigureAwait(false);
+            }
+
+            while (await reader.WaitToReadAsync().ConfigureAwait(false))
+            {
+                var batch = new List<Command>();
+                while (reader.TryRead(out Command? next))
+                {
+                    batch.Add(next);
+                }
+
+                if (await ProcessBatchAsync(batch).ConfigureAwait(false))
+                {
+                    return;
+                }
+            }
+        }
+        catch (Exception error) when (error is not OperationCanceledException)
+        {
+            // Nothing a message does ends the loop (each is failed on its own); this is for what is not a message.
+            Log(error.GetType().Name);
+        }
+        catch (OperationCanceledException)
+        {
+            Log("loop-cancelled");
+        }
+        finally
+        {
+            Volatile.Write(ref _dead, 1);
+            _taken.TrySetResult();
+            _channel.Writer.TryComplete();
+            while (_channel.Reader.TryRead(out Command? left))
+            {
+                left.Fail(new PtzActorDeadException());
+            }
+
+            StopTick();
+
+            // However it ended, the camera is not left moving if it can be helped (unless a disposal has just tried).
+            if (!_finalStopTried)
+            {
+                try
+                {
+                    await FinalStopAsync(_options.SendTimeout).ConfigureAwait(false);
+                }
+                catch (Exception error) when (error is not OperationCanceledException)
+                {
+                    Log(error.GetType().Name);
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// One writer at a time: this actor does not touch the camera until the loop of the one before it is gone (for no longer than
+    /// <see cref="PtzOptions.HandoverBound"/>; whatever is posted meanwhile waits in the channel). That one may have left the camera moving, or may still be
+    /// sending: either way this one starts by stopping it.
+    /// </summary>
+    private async Task TakeOverAsync(PtzCameraActor before)
+    {
+        bool ended = true;
+        try
+        {
+            await before.LoopEnded.WaitAsync(_options.HandoverBound).ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            ended = false;
+        }
+        catch (Exception error) when (error is not OperationCanceledException)
+        {
+            Log(error.GetType().Name);
+        }
+
+        if (!ended || before.MayBeMoving)
+        {
+            MarkMoving(true);
+        }
+    }
+
+    /// <returns>True when the loop is to end.</returns>
+    private async Task<bool> ProcessBatchAsync(List<Command> batch)
+    {
+        // A stop that follows makes the moves before it pointless.
+        int lastStop = batch.FindLastIndex(command => command is StopCommand or DisposeCommand);
+        var motions = new List<MotionCommand>();
+        var idles = new List<IdleCommand>();
+        bool end = false;
+        int index = 0;
+        for (; index < batch.Count && !end; index++)
+        {
+            int i = index;
+            Command command = batch[i];
+            try
+            {
+                FaultInjection?.Invoke(command.GetType().Name);
+                if (command is MotionCommand motion)
+                {
+                    motion.Started.TrySetResult();
+                    if (motion.Abandoned || i < lastStop)
+                    {
+                        motion.Done.TrySetResult(false);
+                    }
+                    else
+                    {
+                        Apply(motion);
+                        motions.Add(motion);
+                    }
+
+                    continue;
+                }
+
+                await FlushAsync(motions).ConfigureAwait(false);
+                if (command is IdleCommand idle)
+                {
+                    idles.Add(idle);
+                }
+                else
+                {
+                    end = await HandleAsync(command).ConfigureAwait(false);
+                }
+            }
+            catch (Exception error)
+            {
+                // The message that went wrong is failed; the rest of the batch and the loop go on.
+                if (command is TickCommand)
+                {
+                    Interlocked.Exchange(ref _tickQueued, 0);
+                }
+
+                command.Fail(error);
+                Log(error.GetType().Name);
+            }
+        }
+
+        // The loop is ending: what had been read and was not reached is told so, as what was left in the queue is.
+        for (int left = index; left < batch.Count; left++)
+        {
+            batch[left].Fail(new PtzActorDeadException());
+        }
+
+        try
+        {
+            await FlushAsync(motions).ConfigureAwait(false);
+            if (!end)
+            {
+                await ReconcileAsync().ConfigureAwait(false);
+            }
+        }
+        catch (Exception error)
+        {
+            foreach (MotionCommand motion in motions)
+            {
+                motion.Fail(error);
+            }
+
+            Log(error.GetType().Name);
+        }
+
+        foreach (IdleCommand idle in idles)
+        {
+            idle.Done.TrySetResult();
+        }
+
+        return end;
+    }
+
+    /// <summary>Applies one move or zoom to what is wanted.</summary>
+    private void Apply(MotionCommand command)
+    {
+        long deadline = After(command.Timeout + _options.WatchdogGrace);
+        if (command.Pan is { } pan && command.Tilt is { } tilt)
+        {
+            _velocity = new PtzVelocity(pan, tilt, command.Zoom);
+            _until = deadline;
+        }
+        else
+        {
+            _velocity = _velocity with { Zoom = command.Zoom };
+            if (command.Zoom != 0 && deadline > _until)
+            {
+                _until = deadline;
+            }
+        }
+
+        _epoch = command.Epoch;
+        _wantedStopped = _velocity.IsZero;
+    }
+
+    /// <summary>Sends what is wanted once for all the moves that queued: the newest. The others are answered as superseded.</summary>
+    private async Task FlushAsync(List<MotionCommand> motions)
+    {
+        if (motions.Count == 0)
+        {
+            return;
+        }
+
+        MotionCommand newest = motions[^1];
+        for (int i = 0; i < motions.Count - 1; i++)
+        {
+            motions[i].Done.TrySetResult(false);
+        }
+
+        motions.Clear();
+        if (_wantedStopped)
+        {
+            // A zoom let go with nothing else moving: the stop that follows is the answer.
+            newest.Done.TrySetResult(true);
+            return;
+        }
+
+        long started = _time.GetTimestamp();
+
+        // It may land whether or not the answer comes.
+        MarkMoving(true);
+        try
+        {
+            await SendBoundedAsync(token => _sendMove(_cameraId, _velocity, newest.Timeout, token), CancellationToken.None).ConfigureAwait(false);
+            newest.Done.TrySetResult(true);
+        }
+        catch (Exception error)
+        {
+            // Refused, unanswered or given up on: the person is told, and the camera is stopped (twice if it was not answered, since the request can still arrive).
+            _wantedStopped = true;
+            if (error is OperationCanceledException or TimeoutException)
+            {
+                _extraStops = 1;
+            }
+
+            newest.Done.TrySetException(error);
+        }
+
+        TimeSpan pause = _options.MinInterval - _time.GetElapsedTime(started);
+        if (pause > TimeSpan.Zero)
+        {
+            await Task.Delay(pause, _time).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// One send to the camera, bounded by the send timeout whether or not the camera's code honours the token it is given. A send that is given up on
+    /// is cancelled, and whatever it ends with later is not looked at. Throws <see cref="TimeoutException"/> then.
+    /// </summary>
+    private async Task SendBoundedAsync(Func<CancellationToken, Task> send, CancellationToken outer)
+    {
+        using var cancel = new CancellationTokenSource();
+        Task sending = send(cancel.Token);
+        try
+        {
+            await sending.WaitAsync(_options.SendTimeout, _time, outer).ConfigureAwait(false);
+        }
+        catch (Exception error) when (error is TimeoutException or OperationCanceledException)
+        {
+            CancelQuietly(cancel);
+            _ = sending.ContinueWith(static task => _ = task.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+            throw;
+        }
+    }
+
+    /// <returns>True when the loop is to end.</returns>
+    private async Task<bool> HandleAsync(Command command)
+    {
+        switch (command)
+        {
+            case StopCommand stop:
+                _wantedStopped = true;
+                _velocity = default;
+                if (stop.Force)
+                {
+                    MarkMoving(true);
+                    _retryAt = default;
+                }
+
+                Exception? failure = await ReconcileAsync().ConfigureAwait(false);
+                if (failure is null)
+                {
+                    stop.Done.TrySetResult();
+                }
+                else
+                {
+                    stop.Done.TrySetException(failure);
+                }
+
+                return false;
+
+            case LeaseExpiredCommand expired:
+                if (expired.Epoch >= _epoch)
+                {
+                    _wantedStopped = true;
+                    _velocity = default;
+                }
+
+                await ReconcileAsync().ConfigureAwait(false);
+                return false;
+
+            case TickCommand:
+                Interlocked.Exchange(ref _tickQueued, 0);
+                await ReconcileAsync().ConfigureAwait(false);
+                return false;
+
+            case ScriptCommand script:
+                await RunScriptAsync(script).ConfigureAwait(false);
+                return false;
+
+            case DisposeCommand dispose:
+                Volatile.Write(ref _dead, 1);
+                try
+                {
+                    await FinalStopAsync(_options.DisposeBound).ConfigureAwait(false);
+                }
+                finally
+                {
+                    dispose.Done.TrySetResult();
+                }
+
+                return true;
+
+            case KillCommand:
+                return true;
+
+            default:
+                return false;
+        }
+    }
+
+    private async Task RunScriptAsync(ScriptCommand script)
+    {
+        if (script.Abandoned)
+        {
+            _pendingScripts.TryRemove(script, out _);
+            script.Started.TrySetResult();
+            return;
+        }
+
+        // The camera is stopped before a script moves it, whatever was moving it.
+        _wantedStopped = true;
+        _velocity = default;
+        await ReconcileAsync().ConfigureAwait(false);
+        lock (_scriptGate)
+        {
+            _runningScript = script;
+        }
+
+        script.Started.TrySetResult();
+        try
+        {
+            await script.Release.Task.WaitAsync(script.Limit, _time).ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            // It ran too long (or its holder forgot it): it is cancelled and the loop goes on without it.
+            CancelQuietly(script.Cancel);
+            Log("script-limit");
+        }
+
+        lock (_scriptGate)
+        {
+            _runningScript = null;
+        }
+
+        _pendingScripts.TryRemove(script, out _);
+        if (script.Cancel.IsCancellationRequested)
+        {
+            // Given up on while it moved the camera: it may still be moving.
+            MarkMoving(true);
+            _wantedStopped = true;
+            _retryAt = default;
+        }
+
+        script.Cancel.Dispose();
+    }
+
+    /// <summary>
+    /// If the camera may be moving and is wanted stopped, or the last move's time has passed, sends a stop. Returns what the send threw, if it did.
+    /// </summary>
+    private async Task<Exception?> ReconcileAsync(CancellationToken outer = default)
+    {
+        if (!_sentMoving)
+        {
+            StopTick();
+            return null;
+        }
+
+        long now = Now;
+        if (!_wantedStopped && now <= _until)
+        {
+            return null;
+        }
+
+        if (now < _retryAt)
+        {
+            return new TimeoutException("The stop is being tried again shortly.");
+        }
+
+        try
+        {
+            await SendBoundedAsync(token => _sendStop(_cameraId, token), outer).ConfigureAwait(false);
+            _failures = 0;
+            _wantedStopped = true;
+            _velocity = default;
+            if (_extraStops > 0)
+            {
+                // A move given up on can still arrive after this stop: one more, a tick later.
+                _extraStops--;
+                _retryAt = After(_options.TickInterval);
+            }
+            else
+            {
+                MarkMoving(false);
+                StopTick();
+            }
+
+            return null;
+        }
+        catch (Exception error)
+        {
+            _failures++;
+            TimeSpan back = TimeSpan.FromMilliseconds(Math.Min(_options.StopBackoffMax.TotalMilliseconds, _options.TickInterval.TotalMilliseconds * Math.Pow(2, Math.Min(_failures - 1, 4))));
+            _retryAt = After(back);
+            string kind = error is PtzProblemException problem ? problem.Type : error.GetType().Name;
+            Log(kind);
+            return error;
+        }
+    }
+
+    /// <summary>
+    /// A last stop, tried again for as long as <paramref name="bound"/> (on the wall clock: this is a shutdown) while the camera may be moving, with the
+    /// one more that a move given up on calls for.
+    /// </summary>
+    private async Task FinalStopAsync(TimeSpan bound)
+    {
+        _finalStopTried = true;
+        _wantedStopped = true;
+        _velocity = default;
+        using var overall = new CancellationTokenSource(bound);
+        while (_sentMoving && !overall.IsCancellationRequested)
+        {
+            _retryAt = default;
+            await ReconcileAsync(overall.Token).ConfigureAwait(false);
+            if (!_sentMoving)
+            {
+                break;
+            }
+
+            try
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(Math.Min(50, _options.TickInterval.TotalMilliseconds)), overall.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                break;
+            }
+        }
+    }
+
+    private void MarkMoving(bool moving)
+    {
+        _sentMoving = moving;
+        Volatile.Write(ref _mayBeMoving, moving);
+        if (moving)
+        {
+            _tick ??= _time.CreateTimer(_ => PostTick(), null, _options.TickInterval, _options.TickInterval);
+        }
+    }
+
+    private void StopTick()
+    {
+        _tick?.Dispose();
+        _tick = null;
+    }
+
+    private void PostTick()
+    {
+        if (Interlocked.Exchange(ref _tickQueued, 1) == 0)
+        {
+            try
+            {
+                Post(new TickCommand());
+            }
+            catch (PtzActorDeadException)
+            {
+                // The loop is gone; so is the need.
+            }
+        }
+    }
+
+    // ---- the messages
+
+    private abstract class Command
+    {
+        /// <summary>The message cannot be handled (the actor is gone, or handling it threw): whoever waits for it is told.</summary>
+        public virtual void Fail(Exception error)
+        {
+        }
+    }
+
+    private sealed class MotionCommand(double? pan, double? tilt, double zoom, TimeSpan timeout, long epoch) : Command
+    {
+        public double? Pan { get; } = pan;
+
+        public double? Tilt { get; } = tilt;
+
+        public double Zoom { get; } = zoom;
+
+        public TimeSpan Timeout { get; } = timeout;
+
+        public long Epoch { get; } = epoch;
+
+        public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public TaskCompletionSource<bool> Done { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public volatile bool Abandoned;
+
+        public override void Fail(Exception error)
+        {
+            Started.TrySetException(error);
+            Done.TrySetException(error);
+        }
+    }
+
+    private sealed class StopCommand(bool force) : Command
+    {
+        public bool Force { get; } = force;
+
+        public TaskCompletionSource Done { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public override void Fail(Exception error) => Done.TrySetException(error);
+    }
+
+    private sealed class LeaseExpiredCommand(long epoch) : Command
+    {
+        public long Epoch { get; } = epoch;
+    }
+
+    private sealed class TickCommand : Command;
+
+    private sealed class KillCommand : Command;
+
+    private sealed class IdleCommand : Command
+    {
+        public TaskCompletionSource Done { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public override void Fail(Exception error) => Done.TrySetResult();
+    }
+
+    private sealed class DisposeCommand : Command
+    {
+        public TaskCompletionSource Done { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public override void Fail(Exception error) => Done.TrySetResult();
+    }
+
+    private sealed class ScriptCommand(TimeSpan limit) : Command
+    {
+        public TimeSpan Limit { get; } = limit;
+
+        public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public CancellationTokenSource Cancel { get; } = new();
+
+        public volatile bool Abandoned;
+
+        public override void Fail(Exception error) => Started.TrySetException(error);
+    }
+}
