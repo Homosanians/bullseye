@@ -7,7 +7,6 @@ import {
   type KeyboardEvent,
   type PointerEvent,
   type RefObject,
-  type WheelEvent,
 } from 'react';
 import { useApi } from '../api/context';
 import type { ApiClient } from '../api/client';
@@ -28,6 +27,23 @@ import {
   unloadedSpans,
 } from './scrollerLoading';
 import {
+  VelocityTracker,
+  clampWindow,
+  edgeScroll,
+  flickMoves,
+  handleTime,
+  isTap,
+  momentumDistance,
+  momentumSpeed,
+  panTop,
+  pinchZoom,
+  scrolledTop,
+  takesHandle,
+  wheelZoomSteps,
+  zoomAround,
+  type Bounds,
+} from './scrollerGestures';
+import {
   describeTrackAt,
   lostTicks,
   qualitiesOf,
@@ -40,6 +56,7 @@ import {
   LABEL_MIN_PX,
   ZOOM_SPANS_MS,
   clampTop,
+  clampZoom,
   keyStepMs,
   positionOf,
   scaleLabels,
@@ -274,8 +291,124 @@ function useFootage(
   };
 }
 
+/**
+ * Where the oldest footage of the camera (or of the cameras of the grid) starts, or null while it
+ * is not known: the window is not scrolled much further back than that. Asked once the scroller
+ * is touched, and not again for as long as the same cameras are shown.
+ */
+function useOldest(deviceIds: readonly string[], enabled: boolean): number | null {
+  const api = useApi();
+  const [found, setFound] = useState<{ key: string; oldestMs: number | null } | null>(null);
+  const key = deviceIds.join(',');
+  const served = coverageServed(api);
+  const asked = found?.key === key;
+  useEffect(() => {
+    if (!enabled || !served || asked) return;
+    let current = true;
+    void Promise.allSettled(deviceIds.map((id) => api.getFootageExtent(id))).then((answers) => {
+      if (!current) return;
+      const starts = answers.flatMap((answer) =>
+        answer.status === 'fulfilled'
+          ? answer.value.streams.map((stream) => Date.parse(stream.start))
+          : [],
+      );
+      setFound({ key, oldestMs: starts.length === 0 ? null : Math.min(...starts) });
+    });
+    return () => {
+      current = false;
+    };
+    // `key` is what `deviceIds` is made of.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [api, key, enabled, served, asked]);
+  return found !== null && asked ? found.oldestMs : null;
+}
+
 /** Pixels per line of a wheel that reports lines (`deltaMode` 1), and per page (2). */
 const WHEEL_LINE_PX = 16;
+/** Ctrl+wheel deltas that come further apart than this are not one pinch. */
+const WHEEL_ZOOM_REST_MS = 300;
+
+/** A gesture on the track, from the press to the release. */
+type Gesture =
+  /** A press on the track that has not moved past the slop: a tap, or the start of a pan. */
+  | {
+      kind: 'pending';
+      id: number;
+      type: string;
+      startAlong: number;
+      startedAt: number;
+      /** Where the press was on the screen: a tap is judged by the distance from it. */
+      x: number;
+      y: number;
+    }
+  /** The track dragged: the window follows the finger. */
+  | {
+      kind: 'pan';
+      id: number;
+      type: string;
+      startAlong: number;
+      startTop: number;
+      lastTop: number;
+      velocity: VelocityTracker;
+    }
+  /** The handle (the playhead) taken: it follows the finger, and at the ends the window scrolls. */
+  | {
+      kind: 'handle';
+      id: number;
+      type: string;
+      x: number;
+      y: number;
+      /** Where the playhead is from the finger, along the track, when it was taken. */
+      offset: number;
+      startAlong: number;
+      along: number;
+      /** The same, from the end of the element (the edge zones are measured from it). */
+      rawAlong: number;
+      moved: boolean;
+      /** The top while the window scrolls by itself. */
+      top: number | null;
+      /** The scale was following now (live) when the handle was taken. */
+      followsNow: boolean;
+    }
+  /** Two fingers on the track: the zoom, around the middle between them. */
+  | {
+      kind: 'pinch';
+      ids: [number, number];
+      startDistance: number;
+      startZoom: number;
+      anchorMs: number;
+    };
+
+/** The time of a frame or a pointer event, in milliseconds (a function of its own: read when a gesture moves, never when drawing). */
+const frameClock = (): number => performance.now();
+
+/** How far a pointer is from where its press began, on the screen (both ways, not along the scale only). */
+function pressDistance(
+  press: { x: number; y: number },
+  event: { clientX: number; clientY: number },
+): number {
+  // A pointer event without a position (a test's) counts as not having moved on that axis.
+  const along = (value: number) => (Number.isFinite(value) ? value : 0);
+  return Math.hypot(along(event.clientX) - along(press.x), along(event.clientY) - along(press.y));
+}
+
+/** How far apart two pointers are, in pixels. */
+const apart = (first: { x: number; y: number }, second: { x: number; y: number }) =>
+  Math.hypot(first.x - second.x, first.y - second.y);
+
+/** Runs `work` at the next frame (a timer where the page has no frames, as in a test). */
+function nextFrame(work: () => void): () => void {
+  if (typeof requestAnimationFrame === 'function') {
+    const handle = requestAnimationFrame(work);
+    return () => {
+      cancelAnimationFrame(handle);
+    };
+  }
+  const handle = setTimeout(work, 16);
+  return () => {
+    clearTimeout(handle);
+  };
+}
 
 /** The picture's time in Playback; null (or missing) while the view is live. */
 export interface ScrollerPlayback {
@@ -362,6 +495,13 @@ export interface TimeScrollerProps {
    * the same drag, tap and keys as the vertical one. The size of the box decides the rest.
    */
   horizontal?: boolean;
+  /**
+   * While the handle is dragged in Playback: the moment it is at, for a preview of the picture
+   * there (throttled by the receiver). Not called for a moment that is live.
+   */
+  onPreview?: (timeMs: number) => void;
+  /** The drag of the handle ended without a seek (cancelled): the preview is over. */
+  onPreviewCancel?: () => void;
 }
 
 /**
@@ -390,6 +530,8 @@ export function TimeScroller({
   onCoverage,
   events,
   horizontal = false,
+  onPreview,
+  onPreviewCancel,
 }: TimeScrollerProps) {
   /** Now, ticking: the top of the scale while it is live. */
   const now = useNow();
@@ -403,6 +545,17 @@ export function TimeScroller({
   /** Where a distance along the scale (from its now end) is drawn. */
   const place = (distance: number) =>
     horizontal ? { right: distance + inset } : { top: distance + inset };
+  /** The place along the scale, from its now end, of the middle between two pointers. */
+  const middleOf = (
+    first: { x: number; y: number },
+    second: { x: number; y: number },
+    element: HTMLElement,
+  ) => {
+    const box = element.getBoundingClientRect();
+    const x = (first.x + second.x) / 2;
+    const y = (first.y + second.y) / 2;
+    return (horizontal ? box.right - x : y - box.top) - inset;
+  };
   /** How far along the scale from its now end a pointer is. */
   const alongOf = (event: PointerEvent<HTMLDivElement>) => {
     const box = event.currentTarget.getBoundingClientRect();
@@ -422,6 +575,18 @@ export function TimeScroller({
   /** While a pointer drags: the moment under it, or live. The marker follows it. */
   const [drag, setDrag] = useState<number | 'live' | null>(null);
   const dragging = useRef<number | 'live' | null>(null);
+  /** The gesture on the track now, and where each pointer on it is. */
+  const gesture = useRef<Gesture | null>(null);
+  const pointers = useRef(new Map<number, { x: number; y: number }>());
+  /** The track is being panned (or a flick still carries it): the time at its centre is shown. */
+  const [panning, setPanning] = useState(false);
+  /** Stops what moves the window by itself: a flick, or the scrolling at an end. */
+  const motion = useRef<{ stopFlick: (() => void) | null; stopEdge: (() => void) | null }>({
+    stopFlick: null,
+    stopEdge: null,
+  });
+  /** Ctrl+wheel deltas not yet a step, and when the last one came. */
+  const wheelZoom = useRef({ sum: 0, at: 0 });
   /** The pointer resting on the track: where, and the moment there. */
   const [hover, setHover] = useState<{ y: number } | null>(null);
   /** The pointer has rested on one spot long enough (or a touch has been held): the pill says more. */
@@ -469,7 +634,7 @@ export function TimeScroller({
   if (playbackAt !== followed) {
     setFollowed(playbackAt);
     if (playbackAt !== null) {
-      if (drag === null && now - wheeledAt >= WHEEL_HOLD_MS) {
+      if (drag === null && !panning && now - wheeledAt >= WHEEL_HOLD_MS) {
         const base = clampTop(top ?? now, now);
         setTop(showMoment({ topMs: base, zoom }, playbackAt, now).topMs);
       } else if (top === null) {
@@ -497,6 +662,20 @@ export function TimeScroller({
   const touch = () => {
     if (!touched) setTouched(true);
   };
+  const oldest = useOldest(
+    cameras === undefined ? [deviceId] : cameras.map((camera) => camera.id),
+    touched || playing,
+  );
+  const bounds: Bounds = { nowMs: now, oldestMs: oldest, horizonMs: COVERAGE_MAX_RANGE_MS };
+  /** What the loops of a gesture read: they outlive the render that started them. */
+  const latest = useRef({ view, height, inset, bounds, now, live, playing, zoom, top });
+  useEffect(() => {
+    latest.current = { view, height, inset, bounds, now, live, playing, zoom, top };
+  });
+  const callbacks = useRef({ onPreview, onPreviewCancel, setZoom });
+  useEffect(() => {
+    callbacks.current = { onPreview, onPreviewCancel, setZoom };
+  });
   const { loaded, loading } = useFootage(
     footageKey,
     cameras,
@@ -528,7 +707,32 @@ export function TimeScroller({
     setTop(null);
   }
 
+  /** Stops a flick that still carries the window. */
+  const stopFlick = () => {
+    motion.current.stopFlick?.();
+    motion.current.stopFlick = null;
+    setPanning(false);
+  };
+  /** Stops the scrolling at an end of the track. */
+  const stopEdge = () => {
+    motion.current.stopEdge?.();
+    motion.current.stopEdge = null;
+  };
+  /** Whatever moves the window by itself yields to the viewer's next touch, key or wheel. */
+  const stopMotion = () => {
+    stopFlick();
+    stopEdge();
+  };
+  useEffect(
+    () => () => {
+      motion.current.stopFlick?.();
+      motion.current.stopEdge?.();
+    },
+    [],
+  );
+
   const goLive = () => {
+    stopMotion();
     dragging.current = null;
     setDrag(null);
     setTop(null);
@@ -540,24 +744,114 @@ export function TimeScroller({
       goLive();
       return;
     }
+    stopMotion();
     setTop(clampTop(showMoment(view, timeMs, now).topMs, now));
     onPlayAt?.(Math.round(timeMs));
   };
   const zoomTo = (direction: -1 | 1) => {
+    stopMotion();
     const next = zoomBy(view, direction, at, now);
     setZoom(next.zoom);
     setTop(live && top === null ? null : clampTop(next.topMs, now));
   };
 
   /** What the pointer is at: live near the top of a scale that follows now, else a moment. */
-  const targetOf = (event: PointerEvent<HTMLDivElement>): number | 'live' => {
-    const y = alongOf(event);
+  const targetOf = (y: number): number | 'live' => {
     if (y <= LIVE_SNAP_PX && top === null && !playing) return 'live';
     const timeMs = timeAt(y, view, height);
     return timeMs >= now ? 'live' : timeMs;
   };
 
+  /** The top to set for a window that is `next`: a live scale that reaches now follows it again. */
+  const settleTop = (next: number, followsNow: boolean) => {
+    setTop(followsNow && next >= latest.current.now ? null : next);
+  };
+
+  /**
+   * The marker follows the handle: the moment the handle is at on the window `on`, shown while it
+   * is dragged and previewed in the picture. At or past now it is live.
+   */
+  const followHandle = (g: Extract<Gesture, { kind: 'handle' }>, on: ScaleView) => {
+    const here = latest.current;
+    const timeMs = handleTime(g.along, g.offset, on, here.height);
+    const toLive = timeMs >= here.now || (g.followsNow && g.along + g.offset <= LIVE_SNAP_PX);
+    const target = toLive ? 'live' : timeMs;
+    dragging.current = target;
+    setDrag(target);
+    if (!toLive) callbacks.current.onPreview?.(Math.round(timeMs));
+  };
+
+  /** Scrolls the window by itself while the handle is held near an end of the track. */
+  const scrollAtEdge = () => {
+    if (motion.current.stopEdge !== null) return;
+    let last = frameClock();
+    const frame = () => {
+      motion.current.stopEdge = null;
+      const g = gesture.current;
+      if (g?.kind !== 'handle' || !g.moved) return;
+      const here = latest.current;
+      const speed = edgeScroll(g.rawAlong, here.height + 2 * here.inset);
+      if (speed === 0) return;
+      const at = frameClock();
+      const elapsed = Math.min(at - last, 100);
+      last = at;
+      const next = scrolledTop(
+        g.top ?? here.view.topMs,
+        speed,
+        elapsed,
+        here.view,
+        here.height,
+        here.bounds,
+      );
+      // The window is at an end already (now, or the oldest footage): nothing moves, and nothing
+      // is asked for again. The next move of the pointer starts the loop again.
+      if (next === (g.top ?? here.view.topMs)) return;
+      g.top = next;
+      settleTop(next, g.followsNow);
+      followHandle(g, { topMs: next, zoom: here.view.zoom });
+      motion.current.stopEdge = nextFrame(frame);
+    };
+    motion.current.stopEdge = nextFrame(frame);
+  };
+
+  /** The window goes on after a flick, slowing, until it is slow, or at now, or at the oldest footage. */
+  const flick = (from: number, velocity: number, followsNow: boolean) => {
+    const startedAt = frameClock();
+    setPanning(true);
+    const frame = () => {
+      motion.current.stopFlick = null;
+      const here = latest.current;
+      const elapsed = frameClock() - startedAt;
+      const span = spanOf(here.view);
+      const wanted = from + (momentumDistance(velocity, elapsed) / here.height) * span;
+      const next = clampWindow(wanted, span, here.bounds);
+      settleTop(next, followsNow);
+      setWheeledAt(here.now);
+      if (!flickMoves(momentumSpeed(velocity, elapsed)) || next !== wanted) {
+        setPanning(false);
+        return;
+      }
+      motion.current.stopFlick = nextFrame(frame);
+    };
+    motion.current.stopFlick = nextFrame(frame);
+  };
+
+  /** Ends the gesture without a seek: the pointer was lost, or a second finger took over. */
+  const cancelGesture = () => {
+    const g = gesture.current;
+    gesture.current = null;
+    stopEdge();
+    if (g?.kind === 'handle' && g.moved) callbacks.current.onPreviewCancel?.();
+    dragging.current = null;
+    setDrag(null);
+    setPanning(false);
+    endRest();
+    setHeld(false);
+    setHover(null);
+  };
+
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    stopMotion();
     const step = keyStepMs(view, height, labelMin);
     const moves: Record<string, () => void> = {
       ArrowUp: () => {
@@ -596,21 +890,62 @@ export function TimeScroller({
     move();
   };
 
-  const onWheel = (event: WheelEvent<HTMLDivElement>) => {
-    // A horizontal scale answers a sideways wheel too: to the right is later.
-    const delta =
-      horizontal && Math.abs(event.deltaX) > Math.abs(event.deltaY) ? -event.deltaX : event.deltaY;
-    const pixels =
-      event.deltaMode === 1
-        ? delta * WHEEL_LINE_PX
-        : event.deltaMode === 2
-          ? delta * height
-          : delta;
-    // Down the scale is into the past, as on a page. Only live may follow now again.
-    const next = clampTop(view.topMs - (pixels / height) * span, now);
-    setTop(live && next >= now ? null : next);
-    setWheeledAt(now);
-  };
+  // The wheel moves the window; with Ctrl (also a trackpad's pinch) it zooms around the pointer.
+  // A listener of its own, because React's is passive and could not stop the page from zooming.
+  useEffect(() => {
+    const node = scale.current;
+    if (!node) return;
+    const onWheel = (event: WheelEvent) => {
+      const here = latest.current;
+      stopMotion();
+      const lines = event.deltaMode === 1 ? WHEEL_LINE_PX : event.deltaMode === 2 ? here.height : 1;
+      if (event.ctrlKey) {
+        event.preventDefault();
+        const sum = wheelZoom.current;
+        const at = frameClock();
+        if (at - sum.at > WHEEL_ZOOM_REST_MS) sum.sum = 0;
+        sum.at = at;
+        const { steps, rest } = wheelZoomSteps(sum.sum, event.deltaY * lines);
+        sum.sum = rest;
+        const level = clampZoom(here.zoom + steps);
+        if (steps === 0 || level === clampZoom(here.zoom)) return;
+        const box = node.getBoundingClientRect();
+        const along =
+          (horizontal ? box.right - event.clientX : event.clientY - box.top) - here.inset;
+        const next = zoomAround(
+          level,
+          timeAt(along, here.view, here.height),
+          along,
+          here.height,
+          here.bounds,
+        );
+        callbacks.current.setZoom(next.zoom);
+        settleTop(next.topMs, here.live);
+        setWheeledAt(here.now);
+        return;
+      }
+      // A horizontal scale answers a sideways wheel too: to the right is later.
+      const delta =
+        horizontal && Math.abs(event.deltaX) > Math.abs(event.deltaY)
+          ? -event.deltaX
+          : event.deltaY;
+      const pixels = delta * lines;
+      // Down the scale is into the past, as on a page. Only live may follow now again.
+      const next = clampWindow(
+        here.view.topMs - (pixels / here.height) * spanOf(here.view),
+        spanOf(here.view),
+        here.bounds,
+      );
+      settleTop(next, here.live);
+      setWheeledAt(here.now);
+    };
+    node.addEventListener('wheel', onWheel, { passive: false });
+    return () => {
+      node.removeEventListener('wheel', onWheel);
+    };
+    // The handler reads the rest from `latest` and `callbacks`.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [horizontal]);
 
   /** What the track says at a moment, in words; null while it is not known (no coverage, or loading there). */
   const wordsAt = (timeMs: number): string | null => {
@@ -772,23 +1107,70 @@ export function TimeScroller({
         aria-valuetext={valueText}
         data-live={live ? '' : undefined}
         data-playback={playing ? '' : undefined}
+        // The window as it is drawn (its top, and how much time it shows), for a test to read.
+        data-top={Math.round(view.topMs)}
+        data-span={span}
         onKeyDown={onKeyDown}
-        onWheel={onWheel}
+        data-panning={panning ? '' : undefined}
         onPointerDown={(event) => {
+          if (event.pointerType === 'mouse' && event.button !== 0) return;
+          stopMotion();
           try {
             event.currentTarget.setPointerCapture(event.pointerId);
           } catch {
             // Without pointer capture a drag ends at the edge of the scale.
           }
           event.currentTarget.focus();
-          const target = targetOf(event);
-          dragging.current = target;
-          setDrag(target);
+          pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
           setHover(null);
           endRest();
-          if (event.pointerType === 'touch') {
+          const along = alongOf(event);
+          if (pointers.current.size > 1) {
+            // A second finger: the zoom. What the first one was doing is dropped, without a seek.
+            if (gesture.current?.kind === 'pinch') return;
+            cancelGesture();
+            const [first, second] = [...pointers.current.entries()];
+            if (!first || !second || pointers.current.size > 2) return;
+            const middle = middleOf(first[1], second[1], event.currentTarget);
+            gesture.current = {
+              kind: 'pinch',
+              ids: [first[0], second[0]],
+              startDistance: apart(first[1], second[1]),
+              startZoom: zoom,
+              anchorMs: timeAt(middle, view, height),
+            };
+            return;
+          }
+          const type = event.pointerType;
+          if (onScale && takesHandle(along, playheadY, type)) {
+            // The handle: it follows the finger, from where it is (it does not jump to it).
+            gesture.current = {
+              kind: 'handle',
+              id: event.pointerId,
+              type,
+              x: event.clientX,
+              y: event.clientY,
+              offset: playheadY - along,
+              startAlong: along,
+              along,
+              rawAlong: along + inset,
+              moved: false,
+              top: null,
+              followsNow: top === null && !playing,
+            };
+            return;
+          }
+          gesture.current = {
+            kind: 'pending',
+            id: event.pointerId,
+            type,
+            x: event.clientX,
+            y: event.clientY,
+            startAlong: along,
+            startedAt: frameClock(),
+          };
+          if (type === 'touch') {
             // A press held on the spot shows the pill, as a rest of the mouse does.
-            const along = alongOf(event);
             startRest(along, () => {
               setHover({ y: rest.current.along });
               setHeld(true);
@@ -797,53 +1179,136 @@ export function TimeScroller({
           }
         }}
         onPointerMove={(event) => {
-          if (dragging.current !== null) {
-            const target = targetOf(event);
-            dragging.current = target;
-            setDrag(target);
-            if (event.pointerType === 'touch') {
-              const along = alongOf(event);
-              if (held) {
-                setHover({ y: along });
-              } else if (Math.abs(along - rest.current.along) > HOVER_SLOP_PX) {
-                // Moving is a drag, not a hold.
-                endRest();
-              }
-            }
+          const known = pointers.current.get(event.pointerId);
+          if (known) pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+          const g = gesture.current;
+          const along = alongOf(event);
+          if (g?.kind === 'pinch') {
+            const [first, second] = g.ids.map((id) => pointers.current.get(id));
+            if (!first || !second || !g.ids.includes(event.pointerId)) return;
+            const here = latest.current;
+            const level = pinchZoom(g.startZoom, g.startDistance, apart(first, second));
+            const middle = middleOf(first, second, event.currentTarget);
+            const next = zoomAround(level, g.anchorMs, middle, here.height, here.bounds);
+            if (level !== clampZoom(here.zoom)) setZoom(level);
+            settleTop(next.topMs, here.live);
+            setWheeledAt(here.now);
             return;
           }
-          if (event.pointerType === 'touch') return;
-          const y = alongOf(event);
-          setHover({ y });
+          if (g?.kind === 'handle' && g.id === event.pointerId) {
+            g.along = along;
+            g.rawAlong = along + inset;
+            if (!g.moved) {
+              if (isTap(pressDistance(g, event), g.type)) return;
+              g.moved = true;
+            }
+            followHandle(g, g.top === null ? view : { topMs: g.top, zoom });
+            if (edgeScroll(g.rawAlong, height + 2 * inset) !== 0) scrollAtEdge();
+            return;
+          }
+          if (g?.kind === 'pan' && g.id === event.pointerId) {
+            const next = panTop(g.startTop, g.startAlong, along, view, height, bounds);
+            g.lastTop = next;
+            g.velocity.add(frameClock(), along);
+            settleTop(next, live);
+            setWheeledAt(now);
+            return;
+          }
+          if (g?.kind === 'pending' && g.id === event.pointerId) {
+            if (held) {
+              // A press held to look: the pill follows the finger, and nothing else moves.
+              setHover({ y: along });
+              return;
+            }
+            if (isTap(pressDistance(g, event), g.type)) return;
+            // Moving is a drag, not a hold: the track follows the finger, 1:1.
+            endRest();
+            const velocity = new VelocityTracker();
+            velocity.add(g.startedAt, g.startAlong);
+            velocity.add(frameClock(), along);
+            const startTop = view.topMs;
+            const next = panTop(startTop, g.startAlong, along, view, height, bounds);
+            gesture.current = {
+              kind: 'pan',
+              id: g.id,
+              type: g.type,
+              startAlong: g.startAlong,
+              startTop,
+              lastTop: next,
+              velocity,
+            };
+            setPanning(true);
+            settleTop(next, live);
+            setWheeledAt(now);
+            return;
+          }
+          if (g !== null || event.pointerType === 'touch') return;
+          setHover({ y: along });
           // Resting on one spot (within a few pixels) for a moment says more.
-          if (rest.current.timer === null || Math.abs(y - rest.current.along) > HOVER_SLOP_PX) {
+          if (rest.current.timer === null || Math.abs(along - rest.current.along) > HOVER_SLOP_PX) {
             setDwelled(false);
-            startRest(y, () => {
+            startRest(along, () => {
               setDwelled(true);
             });
           }
         }}
-        onPointerUp={() => {
-          const target = dragging.current;
-          dragging.current = null;
-          setDrag(null);
+        onPointerUp={(event) => {
+          pointers.current.delete(event.pointerId);
+          const g = gesture.current;
+          if (g === null) return;
+          if (g.kind === 'pinch') {
+            if (g.ids.includes(event.pointerId)) gesture.current = null;
+            return;
+          }
+          if (g.id !== event.pointerId) return;
+          gesture.current = null;
+          stopEdge();
           endRest();
+          if (g.kind === 'handle') {
+            const target = dragging.current;
+            dragging.current = null;
+            setDrag(null);
+            // A handle that did not move was a tap: the time under the finger is picked.
+            if (!g.moved) {
+              const tapped = targetOf(g.startAlong);
+              if (tapped === 'live') goLive();
+              else pick(tapped);
+              return;
+            }
+            if (target === null) return;
+            if (target === 'live') goLive();
+            else pick(target);
+            return;
+          }
+          if (g.kind === 'pan') {
+            const speed = g.velocity.velocity(frameClock());
+            // A mouse stops where it is let go; a finger carries the window on.
+            if (g.type !== 'mouse' && flickMoves(speed)) {
+              flick(g.lastTop, speed, live);
+            } else {
+              setPanning(false);
+            }
+            return;
+          }
           if (held) {
             // A press held to look is for looking: letting go does not seek.
             setHeld(false);
             setHover(null);
             return;
           }
-          if (target === null) return;
+          // A tap on the track picks the time there.
+          const target = targetOf(g.startAlong);
           if (target === 'live') goLive();
           else pick(target);
         }}
-        onPointerCancel={() => {
-          dragging.current = null;
-          setDrag(null);
-          endRest();
-          setHeld(false);
-          setHover(null);
+        onPointerCancel={(event) => {
+          pointers.current.delete(event.pointerId);
+          cancelGesture();
+        }}
+        onLostPointerCapture={(event) => {
+          pointers.current.delete(event.pointerId);
+          // After a release the gesture is gone already; this is a capture lost under a drag.
+          if (gesture.current !== null) cancelGesture();
         }}
         onPointerLeave={() => {
           endRest();
@@ -921,6 +1386,16 @@ export function TimeScroller({
                 <span className={styles.scrollerHoverWords}>{dwellWords}</span>
               )}
             </span>
+          </span>
+        )}
+        {panning && (
+          <span
+            className={styles.scrollerPanTip}
+            data-testid="pan-tip"
+            style={place(height / 2)}
+            aria-hidden="true"
+          >
+            {clock.clock(timeAt(height / 2, view, height))}
           </span>
         )}
         {onScale && (

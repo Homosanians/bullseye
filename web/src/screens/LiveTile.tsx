@@ -181,8 +181,11 @@ function describePlayback(
   state: PlaybackView['state'],
   detail: string | undefined,
   timeLabel: string | null,
+  previewing: PlaybackView['previewing'] = null,
 ): Words {
-  const label = timeLabel === null ? 'Playback' : `Playback · ${timeLabel}`;
+  // While the handle is dragged the picture is a preview of the moment, not the recording playing.
+  const word = previewing === null ? 'Playback' : 'Preview';
+  const label = timeLabel === null ? word : `${word} · ${timeLabel}`;
   switch (state) {
     case 'nothing':
       return { label, explanation: 'There is no footage after that moment.', tone: 'warning' };
@@ -477,6 +480,21 @@ export function LiveTile({
 
   const holdCanvas = useRef<HTMLCanvasElement>(null);
   const recordedVideo = stage?.recordedRef;
+  // A preview that fetches another file loses the video's picture with its source: the player
+  // tells the hold before that, and the last frame stays on this canvas until the new one is up.
+  // Written to the canvas itself, not through a render, which would come too late.
+  const previewHold = useRef<HTMLCanvasElement>(null);
+  const pictureHold = playback?.view.pictureHold;
+  useEffect(() => {
+    const canvas = previewHold.current;
+    if (!pictureHold || !canvas) return;
+    const show = (on: boolean) => {
+      if (on && holdFrame(recordedVideo?.current ?? null, canvas)) canvas.dataset.held = '';
+      else delete canvas.dataset.held;
+    };
+    show(pictureHold.on);
+    return pictureHold.subscribe(show);
+  }, [pictureHold, recordedVideo]);
   // PTZ (Live, large picture): a double-click centres the camera there while the PTZ controls are shown.
   const centering = useRef<((point: { x: number; y: number }) => void) | null>(null);
   const ptz = usePtz(deviceId, staged && !recording);
@@ -731,7 +749,12 @@ export function LiveTile({
   }
   const timeLabel = recordedTime === null ? null : clock.clock(recordedTime);
   const { label, explanation, tone } = stagedRecording
-    ? describePlayback(playback.view.state, playback.view.detail, timeLabel)
+    ? describePlayback(
+        playback.view.state,
+        playback.view.detail,
+        timeLabel,
+        playback.view.previewing,
+      )
     : gridRecording && state !== 'unsupported' && state !== 'held'
       ? describeGridPlayback(state, gridTile.view, timeLabel, grid?.slots.max ?? 0)
       : describe(
@@ -778,7 +801,13 @@ export function LiveTile({
   // One polite region for the whole grid says what changed, and only for the tile in use.
   const announce = grid?.announce;
   // A recording's label carries the time, which ticks: only the word is said.
-  const spoken = recording ? (label.startsWith('Playback') ? 'Playback' : label) : label;
+  const spoken = recording
+    ? label.startsWith('Playback')
+      ? 'Playback'
+      : label.startsWith('Preview')
+        ? 'Preview'
+        : label
+    : label;
   useEffect(() => {
     if (Date.now() < quietUntil.current) return;
     if (announce && figure.current?.contains(document.activeElement)) {
@@ -820,7 +849,10 @@ export function LiveTile({
         ? 'Caught up with the recording: waiting for more.'
         : null;
   const shownNote = stagedRecording
-    ? [playback.view.note, recordingNote].filter(Boolean).join(' ') || null
+    ? playback.view.previewing === 'none'
+      ? // Dragging the handle through a gap: the frame held, and nothing else to say.
+        'No recording'
+      : [playback.view.note, recordingNote].filter(Boolean).join(' ') || null
     : gridRecording
       ? null
       : noteText;
@@ -851,6 +883,7 @@ export function LiveTile({
       data-fit={fit}
       data-dim={dim ? undefined : 'off'}
       data-state={state}
+      data-preview={stagedRecording ? (playback.view.previewing ?? undefined) : undefined}
       data-mode={
         staged ? (recording ? 'playback' : 'live') : gridRecording ? 'playback' : undefined
       }
@@ -886,6 +919,14 @@ export function LiveTile({
               muted
               playsInline
               disableRemotePlayback
+            />
+          )}
+          {playback && (
+            <canvas
+              ref={previewHold}
+              className={styles.stageHold}
+              data-testid="preview-hold"
+              aria-hidden="true"
             />
           )}
           {(playback || gridShown) && (

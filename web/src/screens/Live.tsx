@@ -29,7 +29,7 @@ import type { LoadedCoverage } from './nextFootage';
 import { footageAtIn } from './gridCoverage';
 import { SharedClock, TICK_MS } from './gridClock';
 import { PlaybackControls } from './PlaybackControls';
-import { TimeCell, usePlayback, type PlaybackView } from './playback';
+import { PictureHold, TimeCell, usePlayback, type PlaybackView } from './playback';
 import { FALLBACK_FRAME_MS } from './stepping';
 import { useNeighbours } from './useNeighbours';
 import { useIdle } from './useIdle';
@@ -52,6 +52,8 @@ export function columnsFor(count: number): number {
 }
 
 const noQuality = () => undefined;
+/** The grid in Playback holds no frame: it has no preview. */
+const NO_HOLD = new PictureHold();
 
 /** Goes to another address of the app; the address is the router. */
 function go(hash: string): void {
@@ -333,6 +335,29 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
     goLiveRef.current = goLive;
   });
 
+  /**
+   * The handle of the scroller is dragged from live: its first step plays that moment, which puts
+   * the view in Playback (one step in the history, as any pick from live), and the steps after it
+   * are previews as in Playback. A drag that is cancelled goes back to live.
+   */
+  const dragFromLive = useRef(false);
+  const previewAt = (timeMs: number) => {
+    if (addressAt === null && !dragFromLive.current) {
+      dragFromLive.current = true;
+      playback.seek(timeMs);
+    } else {
+      playback.preview(timeMs);
+    }
+  };
+  const cancelPreviewAt = () => {
+    if (dragFromLive.current) {
+      dragFromLive.current = false;
+      goLive();
+    } else {
+      playback.cancelPreview();
+    }
+  };
+
   /** A moment was picked on the grid's scroller or by a step: every tile plays from there. */
   const pickGrid = (atMs: number) => {
     const target = Math.round(atMs);
@@ -352,6 +377,11 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
   /** The grid's playback as the control bar sees it: the shared clock's pause, speed and steps. */
   const gridView: PlaybackView = {
     time: gridPosition,
+    // The grid has no preview: it would be a seek of every tile at every step of a drag.
+    previewing: null,
+    pictureHold: NO_HOLD,
+    preview: () => undefined,
+    cancelPreview: () => undefined,
     state: clockStatus === 'pending' ? 'loading' : clockStatus === 'paused' ? 'paused' : 'playing',
     role: 'sub',
     paused: clockStatus === 'paused',
@@ -665,8 +695,17 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
                         playback={
                           addressAt === null ? null : { time: playback.time, at: addressAt }
                         }
-                        onPlayAt={playback.seek}
-                        onLive={goLive}
+                        onPlayAt={(timeMs) => {
+                          dragFromLive.current = false;
+                          playback.seek(timeMs);
+                        }}
+                        // A preview of the picture while the handle is dragged.
+                        onPreview={previewAt}
+                        onPreviewCancel={cancelPreviewAt}
+                        onLive={() => {
+                          dragFromLive.current = false;
+                          goLive();
+                        }}
                         neighbours={neighbours}
                         onJump={playback.jump}
                         onCoverage={setHeld}

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi, type MockInstance } from 'vitest';
 import type { RecordedSegment } from '../api/types';
+import { PREVIEW_SLOW_MS } from './previewSeeker';
 import { FakeVideo, fakeSourceClass, pieceSpan, recordedFile } from './fakes';
 import {
   AHEAD_SECONDS,
@@ -11,6 +12,8 @@ import {
   MIN_BEHIND_SECONDS,
   RecordedPlayer,
   RecordingFetchError,
+  snapToKeyframe,
+  PREVIEW_SEEKED_TIMEOUT_MS,
   TICK_MS,
   TRIM_SLACK_SECONDS,
   fetchWhole,
@@ -66,6 +69,8 @@ function setup(
     nextFootage?: (afterMs: number) => Promise<number | null>;
     listing?: (fromMs: number, toMs: number) => Promise<RecordedSegment[]>;
     limits?: { bufferBytes?: number; inHandBytes?: number };
+    holdPicture?: (on: boolean) => void;
+    holdingPicture?: boolean;
   } = {},
 ) {
   const video = new FakeVideo();
@@ -113,6 +118,8 @@ function setup(
     onNote: (note) => notes.push(note),
     onSessionLost: sessionLost,
     limits: options.limits,
+    holdPicture: options.holdPicture,
+    holdingPicture: options.holdingPicture,
   });
 
   const source = () => made.at(-1);
@@ -951,4 +958,208 @@ test('the time of the picture is exact once it is up and unknown before', async 
   expect(box.player.pictureTimeMs).toBe(T0 + 71_040);
   box.video.playTo(12.25);
   expect(box.player.pictureTimeMs).toBe(T0 + 72_250);
+});
+
+test('the keyframe a preview snaps to is the last one at or before the moment, else the moment', () => {
+  expect(snapToKeyframe([0, 2, 4, 6], 5.9)).toBe(4);
+  expect(snapToKeyframe([0, 2, 4, 6], 6)).toBe(6);
+  expect(snapToKeyframe([6, 0, 4, 2], 3.99)).toBe(2);
+  expect(snapToKeyframe([4, 6], 3)).toBe(3);
+  expect(snapToKeyframe([], 3)).toBe(3);
+});
+
+/** The preview seek of a moment in the buffer: the video seeks, and says `seeked`. */
+async function previewInBuffer(box: ReturnType<typeof setup>, timeMs: number) {
+  const landed = box.player.previewSeek(timeMs);
+  await vi.advanceTimersByTimeAsync(0);
+  box.video.emit('seeked');
+  await landed;
+}
+
+test('a preview in the buffer lands on a keyframe, paused, without fetching', async () => {
+  const box = setup(HOUR_OF_FOOTAGE);
+  void box.player.seek(T0 + 70_020);
+  await box.settle();
+  const fetched = box.fetched.length;
+  expect(box.video.paused).toBe(false);
+
+  // 15.5 s into the file; keyframes are 2 s apart: it lands on 14 s.
+  await previewInBuffer(box, T0 + 75_500);
+
+  expect(box.video.currentTime).toBe(14);
+  expect(box.video.paused).toBe(true);
+  expect(box.fetched).toHaveLength(fetched);
+  expect(box.made).toHaveLength(1);
+  // The time of the picture is the keyframe's.
+  expect(box.times.at(-1)).toBe(T0 + 74_000);
+});
+
+test('a preview uses fastSeek where the video has it', async () => {
+  const box = setup(HOUR_OF_FOOTAGE);
+  void box.player.seek(T0 + 70_020);
+  await box.settle();
+  const fastSeek = vi.fn();
+  box.video.fastSeek = fastSeek;
+  const seeks = box.video.seeks.length;
+
+  await previewInBuffer(box, T0 + 75_500);
+
+  expect(fastSeek).toHaveBeenCalledWith(14);
+  expect(box.video.seeks).toHaveLength(seeks);
+});
+
+test('a preview that is not heard back as seeked settles after a short wait', async () => {
+  const box = setup(HOUR_OF_FOOTAGE);
+  void box.player.seek(T0 + 70_020);
+  await box.settle();
+
+  let done = false;
+  void box.player.previewSeek(T0 + 75_500).then(() => {
+    done = true;
+  });
+  await vi.advanceTimersByTimeAsync(PREVIEW_SEEKED_TIMEOUT_MS - 50);
+  expect(done).toBe(false);
+  await vi.advanceTimersByTimeAsync(100);
+  expect(done).toBe(true);
+});
+
+test('the wait for a preview seek is shorter than a seek counted as slow', () => {
+  expect(PREVIEW_SEEKED_TIMEOUT_MS).toBeLessThan(PREVIEW_SLOW_MS);
+});
+
+/** A file whose first 700 bytes are there, and the rest is let in by the test, a chunk at a time. */
+function trickle() {
+  const bytes = new Uint8Array(file(60));
+  const counts = { reads: 0 };
+  let release: (chunk: Uint8Array | null) => void = () => undefined;
+  const make = (): ByteStream => {
+    let at = 0;
+    return {
+      read: () => {
+        counts.reads += 1;
+        if (at === 0) {
+          at = 700;
+          return Promise.resolve(bytes.subarray(0, 700));
+        }
+        return new Promise((resolve) => {
+          release = resolve;
+        });
+      },
+    };
+  };
+  return {
+    counts,
+    make,
+    more: () => {
+      release(bytes.subarray(700, 1400));
+    },
+  };
+}
+
+test('a preview reads no further than the first pictures, and the exact seek after it fetches the file again', async () => {
+  const { counts, make, more } = trickle();
+  const box = setup(HOUR_OF_FOOTAGE, { answer: () => Promise.resolve(make()) });
+
+  void box.player.previewSeek(T0 + 5_000);
+  await box.settle();
+  expect(box.states).toContain('playing');
+  expect(box.video.paused).toBe(true);
+  expect(counts.reads).toBe(2);
+
+  // The next chunk arrives: it is not taken, and the file is not asked for again.
+  more();
+  await box.settle();
+  expect(counts.reads).toBe(2);
+  expect(box.fetched).toHaveLength(1);
+
+  // The run holds the first pictures only: the exact seek does not trust its buffer.
+  void box.player.seek(T0 + 5_000);
+  await box.settle();
+  expect(box.fetched).toHaveLength(2);
+  expect(box.video.paused).toBe(false);
+});
+
+test('a preview within one group of pictures of the last one fetches and moves nothing', async () => {
+  const box = setup(HOUR_OF_FOOTAGE);
+  void box.player.seek(T0 + 70_020);
+  await box.settle();
+  await previewInBuffer(box, T0 + 75_500);
+  const seeks = box.video.seeks.length;
+  const fetched = box.fetched.length;
+
+  // Half a second later is the same group (2 s): it settles at once.
+  await box.player.previewSeek(T0 + 76_000);
+  expect(box.video.seeks).toHaveLength(seeks);
+  expect(box.fetched).toHaveLength(fetched);
+});
+
+test('a preview outside the buffer fetches the file, holds the last frame until the new one is up, and stays paused', async () => {
+  const hold = vi.fn();
+  const box = setup(HOUR_OF_FOOTAGE, { holdPicture: hold });
+  void box.player.seek(T0 + 70_020);
+  await box.settle();
+  const plays = box.video.plays;
+
+  const landed = box.player.previewSeek(T0 + 20 * 60 * SECOND);
+  // Told before the source goes.
+  expect(hold.mock.calls).toEqual([[true]]);
+  await box.settle();
+  await landed;
+
+  expect(hold.mock.calls).toEqual([[true], [false]]);
+  expect(box.fetched.at(-1)?.start).toBe(T0 + 20 * 60 * SECOND);
+  expect(box.video.paused).toBe(true);
+  expect(box.video.plays).toBe(plays);
+  expect(box.states.at(-1)).toBe('playing');
+});
+
+test('the exact seek after a preview plays from the released moment, in the same run when it is buffered', async () => {
+  const box = setup(HOUR_OF_FOOTAGE);
+  void box.player.seek(T0 + 70_020);
+  await box.settle();
+  await previewInBuffer(box, T0 + 75_500);
+  expect(box.video.paused).toBe(true);
+
+  await box.player.seek(T0 + 76_300);
+
+  expect(box.video.currentTime).toBeCloseTo(16.3, 6);
+  expect(box.video.paused).toBe(false);
+  expect(box.made).toHaveLength(1);
+});
+
+test('a preview is not the viewer’s pause: a viewer who had paused stays paused after the exact seek', async () => {
+  const box = setup(HOUR_OF_FOOTAGE);
+  void box.player.seek(T0 + 70_020);
+  await box.settle();
+  box.player.pause();
+
+  await previewInBuffer(box, T0 + 75_500);
+  await box.player.seek(T0 + 76_300);
+
+  expect(box.video.paused).toBe(true);
+  expect(box.player.paused).toBe(true);
+});
+
+test('a player that replaces one whose frame is held lets the frame go with its own first picture', async () => {
+  const hold = vi.fn();
+  const box = setup(HOUR_OF_FOOTAGE, { holdPicture: hold, holdingPicture: true });
+
+  void box.player.previewSeek(T0 + 20 * 60 * SECOND);
+  expect(hold).not.toHaveBeenCalled();
+  await box.settle();
+
+  expect(hold.mock.calls).toEqual([[false]]);
+  expect(box.video.paused).toBe(true);
+});
+
+test('stopping during a preview that holds the frame lets the frame go', async () => {
+  const hold = vi.fn();
+  const box = setup(HOUR_OF_FOOTAGE, { holdPicture: hold });
+  void box.player.seek(T0 + 70_020);
+  await box.settle();
+
+  void box.player.previewSeek(T0 + 20 * 60 * SECOND);
+  box.player.stop();
+
+  expect(hold.mock.calls).toEqual([[true], [false]]);
 });

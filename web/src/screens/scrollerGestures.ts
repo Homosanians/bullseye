@@ -1,0 +1,240 @@
+/*
+ * The maths of the time scroller's gestures (Task 71), as plain functions: panning the window by
+ * dragging the track, the momentum after a flick, the pinch and the Ctrl+wheel zoom, the
+ * handle's time on a moving scale and the automatic scrolling at its ends. TimeScroller draws
+ * and wires them; nothing here touches the DOM or a clock.
+ *
+ * Everything is in "along" pixels: the distance along the scale from its now end, which is down
+ * a vertical scale and left from the right end of a horizontal one. One formula then serves both.
+ */
+import { ZOOM_SPANS_MS, clampTop, clampZoom, spanOf, timeAt, type ScaleView } from './timeScale';
+
+/** A pointer that moves no more than this many pixels is a tap, not a drag (a mouse). */
+export const TAP_SLOP_MOUSE_PX = 4;
+/** A finger shakes more than a mouse does. */
+export const TAP_SLOP_TOUCH_PX = 8;
+
+export function tapSlop(pointerType: string): number {
+  return pointerType === 'mouse' ? TAP_SLOP_MOUSE_PX : TAP_SLOP_TOUCH_PX;
+}
+
+/** Whether a press that has moved `distancePx` is still a tap. */
+export function isTap(distancePx: number, pointerType: string): boolean {
+  return Math.abs(distancePx) <= tapSlop(pointerType);
+}
+
+/** A press this close (along the scale) to the playhead takes the handle. */
+export const HANDLE_REACH_MOUSE_PX = 16;
+export const HANDLE_REACH_TOUCH_PX = 24;
+
+export function takesHandle(
+  pointerAlong: number,
+  playheadAlong: number,
+  pointerType: string,
+): boolean {
+  const reach = pointerType === 'mouse' ? HANDLE_REACH_MOUSE_PX : HANDLE_REACH_TOUCH_PX;
+  return Math.abs(pointerAlong - playheadAlong) <= reach;
+}
+
+/** What the window can show: nothing later than now, and not much before the oldest footage. */
+export interface Bounds {
+  nowMs: number;
+  /** The start of the oldest footage, or null while it is not known. */
+  oldestMs: number | null;
+  /** The furthest back when the oldest footage is not known. */
+  horizonMs: number;
+}
+
+/**
+ * The top of the window kept inside the bounds: at most now, and its bottom at most a tenth of
+ * the window before the oldest footage ("plus a little").
+ */
+export function clampWindow(topMs: number, spanMs: number, bounds: Bounds): number {
+  const oldest = bounds.oldestMs ?? bounds.nowMs - bounds.horizonMs;
+  const lowest = oldest - spanMs / 10 + spanMs;
+  return clampTop(Math.max(topMs, lowest), bounds.nowMs);
+}
+
+/**
+ * The top of the window after the track is dragged from `startAlong` to `along`, the window
+ * having had `startTop` at the press: the time under the finger stays under it (1:1).
+ */
+export function panTop(
+  startTop: number,
+  startAlong: number,
+  along: number,
+  view: ScaleView,
+  heightPx: number,
+  bounds: Bounds,
+): number {
+  const span = spanOf(view);
+  return clampWindow(
+    startTop + ((along - startAlong) / Math.max(1, heightPx)) * span,
+    span,
+    bounds,
+  );
+}
+
+/** How long the velocity of a flick takes to fall to 1/e of itself. */
+export const MOMENTUM_TAU_MS = 325;
+/** Below this speed (pixels a second) a release is a stop, and a flick has ended. */
+export const MOMENTUM_MIN_PX_PER_S = 30;
+/** Samples older than this say nothing of the speed at the release. */
+export const VELOCITY_WINDOW_MS = 100;
+
+/** The speed of a finger in the last moments before it lifts. */
+export class VelocityTracker {
+  private samples: { atMs: number; along: number }[] = [];
+
+  add(atMs: number, along: number): void {
+    this.samples.push({ atMs, along });
+    while (
+      this.samples.length > 2 &&
+      atMs - (this.samples[0]?.atMs ?? atMs) > 2 * VELOCITY_WINDOW_MS
+    ) {
+      this.samples.shift();
+    }
+  }
+
+  reset(): void {
+    this.samples = [];
+  }
+
+  /**
+   * Pixels a second along the scale at `atMs`, from the samples of the last window; zero when the
+   * finger stopped before it lifted (no sample in the window), or when there is one sample only.
+   */
+  velocity(atMs: number): number {
+    const recent = this.samples.filter((sample) => atMs - sample.atMs <= VELOCITY_WINDOW_MS);
+    const first = recent[0];
+    const last = recent.at(-1);
+    if (!first || !last || last.atMs - first.atMs <= 0) return 0;
+    return ((last.along - first.along) / (last.atMs - first.atMs)) * 1000;
+  }
+}
+
+/** The distance a flick of `velocity` (pixels a second) has gone `elapsedMs` after the release. */
+export function momentumDistance(velocity: number, elapsedMs: number): number {
+  const tau = MOMENTUM_TAU_MS;
+  return ((velocity * tau) / 1000) * (1 - Math.exp(-elapsedMs / tau));
+}
+
+/** The speed of a flick `elapsedMs` after the release. */
+export function momentumSpeed(velocity: number, elapsedMs: number): number {
+  return velocity * Math.exp(-elapsedMs / MOMENTUM_TAU_MS);
+}
+
+/** Whether a flick at this speed goes on moving. */
+export function flickMoves(velocity: number): boolean {
+  return Math.abs(velocity) >= MOMENTUM_MIN_PX_PER_S;
+}
+
+/**
+ * One zoom level for a pinch: the level whose span is nearest (in ratio) to the span that the
+ * fingers' distance asks for. Moving the fingers apart (`distance` over `startDistance`) shows
+ * less time. The zoom is an index, so the pinch is stepped, not continuous.
+ */
+export function pinchZoom(startZoom: number, startDistance: number, distance: number): number {
+  if (startDistance <= 0 || distance <= 0) return clampZoom(startZoom);
+  const wanted = spanOf({ topMs: 0, zoom: startZoom }) * (startDistance / distance);
+  let best = clampZoom(startZoom);
+  let bestOff = Infinity;
+  ZOOM_SPANS_MS.forEach((span, level) => {
+    const off = Math.abs(Math.log(span / wanted));
+    if (off < bestOff) {
+      best = level;
+      bestOff = off;
+    }
+  });
+  return best;
+}
+
+/**
+ * The window at zoom level `zoom` that keeps `anchorMs` at `anchorAlong` pixels from the now end:
+ * the time under a pinch's centre (or a cursor) stays under it.
+ */
+export function zoomAround(
+  zoom: number,
+  anchorMs: number,
+  anchorAlong: number,
+  heightPx: number,
+  bounds: Bounds,
+): ScaleView {
+  const level = clampZoom(zoom);
+  const span = ZOOM_SPANS_MS[level] ?? 0;
+  const topMs = anchorMs + (anchorAlong / Math.max(1, heightPx)) * span;
+  return { zoom: level, topMs: clampWindow(topMs, span, bounds) };
+}
+
+/** A wheel with Ctrl held zooms by this many pixels of delta a level. */
+export const WHEEL_ZOOM_STEP_PX = 50;
+
+/**
+ * Ctrl+wheel as zoom steps. A trackpad pinch arrives as many small deltas, a wheel notch as one
+ * big one: the delta is summed until it makes a step. Up (a negative delta) is closer, which is
+ * a step of -1; `rest` is what is left over.
+ */
+export function wheelZoomSteps(sum: number, deltaY: number): { steps: number; rest: number } {
+  const total = sum + deltaY;
+  const whole = Math.trunc(total / WHEEL_ZOOM_STEP_PX);
+  return { steps: whole, rest: total - whole * WHEEL_ZOOM_STEP_PX };
+}
+
+/** Within this many pixels of an end of the track, a held handle scrolls the window. */
+export const EDGE_ZONE_PX = 48;
+/** The fastest the window scrolls, in pixels of the track a second, at (or past) the very end. */
+export const EDGE_MAX_PX_PER_S = 480;
+
+/**
+ * How fast the window scrolls for a handle `distancePx` from the nearest end of the track (a
+ * negative distance is past the end): nothing outside the zone, then growing with the closeness
+ * up to the limit.
+ */
+export function edgeSpeed(distancePx: number): number {
+  if (distancePx >= EDGE_ZONE_PX) return 0;
+  const closeness = Math.min(1, (EDGE_ZONE_PX - Math.max(distancePx, 0)) / EDGE_ZONE_PX);
+  return EDGE_MAX_PX_PER_S * closeness;
+}
+
+/**
+ * The window's scroll for the pointer at `rawAlong` pixels from the now end of a track
+ * `lengthPx` long: positive scrolls toward now (later), negative into the past, in pixels a
+ * second. The ends it stops at are the bounds', not this function's.
+ */
+export function edgeScroll(rawAlong: number, lengthPx: number): number {
+  const toNow = edgeSpeed(rawAlong);
+  const toPast = edgeSpeed(lengthPx - rawAlong);
+  if (toNow > toPast) return toNow;
+  return toPast === 0 ? 0 : -toPast;
+}
+
+/** The window's top after `elapsedMs` of scrolling at `speed` (pixels a second, positive later). */
+export function scrolledTop(
+  topMs: number,
+  speed: number,
+  elapsedMs: number,
+  view: ScaleView,
+  heightPx: number,
+  bounds: Bounds,
+): number {
+  const span = spanOf(view);
+  return clampWindow(
+    topMs + ((speed * elapsedMs) / 1000 / Math.max(1, heightPx)) * span,
+    span,
+    bounds,
+  );
+}
+
+/**
+ * The time the handle is at: the pointer's place on the track, along, with the offset at which
+ * the handle was taken (so that it does not jump to the finger), on the window as it is now. The
+ * window moves under a held finger, so this is read again at every frame.
+ */
+export function handleTime(
+  pointerAlong: number,
+  grabOffset: number,
+  view: ScaleView,
+  heightPx: number,
+): number {
+  return timeAt(pointerAlong + grabOffset, view, heightPx);
+}
