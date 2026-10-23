@@ -268,7 +268,8 @@ export function PtzPresets({ control }: { control: PtzControl }) {
           <Button
             variant="link"
             disabled={blocked || pending}
-            onClick={() => {
+            onClick={(event) => {
+              event.stopPropagation();
               setDialog({ kind: 'home', uses: null });
             }}
           >

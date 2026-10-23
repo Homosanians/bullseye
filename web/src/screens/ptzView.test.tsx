@@ -651,7 +651,7 @@ test('Home goes home and says so; Set as home asks, and a home that is used list
   });
 });
 
-test('the Home button sits in the middle of the pad with its tooltip, and is not in the presets panel', async () => {
+test('the Home button is a round button beside the zoom pair, not in the pad and not in the presets panel', async () => {
   await renderPtz('yard', async (client) => {
     await client.testPtz('yard', true);
   });
@@ -660,11 +660,51 @@ test('the Home button sits in the middle of the pad with its tooltip, and is not
 
   const button = screen.getByRole('button', { name: HOME_LABEL });
   expect(button).toHaveAttribute('title', 'Go to the home position');
-  expect(pad().parentElement).toContainElement(button);
   expect(pad()).not.toContainElement(button);
   expect(panel).not.toContainElement(button);
+  const lens = screen.getByRole('group', { name: 'Optical zoom' });
+  expect(button.className).toBe(
+    within(lens).getByRole('button', { name: 'Optical zoom in' }).className,
+  );
 });
 
+test('a drag that starts at the centre of the pad still moves the camera', async () => {
+  const { client } = await renderPtz('yard', async (c) => {
+    await c.testPtz('yard', true);
+  });
+  await showPtz();
+  const move = vi.spyOn(client, 'movePtz');
+  const element = sizedPad();
+
+  fireEvent.pointerDown(element, { pointerId: 1, clientX: 72, clientY: 72, button: 0 });
+  fireEvent.pointerMove(element, { pointerId: 1, clientX: 72 + 60, clientY: 72 });
+
+  await waitFor(() => {
+    expect(move).toHaveBeenCalled();
+  });
+  expect(move.mock.calls.at(-1)?.[1].pan).toBeGreaterThan(0);
+  fireEvent.pointerUp(element, { pointerId: 1 });
+});
+
+test('a click or double-click on Home never reaches the picture, so the camera is not centred', async () => {
+  const { client } = await renderPtz('yard', async (c) => {
+    await c.testPtz('yard', true);
+  });
+  const user = await showPtz();
+  const center = vi.spyOn(client, 'centerPtz');
+  const goHome = vi.spyOn(client, 'goPtzHome');
+  const region = screen.getByRole('group', { name: /^Picture of Yard/ });
+  region.getBoundingClientRect = () => new DOMRect(0, 0, 800, 450);
+  const button = screen.getByRole('button', { name: HOME_LABEL });
+
+  fireEvent.doubleClick(button, { clientX: 600, clientY: 225 });
+  await user.click(button);
+
+  await waitFor(() => {
+    expect(goHome).toHaveBeenCalled();
+  });
+  expect(center).not.toHaveBeenCalled();
+});
 test('a camera with a fixed home has the Home button and no way to set it', async () => {
   await renderPtz('yard', (client) =>
     capsWith(client, { zoom: true, presets: true, goHome: true, setHome: false }),
@@ -693,7 +733,7 @@ test('a camera without a home has no Home button and no way to set one', async (
   expect(goHome).not.toHaveBeenCalled();
 });
 
-test('H goes home while the pad has the focus, once however long it is held, and not while the pad is off', async () => {
+test('H goes home from anywhere in the controls, once however long it is held, and not while the controls are off', async () => {
   const { client } = await renderPtz('yard', async (c) => {
     await c.testPtz('yard', true);
   });
@@ -706,13 +746,35 @@ test('H goes home while the pad has the focus, once however long it is held, and
 
   await user.keyboard('h');
   await waitFor(() => {
-    expect(goHome).toHaveBeenCalledWith('yard');
+    expect(goHome).toHaveBeenCalledTimes(1);
   });
   fireEvent.keyDown(pad(), { key: 'H', repeat: true });
   expect(goHome).toHaveBeenCalledTimes(1);
   expect(move).not.toHaveBeenCalled();
-});
 
+  // With the focus on the Home button itself, after a click on it.
+  goHome.mockClear();
+  const button = screen.getByRole('button', { name: HOME_LABEL });
+  act(() => {
+    button.focus();
+  });
+  await user.keyboard('h');
+  await waitFor(() => {
+    expect(goHome).toHaveBeenCalledTimes(1);
+  });
+
+  // Someone else has the camera: the controls are off and H does nothing.
+  goHome.mockClear();
+  goHome.mockRejectedValueOnce(
+    problem(PROBLEM_PTZ_BUSY, 409, { heldBy: 'rule', retryAfterSeconds: 30 }),
+  );
+  fireEvent.keyDown(pad(), { key: 'h' });
+  await screen.findByText(BUSY_NOTICE);
+  expect(pad()).toHaveAttribute('aria-disabled', 'true');
+  goHome.mockClear();
+  fireEvent.keyDown(pad(), { key: 'h' });
+  expect(goHome).not.toHaveBeenCalled();
+});
 test('the Home button goes home, and a refusal because someone else has the camera turns the pad off', async () => {
   const { client } = await renderPtz('yard', async (c) => {
     await c.testPtz('yard', true);
