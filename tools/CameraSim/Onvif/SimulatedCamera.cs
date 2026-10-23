@@ -54,6 +54,9 @@ public sealed record SimulatedCamera(
     /// </summary>
     public string? AdvertisedHost { get; init; }
 
+    /// <summary>True for a camera that names its PTZ service on plain HTTP, port 80, on the host it was asked on, whatever scheme and port it is reached by (Dahua does).</summary>
+    public bool PtzAdvertisedOnPlainHttp { get; init; }
+
     /// <summary>True for a camera that keeps its profiles in the second media service only: GetProfiles of the first one is a SOAP fault.</summary>
     public bool RefusesFirstMediaService { get; init; }
 
@@ -298,6 +301,30 @@ public sealed record SimulatedCamera(
         [PtzFirstPort + 2] = PtzBlind,
         [PtzFirstPort + 3] = PtzHomeLies,
         [PtzFirstPort + 4] = PtzReadOnly,
+    };
+
+    /// <summary>The port of <see cref="PtzSlowHttps"/>. It does not follow the PTZ cameras' ports.</summary>
+    public const int PtzSlowHttpsPort = 8448;
+
+    /// <summary>The port of <see cref="PtzWrongAddress"/>. It does not follow the PTZ cameras' ports.</summary>
+    public const int PtzWrongAddressPort = 8449;
+
+    /// <summary>A PTZ camera over HTTPS that takes a second and a half over every request, as a Dahua can: opening a session to it takes longer than one move is allowed.</summary>
+    public static SimulatedCamera PtzSlowHttps { get; } = Cam1 with
+    {
+        Name = "Sim ptz slow https",
+        Model = "H264 PTZ Slow",
+        Ptz = new SimulatedPtz(),
+        AnswerDelay = TimeSpan.FromMilliseconds(1500),
+    };
+
+    /// <summary>A PTZ camera over HTTPS that names its PTZ service on plain HTTP, port 80, as Dahua does: the box has to use the pinned HTTPS address instead.</summary>
+    public static SimulatedCamera PtzWrongAddress { get; } = Cam1 with
+    {
+        Name = "Sim ptz wrong address",
+        Model = "H264 PTZ Address",
+        Ptz = new SimulatedPtz(),
+        PtzAdvertisedOnPlainHttp = true,
     };
 
     /// <summary>The port of <see cref="Wide"/>. It does not follow the first port.</summary>

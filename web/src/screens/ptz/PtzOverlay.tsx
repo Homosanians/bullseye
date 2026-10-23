@@ -1,11 +1,12 @@
 /* eslint-disable jsx-a11y/no-noninteractive-element-interactions -- the pad is an application region: pointer and keys are its job */
-import { ListChecks, Minus, Plus } from 'lucide-react';
+import { ListChecks, Minus, Plus, TriangleAlert } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { Icon } from '../../components/Icon';
 import { Status } from '../../components/Status';
 import { PHONE_QUERY, useMediaQuery } from '../../components/useMediaQuery';
 import { keyVelocity, knobOffset, padVelocity, zoomKeyVelocity, ZOOM_SPEED } from './ptzMath';
 import styles from './ptz.module.css';
+import { CENTRE_HINT, PHONE_CENTRE_HINT, UNREACHABLE_LABEL } from './ptzText';
 import type { PtzControl } from './usePtz';
 
 /** On a phone the controls fade after this long without use, and come back with a tap. */
@@ -20,7 +21,15 @@ const ARROWS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
  * Stop. The arrow keys do the same while it has the focus (pressed is held, released is Stop), and `+` and `-`
  * zoom the lens. The pointer ends in every way a pointer can end.
  */
-function Pad({ control, disabled }: { control: PtzControl; disabled: boolean }) {
+function Pad({
+  control,
+  disabled,
+  phone,
+}: {
+  control: PtzControl;
+  disabled: boolean;
+  phone: boolean;
+}) {
   const { hold } = control;
   const helpId = useId();
   const pad = useRef<HTMLDivElement>(null);
@@ -174,7 +183,7 @@ function Pad({ control, disabled }: { control: PtzControl; disabled: boolean }) 
       </div>
       <p id={helpId} className="sr-only">
         Hold the arrow keys to move the camera, plus and minus to zoom its lens. Letting go stops
-        it.
+        it. {phone ? PHONE_CENTRE_HINT : CENTRE_HINT}
       </p>
     </div>
   );
@@ -269,12 +278,12 @@ export interface PtzOverlayProps {
  * use; the small PTZ button that is left brings it back.
  */
 export function PtzOverlay({ control, panelOpen, onTogglePanel }: PtzOverlayProps) {
-  const { offer, blocked, notice } = control;
+  const { offer, blocked, notice, unreachable } = control;
   const phone = useMediaQuery(PHONE_QUERY);
   const [awake, setAwake] = useState(true);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const root = useRef<HTMLDivElement>(null);
-  /** The picture is short (a phone, a stage that is mostly bar): a smaller pad, and no hint line. */
+  /** The picture is short (a phone, a stage that is mostly bar): a smaller pad. */
   const [short, setShort] = useState(false);
   useEffect(() => {
     const stage = root.current?.parentElement;
@@ -351,15 +360,19 @@ export function PtzOverlay({ control, panelOpen, onTogglePanel }: PtzOverlayProp
       >
         {notice}
       </Status>
-      {notice === null && !short && (
-        <p className={styles.ptzTip}>
-          {phone
-            ? 'Double-tap to centre, not zoom'
-            : 'Double-click the picture to centre the camera, instead of zooming it. The magnifier is the digital zoom.'}
-        </p>
-      )}
       <div className={styles.ptzControls}>
-        <Pad control={control} disabled={blocked} />
+        <Pad control={control} disabled={blocked} phone={phone} />
+        {unreachable && (
+          // Said by the icon alone: no line of text on the picture, nothing that shakes or flashes.
+          <span
+            className={styles.ptzUnreachable}
+            role="img"
+            aria-label={UNREACHABLE_LABEL}
+            title={UNREACHABLE_LABEL}
+          >
+            <Icon icon={TriangleAlert} />
+          </span>
+        )}
         {offer.zoom && (
           <div className={styles.ptzLensPair} role="group" aria-label="Optical zoom">
             <ZoomButton control={control} direction={1} disabled={blocked} />

@@ -55,8 +55,11 @@ public sealed class PtzOptions
     /// <summary>How long after a move's own timeout the camera is told to stop if no newer move came: a lost client must never leave a camera moving.</summary>
     public TimeSpan WatchdogGrace { get; init; } = TimeSpan.FromMilliseconds(250);
 
-    /// <summary>The longest one send to a camera (a move or a stop) may take. A send that takes longer is given up on and counts as sent: the camera may be moving.</summary>
-    public TimeSpan SendTimeout { get; init; } = TimeSpan.FromSeconds(2);
+    /// <summary>The longest one move sent to a camera over an open session may take. A send that takes longer is given up on and counts as sent: the camera may be moving.</summary>
+    public TimeSpan SendTimeout { get; init; } = TimeSpan.FromSeconds(3);
+
+    /// <summary>The longest one stop may take. Shorter than a move's: a lost client's camera is stopped within a move's limit and a stop's (5.5 s), not counting the opening of a session, which has its own limit.</summary>
+    public TimeSpan StopSendTimeout { get; init; } = TimeSpan.FromSeconds(2.5);
 
     /// <summary>How often a camera that may be moving is looked at, to see whether its time is up.</summary>
     public TimeSpan TickInterval { get; init; } = TimeSpan.FromMilliseconds(250);
@@ -71,7 +74,10 @@ public sealed class PtzOptions
     public TimeSpan DisposeBound { get; init; } = TimeSpan.FromSeconds(5);
 
     /// <summary>The longest pause before a stop that failed is tried again.</summary>
-    public TimeSpan StopBackoffMax { get; init; } = TimeSpan.FromSeconds(1);
+    public TimeSpan StopBackoffMax { get; init; } = TimeSpan.FromSeconds(5);
+
+    /// <summary>How long a camera's stop may keep failing before the camera gets an alert (the health indicator): a camera that may be left moving is not a thing to log about.</summary>
+    public TimeSpan StopAlertAfter { get; init; } = TimeSpan.FromSeconds(60);
 
     /// <summary>How long a multi-step action (save, go to a preset, home, the test) waits for the one in progress on the camera before it is turned away with 409.</summary>
     public TimeSpan ScriptWait { get; init; } = TimeSpan.FromSeconds(3);
@@ -99,6 +105,23 @@ public sealed class PtzOptions
 
     /// <summary>Waits for the camera. Wall-clock by default.</summary>
     public Func<TimeSpan, CancellationToken, Task> Pause { get; init; } = (span, token) => Task.Delay(span, TimeProvider.System, token);
+}
+
+/// <summary>
+/// The cameras whose stop has failed for longer than <see cref="PtzOptions.StopAlertAfter"/>, and since when. The health report reads it; a camera's
+/// actor raises and clears its own entry.
+/// </summary>
+public sealed class PtzStopAlerts
+{
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, DateTimeOffset> _since = new(StringComparer.Ordinal);
+
+    public void Raise(string cameraId, DateTimeOffset since) => _since.TryAdd(cameraId, since);
+
+    public void Clear(string cameraId) => _since.TryRemove(cameraId, out _);
+
+    /// <summary>The cameras whose stop is failing, with the time the failures began.</summary>
+    public IReadOnlyList<(string CameraId, DateTimeOffset Since)> Current() =>
+        [.. _since.Select(pair => (pair.Key, pair.Value)).OrderBy(item => item.Key, StringComparer.Ordinal)];
 }
 
 /// <summary>A PTZ request that is answered with a problem: the status, the type, and the words, in this box's own.</summary>
@@ -154,7 +177,8 @@ public sealed class PtzSessions(PtzConnect connect, TimeProvider time, PtzOption
 {
     private readonly Lock _gate = new();
     private readonly Dictionary<string, Entry> _sessions = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, SemaphoreSlim> _opening = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Opening> _opening = new(StringComparer.Ordinal);
+    private bool _disposed;
 
     private sealed class Entry(OpenedPtz opened, string fingerprint, DateTimeOffset lastUsed)
     {
@@ -165,51 +189,114 @@ public sealed class PtzSessions(PtzConnect connect, TimeProvider time, PtzOption
         public DateTimeOffset LastUsed { get; set; } = lastUsed;
     }
 
-    /// <summary>The open PTZ of a camera, opened now if need be; null when the camera has none.</summary>
+    /// <summary>
+    /// The open PTZ of a camera, opened now if need be; null when the camera has none. The opening belongs to the camera, not to the call that
+    /// asked for it: a caller that stops waiting (its send timed out) leaves the opening to finish within the call limit and be kept, so a camera
+    /// that takes longer than one send to log in is connected to once, and not again and again from the start.
+    /// </summary>
     public async Task<IPtz?> GetAsync(string cameraId, PtzTarget target, CancellationToken cancellationToken)
     {
         string fingerprint = target.Fingerprint();
-        if (TryTake(cameraId, fingerprint) is { } kept)
+        while (true)
         {
-            return kept;
-        }
-
-        SemaphoreSlim opening;
-        lock (_gate)
-        {
-            if (!_opening.TryGetValue(cameraId, out opening!))
+            if (TryTake(cameraId, fingerprint) is { } kept)
             {
-                opening = _opening[cameraId] = new SemaphoreSlim(1, 1);
-            }
-        }
-
-        await opening.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
-        {
-            if (TryTake(cameraId, fingerprint) is { } meanwhile)
-            {
-                return meanwhile;
+                return kept;
             }
 
-            using var limit = new CancellationTokenSource(options.CallLimit, time);
-            using var linked = CancellationTokenSource.CreateLinkedTokenSource(limit.Token, cancellationToken);
-            OpenedPtz? opened = await connect(target, linked.Token).ConfigureAwait(false);
-            if (opened is null)
-            {
-                return null;
-            }
-
+            Opening flight;
+            TaskCompletionSource<IPtz?>? mine = null;
             lock (_gate)
             {
-                _sessions[cameraId] = new Entry(opened, fingerprint, time.GetUtcNow());
+                if (!_opening.TryGetValue(cameraId, out Opening? current))
+                {
+                    mine = new TaskCompletionSource<IPtz?>(TaskCreationOptions.RunContinuationsAsynchronously);
+                    current = _opening[cameraId] = new Opening(fingerprint, mine.Task);
+                }
+
+                flight = current;
             }
 
-            return opened.Ptz;
+            if (mine is not null)
+            {
+                _ = OpenAsync(cameraId, target, fingerprint, flight, mine);
+            }
+
+            if (flight.Fingerprint == fingerprint)
+            {
+                return await flight.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+            }
+
+            // Another login or address is being opened for this camera: wait for it to end, then look again.
+            try
+            {
+                await flight.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception error) when (error is not OperationCanceledException)
+            {
+                // Its own callers are told; this one opens its own.
+            }
+        }
+    }
+
+    private async Task OpenAsync(string cameraId, PtzTarget target, string fingerprint, Opening flight, TaskCompletionSource<IPtz?> result)
+    {
+        try
+        {
+            using var limit = new CancellationTokenSource(options.CallLimit, time);
+            OpenedPtz? opened = await connect(target, limit.Token).ConfigureAwait(false);
+            if (opened is null)
+            {
+                result.TrySetResult(null);
+                return;
+            }
+
+            Entry? replaced;
+            bool gone;
+            lock (_gate)
+            {
+                gone = _disposed;
+                _sessions.Remove(cameraId, out replaced);
+                if (!gone)
+                {
+                    _sessions[cameraId] = new Entry(opened, fingerprint, time.GetUtcNow());
+                }
+            }
+
+            replaced?.Opened.Dispose();
+            if (gone)
+            {
+                opened.Dispose();
+                result.TrySetResult(null);
+                return;
+            }
+
+            result.TrySetResult(opened.Ptz);
+        }
+        catch (Exception error)
+        {
+            result.TrySetException(error);
+
+            // Nobody may be waiting any more (the sends that asked gave up): the failure is still looked at, so it is not an unobserved one.
+            _ = result.Task.Exception;
         }
         finally
         {
-            opening.Release();
+            lock (_gate)
+            {
+                if (_opening.TryGetValue(cameraId, out Opening? current) && ReferenceEquals(current, flight))
+                {
+                    _opening.Remove(cameraId);
+                }
+            }
         }
+    }
+
+    private sealed class Opening(string fingerprint, Task<IPtz?> task)
+    {
+        public string Fingerprint { get; } = fingerprint;
+
+        public Task<IPtz?> Task { get; } = task;
     }
 
     /// <summary>Closes the sessions that have been idle too long. Called on a tick, so a camera nobody drives any more does not keep a connection.</summary>
@@ -266,6 +353,7 @@ public sealed class PtzSessions(PtzConnect connect, TimeProvider time, PtzOption
         Entry[] all;
         lock (_gate)
         {
+            _disposed = true;
             all = [.. _sessions.Values];
             _sessions.Clear();
         }

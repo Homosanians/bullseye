@@ -35,15 +35,15 @@
   display: none;
 }
 
-.ptzTip {
-  margin: 0;
-  max-width: 16rem;
-  padding: var(--space-1) var(--space-2);
-  border-radius: var(--radius-control);
-  background: color-mix(in srgb, var(--color-surface-inverse) 62%, transparent);
-  color: var(--color-text-on-inverse);
-  font-size: var(--font-size-sm);
-  line-height: var(--line-height-sm);
+/* The camera does not answer: a small warning mark beside the pad. Its words are its tooltip and its name; it does not move. */
+.ptzUnreachable {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-1);
+  border-radius: var(--radius-round);
+  background: var(--color-surface-inverse);
+  color: var(--color-status-warning);
 }
 
 .ptzNotice {

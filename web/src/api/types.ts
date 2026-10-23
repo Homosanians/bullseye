@@ -941,6 +941,7 @@ export const ALERT_KINDS = [
   'retention-target-not-met',
   'camera-certificate-changed',
   'camera-certificate-untrusted',
+  'ptz-stop-failing',
   'disk-too-slow',
   'storage-failing',
   'stream-stopped',

@@ -55,6 +55,32 @@ internal static class OnvifSim
     public static Uri PtzDeviceService(int camera) =>
         new UriBuilder(First) { Port = int.Parse(Setting("BULLSEYE_CAMERASIM_PTZ_PORT", "8596"), CultureInfo.InvariantCulture) + camera, Path = "/onvif/device_service" }.Uri;
 
+    /// <summary>The PTZ camera over HTTPS that takes 1.5 s over every request, at <c>BULLSEYE_CAMERASIM_PTZ_SLOW_PORT</c> (default 8605).</summary>
+    public static Uri PtzSlowHttpsDeviceService { get; } =
+        new UriBuilder(First) { Scheme = Uri.UriSchemeHttps, Port = int.Parse(Setting("BULLSEYE_CAMERASIM_PTZ_SLOW_PORT", "8605"), CultureInfo.InvariantCulture), Path = "/onvif/device_service" }.Uri;
+
+    /// <summary>The PTZ camera over HTTPS that names its PTZ service on plain HTTP, port 80, at <c>BULLSEYE_CAMERASIM_PTZ_ADDRESS_PORT</c> (default 8606).</summary>
+    public static Uri PtzWrongAddressDeviceService { get; } =
+        new UriBuilder(First) { Scheme = Uri.UriSchemeHttps, Port = int.Parse(Setting("BULLSEYE_CAMERASIM_PTZ_ADDRESS_PORT", "8606"), CultureInfo.InvariantCulture), Path = "/onvif/device_service" }.Uri;
+
+    /// <summary>A client that takes the simulator's own self-signed certificate (tools/CameraSim/Onvif/SimulatedCertificates.cs) and no other.</summary>
+    public static HttpClient SimulatorClient(TimeSpan timeout) =>
+        new(new SocketsHttpHandler
+        {
+            SslOptions = { RemoteCertificateValidationCallback = (_, certificate, _, _) => certificate?.Subject == "CN=CameraSim HTTPS camera, O=CameraSim" },
+        })
+        {
+            Timeout = timeout,
+        };
+
+    /// <summary>Puts the HTTPS PTZ camera at <paramref name="deviceService"/> back as it was at the simulator's start.</summary>
+    public static async Task ResetPtzAsync(Uri deviceService)
+    {
+        using HttpClient http = SimulatorClient(TimeSpan.FromSeconds(10));
+        using HttpResponseMessage reply = await http.PostAsync(new Uri(deviceService, "/camerasim/ptz-reset"), content: null);
+        reply.EnsureSuccessStatusCode();
+    }
+
     /// <summary>Puts a PTZ camera's head, presets and home back as they were at the simulator's start.</summary>
     public static async Task ResetPtzAsync(int camera)
     {

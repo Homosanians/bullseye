@@ -26,6 +26,24 @@ public partial class HealthApiTests
         health.GetProperty("alerts").EnumerateArray().Select(alert => (alert.GetProperty("kind").GetString(), alert.GetProperty("cameraId").GetString(), alert.GetProperty("severity").GetString()));
 
     [Fact]
+    public async Task A_camera_whose_ptz_stop_keeps_failing_has_a_warning_that_goes_when_the_stop_goes_through()
+    {
+        await using ControlHostFixture host = await SignedInAsync();
+        MediaLinkTests.AddCamera(host, "gate");
+        await host.SyncAsync();
+        var stops = host.Services.GetRequiredService<Bullseye.Control.Host.Ptz.PtzStopAlerts>();
+
+        Assert.DoesNotContain(Alerts(await HealthAsync(host)), alert => alert.Kind == AlertKinds.PtzStopFailing);
+        stops.Raise("gate", host.Time.GetUtcNow());
+        stops.Raise("elsewhere", host.Time.GetUtcNow());
+
+        Assert.Contains(("ptz-stop-failing", "gate", "warning"), Alerts(await HealthAsync(host)));
+        Assert.Single(Alerts(await HealthAsync(host)), alert => alert.Kind == AlertKinds.PtzStopFailing);
+        stops.Clear("gate");
+        Assert.DoesNotContain(Alerts(await HealthAsync(host)), alert => alert.Kind == AlertKinds.PtzStopFailing);
+    }
+
+    [Fact]
     public async Task Readiness_needs_no_session_and_says_only_that_the_box_and_the_media_core_answer()
     {
         await using ControlHostFixture host = await ControlHostFixture.StartAsync();

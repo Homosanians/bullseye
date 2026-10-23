@@ -287,6 +287,20 @@ public class OnvifResponderTests
             address => Assert.StartsWith($"http://{authority}/onvif/", address.Value, StringComparison.Ordinal));
     }
 
+    [Fact]
+    public void The_wrong_address_ptz_camera_names_only_its_ptz_service_on_plain_http_port_80_and_the_slow_one_is_slow()
+    {
+        var responder = new OnvifResponder(SimulatedCamera.PtzWrongAddress, _time) { Secure = true };
+
+        string services = responder.Handle(Signed(OnvifMessages.GetServices), "192.0.2.10:8449").Body;
+
+        string[] addresses = [.. System.Xml.Linq.XDocument.Parse(services).Descendants().Where(element => element.Name.LocalName == "XAddr").Select(element => element.Value)];
+        Assert.Contains("http://192.0.2.10:80/onvif/ptz", addresses);
+        Assert.Contains("https://192.0.2.10:8449/onvif/media", addresses);
+        Assert.Equal(TimeSpan.FromMilliseconds(1500), SimulatedCamera.PtzSlowHttps.AnswerDelay);
+        Assert.NotNull(SimulatedCamera.PtzSlowHttps.Ptz);
+    }
+
     [Theory]
     [InlineData("viewer", "sim-password", 0, true)]
     [InlineData("viewer", "sim-password", 29, true)]
