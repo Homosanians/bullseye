@@ -196,3 +196,28 @@ test('the answer is good for a few seconds, and a question that failed is asked 
   expect(await check()).toBe(false);
   expect(ask).toHaveBeenCalledTimes(3);
 });
+
+test('a zoomed tile takes one more place only if one is free, and no tile loses its place for it', () => {
+  const slots = new ConnectionSlots(3);
+  const seen: boolean[] = [];
+  slots.request(() => undefined);
+  slots.request(() => undefined);
+
+  const give = slots.reserve();
+  expect(give).not.toBeNull();
+  // Every place is used now: another reservation is refused, and a new tile waits.
+  expect(slots.reserve()).toBeNull();
+  slots.request((has) => seen.push(has));
+  expect(seen).toEqual([false]);
+
+  // Giving the extra place back lets the waiting tile in; giving it twice changes nothing.
+  give?.();
+  give?.();
+  expect(seen).toEqual([false, true]);
+});
+
+test('with every place used by tiles, nothing is reserved', () => {
+  const slots = new ConnectionSlots(1);
+  slots.request(() => undefined);
+  expect(slots.reserve()).toBeNull();
+});

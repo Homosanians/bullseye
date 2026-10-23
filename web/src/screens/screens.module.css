@@ -593,6 +593,19 @@
   line-height: var(--line-height-sm);
 }
 
+/*
+ * The label of a grid tile is not in the way of a pinch or a drag: a finger on the state text
+ * (on a small tablet tile it covers much of the picture) still reaches the picture. Only its
+ * link and its retry button take presses.
+ */
+.tile:not(.tileStaged) .tileCaption {
+  pointer-events: none;
+}
+
+.tile:not(.tileStaged) .tileCaption :is(a, button) {
+  pointer-events: auto;
+}
+
 .tileName {
   overflow: hidden;
   font-weight: var(--font-weight-bold);
@@ -1604,20 +1617,29 @@
 
 .tileStaged .tilePicture {
   bottom: var(--stage-bar);
-  /* At 1× the page still scrolls (phone); zoomed, a touch is the picture's. */
+}
+
+/* At 1× the page still scrolls (phone); zoomed, a touch is the picture's. */
+.tilePicture[data-zoomable] {
   touch-action: pan-y;
 }
 
-.tileStaged .tilePicture[data-zoomed] {
+.tilePicture[data-zoomable][data-zoomed] {
   cursor: grab;
   touch-action: none;
 }
 
-.tileStaged .tilePicture[data-zoomed]:active {
+.tilePicture[data-zoomable][data-zoomed]:active,
+.tilePicture[data-zoomable][data-zoomed]:active .tileOpen {
   cursor: grabbing;
 }
 
-.tileStaged .tilePicture[data-zoomed] .tileZoom {
+/* The button over a zoomed picture is the picture: it is dragged, and a click without a drag still opens. */
+.tilePicture[data-zoomed] .tileOpen {
+  cursor: grab;
+}
+
+.tilePicture[data-zoomable][data-zoomed] .tileZoom {
   /* Only while zoomed: a layer promoted at 1× is one more thing for a video overlay to get wrong. */
   will-change: transform;
 }
@@ -1773,6 +1795,62 @@
 .zoomPanel .stageButton:disabled {
   opacity: 0.4;
   cursor: default;
+}
+
+/*
+ * A zoomed tile of the grid (Task 76): the level, "LQ" and a reset in the top right corner, and
+ * the map at the bottom left (the stream switch has the bottom right) only while the tile is
+ * pointed at or holds the focus, to keep the wall clean.
+ */
+.zoomBadge {
+  position: absolute;
+  z-index: 3;
+  top: var(--space-1);
+  right: var(--space-1);
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 0 0 0 var(--space-2);
+  border-radius: var(--radius-control);
+  background: var(--color-thumb-overlay);
+  color: var(--color-text-on-inverse);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+}
+
+.zoomBadgeReset {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--size-control);
+  height: var(--size-control);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.zoomBadgeReset:hover {
+  background: rgb(255 255 255 / 15%);
+}
+
+.zoomBadgeReset:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: -2px;
+}
+
+.zoomMinimap[data-compact] {
+  right: auto;
+  bottom: var(--space-1);
+  left: var(--space-1);
+  display: none;
+}
+
+.tile:hover .zoomMinimap[data-compact],
+.tile:focus-within .zoomMinimap[data-compact] {
+  display: block;
 }
 
 /* The map of the zoomed picture, in the corner above the bar. */

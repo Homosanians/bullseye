@@ -38,6 +38,8 @@ interface Asker {
  */
 export class ConnectionSlots {
   private askers: Asker[] = [];
+  /** Places held by a heavier stream on top of a tile's own (a zoomed tile on main): see `reserve`. */
+  private reserved = 0;
 
   constructor(readonly max: number = MAX_LIVE_CONNECTIONS) {}
 
@@ -60,12 +62,33 @@ export class ConnectionSlots {
     };
   }
 
+  /**
+   * Takes one more place for a tile that plays the main stream because it is zoomed (Task 76),
+   * only if one is free: no tile loses its place for it. Null when the places are all in use.
+   * The place is given back by the returned function; tiles that ask later find one less.
+   */
+  reserve(): (() => void) | null {
+    if (this.askers.length + this.reserved >= this.max) return null;
+    this.reserved += 1;
+    let held = true;
+    return () => {
+      if (!held) return;
+      held = false;
+      this.reserved -= 1;
+      this.settle(null);
+    };
+  }
+
+  private capacity(): number {
+    return this.max - this.reserved;
+  }
+
   /** Tells every asker whose answer changed, those who lose a place first. `fresh` is told in any case. */
   private settle(fresh: Asker | null): void {
     const changed = this.askers.filter(
-      (asker, index) => asker === fresh || asker.granted !== index < this.max,
+      (asker, index) => asker === fresh || asker.granted !== index < this.capacity(),
     );
-    for (const asker of changed) asker.granted = this.askers.indexOf(asker) < this.max;
+    for (const asker of changed) asker.granted = this.askers.indexOf(asker) < this.capacity();
     for (const asker of changed) if (!asker.granted) asker.onChange(false);
     for (const asker of changed) if (asker.granted) asker.onChange(true);
   }

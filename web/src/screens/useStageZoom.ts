@@ -17,6 +17,14 @@ export const DRAG_SLOP = 4;
 const DOUBLE_TAP_MS = 300;
 const DOUBLE_TAP_PX = 30;
 
+/**
+ * Where the picture is zoomed. The large picture takes everything: the plain wheel, double-click and
+ * double-tap, the arrow keys. A tile of the grid (Task 76) takes only what the page does not need:
+ * Ctrl+wheel and a pinch zoom, a drag pans a zoomed tile, and a click or a double-click stays what it
+ * is there (it opens the camera).
+ */
+export type ZoomPlace = 'stage' | 'grid';
+
 /** What names the picture region to a screen reader, hint included. */
 export function pictureLabel(name: string): string {
   return `Picture of ${name}. Use plus and minus to zoom, arrows to move`;
@@ -49,15 +57,21 @@ export function useStageZoom(
   centering: RefObject<((point: Point) => void) | null>,
   media: () => Size | null,
   fit: PictureFit = DEFAULT_FIT,
+  place: ZoomPlace = 'stage',
 ) {
   const [store] = useState(() => new ZoomStore());
   const picture = useRef<HTMLDivElement>(null);
   const layer = useRef<HTMLDivElement>(null);
   const mediaOf = useRef(media);
   const fitOf = useRef(fit);
+  const placeOf = useRef(place);
   useEffect(() => {
     mediaOf.current = media;
   }, [media]);
+  // Read when a gesture happens: the same tile is grid or stage in turn, and the view is kept.
+  useEffect(() => {
+    placeOf.current = place;
+  }, [place]);
   // Another fit moves the limits: the view settles inside the new ones.
   useEffect(() => {
     fitOf.current = fit;
@@ -110,6 +124,14 @@ export function useStageZoom(
     const centreOf = (a: Point, b: Point): Point => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
     const distanceOf = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
 
+    const capture = (id: number) => {
+      try {
+        region.setPointerCapture(id);
+      } catch {
+        // Not every environment can capture; the drag then ends when the pointer leaves.
+      }
+    };
+
     const startPan = (id: number, at: Point) => {
       gesture = isZoomed(store.get())
         ? { kind: 'pan', id, last: at, start: at, moved: false }
@@ -131,13 +153,12 @@ export function useStageZoom(
       if (event.pointerType === 'mouse' && event.button !== 0) return;
       const at = point(event);
       pointers.set(event.pointerId, at);
-      try {
-        region.setPointerCapture(event.pointerId);
-      } catch {
-        // Not every environment can capture; the drag then ends when the pointer leaves.
-      }
+      // A tile of the grid has a button over its picture whose click must stay its own: it takes
+      // the pointer only once a pan or a pinch begins.
+      if (placeOf.current === 'stage') capture(event.pointerId);
       const pair = two();
       if (pair) {
+        capture(event.pointerId);
         gesture = {
           kind: 'pinch',
           view: store.get(),
@@ -173,6 +194,7 @@ export function useStageZoom(
           if (Math.hypot(at.x - gesture.start.x, at.y - gesture.start.y) < DRAG_SLOP) return;
           gesture.moved = true;
           dragged = true;
+          capture(event.pointerId);
         }
         store.panBy(at.x - gesture.last.x, at.y - gesture.last.y);
         gesture.last = at;
@@ -190,6 +212,7 @@ export function useStageZoom(
       }
       // A touch that lifts without having moved or pinched is a tap.
       const wasTap =
+        placeOf.current === 'stage' &&
         event.type === 'pointerup' &&
         event.pointerType !== 'mouse' &&
         pointers.size === 0 &&
@@ -228,12 +251,23 @@ export function useStageZoom(
     };
 
     const onDoubleClick = (event: MouseEvent) => {
+      // In the grid a double-click is two clicks of the tile: nothing to add.
+      if (placeOf.current === 'grid') return;
       // A double-tap already toggled, and the browser says it again as a double-click.
       if (Date.now() - toggledAt < 600) return;
       doubled(point(event));
     };
 
+    // The grid's tile takes the wheel and the pinch over its whole face (badge, map, label and
+    // switch too), or Ctrl+wheel over them would zoom the page; the large picture only its own region.
+    const host = region.closest('figure') ?? region;
+    const mine = (event: Event) =>
+      placeOf.current === 'grid' || (event.target instanceof Node && region.contains(event.target));
+
     const onWheel = (event: WheelEvent) => {
+      if (!mine(event)) return;
+      // In the grid only Ctrl+wheel (a trackpad pinch too) zooms: a plain wheel is the page scrolling.
+      if (placeOf.current === 'grid' && !event.ctrlKey) return;
       // At 1× a plain wheel down is the page scrolling, not a zoom out (there is none to make).
       if (!isZoomed(store.get()) && !event.ctrlKey && event.deltaY > 0) return;
       event.preventDefault();
@@ -252,21 +286,30 @@ export function useStageZoom(
         : undefined;
     };
     const onGestureStart = (event: Event) => {
+      if (!mine(event)) return;
       event.preventDefault();
       gestureFrom = store.get().scale;
     };
     const onGestureChange = (event: Event) => {
+      if (!mine(event)) return;
       event.preventDefault();
       const scale = (event as Event & { scale?: number }).scale;
       if (typeof scale !== 'number') return;
       store.zoomAt(gestureFrom * scale, gesturePoint(event));
     };
     const onGestureEnd = (event: Event) => {
+      if (!mine(event)) return;
       event.preventDefault();
     };
 
     const onKey = (event: KeyboardEvent) => {
-      if (event.target !== region || event.ctrlKey || event.metaKey || event.altKey) return;
+      // The grid's tile holds the focus on the button over its picture.
+      const onTile =
+        event.target === region ||
+        (placeOf.current === 'grid' &&
+          event.target instanceof Element &&
+          event.target.hasAttribute('data-open'));
+      if (!onTile || event.ctrlKey || event.metaKey || event.altKey) return;
       switch (event.key) {
         case '+':
         case '=':
@@ -303,11 +346,11 @@ export function useStageZoom(
     region.addEventListener('click', onClick, true);
     region.addEventListener('dblclick', onDoubleClick);
     // Not passive: a wheel over the picture zooms it, it does not scroll the page.
-    region.addEventListener('wheel', onWheel, { passive: false });
+    host.addEventListener('wheel', onWheel, { passive: false });
     region.addEventListener('keydown', onKey);
-    region.addEventListener('gesturestart', onGestureStart);
-    region.addEventListener('gesturechange', onGestureChange);
-    region.addEventListener('gestureend', onGestureEnd);
+    host.addEventListener('gesturestart', onGestureStart);
+    host.addEventListener('gesturechange', onGestureChange);
+    host.addEventListener('gestureend', onGestureEnd);
 
     // The box or the picture changed size (full screen, a window resize, the other stream): the
     // view is kept inside the picture's new edges.
@@ -328,11 +371,11 @@ export function useStageZoom(
       region.removeEventListener('pointercancel', onUp);
       region.removeEventListener('click', onClick, true);
       region.removeEventListener('dblclick', onDoubleClick);
-      region.removeEventListener('wheel', onWheel);
+      host.removeEventListener('wheel', onWheel);
       region.removeEventListener('keydown', onKey);
-      region.removeEventListener('gesturestart', onGestureStart);
-      region.removeEventListener('gesturechange', onGestureChange);
-      region.removeEventListener('gestureend', onGestureEnd);
+      host.removeEventListener('gesturestart', onGestureStart);
+      host.removeEventListener('gesturechange', onGestureChange);
+      host.removeEventListener('gestureend', onGestureEnd);
       observer?.disconnect();
       videos.forEach((video) => {
         video.removeEventListener('resize', reclamp);

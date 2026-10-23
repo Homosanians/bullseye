@@ -127,6 +127,8 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
   const [pickedId, setPickedId] = useState<string | null>(null);
   /** The LQ/HQ choice of the one-camera view, by device id. Without one, it shows main. */
   const [quality, setQuality] = useState<Record<string, StreamRole>>({});
+  /** Tiles of the grid on main because they are zoomed (Task 76): only while the tile holds its extra place. */
+  const [zoomMain, setZoomMain] = useState<Record<string, boolean>>({});
   /** The LQ/HQ choice for recordings, apart from the live choice: Back to live keeps live's own. */
   const [recordedQuality, setRecordedQuality] = useState<Record<string, StreamRole>>({});
   /** The paused picture of the one-camera view: whose, and since when. Another camera plays. */
@@ -654,7 +656,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
                   setting,
                   stagedMode ? 'thumbnail' : 'grid',
                   roles,
-                  chosen[device.id],
+                  chosen[device.id] ?? (zoomMain[device.id] ? 'main' : undefined),
                 );
                 const staged = device.id === stagedId;
                 const stageRole = streamFor(setting, 'stage', roles, quality[device.id]);
@@ -740,6 +742,26 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
                       labels={liveSettings.labels}
                       dim={liveSettings.dim}
                       fit={liveSettings.fitOf(device.id)}
+                      zoomable={!stagedMode}
+                      // Zoomed in past 1.5× on auto, a tile on sub goes to main if the grid has a
+                      // place to spare for it (the tile says so; the live view only picks the stream).
+                      zoomUpgrade={
+                        !stagedMode &&
+                        !gridMode &&
+                        setting === 'auto' &&
+                        roles.includes('main') &&
+                        roles.includes('sub') &&
+                        gridRole === 'sub'
+                          ? () => {
+                              setZoomMain((previous) => ({ ...previous, [device.id]: true }));
+                            }
+                          : undefined
+                      }
+                      zoomRelease={() => {
+                        setZoomMain((previous) =>
+                          previous[device.id] ? { ...previous, [device.id]: false } : previous,
+                        );
+                      }}
                       onStreamChange={
                         stagedMode
                           ? undefined

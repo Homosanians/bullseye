@@ -24,12 +24,17 @@ export default defineConfig({
     // The desktop specs, as they always were.
     {
       name: 'desktop',
-      testIgnore: ['**/mobile.spec.ts', '**/tablet.spec.ts', '**/scrollerTouch.spec.ts'],
+      testIgnore: [
+        '**/mobile.spec.ts',
+        '**/tablet.spec.ts',
+        '**/scrollerTouch.spec.ts',
+        '**/gridZoomTouch.spec.ts',
+      ],
     },
     // A phone: 390 x 844, a touch screen and a phone's user agent, over the screens of the app.
     {
       name: 'mobile',
-      testMatch: ['**/mobile.spec.ts', '**/scrollerTouch.spec.ts'],
+      testMatch: ['**/mobile.spec.ts', '**/scrollerTouch.spec.ts', '**/gridZoomTouch.spec.ts'],
       use: {
         viewport: { width: 390, height: 844 },
         hasTouch: true,
@@ -42,7 +47,7 @@ export default defineConfig({
     // A tablet held upright: the same screens, still no sideways scroll.
     {
       name: 'tablet',
-      testMatch: ['**/tablet.spec.ts', '**/scrollerTouch.spec.ts'],
+      testMatch: ['**/tablet.spec.ts', '**/scrollerTouch.spec.ts', '**/gridZoomTouch.spec.ts'],
       use: { viewport: { width: 768, height: 1024 }, hasTouch: true, isMobile: true },
     },
   ],
