@@ -357,12 +357,12 @@ public static class BuiltInDefaults
         // Every camera keeps the same history, and high quality is a part of that history.
         RetentionCameraSharing = RetentionCameraSharing.EqualTime,
         RetentionQualitySplit = RetentionQualitySplit.Time,
-        // Task 52: the live view as it was before the settings: sub in the grid, main in the large view, tiles apart.
-        SeamlessTiles = false,
+        // Task 52 and Task 79: auto quality (sub in the grid, main in the large view); labels on hover, no dimming, stretched pictures and seamless tiles, as the owner chose.
+        SeamlessTiles = true,
         LiveQuality = LiveQuality.Auto,
-        LiveLabels = LiveLabels.Always,
-        DimWhenCatchingUp = true,
-        LiveFit = PictureFit.Contain,
+        LiveLabels = LiveLabels.Hover,
+        DimWhenCatchingUp = false,
+        LiveFit = PictureFit.Stretch,
         PtzReturnHomeAfter = TimeSpan.Zero,
         // Task 69: the camera's own timestamps, corrected only when its clock is found plainly off.
         Timestamps = CameraTimestamps.Auto,

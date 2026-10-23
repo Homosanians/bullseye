@@ -22,7 +22,7 @@ public class SettingsResolverTests
     private static readonly RecordedStreams[] StreamChoices = [RecordedStreams.Main, RecordedStreams.Sub, RecordedStreams.Main];
     private static readonly SlowDiskPriority[] Priorities = [SlowDiskPriority.ProtectHighQuality, SlowDiskPriority.Equal, SlowDiskPriority.ProtectHighQuality];
     private static readonly LiveQuality[] Qualities = [LiveQuality.High, LiveQuality.Low, LiveQuality.High];
-    private static readonly LiveLabels[] LabelChoices = [LiveLabels.Hover, LiveLabels.Off, LiveLabels.Hover];
+    private static readonly LiveLabels[] LabelChoices = [LiveLabels.Always, LiveLabels.Off, LiveLabels.Always];
     private static readonly PictureFit[] Fits = [PictureFit.Cover, PictureFit.Stretch, PictureFit.Cover];
     private static readonly CameraTimestamps[] Stamps = [CameraTimestamps.Camera, CameraTimestamps.Arrival, CameraTimestamps.Camera];
     private static readonly CameraTlsTrust[] Trusts = [CameraTlsTrust.RequireTrusted, CameraTlsTrust.TrustOnFirstUse, CameraTlsTrust.RequireTrusted];
@@ -65,10 +65,10 @@ public class SettingsResolverTests
         new(SettingCatalog.RetentionMaxDays, (l, n) => l with { RetentionMaxDays = 400 + n }, s => s.RetentionMaxDays, n => 400 + n),
         new(SettingCatalog.RetentionCameraSharing, (l, n) => l with { RetentionCameraSharing = Sharings[n - 1] }, s => s.RetentionCameraSharing, n => Sharings[n - 1]),
         new(SettingCatalog.RetentionQualitySplit, (l, n) => l with { RetentionQualitySplit = Splits[n - 1] }, s => s.RetentionQualitySplit, n => Splits[n - 1]),
-        new(SettingCatalog.SeamlessTiles, (l, n) => l with { SeamlessTiles = n != 2 }, s => s.SeamlessTiles, n => n != 2),
+        new(SettingCatalog.SeamlessTiles, (l, n) => l with { SeamlessTiles = n == 2 }, s => s.SeamlessTiles, n => n == 2),
         new(SettingCatalog.LiveQuality, (l, n) => l with { LiveQuality = Qualities[n - 1] }, s => s.LiveQuality, n => Qualities[n - 1]),
         new(SettingCatalog.LiveLabels, (l, n) => l with { LiveLabels = LabelChoices[n - 1] }, s => s.LiveLabels, n => LabelChoices[n - 1]),
-        new(SettingCatalog.DimWhenCatchingUp, (l, n) => l with { DimWhenCatchingUp = n == 2 }, s => s.DimWhenCatchingUp, n => n == 2),
+        new(SettingCatalog.DimWhenCatchingUp, (l, n) => l with { DimWhenCatchingUp = n != 2 }, s => s.DimWhenCatchingUp, n => n != 2),
         new(SettingCatalog.LiveFit, (l, n) => l with { LiveFit = Fits[n - 1] }, s => s.LiveFit, n => Fits[n - 1]),
         new(SettingCatalog.PtzReturnHomeAfter, (l, n) => l with { PtzReturnHomeAfter = Seconds(40 + n) }, s => s.PtzReturnHomeAfter, n => Seconds(40 + n)),
         new(SettingCatalog.Timestamps, (l, n) => l with { Timestamps = Stamps[n - 1] }, s => s.Timestamps, n => Stamps[n - 1]),
@@ -177,16 +177,16 @@ public class SettingsResolverTests
         Assert.False(d.NetworkScan);
         Assert.Equal(string.Empty, d.NetworkScanRange);
 
-        // Task 52: the live view as it was: tiles apart, sub in the grid and main in the large view.
-        Assert.False(d.SeamlessTiles);
+        // Task 52 and Task 79: tiles seamless, sub in the grid and main in the large view.
+        Assert.True(d.SeamlessTiles);
         Assert.Equal(LiveQuality.Auto, d.LiveQuality);
         Assert.Equal(TimeSpan.Zero, d.PtzReturnHomeAfter);
         Assert.Equal(CameraTimestamps.Auto, d.Timestamps);
 
-        // Task 63: labels always, dimming on, pictures fitted with bars.
-        Assert.Equal(LiveLabels.Always, d.LiveLabels);
-        Assert.True(d.DimWhenCatchingUp);
-        Assert.Equal(PictureFit.Contain, d.LiveFit);
+        // Task 63 and Task 79: labels on hover, no dimming, stretched pictures.
+        Assert.Equal(LiveLabels.Hover, d.LiveLabels);
+        Assert.False(d.DimWhenCatchingUp);
+        Assert.Equal(PictureFit.Stretch, d.LiveFit);
 
         // Nothing is switched off or added until someone does so.
         Assert.Empty(d.DisabledAlertRules);
