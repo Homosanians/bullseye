@@ -160,6 +160,9 @@ public sealed class StreamTimeline
     /// <summary>What the timeline does about its camera's clock now. May be read from any thread.</summary>
     public ClockCorrection Correction => Volatile.Read(ref _published).Value;
 
+    /// <summary>The newest fit of the camera's clock rate, for diagnostics; null before the first. May be read from any thread.</summary>
+    public ClockRateFit? LastFit => _tracker.LastFit;
+
     /// <summary>
     /// Tells the timeline that the stream starts over, as it does when the camera is
     /// connected to again: the next timestamp has nothing to do with the ones before it,

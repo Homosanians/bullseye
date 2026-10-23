@@ -63,7 +63,9 @@ public sealed class ClockRateTracker
     public double Rate { get; private set; } = 1;
 
     /// <summary>The last fit, for tests and logs; null before the first.</summary>
-    public ClockRateFit? LastFit { get; private set; }
+    public ClockRateFit? LastFit { get => Volatile.Read(ref _lastFit); private set => Volatile.Write(ref _lastFit, value); }
+
+    private ClockRateFit? _lastFit;
 
     /// <summary>Takes one frame's media time and arrival, both in seconds, and judges the rate when it is time to.</summary>
     public void Observe(double mediaSeconds, double arrivalSeconds)
@@ -96,7 +98,7 @@ public sealed class ClockRateTracker
             return;
         }
 
-        if (!_estimator.TryFit(out ClockRateFit fit))
+        if (!_estimator.TryFit(out ClockRateFit? fit))
         {
             // Not enough pairs yet (the first minute): ask again in a second, not at every frame.
             _nextTry = arrivalSeconds + 1;
@@ -138,8 +140,11 @@ public sealed class ClockRateTracker
     {
         double k = fit.Rate;
         bool sensible = double.IsFinite(k) && k is >= MinimumRate and <= MaximumRate;
+        // The halves must agree within a few percent, or within 12 % of how far the rate is from 1: a camera that is
+        // off by half its time has halves that differ by more in absolute terms than one that is right (a busy receiver's
+        // noise is of the size of the window, not of the rate), and it is the distance from 1 that matters.
         bool steady = sensible
-            && Math.Abs(fit.EarlierRate - fit.LaterRate) <= _options.SteadyShare * k
+            && Math.Abs(fit.EarlierRate - fit.LaterRate) <= Math.Max(_options.SteadyShare * k, _options.SteadyOfDifference * Math.Abs(k - 1))
             && fit.EarlierRate is >= MinimumRate and <= MaximumRate
             && fit.LaterRate is >= MinimumRate and <= MaximumRate;
         // Off means the whole window and both its halves are: one step in the arrival times (a clock that leapt, a
@@ -187,10 +192,11 @@ public sealed class ClockRateTracker
                 }
                 else
                 {
-                    // The rate moved, and the window still holds the old one: follow the newer half meanwhile.
-                    if (fit.LaterRate is >= MinimumRate and <= MaximumRate)
+                    // The halves disagree (the rate moved, or the receiver is busy): the whole window is the steadier estimate
+                    // than either half, and the rate in use follows it slowly all the same.
+                    if (sensible)
                     {
-                        Rate += (fit.LaterRate - Rate) * Smoothing;
+                        Rate += (k - Rate) * Smoothing;
                     }
 
                     CountUnsteady(fit, steady: false);

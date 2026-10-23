@@ -253,6 +253,9 @@ public sealed class StreamPipeline
     /// <summary>What is done about the camera's clock: corrected when it runs at the wrong rate, or stamped by arrival. May be read from any thread.</summary>
     public ClockCorrection ClockCorrection => _timelines.Correction;
 
+    /// <summary>The newest fit of the video clock's rate, for diagnostics; null before the first.</summary>
+    public ClockRateFit? ClockFit => _timelines.Video.LastFit;
+
     /// <summary>The stream's timelines, which outlive its sessions; for tests that stand in for the receive path.</summary>
     internal RtspStreamTimelines Timelines => _timelines;
 

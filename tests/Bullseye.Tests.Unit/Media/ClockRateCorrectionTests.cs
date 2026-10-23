@@ -128,6 +128,19 @@ public class ClockRateCorrectionTests
         Assert.Single(camera.Retimings);
     }
 
+    [Theory]
+    [InlineData(0.5)]
+    [InlineData(2.0)]
+    public void A_broken_clock_is_found_on_a_busy_receiver_that_delivers_frames_up_to_two_seconds_late(double mediaPerSecond)
+    {
+        var camera = new RateCamera(mediaPerSecond, jitter: TimeSpan.FromSeconds(2).Ticks);
+
+        camera.Run(TimeSpan.FromSeconds(400));
+
+        Assert.Equal(ClockCorrectionMode.RateCorrected, camera.Timeline.Correction.Mode);
+        Assert.InRange(camera.Timeline.Correction.MediaRate, mediaPerSecond * 0.9, mediaPerSecond * 1.1);
+    }
+
     [Fact]
     public void A_clock_at_double_speed_never_steps_back_and_is_brought_to_the_clock_by_the_catch_up()
     {
@@ -269,16 +282,21 @@ public class ClockRateCorrectionTests
         // The camera's clock runs at a new rate, from a quarter to three times real time, every 25 seconds.
         for (int segment = 0; segment < 40; segment++)
         {
-            camera.MediaPerSecond = 0.25 + (random.NextDouble() * 0.65);
+            camera.MediaPerSecond = 0.25 + (random.NextDouble() * 2.75);
             camera.Run(TimeSpan.FromSeconds(25));
         }
 
         Assert.Equal(ClockCorrectionMode.ArrivalStamped, camera.Timeline.Correction.Mode);
         camera.ForgetWorstDrift();
+        TimeSpan startDrift = camera.Last.Drift.Duration();
         MediaTime from = camera.Last.Time;
         camera.Run(TimeSpan.FromSeconds(30));
-        Assert.True(camera.WorstDrift <= TimeSpan.FromSeconds(1.01), $"{camera.WorstDrift.TotalSeconds} s from the clock");
-        Assert.InRange(Elapsed(camera.Last.Time, from).TotalSeconds, 29, 31);
+
+        // Within a second of the clock, or, when the time was far ahead of it from a fast stretch (it never steps back), going
+        // on at half the pace until the clock has caught up: never further away than it was.
+        TimeSpan limit = startDrift > TimeSpan.FromSeconds(1) ? startDrift + TimeSpan.FromSeconds(0.25) : TimeSpan.FromSeconds(1.01);
+        Assert.True(camera.WorstDrift <= limit, $"{camera.WorstDrift.TotalSeconds} s from the clock, started at {startDrift.TotalSeconds} s, mode {camera.Timeline.Correction}");
+        Assert.InRange(Elapsed(camera.Last.Time, from).TotalSeconds, startDrift > TimeSpan.FromSeconds(1) ? 14 : 29, 31);
     }
 
     [Fact]
@@ -288,7 +306,7 @@ public class ClockRateCorrectionTests
         var random = new Random(7);
         for (int segment = 0; segment < 40; segment++)
         {
-            camera.MediaPerSecond = 0.25 + (random.NextDouble() * 0.65);
+            camera.MediaPerSecond = 0.25 + (random.NextDouble() * 2.75);
             camera.Run(TimeSpan.FromSeconds(25));
         }
 

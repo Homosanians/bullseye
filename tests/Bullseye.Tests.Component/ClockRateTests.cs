@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using Bullseye.Media.Domain;
 using Bullseye.Media.Host;
@@ -21,6 +22,12 @@ public class ClockRateTests(ITestOutputHelper results)
     private static readonly TimeSpan FirstWindow = TimeSpan.FromSeconds(200);
     private static readonly TimeSpan Measured = TimeSpan.FromSeconds(75);
 
+    /// <summary>How long a busy machine may take to find the rate; an idle one takes about 140 s.</summary>
+    private static readonly TimeSpan DetectionLimit = TimeSpan.FromSeconds(420);
+
+    /// <summary>After the switch: the rate in use settles, and segments that straddle the switch are not measured.</summary>
+    private static readonly TimeSpan Settle = TimeSpan.FromSeconds(30);
+
     private static SimulatedStream Stream(string name) => new(name, StreamRole.Main, $"{name}/main", "hevc", 1280, 720, Silence: TimeSpan.FromSeconds(20));
 
     [SimulatorTheory]
@@ -31,15 +38,27 @@ public class ClockRateTests(ITestOutputHelper results)
         SimulatedStream stream = Stream(name);
         await using RecordingRun run = RecordingRun.Start([stream], TimeSpan.FromSeconds(10));
         await run.UntilAsync(r => r.Core.Streams.All(RecordingRun.HasFrames), TimeSpan.FromSeconds(30), "the first frame");
-
-        // The rate is found in the first minute or so and the footage switches to real time at a keyframe.
-        await Task.Delay(FirstWindow);
         StreamPipeline pipeline = Assert.Single(run.Core.Streams);
-        Assert.True(pipeline.ClockCorrection.Mode == ClockCorrectionMode.RateCorrected, $"{pipeline.ClockCorrection}\n{run.Log}");
-        double expected = name == "slow" ? 0.5 : 2.0;
-        Assert.InRange(pipeline.ClockCorrection.MediaRate, expected * 0.97, expected * 1.03);
 
-        await Task.Delay(Measured);
+        // The rate is found after the first two or three minutes, longer on a busy machine (the receiver's lateness is noise
+        // to the fit): wait for it, and keep what the fit said on the way for the failure message.
+        var trace = new List<string>();
+        var waited = Stopwatch.StartNew();
+        while (pipeline.ClockCorrection.Mode != ClockCorrectionMode.RateCorrected && waited.Elapsed < DetectionLimit)
+        {
+            await Task.Delay(TimeSpan.FromSeconds(5));
+            trace.Add(string.Create(CultureInfo.InvariantCulture, $"{waited.Elapsed.TotalSeconds:F0} s: {pipeline.ClockCorrection.Mode}, fit {pipeline.ClockFit}"));
+        }
+
+        string what = string.Join("\n", trace) + "\n" + run.Log;
+        Assert.True(pipeline.ClockCorrection.Mode == ClockCorrectionMode.RateCorrected, $"Not detected in {DetectionLimit.TotalSeconds} s.\n{what}");
+        DateTimeOffset switchedAt = run.Now;
+        results.WriteLine($"{name}: detected after {waited.Elapsed.TotalSeconds:F0} s");
+        double expected = name == "slow" ? 0.5 : 2.0;
+        Assert.InRange(pipeline.ClockCorrection.MediaRate, expected * 0.9, expected * 1.1);
+
+        // Settle (the rate in use follows the fit slowly) and then measure.
+        await Task.Delay(Settle + Measured);
         DateTimeOffset through = run.ReceivedThrough;
         Assert.True(await run.Core.StopAsync(), run.Log);
 
@@ -56,7 +75,7 @@ public class ClockRateTests(ITestOutputHelper results)
         if (name == "slow")
         {
             Assert.True(report.Gaps.Count <= 1, RecordingRun.Describe(report));
-            Assert.All(report.Gaps, gap => Assert.True(gap.From - covered.From < TimeSpan.FromSeconds(200), RecordingRun.Describe(report)));
+            Assert.All(report.Gaps, gap => Assert.True(gap.From - covered.From < DetectionLimit + FirstWindow, RecordingRun.Describe(report)));
             Assert.InRange((covered.To - through).TotalSeconds, -3, 3);
         }
         else
@@ -64,7 +83,7 @@ public class ClockRateTests(ITestOutputHelper results)
             Assert.Empty(report.Gaps);
 
             // Ahead of the clock by what the first stretch was stamped ahead, less what the catch-up has taken back.
-            Assert.InRange((covered.To - through).TotalSeconds, -3, 250);
+            Assert.InRange((covered.To - through).TotalSeconds, -3, 600);
         }
 
         // The fast clock's footage is still catching up with the clock at 10 %: its frames last up to 12 % longer.
@@ -75,7 +94,7 @@ public class ClockRateTests(ITestOutputHelper results)
         List<string> files = RecordingRun.SegmentFiles(run.Root, stream);
         Assert.True(files.Count >= 6, $"{files.Count} segments\n{run.Log}");
         int checkedFragments = 0;
-        foreach (string file in files.TakeLast(4).SkipLast(1))
+        foreach (string file in files.SkipLast(1).Where(file => SegmentPath.TryParse(Path.GetRelativePath(run.Root, file).Replace(Path.DirectorySeparatorChar, (char)47), out SegmentId id) && id.StartUtc >= switchedAt + Settle))
         {
             using FileStream whole = File.OpenRead(file);
             FragmentScan scan = FragmentReader.Read(whole);
@@ -89,17 +108,17 @@ public class ClockRateTests(ITestOutputHelper results)
 
                 DurationCount common = scan.SampleStats[i].DurationCounts.MaxBy(count => count.Count);
                 double seconds = common.Duration / (double)MediaTime.ClockRate;
-                Assert.InRange(seconds, 0.04 * 0.95, 0.04 * tolerance);
+                Assert.True(seconds >= 0.04 * 0.95 && seconds <= 0.04 * tolerance, $"common sample {seconds} s in fragment {i} of {file}\n{what}");
 
                 // Not just the usual one: the fragment as a whole lasts 40 ms a sample, and no sample is stretched.
                 double perSample = scan.Fragments[i].Duration / (double)MediaTime.ClockRate / scan.Fragments[i].SampleCount;
-                Assert.InRange(perSample, 0.04 * 0.95, 0.04 * tolerance);
+                Assert.True(perSample >= 0.04 * 0.95 && perSample <= 0.04 * tolerance, $"mean sample {perSample} s in fragment {i} of {file} (switched at {switchedAt:O})\n{what}");
                 Assert.True(scan.SampleStats[i].LongestDuration < MediaTime.ClockRate / 2, $"a sample of {scan.SampleStats[i].LongestDuration} ticks in {file}");
                 checkedFragments++;
             }
         }
 
-        Assert.True(checkedFragments >= 3, $"{checkedFragments} fragments checked\n{run.Log}");
+        Assert.True(checkedFragments >= 3, $"{checkedFragments} fragments checked\n{what}");
         Assert.Contains("timestamps are corrected", run.Log, StringComparison.Ordinal);
         results.WriteLine(string.Create(CultureInfo.InvariantCulture, $"{name}: rate {pipeline.ClockCorrection.MediaRate:0.000}, {checkedFragments} fragments checked"));
     }

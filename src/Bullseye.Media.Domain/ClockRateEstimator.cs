@@ -5,7 +5,7 @@ namespace Bullseye.Media.Domain;
 /// <paramref name="EarlierRate"/> and <paramref name="LaterRate"/> are the same over its older and newer half,
 /// which tell whether the rate holds still.
 /// </summary>
-public readonly record struct ClockRateFit(double Rate, double EarlierRate, double LaterRate, double SpanSeconds, int Slots);
+public sealed record ClockRateFit(double Rate, double EarlierRate, double LaterRate, double SpanSeconds, int Slots);
 
 /// <summary>
 /// Measures how fast a camera's media clock runs against the server's clock, from (media time, arrival time)
@@ -114,9 +114,9 @@ public sealed class ClockRateEstimator
     }
 
     /// <summary>The fit over the window, or false when the window does not yet hold a minute of slots or the pairs say nothing.</summary>
-    public bool TryFit(out ClockRateFit fit)
+    public bool TryFit([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out ClockRateFit? fit)
     {
-        fit = default;
+        fit = null;
         if (!_started)
         {
             return false;

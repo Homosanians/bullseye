@@ -32,7 +32,7 @@ public class ClockRateEstimatorTests
     [InlineData(0.52)]
     public void The_rate_is_real_seconds_per_media_second_over_the_window_and_over_each_half(double mediaPerSecond)
     {
-        Assert.True(Fed(130, mediaPerSecond).TryFit(out ClockRateFit fit));
+        Assert.True(Fed(130, mediaPerSecond).TryFit(out ClockRateFit? fit));
 
         Assert.Equal(1 / mediaPerSecond, fit.Rate, 3);
         Assert.Equal(1 / mediaPerSecond, fit.EarlierRate, 3);
@@ -47,7 +47,7 @@ public class ClockRateEstimatorTests
         var random = new Random(3);
         double[] lateness = [.. Enumerable.Range(0, 100_000).Select(_ => random.Next(3) == 0 ? random.NextDouble() * 2 : 0)];
 
-        Assert.True(Fed(150, 1, i => lateness[i]).TryFit(out ClockRateFit fit));
+        Assert.True(Fed(150, 1, i => lateness[i]).TryFit(out ClockRateFit? fit));
 
         Assert.InRange(fit.Rate, 0.99, 1.01);
     }
@@ -71,7 +71,7 @@ public class ClockRateEstimatorTests
             arrival += 2.6;
         }
 
-        Assert.True(estimator.TryFit(out ClockRateFit fit));
+        Assert.True(estimator.TryFit(out ClockRateFit? fit));
         Assert.InRange(fit.Rate, 0.99, 1.01);
     }
 
@@ -87,7 +87,7 @@ public class ClockRateEstimatorTests
             estimator.Add(media, arrival);
         }
 
-        Assert.True(estimator.TryFit(out ClockRateFit fit));
+        Assert.True(estimator.TryFit(out ClockRateFit? fit));
         Assert.InRange(fit.Rate, 0.99, 1.01);
     }
 

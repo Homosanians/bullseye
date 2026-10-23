@@ -16,6 +16,9 @@ public sealed record ClockRateOptions
     /// <summary>The two halves of the window must agree within this share for the rate to count as steady.</summary>
     public double SteadyShare { get; init; } = 0.03;
 
+    /// <summary>...or within this share of how far the rate is from 1 (12 %), whichever is more.</summary>
+    public double SteadyOfDifference { get; init; } = 0.12;
+
     /// <summary>The window the rate is measured over must span at least this long. At most the estimator's window (160 s).</summary>
     public TimeSpan MinimumWindow { get; init; } = TimeSpan.FromSeconds(120);
 
