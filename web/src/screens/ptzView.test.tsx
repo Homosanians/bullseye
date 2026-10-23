@@ -7,6 +7,7 @@ import { ApiError, createApiClient, type ApiClient } from '../api/client';
 import { ApiContext } from '../api/context';
 import { createMockControlPlane, type MockControlPlane } from '../api/mock';
 import {
+  PROBLEM_CAMERA_UNREACHABLE,
   PROBLEM_FORBIDDEN,
   PROBLEM_PTZ_BUSY,
   PROBLEM_PTZ_PRESET_IN_USE,
@@ -19,6 +20,7 @@ import { fakeSockets, fakeSourceClass } from '../video/fakes';
 import { RecordingsUnavailable } from '../video/recordedPlayer';
 import { Live, liveHref } from './Live';
 import { PHONE_HIDE_MS } from './ptz/PtzOverlay';
+import { UNREACHABLE_LABEL } from './ptz/ptzText';
 import { BLOCKED_POLL_MS, BUSY_NOTICE, UNAVAILABLE_NOTICE, usePtz } from './ptz/usePtz';
 
 /*
@@ -722,15 +724,21 @@ test('the choice to show PTZ is one choice for every camera, also for a tile tha
   expect(screen.getByRole('button', { name: 'yard: hidden' })).toBeInTheDocument();
 });
 
-test('while PTZ is shown the overlay says what a double-click does, and the magnifier is the digital zoom', async () => {
+test('what a double-click does is a tooltip and a description, never a line on the picture', async () => {
   await renderPtz('yard');
   await showPtz();
-  expect(screen.getByTestId('ptz-overlay')).toHaveTextContent(
-    'Double-click the picture to centre the camera, instead of zooming it. The magnifier is the digital zoom.',
-  );
-  expect(screen.getByRole('button', { name: 'PTZ' }).getAttribute('title')).toMatch(
-    /double-click on the picture centres the camera/i,
-  );
+  const hint =
+    'Double-click the picture to centre the camera, instead of zooming it. The magnifier is the digital zoom.';
+  expect(screen.getByRole('button', { name: 'PTZ' }).getAttribute('title')).toContain(hint);
+  expect(pad()).toHaveAccessibleDescription(expect.stringContaining(hint));
+  // The only place on the page that holds the words is the pad's description, which is for screen readers.
+  const holders = screen
+    .getAllByText(
+      (_, element) => element?.textContent.includes('Double-click the picture') === true,
+    )
+    .filter((element) => element.children.length === 0);
+  expect(holders).toHaveLength(1);
+  expect(holders[0]).toHaveClass('sr-only');
   expect(screen.getByRole('button', { name: 'Zoom' }).getAttribute('title')).toMatch(
     /^Digital zoom/,
   );
@@ -754,6 +762,32 @@ test('a read of the capabilities that gets no answer keeps what was read, and sa
   await screen.findByText(BUSY_NOTICE);
   expect(UNAVAILABLE_NOTICE).toMatch(/unavailable/);
   expect(pad()).toBeInTheDocument();
+});
+
+test('a camera that does not answer is a warning icon with a tooltip, not a line of text, and the icon goes when a move is taken', async () => {
+  const { client } = await renderPtz('yard');
+  await showPtz();
+  vi.spyOn(client, 'movePtz').mockRejectedValueOnce(
+    problem(PROBLEM_CAMERA_UNREACHABLE, 422, {
+      title: 'The camera does not answer',
+      detail: 'Check that it is on and on the network, then try again.',
+    }),
+  );
+  const element = sizedPad();
+  fireEvent.pointerDown(element, { pointerId: 1, clientX: 72 + 60, clientY: 72, button: 0 });
+
+  const icon = await screen.findByRole('img', { name: UNREACHABLE_LABEL });
+  expect(icon).toHaveAttribute('title', UNREACHABLE_LABEL);
+  expect(screen.getByTestId('ptz-overlay')).not.toHaveTextContent(/does not answer/i);
+  expect(screen.queryByRole('status', { name: /./ })).toBeNull();
+  expect(pad()).not.toHaveAttribute('aria-disabled');
+
+  // The next move the camera takes ends the warning.
+  fireEvent.pointerUp(element, { pointerId: 1 });
+  fireEvent.pointerDown(sizedPad(), { pointerId: 2, clientX: 72 + 60, clientY: 72, button: 0 });
+  await waitFor(() => {
+    expect(screen.queryByRole('img', { name: UNREACHABLE_LABEL })).toBeNull();
+  });
 });
 
 test('the keys of a pad forgotten when the tab is hidden: the next key moves again', async () => {

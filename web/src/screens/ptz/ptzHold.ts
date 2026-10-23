@@ -39,6 +39,7 @@ export class PtzHold {
   private generation = 0;
   /** True while a move has not answered: no second one is sent behind it. */
   private pending = false;
+  private onOk: () => void = () => undefined;
 
   constructor(
     private readonly sender: PtzSender,
@@ -49,6 +50,11 @@ export class PtzHold {
   /** Who hears of a move or a Stop that failed. */
   onFailure(handler: (error: unknown, during: 'move' | 'stop') => void): void {
     this.onError = handler;
+  }
+
+  /** Who hears of a move the camera took. */
+  onSuccess(handler: () => void): void {
+    this.onOk = handler;
   }
 
   /** True while a move is held (the camera may be moving). */
@@ -121,9 +127,12 @@ export class PtzHold {
     const settled = () => {
       this.pending = false;
     };
-    this.sender
-      .move({ ...vector, timeoutMs: MOVE_TIMEOUT_MS }, signal)
-      .then(settled, (error: unknown) => {
+    this.sender.move({ ...vector, timeoutMs: MOVE_TIMEOUT_MS }, signal).then(
+      () => {
+        settled();
+        this.onOk();
+      },
+      (error: unknown) => {
         settled();
         // A move that timed out, or one of an earlier hold, ends nothing now.
         if (signal.aborted || generation !== this.generation || !this.moving) return;
@@ -135,7 +144,8 @@ export class PtzHold {
         this.generation += 1;
         this.sendStop(true);
         this.onError(error, 'move');
-      });
+      },
+    );
     this.arm(RESEND_MS);
   }
 }
