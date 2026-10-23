@@ -206,11 +206,15 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
   const gridPosition = useMemo(() => new TimeCell(), []);
   /** The same to the whole second, for the tiles' labels: they all say the same, and rarely change. */
   const gridLabel = useMemo(() => new TimeCell(), []);
+  /** Back to live, as of the latest render: the clock calls it when it reaches now. */
+  const goLiveRef = useRef<() => void>(() => undefined);
   const writeGridCells = useCallback(() => {
     gridClock.settle();
     const position = gridClock.position();
     gridPosition.set(Math.round(position));
     gridLabel.set(Math.floor(position / 1000) * 1000);
+    // The clock has run into now (a fast rate, or a long watch): the grid is live again.
+    if (gridClock.status === 'running' && position >= Date.now()) goLiveRef.current();
   }, [gridClock, gridPosition, gridLabel]);
   // A moment was picked (or the address was opened): the clock starts there before the tiles do.
   useLayoutEffect(() => {
@@ -323,6 +327,10 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
       window.location.replace(liveHref(stagedId ?? undefined));
     }
   };
+
+  useEffect(() => {
+    goLiveRef.current = goLive;
+  });
 
   /** A moment was picked on the grid's scroller or by a step: every tile plays from there. */
   const pickGrid = (atMs: number) => {

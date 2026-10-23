@@ -16,6 +16,12 @@ export const DRIFT_MS = 300;
 export const PENDING_GRACE_MS = 3000;
 /** A tile that has just seeked is not corrected again for this long: its fetch is still on the way. */
 export const SEEK_COOLDOWN_MS = 1500;
+/** Each correction in a row doubles that wait, up to this. */
+export const MAX_COOLDOWN_MS = 10_000;
+/** A tile this long within the threshold starts again from the short wait. */
+export const BACKOFF_RESET_MS = 5000;
+/** The most corrections the whole grid makes in one tick. */
+export const MAX_CORRECTIONS_PER_TICK = 2;
 /** The most a seek is aimed ahead of the clock for what the last start cost. */
 export const MAX_LATENCY_MS = 3000;
 /** How often the clock is read: the tiles' reconciliation and the scroller's marker. */
@@ -31,7 +37,12 @@ export class SharedClock {
   private count = 0;
   private readonly listeners = new Set<() => void>();
 
-  constructor(private readonly now: () => number = Date.now) {}
+  /** The corrections of all the tiles share one budget. */
+  readonly corrections: CorrectionBudget;
+
+  constructor(private readonly now: () => number = Date.now) {
+    this.corrections = new CorrectionBudget(now);
+  }
 
   /** Changes with every pick of a moment: a tile that sees a new one starts over at it. */
   get generation(): number {
@@ -116,6 +127,60 @@ export class SharedClock {
   }
 }
 
+/**
+ * How long a tile that keeps falling behind is left alone between corrections: the cooldown
+ * doubles after each correction in a row, up to MAX_COOLDOWN_MS, and starts again after
+ * BACKOFF_RESET_MS within the threshold. A tile that cannot keep up (a decoder or a link too
+ * slow for the rate) then asks the box for a seek ever more rarely.
+ */
+export class CorrectionBackoff {
+  private strikes = 0;
+  private okSince: number | null = null;
+
+  /** The wait after the last correction. */
+  get cooldownMs(): number {
+    if (this.strikes === 0) return SEEK_COOLDOWN_MS;
+    return Math.min(SEEK_COOLDOWN_MS * 2 ** (this.strikes - 1), MAX_COOLDOWN_MS);
+  }
+
+  /** The tile was corrected. */
+  corrected(): void {
+    this.strikes += 1;
+    this.okSince = null;
+  }
+
+  /** The tile's picture is within the threshold at `nowMs`. */
+  within(nowMs: number): void {
+    this.okSince ??= nowMs;
+    if (nowMs - this.okSince >= BACKOFF_RESET_MS) this.strikes = 0;
+  }
+
+  /** The tile's picture is off by more than the threshold. */
+  off(): void {
+    this.okSince = null;
+  }
+}
+
+/** Hands out the grid's corrections: at most MAX_CORRECTIONS_PER_TICK in each tick, whichever tile asks. */
+export class CorrectionBudget {
+  private since = Number.NEGATIVE_INFINITY;
+  private used = 0;
+
+  constructor(private readonly now: () => number = Date.now) {}
+
+  /** True if the asking tile may seek now. */
+  claim(): boolean {
+    const at = this.now();
+    if (at - this.since >= TICK_MS) {
+      this.since = at;
+      this.used = 0;
+    }
+    if (this.used >= MAX_CORRECTIONS_PER_TICK) return false;
+    this.used += 1;
+    return true;
+  }
+}
+
 /** What a tile knows when it asks whether its picture is where the clock is. */
 export interface DriftInput {
   clockMs: number;
@@ -125,6 +190,8 @@ export interface DriftInput {
   playing: boolean;
   /** When the tile last seeked (a start counts), in the clock's real time; null if never. */
   lastSeekAt: number | null;
+  /** How long after that seek it is left alone; SEEK_COOLDOWN_MS unless backed off. */
+  cooldownMs?: number;
   nowMs: number;
   rate: number;
   /** What the tile's last start cost in real time. */
@@ -140,7 +207,9 @@ export interface DriftInput {
 export function driftTarget(input: DriftInput): number | null {
   const { clockMs, pictureMs, playing, lastSeekAt, nowMs, rate, latencyMs } = input;
   if (!playing || pictureMs === null) return null;
-  if (lastSeekAt !== null && nowMs - lastSeekAt < SEEK_COOLDOWN_MS) return null;
+  if (lastSeekAt !== null && nowMs - lastSeekAt < (input.cooldownMs ?? SEEK_COOLDOWN_MS)) {
+    return null;
+  }
   if (Math.abs(clockMs - pictureMs) <= DRIFT_MS * Math.max(1, rate)) return null;
   return clockMs + Math.min(Math.max(0, latencyMs), MAX_LATENCY_MS) * rate;
 }

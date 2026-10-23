@@ -372,3 +372,144 @@ test('only as many tiles play recordings as the connection places allow; the oth
   expect(screen.getByRole('figure', { name: 'gate' })).not.toHaveAttribute('data-state', 'limit');
   expect(screen.getByRole('figure', { name: 'yard' })).not.toHaveAttribute('data-state', 'limit');
 });
+
+test('the grid asks for no coverage until its scroller is touched, then once for each camera, four at a time', async () => {
+  const user = userEvent.setup();
+  vi.stubGlobal('MediaSource', fakeSourceClass().Source);
+  const sockets = fakeSockets();
+  const box = createMockControlPlane(NOW);
+  let asked = 0;
+  let inFlight = 0;
+  let peak = 0;
+  const fetch: typeof box.fetch = async (input, init) => {
+    if (!/\/devices\/[^/]+\/coverage/.test(input)) return box.fetch(input, init);
+    asked += 1;
+    inFlight += 1;
+    peak = Math.max(peak, inFlight);
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    inFlight -= 1;
+    return box.fetch(input, init);
+  };
+  render(
+    <ApiContext value={createApiClient({ fetch })}>
+      <LiveSocketContext value={sockets.create}>
+        <FetchBytesContext value={pending}>
+          <LiveRoute />
+        </FetchBytesContext>
+      </LiveSocketContext>
+    </ApiContext>,
+  );
+  await screen.findByRole('figure', { name: 'Gate' });
+
+  // Watched, not touched: the scroller is there and nothing is asked for.
+  await new Promise((resolve) => setTimeout(resolve, 900));
+  expect(asked).toBe(0);
+
+  act(() => {
+    slider().focus();
+  });
+  await user.keyboard('{ArrowDown}');
+  await waitFor(() => {
+    expect(asked).toBe(10);
+  });
+  await new Promise((resolve) => setTimeout(resolve, 600));
+  expect(asked).toBe(10);
+  expect(peak).toBeLessThanOrEqual(4);
+  expect(peak).toBeGreaterThan(1);
+
+  // A second pick inside the window held asks for nothing more.
+  await user.keyboard('{ArrowDown}');
+  await new Promise((resolve) => setTimeout(resolve, 600));
+  expect(asked).toBe(10);
+});
+
+test('a grid opened in Playback asks for the coverage at once', async () => {
+  window.location.hash = `#/live?at=${AT}`;
+  const seen: string[] = [];
+  renderGrid((path, body) => {
+    if (path.includes('/coverage')) seen.push(path);
+    return body;
+  });
+
+  await waitFor(() => {
+    expect(seen).toHaveLength(2);
+  });
+});
+
+test('a clock that runs into now takes the grid back to live', async () => {
+  const user = userEvent.setup();
+  window.location.hash = `#/live?at=${NOW - 100}`;
+  renderGrid();
+  await within(await screen.findByRole('figure', { name: 'Gate' })).findByText(/^Playback · /);
+
+  // No picture comes (the box has no files): after the grace the clock runs from the moment picked.
+  vi.setSystemTime(NOW + 4000);
+  // Two ticks of the clock (every 250 ms) see the grace over and run it.
+  await new Promise((resolve) => setTimeout(resolve, 700));
+  await user.keyboard(']');
+  await waitFor(() => {
+    expect(within(bar()).getByRole('button', { name: /^Playback speed, 2×/ })).toBeInTheDocument();
+  });
+
+  vi.setSystemTime(NOW + 9000);
+
+  await waitFor(() => {
+    expect(window.location.hash).toBe('#/live');
+  });
+  await waitFor(() => {
+    expect(tile('Gate')).not.toHaveAttribute('data-mode');
+  });
+});
+
+test('a tile with no footage joins as the clock runs into its footage', async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(NOW);
+  vi.stubGlobal('MediaSource', fakeSourceClass().Source);
+  const seek = vi.spyOn(RecordedPlayer.prototype, 'seek');
+  const box = createMockControlPlane(NOW);
+  const clock = new SharedClock();
+  clock.start(AT);
+  clock.anchor(AT);
+  const footageFrom = AT + 5000;
+  const grid = {
+    slots: new ConnectionSlots(4),
+    checkSession: () => Promise.resolve(true),
+    announce: () => undefined,
+  };
+  const play: GridTilePlayback = {
+    device: { id: 'gate', streams: [{ role: 'sub', codec: null, frameRate: null } as never] },
+    active: true,
+    at: AT,
+    clock,
+    labelTime: new TimeCell(),
+    footage: (_id, ms) => ms >= footageFrom,
+    wanted: 'sub',
+  };
+  render(
+    <ApiContext value={createApiClient({ fetch: box.fetch })}>
+      <FetchBytesContext value={pending}>
+        <LiveGridContext value={grid}>
+          <LiveTile deviceId="gate" name="Gate" stream="sub" gridPlayback={play} />
+        </LiveGridContext>
+      </FetchBytesContext>
+    </ApiContext>,
+  );
+  const figure = screen.getByRole('figure', { name: 'Gate' });
+
+  // On screen after its short delay: no footage yet, so nothing plays.
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(600);
+  });
+  expect(figure).toHaveAttribute('data-state', 'noRecording');
+  expect(seek).not.toHaveBeenCalled();
+
+  // The clock runs on, at 1×, and reaches the footage: the tile starts there, with no reload.
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(5000);
+  });
+  expect(seek).toHaveBeenCalledTimes(1);
+  const [at] = seek.mock.calls[0] as [number];
+  expect(at).toBeGreaterThanOrEqual(footageFrom);
+  expect(at).toBeLessThan(footageFrom + 1000);
+  expect(figure).not.toHaveAttribute('data-state', 'noRecording');
+});

@@ -8,7 +8,15 @@
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import type { Device, StreamRole } from '../api/types';
 import type { PlaybackState } from '../video/recordedPlayer';
-import { TICK_MS, driftTarget, footageAction, reconcile, type SharedClock } from './gridClock';
+import {
+  CorrectionBackoff,
+  DRIFT_MS,
+  TICK_MS,
+  driftTarget,
+  footageAction,
+  reconcile,
+  type SharedClock,
+} from './gridClock';
 import { usePlayback, type PlaybackView, type TimeCell } from './playback';
 import { ZoneClock } from './zoneClock';
 
@@ -69,6 +77,8 @@ export function useGridTile(grid: GridTilePlayback | undefined, running: boolean
   const waiting = useRef(false);
   /** What the last start cost in real time. */
   const latency = useRef(0);
+  /** The wait between this tile's corrections grows while it keeps falling behind. */
+  const backoff = useMemo(() => new CorrectionBackoff(), []);
 
   const startAt = (positionMs: number) => {
     const rate = latest.current.grid?.clock.rate ?? 1;
@@ -159,18 +169,31 @@ export function useGridTile(grid: GridTilePlayback | undefined, running: boolean
       if (follow.resume) shown.togglePause();
       if (follow.speed !== null) shown.setSpeed(clock.rate);
       if (clock.paused || clock.status !== 'running') return;
+      const nowMs = Date.now();
+      const picture = shown.time.value;
+      if (shown.state === 'playing' && picture !== null) {
+        if (Math.abs(position - picture) <= DRIFT_MS * Math.max(1, clock.rate)) {
+          backoff.within(nowMs);
+        } else {
+          backoff.off();
+        }
+      }
       const target = driftTarget({
         clockMs: position,
-        pictureMs: shown.time.value,
+        pictureMs: picture,
         playing: shown.state === 'playing',
         lastSeekAt: seekedAt.current,
-        nowMs: Date.now(),
+        cooldownMs: backoff.cooldownMs,
+        nowMs,
         rate: clock.rate,
         latencyMs: latency.current,
       });
-      if (target !== null) {
-        seekedAt.current = Date.now();
+      // The whole grid makes at most two corrections a tick; a tile that is refused asks again
+      // at the next one.
+      if (target !== null && clock.corrections.claim()) {
+        seekedAt.current = nowMs;
         waiting.current = true;
+        backoff.corrected();
         shown.seek(target);
       }
     };

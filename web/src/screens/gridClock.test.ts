@@ -1,5 +1,11 @@
 import { describe, expect, test, vi } from 'vitest';
 import {
+  BACKOFF_RESET_MS,
+  CorrectionBackoff,
+  CorrectionBudget,
+  MAX_COOLDOWN_MS,
+  MAX_CORRECTIONS_PER_TICK,
+  TICK_MS,
   DRIFT_MS,
   MAX_LATENCY_MS,
   PENDING_GRACE_MS,
@@ -226,5 +232,121 @@ describe('following the clock’s pause and speed', () => {
     expect(
       reconcile({ paused: false, rate: 4 }, { paused: false, speed: 1, canPause: true }).speed,
     ).toBe(4);
+  });
+});
+
+describe('the backoff of a tile that keeps falling behind', () => {
+  test('doubles the wait after each correction in a row, up to ten seconds', () => {
+    const backoff = new CorrectionBackoff();
+    const waits: number[] = [backoff.cooldownMs];
+    for (let i = 0; i < 6; i += 1) {
+      backoff.corrected();
+      waits.push(backoff.cooldownMs);
+    }
+
+    expect(waits).toEqual([
+      SEEK_COOLDOWN_MS,
+      1500,
+      3000,
+      6000,
+      MAX_COOLDOWN_MS,
+      MAX_COOLDOWN_MS,
+      MAX_COOLDOWN_MS,
+    ]);
+  });
+
+  test('starts again after five seconds within the threshold, and not before', () => {
+    const backoff = new CorrectionBackoff();
+    backoff.corrected();
+    backoff.corrected();
+    backoff.within(1000);
+    backoff.within(1000 + BACKOFF_RESET_MS - 1);
+    expect(backoff.cooldownMs).toBe(3000);
+
+    backoff.within(1000 + BACKOFF_RESET_MS);
+
+    expect(backoff.cooldownMs).toBe(SEEK_COOLDOWN_MS);
+  });
+
+  test('a stretch within the threshold that is broken by a miss does not count', () => {
+    const backoff = new CorrectionBackoff();
+    backoff.corrected();
+    backoff.corrected();
+    backoff.within(0);
+    backoff.off();
+    backoff.within(4000);
+    backoff.within(4000 + BACKOFF_RESET_MS - 1);
+
+    expect(backoff.cooldownMs).toBe(3000);
+  });
+});
+
+describe('a grid of tiles that cannot keep up', () => {
+  test('the budget lets two corrections through in a tick, and the next tick two more', () => {
+    let now = 0;
+    const budget = new CorrectionBudget(() => now);
+
+    const first = [budget.claim(), budget.claim(), budget.claim(), budget.claim()];
+    now += TICK_MS;
+    const second = [budget.claim(), budget.claim(), budget.claim()];
+
+    expect(first).toEqual([true, true, false, false]);
+    expect(second).toEqual([true, true, false]);
+    expect(MAX_CORRECTIONS_PER_TICK).toBe(2);
+  });
+
+  test('at 16× with 20 tiles whose pictures never catch up, the seeks are bounded', () => {
+    let now = 1_000_000;
+    const clock = new SharedClock(() => now);
+    clock.start(AT);
+    clock.anchor(AT);
+    clock.setRate(16);
+    const tiles = Array.from({ length: 20 }, () => ({
+      backoff: new CorrectionBackoff(),
+      seekedAt: null as number | null,
+      picture: AT,
+      seeks: 0,
+    }));
+    const perTick: number[] = [];
+    const SECONDS = 60;
+
+    for (let tick = 0; tick < (SECONDS * 1000) / TICK_MS; tick += 1) {
+      now += TICK_MS;
+      let seeks = 0;
+      for (const tile of tiles) {
+        // A picture that cannot keep up: it plays at 1× whatever the rate, and a seek lands on
+        // the clock only to fall behind again.
+        tile.picture += TICK_MS;
+        const position = clock.position();
+        if (Math.abs(position - tile.picture) <= DRIFT_MS * 16) tile.backoff.within(now);
+        else tile.backoff.off();
+        const target = driftTarget({
+          clockMs: position,
+          pictureMs: tile.picture,
+          playing: true,
+          lastSeekAt: tile.seekedAt,
+          cooldownMs: tile.backoff.cooldownMs,
+          nowMs: now,
+          rate: 16,
+          latencyMs: 0,
+        });
+        if (target !== null && clock.corrections.claim()) {
+          tile.seekedAt = now;
+          tile.backoff.corrected();
+          tile.picture = target;
+          tile.seeks += 1;
+          seeks += 1;
+        }
+      }
+      perTick.push(seeks);
+    }
+
+    expect(Math.max(...perTick)).toBeLessThanOrEqual(MAX_CORRECTIONS_PER_TICK);
+    // Backed off: a tile is corrected about every 10 s once it is at the top, not every 1.5 s.
+    for (const tile of tiles) expect(tile.seeks).toBeLessThanOrEqual(12);
+    const total = tiles.reduce((sum, tile) => sum + tile.seeks, 0);
+    expect(total).toBeLessThanOrEqual(20 * 12);
+    // Without backoff or budget it would be a seek per tile each 1.5 s: 800 in a minute.
+    expect(total).toBeLessThan(800 / 2);
   });
 });

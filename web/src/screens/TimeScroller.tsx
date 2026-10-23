@@ -11,7 +11,7 @@ import {
 } from 'react';
 import { useApi } from '../api/context';
 import type { ApiClient } from '../api/client';
-import { COVERAGE_MAX_RANGE_MS, type StreamRole } from '../api/types';
+import { COVERAGE_MAX_RANGE_MS, type Coverage, type StreamRole } from '../api/types';
 import { Icon } from '../components/Icon';
 import { coverageFailed, coverageServed } from './coverageServed';
 import { gridCoverageId, unionCoverage } from './gridCoverage';
@@ -106,6 +106,52 @@ function useHeight(element: RefObject<HTMLElement | null>, horizontal: boolean):
   return height > 0 ? height : FALLBACK_HEIGHT_PX;
 }
 
+/** The grid's scroller asks for this many cameras' coverage at once. */
+export const COVERAGE_CONCURRENCY = 4;
+/** An answer is reused this long: a camera added to the grid asks for itself only. */
+export const COVERAGE_CACHE_MS = 60_000;
+
+/** Runs `work` over `items`, at most `limit` at a time; settles each, in order, like `Promise.allSettled`. */
+async function mapLimit<T, R>(
+  items: readonly T[],
+  limit: number,
+  work: (item: T) => Promise<R>,
+): Promise<PromiseSettledResult<R>[]> {
+  const results = new Array<PromiseSettledResult<R>>(items.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const at = next;
+      next += 1;
+      const item = items[at] as T;
+      try {
+        results[at] = { status: 'fulfilled', value: await work(item) };
+      } catch (reason: unknown) {
+        results[at] = { status: 'rejected', reason };
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return results;
+}
+
+/** Answers of one camera's coverage for one window, kept for a minute; a failure is not kept. */
+export class CoverageCache {
+  private readonly entries = new Map<string, { at: number; answer: Promise<Coverage> }>();
+
+  get(key: string, fetch: () => Promise<Coverage>): Promise<Coverage> {
+    const now = Date.now();
+    const kept = this.entries.get(key);
+    if (kept && now - kept.at < COVERAGE_CACHE_MS) return kept.answer;
+    const answer = fetch();
+    this.entries.set(key, { at: now, answer });
+    answer.catch(() => {
+      if (this.entries.get(key)?.answer === answer) this.entries.delete(key);
+    });
+    return answer;
+  }
+}
+
 /** A camera the grid's scroller draws, with the streams it has. */
 export interface CameraStreams {
   id: string;
@@ -123,11 +169,14 @@ async function loadCoverage(
   cameras: readonly CameraStreams[] | undefined,
   fromMs: number,
   toMs: number,
+  cache: CoverageCache,
 ): Promise<{ value: LoadedCoverage['value']; each?: LoadedCoverage[] }> {
   const range = { from: new Date(fromMs).toISOString(), to: new Date(toMs).toISOString() };
   if (cameras === undefined) return { value: await api.getCoverage(key, range) };
-  const answers = await Promise.allSettled(
-    cameras.map((camera) => api.getCoverage(camera.id, range)),
+  const answers = await mapLimit(cameras, COVERAGE_CONCURRENCY, (camera) =>
+    cache.get(`${camera.id}|${String(fromMs)}|${String(toMs)}`, () =>
+      api.getCoverage(camera.id, range),
+    ),
   );
   const got = answers.flatMap((answer, at) =>
     answer.status === 'fulfilled' && cameras[at]
@@ -159,8 +208,10 @@ function useFootage(
   cameras: readonly CameraStreams[] | undefined,
   view: ScaleView,
   nowMs: number,
+  enabled: boolean,
 ): { loaded: LoadedCoverage | null; loading: boolean } {
   const api = useApi();
+  const cache = useRef(new CoverageCache());
   const camerasRef = useRef(cameras);
   useEffect(() => {
     camerasRef.current = cameras;
@@ -180,7 +231,7 @@ function useFootage(
   const key = `${deviceId}:${String(visibleFrom)}:${String(visibleTo)}`;
   const served = coverageServed(api);
   useEffect(() => {
-    if (!served || held) return;
+    if (!served || held || !enabled) return;
     let current = true;
     const wanted = prefetchWindow(
       { topMs: visibleTo, zoom: view.zoom },
@@ -188,7 +239,14 @@ function useFootage(
       COVERAGE_MAX_RANGE_MS,
     );
     const timer = setTimeout(() => {
-      loadCoverage(api, deviceId, camerasRef.current, wanted.fromMs, wanted.toMs).then(
+      loadCoverage(
+        api,
+        deviceId,
+        camerasRef.current,
+        wanted.fromMs,
+        wanted.toMs,
+        cache.current,
+      ).then(
         (loadedWindow) => {
           if (current) {
             setFailedFor('');
@@ -209,10 +267,10 @@ function useFootage(
     };
     // `visibleTo` and `visibleFrom` are what `key` is made of; `nowMs` only bounds the window.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [api, deviceId, served, held, visibleFrom, visibleTo, view.zoom]);
+  }, [api, deviceId, served, held, enabled, visibleFrom, visibleTo, view.zoom]);
   return {
     loaded: footage !== null && footage.deviceId === deviceId ? footage : null,
-    loading: served && !held && failedFor !== key,
+    loading: served && enabled && !held && failedFor !== key,
   };
 }
 
@@ -433,7 +491,19 @@ export function TimeScroller({
   // devices), so that the window is asked for again only when a camera is added or removed.
   const footageKey =
     cameras === undefined ? deviceId : gridCoverageId(cameras.map((camera) => camera.id));
-  const { loaded, loading } = useFootage(footageKey, cameras, view, now);
+  // The grid's scroller in live asks for no camera's coverage until it is touched (a press, a key,
+  // the wheel, the focus): a grid of many cameras that is only watched fetches nothing.
+  const [touched, setTouched] = useState(false);
+  const touch = () => {
+    if (!touched) setTouched(true);
+  };
+  const { loaded, loading } = useFootage(
+    footageKey,
+    cameras,
+    view,
+    now,
+    cameras === undefined || touched || playing,
+  );
   const qualities = useMemo(() => qualitiesOf(loaded?.value ?? null, streams), [loaded, streams]);
   const bars = loaded === null ? [] : trackBars(qualities, view, height);
   const ticks = loaded === null ? [] : lostTicks(loaded.value.drops, view, height);
@@ -585,6 +655,10 @@ export function TimeScroller({
       className={styles.scroller}
       aria-label="Time"
       data-horizontal={horizontal ? '' : undefined}
+      onPointerDownCapture={touch}
+      onKeyDownCapture={touch}
+      onWheelCapture={touch}
+      onFocusCapture={touch}
     >
       <div className={styles.scrollerHead}>
         <p className={styles.scrollerDate}>{date.format(at)}</p>
