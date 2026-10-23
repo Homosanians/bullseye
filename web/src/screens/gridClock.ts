@@ -92,6 +92,16 @@ export class SharedClock {
     }
   }
 
+  /**
+   * The clock follows a picture that is somewhere else (the large view's, with the thumbnails
+   * beside it): it stands at `positionMs` from now on, in the state it was. Not a pick, so
+   * the tiles do not start over; those that fell off it correct themselves.
+   */
+  retime(positionMs: number): void {
+    this.at = positionMs;
+    this.since = this.now();
+  }
+
   pause(): void {
     if (this.state === 'paused') return;
     this.at = this.position();

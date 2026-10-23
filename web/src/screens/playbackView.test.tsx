@@ -6,6 +6,7 @@ import { parseRoute } from '../App';
 import { createApiClient } from '../api/client';
 import { ApiContext } from '../api/context';
 import { createMockControlPlane } from '../api/mock';
+import { withoutFollow } from './withoutFollow';
 import type { Coverage } from '../api/types';
 import { sessionLost } from '../api/sessionLost';
 import { FetchBytesContext, LiveSocketContext } from '../video/context';
@@ -68,7 +69,7 @@ function renderRoute(
   vi.stubGlobal('MediaSource', fakeSourceClass().Source);
   const box = createMockControlPlane(NOW);
   const fetch: typeof box.fetch = async (input, init) => {
-    const response = await box.fetch(input, init);
+    const response = await withoutFollow(box.fetch)(input, init);
     if (!change || !response.ok) return response;
     const body: unknown = await response.json();
     return new Response(JSON.stringify(change(input, body)), {
