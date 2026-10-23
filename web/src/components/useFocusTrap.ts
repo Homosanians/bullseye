@@ -6,7 +6,21 @@ export const FOCUSABLE =
 /** The elements Tab stops at: focusable and not taken out of the order with tabindex -1. */
 function stops(element: HTMLElement): HTMLElement[] {
   return Array.from(element.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
-    (target) => target.getAttribute('tabindex') !== '-1',
+    (target) => target.getAttribute('tabindex') !== '-1' && !skippedByTab(target, element),
+  );
+}
+
+/**
+ * A radio that Tab does not stop at: in a group with a checked radio only that one is a stop (the
+ * arrow keys move within the group), so the first and last stops are the ones Tab really reaches.
+ */
+function skippedByTab(target: HTMLElement, within: HTMLElement): boolean {
+  if (!(target instanceof HTMLInputElement) || target.type !== 'radio' || target.checked) {
+    return false;
+  }
+  if (target.name === '') return false;
+  return Array.from(within.querySelectorAll<HTMLInputElement>('input[type="radio"]')).some(
+    (other) => other.name === target.name && other.checked,
   );
 }
 

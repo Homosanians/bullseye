@@ -1,5 +1,5 @@
 import { expect, test } from './fixtures';
-import { SCREENS, expectScreenFits } from './layout';
+import { SCREENS, expectNoSidewaysScroll, expectScreenFits } from './layout';
 
 /*
  * A tablet held upright, 768 x 1024 (playwright.config.ts, project `tablet`): the icon rail
@@ -54,4 +54,15 @@ test('the live grid shows two or three to a row', async ({ page }) => {
   const inFirstRow = boxes.filter((y) => y === boxes[0]).length;
   expect(inFirstRow).toBeGreaterThanOrEqual(2);
   expect(inFirstRow).toBeLessThanOrEqual(3);
+});
+
+test('the View options open as a sheet, with no sideways scroll', async ({ page }) => {
+  await page.goto('./#/live');
+  await page.getByRole('button', { name: 'View options' }).tap();
+
+  const sheet = page.getByRole('dialog', { name: 'View options' });
+  await expect(sheet).toBeVisible();
+  expect((await sheet.boundingBox())?.width).toBe(768);
+  await expectNoSidewaysScroll(page, 'live, View options');
+  expect(await sheet.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
 });

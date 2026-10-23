@@ -84,6 +84,9 @@ public static class SettingsComparison
         Live(SettingPaths.NetworkScanRange, string.Equals(before.NetworkScanRange, after.NetworkScanRange, StringComparison.Ordinal));
         Live(SettingPaths.SeamlessTiles, before.SeamlessTiles == after.SeamlessTiles);
         Live(SettingPaths.LiveQuality, before.LiveQuality == after.LiveQuality);
+        Live(SettingPaths.LiveLabels, before.LiveLabels == after.LiveLabels);
+        Live(SettingPaths.DimWhenCatchingUp, before.DimWhenCatchingUp == after.DimWhenCatchingUp);
+        Live(SettingPaths.LiveFit, before.LiveFit == after.LiveFit);
         Live(SettingPaths.PtzReturnHomeAfter, before.PtzReturnHomeAfter == after.PtzReturnHomeAfter);
         Live(SettingPaths.Timestamps, before.Timestamps == after.Timestamps);
 

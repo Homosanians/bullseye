@@ -1,5 +1,6 @@
 import { areaHref } from '../../areas';
 import { choiceText, describeValue } from '../fields';
+import { DIM_INFO, FIT_INFO, LABELS_INFO } from '../../liveOptions';
 import {
   AGE_LIMIT_INFO,
   BALANCE_INFO,
@@ -447,6 +448,49 @@ export const CATALOG: readonly CatalogEntry[] = [
       'stream',
       'load main by default',
       'bandwidth',
+    ],
+  },
+  {
+    key: 'liveview.labels',
+    card: 'general.liveview',
+    label: 'Labels',
+    help: LABELS_INFO,
+    options: ['Always', 'On hover', 'Off'],
+    keywords: [
+      'camera name',
+      'status',
+      'live',
+      'catching up',
+      'badge',
+      'hover',
+      'overlay',
+      'caption',
+    ],
+  },
+  {
+    key: 'liveview.dim_when_catching_up',
+    card: 'general.liveview',
+    label: 'Dim the picture while catching up',
+    help: DIM_INFO,
+    keywords: ['dim', 'brightness', 'frozen frame', 'held frame'],
+  },
+  {
+    key: 'liveview.fit',
+    card: 'general.liveview',
+    label: 'Picture',
+    help: FIT_INFO,
+    options: ['Fit (bars)', 'Fill (crop)', 'Stretch'],
+    keywords: [
+      'aspect ratio',
+      'letterbox',
+      'black bars',
+      'crop',
+      'cover',
+      'contain',
+      'stretch',
+      'distort',
+      'fill',
+      'object fit',
     ],
   },
   // ---------- Cameras ----------

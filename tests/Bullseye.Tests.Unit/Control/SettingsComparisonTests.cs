@@ -43,6 +43,9 @@ public class SettingsComparisonTests
         [SettingPaths.RetentionQualitySplit] = s => s with { RetentionQualitySplit = RetentionQualitySplit.Space },
         [SettingPaths.SeamlessTiles] = s => s with { SeamlessTiles = true },
         [SettingPaths.LiveQuality] = s => s with { LiveQuality = LiveQuality.Low },
+        [SettingPaths.LiveLabels] = s => s with { LiveLabels = LiveLabels.Off },
+        [SettingPaths.DimWhenCatchingUp] = s => s with { DimWhenCatchingUp = false },
+        [SettingPaths.LiveFit] = s => s with { LiveFit = PictureFit.Stretch },
         [SettingPaths.PtzReturnHomeAfter] = s => s with { PtzReturnHomeAfter = TimeSpan.FromSeconds(42) },
         [SettingPaths.Timestamps] = s => s with { Timestamps = CameraTimestamps.Camera },
     };

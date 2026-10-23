@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import {
+  DEFAULT_FIT,
   QUALITY_SCALE,
   isZoomed,
   transformOf,
   wheelFactor,
   type Point,
+  type PictureFit,
   type Size,
 } from '../video/zoom';
 import { ZoomStore } from '../video/zoomStore';
@@ -38,14 +40,24 @@ type Gesture =
  *
  * Only the box's transform is written while zooming: React does not render per wheel turn.
  */
-export function useStageZoom(enabled: boolean, media: () => Size | null) {
+export function useStageZoom(
+  enabled: boolean,
+  media: () => Size | null,
+  fit: PictureFit = DEFAULT_FIT,
+) {
   const [store] = useState(() => new ZoomStore());
   const picture = useRef<HTMLDivElement>(null);
   const layer = useRef<HTMLDivElement>(null);
   const mediaOf = useRef(media);
+  const fitOf = useRef(fit);
   useEffect(() => {
     mediaOf.current = media;
   }, [media]);
+  // Another fit moves the limits: the view settles inside the new ones.
+  useEffect(() => {
+    fitOf.current = fit;
+    store.reclamp();
+  }, [fit, store]);
 
   // The transform follows the store; the box's size and the picture's size are read from the DOM.
   useEffect(() => {
@@ -58,6 +70,7 @@ export function useStageZoom(enabled: boolean, media: () => Size | null) {
         return { width: rect.width, height: rect.height };
       },
       () => mediaOf.current(),
+      () => fitOf.current,
     );
     const apply = () => {
       const view = store.get();
