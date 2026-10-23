@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
 import {
   DEFAULT_FIT,
   QUALITY_SCALE,
@@ -42,6 +42,11 @@ type Gesture =
  */
 export function useStageZoom(
   enabled: boolean,
+  /**
+   * While it holds a function, a double-click or double-tap hands the point of the picture (0 to 1) to it
+   * instead of toggling the zoom (PTZ click-to-center).
+   */
+  centering: RefObject<((point: Point) => void) | null>,
   media: () => Size | null,
   fit: PictureFit = DEFAULT_FIT,
 ) {
@@ -109,6 +114,17 @@ export function useStageZoom(
       gesture = isZoomed(store.get())
         ? { kind: 'pan', id, last: at, start: at, moved: false }
         : { kind: 'none' };
+    };
+
+    /** A double-click or double-tap: the camera is centred there when PTZ asks for it, else the picture zooms. */
+    const doubled = (at: Point) => {
+      const center = centering.current;
+      if (!center) {
+        store.toggleAt(at);
+        return;
+      }
+      const spot = store.pictureAt(at);
+      if (spot) center(spot);
     };
 
     const onDown = (event: PointerEvent) => {
@@ -193,7 +209,7 @@ export function useStageZoom(
           now - lastTap.at <= DOUBLE_TAP_MS &&
           Math.hypot(at.x - lastTap.point.x, at.y - lastTap.point.y) <= DOUBLE_TAP_PX
         ) {
-          store.toggleAt(at);
+          doubled(at);
           toggledAt = now;
           lastTap = null;
         } else {
@@ -214,7 +230,7 @@ export function useStageZoom(
     const onDoubleClick = (event: MouseEvent) => {
       // A double-tap already toggled, and the browser says it again as a double-click.
       if (Date.now() - toggledAt < 600) return;
-      store.toggleAt(point(event));
+      doubled(point(event));
     };
 
     const onWheel = (event: WheelEvent) => {
@@ -323,7 +339,7 @@ export function useStageZoom(
       });
       store.reset();
     };
-  }, [enabled, store]);
+  }, [enabled, store, centering]);
 
   return { store, picture, layer };
 }

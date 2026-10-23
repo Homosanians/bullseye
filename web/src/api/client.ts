@@ -185,7 +185,7 @@ export interface ApiClient {
   /** What the PTZ panel may offer for a camera; `hasPtz` false is "No PTZ". */
   getPtzCapabilities(deviceId: string): Promise<PtzCapabilities>;
   /** A continuous move (resend while the control is held); all zeros is a stop. */
-  movePtz(deviceId: string, move: PtzMoveRequest): Promise<PtzAction>;
+  movePtz(deviceId: string, move: PtzMoveRequest, signal?: AbortSignal): Promise<PtzAction>;
   stopPtz(deviceId: string): Promise<PtzAction>;
   /** Brings the point clicked, `x` and `y` in 0..1 from the top left, to the middle of the picture. */
   centerPtz(deviceId: string, request: PtzCenterRequest): Promise<PtzAction>;
@@ -298,6 +298,7 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     body: ApiRoutes[Key]['request'],
     query?: Record<string, string>,
     role?: string,
+    signal?: AbortSignal,
   ): Promise<ApiRoutes[Key]['response']> {
     const [method = 'GET', template = ''] = route.split(' ');
     // A route has at most one second parameter: a stream's `{role}` or a preset's `{key}`.
@@ -316,6 +317,7 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
           ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
         },
         body: body === undefined ? undefined : JSON.stringify(body),
+        signal,
       });
     } catch (cause) {
       throw new NetworkError(cause);
@@ -475,8 +477,8 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     getPtzCapabilities(deviceId) {
       return call('GET devices/{id}/ptz/capabilities', deviceId, undefined);
     },
-    movePtz(deviceId, move) {
-      return call('POST devices/{id}/ptz/move', deviceId, move);
+    movePtz(deviceId, move, signal) {
+      return call('POST devices/{id}/ptz/move', deviceId, move, undefined, undefined, signal);
     },
     stopPtz(deviceId) {
       return call('POST devices/{id}/ptz/stop', deviceId, undefined);

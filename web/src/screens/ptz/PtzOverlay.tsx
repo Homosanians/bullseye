@@ -1,0 +1,384 @@
+/* eslint-disable jsx-a11y/no-noninteractive-element-interactions -- the pad is an application region: pointer and keys are its job */
+import { ListChecks, Minus, Plus } from 'lucide-react';
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
+import { Icon } from '../../components/Icon';
+import { Status } from '../../components/Status';
+import { PHONE_QUERY, useMediaQuery } from '../../components/useMediaQuery';
+import { keyVelocity, knobOffset, padVelocity, zoomKeyVelocity, ZOOM_SPEED } from './ptzMath';
+import styles from './ptz.module.css';
+import type { PtzControl } from './usePtz';
+
+/** On a phone the controls fade after this long without use, and come back with a tap. */
+export const PHONE_HIDE_MS = 5000;
+/** A stage lower than this is short: its overlay shrinks. */
+export const SHORT_STAGE_PX = 360;
+
+const ARROWS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
+
+/**
+ * The joystick: a round pad. A drag from its centre moves the camera, faster the further out, and lets go with a
+ * Stop. The arrow keys do the same while it has the focus (pressed is held, released is Stop), and `+` and `-`
+ * zoom the lens. The pointer ends in every way a pointer can end.
+ */
+function Pad({ control, disabled }: { control: PtzControl; disabled: boolean }) {
+  const { hold } = control;
+  const helpId = useId();
+  const pad = useRef<HTMLDivElement>(null);
+  const knob = useRef<HTMLSpanElement>(null);
+  const pointer = useRef<number | null>(null);
+  /** True while the pad holds the pointer capture: leaving the pad then ends nothing. */
+  const captured = useRef(false);
+  const keys = useRef(new Set<string>());
+  const [moving, setMoving] = useState(false);
+
+  const place = (x: number, y: number) => {
+    if (knob.current) knob.current.style.transform = `translate(${String(x)}%, ${String(y)}%)`;
+  };
+
+  const letGo = () => {
+    pointer.current = null;
+    place(0, 0);
+    setMoving(false);
+    hold.update({ pan: 0, tilt: 0 });
+  };
+
+  const steer = (event: PointerEvent<HTMLDivElement>) => {
+    const rect = pad.current?.getBoundingClientRect();
+    if (!rect) return;
+    const radius = rect.width / 2;
+    const dx = event.clientX - (rect.left + radius);
+    const dy = event.clientY - (rect.top + rect.height / 2);
+    const velocity = padVelocity(dx, dy, radius);
+    const at = knobOffset(velocity);
+    // The knob follows the thumb up to the rim; its offset is a share of the pad's own size.
+    place(at.x * 50, at.y * 50);
+    hold.update({ pan: velocity.pan, tilt: velocity.tilt });
+  };
+
+  // The tab is hidden or the page goes: the hold is released (usePtz); the pad forgets its keys and its knob too,
+  // so that the next key press starts a move again.
+  useEffect(() => {
+    const clear = () => {
+      pointer.current = null;
+      keys.current.clear();
+      place(0, 0);
+      setMoving(false);
+    };
+    const onHide = () => {
+      if (document.visibilityState === 'hidden') clear();
+    };
+    document.addEventListener('visibilitychange', onHide);
+    window.addEventListener('pagehide', clear);
+    return () => {
+      document.removeEventListener('visibilitychange', onHide);
+      window.removeEventListener('pagehide', clear);
+    };
+  }, []);
+
+  // A pad turned off (someone else has the camera) lets go of whatever it held.
+  useEffect(() => {
+    if (!disabled) return;
+    pointer.current = null;
+    keys.current.clear();
+    place(0, 0);
+  }, [disabled]);
+
+  const steerKeys = () => {
+    const velocity = keyVelocity(keys.current);
+    const at = knobOffset(velocity);
+    place(at.x * 50, at.y * 50);
+    setMoving(velocity.pan !== 0 || velocity.tilt !== 0);
+    hold.update({
+      pan: velocity.pan,
+      tilt: velocity.tilt,
+      zoom: zoomKeyVelocity(keys.current),
+    });
+  };
+
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (disabled || event.ctrlKey || event.metaKey || event.altKey) return;
+    const key = event.key;
+    const known = ARROWS.has(key) || ['+', '=', '-', '_'].includes(key);
+    if (!known) return;
+    event.preventDefault();
+    // The server is sent the held move on a timer; a key repeating changes nothing.
+    if (event.repeat || keys.current.has(key)) return;
+    keys.current.add(key);
+    steerKeys();
+  };
+
+  const onKeyUp = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (!keys.current.delete(event.key)) return;
+    steerKeys();
+  };
+
+  return (
+    <div className={styles.ptzPadBox}>
+      <div
+        ref={pad}
+        className={styles.ptzPad}
+        role="application"
+        aria-label="PTZ pad"
+        aria-roledescription="joystick"
+        aria-describedby={helpId}
+        aria-disabled={disabled || undefined}
+        tabIndex={disabled ? -1 : 0}
+        data-moving={moving && !disabled ? '' : undefined}
+        data-disabled={disabled ? '' : undefined}
+        onPointerDown={(event) => {
+          if (disabled || pointer.current !== null) return;
+          if (event.pointerType === 'mouse' && event.button !== 0) return;
+          event.preventDefault();
+          event.currentTarget.focus({ preventScroll: true });
+          pointer.current = event.pointerId;
+          captured.current = false;
+          try {
+            event.currentTarget.setPointerCapture(event.pointerId);
+            captured.current = true;
+          } catch {
+            // The drag then ends when the pointer leaves, which is also a Stop.
+          }
+          setMoving(true);
+          steer(event);
+        }}
+        onPointerMove={(event) => {
+          if (pointer.current !== event.pointerId) return;
+          steer(event);
+        }}
+        onPointerUp={(event) => {
+          if (pointer.current === event.pointerId) letGo();
+        }}
+        onPointerCancel={(event) => {
+          if (pointer.current === event.pointerId) letGo();
+        }}
+        onPointerLeave={(event) => {
+          // Without capture the pad cannot follow the pointer out: the drag ends here, with a Stop.
+          if (!captured.current && pointer.current === event.pointerId) letGo();
+        }}
+        onLostPointerCapture={(event) => {
+          if (pointer.current === event.pointerId) letGo();
+        }}
+        onBlur={() => {
+          keys.current.clear();
+          letGo();
+          hold.update({ zoom: 0 });
+        }}
+        onKeyDown={onKeyDown}
+        onKeyUp={onKeyUp}
+      >
+        <span className={styles.ptzPadArrow} data-side="up" aria-hidden="true" />
+        <span className={styles.ptzPadArrow} data-side="down" aria-hidden="true" />
+        <span className={styles.ptzPadArrow} data-side="left" aria-hidden="true" />
+        <span className={styles.ptzPadArrow} data-side="right" aria-hidden="true" />
+        <span ref={knob} className={styles.ptzKnob} aria-hidden="true" />
+      </div>
+      <p id={helpId} className="sr-only">
+        Hold the arrow keys to move the camera, plus and minus to zoom its lens. Letting go stops
+        it.
+      </p>
+    </div>
+  );
+}
+
+/** One of the lens buttons: moves while pressed (pointer or Space and Enter), stops on every way out. */
+function ZoomButton({
+  control,
+  direction,
+  disabled,
+}: {
+  control: PtzControl;
+  direction: 1 | -1;
+  disabled: boolean;
+}) {
+  const { hold } = control;
+  const pressed = useRef<number | null>(null);
+  const byKey = useRef(false);
+  const start = () => {
+    hold.update({ zoom: direction * ZOOM_SPEED });
+  };
+  const stop = () => {
+    pressed.current = null;
+    byKey.current = false;
+    hold.update({ zoom: 0 });
+  };
+  const inward = direction === 1;
+  return (
+    <button
+      type="button"
+      className={styles.ptzLens}
+      disabled={disabled}
+      aria-label={inward ? 'Optical zoom in' : 'Optical zoom out'}
+      title={
+        inward
+          ? 'Optical zoom in: the camera lens, while pressed. The magnifier in the control bar is the digital zoom.'
+          : 'Optical zoom out: the camera lens, while pressed. The magnifier in the control bar is the digital zoom.'
+      }
+      onPointerDown={(event) => {
+        if (event.pointerType === 'mouse' && event.button !== 0) return;
+        event.preventDefault();
+        pressed.current = event.pointerId;
+        try {
+          event.currentTarget.setPointerCapture(event.pointerId);
+        } catch {
+          // Pointer leave then ends it.
+        }
+        start();
+      }}
+      onPointerUp={(event) => {
+        if (pressed.current === event.pointerId) stop();
+      }}
+      onPointerCancel={(event) => {
+        if (pressed.current === event.pointerId) stop();
+      }}
+      onLostPointerCapture={(event) => {
+        if (pressed.current === event.pointerId) stop();
+      }}
+      onBlur={stop}
+      onKeyDown={(event) => {
+        if (event.key !== ' ' && event.key !== 'Enter') return;
+        event.preventDefault();
+        if (event.repeat || byKey.current) return;
+        byKey.current = true;
+        start();
+      }}
+      onKeyUp={(event) => {
+        if (event.key !== ' ' && event.key !== 'Enter') return;
+        event.preventDefault();
+        if (byKey.current) stop();
+      }}
+      // A press by pointer or keyboard is handled above; the click that follows asks for nothing more.
+      onClick={(event) => {
+        event.preventDefault();
+      }}
+    >
+      <Icon icon={inward ? Plus : Minus} />
+    </button>
+  );
+}
+
+export interface PtzOverlayProps {
+  control: PtzControl;
+  /** The presets panel is open (desktop: docked beside the picture; phone: a sheet). */
+  panelOpen: boolean;
+  onTogglePanel: () => void;
+}
+
+/**
+ * The PTZ controls over the lower left of the picture: the pad, the optical zoom pair and the presets button, and
+ * one line that says why they are off, or what a command came to. On a phone it fades after a few seconds without
+ * use; the small PTZ button that is left brings it back.
+ */
+export function PtzOverlay({ control, panelOpen, onTogglePanel }: PtzOverlayProps) {
+  const { offer, blocked, notice } = control;
+  const phone = useMediaQuery(PHONE_QUERY);
+  const [awake, setAwake] = useState(true);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const root = useRef<HTMLDivElement>(null);
+  /** The picture is short (a phone, a stage that is mostly bar): a smaller pad, and no hint line. */
+  const [short, setShort] = useState(false);
+  useEffect(() => {
+    const stage = root.current?.parentElement;
+    if (!stage || typeof ResizeObserver === 'undefined') return;
+    const look = () => {
+      setShort(stage.clientHeight < SHORT_STAGE_PX);
+    };
+    look();
+    const watch = new ResizeObserver(look);
+    watch.observe(stage);
+    return () => {
+      watch.disconnect();
+    };
+  }, [offer]);
+
+  const wake = () => {
+    setAwake(true);
+    if (timer.current !== null) clearTimeout(timer.current);
+    timer.current = null;
+    if (!phone) return;
+    timer.current = setTimeout(() => {
+      timer.current = null;
+      // Never while a move is held.
+      if (control.hold.active) wake();
+      else setAwake(false);
+    }, PHONE_HIDE_MS);
+  };
+  const wakeRef = useRef(wake);
+  useEffect(() => {
+    wakeRef.current = wake;
+  });
+  useEffect(() => {
+    wakeRef.current();
+    return () => {
+      if (timer.current !== null) clearTimeout(timer.current);
+    };
+  }, [phone]);
+
+  if (offer === null) return null;
+  const hidden = phone && !awake;
+
+  if (hidden) {
+    return (
+      <div
+        ref={root}
+        className={styles.ptzOverlay}
+        data-hidden=""
+        data-short={short ? '' : undefined}
+      >
+        <button
+          type="button"
+          className={styles.ptzWake}
+          aria-label="Wake the PTZ controls"
+          onClick={wake}
+        >
+          PTZ
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    // The overlay only watches for use, to keep itself on screen.
+    <div
+      ref={root}
+      className={styles.ptzOverlay}
+      data-short={short ? '' : undefined}
+      data-testid="ptz-overlay"
+      onPointerDownCapture={wake}
+      onKeyDownCapture={wake}
+    >
+      <Status
+        className={blocked ? `${styles.ptzNotice} ${styles.ptzNoticeBusy}` : styles.ptzNotice}
+      >
+        {notice}
+      </Status>
+      {notice === null && !short && (
+        <p className={styles.ptzTip}>
+          {phone
+            ? 'Double-tap to centre, not zoom'
+            : 'Double-click the picture to centre the camera, instead of zooming it. The magnifier is the digital zoom.'}
+        </p>
+      )}
+      <div className={styles.ptzControls}>
+        <Pad control={control} disabled={blocked} />
+        {offer.zoom && (
+          <div className={styles.ptzLensPair} role="group" aria-label="Optical zoom">
+            <ZoomButton control={control} direction={1} disabled={blocked} />
+            <span className={styles.ptzLensLabel}>Optical zoom</span>
+            <ZoomButton control={control} direction={-1} disabled={blocked} />
+          </div>
+        )}
+        {offer.presets && (
+          <button
+            type="button"
+            className={styles.ptzPresetsButton}
+            aria-pressed={panelOpen}
+            onClick={onTogglePanel}
+          >
+            <Icon icon={ListChecks} />
+            <span>Presets</span>
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}

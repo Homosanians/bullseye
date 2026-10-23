@@ -44,6 +44,7 @@ import { CertificateFacts } from './CertificateFacts';
 import { ManyStep } from './AdoptMany';
 import { LiveTile } from './LiveTile';
 import { TuneStep } from './StreamTune';
+import { PtzAdoptStep } from './ptz/PtzAdoptStep';
 import {
   editableRanges,
   listAddresses,
@@ -73,7 +74,9 @@ type Step =
   // Optional: the streams' codec, resolution, frame rate and bitrate, as the camera offers them (Task 58).
   | { name: 'tune'; adoption: Adoption }
   // `from` is where Back goes: a camera added by address with one stream has no roles to assign.
-  | { name: 'test'; adoption: Adoption; from: 'roles' | 'manual'; manual: boolean };
+  | { name: 'test'; adoption: Adoption; from: 'roles' | 'manual'; manual: boolean }
+  // Optional, after the camera is added: a camera that reports PTZ is offered its self-test (Task 66).
+  | { name: 'ptz'; device: Device };
 
 export interface AdoptModalProps {
   onClose: () => void;
@@ -84,6 +87,9 @@ export interface AdoptModalProps {
    */
   onAdoptedMany?: (devices: Device[]) => void;
 }
+
+/** How long the end of adding a camera waits to hear whether it has PTZ. */
+const PTZ_OFFER_WAIT_MS = 5000;
 
 export function Problem({
   id,
@@ -155,6 +161,29 @@ export function AdoptModal({ onClose, onAdopted, onAdoptedMany }: AdoptModalProp
       abandon(id);
     };
   }, [abandon]);
+
+  /** A camera added: one that reports PTZ is offered its self-test before the window closes; any other closes it. */
+  const offerPtz = (device: Device) => {
+    const none = Symbol('no answer');
+    const patience = new Promise<typeof none>((resolve) => {
+      setTimeout(() => {
+        resolve(none);
+      }, PTZ_OFFER_WAIT_MS);
+    });
+    Promise.race([api.getPtzCapabilities(device.id), patience]).then(
+      (caps) => {
+        // The window was closed meanwhile: the camera is added all the same, and the page must hear of it.
+        if (!closed.current && caps !== none && caps.hasPtz && caps.offer.selfTest) {
+          setStep({ name: 'ptz', device });
+        } else {
+          onAdopted(device);
+        }
+      },
+      () => {
+        onAdopted(device);
+      },
+    );
+  };
 
   // Back to the manual form: the adoption holds the camera's login and is forgotten; sending
   // the form makes a new one. The password is not in the draft, which the form says.
@@ -373,7 +402,16 @@ export function AdoptModal({ onClose, onAdopted, onAdoptedMany }: AdoptModalProp
               }
               return;
             }
-            onAdopted(device);
+            offerPtz(device);
+          }}
+        />
+      );
+    case 'ptz':
+      return (
+        <PtzAdoptStep
+          device={step.device}
+          onDone={() => {
+            onAdopted(step.device);
           }}
         />
       );

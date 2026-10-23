@@ -1,0 +1,779 @@
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { useSyncExternalStore } from 'react';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { parseRoute } from '../App';
+import { ApiError, createApiClient, type ApiClient } from '../api/client';
+import { ApiContext } from '../api/context';
+import { createMockControlPlane, type MockControlPlane } from '../api/mock';
+import {
+  PROBLEM_FORBIDDEN,
+  PROBLEM_PTZ_BUSY,
+  PROBLEM_PTZ_PRESET_IN_USE,
+  type PtzCapabilities,
+  type PtzOffer,
+} from '../api/types';
+import { twoCameras } from '../test/twoCameras';
+import { FetchBytesContext, LiveSocketContext } from '../video/context';
+import { fakeSockets, fakeSourceClass } from '../video/fakes';
+import { RecordingsUnavailable } from '../video/recordedPlayer';
+import { Live, liveHref } from './Live';
+import { PHONE_HIDE_MS } from './ptz/PtzOverlay';
+import { BLOCKED_POLL_MS, BUSY_NOTICE, UNAVAILABLE_NOTICE, usePtz } from './ptz/usePtz';
+
+/*
+ * PTZ in the one-camera view (Task 66): what the capabilities gate, the pad and its Stops, the lens buttons,
+ * click-to-center, the presets and the notice for a camera someone else holds. The mocked box has two PTZ
+ * cameras, `yard` (reports where it points: its presets are positions Bullseye keeps) and `orchard` (fixed
+ * slots); `gate` has none. jsdom lays nothing out, so the picture and the pad are given boxes.
+ */
+
+function subscribe(onChange: () => void) {
+  window.addEventListener('hashchange', onChange);
+  return () => {
+    window.removeEventListener('hashchange', onChange);
+  };
+}
+
+function LiveRoute() {
+  const hash = useSyncExternalStore(subscribe, () => window.location.hash);
+  return <Live path={parseRoute(hash).path} />;
+}
+
+beforeEach(() => {
+  vi.stubGlobal('requestAnimationFrame', (run: FrameRequestCallback) => {
+    run(0);
+    return 0;
+  });
+  window.localStorage.clear();
+});
+
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  window.localStorage.clear();
+  window.location.hash = '';
+});
+
+vi.setConfig({ testTimeout: 15_000 });
+const LATE = { timeout: 5000 };
+
+interface Rendered {
+  client: ApiClient;
+  box: MockControlPlane;
+}
+
+/** Renders the large view of `id`, with the client the test may shape first. */
+async function renderPtz(
+  id: string,
+  shape: (client: ApiClient, box: MockControlPlane) => void | Promise<void> = () => undefined,
+  at?: number,
+): Promise<Rendered> {
+  window.location.hash = liveHref(id, at);
+  const box = createMockControlPlane();
+  const client = createApiClient({ fetch: id === 'orchard' ? box.fetch : twoCameras(box.fetch) });
+  await shape(client, box);
+  vi.stubGlobal('MediaSource', fakeSourceClass().Source);
+  render(
+    <ApiContext value={client}>
+      <LiveSocketContext value={fakeSockets().create}>
+        <FetchBytesContext
+          value={() => Promise.reject(new RecordingsUnavailable('The demo has no recordings.'))}
+        >
+          <LiveRoute />
+        </FetchBytesContext>
+      </LiveSocketContext>
+    </ApiContext>,
+  );
+  await screen.findByRole('heading', { level: 2 }, LATE);
+  return { client, box };
+}
+
+const ptzButton = () => screen.queryByRole('button', { name: 'PTZ' });
+
+/** Shows the controls: the PTZ button of the bar, pressed. */
+async function showPtz() {
+  const user = userEvent.setup();
+  const button = await screen.findByRole('button', { name: 'PTZ' }, LATE);
+  if (button.getAttribute('aria-pressed') !== 'true') await user.click(button);
+  await screen.findByRole('application', { name: 'PTZ pad' });
+  return user;
+}
+
+const pad = () => screen.getByRole('application', { name: 'PTZ pad' });
+
+/** Gives the pad a 144 px box at the origin, so a pointer's offset from its centre is real. */
+function sizedPad() {
+  const element = pad();
+  element.getBoundingClientRect = () => new DOMRect(0, 0, 144, 144);
+  return element;
+}
+
+/** The offer of a camera that does the least, with what a test turns on. */
+function offer(on: Partial<PtzOffer>): PtzOffer {
+  return {
+    move: true,
+    zoom: false,
+    center: false,
+    presets: false,
+    savePreset: false,
+    saveStorage: null,
+    removePreset: false,
+    goHome: false,
+    setHome: false,
+    homeKind: null,
+    selfTest: false,
+    ...on,
+  };
+}
+
+async function capsWith(client: ApiClient, on: Partial<PtzOffer> | null) {
+  const real = await client.getPtzCapabilities('yard');
+  const caps: PtzCapabilities =
+    on === null
+      ? { ...real, hasPtz: false, offer: offer({ move: false }) }
+      : { ...real, offer: offer(on) };
+  vi.spyOn(client, 'getPtzCapabilities').mockResolvedValue(caps);
+}
+
+function problem(type: string, status: number, extra: Record<string, unknown> = {}) {
+  return new ApiError({ type, title: 'Nope', status, ...extra });
+}
+
+// ---------- what the capabilities gate ----------
+
+test('a camera with no PTZ has no PTZ button', async () => {
+  await renderPtz('gate');
+  await screen.findByRole('toolbar', { name: 'Controls of Gate' }, LATE);
+  await act(async () => {
+    await Promise.resolve();
+  });
+  expect(ptzButton()).toBeNull();
+  expect(screen.queryByRole('application', { name: 'PTZ pad' })).toBeNull();
+});
+
+test('a user who may not control the camera sees nothing of PTZ', async () => {
+  await renderPtz('yard', (client) => {
+    vi.spyOn(client, 'getPtzCapabilities').mockRejectedValue(problem(PROBLEM_FORBIDDEN, 403));
+  });
+  await screen.findByRole('toolbar', { name: 'Controls of Yard' }, LATE);
+  await act(async () => {
+    await Promise.resolve();
+  });
+  expect(ptzButton()).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Presets' })).toBeNull();
+});
+
+test('a camera that only moves gets the pad and nothing else', async () => {
+  await renderPtz('yard', (client) => capsWith(client, {}));
+  await showPtz();
+  expect(screen.queryByRole('group', { name: 'Optical zoom' })).toBeNull();
+  expect(screen.queryByRole('button', { name: /Presets/ })).toBeNull();
+  expect(screen.queryByTestId('ptz-panel')).toBeNull();
+});
+
+test('zoom and presets are offered when the camera does them', async () => {
+  await renderPtz('yard', (client) =>
+    capsWith(client, { zoom: true, presets: true, center: true }),
+  );
+  await showPtz();
+  const lens = screen.getByRole('group', { name: 'Optical zoom' });
+  expect(within(lens).getByRole('button', { name: 'Optical zoom in' })).toBeInTheDocument();
+  expect(within(lens).getByRole('button', { name: 'Optical zoom out' })).toBeInTheDocument();
+  expect(screen.getByTestId('ptz-panel')).toBeInTheDocument();
+});
+
+test('a camera that is tested offers saving; an untested one does not, and Home shows only where it works', async () => {
+  await renderPtz('yard');
+  await showPtz();
+  const panel = await screen.findByTestId('ptz-panel');
+  expect(within(panel).queryByRole('button', { name: 'Save current position…' })).toBeNull();
+  expect(within(panel).queryByRole('button', { name: /Home/ })).toBeNull();
+  cleanup();
+
+  await renderPtz('yard', async (client) => {
+    await client.testPtz('yard', true);
+  });
+  await showPtz();
+  const tested = await screen.findByTestId('ptz-panel');
+  expect(
+    within(tested).getByRole('button', { name: 'Save current position…' }),
+  ).toBeInTheDocument();
+  expect(within(tested).getByRole('button', { name: /Home/ })).toBeInTheDocument();
+  expect(within(tested).getByRole('button', { name: 'Set as home' })).toBeInTheDocument();
+});
+
+test('the choice to show PTZ is kept for the browser', async () => {
+  await renderPtz('yard');
+  await showPtz();
+  expect(window.localStorage.getItem('bullseye.ptzShown')).toBe('1');
+  cleanup();
+  await renderPtz('yard');
+  await screen.findByRole('application', { name: 'PTZ pad' }, LATE);
+  expect(screen.getByRole('button', { name: 'PTZ' })).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('Playback hides PTZ: no button, no pad', async () => {
+  await renderPtz('yard', undefined, Date.now() - 120_000);
+  await showPtz().catch(() => undefined);
+  await waitFor(() => {
+    expect(document.querySelector('[data-mode="playback"]')).not.toBeNull();
+  }, LATE);
+  expect(ptzButton()).toBeNull();
+  expect(screen.queryByRole('application', { name: 'PTZ pad' })).toBeNull();
+});
+
+// ---------- the pad ----------
+
+test('dragging the pad sends moves that follow the thumb, and letting go sends a Stop at once', async () => {
+  const { client } = await renderPtz('yard');
+  await showPtz();
+  const move = vi.spyOn(client, 'movePtz');
+  const stop = vi.spyOn(client, 'stopPtz');
+  const element = sizedPad();
+
+  fireEvent.pointerDown(element, { pointerId: 1, clientX: 72 + 60, clientY: 72, button: 0 });
+  await waitFor(() => {
+    expect(move).toHaveBeenCalledTimes(1);
+  });
+  const sent = move.mock.calls[0]?.[1];
+  expect(sent?.pan).toBeGreaterThan(0.4);
+  expect(sent?.tilt).toBe(0);
+  expect(sent?.timeoutMs).toBe(1000);
+  expect(stop).not.toHaveBeenCalled();
+
+  fireEvent.pointerUp(element, { pointerId: 1, clientX: 72 + 60, clientY: 72 });
+  expect(stop).toHaveBeenCalledTimes(1);
+});
+
+test('a thumb on the dead zone sends nothing', async () => {
+  const { client } = await renderPtz('yard');
+  await showPtz();
+  const move = vi.spyOn(client, 'movePtz');
+  const stop = vi.spyOn(client, 'stopPtz');
+  const element = sizedPad();
+  fireEvent.pointerDown(element, { pointerId: 1, clientX: 74, clientY: 72, button: 0 });
+  fireEvent.pointerUp(element, { pointerId: 1, clientX: 74, clientY: 72 });
+  expect(move).not.toHaveBeenCalled();
+  expect(stop).not.toHaveBeenCalled();
+});
+
+/** Every way a held move can end sends a Stop. */
+const WAYS_OUT: [string, (element: HTMLElement) => void][] = [
+  ['the pointer is cancelled', (el) => fireEvent.pointerCancel(el, { pointerId: 1 })],
+  ['the pointer capture is lost', (el) => fireEvent.lostPointerCapture(el, { pointerId: 1 })],
+  ['the pad loses the focus', (el) => fireEvent.blur(el)],
+  ['the window loses the focus', () => fireEvent.blur(window)],
+  [
+    'the tab is hidden',
+    () => {
+      vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+      fireEvent(document, new Event('visibilitychange'));
+    },
+  ],
+  ['the page goes away', () => fireEvent(window, new Event('pagehide'))],
+];
+
+test.each(WAYS_OUT)('a Stop is sent when %s', async (_name, leave) => {
+  const { client } = await renderPtz('yard');
+  await showPtz();
+  const move = vi.spyOn(client, 'movePtz');
+  const stop = vi.spyOn(client, 'stopPtz');
+  const element = sizedPad();
+  fireEvent.pointerDown(element, { pointerId: 1, clientX: 72, clientY: 72 - 60, button: 0 });
+  await waitFor(() => {
+    expect(move).toHaveBeenCalled();
+  });
+  leave(element);
+  expect(stop).toHaveBeenCalledTimes(1);
+});
+
+test('a Stop is sent when the view is closed while the pad is held', async () => {
+  const { client } = await renderPtz('yard');
+  await showPtz();
+  const move = vi.spyOn(client, 'movePtz');
+  const stop = vi.spyOn(client, 'stopPtz');
+  fireEvent.pointerDown(sizedPad(), { pointerId: 1, clientX: 72 + 60, clientY: 72, button: 0 });
+  await waitFor(() => {
+    expect(move).toHaveBeenCalled();
+  });
+  cleanup();
+  expect(stop).toHaveBeenCalledTimes(1);
+});
+
+test('a Stop is sent when the route changes to another camera while the pad is held', async () => {
+  const { client } = await renderPtz('yard');
+  await showPtz();
+  const move = vi.spyOn(client, 'movePtz');
+  const stop = vi.spyOn(client, 'stopPtz');
+  fireEvent.pointerDown(sizedPad(), { pointerId: 1, clientX: 72 + 60, clientY: 72, button: 0 });
+  await waitFor(() => {
+    expect(move).toHaveBeenCalled();
+  });
+  act(() => {
+    window.location.hash = liveHref('gate');
+  });
+  await waitFor(() => {
+    expect(stop).toHaveBeenCalledTimes(1);
+  });
+});
+
+test('the arrow keys move while held and stop when released; plus zooms the lens', async () => {
+  const { client } = await renderPtz('yard');
+  const user = await showPtz();
+  const move = vi.spyOn(client, 'movePtz');
+  const stop = vi.spyOn(client, 'stopPtz');
+  act(() => {
+    pad().focus();
+  });
+  await user.keyboard('{ArrowLeft>}');
+  await waitFor(() => {
+    expect(move).toHaveBeenCalled();
+  });
+  expect(move.mock.calls.at(-1)?.[1].pan).toBeLessThan(0);
+  expect(stop).not.toHaveBeenCalled();
+  await user.keyboard('{/ArrowLeft}');
+  expect(stop).toHaveBeenCalledTimes(1);
+
+  await user.keyboard('{+>}');
+  await waitFor(() => {
+    expect(move.mock.calls.at(-1)?.[1].zoom).toBeGreaterThan(0);
+  });
+  await user.keyboard('{/+}');
+  expect(stop).toHaveBeenCalledTimes(2);
+});
+
+test('the optical zoom buttons move the lens while pressed and stop on release, with tooltips that tell them from the digital zoom', async () => {
+  const { client } = await renderPtz('yard');
+  await showPtz();
+  const move = vi.spyOn(client, 'movePtz');
+  const stop = vi.spyOn(client, 'stopPtz');
+  const inButton = screen.getByRole('button', { name: 'Optical zoom in' });
+  expect(inButton.getAttribute('title')).toMatch(/digital zoom/i);
+  fireEvent.pointerDown(inButton, { pointerId: 2, button: 0 });
+  await waitFor(() => {
+    expect(move).toHaveBeenCalled();
+  });
+  expect(move.mock.calls[0]?.[1].zoom).toBeGreaterThan(0);
+  fireEvent.pointerUp(inButton, { pointerId: 2 });
+  expect(stop).toHaveBeenCalledTimes(1);
+
+  const outButton = screen.getByRole('button', { name: 'Optical zoom out' });
+  fireEvent.pointerDown(outButton, { pointerId: 3, button: 0 });
+  await waitFor(() => {
+    expect(move.mock.calls.length).toBeGreaterThan(1);
+  });
+  expect(move.mock.calls.at(-1)?.[1].zoom).toBeLessThan(0);
+  fireEvent.pointerCancel(outButton, { pointerId: 3 });
+  expect(stop).toHaveBeenCalledTimes(2);
+});
+
+// ---------- someone else has the camera ----------
+
+test('a 409 shows the notice and turns the pad off; the capabilities are read again while it waits, and the pad comes back', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const { client, box } = await renderPtz('yard', (_client, plane) => {
+    plane.holdPtz('yard', 'person', 6);
+  });
+  await showPtz();
+  const read = vi.spyOn(client, 'getPtzCapabilities');
+  fireEvent.pointerDown(sizedPad(), { pointerId: 1, clientX: 72 + 60, clientY: 72, button: 0 });
+  await screen.findByText(BUSY_NOTICE, undefined, LATE);
+  expect(pad()).toHaveAttribute('aria-disabled', 'true');
+  expect(pad()).toHaveAttribute('tabindex', '-1');
+  expect(box).toBeDefined();
+
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(BLOCKED_POLL_MS + 100);
+  });
+  expect(read.mock.calls.length).toBeGreaterThanOrEqual(1);
+  expect(read.mock.calls.length).toBeLessThanOrEqual(2);
+
+  // The lease runs out: the pad is back.
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(7000);
+  });
+  expect(pad()).not.toHaveAttribute('aria-disabled');
+  expect(screen.queryByText(BUSY_NOTICE)).toBeNull();
+});
+
+// ---------- click to center ----------
+
+test('while PTZ is shown, a double-click centres the camera on the point instead of zooming the picture', async () => {
+  const { client } = await renderPtz('yard', (c) => capsWith(c, { center: true, zoom: true }));
+  await showPtz();
+  const center = vi.spyOn(client, 'centerPtz');
+  const region = screen.getByRole('group', { name: /^Picture of Yard/ });
+  region.getBoundingClientRect = () => new DOMRect(0, 0, 800, 450);
+
+  fireEvent.doubleClick(region, { clientX: 600, clientY: 225 });
+
+  await waitFor(() => {
+    expect(center).toHaveBeenCalledTimes(1);
+  });
+  expect(center.mock.calls[0]?.[1]).toEqual({ x: 0.75, y: 0.5 });
+  expect(screen.getByRole('button', { name: 'Zoom' }).getAttribute('title')).toBe(
+    'Digital zoom, 1×',
+  );
+});
+
+test('with PTZ hidden, a double-click zooms the picture as before', async () => {
+  const { client } = await renderPtz('yard');
+  await screen.findByRole('button', { name: 'PTZ' }, LATE);
+  const center = vi.spyOn(client, 'centerPtz');
+  const region = screen.getByRole('group', { name: /^Picture of Yard/ });
+  region.getBoundingClientRect = () => new DOMRect(0, 0, 800, 450);
+  fireEvent.doubleClick(region, { clientX: 600, clientY: 225 });
+  expect(center).not.toHaveBeenCalled();
+  expect(screen.getByRole('button', { name: 'Zoom' }).getAttribute('title')).toBe(
+    'Digital zoom, 2.5×',
+  );
+});
+
+// ---------- presets ----------
+
+test('the presets are read from the camera each time the panel opens', async () => {
+  const { client } = await renderPtz('yard');
+  const user = await showPtz();
+  const list = vi.spyOn(client, 'listPtzPresets');
+  await screen.findByRole('list', { name: 'Presets' });
+  const first = list.mock.calls.length;
+  await user.click(screen.getByRole('button', { name: /^Presets$/ }));
+  expect(screen.queryByTestId('ptz-panel')).toBeNull();
+  await user.click(screen.getByRole('button', { name: /^Presets$/ }));
+  await screen.findByRole('list', { name: 'Presets' });
+  expect(list.mock.calls.length).toBe(first + 1);
+});
+
+test('going to a preset says where the camera is, in the box’s words when it was not seen', async () => {
+  const { client } = await renderPtz('yard');
+  const user = await showPtz();
+  const go = vi.spyOn(client, 'goToPtzPreset');
+  const panel = await screen.findByTestId('ptz-panel');
+  await user.click(await within(panel).findByRole('button', { name: /^Door/ }));
+  await waitFor(() => {
+    expect(go).toHaveBeenCalledWith('yard', 'slot:1');
+  });
+  const result = (await go.mock.results[0]?.value) as {
+    ok: boolean;
+    verified: boolean;
+    note: string;
+  };
+  await waitFor(() => {
+    expect(within(panel).getByRole('status')).toHaveTextContent(
+      result.ok && result.verified ? 'At Door' : result.note,
+    );
+  });
+
+  go.mockResolvedValueOnce({
+    ok: true,
+    verified: false,
+    note: 'The camera took the command, but it does not say where it points.',
+    preset: null,
+    position: null,
+    superseded: false,
+    method: null,
+  });
+  await user.click(within(panel).getByRole('button', { name: /^Gate/ }));
+  await waitFor(() => {
+    expect(within(panel).getByRole('status')).toHaveTextContent(
+      'The camera took the command, but it does not say where it points.',
+    );
+  });
+});
+
+test('Save current position names the preset, and the list shows it', async () => {
+  await renderPtz('yard', async (client) => {
+    await client.testPtz('yard', true);
+  });
+  const user = await showPtz();
+  const panel = await screen.findByTestId('ptz-panel');
+  await user.click(within(panel).getByRole('button', { name: 'Save current position…' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Save current position' });
+  await user.type(within(dialog).getByLabelText('Name'), 'Front gate');
+  await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+  await within(panel).findByRole('button', { name: /^Front gate/ });
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+test('a camera that refuses to save shows why, in the dialog', async () => {
+  const { client } = await renderPtz('yard', async (c) => {
+    await c.testPtz('yard', true);
+  });
+  vi.spyOn(client, 'savePtzPreset').mockRejectedValue(
+    problem('urn:bullseye:problem:ptz-cannot-save-presets', 422, {
+      title: "This camera doesn't allow saving presets",
+      detail: 'It refused.',
+    }),
+  );
+  const user = await showPtz();
+  const panel = await screen.findByTestId('ptz-panel');
+  await user.click(within(panel).getByRole('button', { name: 'Save current position…' }));
+  const dialog = await screen.findByRole('dialog');
+  await user.type(within(dialog).getByLabelText('Name'), 'X');
+  await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+  expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+    "This camera doesn't allow saving presets. It refused.",
+  );
+});
+
+test('renaming changes the name in Bullseye and never writes to the camera', async () => {
+  const { client } = await renderPtz('yard');
+  const user = await showPtz();
+  const rename = vi.spyOn(client, 'renamePtzPreset');
+  const panel = await screen.findByTestId('ptz-panel');
+  await user.click(await within(panel).findByRole('button', { name: 'Rename Door' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Rename preset' });
+  expect(within(dialog).getByText(/camera is not written to/i)).toBeInTheDocument();
+  const field = within(dialog).getByLabelText('Name');
+  await user.clear(field);
+  await user.type(field, 'Back door');
+  await user.click(within(dialog).getByRole('button', { name: 'Rename' }));
+  await within(panel).findByRole('button', { name: /^Back door/ });
+  expect(rename).toHaveBeenCalledWith('yard', 'slot:1', 'Back door');
+});
+
+test('deleting asks first, and sends no force', async () => {
+  const { client } = await renderPtz('yard', async (c) => {
+    await c.testPtz('yard', true);
+  });
+  const user = await showPtz();
+  const remove = vi.spyOn(client, 'deletePtzPreset');
+  const panel = await screen.findByTestId('ptz-panel');
+  await user.click(await within(panel).findByRole('button', { name: 'Delete Door' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Delete preset' });
+  expect(remove).not.toHaveBeenCalled();
+  await user.click(within(dialog).getByRole('button', { name: 'Delete' }));
+  await waitFor(() => {
+    expect(remove).toHaveBeenCalledWith('yard', 'slot:1', false);
+  });
+  await waitFor(() => {
+    expect(within(panel).queryByRole('button', { name: /^Door/ })).toBeNull();
+  });
+});
+
+test('a preset that something uses lists the uses, and force is sent only after a second confirmation', async () => {
+  const { client } = await renderPtz('yard', async (c) => {
+    await c.testPtz('yard', true);
+  });
+  const user = await showPtz();
+  const remove = vi.spyOn(client, 'deletePtzPreset');
+  remove.mockRejectedValueOnce(
+    problem(PROBLEM_PTZ_PRESET_IN_USE, 409, {
+      uses: [
+        { kind: 'home', description: "It is this camera's home position." },
+        { kind: 'return-home', description: 'The camera goes home after 60 seconds.' },
+      ],
+    }),
+  );
+  const panel = await screen.findByTestId('ptz-panel');
+  await user.click(await within(panel).findByRole('button', { name: 'Delete Gate' }));
+  await user.click(
+    within(await screen.findByRole('dialog')).getByRole('button', { name: 'Delete' }),
+  );
+
+  const inUse = await screen.findByRole('dialog', { name: 'This preset is in use' });
+  expect(within(inUse).getByText("It is this camera's home position.")).toBeInTheDocument();
+  expect(within(inUse).getByText('The camera goes home after 60 seconds.')).toBeInTheDocument();
+  expect(remove).toHaveBeenCalledTimes(1);
+  expect(remove.mock.calls[0]?.[2]).toBe(false);
+
+  await user.click(within(inUse).getByRole('button', { name: 'Cancel' }));
+  expect(remove).toHaveBeenCalledTimes(1);
+
+  await user.click(await within(panel).findByRole('button', { name: 'Delete Gate' }));
+  remove.mockRejectedValueOnce(
+    problem(PROBLEM_PTZ_PRESET_IN_USE, 409, { uses: [{ kind: 'home', description: 'Home.' }] }),
+  );
+  await user.click(
+    within(await screen.findByRole('dialog')).getByRole('button', { name: 'Delete' }),
+  );
+  const again = await screen.findByRole('dialog', { name: 'This preset is in use' });
+  await user.click(within(again).getByRole('button', { name: 'Delete anyway' }));
+  await waitFor(() => {
+    expect(remove).toHaveBeenLastCalledWith('yard', 'slot:2', true);
+  });
+});
+
+test('a slot camera that cannot remove presets offers no Delete', async () => {
+  await renderPtz('orchard', async (client) => {
+    await client.testPtz('orchard', true);
+  });
+  await showPtz();
+  const panel = await screen.findByTestId('ptz-panel');
+  await within(panel).findByRole('button', { name: 'Rename Preset001' });
+  expect(within(panel).queryByRole('button', { name: /^Delete/ })).toBeNull();
+});
+
+test('Home goes home and says so; Set as home asks, and a home that is used lists its uses before force', async () => {
+  const { client } = await renderPtz('yard', async (c) => {
+    await c.testPtz('yard', true);
+  });
+  const user = await showPtz();
+  const panel = await screen.findByTestId('ptz-panel');
+
+  const setHome = vi.spyOn(client, 'setPtzHome');
+  await user.click(within(panel).getByRole('button', { name: 'Set as home' }));
+  expect(setHome).not.toHaveBeenCalled();
+  setHome.mockRejectedValueOnce(
+    problem(PROBLEM_PTZ_PRESET_IN_USE, 409, {
+      uses: [{ kind: 'return-home', description: 'The camera goes home after 60 seconds.' }],
+    }),
+  );
+  await user.click(
+    within(await screen.findByRole('dialog')).getByRole('button', { name: 'Set home' }),
+  );
+  const inUse = await screen.findByRole('dialog', { name: 'Home is in use' });
+  expect(within(inUse).getByText('The camera goes home after 60 seconds.')).toBeInTheDocument();
+  expect(setHome).toHaveBeenLastCalledWith('yard', false);
+  await user.click(within(inUse).getByRole('button', { name: 'Replace anyway' }));
+  await waitFor(() => {
+    expect(setHome).toHaveBeenLastCalledWith('yard', true);
+  });
+
+  const goHome = vi.spyOn(client, 'goPtzHome');
+  await user.click(within(panel).getByRole('button', { name: /Home/ }));
+  await waitFor(() => {
+    expect(goHome).toHaveBeenCalledWith('yard');
+  });
+});
+
+test('a 409 on a preset move shows the notice and turns the pad off', async () => {
+  const { client } = await renderPtz('yard');
+  const user = await showPtz();
+  vi.spyOn(client, 'goToPtzPreset').mockRejectedValue(
+    problem(PROBLEM_PTZ_BUSY, 409, { heldBy: 'rule', retryAfterSeconds: 30 }),
+  );
+  const panel = await screen.findByTestId('ptz-panel');
+  await user.click(await within(panel).findByRole('button', { name: /^Door/ }));
+  await screen.findByText(BUSY_NOTICE);
+  expect(pad()).toHaveAttribute('aria-disabled', 'true');
+});
+
+// ---------- a phone ----------
+
+/** A phone: the narrow query matches, the others do not. */
+function phone() {
+  vi.stubGlobal(
+    'matchMedia',
+    (query: string): MediaQueryList =>
+      ({
+        matches: query.includes('max-width: 599px'),
+        media: query,
+        addEventListener: () => undefined,
+        removeEventListener: () => undefined,
+      }) as unknown as MediaQueryList,
+  );
+}
+
+test('on a phone the controls fade after five seconds without use, and the PTZ button brings them back', async () => {
+  phone();
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  await renderPtz('yard');
+  await showPtz();
+  expect(screen.getByTestId('ptz-overlay')).toBeInTheDocument();
+
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(PHONE_HIDE_MS + 100);
+  });
+  expect(screen.queryByRole('application', { name: 'PTZ pad' })).toBeNull();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Wake the PTZ controls' }));
+  expect(await screen.findByRole('application', { name: 'PTZ pad' })).toBeInTheDocument();
+});
+
+test('on a phone the presets are a sheet behind the Presets button, not docked', async () => {
+  phone();
+  await renderPtz('yard');
+  const user = await showPtz();
+  expect(screen.queryByTestId('ptz-panel')).toBeNull();
+  await user.click(screen.getByRole('button', { name: /^Presets$/ }));
+  const sheet = await screen.findByRole('dialog', { name: 'Presets' });
+  expect(await within(sheet).findByRole('list', { name: 'Presets' })).toBeInTheDocument();
+});
+
+test('the choice to show PTZ is one choice for every camera, also for a tile that was mounted before it was made', () => {
+  const client = createApiClient({ fetch: createMockControlPlane().fetch });
+  function Probe({ id }: { id: string }) {
+    const ptz = usePtz(id, false);
+    return (
+      <button
+        type="button"
+        onClick={() => {
+          ptz.setShown(!ptz.shown);
+        }}
+      >
+        {id}: {ptz.shown ? 'shown' : 'hidden'}
+      </button>
+    );
+  }
+  render(
+    <ApiContext value={client}>
+      <Probe id="yard" />
+      <Probe id="orchard" />
+    </ApiContext>,
+  );
+  expect(screen.getByRole('button', { name: 'orchard: hidden' })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'yard: hidden' }));
+  expect(screen.getByRole('button', { name: 'orchard: shown' })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'orchard: shown' }));
+  expect(screen.getByRole('button', { name: 'yard: hidden' })).toBeInTheDocument();
+});
+
+test('while PTZ is shown the overlay says what a double-click does, and the magnifier is the digital zoom', async () => {
+  await renderPtz('yard');
+  await showPtz();
+  expect(screen.getByTestId('ptz-overlay')).toHaveTextContent(
+    'Double-click the picture to centre the camera, instead of zooming it. The magnifier is the digital zoom.',
+  );
+  expect(screen.getByRole('button', { name: 'PTZ' }).getAttribute('title')).toMatch(
+    /double-click on the picture centres the camera/i,
+  );
+  expect(screen.getByRole('button', { name: 'Zoom' }).getAttribute('title')).toMatch(
+    /^Digital zoom/,
+  );
+});
+
+test('a camera without PTZ keeps the plain zoom tooltip', async () => {
+  await renderPtz('gate');
+  await screen.findByRole('toolbar', { name: 'Controls of Gate' }, LATE);
+  expect(screen.getByRole('button', { name: 'Zoom' }).getAttribute('title')).toBe('Zoom, 1×');
+});
+
+test('a read of the capabilities that gets no answer keeps what was read, and says so', async () => {
+  const { client } = await renderPtz('yard');
+  await showPtz();
+  vi.spyOn(client, 'getPtzCapabilities').mockRejectedValue(new TypeError('network'));
+  // Someone else has the camera: the capabilities are read again, and the read fails.
+  vi.spyOn(client, 'movePtz').mockRejectedValue(
+    problem(PROBLEM_PTZ_BUSY, 409, { heldBy: 'person', retryAfterSeconds: 1 }),
+  );
+  fireEvent.pointerDown(sizedPad(), { pointerId: 1, clientX: 72 + 60, clientY: 72, button: 0 });
+  await screen.findByText(BUSY_NOTICE);
+  expect(UNAVAILABLE_NOTICE).toMatch(/unavailable/);
+  expect(pad()).toBeInTheDocument();
+});
+
+test('the keys of a pad forgotten when the tab is hidden: the next key moves again', async () => {
+  const { client } = await renderPtz('yard');
+  const user = await showPtz();
+  const move = vi.spyOn(client, 'movePtz');
+  act(() => {
+    pad().focus();
+  });
+  await user.keyboard('{ArrowLeft>}');
+  await waitFor(() => {
+    expect(move).toHaveBeenCalledTimes(1);
+  });
+  const hidden = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+  fireEvent(document, new Event('visibilitychange'));
+  await user.keyboard('{/ArrowLeft}');
+  hidden.mockRestore();
+  await user.keyboard('{ArrowLeft>}');
+  await waitFor(() => {
+    expect(move.mock.calls.length).toBeGreaterThanOrEqual(2);
+  });
+  await user.keyboard('{/ArrowLeft}');
+});

@@ -56,6 +56,18 @@ test('the live grid shows two or three to a row', async ({ page }) => {
   expect(inFirstRow).toBeLessThanOrEqual(3);
 });
 
+test('PTZ held upright: the pad and the presets stay inside the screen', async ({ page }) => {
+  await page.goto('./#/live/yard');
+  await page.getByRole('button', { name: 'PTZ', exact: true }).tap();
+  const pad = page.getByRole('application', { name: 'PTZ pad' });
+  await expect(pad).toBeVisible();
+  await expectNoSidewaysScroll(page, 'tablet, one camera, PTZ shown');
+  const box = await pad.boundingBox();
+  const view = page.viewportSize();
+  if (!box || !view) throw new Error('no boxes');
+  expect(box.x + box.width).toBeLessThanOrEqual(view.width);
+});
+
 test('the View options open as a sheet, with no sideways scroll', async ({ page }) => {
   await page.goto('./#/live');
   await page.getByRole('button', { name: 'View options' }).tap();

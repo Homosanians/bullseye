@@ -9,6 +9,7 @@ import { useTheme, type ThemeChoice } from '../../../theme';
 import { SectionForm } from '../SectionForm';
 import {
   CertificatesCard,
+  PtzCard,
   FindingCamerasCard,
   LiveViewCard,
   GeneralPrivacyCard,
@@ -127,6 +128,8 @@ export function CardView({
       return <FindingCamerasCard scope={scope} />;
     case 'cameras.certificates':
       return <CertificatesCard scope={scope} />;
+    case 'cameras.ptz':
+      return <PtzCard scope={scope} />;
     case 'system.logs':
       return <LogsCard scope={scope} />;
   }

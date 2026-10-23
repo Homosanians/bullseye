@@ -202,6 +202,19 @@ export function levelText(scale: number): string {
   return `${Number.isInteger(rounded) ? rounded.toFixed(0) : rounded.toFixed(1)}×`;
 }
 
+/**
+ * The point of the picture under a point of the box, as fractions of the picture (0 to 1 from its top left):
+ * the inverse of the zoom transform, for click-to-center. Null where the point is on a black bar of the
+ * letterbox, outside the picture.
+ */
+export function normalizedAt(view: View, point: Point, content: Rect): Point | null {
+  if (content.width <= 0 || content.height <= 0) return null;
+  const x = ((point.x - view.x) / view.scale - content.x) / content.width;
+  const y = ((point.y - view.y) / view.scale - content.y) / content.height;
+  if (x < 0 || x > 1 || y < 0 || y > 1) return null;
+  return { x, y };
+}
+
 /** The scale a wheel turn asks for: smooth, so a trackpad's many small steps feel like one. */
 export function wheelFactor(deltaY: number, pinch: boolean): number {
   return Math.exp(-deltaY * (pinch ? 0.01 : 0.0015));
@@ -235,4 +248,15 @@ export function asFit(value: unknown): PictureFit {
 export function fitRect(fit: PictureFit, box: Size, media: Size | null): Rect {
   if (fit === 'contain') return containRect(box, media);
   return { x: 0, y: 0, width: Math.max(0, box.width), height: Math.max(0, box.height) };
+}
+
+/** Where the whole frame of the picture lies in the box, for mapping a point of the box to the frame (click-to-center): bars for contain, the box for stretch, and for cover a frame that reaches past the box on one axis. */
+export function frameRect(fit: PictureFit, box: Size, media: Size | null): Rect {
+  if (fit !== 'cover' || media === null || media.width <= 0 || media.height <= 0) {
+    return fitRect(fit, box, media);
+  }
+  const fill = Math.max(box.width / media.width, box.height / media.height);
+  const width = media.width * fill;
+  const height = media.height * fill;
+  return { x: (box.width - width) / 2, y: (box.height - height) / 2, width, height };
 }

@@ -510,3 +510,53 @@ test.describe('a phone held sideways', () => {
     await expect(bar.getByRole('button', { name: 'Playback speed, 2×' })).toBeVisible();
   });
 });
+
+test('PTZ on a phone: a 96 px pad (the stage is short), the presets in a sheet, nothing scrolls sideways, and the controls fade until a tap', async ({
+  page,
+}) => {
+  await page.goto('./#/live/yard');
+  await page.getByRole('button', { name: 'PTZ', exact: true }).tap();
+  const pad = page.getByRole('application', { name: 'PTZ pad' });
+  await expect(pad).toBeVisible();
+  const box = await pad.boundingBox();
+  const view = page.viewportSize();
+  if (!box || !view) throw new Error('no boxes');
+  expect(Math.round(box.width)).toBe(96);
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.x + box.width).toBeLessThanOrEqual(view.width);
+  await expectNoSidewaysScroll(page, 'one camera, PTZ shown');
+
+  // The presets are a sheet behind their button, not docked over the picture.
+  await expect(page.getByTestId('ptz-panel')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Presets', exact: true }).tap();
+  const sheet = page.getByRole('dialog', { name: 'Presets' });
+  await expect(sheet.getByRole('list', { name: 'Presets' })).toBeVisible();
+  await expectNoSidewaysScroll(page, 'PTZ presets sheet');
+  await sheet.getByRole('button', { name: 'Close' }).tap();
+  await expect(sheet).toHaveCount(0);
+
+  // Five seconds without use: the controls go, and a tap on what is left brings them back.
+  await expect(pad).toHaveCount(0, { timeout: 9000 });
+  await page.getByRole('button', { name: 'Wake the PTZ controls' }).tap();
+  await expect(pad).toBeVisible();
+});
+
+for (const [name, width, height, text] of [
+  ['portrait 360 x 740', 360, 740, null],
+  ['phone landscape 844 x 390', 844, 390, null],
+  ['portrait 390 x 844 with large text', 390, 844, '24px'],
+] as const) {
+  test(`the PTZ overlay never covers the Back button: ${name}`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await page.goto('./#/live/yard');
+    if (text) await page.evaluate((size) => (document.documentElement.style.fontSize = size), text);
+    await page.getByRole('button', { name: 'PTZ', exact: true }).tap();
+    const overlay = page.getByTestId('ptz-overlay');
+    await expect(overlay).toBeVisible();
+    const back = await page.getByRole('button', { name: 'Back to all cameras' }).boundingBox();
+    const box = await overlay.boundingBox();
+    if (!back || !box) throw new Error('no boxes');
+    expect(box.y).toBeGreaterThanOrEqual(back.y + back.height);
+    await expectNoSidewaysScroll(page, `PTZ overlay, ${name}`);
+  });
+}

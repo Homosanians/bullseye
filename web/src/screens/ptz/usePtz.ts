@@ -1,0 +1,249 @@
+/*
+ * The PTZ of the camera shown large: what it can do (read when the view opens), whether the controls are shown
+ * (kept for the browser), who else holds the camera, and the held move with its Stops.
+ *
+ * Everything that must stop the camera stops it here: the window losing the focus, the tab being hidden, the page
+ * going away, the view closing or changing camera. The pad and the buttons add their own (pointer up and cancel,
+ * lost capture, blur).
+ */
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useApi } from '../../api/context';
+import { ApiError } from '../../api/client';
+import {
+  PROBLEM_PTZ_BUSY,
+  type PtzCapabilities,
+  type PtzMoveRequest,
+  type PtzOffer,
+} from '../../api/types';
+import { describeError } from '../errors';
+import { PtzHold } from './ptzHold';
+
+const SHOWN_KEY = 'bullseye.ptzShown';
+
+/** The capabilities are read again this often while the camera is held by someone else. */
+export const BLOCKED_POLL_MS = 4000;
+/** How long the pad stays off when the server does not say. */
+const BLOCKED_DEFAULT_S = 5;
+
+/** What this page last chose, for a browser whose storage refuses: the choice then lasts until the page is closed. */
+let remembered = false;
+const listeners = new Set<() => void>();
+
+function readShown(): boolean {
+  try {
+    return window.localStorage.getItem(SHOWN_KEY) === '1';
+  } catch {
+    return remembered;
+  }
+}
+
+function writeShown(shown: boolean): void {
+  remembered = shown;
+  try {
+    window.localStorage.setItem(SHOWN_KEY, shown ? '1' : '0');
+  } catch {
+    // Not kept for the next visit.
+  }
+  for (const listener of listeners) listener();
+}
+
+/** Every tile reads the one choice: turning PTZ on for one camera shows it on the next that is picked. */
+function subscribeShown(onChange: () => void): () => void {
+  listeners.add(onChange);
+  window.addEventListener('storage', onChange);
+  return () => {
+    listeners.delete(onChange);
+    window.removeEventListener('storage', onChange);
+  };
+}
+
+/** Who has the camera, when a request answered `ptz-busy`; null for any other failure. */
+export function busyOf(error: unknown): { heldBy: string | null; seconds: number } | null {
+  if (!(error instanceof ApiError) || error.problem.type !== PROBLEM_PTZ_BUSY) return null;
+  const seconds = error.problem.retryAfterSeconds;
+  return {
+    heldBy: error.problem.heldBy ?? null,
+    seconds: typeof seconds === 'number' && seconds > 0 ? seconds : BLOCKED_DEFAULT_S,
+  };
+}
+
+export const UNAVAILABLE_NOTICE = 'PTZ unavailable: the box did not answer';
+export const BUSY_NOTICE = 'Another user is controlling this camera';
+
+export interface PtzControl {
+  /** What the camera can do; null when it has no PTZ, the user may not move it, or it is not read yet. */
+  caps: PtzCapabilities | null;
+  offer: PtzOffer | null;
+  shown: boolean;
+  setShown: (shown: boolean) => void;
+  /** True while someone else (a person, a rule or the box) holds the camera: the pad is off. */
+  blocked: boolean;
+  /** The latest thing worth saying about a command that failed or was not verified; null when there is none. */
+  notice: string | null;
+  setNotice: (text: string | null) => void;
+  hold: PtzHold;
+  /** Click-to-center on a point of the picture (0 to 1 from its top left). */
+  centerAt: (point: { x: number; y: number }) => void;
+  /** The capabilities again (after a self-test). */
+  reload: () => void;
+  /** Reports a failed command: a 409 `ptz-busy` blocks the pad, anything else is the notice. */
+  fail: (error: unknown) => void;
+  /** The device this is for. */
+  deviceId: string;
+}
+
+/**
+ * `enabled` is true only for the large picture in Live; elsewhere nothing is read and nothing is shown.
+ */
+export function usePtz(deviceId: string, enabled: boolean): PtzControl {
+  const api = useApi();
+  const [caps, setCaps] = useState<PtzCapabilities | null>(null);
+  const shown = useSyncExternalStore(subscribeShown, readShown);
+  const [blockedUntil, setBlockedUntil] = useState<number | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+
+  const usable = caps !== null && caps.hasPtz && caps.offer.move;
+
+  useEffect(() => {
+    if (!enabled) return;
+    let current = true;
+    api.getPtzCapabilities(deviceId).then(
+      (read) => {
+        if (!current) return;
+        setCaps(read);
+        setNotice((was) => (was === UNAVAILABLE_NOTICE ? null : was));
+      },
+      (error: unknown) => {
+        if (!current) return;
+        // 403 (a viewer), 404 and the like: no controls. A box that does not answer keeps what was read last, and says so.
+        if (error instanceof ApiError) setCaps(null);
+        else setNotice(UNAVAILABLE_NOTICE);
+      },
+    );
+    return () => {
+      current = false;
+    };
+  }, [api, deviceId, enabled, attempt]);
+  // Another camera, or the view closing: nothing of the last one stays.
+  useEffect(
+    () => () => {
+      setCaps(null);
+      setBlockedUntil(null);
+      setNotice(null);
+    },
+    [deviceId, enabled],
+  );
+
+  const fail = useCallback((error: unknown) => {
+    const busy = busyOf(error);
+    if (busy !== null) {
+      setBlockedUntil(Date.now() + busy.seconds * 1000);
+      setNotice(BUSY_NOTICE);
+      return;
+    }
+    const message = describeError(error);
+    setNotice(message.detail ? `${message.title}. ${message.detail}` : message.title);
+  }, []);
+  const failRef = useRef(fail);
+  useEffect(() => {
+    failRef.current = fail;
+  }, [fail]);
+
+  const hold = useMemo(
+    () =>
+      new PtzHold({
+        move: (request: PtzMoveRequest, signal) => api.movePtz(deviceId, request, signal),
+        stop: () => api.stopPtz(deviceId),
+      }),
+    [api, deviceId],
+  );
+  useEffect(() => {
+    hold.onFailure((error) => {
+      failRef.current(error);
+    });
+  }, [hold]);
+
+  // Every way out of a held move: the view closes or changes camera, the window loses the focus, the tab is
+  // hidden, the page goes. The Stop is sent now, and not after anything.
+  useEffect(() => {
+    if (!enabled) return;
+    const stop = () => {
+      hold.release();
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') hold.release();
+    };
+    window.addEventListener('blur', stop);
+    window.addEventListener('pagehide', stop);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.removeEventListener('blur', stop);
+      window.removeEventListener('pagehide', stop);
+      document.removeEventListener('visibilitychange', onVisibility);
+      hold.release();
+    };
+  }, [hold, enabled]);
+
+  const blocked = blockedUntil !== null;
+  // While someone else has the camera: the capabilities are read again every few seconds (no tight loop), and
+  // the pad comes back when the time the server gave is up. A new refusal blocks it again.
+  useEffect(() => {
+    if (blockedUntil === null) return;
+    const poll = setInterval(() => {
+      setAttempt((count) => count + 1);
+    }, BLOCKED_POLL_MS);
+    const free = setTimeout(
+      () => {
+        setBlockedUntil(null);
+        setNotice((was) => (was === BUSY_NOTICE ? null : was));
+      },
+      Math.max(0, blockedUntil - Date.now()),
+    );
+    return () => {
+      clearInterval(poll);
+      clearTimeout(free);
+    };
+  }, [blockedUntil]);
+
+  // Blocked, shown off or no PTZ: whatever is held stops.
+  const active = enabled && usable && shown && !blocked;
+  useEffect(() => {
+    if (!active) hold.release();
+  }, [active, hold]);
+
+  const setShown = useCallback((next: boolean) => {
+    writeShown(next);
+  }, []);
+
+  const centerAt = useCallback(
+    (point: { x: number; y: number }) => {
+      api.centerPtz(deviceId, point).then(
+        (result) => {
+          setNotice(result.ok && result.verified ? null : result.note || null);
+        },
+        (error: unknown) => {
+          failRef.current(error);
+        },
+      );
+    },
+    [api, deviceId],
+  );
+
+  return {
+    caps: enabled && usable ? caps : null,
+    offer: enabled && usable ? caps.offer : null,
+    shown,
+    setShown,
+    blocked,
+    notice,
+    setNotice,
+    hold,
+    centerAt,
+    reload: () => {
+      setAttempt((count) => count + 1);
+    },
+    fail,
+    deviceId,
+  };
+}

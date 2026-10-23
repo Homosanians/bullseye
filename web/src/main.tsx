@@ -50,6 +50,19 @@ async function start() {
             return box.fetch(input, init);
           }
         : box.fetch;
+    // The PTZ requests in the order they were sent, for a browser test to read (`window.__ptzLog`): the mocked
+    // box answers in memory, so nothing else shows that a move or a Stop was sent.
+    const sent: string[] = [];
+    (window as unknown as { __ptzLog: string[] }).__ptzLog = sent;
+    const answering = mockFetch;
+    mockFetch = (input, init) => {
+      const at = input.indexOf('/ptz/');
+      if (at >= 0) {
+        const body = typeof init?.body === 'string' ? ` ${init.body}` : '';
+        sent.push(`${init?.method ?? 'GET'} ${input.slice(at + 5)}${body}`);
+      }
+      return answering(input, init);
+    };
     mockSocket = (await import('./video/mockLive')).createMockLiveSocket;
     mockFetchBytes = () =>
       Promise.reject(new RecordingsUnavailable('The demo has no recordings to play.'));

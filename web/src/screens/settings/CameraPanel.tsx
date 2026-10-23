@@ -8,6 +8,7 @@ import { SettingGroup, StackedRows } from '../../components/SettingRow';
 import { SidePanel } from '../../components/SidePanel';
 import { FIT_CHOICES, FIT_INFO } from '../liveOptions';
 import { StreamTunePanel } from '../StreamTune';
+import { PtzSettings } from './PtzSettings';
 import { ChoiceSetting, OnOffSetting } from './fields';
 import { SaveBar, ScopeLoading, SectionForm } from './SectionForm';
 import {
@@ -33,6 +34,7 @@ export const CAMERA_PANEL_PATHS = [
   'analysis.face_recognition',
   'cameras.tls_trust',
   'liveview.quality',
+  'ptz.return_home_after',
   'liveview.fit',
 ] as const;
 
@@ -201,6 +203,7 @@ export function CameraPanel({
                   choices={FIT_CHOICES}
                 />
               </SettingGroup>
+              <PtzSettings deviceId={device.id} scope={scope} />
               <div className={styles.panelSection}>
                 <Collapsible
                   title="Advanced"

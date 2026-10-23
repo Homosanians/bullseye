@@ -5,7 +5,9 @@ import {
   centerOn,
   clampView,
   fitRect,
+  frameRect,
   DEFAULT_FIT,
+  normalizedAt,
   panBy,
   pinchView,
   toggleAt,
@@ -159,6 +161,12 @@ export class ZoomStore {
   /** One step of the `+` and `-` keys and buttons. */
   step(zoomIn: boolean, point?: Point): void {
     this.zoomBy(zoomIn ? KEY_FACTOR : 1 / KEY_FACTOR, point);
+  }
+
+  /** The part of the picture (0 to 1) under a point of the box, or null on a letterbox bar. For click-to-center. */
+  pictureAt(point: Point): Point | null {
+    const frame = frameRect(this.geometry.fit(), this.geometry.box(), this.geometry.media());
+    return normalizedAt(this.view, point, frame);
   }
 
   toggleAt(point: Point): void {
