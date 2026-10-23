@@ -60,20 +60,20 @@ test('the item opens the camera last watched in Playback, an hour ago', async ()
   });
 });
 
-test('with no camera watched yet it opens the first one', async () => {
+test('with no camera watched yet it opens the grid in Playback, an hour ago', async () => {
   open('');
 
   await waitFor(() => {
-    expect(window.location.hash).toBe(`#/live/gate?at=${NOW - HOUR}`);
+    expect(window.location.hash).toBe(`#/live?at=${NOW - HOUR}`);
   });
 });
 
-test('a camera that was removed since is not opened; the first one is', async () => {
+test('a camera that was removed since is not opened; the grid in Playback is', async () => {
   rememberCamera('removed');
   open('');
 
   await waitFor(() => {
-    expect(window.location.hash).toBe(`#/live/gate?at=${NOW - HOUR}`);
+    expect(window.location.hash).toBe(`#/live?at=${NOW - HOUR}`);
   });
 });
 
@@ -100,6 +100,29 @@ test('a camera with nothing in that hour opens at its newest recording', async (
   await waitFor(() => {
     // A minute before the end of the newest footage.
     expect(window.location.hash).toBe(`#/live/gate?at=${NOW - 71 * 60_000}`);
+  });
+});
+
+test('the grid with nothing in that hour in any camera opens at the newest recording', async () => {
+  const quiet = (path: string, body: unknown) => {
+    if (path.includes('/footage/extent')) {
+      return {
+        streams: [
+          {
+            role: 'main',
+            start: new Date(NOW - 5 * HOUR).toISOString(),
+            end: new Date(NOW - 70 * 60_000).toISOString(),
+          },
+        ],
+      };
+    }
+    if (path.includes('/coverage')) return { streams: [{ role: 'main', ranges: [] }], drops: [] };
+    return body;
+  };
+  open('', quiet);
+
+  await waitFor(() => {
+    expect(window.location.hash).toBe(`#/live?at=${NOW - 71 * 60_000}`);
   });
 });
 
@@ -142,6 +165,9 @@ test('the address is replaced, not added to: Back does not come to the redirect 
 
 test('the addresses of the live area: camera, moment and a query that is no moment', () => {
   expect(liveHref()).toBe('#/live');
+  expect(liveHref(undefined, 1234.4)).toBe('#/live?at=1234');
+  expect(openedIn('?at=1234')).toBeNull();
+  expect(atIn('?at=1234')).toBe(1234);
   expect(liveHref('gate')).toBe('#/live/gate');
   expect(liveHref('a b', 1234.4)).toBe('#/live/a%20b?at=1234');
   expect(openedIn('gate?at=5')).toBe('gate');

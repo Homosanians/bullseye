@@ -243,3 +243,29 @@ public sealed record LogRuleSetting(
     string? CategoryPrefix = null,
     string? AttributeName = null,
     string? AttributeValue = null);
+
+/// <summary>When a live tile shows the camera name and its status (Task 63).</summary>
+public enum LiveLabels
+{
+    /// <summary>The label shows all the time.</summary>
+    Always,
+
+    /// <summary>The name and "Live" show on hover or focus; any other status always shows.</summary>
+    Hover,
+
+    /// <summary>No name and no "Live"; any other status shows as a compact badge.</summary>
+    Off,
+}
+
+/// <summary>How a picture fills a tile whose shape differs from the picture's (Task 63).</summary>
+public enum PictureFit
+{
+    /// <summary>The whole picture shows, with bars on two sides.</summary>
+    Contain,
+
+    /// <summary>The picture fills the tile and the edges are cropped, centred.</summary>
+    Cover,
+
+    /// <summary>The picture fills the tile and is distorted to fit.</summary>
+    Stretch,
+}

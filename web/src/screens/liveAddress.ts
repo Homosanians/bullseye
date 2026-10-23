@@ -1,11 +1,16 @@
 /*
- * The addresses of the live area. `#/live` is the grid, `#/live/<camera>` the one-camera view
- * live, and `#/live/<camera>?at=<UTC ms>` the same view in Playback at that moment.
+ * The addresses of the live area. `#/live` is the grid, `#/live?at=<UTC ms>` the grid in
+ * Playback, `#/live/<camera>` the one-camera view live, and `#/live/<camera>?at=<UTC ms>` the
+ * same view in Playback at that moment.
  */
 
-/** The address of a camera's one-camera view, in Playback at `atMs` when given; `#/live` is the grid. */
+/**
+ * The address of a camera's one-camera view, in Playback at `atMs` when given. Without a camera,
+ * `#/live` is the grid live and `#/live?at=<UTC ms>` the grid in Playback at that moment.
+ */
 export function liveHref(deviceId?: string, atMs?: number): string {
-  if (deviceId === undefined) return '#/live';
+  if (deviceId === undefined)
+    return atMs === undefined ? '#/live' : `#/live?at=${Math.round(atMs)}`;
   const base = `#/live/${encodeURIComponent(deviceId)}`;
   return atMs === undefined ? base : `${base}?at=${Math.round(atMs)}`;
 }

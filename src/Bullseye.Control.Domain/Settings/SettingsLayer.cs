@@ -129,6 +129,14 @@ public sealed record SettingsLayer
     /// <summary><c>liveview.quality</c>: which stream the live view plays.</summary>
     public LiveQuality? LiveQuality { get; init; }
 
+    /// <summary><c>liveview.labels</c>: when a live tile shows its name and status. Global only.</summary>
+    public LiveLabels? LiveLabels { get; init; }
+
+    /// <summary><c>liveview.dim_when_catching_up</c>: dim the picture while catching up. Global only.</summary>
+    public bool? DimWhenCatchingUp { get; init; }
+
+    /// <summary><c>liveview.fit</c>: how a picture fills its tile.</summary>
+    public PictureFit? LiveFit { get; init; }
     /// <summary><c>ptz.return_home_after</c>: idle time after which a PTZ camera goes home; zero means never.</summary>
     public TimeSpan? PtzReturnHomeAfter { get; init; }
     /// <summary><c>cameras.timestamps</c>: whose timestamps the footage gets.</summary>
@@ -224,6 +232,11 @@ public sealed record EffectiveSettings
 
     public required LiveQuality LiveQuality { get; init; }
 
+    public required LiveLabels LiveLabels { get; init; }
+
+    public required bool DimWhenCatchingUp { get; init; }
+
+    public required PictureFit LiveFit { get; init; }
     public required TimeSpan PtzReturnHomeAfter { get; init; }
     public required CameraTimestamps Timestamps { get; init; }
 
@@ -285,6 +298,9 @@ public sealed record EffectiveSettings
         RetentionQualitySplit = RetentionQualitySplit,
         SeamlessTiles = SeamlessTiles,
         LiveQuality = LiveQuality,
+        LiveLabels = LiveLabels,
+        DimWhenCatchingUp = DimWhenCatchingUp,
+        LiveFit = LiveFit,
         PtzReturnHomeAfter = PtzReturnHomeAfter,
         Timestamps = Timestamps,
     };
@@ -344,6 +360,9 @@ public static class BuiltInDefaults
         // Task 52: the live view as it was before the settings: sub in the grid, main in the large view, tiles apart.
         SeamlessTiles = false,
         LiveQuality = LiveQuality.Auto,
+        LiveLabels = LiveLabels.Always,
+        DimWhenCatchingUp = true,
+        LiveFit = PictureFit.Contain,
         PtzReturnHomeAfter = TimeSpan.Zero,
         // Task 69: the camera's own timestamps, corrected only when its clock is found plainly off.
         Timestamps = CameraTimestamps.Auto,

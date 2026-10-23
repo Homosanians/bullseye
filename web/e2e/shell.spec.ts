@@ -42,10 +42,10 @@ test('the rail navigates between the areas', async ({ page }) => {
     await expect(page).toHaveTitle(`${area} · Bullseye`);
   }
 
-  // Recordings opens the one-camera view in Playback, and is the place the rail shows there; Back
+  // Recordings opens the grid in Playback (no camera was watched), and is the place the rail shows there; Back
   // to live moves it to Live, and a past time picked from Live moves it back.
   await rail.getByRole('link', { name: 'Recordings' }).click();
-  await expect(page).toHaveURL(/#\/live\/[^/?]+\?at=\d+$/);
+  await expect(page).toHaveURL(/#\/live\?at=\d+$/);
   await expect(page.getByRole('slider', { name: 'Time on the scale' })).toBeVisible();
   await expect(rail.getByRole('link', { name: 'Recordings' })).toHaveAttribute(
     'aria-current',
@@ -60,7 +60,7 @@ test('the rail navigates between the areas', async ({ page }) => {
   );
   await page.getByRole('slider', { name: 'Time on the scale' }).focus();
   await page.keyboard.press('ArrowDown');
-  await expect(page).toHaveURL(/#\/live\/[^/?]+\?at=\d+$/);
+  await expect(page).toHaveURL(/#\/live\?at=\d+$/);
   await expect(rail.getByRole('link', { name: 'Recordings' })).toHaveAttribute(
     'aria-current',
     'page',

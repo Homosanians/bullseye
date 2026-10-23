@@ -22,6 +22,8 @@ public class SettingsResolverTests
     private static readonly RecordedStreams[] StreamChoices = [RecordedStreams.Main, RecordedStreams.Sub, RecordedStreams.Main];
     private static readonly SlowDiskPriority[] Priorities = [SlowDiskPriority.ProtectHighQuality, SlowDiskPriority.Equal, SlowDiskPriority.ProtectHighQuality];
     private static readonly LiveQuality[] Qualities = [LiveQuality.High, LiveQuality.Low, LiveQuality.High];
+    private static readonly LiveLabels[] LabelChoices = [LiveLabels.Hover, LiveLabels.Off, LiveLabels.Hover];
+    private static readonly PictureFit[] Fits = [PictureFit.Cover, PictureFit.Stretch, PictureFit.Cover];
     private static readonly CameraTimestamps[] Stamps = [CameraTimestamps.Camera, CameraTimestamps.Arrival, CameraTimestamps.Camera];
     private static readonly CameraTlsTrust[] Trusts = [CameraTlsTrust.RequireTrusted, CameraTlsTrust.TrustOnFirstUse, CameraTlsTrust.RequireTrusted];
     private static readonly RetentionCameraSharing[] Sharings = [RetentionCameraSharing.EqualSpace, RetentionCameraSharing.EqualTime, RetentionCameraSharing.EqualSpace];
@@ -65,6 +67,9 @@ public class SettingsResolverTests
         new(SettingCatalog.RetentionQualitySplit, (l, n) => l with { RetentionQualitySplit = Splits[n - 1] }, s => s.RetentionQualitySplit, n => Splits[n - 1]),
         new(SettingCatalog.SeamlessTiles, (l, n) => l with { SeamlessTiles = n != 2 }, s => s.SeamlessTiles, n => n != 2),
         new(SettingCatalog.LiveQuality, (l, n) => l with { LiveQuality = Qualities[n - 1] }, s => s.LiveQuality, n => Qualities[n - 1]),
+        new(SettingCatalog.LiveLabels, (l, n) => l with { LiveLabels = LabelChoices[n - 1] }, s => s.LiveLabels, n => LabelChoices[n - 1]),
+        new(SettingCatalog.DimWhenCatchingUp, (l, n) => l with { DimWhenCatchingUp = n == 2 }, s => s.DimWhenCatchingUp, n => n == 2),
+        new(SettingCatalog.LiveFit, (l, n) => l with { LiveFit = Fits[n - 1] }, s => s.LiveFit, n => Fits[n - 1]),
         new(SettingCatalog.PtzReturnHomeAfter, (l, n) => l with { PtzReturnHomeAfter = Seconds(40 + n) }, s => s.PtzReturnHomeAfter, n => Seconds(40 + n)),
         new(SettingCatalog.Timestamps, (l, n) => l with { Timestamps = Stamps[n - 1] }, s => s.Timestamps, n => Stamps[n - 1]),
     }.ToDictionary(probe => probe.Info.Path, StringComparer.Ordinal);
@@ -177,6 +182,11 @@ public class SettingsResolverTests
         Assert.Equal(LiveQuality.Auto, d.LiveQuality);
         Assert.Equal(TimeSpan.Zero, d.PtzReturnHomeAfter);
         Assert.Equal(CameraTimestamps.Auto, d.Timestamps);
+
+        // Task 63: labels always, dimming on, pictures fitted with bars.
+        Assert.Equal(LiveLabels.Always, d.LiveLabels);
+        Assert.True(d.DimWhenCatchingUp);
+        Assert.Equal(PictureFit.Contain, d.LiveFit);
 
         // Nothing is switched off or added until someone does so.
         Assert.Empty(d.DisabledAlertRules);
