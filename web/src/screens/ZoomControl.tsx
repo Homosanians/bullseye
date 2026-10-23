@@ -1,4 +1,4 @@
-import { Minus, Plus, ZoomIn } from 'lucide-react';
+import { Minus, Plus, X, ZoomIn } from 'lucide-react';
 import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
 import { Icon } from '../components/Icon';
 import { Slider } from '../components/Slider';
@@ -135,7 +135,14 @@ export function ZoomControl({ name, store, announce, digital = false }: ZoomCont
  * rectangle for the part in view. Pressing or dragging on it moves the picture. Pointer only:
  * the arrow keys do the same for the keyboard.
  */
-export function ZoomMinimap({ store }: { store: ZoomStore }) {
+export function ZoomMinimap({
+  store,
+  compact = false,
+}: {
+  store: ZoomStore;
+  /** A tile of the grid: smaller, and seen only while the tile is pointed at or holds the focus. */
+  compact?: boolean;
+}) {
   useSyncExternalStore(store.subscribe, store.get);
   const view = store.get();
   const map = useRef<HTMLDivElement>(null);
@@ -158,11 +165,14 @@ export function ZoomMinimap({ store }: { store: ZoomStore }) {
       ref={map}
       className={styles.zoomMinimap}
       data-testid="zoom-minimap"
+      data-compact={compact ? '' : undefined}
       aria-hidden="true"
       // Sized by the longer side, the other follows the picture's shape (tall ones too).
       style={{
         aspectRatio: String(aspect),
-        ...(aspect >= 1 ? { width: '9rem' } : { height: '9rem' }),
+        ...(aspect >= 1
+          ? { width: compact ? '4.5rem' : '9rem' }
+          : { height: compact ? '4.5rem' : '9rem' }),
       }}
       onPointerDown={(event) => {
         event.stopPropagation();
@@ -188,6 +198,47 @@ export function ZoomMinimap({ store }: { store: ZoomStore }) {
           height: `${visible.height * 100}%`,
         }}
       />
+    </div>
+  );
+}
+
+/**
+ * The corner badge of a zoomed tile in the grid (Task 76): the level, "LQ" where the tile could
+ * not be given the main stream for it, and a button that puts the tile back to 1×. It subscribes
+ * itself, so the tile does not render with every turn of the wheel.
+ */
+export function ZoomBadge({
+  store,
+  name,
+  lowQuality,
+}: {
+  store: ZoomStore;
+  name: string;
+  /** The tile stays on the sub stream although it is zoomed (no place was free for main). */
+  lowQuality: boolean;
+}) {
+  const scale = useSyncExternalStore(store.subscribe, () => store.get().scale);
+  if (scale <= MIN_SCALE) return null;
+  return (
+    <div className={styles.zoomBadge} data-testid="zoom-badge">
+      <span>{levelText(scale)}</span>
+      {lowQuality && (
+        <span title="No place was free for the main stream: this tile stays on the sub stream">
+          LQ
+        </span>
+      )}
+      <button
+        type="button"
+        className={styles.zoomBadgeReset}
+        aria-label={`Reset zoom of ${name}`}
+        onClick={(event) => {
+          store.reset();
+          // The badge goes with the zoom: the focus goes back to the tile.
+          event.currentTarget.closest('figure')?.querySelector<HTMLElement>('[data-open]')?.focus();
+        }}
+      >
+        <Icon icon={X} />
+      </button>
     </div>
   );
 }

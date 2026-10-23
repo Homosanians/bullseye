@@ -740,6 +740,21 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
                       labels={liveSettings.labels}
                       dim={liveSettings.dim}
                       fit={liveSettings.fitOf(device.id)}
+                      zoomable={!stagedMode}
+                      // Zoomed in past 1.5× on auto, a tile on sub goes to main if the grid has a
+                      // place to spare for it (the tile says so; the live view only picks the stream).
+                      zoomUpgrade={
+                        !stagedMode &&
+                        !gridMode &&
+                        setting === 'auto' &&
+                        roles.includes('main') &&
+                        roles.includes('sub') &&
+                        gridRole === 'sub'
+                          ? () => {
+                              setChosen((previous) => ({ ...previous, [device.id]: 'main' }));
+                            }
+                          : undefined
+                      }
                       onStreamChange={
                         stagedMode
                           ? undefined

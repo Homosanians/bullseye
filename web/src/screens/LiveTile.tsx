@@ -8,7 +8,7 @@ import {
   useSyncExternalStore,
   type RefObject,
 } from 'react';
-import { DEFAULT_FIT, isZoomed, type PictureFit } from '../video/zoom';
+import { DEFAULT_FIT, QUALITY_SCALE, isZoomed, type PictureFit } from '../video/zoom';
 import { useApi } from '../api/context';
 import type { DeviceStatus, StreamRole } from '../api/types';
 import { Button } from '../components/Button';
@@ -30,7 +30,7 @@ import { useGridTile, type GridTilePlayback } from './gridTile';
 import { holdFrame, StageControls, type StagePause, type StageQuality } from './StageControls';
 import { ZoneClock } from './zoneClock';
 import { pictureLabel, useStageZoom, useZoomedIn } from './useStageZoom';
-import { ZoomMinimap } from './ZoomControl';
+import { ZoomBadge, ZoomMinimap } from './ZoomControl';
 import { PtzLayer } from './ptz/PtzLayer';
 import { usePtz } from './ptz/usePtz';
 import { DEFAULT_LABELS, isEngaged, labelView, useEngagement, type LabelMode } from './tileLabels';
@@ -116,6 +116,18 @@ export interface LiveTileProps {
   dim?: boolean;
   /** How the picture fills the tile (`liveview.fit`), every layer the same; contain where not given. */
   fit?: PictureFit;
+  /**
+   * The tile of the grid takes the digital zoom (Task 76): Ctrl+wheel and pinch to zoom, a drag
+   * to pan, the keys on the button over the picture. The one-camera view always does; this is
+   * for the grid, and is false for the thumbnails beside the large view.
+   */
+  zoomable?: boolean;
+  /**
+   * Given while a tile of the grid on its sub stream may go to main for a zoom (live quality
+   * auto, the camera has both streams): called once when the zoom passes 1.5×, if the grid has a
+   * place to spare for the heavier stream. Without one, the tile stays on sub and says "LQ".
+   */
+  zoomUpgrade?: () => void;
 }
 
 /** The one-camera view's playback, always present on the tile shown large. */
@@ -447,6 +459,8 @@ export function LiveTile({
   labels = DEFAULT_LABELS,
   dim = true,
   fit = DEFAULT_FIT,
+  zoomable = false,
+  zoomUpgrade,
 }: LiveTileProps) {
   const api = useApi();
   const createSocket = useContext(LiveSocketContext);
@@ -501,24 +515,29 @@ export function LiveTile({
   useEffect(() => {
     centering.current = ptz.shown && ptz.offer?.center ? ptz.centerAt : null;
   });
+  /** The grid tile's recorded video, known once its player is made (below). */
+  const gridVideo = useRef<RefObject<HTMLVideoElement | null> | null>(null);
   const {
     store: zoomStore,
     picture: pictureRef,
     layer: layerRef,
   } = useStageZoom(
-    staged,
+    staged || zoomable,
     centering,
     () => {
       const video = stagedRecording
         ? (recordedVideo?.current ?? null)
-        : ([first.current, second.current].find((candidate) =>
-            candidate?.hasAttribute('data-front'),
-          ) ?? null);
+        : gridRecording
+          ? (gridVideo.current?.current ?? null)
+          : ([first.current, second.current].find((candidate) =>
+              candidate?.hasAttribute('data-front'),
+            ) ?? null);
       return video && video.videoWidth > 0 && video.videoHeight > 0
         ? { width: video.videoWidth, height: video.videoHeight }
         : null;
     },
     fit,
+    staged ? 'stage' : 'grid',
   );
   const zoomedIn = useZoomedIn(zoomStore);
   const zoomed = useSyncExternalStore(zoomStore.subscribe, () => isZoomed(zoomStore.get()));
@@ -531,11 +550,57 @@ export function LiveTile({
   useEffect(() => {
     if (!zoomed) autoSwitched.current = false;
   }, [zoomed]);
+  // A tile of the grid that is zoomed goes to main if the grid has a place to spare for it (Task
+  // 76); with none, it stays on sub and says so. The place is kept as long as the tile plays main
+  // (zooming back to 1× does not downgrade), and given back with the stream or the tile.
+  const [lowQuality, setLowQuality] = useState(false);
+  const upgrade = useRef(zoomUpgrade);
+  const recordingNow = useRef(gridRecording);
+  useEffect(() => {
+    upgrade.current = zoomUpgrade;
+    recordingNow.current = gridRecording;
+  }, [zoomUpgrade, gridRecording]);
+  const spare = useRef<(() => void) | null>(null);
   useEffect(() => {
     if (!zoomedIn || !staged || stagedRecording || autoSwitched.current) return;
     autoSwitched.current = true;
     onZoomedIn.current?.();
   }, [zoomedIn, staged, stagedRecording]);
+  useEffect(() => {
+    if (!zoomable || staged) return;
+    let done = false;
+    const watch = () => {
+      const scale = zoomStore.get().scale;
+      if (scale <= 1) {
+        done = false;
+        setLowQuality(false);
+        return;
+      }
+      if (scale <= QUALITY_SCALE || done || recordingNow.current || !upgrade.current) return;
+      done = true;
+      const give = grid ? grid.slots.reserve() : () => undefined;
+      if (give === null) {
+        setLowQuality(true);
+        return;
+      }
+      spare.current?.();
+      spare.current = give;
+      upgrade.current();
+    };
+    return zoomStore.subscribe(watch);
+  }, [zoomable, staged, zoomStore, grid]);
+  useEffect(() => {
+    if (stream !== 'main') {
+      spare.current?.();
+      spare.current = null;
+    }
+  }, [stream]);
+  useEffect(
+    () => () => {
+      spare.current?.();
+    },
+    [],
+  );
 
   const [shown, setShown] = useState<Shown | null>(null);
   const [showing, setShowing] = useState<string | null>(null);
@@ -578,6 +643,9 @@ export function LiveTile({
     gridPlayback,
     gridRecording && onScreen === true && place === true && playable,
   );
+  useEffect(() => {
+    gridVideo.current = gridTile.videoRef;
+  }, [gridTile.videoRef]);
   // The recorded picture's elements are made when the grid first plays recordings, and stay: a
   // live grid that never did carries none of them.
   const [gridShown, setGridShown] = useState(false);
@@ -900,6 +968,7 @@ export function LiveTile({
         ref={pictureRef}
         className={styles.tilePicture}
         // The large picture is a region of its own: it takes the zoom (wheel, touch, keys).
+        data-zoomable={staged || zoomable ? '' : undefined}
         tabIndex={staged ? 0 : undefined}
         role={staged ? 'group' : undefined}
         aria-label={staged ? pictureLabel(name) : undefined}
@@ -946,50 +1015,53 @@ export function LiveTile({
             />
           )}
         </div>
+        {onOpen && !staged && (
+          <button
+            type="button"
+            className={styles.tileOpen}
+            data-open=""
+            tabIndex={openTabIndex}
+            aria-label={`Show ${name} large`}
+            onClick={onOpen}
+            onPointerDown={() => {
+              intent.current.pressed = true;
+              prepare();
+            }}
+            onPointerUp={() => {
+              intent.current.pressed = false;
+            }}
+            onPointerCancel={() => {
+              intent.current.pressed = false;
+              settle();
+            }}
+            onPointerEnter={(event) => {
+              if (event.pointerType !== 'mouse') return;
+              intent.current.hovered = true;
+              prepareSoon();
+            }}
+            onPointerLeave={() => {
+              intent.current.hovered = false;
+              intent.current.pressed = false;
+              settle();
+            }}
+            onFocus={(event) => {
+              // The focus given back on the way out of the one-camera view asks for nothing.
+              if (event.currentTarget.dataset.returning !== undefined) return;
+              intent.current.focused = true;
+              prepareSoon();
+            }}
+            onBlur={() => {
+              intent.current.focused = false;
+              settle();
+            }}
+          />
+        )}
       </div>
-      {staged && <ZoomMinimap store={zoomStore} />}
-      {staged && !recording && <PtzLayer control={ptz} />}
-      {onOpen && !staged && (
-        <button
-          type="button"
-          className={styles.tileOpen}
-          data-open=""
-          tabIndex={openTabIndex}
-          aria-label={`Show ${name} large`}
-          onClick={onOpen}
-          onPointerDown={() => {
-            intent.current.pressed = true;
-            prepare();
-          }}
-          onPointerUp={() => {
-            intent.current.pressed = false;
-          }}
-          onPointerCancel={() => {
-            intent.current.pressed = false;
-            settle();
-          }}
-          onPointerEnter={(event) => {
-            if (event.pointerType !== 'mouse') return;
-            intent.current.hovered = true;
-            prepareSoon();
-          }}
-          onPointerLeave={() => {
-            intent.current.hovered = false;
-            intent.current.pressed = false;
-            settle();
-          }}
-          onFocus={(event) => {
-            // The focus given back on the way out of the one-camera view asks for nothing.
-            if (event.currentTarget.dataset.returning !== undefined) return;
-            intent.current.focused = true;
-            prepareSoon();
-          }}
-          onBlur={() => {
-            intent.current.focused = false;
-            settle();
-          }}
-        />
+      {(staged || zoomable) && <ZoomMinimap store={zoomStore} compact={!staged} />}
+      {zoomable && !staged && (
+        <ZoomBadge store={zoomStore} name={name} lowQuality={lowQuality && stream === 'sub'} />
       )}
+      {staged && !recording && <PtzLayer control={ptz} />}
       <figcaption
         className={staged ? `${styles.tileCaption} ${styles.stageCaption}` : styles.tileCaption}
         // Faded, never removed: the text stays in the page for a screen reader (liveview.labels).
