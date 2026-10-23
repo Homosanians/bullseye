@@ -373,7 +373,7 @@ test('only as many tiles play recordings as the connection places allow; the oth
   expect(screen.getByRole('figure', { name: 'yard' })).not.toHaveAttribute('data-state', 'limit');
 });
 
-test('the grid asks for no coverage until its scroller is touched, then once for each camera, four at a time', async () => {
+test('a watched grid asks for the coverage at once, once for each camera, four at a time', async () => {
   const user = userEvent.setup();
   vi.stubGlobal('MediaSource', fakeSourceClass().Source);
   const sockets = fakeSockets();
@@ -401,17 +401,16 @@ test('the grid asks for no coverage until its scroller is touched, then once for
   );
   await screen.findByRole('figure', { name: 'Gate' });
 
-  // Watched, not touched: the scroller is there and nothing is asked for.
-  await new Promise((resolve) => setTimeout(resolve, 900));
-  expect(asked).toBe(0);
+  // Watched, not touched: the scroller draws the footage all the same (Task 78).
+  await waitFor(() => {
+    expect(asked).toBe(10);
+  });
+  await screen.findAllByTestId('track');
 
   act(() => {
     slider().focus();
   });
   await user.keyboard('{ArrowDown}');
-  await waitFor(() => {
-    expect(asked).toBe(10);
-  });
   await new Promise((resolve) => setTimeout(resolve, 600));
   expect(asked).toBe(10);
   expect(peak).toBeLessThanOrEqual(4);

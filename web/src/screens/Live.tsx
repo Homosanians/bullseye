@@ -435,7 +435,21 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
     pickedHere.current = device.id;
     lastChosen.current = device.id;
     setPickedId(device.id);
-    window.location.replace(liveHref(device.id));
+    if (addressAt === null || stagedId === null) {
+      window.location.replace(liveHref(device.id));
+      return;
+    }
+    // In Playback another camera opens at the same moment (Task 78), paused or playing as the
+    // picture was, in a step of its own in the history so that Back returns to the camera left
+    // at its moment. The step back to live is no longer the browser's Back: it is a new address.
+    const moment = Math.round(playback.time.value ?? addressAt);
+    playbackPushed.current = false;
+    playbackTouched.current = true;
+    setPaused(null);
+    // The camera left keeps the moment it had reached in its own entry (no event: the screen is
+    // not to seek again), so that Back comes to it there.
+    window.history.replaceState(window.history.state, '', liveHref(stagedId, moment));
+    go(liveHref(device.id, moment));
   };
   const close = () => {
     setPickedId(null);
@@ -597,6 +611,26 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
       data-grid={gridMode ? 'playback' : undefined}
     >
       {!stagedMode && <SystemCards devices={devices} />}
+      {!stagedMode && devices.length > 0 && (
+        // The same scroller as the one-camera view, for all the cameras: its track is where at
+        // least one of them has footage, and a past time picked on it plays every tile. On the
+        // left, between the cards and the pictures, as the one-camera view has it (the
+        // thumbnails, the time, the picture; Task 78); above the pictures on a phone.
+        <div className={styles.gridScroller}>
+          <TimeScroller
+            deviceId="all-cameras"
+            cameras={gridCameras}
+            clock={clock}
+            playback={gridMode ? { time: gridPosition, at: gridAt ?? 0 } : null}
+            onPlayAt={pickGrid}
+            onLive={goLive}
+            onCoverage={setGridHeld}
+            zoom={zoom}
+            onZoom={setZoom}
+            horizontal={horizontalScroller}
+          />
+        </div>
+      )}
       <div className={styles.liveMain}>
         {/* Always mounted, so that its text is a change a screen reader announces. */}
         <Status className={load.status === 'loading' ? styles.message : 'sr-only'}>
@@ -861,26 +895,6 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
           </div>
         )}
       </div>
-      {!stagedMode && devices.length > 0 && (
-        // The same scroller as the one-camera view, for all the cameras: its track is where at
-        // least one of them has footage, and a past time picked on it plays every tile. Beside
-        // the grid on a wide screen (after it, so that the folded column's strip stays at the
-        // grid's edge), above it on a phone.
-        <div className={styles.gridScroller}>
-          <TimeScroller
-            deviceId="all-cameras"
-            cameras={gridCameras}
-            clock={clock}
-            playback={gridMode ? { time: gridPosition, at: gridAt ?? 0 } : null}
-            onPlayAt={pickGrid}
-            onLive={goLive}
-            onCoverage={setGridHeld}
-            zoom={zoom}
-            onZoom={setZoom}
-            horizontal={horizontalScroller}
-          />
-        </div>
-      )}
     </div>
   );
 }

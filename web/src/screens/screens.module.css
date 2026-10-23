@@ -1285,7 +1285,8 @@
 .cardsColumn[data-folded] .cardsFold {
   position: absolute;
   top: var(--space-1);
-  left: 0;
+  /* The time scroller (and the gap after it) lies between the column and the grid. */
+  left: calc(var(--live-scroller) + var(--space-4));
   align-items: center;
   justify-content: center;
   width: 24px;
@@ -2010,6 +2011,13 @@
   color: var(--color-text-primary);
   font-weight: var(--font-weight-bold);
   white-space: nowrap;
+}
+
+/* Coverage that could not be loaded: told in words, never an empty track left to be read as no footage. */
+.scrollerNote {
+  margin: 0;
+  color: var(--color-status-danger);
+  font-size: var(--font-size-sm);
 }
 
 .scrollerZoom {
@@ -2918,6 +2926,11 @@
   /* A tablet keeps its cards beside the pictures; the scroller takes a row of its own above. */
   .liveGridPage {
     flex-wrap: wrap;
+  }
+
+  /* The scroller has a row of its own: nothing lies between the column and the grid. */
+  .cardsColumn[data-folded] .cardsFold {
+    left: 0;
   }
 
   .gridScroller {

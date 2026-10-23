@@ -577,9 +577,10 @@ test('a hidden tab lets go of the recording after a moment, and leaving the view
   expect(stop).toHaveBeenCalled();
 });
 
-test('another camera picked from the thumbnails starts live, and the recording of the one before stops', async () => {
+test('another camera picked from the thumbnails in Playback opens at the same moment, and the recording of the one before stops', async () => {
   const user = userEvent.setup();
   const stop = vi.spyOn(RecordedPlayer.prototype, 'stop');
+  const seek = vi.spyOn(RecordedPlayer.prototype, 'seek');
   window.location.hash = `#/live/gate?at=${NOW - 3 * HOUR}`;
   renderRoute(() => new Promise<ArrayBuffer>(() => undefined));
   await within(await screen.findByRole('figure', { name: 'Gate' })).findByText(/^Playback · /);
@@ -587,10 +588,98 @@ test('another camera picked from the thumbnails starts live, and the recording o
   await user.click(screen.getByRole('button', { name: 'Show Yard large' }));
 
   await screen.findByRole('toolbar', { name: 'Controls of Yard' });
+  expect(window.location.hash).toBe(`#/live/yard?at=${NOW - 3 * HOUR}`);
+  const yard = screen.getByRole('figure', { name: 'Yard' });
+  expect(yard).toHaveAttribute('data-mode', 'playback');
+  await within(yard).findByText(/^Playback · /);
+  expect(screen.queryByRole('button', { name: 'LIVE' })).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Back to live' })).toBeInTheDocument();
+  await waitFor(() => {
+    expect(seek).toHaveBeenLastCalledWith(NOW - 3 * HOUR);
+  });
+  expect(stop).toHaveBeenCalled();
+});
+
+test('a camera picked while the picture is playing keeps the time it had reached; Back returns to the camera left, at that time', async () => {
+  const user = userEvent.setup();
+  window.location.hash = `#/live/gate?at=${NOW - 3 * HOUR}`;
+  renderRoute(() => new Promise<ArrayBuffer>(() => undefined));
+  const bar = await screen.findByRole('toolbar', { name: 'Controls of Gate' });
+  await user.click(within(bar).getByRole('button', { name: 'Forward 10 seconds' }));
+  const reached = NOW - 3 * HOUR + 10_000;
+  expect(window.location.hash).toBe(`#/live/gate?at=${reached}`);
+
+  await user.click(screen.getByRole('button', { name: 'Show Yard large' }));
+  await screen.findByRole('toolbar', { name: 'Controls of Yard' });
+  expect(window.location.hash).toBe(`#/live/yard?at=${reached}`);
+
+  act(() => {
+    window.history.back();
+  });
+  await screen.findByRole('toolbar', { name: 'Controls of Gate' });
+  expect(window.location.hash).toBe(`#/live/gate?at=${reached}`);
+});
+
+test('a camera picked while the picture is paused opens paused at the same moment', async () => {
+  const user = userEvent.setup();
+  const pause = vi.spyOn(RecordedPlayer.prototype, 'pause');
+  window.location.hash = `#/live/gate?at=${NOW - 3 * HOUR}`;
+  renderRoute(() => new Promise<ArrayBuffer>(() => undefined));
+  const bar = await screen.findByRole('toolbar', { name: 'Controls of Gate' });
+  await user.click(within(bar).getByRole('button', { name: 'Pause' }));
+  expect(pause).toHaveBeenCalledTimes(1);
+
+  await user.click(screen.getByRole('button', { name: 'Show Yard large' }));
+  await screen.findByRole('toolbar', { name: 'Controls of Yard' });
+
+  expect(window.location.hash).toBe(`#/live/yard?at=${NOW - 3 * HOUR}`);
+  // The new camera's player was paused as it was made: one pause for Gate's, one for Yard's.
+  expect(pause).toHaveBeenCalledTimes(2);
+});
+
+test('a camera with no footage at that moment shows the gap and stays in Playback, with the way back to live', async () => {
+  const user = userEvent.setup();
+  // Yard has nothing recorded; the moment is inside Gate's footage.
+  const nothingForYard = (path: string, body: unknown) => {
+    if (!/\/devices\/yard\/(coverage|footage)/.test(path)) return body;
+    if (path.includes('/coverage')) {
+      return {
+        streams: [
+          { role: 'main', ranges: [] },
+          { role: 'sub', ranges: [] },
+        ],
+        drops: [],
+      };
+    }
+    return { items: [] };
+  };
+  window.location.hash = `#/live/gate?at=${NOW - 3 * HOUR}`;
+  renderRoute(() => new Promise<ArrayBuffer>(() => undefined), nothingForYard);
+  await within(await screen.findByRole('figure', { name: 'Gate' })).findByText(/^Playback · /);
+
+  await user.click(screen.getByRole('button', { name: 'Show Yard large' }));
+  await screen.findByRole('toolbar', { name: 'Controls of Yard' });
+
+  expect(window.location.hash).toBe(`#/live/yard?at=${NOW - 3 * HOUR}`);
+  const yard = screen.getByRole('figure', { name: 'Yard' });
+  expect(yard).toHaveAttribute('data-mode', 'playback');
+  expect(screen.getByRole('button', { name: 'Back to live' })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'LIVE' })).not.toBeInTheDocument();
+  expect(window.location.hash).toContain('?at=');
+});
+
+test('a camera picked from live stays live', async () => {
+  const user = userEvent.setup();
+  window.location.hash = '#/live/gate';
+  renderRoute();
+  await screen.findByRole('toolbar', { name: 'Controls of Gate' });
+
+  await user.click(screen.getByRole('button', { name: 'Show Yard large' }));
+
+  await screen.findByRole('toolbar', { name: 'Controls of Yard' });
   expect(window.location.hash).toBe('#/live/yard');
   expect(screen.getByRole('figure', { name: 'Yard' })).toHaveAttribute('data-mode', 'live');
   expect(screen.getByRole('button', { name: 'LIVE' })).toBeInTheDocument();
-  expect(stop).toHaveBeenCalled();
 });
 
 test('opened from the grid, then into the past, Escape goes back to the grid and the camera’s tile has the focus', async () => {
@@ -629,11 +718,11 @@ test('a thumbnail picked in Playback, then Escape, still comes to the grid and t
   await user.keyboard('{ArrowDown}');
   await within(gate()).findByText(/^Playback · /);
 
-  // Yard is picked from the thumbnails: it starts live, and the Playback entry of Gate is left
-  // below it in the history.
+  // Yard is picked from the thumbnails: it opens at the same moment, and the Playback entry of
+  // Gate is left below it in the history.
   await user.click(screen.getByRole('button', { name: 'Show Yard large' }));
   await screen.findByRole('toolbar', { name: 'Controls of Yard' });
-  expect(window.location.hash).toBe('#/live/yard');
+  expect(window.location.hash).toMatch(/^#\/live\/yard\?at=\d+$/);
 
   await user.keyboard('{Escape}');
 

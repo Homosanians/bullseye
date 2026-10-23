@@ -160,15 +160,19 @@ export function SystemCards({ devices }: { devices: readonly Device[] }) {
   // the column (no width of its own) sits at. Tracked here because the strip is no element: the
   // tiles under it must keep their clicks and their hover.
   const column = useRef<HTMLDivElement>(null);
+  const foldButton = useRef<HTMLButtonElement>(null);
   const [atEdge, setAtEdge] = useState(false);
   useEffect(() => {
     if (!folded) return;
     const onMove = (event: PointerEvent) => {
       const box = column.current?.getBoundingClientRect();
+      // The strip is at the grid's edge, which is the column's own edge unless the time
+      // scroller lies between them (Task 78): where the button is, is where the edge is.
+      const left = foldButton.current?.getBoundingClientRect().left ?? box?.left ?? 0;
       setAtEdge(
         box !== undefined &&
-          event.clientX >= box.left &&
-          event.clientX <= box.left + EDGE_PX &&
+          event.clientX >= left &&
+          event.clientX <= left + EDGE_PX &&
           event.clientY >= box.top &&
           event.clientY <= box.bottom,
       );
@@ -205,6 +209,7 @@ export function SystemCards({ devices }: { devices: readonly Device[] }) {
         System status
       </button>
       <button
+        ref={foldButton}
         type="button"
         className={styles.cardsFold}
         aria-expanded={!folded}
