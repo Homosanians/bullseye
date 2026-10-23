@@ -69,6 +69,11 @@ export function DatePicker({
   const [chooser, setChooser] = useState<number | null>(null);
   const grid = useRef<HTMLTableElement>(null);
   const pendingFocus = useRef(false);
+  /** The month of the chooser that has the focus (the others are out of the Tab order). */
+  const [monthFocus, setMonthFocus] = useState(1);
+  const monthPending = useRef(false);
+  const monthsBox = useRef<HTMLDivElement>(null);
+  const previousButton = useRef<HTMLButtonElement>(null);
 
   const todayParts = parseDate(today);
   const atLastMonth =
@@ -89,18 +94,30 @@ export function DatePicker({
   );
   const weekdays = useMemo(() => {
     const long = new Intl.DateTimeFormat(locale, { weekday: 'long', timeZone: 'UTC' });
+    const narrow = new Intl.DateTimeFormat(locale, { weekday: 'narrow', timeZone: 'UTC' });
     const short = new Intl.DateTimeFormat(locale, { weekday: 'short', timeZone: 'UTC' });
     // 2026-10-11 is a Sunday.
-    return Array.from({ length: 7 }, (_, index) => {
-      const day = addDays('2026-10-11', (firstDay + index) % 7);
-      const at = Date.parse(`${day}T00:00:00Z`);
-      return { name: long.format(at), initial: short.format(at).slice(0, 2) };
-    });
+    const moments = Array.from({ length: 7 }, (_, index) =>
+      Date.parse(`${addDays('2026-10-11', (firstDay + index) % 7)}T00:00:00Z`),
+    );
+    // A narrow name that two days share (T and T in English) is no name: the short one is used.
+    const ambiguous = new Set(moments.map((at) => narrow.format(at))).size < 7;
+    return moments.map((at) => ({
+      name: long.format(at),
+      initial: (ambiguous ? short : narrow).format(at),
+    }));
   }, [locale, firstDay]);
 
   const days = useMemo(() => monthGrid(view.year, view.month, firstDay), [view, firstDay]);
   const dateOf = (date: string) => fullDate.format(Date.parse(`${date}T00:00:00Z`));
   const monthTitle = monthName.format(Date.UTC(view.year, view.month - 1, 1));
+
+  // The chooser opened, or a key moved in it: the focus follows to the month.
+  useLayoutEffect(() => {
+    if (!monthPending.current || chooser === null) return;
+    monthPending.current = false;
+    monthsBox.current?.querySelector<HTMLElement>(`[data-month="${String(monthFocus)}"]`)?.focus();
+  });
 
   // After a key moved the focus, or the chooser went, the focus follows to the day.
   useLayoutEffect(() => {
@@ -128,16 +145,54 @@ export function DatePicker({
     setFocus(compareDates(kept, today) > 0 ? today : kept);
   };
 
-  const step = (direction: -1 | 1) => {
+  /** The last month a chooser of `year` offers. */
+  const lastMonthOf = (year: number) => (year === todayParts.year ? todayParts.month : 12);
+
+  /** Moves by a month (or a year in the chooser); true when that leaves nothing further on. */
+  const step = (direction: -1 | 1): boolean => {
     if (chooser !== null) {
       const next = chooser + direction;
-      if (next <= todayParts.year) setChooser(next);
-      return;
+      if (next > todayParts.year) return true;
+      setChooser(next);
+      setMonthFocus((was) => Math.min(was, lastMonthOf(next)));
+      return next >= todayParts.year;
     }
     const moved = addMonths(formatDate({ year: view.year, month: view.month, day: 1 }), direction);
     const { year, month } = parseDate(moved);
-    if (compareDates(moved, today) > 0) return;
+    if (compareDates(moved, today) > 0) return true;
     showMonth(year, month);
+    return year > todayParts.year || (year === todayParts.year && month >= todayParts.month);
+  };
+
+  const onMonthKey = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (chooser === null) return;
+    const last = lastMonthOf(chooser);
+    let next: number;
+    switch (event.key) {
+      case 'ArrowLeft':
+        next = monthFocus - 1;
+        break;
+      case 'ArrowRight':
+        next = monthFocus + 1;
+        break;
+      case 'ArrowUp':
+        next = monthFocus - 3;
+        break;
+      case 'ArrowDown':
+        next = monthFocus + 3;
+        break;
+      case 'Home':
+        next = 1;
+        break;
+      case 'End':
+        next = last;
+        break;
+      default:
+        return;
+    }
+    event.preventDefault();
+    setMonthFocus(Math.min(last, Math.max(1, next)));
+    monthPending.current = true;
   };
 
   const onGridKey = (event: KeyboardEvent<HTMLTableElement>) => {
@@ -176,14 +231,7 @@ export function DatePicker({
   };
 
   return (
-    // The Escape that closes the calendar goes no further: the view around it must not leave.
-    // eslint-disable-next-line jsx-a11y/no-static-element-interactions
-    <div
-      className={styles.datePicker}
-      onKeyDown={(event) => {
-        if (event.key === 'Escape') event.preventDefault();
-      }}
-    >
+    <div className={styles.datePicker}>
       <div className={styles.dateHead}>
         <button
           type="button"
@@ -194,8 +242,11 @@ export function DatePicker({
           }
           data-trap-skip=""
           onClick={() => {
-            if (chooser === null) setChooser(view.year);
-            else {
+            if (chooser === null) {
+              setChooser(view.year);
+              setMonthFocus(view.month);
+              monthPending.current = true;
+            } else {
               setChooser(null);
               pendingFocus.current = true;
             }
@@ -210,6 +261,7 @@ export function DatePicker({
         </button>
         <div className={styles.dateArrows}>
           <button
+            ref={previousButton}
             type="button"
             className={styles.dateArrow}
             aria-label={chooser === null ? 'Previous month' : 'Previous year'}
@@ -227,7 +279,8 @@ export function DatePicker({
             disabled={chooser === null ? atLastMonth : chooser >= todayParts.year}
             data-trap-skip=""
             onClick={() => {
-              step(1);
+              // The button that has the focus is about to be disabled: the focus goes to its neighbour.
+              if (step(1)) previousButton.current?.focus();
             }}
           >
             <Icon icon={ChevronRight} size="sm" />
@@ -301,7 +354,15 @@ export function DatePicker({
           </tbody>
         </table>
       ) : (
-        <div className={styles.dateMonths} role="group" aria-label={`Months of ${chooser}`}>
+        // The keys are the group's: the cells are the buttons that have the focus.
+        // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
+        <div
+          ref={monthsBox}
+          className={styles.dateMonths}
+          role="group"
+          aria-label={`Months of ${chooser}`}
+          onKeyDown={onMonthKey}
+        >
           {Array.from({ length: 12 }, (_, index) => {
             const month = index + 1;
             const future =
@@ -314,6 +375,11 @@ export function DatePicker({
                 type="button"
                 className={styles.dateMonthCell}
                 aria-pressed={current}
+                data-month={month}
+                tabIndex={month === monthFocus ? 0 : -1}
+                onFocus={() => {
+                  setMonthFocus(month);
+                }}
                 data-today={
                   chooser === todayParts.year && month === todayParts.month ? '' : undefined
                 }

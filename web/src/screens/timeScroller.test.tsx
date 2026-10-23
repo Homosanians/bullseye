@@ -5,6 +5,7 @@ import { createApiClient } from '../api/client';
 import { ApiContext } from '../api/context';
 import { createMockControlPlane } from '../api/mock';
 import { TimeCell } from './playback';
+import { ZoneClock } from './zoneClock';
 import { TimeScroller, type TimeScrollerProps } from './TimeScroller';
 
 const NOW = Date.parse('2026-10-13T12:00:00Z');
@@ -580,4 +581,22 @@ test('the days outside the footage of the camera are dimmed in the calendar', as
   expect(screen.getByRole('button', { name: /^Tuesday, October 13, 2026/ })).not.toHaveAttribute(
     'data-empty',
   );
+});
+
+test('in a zone with daylight saving time a day starts where the zone starts it, on the short day too', () => {
+  const { onPlayAt } = scroller({ clock: new ZoneClock('America/New_York') });
+
+  fireEvent.click(screen.getByRole('button', { name: 'Choose a day' }));
+  fireEvent.click(screen.getByRole('button', { name: 'October 2026, choose a month' }));
+  fireEvent.click(screen.getByRole('button', { name: 'March 2026' }));
+  // 8 March 2026 is the day the clocks went forward: 23 hours, from 05:00 UTC.
+  fireEvent.click(screen.getByRole('button', { name: /^Sunday, March 8, 2026/ }));
+  expect(onPlayAt).toHaveBeenLastCalledWith(Date.parse('2026-03-08T05:00:00Z'));
+
+  fireEvent.click(screen.getByRole('button', { name: 'Choose a day' }));
+  fireEvent.click(screen.getByRole('button', { name: 'October 2026, choose a month' }));
+  fireEvent.click(screen.getByRole('button', { name: 'March 2026' }));
+  // The day after starts at 04:00 UTC: an hour earlier than the one before it did.
+  fireEvent.click(screen.getByRole('button', { name: /^Monday, March 9, 2026/ }));
+  expect(onPlayAt).toHaveBeenLastCalledWith(Date.parse('2026-03-09T04:00:00Z'));
 });

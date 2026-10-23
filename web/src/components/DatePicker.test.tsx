@@ -28,7 +28,7 @@ test('the grid shows the month, the weekdays from the locale’s first day, and 
     within(grid)
       .getAllByRole('columnheader')
       .map((header) => header.textContent),
-  ).toEqual(['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa']);
+  ).toEqual(['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']);
   expect(within(grid).getAllByRole('row')).toHaveLength(7);
   expect(within(grid).getAllByRole('gridcell')).toHaveLength(42);
 });
@@ -37,13 +37,13 @@ test('a week can start on another day', () => {
   picker({ firstDay: 1 });
 
   expect(screen.getAllByRole('columnheader').map((header) => header.textContent)).toEqual([
-    'Mo',
-    'Tu',
-    'We',
-    'Th',
-    'Fr',
-    'Sa',
-    'Su',
+    'Mon',
+    'Tue',
+    'Wed',
+    'Thu',
+    'Fri',
+    'Sat',
+    'Sun',
   ]);
   // October 1st is a Thursday: the fourth column.
   const first = day('Thursday, October 1, 2026');
@@ -346,4 +346,74 @@ test('on a phone the picker is a bottom sheet', async () => {
   await userEvent.keyboard('{Escape}');
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   expect(opener).toHaveFocus();
+});
+
+test('the weekday names are the narrow ones where they tell the days apart', () => {
+  picker({ locale: 'ja-JP' });
+
+  // Japanese narrow names are one character and no two days share one; English ones do (T and T).
+  const initials = screen.getAllByRole('columnheader').map((header) => header.textContent);
+  expect(new Set(initials).size).toBe(7);
+  expect(initials[0]?.length).toBe(1);
+});
+
+async function openChooser() {
+  await userEvent.click(screen.getByRole('button', { name: 'October 2026, choose a month' }));
+  return screen.getByRole('group', { name: 'Months of 2026' });
+}
+
+test('the chooser opens with the current month focused, and only it is in the Tab order', async () => {
+  picker();
+
+  const months = await openChooser();
+
+  expect(within(months).getByRole('button', { name: 'October 2026' })).toHaveFocus();
+  const stops = within(months)
+    .getAllByRole('button')
+    .filter((button) => button.tabIndex === 0);
+  expect(stops).toHaveLength(1);
+});
+
+test('in the chooser the arrows move by a month and by a row, and Home and End to the ends', async () => {
+  picker();
+  const months = await openChooser();
+  const month = (name: string) => within(months).getByRole('button', { name });
+
+  await userEvent.keyboard('{ArrowLeft}');
+  expect(month('September 2026')).toHaveFocus();
+  await userEvent.keyboard('{ArrowUp}');
+  expect(month('June 2026')).toHaveFocus();
+  await userEvent.keyboard('{ArrowDown}');
+  expect(month('September 2026')).toHaveFocus();
+  await userEvent.keyboard('{Home}');
+  expect(month('January 2026')).toHaveFocus();
+  await userEvent.keyboard('{ArrowLeft}{ArrowUp}');
+  expect(month('January 2026')).toHaveFocus();
+  // The end is the last month that can be chosen, and the arrows do not go past it.
+  await userEvent.keyboard('{End}');
+  expect(month('October 2026')).toHaveFocus();
+  await userEvent.keyboard('{ArrowRight}{ArrowDown}');
+  expect(month('October 2026')).toHaveFocus();
+  await userEvent.keyboard('{Enter}');
+  expect(screen.getByRole('grid', { name: 'October 2026' })).toBeInTheDocument();
+});
+
+test('a month chosen with the keyboard shows its days, and the focus is on a day', async () => {
+  picker();
+  await openChooser();
+
+  await userEvent.keyboard('{ArrowUp}{ArrowUp}{Enter}');
+
+  expect(screen.getByRole('grid', { name: 'April 2026' })).toBeInTheDocument();
+  expect(document.activeElement).toHaveAttribute('data-date');
+});
+
+test('when Next month disables itself the focus goes to Previous month', async () => {
+  picker();
+  const next = screen.getByRole('button', { name: 'Next month' });
+  await userEvent.click(screen.getByRole('button', { name: 'Previous month' }));
+  await userEvent.click(next);
+
+  expect(next).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Previous month' })).toHaveFocus();
 });
