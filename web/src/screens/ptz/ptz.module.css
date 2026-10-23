@@ -64,7 +64,41 @@
 .ptzPadBox {
   --pad: 9rem;
 
+  position: relative;
   display: block;
+}
+
+/* Home: a small round button in the middle of the pad, above the knob's resting place. */
+.ptzHome {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30%;
+  height: 30%;
+  margin: -15% 0 0 -15%;
+  padding: 0;
+  border: var(--border-width) solid var(--color-text-on-inverse);
+  border-radius: var(--radius-round);
+  background: var(--color-surface-inverse);
+  color: var(--color-text-on-inverse);
+  cursor: pointer;
+}
+
+.ptzHome:hover:not(:disabled) {
+  background: var(--color-surface-inverse-soft);
+}
+
+.ptzHome:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.ptzHome:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
 }
 
 .ptzPad {

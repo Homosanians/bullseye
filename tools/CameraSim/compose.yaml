@@ -48,11 +48,12 @@
 #     8448  ptz slow    a PTZ camera over HTTPS that takes 1.5 s over every request (published on 8605, CAMERASIM_ONVIF_PTZ_SLOW_PUBLISH)
 #     8449  ptz address a PTZ camera over HTTPS that names its PTZ service http://...:80, as Dahua does
 #                      (published on 8606, CAMERASIM_ONVIF_PTZ_ADDRESS_PUBLISH)
-#     8452-8456  PTZ cameras, cam1 again with a PTZ service (published on 8596-8600, CAMERASIM_ONVIF_PTZ_PUBLISH):
+#     8452-8458  PTZ cameras, cam1 again with a PTZ service (published on 8596-8602, CAMERASIM_ONVIF_PTZ_PUBLISH):
 #                      8452 ptz (position, absolute, field-of-view moves, named presets, working home),
 #                      8453 fixed slots (drops the name given to a preset), 8454 blind (no position, no
 #                      absolute move), 8455 home lies (says it has a home and does nothing),
-#                      8456 read only (refuses to save or remove a preset)
+#                      8456 read only (refuses to save or remove a preset), 8457 fixed home (go home works,
+#                      set home is refused), 8458 no home (the node has none)
 #                      POST /camerasim/ptz-reset on one of them puts its head and presets back
 #     8899  moved      cam1 again, on a port cameras use other than 80 (not in the range above;
 #                      CAMERASIM_ONVIF_MOVED_PUBLISH moves where it is published on the host)
@@ -91,8 +92,8 @@ services:
       - "${CAMERASIM_BIND:-127.0.0.1}:${CAMERASIM_ONVIF_DAHUA_PUBLISH:-8592}:8444"
       - "${CAMERASIM_BIND:-127.0.0.1}:${CAMERASIM_ONVIF_CLAMP_PUBLISH:-8593}:8445"
       - "${CAMERASIM_BIND:-127.0.0.1}:${CAMERASIM_ONVIF_PICKY_PUBLISH:-8594}:8446"
-      # The five PTZ cameras (full, fixed slots, blind, home lies, read only), 8596-8600 on the host.
-      - "${CAMERASIM_BIND:-127.0.0.1}:${CAMERASIM_ONVIF_PTZ_PUBLISH:-8596-8600}:8452-8456"
+      # The seven PTZ cameras (full, fixed slots, blind, home lies, read only, fixed home, no home), 8596-8602 on the host.
+      - "${CAMERASIM_BIND:-127.0.0.1}:${CAMERASIM_ONVIF_PTZ_PUBLISH:-8596-8602}:8452-8458"
       - "${CAMERASIM_BIND:-127.0.0.1}:${CAMERASIM_ONVIF_WIDE_PUBLISH:-8595}:8447"
       # The two HTTPS PTZ cameras of Task 72 (slow to answer; names its PTZ service on plain HTTP, port 80).
       - "${CAMERASIM_BIND:-127.0.0.1}:${CAMERASIM_ONVIF_PTZ_SLOW_PUBLISH:-8605}:8448"

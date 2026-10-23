@@ -161,6 +161,11 @@ public sealed partial class OnvifResponder
                     return Fault("ter:ActionNotSupported", "There is no home position");
                 }
 
+                if (behaviour.FixedHome)
+                {
+                    return Fault("ter:CannotModifyHomePosition", "The home position is fixed");
+                }
+
                 state.SetHome();
                 return Ok("<tptz:SetHomePositionResponse/>");
 
@@ -219,7 +224,7 @@ public sealed partial class OnvifResponder
 
         spaces += Space("ContinuousPanTiltVelocitySpace", GenericPanTilt + "VelocityGenericSpace", "-1", "1", twoAxes: true)
             + Space("ContinuousZoomVelocitySpace", GenericZoom + "VelocityGenericSpace", "-1", "1", twoAxes: false);
-        return $"<tptz:PTZNode token=\"ptz_node\" FixedHomePosition=\"false\"><tt:Name>PTZ</tt:Name><tt:SupportedPTZSpaces>{spaces}</tt:SupportedPTZSpaces>"
+        return $"<tptz:PTZNode token=\"ptz_node\" FixedHomePosition=\"{(behaviour.FixedHome ? "true" : "false")}\"><tt:Name>PTZ</tt:Name><tt:SupportedPTZSpaces>{spaces}</tt:SupportedPTZSpaces>"
             + $"<tt:MaximumNumberOfPresets>{behaviour.PresetSlots.ToString(CultureInfo.InvariantCulture)}</tt:MaximumNumberOfPresets>"
             + $"<tt:HomeSupported>{(behaviour.HomeClaimed ? "true" : "false")}</tt:HomeSupported></tptz:PTZNode>";
     }

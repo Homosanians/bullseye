@@ -1,5 +1,5 @@
 /* eslint-disable jsx-a11y/no-noninteractive-element-interactions -- the pad is an application region: pointer and keys are its job */
-import { ListChecks, Minus, Plus, TriangleAlert } from 'lucide-react';
+import { House, ListChecks, Minus, Plus, TriangleAlert } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { Icon } from '../../components/Icon';
 import { Status } from '../../components/Status';
@@ -16,6 +16,9 @@ export const SHORT_STAGE_PX = 360;
 
 const ARROWS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
 
+/** The words of the Home button: its tooltip and its name. */
+export const HOME_LABEL = 'Go to the home position';
+
 /**
  * The joystick: a round pad. A drag from its centre moves the camera, faster the further out, and lets go with a
  * Stop. The arrow keys do the same while it has the focus (pressed is held, released is Stop), and `+` and `-`
@@ -31,6 +34,7 @@ function Pad({
   phone: boolean;
 }) {
   const { hold } = control;
+  const homeSupported = control.caps?.home.supported === true;
   const helpId = useId();
   const pad = useRef<HTMLDivElement>(null);
   const knob = useRef<HTMLSpanElement>(null);
@@ -107,6 +111,13 @@ function Pad({
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (disabled || event.ctrlKey || event.metaKey || event.altKey) return;
     const key = event.key;
+    if (key === 'h' || key === 'H') {
+      // H goes home while the pad has the focus; a key held down goes once.
+      if (!homeSupported) return;
+      event.preventDefault();
+      if (!event.repeat) control.goHome();
+      return;
+    }
     const known = ARROWS.has(key) || ['+', '=', '-', '_'].includes(key);
     if (!known) return;
     event.preventDefault();
@@ -181,9 +192,23 @@ function Pad({
         <span className={styles.ptzPadArrow} data-side="right" aria-hidden="true" />
         <span ref={knob} className={styles.ptzKnob} aria-hidden="true" />
       </div>
+      {homeSupported && (
+        // A sibling of the pad, not a child: a press on it is not the start of a drag.
+        <button
+          type="button"
+          className={styles.ptzHome}
+          disabled={disabled}
+          aria-label={HOME_LABEL}
+          title={HOME_LABEL}
+          onClick={control.goHome}
+        >
+          <Icon icon={House} size="sm" />
+        </button>
+      )}
       <p id={helpId} className="sr-only">
-        Hold the arrow keys to move the camera, plus and minus to zoom its lens. Letting go stops
-        it. {phone ? PHONE_CENTRE_HINT : CENTRE_HINT}
+        Hold the arrow keys to move the camera, plus and minus to zoom its lens.{' '}
+        {homeSupported ? 'H goes to the home position. ' : ''}Letting go stops it.{' '}
+        {phone ? PHONE_CENTRE_HINT : CENTRE_HINT}
       </p>
     </div>
   );

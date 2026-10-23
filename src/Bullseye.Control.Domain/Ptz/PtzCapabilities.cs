@@ -74,6 +74,9 @@ public sealed record PtzNodeFacts
     /// <summary>The node says it has a home position. Never trusted: see <see cref="PtzCapabilities.HomeWorks"/>.</summary>
     public bool HomeClaimed { get; init; }
 
+    /// <summary>The node says its home position is fixed: it can be gone to and not set.</summary>
+    public bool HomeFixed { get; init; }
+
     /// <summary>The widths of the absolute pan and zoom spaces, for the tolerance of a position check.</summary>
     public double? AbsolutePanWidth { get; init; }
 

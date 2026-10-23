@@ -237,6 +237,7 @@ export function createMockPtz(now: () => number = () => Date.now()): MockPtz {
       leftoverTestPreset: tested && !full ? '9' : null,
       offer,
       node: { ...NODE, absolute: full },
+      home: { supported: offer.goHome, settable: offer.setHome },
     };
   }
 
@@ -321,6 +322,7 @@ export function createMockPtz(now: () => number = () => Date.now()): MockPtz {
             leftoverTestPreset: null,
             offer: NO_OFFER,
             node: null,
+            home: { supported: false, settable: false },
           };
     },
     move: (deviceId, request) =>

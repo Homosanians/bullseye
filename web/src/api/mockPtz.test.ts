@@ -164,3 +164,19 @@ test('the keys of presets with a colon travel in the path', async () => {
   expect(key).toBe('slot:1');
   expect(went.ok).toBe(true);
 });
+
+test('the capabilities say whether home can be gone to and set, and agree with the offer', async () => {
+  const { client } = box();
+
+  const untested = await client.getPtzCapabilities('yard');
+  await client.testPtz('yard', true);
+  const tested = await client.getPtzCapabilities('yard');
+  await client.testPtz('orchard', true);
+  const slots = await client.getPtzCapabilities('orchard');
+  const none = await client.getPtzCapabilities('gate');
+
+  expect(untested.home).toEqual({ supported: false, settable: false });
+  expect(tested.home).toEqual({ supported: true, settable: true });
+  expect(slots.home).toEqual({ supported: false, settable: false });
+  expect(none.home).toEqual({ supported: false, settable: false });
+});

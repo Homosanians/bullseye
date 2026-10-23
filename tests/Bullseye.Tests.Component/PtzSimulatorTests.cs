@@ -199,6 +199,60 @@ public sealed class PtzSimulatorTests : IDisposable
     }
 
     [OnvifSimulatorFact]
+    public async Task The_camera_that_does_everything_goes_home_and_takes_a_new_home_where_it_points()
+    {
+        Rig rig = await RigAsync(0);
+        await TestAsync(rig);
+        PtzOffer offer = (await rig.Service.CapabilitiesAsync(CameraId, CancellationToken.None)).Offer;
+        Assert.True(offer.GoHome);
+        Assert.True(offer.SetHome);
+
+        await rig.Service.CenterAsync(CameraId, Person, 0.0, 0.5, null, CancellationToken.None);
+        await Task.Delay(400);
+        PtzActionResult set = await rig.Service.SetHomeAsync(CameraId, Person, force: false, CancellationToken.None);
+        await rig.Service.MoveAsync(CameraId, Person, 1, 0, 0, TimeSpan.FromMilliseconds(800), CancellationToken.None);
+        await Task.Delay(700);
+        PtzActionResult home = await rig.Service.GoHomeAsync(CameraId, Person, PtzLeases.ManualPriority, CancellationToken.None);
+
+        Assert.True(set.Ok);
+        Assert.True(home.Ok);
+        Assert.NotNull(home.Position);
+    }
+
+    [OnvifSimulatorFact]
+    public async Task The_camera_with_a_fixed_home_goes_there_and_is_not_offered_to_have_it_set()
+    {
+        Rig rig = await RigAsync(5);
+        await TestAsync(rig);
+
+        PtzOffer offer = (await rig.Service.CapabilitiesAsync(CameraId, CancellationToken.None)).Offer;
+        PtzProblemException refused = await Assert.ThrowsAsync<PtzProblemException>(() => rig.Service.SetHomeAsync(CameraId, Person, force: false, CancellationToken.None));
+        await rig.Service.MoveAsync(CameraId, Person, 1, 0, 0, TimeSpan.FromMilliseconds(800), CancellationToken.None);
+        await Task.Delay(700);
+        PtzActionResult home = await rig.Service.GoHomeAsync(CameraId, Person, PtzLeases.ManualPriority, CancellationToken.None);
+
+        Assert.True(rig.Store.Capabilities(CameraId)!.Node!.HomeFixed);
+        Assert.True(offer.GoHome);
+        Assert.False(offer.SetHome);
+        Assert.Contains("fixed", refused.Title, StringComparison.Ordinal);
+        Assert.True(home.Ok && home.Verified);
+    }
+
+    [OnvifSimulatorFact]
+    public async Task The_camera_with_no_home_is_offered_neither_going_home_nor_setting_it()
+    {
+        Rig rig = await RigAsync(6);
+        await TestAsync(rig);
+
+        PtzOffer offer = (await rig.Service.CapabilitiesAsync(CameraId, CancellationToken.None)).Offer;
+
+        Assert.False(rig.Store.Capabilities(CameraId)!.Node!.HomeClaimed);
+        Assert.False(offer.GoHome);
+        Assert.False(offer.SetHome);
+        await Assert.ThrowsAsync<PtzProblemException>(() => rig.Service.GoHomeAsync(CameraId, Person, PtzLeases.ManualPriority, CancellationToken.None));
+    }
+
+    [OnvifSimulatorFact]
     public async Task The_camera_that_refuses_to_save_presets_fails_that_step_and_nothing_is_saved_on_it()
     {
         Rig rig = await RigAsync(4);

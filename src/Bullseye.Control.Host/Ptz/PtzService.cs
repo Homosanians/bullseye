@@ -135,7 +135,7 @@ public sealed partial class PtzService(
             SaveStorage: hasPtz ? storage : null,
             RemovePreset: hasPtz && caps.CanRemovePreset,
             GoHome: hasPtz && home is not null,
-            SetHome: hasPtz && home is not null,
+            SetHome: hasPtz && home is not null && !(home == "camera" && node.HomeFixed),
             HomeKind: hasPtz ? home : null,
             SelfTest: hasPtz);
         return new PtzCapabilitiesView(hasPtz, caps.Tested, caps, offer);
@@ -464,6 +464,13 @@ public sealed partial class PtzService(
             throw PtzProblemException.Unsupported(
                 "This camera doesn't allow setting its home position",
                 caps.Tested ? "Its own home did not pass the test, and Bullseye can keep one only for a camera that reports where it points." : "Run the PTZ test first, which finds out whether home works on this camera.");
+        }
+
+        if (caps.HomeWorks && caps.Node?.HomeFixed == true)
+        {
+            throw PtzProblemException.Unsupported(
+                "This camera's home position is fixed",
+                "The camera says its home cannot be changed. Go home works; setting it does not.");
         }
 
         if (caps.HomeWorks || store.Find(cameraId, PtzKeys.Home) is not null)
@@ -1095,6 +1102,7 @@ public sealed partial class PtzService(
         Absolute = node.CanAbsolute,
         MaxPresets = node.MaxPresets,
         HomeClaimed = node.HomeSupported,
+        HomeFixed = node.FixedHomePosition,
         AbsolutePanWidth = node.AbsolutePan?.Width,
         AbsoluteZoomWidth = node.AbsoluteZoom?.Width,
     };
