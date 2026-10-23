@@ -28,6 +28,7 @@ internal static class MediaComposition
     internal static SegmentIndex Index(IServiceProvider services) => services.GetRequiredService<OpenedVolume>().Index;
 
     /// <summary>Retention: deletes what the planner plans, through the volume's writing thread, measured on the core's meter.</summary>
+    /// <remarks>A <c>Func&lt;string, VolumeFigures?&gt;</c> in the container stands in for the filesystem's own answer, so a test does not depend on the disk it runs on.</remarks>
     internal static RetentionExecutor Retention(IServiceProvider services)
     {
         MediaCore core = services.GetRequiredService<MediaCore>();
@@ -37,7 +38,7 @@ internal static class MediaComposition
             store,
             core.Writer.Post,
             () => core.Configuration,
-            () => VolumeFigures.Read(store.Root),
+            () => (services.GetService<Func<string, VolumeFigures?>>() ?? VolumeFigures.Read)(store.Root),
             services.GetRequiredService<TimeProvider>(),
             services.GetRequiredService<ILoggerFactory>().CreateLogger("Bullseye.Media.Retention"),
             services.GetService<RetentionExecutorOptions>(),
