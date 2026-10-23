@@ -19,7 +19,7 @@ public sealed class PtzCameraActorTests : IAsyncDisposable
 
     private readonly PtzStopAlerts _alerts = new();
 
-    private PtzCameraActor Actor => _actor ??= new PtzCameraActor("gate", _options, _time, _camera.Move, _camera.Stop, (_, kind) => _camera.Logs.Enqueue(kind), null, (_, tries) => _camera.Recovered.Enqueue(tries), _alerts);
+    private PtzCameraActor Actor => _actor ??= new PtzCameraActor("gate", _options, _time, _camera.Move, _camera.Stop, (_, kind) => _camera.Logs.Enqueue(kind), null, (_, tries) => _camera.Recovered.Enqueue(tries), _alerts, _camera.Prepare);
 
     public async ValueTask DisposeAsync()
     {
@@ -53,6 +53,17 @@ public sealed class PtzCameraActorTests : IAsyncDisposable
         public TaskCompletionSource MoveStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public TaskCompletionSource StopSeen { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        /// <summary>While set, the camera's session is not ready: what waits for it waits for this.</summary>
+        public TaskCompletionSource? Opening { get; set; }
+
+        public TaskCompletionSource PrepareStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task Prepare(string id, CancellationToken cancellationToken)
+        {
+            PrepareStarted.TrySetResult();
+            return Opening?.Task ?? Task.CompletedTask;
+        }
 
         public int StopFailures { get; set; }
 
@@ -255,7 +266,7 @@ public sealed class PtzCameraActorTests : IAsyncDisposable
         Task stop = Actor.StopAsync(CancellationToken.None);
         await HungAsync();
 
-        await StepAsync(_options.SendTimeout);
+        await StepAsync(_options.StopSendTimeout);
 
         await Assert.ThrowsAsync<TimeoutException>(() => stop);
         _camera.StopIgnores = null;
@@ -287,11 +298,12 @@ public sealed class PtzCameraActorTests : IAsyncDisposable
     }
 
     [Fact]
-    public void A_send_may_take_five_seconds_by_default_and_a_failed_stop_backs_off_up_to_five_seconds()
+    public void A_move_may_take_three_seconds_and_a_stop_two_and_a_half_by_default_and_a_failed_stop_backs_off_up_to_five_seconds()
     {
         var defaults = new PtzOptions();
 
-        Assert.Equal(TimeSpan.FromSeconds(5), defaults.SendTimeout);
+        Assert.Equal(TimeSpan.FromSeconds(3), defaults.SendTimeout);
+        Assert.Equal(TimeSpan.FromSeconds(2.5), defaults.StopSendTimeout);
         Assert.Equal(TimeSpan.FromSeconds(5), defaults.StopBackoffMax);
         Assert.Equal(TimeSpan.FromSeconds(60), defaults.StopAlertAfter);
     }
@@ -306,11 +318,146 @@ public sealed class PtzCameraActorTests : IAsyncDisposable
 
         // The loop is inside the send, so it is not idle until the limit: the clock is moved without waiting for it.
         _time.Advance(TimeSpan.FromSeconds(7));
-        await Task.Delay(100);
+        await HungAsync();
         Assert.False(move.IsCompleted);
         _time.Advance(TimeSpan.FromSeconds(1.5));
 
         await Assert.ThrowsAsync<TimeoutException>(() => move);
+    }
+
+    [Fact]
+    public async Task A_lost_clients_camera_is_stopped_within_the_moves_limit_and_the_stops_whose_sum_is_the_documented_bound()
+    {
+        Assert.Equal(TimeSpan.FromSeconds(5.5), _options.SendTimeout + _options.StopSendTimeout);
+        _camera.MoveIgnores = new TaskCompletionSource();
+        Task<bool> move = Actor.MoveAsync(new PtzVelocity(1, 0, 0), Half, 1, CancellationToken.None);
+        await HungAsync();
+
+        // The client is gone and the move's send hangs: at the move's limit it is given up on and the stop goes out, in this much time at the most.
+        await StepAsync(_options.SendTimeout);
+
+        await Assert.ThrowsAsync<TimeoutException>(() => move);
+        Assert.Equal(1, _camera.Stops);
+        Assert.Equal(_options.SendTimeout, TimeSpan.FromSeconds(3));
+    }
+
+    [Fact]
+    public async Task A_stop_that_hangs_behind_a_lost_clients_move_is_given_up_on_by_the_documented_bound()
+    {
+        _camera.MoveIgnores = new TaskCompletionSource();
+        _camera.StopIgnores = new TaskCompletionSource();
+        Task<bool> move = Actor.MoveAsync(new PtzVelocity(1, 0, 0), Half, 1, CancellationToken.None);
+        await HungAsync();
+        _time.Advance(_options.SendTimeout);
+        await Assert.ThrowsAsync<TimeoutException>(() => move);
+        await _time.UntilAsync(_ => _camera.StopAttempts >= 1);
+
+        // The stop is being waited for; at its own limit, 5.5 s from the start, it is given up on and the loop is free.
+        await StepAsync(_options.StopSendTimeout);
+
+        Assert.Equal(0, _camera.Stops);
+        Assert.Equal(1, _camera.StopAttempts);
+    }
+
+    [Fact]
+    public async Task A_stop_decided_while_a_move_waits_for_a_slow_session_means_the_move_is_never_sent_and_the_stop_goes_when_the_session_is_ready()
+    {
+        _camera.Opening = new TaskCompletionSource();
+        Task<bool> move = Actor.MoveAsync(new PtzVelocity(1, 0, 0), Half, 1, CancellationToken.None);
+        await _camera.PrepareStarted.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        Task stop = Actor.StopAsync(CancellationToken.None);
+
+        Assert.False(await move.WaitAsync(TimeSpan.FromSeconds(30)));
+        Assert.False(stop.IsCompleted);
+        Assert.Equal(0, _camera.StopAttempts);
+
+        _camera.Opening.SetResult();
+        await stop.WaitAsync(TimeSpan.FromSeconds(30));
+
+        Assert.Empty(_camera.Moves);
+        Assert.Equal(1, _camera.Stops);
+    }
+
+    [Fact]
+    public async Task A_slow_session_is_no_part_of_a_moves_time()
+    {
+        _camera.Opening = new TaskCompletionSource();
+        Task<bool> move = Actor.MoveAsync(new PtzVelocity(1, 0, 0), Half, 1, CancellationToken.None);
+        await Task.Yield();
+
+        _time.Advance(TimeSpan.FromSeconds(20));
+        Assert.False(move.IsCompleted);
+        _camera.Opening.SetResult();
+
+        Assert.True(await move.WaitAsync(TimeSpan.FromSeconds(30)));
+        Assert.Single(_camera.Moves);
+    }
+
+    [Fact]
+    public async Task A_run_of_failed_stops_goes_on_across_a_handover_with_no_new_line_and_the_same_minute()
+    {
+        _options = new PtzOptions { MinInterval = TimeSpan.Zero, ScriptWait = TimeSpan.FromSeconds(30), SendTimeout = TimeSpan.FromMilliseconds(300) };
+        _camera.StopFailures = int.MaxValue;
+        await Actor.MoveAsync(new PtzVelocity(1, 0, 0), Half, 1, CancellationToken.None);
+        for (int i = 0; i < 4 * 40; i++)
+        {
+            await StepAsync(TimeSpan.FromMilliseconds(250));
+        }
+
+        Assert.Single(_camera.Logs);
+        Actor.KillLoop();
+        await Actor.LoopEnded.WaitAsync(TimeSpan.FromSeconds(30));
+        await using var after = new PtzCameraActor("gate", _options, _time, _camera.Move, _camera.Stop, (_, kind) => _camera.Logs.Enqueue(kind), Actor, (_, tries) => _camera.Recovered.Enqueue(tries), _alerts, _camera.Prepare);
+        await after.WhenIdleAsync().WaitAsync(TimeSpan.FromSeconds(30));
+
+        for (int i = 0; i < 4 * 15; i++)
+        {
+            _time.Advance(TimeSpan.FromMilliseconds(250));
+            await after.WhenIdleAsync().WaitAsync(TimeSpan.FromSeconds(30));
+        }
+
+        // 55 s since the first failure: the timer was not started again by the new actor.
+        Assert.Empty(_alerts.Current());
+        for (int i = 0; i < 4 * 15; i++)
+        {
+            _time.Advance(TimeSpan.FromMilliseconds(250));
+            await after.WhenIdleAsync().WaitAsync(TimeSpan.FromSeconds(30));
+        }
+
+        Assert.Single(_alerts.Current());
+        Assert.Single(_camera.Logs);
+        _camera.StopFailures = 0;
+        for (int i = 0; i < 4 * 8 && _camera.Stops == 0; i++)
+        {
+            _time.Advance(TimeSpan.FromMilliseconds(250));
+            await after.WhenIdleAsync().WaitAsync(TimeSpan.FromSeconds(30));
+        }
+
+        Assert.Equal(1, _camera.Stops);
+        Assert.Single(_camera.Recovered);
+        Assert.Single(_camera.Logs);
+        Assert.Empty(_alerts.Current());
+    }
+
+    [Fact]
+    public async Task A_run_of_failed_stops_that_ends_by_disposal_logs_one_closing_line_and_clears_the_alert()
+    {
+        _options = new PtzOptions { MinInterval = TimeSpan.Zero, ScriptWait = TimeSpan.FromSeconds(30), DisposeBound = TimeSpan.FromMilliseconds(200) };
+        _camera.StopFailures = int.MaxValue;
+        await Actor.MoveAsync(new PtzVelocity(1, 0, 0), Half, 1, CancellationToken.None);
+        for (int i = 0; i < 4 * 70; i++)
+        {
+            await StepAsync(TimeSpan.FromMilliseconds(250));
+        }
+
+        Assert.Single(_alerts.Current());
+        Assert.Single(_camera.Logs);
+
+        await Actor.DisposeAsync();
+
+        Assert.Equal(2, _camera.Logs.Count);
+        Assert.Matches("^stop-not-sent-after-[0-9]+-tries$", _camera.Logs.Last());
+        Assert.Empty(_alerts.Current());
     }
 
     [Fact]

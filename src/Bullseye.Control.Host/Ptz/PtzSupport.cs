@@ -55,8 +55,11 @@ public sealed class PtzOptions
     /// <summary>How long after a move's own timeout the camera is told to stop if no newer move came: a lost client must never leave a camera moving.</summary>
     public TimeSpan WatchdogGrace { get; init; } = TimeSpan.FromMilliseconds(250);
 
-    /// <summary>The longest one send to a camera (a move or a stop) may take. A send that takes longer is given up on and counts as sent: the camera may be moving.</summary>
-    public TimeSpan SendTimeout { get; init; } = TimeSpan.FromSeconds(5);
+    /// <summary>The longest one move sent to a camera over an open session may take. A send that takes longer is given up on and counts as sent: the camera may be moving.</summary>
+    public TimeSpan SendTimeout { get; init; } = TimeSpan.FromSeconds(3);
+
+    /// <summary>The longest one stop may take. Shorter than a move's: a lost client's camera is stopped within a move's limit and a stop's (5.5 s), not counting the opening of a session, which has its own limit.</summary>
+    public TimeSpan StopSendTimeout { get; init; } = TimeSpan.FromSeconds(2.5);
 
     /// <summary>How often a camera that may be moving is looked at, to see whether its time is up.</summary>
     public TimeSpan TickInterval { get; init; } = TimeSpan.FromMilliseconds(250);
@@ -273,6 +276,9 @@ public sealed class PtzSessions(PtzConnect connect, TimeProvider time, PtzOption
         catch (Exception error)
         {
             result.TrySetException(error);
+
+            // Nobody may be waiting any more (the sends that asked gave up): the failure is still looked at, so it is not an unobserved one.
+            _ = result.Task.Exception;
         }
         finally
         {

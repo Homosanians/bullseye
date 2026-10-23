@@ -742,7 +742,7 @@ public sealed partial class PtzService(
     }
 
     private PtzCameraActor NewActor(string cameraId, PtzCameraActor? predecessor) =>
-        new(cameraId, options, time, SendMotionAsync, SendStopToCameraAsync, (camera, kind) => ControlLog.PtzStopFailed(_logger, camera, kind), predecessor, (camera, tries) => ControlLog.PtzStopRecovered(_logger, camera, tries), stopAlerts);
+        new(cameraId, options, time, SendMotionAsync, SendStopToCameraAsync, (camera, kind) => ControlLog.PtzStopFailed(_logger, camera, kind), predecessor, (camera, tries) => ControlLog.PtzStopRecovered(_logger, camera, tries), stopAlerts, PrepareAsync);
 
     /// <summary>Posts to the camera's actor, and to a new one if the loop of that one had ended (nothing posted to a dead actor is taken for done).</summary>
     private void PostToActor(string cameraId, Action<PtzCameraActor> post)
@@ -814,6 +814,10 @@ public sealed partial class PtzService(
             throw;
         }
     }
+
+    /// <summary>Has the camera's session ready for the actor's next send, so that opening it (which has its own limit) is no part of a send's time.</summary>
+    private async Task PrepareAsync(string cameraId, CancellationToken cancellationToken) =>
+        _ = await OpenAsync(Camera(cameraId), PtzOperation.Move, cancellationToken).ConfigureAwait(false);
 
     private async Task SendStopToCameraAsync(string cameraId, CancellationToken cancellationToken)
     {
