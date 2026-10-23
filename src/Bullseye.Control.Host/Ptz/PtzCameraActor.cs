@@ -80,7 +80,9 @@ public sealed class PtzScriptHandle : IDisposable
 /// </para>
 /// <para>
 /// Every send to the camera is bounded twice: by a token the camera's code is given and by a timer that does not care whether it honours it, so nothing a camera does
-/// can hold the loop. A message that goes wrong is failed on its own and the loop goes on. If the loop ends all the same, the actor tries one last stop, is marked dead,
+/// can hold the loop. The camera's session is made ready before a send, with a limit of its own (the call limit), and no send's time counts it; a move that waits for it
+/// is never sent if a stop is decided meanwhile. The worst case for a lost client whose last move is in flight over an open session is the move's limit
+/// (<see cref="PtzOptions.SendTimeout"/>, 3 s) and then the stop's (<see cref="PtzOptions.StopSendTimeout"/>, 2.5 s): about 5.5 s before the first stop is given up on and tried again. A message that goes wrong is failed on its own and the loop goes on. If the loop ends all the same, the actor tries one last stop, is marked dead,
 /// and refuses every post with <see cref="PtzActorDeadException"/>.
 /// </para>
 /// </summary>
@@ -114,6 +116,14 @@ public sealed class PtzCameraActor : IDisposable, IAsyncDisposable
     private int _extraStops;
     private long _retryAt;
     private int _failures;
+    private long _failingSince;
+    private bool _alerted;
+    private readonly Action<string, int>? _recovered;
+    private readonly PtzStopAlerts? _alerts;
+    private readonly Func<string, CancellationToken, Task>? _prepare;
+    private TaskCompletionSource? _interrupt;
+    private long _stopSeq;
+    private long _batchStopSeq;
     private ITimer? _tick;
 
     public PtzCameraActor(
@@ -123,7 +133,10 @@ public sealed class PtzCameraActor : IDisposable, IAsyncDisposable
         Func<string, PtzVelocity, TimeSpan, CancellationToken, Task> sendMove,
         Func<string, CancellationToken, Task> sendStop,
         Action<string, string> log,
-        PtzCameraActor? predecessor = null)
+        PtzCameraActor? predecessor = null,
+        Action<string, int>? recovered = null,
+        PtzStopAlerts? alerts = null,
+        Func<string, CancellationToken, Task>? prepare = null)
     {
         _cameraId = cameraId;
         _options = options;
@@ -131,6 +144,9 @@ public sealed class PtzCameraActor : IDisposable, IAsyncDisposable
         _sendMove = sendMove;
         _sendStop = sendStop;
         _log = log;
+        _recovered = recovered;
+        _alerts = alerts;
+        _prepare = prepare;
 
         _predecessor = predecessor;
         _loop = Task.Run(RunAsync);
@@ -307,6 +323,53 @@ public sealed class PtzCameraActor : IDisposable, IAsyncDisposable
         {
             throw new PtzActorDeadException();
         }
+
+        if (command is StopCommand or DisposeCommand or LeaseExpiredCommand or ScriptCommand)
+        {
+            // A move that waits for the camera's session is let go of: the stop that decides it is not to wait behind a send that is no longer wanted.
+            Interlocked.Increment(ref _stopSeq);
+            Volatile.Read(ref _interrupt)?.TrySetResult();
+        }
+    }
+
+    /// <summary>
+    /// Waits until the camera's session is ready, which is not part of any send's time: opening it has a limit of its own. A move that waits (<paramref name="interruptible"/>)
+    /// is let go of when a stop, a lease's end or a script is posted meanwhile; it is then never sent. Returns false in that case. Throws what the opening threw.
+    /// </summary>
+    private async Task<bool> WaitReadyAsync(bool interruptible, CancellationToken outer)
+    {
+        if (_prepare is null)
+        {
+            return true;
+        }
+
+        var interrupt = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        if (interruptible)
+        {
+            Volatile.Write(ref _interrupt, interrupt);
+            if (Interlocked.Read(ref _stopSeq) != _batchStopSeq)
+            {
+                interrupt.TrySetResult();
+            }
+        }
+
+        try
+        {
+            Task ready = _prepare(_cameraId, CancellationToken.None);
+            Task first = await Task.WhenAny(ready, interrupt.Task).WaitAsync(outer).ConfigureAwait(false);
+            if (ReferenceEquals(first, ready))
+            {
+                await ready.ConfigureAwait(false);
+                return true;
+            }
+
+            _ = ready.ContinueWith(static task => _ = task.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+            return false;
+        }
+        finally
+        {
+            Volatile.Write(ref _interrupt, null);
+        }
     }
 
     private void CancelScript()
@@ -378,6 +441,7 @@ public sealed class PtzCameraActor : IDisposable, IAsyncDisposable
             while (await reader.WaitToReadAsync().ConfigureAwait(false))
             {
                 var batch = new List<Command>();
+                _batchStopSeq = Interlocked.Read(ref _stopSeq);
                 while (reader.TryRead(out Command? next))
                 {
                     batch.Add(next);
@@ -446,9 +510,34 @@ public sealed class PtzCameraActor : IDisposable, IAsyncDisposable
             Log(error.GetType().Name);
         }
 
+        if (ended)
+        {
+            // A run of failed stops goes on across the hand-over: the one line was logged, and the minute of the alert is counted from the first failure.
+            (_failures, _failingSince, _alerted) = before.FailureRun;
+        }
+
         if (!ended || before.MayBeMoving)
         {
             MarkMoving(true);
+        }
+    }
+
+    /// <summary>The run of failed stops this actor is in, for the actor that takes over. Read only after the loop has ended.</summary>
+    private (int Failures, long Since, bool Alerted) FailureRun => (_failures, _failingSince, _alerted);
+
+    /// <summary>The camera is no longer driven (disposal): a run of failed stops ends with one line, and its alert goes.</summary>
+    private void EndRun()
+    {
+        if (_failures > 0)
+        {
+            Log(string.Create(System.Globalization.CultureInfo.InvariantCulture, $"stop-not-sent-after-{_failures}-tries"));
+            _failures = 0;
+        }
+
+        if (_alerted)
+        {
+            _alerted = false;
+            _alerts?.Clear(_cameraId);
         }
     }
 
@@ -585,11 +674,27 @@ public sealed class PtzCameraActor : IDisposable, IAsyncDisposable
 
         long started = _time.GetTimestamp();
 
+        // The session first, which no send's time counts: a stop decided meanwhile lets this move go unsent.
+        try
+        {
+            if (!await WaitReadyAsync(interruptible: true, CancellationToken.None).ConfigureAwait(false))
+            {
+                newest.Done.TrySetResult(false);
+                return;
+            }
+        }
+        catch (Exception error)
+        {
+            _wantedStopped = true;
+            newest.Done.TrySetException(error);
+            return;
+        }
+
         // It may land whether or not the answer comes.
         MarkMoving(true);
         try
         {
-            await SendBoundedAsync(token => _sendMove(_cameraId, _velocity, newest.Timeout, token), CancellationToken.None).ConfigureAwait(false);
+            await SendBoundedAsync(token => _sendMove(_cameraId, _velocity, newest.Timeout, token), _options.SendTimeout, CancellationToken.None).ConfigureAwait(false);
             newest.Done.TrySetResult(true);
         }
         catch (Exception error)
@@ -615,13 +720,13 @@ public sealed class PtzCameraActor : IDisposable, IAsyncDisposable
     /// One send to the camera, bounded by the send timeout whether or not the camera's code honours the token it is given. A send that is given up on
     /// is cancelled, and whatever it ends with later is not looked at. Throws <see cref="TimeoutException"/> then.
     /// </summary>
-    private async Task SendBoundedAsync(Func<CancellationToken, Task> send, CancellationToken outer)
+    private async Task SendBoundedAsync(Func<CancellationToken, Task> send, TimeSpan limit, CancellationToken outer)
     {
         using var cancel = new CancellationTokenSource();
         Task sending = send(cancel.Token);
         try
         {
-            await sending.WaitAsync(_options.SendTimeout, _time, outer).ConfigureAwait(false);
+            await sending.WaitAsync(limit, _time, outer).ConfigureAwait(false);
         }
         catch (Exception error) when (error is TimeoutException or OperationCanceledException)
         {
@@ -684,6 +789,7 @@ public sealed class PtzCameraActor : IDisposable, IAsyncDisposable
                 }
                 finally
                 {
+                    EndRun();
                     dispose.Done.TrySetResult();
                 }
 
@@ -768,8 +874,28 @@ public sealed class PtzCameraActor : IDisposable, IAsyncDisposable
 
         try
         {
-            await SendBoundedAsync(token => _sendStop(_cameraId, token), outer).ConfigureAwait(false);
-            _failures = 0;
+            await WaitReadyAsync(interruptible: false, outer).ConfigureAwait(false);
+            await SendBoundedAsync(token => _sendStop(_cameraId, token), _options.StopSendTimeout, outer).ConfigureAwait(false);
+            if (_failures > 0)
+            {
+                int tries = _failures + 1;
+                _failures = 0;
+                if (_alerted)
+                {
+                    _alerted = false;
+                    _alerts?.Clear(_cameraId);
+                }
+
+                try
+                {
+                    _recovered?.Invoke(_cameraId, tries);
+                }
+                catch (Exception callback) when (callback is not OperationCanceledException)
+                {
+                    // A logger that fails must not end the loop.
+                }
+            }
+
             _wantedStopped = true;
             _velocity = default;
             if (_extraStops > 0)
@@ -789,10 +915,26 @@ public sealed class PtzCameraActor : IDisposable, IAsyncDisposable
         catch (Exception error)
         {
             _failures++;
-            TimeSpan back = TimeSpan.FromMilliseconds(Math.Min(_options.StopBackoffMax.TotalMilliseconds, _options.TickInterval.TotalMilliseconds * Math.Pow(2, Math.Min(_failures - 1, 4))));
+            if (_failures == 1)
+            {
+                _failingSince = Now;
+            }
+
+            TimeSpan back = TimeSpan.FromMilliseconds(Math.Min(_options.StopBackoffMax.TotalMilliseconds, _options.TickInterval.TotalMilliseconds * Math.Pow(2, Math.Min(_failures - 1, 10))));
             _retryAt = After(back);
-            string kind = error is PtzProblemException problem ? problem.Type : error.GetType().Name;
-            Log(kind);
+            if (_failures == 1)
+            {
+                // One line for the whole run of failures; the count comes with the line that says it ended.
+                string kind = error is PtzProblemException problem ? problem.Type : error.GetType().Name;
+                Log(kind);
+            }
+
+            if (!_alerted && !outer.IsCancellationRequested && _time.GetElapsedTime(_failingSince) >= _options.StopAlertAfter)
+            {
+                _alerted = true;
+                _alerts?.Raise(_cameraId, _time.GetUtcNow() - _time.GetElapsedTime(_failingSince));
+            }
+
             return error;
         }
     }

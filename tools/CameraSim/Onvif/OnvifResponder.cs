@@ -402,7 +402,10 @@ public sealed partial class OnvifResponder(SimulatedCamera camera, TimeProvider 
     private static string Number(int value) => value.ToString(CultureInfo.InvariantCulture);
 
     /// <summary>The address of a service of this camera, on the host and port given.</summary>
-    private string Service(string authority, string name) => $"{(Secure ? "https" : "http")}://{Escape(authority)}/onvif/{name}";
+    private string Service(string authority, string name) =>
+        camera.PtzAdvertisedOnPlainHttp && name == "ptz"
+            ? $"http://{Escape(HostOf(authority))}:80/onvif/{name}"
+            : $"{(Secure ? "https" : "http")}://{Escape(authority)}/onvif/{name}";
 
     private static OnvifReply Ok(string body) =>
         new(200, $"<?xml version=\"1.0\" encoding=\"utf-8\"?><s:Envelope {Namespaces}><s:Body>{body}</s:Body></s:Envelope>");

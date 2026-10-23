@@ -10,6 +10,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { useApi } from '../../api/context';
 import { ApiError } from '../../api/client';
 import {
+  PROBLEM_CAMERA_UNREACHABLE,
   PROBLEM_PTZ_BUSY,
   type PtzCapabilities,
   type PtzMoveRequest,
@@ -79,6 +80,8 @@ export interface PtzControl {
   /** True while someone else (a person, a rule or the box) holds the camera: the pad is off. */
   blocked: boolean;
   /** The latest thing worth saying about a command that failed or was not verified; null when there is none. */
+  /** True after a command the camera did not answer, until one is taken again: a small icon, never a line of text. */
+  unreachable: boolean;
   notice: string | null;
   setNotice: (text: string | null) => void;
   hold: PtzHold;
@@ -101,6 +104,7 @@ export function usePtz(deviceId: string, enabled: boolean): PtzControl {
   const shown = useSyncExternalStore(subscribeShown, readShown);
   const [blockedUntil, setBlockedUntil] = useState<number | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [unreachable, setUnreachable] = useState(false);
   const [attempt, setAttempt] = useState(0);
 
   const usable = caps !== null && caps.hasPtz && caps.offer.move;
@@ -131,6 +135,7 @@ export function usePtz(deviceId: string, enabled: boolean): PtzControl {
       setCaps(null);
       setBlockedUntil(null);
       setNotice(null);
+      setUnreachable(false);
     },
     [deviceId, enabled],
   );
@@ -142,6 +147,12 @@ export function usePtz(deviceId: string, enabled: boolean): PtzControl {
       setNotice(BUSY_NOTICE);
       return;
     }
+    if (error instanceof ApiError && error.problem.type === PROBLEM_CAMERA_UNREACHABLE) {
+      // Said by an icon with a tooltip, not by a line on the picture.
+      setUnreachable(true);
+      return;
+    }
+
     const message = describeError(error);
     setNotice(message.detail ? `${message.title}. ${message.detail}` : message.title);
   }, []);
@@ -161,6 +172,9 @@ export function usePtz(deviceId: string, enabled: boolean): PtzControl {
   useEffect(() => {
     hold.onFailure((error) => {
       failRef.current(error);
+    });
+    hold.onSuccess(() => {
+      setUnreachable(false);
     });
   }, [hold]);
 
@@ -220,6 +234,7 @@ export function usePtz(deviceId: string, enabled: boolean): PtzControl {
     (point: { x: number; y: number }) => {
       api.centerPtz(deviceId, point).then(
         (result) => {
+          setUnreachable(false);
           setNotice(result.ok && result.verified ? null : result.note || null);
         },
         (error: unknown) => {
@@ -237,6 +252,7 @@ export function usePtz(deviceId: string, enabled: boolean): PtzControl {
     setShown,
     blocked,
     notice,
+    unreachable,
     setNotice,
     hold,
     centerAt,

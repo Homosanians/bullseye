@@ -7,6 +7,7 @@ import type { ZoomStore } from '../video/zoomStore';
 import styles from './screens.module.css';
 import { ShortcutsHelp } from './ShortcutsHelp';
 import { useStageKeys } from './stageKeys';
+import { CENTRE_HINT } from './ptz/ptzText';
 import { useFullscreen } from './useFullscreen';
 import { useNow } from './useNow';
 import { ZoneClock } from './zoneClock';
@@ -167,8 +168,8 @@ export function StageControls({
               aria-label="PTZ"
               title={
                 ptz.shown
-                  ? 'Hide the PTZ controls. A double-click on the picture centres the camera while they are shown.'
-                  : 'Show the PTZ controls: a pad, optical zoom and presets. While they are shown, a double-click on the picture centres the camera there instead of zooming the picture.'
+                  ? `Hide the PTZ controls. ${CENTRE_HINT}`
+                  : `Show the PTZ controls: a pad, optical zoom and presets. ${CENTRE_HINT}`
               }
               aria-pressed={ptz.shown}
               data-zoomed={ptz.shown ? '' : undefined}

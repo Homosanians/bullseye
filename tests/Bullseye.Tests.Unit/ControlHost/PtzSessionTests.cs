@@ -94,6 +94,33 @@ public class PtzSessionTests
     }
 
     [Fact]
+    public async Task A_caller_that_stops_waiting_for_a_slow_session_does_not_end_the_opening_and_the_next_caller_gets_the_session()
+    {
+        int opened = 0;
+        CancellationToken seen = default;
+        var release = new TaskCompletionSource();
+        using var sessions = new PtzSessions(async (_, token) =>
+        {
+            opened++;
+            seen = token;
+            await release.Task.WaitAsync(token);
+            return new OpenedPtz(new FakePtz(), null);
+        }, _time, new PtzOptions());
+
+        using var gaveUp = new CancellationTokenSource();
+        Task<IPtz?> first = sessions.GetAsync("gate", Target(), gaveUp.Token);
+        await gaveUp.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => first);
+        Task<IPtz?> second = sessions.GetAsync("gate", Target(), CancellationToken.None);
+        release.SetResult();
+
+        Assert.NotNull(await second);
+        Assert.False(seen.IsCancellationRequested);
+        Assert.Equal(1, opened);
+        Assert.Equal(1, sessions.Open);
+    }
+
+    [Fact]
     public async Task A_camera_with_no_ptz_is_asked_again_and_two_requests_at_once_open_one_session()
     {
         int opened = 0;

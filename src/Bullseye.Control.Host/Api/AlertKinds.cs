@@ -52,6 +52,9 @@ public static class AlertKinds
     /// </summary>
     public const string CameraCertificateChanged = "camera-certificate-changed";
 
+    /// <summary>Warning, for a camera: stopping its PTZ has failed for a minute, so it may be left moving. Bullseye keeps trying; the alert ends with the first stop that is sent.</summary>
+    public const string PtzStopFailing = "ptz-stop-failing";
+
     /// <summary>
     /// Warning, for a camera: its certificate is refused because of the setting, not because it changed:
     /// "Require a trusted certificate" accepts only one from an authority this box trusts, and the camera
@@ -122,7 +125,7 @@ public static class AlertKinds
     public static IReadOnlyList<string> All { get; } =
     [
         MediaCoreUnreachable, CameraNeedsLogin, CameraRefused, CameraNotRecorded, ConfigurationRefused, ConfigurationReplacementHeld,
-        DatabaseBehindMediaCore, SettingsUnreadable, CameraRecordDamaged, RetentionTargetNotMet, CameraCertificateChanged, CameraCertificateUntrusted,
+        DatabaseBehindMediaCore, SettingsUnreadable, CameraRecordDamaged, RetentionTargetNotMet, CameraCertificateChanged, CameraCertificateUntrusted, PtzStopFailing,
         DiskTooSlow, StorageFailing, StreamStopped, FilesystemUnreadable, IndexRebuilt, RetentionPolicyInvalid,
         RetentionLimitNotMet, RetentionLockedExceedsLimit, RetentionLimitUnreachable, RetentionDeleteFailed,
         SavedConfigurationUnreadable, IndexRowInvalid, ConfigurationNotSaved, WriteQueueBudgetTooSmall, IndexIncomplete, RetentionShortHistory, CameraClockRateCorrected,
