@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type KeyboardEvent,
@@ -75,6 +76,30 @@ export function StageMenuButton({
     if (byKeyboard) button.current?.focus();
   }, []);
   useDismiss(open, root, close);
+
+  // Above the button if the list fits there; else below; else on the side with more room, and
+  // the list scrolls inside what is left. No row is ever off the screen.
+  useLayoutEffect(() => {
+    if (!open) return;
+    const menu = root.current?.querySelector<HTMLElement>('[data-stage-menu]');
+    const anchor = button.current;
+    if (!menu || !anchor) return;
+    const gap = 8;
+    const rect = anchor.getBoundingClientRect();
+    const above = rect.top - gap;
+    const below = window.innerHeight - rect.bottom - gap;
+    menu.style.maxHeight = '';
+    menu.style.overflowY = '';
+    const need = menu.offsetHeight;
+    let side: 'above' | 'below' = 'above';
+    if (need > above) side = need <= below || below > above ? 'below' : 'above';
+    const room = side === 'above' ? above : below;
+    menu.dataset.side = side;
+    if (need > room) {
+      menu.style.maxHeight = `${String(Math.max(room, 0))}px`;
+      menu.style.overflowY = 'auto';
+    }
+  }, [open]);
 
   useEffect(
     () => () => {

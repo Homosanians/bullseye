@@ -456,7 +456,12 @@ test('in Playback a long press on a step or the speed opens its menu above, and 
   const menuBox = await menu.boundingBox();
   const backBox = await back.boundingBox();
   if (!menuBox || !backBox) throw new Error('no boxes');
-  expect(menuBox.y + menuBox.height).toBeLessThanOrEqual(backBox.y + 1);
+  // Above the button if the list fits there, else below it; never off the screen.
+  expect(
+    menuBox.y + menuBox.height <= backBox.y + 1 || menuBox.y >= backBox.y + backBox.height - 1,
+  ).toBe(true);
+  expect(menuBox.y).toBeGreaterThanOrEqual(0);
+  expect(menuBox.y + menuBox.height).toBeLessThanOrEqual(view.height);
   expect(menuBox.x).toBeGreaterThanOrEqual(0);
   expect(menuBox.x + menuBox.width).toBeLessThanOrEqual(view.width);
   // The rows are finger-sized.
@@ -556,19 +561,53 @@ test('on a phone nothing in the Playback bar moves when a step is tapped or a la
     .tap();
   await expect(forward).toHaveText('+10m');
   expect(await boxes()).toEqual(before);
-  // 16x by a long press and a tap on a row; 0.25x by the key (the top row of this menu lies above
-  // a phone's short stage).
-  await longPress(speed);
-  await page
-    .getByRole('menu', { name: 'Playback speed' })
-    .getByRole('menuitemradio', { name: '16×' })
-    .tap();
-  await expect(speed).toHaveText('16×');
-  expect(await boxes()).toEqual(before);
-  for (let press = 0; press < 6; press++) await page.keyboard.press('[');
-  await expect(speed).toHaveText('0.25×');
-  expect(await boxes()).toEqual(before);
+  for (const label of ['16×', '0.25×']) {
+    await longPress(speed);
+    await page
+      .getByRole('menu', { name: 'Playback speed' })
+      .getByRole('menuitemradio', { name: label })
+      .tap();
+    await expect(speed).toHaveText(label);
+    expect(await boxes()).toEqual(before);
+  }
 });
+
+for (const size of [
+  { width: 375, height: 667 },
+  { width: 390, height: 844 },
+]) {
+  test(`on a ${String(size.width)}x${String(size.height)} phone every row of the step and speed menus is on the screen and can be tapped`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(size);
+    await page.goto(`./#/live/gate?at=${Date.now() - 3 * 3_600_000}`);
+    const bar = page.getByRole('toolbar', { name: 'Controls of Gate' });
+    await expect(bar).toBeVisible();
+    const touch = { pointerType: 'touch', isPrimary: true, bubbles: true };
+    for (const [button, menuName] of [
+      [bar.getByRole('button', { name: /^Playback speed/ }), 'Playback speed'],
+      [bar.getByRole('button', { name: /^Back \d+/ }), 'Back step'],
+      [bar.getByRole('button', { name: /^Forward \d+/ }), 'Forward step'],
+    ] as const) {
+      await button.dispatchEvent('pointerdown', touch);
+      await page.waitForTimeout(700);
+      await button.dispatchEvent('pointerup', touch);
+      const menu = page.getByRole('menu', { name: menuName });
+      await expect(menu).toBeVisible();
+      const rows = await menu.getByRole('menuitemradio').all();
+      for (const row of rows) {
+        await row.scrollIntoViewIfNeeded();
+        const box = await row.boundingBox();
+        if (!box) throw new Error('no box');
+        expect(box.y).toBeGreaterThanOrEqual(0);
+        expect(box.y + box.height).toBeLessThanOrEqual(size.height);
+        expect(box.x + box.width).toBeLessThanOrEqual(size.width);
+      }
+      await menu.getByRole('menuitemradio').first().tap();
+      await expect(menu).toHaveCount(0);
+    }
+  });
+}
 
 test.describe('a phone held sideways', () => {
   test.use({ viewport: { width: 844, height: 390 } });
