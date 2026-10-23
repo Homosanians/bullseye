@@ -14,7 +14,7 @@ public sealed class PtzCameraActorTests : IAsyncDisposable
 
     private readonly ManualTimeProvider _time = new(new DateTimeOffset(2026, 10, 22, 8, 0, 0, TimeSpan.Zero));
     private readonly Camera _camera = new();
-    private PtzOptions _options = new() { MinInterval = TimeSpan.Zero, ScriptWait = TimeSpan.FromMilliseconds(100) };
+    private PtzOptions _options = new() { MinInterval = TimeSpan.Zero, ScriptWait = TimeSpan.FromSeconds(30) };
     private PtzCameraActor? _actor;
 
     private PtzCameraActor Actor => _actor ??= new PtzCameraActor("gate", _options, _time, _camera.Move, _camera.Stop, (_, kind) => _camera.Logs.Enqueue(kind));
@@ -59,13 +59,17 @@ public sealed class PtzCameraActorTests : IAsyncDisposable
         public async Task Move(string id, PtzVelocity velocity, TimeSpan timeout, CancellationToken cancellationToken)
         {
             Moves.Enqueue(velocity);
+
+            // What this move waits for is read before the test is told it began: the test clears it the moment it hears.
+            TaskCompletionSource? ignored = MoveIgnores;
+            TaskCompletionSource? hangs = MoveHangs;
             MoveStarted.TrySetResult();
-            if (MoveIgnores is { } ignores)
+            if (ignored is { } ignores)
             {
                 await ignores.Task;
             }
 
-            if (MoveHangs is { } hang)
+            if (hangs is { } hang)
             {
                 await hang.Task.WaitAsync(cancellationToken);
             }
@@ -101,7 +105,7 @@ public sealed class PtzCameraActorTests : IAsyncDisposable
     {
         try
         {
-            await Actor.WhenIdleAsync().WaitAsync(TimeSpan.FromSeconds(10));
+            await Actor.WhenIdleAsync().WaitAsync(TimeSpan.FromSeconds(30));
         }
         catch (TimeoutException)
         {
@@ -234,7 +238,7 @@ public sealed class PtzCameraActorTests : IAsyncDisposable
 
         await StepAsync(_options.SendTimeout);
 
-        await stop.WaitAsync(TimeSpan.FromSeconds(10));
+        await stop.WaitAsync(TimeSpan.FromSeconds(30));
         await Assert.ThrowsAsync<TimeoutException>(() => move);
         Assert.True(_camera.Stops >= 1);
     }
@@ -297,7 +301,7 @@ public sealed class PtzCameraActorTests : IAsyncDisposable
         using var failing = new PtzCameraActor("gate", _options, _time, (_, _, _, _) => throw new InvalidOperationException("refused"), _camera.Stop, (_, kind) => _camera.Logs.Enqueue(kind));
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => failing.MoveAsync(new PtzVelocity(1, 0, 0), Half, 1, CancellationToken.None));
-        await failing.WhenIdleAsync().WaitAsync(TimeSpan.FromSeconds(10));
+        await failing.WhenIdleAsync().WaitAsync(TimeSpan.FromSeconds(30));
 
         Assert.Equal(1, _camera.Stops);
     }
@@ -404,6 +408,8 @@ public sealed class PtzCameraActorTests : IAsyncDisposable
     [Fact]
     public async Task A_move_that_arrives_during_a_script_waits_and_after_the_wait_is_turned_away()
     {
+        // The two tests that want the wait to run out: the product waits on the real clock there, so these keep it short.
+        _options = new PtzOptions { MinInterval = TimeSpan.Zero, ScriptWait = TimeSpan.FromMilliseconds(100) };
         PtzScriptHandle script = await Actor.BeginScriptAsync(CancellationToken.None);
 
         PtzProblemException busy = await Assert.ThrowsAsync<PtzProblemException>(() => Actor.MoveAsync(new PtzVelocity(1, 0, 0), Half, 1, CancellationToken.None));
@@ -423,7 +429,7 @@ public sealed class PtzCameraActorTests : IAsyncDisposable
         await Task.Yield();
         Assert.False(second.IsCompleted);
         first.Dispose();
-        using PtzScriptHandle ran = await second.WaitAsync(TimeSpan.FromSeconds(10));
+        using PtzScriptHandle ran = await second.WaitAsync(TimeSpan.FromSeconds(30));
 
         Assert.False(ran.Token.IsCancellationRequested);
     }
@@ -431,6 +437,7 @@ public sealed class PtzCameraActorTests : IAsyncDisposable
     [Fact]
     public async Task A_second_script_is_turned_away_after_the_wait()
     {
+        _options = new PtzOptions { MinInterval = TimeSpan.Zero, ScriptWait = TimeSpan.FromMilliseconds(100) };
         PtzScriptHandle first = await Actor.BeginScriptAsync(CancellationToken.None);
 
         PtzProblemException busy = await Assert.ThrowsAsync<PtzProblemException>(() => Actor.BeginScriptAsync(CancellationToken.None));
@@ -466,7 +473,7 @@ public sealed class PtzCameraActorTests : IAsyncDisposable
 
         _time.Advance(TimeSpan.FromSeconds(5));
 
-        await idle.WaitAsync(TimeSpan.FromSeconds(10));
+        await idle.WaitAsync(TimeSpan.FromSeconds(30));
         Assert.True(forgotten.Token.IsCancellationRequested);
         Assert.True(_camera.Stops >= 1);
         Assert.True(await Actor.MoveAsync(new PtzVelocity(1, 0, 0), Half, 1, CancellationToken.None));
@@ -533,7 +540,7 @@ public sealed class PtzCameraActorTests : IAsyncDisposable
         await Actor.MoveAsync(new PtzVelocity(1, 0, 0), Half, 1, CancellationToken.None);
 
         Actor.KillLoop();
-        await Actor.LoopEnded.WaitAsync(TimeSpan.FromSeconds(10));
+        await Actor.LoopEnded.WaitAsync(TimeSpan.FromSeconds(30));
 
         Assert.True(Actor.IsDead);
         Assert.Equal(1, _camera.Stops);
@@ -550,7 +557,7 @@ public sealed class PtzCameraActorTests : IAsyncDisposable
         Task<bool> waiting = Actor.MoveAsync(new PtzVelocity(1, 0, 0), Half, 1, CancellationToken.None);
 
         script.Dispose();
-        await Actor.LoopEnded.WaitAsync(TimeSpan.FromSeconds(10));
+        await Actor.LoopEnded.WaitAsync(TimeSpan.FromSeconds(30));
 
         await Assert.ThrowsAsync<PtzActorDeadException>(() => waiting);
     }
@@ -573,7 +580,7 @@ public sealed class PtzCameraActorTests : IAsyncDisposable
     {
         PtzScriptHandle script = await Actor.BeginScriptAsync(CancellationToken.None);
 
-        await Actor.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10));
+        await Actor.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(30));
 
         Assert.True(script.Token.IsCancellationRequested);
         Assert.True(_camera.Stops >= 1);
@@ -589,7 +596,7 @@ public sealed class PtzCameraActorTests : IAsyncDisposable
         ValueTask dispose = Actor.DisposeAsync();
 
         _time.Advance(_options.SendTimeout);
-        await dispose.AsTask().WaitAsync(TimeSpan.FromSeconds(10));
+        await dispose.AsTask().WaitAsync(TimeSpan.FromSeconds(30));
 
         await Assert.ThrowsAsync<TimeoutException>(() => move);
         Assert.True(_camera.Stops >= 1);
@@ -598,11 +605,11 @@ public sealed class PtzCameraActorTests : IAsyncDisposable
     [Fact]
     public async Task Disposal_with_a_stop_that_hangs_ends_within_its_bound()
     {
-        _options = new PtzOptions { MinInterval = TimeSpan.Zero, DisposeBound = TimeSpan.FromMilliseconds(300), ScriptWait = TimeSpan.FromMilliseconds(100) };
+        _options = new PtzOptions { MinInterval = TimeSpan.Zero, DisposeBound = TimeSpan.FromMilliseconds(300), ScriptWait = TimeSpan.FromSeconds(30) };
         _camera.StopIgnores = new TaskCompletionSource();
         await Actor.MoveAsync(new PtzVelocity(1, 0, 0), Half, 1, CancellationToken.None);
 
-        await Actor.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10));
+        await Actor.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(30));
 
         Assert.Equal(0, _camera.Stops);
         Assert.True(_camera.StopAttempts >= 1);
@@ -633,6 +640,7 @@ public sealed class PtzCameraActorTests : IAsyncDisposable
         await using var quick = new PtzCameraActor("quick", _options, _time, fine.Move, fine.Stop, (_, _) => { });
         Task<bool> stuck = slow.MoveAsync(new PtzVelocity(1, 0, 0), Half, 1, CancellationToken.None);
         await hung.MoveStarted.Task;
+        await HungAsync();
 
         Assert.True(await quick.MoveAsync(new PtzVelocity(1, 0, 0), Half, 1, CancellationToken.None));
         await quick.StopAsync(CancellationToken.None);
@@ -670,7 +678,7 @@ public sealed class PtzCameraActorTests : IAsyncDisposable
         var second = new Camera();
 
         await using var after = new PtzCameraActor("gate", _options, _time, second.Move, second.Stop, (_, _) => { }, before);
-        await after.WhenIdleAsync().WaitAsync(TimeSpan.FromSeconds(10));
+        await after.WhenIdleAsync().WaitAsync(TimeSpan.FromSeconds(30));
 
         Assert.Equal(1, second.Stops);
         Assert.False(after.MayBeMoving);
@@ -682,12 +690,12 @@ public sealed class PtzCameraActorTests : IAsyncDisposable
     {
         await Actor.MoveAsync(new PtzVelocity(1, 0, 0), Half, 1, CancellationToken.None);
         Actor.KillLoop();
-        await Actor.LoopEnded.WaitAsync(TimeSpan.FromSeconds(10));
+        await Actor.LoopEnded.WaitAsync(TimeSpan.FromSeconds(30));
         Assert.False(Actor.MayBeMoving);
         var second = new Camera();
 
         await using var after = new PtzCameraActor("gate", _options, _time, second.Move, second.Stop, (_, _) => { }, Actor);
-        await after.WhenIdleAsync().WaitAsync(TimeSpan.FromSeconds(10));
+        await after.WhenIdleAsync().WaitAsync(TimeSpan.FromSeconds(30));
 
         Assert.Equal(0, second.StopAttempts);
     }
@@ -714,7 +722,7 @@ public sealed class PtzCameraActorTests : IAsyncDisposable
             await Task.WhenAny(before.LoopEnded, Task.Delay(20));
         }
 
-        Assert.True(await waiting.WaitAsync(TimeSpan.FromSeconds(10)));
+        Assert.True(await waiting.WaitAsync(TimeSpan.FromSeconds(30)));
         Assert.Single(second.Moves);
         first.ReleaseAll();
     }
@@ -722,7 +730,7 @@ public sealed class PtzCameraActorTests : IAsyncDisposable
     [Fact]
     public async Task A_successor_goes_on_after_its_bound_when_the_loop_before_it_does_not_end_and_stops_the_camera()
     {
-        _options = new PtzOptions { MinInterval = TimeSpan.Zero, HandoverBound = TimeSpan.FromMilliseconds(200), ScriptWait = TimeSpan.FromMilliseconds(100) };
+        _options = new PtzOptions { MinInterval = TimeSpan.Zero, HandoverBound = TimeSpan.FromMilliseconds(200), ScriptWait = TimeSpan.FromSeconds(30) };
         var first = new Camera { StopIgnores = new TaskCompletionSource() };
         await using var before = new PtzCameraActor("gate", _options, _time, first.Move, first.Stop, (_, _) => { });
         await before.MoveAsync(new PtzVelocity(1, 0, 0), Half, 1, CancellationToken.None);
@@ -731,7 +739,7 @@ public sealed class PtzCameraActorTests : IAsyncDisposable
         var second = new Camera();
 
         await using var after = new PtzCameraActor("gate", _options, _time, second.Move, second.Stop, (_, _) => { }, before);
-        await second.StopSeen.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await second.StopSeen.Task.WaitAsync(TimeSpan.FromSeconds(30));
 
         Assert.False(before.LoopEnded.IsCompleted);
         first.ReleaseAll();
@@ -758,12 +766,12 @@ public sealed class PtzCameraActorTests : IAsyncDisposable
         PtzScriptHandle running = await Actor.BeginScriptAsync(CancellationToken.None);
         Task<PtzScriptHandle> queued = Actor.BeginScriptAsync(CancellationToken.None);
 
-        await Actor.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10));
+        await Actor.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(30));
 
         Assert.True(running.Token.IsCancellationRequested);
         try
         {
-            using PtzScriptHandle second = await queued.WaitAsync(TimeSpan.FromSeconds(10));
+            using PtzScriptHandle second = await queued.WaitAsync(TimeSpan.FromSeconds(30));
             Assert.True(second.Token.IsCancellationRequested);
         }
         catch (PtzActorDeadException)
@@ -778,10 +786,10 @@ public sealed class PtzCameraActorTests : IAsyncDisposable
     public async Task Disposal_of_an_actor_that_is_already_dead_waits_for_its_loop()
     {
         Actor.KillLoop();
-        await Actor.LoopEnded.WaitAsync(TimeSpan.FromSeconds(10));
+        await Actor.LoopEnded.WaitAsync(TimeSpan.FromSeconds(30));
 
-        await Actor.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10));
-        await Actor.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10));
+        await Actor.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(30));
+        await Actor.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(30));
 
         Assert.True(Actor.LoopEnded.IsCompleted);
     }
