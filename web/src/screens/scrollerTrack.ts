@@ -49,7 +49,7 @@ export function shadeSpans(q: Qualities): { full: Span[]; low: Span[] } {
   return { full: q.main, low: subtract(q.sub, q.main) };
 }
 
-function mergeSpans(spans: readonly Span[]): Span[] {
+export function mergeSpans(spans: readonly Span[]): Span[] {
   const sorted = [...spans].sort((a, b) => a.startMs - b.startMs);
   const out: Span[] = [];
   for (const span of sorted) {

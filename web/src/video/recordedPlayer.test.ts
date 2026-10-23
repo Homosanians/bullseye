@@ -3,6 +3,7 @@ import type { RecordedSegment } from '../api/types';
 import { FakeVideo, fakeSourceClass, pieceSpan, recordedFile } from './fakes';
 import {
   AHEAD_SECONDS,
+  aheadSecondsAt,
   FETCH_ATTEMPTS,
   FOLLOW_POLL_MS,
   FOLLOW_POLLS,
@@ -857,4 +858,97 @@ test('the browser fetch asks for the rest of a growing file by range, and copes 
 
   fetchMock.mockResolvedValueOnce(new Response(null, { status: 404 }));
   await expect(fetchWhole('a.mp4', { signal })).rejects.toMatchObject({ status: 404 });
+});
+
+const FRAME_SECONDS = 0.04;
+
+test('the read-ahead grows in proportion to the rate and keeps the 1x amount below it', () => {
+  expect(aheadSecondsAt(0.25)).toBe(AHEAD_SECONDS);
+  expect(aheadSecondsAt(1)).toBe(AHEAD_SECONDS);
+  expect(aheadSecondsAt(2)).toBe(2 * AHEAD_SECONDS);
+  expect(aheadSecondsAt(8)).toBe(8 * AHEAD_SECONDS);
+  expect(aheadSecondsAt(16)).toBe(16 * AHEAD_SECONDS);
+});
+
+test('at 16x the player reads far enough ahead not to stall on every segment; at 1x it still reads only AHEAD_SECONDS', async () => {
+  const slow = setup(HOUR_OF_FOOTAGE);
+  void slow.player.seek(T0 + 70 * SECOND);
+  await slow.settle();
+  const slowEnd = slow.ranges().at(-1)?.[1] ?? 0;
+  expect(slowEnd - slow.video.currentTime).toBeLessThanOrEqual(AHEAD_SECONDS + 2);
+
+  const fast = setup(HOUR_OF_FOOTAGE);
+  fast.player.setRate(16);
+  void fast.player.seek(T0 + 70 * SECOND);
+  await fast.settle();
+  await fast.playFor(1);
+  expect(fast.video.playbackRate).toBe(16);
+  const fastEnd = fast.ranges().at(-1)?.[1] ?? 0;
+  // Several files in hand, well past the 1x amount, and in time for 16 s of picture a second.
+  expect(fastEnd - fast.video.currentTime).toBeGreaterThan(8 * AHEAD_SECONDS);
+  expect(fast.fetched.length).toBeGreaterThan(slow.fetched.length);
+  expect(fast.states.at(-1)).toBe('playing');
+});
+
+test('one frame back lands on that frame, not on the keyframe before it: in the buffer', async () => {
+  const box = setup(HOUR_OF_FOOTAGE);
+  void box.player.seek(T0 + 71_040);
+  await box.settle();
+  box.player.pause();
+
+  // 26 frames after the keyframe at 70 s; the picture to land on is 25 frames after it.
+  await box.player.seek((box.player.pictureTimeMs ?? 0) - FRAME_SECONDS * SECOND);
+
+  expect(box.video.currentTime).toBeCloseTo(11.0, 6);
+  expect(Math.abs(box.video.currentTime - 11.0)).toBeLessThan(FRAME_SECONDS / 2);
+  expect(box.video.paused).toBe(true);
+  expect(box.states.at(-1)).toBe('paused');
+  expect(box.fetched).toHaveLength(1);
+});
+
+test('one frame back from just after a keyframe lands on the last frame of the group before it, decoded from its keyframe', async () => {
+  const box = setup(HOUR_OF_FOOTAGE);
+  // 20 ms after the keyframe at 70 s: nothing before it is buffered.
+  void box.player.seek(T0 + 70_020);
+  await box.settle();
+  box.player.pause();
+  expect(box.ranges()[0]?.[0]).toBe(10);
+
+  const target = (box.player.pictureTimeMs ?? 0) - FRAME_SECONDS * SECOND;
+  void box.player.seek(target);
+  await box.settle();
+
+  // The group before starts at 68 s; the playhead is on the exact frame, not at 68 s.
+  expect(box.video.currentTime).toBeCloseTo(9.98, 6);
+  expect(Math.abs((box.player.pictureTimeMs ?? 0) - target)).toBeLessThan(
+    (FRAME_SECONDS * SECOND) / 2,
+  );
+  expect(box.video.paused).toBe(true);
+  expect(box.states.at(-1)).toBe('paused');
+  expect(box.ranges()[0]?.[0]).toBe(8);
+});
+
+test('one frame forward is a precise seek too, in the buffer and across the start of the next group', async () => {
+  const box = setup(HOUR_OF_FOOTAGE);
+  void box.player.seek(T0 + 71_960);
+  await box.settle();
+  box.player.pause();
+
+  await box.player.seek(T0 + 71_960 + 40);
+  expect(box.video.currentTime).toBeCloseTo(12.0, 6);
+  await box.player.seek(T0 + 72_040);
+  expect(box.video.currentTime).toBeCloseTo(12.04, 6);
+  expect(box.video.paused).toBe(true);
+});
+
+test('the time of the picture is exact once it is up and unknown before', async () => {
+  const box = setup(HOUR_OF_FOOTAGE);
+  expect(box.player.pictureTimeMs).toBeNull();
+  const started = box.player.seek(T0 + 71_040);
+  expect(box.player.pictureTimeMs).toBeNull();
+  await box.settle();
+  await started;
+  expect(box.player.pictureTimeMs).toBe(T0 + 71_040);
+  box.video.playTo(12.25);
+  expect(box.player.pictureTimeMs).toBe(T0 + 72_250);
 });

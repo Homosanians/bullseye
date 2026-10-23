@@ -1,14 +1,30 @@
 import { Maximize, Minimize, Pause, Play } from 'lucide-react';
-import { useMemo, type RefObject } from 'react';
+import { useMemo, useState, type RefObject } from 'react';
 import type { StreamRole } from '../api/types';
 import { Icon } from '../components/Icon';
 import { SegmentedControl } from '../components/SegmentedControl';
 import type { ZoomStore } from '../video/zoomStore';
 import type { PlaybackState } from '../video/recordedPlayer';
 import type { LoadedCoverage } from './nextFootage';
-import { SKIP_MS, SPEEDS, useTime, type PlaybackView } from './playback';
+import { useTime, type PlaybackView } from './playback';
 import styles from './screens.module.css';
 import { highQualityAt, lowQualityAt, qualitiesOf } from './scrollerTrack';
+import { ShortcutsHelp } from './ShortcutsHelp';
+import { StageMenuButton } from './StageMenuButton';
+import { useStageKeys, type StageKeyAction } from './stageKeys';
+import {
+  MINUTE,
+  nextSpeed,
+  readStep,
+  SPEEDS,
+  speedText,
+  stepOf,
+  STEPS,
+  writeStep,
+  type Neighbours,
+  type StepDirection,
+  type StepId,
+} from './stepping';
 import { useFullscreen } from './useFullscreen';
 import { ZoneClock } from './zoneClock';
 import { ZoomControl } from './ZoomControl';
@@ -35,12 +51,18 @@ export interface PlaybackControlsProps {
   announce?: (text: string) => void;
   /** The moment the address asks for: the capsule shows it until the picture has a time. */
   fallbackAt?: number | null;
+  /** The recordings before and after the moment: the N and P keys go to them. */
+  neighbours?: Neighbours | null;
+  /** Back to live (the L key). */
+  onLive?: () => void;
 }
 
 /**
- * The control bar in Playback: the time of the picture in its capsule, play and pause, ten
- * seconds back and forward, the speed (1×, 2×, 4×), LQ/HQ for the recorded stream, and full
- * screen. A place is left after the speed for "Download a clip".
+ * The control bar in Playback: the time of the picture in its capsule, play and pause, the
+ * step back and forward (each with a menu of steps: a frame to ten minutes, and its own memory
+ * of the one chosen), the speed (a menu from 0.25× to 16×), LQ/HQ for the recorded stream, the
+ * keys' help and full screen. A place is left after the speed for "Download a clip". The keys
+ * of the view (Space, the arrows, comma and full stop, brackets, L, N, P) act here.
  */
 export function PlaybackControls({
   name,
@@ -52,6 +74,8 @@ export function PlaybackControls({
   onQuality,
   announce,
   fallbackAt = null,
+  neighbours = null,
+  onLive,
 }: PlaybackControlsProps) {
   const clock = useMemo(() => new ZoneClock(), []);
   const cellAt = useTime(playback.time);
@@ -65,7 +89,86 @@ export function PlaybackControls({
   const picture = PAUSABLE.has(playback.state);
   const paused = playback.paused;
 
-  const nextSpeed = SPEEDS[(SPEEDS.indexOf(playback.speed) + 1) % SPEEDS.length] ?? 1;
+  const [steps, setSteps] = useState<Record<StepDirection, StepId>>(() => ({
+    back: readStep('back'),
+    forward: readStep('forward'),
+  }));
+
+  /** A step by an option of the menu, or by the one the button has. */
+  const stepBy = (direction: StepDirection, id: StepId) => {
+    const sign = direction === 'back' ? -1 : 1;
+    const ms = stepOf(id).ms;
+    if (ms === null) playback.stepFrame(direction);
+    else playback.step(sign * ms);
+  };
+  const setSpeed = (speed: number) => {
+    const next = SPEEDS.find((each) => each === speed);
+    if (next === undefined) return;
+    playback.setSpeed(next);
+    announce?.(`${name}: speed ${speedText(next)}.`);
+  };
+
+  useStageKeys('playback', (action: StageKeyAction) => {
+    switch (action.type) {
+      case 'togglePause':
+        if (!picture) return false;
+        playback.togglePause();
+        return true;
+      case 'live':
+        if (!onLive) return false;
+        onLive();
+        return true;
+      case 'step':
+        stepBy(action.direction, steps[action.direction]);
+        return true;
+      case 'stepMinute':
+        playback.step((action.direction === 'back' ? -1 : 1) * MINUTE);
+        return true;
+      case 'frame':
+        playback.stepFrame(action.direction);
+        return true;
+      case 'speed':
+        setSpeed(nextSpeed(playback.speed, action.direction === 'back' ? -1 : 1));
+        return true;
+      case 'nextRecording':
+        if (neighbours?.next == null) return false;
+        playback.jump(neighbours.next);
+        return true;
+      case 'previousRecording':
+        if (neighbours?.previous == null) return false;
+        playback.jump(neighbours.previous);
+        return true;
+    }
+  });
+
+  const stepButton = (direction: StepDirection) => {
+    const id = steps[direction];
+    const option = stepOf(id);
+    const back = direction === 'back';
+    return (
+      <StageMenuButton
+        label={`${back ? 'Back' : 'Forward'} ${option.spoken}`}
+        title={`${back ? 'Back' : 'Forward'} ${option.label} (${back ? '←' : '→'})`}
+        menuLabel={`${back ? 'Back' : 'Forward'} step`}
+        chevronLabel={`${back ? 'Back' : 'Forward'} step options`}
+        options={STEPS.map((each) => ({ value: each.id, label: each.label }))}
+        value={id}
+        onPress={() => {
+          stepBy(direction, id);
+        }}
+        onChoose={(picked) => {
+          const chosen = STEPS.find((each) => each.id === picked);
+          if (!chosen) return;
+          setSteps((was) => ({ ...was, [direction]: chosen.id }));
+          writeStep(direction, chosen.id);
+          stepBy(direction, chosen.id);
+        }}
+      >
+        {back ? '−' : '+'}
+        {option.short}
+      </StageMenuButton>
+    );
+  };
 
   return (
     <div className={styles.stageBar} role="toolbar" aria-label={`Controls of ${name}`}>
@@ -78,48 +181,29 @@ export function PlaybackControls({
           type="button"
           className={styles.stageButton}
           aria-label={paused ? 'Play' : 'Pause'}
-          title={paused ? 'Play' : 'Pause'}
+          title={paused ? 'Play (Space)' : 'Pause (Space)'}
           onClick={playback.togglePause}
         >
           <Icon icon={paused ? Play : Pause} />
         </button>
       )}
-      <button
-        type="button"
-        className={styles.stageButton}
-        aria-label="Back 10 seconds"
-        title="Back 10 seconds"
-        onClick={() => {
-          playback.skip(-SKIP_MS);
+      {stepButton('back')}
+      {stepButton('forward')}
+      <StageMenuButton
+        label={`Playback speed, ${speedText(playback.speed)}`}
+        title={`Playback speed ${speedText(playback.speed)} ([ slower, ] faster)`}
+        menuLabel="Playback speed"
+        options={SPEEDS.map((each) => ({ value: String(each), label: speedText(each) }))}
+        value={String(playback.speed)}
+        onChoose={(picked) => {
+          setSpeed(Number(picked));
         }}
       >
-        <span aria-hidden="true">−10</span>
-      </button>
-      <button
-        type="button"
-        className={styles.stageButton}
-        aria-label="Forward 10 seconds"
-        title="Forward 10 seconds"
-        onClick={() => {
-          playback.skip(SKIP_MS);
-        }}
-      >
-        <span aria-hidden="true">+10</span>
-      </button>
-      <button
-        type="button"
-        className={styles.stageButton}
-        aria-label={`Playback speed, ${playback.speed}×`}
-        title={`Playback speed ${playback.speed}×: press for ${nextSpeed}×`}
-        onClick={() => {
-          playback.setSpeed(nextSpeed);
-          announce?.(`${name}: speed ${nextSpeed}×.`);
-        }}
-      >
-        <span aria-hidden="true">{playback.speed}×</span>
-      </button>
+        {speedText(playback.speed)}
+      </StageMenuButton>
       {/* "Download a clip" goes here. */}
       <span className={styles.stageBarEnd}>
+        <ShortcutsHelp mode="playback" />
         <ZoomControl name={name} store={zoom} announce={announce} />
         {streams.includes('main') && streams.includes('sub') && (
           <SegmentedControl

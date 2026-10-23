@@ -1,0 +1,89 @@
+import { useCallback, useId, useRef, useState } from 'react';
+import type { StageMode } from './stageKeys';
+import styles from './screens.module.css';
+import { useDismiss } from './useDismiss';
+
+interface Shortcut {
+  keys: readonly string[];
+  does: string;
+}
+
+/** The keys of the one-camera view, as the map in stageKeys.ts has them. */
+export function shortcutsOf(mode: StageMode): readonly Shortcut[] {
+  if (mode === 'live') {
+    return [
+      { keys: ['Space'], does: 'Pause or resume' },
+      { keys: ['L'], does: 'Resume live after a pause' },
+      { keys: ['Esc'], does: 'Back to all cameras' },
+    ];
+  }
+  return [
+    { keys: ['Space'], does: 'Play or pause' },
+    { keys: ['←', '→'], does: 'Step back or forward by the button’s step' },
+    { keys: ['Shift', '← →'], does: 'Step back or forward 1 min' },
+    { keys: [',', '.'], does: 'One frame back or forward' },
+    { keys: ['[', ']'], does: 'Slower or faster' },
+    { keys: ['N', 'P'], does: 'Next or previous recording' },
+    { keys: ['L'], does: 'Back to live' },
+    { keys: ['Esc'], does: 'Back to all cameras' },
+  ];
+}
+
+/**
+ * The "?" of the control bar: a small panel above it that lists the keys of the view in the
+ * mode it is in. Escape, a press outside or moving on closes it.
+ */
+export function ShortcutsHelp({ mode }: { mode: StageMode }) {
+  const panelId = useId();
+  const root = useRef<HTMLSpanElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
+  const close = useCallback((byKeyboard: boolean) => {
+    setOpen(false);
+    if (byKeyboard) trigger.current?.focus();
+  }, []);
+  useDismiss(open, root, close);
+
+  return (
+    <span ref={root} className={styles.zoomControl}>
+      <button
+        ref={trigger}
+        type="button"
+        className={styles.stageButton}
+        aria-label="Keyboard shortcuts"
+        title="Keyboard shortcuts"
+        aria-expanded={open}
+        aria-controls={open ? panelId : undefined}
+        onClick={() => {
+          setOpen((was) => !was);
+        }}
+      >
+        <span aria-hidden="true">?</span>
+      </button>
+      {open && (
+        <section
+          id={panelId}
+          role="dialog"
+          aria-label="Keyboard shortcuts"
+          className={styles.shortcutsPanel}
+        >
+          <h3 className={styles.shortcutsTitle}>Keyboard shortcuts</h3>
+          <dl className={styles.shortcutsList}>
+            {shortcutsOf(mode).map((shortcut) => (
+              <div key={shortcut.does} className={styles.shortcutsRow}>
+                <dt>
+                  {shortcut.keys.map((key) => (
+                    <kbd key={key} className={styles.shortcutsKey}>
+                      {key}
+                    </kbd>
+                  ))}
+                </dt>
+                <dd>{shortcut.does}</dd>
+              </div>
+            ))}
+          </dl>
+        </section>
+      )}
+    </span>
+  );
+}
