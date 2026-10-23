@@ -55,6 +55,7 @@ function tile(
     createSocket: sockets.create,
     onState: (state, detail) => states.push([state, detail]),
     onFront: (index) => fronts.push(index),
+    sayEveryCatchUp: true,
     ...overrides,
   });
   /** The server's side of connection `index`: the description and the init segment, source open. */

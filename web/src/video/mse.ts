@@ -65,6 +65,7 @@
  */
 import type { MediaSourceLike } from './codecs';
 import { startsWithKeyframe } from './fragment';
+import type { DeliveryLead } from './deliveryLead';
 
 /**
  * How far behind the newest frame a live player sits. 0.3 s played a loopback stream in
@@ -72,6 +73,8 @@ import { startsWithKeyframe } from './fragment';
  * 0.2 s more is added here for a real network and for sub streams of few frames per second.
  */
 export const LIVE_EDGE_SECONDS = 0.5;
+/** How long the newest frame stays behind real time before a silent catch-up is said (Task 73). */
+export const BEHIND_SAY_MS = 1000;
 /** A live player with more than this buffered ahead jumps to the edge. */
 export const LIVE_LAG_LIMIT_SECONDS = LIVE_EDGE_SECONDS + 0.5;
 /** How much a live player keeps behind the playhead. */
@@ -211,6 +214,12 @@ export interface MsePlayerOptions {
    * made it catch up by speed instead of jumping. `onCaughtUp` follows once it is at its edge.
    */
   onCatchingUp?: () => void;
+  /**
+   * For a live player: when it is given, catching up by speed is said (`onCatchingUp`) only while the newest buffered
+   * frame is behind real time by more than the lag limit (Task 73). A playhead that is behind frames which are
+   * current (a burst after a gap) is caught up by speed all the same, silently. Without it, any catch-up is said.
+   */
+  deliveryLead?: DeliveryLead;
   /** Called once, when the player gives up. Its owner shows why and starts over. */
   onFailed?: (reason: string) => void;
   /**
@@ -259,6 +268,14 @@ export class MsePlayer {
   private patientSince: number | null = null;
   /** True from a start at `startAt` until the player plays at its edge (`onCaughtUp`). */
   private catching = false;
+  /**
+   * True while the player catches up by speed (`catching`) without having said so: its newest frame is current
+   * (`MsePlayerOptions.deliveryLead`), only the playhead is behind it, as after a burst of frames the camera or the
+   * connection held back. It says so (`onCatchingUp`) should the newest frame fall behind real time meanwhile.
+   */
+  private quiet = false;
+  /** Since when the newest frame has been behind real time while `quiet`; null when it is not. */
+  private behindSince: number | null = null;
   /** Where the first picture is to be (`startAt`), until the playhead is moved there. */
   private startAt: number | null;
   /** True from the init segment's end until the playhead is moved to `startAt`: no frame goes in meanwhile. */
@@ -297,7 +314,7 @@ export class MsePlayer {
 
   /** For a live player started at `startAt`, or marked: true until its picture is at its edge. */
   get catchingUp(): boolean {
-    return this.catching;
+    return this.catching && !this.quiet;
   }
 
   /** Whether the owner moves the playhead. */
@@ -509,6 +526,7 @@ export class MsePlayer {
     this.inFlight = null;
     if (this.options.live && done !== null && done !== 'room' && done.kind === 'append') {
       const grown = (this.edge() ?? 0) - (this.appendedAt ?? 0);
+      if (grown > 0) this.options.deliveryLead?.note(this.edge() ?? 0, Date.now());
       // The init segment adds nothing, and is no frame.
       if (grown > 0) {
         // A still is judged against the shortest of the last frames, not only the one before it: a camera whose
@@ -661,9 +679,36 @@ export class MsePlayer {
     if (this.video.playbackRate !== PATIENT_RATE) this.video.playbackRate = PATIENT_RATE;
     if (!this.catching) {
       this.catching = true;
-      this.options.onCatchingUp?.();
+      // With a delivery lead a catch-up starts silent: the first frames of a burst always look late, and only
+      // frames that stay behind real time (`sayIfBehind`) make it worth saying.
+      if (this.options.deliveryLead !== undefined) {
+        this.quiet = true;
+        this.behindSince = null;
+      } else this.options.onCatchingUp?.();
+    } else {
+      this.sayIfBehind();
     }
     this.play();
+  }
+
+  /**
+   * A silent catch-up is said after all once the newest buffered frame has been behind real time by more than the
+   * lag limit for `BEHIND_SAY_MS` running: the rest of a burst arrives within that.
+   */
+  private sayIfBehind(): void {
+    const lead = this.options.deliveryLead;
+    const edge = this.edge();
+    if (!this.quiet || lead === undefined || edge === null) return;
+    const now = Date.now();
+    if (lead.behind(edge, now) <= LIVE_LAG_LIMIT_SECONDS) {
+      this.behindSince = null;
+      return;
+    }
+    this.behindSince ??= now;
+    if (now - this.behindSince < BEHIND_SAY_MS) return;
+    this.quiet = false;
+    this.behindSince = null;
+    this.options.onCatchingUp?.();
   }
 
   private play(): void {
@@ -883,7 +928,11 @@ export class MsePlayer {
     // Live again only once the jump (if there was one) has landed: never in the tick of the seek.
     if (this.catching && !this.gentle && !jumped && !video.seeking) {
       this.catching = false;
-      this.options.onCaughtUp?.();
+      // A catch-up that was never said needs no "caught up".
+      if (this.quiet) this.quiet = false;
+      else this.options.onCaughtUp?.();
+    } else if (this.catching) {
+      this.sayIfBehind();
     }
   }
 

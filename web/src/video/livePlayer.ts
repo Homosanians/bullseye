@@ -33,6 +33,7 @@
  * from it by the hand-over.
  */
 import { canPlay, mimeType } from './codecs';
+import { DeliveryLead } from './deliveryLead';
 import { HandOver, type FramedVideo } from './handOver';
 import { LiveStream, type LiveInit, type LiveState, type WebSocketLike } from './liveStream';
 import { LIVE_EDGE_SECONDS, MsePlayer, type MediaSourceClass } from './mse';
@@ -95,6 +96,8 @@ export interface LivePlayerOptions {
    */
   codec?: string | null;
   createSocket?: (url: string) => WebSocketLike;
+  /** Say every catch-up by speed, not only one behind real time (`MsePlayerOptions.deliveryLead`). For tests that feed frames in one go. */
+  sayEveryCatchUp?: boolean;
   /** See `LiveStreamOptions.checkSession`. */
   checkSession?: () => Promise<boolean>;
   /** See `LiveStreamOptions.waitForStreamMs`. */
@@ -476,6 +479,8 @@ export class LivePlayer {
       live: true,
       steered: !cold,
       startAt,
+      // A playhead behind frames that are current (a burst after a gap) catches up without saying so (Task 73).
+      deliveryLead: this.options.sayEveryCatchUp === true ? undefined : new DeliveryLead(),
       // Called only once `attached`, below, exists: after its first frames are in.
       onCaughtUp: () => {
         attached.caughtUp = true;

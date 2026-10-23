@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi, type MockInstance } from 'vitest';
 import { FakeVideo, deltaFrame, fakeSourceClass, initSegment, keyframe } from './fakes';
+import { DeliveryLead } from './deliveryLead';
 import {
   LIVE_EDGE_SECONDS,
   LIVE_KEEP_SECONDS,
@@ -192,6 +193,79 @@ test('two steps of the timeline in a row (a re-anchor after a burst, then anothe
   expect(video.playbackRate).toBe(1);
   expect(mse.catchingUp).toBe(false);
   expect(video.seeks.at(-1)).toBeCloseTo(6.62, 2);
+});
+
+/** A live player that keeps a delivery lead, on fake timers, with what it said about catching up. */
+async function withLead() {
+  vi.useFakeTimers();
+  const video = new FakeVideo();
+  const { Source, made } = fakeSourceClass();
+  const said: string[] = [];
+  const mse = new MsePlayer(video, Source, {
+    live: true,
+    deliveryLead: new DeliveryLead(),
+    onCatchingUp: () => said.push('catching up'),
+    onCaughtUp: () => said.push('caught up'),
+  });
+  const started = mse.start(H264);
+  made[0]?.open();
+  await started;
+  let edge = 0;
+  const frame = (seconds = 0.04) => {
+    mse.append(bytes(1));
+    edge += seconds;
+    made[0]?.buffer.finish([0, edge]);
+  };
+  // Twenty frames, delivered as they are made.
+  for (let index = 0; index < 20; index++) {
+    vi.advanceTimersByTime(40);
+    frame();
+    video.advance(0.04, edge, 0.04);
+  }
+  return { mse, video, said, frame, edge: () => edge };
+}
+
+test('a burst of frames the camera held back is caught up by speed without saying catching up: its end is live', async () => {
+  const { mse, video, said, frame, edge } = await withLead();
+
+  // Four seconds of nothing, then the four seconds of frames made meanwhile, in one go.
+  vi.advanceTimersByTime(4000);
+  video.advance(4, edge(), 0.04);
+  for (let index = 0; index < 100; index++) frame();
+
+  expect(video.playbackRate).toBe(PATIENT_RATE);
+  expect(said).toEqual([]);
+
+  // Frames then go on as they are made, for three seconds: the burst's end was the camera's own time.
+  for (let index = 0; index < 75; index++) {
+    vi.advanceTimersByTime(40);
+    frame();
+    video.advance(0.04 * PATIENT_RATE, edge(), 0.04);
+  }
+  expect(said).toEqual([]);
+  expect(mse.catchingUp).toBe(false);
+  vi.useRealTimers();
+});
+
+test('frames that stay behind real time after a gap are said to be catching up, once they have for a second', async () => {
+  const { mse, video, said, frame, edge } = await withLead();
+
+  // Six seconds of nothing, then only three seconds of frames: the newest is three seconds late.
+  vi.advanceTimersByTime(6000);
+  video.advance(6, edge(), 0.04);
+  for (let index = 0; index < 75; index++) frame();
+  expect(video.playbackRate).toBe(PATIENT_RATE);
+  expect(said).toEqual([]);
+
+  // And frames go on at the pace they are made, still three seconds late.
+  for (let index = 0; index < 50; index++) {
+    vi.advanceTimersByTime(40);
+    frame();
+    video.advance(0.04, edge(), 0.04);
+  }
+  expect(mse.catchingUp).toBe(true);
+  expect(said).toEqual(['catching up']);
+  vi.useRealTimers();
 });
 
 test('a real lag is still caught up by speed: a long stretch of ordinary frames is not a still', async () => {
