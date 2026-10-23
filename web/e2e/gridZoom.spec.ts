@@ -32,6 +32,10 @@ test('Ctrl+wheel zooms the tile under the pointer, a plain wheel does not, and t
 
   // A plain wheel does not zoom.
   await page.mouse.wheel(0, -300);
+  // Give the wheel its frames to (wrongly) act before saying it did not.
+  await page.evaluate(
+    () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+  );
   expect(await transform(page, 'Gate')).toBe('');
 
   await page.keyboard.down('Control');

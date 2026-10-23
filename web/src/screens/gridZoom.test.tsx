@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { useSyncExternalStore } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { parseRoute } from '../App';
 import { createApiClient } from '../api/client';
@@ -245,24 +245,56 @@ test('a zoomed tile opened large keeps its zoom, and keeps it on the way back', 
 
 // ---------- Quality within the budget of places ----------
 
-function renderTile(slots: ConnectionSlots, upgrade: () => void) {
+/**
+ * One tile in a grid of `slots` places, the way the screen drives it: the upgrade the tile asks
+ * for makes it play main (unless `stays`), and a button takes it back to sub.
+ */
+function Harness({ stays = false, onRelease }: { stays?: boolean; onRelease?: () => void }) {
+  const [stream, setStream] = useState<'main' | 'sub'>('sub');
+  return (
+    <>
+      <output data-testid="role">{stream}</output>
+      <button
+        type="button"
+        onClick={() => {
+          setStream('sub');
+        }}
+      >
+        Back to sub
+      </button>
+      <LiveTile
+        deviceId="gate"
+        name="Gate"
+        stream={stream}
+        streams={['main', 'sub']}
+        onOpen={() => undefined}
+        zoomable
+        zoomUpgrade={
+          stream === 'sub'
+            ? () => {
+                if (!stays) setStream('main');
+              }
+            : undefined
+        }
+        zoomRelease={onRelease}
+      />
+    </>
+  );
+}
+
+function renderTile(
+  slots: ConnectionSlots,
+  props: { stays?: boolean; onRelease?: () => void } = {},
+) {
   const client = createApiClient({ fetch: createMockControlPlane().fetch });
   const sockets = fakeSockets();
   vi.stubGlobal('MediaSource', fakeSourceClass().Source);
   const shared = { slots, checkSession: () => Promise.resolve(true), announce: () => undefined };
-  render(
+  const view = render(
     <ApiContext value={client}>
       <LiveSocketContext value={sockets.create}>
         <LiveGridContext value={shared}>
-          <LiveTile
-            deviceId="gate"
-            name="Gate"
-            stream="sub"
-            streams={['main', 'sub']}
-            onOpen={() => undefined}
-            zoomable
-            zoomUpgrade={upgrade}
-          />
+          <Harness {...props} />
         </LiveGridContext>
       </LiveSocketContext>
     </ApiContext>,
@@ -272,7 +304,7 @@ function renderTile(slots: ConnectionSlots, upgrade: () => void) {
     .querySelector<HTMLElement>('[data-zoomable]');
   if (!found) throw new Error('no picture');
   found.getBoundingClientRect = () => new DOMRect(0, 0, BOX.width, BOX.height);
-  return sockets;
+  return { sockets, view };
 }
 
 const zoomTile = (deltaY: number) => {
@@ -284,36 +316,176 @@ const zoomTile = (deltaY: number) => {
   });
 };
 
-test('a tile zoomed past 1.5× goes to main once if the grid has a place to spare', async () => {
-  const upgrade = vi.fn();
-  const sockets = renderTile(new ConnectionSlots(3), upgrade);
+/** Whether the grid has a place to spare right now (and gives it back at once). */
+const hasSpare = (slots: ConnectionSlots) => {
+  const give = slots.reserve();
+  give?.();
+  return give !== null;
+};
+
+async function playing(sockets: ReturnType<typeof renderTile>['sockets']) {
   await waitFor(() => {
-    expect(sockets.opened).toHaveLength(1);
+    expect(sockets.opened.length).toBeGreaterThanOrEqual(1);
   });
+}
+
+test('a tile zoomed past 1.5× goes to main once, holding one extra place, however often it is zoomed', async () => {
+  const slots = new ConnectionSlots(3);
+  const { sockets } = renderTile(slots);
+  await playing(sockets);
 
   // Up to 1.5× nothing happens.
   zoomTile(-30);
-  expect(upgrade).not.toHaveBeenCalled();
+  expect(screen.getByTestId('role')).toHaveTextContent('sub');
+  expect(hasSpare(slots)).toBe(true);
+
   zoomTile(-30);
   await waitFor(() => {
-    expect(upgrade).toHaveBeenCalledOnce();
+    expect(screen.getByTestId('role')).toHaveTextContent('main');
   });
-  zoomTile(-30);
-  expect(upgrade).toHaveBeenCalledOnce();
+  // The tile's own place and one extra: one is left, and it is not taken twice.
+  zoomTile(5000);
+  zoomTile(-60);
+  zoomTile(5000);
+  zoomTile(-60);
+  expect(screen.getByTestId('role')).toHaveTextContent('main');
+  const first = slots.reserve();
+  expect(first).not.toBeNull();
+  expect(slots.reserve()).toBeNull();
+  first?.();
   expect(screen.queryByText('LQ')).not.toBeInTheDocument();
 });
 
-test('with no place to spare the tile stays on sub and says LQ, until it is zoomed back to 1×', async () => {
-  const upgrade = vi.fn();
-  const sockets = renderTile(new ConnectionSlots(1), upgrade);
+test('the extra place goes back when the tile is removed', async () => {
+  const slots = new ConnectionSlots(2);
+  const { sockets, view } = renderTile(slots);
+  await playing(sockets);
+  zoomTile(-60);
   await waitFor(() => {
-    expect(sockets.opened).toHaveLength(1);
+    expect(screen.getByTestId('role')).toHaveTextContent('main');
   });
+  expect(hasSpare(slots)).toBe(false);
+
+  view.unmount();
+  expect(hasSpare(slots)).toBe(true);
+});
+
+test('the extra place goes back, and the screen is told, when the stream goes back to sub', async () => {
+  const user = userEvent.setup();
+  const slots = new ConnectionSlots(2);
+  const onRelease = vi.fn();
+  const { sockets } = renderTile(slots, { onRelease });
+  await playing(sockets);
+  zoomTile(-60);
+  await waitFor(() => {
+    expect(screen.getByTestId('role')).toHaveTextContent('main');
+  });
+  expect(hasSpare(slots)).toBe(false);
+
+  await user.click(screen.getByRole('button', { name: 'Back to sub' }));
+  await waitFor(() => {
+    expect(onRelease).toHaveBeenCalledOnce();
+  });
+  expect(hasSpare(slots)).toBe(true);
+});
+
+test('an upgrade that does not make the tile play main holds no place', async () => {
+  const slots = new ConnectionSlots(2);
+  const onRelease = vi.fn();
+  const { sockets } = renderTile(slots, { stays: true, onRelease });
+  await playing(sockets);
+  zoomTile(-60);
+  expect(hasSpare(slots)).toBe(false);
+
+  // Given back once the tile has had its moment to show main.
+  await waitFor(
+    () => {
+      expect(hasSpare(slots)).toBe(true);
+    },
+    { timeout: 4000 },
+  );
+  expect(onRelease).toHaveBeenCalledOnce();
+});
+
+test('with no place to spare the tile stays on sub and says LQ, until it is zoomed back to 1×', async () => {
+  const slots = new ConnectionSlots(1);
+  const { sockets } = renderTile(slots);
+  await playing(sockets);
 
   zoomTile(-60);
   expect(await screen.findByText('LQ')).toBeInTheDocument();
-  expect(upgrade).not.toHaveBeenCalled();
+  expect(screen.getByTestId('role')).toHaveTextContent('sub');
 
   zoomTile(5000);
   expect(screen.queryByText('LQ')).not.toBeInTheDocument();
+});
+
+test('a tile that goes to a thumbnail and comes back is on sub again: main is not kept without its place', async () => {
+  const user = userEvent.setup();
+  await renderGrid();
+  region('Gate');
+  ctrlWheel('Gate', -60);
+  const gate = () => screen.getByRole('figure', { name: 'Gate' });
+  await waitFor(() => {
+    expect(within(gate()).getByRole('radio', { name: 'Main' })).toBeChecked();
+  });
+
+  // Gate large, then Yard from the thumbnails (Gate becomes one), then back to the grid.
+  await user.click(openButton('Gate'));
+  await screen.findByRole('group', { name: /^Picture of Gate/ });
+  await user.click(await screen.findByRole('button', { name: 'Show Yard large' }));
+  await screen.findByRole('group', { name: /^Picture of Yard/ });
+  await user.keyboard('{Escape}');
+  await screen.findByRole('button', { name: 'Show Gate large' }, LATE);
+
+  await waitFor(() => {
+    expect(within(gate()).getByRole('radio', { name: 'Sub' })).toBeChecked();
+  });
+});
+
+// ---------- Overlays, and the grid in Playback ----------
+
+test('Ctrl+wheel over the badge, the label or the stream switch zooms the tile and not the page', async () => {
+  await renderGrid();
+  region('Gate');
+  ctrlWheel('Gate', -30);
+  const gate = screen.getByRole('figure', { name: 'Gate' });
+  for (const over of [
+    within(gate).getByTestId('zoom-badge'),
+    within(gate).getByRole('radiogroup', { name: 'Stream of Gate' }),
+    within(gate).getByRole('link', { name: 'Gate' }),
+  ]) {
+    const before = scaleOf('Gate');
+    const allowed = fireEvent.wheel(over, {
+      deltaY: -30,
+      ctrlKey: true,
+      clientX: 400,
+      clientY: 225,
+    });
+    expect(allowed).toBe(false);
+    expect(scaleOf('Gate')).toBeGreaterThan(before);
+  }
+  // A plain wheel over them is the page's.
+  const plain = fireEvent.wheel(within(gate).getByTestId('zoom-badge'), { deltaY: -30 });
+  expect(plain).toBe(true);
+});
+
+test('a tile of the grid in Playback zooms too, and the time stays', async () => {
+  const at = Date.parse('2026-10-13T12:00:00Z') - 3 * 3_600_000;
+  window.location.hash = `#/live?at=${at}`;
+  await renderGrid();
+  const gate = screen.getByRole('figure', { name: 'Gate' });
+  await waitFor(() => {
+    expect(gate).toHaveAttribute('data-mode', 'playback');
+  });
+  region('Gate');
+  const label = within(gate).getByText(/^Playback · /).textContent;
+
+  ctrlWheel('Gate', -60);
+  expect(scaleOf('Gate')).toBeGreaterThan(1.5);
+  expect(transform('Yard')).toBe('');
+  expect(within(gate).getByTestId('zoom-badge')).toBeVisible();
+  expect(within(gate).queryByText('LQ')).not.toBeInTheDocument();
+  expect(within(gate).getByText(/^Playback · /).textContent).toBe(label);
+  expect(window.location.hash).toBe(`#/live?at=${at}`);
 });

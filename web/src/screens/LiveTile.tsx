@@ -128,7 +128,12 @@ export interface LiveTileProps {
    * place to spare for the heavier stream. Without one, the tile stays on sub and says "LQ".
    */
   zoomUpgrade?: () => void;
+  /** The tile gave back the place it held for main (its stream went back to sub): main is no longer owed it. */
+  zoomRelease?: () => void;
 }
+
+/** How long an upgrade to main has to show before a place held for it is given back. */
+const UPGRADE_CHECK_MS = 2000;
 
 /** The one-camera view's playback, always present on the tile shown large. */
 export interface StagePlayback {
@@ -461,6 +466,7 @@ export function LiveTile({
   fit = DEFAULT_FIT,
   zoomable = false,
   zoomUpgrade,
+  zoomRelease,
 }: LiveTileProps) {
   const api = useApi();
   const createSocket = useContext(LiveSocketContext);
@@ -561,6 +567,19 @@ export function LiveTile({
     recordingNow.current = gridRecording;
   }, [zoomUpgrade, gridRecording]);
   const spare = useRef<(() => void) | null>(null);
+  const check = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const streamNow = useRef(stream);
+  const released = useRef(zoomRelease);
+  useEffect(() => {
+    released.current = zoomRelease;
+  }, [zoomRelease]);
+  /** The extra place goes back, and the screen is told so that main is not played without it. */
+  const letGoSpare = () => {
+    if (spare.current === null) return;
+    spare.current();
+    spare.current = null;
+    released.current?.();
+  };
   useEffect(() => {
     if (!zoomedIn || !staged || stagedRecording || autoSwitched.current) return;
     autoSwitched.current = true;
@@ -586,17 +605,22 @@ export function LiveTile({
       spare.current?.();
       spare.current = give;
       upgrade.current();
+      // An upgrade that did not make the tile play main holds no place for it.
+      if (check.current !== null) clearTimeout(check.current);
+      check.current = setTimeout(() => {
+        check.current = null;
+        if (streamNow.current !== 'main') letGoSpare();
+      }, UPGRADE_CHECK_MS);
     };
     return zoomStore.subscribe(watch);
   }, [zoomable, staged, zoomStore, grid]);
   useEffect(() => {
-    if (stream !== 'main') {
-      spare.current?.();
-      spare.current = null;
-    }
+    streamNow.current = stream;
+    if (stream !== 'main') letGoSpare();
   }, [stream]);
   useEffect(
     () => () => {
+      if (check.current !== null) clearTimeout(check.current);
       spare.current?.();
     },
     [],
@@ -766,6 +790,11 @@ export function LiveTile({
       const { pressed, focused, hovered } = intent.current;
       if (pressed || focused || hovered) prepare();
     }, HOVER_PREPARE_MS);
+  };
+  const endPress = () => {
+    if (!intent.current.pressed) return;
+    intent.current.pressed = false;
+    settle();
   };
   const settle = () => {
     const { pressed, focused, hovered } = intent.current;
@@ -969,6 +998,10 @@ export function LiveTile({
         className={styles.tilePicture}
         // The large picture is a region of its own: it takes the zoom (wheel, touch, keys).
         data-zoomable={staged || zoomable ? '' : undefined}
+        // A pan takes the pointer from the button, which then never sees it lift: the press ends here.
+        onPointerUp={endPress}
+        onPointerCancel={endPress}
+        onLostPointerCapture={endPress}
         tabIndex={staged ? 0 : undefined}
         role={staged ? 'group' : undefined}
         aria-label={staged ? pictureLabel(name) : undefined}

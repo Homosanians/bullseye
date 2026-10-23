@@ -258,7 +258,14 @@ export function useStageZoom(
       doubled(point(event));
     };
 
+    // The grid's tile takes the wheel and the pinch over its whole face (badge, map, label and
+    // switch too), or Ctrl+wheel over them would zoom the page; the large picture only its own region.
+    const host = region.closest('figure') ?? region;
+    const mine = (event: Event) =>
+      placeOf.current === 'grid' || (event.target instanceof Node && region.contains(event.target));
+
     const onWheel = (event: WheelEvent) => {
+      if (!mine(event)) return;
       // In the grid only Ctrl+wheel (a trackpad pinch too) zooms: a plain wheel is the page scrolling.
       if (placeOf.current === 'grid' && !event.ctrlKey) return;
       // At 1× a plain wheel down is the page scrolling, not a zoom out (there is none to make).
@@ -279,16 +286,19 @@ export function useStageZoom(
         : undefined;
     };
     const onGestureStart = (event: Event) => {
+      if (!mine(event)) return;
       event.preventDefault();
       gestureFrom = store.get().scale;
     };
     const onGestureChange = (event: Event) => {
+      if (!mine(event)) return;
       event.preventDefault();
       const scale = (event as Event & { scale?: number }).scale;
       if (typeof scale !== 'number') return;
       store.zoomAt(gestureFrom * scale, gesturePoint(event));
     };
     const onGestureEnd = (event: Event) => {
+      if (!mine(event)) return;
       event.preventDefault();
     };
 
@@ -336,11 +346,11 @@ export function useStageZoom(
     region.addEventListener('click', onClick, true);
     region.addEventListener('dblclick', onDoubleClick);
     // Not passive: a wheel over the picture zooms it, it does not scroll the page.
-    region.addEventListener('wheel', onWheel, { passive: false });
+    host.addEventListener('wheel', onWheel, { passive: false });
     region.addEventListener('keydown', onKey);
-    region.addEventListener('gesturestart', onGestureStart);
-    region.addEventListener('gesturechange', onGestureChange);
-    region.addEventListener('gestureend', onGestureEnd);
+    host.addEventListener('gesturestart', onGestureStart);
+    host.addEventListener('gesturechange', onGestureChange);
+    host.addEventListener('gestureend', onGestureEnd);
 
     // The box or the picture changed size (full screen, a window resize, the other stream): the
     // view is kept inside the picture's new edges.
@@ -361,11 +371,11 @@ export function useStageZoom(
       region.removeEventListener('pointercancel', onUp);
       region.removeEventListener('click', onClick, true);
       region.removeEventListener('dblclick', onDoubleClick);
-      region.removeEventListener('wheel', onWheel);
+      host.removeEventListener('wheel', onWheel);
       region.removeEventListener('keydown', onKey);
-      region.removeEventListener('gesturestart', onGestureStart);
-      region.removeEventListener('gesturechange', onGestureChange);
-      region.removeEventListener('gestureend', onGestureEnd);
+      host.removeEventListener('gesturestart', onGestureStart);
+      host.removeEventListener('gesturechange', onGestureChange);
+      host.removeEventListener('gestureend', onGestureEnd);
       observer?.disconnect();
       videos.forEach((video) => {
         video.removeEventListener('resize', reclamp);
