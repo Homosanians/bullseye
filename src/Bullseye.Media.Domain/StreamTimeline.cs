@@ -62,8 +62,8 @@ public sealed class StreamTimeline
 
     private const long SlewPartsPerMillion = 500;
 
-    /// <summary>The slew while the timeline is more than five seconds ahead of the clock: 3 %.</summary>
-    public const long CatchUpPartsPerMillion = 30_000;
+    /// <summary>The slew while a correction that began more than five seconds ahead of the clock catches up with it: 10 %.</summary>
+    public const long CatchUpPartsPerMillion = 100_000;
 
     private const long CatchUpAheadTicks = 5L * MediaTime.ClockRate;
     private const long CatchUpEndTicks = MediaTime.ClockRate;
@@ -95,7 +95,7 @@ public sealed class StreamTimeline
     private long _slewOwed;
 
     // True from the keyframe at which a correction started with the timeline more than five seconds ahead of the clock,
-    // until it is within a second of it: the slew is then 3 % and not 500 ppm.
+    // until it is within a second of it: the slew is then 10 % and not 500 ppm.
     private bool _catchingUp;
 
     // How the camera's steps are turned into time: the scale is real time per media time, in millionths (a million is

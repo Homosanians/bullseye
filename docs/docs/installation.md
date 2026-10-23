@@ -298,9 +298,9 @@ wrong. Four of its kinds need a word here:
   in the files follow the camera's wrong clock, so it plays too fast, and it is not buffered until the
   rate is known because recording comes first). A camera whose clock runs fast was stamped ahead of the
   clock in that first stretch; time never steps back, so there is no overlap: the corrected footage
-  goes on from where the time stood, a little slower than real time (3 %), until it has caught up with
-  the clock, which takes about 33 times as long as the time it was ahead (a camera that ran two minutes
-  ahead takes about an hour and a quarter). The playback timeline shows footage in the future until then. A camera whose rate keeps changing has its frames
+  goes on from where the time stood, 10 % slower than real time (a catch-up), until it has caught up with
+  the clock, which takes about ten times as long as the time it was ahead (a camera that ran two minutes
+  ahead takes about twenty minutes). The playback timeline shows footage in the future until then. A camera whose rate keeps changing has its frames
   stamped by the time they arrive instead. Nothing needs to be done; the alert clears when the camera's
   clock comes right. The setting `cameras.timestamps` (global, with a camera override) can force
   `camera` (always trust the camera's timestamps) or `arrival` (always use the arrival time); the

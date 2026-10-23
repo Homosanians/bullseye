@@ -144,15 +144,15 @@ public class ClockRateCorrectionTests
         Assert.True(step > TimeSpan.Zero && step < TimeSpan.FromMilliseconds(100), $"The step was {step.TotalSeconds} s.");
         Assert.InRange(sample.Drift.TotalSeconds, 120, 170);
 
-        // Meanwhile the footage runs at the corrected rate, a little slower than real time (the catch-up is 3 %).
+        // Meanwhile the footage runs at the corrected rate, a little slower than real time (the catch-up is 10 %).
         MediaTime from = camera.Last.Time;
         TimeSpan behind = camera.Last.Drift;
         camera.Run(TimeSpan.FromMinutes(3));
-        Assert.InRange(Elapsed(camera.Last.Time, from).TotalMinutes, 3 * 0.965, 3 * 0.975);
-        Assert.InRange((behind - camera.Last.Drift).TotalSeconds, 4.5, 6.5);
+        Assert.InRange(Elapsed(camera.Last.Time, from).TotalMinutes, 3 * 0.89, 3 * 0.91);
+        Assert.InRange((behind - camera.Last.Drift).TotalSeconds, 15, 21);
 
         // Until it has caught up with the clock, after which it keeps pace with it.
-        camera.Run(TimeSpan.FromMinutes(110));
+        camera.Run(TimeSpan.FromMinutes(30));
         Assert.InRange(camera.Last.Drift.TotalSeconds, -1, 1);
         from = camera.Last.Time;
         camera.ForgetWorstDrift();
@@ -253,7 +253,7 @@ public class ClockRateCorrectionTests
         Assert.False(camera.Timeline.Correction.IsActive, camera.Timeline.Correction.ToString());
         Assert.True(camera.WorstDrift < TimeSpan.FromMinutes(3), camera.WorstDrift.ToString());
 
-        // The time that ran ahead while the old rate was still applied is caught up (3 %), and then the stream keeps pace.
+        // The time that ran ahead while the old rate was still applied is caught up (10 %), and then the stream keeps pace.
         camera.Run(TimeSpan.FromMinutes(40));
         MediaTime from = camera.Last.Time;
         camera.Run(TimeSpan.FromMinutes(1));
