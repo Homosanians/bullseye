@@ -702,6 +702,42 @@ public sealed class MediaControlTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_camera_whose_clock_is_corrected_has_an_info_alert_that_clears_when_the_clock_comes_right()
+    {
+        Start();
+        await _control.ApplyAsync(Desired(1, Camera("gate")));
+        UntilSessions(1);
+        Assert.DoesNotContain(_control.Status().Alerts, alert => alert.Kind == "camera-clock-rate-corrected");
+        StreamTimeline timeline = _core.Streams.Single().Timelines.Video;
+        uint rtp = 1_000;
+        int frame = 0;
+
+        // The camera's clock runs at half the speed of real time; after the first window the media core knows.
+        for (int i = 0; i < 25 * 170; i++)
+        {
+            _time.Advance(TimeSpan.FromMilliseconds(40));
+            rtp += 1_800;
+            timeline.Map(rtp, frame++ % 25 == 0);
+        }
+
+        Wire.Alert alert = Assert.Single(_control.Status().Alerts, alert => alert.Kind == "camera-clock-rate-corrected");
+        Assert.Equal(("gate", Wire.AlertSeverity.Info), (alert.CameraId, alert.Severity));
+        Assert.Contains("gate/main", alert.Message, StringComparison.Ordinal);
+        Assert.Contains("0.50× real time", alert.Message, StringComparison.Ordinal);
+        Assert.Equal(ClockCorrectionMode.RateCorrected, Assert.Single(_core.Status()).ClockCorrection.Mode);
+
+        // The clock comes right, and after a few minutes of it the correction ends and the alert with it.
+        for (int i = 0; i < 25 * 360; i++)
+        {
+            _time.Advance(TimeSpan.FromMilliseconds(40));
+            rtp += 3_600;
+            timeline.Map(rtp, frame++ % 25 == 0);
+        }
+
+        Assert.DoesNotContain(_control.Status().Alerts, alert => alert.Kind == "camera-clock-rate-corrected");
+    }
+
+    [Fact]
     public async Task A_save_that_fails_after_the_apply_is_answered_applied_and_said_until_a_save_works()
     {
         string blocker = Path.Combine(_directory.Path, "not-a-directory");

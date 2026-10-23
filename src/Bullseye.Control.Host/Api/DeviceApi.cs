@@ -37,8 +37,23 @@ public static class DeviceApi
         .RequireAccess(AccessAction.AddCamera)
         .Produces<ListModel<DeviceModel>>();
 
-        api.MapDelete("devices/{id}", (string id, HttpContext context, CameraStore cameras, MediaLink link, CameraStates states, ILoggerFactory loggers) =>
+        api.MapDelete("devices/{id}", async (string id, HttpContext context, CameraStore cameras, MediaLink link, CameraStates states, Bullseye.Control.Host.Ptz.IPtzSessionEnds ptz, ILoggerFactory loggers) =>
         {
+            // A camera that may be moving is stopped before its login is gone.
+            if (cameras.Find(id) is not null)
+            {
+                try
+                {
+                    await ptz.CameraDeletingAsync(id).ConfigureAwait(false);
+                }
+                catch (Exception error) when (error is not OperationCanceledException)
+                {
+                    ILogger stopLogger = loggers.CreateLogger(ControlLog.ApiCategory);
+                    string kind = error.GetType().Name;
+                    ControlLog.PtzStopFailed(stopLogger, id, kind);
+                }
+            }
+
             if (cameras.Delete(id) is null)
             {
                 return Problems.Missing("The device");

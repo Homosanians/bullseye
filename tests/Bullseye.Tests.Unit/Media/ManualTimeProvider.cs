@@ -15,6 +15,7 @@ internal sealed class ManualTimeProvider(DateTimeOffset start) : TimeProvider
     private readonly Channel<TimeSpan> _armed = Channel.CreateUnbounded<TimeSpan>();
     private DateTimeOffset _utcNow = start;
     private long _timestamp;
+    private TaskCompletionSource _changed = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     public override long TimestampFrequency => TimeSpan.TicksPerSecond;
 
@@ -32,6 +33,54 @@ internal sealed class ManualTimeProvider(DateTimeOffset start) : TimeProvider
         {
             return _timestamp;
         }
+    }
+
+    /// <summary>How many timers are running now (set, not yet fired for good, not disposed).</summary>
+    public int ActiveTimers
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _timers.Count;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Completes when <paramref name="condition"/> holds, checked again each time a timer is set or ends. Lets a test wait for the code under test to
+    /// reach a point where it waits on the clock, without sleeping.
+    /// </summary>
+    public async Task UntilAsync(Func<ManualTimeProvider, bool> condition)
+    {
+        ArgumentNullException.ThrowIfNull(condition);
+        while (true)
+        {
+            Task changed;
+            lock (_gate)
+            {
+                changed = _changed.Task;
+            }
+
+            if (condition(this))
+            {
+                return;
+            }
+
+            await changed.WaitAsync(TimeSpan.FromSeconds(10));
+        }
+    }
+
+    private void Changed()
+    {
+        TaskCompletionSource old;
+        lock (_gate)
+        {
+            old = _changed;
+            _changed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        }
+
+        old.TrySetResult();
     }
 
     public void Advance(TimeSpan by)
@@ -65,6 +114,7 @@ internal sealed class ManualTimeProvider(DateTimeOffset start) : TimeProvider
             }
 
             next.Fire();
+            Changed();
         }
     }
 
@@ -115,6 +165,7 @@ internal sealed class ManualTimeProvider(DateTimeOffset start) : TimeProvider
             }
 
             owner._armed.Writer.TryWrite(dueTime);
+            owner.Changed();
             return true;
         }
 
@@ -130,6 +181,8 @@ internal sealed class ManualTimeProvider(DateTimeOffset start) : TimeProvider
                 owner._timers.Remove(this);
                 DueAt = long.MaxValue;
             }
+
+            owner.Changed();
         }
 
         public ValueTask DisposeAsync()

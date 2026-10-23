@@ -52,6 +52,8 @@ public static class SettingPaths
     public const string RetentionQualitySplit = "retention.quality_split";
     public const string SeamlessTiles = "liveview.seamless_tiles";
     public const string LiveQuality = "liveview.quality";
+    public const string PtzReturnHomeAfter = "ptz.return_home_after";
+    public const string Timestamps = "cameras.timestamps";
 
     /// <summary>The weekly schedule of modes. Not a layered setting; see <see cref="ModeSchedule"/>.</summary>
     public const string ModeSchedule = "modes.schedule";
@@ -177,6 +179,9 @@ public static class SettingCatalog
     public static SettingInfo LiveQuality { get; } = new(
         SettingPaths.LiveQuality, GlobalAndCamera, "quality", "Which stream the live view plays: auto (sub in the grid, main in the large view), high (main everywhere) or low (sub everywhere).");
 
+    public static SettingInfo PtzReturnHomeAfter { get; } = new(
+        SettingPaths.PtzReturnHomeAfter, GlobalAndCamera, "seconds", "Seconds without control after which a PTZ camera goes home, 0 to 3600; 0 means never.");
+
     public static SettingInfo RetentionStrategy { get; } = new(
         SettingPaths.RetentionStrategy, GlobalOnly, "strategy", "How footage ages out: automatically by space (the box shares the disk by each camera's bitrate), or after a fixed number of days.");
 
@@ -185,6 +190,9 @@ public static class SettingCatalog
 
     public static SettingInfo RetentionMaxDays { get; } = new(
         SettingPaths.RetentionMaxDays, GlobalAndCamera, "days", "Automatic retention: never keep footage longer than this, whatever the space; 1 to 3650, unset means no cap.");
+
+    public static SettingInfo Timestamps { get; } = new(
+        SettingPaths.Timestamps, GlobalAndCamera, "clock", "Which clock a camera's footage follows: auto (the camera's own, corrected when it is found to run at the wrong rate), camera (always the camera's) or arrival (when the frames arrive).");
 
     public static SettingInfo RetentionCameraSharing { get; } = new(
         SettingPaths.RetentionCameraSharing, GlobalOnly, "sharing", "Automatic retention: how the disk is shared between cameras. equal_time gives every camera the same number of days (busy cameras get more disk); equal_space gives every camera the same space.");
@@ -229,5 +237,7 @@ public static class SettingCatalog
         RetentionQualitySplit,
         SeamlessTiles,
         LiveQuality,
+        PtzReturnHomeAfter,
+        Timestamps,
     ];
 }

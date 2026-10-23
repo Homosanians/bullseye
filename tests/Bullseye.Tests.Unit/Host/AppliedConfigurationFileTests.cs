@@ -36,8 +36,8 @@ public sealed class AppliedConfigurationFileTests : IDisposable
                 "viewer",
                 Password,
                 [
-                    new CoreStream(StreamRole.Main, new Uri("rtsp://192.0.2.10:554/main?channel=1"), TimeSpan.FromSeconds(40), Recorded: true),
-                    new CoreStream(StreamRole.Sub, new Uri("rtsp://192.0.2.10:554/sub"), TimeSpan.FromMilliseconds(20_500), Recorded: false),
+                    new CoreStream(StreamRole.Main, new Uri("rtsp://192.0.2.10:554/main?channel=1"), TimeSpan.FromSeconds(40), Recorded: true) { Timestamps = TimestampPolicy.Camera },
+                    new CoreStream(StreamRole.Sub, new Uri("rtsp://192.0.2.10:554/sub"), TimeSpan.FromMilliseconds(20_500), Recorded: false) { Timestamps = TimestampPolicy.Arrival },
                 ],
                 CoreConfiguration.DefaultRetention with { TotalDays = 30, Tiered = true, HighQualityDays = 7, EventDays = 90 }),
             new CoreCamera("yard", null, null, [new CoreStream(StreamRole.Main, new Uri("rtsps://192.0.2.11/live"), TimeSpan.FromSeconds(20), Recorded: true)], CoreConfiguration.DefaultRetention),

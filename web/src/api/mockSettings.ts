@@ -393,6 +393,24 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
       'Which stream the live view plays: auto (sub in the grid, main in the large view), high (main everywhere) or low (sub everywhere).',
     check: oneOf(['auto', 'high', 'low']),
   },
+  {
+    path: 'ptz.return_home_after',
+    levels: BOTH,
+    fallback: SETTING_DEFAULTS['ptz.return_home_after'] ?? null,
+    unit: 'seconds',
+    description:
+      'Seconds without control after which a PTZ camera goes home, 0 to 3600; 0 means never.',
+    check: seconds(0, 3600),
+  },
+  {
+    path: 'cameras.timestamps',
+    levels: BOTH,
+    fallback: SETTING_DEFAULTS['cameras.timestamps'] ?? null,
+    unit: 'clock',
+    description:
+      "Which clock a camera's footage follows: auto (the camera's own, corrected when it is found to run at the wrong rate), camera (always the camera's) or arrival (when the frames arrive).",
+    check: oneOf(['auto', 'camera', 'arrival']),
+  },
 ];
 
 /** The server's words for a scan range it would not scan (`SettingsValidator.NetworkScanRangeRule`). */

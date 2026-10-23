@@ -156,9 +156,10 @@ public class SettingsValidatorTests
             Mode = (RecordingMode)9,
             Streams = (RecordedStreams)9,
             SlowDiskPriority = (SlowDiskPriority)9,
+            Timestamps = (CameraTimestamps)9,
         };
 
-        AssertProblems(layer, SettingLayer.Global, SettingPaths.Mode, SettingPaths.Streams, SettingPaths.SlowDiskPriority);
+        AssertProblems(layer, SettingLayer.Global, SettingPaths.Mode, SettingPaths.Streams, SettingPaths.SlowDiskPriority, SettingPaths.Timestamps);
     }
 
     [Theory]

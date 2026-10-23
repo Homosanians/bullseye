@@ -1,0 +1,118 @@
+using Bullseye.Control.Host.Ptz;
+using Bullseye.Control.Onvif;
+using Bullseye.Tests.Unit.Media;
+
+namespace Bullseye.Tests.Unit.ControlHost;
+
+/// <summary>The open sessions kept per camera.</summary>
+public class PtzSessionTests
+{
+    private readonly ManualTimeProvider _time = new(new DateTimeOffset(2026, 10, 22, 8, 0, 0, TimeSpan.Zero));
+
+    // ---- sessions
+
+    private sealed class FakePtz : IPtz
+    {
+        public PtzNode Node { get; } = new("node");
+
+        public bool Disposed { get; private set; }
+
+        public void Dispose() => Disposed = true;
+
+        public Task ContinuousMoveAsync(double pan, double tilt, double zoom, TimeSpan timeout, CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public Task StopAsync(bool panTilt, bool zoom, CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public Task RelativeMoveAsync(PtzRelativeMove move, CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public Task AbsoluteMoveAsync(PtzPosition position, CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public Task<PtzStatus> GetStatusAsync(CancellationToken cancellationToken) => Task.FromResult(new PtzStatus(null, PtzMoveState.Idle, PtzMoveState.Idle));
+
+        public Task<IReadOnlyList<PtzPreset>> GetPresetsAsync(CancellationToken cancellationToken) => Task.FromResult<IReadOnlyList<PtzPreset>>([]);
+
+        public Task GotoPresetAsync(string token, CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public Task<string?> SetPresetAsync(string? name, string? token, CancellationToken cancellationToken) => Task.FromResult<string?>(null);
+
+        public Task RemovePresetAsync(string token, CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public Task GotoHomeAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public Task SetHomeAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+    }
+
+    private static PtzTarget Target(string password = "p") => new(new Uri("http://192.0.2.10/onvif/device_service"), "viewer", password, "main");
+
+    [Fact]
+    public async Task A_session_is_opened_once_and_used_again_until_it_has_been_idle_too_long()
+    {
+        int opened = 0;
+        var made = new List<FakePtz>();
+        using var sessions = new PtzSessions(
+            (_, _) =>
+            {
+                opened++;
+                var ptz = new FakePtz();
+                made.Add(ptz);
+                return Task.FromResult<OpenedPtz?>(new OpenedPtz(ptz, null));
+            },
+            _time,
+            new PtzOptions());
+
+        IPtz? first = await sessions.GetAsync("gate", Target(), CancellationToken.None);
+        _time.Advance(TimeSpan.FromSeconds(30));
+        IPtz? second = await sessions.GetAsync("gate", Target(), CancellationToken.None);
+        _time.Advance(TimeSpan.FromSeconds(30));
+        IPtz? third = await sessions.GetAsync("gate", Target(), CancellationToken.None);
+        _time.Advance(TimeSpan.FromSeconds(61));
+        IPtz? fourth = await sessions.GetAsync("gate", Target(), CancellationToken.None);
+
+        Assert.Same(first, second);
+        Assert.Same(first, third);
+        Assert.NotSame(first, fourth);
+        Assert.Equal(2, opened);
+        Assert.True(made[0].Disposed);
+    }
+
+    [Fact]
+    public async Task A_session_is_dropped_when_the_login_changed_or_it_is_invalidated()
+    {
+        int opened = 0;
+        using var sessions = new PtzSessions((_, _) =>
+        {
+            opened++;
+            return Task.FromResult<OpenedPtz?>(new OpenedPtz(new FakePtz(), null));
+        }, _time, new PtzOptions());
+
+        await sessions.GetAsync("gate", Target("one"), CancellationToken.None);
+        await sessions.GetAsync("gate", Target("two"), CancellationToken.None);
+        sessions.Invalidate("gate");
+        await sessions.GetAsync("gate", Target("two"), CancellationToken.None);
+
+        Assert.Equal(3, opened);
+    }
+
+    [Fact]
+    public async Task A_camera_with_no_ptz_is_asked_again_and_two_requests_at_once_open_one_session()
+    {
+        int opened = 0;
+        var release = new TaskCompletionSource();
+        using var sessions = new PtzSessions(async (_, _) =>
+        {
+            opened++;
+            await release.Task;
+            return new OpenedPtz(new FakePtz(), null);
+        }, _time, new PtzOptions());
+
+        Task<IPtz?> a = sessions.GetAsync("gate", Target(), CancellationToken.None);
+        Task<IPtz?> b = sessions.GetAsync("gate", Target(), CancellationToken.None);
+        release.SetResult();
+
+        Assert.Same(await a, await b);
+        Assert.Equal(1, opened);
+
+        using var none = new PtzSessions((_, _) => Task.FromResult<OpenedPtz?>(null), _time, new PtzOptions());
+        Assert.Null(await none.GetAsync("gate", Target(), CancellationToken.None));
+    }
+}

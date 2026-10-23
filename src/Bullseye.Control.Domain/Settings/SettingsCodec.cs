@@ -73,6 +73,8 @@ public static class SettingsCodec
         new Plain<RetentionQualitySplit>(SettingPaths.RetentionQualitySplit, layer => layer.RetentionQualitySplit, (layer, value) => layer with { RetentionQualitySplit = value }, Kinds.QualitySplit, settings => settings.RetentionQualitySplit),
         new Plain<bool>(SettingPaths.SeamlessTiles, layer => layer.SeamlessTiles, (layer, value) => layer with { SeamlessTiles = value }, Kinds.Boolean, settings => settings.SeamlessTiles),
         new Plain<LiveQuality>(SettingPaths.LiveQuality, layer => layer.LiveQuality, (layer, value) => layer with { LiveQuality = value }, Kinds.LiveQuality, settings => settings.LiveQuality),
+        new Plain<TimeSpan>(SettingPaths.PtzReturnHomeAfter, layer => layer.PtzReturnHomeAfter, (layer, value) => layer with { PtzReturnHomeAfter = value }, Kinds.Seconds, settings => settings.PtzReturnHomeAfter),
+        new Plain<CameraTimestamps>(SettingPaths.Timestamps, layer => layer.Timestamps, (layer, value) => layer with { Timestamps = value }, Kinds.Timestamps, settings => settings.Timestamps),
     ];
 
     private static readonly Dictionary<string, Binding> ByPath = Bindings.ToDictionary(binding => binding.Path, StringComparer.Ordinal);
@@ -338,6 +340,11 @@ public static class SettingsCodec
             ("auto", Settings.LiveQuality.Auto),
             ("high", Settings.LiveQuality.High),
             ("low", Settings.LiveQuality.Low));
+
+        public static readonly Codec<CameraTimestamps> Timestamps = Names(
+            ("auto", CameraTimestamps.Auto),
+            ("camera", CameraTimestamps.Camera),
+            ("arrival", CameraTimestamps.Arrival));
 
         public static readonly Codec<CameraTlsTrust> TlsTrust = Names(
             ("trust_on_first_use", CameraTlsTrust.TrustOnFirstUse),

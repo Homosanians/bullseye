@@ -29,6 +29,8 @@ public class AccessInvariantTests
         AccessAction.ManageUsers,
         AccessAction.ChangeSystemSettings,
         AccessAction.TuneStream,
+        AccessAction.ControlPtz,
+        AccessAction.TestPtz,
     ];
 
     public static TheoryData<int> Seeds => [1, 2, 3, 5, 8, 13, 21, 34];

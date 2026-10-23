@@ -3,9 +3,11 @@ using System.Net;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text.Json.Serialization;
+using Bullseye.Control.Domain.Ptz;
 using Bullseye.Control.Host.Adoption;
 using Bullseye.Control.Host.Api;
 using Bullseye.Control.Host.Media;
+using Bullseye.Control.Host.Ptz;
 using Bullseye.Control.Host.Store;
 using Bullseye.Control.Onvif;
 using Bullseye.Diagnostics;
@@ -227,6 +229,50 @@ public static class ControlApp
             services.GetRequiredService<ILoggerFactory>()));
         builder.Services.AddSingleton(services => new StreamTuneLimit(services.GetRequiredService<TimeProvider>()));
 
+        // PTZ (Task 65): leases, one open session per camera driven, moves held to ten a second, the self-test and the presets.
+        builder.Services.AddSingleton(new PtzOptions());
+        builder.Services.AddSingleton(services => new PtzLeases(services.GetRequiredService<TimeProvider>()));
+        builder.Services.AddSingleton<PtzConnect>(services =>
+        {
+            OnvifConnector connect = services.GetRequiredService<OnvifConnector>();
+            TimeProvider clock = services.GetRequiredService<TimeProvider>();
+            ILoggerFactory factory = services.GetRequiredService<ILoggerFactory>();
+            return async (target, token) =>
+            {
+                HttpClient http = CameraNetwork.Client(connect(target.DeviceService));
+                try
+                {
+                    var client = new OnvifClient(http, target.DeviceService, clock, factory.CreateLogger<OnvifClient>());
+                    await client.SyncClockAsync(token).ConfigureAwait(false);
+                    client.SetCredentials(target.UserName, target.Password);
+                    OnvifPtz? opened = await client.OpenPtzAsync(target.ProfileToken, token).ConfigureAwait(false);
+                    if (opened is null)
+                    {
+                        http.Dispose();
+                        return null;
+                    }
+
+                    return new OpenedPtz(opened, http);
+                }
+                catch
+                {
+                    http.Dispose();
+                    throw;
+                }
+            };
+        });
+        builder.Services.AddSingleton(services => new PtzSessions(services.GetRequiredService<PtzConnect>(), services.GetRequiredService<TimeProvider>(), services.GetRequiredService<PtzOptions>()));
+        builder.Services.AddSingleton(services => new PtzReadGate(services.GetRequiredService<TimeProvider>(), services.GetRequiredService<PtzOptions>()));
+        builder.Services.AddSingleton(services => new PtzStore(services.GetRequiredService<ControlDatabase>()));
+        builder.Services.AddSingleton<IPtzPresetUsers>(services => new HomePresetUsers(services.GetRequiredService<SettingsStore>()));
+        builder.Services.AddSingleton<IPtzQuirkProfiles, NoPtzQuirkProfiles>();
+        builder.Services.AddSingleton<PtzService>();
+        builder.Services.AddSingleton<IPtzSessionEnds>(services => services.GetRequiredService<PtzService>());
+        builder.Services.AddSingleton<PtzIdleHome>();
+        // Hosted services stop in the reverse order: the move home and the stops of the clock end first, then the cameras are stopped.
+        builder.Services.AddHostedService(services => new PtzShutdown(services.GetRequiredService<PtzService>()));
+        builder.Services.AddHostedService(services => services.GetRequiredService<PtzIdleHome>());
+
         builder.Services.AddProblemDetails(problems => problems.CustomizeProblemDetails = context =>
         {
             // What the framework writes itself (a 500, an empty 404) gets a type of ours too.
@@ -352,6 +398,7 @@ public static class ControlApp
         DiscoveryApi.Map(api);
         AdoptionApi.Map(api);
         StreamTuneApi.Map(api);
+        PtzApi.Map(api);
         SettingsApi.Map(api);
         VideoApi.Map(api);
 

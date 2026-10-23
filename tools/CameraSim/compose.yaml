@@ -5,6 +5,9 @@
 #   cam2/main, cam2/sub   H.265, 25 fps, a keyframe every second; main has AAC audio at 16 kHz.
 #   smart/main            H.264 from a "smart codec" camera: bursts of ten frames with 2 to 3.6 s of nothing
 #                         between them, a keyframe every 5.6 to 6.6 s.
+#   slow/main, fast/main  cam2/main again (H.265, AAC audio) with a media clock at the wrong rate: the
+#                         timestamps on the wire advance at 0.5 and 2 times real time, the frames still
+#                         come 25 a second.
 #   gop15/main, gop15/sub H.264, 25 fps, a keyframe every 15 s, 1280x720 and 640x360, played by the
 #   deaf15/main, deaf15/sub  ONVIF simulator from clips; gop15 sends a keyframe when asked over ONVIF.
 #   secure/main           cam1/sub again, but only for user "viewer", password "sim-password".
@@ -40,6 +43,12 @@
 #                      (published on 8594, CAMERASIM_ONVIF_PICKY_PUBLISH)
 #     8447  wide       H.264, 15 fps: a 16:9 main of 2560x1440 and a 4:3 sub of 640x480, streams wide/main and
 #                      wide/sub (published on 8595, CAMERASIM_ONVIF_WIDE_PUBLISH)
+#     8452-8456  PTZ cameras, cam1 again with a PTZ service (published on 8596-8600, CAMERASIM_ONVIF_PTZ_PUBLISH):
+#                      8452 ptz (position, absolute, field-of-view moves, named presets, working home),
+#                      8453 fixed slots (drops the name given to a preset), 8454 blind (no position, no
+#                      absolute move), 8455 home lies (says it has a home and does nothing),
+#                      8456 read only (refuses to save or remove a preset)
+#                      POST /camerasim/ptz-reset on one of them puts its head and presets back
 #     8899  moved      cam1 again, on a port cameras use other than 80 (not in the range above;
 #                      CAMERASIM_ONVIF_MOVED_PUBLISH moves where it is published on the host)
 #
@@ -77,6 +86,8 @@ services:
       - "${CAMERASIM_BIND:-127.0.0.1}:${CAMERASIM_ONVIF_DAHUA_PUBLISH:-8592}:8444"
       - "${CAMERASIM_BIND:-127.0.0.1}:${CAMERASIM_ONVIF_CLAMP_PUBLISH:-8593}:8445"
       - "${CAMERASIM_BIND:-127.0.0.1}:${CAMERASIM_ONVIF_PICKY_PUBLISH:-8594}:8446"
+      # The five PTZ cameras (full, fixed slots, blind, home lies, read only), 8596-8600 on the host.
+      - "${CAMERASIM_BIND:-127.0.0.1}:${CAMERASIM_ONVIF_PTZ_PUBLISH:-8596-8600}:8452-8456"
       - "${CAMERASIM_BIND:-127.0.0.1}:${CAMERASIM_ONVIF_WIDE_PUBLISH:-8595}:8447"
     volumes:
       - ./mediamtx.yml:/mediamtx.yml:ro

@@ -48,6 +48,8 @@ public class SettingsCodecTests
         [SettingPaths.RetentionQualitySplit] = "\"space\"",
         [SettingPaths.SeamlessTiles] = "true",
         [SettingPaths.LiveQuality] = "\"high\"",
+        [SettingPaths.PtzReturnHomeAfter] = "90",
+        [SettingPaths.Timestamps] = "\"arrival\"",
     };
 
     private static readonly string[] OptionalPaths = [SettingPaths.RetentionEventDays, SettingPaths.RetentionMaxDays, SettingPaths.SpaceLimitBytes, SettingPaths.WriteQueueBudgetBytes];
