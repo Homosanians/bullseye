@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import type { Device } from '../../api/types';
 import { ActionLinks, StatusText } from '../../components/ActionLinks';
 import { Icon } from '../../components/Icon';
+import { SettingNote } from '../../components/SettingRow';
 import { KeyValueList } from '../../components/SidePanel';
 import { StatusDot } from '../../components/StatusDot';
 import { Table, type TableColumn } from '../../components/Table';
@@ -139,60 +140,60 @@ export function CamerasSection({
 
   return (
     <div className={open && !phone ? styles.dockedRoom : undefined}>
-      {global.settings !== null && (
-        <SectionForm scope={global} name="Cameras">
-          <FindingCamerasCard scope={global} />
-          <CertificatesCard scope={global} />
-          <PtzCard scope={global} />
-        </SectionForm>
-      )}
-      <p className={styles.facts}>
-        A camera uses the global settings until one is set for it. Choose a camera to see and change
-        its own.
-      </p>
-      <div ref={tableArea} className={`${styles.tableWrap} ${styles.below}`}>
-        {phone ? (
-          // Cards, not a table, on a phone (as on the Devices screen).
-          (devices ?? []).length === 0 ? (
-            <p className={styles.facts}>
-              {devices === null ? 'Loading cameras…' : 'No cameras yet.'}
-            </p>
+      <div className={styles.stack}>
+        {global.settings !== null && (
+          <SectionForm scope={global} name="Cameras">
+            <FindingCamerasCard scope={global} />
+            <CertificatesCard scope={global} />
+            <PtzCard scope={global} />
+          </SectionForm>
+        )}
+        <SettingNote>
+          A camera uses the global settings until one is set for it. Choose a camera to see and
+          change its own.
+        </SettingNote>
+        <div ref={tableArea} className={styles.tableWrap}>
+          {phone ? (
+            // Cards, not a table, on a phone (as on the Devices screen).
+            (devices ?? []).length === 0 ? (
+              <SettingNote>{devices === null ? 'Loading cameras…' : 'No cameras yet.'}</SettingNote>
+            ) : (
+              <DeviceCards
+                label="Cameras"
+                devices={devices ?? []}
+                selectedId={open?.id ?? null}
+                needsLogin={NO_LOGINS}
+                onSelect={(id) => {
+                  navigate(cameraHref(id));
+                }}
+              />
+            )
           ) : (
-            <DeviceCards
+            <Table
               label="Cameras"
-              devices={devices ?? []}
-              selectedId={open?.id ?? null}
-              needsLogin={NO_LOGINS}
-              onSelect={(id) => {
-                navigate(cameraHref(id));
+              columns={COLUMNS}
+              rows={devices ?? []}
+              rowKey={(device) => device.id}
+              empty={devices === null ? 'Loading cameras…' : 'No cameras yet.'}
+              selection={{
+                columnKey: 'name',
+                selectedKey: open?.id ?? null,
+                onSelect: (id) => {
+                  navigate(cameraHref(id));
+                },
               }}
             />
-          )
-        ) : (
-          <Table
-            label="Cameras"
-            columns={COLUMNS}
-            rows={devices ?? []}
-            rowKey={(device) => device.id}
-            empty={devices === null ? 'Loading cameras…' : 'No cameras yet.'}
-            selection={{
-              columnKey: 'name',
-              selectedKey: open?.id ?? null,
-              onSelect: (id) => {
-                navigate(cameraHref(id));
-              },
-            }}
-          />
-        )}
+          )}
+        </div>
+        <ActionLinks>
+          <a href={areaHref('devices')} className={styles.link}>
+            Add a camera
+          </a>
+          <a href={areaHref('devices')} className={styles.link}>
+            Manage cameras
+          </a>
+        </ActionLinks>
       </div>
-      <ActionLinks className={styles.below}>
-        <a href={areaHref('devices')} className={styles.link}>
-          Add a camera
-        </a>
-        <a href={areaHref('devices')} className={styles.link}>
-          Manage cameras
-        </a>
-      </ActionLinks>
       {open && (
         <CameraPanel
           key={open.id}
