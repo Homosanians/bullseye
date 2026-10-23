@@ -13,8 +13,6 @@ export const PREVIEW_SLOW_MS = 400;
 export const PREVIEW_MAX_INTERVAL_MS = 1000;
 
 export interface PreviewSeekerOptions {
-  /** Seeks the picture to a moment; settles when the picture is there (or the seek is given up). */
-  seek: (timeMs: number) => Promise<void>;
   now: () => number;
   setTimer: (work: () => void, ms: number) => unknown;
   clearTimer: (timer: unknown) => void;
@@ -26,6 +24,7 @@ export class PreviewSeeker {
   private lastStart = Number.NEGATIVE_INFINITY;
   private interval = PREVIEW_MIN_INTERVAL_MS;
   private timer: unknown = null;
+  private seek: ((timeMs: number) => Promise<void>) | null = null;
 
   constructor(private readonly options: PreviewSeekerOptions) {}
 
@@ -39,8 +38,12 @@ export class PreviewSeeker {
     return this.pending;
   }
 
-  /** Asks for the picture at a moment. It replaces the target that is waiting, if any. */
-  request(timeMs: number): void {
+  /**
+   * Asks for the picture at a moment, with the function that seeks to it (settling when the
+   * picture is there, or the seek is given up). It replaces the target that is waiting, if any.
+   */
+  request(timeMs: number, seek: (timeMs: number) => Promise<void>): void {
+    this.seek = seek;
     this.pending = timeMs;
     this.pump();
   }
@@ -80,6 +83,6 @@ export class PreviewSeeker {
       this.busy = false;
       this.pump();
     };
-    this.options.seek(target).then(done, done);
+    (this.seek?.(target) ?? Promise.resolve()).then(done, done);
   }
 }

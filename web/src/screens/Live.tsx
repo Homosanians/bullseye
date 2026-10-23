@@ -29,7 +29,7 @@ import type { LoadedCoverage } from './nextFootage';
 import { footageAtIn } from './gridCoverage';
 import { SharedClock, TICK_MS } from './gridClock';
 import { PlaybackControls } from './PlaybackControls';
-import { TimeCell, usePlayback, type PlaybackView } from './playback';
+import { PictureHold, TimeCell, usePlayback, type PlaybackView } from './playback';
 import { FALLBACK_FRAME_MS } from './stepping';
 import { useNeighbours } from './useNeighbours';
 import { useIdle } from './useIdle';
@@ -52,6 +52,8 @@ export function columnsFor(count: number): number {
 }
 
 const noQuality = () => undefined;
+/** The grid in Playback holds no frame: it has no preview. */
+const NO_HOLD = new PictureHold();
 
 /** Goes to another address of the app; the address is the router. */
 function go(hash: string): void {
@@ -352,6 +354,11 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
   /** The grid's playback as the control bar sees it: the shared clock's pause, speed and steps. */
   const gridView: PlaybackView = {
     time: gridPosition,
+    // The grid has no preview: it would be a seek of every tile at every step of a drag.
+    previewing: null,
+    pictureHold: NO_HOLD,
+    preview: () => undefined,
+    cancelPreview: () => undefined,
     state: clockStatus === 'pending' ? 'loading' : clockStatus === 'paused' ? 'paused' : 'playing',
     role: 'sub',
     paused: clockStatus === 'paused',
@@ -666,6 +673,10 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
                           addressAt === null ? null : { time: playback.time, at: addressAt }
                         }
                         onPlayAt={playback.seek}
+                        // A preview of the picture while the handle is dragged, in Playback:
+                        // in live there is no recording on screen to preview in.
+                        onPreview={addressAt === null ? undefined : playback.preview}
+                        onPreviewCancel={addressAt === null ? undefined : playback.cancelPreview}
                         onLive={goLive}
                         neighbours={neighbours}
                         onJump={playback.jump}

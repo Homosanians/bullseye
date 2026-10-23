@@ -193,6 +193,8 @@ export class FakeVideo extends EventTarget implements VideoLike {
   plays = 0;
   loads = 0;
   playbackRate = 1;
+  /** Present in Safari and Firefox: a seek to the nearest keyframe. A test sets it. */
+  fastSeek?: (time: number) => void;
   /** 0 until the test says a frame is decoded; HAVE_CURRENT_DATA (2) and more after. */
   readyState = 0;
   /** Every time the player moved the playhead. */

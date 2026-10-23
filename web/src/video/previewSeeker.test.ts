@@ -13,23 +13,23 @@ function rig() {
   const seeks: { target: number; settle: () => void; fail: () => void }[] = [];
   let running = 0;
   let mostAtOnce = 0;
-  const seeker = new PreviewSeeker({
-    seek: (target) =>
-      new Promise<void>((resolve, reject) => {
-        running += 1;
-        mostAtOnce = Math.max(mostAtOnce, running);
-        seeks.push({
-          target,
-          settle: () => {
-            running -= 1;
-            resolve();
-          },
-          fail: () => {
-            running -= 1;
-            reject(new Error('seek failed'));
-          },
-        });
-      }),
+  const seek = (target: number) =>
+    new Promise<void>((resolve, reject) => {
+      running += 1;
+      mostAtOnce = Math.max(mostAtOnce, running);
+      seeks.push({
+        target,
+        settle: () => {
+          running -= 1;
+          resolve();
+        },
+        fail: () => {
+          running -= 1;
+          reject(new Error('seek failed'));
+        },
+      });
+    });
+  const inner = new PreviewSeeker({
     now: () => now,
     setTimer: (work, ms) => {
       const timer = { at: now + ms, work };
@@ -41,6 +41,20 @@ function rig() {
       if (at >= 0) timers.splice(at, 1);
     },
   });
+  const seeker = {
+    request: (target: number) => {
+      inner.request(target, seek);
+    },
+    cancel: () => {
+      inner.cancel();
+    },
+    get inFlight() {
+      return inner.inFlight;
+    },
+    get waiting() {
+      return inner.waiting;
+    },
+  };
   /** Moves the clock, running the timers that fall due on the way. */
   const advance = async (ms: number) => {
     const until = now + ms;

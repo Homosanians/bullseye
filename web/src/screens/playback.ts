@@ -18,6 +18,7 @@ import { useApi } from '../api/context';
 import { sessionLost } from '../api/sessionLost';
 import type { Device, StreamRole } from '../api/types';
 import { FetchBytesContext } from '../video/context';
+import { PreviewSeeker } from '../video/previewSeeker';
 import { RecordedPlayer, type PlaybackNote, type PlaybackState } from '../video/recordedPlayer';
 import { nextFootageOf, type LoadedCoverage } from './nextFootage';
 import { hasFootageAt, qualitiesOf } from './scrollerTrack';
@@ -59,8 +60,54 @@ export function useTime(cell: TimeCell | null | undefined): number | null {
   return useSyncExternalStore(used.subscribe, () => used.value);
 }
 
+/**
+ * The last frame held on a canvas over the video while a preview fetches another file (the video
+ * loses its picture when its source is replaced). The player tells it, the tile listens: told
+ * before the source goes, so the tile paints at once, not at its next render.
+ */
+export class PictureHold {
+  private readonly listeners = new Set<(on: boolean) => void>();
+  private held = false;
+
+  get on(): boolean {
+    return this.held;
+  }
+
+  set(on: boolean): void {
+    this.held = on;
+    for (const listener of this.listeners) listener(on);
+  }
+
+  subscribe(listener: (on: boolean) => void): () => void {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+}
+
+/** What a preview shows: a frame near the dragged moment, or the held frame because nothing is recorded there. */
+export type PreviewState = 'frame' | 'none';
+
+const previewClock = (): number => performance.now();
+
 /** What the tile, the scroller and the control bar share of the playback. */
 export interface PlaybackView {
+  /**
+   * While the scroller's handle is dragged: the picture shows the keyframe near the dragged
+   * moment ('frame'), paused; or, where nothing is recorded, the frame it had ('none').
+   */
+  previewing: PreviewState | null;
+  /** The frame held while a preview fetches another file. */
+  pictureHold: PictureHold;
+  /**
+   * Shows the picture near a moment, from the low quality stream, paused (throttled: one seek at
+   * a time, one in 120 ms, the newest moment wins). Ended by a seek, `jump` and the like, which
+   * play the moment exactly, or by `cancelPreview`.
+   */
+  preview: (timeMs: number) => void;
+  /** The drag ended without a seek: the picture goes back to where it was, and plays on as before. */
+  cancelPreview: () => void;
   /** The wall-clock time of the picture, ticking while it plays. */
   time: TimeCell;
   state: PlaybackState;
@@ -162,10 +209,36 @@ export function usePlayback({
     latest.current = { wanted, coverage, clock, onAddress, roles };
   });
 
+  // The preview while the scroller's handle is dragged.
+  const [previewing, setPreviewing] = useState<PreviewState | null>(null);
+  /** A preview is on (a drag of the handle): the media source's 'loading' is not shown. */
+  const previewOn = useRef(false);
+  /** Where the picture was when the preview began, for a cancelled drag. */
+  const previewOrigin = useRef<number | null>(null);
+  const pictureHold = useMemo(() => new PictureHold(), []);
+  const seeker = useMemo(
+    () =>
+      new PreviewSeeker({
+        now: previewClock,
+        setTimer: (work, ms) => setTimeout(work, ms),
+        clearTimer: (timer) => {
+          clearTimeout(timer as ReturnType<typeof setTimeout>);
+        },
+      }),
+    [],
+  );
+  /** The preview is over: nothing waits, and the label is the recording's again. */
+  const endPreview = useCallback(() => {
+    seeker.cancel();
+    previewOn.current = false;
+    setPreviewing(null);
+  }, [seeker]);
+
   const stopPlayer = useCallback(() => {
     player.current?.player.stop();
     player.current = null;
-  }, []);
+    pictureHold.set(false);
+  }, [pictureHold]);
 
   const noteText = useCallback((made: PlaybackNote, forRole: StreamRole): string => {
     const { clock: zone, coverage: held } = latest.current;
@@ -183,15 +256,19 @@ export function usePlayback({
   }, []);
 
   // The player of one stream, made when something is played; another stream is a new one.
-  const start = useRef<(timeMs: number, forRole: StreamRole, said?: string) => void>(
-    () => undefined,
+  const start = useRef<(timeMs: number, forRole: StreamRole, said?: string) => Promise<void>>(() =>
+    Promise.resolve(),
   );
   const begin = useCallback(
-    (timeMs: number, forRole: StreamRole, said?: string) => {
+    (timeMs: number, forRole: StreamRole, said?: string, preview = false): Promise<void> => {
       const element = videoRef.current;
-      if (!element || deviceId === null) return;
-      setNote(said ?? null);
-      setRole(forRole);
+      if (!element || deviceId === null) return Promise.resolve();
+      if (!preview) {
+        // Playing a moment ends a preview: the exact picture, in the quality wanted.
+        endPreview();
+        setNote(said ?? null);
+        setRole(forRole);
+      }
       time.set(timeMs);
       let made: RecordedPlayer;
       if (player.current?.role === forRole) {
@@ -211,7 +288,12 @@ export function usePlayback({
           fetchBytes,
           onState: (state, detail) => {
             if (player.current?.player !== created) return;
+            // A preview fetches files as it goes: that is not "Loading" for the viewer.
+            if (previewOn.current && state === 'loading') return;
             setShown({ state, detail, paused: state === 'paused' });
+          },
+          holdPicture: (on) => {
+            if (player.current?.player === created || !on) pictureHold.set(on);
           },
           onTime: (timeMs) => {
             if (player.current?.player !== created) return;
@@ -228,7 +310,7 @@ export function usePlayback({
               hasFootageAt(qualitiesOf(loaded.value, latest.current.roles), wantedRole, timeMs)
             ) {
               fellBack.current = null;
-              start.current(timeMs, wantedRole);
+              void start.current(timeMs, wantedRole);
             }
           },
           onNote: (told) => {
@@ -241,7 +323,7 @@ export function usePlayback({
                 const q = qualitiesOf(loaded.value, latest.current.roles);
                 if (!hasFootageAt(q, forRole, told.fromMs) && hasFootageAt(q, other, told.fromMs)) {
                   fellBack.current ??= forRole;
-                  start.current(told.fromMs, other, ONLY_WORDS[other]);
+                  void start.current(told.fromMs, other, ONLY_WORDS[other]);
                   return;
                 }
               }
@@ -257,7 +339,7 @@ export function usePlayback({
                   hasFootageAt(q, other, told.askedMs)
                 ) {
                   fellBack.current ??= forRole;
-                  start.current(
+                  void start.current(
                     told.askedMs,
                     other,
                     `Only ${QUALITY_WORDS[other]} quality is kept for this moment.`,
@@ -275,11 +357,13 @@ export function usePlayback({
         player.current = { role: forRole, player: created };
         made = created;
       }
-      setFell(fellBack.current);
       made.setRate(speedRef.current);
+      if (preview) return made.previewSeek(timeMs);
+      setFell(fellBack.current);
       void made.seek(timeMs);
+      return Promise.resolve();
     },
-    [api, deviceId, fetchBytes, noteText, stopPlayer, time],
+    [api, deviceId, endPreview, fetchBytes, noteText, pictureHold, stopPlayer, time],
   );
   useEffect(() => {
     start.current = begin;
@@ -314,10 +398,62 @@ export function usePlayback({
     [],
   );
 
+  /**
+   * The stream a preview takes the picture from at a moment: the low quality one, whose
+   * keyframes are cheap to fetch and decode; the other where only it has footage; null where
+   * neither does (the coverage held says so; without it the low quality is tried).
+   */
+  const previewRole = useCallback(
+    (timeMs: number): StreamRole | null => {
+      const { coverage: held, roles: have } = latest.current;
+      const first: StreamRole = have.includes('sub') ? 'sub' : (have[0] ?? 'main');
+      const loaded = held();
+      if (
+        !loaded ||
+        loaded.deviceId !== deviceId ||
+        timeMs < loaded.fromMs ||
+        timeMs >= loaded.toMs
+      ) {
+        return first;
+      }
+      const q = qualitiesOf(loaded.value, have);
+      if (hasFootageAt(q, first, timeMs)) return first;
+      const other = OTHER[first];
+      return have.includes(other) && hasFootageAt(q, other, timeMs) ? other : null;
+    },
+    [deviceId],
+  );
+  /** One preview seek, as the seeker runs it: settles when the picture is there. */
+  const showPreview = useCallback(
+    (timeMs: number): Promise<void> => {
+      const forRole = previewRole(timeMs);
+      if (forRole === null) {
+        // Nothing recorded there: the frame on screen stays, and says so.
+        setPreviewing('none');
+        time.set(timeMs);
+        return Promise.resolve();
+      }
+      setPreviewing('frame');
+      return begin(timeMs, forRole, undefined, true);
+    },
+    [begin, previewRole, time],
+  );
+  const preview = useCallback(
+    (timeMs: number) => {
+      if (!previewOn.current) {
+        previewOn.current = true;
+        previewOrigin.current = player.current?.player.pictureTimeMs ?? time.value;
+      }
+      seeker.request(timeMs, showPreview);
+    },
+    [seeker, showPreview, time],
+  );
+
   // Another camera, or leaving the view: what was playing or said was about the one before.
   useEffect(() => {
     return () => {
       stopPlayer();
+      endPreview();
       written.current = [];
       fellBack.current = null;
       time.set(null);
@@ -325,7 +461,7 @@ export function usePlayback({
       setFell(null);
       setNote(null);
     };
-  }, [deviceId, stopPlayer, time]);
+  }, [deviceId, endPreview, stopPlayer, time]);
 
   // The address asks for a moment (a reload, Back, a link) or for live.
   useEffect(() => {
@@ -333,6 +469,7 @@ export function usePlayback({
     if (at === null) {
       if (written.current.length > 0 || player.current !== null) {
         stopPlayer();
+        endPreview();
         time.set(null);
         setShown({ state: 'idle', paused: false });
         setFell(null);
@@ -352,8 +489,8 @@ export function usePlayback({
     written.current = [];
     const choice = choose(at);
     fellBack.current = choice.fellFrom ?? null;
-    begin(at, choice.role, choice.said);
-  }, [deviceId, at, begin, choose, stopPlayer, time]);
+    void begin(at, choice.role, choice.said);
+  }, [deviceId, at, begin, choose, endPreview, stopPlayer, time]);
 
   // A tab that is hidden lets go of the recording, and plays on when it is shown again.
   useEffect(() => {
@@ -400,10 +537,24 @@ export function usePlayback({
       latest.current.onAddress(target);
       const choice = choose(target);
       fellBack.current = choice.fellFrom ?? null;
-      begin(target, choice.role, choice.said);
+      void begin(target, choice.role, choice.said);
     },
     [begin, choose],
   );
+
+  const cancelPreview = useCallback(() => {
+    if (!previewOn.current) return;
+    const from = previewOrigin.current;
+    previewOrigin.current = null;
+    if (from === null) {
+      endPreview();
+      return;
+    }
+    // Back to where the picture was, and on as before (a viewer who had paused stays paused).
+    const choice = choose(from);
+    fellBack.current = choice.fellFrom ?? null;
+    void begin(from, choice.role, choice.said);
+  }, [begin, choose, endPreview]);
 
   /** One frame: the stream's rate when the box measured it, else what the picture shows, else 40 ms. */
   const frameMs = (): number => {
@@ -425,6 +576,10 @@ export function usePlayback({
   };
   const view: PlaybackView = {
     time,
+    previewing,
+    pictureHold,
+    preview,
+    cancelPreview,
     state: shown.state,
     detail: shown.detail,
     // While the other quality plays only because this one has no footage here, the one wanted
@@ -474,7 +629,7 @@ export function usePlayback({
       fellBack.current = null;
       const from = time.value ?? at;
       if (from === null) return;
-      begin(from, next);
+      void begin(from, next);
     },
   };
   return { view, videoRef };
