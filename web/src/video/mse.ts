@@ -189,6 +189,7 @@ type Step =
   | { kind: 'append'; bytes: ArrayBuffer; retried: boolean }
   | { kind: 'offset'; seconds: number }
   | { kind: 'type'; mime: string }
+  | { kind: 'mark'; done: (edge: number) => void }
   | { kind: 'remove'; start: number; end: number; done?: () => void };
 
 export interface MsePlayerOptions {
@@ -403,6 +404,25 @@ export class MsePlayer {
     if (this.stopped || this.reason !== null) return;
     this.steps.push({ kind: 'offset', seconds });
     this.pump();
+  }
+
+  /**
+   * Calls `done` with where the buffer ends once everything handed to `append` before this call is in it (at once,
+   * if nothing waits). For a live player: the server's `shift` message comes between two frames, and the place in the
+   * buffer where it falls is the end of the frames before it.
+   */
+  whenAppended(done: (edge: number) => void): void {
+    if (this.stopped || this.reason !== null) return;
+    this.steps.push({ kind: 'mark', done });
+    this.pump();
+  }
+
+  /**
+   * The timeline's time zero moved on the server's clock by `deltaSeconds` (the server's `shift`): the delivery lead
+   * of what came before it is judged against the new zero.
+   */
+  rebaseDeliveryLead(deltaSeconds: number): void {
+    this.options.deliveryLead?.rebase(deltaSeconds);
   }
 
   changeType(mime: string): void {
@@ -698,7 +718,14 @@ export class MsePlayer {
   private sayIfBehind(): void {
     const lead = this.options.deliveryLead;
     const edge = this.edge();
-    if (!this.quiet || lead === undefined || edge === null) return;
+    if (!this.quiet || lead === undefined) return;
+    if (edge === null) {
+      // Nothing buffered: not a burst to wait for, a stall. Said at once.
+      this.quiet = false;
+      this.behindSince = null;
+      this.options.onCatchingUp?.();
+      return;
+    }
     const now = Date.now();
     if (lead.behind(edge, now) <= LIVE_LAG_LIMIT_SECONDS) {
       this.behindSince = null;
@@ -773,6 +800,8 @@ export class MsePlayer {
           buffer.timestampOffset = step.seconds;
         } else if (step.kind === 'type') {
           buffer.changeType(step.mime);
+        } else if (step.kind === 'mark') {
+          step.done(this.edge() ?? 0);
         } else if (step.kind === 'remove') {
           buffer.remove(step.start, step.end);
           this.inFlight = step;

@@ -32,6 +32,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
 
@@ -266,6 +267,49 @@ test('frames that stay behind real time after a gap are said to be catching up, 
   expect(mse.catchingUp).toBe(true);
   expect(said).toEqual(['catching up']);
   vi.useRealTimers();
+});
+
+async function afterReAnchor(rebase: boolean) {
+  const { mse, video, said, frame, edge } = await withLead();
+
+  // Four seconds of nothing; the timeline re-anchored and the server moved time zero three seconds on (a shift),
+  // so the second that follows is current, though it is three seconds late by the stream's own time.
+  vi.advanceTimersByTime(4000);
+  video.advance(4, edge(), 0.04);
+  if (rebase) mse.rebaseDeliveryLead(3);
+  for (let index = 0; index < 25; index++) frame();
+  for (let index = 0; index < 50; index++) {
+    vi.advanceTimersByTime(40);
+    frame();
+    video.advance(0.04, edge(), 0.04);
+  }
+  return said;
+}
+
+test('a re-anchor (a shift of time zero) followed by frames that are current is not said to be catching up', async () => {
+  expect(await afterReAnchor(true)).toEqual([]);
+});
+
+test('the same frames without the shift taken into account would be said to be late', async () => {
+  expect(await afterReAnchor(false)).toEqual(['catching up']);
+});
+
+test('whenAppended says where the buffer ends once the frames before it are in', async () => {
+  vi.useFakeTimers();
+  const video = new FakeVideo();
+  const { Source, made } = fakeSourceClass();
+  const mse = new MsePlayer(video, Source, { live: true });
+  const started = mse.start(H264);
+  made[0]?.open();
+  await started;
+  const edges: number[] = [];
+
+  mse.append(bytes(1));
+  mse.whenAppended((edge) => edges.push(edge));
+  mse.append(bytes(1));
+  expect(edges).toEqual([]);
+  made[0]?.buffer.finish([0, 0.04]);
+  expect(edges).toEqual([0.04]);
 });
 
 test('a real lag is still caught up by speed: a long stretch of ordinary frames is not a still', async () => {

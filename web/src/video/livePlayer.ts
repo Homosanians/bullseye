@@ -34,7 +34,7 @@
  */
 import { canPlay, mimeType } from './codecs';
 import { DeliveryLead } from './deliveryLead';
-import { HandOver, type FramedVideo } from './handOver';
+import { HandOver, type FramedVideo, type TimeSegment } from './handOver';
 import { LiveStream, type LiveInit, type LiveState, type WebSocketLike } from './liveStream';
 import { LIVE_EDGE_SECONDS, MsePlayer, type MediaSourceClass } from './mse';
 
@@ -82,6 +82,9 @@ export const LEAD_IN_LIMIT_MS = 1000;
  */
 export type SwitchFailure =
   'unsupported' | 'unavailable' | 'unreachable' | 'failed' | 'timeout' | 'slow';
+
+/** How many stretches with their own time zero a stream keeps: shifts are rare and the buffer is a few seconds. */
+const MAX_SEGMENTS = 8;
 
 export interface LivePlayerOptions {
   /** The WebSocket address of the stream to start with. */
@@ -155,6 +158,8 @@ interface Attached {
   index: 0 | 1;
   line: Line;
   startMs: number | null;
+  /** Where its time zero has been on the server's clock, from which media second (the server's shifts); empty while `startMs` is null. */
+  segments: TimeSegment[];
   /** How far the camera's clock is from `startMs`'s, for this connection; null while unknown. */
   cameraOffsetMs: number | null;
   handOver: HandOver | null;
@@ -326,10 +331,18 @@ export class LivePlayer {
           if (fed) fed.cameraOffsetMs = cameraOffsetMs;
         },
         onShift: (startMs) => {
-          // Frames after the shift are at `startMs` + t. What is buffered from before it is off by the shift,
-          // a few seconds at most; a hand-over already made keeps the start it was made with.
+          // Frames after the shift are at `startMs` + t, those before it keep the zero they had: the shift is noted
+          // where the buffer will end once the frames before it are in (a hand-over reads the list as it grows).
           const fed = this.fed(line);
-          if (fed) fed.startMs = startMs;
+          if (!fed) return;
+          const player = fed.player;
+          player.whenAppended((edge) => {
+            const before = fed.startMs;
+            if (before !== null) player.rebaseDeliveryLead((startMs - before) / 1000);
+            fed.startMs = startMs;
+            if (before !== null) fed.segments.push({ from: edge, startMs });
+            if (fed.segments.length > MAX_SEGMENTS) fed.segments.shift();
+          });
         },
         isPlaying: () => this.moved(line),
         onState: (state, detail) => {
@@ -504,6 +517,7 @@ export class LivePlayer {
       index,
       line,
       startMs: init.startMs,
+      segments: init.startMs === null ? [] : [{ from: 0, startMs: init.startMs }],
       cameraOffsetMs: init.cameraOffsetMs,
       handOver: null,
       forget: null,
@@ -547,8 +561,16 @@ export class LivePlayer {
           video: this.options.videos[current.index],
           player: current.player,
           startMs: current.startMs + (offsets[0] ?? 0),
+          segments: current.segments,
+          offsetMs: offsets[0] ?? 0,
         },
-        next: { video, player, startMs: init.startMs + (offsets[1] ?? 0) },
+        next: {
+          video,
+          player,
+          startMs: init.startMs + (offsets[1] ?? 0),
+          segments: attached.segments,
+          offsetMs: offsets[1] ?? 0,
+        },
         committed: line === this.shown || this.committed,
         // A reconnect: the connection before it is over. A switch: the stream on screen plays on.
         frontFed: line !== this.shown && !this.shownHalted,

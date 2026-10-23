@@ -79,6 +79,35 @@ test('the browser’s element fits what the hand-over asks of it', () => {
   expect(REAL_VIDEO_FITS).toBe(true);
 });
 
+test('a switch just after the front stream shifted its time zero lands where the old frames are, with no jump (Task 73)', async () => {
+  const front = await side(1_000_000, false);
+  front.fill(10);
+  front.video.present(9.48);
+  front.video.present(9.52);
+  const next = await side(1_008_000, true);
+  next.fill(2);
+  const ready = vi.fn();
+  // The server shifted the front's zero four seconds on at 9.8 s of its timeline, which the playhead has not reached:
+  // the frames on screen are still at the zero they were made with.
+  const shifted = {
+    ...front,
+    startMs: 1_004_000,
+    segments: [
+      { from: 0, startMs: 1_000_000 },
+      { from: 9.8, startMs: 1_004_000 },
+    ],
+  };
+  new HandOver({ front: shifted, next, committed: true, frontFed: true, onReady: ready });
+
+  // As without a shift: sent a little ahead of 1 009 520 ms, never to a place four seconds off.
+  expect(next.video.seeks).toHaveLength(1);
+  const sentTo = unified(next, next.video.seeks[0] ?? NaN);
+  expect(sentTo).toBeGreaterThan(1_009_520 + 2 * 40 - 1);
+  expect(sentTo).toBeLessThan(1_009_520 + 400);
+  next.video.seeked(1.6);
+  expect(ready).toHaveBeenCalledOnce();
+});
+
 test('the hidden picture is decoded ahead of the one on screen and shown as soon as it is within two frames of the front’s next', async () => {
   const { front, next, ready } = await switching();
 

@@ -1,4 +1,4 @@
-# Cameras on port 8554. Anyone may read cam1, cam2, gop15, deaf15, smart, slow and fast; secure/ needs the test user,
+# Cameras on port 8554. Anyone may read cam1, cam2, gop15, deaf15, smart, leap, slow and fast; secure/ needs the test user,
 # asked for with digest authentication. Publishing is for the ffmpeg processes below only.
 rtspAuthMethods: [digest]
 authMethod: internal
@@ -12,7 +12,7 @@ authInternalUsers:
   - user: any
     permissions:
       - action: read
-        path: '~^((cam[0-9]+|wide|gop15|deaf15|smart|slow|fast)/|cam/realmonitor$)'
+        path: '~^((cam[0-9]+|wide|gop15|deaf15|smart|leap|slow|fast)/|cam/realmonitor$)'
   - user: viewer
     pass: sim-password
     permissions:
@@ -81,6 +81,19 @@ paths:
     runOnInit: >-
       ffmpeg -hide_banner -loglevel warning -re -stream_loop -1 -i /media/smart264.mkv
       -map 0 -c copy -f rtsp -rtsp_transport tcp rtsp://localhost:8554/smart/main
+    runOnInitRestart: yes
+
+  # leap/main: smart/main again (frames in bursts) whose timestamps run at 0.7 of real time, so the timeline falls
+  # behind the clock as delayed delivery makes it, and jump forward by 8 s every 140 frames (two passes of the clip,
+  # about 37 s), as an encoder that restarts its counter does (Task 73). The timeline answers each jump by setting its
+  # time from the clock again, a step of the seconds it had fallen behind. Paced by the clip's own times (-re), then
+  # the times are moved (the setts filter), without re-encoding. N counts the packets of the one stream; the clip's
+  # timebase is 1 ms.
+  leap/main:
+    runOnInit: >-
+      ffmpeg -hide_banner -loglevel warning -re -stream_loop -1 -i /media/smart264.mkv
+      -map 0:v -c copy -bsf:v "setts=ts=TS*0.7+floor(N/140)*8000"
+      -f rtsp -rtsp_transport tcp rtsp://localhost:8554/leap/main
     runOnInitRestart: yes
 
   # slow/main and fast/main: cameras whose media clock runs at the wrong rate (cheap firmware, Task 69).

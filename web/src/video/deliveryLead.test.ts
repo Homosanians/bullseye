@@ -24,6 +24,15 @@ test('the end of a burst after a gap is current, and a gap that is not made up f
   expect(late.behind(2.9, 6000)).toBeCloseTo(3, 5);
 });
 
+test('a shift of time zero moves what was noted, so that a prompt delivery after it is still not behind', () => {
+  const lead = new DeliveryLead();
+  for (let ms = 1000; ms <= 2000; ms += 40) lead.note(ms / 1000 - 0.1, ms);
+  lead.rebase(3);
+  // Frames that are 3 s later on the stream's own time, and as prompt as before.
+  lead.note(2.0 - 0.1 + 0.04 - 3, 2040);
+  expect(lead.behind(2.0 - 0.1 + 0.04 - 3, 2040)).toBeCloseTo(0, 5);
+});
+
 test('a good delivery is forgotten after the window', () => {
   const lead = new DeliveryLead();
   lead.note(0.9, 1000);

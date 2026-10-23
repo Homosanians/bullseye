@@ -178,6 +178,10 @@ public sealed class LiveFragmenter
         // began), the step from the frame before is the timeline's, not a length the picture had. This viewer's time goes
         // on one frame length after the frame before, and the viewer is told where its time zero now is on the server's
         // clock, so that the two streams of a camera still line up. The recording is not touched.
+        // A re-anchor never steps back: StreamTimeline anchors a jump, a restart or a retime at no earlier than one tick
+        // after the newest time it has handed out (its `_latest`), so a frame with TimelineBroke is later than every
+        // frame before it, and `step` is positive for it (LiveBurstReplayTests). A frame that is
+        // not TimelineBroke keeps whatever step it had, as before Task 73.
         long inputTicks = unit.Time.Ticks;
         long step = inputTicks - _lastInput;
         long shiftBefore = _shift;

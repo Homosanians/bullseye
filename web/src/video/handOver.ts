@@ -69,12 +69,50 @@ export interface FramedVideo extends VideoLike {
   cancelVideoFrameCallback?(handle: number): void;
 }
 
+/**
+ * Where a stretch of a stream's media timeline sits on the server's clock (Task 73): from `from` seconds on, time zero
+ * is `startMs`. The server moves time zero when the camera's timeline re-anchors (`shift`), and what is buffered from
+ * before keeps the zero it was made with.
+ */
+export interface TimeSegment {
+  from: number;
+  startMs: number;
+}
+
 /** One of the two pictures: its element, its player and where its time zero is. */
 export interface HandOverSide {
   video: FramedVideo;
   player: MsePlayer;
   /** The server-clock moment of the connection's time zero, in Unix milliseconds. */
   startMs: number;
+  /**
+   * The stretches of its timeline with their own time zero, oldest first, the first from 0 (read at each use: the owner
+   * may add one). Without it, `startMs` holds for all of it. `offsetMs` is added to every `startMs`.
+   */
+  segments?: readonly TimeSegment[];
+  offsetMs?: number;
+}
+
+/** Media seconds of a side to the unified clock. */
+function unifiedAt(side: HandOverSide, seconds: number): number {
+  const offset = side.offsetMs ?? 0;
+  const segments = side.segments;
+  if (!segments || segments.length === 0) return side.startMs + offset + seconds * 1000;
+  let start = segments[0]?.startMs ?? side.startMs;
+  for (const segment of segments) if (segment.from <= seconds) start = segment.startMs;
+  return start + offset + seconds * 1000;
+}
+
+/** The unified clock to media seconds of a side: through the latest stretch that has begun by then. */
+function mediaAt(side: HandOverSide, unified: number): number {
+  const offset = side.offsetMs ?? 0;
+  const segments = side.segments;
+  if (!segments || segments.length === 0) return (unified - side.startMs - offset) / 1000;
+  let chosen = segments[0];
+  for (const segment of segments) {
+    if (segment.startMs + offset + segment.from * 1000 <= unified) chosen = segment;
+  }
+  return (unified - (chosen?.startMs ?? side.startMs) - offset) / 1000;
 }
 
 /** How often the hand-over looks again when no frame callback comes. */
@@ -245,7 +283,7 @@ export class HandOver {
   }
 
   private unified(side: HandOverSide, seconds: number): number {
-    return side.startMs + seconds * 1000;
+    return unifiedAt(side, seconds);
   }
 
   private watchFront(): void {
@@ -386,7 +424,7 @@ export class HandOver {
     this.nextShown = null;
     this.phase = 'seeking';
     // Inside the frame, so that rounding cannot land on the one before.
-    next.video.currentTime = (target - next.startMs + EPSILON_MS) / 1000;
+    next.video.currentTime = mediaAt(next, target + EPSILON_MS);
   }
 
   /** Held for HOLD_LIMIT_MS in all: the front plays on, and the hand-over is overdue. */
@@ -449,17 +487,17 @@ export class HandOver {
    */
   private frameStartFrom(at: number, frame: number): number {
     const { next } = this.options;
-    const seconds = (at - next.startMs) / 1000;
+    const seconds = mediaAt(next, at);
     const keyframe = next.player.keyframeBefore(seconds);
     if (keyframe === null || frame <= 0) return at;
-    const start = next.startMs + keyframe * 1000;
+    const start = unifiedAt(next, keyframe);
     return start + Math.ceil((at - start) / frame - 1e-6) * frame;
   }
 
   /** What a seek to `at` (unified) in the next player is expected to cost, in milliseconds. */
   private seekCost(at: number): number {
     const { next } = this.options;
-    const seconds = (at - next.startMs) / 1000;
+    const seconds = mediaAt(next, at);
     const keyframe = next.player.keyframeBefore(seconds);
     const fromKeyframe = keyframe === null ? 0 : Math.max(0, seconds - keyframe);
     return Math.max(this.seekMs, SEEK_BASE_MS + SEEK_MS_PER_SECOND * fromKeyframe);
@@ -500,10 +538,8 @@ export class HandOver {
       const cost = this.seekCost(shown);
       const lead = Math.min(MAX_LEAD_MS, Math.max(MIN_LEAD_FRAMES * df, cost));
       const soonest = shown + MIN_LEAD_FRAMES * df + SEEK_BASE_MS;
-      const keyframe = next.player.keyframeAfter(
-        (Math.max(soonest, nextStart) - next.startMs) / 1000,
-      );
-      const keyframeAt = keyframe === null ? null : next.startMs + keyframe * 1000;
+      const keyframe = next.player.keyframeAfter(mediaAt(next, Math.max(soonest, nextStart)));
+      const keyframeAt = keyframe === null ? null : unifiedAt(next, keyframe);
       if (
         keyframeAt !== null &&
         keyframeAt <= nextEnd - frame + EPSILON_MS &&

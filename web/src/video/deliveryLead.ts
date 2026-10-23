@@ -35,6 +35,15 @@ export class DeliveryLead {
   }
 
   /**
+   * The stream's time zero moved `deltaSeconds` later on the server's clock (the server's `shift`): a delivery that
+   * is prompt now arrives that much later in the stream's own time than it did, so what was noted before is moved
+   * the same way. Without it, the first burst after a re-anchor would look that late.
+   */
+  rebase(deltaSeconds: number): void {
+    for (const sample of this.samples) sample.lead += deltaSeconds;
+  }
+
+  /**
    * How many seconds the buffer's newest frame is behind real time at `nowMs`; 0 when it is current or when
    * nothing is known yet. `edge` is where the buffer ends now.
    */
