@@ -621,7 +621,8 @@ export function LiveTile({
   useEffect(
     () => () => {
       if (check.current !== null) clearTimeout(check.current);
-      spare.current?.();
+      // Also told to the screen: a tile removed on main must not come back on main without its place.
+      letGoSpare();
     },
     [],
   );

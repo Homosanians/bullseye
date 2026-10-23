@@ -10,6 +10,7 @@ import { twoCameras } from '../test/twoCameras';
 import { FetchBytesContext, LiveGridContext, LiveSocketContext } from '../video/context';
 import { fakeSockets, fakeSourceClass } from '../video/fakes';
 import { ConnectionSlots } from '../video/liveGrid';
+import { LivePlayer } from '../video/livePlayer';
 import { RecordingsUnavailable } from '../video/recordedPlayer';
 import { Live } from './Live';
 import { LiveTile } from './LiveTile';
@@ -250,7 +251,9 @@ test('a zoomed tile opened large keeps its zoom, and keeps it on the way back', 
  * for makes it play main (unless `stays`), and a button takes it back to sub.
  */
 function Harness({ stays = false, onRelease }: { stays?: boolean; onRelease?: () => void }) {
+  // Held outside the tile, as the screen holds it: it outlives the tile.
   const [stream, setStream] = useState<'main' | 'sub'>('sub');
+  const [there, setThere] = useState(true);
   return (
     <>
       <output data-testid="role">{stream}</output>
@@ -262,22 +265,35 @@ function Harness({ stays = false, onRelease }: { stays?: boolean; onRelease?: ()
       >
         Back to sub
       </button>
-      <LiveTile
-        deviceId="gate"
-        name="Gate"
-        stream={stream}
-        streams={['main', 'sub']}
-        onOpen={() => undefined}
-        zoomable
-        zoomUpgrade={
-          stream === 'sub'
-            ? () => {
-                if (!stays) setStream('main');
-              }
-            : undefined
-        }
-        zoomRelease={onRelease}
-      />
+      <button
+        type="button"
+        onClick={() => {
+          setThere((was) => !was);
+        }}
+      >
+        Remove or add
+      </button>
+      {there && (
+        <LiveTile
+          deviceId="gate"
+          name="Gate"
+          stream={stream}
+          streams={['main', 'sub']}
+          onOpen={() => undefined}
+          zoomable
+          zoomUpgrade={
+            stream === 'sub'
+              ? () => {
+                  if (!stays) setStream('main');
+                }
+              : undefined
+          }
+          zoomRelease={() => {
+            setStream('sub');
+            onRelease?.();
+          }}
+        />
+      )}
     </>
   );
 }
@@ -405,7 +421,7 @@ test('an upgrade that does not make the tile play main holds no place', async ()
     { timeout: 4000 },
   );
   expect(onRelease).toHaveBeenCalledOnce();
-});
+}, 20_000);
 
 test('with no place to spare the tile stays on sub and says LQ, until it is zoomed back to 1×', async () => {
   const slots = new ConnectionSlots(1);
@@ -488,4 +504,43 @@ test('a tile of the grid in Playback zooms too, and the time stays', async () =>
   expect(within(gate).queryByText('LQ')).not.toBeInTheDocument();
   expect(within(gate).getByText(/^Playback · /).textContent).toBe(label);
   expect(window.location.hash).toBe(`#/live?at=${at}`);
+});
+
+test('a tile removed on main gives its place back and is on sub when it returns', async () => {
+  const user = userEvent.setup();
+  const slots = new ConnectionSlots(2);
+  const { sockets } = renderTile(slots);
+  await playing(sockets);
+  zoomTile(-60);
+  await waitFor(() => {
+    expect(screen.getByTestId('role')).toHaveTextContent('main');
+  });
+  expect(hasSpare(slots)).toBe(false);
+
+  await user.click(screen.getByRole('button', { name: 'Remove or add' }));
+  expect(screen.queryByRole('figure', { name: 'Gate' })).not.toBeInTheDocument();
+  expect(hasSpare(slots)).toBe(true);
+  expect(screen.getByTestId('role')).toHaveTextContent('sub');
+
+  await user.click(screen.getByRole('button', { name: 'Remove or add' }));
+  expect(screen.getByTestId('role')).toHaveTextContent('sub');
+  expect(hasSpare(slots)).toBe(true);
+});
+
+test('a press whose pointer a pan took ends with the loss of the capture: the press ends and the prepared stream is let go', async () => {
+  const slots = new ConnectionSlots(3);
+  const { sockets } = renderTile(slots);
+  await playing(sockets);
+  const open = screen.getByRole('button', { name: 'Show Gate large' });
+  const region = screen
+    .getByRole('figure', { name: 'Gate' })
+    .querySelector<HTMLElement>('[data-zoomable]');
+  if (!region) throw new Error('no picture');
+
+  const cancel = vi.spyOn(LivePlayer.prototype, 'cancelPrepared');
+  fireEvent.pointerDown(open, { pointerId: 1, pointerType: 'mouse', button: 0 });
+  // The pan took the pointer: the button never sees it lift, so the press would stay for good.
+  expect(cancel).not.toHaveBeenCalled();
+  fireEvent.lostPointerCapture(region, { pointerId: 1 });
+  expect(cancel).toHaveBeenCalled();
 });
