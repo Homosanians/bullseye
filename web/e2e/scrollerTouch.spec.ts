@@ -64,6 +64,23 @@ class Fingers {
       await page.waitForTimeout(12);
     }
   }
+
+  /**
+   * A swipe that lifts as it moves. The moves and the lift go out one after the other with no
+   * wait of the test between them (a wait is a timer, and under load it can run long enough for
+   * the lift to come more than 100 ms after the moves: that is a rest, and leaves no flick), and
+   * the last move and the lift go together.
+   */
+  async flick(from: Point, to: Point, steps: number) {
+    await this.down(from);
+    for (let step = 1; step < steps; step++) {
+      await this.move({
+        x: from.x + ((to.x - from.x) * step) / steps,
+        y: from.y + ((to.y - from.y) * step) / steps,
+      });
+    }
+    await Promise.all([this.move(to), this.up()]);
+  }
 }
 
 async function boxOf(page: Page) {
@@ -100,8 +117,7 @@ test('dragging the track with a finger pans the window 1:1, a flick carries it o
   await expect.poll(async () => (await view(page)).top).toBe(rested.top);
 
   // One that is moving as it lifts carries the window on, slowing, and then it stops.
-  await fingers.swipe(page, { x: box.x + 60, y }, { x: box.x + 200, y }, 10);
-  await fingers.up();
+  await fingers.flick({ x: box.x + 60, y }, { x: box.x + 200, y }, 10);
   const released = await view(page);
   await expect.poll(async () => (await view(page)).min).toBeLessThan(released.min - 60_000);
   await expect(page.getByTestId('pan-tip')).toHaveCount(0);
