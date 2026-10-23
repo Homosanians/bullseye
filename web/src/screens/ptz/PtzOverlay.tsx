@@ -10,6 +10,8 @@ import type { PtzControl } from './usePtz';
 
 /** On a phone the controls fade after this long without use, and come back with a tap. */
 export const PHONE_HIDE_MS = 5000;
+/** A stage lower than this is short: its overlay shrinks. */
+export const SHORT_STAGE_PX = 360;
 
 const ARROWS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
 
@@ -24,6 +26,8 @@ function Pad({ control, disabled }: { control: PtzControl; disabled: boolean }) 
   const pad = useRef<HTMLDivElement>(null);
   const knob = useRef<HTMLSpanElement>(null);
   const pointer = useRef<number | null>(null);
+  /** True while the pad holds the pointer capture: leaving the pad then ends nothing. */
+  const captured = useRef(false);
   const keys = useRef(new Set<string>());
   const [moving, setMoving] = useState(false);
 
@@ -50,6 +54,26 @@ function Pad({ control, disabled }: { control: PtzControl; disabled: boolean }) 
     place(at.x * 50, at.y * 50);
     hold.update({ pan: velocity.pan, tilt: velocity.tilt });
   };
+
+  // The tab is hidden or the page goes: the hold is released (usePtz); the pad forgets its keys and its knob too,
+  // so that the next key press starts a move again.
+  useEffect(() => {
+    const clear = () => {
+      pointer.current = null;
+      keys.current.clear();
+      place(0, 0);
+      setMoving(false);
+    };
+    const onHide = () => {
+      if (document.visibilityState === 'hidden') clear();
+    };
+    document.addEventListener('visibilitychange', onHide);
+    window.addEventListener('pagehide', clear);
+    return () => {
+      document.removeEventListener('visibilitychange', onHide);
+      window.removeEventListener('pagehide', clear);
+    };
+  }, []);
 
   // A pad turned off (someone else has the camera) lets go of whatever it held.
   useEffect(() => {
@@ -107,8 +131,10 @@ function Pad({ control, disabled }: { control: PtzControl; disabled: boolean }) 
           event.preventDefault();
           event.currentTarget.focus({ preventScroll: true });
           pointer.current = event.pointerId;
+          captured.current = false;
           try {
             event.currentTarget.setPointerCapture(event.pointerId);
+            captured.current = true;
           } catch {
             // The drag then ends when the pointer leaves, which is also a Stop.
           }
@@ -124,6 +150,10 @@ function Pad({ control, disabled }: { control: PtzControl; disabled: boolean }) 
         }}
         onPointerCancel={(event) => {
           if (pointer.current === event.pointerId) letGo();
+        }}
+        onPointerLeave={(event) => {
+          // Without capture the pad cannot follow the pointer out: the drag ends here, with a Stop.
+          if (!captured.current && pointer.current === event.pointerId) letGo();
         }}
         onLostPointerCapture={(event) => {
           if (pointer.current === event.pointerId) letGo();
@@ -243,6 +273,22 @@ export function PtzOverlay({ control, panelOpen, onTogglePanel }: PtzOverlayProp
   const phone = useMediaQuery(PHONE_QUERY);
   const [awake, setAwake] = useState(true);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const root = useRef<HTMLDivElement>(null);
+  /** The picture is short (a phone, a stage that is mostly bar): a smaller pad, and no hint line. */
+  const [short, setShort] = useState(false);
+  useEffect(() => {
+    const stage = root.current?.parentElement;
+    if (!stage || typeof ResizeObserver === 'undefined') return;
+    const look = () => {
+      setShort(stage.clientHeight < SHORT_STAGE_PX);
+    };
+    look();
+    const watch = new ResizeObserver(look);
+    watch.observe(stage);
+    return () => {
+      watch.disconnect();
+    };
+  }, [offer]);
 
   const wake = () => {
     setAwake(true);
@@ -272,7 +318,12 @@ export function PtzOverlay({ control, panelOpen, onTogglePanel }: PtzOverlayProp
 
   if (hidden) {
     return (
-      <div className={styles.ptzOverlay} data-hidden="">
+      <div
+        ref={root}
+        className={styles.ptzOverlay}
+        data-hidden=""
+        data-short={short ? '' : undefined}
+      >
         <button
           type="button"
           className={styles.ptzWake}
@@ -288,7 +339,9 @@ export function PtzOverlay({ control, panelOpen, onTogglePanel }: PtzOverlayProp
   return (
     // The overlay only watches for use, to keep itself on screen.
     <div
+      ref={root}
       className={styles.ptzOverlay}
+      data-short={short ? '' : undefined}
       data-testid="ptz-overlay"
       onPointerDownCapture={wake}
       onKeyDownCapture={wake}
@@ -298,7 +351,7 @@ export function PtzOverlay({ control, panelOpen, onTogglePanel }: PtzOverlayProp
       >
         {notice}
       </Status>
-      {notice === null && (
+      {notice === null && !short && (
         <p className={styles.ptzTip}>
           {phone
             ? 'Double-tap to centre, not zoom'

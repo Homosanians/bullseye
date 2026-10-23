@@ -127,6 +127,8 @@ export function PtzPresets({ control }: { control: PtzControl }) {
   const [message, setMessage] = useState<string | null>(null);
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [pending, setPending] = useState(false);
+  /** True while a delete or a Set as home is on its way: a second click does nothing. */
+  const working = useRef(false);
   const fail = control.fail;
 
   const read = useCallback(() => {
@@ -202,6 +204,8 @@ export function PtzPresets({ control }: { control: PtzControl }) {
   };
 
   const remove = async (preset: PtzPreset, force: boolean) => {
+    if (working.current) return;
+    working.current = true;
     setPending(true);
     try {
       const answer = await api.deletePtzPreset(deviceId, preset.key, force);
@@ -219,10 +223,13 @@ export function PtzPresets({ control }: { control: PtzControl }) {
         fail(error);
       }
     }
+    working.current = false;
     setPending(false);
   };
 
   const setHome = async (force: boolean) => {
+    if (working.current) return;
+    working.current = true;
     setPending(true);
     try {
       const result = await api.setPtzHome(deviceId, force);
@@ -243,6 +250,7 @@ export function PtzPresets({ control }: { control: PtzControl }) {
         fail(error);
       }
     }
+    working.current = false;
     setPending(false);
   };
 

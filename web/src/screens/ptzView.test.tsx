@@ -19,7 +19,7 @@ import { fakeSockets, fakeSourceClass } from '../video/fakes';
 import { RecordingsUnavailable } from '../video/recordedPlayer';
 import { Live, liveHref } from './Live';
 import { PHONE_HIDE_MS } from './ptz/PtzOverlay';
-import { BLOCKED_POLL_MS, BUSY_NOTICE, usePtz } from './ptz/usePtz';
+import { BLOCKED_POLL_MS, BUSY_NOTICE, UNAVAILABLE_NOTICE, usePtz } from './ptz/usePtz';
 
 /*
  * PTZ in the one-camera view (Task 66): what the capabilities gate, the pad and its Stops, the lens buttons,
@@ -740,4 +740,40 @@ test('a camera without PTZ keeps the plain zoom tooltip', async () => {
   await renderPtz('gate');
   await screen.findByRole('toolbar', { name: 'Controls of Gate' }, LATE);
   expect(screen.getByRole('button', { name: 'Zoom' }).getAttribute('title')).toBe('Zoom, 1×');
+});
+
+test('a read of the capabilities that gets no answer keeps what was read, and says so', async () => {
+  const { client } = await renderPtz('yard');
+  await showPtz();
+  vi.spyOn(client, 'getPtzCapabilities').mockRejectedValue(new TypeError('network'));
+  // Someone else has the camera: the capabilities are read again, and the read fails.
+  vi.spyOn(client, 'movePtz').mockRejectedValue(
+    problem(PROBLEM_PTZ_BUSY, 409, { heldBy: 'person', retryAfterSeconds: 1 }),
+  );
+  fireEvent.pointerDown(sizedPad(), { pointerId: 1, clientX: 72 + 60, clientY: 72, button: 0 });
+  await screen.findByText(BUSY_NOTICE);
+  expect(UNAVAILABLE_NOTICE).toMatch(/unavailable/);
+  expect(pad()).toBeInTheDocument();
+});
+
+test('the keys of a pad forgotten when the tab is hidden: the next key moves again', async () => {
+  const { client } = await renderPtz('yard');
+  const user = await showPtz();
+  const move = vi.spyOn(client, 'movePtz');
+  act(() => {
+    pad().focus();
+  });
+  await user.keyboard('{ArrowLeft>}');
+  await waitFor(() => {
+    expect(move).toHaveBeenCalledTimes(1);
+  });
+  const hidden = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+  fireEvent(document, new Event('visibilitychange'));
+  await user.keyboard('{/ArrowLeft}');
+  hidden.mockRestore();
+  await user.keyboard('{ArrowLeft>}');
+  await waitFor(() => {
+    expect(move.mock.calls.length).toBeGreaterThanOrEqual(2);
+  });
+  await user.keyboard('{/ArrowLeft}');
 });

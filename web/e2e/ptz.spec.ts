@@ -42,8 +42,18 @@ test('dragging the pad sends moves while held and a Stop the moment it is let go
   await page.mouse.up();
   await expect.poll(async () => (await sent(page)).at(-1)).toBe('POST stop');
   const after = (await moves(page)).length;
-  await page.waitForTimeout(800);
-  expect((await moves(page)).length).toBe(after);
+  // The count stays put across two resend intervals: three samples, 650 ms apart.
+  const samples: number[] = [];
+  await expect
+    .poll(
+      async () => {
+        samples.push((await moves(page)).length);
+        return samples.length;
+      },
+      { intervals: [650], timeout: 5000 },
+    )
+    .toBeGreaterThanOrEqual(3);
+  expect(samples.every((count) => count === after)).toBe(true);
 });
 
 test('the arrow keys move the camera while held and stop it on release', async ({ page }) => {

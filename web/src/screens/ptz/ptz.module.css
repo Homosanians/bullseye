@@ -13,6 +13,11 @@
   align-items: flex-start;
   gap: var(--space-2);
   max-width: calc(100% - var(--space-6));
+  /* Never up over the heading and the Back button, whatever the text size: what does not fit is cut. */
+  max-height: calc(
+    100% - var(--stage-bar, 48px) - var(--space-3) - var(--size-control) - var(--space-6)
+  );
+  overflow: hidden;
   pointer-events: none;
 }
 
@@ -441,4 +446,9 @@
   .ptzLensLabel {
     max-width: 3.5rem;
   }
+}
+
+/* A short picture: the smaller pad, and the hint line goes (the overlay leaves it out). */
+.ptzOverlay[data-short] .ptzPadBox {
+  --pad: 96px;
 }

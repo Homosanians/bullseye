@@ -67,6 +67,7 @@ export function busyOf(error: unknown): { heldBy: string | null; seconds: number
   };
 }
 
+export const UNAVAILABLE_NOTICE = 'PTZ unavailable: the box did not answer';
 export const BUSY_NOTICE = 'Another user is controlling this camera';
 
 export interface PtzControl {
@@ -109,11 +110,15 @@ export function usePtz(deviceId: string, enabled: boolean): PtzControl {
     let current = true;
     api.getPtzCapabilities(deviceId).then(
       (read) => {
-        if (current) setCaps(read);
+        if (!current) return;
+        setCaps(read);
+        setNotice((was) => (was === UNAVAILABLE_NOTICE ? null : was));
       },
       (error: unknown) => {
-        // 403 (a viewer), 404 and the like: no controls. A box that does not answer for a moment changes nothing.
-        if (current && error instanceof ApiError) setCaps(null);
+        if (!current) return;
+        // 403 (a viewer), 404 and the like: no controls. A box that does not answer keeps what was read last, and says so.
+        if (error instanceof ApiError) setCaps(null);
+        else setNotice(UNAVAILABLE_NOTICE);
       },
     );
     return () => {
@@ -148,7 +153,7 @@ export function usePtz(deviceId: string, enabled: boolean): PtzControl {
   const hold = useMemo(
     () =>
       new PtzHold({
-        move: (request: PtzMoveRequest) => api.movePtz(deviceId, request),
+        move: (request: PtzMoveRequest, signal) => api.movePtz(deviceId, request, signal),
         stop: () => api.stopPtz(deviceId),
       }),
     [api, deviceId],

@@ -23,7 +23,7 @@ export interface PtzVector {
 
 /** What the hold needs of the API; a Stop is its own call, the last move is not awaited. */
 export interface PtzSender {
-  move: (request: PtzMoveRequest) => Promise<unknown>;
+  move: (request: PtzMoveRequest, signal: AbortSignal) => Promise<unknown>;
   stop: () => Promise<unknown>;
 }
 
@@ -35,6 +35,10 @@ export class PtzHold {
   private moving = false;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private lastMoveAt = Number.NEGATIVE_INFINITY;
+  /** Counts holds: a failure of a move from an earlier hold never ends a newer one. */
+  private generation = 0;
+  /** True while a move has not answered: no second one is sent behind it. */
+  private pending = false;
 
   constructor(
     private readonly sender: PtzSender,
@@ -67,6 +71,7 @@ export class PtzHold {
       this.release();
       return;
     }
+    if (!this.moving) this.generation += 1;
     this.moving = true;
     // The change goes out as soon as the rate allows; the timer then goes on resending it.
     this.arm(Math.max(0, MIN_GAP_MS - (Date.now() - this.lastMoveAt)));
@@ -78,8 +83,13 @@ export class PtzHold {
     this.vector = { pan: 0, tilt: 0, zoom: 0 };
     if (!this.moving) return;
     this.moving = false;
+    this.generation += 1;
+    this.sendStop();
+  }
+
+  private sendStop(quiet = false): void {
     this.sender.stop().catch((error: unknown) => {
-      this.onError(error, 'stop');
+      if (!quiet) this.onError(error, 'stop');
     });
   }
 
@@ -98,15 +108,34 @@ export class PtzHold {
 
   private tick(): void {
     if (!this.moving || isZero(this.vector)) return;
+    if (this.pending) {
+      // One move in flight at most: look again soon, the latest vector is the one that goes.
+      this.arm(MIN_GAP_MS);
+      return;
+    }
     const vector = this.vector;
+    const generation = this.generation;
+    const signal = AbortSignal.timeout(MOVE_TIMEOUT_MS);
     this.lastMoveAt = Date.now();
-    this.sender.move({ ...vector, timeoutMs: MOVE_TIMEOUT_MS }).catch((error: unknown) => {
-      // Refused (another user has the camera, the camera said no): nothing moves, so there is nothing to stop.
-      this.clear();
-      this.moving = false;
-      this.vector = { pan: 0, tilt: 0, zoom: 0 };
-      this.onError(error, 'move');
-    });
+    this.pending = true;
+    const settled = () => {
+      this.pending = false;
+    };
+    this.sender
+      .move({ ...vector, timeoutMs: MOVE_TIMEOUT_MS }, signal)
+      .then(settled, (error: unknown) => {
+        settled();
+        // A move that timed out, or one of an earlier hold, ends nothing now.
+        if (signal.aborted || generation !== this.generation || !this.moving) return;
+        // Refused (another user has the camera, the camera said no): the hold ends, with a best-effort Stop in case
+        // the camera took an earlier move.
+        this.clear();
+        this.moving = false;
+        this.vector = { pan: 0, tilt: 0, zoom: 0 };
+        this.generation += 1;
+        this.sendStop(true);
+        this.onError(error, 'move');
+      });
     this.arm(RESEND_MS);
   }
 }

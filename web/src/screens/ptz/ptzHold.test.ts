@@ -31,12 +31,15 @@ test('a held pad sends a move at once and resends it every 300 ms with a one-sec
   hold.update({ pan: 0.5, tilt: -0.2 });
   await vi.advanceTimersByTimeAsync(0);
   expect(api.move).toHaveBeenCalledTimes(1);
-  expect(api.move).toHaveBeenLastCalledWith({
-    pan: 0.5,
-    tilt: -0.2,
-    zoom: 0,
-    timeoutMs: MOVE_TIMEOUT_MS,
-  });
+  expect(api.move).toHaveBeenLastCalledWith(
+    {
+      pan: 0.5,
+      tilt: -0.2,
+      zoom: 0,
+      timeoutMs: MOVE_TIMEOUT_MS,
+    },
+    expect.any(AbortSignal),
+  );
   await vi.advanceTimersByTimeAsync(RESEND_MS);
   expect(api.move).toHaveBeenCalledTimes(2);
   await vi.advanceTimersByTimeAsync(RESEND_MS * 2);
@@ -115,12 +118,12 @@ test('the pad and the zoom each set their own part, and the camera stops when bo
   expect(calls.at(-1)).toBe('stop');
 });
 
-test('a move the box refuses ends the hold and tells who asked, with no Stop to send', async () => {
+test('a move the box refuses ends the hold, tells who asked, and sends a best-effort Stop', async () => {
   const failures: unknown[] = [];
   const refusal = new Error('busy');
   const api: PtzSender = {
     move: vi.fn(() => Promise.reject(refusal)),
-    stop: vi.fn(() => Promise.resolve()),
+    stop: vi.fn(() => Promise.reject(new Error('also busy'))),
   };
   const hold = new PtzHold(api);
   hold.onFailure((error) => {
@@ -128,11 +131,54 @@ test('a move the box refuses ends the hold and tells who asked, with no Stop to 
   });
   hold.update({ pan: 1 });
   await vi.advanceTimersByTimeAsync(0);
+  // The Stop's own failure is not reported: only the refusal is.
   expect(failures).toEqual([refusal]);
   expect(hold.active).toBe(false);
+  expect(api.stop).toHaveBeenCalledTimes(1);
   await vi.advanceTimersByTimeAsync(2000);
   expect(api.move).toHaveBeenCalledTimes(1);
-  expect(api.stop).not.toHaveBeenCalled();
+});
+
+test('a refusal that arrives after a newer hold began does not end it', async () => {
+  let refuse: (error: Error) => void = () => undefined;
+  const move = vi
+    .fn<PtzSender['move']>()
+    .mockImplementationOnce(
+      () =>
+        new Promise<never>((_resolve, reject) => {
+          refuse = reject;
+        }),
+    )
+    .mockResolvedValue(undefined);
+  const api: PtzSender = { move, stop: vi.fn(() => Promise.resolve()) };
+  const hold = new PtzHold(api);
+  hold.update({ pan: 1 });
+  await vi.advanceTimersByTimeAsync(0);
+  hold.release();
+  hold.update({ pan: -1 });
+  refuse(new Error('late'));
+  await vi.advanceTimersByTimeAsync(MIN_GAP_MS);
+  expect(hold.active).toBe(true);
+  expect(api.stop).toHaveBeenCalledTimes(1);
+});
+
+test('a slow server gets one move at a time, and a Stop goes out at once behind it', async () => {
+  const move = vi.fn<PtzSender['move']>(() => new Promise<never>(() => undefined));
+  const api: PtzSender = { move, stop: vi.fn(() => Promise.resolve()) };
+  const hold = new PtzHold(api);
+  hold.update({ pan: 1 });
+  await vi.advanceTimersByTimeAsync(3000);
+  expect(move).toHaveBeenCalledTimes(1);
+  hold.update({ pan: 0 });
+  expect(api.stop).toHaveBeenCalledTimes(1);
+});
+
+test('every move carries a one-second abort signal', async () => {
+  const move = vi.fn<PtzSender['move']>(() => Promise.resolve());
+  const hold = new PtzHold({ move, stop: vi.fn(() => Promise.resolve()) });
+  hold.update({ pan: 1 });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(move.mock.calls[0]?.[1]).toBeInstanceOf(AbortSignal);
 });
 
 test('a press soon after a Stop waits out the rate before it moves', async () => {
