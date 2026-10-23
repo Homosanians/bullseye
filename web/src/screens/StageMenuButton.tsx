@@ -91,6 +91,8 @@ export function StageMenuButton({
     menu.style.maxHeight = '';
     menu.style.overflowY = '';
     const need = menu.offsetHeight;
+    // No layout (a test DOM): nothing to measure.
+    if (need === 0) return;
     let side: 'above' | 'below' = 'above';
     if (need > above) side = need <= below || below > above ? 'below' : 'above';
     const room = side === 'above' ? above : below;
