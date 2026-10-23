@@ -74,7 +74,12 @@ export function UsageBar({ label, segments, marker, format, legendEnd, className
             setOpen(false);
           }}
           onKeyDown={(event) => {
-            if (event.key === 'Escape') setOpen(false);
+            if (event.key === 'Escape' && open) {
+              // Closes the popover only: the view around it stays.
+              event.preventDefault();
+              event.stopPropagation();
+              setOpen(false);
+            }
           }}
         >
           {segments.map((segment) => (

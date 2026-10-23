@@ -142,3 +142,41 @@ test('a handle held at the end of the track scrolls the window on, previewing th
     )
     .toBe(true);
 });
+
+/**
+ * Holds the handle `pastPx` below the past end of the scale (the pointer is captured, so it is
+ * reported outside the element) and says how many milliseconds the window took to go three hours
+ * into the past.
+ */
+async function timeToScrollThreeHours(page: Page, pastPx: number): Promise<number> {
+  await page.goto('./?segmentDelay=250#/live/gate');
+  await expect(page.getByTestId('track').first()).toBeVisible();
+  const box = await boxOf(page);
+  await page.mouse.click(box.x + 40, box.y + box.height / 2);
+  await expect(page.locator('figure[data-device="gate"]')).toContainText(
+    'The demo has no recordings to play.',
+  );
+  const picked = await view(page);
+  const playhead = await page.getByTestId('playhead').boundingBox();
+  if (!playhead) throw new Error('no playhead');
+  const end = box.y + box.height;
+  await page.mouse.move(box.x + 40, playhead.y);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 40, playhead.y + 40, { steps: 4 });
+  const startedAt = Date.now();
+  await page.mouse.move(box.x + 40, end + pastPx, { steps: 6 });
+  await expect
+    .poll(async () => (await view(page)).min, { timeout: 15_000 })
+    .toBeLessThan(picked.min - 3 * 60 * 60_000);
+  const took = Date.now() - startedAt;
+  await page.mouse.up();
+  return took;
+}
+
+test('a handle held far past the end of the track scrolls the window much faster than one held just past it', async ({
+  page,
+}) => {
+  const slow = await timeToScrollThreeHours(page, 10);
+  const fast = await timeToScrollThreeHours(page, 300);
+  expect(fast * 3).toBeLessThan(slow);
+});

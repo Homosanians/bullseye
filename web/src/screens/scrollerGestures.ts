@@ -186,14 +186,27 @@ export const EDGE_ZONE_PX = 48;
 export const EDGE_MAX_PX_PER_S = 480;
 
 /**
+ * Past the end of the track the speed keeps growing with the overshoot: at this many pixels past
+ * it the window scrolls at twice the limit of the zone, and the growth is the square of the
+ * overshoot, for a pointer dragged far off wanting to go really fast.
+ */
+export const EDGE_OVERSHOOT_PX = 60;
+/** The most the overshoot can ask for, as a multiple of EDGE_MAX_PX_PER_S (about 375 px past the end). */
+export const EDGE_OVERSHOOT_MAX_FACTOR = 40;
+
+/**
  * How fast the window scrolls for a handle `distancePx` from the nearest end of the track (a
- * negative distance is past the end): nothing outside the zone, then growing with the closeness
- * up to the limit.
+ * negative distance is past the end): nothing outside the zone, then growing linearly with the
+ * closeness up to EDGE_MAX_PX_PER_S at the end, and past the end growing with the square of the
+ * overshoot up to a cap.
  */
 export function edgeSpeed(distancePx: number): number {
   if (distancePx >= EDGE_ZONE_PX) return 0;
-  const closeness = Math.min(1, (EDGE_ZONE_PX - Math.max(distancePx, 0)) / EDGE_ZONE_PX);
-  return EDGE_MAX_PX_PER_S * closeness;
+  if (distancePx < 0) {
+    const ratio = -distancePx / EDGE_OVERSHOOT_PX;
+    return EDGE_MAX_PX_PER_S * Math.min(EDGE_OVERSHOOT_MAX_FACTOR, 1 + ratio * ratio);
+  }
+  return EDGE_MAX_PX_PER_S * ((EDGE_ZONE_PX - distancePx) / EDGE_ZONE_PX);
 }
 
 /**

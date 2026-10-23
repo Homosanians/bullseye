@@ -7,12 +7,13 @@ import {
   PersonStanding,
   SlidersHorizontal,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Badge } from '../components/Badge';
 import { Breadcrumb } from '../components/Breadcrumb';
 import { Button } from '../components/Button';
 import { Card } from '../components/Card';
 import { Checkbox } from '../components/Checkbox';
+import { DatePicker, DatePickerPopover } from '../components/DatePicker';
 import { Chip, ChipField } from '../components/Chip';
 import { Modal, ModalActions } from '../components/Modal';
 import { RadioGroup } from '../components/Radio';
@@ -224,6 +225,8 @@ function BaseGallery() {
           </div>
         </Card>
 
+        <DatePickerCard />
+
         <Toast title="1 clip exported">
           <ToastRow icon={File} done>
             Yard_May-14.zip
@@ -261,5 +264,61 @@ function BaseGallery() {
         </Modal>
       )}
     </div>
+  );
+}
+
+/** The date picker, in the page and opened from a button. */
+function DatePickerCard() {
+  const today = new Date().toISOString().slice(0, 10);
+  const [day, setDay] = useState<string | null>(null);
+  const [open, setOpen] = useState(false);
+  const button = useRef<HTMLSpanElement>(null);
+  return (
+    <Card title="Date picker" icon={SlidersHorizontal}>
+      <div className={styles.stack}>
+        <DatePicker
+          value={day}
+          today={today}
+          onPick={setDay}
+          onClear={
+            day === null
+              ? undefined
+              : () => {
+                  setDay(null);
+                }
+          }
+        />
+        <div className={styles.row}>
+          <span ref={button}>
+            <Button
+              onClick={() => {
+                setOpen(true);
+              }}
+            >
+              Choose a day
+            </Button>
+          </span>
+          <span>{day ?? 'No day'}</span>
+        </div>
+      </div>
+      {open && (
+        <DatePickerPopover
+          anchor={button}
+          value={day}
+          today={today}
+          onPick={(value) => {
+            setDay(value);
+            setOpen(false);
+          }}
+          onClear={() => {
+            setDay(null);
+            setOpen(false);
+          }}
+          onClose={() => {
+            setOpen(false);
+          }}
+        />
+      )}
+    </Card>
   );
 }

@@ -1298,6 +1298,11 @@
   transition: opacity 120ms ease;
 }
 
+/* The time scroller and the gap after it lie between the column and the grid: the edge is theirs. */
+.cardsColumn[data-folded][data-scroller] .cardsFold {
+  left: calc(var(--live-scroller) + var(--live-gap));
+}
+
 .cardsColumn[data-folded][data-edge] .cardsFold,
 .cardsColumn[data-folded] .cardsFold:hover,
 .cardsColumn[data-folded] .cardsFold:focus-visible {
@@ -2012,6 +2017,13 @@
   white-space: nowrap;
 }
 
+/* Coverage that could not be loaded: told in words, never an empty track left to be read as no footage. */
+.scrollerNote {
+  margin: 0;
+  color: var(--color-status-danger);
+  font-size: var(--font-size-sm);
+}
+
 .scrollerZoom {
   display: flex;
   align-items: center;
@@ -2332,17 +2344,6 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-1);
-}
-
-/* The date input is the calendar button's picker: it takes no room and is not seen. */
-.scrollerDayInput {
-  position: absolute;
-  right: 0;
-  bottom: 0;
-  width: 1px;
-  height: 1px;
-  opacity: 0;
-  pointer-events: none;
 }
 
 .scrollerPlayhead {
@@ -2887,6 +2888,8 @@
   position: sticky;
   z-index: 4;
   top: var(--space-4);
+  /* The gap to the pictures is the one-camera view's (--live-gap), not the page's wider one. */
+  margin-right: calc(var(--live-gap) - var(--space-4));
   display: flex;
   flex: none;
   align-self: flex-start;
@@ -2920,8 +2923,14 @@
     flex-wrap: wrap;
   }
 
+  /* The scroller has a row of its own: nothing lies between the column and the grid. */
+  .cardsColumn[data-folded][data-scroller] .cardsFold {
+    left: 0;
+  }
+
   .gridScroller {
     order: -1;
+    margin-right: 0;
     top: 0;
     width: 100%;
     height: auto;
@@ -2977,4 +2986,94 @@
   top: 50%;
   left: auto;
   transform: translate(50%, -50%);
+}
+
+/* ---------- Full screen (Task 81) ---------- */
+/*
+ * The Live page itself is the element on the full screen. Of the grid it keeps the tiles and
+ * nothing else: no cards, scroller, header or control bar. The shell's bars are outside the
+ * page, so their sizes are nothing here (the large picture is placed by them).
+ */
+.wallButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--size-control);
+  height: var(--size-control);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+}
+
+.wallButton:hover {
+  background: var(--color-surface-hover);
+}
+
+@media (max-width: 599px) {
+  .wallButton {
+    min-width: var(--size-touch);
+    height: var(--size-touch);
+  }
+}
+
+.livePage[data-fullscreen] {
+  --size-topbar: 0px;
+  --size-rail: 0px;
+  overflow-y: auto;
+  background: var(--color-surface-page);
+}
+
+.livePage[data-fullscreen]:not(.liveStagedPage) {
+  padding: 0;
+}
+
+/* The cards and the scroller beside the pictures; the header and the control bar within. */
+.livePage[data-fullscreen]:not(.liveStagedPage) > :not(.liveMain),
+.livePage[data-fullscreen]:not(.liveStagedPage) .liveToolbar,
+.livePage[data-fullscreen]:not(.liveStagedPage) .gridBar {
+  display: none;
+}
+
+/* The wall is as big as the screen, and its tiles are centred where they leave room. */
+.livePage[data-fullscreen]:not(.liveStagedPage) .liveMain {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+/* Nothing moved for a while: no pointer, no overlay that only shows on a hover. */
+.livePage[data-fullscreen][data-wall-idle],
+.livePage[data-fullscreen][data-wall-idle] * {
+  cursor: none;
+}
+
+.livePage[data-fullscreen][data-wall-idle] .tile .tileSwitch,
+.livePage[data-fullscreen][data-wall-idle] .tile .zoomMinimap[data-compact] {
+  opacity: 0;
+}
+
+.wallExit {
+  position: fixed;
+  z-index: 20;
+  top: var(--space-3);
+  right: var(--space-3);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--size-touch);
+  height: var(--size-touch);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: var(--color-thumb-overlay);
+  color: #fff;
+  cursor: pointer;
+  transition: opacity 150ms ease;
+}
+
+.livePage[data-wall-idle] .wallExit {
+  opacity: 0;
 }
