@@ -2754,3 +2754,61 @@
   text-align: left;
   cursor: pointer;
 }
+
+/* ---------- The grid in Playback (Task 68) ---------- */
+/*
+ * The grid's own time scroller: a column beside the pictures on a wide screen, and the control
+ * bar under them. Both stay in view while the grid scrolls. Nothing here sets transform, filter
+ * or contain (see the note on .livePage).
+ */
+.gridScroller {
+  position: sticky;
+  z-index: 4;
+  top: var(--space-4);
+  display: flex;
+  flex: none;
+  align-self: flex-start;
+  height: calc(100dvh - var(--size-topbar) - 2 * var(--space-4));
+  min-height: 240px;
+}
+
+.gridScroller > .scroller {
+  height: 100%;
+}
+
+.gridBar {
+  position: sticky;
+  z-index: 3;
+  bottom: 0;
+  margin-top: var(--space-2);
+}
+
+.gridBar .stageBar {
+  position: static;
+  height: auto;
+  min-height: var(--stage-bar);
+  flex-wrap: wrap;
+  border-radius: var(--radius-control);
+}
+
+/* On a phone, and a tablet held upright, the scroller lies above the pictures. */
+@media (max-width: 599px), (max-width: 1023px) and (orientation: portrait) {
+  /* A tablet keeps its cards beside the pictures; the scroller takes a row of its own above. */
+  .liveGridPage {
+    flex-wrap: wrap;
+  }
+
+  .gridScroller {
+    order: -1;
+    top: 0;
+    width: 100%;
+    height: auto;
+    min-height: 0;
+  }
+
+  .gridScroller > .scroller {
+    flex: 1;
+    height: auto;
+    min-width: 0;
+  }
+}

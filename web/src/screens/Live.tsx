@@ -1,4 +1,13 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type CSSProperties,
+} from 'react';
 import { useApi } from '../api/context';
 import { sessionLost } from '../api/sessionLost';
 import type { Device, StreamRole } from '../api/types';
@@ -17,7 +26,11 @@ import { atIn, liveHref, openedIn } from './liveAddress';
 import { preparesMain, streamFor, useLiveSettings } from './liveQuality';
 import { LiveTile } from './LiveTile';
 import type { LoadedCoverage } from './nextFootage';
-import { usePlayback } from './playback';
+import { footageAtIn } from './gridCoverage';
+import { SharedClock, TICK_MS } from './gridClock';
+import { PlaybackControls } from './PlaybackControls';
+import { TimeCell, usePlayback, type PlaybackView } from './playback';
+import { FALLBACK_FRAME_MS } from './stepping';
 import { useNeighbours } from './useNeighbours';
 import { useIdle } from './useIdle';
 import { isUnreachable } from './deviceLook';
@@ -36,6 +49,8 @@ export const DEVICES_REFRESH_MS = 30_000;
 export function columnsFor(count: number): number {
   return Math.max(1, Math.min(6, Math.ceil(Math.sqrt(count))));
 }
+
+const noQuality = () => undefined;
 
 /** Goes to another address of the app; the address is the router. */
 function go(hash: string): void {
@@ -181,6 +196,71 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
   const stagedId = openedDevice?.id ?? null;
   const stagedAt = stagedId === null ? null : addressAt;
 
+  // The grid in Playback (Task 68): `#/live?at=<ms>`. One shared clock drives every tile's
+  // recorded player (gridClock.ts, gridTile.ts); the address is the moment last picked, never
+  // the clock's ticks.
+  const gridMode = opened === null && addressAt !== null;
+  const gridAt = gridMode ? addressAt : null;
+  const gridClock = useMemo(() => new SharedClock(), []);
+  /** The clock's position a few times a second, for the scroller's marker and the control bar. */
+  const gridPosition = useMemo(() => new TimeCell(), []);
+  /** The same to the whole second, for the tiles' labels: they all say the same, and rarely change. */
+  const gridLabel = useMemo(() => new TimeCell(), []);
+  /** Back to live, as of the latest render: the clock calls it when it reaches now. */
+  const goLiveRef = useRef<() => void>(() => undefined);
+  const writeGridCells = useCallback(() => {
+    gridClock.settle();
+    const position = gridClock.position();
+    gridPosition.set(Math.round(position));
+    gridLabel.set(Math.floor(position / 1000) * 1000);
+    // The clock has run into now (a fast rate, or a long watch): the grid is live again.
+    if (gridClock.status === 'running' && position >= Date.now()) goLiveRef.current();
+  }, [gridClock, gridPosition, gridLabel]);
+  // A moment was picked (or the address was opened): the clock starts there before the tiles do.
+  useLayoutEffect(() => {
+    if (gridAt === null) return;
+    gridClock.start(gridAt);
+    writeGridCells();
+  }, [gridAt, gridClock, writeGridCells]);
+  useEffect(() => {
+    if (!gridMode) return;
+    const timer = setInterval(writeGridCells, TICK_MS);
+    const unsubscribe = gridClock.subscribe(writeGridCells);
+    return () => {
+      clearInterval(timer);
+      unsubscribe();
+    };
+  }, [gridMode, gridClock, writeGridCells]);
+  const clockStatus = useSyncExternalStore(gridClock.subscribe, () => gridClock.status);
+  const clockRate = useSyncExternalStore(gridClock.subscribe, () => gridClock.rate);
+  /** The union of the cameras' coverage the scroller holds, and each camera's own inside it. */
+  const [gridHeld, setGridHeld] = useState<LoadedCoverage | null>(null);
+  const gridHeldRef = useRef(gridHeld);
+  useEffect(() => {
+    gridHeldRef.current = gridHeld;
+  }, [gridHeld]);
+  /**
+   * Whether a camera has footage at a moment, from the coverage the scroller holds; null where
+   * that does not say: the moment is outside what it holds, or so near now that footage
+   * recorded since it was read is not in it.
+   */
+  const footageOfCamera = useCallback((deviceId: string, atMs: number): boolean | null => {
+    if (atMs >= Date.now() - 2 * 60_000) return null;
+    const own = gridHeldRef.current?.each?.find((each) => each.deviceId === deviceId);
+    if (!own || atMs < own.fromMs || atMs >= own.toMs) return null;
+    return footageAtIn(own.value, atMs);
+  }, []);
+  const gridCameras = useMemo(
+    () =>
+      load.status === 'ready'
+        ? load.devices.map((device) => ({
+            id: device.id,
+            streams: device.streams.map((s) => s.role),
+          }))
+        : [],
+    [load],
+  );
+
   // Playback: the recorded player, driven by the address. The coverage the time scroller holds
   // is shared with it (the player's jumps over gaps) and with the control bar (HQ or not here).
   const clock = useMemo(() => new ZoneClock(), []);
@@ -234,15 +314,74 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
   /** Back to live: through the live start of the tile, with the history as it was before. */
   const goLive = () => {
     setPaused(null);
-    if (stagedId === null || addressAt === null) return;
+    // A camera that is not on this box has nothing to go back to.
+    if (addressAt === null || (opened !== null && stagedId === null)) return;
     setAddressAt(null);
-    setAnnouncement(`${openedDevice?.name ?? stagedId}: live.`);
+    setAnnouncement(
+      stagedId === null ? 'All cameras: live.' : `${openedDevice?.name ?? stagedId}: live.`,
+    );
     if (playbackPushed.current) {
       playbackPushed.current = false;
       window.history.back();
     } else {
-      window.location.replace(liveHref(stagedId));
+      window.location.replace(liveHref(stagedId ?? undefined));
     }
+  };
+
+  useEffect(() => {
+    goLiveRef.current = goLive;
+  });
+
+  /** A moment was picked on the grid's scroller or by a step: every tile plays from there. */
+  const pickGrid = (atMs: number) => {
+    const target = Math.round(atMs);
+    const here = atIn(parseRoute(window.location.hash).path);
+    setAddressAt(target);
+    if (here === null) {
+      // From live: a new step in the history, so that Back comes back to live.
+      playbackPushed.current = true;
+      playbackTouched.current = true;
+      setAnnouncement('All cameras: playback.');
+      go(liveHref(undefined, target));
+    } else {
+      window.location.replace(liveHref(undefined, target));
+    }
+  };
+
+  /** The grid's playback as the control bar sees it: the shared clock's pause, speed and steps. */
+  const gridView: PlaybackView = {
+    time: gridPosition,
+    state: clockStatus === 'pending' ? 'loading' : clockStatus === 'paused' ? 'paused' : 'playing',
+    role: 'sub',
+    paused: clockStatus === 'paused',
+    speed: clockRate,
+    note: null,
+    seek: pickGrid,
+    jump: pickGrid,
+    togglePause: () => {
+      if (gridClock.paused) gridClock.resume();
+      else gridClock.pause();
+    },
+    pause: () => {
+      gridClock.pause();
+    },
+    step: (deltaMs) => {
+      const target = gridClock.position() + deltaMs;
+      if (target >= Date.now()) goLive();
+      else pickGrid(target);
+    },
+    stepFrame: (direction) => {
+      // A frame is looked at, not played through. The cameras' frames are not the same length
+      // or on the same instants: this is the shortest step, not a frame of every tile.
+      gridClock.pause();
+      pickGrid(gridClock.position() + (direction === 'back' ? -1 : 1) * FALLBACK_FRAME_MS);
+    },
+    frameMs: () => FALLBACK_FRAME_MS,
+    setSpeed: (speed) => {
+      gridClock.setRate(speed);
+    },
+    // Every tile plays the low quality stream; there is no choice to make.
+    changeRole: () => undefined,
   };
 
   const open = (device: Device) => {
@@ -254,7 +393,9 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
     openedHere.current = true;
     playbackTouched.current = false;
     setPickedId(null);
-    go(liveHref(device.id));
+    // On the grid in Playback the camera opens in Playback at the clock's moment, on main (the
+    // one-camera view's own choice of stream).
+    go(gridMode ? liveHref(device.id, gridClock.position()) : liveHref(device.id));
   };
   /** Another camera large, from the thumbnails: the same step back to the grid as before. */
   const pickThumbnail = (device: Device) => {
@@ -411,9 +552,16 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
   return (
     <div
       ref={page}
-      className={stagedMode ? `${styles.livePage} ${styles.liveStagedPage}` : styles.livePage}
+      className={
+        stagedMode
+          ? `${styles.livePage} ${styles.liveStagedPage}`
+          : devices.length > 0
+            ? `${styles.livePage} ${styles.liveGridPage}`
+            : styles.livePage
+      }
       data-idle={idle ? '' : undefined}
       data-mode={stagedMode ? (stagedAt === null ? 'live' : 'playback') : undefined}
+      data-grid={gridMode ? 'playback' : undefined}
     >
       {!stagedMode && <SystemCards devices={devices} />}
       <div className={styles.liveMain}>
@@ -554,6 +702,17 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
                         if (stagedMode) pickThumbnail(device);
                         else open(device);
                       }}
+                      gridPlayback={{
+                        device,
+                        active: gridMode,
+                        at: gridAt,
+                        clock: gridClock,
+                        labelTime: gridLabel,
+                        footage: footageOfCamera,
+                        // Low quality in the grid; the live quality setting and the tile's own
+                        // Sub/Main switch decide (Auto is sub in the grid).
+                        wanted: gridRole,
+                      }}
                       stage={
                         staged
                           ? {
@@ -615,7 +774,42 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
             </ul>
           </LiveGridContext>
         )}
+        {gridMode && devices.length > 0 && (
+          <div className={styles.gridBar}>
+            <PlaybackControls
+              name="all cameras"
+              figure={page}
+              playback={gridView}
+              coverage={null}
+              streams={[]}
+              onQuality={noQuality}
+              announce={shared.announce}
+              fallbackAt={gridAt}
+              onLive={goLive}
+            />
+          </div>
+        )}
       </div>
+      {!stagedMode && devices.length > 0 && (
+        // The same scroller as the one-camera view, for all the cameras: its track is where at
+        // least one of them has footage, and a past time picked on it plays every tile. Beside
+        // the grid on a wide screen (after it, so that the folded column's strip stays at the
+        // grid's edge), above it on a phone.
+        <div className={styles.gridScroller}>
+          <TimeScroller
+            deviceId="all-cameras"
+            cameras={gridCameras}
+            clock={clock}
+            playback={gridMode ? { time: gridPosition, at: gridAt ?? 0 } : null}
+            onPlayAt={pickGrid}
+            onLive={goLive}
+            onCoverage={setGridHeld}
+            zoom={zoom}
+            onZoom={setZoom}
+            horizontal={horizontalScroller}
+          />
+        </div>
+      )}
     </div>
   );
 }

@@ -41,8 +41,8 @@ export interface PlaybackControlsProps {
   playback: PlaybackView;
   /** The coverage on the scale: where it says low quality only, high quality is not offered. */
   coverage: LoadedCoverage | null;
-  /** The picture's zoom. */
-  zoom: ZoomStore;
+  /** The picture's zoom; without one (the grid) there is no zoom control. */
+  zoom?: ZoomStore;
   /** The streams the camera has; both, and the control offers the choice. */
   streams: readonly StreamRole[];
   /** The viewer chose a stream. */
@@ -204,7 +204,7 @@ export function PlaybackControls({
       {/* "Download a clip" goes here. */}
       <span className={styles.stageBarEnd}>
         <ShortcutsHelp mode="playback" />
-        <ZoomControl name={name} store={zoom} announce={announce} />
+        {zoom && <ZoomControl name={name} store={zoom} announce={announce} />}
         {streams.includes('main') && streams.includes('sub') && (
           <SegmentedControl
             label="Picture quality"

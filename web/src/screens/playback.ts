@@ -93,8 +93,8 @@ export interface PlaybackView {
 }
 
 export interface UsePlaybackOptions {
-  /** The camera shown large, or null. */
-  device: Device | null;
+  /** The camera shown large (or played in the grid), or null. */
+  device: Pick<Device, 'id' | 'streams'> | null;
   /** The moment the address asks for, or null for live. */
   at: number | null;
   /** The stream the viewer wants: main is HQ. */
