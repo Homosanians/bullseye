@@ -39,8 +39,10 @@ export const RowHighlightContext = createContext<RowHighlight | null>(null);
 
 /** The small reset button after a row's label: shown only when it would change something. */
 export interface SettingReset {
-  /** The tooltip and the button's name: "Reset to default: 30 days", "Use the global value: 30 days". */
+  /** The tooltip: short, "Reset to default: 30 days". */
   text: string;
+  /** The button's name, with the setting's label: "Reset Total days to default: 30 days". Defaults to `text`. */
+  name?: string;
   onReset: () => void;
   disabled?: boolean;
 }
@@ -147,7 +149,7 @@ export function SettingRow({
           <button
             type="button"
             className={styles.reset}
-            aria-label={reset.text}
+            aria-label={reset.name ?? reset.text}
             title={reset.text}
             disabled={reset.disabled}
             data-setting-reset=""

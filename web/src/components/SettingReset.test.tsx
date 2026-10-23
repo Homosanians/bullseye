@@ -21,12 +21,16 @@ test('the reset sits on the label line, after the info tip and before the badge,
       label="Total days"
       info="How long it is kept."
       badge={<span>Labs</span>}
-      reset={{ text: 'Reset to default: 30 days', onReset }}
+      reset={{
+        text: 'Reset to default: 30 days',
+        name: 'Reset Total days to default: 30 days',
+        onReset,
+      }}
     >
       {(ids) => <input id={ids.controlId} />}
     </SettingRow>,
   );
-  const reset = screen.getByRole('button', { name: 'Reset to default: 30 days' });
+  const reset = screen.getByRole('button', { name: 'Reset Total days to default: 30 days' });
   expect(reset).toHaveAttribute('title', 'Reset to default: 30 days');
 
   const line = reset.parentElement as HTMLElement;

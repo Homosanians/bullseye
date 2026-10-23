@@ -200,8 +200,8 @@ test('a value set here shows only the link back to the default, with the default
   await save(user);
   await screen.findByText('Settings saved');
 
-  const reset = getResetButton(form, DAYS, 'Reset to default: 30 days');
-  expect(reset).toHaveAccessibleName('Reset to default: 30 days');
+  const reset = getResetButton(form, DAYS, 'Reset Total days to default: 30 days');
+  expect(reset).toHaveAccessibleName('Reset Total days to default: 30 days');
   expect(reset).toHaveAttribute('title', 'Reset to default: 30 days');
   expect(reset).toHaveTextContent('');
   expect(days).toHaveAccessibleDescription(expect.stringContaining('Set here.'));
@@ -224,7 +224,7 @@ test('a value equal to the default shows no reset, edited or stored', async () =
 
   // A different value shows it; typing the default back hides it again.
   await type(user, form, DAYS, '14');
-  expect(getResetButton(form, DAYS, 'Reset to default: 30 days')).toBeInTheDocument();
+  expect(getResetButton(form, DAYS, 'Reset Total days to default: 30 days')).toBeInTheDocument();
   await type(user, form, DAYS, '30');
   expect(resetButton(form, DAYS)).toBeNull();
 });
@@ -262,7 +262,7 @@ test('a camera override equal to the global value still offers to use the global
   const { form } = await openCamera(user, 'Gate');
 
   // The camera holds 30 and the global value is 30: the override still pins it.
-  const reset = getResetButton(form, DAYS, 'Use the global value: 30 days');
+  const reset = getResetButton(form, DAYS, 'Use the global value for Total days: 30 days');
   expect(reset).toHaveAttribute('title', 'Use the global value: 30 days');
   expect(within(form).getByRole('spinbutton', { name: DAYS })).toHaveValue(30);
 });
@@ -620,7 +620,7 @@ test('resetting one setting keeps what was typed in another', async () => {
   await screen.findByText('Settings saved');
   const post = await type(user, form, 'Post-roll', '20');
 
-  await user.click(getResetButton(form, 'Pre-roll', 'Reset to default: 5 s'));
+  await user.click(getResetButton(form, 'Pre-roll', 'Reset Pre-roll to default: 5 s'));
 
   expect(within(form).getByRole('spinbutton', { name: 'Pre-roll' })).toHaveValue(5);
   expect(post).toHaveValue(20);
@@ -1197,7 +1197,7 @@ test('in the camera panel an inherited row says nothing; an override says so and
   expect(await within(panel).findByRole('status')).toHaveTextContent(/^Saved for this camera at /);
   expect(within(panel).getByText(/1 set for this camera/)).toBeInTheDocument();
 
-  await user.click(getResetButton(form, DAYS, 'Use the global value: 30 days'));
+  await user.click(getResetButton(form, DAYS, 'Use the global value for Total days: 30 days'));
   expect(days).toHaveValue(30);
   await user.click(within(panel).getByRole('button', { name: 'Save' }));
   expect(calls).toContain(
@@ -1289,7 +1289,9 @@ test('event days on a camera: "same as total" is unset for the camera, Inherit i
     'PATCH api/v1/devices/gate/settings {"values":{"retention.event_days":null},"revision":1}',
   );
   await user.click(
-    await waitFor(() => getResetButton(form, 'Event footage', 'Use the global value: 60 days')),
+    await waitFor(() =>
+      getResetButton(form, 'Event footage', 'Use the global value for Event footage: 60 days'),
+    ),
   );
   await user.click(within(panel).getByRole('button', { name: 'Save' }));
   expect(calls).toContain(

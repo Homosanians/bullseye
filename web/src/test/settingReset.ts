@@ -1,7 +1,7 @@
 import { within } from '@testing-library/react';
 
-/** What a reset button is called: "Reset to default: 30 days", "Use the global value: 30 days". */
-export const RESET_NAME = /^(Reset to default|Use the global value)/;
+/** What a reset button is called: "Reset Total days to default: 30 days", "Use the global value for Total days: 30 days". */
+export const RESET_NAME = /^(Reset .* to default|Use the global value for )/;
 
 /** The row of a setting, found by its label (the row's label text, exactly). */
 export function settingRow(container: HTMLElement, label: string): HTMLElement {

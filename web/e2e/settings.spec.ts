@@ -3,7 +3,7 @@ import { boxOf } from './layout';
 import type { Page } from '@playwright/test';
 
 const DAYS = 'Total days';
-const RESET_DAYS = 'Reset to default: 30 days';
+const RESET_DAYS = 'Reset Total days to default: 30 days';
 const DAYS_ROW = '[data-setting-path="retention.total_days"]';
 
 /** The settings content scrolls inside `main`: it must not scroll sideways. */

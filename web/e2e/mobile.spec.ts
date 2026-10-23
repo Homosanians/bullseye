@@ -288,7 +288,7 @@ test('the reset of a setting stays on the label line, takes no height, and is a 
   const before = await boxOf(row);
 
   await row.getByRole('spinbutton', { name: 'Pre-roll' }).fill('8');
-  const reset = row.getByRole('button', { name: /^Reset to default: / });
+  const reset = row.getByRole('button', { name: /^Reset Pre-roll to default: / });
   await expect(reset).toBeVisible();
   expect((await boxOf(row)).height).toBe(before.height);
 

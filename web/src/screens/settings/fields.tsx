@@ -88,7 +88,7 @@ export function caption(
   scope: SettingsScope,
   layer: Layer,
   path: string,
-  _label: string,
+  label: string,
   format?: (value: SettingData | null) => string,
 ): Caption {
   const stored = scope.stored(path);
@@ -120,10 +120,15 @@ export function caption(
       marked: layer === 'camera' && own,
     };
   }
+  const detail = inherited === undefined ? '' : `: ${words(inherited)}`;
   const lead = layer === 'global' ? 'Reset to default' : 'Use the global value';
   return {
     reset: {
-      text: inherited === undefined ? lead : `${lead}: ${words(inherited)}`,
+      text: `${lead}${detail}`,
+      name:
+        layer === 'global'
+          ? `Reset ${label} to default${detail}`
+          : `Use the global value for ${label}${detail}`,
       disabled: scope.pending,
       onReset: () => {
         scope.reset(path);

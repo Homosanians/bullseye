@@ -110,7 +110,11 @@ export function SettingsGallery() {
                   <p>The newest days stay in full quality.</p>
                 </>
               }
-              reset={{ text: 'Reset to default: 30 days', onReset: () => undefined }}
+              reset={{
+                text: 'Reset to default: 30 days',
+                name: 'Reset High quality for fewer days to default: 30 days',
+                onReset: () => undefined,
+              }}
             >
               <Switch
                 label="High quality for fewer days"
