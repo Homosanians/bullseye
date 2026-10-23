@@ -33,7 +33,8 @@ public sealed class ServeHostTests : IDisposable
 {
     private const string MadeUpUser = "u-3e9a-made-up-viewer";
     private const string MadeUpPassword = "p-c41f-made-up-password-y";
-    private static readonly TimeSpan Soon = TimeSpan.FromSeconds(10);
+    // A cap for a wait on a condition, which returns the moment it holds. Generous, since a loaded machine can starve a test for seconds.
+    private static readonly TimeSpan Soon = TimeSpan.FromSeconds(30);
 
     private readonly TempDirectory _directory = new();
     private readonly StandInCameras _cameras = new();
@@ -55,13 +56,41 @@ public sealed class ServeHostTests : IDisposable
 
     private string IdentityFile => Path.Combine(Options.Keys, ServeHost.IdentityFileName);
 
-    private async Task<WebApplication> StartAsync(ILoggerProvider? logs = null, StandInCameras? cameras = null, Action<WebApplicationBuilder>? also = null)
+    /// <summary>Waits until the condition holds, polling cheaply, for at most <see cref="Soon"/>. False if it never did.</summary>
+    private static async Task<bool> UntilAsync(Func<bool> condition) => await UntilAsync(() => Task.FromResult(condition()));
+
+    private static async Task<bool> UntilAsync(Func<Task<bool>> condition)
+    {
+        using var cap = new CancellationTokenSource(Soon);
+        try
+        {
+            while (!await condition())
+            {
+                await Task.Delay(5, cap.Token);
+            }
+
+            return true;
+        }
+        catch (OperationCanceledException) when (cap.IsCancellationRequested)
+        {
+            return false;
+        }
+    }
+
+    // The core reads the volume into its index in the background after it starts, and answers "unavailable" to
+    // a listing until it has: so a test that lists or reports on segments starts after that, however slow the machine.
+    // A test whose volume cannot be listed (waitForIndex false) never gets there.
+    private async Task<WebApplication> StartAsync(ILoggerProvider? logs = null, StandInCameras? cameras = null, Action<WebApplicationBuilder>? also = null, bool waitForIndex = true)
     {
         WebApplication app = ServeHost.Build(
             Options,
             builder =>
             {
                 builder.Services.AddSingleton<TimeProvider>(_time);
+
+                // A roomy, empty volume of its own: what the real disk has free is no business of these tests, and a disk that
+                // cannot hold the 90 % limit makes the retention pass add an alert at a moment that depends on the machine's speed.
+                builder.Services.AddSingleton<Func<string, VolumeFigures?>>(_ => new VolumeFigures(1L << 40, 1L << 40));
                 builder.Services.AddSingleton(new MediaCoreOptions { Sessions = (cameras ?? _cameras).Sessions });
                 if (logs is not null)
                 {
@@ -72,6 +101,12 @@ public sealed class ServeHostTests : IDisposable
             },
             TextWriter.Null);
         await app.StartAsync();
+        if (waitForIndex)
+        {
+            SegmentIndex index = app.Services.GetRequiredService<SegmentIndex>();
+            Assert.True(await UntilAsync(() => index.IsComplete), "the core never finished reading the volume into its index");
+        }
+
         return app;
     }
 
@@ -121,7 +156,7 @@ public sealed class ServeHostTests : IDisposable
         using GrpcMediaCore media = Client(app);
 
         Wire.ApplyReply reply = await media.ApplyAsync(Desired(4), CancellationToken.None);
-        Assert.True(SpinWait.SpinUntil(() => _cameras.Began("gate/main") == 1, Soon));
+        Assert.True(await UntilAsync(() => _cameras.Began("gate/main") == 1));
         Wire.StatusReply status = await media.GetStatusAsync(CancellationToken.None);
 
         Assert.Equal((4L, Wire.ApplyOutcome.Applied, 1), (reply.AppliedVersion, reply.Outcome, reply.StreamsStarted));
@@ -280,7 +315,7 @@ public sealed class ServeHostTests : IDisposable
         MediaCore core = second.Services.GetRequiredService<MediaCore>();
         Assert.Equal(9, core.Configuration.Version);
         Assert.Equal("gate", Assert.Single(core.Streams).CameraId);
-        Assert.True(SpinWait.SpinUntil(() => _cameras.Began("gate/main") == 2, Soon));
+        Assert.True(await UntilAsync(() => _cameras.Began("gate/main") == 2));
         Assert.Equal((MadeUpUser, MadeUpPassword), (_cameras.Last("gate/main").Options.UserName, _cameras.Last("gate/main").Options.Password));
         Assert.Empty(second.Services.GetRequiredService<MediaControl>().Status().Alerts);
 
@@ -360,15 +395,15 @@ public sealed class ServeHostTests : IDisposable
     {
         // A volume that cannot be listed: the core's reconcile fails, and the index does not account for everything.
         var store = new FaultInjectingSegmentStore { FailWhen = static operation => operation == "list" };
-        await using WebApplication app = await StartAsync(also: builder => builder.Services.AddSingleton<ISegmentStore>(store));
+        await using WebApplication app = await StartAsync(also: builder => builder.Services.AddSingleton<ISegmentStore>(store), waitForIndex: false);
         using GrpcMediaCore media = Client(app);
         SegmentIndex index = app.Services.GetRequiredService<SegmentIndex>();
-        Assert.True(SpinWait.SpinUntil(() => store.Operations.Contains("list"), Soon));
+        Assert.True(await UntilAsync(() => store.Operations.Contains("list")));
         Assert.False(index.IsComplete);
 
         // The control plane gives a deleted camera's id out again only on an empty answer for both streams.
         await Assert.ThrowsAsync<MediaUnavailableException>(() => media.ListSegmentsAsync(new Wire.SegmentsRequest { CameraId = "gone", Role = Wire.StreamRole.Main, FromUnixMs = 0, ToUnixMs = 1_000 }, CancellationToken.None));
-        Assert.True(SpinWait.SpinUntil(() => app.Services.GetRequiredService<MediaCore>().IndexReconcileFailing, Soon));
+        Assert.True(await UntilAsync(() => app.Services.GetRequiredService<MediaCore>().IndexReconcileFailing));
         Assert.Equal("index-incomplete", Assert.Single((await media.GetStatusAsync(CancellationToken.None)).Alerts).Kind);
 
         index.AddMissing(new InMemorySegmentStore());
@@ -402,7 +437,7 @@ public sealed class ServeHostTests : IDisposable
         using GrpcMediaCore media = Client(app);
 
         Wire.ApplyReply first = await media.ApplyAsync(DesiredConfigurationBuilder.Build(1, cameras, Secret, global, layers), CancellationToken.None);
-        Assert.True(SpinWait.SpinUntil(() => _cameras.Total == 3, Soon));
+        Assert.True(await UntilAsync(() => _cameras.Total == 3));
 
         // The yard camera's login no longer opens: the next push keeps it as it runs.
         Wire.DesiredConfiguration second = DesiredConfigurationBuilder.Build(2, cameras, id => id == "yard" ? throw new SecretBoxException("made up") : Secret(id), global with { SegmentLength = TimeSpan.FromMinutes(10) }, layers);
@@ -424,7 +459,7 @@ public sealed class ServeHostTests : IDisposable
         await using WebApplication app = await StartAsync();
         using GrpcMediaCore media = Client(app);
         await media.ApplyAsync(Desired(4), CancellationToken.None);
-        Assert.True(SpinWait.SpinUntil(() => _cameras.Began("gate/main") == 1, Soon));
+        Assert.True(await UntilAsync(() => _cameras.Began("gate/main") == 1));
 
         var kept = new Wire.DesiredConfiguration { Version = 5, SegmentSeconds = 60, SpaceLimitPercent = 90, GlobalRetention = new Wire.RetentionSettings { TotalDays = 30 }, KeptCameras = { "gate" } };
         Wire.ApplyReply reply = await media.ApplyAsync(kept, CancellationToken.None);
@@ -470,7 +505,7 @@ public sealed class ServeHostTests : IDisposable
         await using WebApplication app = await StartAsync();
         using GrpcMediaCore media = Client(app);
         await media.ApplyAsync(Desired(4), CancellationToken.None);
-        Assert.True(SpinWait.SpinUntil(() => _cameras.Began("gate/main") == 1, Soon));
+        Assert.True(await UntilAsync(() => _cameras.Began("gate/main") == 1));
         MediaTicketSigner signer = Signer();
 
         using WebSocket socket = await media.OpenLiveAsync("gate", "main", signer.Issue("gate", "main", MediaTicket.UseLive, TimeSpan.FromSeconds(60)), false, CancellationToken.None);
@@ -504,10 +539,10 @@ public sealed class ServeHostTests : IDisposable
         await using WebApplication app = await StartAsync();
         using GrpcMediaCore media = Client(app);
         await media.ApplyAsync(Desired(4), CancellationToken.None);
-        Assert.True(SpinWait.SpinUntil(() => _cameras.Began("gate/main") == 1, Soon));
+        Assert.True(await UntilAsync(() => _cameras.Began("gate/main") == 1));
         var asked = new Wire.SegmentsRequest { CameraId = "gate", Role = Wire.StreamRole.Main, FromUnixMs = 0, ToUnixMs = 4_000_000_000_000 };
         Wire.Segment? open = null;
-        Assert.True(SpinWait.SpinUntil(() => (open = media.ListSegmentsAsync(asked, CancellationToken.None).GetAwaiter().GetResult().Segments.SingleOrDefault()) is { SizeBytes: > 0 }, Soon));
+        Assert.True(await UntilAsync(async () => (open = (await media.ListSegmentsAsync(asked, CancellationToken.None)).Segments.SingleOrDefault()) is { SizeBytes: > 0 }));
         MediaTicketSigner signer = Signer();
         string ticket = signer.Issue("gate", "main", MediaTicket.UseRecordings, TimeSpan.FromSeconds(60));
 
@@ -547,7 +582,7 @@ public sealed class ServeHostTests : IDisposable
         WebApplication app = await StartAsync(also: also);
         GrpcMediaCore media = Client(app);
         await media.ApplyAsync(Desired(4), CancellationToken.None);
-        Assert.True(SpinWait.SpinUntil(() => _cameras.Began("gate/main") == 1, Soon));
+        Assert.True(await UntilAsync(() => _cameras.Began("gate/main") == 1));
         WebSocket viewer = await media.OpenLiveAsync("gate", "main", Signer().Issue("gate", "main", MediaTicket.UseLive, TimeSpan.FromSeconds(60)), false, CancellationToken.None);
         Assert.Equal(WebSocketMessageType.Text, (await ReceiveAsync(viewer)).Type);
         return (app, media, viewer);
@@ -619,7 +654,20 @@ public sealed class ServeHostTests : IDisposable
 
         // The core's read is held, and the core has been told its client went: a write after this may
         // finish without a word, so only the core asking for itself stops the next read.
-        CancellationToken held = await file.Holding.WaitAsync(Soon);
+        // On a loaded machine the core can be told its client went while it is still writing what it read, and then it
+        // stops without starting another read at all: reading has stopped, which is what is asked, so that ending is a pass too.
+        Task<bool> letGo = UntilAsync(() => file.Disposed);
+        Task first = await Task.WhenAny(file.Holding, letGo);
+        if (first == letGo)
+        {
+            Assert.True(await letGo, "the file was never let go");
+            Assert.True(file.BytesRead < file.Length, $"all {file.BytesRead} bytes were read for a client that took 64 KiB");
+            Assert.True(!logs.Lines.Any(line => line.Level >= LogLevel.Error), string.Join(" / ", logs.Lines.Where(line => line.Level >= LogLevel.Error)));
+            await app.StopAsync();
+            return;
+        }
+
+        CancellationToken held = await file.Holding;
         var told = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         using (held.Register(() => told.TrySetResult()))
         {
@@ -629,7 +677,7 @@ public sealed class ServeHostTests : IDisposable
         long beforeRelease = file.BytesRead;
         file.Release();
 
-        Assert.True(SpinWait.SpinUntil(() => file.Disposed, Soon), "the file was never let go");
+        Assert.True(await UntilAsync(() => file.Disposed), "the file was never let go");
         Assert.True(file.ReadsAfterRelease == 0, $"{file.ReadsAfterRelease} reads ({file.BytesRead - beforeRelease} bytes) were started after the client had gone");
         Assert.True(!logs.Lines.Any(line => line.Level >= LogLevel.Error), string.Join(" / ", logs.Lines.Where(line => line.Level >= LogLevel.Error)));
         await app.StopAsync();

@@ -67,7 +67,7 @@ internal sealed class ManualTimeProvider(DateTimeOffset start) : TimeProvider
                 return;
             }
 
-            await changed.WaitAsync(TimeSpan.FromSeconds(10));
+            await changed.WaitAsync(TimeSpan.FromSeconds(30));
         }
     }
 
@@ -132,7 +132,7 @@ internal sealed class ManualTimeProvider(DateTimeOffset start) : TimeProvider
     /// code is actually waiting, without sleeping.
     /// </summary>
     public async Task<TimeSpan> NextDelayAsync() =>
-        await _armed.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10));
+        await _armed.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(30));
 
     public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
     {
