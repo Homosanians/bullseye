@@ -28,6 +28,14 @@ public readonly record struct LiveMessage(bool IsText, ReadOnlyMemory<byte> Payl
 /// without catching up; while nothing is sent, <see cref="Alive"/> tells it the connection is fine.
 /// The recorder is not affected: it writes real durations.
 /// </para>
+/// <para>
+/// Task 73, re-anchors: where the timeline set a frame's time from the clock (<see cref="AccessUnit.TimelineBroke"/>:
+/// the camera's timestamps jumped, or a clock-rate correction began) and that put it more than two frame lengths after
+/// the frame before, the viewer's time is not stepped: the frame goes one ordinary frame length after the one before,
+/// and the viewer is told where its time zero now is on the server's clock (<c>{"type":"shift","startMs":…}</c>), so the
+/// two streams of a camera still line up. A pause of the camera that the timeline counted (no re-anchor) stays a long
+/// frame, as above. The recording keeps the timeline's times.
+/// </para>
 /// The viewer's timeline starts at zero at its first frame. The description says where that is
 /// on the server's clock (<c>startMs</c>, Unix milliseconds of the unified timeline), so that a
 /// browser holding two streams of one camera, each joined at its own keyframe, can tell which
@@ -57,6 +65,14 @@ public sealed class LiveFragmenter
     private readonly KeyframeWait _keyframe;
     private FragmentedMp4Writer? _writer;
     private AccessUnit? _held;
+
+    // Task 73: the input time of the newest frame, the viewer's time zero (input ticks), what has been taken out of the
+    // timeline at re-anchors so far, and the length of an ordinary frame (the last ordinary step).
+    private long _lastInput;
+    private long _startTicks;
+    private long _shift;
+    private long _pace = MediaTime.ClockRate / 25;
+    private const long MaxPace = MediaTime.ClockRate / 2;
 
     /// <summary>
     /// For a stream whose first keyframe carries its parameter sets, which are then the
@@ -153,13 +169,52 @@ public sealed class LiveFragmenter
                 $"{{\"type\":\"init\",\"codec\":\"{configuration.CodecString}\",\"width\":{configuration.Width},\"height\":{configuration.Height},\"startMs\":{startMs:0.###}{backlog}{clock}{keyframe}}}");
             _writer = writer;
             _held = unit;
+            _lastInput = unit.Time.Ticks;
+            _startTicks = unit.Time.Ticks;
             return [new LiveMessage(true, Encoding.UTF8.GetBytes(description)), new LiveMessage(false, writer.CreateInitSegment())];
         }
 
+        // Task 73: where the timeline re-anchored to the clock (the camera's timestamps jumped, or a clock-rate correction
+        // began), the step from the frame before is the timeline's, not a length the picture had. This viewer's time goes
+        // on one frame length after the frame before, and the viewer is told where its time zero now is on the server's
+        // clock, so that the two streams of a camera still line up. The recording is not touched.
+        // A re-anchor never steps back: StreamTimeline anchors a jump, a restart or a retime at no earlier than one tick
+        // after the newest time it has handed out (its `_latest`), so a frame with TimelineBroke is later than every
+        // frame before it, and `step` is positive for it (LiveBurstReplayTests). A frame that is
+        // not TimelineBroke keeps whatever step it had, as before Task 73.
+        long inputTicks = unit.Time.Ticks;
+        long step = inputTicks - _lastInput;
+        long shiftBefore = _shift;
+        if (unit.TimelineBroke && step > 2 * _pace)
+        {
+            _shift += step - _pace;
+        }
+        else if (!unit.TimelineBroke && step > 0 && step <= MaxPace)
+        {
+            _pace = step;
+        }
+
+        _lastInput = inputTicks;
+        AccessUnit shown = _shift == 0 ? unit : unit with { Time = new MediaTime(inputTicks - _shift) };
+
         // The frame before lasts until this one. The writer refuses a time that is not after it,
         // or too long after it, and is unchanged when it does.
-        ReadOnlyMemory<byte> fragment = _writer.WriteFragment([_held!], unit.Time, allowDeltaStart: true);
-        _held = unit;
-        return [new LiveMessage(false, fragment)];
+        ReadOnlyMemory<byte> fragment = _writer.WriteFragment([_held!], shown.Time, allowDeltaStart: true);
+        _held = shown;
+        var messages = new List<LiveMessage>(2) { new(false, fragment) };
+        if (_shift != shiftBefore)
+        {
+            messages.Add(Shift(_startTicks + _shift));
+        }
+
+        return messages;
     }
+
+    /// <summary>
+    /// The viewer's time zero is now this far on the server's clock (Unix milliseconds, as <c>startMs</c> in the
+    /// description): a text message, <c>{"type":"shift","startMs":…}</c>, after the fragment of the frame before the
+    /// re-anchor and before the first fragment after it.
+    /// </summary>
+    private static LiveMessage Shift(long startTicks) =>
+        new(true, Encoding.UTF8.GetBytes(string.Create(CultureInfo.InvariantCulture, $"{{\"type\":\"shift\",\"startMs\":{startTicks / TicksPerMillisecond:0.###}}}")));
 }

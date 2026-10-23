@@ -44,4 +44,17 @@ The colours, sizes and spacing come from one file, `design-system/tokens.css`, a
 
 So a change to the tokens is made in `design-system/`, followed by `npm run tokens:sync`, and both files go into the same commit.
 
+## The live socket
+
+The live picture is one WebSocket per stream. Binary messages are fragmented MP4: an init segment first, then one fragment per frame. Text messages are JSON objects with a `type`:
+
+| `type` | Fields | Meaning |
+| --- | --- | --- |
+| `init` | `codec`, `width`, `height`, `startMs`, and optionally the burst and clock fields | The first message. `startMs` is where time zero of the stream's media timeline is on the server's clock, in Unix milliseconds. |
+| `clock` | `cameraOffsetMs` | How far the camera's own clock is from the server's, for this connection. Sent when it becomes known or moves. |
+| `alive` | none | Sent about once a second while the camera sends no frame, so the browser can tell a quiet camera from a dead connection. |
+| `shift` | `startMs` | The camera's timeline was set from the clock again (its timestamps jumped). The server keeps the stream's media time continuous and says where time zero is now: frames after the message are at `startMs` plus their media time, frames before it keep the zero they had. |
+
+A client ignores a text message whose `type` it does not know, and a field it does not know. That is how this socket is versioned: a new message type or field never breaks an older page.
+
 `web/README.md` in the repository has more detail: the layout of the source, the API client and the build flags.

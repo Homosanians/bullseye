@@ -414,7 +414,8 @@ public sealed class RtspMediaReceiver : IDisposable
         // while waiting for a keyframe do not, so a stream that never sends one ends with a timeout.
         _watchdog.PacketReceived();
         Interlocked.Increment(ref _videoFrames);
-        Deliver(_callbacks.Video, unit.Unit, nameof(RtspStreamCallbacks.Video));
+        AccessUnit delivered = unit.Sample.Jumped || unit.Sample.Retimed ? unit.Unit with { TimelineBroke = true } : unit.Unit;
+        Deliver(_callbacks.Video, delivered, nameof(RtspStreamCallbacks.Video));
     }
 
     private void ReceiveAudio(AudioTrackDescription description, ReadOnlySpan<byte> data)

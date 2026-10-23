@@ -172,6 +172,21 @@ function parseClock(data: unknown): number | null {
   }
 }
 
+/**
+ * The server's `{"type":"shift","startMs":…}` (Task 73): the camera's timeline was set from the clock again
+ * (its timestamps jumped), the server kept this viewer's time continuous, and says where time zero of the media
+ * timeline is on its clock now. Null for anything else.
+ */
+function parseShift(data: unknown): number | null {
+  if (typeof data !== 'string') return null;
+  try {
+    const parsed = JSON.parse(data) as { type?: unknown; startMs?: unknown } | null;
+    return parsed?.type === 'shift' ? finite(parsed.startMs) : null;
+  } catch {
+    return null;
+  }
+}
+
 /** True for the server's message that the connection is alive though the camera sends no frame. */
 function isAlive(data: unknown): boolean {
   if (typeof data !== 'string') return false;
@@ -215,6 +230,8 @@ export interface LiveStreamOptions {
   onData: (bytes: ArrayBuffer) => void;
   /** The camera's clock moved, or became known, for this connection (see `LiveInit.cameraOffsetMs`). */
   onClock?: (cameraOffsetMs: number) => void;
+  /** Time zero of the media timeline moved on the server's clock (see `parseShift`): the new `startMs`. */
+  onShift?: (startMs: number) => void;
   /** Called when the state or its detail changes, not at every attempt. */
   onState: (state: LiveState, detail?: string) => void;
   /**
@@ -350,7 +367,12 @@ export class LiveStream {
           return;
         }
         const offset = parseClock(event.data);
-        if (offset !== null) this.options.onClock?.(offset);
+        if (offset !== null) {
+          this.options.onClock?.(offset);
+          return;
+        }
+        const shifted = parseShift(event.data);
+        if (shifted !== null) this.options.onShift?.(shifted);
         return;
       }
       binaryMessages += 1;
