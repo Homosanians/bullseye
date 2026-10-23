@@ -54,6 +54,9 @@ export function columnsFor(count: number): number {
 /** A seek that has not landed after this long is not waited for when another camera is picked. */
 const PENDING_SEEK_MS = 5000;
 
+/** A picture this near its target (either side) has landed. */
+const SEEK_LANDED_MS = 1000;
+
 const noQuality = () => undefined;
 /** The grid in Playback holds no frame: it has no preview. */
 const NO_HOLD = new PictureHold();
@@ -110,16 +113,23 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
   /** True when this screen added the address of the Playback to the history: Back leads to live. */
   const playbackPushed = useRef(false);
   /** The target of the last seek written to the address, and when: until the picture lands on it. */
-  const pendingSeek = useRef<{ at: number; stamp: number } | null>(null);
+  const pendingSeek = useRef<{ at: number; stamp: number; fresh: boolean } | null>(null);
   /** The target of a seek the picture has not reached (`shown` is the time it still shows), else null. */
   const pendingTarget = useCallback((shown: number | null): number | null => {
     const seeking = pendingSeek.current;
     return seeking !== null &&
       Date.now() - seeking.stamp < PENDING_SEEK_MS &&
-      (shown === null || shown < seeking.at)
+      (shown === null || Math.abs(shown - seeking.at) > SEEK_LANDED_MS)
       ? seeking.at
       : null;
   }, []);
+  // The address changed from anywhere but a seek of this screen (Back, forward, a link): what
+  // was waited for is no longer the viewer's place.
+  useEffect(() => {
+    if (pendingSeek.current !== null && pendingSeek.current.at !== pathAt) {
+      pendingSeek.current = null;
+    }
+  }, [pathAt]);
   /** True once Playback was entered from live since the view was opened from the grid. */
   const playbackTouched = useRef(false);
   const grid = useRef<HTMLUListElement>(null);
@@ -303,7 +313,12 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
       if (stagedId === null) return;
       const here = atIn(parseRoute(window.location.hash).path);
       setAddressAt(atMs);
-      pendingSeek.current = { at: atMs, stamp: Date.now() };
+      // `fresh`: the player sets its time to the target in the same call; that is not a landing.
+      const made = { at: atMs, stamp: Date.now(), fresh: true };
+      pendingSeek.current = made;
+      queueMicrotask(() => {
+        made.fresh = false;
+      });
       setPaused(null);
       if (here === null) {
         // From live: a new step in the history, so that Back comes back to live.
@@ -316,6 +331,21 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
       }
     },
   });
+  // The picture lands on the target of a seek: from then on the picture's own time is the place.
+  useEffect(() => {
+    const time = playback.time;
+    return time.subscribe(() => {
+      const seeking = pendingSeek.current;
+      if (
+        seeking !== null &&
+        !seeking.fresh &&
+        time.value !== null &&
+        Math.abs(time.value - seeking.at) <= SEEK_LANDED_MS
+      ) {
+        pendingSeek.current = null;
+      }
+    });
+  }, [playback.time]);
   const neighbours = useNeighbours({
     time: playback.time,
     fallbackAt: addressAt,
@@ -334,6 +364,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
   /** Back to live: through the live start of the tile, with the history as it was before. */
   const goLive = () => {
     setPaused(null);
+    pendingSeek.current = null;
     // A camera that is not on this box has nothing to go back to.
     if (addressAt === null || (opened !== null && stagedId === null)) return;
     setAddressAt(null);
@@ -465,6 +496,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
     playbackPushed.current = false;
     playbackTouched.current = true;
     setPaused(null);
+    pendingSeek.current = null;
     // The camera left keeps the moment it had reached in its own entry (no event: the screen is
     // not to seek again), so that Back comes to it there.
     window.history.replaceState(window.history.state, '', liveHref(stagedId, moment));
