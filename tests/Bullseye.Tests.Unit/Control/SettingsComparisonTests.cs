@@ -45,6 +45,7 @@ public class SettingsComparisonTests
         [SettingPaths.LiveQuality] = s => s with { LiveQuality = LiveQuality.Low },
         [SettingPaths.LiveLabels] = s => s with { LiveLabels = LiveLabels.Off },
         [SettingPaths.DimWhenCatchingUp] = s => s with { DimWhenCatchingUp = true },
+        [SettingPaths.ThumbnailsFollowPlayback] = s => s with { ThumbnailsFollowPlayback = false },
         [SettingPaths.LiveFit] = s => s with { LiveFit = PictureFit.Cover },
         [SettingPaths.PtzReturnHomeAfter] = s => s with { PtzReturnHomeAfter = TimeSpan.FromSeconds(42) },
         [SettingPaths.Timestamps] = s => s with { Timestamps = CameraTimestamps.Camera },

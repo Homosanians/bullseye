@@ -178,6 +178,7 @@ public static class SettingsValidator
         check.Level(SettingCatalog.LiveLabels, layer.LiveLabels is not null);
         check.Defined(SettingPaths.LiveLabels, layer.LiveLabels);
         check.Level(SettingCatalog.DimWhenCatchingUp, layer.DimWhenCatchingUp is not null);
+        check.Level(SettingCatalog.ThumbnailsFollowPlayback, layer.ThumbnailsFollowPlayback is not null);
         check.Level(SettingCatalog.LiveFit, layer.LiveFit is not null);
         check.Defined(SettingPaths.LiveFit, layer.LiveFit);
         check.Level(SettingCatalog.Timestamps, layer.Timestamps is not null);

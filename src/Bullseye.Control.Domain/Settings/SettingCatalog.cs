@@ -54,6 +54,7 @@ public static class SettingPaths
     public const string LiveQuality = "liveview.quality";
     public const string LiveLabels = "liveview.labels";
     public const string DimWhenCatchingUp = "liveview.dim_when_catching_up";
+    public const string ThumbnailsFollowPlayback = "liveview.thumbnails_follow_playback";
     public const string LiveFit = "liveview.fit";
     public const string PtzReturnHomeAfter = "ptz.return_home_after";
     public const string Timestamps = "cameras.timestamps";
@@ -188,6 +189,9 @@ public static class SettingCatalog
     public static SettingInfo DimWhenCatchingUp { get; } = new(
         SettingPaths.DimWhenCatchingUp, GlobalOnly, "on/off", "Dim the picture while a live picture is catching up or holding a frame; when off only the status label says so.");
 
+    public static SettingInfo ThumbnailsFollowPlayback { get; } = new(
+        SettingPaths.ThumbnailsFollowPlayback, GlobalOnly, "on/off", "While the large view plays a recording, the small pictures beside it play the same moment of their own cameras; when off they stay live.");
+
     public static SettingInfo LiveFit { get; } = new(
         SettingPaths.LiveFit, GlobalAndCamera, "fit", "How a picture fills its frame: contain (the whole picture, with bars), cover (fills the frame, cropped) or stretch (fills the frame, distorted).");
     public static SettingInfo PtzReturnHomeAfter { get; } = new(
@@ -250,6 +254,7 @@ public static class SettingCatalog
         LiveQuality,
         LiveLabels,
         DimWhenCatchingUp,
+        ThumbnailsFollowPlayback,
         LiveFit,
         PtzReturnHomeAfter,
         Timestamps,
