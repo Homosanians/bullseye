@@ -28,12 +28,7 @@ import { NumberField } from '../components/NumberField';
 import { RadioGroup } from '../components/Radio';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { Select } from '../components/Select';
-import {
-  SettingGroup,
-  SettingRow,
-  SettingSource,
-  SettingSubheading,
-} from '../components/SettingRow';
+import { SettingGroup, SettingNote, SettingRow, SettingSubheading } from '../components/SettingRow';
 import { Severity } from '../components/Severity';
 import { KeyValueList, SidePanel } from '../components/SidePanel';
 import { Slider } from '../components/Slider';
@@ -115,7 +110,11 @@ export function SettingsGallery() {
                   <p>The newest days stay in full quality.</p>
                 </>
               }
-              note={<SettingSource text="Set here" onReset={() => undefined} resetLabel="Reset" />}
+              reset={{
+                text: 'Reset to default: 30 days',
+                name: 'Reset High quality for fewer days to default: 30 days',
+                onReset: () => undefined,
+              }}
             >
               <Switch
                 label="High quality for fewer days"
@@ -125,7 +124,7 @@ export function SettingsGallery() {
               />
             </SettingRow>
             {tiered && (
-              <SettingRow label="High-quality days" note={<SettingSource text="Default" />}>
+              <SettingRow label="High-quality days">
                 {(ids) => (
                   <NumberField
                     id={ids.controlId}
@@ -192,6 +191,9 @@ export function SettingsGallery() {
             </SettingRow>
           </SettingGroup>
         </TabPanel>
+        <SettingNote>
+          A setting note: secondary text between cards, spaced by the page&apos;s one gap.
+        </SettingNote>
 
         <Callout action={<Button variant="link">Open storage</Button>}>
           The space limit holds about 41 days of footage.

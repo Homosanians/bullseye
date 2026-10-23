@@ -1,19 +1,15 @@
 /* The settings area (Task 42). Layout and rows come from the components; this is the glue. */
 
-.tabStack {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
-}
-
+/*
+ * The stack: every card and note of a settings page sits in one, and the gap between them is one
+ * token, --space-4, everywhere (the page, a tab, a form, a camera's panel).
+ */
+.stack,
+.tabStack,
 .form {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
-}
-
-.form > * + :global(section) {
-  margin-top: var(--space-2);
+  gap: var(--space-4);
 }
 
 .loading {
@@ -190,10 +186,6 @@
   overflow-x: auto;
 }
 
-.below {
-  margin-top: var(--space-3);
-}
-
 .panelSection + .panelSection {
   margin-top: var(--space-4);
 }
@@ -235,12 +227,6 @@
   color: var(--color-text-success);
 }
 
-/* The summary line at the top of a camera's settings. */
-.summary {
-  margin: 0 0 var(--space-3);
-  color: var(--color-text-tertiary-small);
-}
-
 /* The plain value of a setting that cannot be changed here. */
 .fixedValue {
   color: var(--color-text-secondary);
@@ -258,7 +244,9 @@
 
 /* The section's page: no box of its own while shown; hidden while the search shows. */
 .page:not([hidden]) {
-  display: contents;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
 }
 
 .results {
@@ -446,20 +434,6 @@
   margin: var(--space-1) 0 0;
   color: var(--color-text-secondary);
   font-size: var(--font-size-sm);
-}
-
-.retentionNote {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  margin: 0;
-  padding: var(--space-3) 0 var(--space-2);
-  color: var(--color-text-tertiary-small);
-  font-size: var(--font-size-sm);
-}
-
-.retentionNote svg {
-  flex: none;
 }
 
 .historyTable {

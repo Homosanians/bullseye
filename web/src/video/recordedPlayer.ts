@@ -77,7 +77,30 @@ export type PlaybackNote =
 /** A <video> as the player of recordings uses it. */
 export interface RecordedVideo extends VideoLike {
   readonly paused: boolean;
+  /** Seeks to the nearest keyframe, fast; some browsers (Safari, Firefox) have it. */
+  fastSeek?: (time: number) => void;
 }
+
+/**
+ * Where a preview of the picture at `seconds` lands: the start of the group of pictures that
+ * holds it (the last keyframe at or before it), which the picture shows without decoding forward.
+ * Without a keyframe known before it, the moment itself.
+ */
+export function snapToKeyframe(keyframes: readonly number[], seconds: number): number {
+  let best: number | null = null;
+  for (const time of keyframes) {
+    if (time <= seconds && (best === null || time > best)) best = time;
+  }
+  return best ?? seconds;
+}
+
+/**
+ * A preview seek in the buffer is done when the video says so, or after this long: less than a
+ * slow seek (previewSeeker.ts), so that a video that does not say it is not taken for a slow one.
+ */
+export const PREVIEW_SEEKED_TIMEOUT_MS = 250;
+/** The length of a group of pictures taken when the run has not seen one yet. */
+const DEFAULT_KEYFRAME_SECONDS = 2;
 
 /** A request for a file failed with this HTTP status. */
 export class RecordingFetchError extends Error {
@@ -128,6 +151,17 @@ export interface RecordedPlayerOptions {
   onNote?: (note: PlaybackNote) => void;
   /** The server answered 401: the session ended. */
   onSessionLost?: () => void;
+  /**
+   * A preview that has to fetch another file tears the media source down, and the picture with
+   * it: this is told to hold the last frame (`true`, before it goes) until the new source has
+   * its first picture (`false`).
+   */
+  holdPicture?: (on: boolean) => void;
+  /**
+   * The player replaces one whose last frame the tile holds (`holdPicture(true)` was told): it
+   * lets that frame go with its own first picture.
+   */
+  holdingPicture?: boolean;
   /** Other byte limits than BUFFER_BUDGET_BYTES and MAX_IN_HAND_BYTES, for tests. */
   limits?: { bufferBytes?: number; inHandBytes?: number };
 }
@@ -316,6 +350,8 @@ interface Run {
   inBuffer: { startS: number; bytes: number }[];
   /** A read that waits for the pieces in hand to go into the buffer. */
   drained: (() => void)[];
+  /** A preview stopped reading after the first pictures: this run holds no more than those. */
+  capped: boolean;
 }
 
 const bytesOf = (items: readonly { bytes: number }[]) =>
@@ -330,9 +366,17 @@ export class RecordedPlayer {
   /** Held by `hold`: paused, but not by the viewer. */
   private held = false;
   private suspended: { timeMs: number } | null = null;
+  /** A preview has handed the last frame to `holdPicture` and waits for the new source to show one. */
+  private previewHeld = false;
+  /** Showing a preview: only the first pictures of a file are fetched. */
+  private previewing = false;
+  /** The moment the last preview asked for. */
+  private lastPreviewMs: number | null = null;
   private rate = 1;
 
-  constructor(private readonly options: RecordedPlayerOptions) {}
+  constructor(private readonly options: RecordedPlayerOptions) {
+    this.previewHeld = options.holdingPicture === true;
+  }
 
   private budget(): number {
     return this.options.limits?.bufferBytes ?? BUFFER_BUDGET_BYTES;
@@ -355,9 +399,19 @@ export class RecordedPlayer {
   async seek(timeMs: number): Promise<void> {
     this.suspended = null;
     this.held = false;
+    this.previewing = false;
+    this.lastPreviewMs = null;
     const run = this.run;
     // Only a run that is still going: after a failure its timer is gone, and a new run starts.
-    if (run && run.timer !== null && this.mse && !this.mse.failed && this.inBuffer(run, timeMs)) {
+    // (A run that a preview cut short has only its first pictures: it is fetched again.)
+    if (
+      run &&
+      run.timer !== null &&
+      !run.capped &&
+      this.mse &&
+      !this.mse.failed &&
+      this.inBuffer(run, timeMs)
+    ) {
       this.options.video.currentTime = (timeMs - run.originMs) / 1000;
       run.ended = false;
       run.polls = 0;
@@ -368,6 +422,56 @@ export class RecordedPlayer {
       return;
     }
     await this.fullSeek(timeMs);
+  }
+
+  /**
+   * Shows the picture near `timeMs` without playing: a preview while the viewer drags the time
+   * scroller's handle. The picture is paused (not the viewer's pause: the next `seek` plays again
+   * unless they had paused) and lands on a keyframe, which is cheap: `fastSeek` where the browser
+   * has it, else the keyframe the buffer knows. A moment outside the buffer fetches its file as a
+   * seek does, the last frame held meanwhile (`holdPicture`). Settles when the picture is there.
+   */
+  async previewSeek(timeMs: number): Promise<void> {
+    this.suspended = null;
+    this.held = true;
+    this.previewing = true;
+    const video = this.options.video;
+    video.pause();
+    const run = this.run;
+    // The same group of pictures as the last preview is on screen already: nothing to fetch or move.
+    const interval = (run?.pieceSeconds || DEFAULT_KEYFRAME_SECONDS) * 1000;
+    if (this.lastPreviewMs !== null && Math.abs(timeMs - this.lastPreviewMs) < interval) return;
+    this.lastPreviewMs = timeMs;
+    if (run && run.timer !== null && this.mse && !this.mse.failed && this.inBuffer(run, timeMs)) {
+      const seconds = snapToKeyframe(run.keyframes, (timeMs - run.originMs) / 1000);
+      if (Math.abs(video.currentTime - seconds) < 1e-3) return;
+      const landed = new Promise<void>((resolve) => {
+        const done = () => {
+          clearTimeout(timer);
+          video.removeEventListener('seeked', done);
+          resolve();
+        };
+        const timer = setTimeout(done, PREVIEW_SEEKED_TIMEOUT_MS);
+        video.addEventListener('seeked', done);
+      });
+      if (typeof video.fastSeek === 'function') video.fastSeek(seconds);
+      else video.currentTime = seconds;
+      this.options.onTime(run.originMs + seconds * 1000);
+      await landed;
+      return;
+    }
+    if (!this.previewHeld && this.run) {
+      this.previewHeld = true;
+      this.options.holdPicture?.(true);
+    }
+    await this.fullSeek(timeMs);
+  }
+
+  /** Lets go of the held frame, now that a picture of the new source is up (or the player ends). */
+  private releasePicture(): void {
+    if (!this.previewHeld) return;
+    this.previewHeld = false;
+    this.options.holdPicture?.(false);
   }
 
   pause(): void {
@@ -389,6 +493,7 @@ export class RecordedPlayer {
   resume(): void {
     this.userPaused = false;
     this.held = false;
+    this.previewing = false;
     if (this.suspended) {
       void this.seek(this.suspended.timeMs);
       return;
@@ -422,7 +527,10 @@ export class RecordedPlayer {
   /** Stops for good: aborts every request, removes every timer, releases the media source. */
   stop(): void {
     this.suspended = null;
+    this.previewing = false;
+    this.lastPreviewMs = null;
     this.end();
+    this.releasePicture();
   }
 
   private end(): void {
@@ -548,6 +656,7 @@ export class RecordedPlayer {
         pieceSeconds: 0,
         inBuffer: [],
         drained: [],
+        capped: false,
       };
       this.run = run;
       this.mse = new MsePlayer(this.options.video, Source, {
@@ -581,6 +690,7 @@ export class RecordedPlayer {
     this.release(run);
     run.said = 'failed';
     this.options.onState('failed', detail);
+    this.releasePicture();
     run.settle();
   }
 
@@ -635,7 +745,7 @@ export class RecordedPlayer {
 
   /** Starts reading the next file when what is in hand runs short. */
   private fill(run: Run): void {
-    if (this.isOver(run) || run.loading || run.ended || run.queue.length > 0) return;
+    if (this.isOver(run) || run.loading || run.ended || run.queue.length > 0 || run.capped) return;
     if (Date.now() < run.idleUntil) return;
     if (run.targetS === null) {
       const ranges = this.mse?.buffered;
@@ -647,6 +757,10 @@ export class RecordedPlayer {
       (result) => {
         run.loading = false;
         if (this.isOver(run)) return;
+        if (result === 'capped') {
+          this.pump(run);
+          return;
+        }
         if (result === 'read' || result === 'skipped') {
           run.polls = 0;
           run.idleUntil = 0;
@@ -696,7 +810,7 @@ export class RecordedPlayer {
    * Reads the next file, or what is new of the one being written, into pieces. Says what it
    * did: read bytes, skipped a file that was gone, found nothing new yet, or reached the end.
    */
-  private async load(run: Run): Promise<'read' | 'skipped' | 'none' | 'end'> {
+  private async load(run: Run): Promise<'read' | 'skipped' | 'none' | 'end' | 'capped'> {
     const current = () => {
       if (this.isOver(run) || run.id !== this.runs) throw new Superseded();
     };
@@ -767,6 +881,12 @@ export class RecordedPlayer {
       const chunk = await stream.read();
       current();
       if (chunk === null) break;
+      // A preview shows the first picture and no more: the rest of the file is not read (the
+      // request ends with the run).
+      if (this.previewing && run.targetS === null && run.queue.length === 0 && !run.appending) {
+        run.capped = true;
+        return 'capped';
+      }
       read += chunk.length;
       for (const bytes of splitter.push(chunk)) {
         if (first) {
@@ -897,6 +1017,7 @@ export class RecordedPlayer {
     const atMs = run.originMs + targetS * 1000;
     this.options.video.currentTime = targetS;
     this.options.onTime(Math.max(run.askedMs, atMs));
+    this.releasePicture();
     if (!this.userPaused && !this.held) this.play();
     this.say(run, this.userPaused ? 'paused' : 'playing', true);
     run.settle();

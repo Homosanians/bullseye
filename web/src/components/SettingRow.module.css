@@ -72,16 +72,46 @@
   color: var(--color-text-tertiary-small);
 }
 
-.source {
+/*
+ * The reset: a 20 px rotate-ccw button on the label line, after the (i) tip. It adds no height
+ * (a negative block margin cancels the box beyond the text line), and its touch target is 44 px
+ * on a coarse pointer, drawn by a pseudo-element so the row does not grow.
+ */
+.reset {
+  position: relative;
   display: inline-flex;
+  flex: none;
   align-items: center;
-  gap: var(--space-2);
+  justify-content: center;
+  width: var(--size-icon);
+  height: var(--size-icon);
+  margin-block: calc(-1 * var(--space-1));
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-round);
+  background: none;
+  color: var(--color-text-tertiary-small);
+  cursor: pointer;
 }
 
-.reset {
-  gap: var(--space-0-5);
-  font-size: var(--font-size-sm);
-  line-height: var(--line-height-sm);
+.reset:hover:not(:disabled) {
+  color: var(--color-accent);
+}
+
+.reset:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+@media (pointer: coarse) {
+  .reset::after {
+    content: '';
+    position: absolute;
+    inset: 50% auto auto 50%;
+    width: var(--size-control);
+    height: var(--size-control);
+    transform: translate(-50%, -50%);
+  }
 }
 
 /*
@@ -138,10 +168,6 @@
   background: var(--color-surface-raised);
 }
 
-.group + .group {
-  margin-top: var(--space-4);
-}
-
 .plain {
   padding: 0;
   border: 0;
@@ -186,4 +212,25 @@
   .group:not(.plain) {
     padding: var(--space-1) var(--space-4);
   }
+}
+
+/* ---------- Note ---------- */
+
+.settingNote {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin: 0;
+  color: var(--color-text-tertiary-small);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+}
+
+.settingNote svg {
+  flex: none;
+}
+
+/* Inside a card, between its rows: the card's own rhythm. */
+.group .settingNote {
+  padding: var(--space-3) 0 var(--space-2);
 }

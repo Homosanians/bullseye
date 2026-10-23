@@ -95,7 +95,7 @@ test('in Playback the pill says Back to live, and pressing it goes live; in live
   expect(slider().getAttribute('aria-valuetext')).toMatch(/^Live, /);
 });
 
-test('while a pointer drags the marker follows it, and on release the picture seeks once', () => {
+test('while the handle is dragged the marker follows the pointer, and on release the picture seeks once', () => {
   measure();
   const time = new TimeCell();
   const at = NOW - 10 * MINUTE;
@@ -105,8 +105,8 @@ test('while a pointer drags the marker follows it, and on release the picture se
   // 600 pixels are an hour: 6 seconds a pixel, 12 pixels of room at the top.
   const y = (minutesAgo: number) => 12 + (minutesAgo * MINUTE) / 6000;
 
-  fireEvent.pointerDown(scale, { pointerId: 1, clientY: y(20) });
-  expect(slider()).toHaveAttribute('aria-valuenow', String(NOW - 20 * MINUTE));
+  // The handle is the playhead, ten minutes ago: taken there, it follows the pointer.
+  fireEvent.pointerDown(scale, { pointerId: 1, clientY: y(10) });
   fireEvent.pointerMove(scale, { pointerId: 1, clientY: y(25) });
   expect(slider()).toHaveAttribute('aria-valuenow', String(NOW - 25 * MINUTE));
   // The picture goes on meanwhile; the marker is where the pointer is.
@@ -482,7 +482,7 @@ test('on its side a tap picks the moment under the finger, the right end being n
   expect(onPlayAt).toHaveBeenCalledWith(NOW - 30 * MINUTE);
 });
 
-test('on its side a drag scrubs and the picture seeks once, on release', () => {
+test('on its side a drag of the handle scrubs and the picture seeks once, on release', () => {
   measureAlong();
   const time = new TimeCell();
   const at = NOW - 10 * MINUTE;
@@ -491,7 +491,7 @@ test('on its side a drag scrubs and the picture seeks once, on release', () => {
   const scale = slider();
   const x = (minutesAgo: number) => 672 - 36 - (minutesAgo * MINUTE) / 6000;
 
-  fireEvent.pointerDown(scale, { pointerId: 1, clientX: x(20) });
+  fireEvent.pointerDown(scale, { pointerId: 1, clientX: x(10) });
   fireEvent.pointerMove(scale, { pointerId: 1, clientX: x(25) });
   expect(slider()).toHaveAttribute('aria-valuenow', String(NOW - 25 * MINUTE));
   expect(onPlayAt).not.toHaveBeenCalled();
