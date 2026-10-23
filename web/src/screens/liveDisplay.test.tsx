@@ -99,7 +99,9 @@ const captionOf = (figure: HTMLElement) => {
 };
 
 test('with labels always, every tile shows its name and state', async () => {
-  const { play, tile } = await renderWith();
+  const { play, tile } = await renderWith(async (client) => {
+    await client.updateSettings({ values: { 'liveview.labels': 'always' } });
+  });
   await play();
 
   for (const name of ['Gate', 'Yard']) {
@@ -207,16 +209,18 @@ test('the large view follows the labels setting too, and its heading stays a hea
 });
 
 test('with dimming on, a picture that is not live is dimmed, and off leaves it bright; the state shows either way', async () => {
-  const on = await renderWith();
+  const on = await renderWith(async (client) => {
+    await client.updateSettings({ values: { 'liveview.dim_when_catching_up': true } });
+  });
   await on.play();
-  expect(await on.tile('Yard')).not.toHaveAttribute('data-dim');
+  await waitFor(async () => {
+    expect(await on.tile('Yard')).not.toHaveAttribute('data-dim');
+  });
   expect(within(await on.tile('Yard')).getByText('Waiting for camera')).toBeInTheDocument();
 });
 
-test('with dimming off, no tile carries the dim and the state still shows', async () => {
-  const off = await renderWith(async (client) => {
-    await client.updateSettings({ values: { 'liveview.dim_when_catching_up': false } });
-  });
+test('by default no tile carries the dim, and the state still shows', async () => {
+  const off = await renderWith();
   await off.play();
   const yard = await off.tile('Yard');
   await waitFor(() => {
@@ -238,9 +242,9 @@ test('every layer of a tile takes the fit, and a camera’s own beats the global
   });
 });
 
-test('the fit is contain unless a setting says otherwise', async () => {
+test('the fit is stretch unless a setting says otherwise', async () => {
   const { tile } = await renderWith();
-  expect(await tile('Gate')).toHaveAttribute('data-fit', 'contain');
+  expect(await tile('Gate')).toHaveAttribute('data-fit', 'stretch');
 });
 
 // ---------- The View options popover ----------
@@ -271,6 +275,20 @@ test('the View options button opens the popover and says so, and Escape closes i
   });
   expect(button).toHaveAttribute('aria-expanded', 'false');
   expect(button).toHaveFocus();
+});
+
+test('a fresh box shows the built-in defaults in the View options popover', async () => {
+  const user = userEvent.setup();
+  await renderWith();
+  const { dialog } = await openOptions(user);
+
+  expect(within(dialog).getByRole('radio', { name: 'On hover' })).toBeChecked();
+  expect(
+    within(dialog).getByRole('switch', { name: 'Dim the picture while catching up' }),
+  ).not.toBeChecked();
+  expect(within(dialog).getByRole('radio', { name: 'Stretch' })).toBeChecked();
+  expect(within(dialog).getByRole('switch', { name: 'Seamless tiles' })).toBeChecked();
+  expect(within(dialog).getByRole('radio', { name: 'Auto' })).toBeChecked();
 });
 
 test('the popover holds the focus: Tab goes round inside it', async () => {
@@ -305,12 +323,13 @@ test('Dim the picture writes the setting and the grid follows', async () => {
   const { dialog } = await openOptions(user);
 
   const dim = within(dialog).getByRole('switch', { name: 'Dim the picture while catching up' });
-  expect(dim).toBeChecked();
+  expect(dim).not.toBeChecked();
+  expect(await tile('Yard')).toHaveAttribute('data-dim', 'off');
   await user.click(dim);
 
-  expect(await globalValue(client, 'liveview.dim_when_catching_up')).toBe(false);
+  expect(await globalValue(client, 'liveview.dim_when_catching_up')).toBe(true);
   await waitFor(async () => {
-    expect(await tile('Yard')).toHaveAttribute('data-dim', 'off');
+    expect(await tile('Yard')).not.toHaveAttribute('data-dim');
   });
 });
 
@@ -344,11 +363,12 @@ test('Seamless tiles writes the setting and closes the grid up without a reload'
   const grid = await screen.findByRole('list', { name: 'Cameras' });
   const { dialog } = await openOptions(user);
 
+  expect(grid).toHaveAttribute('data-seamless');
   await user.click(within(dialog).getByRole('switch', { name: 'Seamless tiles' }));
 
-  expect(await globalValue(client, 'liveview.seamless_tiles')).toBe(true);
+  expect(await globalValue(client, 'liveview.seamless_tiles')).toBe(false);
   await waitFor(() => {
-    expect(grid).toHaveAttribute('data-seamless');
+    expect(grid).not.toHaveAttribute('data-seamless');
   });
 });
 
@@ -427,10 +447,10 @@ test('a viewer who may not change global settings sees them read-only, and nothi
   await waitFor(() => {
     expect(dialog).toHaveFocus();
   });
-  expect(within(dialog).getByRole('radio', { name: 'Always' })).toBeChecked();
+  expect(within(dialog).getByRole('radio', { name: 'On hover' })).toBeChecked();
   expect(within(dialog).getByRole('radio', { name: 'Off' })).toBeDisabled();
   expect(within(dialog).getByRole('switch', { name: 'Seamless tiles' })).toBeDisabled();
-  expect(captionOf(await tile('Gate'))).toHaveAttribute('data-labels', 'always');
+  expect(captionOf(await tile('Gate'))).toHaveAttribute('data-labels', 'hover');
 });
 
 test('on a phone the options open as a sheet', async () => {

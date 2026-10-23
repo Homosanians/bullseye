@@ -110,11 +110,13 @@ export interface LiveTileProps {
    * keyboard, whose arrow keys move between its items (the one-camera view's thumbnails).
    */
   openTabIndex?: number;
-  /** When the tile shows its name and state (`liveview.labels`); always where not given. */
+  /** When the tile shows its name and state (`liveview.labels`); on hover where not given. */
   labels?: LabelMode;
-  /** False: the picture keeps its brightness when it is not live (`liveview.dim_when_catching_up`). */
+  /** True: nobody is pointing at anything (a full-screen wall left alone): a hover shows nothing. */
+  quiet?: boolean;
+  /** False: the picture keeps its brightness when it is not live (`liveview.dim_when_catching_up`); false where not given. */
   dim?: boolean;
-  /** How the picture fills the tile (`liveview.fit`), every layer the same; contain where not given. */
+  /** How the picture fills the tile (`liveview.fit`), every layer the same; stretch where not given. */
   fit?: PictureFit;
   /**
    * The tile of the grid takes the digital zoom (Task 76): Ctrl+wheel and pinch to zoom, a drag
@@ -462,7 +464,8 @@ export function LiveTile({
   suspended = false,
   openTabIndex,
   labels = DEFAULT_LABELS,
-  dim = true,
+  quiet = false,
+  dim = false,
   fit = DEFAULT_FIT,
   zoomable = false,
   zoomUpgrade,
@@ -960,7 +963,7 @@ export function LiveTile({
   const labelShown = labelView(
     labels,
     state === 'playing' && !recording && shownNote === null,
-    isEngaged(engagement),
+    isEngaged(engagement) && !quiet,
   );
   const nameText =
     href === undefined ? (

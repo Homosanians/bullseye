@@ -9,8 +9,9 @@ import {
   type RefObject,
 } from 'react';
 import { useApi } from '../api/context';
-import type { ApiClient } from '../api/client';
+import { ApiError, type ApiClient } from '../api/client';
 import { COVERAGE_MAX_RANGE_MS, type Coverage, type StreamRole } from '../api/types';
+import { DatePickerPopover } from '../components/DatePicker';
 import { Icon } from '../components/Icon';
 import { coverageFailed, coverageServed } from './coverageServed';
 import { gridCoverageId, unionCoverage } from './gridCoverage';
@@ -123,6 +124,21 @@ function useHeight(element: RefObject<HTMLElement | null>, horizontal: boolean):
   return height > 0 ? height : FALLBACK_HEIGHT_PX;
 }
 
+/** A coverage call that failed is asked again after this long, doubling up to the longest. */
+export const COVERAGE_RETRY_MS = 2_000;
+export const COVERAGE_RETRY_MAX_MS = 30_000;
+
+/** How long to wait before the retry that follows `failures` failures in a row (1 or more). */
+export function coverageRetryDelay(failures: number): number {
+  return Math.min(COVERAGE_RETRY_MS * 2 ** (failures - 1), COVERAGE_RETRY_MAX_MS);
+}
+
+/** A failure that asking again may mend: not a refusal of the request itself (4xx, but 408 and 429). */
+function worthAskingAgain(error: unknown): boolean {
+  if (!(error instanceof ApiError)) return true;
+  return error.status < 400 || error.status >= 500 || error.status === 408 || error.status === 429;
+}
+
 /** The grid's scroller asks for this many cameras' coverage at once. */
 export const COVERAGE_CONCURRENCY = 4;
 /** An answer is reused this long: a camera added to the grid asks for itself only. */
@@ -226,7 +242,7 @@ function useFootage(
   view: ScaleView,
   nowMs: number,
   enabled: boolean,
-): { loaded: LoadedCoverage | null; loading: boolean } {
+): { loaded: LoadedCoverage | null; loading: boolean; failed: boolean } {
   const api = useApi();
   const cache = useRef(new CoverageCache());
   const camerasRef = useRef(cameras);
@@ -234,7 +250,10 @@ function useFootage(
     camerasRef.current = cameras;
   });
   const [footage, setFootage] = useState<LoadedCoverage | null>(null);
-  const [failedFor, setFailedFor] = useState('');
+  // The window that failed, how many times in a row, and whether asking again is of any use.
+  const [failure, setFailure] = useState<{ key: string; count: number; again: boolean } | null>(
+    null,
+  );
   const span = spanOf(view);
   // In whole minutes, so that the ticking top does not ask again every second. The widest view is
   // a day, and three of them are well inside the 31 days coverage answers; the bound holds it there.
@@ -247,14 +266,17 @@ function useFootage(
     footage.toMs >= visibleTo;
   const key = `${deviceId}:${String(visibleFrom)}:${String(visibleTo)}`;
   const served = coverageServed(api);
+  const failures = failure?.key === key ? failure.count : 0;
+  const giveUp = failure?.key === key && !failure.again;
   useEffect(() => {
-    if (!served || held || !enabled) return;
+    if (!served || held || !enabled || giveUp) return;
     let current = true;
     const wanted = prefetchWindow(
       { topMs: visibleTo, zoom: view.zoom },
       nowMs,
       COVERAGE_MAX_RANGE_MS,
     );
+    const delay = failures === 0 ? COVERAGE_DELAY_MS : coverageRetryDelay(failures);
     const timer = setTimeout(() => {
       loadCoverage(
         api,
@@ -266,28 +288,35 @@ function useFootage(
       ).then(
         (loadedWindow) => {
           if (current) {
-            setFailedFor('');
+            setFailure(null);
             setFootage({ deviceId, fromMs: wanted.fromMs, toMs: wanted.toMs, ...loadedWindow });
           }
         },
         (error: unknown) => {
           if (!current) return;
           coverageFailed(api, error);
-          setFailedFor(key);
-          setFootage(null);
+          // What was held stays drawn; the failure is told, and the window is asked for again
+          // after a pause that grows (a quiet retry), unless the box refused the request itself.
+          setFailure((last) => ({
+            key,
+            count: last?.key === key ? last.count + 1 : 1,
+            again: worthAskingAgain(error),
+          }));
         },
       );
-    }, COVERAGE_DELAY_MS);
+    }, delay);
     return () => {
       current = false;
       clearTimeout(timer);
     };
     // `visibleTo` and `visibleFrom` are what `key` is made of; `nowMs` only bounds the window.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [api, deviceId, served, held, enabled, visibleFrom, visibleTo, view.zoom]);
+  }, [api, deviceId, served, held, enabled, giveUp, failures, visibleFrom, visibleTo, view.zoom]);
+  const failed = served && enabled && !held && failure?.key === key;
   return {
     loaded: footage !== null && footage.deviceId === deviceId ? footage : null,
-    loading: served && enabled && !held && failedFor !== key,
+    loading: served && enabled && !held && !failed,
+    failed,
   };
 }
 
@@ -296,9 +325,15 @@ function useFootage(
  * is not known: the window is not scrolled much further back than that. Asked once the scroller
  * is touched, and not again for as long as the same cameras are shown.
  */
-function useOldest(deviceIds: readonly string[], enabled: boolean): number | null {
+function useExtent(
+  deviceIds: readonly string[],
+  enabled: boolean,
+): { oldestMs: number; newestMs: number } | null {
   const api = useApi();
-  const [found, setFound] = useState<{ key: string; oldestMs: number | null } | null>(null);
+  const [found, setFound] = useState<{
+    key: string;
+    extent: { oldestMs: number; newestMs: number } | null;
+  } | null>(null);
   const key = deviceIds.join(',');
   const served = coverageServed(api);
   const asked = found?.key === key;
@@ -307,12 +342,19 @@ function useOldest(deviceIds: readonly string[], enabled: boolean): number | nul
     let current = true;
     void Promise.allSettled(deviceIds.map((id) => api.getFootageExtent(id))).then((answers) => {
       if (!current) return;
-      const starts = answers.flatMap((answer) =>
-        answer.status === 'fulfilled'
-          ? answer.value.streams.map((stream) => Date.parse(stream.start))
-          : [],
+      const streams = answers.flatMap((answer) =>
+        answer.status === 'fulfilled' ? answer.value.streams : [],
       );
-      setFound({ key, oldestMs: starts.length === 0 ? null : Math.min(...starts) });
+      setFound({
+        key,
+        extent:
+          streams.length === 0
+            ? null
+            : {
+                oldestMs: Math.min(...streams.map((stream) => Date.parse(stream.start))),
+                newestMs: Math.max(...streams.map((stream) => Date.parse(stream.end))),
+              },
+      });
     });
     return () => {
       current = false;
@@ -320,7 +362,7 @@ function useOldest(deviceIds: readonly string[], enabled: boolean): number | nul
     // `key` is what `deviceIds` is made of.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [api, key, enabled, served, asked]);
-  return found !== null && asked ? found.oldestMs : null;
+  return found !== null && asked ? found.extent : null;
 }
 
 /** Pixels per line of a wheel that reports lines (`deltaMode` 1), and per page (2). */
@@ -538,7 +580,8 @@ export function TimeScroller({
   const clock = useMemo(() => given ?? new ZoneClock(), [given]);
   const date = useMemo(() => dateFormat(clock.timeZone), [clock]);
   const scale = useRef<HTMLDivElement>(null);
-  const dayInput = useRef<HTMLInputElement>(null);
+  const dayButton = useRef<HTMLButtonElement>(null);
+  const [choosing, setChoosing] = useState(false);
   const height = useHeight(scale, horizontal);
   const labelMin = horizontal ? LABEL_MIN_ALONG_PX : LABEL_MIN_PX;
   const inset = horizontal ? SCALE_INSET_ALONG_PX : SCALE_INSET_PX;
@@ -656,16 +699,19 @@ export function TimeScroller({
   // devices), so that the window is asked for again only when a camera is added or removed.
   const footageKey =
     cameras === undefined ? deviceId : gridCoverageId(cameras.map((camera) => camera.id));
-  // The grid's scroller in live asks for no camera's coverage until it is touched (a press, a key,
-  // the wheel, the focus): a grid of many cameras that is only watched fetches nothing.
+  // The coverage is asked for as soon as the scroller is shown, the grid's too (Task 78: a watched
+  // grid with an empty track read as no footage at all; it is at most four calls at a time, and
+  // kept for a minute). Only the oldest footage waits for a touch (a press, a key, the wheel, the
+  // focus): it bounds how far back the window scrolls.
   const [touched, setTouched] = useState(false);
   const touch = () => {
     if (!touched) setTouched(true);
   };
-  const oldest = useOldest(
+  const extent = useExtent(
     cameras === undefined ? [deviceId] : cameras.map((camera) => camera.id),
     touched || playing,
   );
+  const oldest = extent?.oldestMs ?? null;
   const bounds: Bounds = { nowMs: now, oldestMs: oldest, horizonMs: COVERAGE_MAX_RANGE_MS };
   /** What the loops of a gesture read: they outlive the render that started them. */
   const latest = useRef({ view, height, inset, bounds, now, live, playing, zoom, top });
@@ -676,13 +722,7 @@ export function TimeScroller({
   useEffect(() => {
     callbacks.current = { onPreview, onPreviewCancel, setZoom };
   });
-  const { loaded, loading } = useFootage(
-    footageKey,
-    cameras,
-    view,
-    now,
-    cameras === undefined || touched || playing,
-  );
+  const { loaded, loading, failed } = useFootage(footageKey, cameras, view, now, true);
   const qualities = useMemo(() => qualitiesOf(loaded?.value ?? null, streams), [loaded, streams]);
   const bars = loaded === null ? [] : trackBars(qualities, view, height);
   const ticks = loaded === null ? [] : lostTicks(loaded.value.drops, view, height);
@@ -998,35 +1038,52 @@ export function TimeScroller({
       <div className={styles.scrollerHead}>
         <p className={styles.scrollerDate}>{date.format(at)}</p>
         <button
+          ref={dayButton}
           type="button"
           className={styles.scrollerZoomButton}
           aria-label="Choose a day"
           title="Choose a day"
+          aria-haspopup="dialog"
+          aria-expanded={choosing}
           onClick={() => {
-            const input = dayInput.current;
-            if (!input) return;
-            try {
-              input.showPicker();
-            } catch {
-              input.focus();
-            }
+            setChoosing(true);
           }}
         >
           <Icon icon={CalendarDays} size="sm" />
         </button>
-        <input
-          ref={dayInput}
-          type="date"
-          className={styles.scrollerDayInput}
-          aria-label="Day"
-          tabIndex={-1}
-          value={clock.dateValue(at)}
-          max={clock.dateValue(now)}
-          onChange={(event) => {
-            const day = clock.dayOfDateValue(event.target.value);
-            if (day) pick(Math.min(day.fromMs, now - 1000));
-          }}
-        />
+        {choosing && (
+          <DatePickerPopover
+            anchor={dayButton}
+            value={live ? null : clock.dateValue(at)}
+            today={clock.dateValue(now)}
+            hasFootage={
+              extent === null
+                ? undefined
+                : (value) => {
+                    const day = clock.dayOfDateValue(value);
+                    return (
+                      day === null || (day.toMs > extent.oldestMs && day.fromMs <= extent.newestMs)
+                    );
+                  }
+            }
+            onClose={() => {
+              setChoosing(false);
+            }}
+            onPick={(value) => {
+              setChoosing(false);
+              const day = clock.dayOfDateValue(value);
+              if (day) pick(Math.min(day.fromMs, now - 1000));
+            }}
+            onClear={
+              live
+                ? undefined
+                : () => {
+                    setChoosing(false);
+                    goLive();
+                  }
+            }
+          />
+        )}
       </div>
       <div className={styles.scrollerZoom} role="group" aria-label="Zoom">
         <button
@@ -1409,6 +1466,11 @@ export function TimeScroller({
           </span>
         )}
       </div>
+      {failed && (
+        <p className={styles.scrollerNote} role="status" data-testid="coverage-note">
+          The footage could not be loaded. Trying again.
+        </p>
+      )}
       {loaded !== null && <p className="sr-only">Recorded footage is drawn on the scale.</p>}
     </section>
   );

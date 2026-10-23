@@ -8,10 +8,12 @@ import {
   useSyncExternalStore,
   type CSSProperties,
 } from 'react';
+import { Maximize, Minimize } from 'lucide-react';
 import { useApi } from '../api/context';
 import { sessionLost } from '../api/sessionLost';
 import type { Device, StreamRole } from '../api/types';
 import { Button } from '../components/Button';
+import { Icon } from '../components/Icon';
 import { Status } from '../components/Status';
 import { PHONE_LANDSCAPE_QUERY, STACKED_QUERY } from '../breakpoints';
 import { useMediaQuery } from '../components/useMediaQuery';
@@ -33,6 +35,8 @@ import { PictureHold, TimeCell, usePlayback, type PlaybackView } from './playbac
 import { FALLBACK_FRAME_MS } from './stepping';
 import { useNeighbours } from './useNeighbours';
 import { useIdle } from './useIdle';
+import { useBoxSize, useWallFullscreen } from './useWallFullscreen';
+import { wallColumns } from './wallFit';
 import { isUnreachable } from './deviceLook';
 import styles from './screens.module.css';
 import { SystemCards } from './SystemCards';
@@ -46,10 +50,22 @@ export { liveHref, openedIn };
 /** The list of cameras is read again this often while the tab shows, and whenever it is shown again. */
 export const DEVICES_REFRESH_MS = 30_000;
 
+/** A wall left alone this long hides the pointer and the overlays that show on a hover. */
+export const WALL_IDLE_MS = 3000;
+
+/** The gap between tiles of the grid: `--space-2`. */
+const WALL_GAP_PX = 8;
+
 /** As many columns as make a wall of the cameras: 1, 2, 3, 4 for up to 1, 4, 9, 16 of them; six at most. */
 export function columnsFor(count: number): number {
   return Math.max(1, Math.min(6, Math.ceil(Math.sqrt(count))));
 }
+
+/** A seek that has not landed after this long is not waited for when another camera is picked. */
+const PENDING_SEEK_MS = 5000;
+
+/** A picture this near its target (either side) has landed. */
+const SEEK_LANDED_MS = 1000;
 
 const noQuality = () => undefined;
 /** The grid in Playback holds no frame: it has no preview. */
@@ -106,6 +122,24 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
   }
   /** True when this screen added the address of the Playback to the history: Back leads to live. */
   const playbackPushed = useRef(false);
+  /** The target of the last seek written to the address, and when: until the picture lands on it. */
+  const pendingSeek = useRef<{ at: number; stamp: number; fresh: boolean } | null>(null);
+  /** The target of a seek the picture has not reached (`shown` is the time it still shows), else null. */
+  const pendingTarget = useCallback((shown: number | null): number | null => {
+    const seeking = pendingSeek.current;
+    return seeking !== null &&
+      Date.now() - seeking.stamp < PENDING_SEEK_MS &&
+      (shown === null || Math.abs(shown - seeking.at) > SEEK_LANDED_MS)
+      ? seeking.at
+      : null;
+  }, []);
+  // The address changed from anywhere but a seek of this screen (Back, forward, a link): what
+  // was waited for is no longer the viewer's place.
+  useEffect(() => {
+    if (pendingSeek.current !== null && pendingSeek.current.at !== pathAt) {
+      pendingSeek.current = null;
+    }
+  }, [pathAt]);
   /** True once Playback was entered from live since the view was opened from the grid. */
   const playbackTouched = useRef(false);
   const grid = useRef<HTMLUListElement>(null);
@@ -289,6 +323,12 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
       if (stagedId === null) return;
       const here = atIn(parseRoute(window.location.hash).path);
       setAddressAt(atMs);
+      // `fresh`: the player sets its time to the target in the same call; that is not a landing.
+      const made = { at: atMs, stamp: Date.now(), fresh: true };
+      pendingSeek.current = made;
+      queueMicrotask(() => {
+        made.fresh = false;
+      });
       setPaused(null);
       if (here === null) {
         // From live: a new step in the history, so that Back comes back to live.
@@ -301,6 +341,21 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
       }
     },
   });
+  // The picture lands on the target of a seek: from then on the picture's own time is the place.
+  useEffect(() => {
+    const time = playback.time;
+    return time.subscribe(() => {
+      const seeking = pendingSeek.current;
+      if (
+        seeking !== null &&
+        !seeking.fresh &&
+        time.value !== null &&
+        Math.abs(time.value - seeking.at) <= SEEK_LANDED_MS
+      ) {
+        pendingSeek.current = null;
+      }
+    });
+  }, [playback.time]);
   const neighbours = useNeighbours({
     time: playback.time,
     fallbackAt: addressAt,
@@ -319,6 +374,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
   /** Back to live: through the live start of the tile, with the history as it was before. */
   const goLive = () => {
     setPaused(null);
+    pendingSeek.current = null;
     // A camera that is not on this box has nothing to go back to.
     if (addressAt === null || (opened !== null && stagedId === null)) return;
     setAddressAt(null);
@@ -435,7 +491,26 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
     pickedHere.current = device.id;
     lastChosen.current = device.id;
     setPickedId(device.id);
-    window.location.replace(liveHref(device.id));
+    if (addressAt === null || stagedId === null) {
+      window.location.replace(liveHref(device.id));
+      return;
+    }
+    // In Playback another camera opens at the same moment (Task 78), paused or playing as the
+    // picture was, in a step of its own in the history so that Back returns to the camera left
+    // at its moment. The step back to live is no longer the browser's Back: it is a new address.
+    // A seek that has not landed yet (the picture has not reached its target) is where the
+    // viewer is: its target, not the time the picture still shows.
+    const moment = Math.round(
+      pendingTarget(playback.time.value) ?? playback.time.value ?? addressAt,
+    );
+    playbackPushed.current = false;
+    playbackTouched.current = true;
+    setPaused(null);
+    pendingSeek.current = null;
+    // The camera left keeps the moment it had reached in its own entry (no event: the screen is
+    // not to seek again), so that Back comes to it there.
+    window.history.replaceState(window.history.state, '', liveHref(stagedId, moment));
+    go(liveHref(device.id, moment));
   };
   const close = () => {
     setPickedId(null);
@@ -544,6 +619,61 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
   const horizontalScroller = useMediaQuery(STACKED_QUERY) || landscape;
   const page = useRef<HTMLDivElement>(null);
   const idle = useIdle(page, stagedMode && landscape);
+
+  // Full screen (Task 81): the page itself, so that the cameras are all there is. Escape is
+  // asked for while one camera is large, so that it goes back to the grid, not out of full screen.
+  const wall = useWallFullscreen(page, stagedMode);
+  const wallOn = wall.active;
+  const enterButton = useRef<HTMLButtonElement>(null);
+  const wallScroll = useRef<number | null>(null);
+  // Nothing moved for 3 s: the pointer, the hover-only overlays and the exit button step aside.
+  const wallIdle = useIdle(page, wallOn, WALL_IDLE_MS);
+  /** True when the press now going on the exit button found the wall idle. */
+  const pressedIdle = useRef(false);
+  const wallSize = useBoxSize(page, wallOn && !stagedMode);
+  const wasWall = useRef(false);
+  useLayoutEffect(() => {
+    const was = wasWall.current;
+    wasWall.current = wallOn;
+    if (wallOn && !was) {
+      wallScroll.current = scrollerOf(page.current)?.scrollTop ?? null;
+    } else if (!wallOn && was) {
+      // Back on the page as it was: the scroll position, and the focus on the button.
+      const scroller = scrollerOf(page.current);
+      if (scroller && wallScroll.current !== null) scroller.scrollTop = wallScroll.current;
+      wallScroll.current = null;
+      if (focusIsFree(page.current)) enterButton.current?.focus({ preventScroll: true });
+    }
+  }, [wallOn]);
+  // F: full screen, on the grid, unless the keys are going into a text field or a dialog.
+  const wallToggle = wall.toggle;
+  const wallSupported = wall.supported;
+  useEffect(() => {
+    if (!wallSupported || stagedMode || devices.length === 0) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key.toLowerCase() !== 'f' || event.repeat || event.defaultPrevented) return;
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
+      const target = event.target as HTMLElement | null;
+      if (
+        target?.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])')
+      ) {
+        return;
+      }
+      if (document.querySelector('[aria-modal="true"]')) return;
+      event.preventDefault();
+      wallToggle();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [wallSupported, stagedMode, devices.length, wallToggle]);
+  const wallColumnCount = wallColumns(
+    devices.length,
+    wallSize,
+    liveSettings.seamless ? 0 : WALL_GAP_PX,
+    columnsFor(devices.length),
+  );
   const pausedAt = paused !== null && paused.id === stagedId ? paused.at : null;
 
   /** The thumbnails are one stop for the keyboard: the arrow keys, Home and End move in it. */
@@ -593,10 +723,32 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
             : styles.livePage
       }
       data-idle={idle ? '' : undefined}
+      data-fullscreen={wallOn ? '' : undefined}
+      data-wall-idle={wallIdle ? '' : undefined}
       data-mode={stagedMode ? (stagedAt === null ? 'live' : 'playback') : undefined}
       data-grid={gridMode ? 'playback' : undefined}
     >
       {!stagedMode && <SystemCards devices={devices} />}
+      {!stagedMode && devices.length > 0 && (
+        // The same scroller as the one-camera view, for all the cameras: its track is where at
+        // least one of them has footage, and a past time picked on it plays every tile. On the
+        // left, between the cards and the pictures, as the one-camera view has it (the
+        // thumbnails, the time, the picture; Task 78); above the pictures on a phone.
+        <div className={styles.gridScroller}>
+          <TimeScroller
+            deviceId="all-cameras"
+            cameras={gridCameras}
+            clock={clock}
+            playback={gridMode ? { time: gridPosition, at: gridAt ?? 0 } : null}
+            onPlayAt={pickGrid}
+            onLive={goLive}
+            onCoverage={setGridHeld}
+            zoom={zoom}
+            onZoom={setZoom}
+            horizontal={horizontalScroller}
+          />
+        </div>
+      )}
       <div className={styles.liveMain}>
         {/* Always mounted, so that its text is a change a screen reader announces. */}
         <Status className={load.status === 'loading' ? styles.message : 'sr-only'}>
@@ -628,8 +780,39 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
         {devices.length > 0 && (
           // The grid's header: how the grid looks is changed where it is looked at (Task 63).
           <div className={styles.liveToolbar}>
+            {wall.supported && !stagedMode && (
+              <button
+                ref={enterButton}
+                type="button"
+                className={styles.wallButton}
+                aria-label="Full screen"
+                title="Full screen (F)"
+                onClick={wall.enter}
+              >
+                <Icon icon={Maximize} size="sm" />
+              </button>
+            )}
             <ViewOptions settings={liveSettings} />
           </div>
+        )}
+        {wallOn && (
+          <button
+            type="button"
+            className={styles.wallExit}
+            aria-label="Exit full screen"
+            title="Exit full screen"
+            // A press while the overlays are hidden only brings them back: it is not an exit.
+            onPointerDownCapture={() => {
+              pressedIdle.current = wallIdle;
+            }}
+            onClick={() => {
+              const ignore = pressedIdle.current;
+              pressedIdle.current = false;
+              if (!ignore) wall.exit();
+            }}
+          >
+            <Icon icon={Minimize} />
+          </button>
         )}
         {devices.length > 0 && (
           <LiveGridContext value={shared}>
@@ -642,7 +825,12 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
               className={stagedMode ? `${styles.liveGrid} ${styles.thumbList}` : styles.liveGrid}
               data-seamless={!stagedMode && liveSettings.seamless ? '' : undefined}
               aria-label="Cameras"
-              style={{ '--live-columns': columnsFor(devices.length) } as CSSProperties}
+              style={
+                {
+                  '--live-columns':
+                    wallOn && !stagedMode ? wallColumnCount : columnsFor(devices.length),
+                } as CSSProperties
+              }
             >
               {devices.map((device, index) => {
                 const roles = device.streams.map((stream) => stream.role);
@@ -740,6 +928,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
                       }
                       openTabIndex={stagedMode ? -1 : undefined}
                       labels={liveSettings.labels}
+                      quiet={wallIdle}
                       dim={liveSettings.dim}
                       fit={liveSettings.fitOf(device.id)}
                       zoomable={!stagedMode}
@@ -861,26 +1050,6 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
           </div>
         )}
       </div>
-      {!stagedMode && devices.length > 0 && (
-        // The same scroller as the one-camera view, for all the cameras: its track is where at
-        // least one of them has footage, and a past time picked on it plays every tile. Beside
-        // the grid on a wide screen (after it, so that the folded column's strip stays at the
-        // grid's edge), above it on a phone.
-        <div className={styles.gridScroller}>
-          <TimeScroller
-            deviceId="all-cameras"
-            cameras={gridCameras}
-            clock={clock}
-            playback={gridMode ? { time: gridPosition, at: gridAt ?? 0 } : null}
-            onPlayAt={pickGrid}
-            onLive={goLive}
-            onCoverage={setGridHeld}
-            zoom={zoom}
-            onZoom={setZoom}
-            horizontal={horizontalScroller}
-          />
-        </div>
-      )}
     </div>
   );
 }

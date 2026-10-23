@@ -233,7 +233,7 @@ export function wheelFactor(deltaY: number, pinch: boolean): number {
  */
 export const PICTURE_FITS = ['contain', 'cover', 'stretch'] as const;
 export type PictureFit = (typeof PICTURE_FITS)[number];
-export const DEFAULT_FIT: PictureFit = 'contain';
+export const DEFAULT_FIT: PictureFit = 'stretch';
 
 /** A fit from a settings value; anything unknown is the default. */
 export function asFit(value: unknown): PictureFit {

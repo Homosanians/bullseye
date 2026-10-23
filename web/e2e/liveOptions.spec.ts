@@ -90,10 +90,12 @@ test('the options and Settings show the same value', async ({ page }) => {
   ).toBeChecked();
   await expect(
     form.getByRole('switch', { name: 'Dim the picture while catching up' }),
-  ).toHaveAttribute('aria-checked', 'false');
+  ).toHaveAttribute('aria-checked', 'true');
 });
 
-test('a dimmed picture keeps its brightness when dimming is off', async ({ page }) => {
+test('a picture keeps its brightness by default, and dims when dimming is turned on', async ({
+  page,
+}) => {
   await page.goto('./#/live');
   const yard = page.getByRole('list', { name: 'Cameras' }).getByRole('figure', { name: 'Yard' });
   const filter = () =>
@@ -102,13 +104,13 @@ test('a dimmed picture keeps its brightness when dimming is off', async ({ page 
       .first()
       .evaluate((video) => getComputedStyle(video).filter);
   await expect(yard).toContainText('Waiting for camera');
-  expect(await filter()).toContain('brightness(0.35)');
+  expect(await filter()).toBe('none');
 
   const dialog = await openOptions(page);
   await dialog.getByRole('switch', { name: 'Dim the picture while catching up' }).click();
   await page.keyboard.press('Escape');
 
-  await expect.poll(filter).toBe('none');
+  await expect.poll(filter).toContain('brightness(0.35)');
   await expect(yard).toContainText('Waiting for camera');
 });
 
@@ -122,11 +124,13 @@ test('the picture fit sets object-fit on every layer, in the grid and in the lar
       .evaluateAll((layers) => layers.map((layer) => getComputedStyle(layer).objectFit));
   const gate = page.getByRole('list', { name: 'Cameras' }).getByRole('figure', { name: 'Gate' });
   await expect(gate.locator('video')).toHaveCount(2);
-  expect(new Set(await objectFits(gate))).toEqual(new Set(['contain']));
+  expect(new Set(await objectFits(gate))).toEqual(new Set(['fill']));
 
   const dialog = await openOptions(page);
   await dialog.getByRole('radio', { name: 'Fill (crop)' }).check({ force: true });
   await expect.poll(async () => [...new Set(await objectFits(gate))]).toEqual(['cover']);
+  await dialog.getByRole('radio', { name: 'Fit (bars)' }).check({ force: true });
+  await expect.poll(async () => [...new Set(await objectFits(gate))]).toEqual(['contain']);
   await dialog.getByRole('radio', { name: 'Stretch' }).check({ force: true });
   await expect.poll(async () => [...new Set(await objectFits(gate))]).toEqual(['fill']);
   await page.keyboard.press('Escape');
@@ -146,15 +150,15 @@ test('a camera’s own fit beats the global one', async ({ page }) => {
   await dialog.getByRole('tab', { name: 'Settings' }).click();
   await dialog
     .getByRole('radiogroup', { name: 'Picture' })
-    .getByRole('radio', { name: 'Stretch' })
+    .getByRole('radio', { name: 'Fill (crop)' })
     .check({ force: true });
   await dialog.getByRole('button', { name: 'Save' }).click();
 
   await page.goto('./#/live');
   const gate = page.getByRole('list', { name: 'Cameras' }).getByRole('figure', { name: 'Gate' });
   const yard = page.getByRole('list', { name: 'Cameras' }).getByRole('figure', { name: 'Yard' });
-  await expect(gate).toHaveAttribute('data-fit', 'stretch');
-  await expect(yard).toHaveAttribute('data-fit', 'contain');
+  await expect(gate).toHaveAttribute('data-fit', 'cover');
+  await expect(yard).toHaveAttribute('data-fit', 'stretch');
 });
 
 test('the popover traps the focus and Escape gives it back to the button', async ({ page }) => {
