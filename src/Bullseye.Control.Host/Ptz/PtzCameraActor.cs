@@ -35,13 +35,26 @@ public sealed class PtzScriptHandle : IDisposable
     internal PtzScriptHandle(CancellationTokenSource cancel, TaskCompletionSource release, CancellationToken caller)
     {
         _release = release;
-        Link = CancellationTokenSource.CreateLinkedTokenSource(cancel.Token, caller);
+
+        // A script that ended before its caller got the handle (its limit, an end of the actor) has had its source disposed: that is a script that is over.
+        CancellationToken source;
+        try
+        {
+            source = cancel.Token;
+        }
+        catch (ObjectDisposedException)
+        {
+            source = new CancellationToken(canceled: true);
+        }
+
+        Link = CancellationTokenSource.CreateLinkedTokenSource(source, caller);
+        Token = Link.Token;
     }
 
     private CancellationTokenSource Link { get; }
 
-    /// <summary>Cancelled by the caller's own token and by a stop posted to the camera (a person's take-over, a sign-out, a lease that ran out), and when the script ran too long.</summary>
-    public CancellationToken Token => Link.Token;
+    /// <summary>Cancelled by the caller's own token and by a stop posted to the camera (a person's take-over, a sign-out, a lease that ran out), and when the script ran too long or was over before it began.</summary>
+    public CancellationToken Token { get; }
 
     public void Dispose()
     {
@@ -82,20 +95,24 @@ public sealed class PtzCameraActor : IDisposable, IAsyncDisposable
     private readonly Channel<Command> _channel = Channel.CreateUnbounded<Command>(new UnboundedChannelOptions { SingleReader = true });
     private readonly Task _loop;
     private readonly Lock _scriptGate = new();
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<ScriptCommand, byte> _pendingScripts = new();
     private int _tickQueued;
     private int _disposed;
     private int _dead;
     private ScriptCommand? _runningScript;
     private bool _mayBeMoving;
+    private bool _finalStopTried;
+    private PtzCameraActor? _predecessor;
+    private readonly TaskCompletionSource _taken = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     // The state below belongs to the loop.
     private PtzVelocity _velocity;
     private bool _wantedStopped = true;
-    private DateTimeOffset _until;
+    private long _until;
     private long _epoch;
     private bool _sentMoving;
     private int _extraStops;
-    private DateTimeOffset _retryAt;
+    private long _retryAt;
     private int _failures;
     private ITimer? _tick;
 
@@ -105,7 +122,8 @@ public sealed class PtzCameraActor : IDisposable, IAsyncDisposable
         TimeProvider time,
         Func<string, PtzVelocity, TimeSpan, CancellationToken, Task> sendMove,
         Func<string, CancellationToken, Task> sendStop,
-        Action<string, string> log)
+        Action<string, string> log,
+        PtzCameraActor? predecessor = null)
     {
         _cameraId = cameraId;
         _options = options;
@@ -113,8 +131,15 @@ public sealed class PtzCameraActor : IDisposable, IAsyncDisposable
         _sendMove = sendMove;
         _sendStop = sendStop;
         _log = log;
+
+        _predecessor = predecessor;
         _loop = Task.Run(RunAsync);
     }
+
+    private long Now => _time.GetTimestamp();
+
+    /// <summary>A point on the clock's monotonic timeline, not its wall time, so that a step of the wall clock neither shortens nor lengthens a move.</summary>
+    private long After(TimeSpan span) => Now + (long)(span.TotalSeconds * _time.TimestampFrequency);
 
     /// <summary>True while the last thing sent to the camera may have left it moving. For tests.</summary>
     public bool MayBeMoving => Volatile.Read(ref _mayBeMoving);
@@ -147,6 +172,7 @@ public sealed class PtzCameraActor : IDisposable, IAsyncDisposable
         try
         {
             // The loop picks it up at once unless a script has it: then the wait is the script wait, and then it is turned away.
+            await _taken.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
             await command.Started.Task.WaitAsync(_options.ScriptWait, cancellationToken).ConfigureAwait(false);
         }
         catch (TimeoutException)
@@ -194,9 +220,20 @@ public sealed class PtzCameraActor : IDisposable, IAsyncDisposable
     public async Task<PtzScriptHandle> BeginScriptAsync(CancellationToken cancellationToken, TimeSpan? limit = null)
     {
         var command = new ScriptCommand(limit ?? _options.ScriptLimit);
-        Post(command);
+        _pendingScripts.TryAdd(command, 0);
         try
         {
+            Post(command);
+        }
+        catch (PtzActorDeadException)
+        {
+            _pendingScripts.TryRemove(command, out _);
+            throw;
+        }
+
+        try
+        {
+            await _taken.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
             await command.Started.Task.WaitAsync(_options.ScriptWait, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception error) when (error is TimeoutException or OperationCanceledException)
@@ -228,35 +265,37 @@ public sealed class PtzCameraActor : IDisposable, IAsyncDisposable
     internal void KillLoop() => Post(new KillCommand());
 
     /// <summary>
-    /// Cancels any script, sends a last stop if the camera may be moving (tried again within <see cref="PtzOptions.DisposeBound"/>, including the one more that
-    /// a move given up on calls for), and ends the loop. Never waits longer than that, whatever the camera does.
+    /// Cancels every script (the one that runs and the ones that wait), sends a last stop if the camera may be moving (tried again within
+    /// <see cref="PtzOptions.DisposeBound"/>, including the one more that a move given up on calls for), and ends the loop. Waits for the loop to be gone, for no longer than
+    /// that, however the loop ended and whatever the camera does.
     /// </summary>
     public async ValueTask DisposeAsync()
     {
-        if (Interlocked.Exchange(ref _disposed, 1) != 0)
+        if (Interlocked.Exchange(ref _disposed, 1) == 0)
         {
-            return;
+            foreach (ScriptCommand script in _pendingScripts.Keys)
+            {
+                script.Abandoned = true;
+                script.Release.TrySetResult();
+                CancelQuietly(script.Cancel);
+            }
+
+            CancelScript();
+            _ = _channel.Writer.TryWrite(new DisposeCommand());
         }
 
-        CancelScript();
-        lock (_scriptGate)
+        try
         {
-            // A script that was cancelled does not hold up the end.
-            _runningScript?.Release.TrySetResult();
+            await _loop.WaitAsync(_options.DisposeBound + _options.SendTimeout).ConfigureAwait(false);
         }
-
-        var command = new DisposeCommand();
-        if (_channel.Writer.TryWrite(command))
+        catch (TimeoutException)
         {
-            try
-            {
-                await command.Done.Task.WaitAsync(_options.DisposeBound + _options.SendTimeout).ConfigureAwait(false);
-            }
-            catch (TimeoutException)
-            {
-                // The loop is stuck beyond what it is allowed: it is left, and marked dead.
-                Volatile.Write(ref _dead, 1);
-            }
+            // The loop is stuck beyond what it is allowed: it is left, and marked dead.
+            Volatile.Write(ref _dead, 1);
+        }
+        catch (Exception error) when (error is not OperationCanceledException)
+        {
+            Log(error.GetType().Name);
         }
     }
 
@@ -272,12 +311,16 @@ public sealed class PtzCameraActor : IDisposable, IAsyncDisposable
 
     private void CancelScript()
     {
+        ScriptCommand? script;
         lock (_scriptGate)
         {
-            if (_runningScript is { } script)
-            {
-                CancelQuietly(script.Cancel);
-            }
+            script = _runningScript;
+        }
+
+        // The token's callbacks run in Cancel: not under the lock.
+        if (script is not null)
+        {
+            CancelQuietly(script.Cancel);
         }
     }
 
@@ -319,6 +362,19 @@ public sealed class PtzCameraActor : IDisposable, IAsyncDisposable
         ChannelReader<Command> reader = _channel.Reader;
         try
         {
+            if (_predecessor is { } before)
+            {
+                _predecessor = null;
+                await TakeOverAsync(before).ConfigureAwait(false);
+            }
+
+            _taken.TrySetResult();
+
+            if (_sentMoving)
+            {
+                await ReconcileAsync().ConfigureAwait(false);
+            }
+
             while (await reader.WaitToReadAsync().ConfigureAwait(false))
             {
                 var batch = new List<Command>();
@@ -345,6 +401,7 @@ public sealed class PtzCameraActor : IDisposable, IAsyncDisposable
         finally
         {
             Volatile.Write(ref _dead, 1);
+            _taken.TrySetResult();
             _channel.Writer.TryComplete();
             while (_channel.Reader.TryRead(out Command? left))
             {
@@ -353,15 +410,45 @@ public sealed class PtzCameraActor : IDisposable, IAsyncDisposable
 
             StopTick();
 
-            // However it ended, the camera is not left moving if it can be helped.
-            try
+            // However it ended, the camera is not left moving if it can be helped (unless a disposal has just tried).
+            if (!_finalStopTried)
             {
-                await FinalStopAsync(_options.SendTimeout).ConfigureAwait(false);
+                try
+                {
+                    await FinalStopAsync(_options.SendTimeout).ConfigureAwait(false);
+                }
+                catch (Exception error) when (error is not OperationCanceledException)
+                {
+                    Log(error.GetType().Name);
+                }
             }
-            catch (Exception error) when (error is not OperationCanceledException)
-            {
-                Log(error.GetType().Name);
-            }
+        }
+    }
+
+    /// <summary>
+    /// One writer at a time: this actor does not touch the camera until the loop of the one before it is gone (for no longer than
+    /// <see cref="PtzOptions.HandoverBound"/>; whatever is posted meanwhile waits in the channel). That one may have left the camera moving, or may still be
+    /// sending: either way this one starts by stopping it.
+    /// </summary>
+    private async Task TakeOverAsync(PtzCameraActor before)
+    {
+        bool ended = true;
+        try
+        {
+            await before.LoopEnded.WaitAsync(_options.HandoverBound).ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            ended = false;
+        }
+        catch (Exception error) when (error is not OperationCanceledException)
+        {
+            Log(error.GetType().Name);
+        }
+
+        if (!ended || before.MayBeMoving)
+        {
+            MarkMoving(true);
         }
     }
 
@@ -410,6 +497,11 @@ public sealed class PtzCameraActor : IDisposable, IAsyncDisposable
             catch (Exception error)
             {
                 // The message that went wrong is failed; the rest of the batch and the loop go on.
+                if (command is TickCommand)
+                {
+                    Interlocked.Exchange(ref _tickQueued, 0);
+                }
+
                 command.Fail(error);
                 Log(error.GetType().Name);
             }
@@ -450,16 +542,16 @@ public sealed class PtzCameraActor : IDisposable, IAsyncDisposable
     /// <summary>Applies one move or zoom to what is wanted.</summary>
     private void Apply(MotionCommand command)
     {
-        DateTimeOffset now = _time.GetUtcNow();
+        long deadline = After(command.Timeout + _options.WatchdogGrace);
         if (command.Pan is { } pan && command.Tilt is { } tilt)
         {
             _velocity = new PtzVelocity(pan, tilt, command.Zoom);
-            _until = now + command.Timeout + _options.WatchdogGrace;
+            _until = deadline;
         }
         else
         {
             _velocity = _velocity with { Zoom = command.Zoom };
-            if (command.Zoom != 0 && now + command.Timeout + _options.WatchdogGrace is var deadline && deadline > _until)
+            if (command.Zoom != 0 && deadline > _until)
             {
                 _until = deadline;
             }
@@ -609,6 +701,7 @@ public sealed class PtzCameraActor : IDisposable, IAsyncDisposable
     {
         if (script.Abandoned)
         {
+            _pendingScripts.TryRemove(script, out _);
             script.Started.TrySetResult();
             return;
         }
@@ -639,6 +732,7 @@ public sealed class PtzCameraActor : IDisposable, IAsyncDisposable
             _runningScript = null;
         }
 
+        _pendingScripts.TryRemove(script, out _);
         if (script.Cancel.IsCancellationRequested)
         {
             // Given up on while it moved the camera: it may still be moving.
@@ -661,7 +755,7 @@ public sealed class PtzCameraActor : IDisposable, IAsyncDisposable
             return null;
         }
 
-        DateTimeOffset now = _time.GetUtcNow();
+        long now = Now;
         if (!_wantedStopped && now <= _until)
         {
             return null;
@@ -682,7 +776,7 @@ public sealed class PtzCameraActor : IDisposable, IAsyncDisposable
             {
                 // A move given up on can still arrive after this stop: one more, a tick later.
                 _extraStops--;
-                _retryAt = _time.GetUtcNow() + _options.TickInterval;
+                _retryAt = After(_options.TickInterval);
             }
             else
             {
@@ -696,7 +790,7 @@ public sealed class PtzCameraActor : IDisposable, IAsyncDisposable
         {
             _failures++;
             TimeSpan back = TimeSpan.FromMilliseconds(Math.Min(_options.StopBackoffMax.TotalMilliseconds, _options.TickInterval.TotalMilliseconds * Math.Pow(2, Math.Min(_failures - 1, 4))));
-            _retryAt = _time.GetUtcNow() + back;
+            _retryAt = After(back);
             string kind = error is PtzProblemException problem ? problem.Type : error.GetType().Name;
             Log(kind);
             return error;
@@ -709,6 +803,7 @@ public sealed class PtzCameraActor : IDisposable, IAsyncDisposable
     /// </summary>
     private async Task FinalStopAsync(TimeSpan bound)
     {
+        _finalStopTried = true;
         _wantedStopped = true;
         _velocity = default;
         using var overall = new CancellationTokenSource(bound);

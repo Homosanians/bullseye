@@ -61,6 +61,9 @@ public sealed class PtzOptions
     /// <summary>How often a camera that may be moving is looked at, to see whether its time is up.</summary>
     public TimeSpan TickInterval { get; init; } = TimeSpan.FromMilliseconds(250);
 
+    /// <summary>How long the next actor of a camera waits for the loop of the one before it to be gone before it takes over (and stops the camera, since the old one may have left it moving).</summary>
+    public TimeSpan HandoverBound { get; init; } = TimeSpan.FromSeconds(3);
+
     /// <summary>The longest a script (a centering, a preset, home) holds the camera's loop. A script that is still there after that is cancelled and the loop goes on without it.</summary>
     public TimeSpan ScriptLimit { get; init; } = TimeSpan.FromSeconds(10);
 
@@ -137,6 +140,9 @@ public sealed class PtzProblemException : Exception
         new(StatusCodes.Status422UnprocessableEntity, Problems.PtzUnsupported, title, detail);
 
     public static PtzProblemException Missing(string what) => new(StatusCodes.Status404NotFound, Problems.NotFound, $"{what} was not found");
+
+    /// <summary>The box is shutting down: no camera is driven any more.</summary>
+    public static PtzProblemException Closed() => new(StatusCodes.Status503ServiceUnavailable, Problems.MediaUnavailable, "The box is shutting down", "Try again in a moment.");
 }
 
 /// <summary>

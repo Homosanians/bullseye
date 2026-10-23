@@ -74,6 +74,8 @@ public sealed partial class PtzService(
     ILoggerFactory loggers) : IPtzSessionEnds, IDisposable, IAsyncDisposable
 {
     private readonly ConcurrentDictionary<string, PtzCameraActor> _actors = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, byte> _deleting = new(StringComparer.Ordinal);
+    private int _closed;
     private readonly ILogger _logger = loggers.CreateLogger(ControlLog.ApiCategory);
 
     // ---- what the camera is and does
@@ -703,16 +705,43 @@ public sealed partial class PtzService(
     {
         while (true)
         {
-            PtzCameraActor actor = _actors.GetOrAdd(cameraId, id => new PtzCameraActor(id, options, time, SendMotionAsync, SendStopToCameraAsync, (camera, kind) => ControlLog.PtzStopFailed(_logger, camera, kind)));
-            if (!actor.IsDead)
+            if (Volatile.Read(ref _closed) != 0)
             {
-                return actor;
+                throw PtzProblemException.Closed();
             }
 
-            // Its loop has ended: the next one is a new actor.
-            _actors.TryRemove(new KeyValuePair<string, PtzCameraActor>(cameraId, actor));
+            if (!_actors.TryGetValue(cameraId, out PtzCameraActor? actor))
+            {
+                // No actor for a camera that is not there (or that is being deleted).
+                if (_deleting.ContainsKey(cameraId) || cameras.Find(cameraId) is null)
+                {
+                    throw PtzProblemException.Missing("The device");
+                }
+
+                actor = _actors.GetOrAdd(cameraId, id => NewActor(id, null));
+            }
+            else if (actor.IsDead)
+            {
+                // Its loop has ended: the next one is a new actor that waits for that loop to be gone, and inherits "may be moving".
+                PtzCameraActor dead = actor;
+                _ = _actors.TryUpdate(cameraId, NewActor(cameraId, dead), dead);
+                continue;
+            }
+
+            if (Volatile.Read(ref _closed) != 0)
+            {
+                // Shutdown began while this was made: the actor is not left to run.
+                _actors.TryRemove(new KeyValuePair<string, PtzCameraActor>(cameraId, actor));
+                _ = actor.DisposeAsync().AsTask();
+                throw PtzProblemException.Closed();
+            }
+
+            return actor;
         }
     }
+
+    private PtzCameraActor NewActor(string cameraId, PtzCameraActor? predecessor) =>
+        new(cameraId, options, time, SendMotionAsync, SendStopToCameraAsync, (camera, kind) => ControlLog.PtzStopFailed(_logger, camera, kind), predecessor);
 
     /// <summary>Posts to the camera's actor, and to a new one if the loop of that one had ended (nothing posted to a dead actor is taken for done).</summary>
     private void PostToActor(string cameraId, Action<PtzCameraActor> post)
@@ -850,6 +879,7 @@ public sealed partial class PtzService(
     /// <summary>A camera is about to be deleted: its actor stops it if it may be moving, and ends.</summary>
     public async Task CameraDeletingAsync(string cameraId)
     {
+        _deleting[cameraId] = 0;
         if (_actors.TryRemove(cameraId, out PtzCameraActor? actor))
         {
             await actor.DisposeAsync().ConfigureAwait(false);
@@ -862,6 +892,14 @@ public sealed partial class PtzService(
     public int ForgetDeletedCameras()
     {
         int forgotten = 0;
+        foreach (string gone in _deleting.Keys)
+        {
+            if (cameras.Find(gone) is null)
+            {
+                _deleting.TryRemove(gone, out _);
+            }
+        }
+
         foreach (string cameraId in _actors.Keys.ToList())
         {
             if (cameras.Find(cameraId) is null && _actors.TryRemove(cameraId, out PtzCameraActor? actor))
@@ -886,6 +924,7 @@ public sealed partial class PtzService(
     /// </summary>
     public async Task ShutdownAsync()
     {
+        Volatile.Write(ref _closed, 1);
         PtzCameraActor[] all = [.. _actors.Values];
         _actors.Clear();
         if (all.Length == 0)

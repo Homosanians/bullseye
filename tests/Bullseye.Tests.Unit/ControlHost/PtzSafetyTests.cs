@@ -378,6 +378,38 @@ public class PtzSafetyTests
     }
 
     [Fact]
+    public async Task No_actor_is_made_for_a_camera_that_was_deleted_or_after_shutdown()
+    {
+        await using Rig rig = await RigAsync(SimulatedCamera.PtzFull);
+        PtzService service = rig.Host.Services.GetRequiredService<PtzService>();
+        await PostAsync(rig, "move", new { pan = 1, timeoutMs = 500 });
+
+        using HttpResponseMessage response = await rig.Client.DeleteAsync("api/v1/devices/gate");
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        PtzProblemException gone = Assert.Throws<PtzProblemException>(() => service.ActorForTests("gate"));
+        Assert.Equal(404, gone.Status);
+        Assert.Equal(0, service.WatchedCameras);
+
+        await service.ShutdownAsync();
+        PtzProblemException closed = Assert.Throws<PtzProblemException>(() => service.ActorForTests("gate"));
+        Assert.Equal(503, closed.Status);
+        Assert.Equal(0, service.WatchedCameras);
+    }
+
+    [Fact]
+    public async Task A_camera_that_is_being_deleted_gets_no_new_actor_while_it_is_still_in_the_store()
+    {
+        await using Rig rig = await RigAsync(SimulatedCamera.PtzFull);
+        PtzService service = rig.Host.Services.GetRequiredService<PtzService>();
+        await PostAsync(rig, "move", new { pan = 1, timeoutMs = 500 });
+
+        await service.CameraDeletingAsync("gate");
+
+        PtzProblemException gone = Assert.Throws<PtzProblemException>(() => service.ActorForTests("gate"));
+        Assert.Equal(404, gone.Status);
+    }
+
+    [Fact]
     public async Task Stopping_the_host_waits_for_the_last_stop_of_a_camera_that_may_be_moving()
     {
         await using Rig rig = await RigAsync(SimulatedCamera.PtzFull);

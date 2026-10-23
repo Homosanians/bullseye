@@ -48,6 +48,8 @@ public sealed class PtzCameraActorTests : IAsyncDisposable
 
         public TaskCompletionSource MoveStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
+        public TaskCompletionSource StopSeen { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
         public int StopFailures { get; set; }
 
         public int Stops => Volatile.Read(ref _stops);
@@ -72,6 +74,7 @@ public sealed class PtzCameraActorTests : IAsyncDisposable
         public async Task Stop(string id, CancellationToken cancellationToken)
         {
             Interlocked.Increment(ref _attempts);
+            StopSeen.TrySetResult();
             if (StopIgnores is { } ignores)
             {
                 await ignores.Task;
@@ -638,5 +641,148 @@ public sealed class PtzCameraActorTests : IAsyncDisposable
         _time.Advance(_options.SendTimeout);
         await Assert.ThrowsAsync<TimeoutException>(() => stuck);
         hung.ReleaseAll();
+    }
+
+    // ---- the handover between an actor that ended and the one that follows
+
+    /// <summary>An actor whose loop ended while its last stop did not get through: the camera may still be moving.</summary>
+    private async Task<PtzCameraActor> LeftMovingAsync(Camera camera)
+    {
+        camera.StopIgnores = new TaskCompletionSource();
+        var before = new PtzCameraActor("gate", _options, _time, camera.Move, camera.Stop, (_, _) => { });
+        await before.MoveAsync(new PtzVelocity(1, 0, 0), Half, 1, CancellationToken.None);
+        before.KillLoop();
+        while (!before.LoopEnded.IsCompleted)
+        {
+            _time.Advance(_options.SendTimeout);
+            await Task.WhenAny(before.LoopEnded, Task.Delay(20));
+        }
+
+        Assert.True(before.MayBeMoving);
+        return before;
+    }
+
+    [Fact]
+    public async Task A_successor_that_inherits_may_be_moving_stops_the_camera_at_once()
+    {
+        var first = new Camera();
+        PtzCameraActor before = await LeftMovingAsync(first);
+        var second = new Camera();
+
+        await using var after = new PtzCameraActor("gate", _options, _time, second.Move, second.Stop, (_, _) => { }, before);
+        await after.WhenIdleAsync().WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.Equal(1, second.Stops);
+        Assert.False(after.MayBeMoving);
+        first.ReleaseAll();
+    }
+
+    [Fact]
+    public async Task A_successor_of_an_actor_that_stopped_cleanly_sends_nothing()
+    {
+        await Actor.MoveAsync(new PtzVelocity(1, 0, 0), Half, 1, CancellationToken.None);
+        Actor.KillLoop();
+        await Actor.LoopEnded.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.False(Actor.MayBeMoving);
+        var second = new Camera();
+
+        await using var after = new PtzCameraActor("gate", _options, _time, second.Move, second.Stop, (_, _) => { }, Actor);
+        await after.WhenIdleAsync().WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.Equal(0, second.StopAttempts);
+    }
+
+    [Fact]
+    public async Task A_successor_sends_nothing_until_the_loop_before_it_is_gone()
+    {
+        var first = new Camera { StopIgnores = new TaskCompletionSource() };
+        await using var before = new PtzCameraActor("gate", _options, _time, first.Move, first.Stop, (_, _) => { });
+        await before.MoveAsync(new PtzVelocity(1, 0, 0), Half, 1, CancellationToken.None);
+        before.KillLoop();
+        await _time.UntilAsync(time => time.ActiveTimers >= 1);
+        var second = new Camera();
+        await using var after = new PtzCameraActor("gate", _options, _time, second.Move, second.Stop, (_, _) => { }, before);
+
+        Task<bool> waiting = after.MoveAsync(new PtzVelocity(-1, 0, 0), Half, 2, CancellationToken.None);
+        await Task.Delay(150);
+        Assert.False(waiting.IsCompleted);
+        Assert.Empty(second.Moves);
+
+        while (!before.LoopEnded.IsCompleted)
+        {
+            _time.Advance(_options.SendTimeout);
+            await Task.WhenAny(before.LoopEnded, Task.Delay(20));
+        }
+
+        Assert.True(await waiting.WaitAsync(TimeSpan.FromSeconds(10)));
+        Assert.Single(second.Moves);
+        first.ReleaseAll();
+    }
+
+    [Fact]
+    public async Task A_successor_goes_on_after_its_bound_when_the_loop_before_it_does_not_end_and_stops_the_camera()
+    {
+        _options = new PtzOptions { MinInterval = TimeSpan.Zero, HandoverBound = TimeSpan.FromMilliseconds(200), ScriptWait = TimeSpan.FromMilliseconds(100) };
+        var first = new Camera { StopIgnores = new TaskCompletionSource() };
+        await using var before = new PtzCameraActor("gate", _options, _time, first.Move, first.Stop, (_, _) => { });
+        await before.MoveAsync(new PtzVelocity(1, 0, 0), Half, 1, CancellationToken.None);
+        before.KillLoop();
+        await _time.UntilAsync(time => time.ActiveTimers >= 1);
+        var second = new Camera();
+
+        await using var after = new PtzCameraActor("gate", _options, _time, second.Move, second.Stop, (_, _) => { }, before);
+        await second.StopSeen.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.False(before.LoopEnded.IsCompleted);
+        first.ReleaseAll();
+    }
+
+    // ---- scripts and disposal
+
+    [Fact]
+    public void A_script_handle_taken_after_the_script_ended_is_a_script_that_is_over()
+    {
+        var cancel = new CancellationTokenSource();
+        var release = new TaskCompletionSource();
+        cancel.Dispose();
+
+        using var handle = new PtzScriptHandle(cancel, release, CancellationToken.None);
+
+        Assert.True(handle.Token.IsCancellationRequested);
+    }
+
+    [Fact]
+    public async Task Disposal_cancels_the_scripts_that_wait_as_well_as_the_one_that_runs()
+    {
+        _options = new PtzOptions { MinInterval = TimeSpan.Zero, ScriptWait = TimeSpan.FromSeconds(30) };
+        PtzScriptHandle running = await Actor.BeginScriptAsync(CancellationToken.None);
+        Task<PtzScriptHandle> queued = Actor.BeginScriptAsync(CancellationToken.None);
+
+        await Actor.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.True(running.Token.IsCancellationRequested);
+        try
+        {
+            using PtzScriptHandle second = await queued.WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.True(second.Token.IsCancellationRequested);
+        }
+        catch (PtzActorDeadException)
+        {
+            // Turned away: as good.
+        }
+
+        running.Dispose();
+    }
+
+    [Fact]
+    public async Task Disposal_of_an_actor_that_is_already_dead_waits_for_its_loop()
+    {
+        Actor.KillLoop();
+        await Actor.LoopEnded.WaitAsync(TimeSpan.FromSeconds(10));
+
+        await Actor.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10));
+        await Actor.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.True(Actor.LoopEnded.IsCompleted);
     }
 }
