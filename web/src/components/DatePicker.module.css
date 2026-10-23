@@ -1,0 +1,206 @@
+/*
+ * The date picker: a month of days on the raised surface, with the colours and sizes of the
+ * tokens only. The cells are 32 px on a pointer and 48 px (above the 44 px least) on a phone.
+ */
+.dateScrim {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  background: transparent;
+}
+
+.datePopover {
+  position: fixed;
+  box-sizing: border-box;
+  width: min(var(--size-modal), calc(100vw - 2 * var(--space-2)));
+  padding: var(--space-3);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-surface-raised);
+  box-shadow: var(--shadow-popover);
+}
+
+.datePopover:focus-visible {
+  outline: 0;
+}
+
+.datePicker {
+  color: var(--color-text-primary);
+  font-size: var(--font-size-md);
+  line-height: var(--line-height-md);
+}
+
+.dateHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+}
+
+.dateMonthButton {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  min-height: var(--size-control);
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-text-primary);
+  font: inherit;
+  font-weight: var(--font-weight-bold);
+  cursor: pointer;
+}
+
+.dateMonthButton:hover {
+  background: var(--color-surface-hover);
+}
+
+.dateOpen {
+  transform: rotate(180deg);
+}
+
+.dateArrows {
+  display: flex;
+  gap: var(--space-1);
+}
+
+.dateArrow {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--size-control);
+  height: var(--size-control);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+}
+
+.dateArrow:hover:not(:disabled) {
+  background: var(--color-surface-hover);
+  color: var(--color-text-primary);
+}
+
+.dateArrow:disabled {
+  color: var(--color-text-placeholder);
+  cursor: default;
+}
+
+.dateGrid {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+
+.dateWeekday {
+  height: var(--size-control);
+  color: var(--color-text-tertiary-small);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-regular);
+  text-align: center;
+}
+
+.dateCell {
+  padding: 0;
+  text-align: center;
+}
+
+.dateDay,
+.dateMonthCell {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  height: var(--size-control);
+  padding: 0;
+  border: var(--border-width) solid transparent;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-text-primary);
+  font: inherit;
+  cursor: pointer;
+}
+
+.dateDay {
+  width: var(--size-control);
+}
+
+.dateDay[data-outside],
+.dateDay[data-empty] {
+  color: var(--color-text-tertiary);
+}
+
+.dateDay:hover:not(:disabled),
+.dateMonthCell:hover:not(:disabled) {
+  background: var(--color-surface-hover);
+}
+
+.dateDay[data-today],
+.dateMonthCell[data-today] {
+  border-color: var(--color-accent);
+}
+
+.dateDay[data-selected],
+.dateMonthCell[aria-pressed='true'] {
+  border-color: var(--color-accent);
+  background: var(--color-accent);
+  color: var(--color-text-on-accent);
+  font-weight: var(--font-weight-bold);
+}
+
+.dateDay:disabled,
+.dateMonthCell:disabled {
+  color: var(--color-text-placeholder);
+  cursor: default;
+}
+
+.dateDay:focus-visible,
+.dateMonthCell:focus-visible,
+.dateArrow:focus-visible,
+.dateMonthButton:focus-visible {
+  outline: var(--border-width) solid var(--color-accent);
+  outline-offset: 1px;
+}
+
+.dateMonths {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: var(--space-1);
+}
+
+.dateMonthCell {
+  width: 100%;
+  height: var(--size-touch);
+}
+
+.dateFoot {
+  display: flex;
+  justify-content: space-between;
+  margin-top: var(--space-2);
+}
+
+.dateFootButton {
+  min-height: var(--size-control);
+}
+
+@media (max-width: 599px) {
+  .dateDay {
+    width: 100%;
+    max-width: var(--size-touch);
+    height: var(--size-touch);
+  }
+
+  .dateArrow {
+    width: var(--size-touch);
+    height: var(--size-touch);
+  }
+
+  .dateMonthButton,
+  .dateFootButton {
+    min-height: var(--size-touch);
+  }
+}

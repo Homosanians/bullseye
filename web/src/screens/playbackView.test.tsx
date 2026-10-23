@@ -883,9 +883,10 @@ test('choosing a day plays from the start of that day', async () => {
   const seek = vi.spyOn(RecordedPlayer.prototype, 'seek');
   window.location.hash = '#/live/gate';
   renderRoute();
-  const day = await screen.findByLabelText('Day');
-
-  fireEvent.change(day, { target: { value: '2026-10-11' } });
+  await screen.findByRole('button', { name: 'Choose a day' });
+  fireEvent.click(screen.getByRole('button', { name: 'Choose a day' }));
+  await screen.findByRole('dialog', { name: 'Choose a day' });
+  fireEvent.click(await screen.findByRole('button', { name: 'Sunday, October 11, 2026' }));
 
   await waitFor(() => {
     expect(seek).toHaveBeenCalledWith(Date.parse('2026-10-11T00:00:00Z'));
