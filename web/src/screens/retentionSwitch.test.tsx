@@ -53,7 +53,7 @@ test('choosing Fixed days asks first when it would delete older footage, and say
 
   const dialog = await screen.findByRole('dialog', { name: 'Delete older footage?' });
   expect(dialog).toHaveTextContent(
-    /Footage older than 3 days, about \d+ GB, will be deleted at the next pass/,
+    /Footage older than 3 days, about [\d.]+ [GT]B, will be deleted at the next pass/,
   );
   // Cancel keeps the automatic retention, and nothing is unsaved.
   await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));

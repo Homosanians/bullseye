@@ -1,0 +1,151 @@
+import { fireEvent, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { useSyncExternalStore } from 'react';
+import { afterEach, beforeEach, expect, test } from 'vitest';
+import { createApiClient, type Fetch } from '../api/client';
+import { ApiContext } from '../api/context';
+import { createMockControlPlane, type MockControlPlane } from '../api/mock';
+import { applyThemeChoice } from '../theme';
+import { Settings } from './Settings';
+
+/*
+ * The cameras share the disk by the same history or the same space, and the split between
+ * high and low quality is by time or by space. The mock works the figures with the recorder's arithmetic.
+ */
+
+function subscribe(onChange: () => void) {
+  window.addEventListener('hashchange', onChange);
+  return () => {
+    window.removeEventListener('hashchange', onChange);
+  };
+}
+
+function Routed() {
+  const hash = useSyncExternalStore(subscribe, () => window.location.hash);
+  return <Settings path={hash.replace(/^#\/settings\/?/, '')} />;
+}
+
+beforeEach(() => {
+  window.location.hash = '#/settings/storage/retention';
+});
+
+afterEach(() => {
+  applyThemeChoice('system');
+});
+
+function renderSettings(box: MockControlPlane = createMockControlPlane()) {
+  const calls: string[] = [];
+  const fetch: Fetch = (input, init) => {
+    calls.push(
+      `${init?.method ?? 'GET'} ${input} ${typeof init?.body === 'string' ? init.body : ''}`.trim(),
+    );
+    return box.fetch(input, init);
+  };
+  render(
+    <ApiContext value={createApiClient({ fetch })}>
+      <Routed />
+    </ApiContext>,
+  );
+  return { calls, box };
+}
+
+const retention = () => screen.findByRole('form', { name: 'Retention' });
+
+async function openGate(user: ReturnType<typeof userEvent.setup>) {
+  window.location.hash = '#/settings/cameras';
+  const table = await screen.findByRole('table', { name: 'Cameras' });
+  await user.click(await within(table).findByRole('button', { name: 'Gate' }));
+  const panel = await screen.findByRole('complementary', { name: 'Gate' });
+  await user.click(within(panel).getByRole('tab', { name: 'Settings' }));
+  return { panel, form: await within(panel).findByRole('form', { name: 'Gate settings' }) };
+}
+
+/** The Low quality column of the history table, one text per row, once the rows are there. */
+async function lowColumn(form: HTMLElement): Promise<string[]> {
+  const table = await within(form).findByRole('table', {
+    name: 'Recording history of each camera',
+  });
+  await within(table).findByRole('cell', { name: /^Gate/ });
+  return within(table)
+    .getAllByRole('row')
+    .slice(1)
+    .map((row) => within(row).getAllByRole('cell')[2]?.textContent ?? '');
+}
+
+test('the box offers how cameras share the disk and how quality is split, by default the same history and by time', async () => {
+  renderSettings();
+  const form = await retention();
+
+  const sharing = within(form).getByRole('radiogroup', { name: 'Cameras get' });
+  expect(within(sharing).getByRole('radio', { name: 'The same history' })).toBeChecked();
+  expect(within(sharing).getByRole('radio', { name: 'The same space' })).not.toBeChecked();
+  const split = within(form).getByRole('radiogroup', { name: 'The quality split' });
+  expect(within(split).getByRole('radio', { name: 'By time' })).toBeChecked();
+  expect(within(split).getByRole('radio', { name: 'By space' })).not.toBeChecked();
+});
+
+test('the split control speaks of the history by time and of the space by space', async () => {
+  const user = userEvent.setup();
+  renderSettings();
+  const form = await retention();
+
+  expect(within(form).getByText('High quality for 30% of the history')).toBeVisible();
+  fireEvent.keyDown(within(form).getByRole('slider', { name: 'History or quality' }), {
+    key: 'ArrowRight',
+  });
+  expect(within(form).getByText('High quality for 35% of the history')).toBeVisible();
+
+  await user.click(within(form).getByRole('radio', { name: 'By space' }));
+
+  expect(within(form).queryByText(/of the history$/)).toBeNull();
+  expect(within(form).getByRole('slider', { name: 'History or quality' })).toBeInTheDocument();
+});
+
+test('under the same history with a split by time every camera shows the same low quality days', async () => {
+  renderSettings();
+  const form = await retention();
+
+  const low = (await lowColumn(form)).filter((text) => text.startsWith('≈'));
+
+  expect(low.length).toBeGreaterThan(1);
+  expect(new Set(low).size).toBe(1);
+});
+
+test('a camera with a split of its own wears the own setting tag', async () => {
+  const box = createMockControlPlane();
+  await box.fetch('api/v1/devices/gate/settings', {
+    method: 'PATCH',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ values: { 'retention.quality_split': 'space' }, revision: 1 }),
+  });
+  renderSettings(box);
+  const form = await retention();
+
+  const table = await within(form).findByRole('table', {
+    name: 'Recording history of each camera',
+  });
+  const gate = await within(table).findByRole('cell', { name: /^Gate/ });
+
+  expect(await within(gate).findByText('own setting')).toBeVisible();
+  const others = within(table)
+    .getAllByRole('cell', { name: /own setting/ })
+    .map((cell) => cell.textContent);
+  expect(others).toHaveLength(1);
+});
+
+test('the camera panel can override the split, and the sharing is not offered there', async () => {
+  const user = userEvent.setup();
+  const { calls } = renderSettings();
+  const { panel, form } = await openGate(user);
+
+  expect(within(form).queryByRole('radiogroup', { name: 'Cameras get' })).toBeNull();
+  const split = within(form).getByRole('radiogroup', { name: 'The quality split' });
+  expect(within(split).getByRole('radio', { name: 'By time' })).toBeChecked();
+
+  await user.click(within(split).getByRole('radio', { name: 'By space' }));
+  await user.click(within(panel).getByRole('button', { name: 'Save' }));
+
+  expect(calls).toContain(
+    'PATCH api/v1/devices/gate/settings {"values":{"retention.quality_split":"space"},"revision":1}',
+  );
+});
